@@ -1,11 +1,12 @@
 -- @description TK FX BROWSER
 -- @author TouristKiller
--- @version 0.8.9:
+-- @version 0.9.0:
 -- @changelog:
---[[        * Added current project save, save as, save as Template
-            * If You have projects, Sends, Actions window open... clicking the "x" 
-              of the searchbox in mainscreen will bring you back to defauld folder view.
-            * Choose Your Font
+--[[        
+* More info in log system to better find crashing plugins
+* Send, Projects and actions can be set as defauld folder
+* Menus automaticly close when not hovered   
+* Attempt to implement auto routing for multi out plugins (in the works)
 
               ---------------------TODO-----------------------------------------
             - Meter functionality (Pre/post Peak) -- vooralsnog niet haalbaar
@@ -115,6 +116,19 @@ local function log_to_file(message)
         file:write(message .. "\n")
         file:close()
     end
+end
+function CheckPluginCrashHistory(plugin_name)
+    local file = io.open(log_file_path, "r")
+    if file then
+        for line in file:lines() do
+            if line:match("CRASH: " .. plugin_name) then
+                file:close()
+                return true -- Plugin heeft eerder een crash veroorzaakt
+            end
+        end
+        file:close()
+    end
+    return false
 end
 --------------------------------------------------------------------------
 -- CONFIG
@@ -552,7 +566,10 @@ end
 initFoldersCategory()
 
 local function UpdateLastViewedFolder(new_folder)
-    if new_folder ~= "Current Project FX" then
+    if -- new_folder ~= "Current Project FX" and 
+       new_folder ~= "Projects" and 
+       new_folder ~= "Actions" and 
+       new_folder ~= "Sends/Receives" then
         last_viewed_folder = new_folder
     end
 end
@@ -1104,6 +1121,15 @@ local function ShowConfigWindow()
                 if r.ImGui_Selectable(ctx, "Current Track FX", config.default_folder == "Current Track FX") then
                     config.default_folder = "Current Track FX"
                 end
+                if r.ImGui_Selectable(ctx, "Projects", config.default_folder == "Projects") then
+                    config.default_folder = "Projects"
+                end
+                if r.ImGui_Selectable(ctx, "Sends/Receives", config.default_folder == "Sends/Receives") then
+                    config.default_folder = "Sends/Receives" 
+                end
+                if r.ImGui_Selectable(ctx, "Actions", config.default_folder == "Actions") then
+                    config.default_folder = "Actions"
+                end
                 for i = 1, #folders_category do
                     local is_selected = (config.default_folder == folders_category[i].name)
                     if r.ImGui_Selectable(ctx, folders_category[i].name, is_selected) then
@@ -1357,7 +1383,7 @@ local function EnsureTrackIconsFolderExists()
     if not r.file_exists(track_icons_path) then
         local success = r.RecursiveCreateDirectory(track_icons_path, 0)
         if success then
-            log_to_file("Made TrackIcons Folder: " .. track_icons_path)
+            --log_to_file("Made TrackIcons Folder: " .. track_icons_path)
         else
             log_to_file("Error making TrackIcons Folder: " .. track_icons_path)
         end
@@ -1370,7 +1396,7 @@ local function EnsureScreenshotFolderExists()
     if not r.file_exists(screenshot_path) then
         local success = r.RecursiveCreateDirectory(screenshot_path, 0)
         if success then
-            log_to_file("Made screenshot Folder: " .. screenshot_path)
+            --log_to_file("Made screenshot Folder: " .. screenshot_path)
         else
             log_to_file("Error making screenshot Folder: " .. screenshot_path)
         end
@@ -1814,69 +1840,106 @@ local function CaptureARAScreenshot(track, fx_index, plugin_name)
     end
 end
 
-local function MakeScreenshot(plugin_name, callback, is_individual)
-    if not IsPluginVisible(plugin_name) then
-        if callback then callback() end
-        return
-    end
-    if not is_individual then
-        if config.screenshot_size_option ~= 1 and ScreenshotExists(plugin_name, config.screenshot_size_option) then
-            log_to_file("Screenshot already exists: " .. plugin_name)
-            if callback then callback() end
-            return
-        end
-    local should_screenshot = false
-    if plugin_name:match("^VST3i:") and config.bulk_screenshot_vst3i then
-        should_screenshot = true
-    elseif plugin_name:match("^VST3:") and config.bulk_screenshot_vst3 then
-        should_screenshot = true
-    elseif plugin_name:match("^VSTi:") and config.bulk_screenshot_vsti then
-        should_screenshot = true
-    elseif plugin_name:match("^VST:") and config.bulk_screenshot_vst then
-        should_screenshot = true
-    elseif plugin_name:match("^JS:") and config.bulk_screenshot_js then
-        should_screenshot = true
-    elseif plugin_name:match("^AU:") and config.bulk_screenshot_au then
-        should_screenshot = true
-    elseif plugin_name:match("^AUi:") and config.bulk_screenshot_aui then
-        should_screenshot = true
-    elseif plugin_name:match("^CLAP:") and config.bulk_screenshot_clap then
-        should_screenshot = true
-    elseif plugin_name:match("^CLAPi:") and config.bulk_screenshot_clapi then
-        should_screenshot = true
-    elseif plugin_name:match("^LV2:") and config.bulk_screenshot_lv2 then
-        should_screenshot = true
-    elseif plugin_name:match("^LV2i:") and config.bulk_screenshot_lv2i then
-        should_screenshot = true
-    end
-        if not should_screenshot then
-            log_to_file("Plugin skipped because of configuration: " .. plugin_name)
-            if callback then callback() end
-            return
-        end
-    end
-    if type(plugin_name) ~= "string" then
-        r.ShowMessageBox("Invalid plugin name", "Error", 0)
-        return
-    end
-    if not IsX86Bridged(plugin_name) or config.include_x86_bridged then
-        local fx_index = r.TrackFX_AddByName(TRACK, plugin_name, false, -1)
-        r.TrackFX_Show(TRACK, fx_index, 3)
-        
-        Wait(function()
-            if IsARAPlugin(TRACK, fx_index) then
-                CaptureARAScreenshot(TRACK, fx_index, plugin_name)
-            else
-                CaptureScreenshot(plugin_name, fx_index)
+local function GetNextPlugin(current_plugin)
+    for i, plugin in ipairs(FX_LIST_TEST) do
+        if plugin == current_plugin then
+            if i < #FX_LIST_TEST then
+                return FX_LIST_TEST[i + 1]
             end
-            r.TrackFX_Show(TRACK, fx_index, 2)
-            r.TrackFX_Delete(TRACK, fx_index)
-            EnsurePluginRemoved(fx_index, callback)
-        end)
-    else
-        if callback then callback() end
+        end
     end
+    return "None - This is the last plugin"
 end
+
+local function MakeScreenshot(plugin_name, callback, is_individual)
+    log_to_file("Starting screenshot process for: " .. plugin_name .. " at " .. os.date("%Y-%m-%d %H:%M:%S"))
+    log_to_file("Next Up: " .. GetNextPlugin(plugin_name))
+    if CheckPluginCrashHistory(plugin_name) then
+        log_to_file("Skipping previously crashed plugin: " .. plugin_name)
+        if callback then callback() end
+        return false
+    end
+
+    local success = pcall(function()
+        if not IsPluginVisible(plugin_name) then
+            if callback then callback() end
+            return
+        end
+
+        if not is_individual then
+            if config.screenshot_size_option ~= 1 and ScreenshotExists(plugin_name, config.screenshot_size_option) then
+                log_to_file("Screenshot already exists: " .. plugin_name)
+                if callback then callback() end
+                return
+            end
+
+            local should_screenshot = false
+            if plugin_name:match("^VST3i:") and config.bulk_screenshot_vst3i then
+                should_screenshot = true
+            elseif plugin_name:match("^VST3:") and config.bulk_screenshot_vst3 then
+                should_screenshot = true
+            elseif plugin_name:match("^VSTi:") and config.bulk_screenshot_vsti then
+                should_screenshot = true
+            elseif plugin_name:match("^VST:") and config.bulk_screenshot_vst then
+                should_screenshot = true
+            elseif plugin_name:match("^JS:") and config.bulk_screenshot_js then
+                should_screenshot = true
+            elseif plugin_name:match("^AU:") and config.bulk_screenshot_au then
+                should_screenshot = true
+            elseif plugin_name:match("^AUi:") and config.bulk_screenshot_aui then
+                should_screenshot = true
+            elseif plugin_name:match("^CLAP:") and config.bulk_screenshot_clap then
+                should_screenshot = true
+            elseif plugin_name:match("^CLAPi:") and config.bulk_screenshot_clapi then
+                should_screenshot = true
+            elseif plugin_name:match("^LV2:") and config.bulk_screenshot_lv2 then
+                should_screenshot = true
+            elseif plugin_name:match("^LV2i:") and config.bulk_screenshot_lv2i then
+                should_screenshot = true
+            end
+
+            if not should_screenshot then
+                log_to_file("Plugin skipped because of configuration: " .. plugin_name)
+                if callback then callback() end
+                return
+            end
+        end
+
+        if type(plugin_name) ~= "string" then
+            r.ShowMessageBox("Invalid plugin name", "Error", 0)
+            return
+        end
+
+        if not IsX86Bridged(plugin_name) or config.include_x86_bridged then
+            local fx_index = r.TrackFX_AddByName(TRACK, plugin_name, false, -1)
+            r.TrackFX_Show(TRACK, fx_index, 3)
+           
+            Wait(function()
+                if IsARAPlugin(TRACK, fx_index) then
+                    CaptureARAScreenshot(TRACK, fx_index, plugin_name)
+                    log_to_file("Screenshot Success: " .. plugin_name .. " (ARA)")
+                else
+                    CaptureScreenshot(plugin_name, fx_index)
+                    log_to_file("Screenshot Success: " .. plugin_name)
+                end
+                r.TrackFX_Show(TRACK, fx_index, 2)
+                r.TrackFX_Delete(TRACK, fx_index)
+                EnsurePluginRemoved(fx_index, callback)
+            end)
+        else
+            if callback then callback() end
+        end
+    end)
+
+    if not success then
+        log_to_file("CRASH: " .. plugin_name .. " at " .. os.date("%Y-%m-%d %H:%M:%S"))
+        if callback then callback() end
+        return false
+    end
+
+    return true
+end
+
 
 local bulk_screenshot_progress = 0
 local total_fx_count = 0
@@ -1939,6 +2002,7 @@ local function EnumerateInstalledFX()
             fx_list[total_fx_count] = fx_name
         end
     end
+
     log_to_file("Totaal aantal geselecteerde plugins voor screenshots: " .. total_fx_count)
 end
 
@@ -2039,8 +2103,6 @@ function LoadPluginScreenshot(plugin_name)
         screenshot_texture = nil
     end
 end
-
-
 
 function ShowPluginScreenshot()
     if screenshot_texture and current_hovered_plugin and is_screenshot_visible then
@@ -2384,21 +2446,180 @@ local function SearchActions(search_term)
     return filteredActions
 end
 
-local function CreateSmartMarker(action_id)
-    local cur_pos = reaper.GetCursorPosition()
-    local marker_name = "!" .. action_id
-    local _, num_markers, num_regions = reaper.CountProjectMarkers(0)
-    local new_marker_id = num_markers + num_regions
-    local red_color = reaper.ColorToNative(255, 0, 0)|0x1000000 -- Rood met alpha
-    local result = reaper.AddProjectMarker2(0, false, cur_pos, 0, marker_name, new_marker_id, red_color)
-    if result then
-        reaper.UpdateTimeline()
+
+
+
+local function ShowScreenshotControls()
+    local window_width = r.ImGui_GetWindowWidth(ctx)
+    local button_width = 18
+    local button_height = 18
+    
+    r.ImGui_SetCursorPos(ctx, window_width - button_width * 3 - 15, 5)
+    if r.ImGui_Button(ctx, config.show_screenshot_scrollbar and "B" or "N", button_width, button_height) then
+        config.show_screenshot_scrollbar = not config.show_screenshot_scrollbar
+        SaveConfig()
+    end
+    r.ImGui_SameLine(ctx)
+
+    local state_text = {
+        [1] = "1",  -- Alles zichtbaar
+        [2] = "2",  -- Alleen dropdown
+        [3] = "3"   -- Settings verborgen
+    }
+    r.ImGui_SetCursorPos(ctx, window_width - button_width * 2 - 10, 5)
+    if r.ImGui_Button(ctx, state_text[config.screenshot_view_type], button_width, button_height) then
+        config.screenshot_view_type = config.screenshot_view_type % 3 + 1
+        
+        if config.screenshot_view_type == 1 then
+            config.show_screenshot_settings = true
+            config.show_only_dropdown = false
+        elseif config.screenshot_view_type == 2 then
+            config.show_screenshot_settings = false
+            config.show_only_dropdown = true
+        else
+            config.show_screenshot_settings = false
+            config.show_only_dropdown = false
+        end
+        SaveConfig()
     end
 end
 
+local function ShowFolderDropdown()
+    if config.screenshot_view_type == 3 then return end
+    local folders_category
+    for i = 1, #CAT_TEST do
+        if CAT_TEST[i].name == "FOLDERS" then
+            folders_category = CAT_TEST[i].list
+            break
+        end
+    end
+
+    if folders_category and #folders_category > 0 then
+        r.ImGui_SetNextWindowSizeConstraints(ctx, 0, 0, FLT_MAX, config.dropdown_menu_length * r.ImGui_GetTextLineHeightWithSpacing(ctx))
+        local window_width = r.ImGui_GetContentRegionAvail(ctx)
+        local dropdown_width = window_width - 80  
+        r.ImGui_PushItemWidth(ctx, dropdown_width)
+        if r.ImGui_BeginCombo(ctx, "##FolderDropdown", selected_folder or "Select Folder") then
+            --[[if r.ImGui_Selectable(ctx, "No Folder", selected_folder == nil) then
+                selected_folder = nil
+            end]]--
+            if r.ImGui_Selectable(ctx, "Favorites", selected_folder == "Favorites") then
+                selected_folder = "Favorites"
+                show_media_browser = false
+                show_sends_window = false
+                show_action_browser = false
+                screenshot_search_results = nil
+                ClearScreenshotCache()
+                GetPluginsForFolder(selected_folder)
+            end
+            if r.ImGui_Selectable(ctx, "Current Project FX", selected_folder == "Current Project FX") then
+                selected_folder = "Current Project FX"
+                show_media_browser = false
+                show_sends_window = false
+                show_action_browser = false
+                ClearScreenshotCache()
+            end
+            if r.ImGui_Selectable(ctx, "Current Track FX", selected_folder == "Current Track FX") then
+                selected_folder = "Current Track FX"
+                show_media_browser = false
+                show_sends_window = false
+                show_action_browser = false
+                ClearScreenshotCache()
+            end
+            if r.ImGui_Selectable(ctx, "Projects", selected_folder == "Projects") then
+                selected_folder = "Projects"
+                show_media_browser = true
+                show_sends_window = false
+                show_action_browser = false
+                ClearScreenshotCache()
+            end
+            if r.ImGui_Selectable(ctx, "Sends/Receives", selected_folder == "Sends/Receives") then
+                selected_folder = "Sends/Receives"
+                show_media_browser = false
+                show_sends_window = true
+                show_action_browser = false
+                ClearScreenshotCache()
+            end
+            if r.ImGui_Selectable(ctx, "Actions", selected_folder == "Actions") then
+                selected_folder = "Actions"
+                show_media_browser = false
+                show_sends_window = false
+                show_action_browser = true
+                ClearScreenshotCache()
+            end
+
+            
+            r.ImGui_Separator(ctx)
+          
+            for i = 1, #folders_category do
+                local is_selected = (selected_folder == folders_category[i].name)
+                if r.ImGui_Selectable(ctx, folders_category[i].name .. "##folder_" .. i, is_selected) then
+                    selected_folder = folders_category[i].name
+                    UpdateLastViewedFolder(selected_folder)
+                    screenshot_search_results = nil
+                    show_media_browser = false
+                    show_sends_window = false
+                    show_action_browser = false
+                    ClearScreenshotCache()
+                    GetPluginsForFolder(selected_folder)
+                end
+            end
+            r.ImGui_EndCombo(ctx)
+        end
+        r.ImGui_PopItemWidth(ctx)
+        if r.ImGui_IsItemHovered(ctx) then
+            local wheel_delta = r.ImGui_GetMouseWheel(ctx)
+            if wheel_delta ~= 0 then
+                local current_index = 0
+                for i, folder in ipairs(folders_category) do
+                    if folder.name == selected_folder then
+                        current_index = i
+                        break
+                    end
+                end
+                current_index = current_index - wheel_delta
+                if current_index < 1 then
+                    current_index = #folders_category
+                elseif current_index > #folders_category then
+                    current_index = 1
+                end
+                selected_folder = folders_category[current_index].name
+                UpdateLastViewedFolder(selected_folder)
+                screenshot_search_results = nil
+                ClearScreenshotCache()
+                GetPluginsForFolder(selected_folder)
+            end
+        end
+    
+    end
+end
 
 local function ShowScreenshotWindow()
-    if not config.show_screenshot_window then return end
+
+    if config.default_folder and not initialized_default then
+        if config.default_folder == "Projects" then
+            show_media_browser = true
+            show_sends_window = false
+            show_action_browser = false
+            selected_folder = nil
+            LoadProjects()
+        elseif config.default_folder == "Sends/Receives" then
+            show_media_browser = false
+            show_sends_window = true
+            show_action_browser = false
+            selected_folder = nil
+        elseif config.default_folder == "Actions" then
+            show_media_browser = false
+            show_sends_window = false
+            show_action_browser = true
+            selected_folder = nil
+        else
+            selected_folder = config.default_folder
+        end
+        initialized_default = true
+    end
+
+
     if screenshot_search_results and #screenshot_search_results > 0 then
         selected_folder = nil
     elseif config.default_folder and selected_folder == nil then
@@ -2458,6 +2679,7 @@ local function ShowScreenshotWindow()
             r.ImGui_PopFont(ctx)
         end
 
+
         -- ALGEMENE SLUIT KNOP
         r.ImGui_SameLine(ctx)
             local window_width = r.ImGui_GetWindowWidth(ctx)
@@ -2469,11 +2691,14 @@ local function ShowScreenshotWindow()
             config.show_screenshot_window = false
             SaveConfig()
         end
---------------------------------------------------------------------------------------
-        -- PROJECTS GEDEELTE:
         r.ImGui_Separator(ctx)
 
+--------------------------------------------------------------------------------------
+        -- PROJECTS GEDEELTE:
         if show_media_browser then
+            ShowScreenshotControls()
+            ShowFolderDropdown()
+            r.ImGui_Separator(ctx)
             r.ImGui_PushItemWidth(ctx, window_width - 52)
             local changed, new_search_term = r.ImGui_InputTextWithHint(ctx, "##ProjectSearch", "SEARCH PROJECTS", project_search_term)
             if changed then
@@ -2696,7 +2921,10 @@ local function ShowScreenshotWindow()
             r.ImGui_PopStyleColor(ctx)         
     -----------------------------------------------------------------------------------        
             -- SEND/RECEIVE GEDEELTE:
-            elseif show_sends_window then  
+            elseif show_sends_window then
+                ShowScreenshotControls()
+                ShowFolderDropdown()
+                r.ImGui_Separator(ctx)
                       -- Calculate available height
                 local window_height = r.ImGui_GetWindowHeight(ctx)
                 local current_y = r.ImGui_GetCursorPosY(ctx)
@@ -3043,8 +3271,11 @@ local function ShowScreenshotWindow()
         r.ImGui_EndChild(ctx)
     end
 --------------------------------------------------------------------------------------
-            -- ACTIONS GEDEELTE
-        elseif show_action_browser then    
+        -- ACTIONS GEDEELTE
+        elseif show_action_browser then
+            ShowScreenshotControls()
+            ShowFolderDropdown()
+            r.ImGui_Separator(ctx) 
             local window_width = r.ImGui_GetWindowWidth(ctx)
             r.ImGui_PushItemWidth(ctx, window_width - 52)
             local changed, new_search_term = r.ImGui_InputTextWithHint(ctx, "##ActionSearch", "SEARCH ACTIONS", action_search_term)
@@ -3127,113 +3358,11 @@ local function ShowScreenshotWindow()
                 r.ImGui_TextWrapped(ctx, "Left-click: Execute action. Right-click: Create smart marker.")
 
 --------------------------------------------------------------------------------------
-            -- SCREENSHOTS GEDEELTE    
-            else
-            r.ImGui_SetCursorPos(ctx, window_width - button_width * 3 - 15, 5)
-            if r.ImGui_Button(ctx, config.show_screenshot_scrollbar and "B" or "N", button_width, button_height) then
-            config.show_screenshot_scrollbar = not config.show_screenshot_scrollbar
-            SaveConfig()
-            end
-            r.ImGui_SameLine(ctx)
-            
-            -- Nieuwe toggle knop voor screenshot instellingen
-            local state_text = {
-                [1] = "1",  -- Alles zichtbaar
-                [2] = "2",  -- Alleen dropdown
-                [3] = "3"   -- Settings verborgen
-            }
-    
-            r.ImGui_SetCursorPos(ctx, window_width - button_width * 2 - 10, 5)
-            if r.ImGui_Button(ctx, state_text[config.screenshot_view_type], button_width, button_height) then
-                config.screenshot_view_type = config.screenshot_view_type % 3 + 1
-                
-                -- Update display settings based on state
-                if config.screenshot_view_type == 1 then
-                    config.show_screenshot_settings = true
-                    config.show_only_dropdown = false
-                elseif config.screenshot_view_type == 2 then
-                    config.show_screenshot_settings = false
-                    config.show_only_dropdown = true
-                else
-                    config.show_screenshot_settings = false
-                    config.show_only_dropdown = false
-                end
-                SaveConfig()
-            end
-
-
-            local folders_category
-            for i = 1, #CAT_TEST do
-                if CAT_TEST[i].name == "FOLDERS" then
-                    folders_category = CAT_TEST[i].list
-                    break
-                end
-            end
-        if folders_category and #folders_category > 0 then
-            if config.show_screenshot_settings or config.show_only_dropdown then  -- Voeg show_only_dropdown toe aan de check 
-            r.ImGui_SetNextWindowSizeConstraints(ctx, 0, 0, FLT_MAX, config.dropdown_menu_length * r.ImGui_GetTextLineHeightWithSpacing(ctx))
-            local window_width = r.ImGui_GetContentRegionAvail(ctx)
-            local dropdown_width = window_width - 80  
-            r.ImGui_PushItemWidth(ctx, dropdown_width)
-            if r.ImGui_BeginCombo(ctx, "##FolderDropdown", selected_folder or "Select Folder") then
-                if r.ImGui_Selectable(ctx, "No Folder", selected_folder == nil) then
-                    selected_folder = nil
-                end
-                if r.ImGui_Selectable(ctx, "Favorites", selected_folder == "Favorites") then
-                    selected_folder = "Favorites"
-                    ClearScreenshotCache()
-                end
-                if r.ImGui_Selectable(ctx, "Current Project FX", selected_folder == "Current Project FX") then
-                    selected_folder = "Current Project FX"
-                    ClearScreenshotCache()
-                end
-                if r.ImGui_Selectable(ctx, "Current Track FX", selected_folder == "Current Track FX") then
-                    selected_folder = "Current Track FX"
-                    ClearScreenshotCache()
-                end
-                r.ImGui_Separator(ctx)
-                for i = 1, #folders_category do
-                    local is_selected = (selected_folder == folders_category[i].name)
-                    if r.ImGui_Selectable(ctx, folders_category[i].name .. "##folder_" .. i, is_selected) then
-                        selected_folder = folders_category[i].name
-                        UpdateLastViewedFolder(selected_folder)
-                        screenshot_search_results = nil
-                        ClearScreenshotCache()
-                        GetPluginsForFolder(selected_folder)
-                    end
-                    if is_selected then
-                        r.ImGui_SetItemDefaultFocus(ctx)
-                    end
-                end
-                r.ImGui_EndCombo(ctx)
-            end
-            r.ImGui_PopItemWidth(ctx)
-                if r.ImGui_IsItemHovered(ctx) then
-                    local wheel_delta = r.ImGui_GetMouseWheel(ctx)
-                    if wheel_delta ~= 0 then
-                        local current_index = 0
-                        for i, folder in ipairs(folders_category) do
-                            if folder.name == selected_folder then
-                                current_index = i
-                                break
-                            end
-                        end
-                        current_index = current_index - wheel_delta
-                        if current_index < 1 then
-                            current_index = #folders_category
-                        elseif current_index > #folders_category then
-                            current_index = 1
-                        end
-                        selected_folder = folders_category[current_index].name
-                        UpdateLastViewedFolder(selected_folder)
-                        screenshot_search_results = nil
-                        ClearScreenshotCache()
-                        GetPluginsForFolder(selected_folder)
-                    end
-                end
-            
-            end
-        end
+        -- SCREENSHOTS GEDEELTE    
+        else
+        ShowScreenshotControls()
+        ShowFolderDropdown()
+             
         local available_width = r.ImGui_GetContentRegionAvail(ctx)
         --local display_size
         if config.use_global_screenshot_size then
@@ -3260,7 +3389,6 @@ local function ShowScreenshotWindow()
         end
 
         if config.screenshot_view_type == 1 then
-            -- Voeg de 'Global' checkbox toe
             r.ImGui_SameLine(ctx)
             local changed, new_value = r.ImGui_Checkbox(ctx, "Global", config.use_global_screenshot_size)
             if changed then
@@ -3268,11 +3396,9 @@ local function ShowScreenshotWindow()
                 SaveConfig()
             end
 
-            -- Bereken beschikbare ruimte voor de UI-elementen
             local window_width = r.ImGui_GetContentRegionAvail(ctx)
-            local button_width = 20  -- Breedte van de Reset-knop
-            -- local checkbox_width = r.ImGui_CalcTextSize(ctx, "Compact") + 20  -- Breedte van checkbox + padding
-            local slider_width = window_width - button_width - 60  -- Extra 20 voor padding
+            local button_width = 20 
+            local slider_width = window_width - button_width - 60 
 
             if config.use_global_screenshot_size then
                 -- Toon de globale grootte-slider, ongeacht 'Auto resize'
@@ -3290,18 +3416,15 @@ local function ShowScreenshotWindow()
 
                 r.ImGui_SameLine(ctx)
                 if r.ImGui_Button(ctx, "R") then
-                    config.global_screenshot_size = 200  -- Standaardwaarde
+                    config.global_screenshot_size = 200 
                     display_size = 200
                     SaveConfig()
                 end
 
             else
-                -- Alleen als 'Auto resize' niet is ingeschakeld, toon de folder-specifieke grootte-slider
                 if not config.resize_screenshots_with_window then
                     local folder_key = selected_folder or (screenshot_search_results and "SearchResults") or "Default"
                     local current_size = config.folder_specific_sizes[folder_key] or config.screenshot_window_size
-
-                    -- Stel 'display_size' in op basis van de folder-specifieke instelling
                     display_size = current_size
 
                     r.ImGui_PushItemWidth(ctx, slider_width)
@@ -3321,12 +3444,10 @@ local function ShowScreenshotWindow()
                         SaveConfig()
                     end
                 else
-                    -- Wanneer 'Auto resize' is ingeschakeld, stel 'display_size' automatisch in
                     display_size = available_width - 10
                 end
             end
 
-            -- Compact-checkbox (altijd zichtbaar)
             r.ImGui_SameLine(ctx)
             local changed, new_value = r.ImGui_Checkbox(ctx, "##Compact", config.compact_screenshots)
             if changed then
@@ -3334,8 +3455,7 @@ local function ShowScreenshotWindow()
                 SaveConfig()
             end
         end
-
-        
+        r.ImGui_Separator(ctx) 
         if r.ImGui_BeginChild(ctx, "ScreenshotList", 0, 0) then
             if folder_changed or new_search_performed then
                 r.ImGui_SetScrollY(ctx, 0)
@@ -3376,7 +3496,6 @@ local function ShowScreenshotWindow()
                 end    
                 if selected_folder and selected_folder ~= "Current Project FX" and selected_folder ~= "Current Track FX" then
                     local available_width = r.ImGui_GetContentRegionAvail(ctx)
-                    --local display_size
                     if config.use_global_screenshot_size then
                         display_size = config.global_screenshot_size
                     elseif config.resize_screenshots_with_window then
@@ -3487,6 +3606,46 @@ local function ShowScreenshotWindow()
                                                 r.GetSetMediaTrackInfo_String(new_track, "P_NAME", plugin_name .. " Send", true)
                                             end
                                         end
+                                        if r.ImGui_MenuItem(ctx, "Add with Multi-Output Setup") then
+                                            if TRACK and r.ValidatePtr(TRACK, "MediaTrack*") then
+                                                -- Plugin toevoegen op hoofdtrack
+                                                r.TrackFX_AddByName(TRACK, plugin_name, false, -1000)
+                                                
+                                                -- Aantal outputs bepalen
+                                                local num_outputs = tonumber(plugin_name:match("%((%d+)%s+out%)")) or 0
+                                                local num_receives = math.floor(num_outputs / 2) - 1  -- -1 omdat 1/2 op hoofdtrack blijft
+                                                
+                                                -- Hoofdtrack configureren voor juiste aantal kanalen
+                                                r.SetMediaTrackInfo_Value(TRACK, "I_NCHAN", num_outputs)
+                                                
+                                                -- Receive tracks maken
+                                                for i = 1, num_receives do
+                                                    local track_idx = r.CountTracks(0)
+                                                    r.InsertTrackAtIndex(track_idx, true)
+                                                    local new_track = r.GetTrack(0, track_idx)
+                                                    
+                                                    -- Send maken van hoofdtrack naar nieuwe track
+                                                    r.CreateTrackSend(TRACK, new_track)
+                                                    local send_idx = r.GetTrackNumSends(TRACK, 0) - 1
+                                                    
+                                                    -- Kanaal routing instellen
+                                                    r.SetTrackSendInfo_Value(TRACK, 0, send_idx, "I_SRCCHAN", i*2)  -- 2,4,6 etc
+                                                    r.SetTrackSendInfo_Value(TRACK, 0, send_idx, "I_DSTCHAN", 0)    -- Altijd naar 1/2
+                                                    r.SetTrackSendInfo_Value(TRACK, 0, send_idx, "I_SENDMODE", 3)   -- Pre-fader
+                                                    r.SetTrackSendInfo_Value(TRACK, 0, send_idx, "I_MIDIFLAGS", 0)  -- MIDI uit
+                                                    
+                                                    -- Track naam instellen met juiste output paar
+                                                    local output_num = (i * 2) + 1
+                                                    r.GetSetMediaTrackInfo_String(new_track, "P_NAME", plugin_name .. " Out " .. output_num .. "-" .. (output_num + 1), true)
+                                                end
+                                            end
+                                        end
+                                        
+                                        
+                                        
+                                        
+                                        
+                                        
                                         
                                         if config.hidden_names[plugin_name] then
                                             if r.ImGui_MenuItem(ctx, "Show Name") then
@@ -4062,9 +4221,30 @@ local function FilterBox()
         r.ImGui_SetScrollY(ctx, 0)
         show_screenshot_window = true
         show_media_browser = false
+        --show_sends_window = false
+        --show_action_browser = false
+        selected_folder = config.default_folder
+
+    -- Voeg deze logica toe voor de speciale folders
+    if config.default_folder == "Projects" then
+        show_media_browser = true
         show_sends_window = false
         show_action_browser = false
-        selected_folder = config.default_folder
+        selected_folder = nil
+    elseif config.default_folder == "Sends/Receives" then
+        show_media_browser = false
+        show_sends_window = true
+        show_action_browser = false
+        selected_folder = nil
+    elseif config.default_folder == "Actions" then
+        show_media_browser = false
+        show_sends_window = false
+        show_action_browser = true
+        selected_folder = nil
+    else
+        show_media_browser = false
+        show_sends_window = false
+        show_action_browser = false
         ClearScreenshotCache()
         if selected_folder then
             local filtered_plugins = GetPluginsForFolder(selected_folder)
@@ -4077,7 +4257,7 @@ local function FilterBox()
             end
         end
     end
-    local filtered_fx = Filter_actions(FILTER)
+end
     local filtered_fx = Filter_actions(FILTER)
     if config.sort_alphabetically then
         table.sort(filtered_fx, function(a, b) 
@@ -4679,6 +4859,7 @@ local function DrawItems(tbl, main_cat_name)
         r.ImGui_PopStyleVar(ctx)
     end
 end
+
 local function DrawFavorites()
     for i, fav in ipairs(favorite_plugins) do
         if r.ImGui_Selectable(ctx, fav .. "##favorites_" .. i) then
@@ -4785,6 +4966,7 @@ local function DrawFavorites()
     if not r.ImGui_IsWindowHovered(ctx) then
         is_screenshot_visible = false
         current_hovered_plugin = nil
+        
     end
 end
 
@@ -5363,6 +5545,9 @@ local function GetTrackType(track)
         return track_type .. "Empty"
     end
 end
+
+
+
 ----------------------------------------------------
 local function CalculateTopHeight(config)
     local height = 0
@@ -5420,6 +5605,9 @@ function Frame()
         r.ImGui_PushStyleColor(ctx, r.ImGui_Col_WindowBg(), config.background_color)
         if r.ImGui_BeginMenu(ctx, "FAVORITES") then
             DrawFavorites()
+            if not r.ImGui_IsAnyItemHovered(ctx) then
+                r.ImGui_CloseCurrentPopup(ctx)
+            end
             r.ImGui_EndMenu(ctx)
         end
         r.ImGui_PopStyleVar(ctx, 4)
@@ -5444,12 +5632,22 @@ function Frame()
             if r.ImGui_BeginMenu(ctx, CAT_TEST[i].name) then
                 if CAT_TEST[i].name == "FX CHAINS" then
                     DrawFxChains(CAT_TEST[i].list)
+                    if not r.ImGui_IsAnyItemHovered(ctx) then
+                        r.ImGui_CloseCurrentPopup(ctx)
+                        end
                 elseif CAT_TEST[i].name == "TRACK TEMPLATES" then
                     DrawTrackTemplates(CAT_TEST[i].list)
+                    if not r.ImGui_IsAnyItemHovered(ctx) then
+                        r.ImGui_CloseCurrentPopup(ctx)
+                        end
                 else
                     DrawItems(CAT_TEST[i].list, CAT_TEST[i].name)
+                    if not r.ImGui_IsAnyItemHovered(ctx) then
+                    r.ImGui_CloseCurrentPopup(ctx)
+                    end
                  end
                 r.ImGui_EndMenu(ctx)
+          
             end
             r.ImGui_PopStyleVar(ctx, 4)
             r.ImGui_PopStyleColor(ctx, 2)
@@ -5477,34 +5675,65 @@ function Frame()
         end
         if config.show_projects then
             if r.ImGui_Selectable(ctx, "PROJECTS") then
-                show_media_browser = not show_media_browser
-                if show_media_browser then
+                if not show_media_browser then
+                    UpdateLastViewedFolder(selected_folder)
+                    show_media_browser = true
+                    show_sends_window = false
+                    show_action_browser = false
+                    selected_folder = "Projects"
                     LoadProjects()
-                    ClearScreenshotCache()
+                else
+                    show_action_browser = false
+                    show_media_browser = false
+                    show_sends_window = false
+                    selected_folder = last_viewed_folder
+                    GetPluginsForFolder(last_viewed_folder)
                 end
+                ClearScreenshotCache()
             end
         end
+        
         if config.show_sends then
             if r.ImGui_Selectable(ctx, "SEND/RECEIVE") then
-                show_sends_window = not show_sends_window
-                if show_sends_window then
-                    show_screenshot_window = true
-                    selected_folder = nil
-                    ClearScreenshotCache()
+                if not show_sends_window then
+                    UpdateLastViewedFolder(selected_folder)
+                    show_sends_window = true
+                    show_media_browser = false
+                    show_action_browser = false
+                    selected_folder = "Sends/Receives"
+                else
+                    show_action_browser = false
+                    show_media_browser = false
+                    show_sends_window = false
+                    selected_folder = last_viewed_folder
+                    GetPluginsForFolder(last_viewed_folder)
                 end
+                ClearScreenshotCache()
             end
         end
         
         if config.show_actions then
             if r.ImGui_Selectable(ctx, "ACTIONS") then
-                show_action_browser = not show_action_browser
-                if show_action_browser then
-                    show_screenshot_window = true
-                    selected_folder = nil
-                    ClearScreenshotCache()
+                if not show_action_browser then
+                    UpdateLastViewedFolder(selected_folder)
+                    show_action_browser = true
+                    show_media_browser = false
+                    show_sends_window = false
+                    selected_folder = "Actions"
+                else
+                    show_action_browser = false
+                    show_media_browser = false
+                    show_sends_window = false
+                    selected_folder = last_viewed_folder
+                    GetPluginsForFolder(last_viewed_folder)
                 end
+                ClearScreenshotCache()
             end
         end
+        
+        
+        
+        
 
         if LAST_USED_FX and r.ValidatePtr(TRACK, "MediaTrack*") then
             if r.ImGui_Selectable(ctx, "RECENT: " .. LAST_USED_FX) then
