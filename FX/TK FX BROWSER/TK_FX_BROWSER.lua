@@ -1,14 +1,9 @@
 -- @description TK FX BROWSER
 -- @author TouristKiller
--- @version 2.0.4
+-- @version 2.0.5
 -- @changelog:
 --[[     
-++ Fixed bug
-            TODO (sometime in the future ;o) ):
-            - Auto tracks and send /recieve for multi output plugin
-            - Meter functionality (Pre/post Peak) -- vooralsnog niet haalbaar
-            - Expand project files
-            - Etc......
++ Added TK FX BROWSER Mini.lua
             
 ]]--        
 --------------------------------------------------------------------------
