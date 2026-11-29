@@ -821,7 +821,7 @@
 
  <category name="TK Theme Bit">
     <reapack name="TK_Theme_Bit" type="script" desc="TK Theme Bit">
-    <version name="0.5.0" author="TouristKiller" time="2026-11-27T02:05:39Z">
+    <version name="0.6.0" author="TouristKiller" time="2026-11-29T02:05:30Z">
      <source main="main" file="TK_Theme_Bit_Settings.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Settings.lua</source>
      <source main="main" file="TK_Theme_Bit_File_Menu.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_File_Menu.lua</source>
      <source main="main" file="TK_Theme_Bit_Add_Menu.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Add_Menu.lua</source>
@@ -841,17 +841,23 @@
      <source file="TK_Theme_Bit_Menu.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Menu.lua</source>
      <source file="TK_Theme_Bit_View.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_View.lua</source>
      <source file="TK_Theme_Bit_Keys.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Keys.lua</source>
+     <source file="fonts/Lato-Regular.ttf">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/fonts/Lato-Regular.ttf</source>
+     <source file="fonts/Lato-Semibold.ttf">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/fonts/Lato-Semibold.ttf</source>
+     <source file="fonts/OFL.txt">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/fonts/OFL.txt</source>
      <source type="theme" file="TK Theme Bit.ReaperThemeZip">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK%20Theme%20Bit.ReaperThemeZip</source>
      <source type="theme" file="TK Theme Bit.ReaperTheme">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK%20Theme%20Bit.ReaperTheme</source>
      <changelog><![CDATA[
-+ New: TK Bit Clip Launcher, Bitwig's clip launcher in a docked panel (the grid icon left of DEVICES): clips in slots per track, scenes, launch quantize, Bitwig's play modes, release actions and Next Actions, an ALT launch set (Alt-click), recording into a slot, automation clips in envelope rows, copy to the arrangement. Its rows line up with the arrange; its own track headers replace REAPER's track panel while it is open (optional).
-+ New: a 125% theme size for screens where 100% is too small and 150% too large. Settings > Window > Theme size: Auto / 125% / 150% / 200%.
-+ Fixed: Theme size Auto ignored the operating system's scaling: on a screen scaled to 125, 150 or 200% the theme stayed at 100%. Auto now follows it, live.
-+ New: mixer strip width (Settings > Tracks & Mixer > Mixer strips): tracks 80-140 px and the master 80-160 px at 100%.
-+ New: fixed item lanes in Bit's look: a play key per lane (orange for the lane you hear), lane up / down keys, the lane view keys, and grey / orange lane colours.
-+ New (already in 0.4.0, missing from its notes): inspector: Active for a track (takes its devices offline), a track comment (SWS track notes), and all seven fade shapes behind a third key in the fade rows.
-+ New: a Help chapter for the Clip Launcher.
-+ Fixed: Settings > Window > Window colours could not go back when reaper.ini had no dark mode colours of its own before: the key now reads "REAPER's" and removes Bit's colours.
++ New: containers in TK Bit Devices, as in Bitwig: FX Layer, Chain, Mid-Side Split, Stereo Split, Multiband FX-2 and FX-3, FX Selector, Instrument Layer and Instrument Selector. Add them with a device "+", fold them, drag devices in and out, and right-click for their menu.
++ New: FX Selector and Instrument Selector have all nine of Bitwig's modes: Manual, Round-robin, Free Robin, Free Voice, Random, Random Other, Keyswitches, CC and Program Change, each with its own icon.
++ New: an Instrument Layer has an FX key that shows its FX chain after the layers.
++ New: containers have their own modulators and remote controls, and modulators reach plug-ins inside containers.
++ New: the device panel's look follows Bitwig's colours, knobs, sizes and vertical names more closely.
++ New: the Bit scripts use Lato, Bitwig's own interface font, shipped with the theme (SIL Open Font License), so they look the same on every system. Before, they asked for Inter, which most systems don't have.
++ New: low tracks can show a compact header (Settings > Tracks & Mixer > Low tracks: Compact): the volume and pan fields move onto the rec / S / M row.
++ New: Clip Edit: drag an edge of the time selection to move it.
++ Fixed: record-armed tracks could not be made lower than 44 px.
++ Fixed: a docked Clip Edit, Inspector or Clip Launcher dragged very narrow could stop the script.
++ Fixed: Settings: buttons no longer fall half outside the window (they wrap to a new line), and the Transport and Shortcuts pages lost their empty title column.
 ]]></changelog>
     </version>
     </reapack>

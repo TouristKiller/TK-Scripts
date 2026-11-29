@@ -18,6 +18,17 @@
 -- Run the action again to close the panel.
 
 local r = reaper
+-- the interface font: Lato (Bitwig's own), shipped in fonts/ next to this script (SIL Open Font
+-- License, fonts/OFL.txt); Inter by name when the file is missing or ReaImGui is too old for it
+local function bit_font(bold)
+  local file = (debug.getinfo(1, "S").source:match("^@?(.*[\\/])") or "") .. "fonts/Lato-"
+    .. (bold and "Semibold" or "Regular") .. ".ttf"
+  if r.ImGui_CreateFontFromFile and r.file_exists(file) then
+    local ok, f = pcall(r.ImGui_CreateFontFromFile, file)
+    if ok and f then return f end
+  end
+  return r.ImGui_CreateFont("Inter", bold and r.ImGui_FontFlags_Bold and r.ImGui_FontFlags_Bold() or 0)
+end
 if not r.ImGui_CreateContext then
   r.ShowMessageBox("Clip Edit needs ReaImGui (install it through ReaPack).", "TK Theme Bit", 0)
   return
@@ -35,9 +46,19 @@ if r.set_action_options then r.set_action_options(1 | 4) end
 local _, _, section_id, cmd_id = r.get_action_context()
 
 local ctx = r.ImGui_CreateContext("TK Bit Clip Edit")
-local font = r.ImGui_CreateFont("Inter")
+-- A docked panel dragged very narrow gives zero or negative sizes, and ImGui asserts on a
+-- zero-size InvisibleButton (it stops the script). Docked windows ignore size limits, so
+-- the sizes are kept at 1 or more here, for this script only.
+do
+  local invisible, dummy = r.ImGui_InvisibleButton, r.ImGui_Dummy
+  r.ImGui_InvisibleButton = function(c, id, w, h, ...)
+    return invisible(c, id, math.max(1, w), math.max(1, h), ...)
+  end
+  r.ImGui_Dummy = function(c, w, h) return dummy(c, math.max(0, w), math.max(0, h)) end
+end
+local font = bit_font()
 r.ImGui_Attach(ctx, font)
-local font_bold = r.ImGui_CreateFont("Inter", r.ImGui_FontFlags_Bold and r.ImGui_FontFlags_Bold() or 0)
+local font_bold = bit_font(true)
 r.ImGui_Attach(ctx, font_bold)
 
 -- the Bit inspector's colours (measured from Bitwig), plus the editor's own few
@@ -1337,6 +1358,12 @@ local M = {}   -- the drag in progress: M.kind and its data
 
 -- what is under the mouse, in order: handles before lines before events
 function M.hit(mx, my, ry1, oy0)
+  -- the time selection's edges, from the ruler down to the lanes: drag to move one
+  local ta, tb = H.time_sel()
+  if ta and my <= oy0 then
+    if math.abs(mx - V.X(ta)) <= 4 then return { kind = "tsel", fixed = tb } end
+    if math.abs(mx - V.X(tb)) <= 4 then return { kind = "tsel", fixed = ta } end
+  end
   if my < ry1 then return { kind = "ruler" } end
   if my > oy0 then
     if V.over and mx > V.over.x + V.over.w then return { kind = "grid" } end
@@ -1537,6 +1564,7 @@ function M.press(h, mx, my, alt, shift, right, double)
     return
   end
   if k == "grid" then r.ImGui_OpenPopup(ctx, "##grid"); return end
+  if k == "tsel" and not right then M.kind, M.fixed = "tsel", h.fixed; return end
   if (k == "pt" or k == "line" or k == "lane") and h.L and h.L.e and h.L.e.item ~= S.item and not right then
     H.select(h.L.e.item)
   end
@@ -1628,6 +1656,10 @@ function M.drag(mx, my, shift)
   local t = V.snap(V.T(mx), shift)
   if k == "time" then
     if M.moved then r.GetSet_LoopTimeRange2(0, true, false, math.min(M.t0, t), math.max(M.t0, t), false) end
+  elseif k == "tsel" then          -- one edge follows the mouse, the other stays
+    if math.abs(t - M.fixed) > 0.0001 then
+      r.GetSet_LoopTimeRange2(0, true, false, math.min(M.fixed, t), math.max(M.fixed, t), false)
+    end
   elseif k == "scroll" then
     local o, span = V.over, S.ve - S.vs
     if not o then return end
@@ -1889,7 +1921,7 @@ end
 D.TIPS = { fin = "Fade in: drag (right-click: next shape)", fout = "Fade out: drag (right-click: next shape)",
   gain = "Event gain: drag up / down (Shift: fine, double-click: 0 dB)",
   sm = "Stretch marker: drag to stretch (Alt / right-click: delete)",
-  grid = "Click: the grid",
+  grid = "Click: the grid", tsel = "Drag: move this edge of the time selection (Shift: no snap)",
   edge_l = "Drag: trim the event's start (Shift: no snap)", edge_r = "Drag: trim the event's end (Shift: no snap)",
   onset = "Transient: drag to make it a stretch marker and stretch",
   pt = "Envelope point: drag (Alt / right-click: delete)", line = "Click to add a point (Alt+drag: bend the curve, Alt+double-click: straight)",
@@ -2095,7 +2127,7 @@ function D.canvas(w, h)
     if D.TIPS[hh.kind] and hh.kind ~= "pt" then r.ImGui_SetTooltip(ctx, D.TIPS[hh.kind]) end
     local cursor
     if hh.kind == "fin" or hh.kind == "fout" or hh.kind == "sm" or hh.kind == "onset" or hh.kind == "edge_l"
-      or hh.kind == "edge_r" then cursor = r.ImGui_MouseCursor_ResizeEW()
+      or hh.kind == "edge_r" or hh.kind == "tsel" then cursor = r.ImGui_MouseCursor_ResizeEW()
     elseif hh.kind == "gain" or hh.kind == "split" then cursor = r.ImGui_MouseCursor_ResizeNS()
     elseif (hh.kind == "line" and alt) or hh.kind == "seg" then cursor = r.ImGui_MouseCursor_ResizeNS()
     elseif hh.kind == "pt" or hh.kind == "line" then cursor = r.ImGui_MouseCursor_Hand()
@@ -2389,7 +2421,7 @@ local function frame()
   local aw, ah = r.ImGui_GetContentRegionAvail(ctx)
   r.ImGui_DrawList_AddRectFilled(dl, lx, ly - 2, lx + 2, ly + ah, C.line)
   r.ImGui_SetCursorScreenPos(ctx, lx + 6, ly)
-  if r.ImGui_BeginChild(ctx, "##edit", aw - 6 - TOOLS_W, 0, 0, nowin) then
+  if r.ImGui_BeginChild(ctx, "##edit", math.max(1, aw - 6 - TOOLS_W), 0, 0, nowin) then
     local cw, ch = r.ImGui_GetContentRegionAvail(ctx)
     D.canvas(cw, ch)
     r.ImGui_EndChild(ctx)
