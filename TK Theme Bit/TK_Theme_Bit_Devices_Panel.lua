@@ -535,11 +535,15 @@ slider4:solo=0<0,1,1{Off,On}>Solo
 slider5:gate=1<0,1,1{Off,On}>-Gate
 slider6:wgain=0<-60,24,0.1>-Wet Gain
 slider7:peak=0<0,1,0.001>-Peak
-slider8:mode=0<0,4,1{Layer,Mid,Side,Left,Right}>-Mode
+slider8:mode=0<0,5,1{Layer,Mid,Side,Left,Right,Notes}>-Mode
 slider9:sslot=0<0,65535,1>-Sel Slot
 slider10:slay=0<0,63,1>-Sel Layer
 slider11:dslot=0<0,65535,1>-Drum Slot
 slider12:dnote=0<0,127,1>-Drum Note
+slider13:xslot=0<0,2000,1>-XY Slot
+slider14:xcorner=0<0,4,1>-XY Corner
+slider15:wslot=0<0,2000,1>-WG Slot
+slider16:wlead=0<0,1,1>-WG Lead
 options:no_meter gmem=TKBitSelect
 
 @init
@@ -547,8 +551,9 @@ cl = cr = 1;
 pk = 0;
 son = 1;
 chk = 1;
+xw = 1;
 function calc() (
-  g = (mute >= 0.5 || gate < 0.5 || son < 0.5 || chk < 0.5 || vol <= -59.9 || wgain <= -59.9) ? 0 : 10 ^ ((vol + wgain) / 20);
+  g = (mute >= 0.5 || gate < 0.5 || son < 0.5 || chk < 0.5 || vol <= -59.9 || wgain <= -59.9) ? 0 : xw * 10 ^ ((vol + wgain) / 20);
   tl = g * min(1, 1 - pan);
   tr = g * min(1, 1 + pan);
 );
@@ -556,6 +561,7 @@ function calc() (
 @slider
 sslot < 0.5 ? son = 1;
 dslot < 0.5 ? chk = 1;
+xslot < 0.5 ? xw = 1;
 calc();
 
 @block
@@ -577,13 +583,33 @@ dslot >= 0.5 ? (
     chk ? ( cl = tl; cr = tr; );
   );
 );
+// Wet Gain: the first layer's mixer leads (it is the one the panel's knob, automation and
+// modulation move), the other layers' mixers follow it through gmem
+wslot >= 0.5 ? (
+  wb = 950000 + floor(wslot + 0.5);
+  wlead >= 0.5 ? ( gmem[wb] = wgain; ) : (
+    nwg = gmem[wb];
+    nwg != wgain ? ( wgain = nwg;  calc(); );
+  );
+);
+// an XY FX / XY Instrument corner (A bottom left, B bottom right, C top left, D top right): its
+// share of the X / Y position the TK Bit XY at the start of corner A writes (linear, the four add
+// up to 1, so the level stays the same anywhere in the field)
+xslot >= 0.5 && xcorner >= 0.5 ? (
+  xb = 900000 + floor(xslot + 0.5) * 2;
+  xx = min(max(gmem[xb], 0), 1);  yy = min(max(gmem[xb + 1], 0), 1);
+  xc = floor(xcorner + 0.5);
+  nw = xc == 1 ? (1 - xx) * (1 - yy) : xc == 2 ? xx * (1 - yy) : xc == 3 ? (1 - xx) * yy : xx * yy;
+  abs(nw - xw) > 0.0001 ? ( xw = nw;  calc(); );
+);
 peak = max(min(pk, 1), peak * 0.8);
 pk = 0;
 sliderchange(64);
 
 @sample
+// a Note FX layer after the first: no audio (the first one passes it once), only its notes
 // a split's layer: back from its mono part (Mid: L=R=M, Side: L=S R=-S, Left / Right: one side)
-mode >= 0.5 ? (
+mode >= 4.5 ? ( spl0 = 0;  spl1 = 0; ) : mode >= 0.5 ? (
   m = (spl0 + spl1) * 0.5;
   mode < 1.5 ? ( spl0 = m; spl1 = m; ) :
   mode < 2.5 ? ( spl0 = m; spl1 = -m; ) :
@@ -617,15 +643,18 @@ slider6:mode=0<0,8,1{Manual,Round-robin,Free-robin,Free Voice,Random,Random Othe
 slider7:last=0<0,63,1>-Last
 slider8:ksbase=24<0,127,1>Keyswitch first note
 slider9:ccnum=1<0,127,1>Switch CC
+slider10:solo=0<0,1,1{Off,On}>Solo Active Layer
 options:no_meter gmem=TKBitSelect
 
 @init
 own = 0;                          // per pitch: the layer that has it (-1 none)
 cnt = 200;                        // per layer: notes sounding
+held = 300;                       // per pitch: channel + 1 of a note this layer let through (0 none)
 // every layer starts again together: at load, at playback start, and when the mode or the
 // number of layers changes (the panel sets those on every layer in the same moment)
 function restart() (
   i = 0; loop(128, own[i] = -1; i += 1);
+  memset(held, 0, 128);
   memset(cnt, 0, 64);
   rr = -1; seed = 12345; prev = -1;
 );
@@ -676,9 +705,11 @@ while (midirecv(ofs, m1, m2, m3)) (
       own[m2] = ch;
       cnt[ch] += 1;
       role > 0.5 ? pass = ch == mylay;
+      (role > 0.5 && pass) ? (held[m2] = (m1 & 0x0F) + 1);
     );
   ) : st == 0x80 || st == 0x90 ? (
     own[m2] >= 0 ? ( cnt[own[m2]] = max(0, cnt[own[m2]] - 1); own[m2] = -1; );
+    held[m2] = 0;
   ) : st == 0xB0 && mode > 6.5 && mode < 7.5 && m2 == ccnum ? (
     sel = min(n - 1, floor(m3 / 128 * n));
   ) : st == 0xC0 && mode > 7.5 ? (
@@ -687,8 +718,104 @@ while (midirecv(ofs, m1, m2, m3)) (
   pass ? midisend(ofs, m1, m2, m3);
 );
 last = sel;
-role < 0.5 ? ( slot >= 0.5 ? gmem[slot] = sel; ) : role < 1.5 ? gmem[mb] = idx;
+role < 0.5 ? ( slot >= 0.5 ? gmem[slot] = sel; ) : role < 1.5 ? (
+  gmem[mb] = idx;
+  (solo >= 0.5 && slot >= 0.5) ? (gmem[slot] = sel);   // (an Instrument Selector's mixers gate on it)
+);
+// Solo Active Layer: a layer that is not the chosen one ends its notes at once
+role > 0.5 && solo >= 0.5 && sel != mylay ? (
+  i = 0;
+  loop(128,
+    held[i] > 0 ? ( midisend(0, 0x80 | (held[i] - 1), i, 0);  held[i] = 0; );
+    i += 1;
+  );
+);
 ]==]
+
+-- The spectrum, measured inside a JSFX (Bit EQ, Multiband FX-3's first band) and shared by the
+-- two: the JSFX needs "sslot" (a hidden Spec Slot slider) and options gmem=TKBitSpec, and sets
+-- spec_in per sample. An FFT of 2048 points, half overlapping, only while the panel shows it
+-- (the panel moves gmem[slot * 200] every frame; a second without that and it stops). Out:
+-- gmem[slot * 200 + 1] the sample rate, + 2 a counter, + 8 .. + 135: 128 bands, 20 Hz - 20 kHz
+-- (log), in dB of a full-scale sine, falling slowly.
+local SPEC = {
+  init = [[
+N = 2048;  IB = 10000;  FB = 20000;  WN = 30000;  SP = 40000;
+i = 0;
+loop(N, WN[i] = 0.5 - 0.5 * cos(2 * $pi * i / N); i += 1);
+memset(SP, -150, 128);
+pos = 0;  lastw = -1;  idle = 1000000000;
+function spectrum() local(i, j, k0, k1, k, a, m, mm, d, s, kf) (
+  i = 0;
+  loop(N, FB[2 * i] = IB[i] * WN[i];  FB[2 * i + 1] = 0;  i += 1);
+  fft(FB, N);
+  fft_permute(FB, N);
+  j = 0;
+  loop(128,
+    k0 = 20 * 1000 ^ (j / 128) * N / srate;
+    k1 = 20 * 1000 ^ ((j + 1) / 128) * N / srate;
+    k1 - k0 < 1 ? (
+      kf = (k0 + k1) * 0.5;  k = floor(kf);  a = kf - k;
+      m = (1 - a) * sqrt(sqr(FB[2 * k]) + sqr(FB[2 * k + 1])) + a * sqrt(sqr(FB[2 * k + 2]) + sqr(FB[2 * k + 3]));
+    ) : (
+      m = 0;  k = floor(k0);
+      while (k <= k1 && k < N / 2) (
+        mm = sqrt(sqr(FB[2 * k]) + sqr(FB[2 * k + 1]));
+        mm > m ? (m = mm);
+        k += 1;
+      );
+    );
+    d = 20 * log10(max(m * 4 / N, 0.0000001));
+    s = SP[j];
+    s = d > s ? d : s + (d - s) * 0.25;
+    SP[j] = s;
+    gmem[gb + 8 + j] = s;
+    j += 1;
+  );
+  gmem[gb + 1] = srate;
+  gmem[gb + 2] += 1;
+);
+]],
+  block = [[
+sslot >= 0.5 ? (
+  gb = floor(sslot + 0.5) * 200;
+  hb = gmem[gb];
+  hb != lastw ? ( lastw = hb;  idle = 0; ) : ( idle += samplesblock; );
+  watching = idle < srate;
+) : ( watching = 0; );
+]],
+  sample = [[
+watching ? (
+  IB[pos] = spec_in;
+  pos += 1;
+  pos >= N ? (
+    spectrum();
+    memcpy(IB, IB + N / 2, N / 2);
+    pos = N / 2;
+  );
+);
+]],
+}
+
+-- XY FX / XY Instrument: at the start of corner A; its X and Y are the container's knobs (mapped),
+-- written to gmem for the four corners' mixers (the audio and notes pass untouched)
+local XY_SRC = [[
+desc:TK Bit XY
+//tags: utility
+// Written by TK_Theme_Bit_Devices_Panel.lua (TK Theme Bit): the position of an XY FX / XY
+// Instrument. The mixers at the end of its four corners take their share from it.
+slider1:x=0.5<0,1,0.001>X
+slider2:y=0.5<0,1,0.001>Y
+slider3:slot=0<0,2000,1>-Slot
+options:no_meter gmem=TKBitSelect
+
+@block
+slot >= 0.5 ? (
+  b = 900000 + floor(slot + 0.5) * 2;
+  gmem[b] = x;
+  gmem[b + 1] = y;
+);
+]]
 
 -- Mid-Side / Left-Right Split: the start of each layer, its part of the signal on both channels
 -- (the layer mixer at the end puts it back: the two layers summed give the input again)
@@ -702,9 +829,13 @@ desc:TK Bit Split
 slider1:mode=1<1,9,1{Mid,Side,Left,Right,Low of 2,High of 2,Low of 3,Mid of 3,High of 3}>Part
 slider2:f1=1000<20,20000,1>Freq 1
 slider3:f2=5000<20,20000,1>Freq 2
-options:no_meter
+slider4:sslot=0<0,2000,1>-Spec Slot
+slider5:lslot=0<0,2000,1>-Link Slot
+slider6:lead=0<0,1,1>-Lead
+options:no_meter gmem=TKBitSpec
 
 @init
+]] .. SPEC.init .. [[
 function bq_set(hp, f) instance(b0, b1, b2, a1, a2) local(w, cw, al, a0) (
   w = 2 * $pi * min(max(f, 10), srate * 0.45) / srate;
   cw = cos(w);
@@ -722,14 +853,32 @@ function bq(x) instance(b0, b1, b2, a1, a2, z1, z2) local(y) (
   y;
 );
 
-@slider
-l1aL.bq_set(0, f1); l1bL.bq_set(0, f1); l1aR.bq_set(0, f1); l1bR.bq_set(0, f1);
-h1aL.bq_set(1, f1); h1bL.bq_set(1, f1); h1aR.bq_set(1, f1); h1bR.bq_set(1, f1);
-l2aL.bq_set(0, f2); l2bL.bq_set(0, f2); l2aR.bq_set(0, f2); l2bR.bq_set(0, f2);
-h2aL.bq_set(1, f2); h2bL.bq_set(1, f2); h2aR.bq_set(1, f2); h2bR.bq_set(1, f2);
 
+function upd() (
+  l1aL.bq_set(0, f1); l1bL.bq_set(0, f1); l1aR.bq_set(0, f1); l1bR.bq_set(0, f1);
+  h1aL.bq_set(1, f1); h1bL.bq_set(1, f1); h1aR.bq_set(1, f1); h1bR.bq_set(1, f1);
+  l2aL.bq_set(0, f2); l2bL.bq_set(0, f2); l2aR.bq_set(0, f2); l2bR.bq_set(0, f2);
+  h2aL.bq_set(1, f2); h2bL.bq_set(1, f2); h2aR.bq_set(1, f2); h2bR.bq_set(1, f2);
+);
+
+@slider
+upd();
+
+@block
+// a multiband's crossovers: the first band's split leads (its are the ones modulated and
+// automated), the other bands follow it through gmem
+lslot >= 0.5 ? (
+  lb = 960000 + floor(lslot + 0.5) * 2;
+  lead >= 0.5 ? ( gmem[lb] = f1;  gmem[lb + 1] = f2; ) : (
+    n1 = gmem[lb];  n2 = gmem[lb + 1];
+    n1 >= 20 && (n1 != f1 || n2 != f2) ? ( f1 = n1;  f2 = n2;  upd(); );
+  );
+);
+]] .. SPEC.block .. [[
 @sample
 l = spl0; r = spl1;
+spec_in = (l + r) * 0.5;
+]] .. SPEC.sample .. [[
 mode < 1.5 ? ( spl0 = spl1 = (l + r) * 0.5; ) :
 mode < 2.5 ? ( spl0 = spl1 = (l - r) * 0.5; ) :
 mode < 3.5 ? ( spl0 = spl1 = l; ) :
@@ -815,6 +964,163 @@ spl0 = 0;
 spl1 = 0;
 ]]
 
+-- Bit EQ (Bitwig's EQ+): an 8-band EQ with its own spectrum. The JSFX text is built here (the
+-- bands' sliders in a loop). Sliders: 1 Gain, 2 Shift, 3 Range, 4 Spec Slot, then per band b
+-- (1..8) six: On, Type, Freq, Gain, Q, Slope (parameter 4 + (b - 1) * 6 + k).
+local EQ_SRC
+do
+  local t = { [[
+desc:TK Bit EQ
+//tags: equalizer
+// Written by TK_Theme_Bit_Devices_Panel.lua (TK Theme Bit): an 8-band EQ in the style of Bitwig's
+// EQ+, drawn by TK Bit Devices. RBJ biquads; cuts steeper than 12 dB/oct are Butterworth cascades
+// (the band's Q on the last stage). Frequency, gain and Q glide and a band fades in and out, so
+// nothing clicks while you drag. The spectrum (an FFT of 2048 points, half overlapping) is only
+// measured while the panel shows it: the panel moves gmem[slot * 200] every frame.
+slider1:ogain=0<-24,24,0.1>Gain (dB)
+slider2:shift=0<-24,24,0.01>Shift (st)
+slider3:range=0<0,2,1{+-10 dB,+-20 dB,+-30 dB}>Range
+slider4:sslot=0<0,2000,1>-Spec Slot
+]] }
+  local TY = { 3, 1, 0, 0, 0, 0, 2, 4 }
+  local FR = { 30, 100, 300, 1000, 3000, 6000, 10000, 18000 }
+  for b = 1, 8 do
+    local n = 4 + (b - 1) * 6
+    t[#t + 1] = ("slider%d:on%d=0<0,1,1{Off,On}>B%d On\n"):format(n + 1, b, b)
+    t[#t + 1] = ("slider%d:ty%d=%d<0,6,1{Bell,Low shelf,High shelf,Low cut,High cut,Notch,Band pass}>B%d Type\n")
+      :format(n + 2, b, TY[b], b)
+    t[#t + 1] = ("slider%d:fr%d=%d<20,20000,1:log=632.456>B%d Freq\n"):format(n + 3, b, FR[b], b)
+    t[#t + 1] = ("slider%d:ga%d=0<-30,30,0.1>B%d Gain\n"):format(n + 4, b, b)
+    t[#t + 1] = ("slider%d:q%d=0.71<0.1,18,0.01:log=1.3416>B%d Q\n"):format(n + 5, b, b)
+    t[#t + 1] = ("slider%d:sl%d=1<0,3,1{12 dB/oct,24 dB/oct,36 dB/oct,48 dB/oct}>B%d Slope\n"):format(n + 6, b, b)
+  end
+  t[#t + 1] = [[
+options:no_meter gmem=TKBitSpec
+
+@init
+CO = 1000;  // per stage (band * 4 + k): b0 b1 b2 a1 a2
+ZL = 2000;  ZR = 2200;  // per stage: two states per channel
+SM = 2400;  // per band: smoothed log frequency, gain, log Q
+NS = 2500;  PT = 2520;  PL = 2540;  MX = 2560;
+]] .. SPEC.init .. [[
+memset(ZL, 0, 64);  memset(ZR, 0, 64);  memset(MX, 0, 8);  memset(PT, -1, 8);
+cnt = 0;  first = 1;
+og = 10 ^ (ogain / 20);  ogt = og;
+
+function coef(s, t, f, g, q) local(w, cw, sw, al, A, sa, b0, b1, b2, a0, a1, a2, c) (
+  w = 2 * $pi * f / srate;  cw = cos(w);  sw = sin(w);  al = sw / (2 * q);  A = 10 ^ (g / 40);
+  t == 0 ? (
+    b0 = 1 + al * A;  b1 = -2 * cw;  b2 = 1 - al * A;  a0 = 1 + al / A;  a1 = -2 * cw;  a2 = 1 - al / A;
+  ) : t == 1 ? (
+    sa = 2 * sqrt(A) * al;
+    b0 = A * ((A + 1) - (A - 1) * cw + sa);  b1 = 2 * A * ((A - 1) - (A + 1) * cw);  b2 = A * ((A + 1) - (A - 1) * cw - sa);
+    a0 = (A + 1) + (A - 1) * cw + sa;  a1 = -2 * ((A - 1) + (A + 1) * cw);  a2 = (A + 1) + (A - 1) * cw - sa;
+  ) : t == 2 ? (
+    sa = 2 * sqrt(A) * al;
+    b0 = A * ((A + 1) + (A - 1) * cw + sa);  b1 = -2 * A * ((A - 1) + (A + 1) * cw);  b2 = A * ((A + 1) + (A - 1) * cw - sa);
+    a0 = (A + 1) - (A - 1) * cw + sa;  a1 = 2 * ((A - 1) - (A + 1) * cw);  a2 = (A + 1) - (A - 1) * cw - sa;
+  ) : t == 3 ? (
+    b0 = (1 + cw) / 2;  b1 = -(1 + cw);  b2 = b0;  a0 = 1 + al;  a1 = -2 * cw;  a2 = 1 - al;
+  ) : t == 4 ? (
+    b0 = (1 - cw) / 2;  b1 = 1 - cw;  b2 = b0;  a0 = 1 + al;  a1 = -2 * cw;  a2 = 1 - al;
+  ) : t == 5 ? (
+    b0 = 1;  b1 = -2 * cw;  b2 = 1;  a0 = 1 + al;  a1 = -2 * cw;  a2 = 1 - al;
+  ) : (
+    b0 = al;  b1 = 0;  b2 = -al;  a0 = 1 + al;  a1 = -2 * cw;  a2 = 1 - al;
+  );
+  c = CO + s * 5;
+  c[0] = b0 / a0;  c[1] = b1 / a0;  c[2] = b2 / a0;  c[3] = a1 / a0;  c[4] = a2 / a0;
+);
+
+// band b's stages from its smoothed values
+function bandcoef(b) local(t, n, k, qq, f, g, q) (
+  t = floor(slider(6 + b * 6) + 0.5);
+  f = exp(SM[b * 3]);  g = SM[b * 3 + 1];  q = exp(SM[b * 3 + 2]);
+  t == 3 || t == 4 ? (
+    n = floor(slider(10 + b * 6) + 0.5) + 1;
+    k = 1;
+    loop(n,
+      qq = n == 1 ? q : 1 / (2 * cos((2 * k - 1) * $pi / (4 * n)));
+      (n > 1 && k == n) ? (qq *= q / 0.7071);
+      coef(b * 4 + k - 1, t, f, 0, qq);
+      k += 1;
+    );
+  ) : (
+    n = 1;
+    coef(b * 4, t, f, g, q);
+  );
+  NS[b] = n;
+);
+
+// every 16 samples: each band's values glide to their sliders; new coefficients when they moved
+function smooth(b, init) local(f, tf, tg, tq, ch, t, sl) (
+  f = slider(7 + b * 6) * 2 ^ (shift / 12);
+  f = min(max(f, 10), srate * 0.49);
+  tf = log(f);  tg = slider(8 + b * 6);  tq = log(max(0.1, slider(9 + b * 6)));
+  init ? (
+    SM[b * 3] = tf;  SM[b * 3 + 1] = tg;  SM[b * 3 + 2] = tq;  ch = 1;
+  ) : (
+    ch = abs(tf - SM[b * 3]) > 0.0002 || abs(tg - SM[b * 3 + 1]) > 0.001 || abs(tq - SM[b * 3 + 2]) > 0.0002;
+    SM[b * 3] += (tf - SM[b * 3]) * 0.15;
+    SM[b * 3 + 1] += (tg - SM[b * 3 + 1]) * 0.15;
+    SM[b * 3 + 2] += (tq - SM[b * 3 + 2]) * 0.15;
+  );
+  t = floor(slider(6 + b * 6) + 0.5);
+  sl = floor(slider(10 + b * 6) + 0.5);
+  (t != PT[b] || sl != PL[b]) ? (
+    PT[b] = t;  PL[b] = sl;
+    memset(ZL + b * 8, 0, 8);  memset(ZR + b * 8, 0, 8);
+    ch = 1;
+  );
+  ch ? bandcoef(b);
+  MX[b] += ((slider(5 + b * 6) >= 0.5) - MX[b]) * 0.15;
+  MX[b] < 0.0005 && slider(5 + b * 6) < 0.5 ? (
+    MX[b] = 0;
+    memset(ZL + b * 8, 0, 8);  memset(ZR + b * 8, 0, 8);
+  );
+);
+
+function biq(s, x, z) local(c, y) (
+  c = CO + s * 5;
+  y = c[0] * x + z[s * 2];
+  z[s * 2] = c[1] * x - c[3] * y + z[s * 2 + 1];
+  z[s * 2 + 1] = c[2] * x - c[4] * y;
+  y;
+);
+
+@slider
+ogt = 10 ^ (ogain / 20);
+
+@block
+]] .. SPEC.block .. [[
+
+@sample
+cnt <= 0 ? (
+  cnt = 16;
+  b = 0;
+  loop(8, smooth(b, first);  b += 1);
+  first = 0;
+);
+cnt -= 1;
+xl = spl0;  xr = spl1;
+b = 0;
+loop(8,
+  MX[b] > 0 ? (
+    yl = xl;  yr = xr;  k = 0;
+    loop(NS[b], yl = biq(b * 4 + k, yl, ZL);  yr = biq(b * 4 + k, yr, ZR);  k += 1);
+    xl += (yl - xl) * MX[b];
+    xr += (yr - xr) * MX[b];
+  );
+  b += 1;
+);
+og += (ogt - og) * 0.002;
+spl0 = xl * og;
+spl1 = xr * og;
+spec_in = (spl0 + spl1) * 0.5;
+]] .. SPEC.sample
+  EQ_SRC = table.concat(t)
+end
+
 -- the modulators: what the "+" offers, how they are found back in the chain (desc)
 local MODS = {
   order = { "lfo", "steps", "random", "follower", "adsr", "midi", "keytrack", "macro", "macro4", "button", "buttons" },
@@ -828,6 +1134,8 @@ local MODS = {
   selector = { label = "Selector", menu = "Selector", desc = "TK Bit Selector", file = "TK Bit Selector.jsfx",
     src = SELECT_SRC },
   padin = { label = "Pad", menu = "Pad", desc = "TK Bit Pad", file = "TK Bit Pad.jsfx", src = PAD_SRC },
+  xyin = { label = "XY", menu = "XY", desc = "TK Bit XY", file = "TK Bit XY.jsfx", src = XY_SRC },
+  eq = { label = "Bit EQ", menu = "Bit EQ", desc = "TK Bit EQ", file = "TK Bit EQ.jsfx", src = EQ_SRC },   -- (a device, not in MODS.all)
   adsr = { label = "ADSR", menu = "ADSR", desc = "TK Bit ADSR", file = "TK Bit ADSR.jsfx", src = ADSR_SRC, first = true },
   midi = { label = "MIDI", menu = "MIDI", desc = "TK Bit MIDI", file = "TK Bit MIDI.jsfx", src = MIDI_SRC, first = true },
   keytrack = { label = "Keytrack+", menu = "Keytrack+", desc = "TK Bit Keytrack", file = "TK Bit Keytrack.jsfx",
@@ -2419,7 +2727,7 @@ end
 -- a modulator page, in Bitwig's order: Rate, Mode, Timebase, Phase / Waveform, Bipolar, Curve, Amount
 local TBASE = { "4/1", "2/1", "1/1", "1/2", "1/4", "1/8", "1/16", "1/32" }
 local CHANS = { "Omni", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16" }
-MODS.all = { "gsend", "grecv", "layermix", "splitin", "selector", "padin" }
+MODS.all = { "gsend", "grecv", "layermix", "splitin", "selector", "padin", "xyin" }
 for _, k in ipairs(MODS.order) do MODS.all[#MODS.all + 1] = k end
 -- each modulator's page: { kind of control, the JSFX parameter's name, the label, (choices) }
 local PAGES = {
@@ -3980,6 +4288,505 @@ function D.modpanes(tr, owner, bx, y, h, dl)
   return w
 end
 
+---------------------------------------------------------------- Bit EQ (Bitwig's EQ+)
+-- The device body of a TK Bit EQ instead of the parameter list: Shift, Gain and Range on top,
+-- the graph (the grey spectrum, the curve, a numbered node per band), the selected band below.
+-- The curve is computed with the JSFX's own formulas from the parameters as they play, so the
+-- drawing is the sound. The curve is white where it is flat; where it bends it takes the colour
+-- of where it is, red low to light blue high (as in Bitwig's EQ+).
+local EQW = 330
+local EQ_NAMES = { [0] = "Bell", "Low-shelf", "High-shelf", "Low cut", "High cut", "Notch", "Band-pass" }
+local EQ_GAINED = { [0] = true, [1] = true, [2] = true }
+S.eqc, S.eqsel, S.eqcurve, S.eqslots, S.eqspec = {}, {}, {}, {}, {}
+
+-- is FX i a Bit EQ (by its original name or its file; cached per GUID)
+function F.is_eq(tr, i)
+  local g = r.TrackFX_GetFXGUID(tr, i)
+  if not g then return false end
+  local c = S.eqc[g]
+  if c == nil then
+    local ok, on = r.TrackFX_GetNamedConfigParm(tr, i, "original_name")
+    local ok2, id = r.TrackFX_GetNamedConfigParm(tr, i, "fx_ident")
+    c = (ok and on:sub(-9) == "TK Bit EQ") or (ok2 and id:find("TK Bit EQ.jsfx", 1, true) ~= nil) or false
+    S.eqc[g] = c
+  end
+  return c
+end
+function M.eq_p(b, k) return 4 + (b - 1) * 6 + k end   -- k: 0 on, 1 type, 2 freq, 3 gain, 4 Q, 5 slope
+
+function M.add_eq(tr, pos)
+  if not M.install("eq") then H.say("could not write TK Bit EQ.jsfx"); return end
+  local snap = M.links_snap(tr)
+  r.Undo_BeginBlock2(0)
+  local fi = r.TrackFX_AddByName(tr, "JS:TK Theme Bit/TK Bit EQ.jsfx", false, -1000 - pos)
+  if fi < 0 then fi = r.TrackFX_AddByName(tr, "JS:TK Bit EQ", false, -1000 - pos) end
+  if fi >= 0 then
+    M.links_fix(tr, snap)
+    r.TrackFX_SetNamedConfigParm(tr, fi, "renamed_name", "Bit EQ")
+    r.TrackFX_SetParam(tr, fi, 3, math.random(1, 2000))
+    r.TrackFX_Show(tr, fi, 2)
+    S.guid = r.TrackFX_GetFXGUID(tr, fi)
+  else
+    H.say("could not add Bit EQ")
+  end
+  r.Undo_EndBlock2(0, "Devices: add Bit EQ", -1)
+  F.scan(tr, true)
+end
+
+-- the JSFX's biquad (RBJ), normalized: b0, b1, b2, a1, a2
+function M.eq_coef(t, f, g, q, sr)
+  local w = 2 * math.pi * f / sr
+  local cw, sw = math.cos(w), math.sin(w)
+  local al, A = sw / (2 * q), 10 ^ (g / 40)
+  local b0, b1, b2, a0, a1, a2
+  if t == 0 then
+    b0, b1, b2, a0, a1, a2 = 1 + al * A, -2 * cw, 1 - al * A, 1 + al / A, -2 * cw, 1 - al / A
+  elseif t == 1 then
+    local sa = 2 * math.sqrt(A) * al
+    b0, b1, b2 = A * ((A + 1) - (A - 1) * cw + sa), 2 * A * ((A - 1) - (A + 1) * cw), A * ((A + 1) - (A - 1) * cw - sa)
+    a0, a1, a2 = (A + 1) + (A - 1) * cw + sa, -2 * ((A - 1) + (A + 1) * cw), (A + 1) + (A - 1) * cw - sa
+  elseif t == 2 then
+    local sa = 2 * math.sqrt(A) * al
+    b0, b1, b2 = A * ((A + 1) + (A - 1) * cw + sa), -2 * A * ((A - 1) + (A + 1) * cw), A * ((A + 1) + (A - 1) * cw - sa)
+    a0, a1, a2 = (A + 1) - (A - 1) * cw + sa, 2 * ((A - 1) - (A + 1) * cw), (A + 1) - (A - 1) * cw - sa
+  elseif t == 3 then
+    b0, b1, b2, a0, a1, a2 = (1 + cw) / 2, -(1 + cw), (1 + cw) / 2, 1 + al, -2 * cw, 1 - al
+  elseif t == 4 then
+    b0, b1, b2, a0, a1, a2 = (1 - cw) / 2, 1 - cw, (1 - cw) / 2, 1 + al, -2 * cw, 1 - al
+  elseif t == 5 then
+    b0, b1, b2, a0, a1, a2 = 1, -2 * cw, 1, 1 + al, -2 * cw, 1 - al
+  else
+    b0, b1, b2, a0, a1, a2 = al, 0, -al, 1 + al, -2 * cw, 1 - al
+  end
+  return { b0 / a0, b1 / a0, b2 / a0, a1 / a0, a2 / a0 }
+end
+-- a band's stages, as the JSFX builds them (cuts: Butterworth, the band's Q on the last stage)
+function M.eq_stages(t, f, g, q, slope, sr)
+  if t == 3 or t == 4 then
+    local n, out = slope + 1, {}
+    for k = 1, n do
+      local qq = n == 1 and q or 1 / (2 * math.cos((2 * k - 1) * math.pi / (4 * n)))
+      if n > 1 and k == n then qq = qq * q / 0.7071 end
+      out[k] = M.eq_coef(t, f, 0, qq, sr)
+    end
+    return out
+  end
+  return { M.eq_coef(t, f, g, q, sr) }
+end
+-- |H| of a stage in dB at e^jw, given cos/sin of w and 2w
+local function biq_db(c, c1, s1, c2, s2)
+  local nr, ni = c[1] + c[2] * c1 + c[3] * c2, -(c[2] * s1 + c[3] * s2)
+  local dr, di = 1 + c[4] * c1 + c[5] * c2, -(c[4] * s1 + c[5] * s2)
+  local num, den = nr * nr + ni * ni, dr * dr + di * di
+  return 10 * math.log(math.max(num, 1e-30) / math.max(den, 1e-30), 10)
+end
+
+-- the log sliders: position 0..1 <-> Hz (20 Hz - 20 kHz) and Q (0.1 - 18)
+function M.eq_hz(n) return 20 * 1000 ^ H.clamp(n, 0, 1) end
+function M.eq_hzn(hz) return math.log(H.clamp(hz, 20, 20000) / 20) / math.log(1000) end
+function M.eq_qv(n) return 0.1 * 180 ^ H.clamp(n, 0, 1) end
+function M.eq_qn(q) return math.log(H.clamp(q, 0.1, 18) / 0.1) / math.log(180) end
+-- the bands as they play: { on, t, f (base), fe (shifted), g, q, sl }
+function M.eq_bands(tr, i, sr)
+  local sh = r.TrackFX_GetParam(tr, i, 1)
+  local mul = 2 ^ (sh / 12)
+  local out = {}
+  for b = 1, 8 do
+    local function P(k) return r.TrackFX_GetParam(tr, i, M.eq_p(b, k)) end
+    -- (REAPER reports a ":log" JSFX slider as its position 0..1, not its value: frequency and Q
+    -- come from that position, with the sliders' own log scale)
+    local f = M.eq_hz(r.TrackFX_GetParamNormalized(tr, i, M.eq_p(b, 2)))
+    out[b] = { on = P(0) >= 0.5, t = math.floor(P(1) + 0.5), f = f, fe = H.clamp(f * mul, 10, sr * 0.49),
+      g = P(3), q = M.eq_qv(r.TrackFX_GetParamNormalized(tr, i, M.eq_p(b, 4))), sl = math.floor(P(5) + 0.5) }
+  end
+  return out, sh
+end
+
+-- a colour from hue / saturation / value (0..1), as 0xRRGGBBFF
+function U.hsv(h, s, v)
+  local i = math.floor(h * 6)
+  local f = h * 6 - i
+  local p, q, t = v * (1 - s), v * (1 - f * s), v * (1 - (1 - f) * s)
+  local rr, gg, bb
+  i = i % 6
+  if i == 0 then rr, gg, bb = v, t, p elseif i == 1 then rr, gg, bb = q, v, p elseif i == 2 then rr, gg, bb = p, v, t
+  elseif i == 3 then rr, gg, bb = p, q, v elseif i == 4 then rr, gg, bb = t, p, v else rr, gg, bb = v, p, q end
+  return (math.floor(rr * 255) << 24) | (math.floor(gg * 255) << 16) | (math.floor(bb * 255) << 8) | 0xFF
+end
+local function mix_col(a, b, t)
+  local function ch(c, s) return (c >> s) & 0xFF end
+  local function m(s) return math.floor(ch(a, s) + (ch(b, s) - ch(a, s)) * t + 0.5) end
+  return (m(24) << 24) | (m(16) << 16) | (m(8) << 8) | 0xFF
+end
+-- the band types' little pictures (Bitwig draws one before the name)
+local EQ_ICON = {
+  [0] = { -6, 3, -3, 3, -1, -3, 1, -3, 3, 3, 6, 3 },
+  [1] = { -6, -3, -2, -3, 2, 3, 6, 3 },
+  [2] = { -6, 3, -2, 3, 2, -3, 6, -3 },
+  [3] = { -6, 4, -3, -2, -1, -3, 6, -3 },
+  [4] = { -6, -3, 1, -3, 3, -2, 6, 4 },
+  [5] = { -6, -3, -1, -3, 0, 4, 1, -3, 6, -3 },
+  [6] = { -6, 4, -2, -2, 0, -3, 2, -2, 6, 4 },
+}
+function U.eq_icon(dl, t, cx, cy, col)
+  local p = EQ_ICON[t] or EQ_ICON[0]
+  for k = 1, #p, 2 do r.ImGui_DrawList_PathLineTo(dl, cx + p[k], cy + p[k + 1]) end
+  r.ImGui_DrawList_PathStroke(dl, col, 0, 1.4)
+end
+function U.fmt_hz(f)
+  if f >= 1000 then return (f >= 10000 and "%.1f kHz" or "%.2f kHz"):format(f / 1000) end
+  return ("%d Hz"):format(math.floor(f + 0.5))
+end
+
+-- a value field (Shift, Gain, the band's frequency, gain, Q): drag up / down (Shift: fine),
+-- double-click: reset; with a routing button on it is modulated, while a remote slot learns
+-- it is learnt
+function D.eqval(tr, i, guid, p, id, x, y, w, text, col, reset)
+  local dl = r.ImGui_GetWindowDrawList(ctx)
+  r.ImGui_SetCursorScreenPos(ctx, x, y)
+  r.ImGui_InvisibleButton(ctx, id, w, 16)
+  local hov, act = r.ImGui_IsItemHovered(ctx), r.ImGui_IsItemActive(ctx)
+  local modded = (S.mods[guid] or {})[p]
+  if r.ImGui_IsItemActivated(ctx) then
+    if S.learn and S.learn.guid == guid then D.learn_hit(tr, i, p) else D.route_hit(tr, i, p) end
+  end
+  if act and not (S.learn and S.learn.guid == guid) then
+    local cur = r.TrackFX_GetParamNormalized(tr, i, p)
+    D.drag(tr, i, p, modded and (F.base_get(tr, i, p) or cur) or cur, cur, modded, "EQ")
+  end
+  if r.ImGui_IsItemDeactivated(ctx) and S.drag then
+    r.Undo_OnStateChangeEx2(0, "Devices: " .. S.drag, 2, -1)
+    S.drag = nil
+  end
+  if hov and reset and r.ImGui_IsMouseDoubleClicked(ctx, 0) then
+    if modded then F.base_set(tr, i, p, reset) else r.TrackFX_SetParamNormalized(tr, i, p, reset) end
+  end
+  if hov then r.ImGui_DrawList_AddRectFilled(dl, x, y, x + w, y + 16, 0x2A2A2AFF, 2) end
+  local tw = r.ImGui_CalcTextSize(ctx, text)
+  r.ImGui_DrawList_AddTextEx(dl, font, 11, x + w - tw - 2, y + 2, modded and C.mod or (col or C.value), text)
+  return hov
+end
+
+-- the spectrum's slot (parameter p, "Spec Slot"): its own per JSFX (a copied one gets a new one)
+function M.eq_slot(tr, i, g, p)
+  p = p or 3
+  local v = math.floor(r.TrackFX_GetParam(tr, i, p) + 0.5)
+  if v < 1 or (S.eqslots[v] and S.eqslots[v] ~= g) then
+    v = math.random(1, 2000)
+    r.TrackFX_SetParam(tr, i, p, v)
+  end
+  S.eqslots[v] = g
+  return v
+end
+-- the spectrum of slot (key: whose it is) in the box x0..x1, y0..y1: asks for it (the heartbeat)
+-- and draws it while its counter moves; returns the sample rate it was measured at (or nil)
+function D.spectrum(dl, key, slot, x0, x1, y0, y1)
+  if not r.gmem_read then return nil end
+  if not S.gmem then r.gmem_attach("TKBitSpec"); S.gmem = true end
+  local gb = slot * 200
+  S.eqhb = (S.eqhb or 0) + 1
+  r.gmem_write(gb, S.eqhb)
+  local sp = S.eqspec[key] or { n = -1, t = 0 }
+  S.eqspec[key] = sp
+  local n = r.gmem_read(gb + 2) or 0
+  local now = r.time_precise()
+  if n ~= sp.n then sp.n, sp.t = n, now end
+  if now - sp.t < 0.5 then
+    local px, py
+    local w, h = x1 - x0, y1 - y0
+    for j = 0, 127 do
+      local d = r.gmem_read(gb + 8 + j) or -150
+      local sx = x0 + w * (j + 0.5) / 128
+      local sy = y1 - H.clamp((d + 90) / 96, 0, 1) * h
+      if px then
+        r.ImGui_DrawList_AddQuadFilled(dl, px, py, sx, sy, sx, y1, px, y1, 0x1C1C1CFF)
+        r.ImGui_DrawList_AddLine(dl, px, py, sx, sy, 0x6A6A6AFF, 1)
+      end
+      px, py = sx, sy
+    end
+  end
+  local sr = r.gmem_read(gb + 1)
+  return (sr and sr >= 8000) and sr or nil
+end
+
+function D.eq_body(tr, i, guid, x, y, w, h, dl)
+  local slot = M.eq_slot(tr, i, guid)
+  if not S.gmem and r.gmem_attach then r.gmem_attach("TKBitSpec"); S.gmem = true end
+  local sr = r.gmem_read and r.gmem_read(slot * 200 + 1) or 0
+  if not sr or sr < 8000 then sr = 48000 end
+  local bands, shift = M.eq_bands(tr, i, sr)
+  local range = ({ 10, 20, 30 })[math.floor(r.TrackFX_GetParam(tr, i, 2) + 0.5) + 1] or 10
+  local sel = S.eqsel[guid]
+  if not sel or not bands[sel] then
+    sel = 1
+    for b = 1, 8 do if bands[b].on then sel = b break end end
+    S.eqsel[guid] = sel
+  end
+  D.pane(dl, x + 1, y + 3, x + w - 1, y + h - 3)
+  local shf, ctrl, alt = H.mods()
+  -- the top row: Shift, Gain, Range
+  local ty = y + 6
+  r.ImGui_DrawList_AddTextEx(dl, font, 11, x + 8, ty + 2, C.dim, "Shift")
+  D.eqval(tr, i, guid, 1, "##eqshift", x + 34, ty, 54, ("%.2f st"):format(shift), C.value, 0.5)
+  r.ImGui_DrawList_AddTextEx(dl, font, 11, x + 104, ty + 2, C.dim, "Gain")
+  D.eqval(tr, i, guid, 0, "##eqgain", x + 128, ty, 54, ("%.1f dB"):format(r.TrackFX_GetParam(tr, i, 0)), C.value, 0.5)
+  r.ImGui_DrawList_AddTextEx(dl, font, 11, x + 196, ty + 2, C.dim, "Range")
+  for k, v in ipairs({ 10, 20, 30 }) do
+    local rx = x + 228 + (k - 1) * 32
+    r.ImGui_SetCursorScreenPos(ctx, rx, ty)
+    if r.ImGui_InvisibleButton(ctx, "##eqr" .. k, 30, 16) then
+      r.TrackFX_SetParam(tr, i, 2, k - 1)
+      r.Undo_OnStateChangeEx2(0, "Devices: EQ range", 2, -1)
+    end
+    local on = v == range
+    local t = (on and "\u{B1}" or "\u{B1}") .. v
+    if on then r.ImGui_DrawList_AddLine(dl, rx + 2, ty + 15, rx + 26, ty + 15, C.accent, 1) end
+    r.ImGui_DrawList_AddTextEx(dl, font, 11, rx + 3, ty + 2, on and C.accent or C.dim, t)
+  end
+  -- the graph
+  local gx0, gx1, gy0, gy1 = x + 6, x + w - 6, y + 26, y + h - 28
+  local gw, gh = gx1 - gx0, math.max(20, gy1 - gy0)
+  gy1 = gy0 + gh
+  local gmid = gy0 + gh / 2
+  local L1000 = math.log(1000)
+  local function fx(f) return gx0 + gw * math.log(math.max(f, 20) / 20) / L1000 end
+  local function dy(db) return gmid - db / range * (gh / 2) end
+  r.ImGui_DrawList_AddRectFilled(dl, gx0, gy0, gx1, gy1, 0x0B0B0BFF, 2)
+  r.ImGui_DrawList_PushClipRect(dl, gx0, gy0, gx1, gy1, true)
+  for _, f in ipairs({ 50, 100, 200, 500, 1000, 2000, 5000, 10000 }) do
+    local lx = fx(f)
+    r.ImGui_DrawList_AddLine(dl, lx, gy0, lx, gy1, 0x1A1A1AFF, 1)
+  end
+  for _, d in ipairs({ -range, -range / 2, range / 2, range }) do
+    r.ImGui_DrawList_AddLine(dl, gx0, dy(d), gx1, dy(d), 0x1A1A1AFF, 1)
+  end
+  for f, t in pairs({ [20] = "20", [100] = "100", [1000] = "1k", [10000] = "10k" }) do
+    r.ImGui_DrawList_AddTextEx(dl, font, 10, fx(f) + 2, gy0 + 1, 0x5A5A5AFF, t)
+  end
+  -- the spectrum (only while the EQ measures)
+  D.spectrum(dl, guid, slot, gx0, gx1, gy0, gy1)
+  -- the curve (computed again only when a value or the size changed)
+  local sig = { gw, gh, range, sr }
+  for b = 1, 8 do
+    local e = bands[b]
+    sig[#sig + 1] = e.on and ("%d:%d:%.2f:%.2f:%.3f:%d"):format(b, e.t, e.fe, e.g, e.q, e.sl) or "-"
+  end
+  sig = table.concat(sig, "|")
+  local cv = S.eqcurve[guid]
+  if not cv or cv.sig ~= sig then
+    cv = { sig = sig, x = {}, db = {}, dev = {} }
+    local stages = {}
+    for b = 1, 8 do
+      local e = bands[b]
+      if e.on then stages[b] = M.eq_stages(e.t, e.fe, e.g, e.q, e.sl, sr) end
+    end
+    local np = math.floor(gw / 2) + 1
+    for k = 0, np - 1 do
+      local t = k / (np - 1)
+      local f = 20 * 1000 ^ t
+      local wv = 2 * math.pi * math.min(f, sr * 0.499) / sr
+      local c1, s1, c2, s2 = math.cos(wv), math.sin(wv), math.cos(2 * wv), math.sin(2 * wv)
+      local tot, dev = 0, 0
+      for b = 1, 8 do
+        local st = stages[b]
+        if st then
+          local bd = 0
+          for _, c in ipairs(st) do bd = bd + biq_db(c, c1, s1, c2, s2) end
+          tot = tot + bd
+          if math.abs(bd) > dev then dev = math.abs(bd) end
+        end
+      end
+      cv.x[k + 1], cv.db[k + 1], cv.dev[k + 1] = gx0 + gw * t, tot, dev
+    end
+    S.eqcurve[guid] = cv
+  end
+  local ylo, yhi = gy0 - 40, gy1 + 40
+  for k = 2, #cv.x do
+    local y1 = H.clamp(dy(cv.db[k - 1]), ylo, yhi)
+    local y2 = H.clamp(dy(cv.db[k]), ylo, yhi)
+    local t = (k - 1) / #cv.x
+    local amt = H.clamp(cv.dev[k] / 1.5, 0, 1)
+    local col = amt > 0.02 and mix_col(0xE6E6E6FF, U.hsv(0.62 * t, 0.85 - 0.45 * math.max(0, t - 0.75) / 0.25, 0.97), amt) or 0xE6E6E6FF
+    r.ImGui_DrawList_AddLine(dl, cv.x[k - 1], y1, cv.x[k], y2, col, 2)
+  end
+  -- the nodes: on the gain for bell and shelves, on the curve for the others
+  local function curve_at(px)
+    local k = math.floor((px - gx0) / gw * (#cv.x - 1) + 0.5) + 1
+    return cv.db[H.clamp(k, 1, #cv.db)] or 0
+  end
+  local nodes = {}
+  for b = 1, 8 do
+    local e = bands[b]
+    if e.on then
+      local nx = fx(e.fe)
+      local ny = H.clamp(dy(EQ_GAINED[e.t] and e.g or curve_at(nx)), gy0 + 7, gy1 - 7)
+      nodes[#nodes + 1] = { b = b, x = nx, y = ny }
+    end
+  end
+  local se = bands[sel]
+  if se.on then
+    local sx = fx(se.fe)
+    r.ImGui_DrawList_AddLine(dl, sx, gy0 + 14, sx, gy1, 0xFFFFFF70, 1)
+    U.eq_icon(dl, se.t, sx, gy0 + 8, 0xFFFFFFFF)
+  end
+  for _, nd in ipairs(nodes) do
+    r.ImGui_DrawList_AddCircleFilled(dl, nd.x, nd.y, 6, nd.b == sel and 0xFFFFFFFF or 0xD8D8D8FF, 16)
+    local tw = r.ImGui_CalcTextSize(ctx, tostring(nd.b)) * 10 / 11
+    r.ImGui_DrawList_AddTextEx(dl, font_bold, 10, nd.x - tw / 2, nd.y - 6, 0x141414FF, tostring(nd.b))
+  end
+  r.ImGui_DrawList_PopClipRect(dl)
+  -- the mouse in the graph: drag a node (frequency and gain), Alt+drag or wheel (Q), double-click
+  -- an empty spot (a new band), right-click a node (its menu)
+  r.ImGui_SetCursorScreenPos(ctx, gx0, gy0)
+  r.ImGui_InvisibleButton(ctx, "##eqgraph", gw, gh)
+  local ghov = r.ImGui_IsItemHovered(ctx)
+  local mx, my = r.ImGui_GetMousePos(ctx)
+  local near
+  for _, nd in ipairs(nodes) do
+    local d = (nd.x - mx) ^ 2 + (nd.y - my) ^ 2
+    if d < 100 and (not near or d < near.d) then near = { b = nd.b, d = d } end
+  end
+  local function norm(b, k) return F.get_norm(tr, i, M.eq_p(b, k)) end
+  local function setn(b, k, v) F.set_norm(tr, i, M.eq_p(b, k), H.clamp(v, 0, 1)) end
+  -- frequency and Q are written as slider positions (their log scale, M.eq_hzn / M.eq_qn)
+  local function setf(b, hz) setn(b, 2, M.eq_hzn(hz)) end
+  local function setq(b, q) setn(b, 4, M.eq_qn(q)) end
+  if r.ImGui_IsItemActivated(ctx) and near then
+    S.eqsel[guid], sel = near.b, near.b
+    S.eqdrag = { g = guid, b = near.b, mx = mx, my = my, f = bands[near.b].f, gn = norm(near.b, 3), q = bands[near.b].q }
+  end
+  local d = S.eqdrag
+  if d and d.g == guid then
+    if r.ImGui_IsItemActive(ctx) then
+      local fine = shf and 0.1 or 1
+      if alt then
+        setq(d.b, d.q * 180 ^ (-(my - d.my) / 200 * fine))
+      else
+        setf(d.b, d.f * 1000 ^ ((mx - d.mx) / gw * fine))
+        if EQ_GAINED[bands[d.b].t] then setn(d.b, 3, d.gn - (my - d.my) / (gh / 2) * range / 60 * fine) end
+      end
+      S.drag = "EQ band"
+      local eb = bands[d.b]
+      r.ImGui_SetTooltip(ctx, ("%d  %s%s  Q %.2f"):format(d.b, U.fmt_hz(eb.fe),
+        EQ_GAINED[eb.t] and ("  %+.1f dB"):format(eb.g) or "", eb.q))
+    end
+    if r.ImGui_IsItemDeactivated(ctx) then
+      r.Undo_OnStateChangeEx2(0, "Devices: EQ band", 2, -1)
+      S.eqdrag, S.drag = nil, nil
+    end
+  end
+  if ghov then
+    local wh = r.ImGui_GetMouseWheel(ctx)
+    if near and wh and wh ~= 0 then
+      setq(near.b, bands[near.b].q * 180 ^ (wh * (shf and 0.005 or 0.03)))
+      if r.ImGui_SetItemKeyOwner and r.ImGui_Key_MouseWheelY then r.ImGui_SetItemKeyOwner(ctx, r.ImGui_Key_MouseWheelY()) end
+    end
+    if not near and r.ImGui_IsMouseDoubleClicked(ctx, 0) then   -- a new band here (the first one free)
+      local free
+      for b = 1, 8 do if not bands[b].on then free = b break end end
+      if not free then H.say("all 8 bands are in use")
+      else
+        local hz = 20 * 1000 ^ ((mx - gx0) / gw) / 2 ^ (shift / 12)
+        local gdb = H.clamp((gmid - my) / (gh / 2) * range, -30, 30)
+        r.TrackFX_SetParam(tr, i, M.eq_p(free, 1), 0)
+        setf(free, hz)
+        setn(free, 3, (gdb + 30) / 60)
+        r.TrackFX_SetParam(tr, i, M.eq_p(free, 0), 1)
+        S.eqsel[guid], sel = free, free
+        r.Undo_OnStateChangeEx2(0, "Devices: EQ add band", 2, -1)
+      end
+    end
+    if near and r.ImGui_IsMouseClicked(ctx, 1) then
+      S.eqsel[guid], sel = near.b, near.b
+      S.eqmenu = near.b
+      r.ImGui_OpenPopup(ctx, "##eqtype")
+    end
+    if near and not S.eqdrag then
+      local e = bands[near.b]
+      r.ImGui_SetTooltip(ctx, ("%d  %s  %s%s  Q %.2f"):format(near.b, EQ_NAMES[e.t], U.fmt_hz(e.fe),
+        EQ_GAINED[e.t] and ("  %+.1f dB"):format(e.g) or "", e.q)
+        .. "\nDrag: frequency" .. (EQ_GAINED[e.t] and " and gain" or "") .. ", Alt+drag or wheel: Q (Shift: fine)"
+        .. "\nRight-click: type, slope, remove")
+    end
+  end
+  -- the bottom bar: the selected band
+  local by = gy1 + 4
+  local e = bands[sel]
+  local function P(k) return M.eq_p(sel, k) end
+  r.ImGui_SetCursorScreenPos(ctx, x + 6, by)
+  if r.ImGui_InvisibleButton(ctx, "##eqbandsel", 26, 16) then r.ImGui_OpenPopup(ctx, "##eqbands") end
+  local bh = r.ImGui_IsItemHovered(ctx)
+  if bh then r.ImGui_SetTooltip(ctx, "Choose a band") end
+  r.ImGui_DrawList_AddTextEx(dl, font_bold, 11, x + 8, by + 2, bh and C.text or C.value, tostring(sel))
+  r.ImGui_DrawList_AddTriangleFilled(dl, x + 20, by + 6, x + 27, by + 6, x + 23.5, by + 10, C.dim)
+  r.ImGui_SetCursorScreenPos(ctx, x + 34, by)
+  if r.ImGui_InvisibleButton(ctx, "##eqon", 16, 16) then
+    r.TrackFX_SetParam(tr, i, P(0), e.on and 0 or 1)
+    r.Undo_OnStateChangeEx2(0, "Devices: EQ band on / off", 2, -1)
+  end
+  if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, e.on and "Switch this band off" or "Switch this band on") end
+  U.power(dl, x + 42, by + 8, e.on and C.accent or C.dim)
+  r.ImGui_SetCursorScreenPos(ctx, x + 56, by)
+  if r.ImGui_InvisibleButton(ctx, "##eqtypebtn", 92, 16) then S.eqmenu = sel; r.ImGui_OpenPopup(ctx, "##eqtype") end
+  local th = r.ImGui_IsItemHovered(ctx)
+  if th then r.ImGui_SetTooltip(ctx, "The band's type") end
+  U.eq_icon(dl, e.t, x + 64, by + 8, th and C.text or 0xC8C8C8FF)
+  r.ImGui_DrawList_AddTextEx(dl, font, 11, x + 74, by + 2, th and C.text or 0xC8C8C8FF, EQ_NAMES[e.t])
+  D.eqval(tr, i, guid, P(2), "##eqf", x + 150, by, 62, U.fmt_hz(e.fe), C.value, nil)
+  if EQ_GAINED[e.t] then
+    D.eqval(tr, i, guid, P(3), "##eqg", x + 214, by, 54, ("%+.1f dB"):format(e.g), C.text, 0.5)
+  elseif e.t == 3 or e.t == 4 then
+    D.eqval(tr, i, guid, P(5), "##eqs", x + 214, by, 54, (e.sl + 1) * 12 .. " dB", C.text, nil)
+  end
+  D.eqval(tr, i, guid, P(4), "##eqq", x + 270, by, 52, ("%.2f"):format(e.q), C.text, nil)
+  -- the menus: choose a band; a band's type, slope, on, remove
+  if r.ImGui_BeginPopup(ctx, "##eqbands") then
+    for b = 1, 8 do
+      local eb = bands[b]
+      if r.ImGui_MenuItem(ctx, ("%d  %s  %s"):format(b, eb.on and EQ_NAMES[eb.t] or "(off)", eb.on and U.fmt_hz(eb.fe) or ""),
+        nil, b == sel) then S.eqsel[guid] = b end
+    end
+    r.ImGui_EndPopup(ctx)
+  end
+  if r.ImGui_BeginPopup(ctx, "##eqtype") then
+    local b = S.eqmenu or sel
+    local eb = bands[b]
+    U.text_col(C.dim, "Band " .. b)
+    r.ImGui_Separator(ctx)
+    for t = 0, 6 do
+      if r.ImGui_MenuItem(ctx, EQ_NAMES[t], nil, eb.t == t) then
+        r.TrackFX_SetParam(tr, i, M.eq_p(b, 1), t)
+        if not eb.on then r.TrackFX_SetParam(tr, i, M.eq_p(b, 0), 1) end
+        r.Undo_OnStateChangeEx2(0, "Devices: EQ band type", 2, -1)
+      end
+    end
+    if eb.t == 3 or eb.t == 4 then
+      r.ImGui_Separator(ctx)
+      for s = 0, 3 do
+        if r.ImGui_MenuItem(ctx, (s + 1) * 12 .. " dB/oct", nil, eb.sl == s) then
+          r.TrackFX_SetParam(tr, i, M.eq_p(b, 5), s)
+          r.Undo_OnStateChangeEx2(0, "Devices: EQ slope", 2, -1)
+        end
+      end
+    end
+    r.ImGui_Separator(ctx)
+    if r.ImGui_MenuItem(ctx, "Band on", nil, eb.on) then
+      r.TrackFX_SetParam(tr, i, M.eq_p(b, 0), eb.on and 0 or 1)
+      r.Undo_OnStateChangeEx2(0, "Devices: EQ band on / off", 2, -1)
+    end
+    if r.ImGui_MenuItem(ctx, "Reset gain and Q") then
+      F.set_norm(tr, i, M.eq_p(b, 3), 0.5)
+      F.set_norm(tr, i, M.eq_p(b, 4), M.eq_qn(0.71))
+      r.Undo_OnStateChangeEx2(0, "Devices: EQ reset band", 2, -1)
+    end
+    if eb.on and r.ImGui_MenuItem(ctx, "Remove band") then
+      r.TrackFX_SetParam(tr, i, M.eq_p(b, 0), 0)
+      r.Undo_OnStateChangeEx2(0, "Devices: EQ remove band", 2, -1)
+    end
+    r.ImGui_EndPopup(ctx)
+  end
+end
+
 -- one plug-in device; returns its width (it grows with the panes that are open)
 -- Bitwig: one click on the name selects the device (its strip lights up grey, the edge stays),
 -- a double-click folds it to the strip / unfolds it
@@ -4014,6 +4821,7 @@ function D.device(tr, i, x, y, h, nested)
   local on = r.TrackFX_GetEnabled(tr, i)
   local sel = guid == S.guid
   local lfo = F.is_lfo(tr, i)
+  local eq = F.is_eq(tr, i)
   local name = F.name(tr, i)
   local pl0 = RC.plugin(tr, i)
   if S.vr[guid] == nil then S.vr[guid] = false end
@@ -4021,7 +4829,7 @@ function D.device(tr, i, x, y, h, nested)
   local showr, showm = S.vr[guid], S.vm[guid]
   local nmods = #(S.owned[guid] or {})
   local folded = D.folded(tr, guid)
-  local w = folded and (STRIP + 1) or (STRIP + D.modpanes_w(tr, guid) + (showr and RPW or 0) + LW + 2)
+  local w = folded and (STRIP + 1) or (STRIP + D.modpanes_w(tr, guid) + (showr and RPW or 0) + (eq and EQW or LW) + 2)
   r.ImGui_PushID(ctx, guid)
   r.ImGui_DrawList_AddRectFilled(dl, x, y, x + w, y + h, C.dev, 6)
   D.strip_bg(dl, x, y, h, sel)
@@ -4070,12 +4878,16 @@ function D.device(tr, i, x, y, h, nested)
     bx = bx + RPW
   end
   bx = bx + D.modpanes(tr, guid, bx, y, h, dl)
-  local jy, ly = y + 27, y + 27 + ROW + 5
-  D.search(guid, bx + 2, y + 4, LW - 4, dl)
-  D.pane(dl, bx + 1, jy, bx + LW - 1, jy + ROW + 2)
-  D.joker(tr, i, guid, bx + 2, jy + 1, LW - 4, dl)
-  D.pane(dl, bx + 1, ly, bx + LW - 1, y + h - 3)
-  D.list(tr, i, guid, bx + 2, ly + 1, LW - 4, y + h - 4 - (ly + 1))
+  if eq then
+    D.eq_body(tr, i, guid, bx, y, EQW, h, dl)
+  else
+    local jy, ly = y + 27, y + 27 + ROW + 5
+    D.search(guid, bx + 2, y + 4, LW - 4, dl)
+    D.pane(dl, bx + 1, jy, bx + LW - 1, jy + ROW + 2)
+    D.joker(tr, i, guid, bx + 2, jy + 1, LW - 4, dl)
+    D.pane(dl, bx + 1, ly, bx + LW - 1, y + h - 3)
+    D.list(tr, i, guid, bx + 2, ly + 1, LW - 4, y + h - 4 - (ly + 1))
+  end
   D.param_menu(tr, i, guid)
   D.card_menus(tr, i, guid, pl, page)
   r.ImGui_DrawList_AddRect(dl, x, y, x + w, y + h, C.dev_edge, 6, 0, 1.5)
@@ -4126,7 +4938,8 @@ function M.ct_kind(tr, guid)
   if c == nil then
     local _, v = r.GetSetMediaTrackInfo_String(tr, M.ct_key(guid), "", false)
     c = (v == "fxlayer" or v == "chain" or v == "selector" or v == "instlayer" or v == "instselector" or v == "ilfx"
-      or v == "drum" or SPLITS[v])
+      or v == "notelayer" or v == "noteselector"
+      or v == "drum" or v == "xyfx" or v == "xyinst" or SPLITS[v])
       and v or false
     if not c and v == "" then
       -- no mark (a loaded kit, a Drum Machine pasted from another track): its chains tell
@@ -4231,13 +5044,18 @@ end
 -- every layer mixer knows the slot and its own number; the selector knows how many layers
 function M.sel_sync(tr, c, cg, ls)
   local slot = M.sel_slot(tr, cg)
-  local inst = M.ct_kind(tr, cg) == "instselector"
+  local inst = M.ct_kind(tr, cg) == "instselector" or M.ct_kind(tr, cg) == "noteselector"   -- (each layer decides)
   local function set(a, p, v) if r.TrackFX_GetParam(tr, a, p) ~= v then r.TrackFX_SetParam(tr, a, p, v) end end
   local missing
   for k, l in ipairs(ls) do
     if l.mix then                                -- FX: the mixers gate; Instrument: the notes do
       local ps, pl = F.param_index_c(tr, l.mix, "Sel Slot"), F.param_index_c(tr, l.mix, "Sel Layer")
-      if ps then set(l.mix, ps, inst and 0 or slot) end
+      -- (an Instrument Selector's mixers gate only with Solo Active Layer on; a Note FX Selector's
+      -- never: its first layer carries the audio)
+      local s1f = ls[1] and ls[1].sin
+      local solo = s1f and r.TrackFX_GetNumParams(tr, s1f) > 12 and r.TrackFX_GetParam(tr, s1f, 9) >= 0.5
+      local gate = not inst or (solo and M.ct_kind(tr, cg) == "instselector")
+      if ps then set(l.mix, ps, gate and slot or 0) end
       if pl then set(l.mix, pl, k - 1) end
     end
     local f = l.sin and F.mod_kind(tr, l.sin) == "selector" and l.sin
@@ -4257,6 +5075,7 @@ function M.sel_sync(tr, c, cg, ls)
         set(f, 5, r.TrackFX_GetParam(tr, m0, 5))
         set(f, 7, r.TrackFX_GetParam(tr, m0, 7))
         set(f, 8, r.TrackFX_GetParam(tr, m0, 8))
+        if r.TrackFX_GetNumParams(tr, f) > 12 then set(f, 9, r.TrackFX_GetParam(tr, m0, 9)) end
       end
     elseif k == 1 or inst then
       missing = missing or k
@@ -4315,7 +5134,8 @@ function M.sel_choose(tr, c, sf, k)
 end
 function M.add_selector(tr, pos, kind)
   kind = kind or "selector"
-  local title = kind == "instselector" and "Instrument Selector" or "FX Selector"
+  local title = (kind == "instselector" and "Instrument Selector") or (kind == "noteselector" and "Note FX Selector")
+    or "FX Selector"
   local snap = M.links_snap(tr)
   r.Undo_BeginBlock2(0)
   r.PreventUIRefresh(1)
@@ -4344,7 +5164,7 @@ end
 -- a new FX Layer at top-level position pos (before the FX there), with two layers
 function M.add_fxlayer(tr, pos, kind)
   kind = kind or "fxlayer"
-  local title = kind == "instlayer" and "Instrument Layer" or "FX Layer"
+  local title = (kind == "instlayer" and "Instrument Layer") or (kind == "notelayer" and "Note FX Layer") or "FX Layer"
   local snap = M.links_snap(tr)
   r.Undo_BeginBlock2(0)
   r.PreventUIRefresh(1)
@@ -4380,7 +5200,7 @@ function M.layers(tr, c)
       local mix = last and F.mod_kind(tr, last) == "layermix" and last or nil
       local first = n > 0 and F.citem(tr, la, 0) or nil
       local fk = first and F.mod_kind(tr, first)
-      local sin = (fk == "splitin" or fk == "selector" or fk == "padin") and first or nil
+      local sin = (fk == "splitin" or fk == "selector" or fk == "padin" or fk == "xyin") and first or nil
       local ok, nm = r.TrackFX_GetNamedConfigParm(tr, la, "renamed_name")
       if not ok or nm == "" or nm:match("^Layer %d+$") then
         local f1 = sin and (n > 1 and F.citem(tr, la, 1) or nil) or first
@@ -4458,7 +5278,7 @@ end
 function M.layer_off(tr, la)
   local f = la and (F.ccount(tr, la) or 0) > 0 and F.citem(tr, la, 0)
   local fk = f and F.mod_kind(tr, f)
-  return (fk == "splitin" or fk == "selector" or fk == "padin") and 1 or 0
+  return (fk == "splitin" or fk == "selector" or fk == "padin" or fk == "xyin") and 1 or 0
 end
 
 -- a Mid-Side ("midside") or Left-Right ("leftright") Split at top-level position pos: an FX
@@ -4954,6 +5774,139 @@ function D.tk_drag(tr)
   end
 end
 
+-- XY FX / XY Instrument: four fixed layers A B C D (corners: A bottom left, B bottom right, C top
+-- left, D top right), TK Bit XY at the start of A with X and Y mapped to the container, a Post FX
+-- chain (the "ilfx" container, as an Instrument Layer's FX) after them. Its gmem slot (1..2000) is
+-- kept in the track (P_EXT TKBIT_XY_<guid>).
+local XY_COL = { 0xE5452FFF, 0x3A8EE6FF, 0xF2A92CFF, 0x9B59D6FF }
+local XY_NAMES = { "A", "B", "C", "D" }
+S.xyslot = {}
+function M.xy_slot(tr, g)
+  local v = S.xyslot[g]
+  if not v then
+    local key = "P_EXT:TKBIT_XY_" .. (g:gsub("[{}]", ""))
+    local _, sv = r.GetSetMediaTrackInfo_String(tr, key, "", false)
+    v = tonumber(sv)
+    if not v then
+      v = math.random(1, 2000)
+      r.GetSetMediaTrackInfo_String(tr, key, tostring(v), true)
+    end
+    S.xyslot[g] = v
+  end
+  return v
+end
+function M.add_xy(tr, pos, kind)
+  local title = kind == "xyinst" and "XY Instrument" or "XY FX"
+  if not (M.install("xyin") and M.install("layermix")) then return end
+  local snap = M.links_snap(tr)
+  r.Undo_BeginBlock2(0)
+  r.PreventUIRefresh(1)
+  local c = r.TrackFX_AddByName(tr, "Container", false, -1000 - pos)
+  if c >= 0 then
+    M.links_fix(tr, snap)
+    local g = r.TrackFX_GetFXGUID(tr, c)
+    r.TrackFX_SetNamedConfigParm(tr, c, "renamed_name", title)
+    r.GetSetMediaTrackInfo_String(tr, M.ct_key(g), kind, true)
+    S.ctc[g] = kind
+    for k = 1, 4 do
+      M.add_layer(tr, F.index(tr, g))
+      local ci = F.index(tr, g)
+      local la = ci and F.citem(tr, ci, k - 1)
+      if la then r.TrackFX_SetNamedConfigParm(tr, la, "renamed_name", XY_NAMES[k]) end
+    end
+    local j = M.add_fx(tr, "xyin")
+    c = F.index(tr, g)
+    if j and c then r.TrackFX_CopyToTrack(tr, j, tr, F.cpath(tr, c + 1, 1, 1), true) end
+    c = F.index(tr, g)
+    local la = c and F.citem(tr, c, 0)
+    local xf = la and F.citem(tr, la, 0)
+    if xf and F.mod_kind(tr, xf) == "xyin" then
+      r.TrackFX_SetParam(tr, xf, 2, M.xy_slot(tr, g))
+      M.map_param(tr, xf, 0)                      -- X and Y: knobs of the container (modulation,
+      c = F.index(tr, g)                          -- automation, remote controls)
+      la = c and F.citem(tr, c, 0)
+      xf = la and F.citem(tr, la, 0)
+      if xf then M.map_param(tr, xf, 1) end
+    end
+    c = F.index(tr, g)
+    if c then M.xy_sync(tr, c, g, M.layers(tr, c)) end
+    S.lsel[g], S.lopen[g] = 0, 0
+    S.guid = g
+  else
+    H.say("REAPER could not add a container (REAPER 7 needed)")
+  end
+  r.PreventUIRefresh(-1)
+  r.Undo_EndBlock2(0, "Devices: add " .. title, -1)
+  F.scan(tr, true)
+end
+-- every corner's mixer knows the slot and its corner, the XY knows the slot; the XY's address
+-- (or nil) and whether a mixer is still the one from before the XY sliders
+function M.xy_sync(tr, c, cg, ls)
+  local slot = M.xy_slot(tr, cg)
+  local function set(a, p, v) if p and r.TrackFX_GetParam(tr, a, p) ~= v then r.TrackFX_SetParam(tr, a, p, v) end end
+  local old = false
+  for k, l in ipairs(ls) do
+    if l.mix and k <= 4 then
+      local ps = F.param_index_c(tr, l.mix, "XY Slot")
+      if ps then set(l.mix, ps, slot); set(l.mix, F.param_index_c(tr, l.mix, "XY Corner"), k)
+      else old = true end
+    end
+  end
+  local xf = ls[1] and ls[1].sin
+  if xf and F.mod_kind(tr, xf) == "xyin" then set(xf, 2, slot) else xf = nil end
+  return xf, old
+end
+
+-- Note FX Layer / Note FX Selector: notes in, notes out. Every layer hears the notes; the audio
+-- passes once, through the first layer (the others' mixers on Notes: silent audio). Returns true
+-- when a mixer is still the one from before the Notes mode.
+function M.note_sync(tr, ls)
+  local old = false
+  for k, l in ipairs(ls) do
+    if l.mix then
+      local _, _, mx = r.TrackFX_GetParam(tr, l.mix, 7)
+      if mx and mx >= 5 then
+        local want = k == 1 and 0 or 5
+        if math.floor(r.TrackFX_GetParam(tr, l.mix, 7) + 0.5) ~= want then r.TrackFX_SetParam(tr, l.mix, 7, want) end
+      else
+        old = true
+      end
+    end
+  end
+  return old
+end
+
+-- the link slot of a container (Wet Gain, crossovers), 1..2000, kept in the track
+S.linkslot = {}
+function M.link_slot(tr, g)
+  local v = S.linkslot[g]
+  if not v then
+    local key = "P_EXT:TKBIT_LINK_" .. (g:gsub("[{}]", ""))
+    local _, sv = r.GetSetMediaTrackInfo_String(tr, key, "", false)
+    v = tonumber(sv)
+    if not v then
+      v = math.random(1, 2000)
+      r.GetSetMediaTrackInfo_String(tr, key, tostring(v), true)
+    end
+    S.linkslot[g] = v
+  end
+  return v
+end
+-- every layer's mixer (Wet Gain) and split (crossovers) knows the slot and whether it leads
+function M.link_sync(tr, cg, ls)
+  local slot = M.link_slot(tr, cg)
+  local function set(a, p, v) if p and r.TrackFX_GetParam(tr, a, p) ~= v then r.TrackFX_SetParam(tr, a, p, v) end end
+  for k, l in ipairs(ls) do
+    if l.mix then
+      set(l.mix, F.param_index_c(tr, l.mix, "WG Slot"), slot)
+      set(l.mix, F.param_index_c(tr, l.mix, "WG Lead"), k == 1 and 1 or 0)
+    end
+    if l.sin and F.mod_kind(tr, l.sin) == "splitin" then
+      set(l.sin, F.param_index_c(tr, l.sin, "Link Slot"), slot)
+      set(l.sin, F.param_index_c(tr, l.sin, "Lead"), k == 1 and 1 or 0)
+    end
+  end
+end
 -- a plug-in into layer k of FX Layer c, at position pos (0-based; before the layer's mixer)
 function M.add_into_layer(tr, cg, k, pos, fxname)
   local c = F.index(tr, cg)
@@ -5055,7 +6008,7 @@ function D.layer_row(tr, c, cg, k, l, x, y, dl)
   local h = LROW - 4
   -- the colour bar and the name box (click: select and show; double-click: rename)
   r.ImGui_DrawList_AddRectFilled(dl, x, y, x + 6, y + h, col, 1)
-  local nx1 = l.isel and (x + w - 17) or (x + w - 57)
+  local nx1 = l.note and (x + w - 2) or l.isel and (x + w - 17) or (x + w - 57)
   r.ImGui_SetCursorScreenPos(ctx, x, y)
   if r.ImGui_InvisibleButton(ctx, "##lchain" .. k, math.max(1, nx1 - x), h) then
     S.lsel[cg], S.lopen[cg] = k, k
@@ -5123,17 +6076,17 @@ function D.layer_row(tr, c, cg, k, l, x, y, dl)
     if hov then r.ImGui_SetTooltip(ctx, tip) end
     return hit
   end
-  if ps and not l.isel and key("##ls" .. k, "S", solo, nx1 + 3, 0xE8CF3AFF, "Solo this layer") then
+  if ps and not l.isel and not l.note and key("##ls" .. k, "S", solo, nx1 + 3, 0xE8CF3AFF, "Solo this layer") then
     r.TrackFX_SetParam(tr, m, ps, solo and 0 or 1)
     M.layer_gates(tr, c)
     r.Undo_OnStateChangeEx2(0, "Devices: layer solo", 2, -1)
   end
-  if pm and not l.isel and key("##lm" .. k, "M", muted, nx1 + 23, C.accent, "Mute this layer") then
+  if pm and not l.isel and not l.note and key("##lm" .. k, "M", muted, nx1 + 23, C.accent, "Mute this layer") then
     r.TrackFX_SetParam(tr, m, pm, muted and 0 or 1)
     r.Undo_OnStateChangeEx2(0, "Devices: layer mute", 2, -1)
   end
   -- the volume: a small vertical fader in orange (Bitwig's), the level meter a thin strip beside it
-  if pv then
+  if pv and not l.note then
     local fx0 = x + w - 13
     local cur = r.TrackFX_GetParamNormalized(tr, m, pv)
     local mi, mp = F.mt(tr, m, pv)
@@ -5165,12 +6118,14 @@ function D.layer_row(tr, c, cg, k, l, x, y, dl)
     r.ImGui_DrawList_AddRectFilled(dl, fx0 + 1, fy, fx0 + 8, y + h - 1, muted and 0x3A2414FF or (vmod and C.mod or 0x562202FF), 1)
     r.ImGui_DrawList_AddLine(dl, fx0 + 1, fy, fx0 + 8, fy, muted and 0x5A3A24FF or 0x9A4410FF, 1)
   end
-  local mx = x + w - 3
-  r.ImGui_DrawList_AddRectFilled(dl, mx, y, mx + 3, y + h, 0x0A0A0AFF)
-  if pk then
-    local p = r.TrackFX_GetParam(tr, m, pk)
-    local t = p > 0.00001 and H.clamp((20 * math.log(p, 10) + 60) / 66, 0, 1) or 0
-    if t > 0 then r.ImGui_DrawList_AddRectFilled(dl, mx + 0.5, y + h - h * t, mx + 2.5, y + h, 0xC8C8C8FF) end
+  if not l.note then
+    local mx = x + w - 3
+    r.ImGui_DrawList_AddRectFilled(dl, mx, y, mx + 3, y + h, 0x0A0A0AFF)
+    if pk then
+      local p = r.TrackFX_GetParam(tr, m, pk)
+      local t = p > 0.00001 and H.clamp((20 * math.log(p, 10) + 60) / 66, 0, 1) or 0
+      if t > 0 then r.ImGui_DrawList_AddRectFilled(dl, mx + 0.5, y + h - h * t, mx + 2.5, y + h, 0xC8C8C8FF) end
+    end
   end
   -- its menu: volume, pan, rename, delete
   if r.ImGui_BeginPopup(ctx, "##lmenu" .. k) then
@@ -5332,7 +6287,7 @@ function U.mode_icon(dl, mo, cx, cy, col, bg)
     r.ImGui_DrawList_AddTextEx(dl, font_bold, 8, cx - 5, cy + 1.5, col, mo == 7 and "CC" or "PC")
   end
 end
-function D.sel_mode(tr, sf, cx, top, dl)
+function D.sel_mode(tr, sf, cx, top, dl, solo_ok)
   local mo = math.floor(r.TrackFX_GetParam(tr, sf, 5) + 0.5)
   r.ImGui_PushFont(ctx, font, 10)
   local lw = r.ImGui_CalcTextSize(ctx, "Mode")
@@ -5360,6 +6315,20 @@ function D.sel_mode(tr, sf, cx, top, dl)
       r.ImGui_DrawList_AddTextEx(pdl, font_bold, 13, x0 + 4, y0 + 2, C.text, m[1])
       local nw = r.ImGui_CalcTextSize(ctx, m[1])
       r.ImGui_DrawList_AddText(pdl, x0 + 12 + nw, y0 + 2, C.dim, m[2])
+    end
+    if solo_ok and r.TrackFX_GetNumParams(tr, sf) > 12 then
+      r.ImGui_Separator(ctx)
+      local on = r.TrackFX_GetParam(tr, sf, 9) >= 0.5
+      if r.ImGui_Checkbox(ctx, "Solo Active Layer##solo", on) then
+        r.TrackFX_SetParam(tr, sf, 9, on and 0 or 1)
+        r.Undo_OnStateChangeEx2(0, "Devices: solo active layer", 2, -1)
+      end
+      if r.ImGui_IsItemHovered(ctx) then
+        r.ImGui_SetTooltip(ctx, "Layers that are not the chosen one go silent and end their notes at once")
+      end
+    elseif solo_ok then
+      r.ImGui_Separator(ctx)
+      U.text_col(C.dim, "Solo Active Layer: save and reopen the project")
     end
     if mo == 6 or mo == 7 then
       r.ImGui_Separator(ctx)
@@ -5632,6 +6601,27 @@ function D.mb_body(tr, c, cg, ck, ls, bx, y, h, dl)
     end
   end
   local function fmt(f) return f >= 1000 and ("%.2f kHz"):format(f / 1000) or ("%d Hz"):format(math.floor(f + 0.5)) end
+  -- routing on: a click on a crossover modulates it (the first band's, which the others follow),
+  -- the drag after it sets the amount; true while that goes on
+  local function xroute(id, q)
+    local p = pidx(q)
+    if not p or not s1 or not F.param_index_c(tr, s1, "Link Slot") then return false end
+    if r.ImGui_IsItemActivated(ctx) and (S.route or S.route_src) then
+      if S.learn then D.learn_hit(tr, s1, p) elseif D.route_hit(tr, s1, p) then S.mbroute = id end
+    end
+    if S.mbroute ~= id then return false end
+    if r.ImGui_IsItemActive(ctx) then
+      local oi, op = F.owner(tr, s1, p)
+      local _, ddy = r.ImGui_GetMouseDelta(ctx)
+      if ddy and ddy ~= 0 and (F.cfg(tr, oi, op, "plink.active") or 0) ~= 0 then
+        F.set(tr, oi, op, "plink.scale", H.clamp((F.cfg(tr, oi, op, "plink.scale") or 0) - 2 * ddy / 160, -2, 2))
+        S.drag = "crossover modulation amount"
+      end
+    else
+      S.mbroute = nil
+    end
+    return true
+  end
   local function lg(f) return math.log(math.max(20, f) / 20) / math.log(1000) end
   -- the band keys
   local n = three and 3 or 2
@@ -5702,6 +6692,7 @@ function D.mb_body(tr, c, cg, ck, ls, bx, y, h, dl)
     r.ImGui_SetCursorScreenPos(ctx, fx0, fy)
     r.ImGui_InvisibleButton(ctx, "##mbx1", fx1 - fx0, 20)
     local fh, fa = r.ImGui_IsItemHovered(ctx), r.ImGui_IsItemActive(ctx)
+    if xroute("##mbx1", 1) then fa = false end
     if fa then
       local dx, dy = r.ImGui_GetMouseDelta(ctx)
       local d = (dx - dy) / 300 * (H.mods() and 0.1 or 1)
@@ -5744,6 +6735,19 @@ function D.mb_body(tr, c, cg, ck, ls, bx, y, h, dl)
     for k = 1, 3 do
       local gy = vy0 + (vy1 - vy0) * k / 4
       r.ImGui_DrawList_AddLine(dl, vx0, gy, vx1, gy, 0x242424FF, 1)
+    end
+    -- the input's spectrum, measured by the first band's split (which still has all of it); a
+    -- split from before the Spec Slot can't: REAPER loads the new one when the project is opened again
+    local sp = s1 and F.param_index_c(tr, s1, "Spec Slot")
+    if sp then
+      local slot = M.eq_slot(tr, s1, r.TrackFX_GetFXGUID(tr, s1), sp)
+      for k = 2, #ls do                           -- (only the first band measures)
+        local o = ls[k].sin and F.param_index_c(tr, ls[k].sin, "Spec Slot")
+        if o and r.TrackFX_GetParam(tr, ls[k].sin, o) >= 0.5 then r.TrackFX_SetParam(tr, ls[k].sin, o, 0) end
+      end
+      D.spectrum(dl, cg, slot, vx0, vx1, vy0, vy1)
+    elseif s1 then                                -- (said in the view itself: the log is not seen)
+      r.ImGui_DrawList_AddTextEx(dl, font, 10, vx0 + 4, vy1 - 14, 0x7A7A7AFF, "Spectrum: save and reopen the project")
     end
     for _, e in ipairs({ { 100, "100" }, { 1000, "1k" }, { 10000, "10k" } }) do
       r.ImGui_DrawList_AddText(dl, fx(e[1]) + 3, vy0 + 2, 0x6A6A6AFF, e[2])
@@ -5792,6 +6796,7 @@ function D.mb_body(tr, c, cg, ck, ls, bx, y, h, dl)
       r.ImGui_SetCursorScreenPos(ctx, hx - 7, hy - 7)
       r.ImGui_InvisibleButton(ctx, id, 14, 14)
       local hh, ha = r.ImGui_IsItemHovered(ctx), r.ImGui_IsItemActive(ctx)
+      if not both and xroute(id, q) then ha = false end
       -- the handle stays under the mouse: where it is taken, the offset is kept; frequency and
       -- volume come from where it is, not from summed steps (which drifted away from the mouse)
       if r.ImGui_IsItemActivated(ctx) then
@@ -5894,7 +6899,7 @@ function D.dkey(id, txt, on, x, y, w, h, oncol, tip, dl)
     r.ImGui_DrawList_AddTriangleFilled(dl, cx - 2.5, cy - 3.5, cx - 2.5, cy + 3.5, cx + 3.5, cy, hov and 0xFFFFFFFF or 0xC8C8C8FF)
   else
     local tw, th = r.ImGui_CalcTextSize(ctx, txt)
-    r.ImGui_DrawList_AddTextEx(dl, font_bold, 10, x + (w - tw * 10 / 13) / 2, y + (h - 11) / 2, on and 0x141414FF or 0xE6E6E6FF, txt)
+    r.ImGui_DrawList_AddTextEx(dl, font_bold, 10, x + (w - tw * 10 / 11) / 2, y + (h - 11) / 2, on and 0x141414FF or 0xE6E6E6FF, txt)
   end
   if hov then r.ImGui_SetTooltip(ctx, tip) end
   return hit
@@ -5939,8 +6944,8 @@ function D.pad(tr, c, cg, note, p, x, y, ph, sel, dl)
   dhov = dhov or (S.xpad and S.xpad[5] == cg and S.xpad[6] == note) or S.fxkey == ("pad:" .. cg .. ":" .. note)
   local hov = r.ImGui_IsItemHovered(ctx)
   if hov and l and r.ImGui_IsMouseDoubleClicked(ctx, 0) then
-    S.dren = { addr = l.addr, buf = D.pad_name(l, note) }
-    S.dren_open = true
+    S.pren = { addr = l.addr, buf = D.pad_name(l, note) }
+    S.pren_open = true
   end
   if r.ImGui_IsItemClicked(ctx, 1) then
     S.dsel[cg], S.dmenu = note, note
@@ -5966,7 +6971,7 @@ function D.pad(tr, c, cg, note, p, x, y, ph, sel, dl)
   else
     local t = H.note(note)
     local tw = r.ImGui_CalcTextSize(ctx, t)
-    r.ImGui_DrawList_AddTextEx(dl, font, 11, x + (PADW - tw * 11 / 13) / 2, y + (ph - 12) / 2, 0x5A5A5AFF, t)
+    r.ImGui_DrawList_AddTextEx(dl, font, 11, x + (PADW - tw) / 2, y + (ph - 12) / 2, 0x5A5A5AFF, t)
   end
   if keys then
     local kw, ky = (PADW - 8) / 3, y + ph - 14
@@ -6190,7 +7195,7 @@ function D.drum_body(tr, c, cg, ls, bx, y, h, dl)
         r.ImGui_SetTooltip(ctx, "A note on one pad of a group cuts the others (open / closed hi-hat)")
       end
       r.ImGui_Separator(ctx)
-      if r.ImGui_MenuItem(ctx, "Rename") then S.dren = { addr = l.addr, buf = D.pad_name(l, note) }; S.dren_open = true end
+      if r.ImGui_MenuItem(ctx, "Rename") then S.pren = { addr = l.addr, buf = D.pad_name(l, note) }; S.pren_open = true end
       local fo = M.drum_follow(tr, cg)
       if r.ImGui_MenuItem(ctx, "Select the pad you play", nil, fo) then M.drum_follow(tr, cg, not fo) end
       if r.ImGui_MenuItem(ctx, "Delete pad") then
@@ -6205,9 +7210,9 @@ function D.drum_body(tr, c, cg, ls, bx, y, h, dl)
     r.ImGui_EndPopup(ctx)
   end
   -- rename
-  if S.dren_open then S.dren_open = nil; r.ImGui_OpenPopup(ctx, "##padren") end
+  if S.pren_open then S.pren_open = nil; r.ImGui_OpenPopup(ctx, "##padren") end
   if r.ImGui_BeginPopup(ctx, "##padren") then
-    local m = S.dren
+    local m = S.pren
     if m then
       if r.ImGui_IsWindowAppearing(ctx) then r.ImGui_SetKeyboardFocusHere(ctx) end
       r.ImGui_SetNextItemWidth(ctx, 160)
@@ -6225,6 +7230,183 @@ function D.drum_body(tr, c, cg, ls, bx, y, h, dl)
   end
 end
 
+-- a Wet Gain knob: the first layer's mixer, modulatable (the others follow); a mixer from before
+-- the link: the old knob that writes every mixer
+function D.wetknob(tr, ls, id, dl, cx, cy, rad, label)
+  local m1 = ls[1] and ls[1].mix
+  local wp = m1 and F.param_index_c(tr, m1, "Wet Gain")
+  if not wp then return end
+  local function tip()
+    local db = r.TrackFX_GetParam(tr, m1, wp)
+    return db <= -59.9 and (label .. " -inf dB") or (label .. (" %.1f dB"):format(db))
+  end
+  if F.param_index_c(tr, m1, "WG Slot") then
+    D.pknob(tr, m1, wp, id, dl, cx, cy, rad, label, tip, 60 / 84, nil, K_WET)
+  else
+    D.lknob(id, dl, cx, cy, rad, r.TrackFX_GetParamNormalized(tr, m1, wp), label, tip, function(v)
+      for _, l in ipairs(ls) do
+        local p = l.mix and F.param_index_c(tr, l.mix, "Wet Gain")
+        if p then r.TrackFX_SetParamNormalized(tr, l.mix, p, v) end
+      end
+    end, 60 / 84, K_WET)
+  end
+end
+
+-- XY FX's body, as Bitwig's: C and D as keys over the field, A and B under it (each with S over M
+-- at its left), the field with the position in it; at the right Post FX, Wet Gain and Mix (an
+-- XY Instrument: Post FX and Gain). A key shows that corner's chain after the box.
+local XYW = 156 + 66
+function D.xy_body(tr, c, cg, ck, ls, bx, y, h, dl)
+  if not S.xy_inst then S.xy_inst = true; M.install("xyin") end
+  local xf, old = M.xy_sync(tr, c, cg, ls)
+  local fw = 156
+  D.pane(dl, bx + 2, y + 3, bx + fw - 2, y + h - 3)
+  local kh = 22
+  local fx0, fx1, fy0, fy1 = bx + 6, bx + fw - 6, y + 8 + kh, y + h - 8 - kh
+  -- the corner keys: S over M, then the key (colour line, letter); click: its chain
+  local function corner(k, kx, ky)
+    local l = ls[k]
+    if not l then return end
+    local m = l.mix
+    local function sm(id, txt, pname, sy, oncol)
+      local p = m and F.param_index_c(tr, m, pname)
+      if not p then return end
+      local on = r.TrackFX_GetParam(tr, m, p) >= 0.5
+      r.ImGui_SetCursorScreenPos(ctx, kx, sy)
+      if r.ImGui_InvisibleButton(ctx, id, 12, kh / 2) then
+        r.TrackFX_SetParam(tr, m, p, on and 0 or 1)
+        if pname == "Solo" then M.layer_gates(tr, c) end
+        r.Undo_OnStateChangeEx2(0, "Devices: " .. pname:lower() .. " " .. XY_NAMES[k], 2, -1)
+      end
+      local hv = r.ImGui_IsItemHovered(ctx)
+      if hv then r.ImGui_SetTooltip(ctx, pname .. " " .. XY_NAMES[k]) end
+      if on or hv then r.ImGui_DrawList_AddRectFilled(dl, kx, sy, kx + 12, sy + kh / 2, on and oncol or 0x3A3A3AFF, 1) end
+      local tw = r.ImGui_CalcTextSize(ctx, txt) * 10 / 11
+      r.ImGui_DrawList_AddTextEx(dl, font_bold, 10, kx + 6 - tw / 2, sy, on and 0x141414FF or 0x9A9A9AFF, txt)
+    end
+    sm("##xys" .. k, "S", "Solo", ky, 0xE8CF3AFF)
+    sm("##xym" .. k, "M", "Mute", ky + kh / 2, C.accent)
+    local bx0, bw = kx + 14, (fx1 - fx0) / 2 - 16
+    local sel = S.lsel[cg] == k - 1 and not S.ilshow[cg]
+    r.ImGui_SetCursorScreenPos(ctx, bx0, ky)
+    if r.ImGui_InvisibleButton(ctx, "##xyk" .. k, bw, kh) then
+      S.lsel[cg], S.lopen[cg] = k - 1, k - 1
+      S.ilshow[cg] = nil
+    end
+    local hv = r.ImGui_IsItemHovered(ctx)
+    if hv then
+      local inner = l.n - (l.mix and 1 or 0) - (l.sin and 1 or 0)
+      r.ImGui_SetTooltip(ctx, XY_NAMES[k] .. (inner > 0 and (": " .. inner .. (inner == 1 and " device" or " devices")) or ": empty")
+        .. "\nClick: show its chain")
+    end
+    r.ImGui_DrawList_AddRectFilled(dl, bx0, ky, bx0 + bw, ky + kh, hv and 0x1E1E1EFF or 0x141414FF, 2)
+    r.ImGui_DrawList_AddRect(dl, bx0, ky, bx0 + bw, ky + kh, sel and 0x9A9A9AFF or 0x333333FF, 2, 0, 1)
+    r.ImGui_DrawList_AddRectFilled(dl, bx0 + 4, ky + 3, bx0 + bw - 4, ky + 5, XY_COL[k])
+    local tw = r.ImGui_CalcTextSize(ctx, XY_NAMES[k])
+    r.ImGui_DrawList_AddTextEx(dl, font_bold, 11, bx0 + (bw - tw) / 2, ky + 7, C.text, XY_NAMES[k])
+  end
+  local half = (fx1 - fx0) / 2
+  corner(3, fx0, y + 5)
+  corner(4, fx0 + half + 2, y + 5)
+  corner(1, fx0, y + h - 5 - kh)
+  corner(2, fx0 + half + 2, y + h - 5 - kh)
+  -- the field
+  r.ImGui_DrawList_AddRectFilled(dl, fx0, fy0, fx1, fy1, 0x0A0A0AFF, 2)
+  for q = 1, 3 do
+    local gx, gy = fx0 + (fx1 - fx0) * q / 4, fy0 + (fy1 - fy0) * q / 4
+    r.ImGui_DrawList_AddLine(dl, gx, fy0, gx, fy1, 0x1C1C1CFF, 1)
+    r.ImGui_DrawList_AddLine(dl, fx0, gy, fx1, gy, 0x1C1C1CFF, 1)
+  end
+  r.ImGui_DrawList_AddRect(dl, fx0, fy0, fx1, fy1, 0x2A2A2AFF, 2, 0, 1)
+  if old then
+    r.ImGui_DrawList_AddTextEx(dl, font, 10, fx0 + 4, fy1 - 14, 0x7A7A7AFF, "save and reopen the project")
+  end
+  if xf and fy1 - fy0 > 10 then
+    local gx = r.TrackFX_GetParam(tr, xf, 0)       -- (as it plays: modulated it moves)
+    local gy = r.TrackFX_GetParam(tr, xf, 1)
+    local px, py = fx0 + (fx1 - fx0) * gx, fy1 - (fy1 - fy0) * gy
+    r.ImGui_SetCursorScreenPos(ctx, fx0, fy0)
+    r.ImGui_InvisibleButton(ctx, "##xyfield", fx1 - fx0, fy1 - fy0)
+    local hov, act = r.ImGui_IsItemHovered(ctx), r.ImGui_IsItemActive(ctx)
+    local mx, my = r.ImGui_GetMousePos(ctx)
+    local modx = (S.mods[r.TrackFX_GetFXGUID(tr, xf)] or {})[0]
+    local mody = (S.mods[r.TrackFX_GetFXGUID(tr, xf)] or {})[1]
+    if r.ImGui_IsItemActivated(ctx) then
+      local shift = H.mods()
+      local p = shift and 1 or 0
+      if S.learn and S.learn.guid == cg then D.learn_hit(tr, xf, p)
+      elseif D.route_hit(tr, xf, p) then S.xyroute = { cg = cg, p = p }   -- (the drag after it: the amount)
+      else S.xydrag = cg end
+    end
+    -- routing: the drag up / down after the click sets the amount, on the container's own X / Y
+    -- (where the link sits: the plug-in's X / Y is mapped up to it)
+    local xr = S.xyroute
+    if act and xr and xr.cg == cg then
+      -- (not through D.drag: there Shift means fine steps, and Shift is how Y was chosen)
+      local oi, op = F.owner(tr, xf, xr.p)
+      local _, ddy = r.ImGui_GetMouseDelta(ctx)
+      if ddy and ddy ~= 0 and (F.cfg(tr, oi, op, "plink.active") or 0) ~= 0 then
+        F.set(tr, oi, op, "plink.scale", H.clamp((F.cfg(tr, oi, op, "plink.scale") or 0) - 2 * ddy / 160, -2, 2))
+        S.drag = "XY modulation amount"
+      end
+    end
+    if act and S.xydrag == cg then
+      F.set_norm(tr, xf, 0, H.clamp((mx - fx0) / (fx1 - fx0), 0, 1))
+      F.set_norm(tr, xf, 1, H.clamp((fy1 - my) / (fy1 - fy0), 0, 1))
+      S.drag = "XY position"
+    end
+    if r.ImGui_IsItemDeactivated(ctx) then
+      if S.drag then r.Undo_OnStateChangeEx2(0, "Devices: " .. S.drag, 2, -1) end
+      S.drag, S.xydrag, S.xyroute = nil, nil, nil
+    end
+    if hov and r.ImGui_IsMouseDoubleClicked(ctx, 0) then
+      F.set_norm(tr, xf, 0, 0.5)
+      F.set_norm(tr, xf, 1, 0.5)
+    end
+    if hov or act then
+      r.ImGui_SetTooltip(ctx, ("X %d %%  Y %d %%"):format(math.floor(gx * 100 + 0.5), math.floor(gy * 100 + 0.5))
+        .. ((S.route or S.route_src) and "\nClick: modulate X (Shift: Y), then drag for the amount"
+          or "\nDrag: the position, double-click: the middle"))
+    end
+    -- where it is (blue while modulated), and where you set it when that differs
+    if modx or mody then
+      local bxp = modx and (F.base_get(tr, F.mt(tr, xf, 0)) or gx) or gx
+      local byp = mody and (F.base_get(tr, F.mt(tr, xf, 1)) or gy) or gy
+      r.ImGui_DrawList_AddCircle(dl, fx0 + (fx1 - fx0) * bxp, fy1 - (fy1 - fy0) * byp, 6, C.mod_dim, 16, 1.2)
+    end
+    r.ImGui_DrawList_AddCircleFilled(dl, px, py, 6.5, (modx or mody) and C.mod or 0xF2F2F2FF, 18)
+    r.ImGui_DrawList_AddCircle(dl, px, py, 6.5, C.accent, 18, 1.5)
+  end
+  -- the right column: Post FX, Wet Gain, Mix (an instrument: Post FX and Gain)
+  local cx0 = bx + fw
+  D.pane(dl, cx0 + 1, y + 32, cx0 + 64, y + h - 3)
+  local kx0, ky0, kw = cx0 + 2, y + 5, 60
+  local fxa = M.ilfx(tr, c)
+  local shown = S.ilshow[cg] and fxa
+  r.ImGui_SetCursorScreenPos(ctx, kx0, ky0)
+  if r.ImGui_InvisibleButton(ctx, "##xypost", kw, 22) then
+    S.ilshow[cg] = not S.ilshow[cg]
+    if S.ilshow[cg] and not fxa then H.later(function() M.ilfx_add(tr, cg) end) end
+  end
+  local ph = r.ImGui_IsItemHovered(ctx)
+  if ph then r.ImGui_SetTooltip(ctx, (shown and "Hide" or "Show") .. " the Post FX chain (after the four corners: it gets their mix)") end
+  r.ImGui_DrawList_AddRectFilled(dl, kx0, ky0, kx0 + kw, ky0 + 22, ph and 0x1E1E1EFF or 0x141414FF, 2)
+  r.ImGui_DrawList_AddRect(dl, kx0, ky0, kx0 + kw, ky0 + 22, shown and 0x9A9A9AFF or 0x2E2E2EFF, 2, 0, 1)
+  r.ImGui_DrawList_AddRectFilled(dl, kx0 + 4, ky0 + 3, kx0 + kw - 4, ky0 + 5, shown and 0xC8C8C8FF or 0x6A6A6AFF)
+  local pt = "Post FX"
+  local ptw = r.ImGui_CalcTextSize(ctx, pt)
+  r.ImGui_DrawList_AddTextEx(dl, font_bold, 11, kx0 + (kw - ptw) / 2, ky0 + 7, C.text, pt)
+  local inst = ck == "xyinst"
+  local ccx = cx0 + 32
+  D.wetknob(tr, ls, "##xywg", dl, ccx, inst and (y + h - 40) or (y + h * 0.48), inst and 14 or 11, inst and "Gain" or "Wet Gain")
+  local xp = not inst and F.param_index_c(tr, c, "Wet")
+  if xp then
+    D.pknob(tr, c, xp, "##xymix", dl, ccx, y + h - 40, 14, "Mix", function()
+      return ("Mix %d %%"):format(math.floor(r.TrackFX_GetParamNormalized(tr, c, xp) * 100 + 0.5))
+    end, 1)
+  end
+end
+
 function D.fxlayer(tr, c, x, y, h)
   local cg = r.TrackFX_GetFXGUID(tr, c)
   local dl = r.ImGui_GetWindowDrawList(ctx)
@@ -6232,10 +7414,14 @@ function D.fxlayer(tr, c, x, y, h)
   local ls = M.layers(tr, c)
   if not S.layer_inst then S.layer_inst = true; M.install("layermix"); M.install("splitin") end
   local ckind = M.ct_kind(tr, cg)
-  local fixed = SPLITS[ckind] and true or false
+  local fixed = (SPLITS[ckind] or ckind == "xyfx" or ckind == "xyinst") and true or false
   for _, l in ipairs(ls) do l.fixed = fixed end
   local sf, sact                                 -- FX Selector: its JSFX, the layer that plays
-  if ckind == "selector" or ckind == "instselector" then
+  M.link_sync(tr, cg, ls)
+  local notefx = ckind == "notelayer" or ckind == "noteselector"
+  local nold = notefx and M.note_sync(tr, ls)
+  for _, l in ipairs(ls) do l.note = notefx end
+  if ckind == "selector" or ckind == "instselector" or ckind == "noteselector" then
     if not S.sel_inst then S.sel_inst = true; M.install("selector") end
     sf = M.sel_sync(tr, c, cg, ls)
     sact = M.sel_active(tr, sf, #ls)
@@ -6265,7 +7451,7 @@ function D.fxlayer(tr, c, x, y, h)
   -- while its FX key is on (ok is then that container's item index)
   local chain, fxshow = {}, false
   local fxa, fxk = nil, nil
-  if ckind == "instlayer" and S.ilshow[cg] then fxa, fxk = M.ilfx(tr, c) end
+  if (ckind == "instlayer" or ckind == "xyfx" or ckind == "xyinst") and S.ilshow[cg] then fxa, fxk = M.ilfx(tr, c) end
   if fxa then
     fxshow, ok = true, fxk
     for j = 0, (F.ccount(tr, fxa) or 0) - 1 do
@@ -6285,7 +7471,7 @@ function D.fxlayer(tr, c, x, y, h)
   local mw = (not folded and S.vm[cg]) and D.modpanes_w(tr, cg) or 0
   local rw = (not folded and S.vr[cg]) and RPW or 0
   local citems = {}
-  local isel = ckind == "selector" or ckind == "instselector"
+  local isel = ckind == "selector" or ckind == "instselector" or ckind == "noteselector"
   if isel then
     citems[#citems + 1] = { "mode", "modebtn" }
     citems[#citems + 1] = { "link", "icon" }
@@ -6295,14 +7481,18 @@ function D.fxlayer(tr, c, x, y, h)
   if ckind == "instlayer" then
     citems[#citems + 1] = { "fxkey", "bar" }
     citems[#citems + 1] = { "wet", "big" }        -- (Gain, at the bottom; an instrument has no Mix)
-  else
+  elseif not notefx then
     if not isel then citems[#citems + 1] = { "wet", "knob" } end
     citems[#citems + 1] = { "mix", "big" }
   end
   local ncol, cpos = D.col_layout(h, citems)
+  -- Note FX (Bitwig's): no Wet Gain or Mix; the Note FX Layer has no column at all, the selector
+  -- its mode and link at the top
+  if ckind == "notelayer" then ncol, cpos = 0, {} end
+  if ckind == "noteselector" then ncol, cpos = 1, { mode = { 1, 10 }, link = { 1, 10 + COLH.modebtn } } end
   local splitv = ckind == "midside" or ckind == "leftright"
   local bodyw = splitv and SPLITW or (ckind == "mb2" and MB2W) or (ckind == "mb3" and MB3W)
-    or (ckind == "drum" and DRUMW) or nil
+    or (ckind == "drum" and DRUMW) or ((ckind == "xyfx" or ckind == "xyinst") and XYW) or nil
   local w0 = folded and (STRIP + 1) or (STRIP + rw + mw + (bodyw or (LAYW + LCOLW * ncol)))
   r.ImGui_DrawList_AddRectFilled(dl, x, y, x + w0, y + h, C.dev, 6)
   D.strip_bg(dl, x, y, h, S.guid == cg)
@@ -6354,6 +7544,8 @@ function D.fxlayer(tr, c, x, y, h)
   if mw > 0 then D.modpanes(tr, cg, x + STRIP + rw, y, h, dl) end
   if splitv then
     D.split_body(tr, c, cg, ckind, ls, x + STRIP + rw + mw, y, h, dl)
+  elseif ckind == "xyfx" or ckind == "xyinst" then
+    D.xy_body(tr, c, cg, ckind, ls, x + STRIP + rw + mw, y, h, dl)
   elseif ckind == "drum" then
     D.drum_body(tr, c, cg, ls, x + STRIP + rw + mw, y, h, dl)
   elseif bodyw then
@@ -6420,7 +7612,12 @@ function D.fxlayer(tr, c, x, y, h)
   end
   -- the right column: Wet Gain (into every layer's mixer) and Mix (the container's Wet)
   -- the column's panel (an Instrument Layer's under its FX key, which stands on its own as Bitwig's)
-  D.pane(dl, lx + LAYW + 1, ckind == "instlayer" and (y + cpos.fxkey[2] + 26) or (y + 3), lx + LAYW + LCOLW * ncol - 3, y + h - 3)
+  if ncol > 0 then
+    D.pane(dl, lx + LAYW + 1, ckind == "instlayer" and (y + cpos.fxkey[2] + 26) or (y + 3), lx + LAYW + LCOLW * ncol - 3, y + h - 3)
+  end
+  if nold then                                   -- (a mixer from before the Notes mode)
+    r.ImGui_DrawList_AddTextEx(dl, font, 10, lx + 6, y + h - 16, 0x7A7A7AFF, "save and reopen the project")
+  end
   if ckind == "instlayer" then                  -- the FX key
     local kx0, ky0, kw = lx + LAYW + 4, y + cpos.fxkey[2], LCOLW * ncol - 10
     local fxa = M.ilfx(tr, c)
@@ -6446,7 +7643,7 @@ function D.fxlayer(tr, c, x, y, h)
   local nx = (ckind == "mb2" and 1) or (ckind == "mb3" and 2) or 0
   local s1 = ls[1] and ls[1].sin
   if sf then
-    D.sel_mode(tr, sf, cx_("mode"), cy_("mode"), dl)
+    D.sel_mode(tr, sf, cx_("mode"), cy_("mode"), dl, ckind ~= "selector")
     D.sel_link(tr, cg, cx_("link"), cy_("link"), dl)
   end
   for q = 1, nx do
@@ -6475,20 +7672,8 @@ function D.fxlayer(tr, c, x, y, h)
       end, math.log(def / 20) / math.log(1000))
     end
   end
-  local m1 = ls[1] and ls[1].mix
-  local wp = m1 and cpos.wet and F.param_index_c(tr, m1, "Wet Gain")
-  if wp then
-    local t = r.TrackFX_GetParamNormalized(tr, m1, wp)
-    local wl = ckind == "instlayer" and "Gain" or "Wet Gain"
-    D.lknob("##wgain", dl, cx_("wet"), cy_("wet"), cpos.wet[3] or 12, t, wl, function()
-      local db = r.TrackFX_GetParam(tr, m1, wp)
-      return db <= -59.9 and (wl .. " -inf dB") or (wl .. (" %.1f dB"):format(db))
-    end, function(v)
-      for _, l in ipairs(ls) do
-        local p = l.mix and F.param_index_c(tr, l.mix, "Wet Gain")
-        if p then r.TrackFX_SetParamNormalized(tr, l.mix, p, v) end
-      end
-    end, 60 / 84, K_WET)
+  if cpos.wet then
+    D.wetknob(tr, ls, "##wgain", dl, cx_("wet"), cy_("wet"), cpos.wet[3] or 12, ckind == "instlayer" and "Gain" or "Wet Gain")
   end
   local xp = cpos.mix and F.param_index_c(tr, c, "Wet")
   if xp then
@@ -6511,6 +7696,7 @@ function D.fxlayer(tr, c, x, y, h)
   local w = w0
   if ok then
     local col = fxshow and 0x9A9A9AFF or (ckind == "drum" and DRUM_SEL)
+      or ((ckind == "xyfx" or ckind == "xyinst") and XY_COL[(ok % 4) + 1])
       or (bodyw and D.split_cols(ckind)[ok + 1] or LAYER_COL[(ok % #LAYER_COL) + 1])
     local fx0 = x + w0
     local cx = fx0
@@ -6680,11 +7866,10 @@ function D.chainbox(tr, c, x, y, h)
   r.ImGui_DrawList_AddTextEx(dl, font_bold, 11, kx0 + (kw - tw) / 2, ky0 + 6, hidden and C.dim or C.text, "CHAIN")
   local wp = mix and F.param_index_c(tr, mix, "Wet Gain")
   if wp then
-    local t = r.TrackFX_GetParamNormalized(tr, mix, wp)
-    D.lknob("##wgain", dl, cx_("wet"), y + cpos.wet[2], cpos.wet[3] or 12, t, "Wet Gain", function()
+    D.pknob(tr, mix, wp, "##wgain", dl, cx_("wet"), y + cpos.wet[2], cpos.wet[3] or 12, "Wet Gain", function()
       local db = r.TrackFX_GetParam(tr, mix, wp)
       return db <= -59.9 and "Wet Gain -inf dB" or ("Wet Gain %.1f dB"):format(db)
-    end, function(v) r.TrackFX_SetParamNormalized(tr, mix, wp, v) end, 60 / 84, K_WET)
+    end, 60 / 84, nil, K_WET)
   end
   local xp = F.param_index_c(tr, c, "Wet")
   if xp then
@@ -6751,15 +7936,10 @@ function M.mapped_mods(g)
   return out
 end
 function M.move_refusal(tr, g, t, snap)
-  if #M.mapped_mods(g) > 0 then return "remove the modulation of this device before moving it" end
   if t.kind == "top" then return nil end
   if t.cg == g then return "a container can't go into itself" end
   if M.ct_kind(tr, g) then return "containers inside containers: not yet" end
-  if S.owned[g] and #S.owned[g] > 0 then return "a device with modulators can't go into a container yet" end
-  for _, e in ipairs(snap) do
-    if e.tgt == g then return "a modulated device can't go into a container yet" end
-  end
-  return nil
+  return nil                      -- (a modulated device: M.move_fx carries its links along)
 end
 
 -- move device g to target t: { kind = "top", pos } (before top-level FX pos), { kind = "chain",
@@ -6774,6 +7954,57 @@ function M.move_fx(tr, g, t)
   r.Undo_BeginBlock2(0)
   r.PreventUIRefresh(1)
   local done = false
+  -- a device on the track going into a container: a modulation link can't reach into a container,
+  -- so each one is noted and taken off here, and made again after the move on the container's
+  -- parameter that the device's parameter is mapped to (as for any plug-in inside)
+  local carry = {}
+  -- a device inside a container: its modulation sits on the top container's parameters it is
+  -- mapped to; noted, taken off and the mappings removed, made again where the device lands
+  if par then
+    local maps = {}
+    for k, e in pairs(S.mtc or {}) do
+      local fp = tonumber(k:match("^.-:(%d+)$"))
+      if k:sub(1, #g + 1) == g .. ":" and fp then maps[#maps + 1] = { fp = fp, Rg = e[1], q = e[2] } end
+    end
+    table.sort(maps, function(a, b) return a.q > b.q end)       -- (the last mapping first)
+    for _, mp in ipairs(maps) do
+      local R = F.index(tr, mp.Rg)
+      if R and (F.cfg(tr, R, mp.q, "plink.active") or 0) ~= 0 then
+        local e = F.cfg(tr, R, mp.q, "plink.effect") or -1
+        local lg = e >= 0 and e < r.TrackFX_GetCount(tr) and r.TrackFX_GetFXGUID(tr, e)
+        if lg then
+          carry[#carry + 1] = { p = mp.fp, lg = lg, out = F.cfg(tr, R, mp.q, "plink.param"),
+            scale = F.cfg(tr, R, mp.q, "plink.scale") or 0, off = F.cfg(tr, R, mp.q, "plink.offset") or 0,
+            base = F.base_get(tr, R, mp.q) }
+        end
+        M.unroute(tr, R, mp.q, true)
+        r.TrackFX_GetNamedConfigParm(tr, R, "param." .. mp.q .. ".container_map.delete")
+      end
+    end
+    src, par, si = F.find(tr, g)
+    if not src then r.PreventUIRefresh(-1); r.Undo_EndBlock2(0, "Devices: move device", -1); return false end
+    for _, cy in ipairs(carry) do
+      if cy.base then r.TrackFX_SetParamNormalized(tr, src, cy.p, cy.base) end
+    end
+  end
+  if t.kind ~= "top" and not par then
+    for p = 0, r.TrackFX_GetNumParams(tr, src) - 1 do
+      if (F.cfg(tr, src, p, "plink.active") or 0) ~= 0 then
+        local e = F.cfg(tr, src, p, "plink.effect") or -1
+        local lg = e >= 0 and e < r.TrackFX_GetCount(tr) and r.TrackFX_GetFXGUID(tr, e)
+        if lg then
+          carry[#carry + 1] = { p = p, lg = lg, out = F.cfg(tr, src, p, "plink.param"),
+            scale = F.cfg(tr, src, p, "plink.scale") or 0, off = F.cfg(tr, src, p, "plink.offset") or 0,
+            base = F.base_get(tr, src, p) }
+        end
+      end
+    end
+    for _, cy in ipairs(carry) do
+      F.set(tr, src, cy.p, "plink.active", 0)
+      F.set(tr, src, cy.p, "mod.active", 0)
+      if cy.base then r.TrackFX_SetParamNormalized(tr, src, cy.p, cy.base) end
+    end
+  end
   if t.kind == "top" then
     if not par then
       local to = si < t.pos and t.pos - 1 or t.pos
@@ -6811,6 +8042,19 @@ function M.move_fx(tr, g, t)
     end
   end
   M.links_fix(tr, snap)
+  for _, cy in ipairs(carry) do                  -- the links again: on the device, or through its container
+    local a = F.find(tr, g)
+    local li = F.index(tr, cy.lg)
+    if done and a and li then
+      local R, q
+      if a < 0x2000000 then R, q = a, cy.p else R, q = M.map_param(tr, a, cy.p) end
+      if R then
+        M.route(tr, li, R, q, cy.scale, true, cy.out)
+        F.set(tr, R, q, "plink.offset", cy.off)
+        if cy.base then F.base_set(tr, R, q, cy.base) end
+      end
+    end
+  end
   r.PreventUIRefresh(-1)
   r.Undo_EndBlock2(0, "Devices: move device", -1)
   F.scan(tr, true)
@@ -6976,6 +8220,13 @@ function M.paste(tr, clip, t)
   local n = r.TrackFX_GetCount(tr)
   r.TrackFX_CopyToTrack(clip.tr, src, tr, n, clip.cut and true or false)
   local ng = r.TrackFX_GetFXGUID(tr, r.TrackFX_GetCount(tr) - 1)
+  -- a container's remote pages are its own (CT:<guid>): the copy gets them too (a plug-in's are
+  -- kept per plug-in name, so a copy has them already)
+  local pages = ng and RC.data.plugins["CT:" .. clip.g]
+  if pages then
+    RC.data.plugins["CT:" .. ng] = J.dec(J.enc(pages))
+    RC.save()
+  end
   if ng and not (t.kind == "top" and t.pos >= n) then M.move_fx(tr, ng, t) end
   r.Undo_EndBlock2(0, "Devices: paste device", -1)
   if clip.cut then S.clip = nil end
@@ -7181,7 +8432,7 @@ function D.lplus(tr, cg, k, pos, x, y, h)
   local ck = S.ctc[cg]
   D.fxpicker(tr, id .. "p", function(name)
     H.later(function() M.add_into_layer(tr, cg, k, pos, name) end)
-  end, (ck == "instlayer" or ck == "instselector" or ck == "drum") and pos == 0 and not S.ilshow[cg])
+  end, (ck == "instlayer" or ck == "instselector" or ck == "drum" or ck == "xyinst") and pos == 0 and not S.ilshow[cg])
 end
 
 -- the track-type icons of the track strip (Bitwig's: a crown, a group, keys, a wave)
@@ -7269,6 +8520,10 @@ function D.plus(k, x, y, h, tr)
   U.plus(r.ImGui_GetWindowDrawList(ctx), x + GAP / 2, y + h / 2, hov and C.text or C.dim)
   if r.ImGui_BeginPopup(ctx, "##plusmenu" .. k) then
     if r.ImGui_MenuItem(ctx, "Plug-in... (REAPER's FX browser)") then r.Main_OnCommand(40271, 0) end
+    if tr and r.ImGui_MenuItem(ctx, "Bit EQ") then
+      local at = k
+      H.later(function() M.add_eq(tr, at) end)
+    end
     r.ImGui_Separator(ctx)
     U.text_col(C.accent, "CONTAINERS")
     if tr and r.ImGui_MenuItem(ctx, "FX Layer") then
@@ -7308,6 +8563,22 @@ function D.plus(k, x, y, h, tr)
       D.kit_items(function(f) H.later(function() M.kit_load(tr, at, f) end) end)
       r.ImGui_EndMenu(ctx)
     end
+    if tr and r.ImGui_MenuItem(ctx, "Note FX Layer") then
+      local at = k
+      H.later(function() M.add_fxlayer(tr, at, "notelayer") end)
+    end
+    if tr and r.ImGui_MenuItem(ctx, "Note FX Selector") then
+      local at = k
+      H.later(function() M.add_selector(tr, at, "noteselector") end)
+    end
+    if tr and r.ImGui_MenuItem(ctx, "XY FX") then
+      local at = k
+      H.later(function() M.add_xy(tr, at, "xyfx") end)
+    end
+    if tr and r.ImGui_MenuItem(ctx, "XY Instrument") then
+      local at = k
+      H.later(function() M.add_xy(tr, at, "xyinst") end)
+    end
     if tr and r.ImGui_MenuItem(ctx, "Instrument Layer") then
       local at = k
       H.later(function() M.add_fxlayer(tr, at, "instlayer") end)
@@ -7333,7 +8604,8 @@ function D.row(tr)
   y = y + MARGIN
   local h = math.max(120, ah - 2 * MARGIN - bar)
   S.drop_hit = nil
-  S.padrects, S.fxslots = {}, {}
+  S.padrects, S.fxslots, S.eqslots = {}, {}, {}
+  if not S.eq_inst then S.eq_inst = true; M.install("eq") end
   D.trackstrip(tr, x0, y, h)
   local x = x0 + STRIP + 4
   if S.vm.TRACK then                          -- the track's own modulators, beside its strip
@@ -7353,7 +8625,9 @@ function D.row(tr)
       D.plus(i, x, y, h, tr)
       x = x + GAP
       local ck = M.ct_kind(tr, fg)
-      if ck == "fxlayer" or ck == "selector" or ck == "instlayer" or ck == "instselector" or ck == "drum" or SPLITS[ck] then
+      if ck == "fxlayer" or ck == "selector" or ck == "instlayer" or ck == "instselector" or ck == "drum"
+        or ck == "notelayer" or ck == "noteselector"
+        or ck == "xyfx" or ck == "xyinst" or SPLITS[ck] then
         x = x + D.fxlayer(tr, i, x, y, h)
       elseif ck == "chain" then
         x = x + D.chainbox(tr, i, x, y, h)
@@ -7414,6 +8688,13 @@ local function frame()
   D.touch_poll(tr)
   if r.ImGui_IsKeyPressed(ctx, r.ImGui_Key_Escape(), false) then
     S.learn, S.route, S.route_out, S.route_src = nil, nil, nil, nil
+  end
+  -- Ctrl+G (Bitwig's): the selected device into a new Chain, while the panel has the keys
+  if S.guid and r.ImGui_IsKeyPressed(ctx, r.ImGui_Key_G(), false) and select(2, H.mods())
+    and not r.ImGui_IsAnyItemActive(ctx) and r.ImGui_IsWindowFocused(ctx, r.ImGui_FocusedFlags_RootAndChildWindows()) then
+    local g = S.guid
+    if F.index(tr, g) and not M.ct_kind(tr, g) then H.later(function() M.group(tr, g) end)
+    else H.say("Group into Chain: a device on the track itself (not a container)") end
   end
   -- routing stays on across tracks (global modulation): on the source's track the modulator
   -- itself, elsewhere the Global that already carries it (or none yet: the first click makes it)
