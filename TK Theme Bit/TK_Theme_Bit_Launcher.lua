@@ -76,13 +76,14 @@ r.ImGui_Attach(ctx, font_bold)
 -- Bitwig screenshot (2026-11-26): empty slot 38, slot seams 29-34, stop column 47, scene
 -- header row and return column 73, track header 50-61
 local C = {
-  bg = 0x101010FF, empty = 0x262626FF, seam = 0x1D1D1DFF, stopcol = 0x2F2F2FFF, retcol = 0x494949FF,
+  bg = 0x101010FF, empty = 0x151515FF, seam = 0x1F1F1FFF, stopcol = 0x1F1F1FFF, retcol = 0x494949FF,
   scenehead = 0x494949FF, head = 0x323232FF, head_sel = 0x3D3D3DFF, field = 0x040404FF,
   line = 0x242424FF, accent = 0xFF6000FF, text = 0xE6E6E6FF, dim = 0x8A8A8AFF, value = 0xF75D07FF,
   key_top = 0x363636FF, key_bot = 0x292929FF, key_edge = 0x0A0A0AFF, seg_hi = 0x444444FF,
   arm = 0xE0262EFF, solo = 0xE8C34AFF, mute = 0xFF6000FF, square = 0x5A5A5AFF, square_hi = 0xB4B4B4FF,
   icon = 0x9A9A9AFF, meter = 0x7BD36AFF, meter_hot = 0xE8C34AFF, meter_clip = 0xFF5A4AFF,
   sel = 0xFFFFFFFF, popup = 0x1B1B1BFF,
+  head_fold = 0x383838FF, head_fold_sel = 0x434343FF, guide = 0x4A4A4AFF, gutter = 0x1A1A1AFF, white = 0xFFFFFFFF,
 }
 local K = {
   ext = "TK_BIT_LAUNCHER", tag = "P_EXT:TK_BIT_LAUNCHER", other_tag = "P_EXT:TK_CLIP_LAUNCHER",
@@ -2617,17 +2618,38 @@ function U.tip(text) if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, 
 function U.header(dl, track, x, y, w, h, y_lo, y_hi)
   local sel = r.IsTrackSelected(track)
   local col = H.rgba(r.GetTrackColor(track)) or 0x5A5A5AFF
-  r.ImGui_DrawList_AddRectFilled(dl, x, y, x + w, y + h, sel and C.head_sel or C.head)
-  r.ImGui_DrawList_AddRectFilled(dl, x, y, x + 5, y + h, col)
+  local step = U.indent_step()
+  local nest = step > 0 and L.lay and L.lay.nest[track]
+  local folder = nest and nest.folder
+  local bg = folder and (sel and C.head_fold_sel or C.head_fold) or (sel and C.head_sel or C.head)
+  -- as the theme's track list: the whole header moves right per level, a dark gutter with a
+  -- 1 px guide per level left of it; the guide of a level that ends on this track stops
+  -- halfway down
+  local shift = 0
+  if nest then
+    local depth = math.min(nest.depth, 4)
+    shift = depth * step
+    if shift > 0 then
+      r.ImGui_DrawList_AddRectFilled(dl, x, y, x + shift, y + h, C.gutter)
+      for k = 1, depth do
+        local lx = x + (k - 1) * step + math.floor(step / 2)
+        local ends = k > nest.depth - nest.close
+        r.ImGui_DrawList_AddRectFilled(dl, lx, y, lx + 1, ends and y + h / 2 or y + h, C.guide)
+      end
+    end
+  end
+  local hx = x + shift
+  r.ImGui_DrawList_AddRectFilled(dl, hx, y, x + w, y + h, bg)
+  r.ImGui_DrawList_AddRectFilled(dl, hx, y, hx + 5, y + h, col)
   r.ImGui_DrawList_AddRectFilled(dl, x, y + h - 1, x + w, y + h, C.seam)
-  if sel then r.ImGui_DrawList_AddRect(dl, x, y, x + w, y + h, 0x8A8A8AFF) end
+  if sel then r.ImGui_DrawList_AddRect(dl, hx, y, x + w, y + h, 0x8A8A8AFF) end
   local idx = math.floor(r.GetMediaTrackInfo_Value(track, "IP_TRACKNUMBER"))
   -- the name; the whole header selects the track (see U.header_hit)
-  local name_w = L.headers and w - 92 or w - 12
-  if y + 18 > y_lo and y < y_hi then
-    r.ImGui_DrawList_PushClipRect(dl, x + 6, math.max(y, y_lo), x + 6 + name_w, math.min(y + h, y_hi), true)
+  local name_w = (L.headers and w - 92 or w - 12) - shift
+  if y + 18 > y_lo and y < y_hi and name_w > 4 then
+    r.ImGui_DrawList_PushClipRect(dl, hx + 6, math.max(y, y_lo), hx + 6 + name_w, math.min(y + h, y_hi), true)
     r.ImGui_PushFont(ctx, font_bold, 12)
-    r.ImGui_DrawList_AddText(dl, x + 9, y + 3, C.text, H.track_name(track))
+    r.ImGui_DrawList_AddText(dl, hx + 9, y + 3, folder and C.white or C.text, H.track_name(track))
     r.ImGui_PopFont(ctx)
     r.ImGui_DrawList_PopClipRect(dl)
   end
@@ -2936,7 +2958,7 @@ function U.layout()
     end
     if same then return lay end
   end
-  lay = { cnt = cnt, ntracks = r.CountTracks(0), tracks = {}, envs = {}, lanes_shown = false, folds = {} }
+  lay = { cnt = cnt, ntracks = r.CountTracks(0), tracks = {}, envs = {}, lanes_shown = false, folds = {}, nest = {} }
   local seen_lane = false
   for i = 0, lay.ntracks - 1 do
     local track = r.GetTrack(0, i)
@@ -2954,7 +2976,11 @@ function U.layout()
         if r.GetMediaTrackInfo_Value(p, "I_FOLDERCOMPACT") >= 2 then hidden = true break end
         p = r.GetParentTrack(p)
       end
-      if not hidden then lay.tracks[#lay.tracks + 1] = track end
+      if not hidden then
+        lay.tracks[#lay.tracks + 1] = track
+        local fd = r.GetMediaTrackInfo_Value(track, "I_FOLDERDEPTH")
+        lay.nest[track] = { depth = r.GetTrackDepth(track), folder = fd > 0.5, close = fd < -0.5 and math.floor(-fd + 0.5) or 0 }
+      end
     end
   end
   for _, track in ipairs(lay.tracks) do U.layout_envs(lay, track) end
@@ -3899,6 +3925,30 @@ local function loop()
   r.ImGui_PopFont(ctx)
   if L.close then open = false end
   if open then r.defer(loop) end
+end
+
+-- folder nesting follows the theme's bitTcpIndent (px per level, 0 = off) at 60 %, so the
+-- launcher shows it more quietly than the track list does: 6/10/14 -> 4/6/8 px
+function U.indent_step()
+  local now = r.time_precise()
+  if L.indent_at and now - L.indent_at < 1 then return L.indent_step end
+  L.indent_at = now
+  local v = 10                                       -- the theme's default
+  local i = L.indent_idx
+  local name, _, value
+  if i then name, _, value = r.ThemeLayout_GetParameter(i) end
+  if name ~= "bitTcpIndent" then
+    i, L.indent_idx = 0, nil
+    while true do
+      name, _, value = r.ThemeLayout_GetParameter(i)
+      if not name then break end
+      if name == "bitTcpIndent" then L.indent_idx = i break end
+      i = i + 1
+    end
+  end
+  if name == "bitTcpIndent" and value then v = value end
+  L.indent_step = v > 0 and math.max(3, math.floor(v * 0.6 + 0.5)) or 0
+  return L.indent_step
 end
 
 -- the launcher icon in Bit's transport is orange while this runs: theme parameter bitLaunchOn

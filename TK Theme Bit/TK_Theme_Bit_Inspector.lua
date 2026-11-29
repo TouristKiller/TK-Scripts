@@ -9,6 +9,7 @@
 -- Values: drag a box up / right (Shift = fine), double-click to type, right-click for the
 -- default.
 -- Clip edits go to every selected clip. Run the action again to close the panel.
+-- Right-click a header bar: hide parts and add your own actions, per kind of selection.
 
 local r = reaper
 -- the interface font: Lato (Bitwig's own), shipped in fonts/ next to this script (SIL Open Font
@@ -175,11 +176,21 @@ local function label(s) text_col(C.dim, s) end
 -- one (main) is Bitwig's single bar that changes with the selection; it carries the dock
 -- and close icons at its right end.
 local want_close = false
+-- the user's own layout, per context (track, audio clip, MIDI clip, envelope, time range):
+-- parts hidden through the header's right-click menu, and an ACTIONS block of their own
+-- actions. ctx_key: the context drawn now; any: something drawn since the main header.
+local U = { ctx_key = "track", any = false, hidden = {}, actions = {} }
 local function head(title, main)
   if not main then r.ImGui_Dummy(ctx, 0, 4) end
+  if main then U.any = false end
   local dl = r.ImGui_GetWindowDrawList(ctx)
   local x, y = r.ImGui_GetCursorScreenPos(ctx)
   local w = r.ImGui_GetContentRegionAvail(ctx)
+  -- right-click on any header bar: what to show here, and the actions
+  if r.ImGui_IsMouseHoveringRect(ctx, x - 6, y, x + w + 6, y + 20) and r.ImGui_IsMouseClicked(ctx, 1)
+    and r.ImGui_IsWindowHovered(ctx, r.ImGui_HoveredFlags_ChildWindows()) then
+    U.want_menu = true
+  end
   r.ImGui_DrawList_AddRectFilled(dl, x - 6, y, x + w + 6, y + 20, C.headbar)
   r.ImGui_PushFont(ctx, font_bold, 11)
   local tw, th = r.ImGui_CalcTextSize(ctx, title)
@@ -220,6 +231,7 @@ local function sep()
   r.ImGui_DrawList_AddRectFilled(dl, x - 10, y, x + w + 10, y + 2, C.line)
   r.ImGui_Dummy(ctx, 0, 4)
 end
+
 
 -- one row: the label right-aligned in the left column, then draw(width) in the right one
 local function row(text, draw)
@@ -457,6 +469,224 @@ local function block(id, draw)
   end
 end
 
+---------------------------------------------------------------- the user's layout
+-- the parts each context can hide, in the order they are drawn
+U.PARTS = {
+  track = { { "colour", "Name and colour" }, { "mix", "Volume, pan and keys" }, { "io", "Input and output" },
+            { "sends", "Sends" }, { "comment", "Comment" }, { "devices", "Devices" } },
+  audio = { { "colour", "Name and colour" }, { "signature", "Signature" }, { "time", "Position and length" },
+            { "loop", "Looping" }, { "fades", "Fades" }, { "state", "Muted and locked" },
+            { "event", "Audio event" } },
+  midi  = { { "colour", "Name and colour" }, { "signature", "Signature" }, { "time", "Position and length" },
+            { "loop", "Looping" }, { "fades", "Fades" }, { "state", "Muted, locked, editor" },
+            { "notes", "Notes" }, { "expr", "Expressions" } },
+  env   = { { "value", "Name and value" }, { "settings", "Lane settings" }, { "ai", "Automation items" },
+            { "points", "Points" } },
+  range = {},              -- its header is where the menu opens: always shown
+}
+U.NAMES = { track = "tracks", audio = "audio clips", midi = "MIDI clips", env = "automation lanes", range = "the time range" }
+U.MIDI_SECTION = 32060
+U.EXT = "TK Theme Bit"
+
+function U.on(part) return not U.hidden[U.ctx_key .. "." .. part] end
+-- start a part of the main block: false when hidden; a line above it when something came first
+function U.part(part)
+  if not U.on(part) then return false end
+  if U.any then sep() end
+  U.any = true
+  return true
+end
+
+function U.load()
+  for k in (r.GetExtState(U.EXT, "insp_hidden") or ""):gmatch("[^,]+") do U.hidden[k] = true end
+  for key_ in pairs(U.PARTS) do
+    local list = {}
+    for e in (r.GetExtState(U.EXT, "insp_actions_" .. key_) or ""):gmatch("[^\t]+") do
+      local sec, cmd, name = e:match("^(%d+)|([^|]+)|(.*)$")
+      if sec then list[#list + 1] = { sec = tonumber(sec), cmd = cmd, name = name } end
+    end
+    U.actions[key_] = list
+  end
+end
+function U.save_hidden()
+  local out = {}
+  for k, v in pairs(U.hidden) do if v then out[#out + 1] = k end end
+  table.sort(out)
+  r.SetExtState(U.EXT, "insp_hidden", table.concat(out, ","), true)
+end
+function U.save_actions(key_)
+  local out = {}
+  for _, a in ipairs(U.actions[key_]) do
+    out[#out + 1] = a.sec .. "|" .. a.cmd .. "|" .. a.name:gsub("[|\t]", " ")
+  end
+  r.SetExtState(U.EXT, "insp_actions_" .. key_, table.concat(out, "\t"), true)
+end
+
+-- the command number now (a script's or SWS's number changes between sessions: its name is kept)
+function U.id(a)
+  if a.cmd:sub(1, 1) == "_" then return r.NamedCommandLookup(a.cmd) end
+  return tonumber(a.cmd) or 0
+end
+function U.action_name(id, sec)
+  local s
+  if r.CF_GetCommandText then s = r.CF_GetCommandText(sec, id) end
+  if (not s or s == "") and r.kbd_getTextFromCmd and r.SectionFromUniqueID then
+    local ok, t = pcall(r.kbd_getTextFromCmd, id, r.SectionFromUniqueID(sec))
+    if ok then s = t end
+  end
+  if not s or s == "" then return "Action " .. id end
+  return (s:gsub("^Script: ", ""):gsub("%.lua$", ""):gsub("%.eel$", ""):gsub("%.py$", ""))
+end
+function U.add(key_, id, sec)
+  local named = r.ReverseNamedCommandLookup(id)
+  local cmd = named and named ~= "" and ("_" .. named:gsub("^_", "")) or tostring(id)
+  local list = U.actions[key_]
+  list[#list + 1] = { sec = sec, cmd = cmd, name = U.action_name(id, sec) }
+  U.save_actions(key_)
+end
+
+-- Pick an action in REAPER's Action List (its picking mode): polled every frame
+function U.pick_start(sec)
+  if U.pick then r.PromptForAction(-1, 0, U.pick.sec) end
+  U.pick = { key = U.ctx_key, sec = sec }
+  r.PromptForAction(1, 0, sec)
+end
+function U.pick_poll()
+  if not U.pick then return end
+  local id = r.PromptForAction(0, 0, U.pick.sec)
+  if id == 0 then return end
+  if id > 0 then U.add(U.pick.key, id, U.pick.sec) end
+  r.PromptForAction(-1, 0, U.pick.sec)
+  U.pick = nil
+end
+
+function U.run(a)
+  local id = U.id(a)
+  if id == 0 then return end
+  if a.sec == U.MIDI_SECTION then
+    -- a MIDI editor action needs an editor: the selected clip's is opened when none is
+    local ed = r.MIDIEditor_GetActive()
+    if not ed then
+      r.Main_OnCommand(40153, 0)        -- Item: open in built-in MIDI editor
+      ed = r.MIDIEditor_GetActive()
+    end
+    if ed then r.MIDIEditor_OnCommand(ed, id) end
+  else
+    r.Main_OnCommand(id, 0)
+  end
+end
+
+-- a name that fits w pixels, cut with "..."
+function U.fit(s, w)
+  if r.ImGui_CalcTextSize(ctx, s) <= w then return s end
+  while #s > 1 and r.ImGui_CalcTextSize(ctx, s .. "...") > w do
+    s = s:gsub("[%z\1-\127\194-\244][\128-\191]*$", "")   -- one whole UTF-8 character
+  end
+  return s .. "..."
+end
+
+-- the ACTIONS block: one key per action, orange while its toggle is on; right-click edits it
+function U.draw_actions()
+  local key_ = U.ctx_key
+  local list = U.actions[key_]
+  local picking = U.pick and U.pick.key == key_
+  head("ACTIONS")
+  for i, a in ipairs(list) do
+    local id = U.id(a)
+    local on = id ~= 0 and r.GetToggleCommandStateEx(a.sec, id) == 1
+    local w = r.ImGui_GetContentRegionAvail(ctx)
+    local text = id == 0 and (a.name .. " (missing)") or a.name
+    if key("ua" .. i, U.fit(text, w - 12), on, w, ROW_H) then U.run(a) end
+    if r.ImGui_IsItemHovered(ctx) then
+      r.ImGui_SetTooltip(ctx, a.name .. (a.sec == U.MIDI_SECTION and "\nMIDI editor action" or "")
+        .. "\nRight-click: rename, move or remove")
+    end
+    if r.ImGui_IsItemClicked(ctx, 1) then U.want_edit = { key = key_, i = i, buf = a.name } end
+    r.ImGui_Dummy(ctx, 0, 0)
+  end
+  if picking then
+    label("Pick an action in the Action List,")
+    label("then press Select.")
+    if button("uacancel", "Cancel") then
+      r.PromptForAction(-1, 0, U.pick.sec)
+      U.pick = nil
+    end
+  end
+end
+
+-- the header's right-click menu (drawn at window level: the headers sit in child windows)
+function U.menu()
+  if U.want_menu then
+    U.want_menu = nil
+    r.ImGui_OpenPopup(ctx, "##uamenu")
+  end
+  if U.want_edit then
+    U.edit = U.want_edit
+    U.want_edit = nil
+    r.ImGui_OpenPopup(ctx, "##uaedit")
+  end
+  local key_ = U.ctx_key
+  if r.ImGui_BeginPopup(ctx, "##uamenu") then
+    if #U.PARTS[key_] > 0 then text_col(C.dim, "Show for " .. U.NAMES[key_]) end
+    for _, p in ipairs(U.PARTS[key_]) do
+      local k = key_ .. "." .. p[1]
+      if r.ImGui_MenuItem(ctx, p[2], nil, not U.hidden[k]) then
+        U.hidden[k] = not U.hidden[k] or nil
+        U.save_hidden()
+      end
+    end
+    if #U.PARTS[key_] > 0 then r.ImGui_Separator(ctx) end
+    text_col(C.dim, "Actions for " .. U.NAMES[key_])
+    local can = r.PromptForAction ~= nil
+    if r.ImGui_MenuItem(ctx, "Add action...", nil, false, can) then U.pick_start(0) end
+    if key_ == "midi" and r.ImGui_MenuItem(ctx, "Add MIDI editor action...", nil, false, can) then
+      U.pick_start(U.MIDI_SECTION)
+    end
+    if #U.actions[key_] > 0 then
+      text_col(C.dim, "Right-click an action to edit it.")
+    end
+    r.ImGui_EndPopup(ctx)
+  end
+  if r.ImGui_BeginPopup(ctx, "##uaedit") then
+    local e = U.edit
+    local list = e and U.actions[e.key]
+    local a = list and list[e.i]
+    if not a then
+      r.ImGui_CloseCurrentPopup(ctx)
+    else
+      r.ImGui_SetNextItemWidth(ctx, 200)
+      local _, s = r.ImGui_InputText(ctx, "##uaname", e.buf)
+      e.buf = s
+      if r.ImGui_IsItemDeactivatedAfterEdit(ctx) and s ~= "" then
+        a.name = s
+        U.save_actions(e.key)
+      end
+      if r.ImGui_MenuItem(ctx, "Move up", nil, false, e.i > 1) then
+        list[e.i], list[e.i - 1] = list[e.i - 1], list[e.i]
+        e.i = e.i - 1
+        U.save_actions(e.key)
+      end
+      if r.ImGui_MenuItem(ctx, "Move down", nil, false, e.i < #list) then
+        list[e.i], list[e.i + 1] = list[e.i + 1], list[e.i]
+        e.i = e.i + 1
+        U.save_actions(e.key)
+      end
+      if r.ImGui_MenuItem(ctx, "Reset name") then
+        local id = U.id(a)
+        if id ~= 0 then a.name = U.action_name(id, a.sec); e.buf = a.name; U.save_actions(e.key) end
+      end
+      r.ImGui_Separator(ctx)
+      if r.ImGui_MenuItem(ctx, "Remove") then
+        table.remove(list, e.i)
+        U.save_actions(e.key)
+        r.ImGui_CloseCurrentPopup(ctx)
+      end
+    end
+    r.ImGui_EndPopup(ctx)
+  end
+end
+U.load()
+
 -- the colour block: a chip in the current colour with the name beside it, then the
 -- palette. Returns the colour picked (0xRRGGBB, or false for none) or nil.
 -- the chip's dark glyph for the kind of selection: a note (note clip), a little wave
@@ -587,7 +817,7 @@ local function draw_track(tr)
   local num_ = math.floor(r.GetMediaTrackInfo_Value(tr, "IP_TRACKNUMBER"))
 
   head(master and "MASTER TRACK" or ("TRACK " .. num_), true)
-  if not master then
+  if not master and U.part("colour") then
     local tcol = native_rgb(r.GetTrackColor(tr))
     local pick = colour_block("tname", tcol, name, function(s)
       r.GetSetMediaTrackInfo_String(tr, "P_NAME", s, true)
@@ -599,7 +829,7 @@ local function draw_track(tr)
     end
   end
 
-  sep()
+  if U.part("mix") then
   row("Volume", function()
     local vol = r.GetMediaTrackInfo_Value(tr, "D_VOL")
     local t, moved, done = vbox("vol", amp_to_t(vol), amp_db(vol), { default = amp_to_t(1), parse = parse_db })
@@ -642,9 +872,9 @@ local function draw_track(tr)
       end
     end)
   end
+  end
 
-  if not master then
-    sep()
+  if not master and U.part("io") then
     row("Input", function(w) input_combo(tr, w) end)
     row("Monitor", function()
       local mon = math.floor(r.GetMediaTrackInfo_Value(tr, "I_RECMON"))
@@ -665,8 +895,7 @@ local function draw_track(tr)
   end
 
   local sends = r.GetTrackNumSends(tr, 0)
-  if sends > 0 then
-    sep()
+  if sends > 0 and U.part("sends") then
     for i = 0, sends - 1 do
       local _, sname = r.GetTrackSendName(tr, i, "")
       row(sname, function()
@@ -679,8 +908,8 @@ local function draw_track(tr)
   end
 
   -- Bitwig's comment field: the track's SWS notes (shown in SWS's Notes window too)
-  sep()
-  if r.NF_GetSWSTrackNotes then
+  if not U.part("comment") then
+  elseif r.NF_GetSWSTrackNotes then
     local key_ = r.GetTrackGUID(tr)
     local buf = edit_name["note" .. key_] or r.NF_GetSWSTrackNotes(tr)
     r.ImGui_PushStyleColor(ctx, r.ImGui_Col_FrameBg(), C.field)
@@ -705,6 +934,7 @@ local function draw_track(tr)
     label("Comment: needs SWS.")
   end
 
+  if not U.on("devices") then return end
   head("DEVICES")
   local n = r.TrackFX_GetCount(tr)
   local dl = r.ImGui_GetWindowDrawList(ctx)
@@ -831,6 +1061,7 @@ local function draw_clip(item)
   local midi = take and r.TakeIsMIDI(take)
 
   head(count > 1 and ("ARRANGER CLIPS (" .. count .. ")") or "ARRANGER CLIP", true)
+  if U.part("colour") then
   local name = ""
   if take then name = select(2, r.GetSetMediaItemTakeInfo_String(take, "P_NAME", "", false)) end
   -- a clip without its own colour is drawn in its track's: the chip shows that
@@ -845,19 +1076,21 @@ local function draw_clip(item)
     for_items(function(it) r.SetMediaItemInfo_Value(it, "I_CUSTOMCOLOR", pick and rgb_native(pick) or 0) end)
     undo("clip colour")
   end
+  end
 
   local pos = r.GetMediaItemInfo_Value(item, "D_POSITION")
   local len = r.GetMediaItemInfo_Value(item, "D_LENGTH")
-  sep()
+  if U.part("signature") then
   row("Signature", function()
     -- REAPER has no signature per clip: the project's, where the clip starts
     local n, d = r.TimeMap_GetTimeSigAtTime(0, pos)
     tbox(string.format("%d/%d", n, d), C.text)
     if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "The project's time signature at the clip") end
   end)
+  end
 
-  sep()
   local step = function() return shift_down() and 0.0625 or 0.25 end     -- 1/16 or 1/4 beat
+  if U.part("time") then
   row("Position", function()
     local steps, typed, _, done = dragbox("cpos", r.format_timestr_pos(pos, "", 2))
     if steps ~= 0 then
@@ -909,8 +1142,9 @@ local function draw_clip(item)
       if done then undo("clip offset") end
     end)
   end
+  end
 
-  sep()
+  if U.part("loop") then
   local loop = r.GetMediaItemInfo_Value(item, "B_LOOPSRC") ~= 0
   row("Looping", function()
     if tkey("loop", loop_icon, loop) then
@@ -924,12 +1158,14 @@ local function draw_clip(item)
     row("Start", function() tbox(r.format_timestr_len(off, "", pos, 2), dimcol) end)
     row("Length", function() tbox(r.format_timestr_len(source_len(take, pos), "", pos, 2), dimcol) end)
   end
+  end
 
-  sep()
-  fade_row(item, "Fade In", "D_FADEINLEN", "C_FADEINSHAPE", "fin", len)
-  fade_row(item, "Fade Out", "D_FADEOUTLEN", "C_FADEOUTSHAPE", "fout", len)
+  if U.part("fades") then
+    fade_row(item, "Fade In", "D_FADEINLEN", "C_FADEINSHAPE", "fin", len)
+    fade_row(item, "Fade Out", "D_FADEOUTLEN", "C_FADEOUTSHAPE", "fout", len)
+  end
 
-  sep()
+  if not U.part("state") then return end
   local mute = r.GetMediaItemInfo_Value(item, "B_MUTE") ~= 0
   local lock = (math.floor(r.GetMediaItemInfo_Value(item, "C_LOCK")) & 1) ~= 0
   row("Muted", function()
@@ -1575,6 +1811,7 @@ end
 local function draw_lane(env)
   local K = E.kind(env)
   head("AUTOMATION LANE", true)
+  if U.part("value") then
   r.ImGui_PushFont(ctx, font_bold, 13)
   text_col(C.text, K.name)
   r.ImGui_PopFont(ctx)
@@ -1598,8 +1835,9 @@ local function draw_lane(env)
       end)
     if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "REAPER's option for every lane") end
   end
+  end
 
-  sep()
+  if not U.part("settings") then return end
   row("Lane", function()
     local c = toggles("lane", {
       { label = "On", on = K.act }, { label = "Show", on = K.vis }, { label = "Arm", on = K.arm, col = 0xD03030FF },
@@ -1855,6 +2093,7 @@ local function loop()
     r.SetExtState("TK Theme Bit", "inspector_open", string.format("%.3f", now), false)
   end
   follow_selection()
+  U.pick_poll()
   r.ImGui_PushFont(ctx, font, 13)
   for _, c in ipairs(STYLE) do r.ImGui_PushStyleColor(ctx, c[1](), c[2]) end
   r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_WindowPadding(), 3, 3)
@@ -1875,6 +2114,9 @@ local function loop()
       local item = mode == "clip" and r.GetSelectedMediaItem(0, 0)
       local tr = mode == "track" and current_track()
       local env = mode == "env" and r.GetSelectedEnvelope(0)
+      local take = item and r.GetActiveTake(item)
+      local midi = take and r.TakeIsMIDI(take)
+      U.ctx_key = (mode == "env" and "env") or (item and (midi and "midi" or "audio")) or (tr and "track") or "range"
       block("##main", function()
         if mode == "env" then
           if env then draw_lane(env) else label("No automation lane selected.") end
@@ -1883,27 +2125,33 @@ local function loop()
         else draw_time_range() end       -- nothing selected: Bitwig's TIME RANGE
       end)
       local range_only = (mode == "clip" and not item) or (mode == "track" and not tr)
-      local take = item and r.GetActiveTake(item)
-      local midi = take and r.TakeIsMIDI(take)
-      local ais = env and E.items(env)
+      local ais = env and U.on("ai") and E.items(env)
       if ais and #ais > 0 then block("##ai", function() draw_ai(env, ais) end) end
-      local pts = env and E.selected(env)
+      if #U.actions[U.ctx_key] > 0 or (U.pick and U.pick.key == U.ctx_key) then
+        block("##actions", U.draw_actions)
+      end
+      local pts = env and U.on("points") and E.selected(env)
       if pts and #pts == 0 then pts = nil end
-      if pts or (take and (not midi or select(2, r.MIDI_CountEvts(take)) > 0)) then
+      local bottom = pts or (take and (midi and (U.on("notes") or U.on("expr")) and select(2, r.MIDI_CountEvts(take)) > 0)
+        or (take and not midi and U.on("event")))
+      if bottom then
         local _, avail_h = r.ImGui_GetContentRegionAvail(ctx)
         if bottom_h and avail_h > bottom_h then r.ImGui_Dummy(ctx, 0, avail_h - bottom_h) end
         local y0 = r.ImGui_GetCursorPosY(ctx)
-        block("##bottom", function()
-          if pts then draw_points(env, pts)
-          elseif midi then draw_notes(take) else draw_audio_event(item, take) end
-        end)
-        if midi then block("##expr", function() draw_expressions(take) end) end
+        if pts or not midi or U.on("notes") then
+          block("##bottom", function()
+            if pts then draw_points(env, pts)
+            elseif midi then draw_notes(take) else draw_audio_event(item, take) end
+          end)
+        end
+        if midi and not pts and U.on("expr") then block("##expr", function() draw_expressions(take) end) end
         bottom_h = r.ImGui_GetCursorPosY(ctx) - y0
       end
       if range_only then nothing_selected() end
       r.ImGui_EndChild(ctx)
     end
     footer()
+    U.menu()
     r.ImGui_End(ctx)
   end
   if want_close then open = false end
@@ -1934,6 +2182,7 @@ theme_says_open(1)
 -- time every half second, so a crash (no atexit) does not leave it folded
 
 r.atexit(function()
+  if U.pick then r.PromptForAction(-1, 0, U.pick.sec) end
   theme_says_open(0)
   r.DeleteExtState("TK Theme Bit", "inspector_open", false)
   if cmd_id and cmd_id ~= 0 then

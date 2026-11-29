@@ -538,20 +538,24 @@ slider7:peak=0<0,1,0.001>-Peak
 slider8:mode=0<0,4,1{Layer,Mid,Side,Left,Right}>-Mode
 slider9:sslot=0<0,65535,1>-Sel Slot
 slider10:slay=0<0,63,1>-Sel Layer
+slider11:dslot=0<0,65535,1>-Drum Slot
+slider12:dnote=0<0,127,1>-Drum Note
 options:no_meter gmem=TKBitSelect
 
 @init
 cl = cr = 1;
 pk = 0;
 son = 1;
+chk = 1;
 function calc() (
-  g = (mute >= 0.5 || gate < 0.5 || son < 0.5 || vol <= -59.9 || wgain <= -59.9) ? 0 : 10 ^ ((vol + wgain) / 20);
+  g = (mute >= 0.5 || gate < 0.5 || son < 0.5 || chk < 0.5 || vol <= -59.9 || wgain <= -59.9) ? 0 : 10 ^ ((vol + wgain) / 20);
   tl = g * min(1, 1 - pan);
   tr = g * min(1, 1 + pan);
 );
 
 @slider
 sslot < 0.5 ? son = 1;
+dslot < 0.5 ? chk = 1;
 calc();
 
 @block
@@ -559,6 +563,19 @@ calc();
 sslot >= 0.5 ? (
   ns = floor(gmem[sslot] + 0.5) == slay ? 1 : 0;
   ns != son ? ( son = ns; calc(); );
+);
+// a Drum Machine pad: closed (choked) while another pad of its choke group started a note after
+// this pad's last one (the TK Bit Pad at the chain's start writes those times); open at once
+dslot >= 0.5 ? (
+  db = 200000 + dslot * 300;
+  dn = floor(dnote + 0.5);
+  grp = floor(gmem[db + 129 + dn] + 0.5);
+  nc = grp >= 1 && gmem[db + 270 + grp] != dn && gmem[db + 260 + grp] > gmem[db + 1 + dn] ? 0 : 1;
+  nc != chk ? (
+    chk = nc;
+    calc();
+    chk ? ( cl = tl; cr = tr; );
+  );
 );
 peak = max(min(pk, 1), peak * 0.8);
 pk = 0;
@@ -734,6 +751,70 @@ mode < 5.5 ? (
 );
 ]]
 
+-- Drum Machine: the start of a pad's chain
+local PAD_SRC = [[
+desc:TK Bit Pad
+//tags: utility
+// Written by TK_Theme_Bit_Devices_Panel.lua (TK Theme Bit): the start of a Drum Machine pad's
+// chain. Lets only its own note through (and all that is not a note), silences the audio coming
+// in (a Drum Machine takes notes and gives audio), plays a short note when the panel asks
+// (Preview), and when it starts a note it writes the time for the pad mixers of its choke group.
+// gmem per Drum Machine (slot): [0] counter, [1 + note] its last note-on, [129 + note] its choke
+// group, [260 + group] the group's last note-on, [270 + group] which note that was.
+slider1:note=36<0,127,1>Note
+slider2:slot=0<0,65535,1>-Slot
+slider3:choke=0<0,8,1{Off,1,2,3,4,5,6,7,8}>Choke group
+slider4:hit=0<0,1,0.01>-Hit
+slider5:prev=0<0,127,1>-Preview
+options:no_meter gmem=TKBitSelect
+
+@init
+poff = -1;
+choked = 0;
+function start() (
+  slot >= 0.5 ? (
+    gmem[b] += 1;
+    gmem[b + 1 + nt] = gmem[b];
+    choke >= 0.5 ? ( gmem[b + 260 + choke] = gmem[b]; gmem[b + 270 + choke] = nt; );
+  );
+  choked = 0;
+  hit = 1;
+);
+
+@block
+b = 200000 + slot * 300;
+nt = floor(note + 0.5);
+cg = floor(choke + 0.5);
+slot >= 0.5 ? gmem[b + 129 + nt] = cg;
+prev >= 0.5 ? (
+  midisend(0, 0x90, nt, min(127, floor(prev + 0.5)));
+  start();
+  prev = 0;
+  sliderchange(16);
+  poff = srate * 0.3;
+);
+poff >= 0 ? ( poff -= samplesblock; poff < 0 ? midisend(0, 0x80, nt, 0); );
+while (midirecv(ofs, m1, m2, m3)) (
+  st = m1 & 0xF0;
+  st == 0x80 || st == 0x90 || st == 0xA0 ? (
+    m2 == nt ? (
+      st == 0x90 && m3 > 0 ? start();
+      midisend(ofs, m1, m2, m3);
+    );
+  ) : midisend(ofs, m1, m2, m3);
+);
+// choked by another pad of the group: a note-off too (for sounds that hold)
+slot >= 0.5 && cg >= 1 && !choked && gmem[b + 270 + cg] != nt && gmem[b + 260 + cg] > gmem[b + 1 + nt] ? (
+  choked = 1;
+  midisend(0, 0x80, nt, 0);
+);
+hit > 0.02 ? ( hit *= 0.8; sliderchange(8); ) : hit > 0 ? ( hit = 0; sliderchange(8); );
+
+@sample
+spl0 = 0;
+spl1 = 0;
+]]
+
 -- the modulators: what the "+" offers, how they are found back in the chain (desc)
 local MODS = {
   order = { "lfo", "steps", "random", "follower", "adsr", "midi", "keytrack", "macro", "macro4", "button", "buttons" },
@@ -746,6 +827,7 @@ local MODS = {
   splitin = { label = "Split", menu = "Split", desc = "TK Bit Split", file = "TK Bit Split.jsfx", src = SPLIT_SRC },
   selector = { label = "Selector", menu = "Selector", desc = "TK Bit Selector", file = "TK Bit Selector.jsfx",
     src = SELECT_SRC },
+  padin = { label = "Pad", menu = "Pad", desc = "TK Bit Pad", file = "TK Bit Pad.jsfx", src = PAD_SRC },
   adsr = { label = "ADSR", menu = "ADSR", desc = "TK Bit ADSR", file = "TK Bit ADSR.jsfx", src = ADSR_SRC, first = true },
   midi = { label = "MIDI", menu = "MIDI", desc = "TK Bit MIDI", file = "TK Bit MIDI.jsfx", src = MIDI_SRC, first = true },
   keytrack = { label = "Keytrack+", menu = "Keytrack+", desc = "TK Bit Keytrack", file = "TK Bit Keytrack.jsfx",
@@ -896,7 +978,9 @@ end
 -- where 0.931 was written as if normalized. These two convert, with the range cached.
 S.rng = {}
 function F.range(tr, i, p)
-  local key = r.TrackFX_GetFXGUID(tr, i) .. p
+  local g = r.TrackFX_GetFXGUID(tr, i)
+  if not g then return 0, 1 end                 -- (an address gone stale this frame)
+  local key = g .. p
   local c = S.rng[key]
   if not c then
     local _, mn, mx = r.TrackFX_GetParam(tr, i, p)
@@ -930,7 +1014,9 @@ function F.params(tr, i, guid)
 end
 S.pidx = {}
 function F.param_index_c(tr, i, want)
-  local key = r.TrackFX_GetFXGUID(tr, i) .. want
+  local g = r.TrackFX_GetFXGUID(tr, i)
+  if not g then return nil end                  -- (an address gone stale this frame)
+  local key = g .. want
   local hit = S.pidx[key]
   if hit == nil then hit = F.param_index(tr, i, want) or false; S.pidx[key] = hit end
   return hit or nil
@@ -1396,6 +1482,7 @@ function RC.save()
 end
 function RC.key(tr, i)
   local g = r.TrackFX_GetFXGUID(tr, i)
+  if not g then return "" end                   -- (an address gone stale this frame)
   local k = S.rckey[g]
   if k then return k end
   if i < 0x2000000 and M.ct_kind(tr, g) then        -- a container (Bitwig: its own remote controls)
@@ -1944,6 +2031,7 @@ end
 
 -- the menu items a parameter gets wherever it is right-clicked (the list, the joker, a slot)
 function M.menu_items(tr, guid, p, modded)
+  local p0 = p
   local ti = F.index(tr, guid)
   local na                                    -- a plug-in inside a container: its address
   if not ti then
@@ -1967,14 +2055,18 @@ function M.menu_items(tr, guid, p, modded)
   else
     if modded then U.text_col(C.dim, "(modulated by REAPER's own LFO/ACS)") end
     if r.ImGui_MenuItem(ctx, "Modulate with a new LFO") then
-      local owner = S.lfo_owner[guid] or guid       -- a modulator's knob: its device owns the new LFO
-      local li = M.add_lfo(tr, owner)
-      ti = F.index(tr, guid)
-      if not ti and na then
-        local a = F.find(tr, guid)
-        if a then ti, p = M.map_param(tr, a, p) end
-      end
-      if li and ti then M.route(tr, li, ti, p, 0.5); S.vm[owner] = true end
+      -- after the frame: a new FX on the track changes the address of everything inside a
+      -- container, and the rest of this frame still draws with the old ones
+      H.later(function()
+        local owner = S.lfo_owner[guid] or guid     -- a modulator's knob: its device owns the new LFO
+        local li = M.add_lfo(tr, owner)
+        local t2, q = F.index(tr, guid), p0
+        if not t2 and na then
+          local a = F.find(tr, guid)
+          if a then t2, q = M.map_param(tr, a, p0) end  -- (the plug-in's own parameter, mapped up)
+        end
+        if li and t2 then M.route(tr, li, t2, q, 0.5); S.vm[owner] = true end
+      end)
     end
   end
 end
@@ -2327,7 +2419,7 @@ end
 -- a modulator page, in Bitwig's order: Rate, Mode, Timebase, Phase / Waveform, Bipolar, Curve, Amount
 local TBASE = { "4/1", "2/1", "1/1", "1/2", "1/4", "1/8", "1/16", "1/32" }
 local CHANS = { "Omni", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16" }
-MODS.all = { "gsend", "grecv", "layermix", "splitin", "selector" }
+MODS.all = { "gsend", "grecv", "layermix", "splitin", "selector", "padin" }
 for _, k in ipairs(MODS.order) do MODS.all[#MODS.all + 1] = k end
 -- each modulator's page: { kind of control, the JSFX parameter's name, the label, (choices) }
 local PAGES = {
@@ -3837,8 +3929,10 @@ function D.mods(tr, guid, x, y, w, h)
         U.text_col(C.dim, "MODULATORS")
         for _, mk in ipairs(MODS.order) do
           if r.ImGui_MenuItem(ctx, MODS[mk].menu) then
-            local li = M.add_mod(tr, guid, mk)
-            if li then S.vr[guid], S.rcmod[guid] = true, r.TrackFX_GetFXGUID(tr, li) end
+            H.later(function()                -- (after the frame, as "Modulate with a new LFO")
+              local li = M.add_mod(tr, guid, mk)
+              if li then S.vr[guid], S.rcmod[guid] = true, r.TrackFX_GetFXGUID(tr, li) end
+            end)
           end
         end
         r.ImGui_EndPopup(ctx)
@@ -4032,8 +4126,18 @@ function M.ct_kind(tr, guid)
   if c == nil then
     local _, v = r.GetSetMediaTrackInfo_String(tr, M.ct_key(guid), "", false)
     c = (v == "fxlayer" or v == "chain" or v == "selector" or v == "instlayer" or v == "instselector" or v == "ilfx"
-      or SPLITS[v])
+      or v == "drum" or SPLITS[v])
       and v or false
+    if not c and v == "" then
+      -- no mark (a loaded kit, a Drum Machine pasted from another track): its chains tell
+      local i = F.index(tr, guid)
+      local la = i and F.ccount(tr, i) and F.citem(tr, i, 0)
+      local f = la and F.ccount(tr, la) and F.citem(tr, la, 0)
+      if f and F.mod_kind(tr, f) == "padin" then
+        c = "drum"
+        r.GetSetMediaTrackInfo_String(tr, M.ct_key(guid), "drum", true)
+      end
+    end
     S.ctc[guid] = c
   end
   return c
@@ -4276,7 +4380,7 @@ function M.layers(tr, c)
       local mix = last and F.mod_kind(tr, last) == "layermix" and last or nil
       local first = n > 0 and F.citem(tr, la, 0) or nil
       local fk = first and F.mod_kind(tr, first)
-      local sin = (fk == "splitin" or fk == "selector") and first or nil
+      local sin = (fk == "splitin" or fk == "selector" or fk == "padin") and first or nil
       local ok, nm = r.TrackFX_GetNamedConfigParm(tr, la, "renamed_name")
       if not ok or nm == "" or nm:match("^Layer %d+$") then
         local f1 = sin and (n > 1 and F.citem(tr, la, 1) or nil) or first
@@ -4354,7 +4458,7 @@ end
 function M.layer_off(tr, la)
   local f = la and (F.ccount(tr, la) or 0) > 0 and F.citem(tr, la, 0)
   local fk = f and F.mod_kind(tr, f)
-  return (fk == "splitin" or fk == "selector") and 1 or 0
+  return (fk == "splitin" or fk == "selector" or fk == "padin") and 1 or 0
 end
 
 -- a Mid-Side ("midside") or Left-Right ("leftright") Split at top-level position pos: an FX
@@ -4401,6 +4505,453 @@ function M.add_split(tr, pos, kind)
   r.PreventUIRefresh(-1)
   r.Undo_EndBlock2(0, "Devices: add " .. sp.title, -1)
   F.scan(tr, true)
+end
+
+-- Drum Machine (Bitwig's): a container whose chains run side by side, one per note that has
+-- something on it (made when you add to a pad). A chain: TK Bit Pad (its note only, the audio
+-- in silenced, the choke group), the devices, the layer mixer (volume, pan, mute, solo, choke).
+-- Its slot in gmem (1..2000, above the selectors' part) is kept in the track (P_EXT TKBIT_DRUM_).
+S.drumslot, S.dsel, S.dview = {}, {}, {}
+function M.drum_slot(tr, g)
+  local v = S.drumslot[g]
+  if not v then
+    local key = "P_EXT:TKBIT_DRUM_" .. (g:gsub("[{}]", ""))
+    local _, sv = r.GetSetMediaTrackInfo_String(tr, key, "", false)
+    v = tonumber(sv)
+    if not v then
+      v = math.random(1, 2000)
+      r.GetSetMediaTrackInfo_String(tr, key, tostring(v), true)
+    end
+    S.drumslot[g] = v
+  end
+  return v
+end
+function M.add_drum(tr, pos)
+  local snap = M.links_snap(tr)
+  r.Undo_BeginBlock2(0)
+  r.PreventUIRefresh(1)
+  local c = r.TrackFX_AddByName(tr, "Container", false, -1000 - pos)
+  if c >= 0 then
+    M.links_fix(tr, snap)
+    local g = r.TrackFX_GetFXGUID(tr, c)
+    r.TrackFX_SetNamedConfigParm(tr, c, "renamed_name", "Drum Machine")
+    r.GetSetMediaTrackInfo_String(tr, M.ct_key(g), "drum", true)
+    S.ctc[g] = "drum"
+    M.drum_slot(tr, g)
+    S.dsel[g], S.dview[g] = 36, 9
+    S.guid = g
+  else
+    H.say("REAPER could not add a container (REAPER 7 needed)")
+  end
+  r.PreventUIRefresh(-1)
+  r.Undo_EndBlock2(0, "Devices: add Drum Machine", -1)
+  F.scan(tr, true)
+end
+-- the pads that have a chain: note -> { k = chain index (0-based), l = the layer }
+function M.pads(tr, ls)
+  local out = {}
+  for k, l in ipairs(ls) do
+    if l.sin and F.mod_kind(tr, l.sin) == "padin" then
+      local n = math.floor(r.TrackFX_GetParam(tr, l.sin, 0) + 0.5)
+      if not out[n] then out[n] = { k = k - 1, l = l } end
+    end
+  end
+  return out
+end
+-- a pad's chain for note (Drum Machine cg), with plug-in fxname on it when given; its index
+function M.add_pad(tr, cg, note, fxname)
+  local c = F.index(tr, cg)
+  if not c then return end
+  if not (M.install("padin") and M.install("layermix")) then return end
+  r.Undo_BeginBlock2(0)
+  r.PreventUIRefresh(1)
+  local k = F.ccount(tr, c) or 0
+  M.add_layer(tr, c)
+  c = F.index(tr, cg)
+  local j = c and M.add_fx(tr, "padin")
+  if j then r.TrackFX_CopyToTrack(tr, j, tr, F.cpath(tr, c + 1, k + 1, 1), true) end
+  c = F.index(tr, cg)
+  local la = c and F.citem(tr, c, k)
+  local n = la and F.ccount(tr, la) or 0
+  local pf = n > 1 and F.citem(tr, la, 0)
+  local slot = M.drum_slot(tr, cg)
+  if pf and F.mod_kind(tr, pf) == "padin" then
+    r.TrackFX_SetParam(tr, pf, 0, note)
+    r.TrackFX_SetParam(tr, pf, 1, slot)
+  end
+  local mix = n > 0 and F.citem(tr, la, n - 1)
+  if mix then
+    local ps, pn = F.param_index(tr, mix, "Drum Slot"), F.param_index(tr, mix, "Drum Note")
+    if ps then r.TrackFX_SetParam(tr, mix, ps, slot) end
+    if pn then r.TrackFX_SetParam(tr, mix, pn, note) end
+  end
+  if fxname and la then M.add_into_layer(tr, cg, k, 0, fxname) end
+  S.dsel[cg] = note
+  r.PreventUIRefresh(-1)
+  r.Undo_EndBlock2(0, "Devices: Drum Machine pad", -1)
+  F.scan(tr, true)
+  return k
+end
+-- the normalized value at which parameter p shows want (its text read as a number), found by
+-- halving (for a parameter that grows with its value): RS5K's pitch, whose range is not known
+function F.norm_for(tr, i, p, want)
+  local lo, hi = 0, 1
+  for _ = 1, 24 do
+    local mid = (lo + hi) / 2
+    r.TrackFX_SetParamNormalized(tr, i, p, mid)
+    local _, txt = r.TrackFX_GetFormattedParamValue(tr, i, p, "")
+    local v = tonumber((txt or ""):match("[-+]?%d+%.?%d*"))
+    if not v then return end
+    if math.abs(v - want) < 0.005 then return mid end
+    if v < want then lo = mid else hi = mid end
+  end
+end
+-- a sample on a pad: ReaSamplOmatic5000 playing it at its own pitch (RS5K's "Sample (ignores
+-- MIDI note)": both pitches 0), the chain named after the file. A pad that has an RS5K already
+-- gets the new sample in it; one with other devices gets an RS5K at the start of its chain.
+local SAMPLE_EXT = { wav = true, aif = true, aiff = true, flac = true, mp3 = true, ogg = true, opus = true,
+  wv = true, w64 = true, rf64 = true, caf = true, m4a = true }
+function M.is_sample(path) return SAMPLE_EXT[(path:match("%.(%w+)$") or ""):lower()] or false end
+function M.rs5k_in(tr, la)
+  for j = 0, (F.ccount(tr, la) or 0) - 1 do
+    local a = F.citem(tr, la, j)
+    local _, nm = r.TrackFX_GetFXName(tr, a, "")
+    if a and nm:find("ReaSamplOmatic", 1, true) then return a end
+  end
+end
+function M.pad_load(tr, cg, note, file)
+  local c = F.index(tr, cg)
+  if not c then return false end
+  local p = M.pads(tr, M.layers(tr, c))[note]
+  local k = p and p.k
+  if not k then
+    k = M.add_pad(tr, cg, note, "ReaSamplOmatic5000 (Cockos)")
+  elseif not M.rs5k_in(tr, p.l.addr) then
+    M.add_into_layer(tr, cg, k, 0, "ReaSamplOmatic5000 (Cockos)")
+  end
+  c = k and F.index(tr, cg)
+  local la = c and F.citem(tr, c, k)
+  local rs = la and M.rs5k_in(tr, la)
+  if not rs then H.say("could not add ReaSamplOmatic5000"); return false end
+  r.TrackFX_SetNamedConfigParm(tr, rs, "FILE0", file)
+  r.TrackFX_SetNamedConfigParm(tr, rs, "DONE", "")
+  for q = 0, r.TrackFX_GetNumParams(tr, rs) - 1 do
+    local _, pn = r.TrackFX_GetParamName(tr, rs, q, "")
+    pn = (pn or ""):lower()
+    if pn:find("pitch", 1, true) and (pn:find("start", 1, true) or pn:find("end", 1, true)) then
+      F.norm_for(tr, rs, q, 0)
+    end
+  end
+  local nm = file:match("([^/\\]+)%.[%w]+$") or file:match("([^/\\]+)$")
+  if nm then r.TrackFX_SetNamedConfigParm(tr, la, "renamed_name", nm) end
+  S.dsel[cg] = note
+  return true
+end
+function M.pad_sample(tr, cg, note)
+  local ok, file = r.GetUserFileNameForRead("", "Sample for pad " .. H.note(note), "wav")
+  if not ok or not file or file == "" then return end
+  r.Undo_BeginBlock2(0)
+  M.pad_load(tr, cg, note, file)
+  r.Undo_EndBlock2(0, "Devices: sample on pad", -1)
+end
+-- samples dropped on a pad: the first on that pad, the next ones on the pads after it (as
+-- Bitwig). The same file dropped twice within a second is one drop (TK Media Browser and
+-- Workbench send both their TK_DRAG and an OS drag).
+function M.pad_files(tr, cg, note, paths)
+  local now = r.time_precise()
+  local list = {}
+  for _, p in ipairs(paths) do if M.is_sample(p) then list[#list + 1] = p end end
+  if #list == 0 then H.say("only audio files go on a pad"); return end
+  local ld = S.last_drop
+  if ld and ld.path == list[1] and now - ld.t < 1 then return end
+  S.last_drop = { path = list[1], t = now }
+  r.Undo_BeginBlock2(0)
+  r.PreventUIRefresh(1)
+  local n = 0
+  for i, path in ipairs(list) do
+    local nt = note + i - 1
+    if nt > 127 then break end
+    if M.pad_load(tr, cg, nt, path) then n = n + 1 end
+  end
+  S.dsel[cg] = note
+  r.PreventUIRefresh(-1)
+  r.Undo_EndBlock2(0, n == 1 and "Devices: sample on pad" or "Devices: samples on pads", -1)
+  F.scan(tr, true)
+end
+
+-- the pads' names as the track's note names, so the MIDI editor shows them (as Bitwig's drum
+-- lanes); a pad still called by its note gives none. A name this panel wrote is cleared again
+-- when its pad goes or moves, but only while it is still the name the panel wrote (the list is
+-- kept in the track: P_EXT TKBIT_DNAMES_<guid>, "note=name" per line).
+function M.note_names(tr, cg, pads)
+  if not r.SetTrackMIDINoteNameEx then return end
+  local key = "P_EXT:TKBIT_DNAMES_" .. (cg:gsub("[{}]", ""))
+  local _, old = r.GetSetMediaTrackInfo_String(tr, key, "", false)
+  local new, lines = {}, {}
+  for note, p in pairs(pads) do
+    if not p.l.name:match("^Layer %d+$") then new[note] = p.l.name end
+  end
+  for line in (old or ""):gmatch("[^\n]+") do
+    local n, nm = line:match("^(%d+)=(.*)$")
+    n = tonumber(n)
+    if n and new[n] ~= nm then
+      local cur = r.GetTrackMIDINoteNameEx and r.GetTrackMIDINoteNameEx(0, tr, n, 0)
+      if cur == nm then r.SetTrackMIDINoteNameEx(0, tr, n, -1, "") end
+    end
+  end
+  for n, nm in pairs(new) do
+    r.SetTrackMIDINoteNameEx(0, tr, n, -1, nm)
+    lines[#lines + 1] = n .. "=" .. nm
+  end
+  table.sort(lines)
+  r.GetSetMediaTrackInfo_String(tr, key, table.concat(lines, "\n"), true)
+end
+
+-- kits: a whole Drum Machine (pads, samples, plug-ins, choke groups, volumes) as a REAPER FX
+-- chain in FXChains/TK Bit Kits. Saving copies the machine onto a scratch track and takes its
+-- FX chain from the track's state; loading adds that FX chain. Samples are kept by their path.
+function M.kit_dir() return r.GetResourcePath() .. "/FXChains/TK Bit Kits" end
+function M.kit_list()
+  local out, dir = {}, M.kit_dir()
+  r.EnumerateFiles(dir, -1)
+  for i = 0, 999 do
+    local f = r.EnumerateFiles(dir, i)
+    if not f then break end
+    if f:lower():match("%.rfxchain$") then out[#out + 1] = f end
+  end
+  table.sort(out, function(a, b) return a:lower() < b:lower() end)
+  return out
+end
+-- the FX inside the first FXCHAIN block of a track's state, as an .RfxChain file holds them
+function M.chunk_fxchain(chunk)
+  local lines, inside, depth, out = {}, false, 0, nil
+  for line in chunk:gmatch("[^\r\n]+") do lines[#lines + 1] = line end
+  for _, line in ipairs(lines) do
+    local t = line:match("^%s*(.-)%s*$")
+    if not inside then
+      if t:sub(1, 8) == "<FXCHAIN" then inside, depth, out = true, 1, {} end
+    else
+      if t:sub(1, 1) == "<" then depth = depth + 1 elseif t == ">" then depth = depth - 1 end
+      if depth == 0 then break end
+      out[#out + 1] = line
+    end
+  end
+  if not out then return nil end
+  for k, line in ipairs(out) do
+    if line:match("^%s*BYPASS") then return table.concat(out, "\n", k) .. "\n" end
+  end
+end
+function M.kit_save(tr, cg)
+  local c = F.index(tr, cg)
+  if not c then return end
+  if next(M.pads(tr, M.layers(tr, c))) == nil then H.say("this Drum Machine has no pads to save yet"); return end
+  local cur = F.name(tr, c)
+  local ok, name = r.GetUserInputs("Save kit", 1, "Kit name:,extrawidth=160", cur ~= "Drum Machine" and cur or "")
+  name = ok and (name or ""):gsub("^%s+", ""):gsub("%s+$", ""):gsub('[\\/:%*%?"<>|]', "_") or ""
+  if name == "" then return end
+  local dir = M.kit_dir()
+  local path = dir .. "/" .. name .. ".RfxChain"
+  if r.file_exists(path) and r.ShowMessageBox("A kit called \"" .. name .. "\" exists. Replace it?", "Save kit", 4) ~= 6 then return end
+  r.TrackFX_SetNamedConfigParm(tr, c, "renamed_name", name)
+  S.namec[cg] = nil
+  r.PreventUIRefresh(1)
+  local n = r.CountTracks(0)
+  r.InsertTrackAtIndex(n, false)
+  local tmp = r.GetTrack(0, n)
+  local body
+  if tmp then
+    r.TrackFX_CopyToTrack(tr, c, tmp, 0, false)
+    local _, chunk = r.GetTrackStateChunk(tmp, "", false)
+    body = chunk and M.chunk_fxchain(chunk)
+    r.DeleteTrack(tmp)
+  end
+  r.PreventUIRefresh(-1)
+  if not body then H.say("could not read the Drum Machine"); return end
+  r.RecursiveCreateDirectory(dir, 0)
+  local f = io.open(path, "wb")
+  if not f then H.say("could not write " .. path); return end
+  f:write(body)
+  f:close()
+  H.say("saved kit " .. name)
+end
+-- a kit at top-level position pos; replace = the Drum Machine (GUID) it takes the place of
+function M.kit_load(tr, pos, file, replace)
+  local snap = M.links_snap(tr)
+  r.Undo_BeginBlock2(0)
+  r.PreventUIRefresh(1)
+  local n0 = r.TrackFX_GetCount(tr)
+  local fi = r.TrackFX_AddByName(tr, "TK Bit Kits/" .. file, false, -1000 - pos)
+  local g = r.TrackFX_GetCount(tr) > n0 and r.TrackFX_GetFXGUID(tr, pos)
+  if g then
+    M.links_fix(tr, snap)
+    r.GetSetMediaTrackInfo_String(tr, M.ct_key(g), "drum", true)
+    S.ctc[g] = "drum"
+    S.dsel[g], S.dview[g] = 36, 9
+    if replace then
+      local old = F.index(tr, replace)
+      if old then r.TrackFX_Delete(tr, old) end
+    end
+    S.guid = g
+  else
+    H.say("could not load the kit " .. file .. (fi and "" or ""))
+  end
+  r.PreventUIRefresh(-1)
+  r.Undo_EndBlock2(0, "Devices: load kit", -1)
+  F.scan(tr, true)
+end
+-- the kit list in a menu: a click loads that kit (onpick(file))
+function D.kit_items(onpick)
+  local list = M.kit_list()
+  if #list == 0 then U.text_col(C.dim, "(no kits saved yet)") end
+  for _, f in ipairs(list) do
+    if r.ImGui_MenuItem(ctx, (f:gsub("%.[Rr][Ff][Xx][Cc][Hh][Aa][Ii][Nn]$", ""))) then onpick(f) end
+  end
+end
+-- the selection follows the pad you play (P_EXT TKBIT_DFOLLOW_<guid> = "1")
+S.dfollow, S.lasthit = {}, {}
+function M.drum_follow(tr, cg, set)
+  local key = "P_EXT:TKBIT_DFOLLOW_" .. (cg:gsub("[{}]", ""))
+  if set ~= nil then
+    r.GetSetMediaTrackInfo_String(tr, key, set and "1" or "", true)
+    S.dfollow[cg] = set
+    return set
+  end
+  local v = S.dfollow[cg]
+  if v == nil then
+    local _, sv = r.GetSetMediaTrackInfo_String(tr, key, "", false)
+    v = sv == "1"
+    S.dfollow[cg] = v
+  end
+  return v
+end
+-- the Drum Machine's own menu (the folder icon): kits, follow
+function D.drum_menu(tr, c, cg)
+  if not r.ImGui_BeginPopup(ctx, "##kitmenu") then return end
+  U.text_col(C.accent, "KITS")
+  if r.ImGui_MenuItem(ctx, "Save kit...") then H.later(function() M.kit_save(tr, cg) end) end
+  if r.ImGui_BeginMenu(ctx, "Load kit (replaces this one)") then
+    D.kit_items(function(f) H.later(function()
+      local ci = F.index(tr, cg)
+      if ci then M.kit_load(tr, ci, f, cg) end
+    end) end)
+    r.ImGui_EndMenu(ctx)
+  end
+  if r.CF_ShellExecute and r.ImGui_MenuItem(ctx, "Open the kits folder") then
+    r.RecursiveCreateDirectory(M.kit_dir(), 0)
+    r.CF_ShellExecute(M.kit_dir())
+  end
+  r.ImGui_Separator(ctx)
+  local fo = M.drum_follow(tr, cg)
+  if r.ImGui_MenuItem(ctx, "Select the pad you play", nil, fo) then M.drum_follow(tr, cg, not fo) end
+  r.ImGui_EndPopup(ctx)
+end
+
+-- a pad dragged onto another (as Bitwig): its chain goes to that note; onto a pad that has a
+-- chain, the two swap. With Ctrl: a copy (replacing what the other pad had). A pad's note is
+-- only its TK Bit Pad's Note, so a move is that one value (the mixers follow, D.drum_body).
+function M.pad_move(tr, cg, from, to, copy)
+  local c = F.index(tr, cg)
+  if not c or from == to then return end
+  local pads = M.pads(tr, M.layers(tr, c))
+  local a, b = pads[from], pads[to]
+  if not a then return end
+  r.Undo_BeginBlock2(0)
+  r.PreventUIRefresh(1)
+  if copy then
+    if b then
+      r.TrackFX_Delete(tr, b.l.addr)
+      c = F.index(tr, cg)
+      a = c and M.pads(tr, M.layers(tr, c))[from]
+    end
+    if a then
+      local n = F.ccount(tr, c) or 0
+      r.TrackFX_CopyToTrack(tr, a.l.addr, tr, F.cpath(tr, c + 1, n + 1), false)
+      c = F.index(tr, cg)
+      local la = c and F.citem(tr, c, n)
+      if la then
+        if n > 0 then r.TrackFX_SetNamedConfigParm(tr, la, "parallel", "1") end
+        local pf = F.citem(tr, la, 0)
+        if pf and F.mod_kind(tr, pf) == "padin" then r.TrackFX_SetParam(tr, pf, 0, to) end
+      end
+    end
+  else
+    r.TrackFX_SetParam(tr, a.l.sin, 0, to)
+    if b then r.TrackFX_SetParam(tr, b.l.sin, 0, from) end
+  end
+  S.dsel[cg] = to
+  r.PreventUIRefresh(-1)
+  r.Undo_EndBlock2(0, copy and "Devices: copy pad" or (b and "Devices: swap pads" or "Devices: move pad"), -1)
+  F.scan(tr, true)
+end
+
+-- the paths a drop carried: newline / NUL separated, quoted, or file:// URIs
+function H.payload_paths(payload)
+  local paths = {}
+  local text = tostring(payload or ""):gsub("\0", "\n"):gsub("\r", "")
+  for line in text:gmatch("[^\n]+") do
+    local c = (line:match("^%s*(.-)%s*$") or ""):gsub('^"', ""):gsub('"$', "")
+    if c:lower():match("^file://") then
+      c = c:gsub("^%a+://", ""):gsub("^localhost/", ""):gsub("%%(%x%x)", function(h) return string.char(tonumber(h, 16)) end)
+      c = c:gsub("^/(%a:)", "%1")
+    end
+    if c ~= "" and r.file_exists(c) then paths[#paths + 1] = c end
+  end
+  return paths
+end
+-- files dropped on the last item: Windows Explorer gives files, REAPER's Media Explorer a payload
+-- of its own, so the named types are asked for too, and failing those whatever type is in flight
+-- (the sweep of TK Project Clips and the Bit launcher; it works docked as well). Returns the
+-- paths when dropped, and whether a drag hovers the item.
+local DROP_TYPES = { "TK_WORKBENCH_MEDIA_FILE", "REAPER_MEDIAFOLDER", "text/uri-list", "UTF8_STRING", "TEXT", "FILE_PATH", "FILES" }
+function H.accept_files()
+  if not r.ImGui_BeginDragDropTarget(ctx) then return nil, false end
+  local paths = {}
+  local ok, count = r.ImGui_AcceptDragDropPayloadFiles(ctx)
+  if ok and tonumber(count) then
+    for i = 0, tonumber(count) - 1 do
+      local got, file = r.ImGui_GetDragDropPayloadFile(ctx, i)
+      if got and file ~= "" then paths[#paths + 1] = file end
+    end
+  end
+  if #paths == 0 then
+    for _, t in ipairs(DROP_TYPES) do
+      local got, payload = r.ImGui_AcceptDragDropPayload(ctx, t)
+      if got then paths = H.payload_paths(payload) if #paths > 0 then break end end
+    end
+  end
+  if #paths == 0 then
+    local any, t = r.ImGui_GetDragDropPayload(ctx)
+    if any and t and t ~= "" then
+      local got, payload = r.ImGui_AcceptDragDropPayload(ctx, t)
+      if got then paths = H.payload_paths(payload) end
+    end
+  end
+  r.ImGui_EndDragDropTarget(ctx)
+  return #paths > 0 and paths or nil, true
+end
+-- a file dragged from TK Media Browser / Workbench (ExtState TK_DRAG + heartbeat, refreshed every
+-- frame; the sender clears it on release, which is the drop): the pad under the mouse, from the
+-- pads drawn this frame (S.padrects)
+function D.tk_drag(tr)
+  local path = r.GetExtState("TK_DRAG", "path")
+  local beat = tonumber(r.GetExtState("TK_DRAG", "heartbeat") or "")
+  if path ~= "" and beat and r.time_precise() - beat < 0.5 then
+    S.xdrag = path
+    local x, y = r.GetMousePosition()
+    if r.ImGui_PointConvertNative then x, y = r.ImGui_PointConvertNative(ctx, x, y, false) end
+    S.xpad = nil
+    for _, pr in ipairs(S.padrects or {}) do
+      if x >= pr[1] and x < pr[3] and y >= pr[2] and y < pr[4] then S.xpad = pr break end
+    end
+    return
+  end
+  if not S.xdrag then return end
+  local dropped, pr = S.xdrag, S.xpad
+  S.xdrag, S.xpad = nil, nil
+  if pr then
+    local cg, note = pr[5], pr[6]
+    H.later(function() M.pad_files(tr, cg, note, { dropped }) end)
+  end
 end
 
 -- a plug-in into layer k of FX Layer c, at position pos (0-based; before the layer's mixer)
@@ -5316,6 +5867,364 @@ end
 
 -- the FX Layer device, as Bitwig draws it: its strip, the layer list with "+" under it, a column
 -- with Wet Gain and Mix; the selected layer's chain follows it inline under a line in its colour
+-- Drum Machine's body: the scroll strip (all 128 notes, the 16 on show lit, a mark where a pad
+-- has a chain), 4 x 4 pads (the lowest note at the bottom left, as Bitwig), the selected pad's
+-- mixer at the right. Click a pad: select it (its chain shows after the box); an empty one opens
+-- the plug-in list. Right-click: sample, preview, choke group, rename, delete.
+local PADW, PADG, DSW = 50, 2, 62
+local DRUMW = 4 + 10 + 4 + 4 * PADW + 3 * PADG + 6 + DSW + 4
+local DRUM_SEL = 0x35C2B0FF                     -- (Bitwig's blue-green edge round the selected pad)
+function D.pad_name(l, note)
+  if not l then return H.note(note) end
+  return l.name:match("^Layer %d+$") and H.note(note) or l.name
+end
+function D.drum_sel(tr, cg, ls)
+  local p = M.pads(tr, ls)[S.dsel[cg] or 36]
+  return p and p.k or nil
+end
+-- a small key (S, M, the preview triangle): on = filled in oncol
+function D.dkey(id, txt, on, x, y, w, h, oncol, tip, dl)
+  r.ImGui_SetCursorScreenPos(ctx, x, y)
+  r.ImGui_InvisibleButton(ctx, id, w, h)
+  local hit = r.ImGui_IsItemActivated(ctx)
+  local hov = r.ImGui_IsItemHovered(ctx)
+  r.ImGui_DrawList_AddRectFilled(dl, x, y, x + w, y + h, on and oncol or (hov and 0x3E3E3EFF or 0x2C2C2CFF), 2)
+  if txt == ">" then
+    local cx, cy = x + w / 2, y + h / 2
+    r.ImGui_DrawList_AddTriangleFilled(dl, cx - 2.5, cy - 3.5, cx - 2.5, cy + 3.5, cx + 3.5, cy, hov and 0xFFFFFFFF or 0xC8C8C8FF)
+  else
+    local tw, th = r.ImGui_CalcTextSize(ctx, txt)
+    r.ImGui_DrawList_AddTextEx(dl, font_bold, 10, x + (w - tw * 10 / 13) / 2, y + (h - 11) / 2, on and 0x141414FF or 0xE6E6E6FF, txt)
+  end
+  if hov then r.ImGui_SetTooltip(ctx, tip) end
+  return hit
+end
+function D.pad_solo(tr, c, m, ps)
+  r.TrackFX_SetParam(tr, m, ps, r.TrackFX_GetParam(tr, m, ps) >= 0.5 and 0 or 1)
+  M.layer_gates(tr, c)
+  r.Undo_OnStateChangeEx2(0, "Devices: pad solo", 2, -1)
+end
+function D.pad_mute(tr, m, pm)
+  r.TrackFX_SetParam(tr, m, pm, r.TrackFX_GetParam(tr, m, pm) >= 0.5 and 0 or 1)
+  r.Undo_OnStateChangeEx2(0, "Devices: pad mute", 2, -1)
+end
+function D.pad(tr, c, cg, note, p, x, y, ph, sel, dl)
+  local l = p and p.l
+  local m = l and l.mix
+  local pm = m and F.param_index_c(tr, m, "Mute")
+  local ps = m and F.param_index_c(tr, m, "Solo")
+  local muted = pm and r.TrackFX_GetParam(tr, m, pm) >= 0.5
+  local solo = ps and r.TrackFX_GetParam(tr, m, ps) >= 0.5
+  local keys = l and ph >= 34
+  local bh = keys and (ph - 15) or ph
+  r.ImGui_SetCursorScreenPos(ctx, x, y)
+  if r.ImGui_InvisibleButton(ctx, "##pad" .. note, PADW, math.max(1, bh)) then
+    S.dsel[cg] = note
+    if not l then S.dpick = note; r.ImGui_OpenPopup(ctx, "##padpick") end
+  end
+  if l and not S.pdrag and r.ImGui_IsItemActive(ctx) and r.ImGui_IsMouseDragging(ctx, 0, 6) == true then
+    S.pdrag = { cg = cg, note = note, name = D.pad_name(l, note) }
+  end
+  local dropped, dhov = H.accept_files()
+  local pd = S.pdrag
+  if pd and pd.cg == cg then
+    local mx, my = r.ImGui_GetMousePos(ctx)
+    if mx >= x and mx < x + PADW and my >= y and my < y + ph then
+      S.pdrop = note
+      if note ~= pd.note then dhov = true end
+    end
+  end
+  if dropped then H.later(function() M.pad_files(tr, cg, note, dropped) end) end
+  S.padrects[#S.padrects + 1] = { x, y, x + PADW, y + ph, cg, note }
+  dhov = dhov or (S.xpad and S.xpad[5] == cg and S.xpad[6] == note) or S.fxkey == ("pad:" .. cg .. ":" .. note)
+  local hov = r.ImGui_IsItemHovered(ctx)
+  if hov and l and r.ImGui_IsMouseDoubleClicked(ctx, 0) then
+    S.dren = { addr = l.addr, buf = D.pad_name(l, note) }
+    S.dren_open = true
+  end
+  if r.ImGui_IsItemClicked(ctx, 1) then
+    S.dsel[cg], S.dmenu = note, note
+    r.ImGui_OpenPopup(ctx, "##padmenu")
+  end
+  if hov then
+    r.ImGui_SetTooltip(ctx, (l and (D.pad_name(l, note) .. "  (" .. H.note(note) .. ")") or H.note(note))
+      .. (l and "\nClick: show its chain, double-click: rename, right-click: menu\nDrag onto another pad: move (Ctrl: copy)"
+        or "\nClick: add a plug-in, right-click: load a sample") .. "\nDrop samples or plug-ins here")
+  end
+  local bg = l and (sel and 0x3C3C3CFF or (hov and 0x353535FF or 0x2C2C2CFF))
+    or (sel and 0x262626FF or (hov and 0x1E1E1EFF or 0x161616FF))
+  r.ImGui_DrawList_AddRectFilled(dl, x, y, x + PADW, y + ph, bg, 2)
+  local hv = l and l.sin and r.TrackFX_GetParam(tr, l.sin, 3) or 0
+  if hv > 0.02 then                              -- a note on this pad: its top lights up
+    local a = math.floor(H.clamp(hv, 0, 1) * 255)
+    r.ImGui_DrawList_AddRectFilled(dl, x + 1, y + 1, x + PADW - 1, y + 4, (0xF2C94C00 | a), 1)
+  end
+  if l then
+    r.ImGui_DrawList_AddTextEx(dl, sel and font_bold or font, 11, x + 4, y + 4, muted and C.dim or C.text,
+      H.fit(D.pad_name(l, note), PADW - 8))
+    if bh >= 30 then r.ImGui_DrawList_AddTextEx(dl, font, 10, x + 4, y + bh - 13, 0x7A7A7AFF, H.note(note)) end
+  else
+    local t = H.note(note)
+    local tw = r.ImGui_CalcTextSize(ctx, t)
+    r.ImGui_DrawList_AddTextEx(dl, font, 11, x + (PADW - tw * 11 / 13) / 2, y + (ph - 12) / 2, 0x5A5A5AFF, t)
+  end
+  if keys then
+    local kw, ky = (PADW - 8) / 3, y + ph - 14
+    if D.dkey("##pp" .. note, ">", false, x + 2, ky, kw, 12, C.text, "Play this pad", dl) then
+      r.TrackFX_SetParam(tr, l.sin, 4, 100)
+    end
+    if ps and D.dkey("##ps" .. note, "S", solo, x + 4 + kw, ky, kw, 12, 0xE8CF3AFF, "Solo this pad", dl) then
+      D.pad_solo(tr, c, m, ps)
+    end
+    if pm and D.dkey("##pm" .. note, "M", muted, x + 6 + 2 * kw, ky, kw, 12, C.accent, "Mute this pad", dl) then
+      D.pad_mute(tr, m, pm)
+    end
+  end
+  if sel then r.ImGui_DrawList_AddRect(dl, x, y, x + PADW, y + ph, DRUM_SEL, 2, 0, 1.5) end
+  if dhov then r.ImGui_DrawList_AddRect(dl, x - 1, y - 1, x + PADW + 1, y + ph + 1, C.accent, 2, 0, 2) end
+end
+-- the selected pad's mixer: name, S and M, the volume (orange, as a layer's), pan, the meter
+function D.pad_strip(tr, c, cg, note, l, x, y, w, h, dl)
+  D.pane(dl, x, y + 3, x + w, y + h - 3)
+  r.ImGui_DrawList_AddTextEx(dl, font_bold, 11, x + 5, y + 8, C.text, H.fit(D.pad_name(l, note), w - 10))
+  r.ImGui_DrawList_AddTextEx(dl, font, 10, x + 5, y + 22, 0x7A7A7AFF, H.note(note))
+  local m = l and l.mix
+  if not m then
+    r.ImGui_DrawList_AddTextEx(dl, font, 10, x + 5, y + 40, 0x5A5A5AFF, l and "(no mixer)" or "Empty")
+    return
+  end
+  local function P(n) return F.param_index_c(tr, m, n) end
+  local pv, pp, pm, ps, pk = P("Volume (dB)"), P("Pan"), P("Mute"), P("Solo"), P("Peak")
+  local ky = y + 38
+  if ps and D.dkey("##dss", "S", r.TrackFX_GetParam(tr, m, ps) >= 0.5, x + 5, ky, 20, 15, 0xE8CF3AFF, "Solo this pad", dl) then
+    D.pad_solo(tr, c, m, ps)
+  end
+  local muted = pm and r.TrackFX_GetParam(tr, m, pm) >= 0.5
+  if pm and D.dkey("##dsm", "M", muted, x + 28, ky, 20, 15, C.accent, "Mute this pad", dl) then D.pad_mute(tr, m, pm) end
+  -- the volume fader (drag; a routing button on: modulate it; a remote slot learning: learn it)
+  local fy0, fy1 = y + 60, y + h - 10
+  if pv and fy1 - fy0 > 20 then
+    local fx0 = x + 7
+    local vmod = (S.mods[r.TrackFX_GetFXGUID(tr, m)] or {})[pv]
+    local cur = r.TrackFX_GetParamNormalized(tr, m, pv)
+    local mi, mp = F.mt(tr, m, pv)
+    local base = vmod and (F.base_get(tr, mi, mp) or cur) or cur
+    r.ImGui_SetCursorScreenPos(ctx, fx0 - 2, fy0)
+    r.ImGui_InvisibleButton(ctx, "##dvol", 16, fy1 - fy0)
+    local fh, fa = r.ImGui_IsItemHovered(ctx), r.ImGui_IsItemActive(ctx)
+    if r.ImGui_IsItemActivated(ctx) then
+      if S.learn and S.learn.guid == cg then D.learn_hit(tr, m, pv) else D.route_hit(tr, m, pv) end
+    end
+    if fa and not (S.learn and S.learn.guid == cg) then base, cur = D.drag(tr, mi, mp, base, cur, vmod, "pad volume") end
+    if r.ImGui_IsItemDeactivated(ctx) and S.drag then
+      r.Undo_OnStateChangeEx2(0, "Devices: " .. S.drag, 2, -1)
+      S.drag = nil
+    end
+    if fh and r.ImGui_IsMouseDoubleClicked(ctx, 0) then
+      if vmod then F.base_set(tr, mi, mp, 60 / 72) else r.TrackFX_SetParamNormalized(tr, m, pv, 60 / 72) end
+    end
+    if fh or fa then
+      local db = r.TrackFX_GetParam(tr, m, pv)
+      r.ImGui_SetTooltip(ctx, (db <= -59.9 and "Volume -inf dB" or ("Volume %.1f dB"):format(db))
+        .. (vmod and "  (modulated)" or "") .. "\nDrag: volume, double-click: 0 dB")
+    end
+    local fw = 12
+    r.ImGui_DrawList_AddRectFilled(dl, fx0, fy0, fx0 + fw, fy1, fh and 0x2A2A2AFF or 0x121212FF, 1)
+    r.ImGui_DrawList_AddRect(dl, fx0, fy0, fx0 + fw, fy1, 0x3A3A3AFF, 1, 0, 1)
+    local fy = fy0 + 1 + (fy1 - fy0 - 2) * (1 - cur)
+    r.ImGui_DrawList_AddRectFilled(dl, fx0 + 1, fy, fx0 + fw - 1, fy1 - 1, muted and 0x3A2414FF or (vmod and C.mod or 0x562202FF), 1)
+    r.ImGui_DrawList_AddLine(dl, fx0 + 1, fy, fx0 + fw - 1, fy, muted and 0x5A3A24FF or 0x9A4410FF, 1)
+    -- the meter beside it
+    local mx = fx0 + fw + 3
+    r.ImGui_DrawList_AddRectFilled(dl, mx, fy0, mx + 4, fy1, 0x0A0A0AFF)
+    if pk then
+      local pkv = r.TrackFX_GetParam(tr, m, pk)
+      local t = pkv > 0.00001 and H.clamp((20 * math.log(pkv, 10) + 60) / 66, 0, 1) or 0
+      if t > 0 then r.ImGui_DrawList_AddRectFilled(dl, mx + 0.5, fy1 - (fy1 - fy0) * t, mx + 3.5, fy1, 0xC8C8C8FF) end
+    end
+  end
+  if pp and fy1 - fy0 > 40 then
+    D.lknob("##dpan", dl, x + w - 16, fy0 + 12, 9, r.TrackFX_GetParamNormalized(tr, m, pp), "Pan", function()
+      local v = r.TrackFX_GetParam(tr, m, pp)
+      return math.abs(v) < 0.005 and "Pan C" or ("Pan %d%% %s"):format(math.floor(math.abs(v) * 100 + 0.5), v < 0 and "L" or "R")
+    end, function(v) r.TrackFX_SetParamNormalized(tr, m, pp, v) end, 0.5)
+  end
+end
+function D.drum_body(tr, c, cg, ls, bx, y, h, dl)
+  if not S.pad_inst then S.pad_inst = true; M.install("padin") end
+  local pads = M.pads(tr, ls)
+  -- every pad knows the machine's slot, every mixer its slot and note (a copied machine, a note
+  -- changed by hand); a mixer from before the choke could not: say so once
+  local slot = M.drum_slot(tr, cg)
+  local function set(a, p, v) if p and r.TrackFX_GetParam(tr, a, p) ~= v then r.TrackFX_SetParam(tr, a, p, v) end end
+  for note, p in pairs(pads) do
+    set(p.l.sin, 1, slot)
+    local m = p.l.mix
+    if m then
+      local ps = F.param_index_c(tr, m, "Drum Slot")
+      if ps then set(m, ps, slot); set(m, F.param_index_c(tr, m, "Drum Note"), note)
+      elseif not S.drum_old then
+        S.drum_old = true
+        H.say("save the project and open it again: then the Drum Machine's choke groups work")
+      end
+    end
+  end
+  -- the names for the MIDI editor, when they changed
+  local sig = {}
+  for note, p in pairs(pads) do sig[#sig + 1] = note .. "=" .. p.l.name end
+  table.sort(sig)
+  sig = table.concat(sig, "|")
+  S.dnsig = S.dnsig or {}
+  if S.dnsig[cg] ~= sig then
+    S.dnsig[cg] = sig
+    local pp = pads
+    H.later(function() M.note_names(tr, cg, pp) end)
+  end
+  -- Select the pad you play: a pad whose light went up again
+  if M.drum_follow(tr, cg) then
+    local best, bv
+    for note, p in pairs(pads) do
+      local hk = cg .. note
+      local hv = r.TrackFX_GetParam(tr, p.l.sin, 3)
+      if hv > (S.lasthit[hk] or 0) + 0.05 and hv > 0.5 and (not bv or hv > bv) then best, bv = note, hv end
+      S.lasthit[hk] = hv
+    end
+    if best then
+      S.dsel[cg] = best
+      if best < (S.dview[cg] or 9) * 4 or best > (S.dview[cg] or 9) * 4 + 15 then S.dview[cg] = math.min(28, best // 4) end
+    end
+  end
+  local base = S.dview[cg] or 9                 -- the bottom row's first note / 4 (C1 = 36)
+  local gy0, gy1 = y + 6, y + h - 6
+  local ph = math.floor((gy1 - gy0 - 3 * PADG) / 4)
+  local gx = bx + 18
+  local gw = 4 * PADW + 3 * PADG
+  r.ImGui_DrawList_AddRectFilled(dl, bx + 1, y + 3, gx + gw + 3, y + h - 3, 0x000000FF, 3)
+  -- the scroll strip: 32 rows of 4 notes
+  local sx, sw = bx + 4, 10
+  local rh = (gy1 - gy0) / 32
+  r.ImGui_DrawList_AddRectFilled(dl, sx, gy0, sx + sw, gy1, 0x161616FF, 2)
+  r.ImGui_SetCursorScreenPos(ctx, sx, gy0)
+  r.ImGui_InvisibleButton(ctx, "##dscroll", sw, math.max(1, gy1 - gy0))
+  if r.ImGui_IsItemActive(ctx) then
+    local _, my = r.ImGui_GetMousePos(ctx)
+    base = math.floor(H.clamp(math.floor((gy1 - my) / rh) - 1, 0, 28))
+    S.dview[cg] = base
+  end
+  if r.ImGui_IsItemHovered(ctx) then
+    r.ImGui_SetTooltip(ctx, H.note(base * 4) .. " - " .. H.note(base * 4 + 15) .. " on show\nClick or drag: other notes")
+  end
+  local vy1 = gy1 - base * rh
+  r.ImGui_DrawList_AddRectFilled(dl, sx, vy1 - 4 * rh, sx + sw, vy1, 0x4A4A4AFF, 2)
+  for note in pairs(pads) do
+    local ry = gy1 - (note // 4 + 0.5) * rh
+    r.ImGui_DrawList_AddRectFilled(dl, sx + 2, ry - 0.75, sx + sw - 2, ry + 0.75, DRUM_SEL)
+  end
+  -- a pad being dragged, held over the strip: other notes come into view
+  local pd = S.pdrag
+  if pd and pd.cg == cg then
+    local mx, my = r.ImGui_GetMousePos(ctx)
+    if mx >= sx - 2 and mx < sx + sw + 2 and my >= gy0 and my < gy1 then
+      base = math.floor(H.clamp(math.floor((gy1 - my) / rh) - 1, 0, 28))
+      S.dview[cg] = base
+    end
+    S.pdrop = nil
+  end
+  -- the pads
+  local sel = S.dsel[cg] or 36
+  for row = 0, 3 do
+    for col = 0, 3 do
+      local note = base * 4 + row * 4 + col
+      if note <= 127 then
+        D.pad(tr, c, cg, note, pads[note], gx + col * (PADW + PADG), gy1 - (row + 1) * ph - row * PADG, ph, sel == note, dl)
+      end
+    end
+  end
+  local sp = pads[sel]
+  D.pad_strip(tr, c, cg, sel, sp and sp.l, gx + gw + 6, y, DSW, h, dl)
+  if pd and pd.cg == cg then
+    local to = S.pdrop
+    local copy = (r.ImGui_GetKeyMods(ctx) & r.ImGui_Mod_Ctrl()) ~= 0
+    local mx, my = r.ImGui_GetMousePos(ctx)
+    local t = pd.name .. ((to and to ~= pd.note) and ((copy and "  copy to " or (pads[to] and "  swap with " or "  to ")) .. H.note(to)) or "")
+    local fdl = r.ImGui_GetForegroundDrawList(ctx)
+    local tw = r.ImGui_CalcTextSize(ctx, t)
+    r.ImGui_DrawList_AddRectFilled(fdl, mx + 12, my + 6, mx + 24 + tw, my + 26, 0x2A2A2AEE, 3)
+    r.ImGui_DrawList_AddRect(fdl, mx + 12, my + 6, mx + 24 + tw, my + 26, (to and to ~= pd.note) and C.accent or C.dev_edge, 3, 0, 1)
+    r.ImGui_DrawList_AddText(fdl, mx + 18, my + 9, C.text, t)
+    if not r.ImGui_IsMouseDown(ctx, 0) then
+      S.pdrag, S.pdrop = nil, nil
+      local from = pd.note
+      if to and to ~= from then H.later(function() M.pad_move(tr, cg, from, to, copy) end) end
+    end
+  end
+  -- an empty pad: the plug-in list (instruments first)
+  D.fxpicker(tr, "##padpick", function(name)
+    local n = S.dpick or sel
+    H.later(function() M.add_pad(tr, cg, n, name) end)
+  end, true)
+  if S.dpick_open then S.dpick_open = nil; r.ImGui_OpenPopup(ctx, "##padpick") end
+  -- the pad's menu
+  if r.ImGui_BeginPopup(ctx, "##padmenu") then
+    local note = S.dmenu or sel
+    local p = pads[note]
+    local l = p and p.l
+    U.text_col(C.dim, D.pad_name(l, note) .. (l and ("  (" .. H.note(note) .. ")") or ""))
+    r.ImGui_Separator(ctx)
+    if not l then
+      if r.ImGui_MenuItem(ctx, "Add a plug-in...") then S.dpick, S.dpick_open = note, true end
+      if r.ImGui_MenuItem(ctx, "Load a sample...") then H.later(function() M.pad_sample(tr, cg, note) end) end
+    else
+      if r.ImGui_MenuItem(ctx, "Play") then r.TrackFX_SetParam(tr, l.sin, 4, 100) end
+      if r.ImGui_BeginMenu(ctx, "Choke group") then
+        local cur = math.floor(r.TrackFX_GetParam(tr, l.sin, 2) + 0.5)
+        for g = 0, 8 do
+          if r.ImGui_MenuItem(ctx, g == 0 and "Off" or ("Group " .. g), nil, cur == g) then
+            r.TrackFX_SetParam(tr, l.sin, 2, g)
+            r.Undo_OnStateChangeEx2(0, "Devices: choke group", 2, -1)
+          end
+        end
+        r.ImGui_EndMenu(ctx)
+      end
+      if r.ImGui_IsItemHovered(ctx) then
+        r.ImGui_SetTooltip(ctx, "A note on one pad of a group cuts the others (open / closed hi-hat)")
+      end
+      r.ImGui_Separator(ctx)
+      if r.ImGui_MenuItem(ctx, "Rename") then S.dren = { addr = l.addr, buf = D.pad_name(l, note) }; S.dren_open = true end
+      local fo = M.drum_follow(tr, cg)
+      if r.ImGui_MenuItem(ctx, "Select the pad you play", nil, fo) then M.drum_follow(tr, cg, not fo) end
+      if r.ImGui_MenuItem(ctx, "Delete pad") then
+        local addr = l.addr
+        H.later(function()
+          r.Undo_BeginBlock2(0)
+          r.TrackFX_Delete(tr, addr)
+          r.Undo_EndBlock2(0, "Devices: delete pad", -1)
+        end)
+      end
+    end
+    r.ImGui_EndPopup(ctx)
+  end
+  -- rename
+  if S.dren_open then S.dren_open = nil; r.ImGui_OpenPopup(ctx, "##padren") end
+  if r.ImGui_BeginPopup(ctx, "##padren") then
+    local m = S.dren
+    if m then
+      if r.ImGui_IsWindowAppearing(ctx) then r.ImGui_SetKeyboardFocusHere(ctx) end
+      r.ImGui_SetNextItemWidth(ctx, 160)
+      local chg, buf = r.ImGui_InputText(ctx, "##padrenbuf", m.buf)
+      if chg then m.buf = buf end
+      if r.ImGui_IsItemDeactivatedAfterEdit(ctx) or r.ImGui_IsKeyPressed(ctx, r.ImGui_Key_Enter(), false) then
+        if m.buf ~= "" then
+          r.TrackFX_SetNamedConfigParm(tr, m.addr, "renamed_name", m.buf)
+          r.Undo_OnStateChangeEx2(0, "Devices: rename pad", 2, -1)
+        end
+        r.ImGui_CloseCurrentPopup(ctx)
+      end
+    end
+    r.ImGui_EndPopup(ctx)
+  end
+end
+
 function D.fxlayer(tr, c, x, y, h)
   local cg = r.TrackFX_GetFXGUID(tr, c)
   local dl = r.ImGui_GetWindowDrawList(ctx)
@@ -5351,6 +6260,7 @@ function D.fxlayer(tr, c, x, y, h)
   local ok = S.lsel[cg] or 0
   if not ls[ok + 1] then ok = #ls > 0 and 0 or nil end
   S.lsel[cg], S.lopen[cg] = ok, ok
+  if ckind == "drum" then ok = D.drum_sel(tr, cg, ls); S.lopen[cg] = ok end   -- (the selected pad's chain)
   -- the selected layer's devices (without its mixer); an Instrument Layer's FX chain instead
   -- while its FX key is on (ok is then that container's item index)
   local chain, fxshow = {}, false
@@ -5391,12 +6301,18 @@ function D.fxlayer(tr, c, x, y, h)
   end
   local ncol, cpos = D.col_layout(h, citems)
   local splitv = ckind == "midside" or ckind == "leftright"
-  local bodyw = splitv and SPLITW or (ckind == "mb2" and MB2W) or (ckind == "mb3" and MB3W) or nil
+  local bodyw = splitv and SPLITW or (ckind == "mb2" and MB2W) or (ckind == "mb3" and MB3W)
+    or (ckind == "drum" and DRUMW) or nil
   local w0 = folded and (STRIP + 1) or (STRIP + rw + mw + (bodyw or (LAYW + LCOLW * ncol)))
   r.ImGui_DrawList_AddRectFilled(dl, x, y, x + w0, y + h, C.dev, 6)
   D.strip_bg(dl, x, y, h, S.guid == cg)
   if D.sicon("##pow", x, y + 4, U.power, on, on and "Bypass" or "Switch on", dl) then r.TrackFX_SetEnabled(tr, c, not on) end
-  D.sicon("##fold", x, y + 24, U.folder, false, "Presets (none for a container yet)", dl)
+  if D.sicon("##fold", x, y + 24, U.folder, false, ckind == "drum"
+    and "Kits (save this Drum Machine, load one) and Select the pad you play" or "Presets (none for a container yet)", dl)
+    and ckind == "drum" then
+    r.ImGui_OpenPopup(ctx, "##kitmenu")
+  end
+  if ckind == "drum" then D.drum_menu(tr, c, cg) end
   local ny0, ny1 = y + 46, y + h - 54
   r.ImGui_SetCursorScreenPos(ctx, x, ny0)
   if r.ImGui_InvisibleButton(ctx, "##strip", STRIP, math.max(1, ny1 - ny0)) then S.guid = cg end
@@ -5425,7 +6341,7 @@ function D.fxlayer(tr, c, x, y, h)
     if r.ImGui_BeginPopup(ctx, "##ctmenu") then
       r.ImGui_SetNextItemWidth(ctx, 160)
       local _, cur = r.TrackFX_GetNamedConfigParm(tr, c, "renamed_name")
-      local chg, buf = r.ImGui_InputText(ctx, "##ctname", cur ~= "" and cur or "FX Layer")
+      local chg, buf = r.ImGui_InputText(ctx, "##ctname", cur ~= "" and cur or F.name(tr, c))
       if chg then r.TrackFX_SetNamedConfigParm(tr, c, "renamed_name", buf); S.namec[cg] = nil end
       r.ImGui_EndPopup(ctx)
     end
@@ -5438,6 +6354,8 @@ function D.fxlayer(tr, c, x, y, h)
   if mw > 0 then D.modpanes(tr, cg, x + STRIP + rw, y, h, dl) end
   if splitv then
     D.split_body(tr, c, cg, ckind, ls, x + STRIP + rw + mw, y, h, dl)
+  elseif ckind == "drum" then
+    D.drum_body(tr, c, cg, ls, x + STRIP + rw + mw, y, h, dl)
   elseif bodyw then
     D.mb_body(tr, c, cg, ckind, ls, x + STRIP + rw + mw, y, h, dl)
   else
@@ -5583,7 +6501,7 @@ function D.fxlayer(tr, c, x, y, h)
   if r.ImGui_BeginPopup(ctx, "##ctmenu") then
     r.ImGui_SetNextItemWidth(ctx, 160)
     local _, cur = r.TrackFX_GetNamedConfigParm(tr, c, "renamed_name")
-    local chg, buf = r.ImGui_InputText(ctx, "##ctname", cur ~= "" and cur or "FX Layer")
+    local chg, buf = r.ImGui_InputText(ctx, "##ctname", cur ~= "" and cur or F.name(tr, c))
     if chg then r.TrackFX_SetNamedConfigParm(tr, c, "renamed_name", buf); S.namec[cg] = nil end
     r.ImGui_EndPopup(ctx)
   end
@@ -5592,7 +6510,8 @@ function D.fxlayer(tr, c, x, y, h)
   -- the selected layer's chain, inline, under a line in the layer's colour
   local w = w0
   if ok then
-    local col = fxshow and 0x9A9A9AFF or (bodyw and D.split_cols(ckind)[ok + 1] or LAYER_COL[(ok % #LAYER_COL) + 1])
+    local col = fxshow and 0x9A9A9AFF or (ckind == "drum" and DRUM_SEL)
+      or (bodyw and D.split_cols(ckind)[ok + 1] or LAYER_COL[(ok % #LAYER_COL) + 1])
     local fx0 = x + w0
     local cx = fx0
     local iy, ih = y, h
@@ -5904,9 +6823,19 @@ function D.drag_src(g, name)
     S.dnd = { g = g, name = name }
   end
 end
--- a "+" slot as drop place: the orange line while the dragged device is over it
+-- a "+" slot as drop place: the orange line while the dragged device is over it (and the slot
+-- noted for a plug-in dragged from a browser, D.fx_drag)
+function H.tkey(t) return t.kind .. ":" .. tostring(t.cg) .. ":" .. tostring(t.k) .. ":" .. tostring(t.pos) end
 function D.drop_slot(x, y, h, target)
-  if not S.dnd or not target then return end
+  if not target then return end
+  if S.xfx_on then
+    local key = H.tkey(target)
+    S.fxslots[#S.fxslots + 1] = { x - 4, y, x + GAP + 4, y + h, target, key }
+    if S.fxkey == key then
+      r.ImGui_DrawList_AddRectFilled(r.ImGui_GetWindowDrawList(ctx), x + GAP / 2 - 1.5, y, x + GAP / 2 + 1.5, y + h, C.accent, 1)
+    end
+  end
+  if not S.dnd then return end
   local mx, my = r.ImGui_GetMousePos(ctx)
   if mx >= x - 4 and mx < x + GAP + 4 and my >= y and my <= y + h then
     S.drop_hit = target
@@ -5929,6 +6858,91 @@ function D.drag_end(tr)
     if t then H.later(function() M.move_fx(tr, d.g, t) end) end
   end
 end
+-- A plug-in dragged from TK FX Browser, its Mini or Workbench's plug-in browser. They publish
+-- the drag (ExtState TKFXB drag_fx: the names, one per line) and, on release, add to the track
+-- named in TKMIX rack_target unless TKFXB drag_consumed is "1" (the protocol of TK Mixer's rack).
+-- Over a "+" or a pad, rack_target names no track ("TKBIT|-1"), so a browser that sees the
+-- release first adds nothing; this panel adds at the exact place and sets drag_consumed, so a
+-- browser that sees the release later adds nothing either. Docking makes no difference.
+S.fxslots = {}
+function D.fx_drag(tr)
+  local st = S.xfx_st or {}
+  S.xfx_st = st
+  local drag = r.GetExtState("TKFXB", "drag_fx")
+  local down
+  if r.JS_Mouse_GetState then down = (r.JS_Mouse_GetState(1) & 1) == 1 else down = r.ImGui_IsMouseDown(ctx, 0) end
+  local released = st.down and not down
+  st.down = down
+  if drag ~= "" and (st.prev or "") == "" then r.DeleteExtState("TKFXB", "drag_consumed", false) end
+  st.prev = drag
+  if drag ~= "" then st.payload = drag end
+  S.xfx_on = st.payload ~= nil
+  if not st.payload then return end
+  local x, y = r.GetMousePosition()
+  if r.ImGui_PointConvertNative then x, y = r.ImGui_PointConvertNative(ctx, x, y, false) end
+  local hit
+  for _, sl in ipairs(S.fxslots) do
+    if x >= sl[1] and x < sl[3] and y >= sl[2] and y <= sl[4] then hit = { t = sl[5], key = sl[6] } break end
+  end
+  if not hit then
+    for _, pr in ipairs(S.padrects or {}) do
+      if x >= pr[1] and x < pr[3] and y >= pr[2] and y < pr[4] then
+        hit = { t = { kind = "pad", cg = pr[5], note = pr[6] }, key = "pad:" .. pr[5] .. ":" .. pr[6] }
+        break
+      end
+    end
+  end
+  S.fxkey = hit and hit.key or nil
+  if hit and not released then
+    r.SetExtState("TKMIX", "rack_target", "TKBIT|-1", false)
+    st.mine = true
+  elseif st.mine and not hit then
+    r.DeleteExtState("TKMIX", "rack_target", false)
+    st.mine = nil
+  end
+  if released or (drag == "" and not down) then
+    local payload = st.payload
+    st.payload, S.fxkey, S.xfx_on = nil, nil, false
+    if not (released and hit) then return end
+    local names = {}
+    for nm in payload:gmatch("[^\r\n]+") do
+      nm = nm:gsub("^%s+", ""):gsub("%s+$", "")
+      if nm ~= "" then names[#names + 1] = nm end
+    end
+    if #names == 0 then return end
+    r.SetExtState("TKFXB", "drag_consumed", "1", false)
+    r.DeleteExtState("TKFXB", "drag_fx", false)
+    if st.mine then r.DeleteExtState("TKMIX", "rack_target", false); st.mine = nil end
+    local t = hit.t
+    H.later(function() M.add_dropped(tr, t, names) end)
+  end
+end
+-- the dragged plug-ins (names) at target t: between the track's devices, into a chain or a layer
+-- at that place, or on a Drum Machine pad (an empty one gets its chain)
+function M.add_dropped(tr, t, names)
+  r.Undo_BeginBlock2(0)
+  r.PreventUIRefresh(1)
+  for i, nm in ipairs(names) do
+    if t.kind == "top" then
+      local fi = r.TrackFX_AddByName(tr, nm, false, -1000 - (t.pos + i - 1))
+      if fi < 0 then H.say("could not add " .. nm) end
+    elseif t.kind == "chain" then
+      M.add_into_chain(tr, t.cg, t.pos + i - 1, nm)
+    elseif t.kind == "layer" then
+      M.add_into_layer(tr, t.cg, t.k, t.pos + i - 1, nm)
+    elseif t.kind == "pad" then
+      local c = F.index(tr, t.cg)
+      local p = c and M.pads(tr, M.layers(tr, c))[t.note]
+      if p then M.add_into_layer(tr, t.cg, p.k, 1000, nm)        -- (the end of its chain)
+      else M.add_pad(tr, t.cg, t.note, nm) end
+      S.dsel[t.cg] = t.note
+    end
+  end
+  r.PreventUIRefresh(-1)
+  r.Undo_EndBlock2(0, #names == 1 and ("Devices: add " .. names[1]) or "Devices: add plug-ins", -1)
+  F.scan(tr, true)
+end
+
 if TKBIT_TEST then TKBIT_TEST.M, TKBIT_TEST.F, TKBIT_TEST.H, TKBIT_TEST.D, TKBIT_TEST.S, TKBIT_TEST.RC = M, F, H, D, S, RC end
 
 ---------------------------------------------------------------- the device menu (right-click)
@@ -6167,7 +7181,7 @@ function D.lplus(tr, cg, k, pos, x, y, h)
   local ck = S.ctc[cg]
   D.fxpicker(tr, id .. "p", function(name)
     H.later(function() M.add_into_layer(tr, cg, k, pos, name) end)
-  end, (ck == "instlayer" or ck == "instselector") and pos == 0 and not S.ilshow[cg])
+  end, (ck == "instlayer" or ck == "instselector" or ck == "drum") and pos == 0 and not S.ilshow[cg])
 end
 
 -- the track-type icons of the track strip (Bitwig's: a crown, a group, keys, a wave)
@@ -6285,6 +7299,15 @@ function D.plus(k, x, y, h, tr)
       local at = k
       H.later(function() M.add_selector(tr, at) end)
     end
+    if tr and r.ImGui_MenuItem(ctx, "Drum Machine") then
+      local at = k
+      H.later(function() M.add_drum(tr, at) end)
+    end
+    if tr and r.ImGui_BeginMenu(ctx, "Drum Machine from a kit") then
+      local at = k
+      D.kit_items(function(f) H.later(function() M.kit_load(tr, at, f) end) end)
+      r.ImGui_EndMenu(ctx)
+    end
     if tr and r.ImGui_MenuItem(ctx, "Instrument Layer") then
       local at = k
       H.later(function() M.add_fxlayer(tr, at, "instlayer") end)
@@ -6310,6 +7333,7 @@ function D.row(tr)
   y = y + MARGIN
   local h = math.max(120, ah - 2 * MARGIN - bar)
   S.drop_hit = nil
+  S.padrects, S.fxslots = {}, {}
   D.trackstrip(tr, x0, y, h)
   local x = x0 + STRIP + 4
   if S.vm.TRACK then                          -- the track's own modulators, beside its strip
@@ -6329,7 +7353,7 @@ function D.row(tr)
       D.plus(i, x, y, h, tr)
       x = x + GAP
       local ck = M.ct_kind(tr, fg)
-      if ck == "fxlayer" or ck == "selector" or ck == "instlayer" or ck == "instselector" or SPLITS[ck] then
+      if ck == "fxlayer" or ck == "selector" or ck == "instlayer" or ck == "instselector" or ck == "drum" or SPLITS[ck] then
         x = x + D.fxlayer(tr, i, x, y, h)
       elseif ck == "chain" then
         x = x + D.chainbox(tr, i, x, y, h)
@@ -6341,6 +7365,8 @@ function D.row(tr)
   D.plus(n, x, y, h, tr)
   x = x + GAP
   D.drag_end(tr)
+  D.tk_drag(tr)
+  D.fx_drag(tr)
   S.row_w = x - x0
   r.ImGui_SetCursorScreenPos(ctx, x0, y)
   r.ImGui_Dummy(ctx, x - x0, h + MARGIN)
