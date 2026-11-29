@@ -821,7 +821,7 @@
 
  <category name="TK Theme Bit">
     <reapack name="TK_Theme_Bit" type="script" desc="TK Theme Bit">
-    <version name="0.6.0" author="TouristKiller" time="2026-11-29T02:05:30Z">
+    <version name="0.7.0" author="TouristKiller" time="2026-11-29T14:33:04Z">
      <source main="main" file="TK_Theme_Bit_Settings.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Settings.lua</source>
      <source main="main" file="TK_Theme_Bit_File_Menu.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_File_Menu.lua</source>
      <source main="main" file="TK_Theme_Bit_Add_Menu.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Add_Menu.lua</source>
@@ -847,17 +847,15 @@
      <source type="theme" file="TK Theme Bit.ReaperThemeZip">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK%20Theme%20Bit.ReaperThemeZip</source>
      <source type="theme" file="TK Theme Bit.ReaperTheme">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK%20Theme%20Bit.ReaperTheme</source>
      <changelog><![CDATA[
-+ New: containers in TK Bit Devices, as in Bitwig: FX Layer, Chain, Mid-Side Split, Stereo Split, Multiband FX-2 and FX-3, FX Selector, Instrument Layer and Instrument Selector. Add them with a device "+", fold them, drag devices in and out, and right-click for their menu.
-+ New: FX Selector and Instrument Selector have all nine of Bitwig's modes: Manual, Round-robin, Free Robin, Free Voice, Random, Random Other, Keyswitches, CC and Program Change, each with its own icon.
-+ New: an Instrument Layer has an FX key that shows its FX chain after the layers.
-+ New: containers have their own modulators and remote controls, and modulators reach plug-ins inside containers.
-+ New: the device panel's look follows Bitwig's colours, knobs, sizes and vertical names more closely.
-+ New: the Bit scripts use Lato, Bitwig's own interface font, shipped with the theme (SIL Open Font License), so they look the same on every system. Before, they asked for Inter, which most systems don't have.
-+ New: low tracks can show a compact header (Settings > Tracks & Mixer > Low tracks: Compact): the volume and pan fields move onto the rec / S / M row.
-+ New: Clip Edit: drag an edge of the time selection to move it.
-+ Fixed: record-armed tracks could not be made lower than 44 px.
-+ Fixed: a docked Clip Edit, Inspector or Clip Launcher dragged very narrow could stop the script.
-+ Fixed: Settings: buttons no longer fall half outside the window (they wrap to a new line), and the Transport and Shortcuts pages lost their empty title column.
++ New: Drum Machine in TK Bit Devices, as in Bitwig: 16 pads at a time (4 x 4) with a strip to scroll over all 128 notes, and the selected pad's mixer (solo, mute, volume, pan, meter). A pad gets its own chain only when something goes on it.
++ New: Drum Machine: drop samples on the pads from Windows Explorer, REAPER's Media Explorer, TK Media Browser or Workbench (several files fill the pads after it), or load one from a pad's menu. Each sample plays in ReaSamplOmatic5000 at its own pitch.
++ New: Drum Machine: drag a pad onto another to move it, onto a used one to swap them, with Ctrl to copy. Choke groups 1 to 8 (open / closed hi-hat), a play key on every pad, and the pad lights up when it plays.
++ New: Drum Machine: the pads' names show in the MIDI editor as note names, kits can be saved and loaded (FXChains/TK Bit Kits), and "Select the pad you play" lets the selection follow your notes.
++ New: TK Bit Devices: drag plug-ins from TK FX Browser, TK FX Browser Mini or Workbench onto any "+" (also inside containers) or onto a Drum Machine pad.
++ New: Inspector: right-click a header bar to hide the parts you never use and add your own actions, separately for tracks, audio clips, MIDI clips, automation lanes and the time range.
++ New: Clip Launcher: folder tracks are indented in the launcher's track headers, with guide lines, as in the theme's track list.
++ New: Settings > Help has chapters on Devices, Modulators, Containers and the Drum Machine.
++ Fixed: TK Bit Devices: adding a modulator to a parameter of a plug-in inside a container could stop the script.
 ]]></changelog>
     </version>
     </reapack>

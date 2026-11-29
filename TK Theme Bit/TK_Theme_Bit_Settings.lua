@@ -909,6 +909,23 @@ local function page_tracks()
         .. "gets shorter first, then that second field goes, then pan, then volume.")
     end
   end)
+  section("Folders", function()
+    -- bitTcpIndent: px per folder level at 100 % (0 = no indent, no guide lines)
+    local fidx, fvalue = theme_param("bitTcpIndent")
+    if fidx then
+      local STEPS = { 0, 6, 10, 14 }
+      local cur = 3
+      for i, v in ipairs(STEPS) do if v == fvalue then cur = i end end
+      row("Indent", function()
+        local p = segmented("foldind", { "None", "Small", "Normal", "Wide" }, cur)
+        if p then set_theme_param("bitTcpIndent", STEPS[p]) end
+      end)
+      note("Tracks in a folder move right per level, with a guide line for each level that stops "
+        .. "at the folder's last track. rec S M, the fields and the meters stay in line. A folder track "
+        .. "is a little lighter, its name white. In the mixer, a dark line per level across the top of "
+        .. "the name block joins the strips of one folder.")
+    end
+  end)
   section("Mixer strips", function()
     -- the strip widths are theme parameters (px at 100 %): the fields, keys and input row
     -- grow with them, the meter and fader stay as they are, centred in their box
@@ -2177,6 +2194,16 @@ HELP.CHAPTERS = {
     { "k", "Drag up or right", "Change it. Hold Shift for fine steps." },
     { "k", "Double-click", "Type a value." },
     { "k", "Right-click", "Back to the default." },
+    { "h", "Your own layout" },
+    { "p", "Right-click any header bar (TRACK 3, ARRANGER CLIP, NOTES, ...). The menu is for what is "
+      .. "selected now: tracks, audio clips, MIDI clips, automation lanes or the time range each keep their own." },
+    { "k", "Show", "Tick off the parts you never use; tick them on again in the same menu." },
+    { "k", "Add action...", "Pick any action in REAPER's Action List (native, SWS or a script) and press Select. "
+      .. "It shows as a key in an ACTIONS block, only for that kind of selection: an LFO script for "
+      .. "automation lanes, your MIDI tools for MIDI clips. A key is orange while its action is on." },
+    { "k", "Add MIDI editor action...", "MIDI clips only: an action from the MIDI Editor's list. The clip "
+      .. "opens in the editor when none is open." },
+    { "k", "Right-click an action", "Rename it, move it up or down, or remove it." },
   } },
   { "Clip Edit", {
     { "p", "The theme's own audio editor, like Bitwig's. It follows the selected audio clip; dock it at the "
@@ -2185,7 +2212,7 @@ HELP.CHAPTERS = {
       .. "Track: all clips of the track." },
     { "h", "Tools (keys at the right)" },
     { "i", "Pointer", "Select and move events. Drag an event's edge to trim it; Alt+drag slips the audio inside." },
-    { "i", "Time selection", "Drag a time selection." },
+    { "i", "Time selection", "Drag a time selection. Drag either of its edges to move that edge." },
     { "i", "Draw", "Add volume envelope points." },
     { "i", "Erase", "Remove points and stretch markers." },
     { "i", "Knife", "Split an event." },
@@ -2308,7 +2335,136 @@ HELP.CHAPTERS = {
     { "k", "Enter / Delete", "Launch / delete the selected clip." },
     { "k", "Space / Ctrl+Z / Ctrl+Y", "Play / undo / redo, while the launcher has focus." },
   } },
+  { "Devices", {
+    { "p", "TK Bit Devices is Bitwig's device panel: the selected track's plug-ins side by side in one row, "
+      .. "each with its parameters, remote controls and modulators. Open it with the Devices icon or D "
+      .. "(Bitwig shortcuts), and dock it at the bottom." },
+    { "h", "The row" },
+    { "i", "Track strip", "First in the row: the track's colour, its kind (audio, instrument, group, master) and "
+      .. "its name. Its arrow icon shows the track's own modulators (on the master: the project's)." },
+    { "i", "+ between devices", "Adds REAPER's FX browser's plug-in there, a container (see Containers), or a "
+      .. "Drum Machine from a kit." },
+    { "i", "Drag in a plug-in", "From TK FX Browser, its Mini or Workbench's plug-in browser: drop it on any + "
+      .. "(also inside a container) and it goes exactly there. Docked or not." },
+    { "h", "A device" },
+    { "i", "Strip", "The bar at the left: power (bypass), presets, remote controls, modulators. The name reads "
+      .. "upwards." },
+    { "k", "Click the name", "Select the device." },
+    { "k", "Double-click the name", "Fold it to its strip, or unfold it." },
+    { "k", "Drag the name", "Move the device. The orange line shows where it lands: between devices, into a "
+      .. "container's chain or layer, or out again." },
+    { "k", "Right-click the name", "Its menu: Active, Group into Chain, Rename, cut / copy / paste / duplicate / "
+      .. "delete, which panes to show, the plug-in window." },
+    { "i", "Parameters", "Every parameter in a list, with a knob above it for the one you touched last. Type in "
+      .. "the search field to filter. The magnifier's menu: only automated and modulated ones, modulated ones "
+      .. "on top, recent searches." },
+    { "k", "Drag a knob", "Change it. Shift: fine steps. Right-click: its modulation menu." },
+    { "h", "Remote controls" },
+    { "p", "The dial icon opens a pane of 8 knobs (4 x 2) per page, as on Bitwig's controllers. The pages are "
+      .. "kept per plug-in, so a new instance has them too." },
+    { "i", "Page menu", "Click the page name: choose a page, add one, make pages from the parameter groups "
+      .. "(Osc, Filter, Envelope, ...), fill the next 8, clear or delete. Double-click it to rename." },
+    { "i", "Learn", "Click an empty slot (the blue mark), then move a parameter in the plug-in window or click "
+      .. "one in the list. The next empty slot waits; Esc stops." },
+  } },
+  { "Modulators", {
+    { "p", "As in Bitwig, modulators belong to a device: the arrow icon in its strip shows its modulators pane. "
+      .. "Each one is a small effect (TK Bit ...) that REAPER links to the parameters it moves." },
+    { "i", "+", "Adds one: LFO, Steps, Random, Envelope Follower, ADSR, MIDI, Keytrack+, Macro, Macro-4, Button, "
+      .. "Buttons. The pane grows a column when it is full." },
+    { "i", "Tile", "Shows its curve or value. Click it for its editor or page, right-click for its menu." },
+    { "h", "Routing" },
+    { "k", "Click the arrow", "Routing is on (the header says so)." },
+    { "k", "Click a parameter", "A knob, a row in the list, a layer's volume, a container's Mix: it gets this "
+      .. "modulator." },
+    { "k", "Drag after the click", "The amount, up or down (also below zero). A modulated parameter turns blue "
+      .. "and shows its range." },
+    { "k", "Esc", "Routing off." },
+    { "i", "Other tracks", "Keep routing on, select another track and click a parameter there: the modulation "
+      .. "goes across (through a hidden Global effect on both tracks)." },
+    { "i", "Modulating a modulator", "Route to a knob of another modulator's page, as to any parameter." },
+    { "h", "The kinds" },
+    { "i", "LFO", "Shape, rate (free or synced), phase, curve, amount, bipolar." },
+    { "i", "Steps", "16 steps, synced to the project." },
+    { "i", "Random", "A new value per step, with glide." },
+    { "i", "Envelope Follower", "Follows the level of the track (or its sidechain on inputs 3 / 4)." },
+    { "i", "ADSR  MIDI  Keytrack+", "Follow the notes: an envelope per note, a controller / bend / aftertouch / "
+      .. "velocity, or the key through a curve of your own (Keytrack+ opens its own window). They sit at the "
+      .. "start of the chain, where the notes come in." },
+    { "i", "Macro  Macro-4", "One knob, or four with their own names, to drive many parameters at once." },
+    { "i", "Button  Buttons", "On / off keys as sources (Buttons: A and B)." },
+  } },
+  { "Containers", {
+    { "p", "Bitwig's containers, made from REAPER 7's FX containers. Add one with a + between devices. Inside, "
+      .. "the blue + opens a plug-in list (tick Instruments only for instruments). Drag devices in and out by "
+      .. "their name, or drop a plug-in from a browser on a blue +." },
+    { "i", "FX Layer", "Layers side by side, all hearing the input; their sum goes on. A row per layer: name, "
+      .. "S and M, an orange volume fader and a meter. Click a row: its chain shows after the box. Double-click: "
+      .. "rename. Right-click: volume, pan, rename, delete. The + under the list adds a layer. Wet Gain and Mix "
+      .. "at the right." },
+    { "i", "Chain", "Devices in series in one box, with Wet Gain and Mix. The CHAIN key shows or hides them. "
+      .. "Group into Chain (device menu) puts a device in a new one." },
+    { "i", "Mid-Side Split", "Two chains: Mid and Side. Click a key to see that chain; each has a volume and S." },
+    { "i", "Stereo Split", "The same with Left and Right." },
+    { "i", "Multiband FX-2 / FX-3", "Two or three bands, split by crossovers you drag (they add up flat again), "
+      .. "each band its own chain with a volume and S (FX-3: S and M)." },
+    { "i", "FX Selector", "Layers of which one plays. The head shows it; its arrows step through them."
+      .. " The Mode button picks how: Manual (the Index, which you can automate or modulate), Round-robin, "
+      .. "Free-robin, Free Voice, Random, Random Other, Keyswitches, CC, Program Change. The link icon: on, the "
+      .. "layer shown follows the one that plays and a click on a row chooses it." },
+    { "i", "Instrument Layer", "Instruments side by side on the same notes. The FX key shows an FX chain after "
+      .. "the layers, which gets their sum. Gain at the bottom." },
+    { "i", "Instrument Selector", "One instrument per note, chosen in the same nine modes. Tails ring on." },
+    { "i", "Drum Machine", "A chain per note, see that chapter." },
+    { "h", "Modulation and remote controls" },
+    { "p", "A container has its own modulators and remote controls (the icons in its strip). They can drive the "
+      .. "Mix, a layer's volume (click its row while routing) and every plug-in inside. To learn a remote slot, "
+      .. "click a knob of a plug-in inside, or a layer row." },
+  } },
+  { "Drum Machine", {
+    { "p", "Bitwig's Drum Machine: a chain per note. A chain is only made when something goes on a pad, so "
+      .. "empty pads cost nothing. Add one with a + between devices > Drum Machine." },
+    { "h", "The pads" },
+    { "i", "Grid", "16 pads, 4 x 4, the lowest note at the bottom left (C2 = note 36, the kick in General MIDI)." },
+    { "i", "Strip at the left", "All 128 notes; the lit part is on show, a mark shows a pad that has a chain. "
+      .. "Click or drag in it for other notes." },
+    { "i", "A pad", "Its name and note. It lights up when it plays. At the bottom: play, S and M." },
+    { "i", "Mixer (right)", "The selected pad's S, M, volume (orange; route or learn it as any parameter), "
+      .. "pan and meter." },
+    { "k", "Click a pad", "Select it: its chain shows after the box, to add effects with the blue +. An empty "
+      .. "pad opens the plug-in list." },
+    { "k", "Double-click a pad", "Rename it." },
+    { "k", "Right-click a pad", "Add a plug-in, load a sample, play, choke group, select the pad you play, "
+      .. "rename, delete." },
+    { "k", "Drag a pad onto another", "Move it there; onto a pad that has a chain, the two swap. Hold Ctrl for a "
+      .. "copy. Held over the strip at the left, other notes come into view." },
+    { "h", "Samples" },
+    { "i", "Drop a sample", "From Windows Explorer, REAPER's Media Explorer, TK Media Browser or Workbench. An "
+      .. "empty pad gets ReaSamplOmatic5000 with it, playing at its own pitch; a pad with a sample gets the new "
+      .. "one. Several files go on the pads after it. Only audio files." },
+    { "i", "Drop a plug-in", "From TK FX Browser, its Mini or Workbench: an empty pad gets a chain with it (an "
+      .. "instrument, say), a pad that has one gets it at the end." },
+    { "i", "Load a sample...", "The same through a file dialog (right-click an empty pad)." },
+    { "h", "Playing" },
+    { "p", "Arm the track with your MIDI keyboard as its input: every pad plays on its own note, on any channel." },
+    { "i", "Choke group", "Right-click a pad > Choke group 1 to 8. A note on one pad of a group cuts the others "
+      .. "at once (open and closed hi-hat). After an update of TK Theme Bit, open the project again once before "
+      .. "choke works." },
+    { "i", "Select the pad you play", "The folder icon's menu (or a pad's): the selection follows the notes "
+      .. "you play, so their chain shows." },
+    { "i", "Names in the MIDI editor", "The pads' names become the track's note names, so the MIDI editor shows "
+      .. "\"Kick\" instead of C2. A pad still called by its note gives none." },
+    { "h", "Kits" },
+    { "p", "The folder icon in the strip: Save kit... stores the whole Drum Machine (pads, samples, plug-ins, "
+      .. "choke groups, volumes) as an FX chain in FXChains/TK Bit Kits. Load kit puts one in its place; "
+      .. "+ > Drum Machine from a kit adds one as a new device. Samples are kept by their path: move them and the "
+      .. "kit can't find them." },
+  } },
   { "Mixer & tracks", {
+    { "i", "Low tracks", "Settings > Tracks & Mixer > Low tracks: Compact moves the volume and pan fields of a "
+      .. "low track onto its rec / S / M row." },
+    { "i", "Folders", "Settings > Tracks & Mixer > Folders: tracks in a folder move right per level with a "
+      .. "guide line each; a folder track is lighter. In the mixer a dark line per level joins a folder's strips." },
     { "i", "Input row", "Its icon is the monitoring switch." },
     { "i", "Phase  -10  Automation", "Small icons at the top of the sends area. -10 sets that track to "
       .. "-10 dB (the whole selection when the track is in it)." },
