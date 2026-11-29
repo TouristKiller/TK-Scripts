@@ -821,7 +821,7 @@
 
  <category name="TK Theme Bit">
     <reapack name="TK_Theme_Bit" type="script" desc="TK Theme Bit">
-    <version name="0.7.0" author="TouristKiller" time="2026-11-29T14:33:04Z">
+    <version name="0.7.5" author="TouristKiller" time="2026-11-29T16:26:18Z">
      <source main="main" file="TK_Theme_Bit_Settings.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Settings.lua</source>
      <source main="main" file="TK_Theme_Bit_File_Menu.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_File_Menu.lua</source>
      <source main="main" file="TK_Theme_Bit_Add_Menu.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Add_Menu.lua</source>
@@ -847,15 +847,14 @@
      <source type="theme" file="TK Theme Bit.ReaperThemeZip">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK%20Theme%20Bit.ReaperThemeZip</source>
      <source type="theme" file="TK Theme Bit.ReaperTheme">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK%20Theme%20Bit.ReaperTheme</source>
      <changelog><![CDATA[
-+ New: Drum Machine in TK Bit Devices, as in Bitwig: 16 pads at a time (4 x 4) with a strip to scroll over all 128 notes, and the selected pad's mixer (solo, mute, volume, pan, meter). A pad gets its own chain only when something goes on it.
-+ New: Drum Machine: drop samples on the pads from Windows Explorer, REAPER's Media Explorer, TK Media Browser or Workbench (several files fill the pads after it), or load one from a pad's menu. Each sample plays in ReaSamplOmatic5000 at its own pitch.
-+ New: Drum Machine: drag a pad onto another to move it, onto a used one to swap them, with Ctrl to copy. Choke groups 1 to 8 (open / closed hi-hat), a play key on every pad, and the pad lights up when it plays.
-+ New: Drum Machine: the pads' names show in the MIDI editor as note names, kits can be saved and loaded (FXChains/TK Bit Kits), and "Select the pad you play" lets the selection follow your notes.
-+ New: TK Bit Devices: drag plug-ins from TK FX Browser, TK FX Browser Mini or Workbench onto any "+" (also inside containers) or onto a Drum Machine pad.
-+ New: Inspector: right-click a header bar to hide the parts you never use and add your own actions, separately for tracks, audio clips, MIDI clips, automation lanes and the time range.
-+ New: Clip Launcher: folder tracks are indented in the launcher's track headers, with guide lines, as in the theme's track list.
-+ New: Settings > Help has chapters on Devices, Modulators, Containers and the Drum Machine.
-+ Fixed: TK Bit Devices: adding a modulator to a parameter of a plug-in inside a container could stop the script.
++ New: Bit EQ in TK Bit Devices, in the style of Bitwig's EQ+: 8 bands (bell, shelves, cuts up to 48 dB/oct, notch, band pass), a live spectrum, drag the nodes in the graph. Every value can be automated and modulated.
++ New: Multiband FX-3 shows the input's spectrum behind its bands (measured only while the panel shows it).
++ New: XY FX and XY Instrument: four chains in the corners of a field, blended by one point you drag or modulate, with Post FX.
++ New: Note FX Layer and Note FX Selector, for note effects before an instrument; the selectors (Note FX, Instrument) have Solo Active Layer.
++ New: Wet Gain and the Multiband crossovers can be modulated; Ctrl+G groups the selected device into a Chain.
++ New: a modulated device can move into, out of and between containers, its modulation goes along; a duplicated container keeps its remote pages.
++ Fixed: renaming a Drum Machine pad could open the wrong rename box.
++ Note: open your project again once after updating, so REAPER loads the updated effects.
 ]]></changelog>
     </version>
     </reapack>

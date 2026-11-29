@@ -2352,9 +2352,10 @@ HELP.CHAPTERS = {
     { "k", "Click the name", "Select the device." },
     { "k", "Double-click the name", "Fold it to its strip, or unfold it." },
     { "k", "Drag the name", "Move the device. The orange line shows where it lands: between devices, into a "
-      .. "container's chain or layer, or out again." },
+      .. "container's chain or layer, or out again. Its modulation goes along." },
     { "k", "Right-click the name", "Its menu: Active, Group into Chain, Rename, cut / copy / paste / duplicate / "
       .. "delete, which panes to show, the plug-in window." },
+    { "k", "Ctrl+G", "Group the selected device into a new Chain (while the panel has the keys)." },
     { "i", "Parameters", "Every parameter in a list, with a knob above it for the one you touched last. Type in "
       .. "the search field to filter. The magnifier's menu: only automated and modulated ones, modulated ones "
       .. "on top, recent searches." },
@@ -2366,6 +2367,22 @@ HELP.CHAPTERS = {
       .. "(Osc, Filter, Envelope, ...), fill the next 8, clear or delete. Double-click it to rename." },
     { "i", "Learn", "Click an empty slot (the blue mark), then move a parameter in the plug-in window or click "
       .. "one in the list. The next empty slot waits; Esc stops." },
+  } },
+  { "Bit EQ", {
+    { "p", "Bit's own EQ, in the style of Bitwig's EQ+: 8 bands and a live spectrum, drawn in the device. Add "
+      .. "it with + between devices > Bit EQ. Every value is a normal parameter: automate it, modulate it, put "
+      .. "it on a remote control." },
+    { "i", "Top row", "Shift moves every band up or down in semitones. Gain is the output level. Range (10, 20, "
+      .. "30 dB) only sets the scale of the graph." },
+    { "i", "Graph", "The grey spectrum is what comes out (it is only measured while you look at it). The curve "
+      .. "is the EQ: white where it is flat, coloured where it bends. Each band has a numbered node." },
+    { "k", "Double-click an empty spot", "A new band there (a bell)." },
+    { "k", "Drag a node", "Frequency and gain. Shift: fine steps." },
+    { "k", "Alt+drag or wheel on a node", "Q (the width)." },
+    { "k", "Right-click a node", "Its type: bell, low / high shelf, low / high cut (12 to 48 dB/oct), notch, "
+      .. "band pass. Also on / off, reset and remove." },
+    { "i", "Bottom bar", "The selected band: its number (click for the list), on / off, type, frequency, gain "
+      .. "(a cut: its slope) and Q. Drag a value up or down; double-click the gain for 0 dB." },
   } },
   { "Modulators", {
     { "p", "As in Bitwig, modulators belong to a device: the arrow icon in its strip shows its modulators pane. "
@@ -2407,7 +2424,8 @@ HELP.CHAPTERS = {
     { "i", "Mid-Side Split", "Two chains: Mid and Side. Click a key to see that chain; each has a volume and S." },
     { "i", "Stereo Split", "The same with Left and Right." },
     { "i", "Multiband FX-2 / FX-3", "Two or three bands, split by crossovers you drag (they add up flat again), "
-      .. "each band its own chain with a volume and S (FX-3: S and M)." },
+      .. "each band its own chain with a volume and S (FX-3: S and M). FX-3's view shows the input's spectrum "
+      .. "behind the bands (measured only while you look at it)." },
     { "i", "FX Selector", "Layers of which one plays. The head shows it; its arrows step through them."
       .. " The Mode button picks how: Manual (the Index, which you can automate or modulate), Round-robin, "
       .. "Free-robin, Free Voice, Random, Random Other, Keyswitches, CC, Program Change. The link icon: on, the "
@@ -2415,11 +2433,24 @@ HELP.CHAPTERS = {
     { "i", "Instrument Layer", "Instruments side by side on the same notes. The FX key shows an FX chain after "
       .. "the layers, which gets their sum. Gain at the bottom." },
     { "i", "Instrument Selector", "One instrument per note, chosen in the same nine modes. Tails ring on." },
+    { "i", "Note FX Layer", "Chains of note effects (arpeggiator, chords, transpose, ...) side by side, before the "
+      .. "instrument: every chain hears the notes, and all their notes go on. The audio passes once, untouched." },
+    { "i", "Note FX Selector", "The same, but one chain at a time gets the notes, chosen in the same nine modes "
+      .. "as the other selectors (the gear) and with the link. Notes that play ring on, unless Solo Active "
+      .. "Layer is ticked in the gear's menu: then a layer that is not the chosen one ends its notes at once "
+      .. "(on an Instrument Selector it also goes silent)." },
+    { "i", "XY FX", "Four chains in the corners of a field: A and B under it, C and D over it. Drag the point "
+      .. "to blend them (in a corner you hear only that one; anywhere the four add up to the same level); "
+      .. "double-click for the middle. Click a corner's key to see its chain; S and M beside it. Post FX is a "
+      .. "chain after the blend, then Wet Gain and Mix. X and Y are the container's own parameters: modulate "
+      .. "them (while routing, a click in the field takes X, Shift+click Y), automate them, learn them." },
+    { "i", "XY Instrument", "The same with four instruments on the same notes; Gain instead of Wet Gain and Mix." },
     { "i", "Drum Machine", "A chain per note, see that chapter." },
     { "h", "Modulation and remote controls" },
     { "p", "A container has its own modulators and remote controls (the icons in its strip). They can drive the "
-      .. "Mix, a layer's volume (click its row while routing) and every plug-in inside. To learn a remote slot, "
-      .. "click a knob of a plug-in inside, or a layer row." },
+      .. "Mix, Wet Gain, a multiband's crossovers (click one while routing, then drag for the amount), a layer's "
+      .. "volume (click its row while routing) and every plug-in inside. To learn a remote slot, click a knob of a "
+      .. "plug-in inside, or a layer row. A duplicated or pasted container takes its remote pages along." },
   } },
   { "Drum Machine", {
     { "p", "Bitwig's Drum Machine: a chain per note. A chain is only made when something goes on a pad, so "
