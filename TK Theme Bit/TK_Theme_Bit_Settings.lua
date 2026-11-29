@@ -8,6 +8,17 @@
 -- the Bitwig look are set through SWS (SNM_*ConfigVar), as REAPER itself can only read them.
 
 local r = reaper
+-- the interface font: Lato (Bitwig's own), shipped in fonts/ next to this script (SIL Open Font
+-- License, fonts/OFL.txt); Inter by name when the file is missing or ReaImGui is too old for it
+local function bit_font(bold)
+  local file = (debug.getinfo(1, "S").source:match("^@?(.*[\\/])") or "") .. "fonts/Lato-"
+    .. (bold and "Semibold" or "Regular") .. ".ttf"
+  if r.ImGui_CreateFontFromFile and r.file_exists(file) then
+    local ok, f = pcall(r.ImGui_CreateFontFromFile, file)
+    if ok and f then return f end
+  end
+  return r.ImGui_CreateFont("Inter", bold and r.ImGui_FontFlags_Bold and r.ImGui_FontFlags_Bold() or 0)
+end
 local dir = ({r.get_action_context()})[2]:match("^(.*)[\\/]")
 
 if not r.ImGui_CreateContext then
@@ -26,7 +37,7 @@ end
 local has_sws = r.SNM_GetIntConfigVar ~= nil
 
 local ctx = r.ImGui_CreateContext("TK Theme Bit settings")
-local font = r.ImGui_CreateFont("Inter")
+local font = bit_font()
 r.ImGui_Attach(ctx, font)
 
 -- Bitwig's settings window, measured: background 19, lines 47, orange 255/96/0,
@@ -38,8 +49,9 @@ local C = {
 }
 local W, H = 760, 520
 local SIDEBAR = 170
-local LABEL_COL = 110      -- section labels; the rows start here
+local LABEL_COL = 90       -- section labels (the longest, "Grid and ruler", is ~80 px); the rows start here
 local ROW_LABEL_W = 135    -- the rows' own labels; the controls start after them
+local label_col = LABEL_COL  -- (0 in a section without a title: a page that is one section)
 
 ---------------------------------------------------------------- theme parameters
 local function theme_param(name)
@@ -310,24 +322,40 @@ local function hline()
   r.ImGui_Dummy(ctx, w, 1)
 end
 
--- a segmented pair (or more): joined buttons, the active one orange; every part as wide
--- as the widest label needs, so no text is cut off
+-- a segmented pair (or more): joined buttons, the active one orange. All as wide as the widest
+-- label when that fits the room; else each as wide as its own label; and when even that is too
+-- wide, the rest goes on the next line (no text is ever cut off)
 local function segmented(id, labels, current)
   local picked
   local each = 0
-  for _, label in ipairs(labels) do
-    each = math.max(each, r.ImGui_CalcTextSize(ctx, label) + 28)
+  local ws = {}
+  for i, label in ipairs(labels) do
+    ws[i] = r.ImGui_CalcTextSize(ctx, label) + 20
+    each = math.max(each, ws[i] + 8)
   end
-  r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_ItemSpacing(), 1, 0)
+  local avail = r.ImGui_GetContentRegionAvail(ctx)
+  local even = each * #labels + #labels <= avail
+  local x0 = r.ImGui_GetCursorPosX(ctx)
+  local used = 0
+  r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_ItemSpacing(), 1, 2)
   r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_FrameRounding(), 2)
   for i, label in ipairs(labels) do
-    if i > 1 then r.ImGui_SameLine(ctx) end
+    local bw = even and each or ws[i]
+    if i > 1 then
+      if used + bw > avail then                  -- (no room: on the next line, at the same start)
+        r.ImGui_SetCursorPosX(ctx, x0)
+        used = 0
+      else
+        r.ImGui_SameLine(ctx)
+      end
+    end
+    used = used + bw + 1
     local on = (current == i)
     r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), on and C.accent or C.seg)
     r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), on and C.accent_hi or C.seg_hi)
     r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), on and C.accent or C.field)
     r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), C.text)
-    if r.ImGui_Button(ctx, label .. "##" .. id .. i, each, 22) then picked = i end
+    if r.ImGui_Button(ctx, label .. "##" .. id .. i, bw, 22) then picked = i end
     r.ImGui_PopStyleColor(ctx, 4)
   end
   r.ImGui_PopStyleVar(ctx, 2)
@@ -386,30 +414,36 @@ end
 -- one row: its label in the row column, its control in the column after it
 local function row(label, draw_control)
   local x0 = r.ImGui_GetCursorPosX(ctx)
-  r.ImGui_SetCursorPosX(ctx, x0 + LABEL_COL)
+  r.ImGui_SetCursorPosX(ctx, x0 + label_col)
   r.ImGui_AlignTextToFramePadding(ctx)
   text_col(C.text, label)
   r.ImGui_SameLine(ctx)
-  r.ImGui_SetCursorPosX(ctx, x0 + LABEL_COL + ROW_LABEL_W)
+  r.ImGui_SetCursorPosX(ctx, x0 + label_col + ROW_LABEL_W)
   draw_control()
 end
 
--- a section: its label in the left column, then its rows, then a line
+-- a section: its label in the left column, then its rows, then a line. Without a title (a
+-- page that is one section of the same name: the sidebar says it already) the rows start at
+-- the left, without the title column
 local function section(title, rows)
-  local y = r.ImGui_GetCursorPosY(ctx)
-  r.ImGui_AlignTextToFramePadding(ctx)
-  r.ImGui_PushFont(ctx, font, 13)
-  text_col(C.text, title)
-  r.ImGui_PopFont(ctx)
-  r.ImGui_SetCursorPosY(ctx, y)
+  if title then
+    local y = r.ImGui_GetCursorPosY(ctx)
+    r.ImGui_AlignTextToFramePadding(ctx)
+    r.ImGui_PushFont(ctx, font, 13)
+    text_col(C.text, title)
+    r.ImGui_PopFont(ctx)
+    r.ImGui_SetCursorPosY(ctx, y)
+  end
+  label_col = title and LABEL_COL or 0
   rows()
+  label_col = LABEL_COL
   r.ImGui_Spacing(ctx)
   hline()
   r.ImGui_Spacing(ctx)
 end
 
 local function note(s)
-  r.ImGui_SetCursorPosX(ctx, r.ImGui_GetCursorPosX(ctx) + LABEL_COL + ROW_LABEL_W)
+  r.ImGui_SetCursorPosX(ctx, r.ImGui_GetCursorPosX(ctx) + label_col + ROW_LABEL_W)
   r.ImGui_PushTextWrapPos(ctx, 0)
   text_col(C.dim, s, true)
   r.ImGui_PopTextWrapPos(ctx)
@@ -458,7 +492,7 @@ local devices_other, devices_typed
 
 ---------------------------------------------------------------- pages
 local function page_transport()
-  section("Transport", function()
+  section(nil, function()                        -- (the page is Transport: no title column)
     local idx, value = theme_param("bitTransReaper")
     if idx then
       row("Transport keys", function()
@@ -548,7 +582,7 @@ local function page_transport()
         end)
         if other then
           row("Action ID", function()
-            r.ImGui_SetNextItemWidth(ctx, 260)
+            r.ImGui_SetNextItemWidth(ctx, math.min(260, r.ImGui_GetContentRegionAvail(ctx)))
             r.ImGui_PushStyleColor(ctx, r.ImGui_Col_FrameBg(), C.field)
             local _, s = r.ImGui_InputTextWithHint(ctx, "##devid", "_RS... or a number", devices_typed or own)
             if r.ImGui_IsItemActive(ctx) then devices_typed = s end
@@ -602,7 +636,7 @@ local function page_transport()
         local other = choice == "other"
         if other then
           row("Action ID", function()
-            r.ImGui_SetNextItemWidth(ctx, 260)
+            r.ImGui_SetNextItemWidth(ctx, math.min(260, r.ImGui_GetContentRegionAvail(ctx)))
             r.ImGui_PushStyleColor(ctx, r.ImGui_Col_FrameBg(), C.field)
             local _, s = r.ImGui_InputTextWithHint(ctx, "##audid", "_RS... or a number", AUD.typed or own)
             if r.ImGui_IsItemActive(ctx) then AUD.typed = s end
@@ -861,6 +895,18 @@ local function page_tracks()
         local p = segmented("tcpvol", { "Numeric", "Slider" }, vvalue == 0 and 1 or 2)
         if p then set_theme_param("bitTcpVol", p == 1 and 0 or 1) end
       end)
+    end
+  end)
+  section("Low tracks", function()
+    local cidx, cvalue = theme_param("bitTcpCompact")
+    if cidx then
+      row("Track list", function()
+        local p = segmented("tcpcompact", { "Hide parts", "Compact" }, cvalue == 0 and 1 or 2)
+        if p then set_theme_param("bitTcpCompact", p == 1 and 0 or 1) end
+      end)
+      note("Compact: on a low track, volume and pan move beside rec S M instead of disappearing. "
+        .. "With stereo or dual pan, the second field sits left of the pan. On a narrow track list the name "
+        .. "gets shorter first, then that second field goes, then pan, then volume.")
     end
   end)
   section("Mixer strips", function()
@@ -1551,7 +1597,7 @@ local function page_shortcuts()
       { "Write them again", 140, function() m.install(m.alt()) KEYS.restart = true end },
     })
   end
-  section("Shortcuts", function()
+  section(nil, function()                        -- (the page is Shortcuts: no title column)
     row("Keyboard", function()
       local p = segmented("keys", { "REAPER", "Bitwig" }, (installed and m.active()) and 2 or 1)
       if p == 1 and installed then m.set_on(false)
@@ -2299,7 +2345,7 @@ HELP.CHAPTERS = {
     { "i", "Display", "Contrast (REAPER's own colour controls), timeline background, beat grid colour and lines." },
     { "i", "Arrange", "Grid lines through clips, the seconds-over-bars ruler, item names, clip header size, "
       .. "playhead follow." },
-    { "i", "Tracks & Mixer", "Default volume, track list volume, mixer strip widths (tracks, master), meters, track numbers." },
+    { "i", "Tracks & Mixer", "Default volume, track list volume, compact low tracks, mixer strip widths (tracks, master), meters, track numbers." },
     { "i", "Window", "Theme size, REAPER's window colours, TK icons, the menu bar." },
     { "i", "Shortcuts", "Bitwig's keys (see that chapter)." },
     { "p", "Right-click a slider for its default. A note under a setting says when it needs SWS or a restart." },
@@ -2432,7 +2478,7 @@ local function loop()
     f()
     if not r.ImGui_ValidatePtr(ctx, "ImGui_Context*") then
       ctx = r.ImGui_CreateContext("TK Theme Bit settings")
-      font = r.ImGui_CreateFont("Inter")
+      font = bit_font()
       r.ImGui_Attach(ctx, font)
       KEYS.clipper = nil
     end

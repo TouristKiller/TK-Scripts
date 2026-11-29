@@ -8,6 +8,17 @@
 -- used then), a bare command id, or 0 for a separator.
 
 local r = reaper
+-- the interface font: Lato (Bitwig's own), shipped in fonts/ next to this script (SIL Open Font
+-- License, fonts/OFL.txt); Inter by name when the file is missing or ReaImGui is too old for it
+local function bit_font(bold)
+  local file = (debug.getinfo(1, "S").source:match("^@?(.*[\\/])") or "") .. "fonts/Lato-"
+    .. (bold and "Semibold" or "Regular") .. ".ttf"
+  if r.ImGui_CreateFontFromFile and r.file_exists(file) then
+    local ok, f = pcall(r.ImGui_CreateFontFromFile, file)
+    if ok and f then return f end
+  end
+  return r.ImGui_CreateFont("Inter", bold and r.ImGui_FontFlags_Bold and r.ImGui_FontFlags_Bold() or 0)
+end
 local M = {}
 
 local function reaper_label(id)
@@ -214,7 +225,7 @@ function M.show(items)
   end
 
   local ctx = r.ImGui_CreateContext("TK Theme Bit menu")
-  local font = r.ImGui_CreateFont("Inter")
+  local font = bit_font()
   r.ImGui_Attach(ctx, font)
   local mx, my = r.GetMousePosition()
   mx, my = r.ImGui_PointConvertNative(ctx, mx, my)

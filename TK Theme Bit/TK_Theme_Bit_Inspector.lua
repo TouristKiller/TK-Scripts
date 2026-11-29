@@ -11,6 +11,17 @@
 -- Clip edits go to every selected clip. Run the action again to close the panel.
 
 local r = reaper
+-- the interface font: Lato (Bitwig's own), shipped in fonts/ next to this script (SIL Open Font
+-- License, fonts/OFL.txt); Inter by name when the file is missing or ReaImGui is too old for it
+local function bit_font(bold)
+  local file = (debug.getinfo(1, "S").source:match("^@?(.*[\\/])") or "") .. "fonts/Lato-"
+    .. (bold and "Semibold" or "Regular") .. ".ttf"
+  if r.ImGui_CreateFontFromFile and r.file_exists(file) then
+    local ok, f = pcall(r.ImGui_CreateFontFromFile, file)
+    if ok and f then return f end
+  end
+  return r.ImGui_CreateFont("Inter", bold and r.ImGui_FontFlags_Bold and r.ImGui_FontFlags_Bold() or 0)
+end
 if not r.ImGui_CreateContext then
   r.ShowMessageBox("The inspector needs ReaImGui (install it through ReaPack).", "TK Theme Bit", 0)
   return
@@ -29,10 +40,19 @@ if r.set_action_options then r.set_action_options(1 | 4) end
 local _, _, section_id, cmd_id = r.get_action_context()
 
 local ctx = r.ImGui_CreateContext("TK Theme Bit inspector")
-local font = r.ImGui_CreateFont("Inter")
+-- a very narrow panel (docked and dragged small) leaves widths of 0 or less, and ImGui
+-- stops the script on a zero-size InvisibleButton: every one is at least 1 x 1 (this
+-- changes the function for this script only)
+do
+  local invisible = r.ImGui_InvisibleButton
+  r.ImGui_InvisibleButton = function(c, id, w, h, ...)
+    return invisible(c, id, math.max(1, w), math.max(1, h), ...)
+  end
+end
+local font = bit_font()
 r.ImGui_Attach(ctx, font)
 -- the header bars' bold face
-local font_bold = r.ImGui_CreateFont("Inter", r.ImGui_FontFlags_Bold and r.ImGui_FontFlags_Bold() or 0)
+local font_bold = bit_font(true)
 r.ImGui_Attach(ctx, font_bold)
 
 local mode = "track"      -- "track" or "clip"
