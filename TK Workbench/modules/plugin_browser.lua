@@ -38,6 +38,7 @@ local defaults = {
   show_x86 = true,
   enable_drag_add_fx = true,
   open_floating_after_drag_add = false,
+  instrument_monitor = 1,
   double_click_insert = false,
   use_type_priority = true,
   dropdown_rows = 18,
@@ -183,6 +184,7 @@ local state = {
   drag_target_track = nil,
   drag_target_item = nil,
   drag_target_mode = "track",
+  drag_target_new_track = false,
   drag_threshold = 4
 }
 
@@ -1855,6 +1857,7 @@ local function clear_external_drag()
   state.drag_target_track = nil
   state.drag_target_item = nil
   state.drag_target_mode = "track"
+  state.drag_target_new_track = false
   if r.HasExtState and r.HasExtState("TKFXB", "drag_fx") then
     local owner = r.GetExtState("TKFXB", "drag_owner")
     if owner == "" or owner == DRAG_OWNER then
@@ -2128,6 +2131,146 @@ local function add_plugins_to_item_target(app, settings, plugins, item)
   end
 end
 
+-- New-track helpers, grouped in one table: this chunk sits near Lua's 200 top-level local limit.
+-- Monitor values are REAPER's I_RECMON: 0 = off, 1 = on, 2 = auto (tape style).
+local new_track = {
+  monitor_labels = { "On", "Auto (tape style)", "Off" },
+  monitor_values = { 1, 2, 0 },
+}
+
+function new_track.monitor_value(settings)
+  local value = tonumber(settings and settings.instrument_monitor)
+  if value == 0 or value == 1 or value == 2 then return value end
+  return 1
+end
+
+function new_track.setup_instrument(track, plugin, settings, midi_input_value)
+  r.GetSetMediaTrackInfo_String(track, "P_NAME", instrument_track_name(plugin), true)
+  r.SetMediaTrackInfo_Value(track, "I_RECINPUT", virtual_track_midi_input_value(midi_input_value))
+  r.SetMediaTrackInfo_Value(track, "I_RECMODE", 0)
+  r.SetMediaTrackInfo_Value(track, "I_RECMON", new_track.monitor_value(settings))
+end
+
+function new_track.first_instrument(plugins)
+  for _, plugin in ipairs(plugins or {}) do
+    if is_instrument(plugin.name) then return plugin end
+  end
+  return nil
+end
+
+-- GetThingFromPoint is no help here: it reports "" for empty arrange, empty TCP and the
+-- ruler alike, and the drag marker (an ImGui window under the cursor) hides the arrange
+-- from any hit test at the cursor. So the test is by window rectangle instead: the arrange
+-- view (child id 1000 of the main window) and the TCP (class REAPERTCPDisplay).
+function new_track.panes()
+  local now = r.time_precise()
+  if new_track.panes_cache and now - (new_track.panes_time or 0) < 2 then return new_track.panes_cache end
+  local panes = {}
+  local main = r.GetMainHwnd()
+  local arrange = main and r.JS_Window_FindChildByID(main, 1000)
+  if arrange then panes[#panes + 1] = arrange end
+  if main and r.JS_Window_ListAllChild and r.JS_Window_HandleFromAddress then
+    local _, list = r.JS_Window_ListAllChild(main)
+    for addr in tostring(list or ""):gmatch("[^,]+") do
+      local hwnd = r.JS_Window_HandleFromAddress(tonumber(addr))
+      if hwnd and r.JS_Window_GetClassName(hwnd) == "REAPERTCPDisplay" and r.JS_Window_IsVisible(hwnd) then
+        panes[#panes + 1] = hwnd
+      end
+    end
+  end
+  new_track.panes_cache, new_track.panes_time = panes, now
+  return panes
+end
+
+-- True when the window at the cursor is one of the panes, a child of one, or an ImGui
+-- window (the drag marker sits right under the cursor). Anything else, such as a
+-- floating FX window or the Actions list over the arrange, blocks the drop.
+function new_track.point_reaches_pane(x, y, pane)
+  if not r.JS_Window_FromPoint then return true end
+  local w = r.JS_Window_FromPoint(x, y)
+  local guard = 0
+  while w and guard < 8 do
+    if w == pane then return true end
+    local class = r.JS_Window_GetClassName(w) or ""
+    if class == "ImGuiWindow" or class:match("^reaper_imgui") then return true end
+    w = r.JS_Window_GetParent(w)
+    guard = guard + 1
+  end
+  return false
+end
+
+-- Without the JS extension: walk up from the cursor; the first track found has to be the
+-- last visible one, so the cursor sits in the empty space under the track list.
+function new_track.below_last_track(x, y)
+  local last = nil
+  for i = r.CountTracks(0) - 1, 0, -1 do
+    local tr = r.GetTrack(0, i)
+    if r.GetMediaTrackInfo_Value(tr, "B_SHOWINTCP") == 1 and r.GetMediaTrackInfo_Value(tr, "I_WNDH") > 0 then last = tr; break end
+  end
+  for step = 1, 60 do
+    local tr = r.GetTrackFromPoint(x, y - step * 8)
+    if tr then return tr == last end
+  end
+  return r.CountTracks(0) == 0
+end
+
+-- True when the mouse is over empty arrange or TCP space (below the last track).
+function new_track.over_empty_space(ctx)
+  local x, y = mouse_screen_position()
+  if not x or not y or track_under_mouse() then return false end
+  local hovered_flags = (r.ImGui_HoveredFlags_AnyWindow and r.ImGui_HoveredFlags_AnyWindow() or 0)
+    | (r.ImGui_HoveredFlags_AllowWhenBlockedByActiveItem and r.ImGui_HoveredFlags_AllowWhenBlockedByActiveItem() or 0)
+  if ctx and r.ImGui_IsWindowHovered(ctx, hovered_flags) then return false end
+  if not (r.JS_Window_FindChildByID and r.JS_Window_GetRect and r.GetMainHwnd) then
+    return new_track.below_last_track(x, y)
+  end
+  for _, pane in ipairs(new_track.panes()) do
+    local ok, left, top, right, bottom = r.JS_Window_GetRect(pane)
+    if ok and top > bottom then top, bottom = bottom, top end
+    if ok and x >= left and x < right and y >= top and y < bottom then
+      return new_track.point_reaches_pane(x, y, pane)
+    end
+  end
+  return false
+end
+
+function new_track.drop(app, settings, plugins)
+  if not plugins or #plugins == 0 then return end
+  local index = r.CountTracks(0) or 0
+  local added, last_fx_index = 0, -1
+  local instrument = new_track.first_instrument(plugins)
+  r.Undo_BeginBlock()
+  r.PreventUIRefresh(1)
+  r.InsertTrackAtIndex(index, true)
+  local track = r.GetTrack(0, index)
+  if validate_track(track) then
+    for _, plugin in ipairs(plugins) do
+      if add_fx_to_track_pointer(track, plugin) then
+        added = added + 1
+        last_fx_index = r.TrackFX_GetCount(track) - 1
+        add_recent(settings, plugin.name)
+      end
+    end
+    if added == 0 then
+      if r.DeleteTrack then r.DeleteTrack(track) end
+    else
+      if instrument then new_track.setup_instrument(track, instrument, settings, 6112) end
+      r.SetOnlyTrackSelected(track)
+      if added == 1 and settings.open_floating_after_drag_add and last_fx_index >= 0 then r.TrackFX_Show(track, last_fx_index, 3) end
+    end
+  end
+  r.PreventUIRefresh(-1)
+  r.Undo_EndBlock(instrument and "Add virtual instrument track from Workbench drag" or "Add FX to new track from Workbench drag", -1)
+  if added > 0 then
+    state.last_filter_key = nil
+    r.UpdateArrange()
+    app.status = "Dropped " .. drag_plugins_label(plugins) .. " on a new " .. (instrument and "instrument " or "") .. "track"
+    return_to_rack_after_add(app, settings)
+  else
+    app.status = "Could not create a new track for " .. drag_plugins_label(plugins)
+  end
+end
+
 local function register_external_drag_source(ctx, settings, plugin, index, hovered)
   if not settings.enable_drag_add_fx or not hovered or state.dragging_plugin then return end
   if r.ImGui_IsMouseClicked(ctx, 0) then
@@ -2170,9 +2313,11 @@ local function update_external_drag(app, settings)
     local mode = drag_modifier_mode(ctx)
     local track = mode == "item" and nil or track_under_mouse()
     local item = mode == "item" and item_under_mouse() or nil
+    local empty_space = mode == "track" and not track and new_track.over_empty_space(ctx)
     state.drag_target_mode = mode
     state.drag_target_track = track
     state.drag_target_item = item
+    state.drag_target_new_track = empty_space
     if r.SetExtState then r.SetExtState("TKFXB", "drag_fx", plugin.name, false) end
     if r.SetExtState then r.SetExtState("TKFXB", "drag_owner", DRAG_OWNER, false) end
     if mode == "item" and item then
@@ -2185,8 +2330,10 @@ local function update_external_drag(app, settings)
       app.status = "Drop " .. label .. " to Input FX on a track"
     elseif track then
       app.status = "Drop " .. label .. " on " .. track_label(track)
+    elseif empty_space then
+      app.status = "Drop " .. label .. " to create a new track"
     else
-      app.status = "Drop " .. label .. " on a track"
+      app.status = "Drop " .. label .. " on a track or empty arrange space"
     end
     if released or not mouse_down then
       local consumed = r.HasExtState and r.HasExtState("TKFXB", "drag_consumed") and r.GetExtState("TKFXB", "drag_consumed") == "1"
@@ -2225,6 +2372,8 @@ local function update_external_drag(app, settings)
         add_plugins_to_input_target(app, settings, plugins, track)
       elseif track then
         add_plugins_to_track_target(app, settings, plugins, track)
+      elseif empty_space then
+        new_track.drop(app, settings, plugins)
       end
       clear_external_drag()
     end
@@ -2242,7 +2391,13 @@ local function drag_target_label(track)
     if not validate_track(track) then return "Input FX", "No track", 0xFF4040FF end
     return "Input FX", track_label(track), 0x40A0FFFF
   end
-  if not validate_track(track) then return "Track", "No track", 0xFF4040FF end
+  if not validate_track(track) then
+    if state.drag_target_new_track then
+      local instrument = new_track.first_instrument(state.dragging_plugins or { state.dragging_plugin })
+      return "New track", instrument and "Instrument track" or "Empty space", 0x40C040FF
+    end
+    return "Track", "No track", 0xFF4040FF
+  end
   return "Track", track_label(track), 0x40C040FF
 end
 
@@ -2357,10 +2512,7 @@ local function add_instrument_to_new_track(app, settings, plugin, midi_input_val
   if validate_track(track) then
     added = add_fx_to_track_pointer(track, plugin)
     if added then
-      r.GetSetMediaTrackInfo_String(track, "P_NAME", instrument_track_name(plugin), true)
-      r.SetMediaTrackInfo_Value(track, "I_RECINPUT", virtual_track_midi_input_value(midi_input_value))
-      r.SetMediaTrackInfo_Value(track, "I_RECMODE", 0)
-      r.SetMediaTrackInfo_Value(track, "I_RECMON", 2)
+      new_track.setup_instrument(track, plugin, settings, midi_input_value)
       r.SetOnlyTrackSelected(track)
     elseif r.DeleteTrack then
       r.DeleteTrack(track)
@@ -2868,6 +3020,17 @@ local function draw_filter_popup(ctx, settings, app)
     settings.return_to_chain_builder_after_add = return_to_chain_builder
     if app.save_settings then app.save_settings() end
   end
+  local monitor_now = new_track.monitor_value(settings)
+  local monitor_index = 0
+  for i, value in ipairs(new_track.monitor_values) do
+    if value == monitor_now then monitor_index = i - 1 end
+  end
+  local monitor_changed, new_monitor_index = r.ImGui_Combo(ctx, "Instrument track monitoring", monitor_index, table.concat(new_track.monitor_labels, "\0") .. "\0")
+  if monitor_changed then
+    settings.instrument_monitor = new_track.monitor_values[new_monitor_index + 1] or 1
+    if app.save_settings then app.save_settings() end
+  end
+  if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Input monitoring on tracks made by 'Add as virtual instrument' and by dropping an instrument on empty arrange space") end
   local dropdown_changed, dropdown_rows = r.ImGui_SliderInt(ctx, "Dropdown rows", settings.dropdown_rows or defaults.dropdown_rows, 8, 36, "%d")
   if dropdown_changed then
     settings.dropdown_rows = dropdown_rows
