@@ -367,7 +367,7 @@
 
  <category name="TK Theme">
     <reapack name="TK_Theme_Dark" type="script" desc="TK Theme">
-    <version name="0.9.99.5" author="TouristKiller" time="2026-11-26T20:38:06Z">
+    <version name="0.9.99.6" author="TouristKiller" time="2026-11-30T17:55:44Z">
      <source main="main" file="TK_Theme_Settings.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme/TK_Theme_Settings.lua</source>
      <source main="main" file="TK_Theme_Metronome.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme/TK_Theme_Metronome.lua</source>
      <source main="main" file="TK_Theme_Metronome_Watch.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme/TK_Theme_Metronome_Watch.lua</source>
@@ -805,15 +805,12 @@
      <source type="data" file="toolbar_icons/TK_Wood_Bar_Walnut_Tall_Plate.png">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme/toolbar_icons/TK_Wood_Bar_Walnut_Tall_Plate.png</source>
      <source type="data" file="toolbar_icons/TK_Zoom.png">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme/toolbar_icons/TK_Zoom.png</source>
      <changelog><![CDATA[
-+ Added: Colours page in two tabs. Basic is the page as it was; Advanced lists every colour REAPER draws itself (about 320, under REAPER's own names, in groups), with a search field and Only what I changed. Saved, kept through updates, in presets and theme codes.
-+ Added: Tempo lane colour (Colours page, Markers and regions): the strip just above the timeline.
-+ Added: Scrollbars (General page, Window and toolbars): Auto, Light, Dark or Grey; a dragged scrollbar still lights up in the accent colour.
-+ Added: Envelope lanes can have the track panel's plate as background, with or without screw strips.
-+ Added: Icon background Grey: one mid grey for every track.
-+ Changed: Light: the info line under the track panel and the toolbar button text are darker and in Inter Medium, so they read clearly.
-+ Changed: The two ruler colours have their right names: Marker and region lanes (the lanes' background) and Lines between the lanes.
-+ Fixed: In the mixer the record mode key ("in" and its arrow) was drawn twice, which made the "in" look garbled.
-+ Fixed: Reset all colours gave the even tracks the odd tracks' colour where the two differ.
++ Added: FX list header (track panel, FX list as a column): the FX button runs across the whole column, with the bypass at its right edge, as in the Reapertips theme. Requested by res.
++ Added: Mixer FX and send slots and the FX parameter list follow the glass: dark under Light's dark glass, with the names in the accent colour, as the track panel's FX window. Requested by res.
++ Added: Key seams Grey (General page, MIDI editor): a mid grey between the white keys, so the key under the mouse (REAPER gives it the same colour) turns light grey instead of black. Requested by res.
++ Changed: Light: Glass (Look page, Displays) is greyed out while the track LCDs are Like the transport, as their windows are the display's, which is dark in every skin.
++ Fixed: Changing a plate's material or Style could put the look's own buttons and meter background back over the track LCDs, until another accent was chosen. Reported by res.
++ Fixed: The master's M and S with Keys Round had the square plate shadow behind their round one, in the mixer and the track panel.
 ]]></changelog>
     </version>
     </reapack>

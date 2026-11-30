@@ -491,8 +491,15 @@ local PAGES = {
             -- (look is a local further down: the loaded theme's name says the same)
             -- the Dark look has dark glass anyway: hidden there; in Light grey without a plate
             (function()
-                local item = state.Elsewhere(function() return not (global_value("tkTcpPlate") or global_value("tkMcpPlate")) end,
-                    "Only with a plate: Style on the Track panel or the Mixer page.", "Track panel",
+                -- grey without a plate, and with the track LCDs Like the transport: their windows
+                -- are the transport's display then, which is dark in every skin (2026-11-30)
+                local function no_plate() return not (global_value("tkTcpPlate") or global_value("tkMcpPlate")) end
+                local item = state.Elsewhere(function() return no_plate() or state.lcd_full() end,
+                    function()
+                        if no_plate() then return "Only with a plate: Style on the Track panel or the Mixer page." end
+                        return "Track LCDs Like the transport: the windows take the display's colour, which is dark. Display colour keeps the glass chosen here."
+                    end,
+                    function() return no_plate() and "Track panel" or nil end,
                     { kind = "part", part = "light_glass", label = "Glass", choices = { { "light", "Light" }, { "dark", "Dark" } },
                       hint = "Light look with a plate: light display windows, or dark as in the Dark look." })
                 item.hide = function() return not (r.GetLastColorThemeFile() or ""):find("TK Theme Light", 1, true) end
@@ -524,8 +531,8 @@ local PAGES = {
               hint = "Classic: items in the track colour, a dark waveform. Reversed: dark items, the waveform in the track colour." },
         } },
         { "MIDI editor", {
-            { kind = "part", part = "midi_keys", label = "Key seams", choices = { { "accent", "Accent" }, { "black", "Black" } },
-              hint = "The lines between the white keys of the piano roll." },
+            { kind = "part", part = "midi_keys", label = "Key seams", choices = { { "accent", "Accent" }, { "grey", "Grey" }, { "black", "Black" } },
+              hint = "The lines between the white keys of the piano roll. REAPER gives the key under the mouse the same colour: with Black it turns black, with Grey a light grey. Requested by res." },
         } },
         { "Window and toolbars", {
             { kind = "menubar", label = "Menu bar", hint = "TK_Theme_Toggle_Menu_Bar does this from a shortcut." },
@@ -1339,6 +1346,14 @@ function parts.read(zip, accent, part, variant, file)
     end
     -- Unlit segments off (General > Meters): each type's images with the unlit half see-through
     if part == "meter" and file ~= "preview.png" and global_value("tkMeterNoUnlit") then variant = variant .. "_nu" end
+    -- the mixer's Lists under Light's dark glass (or the track LCDs on it): the slots as dark as
+    -- the track panel's, from glass.zip. Writing and the in-place check both read through here,
+    -- so the choice can't fight the glass. Before, the slots stayed light while the list text
+    -- went bright for the dark track panel (res, 2026-11-30)
+    if part == "mcp_extmixbg" and file ~= "preview.png" and not variant:find("_dark$") and parts.glass_dark(zip) then
+        local data = parts.glass_get(zip, accent, "parts/mcp_extmixbg/" .. variant .. "_dark/" .. file)
+        if data then return data end
+    end
     local pack = parts.pack(zip, accent)
     if not pack then return nil end
     if part == "light_glass" then
@@ -1486,6 +1501,13 @@ function parts.lcd_on(shown)
     local mode = parts.lcd_now or parts.chosen.track_lcd or parts.default.track_lcd
     local display = shown or parts.display_now or parts.chosen.display or parts.default.display
     return mode ~= "own" and display ~= "standard", mode, display
+end
+
+-- the track LCDs Like the transport: their windows are the display's, dark in every skin, so
+-- Light's Glass has no say (it greys out on the Look page)
+function state.lcd_full()
+    local on, mode = parts.lcd_on()
+    return on and mode == "full"
 end
 
 -- the track LCD images the display's pack has for this look and choice: only the glass for
@@ -1887,7 +1909,8 @@ function parts.write(part, variant, zip, accent)
             if not same then ok, err = Zip.save(loose, text) end
         end
         if ok then ok, err = parts.write_display(parts.display_now or parts.chosen.display or parts.default.display, zip, root, accent) end
-        for _, p in ipairs({ "meter", "meter_lying", "display_light" }) do
+        -- (the mixer's Lists too: dark or light with the glass, see parts.read)
+        for _, p in ipairs({ "meter", "meter_lying", "display_light", "mcp_extmixbg" }) do
             if ok then ok, err = parts.write(p, parts.chosen[p] or parts.default[p], zip, accent) end
         end
         -- Basic's buttons and lists go over the glass's (with this glass still the one that
@@ -2023,10 +2046,20 @@ function parts.write(part, variant, zip, accent)
         end
         if not ok then return nil, err end
     end
-    if part == "basic" and variant == "off" and parts.is_light(zip) and (parts.chosen.light_glass or parts.default.light_glass) == "dark" then
-        -- Basic's off images are the light glass's: the dark glass goes back over them
+    if part == "basic" and variant == "off" and parts.is_light(zip) and ((parts.chosen.light_glass or parts.default.light_glass) == "dark" or parts.lcd_on()) then
+        -- Basic's off images are the light glass's: the dark glass (or the track LCDs on it)
+        -- goes back over them
         parts.basic_now = "off"
-        local ok, err = parts.write("light_glass", "dark", zip, accent)
+        local ok, err = parts.write("light_glass", parts.chosen.light_glass or parts.default.light_glass, zip, accent)
+        parts.basic_now = nil
+        if not ok then return nil, err end
+    elseif part == "basic" and variant == "off" and not parts.basic_inner and parts.lcd_on() then
+        -- Dark: Basic's off images are the look's own as built, and the track LCDs (the
+        -- display's keys, lists and meter well) go back over them. Without this a plate's
+        -- Style or material (Silver to Black, which writes Basic off) left the look's own keys
+        -- and meter well until another accent was chosen (res, 2026-11-30)
+        parts.basic_now = "off"
+        local ok, err = parts.write_display(parts.chosen.display or parts.default.display, zip, root, accent)
         parts.basic_now = nil
         if not ok then return nil, err end
     end
@@ -2542,8 +2575,14 @@ function patina.set_style(kind, key)
     end
     -- Basic's buttons and lists: on with a Basic track panel, or a Basic mixer beside a
     -- track panel without a plate; off goes first, on last
+    -- (off only when it was on: written again, Basic off put the look's own images back over
+    -- the track LCDs, res 2026-11-30)
     local want = parts.basic_want()
-    if want == "off" then table.insert(list, 1, { "basic", "off" }) else list[#list + 1] = { "basic", want } end
+    if want == "off" then
+        if (parts.chosen.basic or parts.default.basic) ~= "off" then table.insert(list, 1, { "basic", "off" }) end
+    else
+        list[#list + 1] = { "basic", want }
+    end
     parts.choose_many(list)
 end
 
