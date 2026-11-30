@@ -544,6 +544,9 @@ slider13:xslot=0<0,2000,1>-XY Slot
 slider14:xcorner=0<0,4,1>-XY Corner
 slider15:wslot=0<0,2000,1>-WG Slot
 slider16:wlead=0<0,1,1>-WG Lead
+slider17:nslot=0<0,150,1>-Note Slot
+slider18:nrole=0<0,2,1>-Note Role
+slider19:ncount=0<0,100000,1>-Notes Caught
 options:no_meter gmem=TKBitSelect
 
 @init
@@ -552,6 +555,7 @@ pk = 0;
 son = 1;
 chk = 1;
 xw = 1;
+EV = 0;                           // (a Note FX layer's notes this block, to send in order)
 function calc() (
   g = (mute >= 0.5 || gate < 0.5 || son < 0.5 || chk < 0.5 || vol <= -59.9 || wgain <= -59.9) ? 0 : xw * 10 ^ ((vol + wgain) / 20);
   tl = g * min(1, 1 - pan);
@@ -581,6 +585,40 @@ dslot >= 0.5 ? (
     chk = nc;
     calc();
     chk ? ( cl = tl; cr = tr; );
+  );
+);
+// Note FX Layer / Selector: its layers run one after the other (parallel layers lost notes:
+// REAPER runs them side by side, measured 2026-11-30). The start of each layer puts back the
+// original notes and keeps what the layers before it sent (gmem, 810000 + slot * 512: the original
+// from + 0, those kept from + 256). This mixer (Role 2) sends those kept and its layer's own, in
+// time order, so after the last layer every layer's notes go on.
+nrole > 1.5 && nslot >= 0.5 ? (
+  nb = 810000 + floor(nslot + 0.5) * 512;
+  n = 0;
+  while (midirecv(ofs, m1, m2, m3)) (
+    n < 63 ? ( EV[n * 4] = ofs;  EV[n * 4 + 1] = m1;  EV[n * 4 + 2] = m2;  EV[n * 4 + 3] = m3;  n += 1; );
+  );
+  k = 0;
+  loop(min(gmem[nb + 256], 63),
+    EV[n * 4] = gmem[nb + 257 + k * 4];  EV[n * 4 + 1] = gmem[nb + 258 + k * 4];
+    EV[n * 4 + 2] = gmem[nb + 259 + k * 4];  EV[n * 4 + 3] = gmem[nb + 260 + k * 4];
+    n += 1;  k += 1;
+  );
+  i = 1;                                         // in time order (offset)
+  loop(max(n - 1, 0),
+    j = i;
+    while (j > 0 && EV[(j - 1) * 4] > EV[j * 4]) (
+      q = 0;
+      loop(4, t0 = EV[(j - 1) * 4 + q];  EV[(j - 1) * 4 + q] = EV[j * 4 + q];  EV[j * 4 + q] = t0;  q += 1);
+      j -= 1;
+    );
+    i += 1;
+  );
+  i = 0;
+  loop(n,
+    (EV[i * 4 + 1] & 0xF0) == 0x90 && EV[i * 4 + 3] > 0 ? ( ncount += 1;  sliderchange(2 ^ 18); );
+    midisend(EV[i * 4], EV[i * 4 + 1], EV[i * 4 + 2], EV[i * 4 + 3]);
+    i += 1;
   );
 );
 // Wet Gain: the first layer's mixer leads (it is the one the panel's knob, automation and
@@ -644,12 +682,14 @@ slider7:last=0<0,63,1>-Last
 slider8:ksbase=24<0,127,1>Keyswitch first note
 slider9:ccnum=1<0,127,1>Switch CC
 slider10:solo=0<0,1,1{Off,On}>Solo Active Layer
+slider11:nsl=0<0,150,1>-Note Slot
 options:no_meter gmem=TKBitSelect
 
 @init
 own = 0;                          // per pitch: the layer that has it (-1 none)
 cnt = 200;                        // per layer: notes sounding
 held = 300;                       // per pitch: channel + 1 of a note this layer let through (0 none)
+EVS = 600;                        // this block's notes to decide on
 // every layer starts again together: at load, at playback start, and when the mode or the
 // number of layers changes (the panel sets those on every layer in the same moment)
 function restart() (
@@ -674,7 +714,42 @@ n = max(1, floor(nlay + 0.5));
 mb = 70000 + slot * 2;
 idx = role > 1.5 ? min(n - 1, max(0, floor(gmem[mb] + 0.5))) : min(n - 1, floor(index * n));
 mode < 0.5 ? sel = idx;
-while (midirecv(ofs, m1, m2, m3)) (
+// the notes to decide on: what comes in; in a Note FX Selector (its layers one after the other) a
+// later layer instead keeps what came in (the layers before's, for its mixer to send on) and takes
+// the original notes the first layer kept (gmem, 810000 + slot * 512)
+ne = 0;
+nsl >= 0.5 && role > 1.5 ? (
+  nb = 810000 + floor(nsl + 0.5) * 512;
+  gmem[nb + 256] = 0;
+  while (midirecv(o, a1, a2, a3)) (
+    kk = gmem[nb + 256];
+    kk < 63 ? (
+      gmem[nb + 257 + kk * 4] = o;  gmem[nb + 258 + kk * 4] = a1;  gmem[nb + 259 + kk * 4] = a2;  gmem[nb + 260 + kk * 4] = a3;
+      gmem[nb + 256] = kk + 1;
+    );
+  );
+  kk = 0;
+  loop(min(gmem[nb], 63),
+    EVS[ne * 4] = gmem[nb + 1 + kk * 4];  EVS[ne * 4 + 1] = gmem[nb + 2 + kk * 4];
+    EVS[ne * 4 + 2] = gmem[nb + 3 + kk * 4];  EVS[ne * 4 + 3] = gmem[nb + 4 + kk * 4];
+    ne += 1;  kk += 1;
+  );
+) : (
+  nsl >= 0.5 ? ( nb = 810000 + floor(nsl + 0.5) * 512;  gmem[nb] = 0;  gmem[nb + 256] = 0; );
+  while (midirecv(o, a1, a2, a3)) (
+    ne < 63 ? ( EVS[ne * 4] = o;  EVS[ne * 4 + 1] = a1;  EVS[ne * 4 + 2] = a2;  EVS[ne * 4 + 3] = a3;  ne += 1; );
+    nsl >= 0.5 ? (
+      kk = gmem[nb];
+      kk < 63 ? (
+        gmem[nb + 1 + kk * 4] = o;  gmem[nb + 2 + kk * 4] = a1;  gmem[nb + 3 + kk * 4] = a2;  gmem[nb + 4 + kk * 4] = a3;
+        gmem[nb] = kk + 1;
+      );
+    );
+  );
+);
+ee = 0;
+loop(ne,
+  ofs = EVS[ee * 4];  m1 = EVS[ee * 4 + 1];  m2 = EVS[ee * 4 + 2];  m3 = EVS[ee * 4 + 3];
   st = m1 & 0xF0;
   pass = 1;
   st == 0x90 && m3 > 0 ? (
@@ -716,6 +791,7 @@ while (midirecv(ofs, m1, m2, m3)) (
     sel = m2 % n;
   );
   pass ? midisend(ofs, m1, m2, m3);
+  ee += 1;
 );
 last = sel;
 role < 0.5 ? ( slot >= 0.5 ? gmem[slot] = sel; ) : role < 1.5 ? (
@@ -796,6 +872,102 @@ watching ? (
 );
 ]],
 }
+
+-- Note FX Layer: the start of every layer (they run one after the other). The first keeps the
+-- original notes (and lets them through); the others keep what the layers before sent (for the
+-- layer's mixer to send on) and put the original notes back
+local NOTEIN_SRC = [[
+desc:TK Bit Note In
+//tags: utility
+// Written by TK_Theme_Bit_Devices_Panel.lua (TK Theme Bit): the start of a Note FX Layer's layer.
+slider1:slot=0<0,150,1>-Slot
+slider2:role=1<1,2,1>-Role
+slider3:got=0<0,100000,1>-Got
+options:no_meter gmem=TKBitSelect
+
+@block
+slot >= 0.5 ? (
+  nb = 810000 + floor(slot + 0.5) * 512;
+  role < 1.5 ? (
+    gmem[nb] = 0;  gmem[nb + 256] = 0;
+    while (midirecv(o, a1, a2, a3)) (
+      (a1 & 0xF0) == 0x90 && a3 > 0 ? ( got += 1;  sliderchange(4); );
+      k = gmem[nb];
+      k < 63 ? (
+        gmem[nb + 1 + k * 4] = o;  gmem[nb + 2 + k * 4] = a1;  gmem[nb + 3 + k * 4] = a2;  gmem[nb + 4 + k * 4] = a3;
+        gmem[nb] = k + 1;
+      );
+      midisend(o, a1, a2, a3);
+    );
+  ) : (
+    gmem[nb + 256] = 0;
+    while (midirecv(o, a1, a2, a3)) (
+      (a1 & 0xF0) == 0x90 && a3 > 0 ? ( got += 1;  sliderchange(4); );
+      k = gmem[nb + 256];
+      k < 63 ? (
+        gmem[nb + 257 + k * 4] = o;  gmem[nb + 258 + k * 4] = a1;  gmem[nb + 259 + k * 4] = a2;  gmem[nb + 260 + k * 4] = a3;
+        gmem[nb + 256] = k + 1;
+      );
+    );
+    k = 0;
+    loop(min(gmem[nb], 63),
+      midisend(gmem[nb + 1 + k * 4], gmem[nb + 2 + k * 4], gmem[nb + 3 + k * 4], gmem[nb + 4 + k * 4]);
+      k += 1;
+    );
+  );
+);
+]]
+
+-- Note FX Layer / Selector: after the layers (not in parallel), it sends the notes every layer's
+-- mixer caught this block, in time order (REAPER itself passes on only the first layer's)
+local NOTEMERGE_SRC = [[
+desc:TK Bit Note Merge
+//tags: utility
+// Written by TK_Theme_Bit_Devices_Panel.lua (TK Theme Bit): the end of a Note FX Layer / Note FX
+// Selector. Sends the notes its layers' mixers caught (gmem TKBitSelect, 810000 + slot * 256).
+slider1:slot=0<0,300,1>-Slot
+slider2:got=0<0,100000,1>-Got
+slider3:sent=0<0,100000,1>-Sent
+slider4:inc=0<0,100000,1>-In
+options:no_meter gmem=TKBitSelect
+
+@init
+EV = 0;
+
+@block
+while (midirecv(o2, a1, a2, a3)) (
+  (a1 & 0xF0) == 0x90 && a3 > 0 ? ( inc += 1;  sliderchange(8); );
+  midisend(o2, a1, a2, a3);
+);
+slot >= 0.5 ? (
+  nb = 810000 + floor(slot + 0.5) * 256;
+  n = 0;
+  k = 0;
+  loop(min(gmem[nb], 63),
+    EV[n * 4] = gmem[nb + 1 + k * 4];  EV[n * 4 + 1] = gmem[nb + 2 + k * 4];
+    EV[n * 4 + 2] = gmem[nb + 3 + k * 4];  EV[n * 4 + 3] = gmem[nb + 4 + k * 4];
+    n += 1;  k += 1;
+  );
+  gmem[nb] = 0;
+  i = 1;
+  loop(max(n - 1, 0),
+    j = i;
+    while (j > 0 && EV[(j - 1) * 4] > EV[j * 4]) (
+      q = 0;
+      loop(4, t0 = EV[(j - 1) * 4 + q];  EV[(j - 1) * 4 + q] = EV[j * 4 + q];  EV[j * 4 + q] = t0;  q += 1);
+      j -= 1;
+    );
+    i += 1;
+  );
+  i = 0;
+  loop(n,
+    (EV[i * 4 + 1] & 0xF0) == 0x90 && EV[i * 4 + 3] > 0 ? ( got += 1;  sent += 1; );
+    midisend(EV[i * 4], EV[i * 4 + 1], EV[i * 4 + 2], EV[i * 4 + 3]);
+    i += 1;
+  );
+  sliderchange(2 + 4);
+);
+]]
 
 -- XY FX / XY Instrument: at the start of corner A; its X and Y are the container's knobs (mapped),
 -- written to gmem for the four corners' mixers (the audio and notes pass untouched)
@@ -1135,6 +1307,9 @@ local MODS = {
     src = SELECT_SRC },
   padin = { label = "Pad", menu = "Pad", desc = "TK Bit Pad", file = "TK Bit Pad.jsfx", src = PAD_SRC },
   xyin = { label = "XY", menu = "XY", desc = "TK Bit XY", file = "TK Bit XY.jsfx", src = XY_SRC },
+  notein = { label = "Note In", menu = "Note In", desc = "TK Bit Note In", file = "TK Bit Note In.jsfx", src = NOTEIN_SRC },
+  notemerge = { label = "Note Merge", menu = "Note Merge", desc = "TK Bit Note Merge", file = "TK Bit Note Merge.jsfx",
+    src = NOTEMERGE_SRC },
   eq = { label = "Bit EQ", menu = "Bit EQ", desc = "TK Bit EQ", file = "TK Bit EQ.jsfx", src = EQ_SRC },   -- (a device, not in MODS.all)
   adsr = { label = "ADSR", menu = "ADSR", desc = "TK Bit ADSR", file = "TK Bit ADSR.jsfx", src = ADSR_SRC, first = true },
   midi = { label = "MIDI", menu = "MIDI", desc = "TK Bit MIDI", file = "TK Bit MIDI.jsfx", src = MIDI_SRC, first = true },
@@ -1437,6 +1612,12 @@ function F.owner(tr, a, p)
     end
   end
   return a, p
+end
+-- the value as it plays now (0..1): for a parameter mapped up to its container, read there, where
+-- the modulation is (the plug-in inside reports its own, unmodulated value)
+function F.played(tr, a, p)
+  local oa, op = F.owner(tr, a, p)
+  return r.TrackFX_GetParamNormalized(tr, oa, op)
 end
 -- the normalized value (a modulated parameter: its baseline), and setting it, at its owner
 function F.get_norm(tr, a, p)
@@ -1793,7 +1974,7 @@ function RC.key(tr, i)
   if not g then return "" end                   -- (an address gone stale this frame)
   local k = S.rckey[g]
   if k then return k end
-  if i < 0x2000000 and M.ct_kind(tr, g) then        -- a container (Bitwig: its own remote controls)
+  if M.ct_kind(tr, g) then                      -- a container, at any depth (Bitwig: its own remote controls)
     S.rckey[g] = "CT:" .. g
     return S.rckey[g]
   end
@@ -2034,12 +2215,16 @@ end
 function D.learn_hit(tr, i, p)
   local L = S.learn
   if not L or not L.ct or not i or i < 0x2000000 then return false end
-  local R = F.index(tr, L.guid)
-  if not R or F.root(tr, i) ~= R then return false end
-  local R2, q = M.map_param(tr, i, p)
-  if not q then H.say("REAPER could not map this parameter to its container"); return true end
+  local R = F.at(tr, L.guid)
+  local ig = r.TrackFX_GetFXGUID(tr, i)
+  if not R or not ig or not M.inside(tr, ig, L.guid) then return false end
+  -- mapped to the learning container itself (through every level under it), at any depth: a
+  -- nested container's remote knob is a parameter of that container, not of the top one
+  local ok, q = r.TrackFX_GetNamedConfigParm(tr, R, "container_map.add." .. i .. "." .. p)
+  q = ok and tonumber(q)
+  if not q or q < 0 then H.say("REAPER could not map this parameter to its container"); return true end
   F.scan(tr, true)
-  RC.learned(tr, R2, q)
+  RC.learned(tr, F.at(tr, L.guid) or R, q)
   return true
 end
 function RC.learned(tr, i, p)
@@ -2057,7 +2242,7 @@ end
 function RC.poll(tr)
   local L = S.learn
   if not L then return end
-  local i = F.index(tr, L.guid)
+  local i = F.at(tr, L.guid)                    -- (a container inside a container too)
   if not i then S.learn = nil; return end
   local snap = RC.snap()
   if snap == L.snap then return end
@@ -2727,7 +2912,7 @@ end
 -- a modulator page, in Bitwig's order: Rate, Mode, Timebase, Phase / Waveform, Bipolar, Curve, Amount
 local TBASE = { "4/1", "2/1", "1/1", "1/2", "1/4", "1/8", "1/16", "1/32" }
 local CHANS = { "Omni", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16" }
-MODS.all = { "gsend", "grecv", "layermix", "splitin", "selector", "padin", "xyin" }
+MODS.all = { "gsend", "grecv", "layermix", "splitin", "selector", "padin", "xyin", "notemerge", "notein" }
 for _, k in ipairs(MODS.order) do MODS.all[#MODS.all + 1] = k end
 -- each modulator's page: { kind of control, the JSFX parameter's name, the label, (choices) }
 local PAGES = {
@@ -4596,7 +4781,9 @@ function D.eq_body(tr, i, guid, x, y, w, h, dl)
           if math.abs(bd) > dev then dev = math.abs(bd) end
         end
       end
-      cv.x[k + 1], cv.db[k + 1], cv.dev[k + 1] = gx0 + gw * t, tot, dev
+      -- (x kept as 0..1 of the graph: the screen position is added when drawn, so a scrolled
+      -- row moves the curve with the device without computing it again)
+      cv.x[k + 1], cv.db[k + 1], cv.dev[k + 1] = t, tot, dev
     end
     S.eqcurve[guid] = cv
   end
@@ -4607,7 +4794,7 @@ function D.eq_body(tr, i, guid, x, y, w, h, dl)
     local t = (k - 1) / #cv.x
     local amt = H.clamp(cv.dev[k] / 1.5, 0, 1)
     local col = amt > 0.02 and mix_col(0xE6E6E6FF, U.hsv(0.62 * t, 0.85 - 0.45 * math.max(0, t - 0.75) / 0.25, 0.97), amt) or 0xE6E6E6FF
-    r.ImGui_DrawList_AddLine(dl, cv.x[k - 1], y1, cv.x[k], y2, col, 2)
+    r.ImGui_DrawList_AddLine(dl, gx0 + gw * cv.x[k - 1], y1, gx0 + gw * cv.x[k], y2, col, 2)
   end
   -- the nodes: on the gain for bell and shelves, on the curve for the others
   local function curve_at(px)
@@ -4922,6 +5109,44 @@ function F.cpath(tr, ...)
   end
   return rv
 end
+-- a container at any depth (containers in containers): its address from its GUID, the 1-based
+-- path to it from the track (parent_container upwards), and the address of a path inside it
+function F.at(tr, g)
+  if not g then return nil end
+  local i = F.index(tr, g)
+  if i then return i end
+  return (F.find(tr, g))
+end
+function F.path(tr, a)
+  if a < 0x2000000 then return { a + 1 } end
+  local out, cur = {}, a
+  for _ = 1, 16 do
+    local ok, par = r.TrackFX_GetNamedConfigParm(tr, cur, "parent_container")
+    par = ok and tonumber(par)
+    if not par then break end
+    local k
+    for j = 0, (F.ccount(tr, par) or 0) - 1 do
+      if F.citem(tr, par, j) == cur then k = j break end
+    end
+    if not k then return nil end
+    table.insert(out, 1, k + 1)
+    cur = par
+  end
+  if cur >= 0x2000000 then return nil end
+  table.insert(out, 1, cur + 1)
+  return out
+end
+-- (c may be the container's GUID: then its address is looked up now, which a nested container
+-- needs after anything was added to the track: every address inside a container moves then)
+function F.cin(tr, c, ...)
+  if type(c) == "string" then c = F.at(tr, c) end
+  if not c then return nil end
+  if c < 0x2000000 then return F.cpath(tr, c + 1, ...) end     -- (on the track: as before)
+  local p = F.path(tr, c)
+  if not p then return nil end
+  for _, v in ipairs({ ... }) do p[#p + 1] = v end
+  return F.cpath(tr, table.unpack(p))
+end
 function M.ct_key(guid) return "P_EXT:TKBIT_CT_" .. (guid:gsub("[{}]", "")) end
 S.ctc = {}
 -- the fixed-layer splits: title, layer names, split-input part and mixer mode per layer, crossovers
@@ -4943,7 +5168,7 @@ function M.ct_kind(tr, guid)
       and v or false
     if not c and v == "" then
       -- no mark (a loaded kit, a Drum Machine pasted from another track): its chains tell
-      local i = F.index(tr, guid)
+      local i = F.at(tr, guid)
       local la = i and F.ccount(tr, i) and F.citem(tr, i, 0)
       local f = la and F.ccount(tr, la) and F.citem(tr, la, 0)
       if f and F.mod_kind(tr, f) == "padin" then
@@ -4961,6 +5186,18 @@ local LAYER_COL = { 0x1C4257FF }   -- (Bitwig gives every new layer the same blu
 
 -- a layer at the end of FX Layer c (top-level index): a container holding the layer mixer,
 -- moved into c and set parallel with the layer before it
+-- how many items at the end of container c are no layer: an Instrument Layer's FX chain, a
+-- Note FX container's Note Merge
+function M.tail(tr, c)
+  local n = F.ccount(tr, c) or 0
+  local t = 0
+  for k = n - 1, math.max(0, n - 2), -1 do
+    local a = F.citem(tr, c, k)
+    if not a then break end
+    if M.ct_kind(tr, r.TrackFX_GetFXGUID(tr, a)) == "ilfx" or F.mod_kind(tr, a) == "notemerge" then t = t + 1 else break end
+  end
+  return t
+end
 -- an Instrument Layer's FX chain: the container at the end marked "ilfx" (address, item index)
 function M.ilfx(tr, c)
   local n = F.ccount(tr, c) or 0
@@ -4968,7 +5205,7 @@ function M.ilfx(tr, c)
   if a and M.ct_kind(tr, r.TrackFX_GetFXGUID(tr, a)) == "ilfx" then return a, n - 1 end
 end
 function M.ilfx_add(tr, cg)
-  local c = F.index(tr, cg)
+  local c = F.at(tr, cg)
   if not c or M.ilfx(tr, c) then return end
   r.Undo_BeginBlock2(0)
   local t = r.TrackFX_AddByName(tr, "Container", false, -1)
@@ -4978,22 +5215,23 @@ function M.ilfx_add(tr, cg)
     r.GetSetMediaTrackInfo_String(tr, M.ct_key(g), "ilfx", true)
     S.ctc[g] = "ilfx"
     local n = F.ccount(tr, c) or 0
-    r.TrackFX_CopyToTrack(tr, t, tr, F.cpath(tr, c + 1, n + 1), true)
-    local a = F.citem(tr, F.index(tr, cg) or c, n)
+    r.TrackFX_CopyToTrack(tr, t, tr, F.cin(tr, cg, n + 1), true)
+    local a = F.citem(tr, F.at(tr, cg) or c, n)
     if a then r.TrackFX_SetNamedConfigParm(tr, a, "parallel", "0") end   -- after the layers: their sum
   end
   r.Undo_EndBlock2(0, "Devices: Instrument Layer FX", -1)
 end
 function M.add_layer(tr, c)
+  local cg = r.TrackFX_GetFXGUID(tr, c)
   local n = F.ccount(tr, c) or 0
-  if M.ilfx(tr, c) then n = n - 1 end           -- (a new layer goes before the FX chain)
+  n = n - M.tail(tr, c)                         -- (a new layer goes before the FX chain / Note Merge)
   local t = r.TrackFX_AddByName(tr, "Container", false, -1)
   if t < 0 then H.say("REAPER could not add a container (REAPER 7 needed)"); return end
   r.TrackFX_SetNamedConfigParm(tr, t, "renamed_name", "Layer " .. (n + 1))
   local j = M.add_fx(tr, "layermix")
-  if j then r.TrackFX_CopyToTrack(tr, j, tr, F.cpath(tr, t + 1, 1), true) end
-  r.TrackFX_CopyToTrack(tr, t, tr, F.cpath(tr, c + 1, n + 1), true)
-  local la = F.citem(tr, c, n)
+  if j then r.TrackFX_CopyToTrack(tr, j, tr, F.cin(tr, t, 1), true) end
+  r.TrackFX_CopyToTrack(tr, t, tr, F.cin(tr, cg, n + 1), true)
+  local la = F.citem(tr, F.at(tr, cg) or c, n)
   if la and n > 0 then r.TrackFX_SetNamedConfigParm(tr, la, "parallel", "1") end
   return la
 end
@@ -5025,15 +5263,15 @@ end
 -- put a selector JSFX at the start of layer 1 (a new selector, or one whose layer 1 was deleted)
 function M.sel_add(tr, cg, k)
   k = k or 1
-  local c = F.index(tr, cg)
+  local c = F.at(tr, cg)
   local la = c and F.citem(tr, c, k - 1)
   if not la then return end
   local f = (F.ccount(tr, la) or 0) > 0 and F.citem(tr, la, 0)
   if f and F.mod_kind(tr, f) == "selector" then return end
   local j = M.add_fx(tr, "selector")
   if not j then return end
-  r.TrackFX_CopyToTrack(tr, j, tr, F.cpath(tr, c + 1, k, 1), true)
-  c = F.index(tr, cg)
+  r.TrackFX_CopyToTrack(tr, j, tr, F.cin(tr, cg, k, 1), true)
+  c = F.at(tr, cg)
   la = c and F.citem(tr, c, k - 1)
   local sf = la and F.citem(tr, la, 0)
   if sf then
@@ -5191,7 +5429,7 @@ end
 function M.layers(tr, c)
   local out = {}
   local nl = F.ccount(tr, c) or 0
-  if M.ilfx(tr, c) then nl = nl - 1 end          -- (an Instrument Layer's FX chain is no layer)
+  nl = nl - M.tail(tr, c)                        -- (an Instrument Layer's FX chain, a Note Merge: no layer)
   for k = 0, nl - 1 do
     local la = F.citem(tr, c, k)
     if la then
@@ -5200,7 +5438,7 @@ function M.layers(tr, c)
       local mix = last and F.mod_kind(tr, last) == "layermix" and last or nil
       local first = n > 0 and F.citem(tr, la, 0) or nil
       local fk = first and F.mod_kind(tr, first)
-      local sin = (fk == "splitin" or fk == "selector" or fk == "padin" or fk == "xyin") and first or nil
+      local sin = (fk == "splitin" or fk == "selector" or fk == "padin" or fk == "xyin" or fk == "notein") and first or nil
       local ok, nm = r.TrackFX_GetNamedConfigParm(tr, la, "renamed_name")
       if not ok or nm == "" or nm:match("^Layer %d+$") then
         local f1 = sin and (n > 1 and F.citem(tr, la, 1) or nil) or first
@@ -5222,7 +5460,7 @@ function M.mix_old(tr, mix)
   return v
 end
 function M.mix_upgrade(tr, cg)
-  local c = F.index(tr, cg)
+  local c = F.at(tr, cg)
   if not c then return end
   r.Undo_BeginBlock2(0)
   r.PreventUIRefresh(1)
@@ -5241,7 +5479,8 @@ function M.mix_upgrade(tr, cg)
         H.say("reopen the project to update the FX Layer mixers")
         break
       end
-      r.TrackFX_CopyToTrack(tr, j, tr, F.cpath(tr, c + 1, k, n + 1), true)
+      r.TrackFX_CopyToTrack(tr, j, tr, F.cin(tr, cg, k, n + 1), true)
+      c = F.at(tr, cg) or c
       la = F.citem(tr, c, k - 1)
       local o2 = la and F.citem(tr, la, n - 1)
       if o2 and r.TrackFX_GetFXGUID(tr, o2) == og then r.TrackFX_Delete(tr, o2) end
@@ -5278,7 +5517,7 @@ end
 function M.layer_off(tr, la)
   local f = la and (F.ccount(tr, la) or 0) > 0 and F.citem(tr, la, 0)
   local fk = f and F.mod_kind(tr, f)
-  return (fk == "splitin" or fk == "selector" or fk == "padin" or fk == "xyin") and 1 or 0
+  return (fk == "splitin" or fk == "selector" or fk == "padin" or fk == "xyin" or fk == "notein") and 1 or 0
 end
 
 -- a Mid-Side ("midside") or Left-Right ("leftright") Split at top-level position pos: an FX
@@ -5306,7 +5545,7 @@ function M.add_split(tr, pos, kind)
         if mix then r.TrackFX_SetParam(tr, mix, 7, sp.mix[k]) end
         local j = M.add_fx(tr, "splitin")
         if j then
-          r.TrackFX_CopyToTrack(tr, j, tr, F.cpath(tr, c + 1, k, 1), true)
+          r.TrackFX_CopyToTrack(tr, j, tr, F.cin(tr, c, k, 1), true)
           la = F.citem(tr, c, k - 1)
           local si = la and F.citem(tr, la, 0)
           if si then
@@ -5380,17 +5619,17 @@ function M.pads(tr, ls)
 end
 -- a pad's chain for note (Drum Machine cg), with plug-in fxname on it when given; its index
 function M.add_pad(tr, cg, note, fxname)
-  local c = F.index(tr, cg)
+  local c = F.at(tr, cg)
   if not c then return end
   if not (M.install("padin") and M.install("layermix")) then return end
   r.Undo_BeginBlock2(0)
   r.PreventUIRefresh(1)
   local k = F.ccount(tr, c) or 0
   M.add_layer(tr, c)
-  c = F.index(tr, cg)
+  c = F.at(tr, cg)
   local j = c and M.add_fx(tr, "padin")
-  if j then r.TrackFX_CopyToTrack(tr, j, tr, F.cpath(tr, c + 1, k + 1, 1), true) end
-  c = F.index(tr, cg)
+  if j then r.TrackFX_CopyToTrack(tr, j, tr, F.cin(tr, cg, k + 1, 1), true) end
+  c = F.at(tr, cg)
   local la = c and F.citem(tr, c, k)
   local n = la and F.ccount(tr, la) or 0
   local pf = n > 1 and F.citem(tr, la, 0)
@@ -5440,7 +5679,7 @@ function M.rs5k_in(tr, la)
   end
 end
 function M.pad_load(tr, cg, note, file)
-  local c = F.index(tr, cg)
+  local c = F.at(tr, cg)
   if not c then return false end
   local p = M.pads(tr, M.layers(tr, c))[note]
   local k = p and p.k
@@ -5449,7 +5688,7 @@ function M.pad_load(tr, cg, note, file)
   elseif not M.rs5k_in(tr, p.l.addr) then
     M.add_into_layer(tr, cg, k, 0, "ReaSamplOmatic5000 (Cockos)")
   end
-  c = k and F.index(tr, cg)
+  c = k and F.at(tr, cg)
   local la = c and F.citem(tr, c, k)
   local rs = la and M.rs5k_in(tr, la)
   if not rs then H.say("could not add ReaSamplOmatic5000"); return false end
@@ -5562,7 +5801,7 @@ function M.chunk_fxchain(chunk)
   end
 end
 function M.kit_save(tr, cg)
-  local c = F.index(tr, cg)
+  local c = F.at(tr, cg)
   if not c then return end
   if next(M.pads(tr, M.layers(tr, c))) == nil then H.say("this Drum Machine has no pads to save yet"); return end
   local cur = F.name(tr, c)
@@ -5651,7 +5890,7 @@ function D.drum_menu(tr, c, cg)
   if r.ImGui_MenuItem(ctx, "Save kit...") then H.later(function() M.kit_save(tr, cg) end) end
   if r.ImGui_BeginMenu(ctx, "Load kit (replaces this one)") then
     D.kit_items(function(f) H.later(function()
-      local ci = F.index(tr, cg)
+      local ci = F.at(tr, cg)
       if ci then M.kit_load(tr, ci, f, cg) end
     end) end)
     r.ImGui_EndMenu(ctx)
@@ -5670,7 +5909,7 @@ end
 -- chain, the two swap. With Ctrl: a copy (replacing what the other pad had). A pad's note is
 -- only its TK Bit Pad's Note, so a move is that one value (the mixers follow, D.drum_body).
 function M.pad_move(tr, cg, from, to, copy)
-  local c = F.index(tr, cg)
+  local c = F.at(tr, cg)
   if not c or from == to then return end
   local pads = M.pads(tr, M.layers(tr, c))
   local a, b = pads[from], pads[to]
@@ -5680,13 +5919,13 @@ function M.pad_move(tr, cg, from, to, copy)
   if copy then
     if b then
       r.TrackFX_Delete(tr, b.l.addr)
-      c = F.index(tr, cg)
+      c = F.at(tr, cg)
       a = c and M.pads(tr, M.layers(tr, c))[from]
     end
     if a then
       local n = F.ccount(tr, c) or 0
-      r.TrackFX_CopyToTrack(tr, a.l.addr, tr, F.cpath(tr, c + 1, n + 1), false)
-      c = F.index(tr, cg)
+      r.TrackFX_CopyToTrack(tr, a.l.addr, tr, F.cin(tr, cg, n + 1), false)
+      c = F.at(tr, cg)
       local la = c and F.citem(tr, c, n)
       if la then
         if n > 0 then r.TrackFX_SetNamedConfigParm(tr, la, "parallel", "1") end
@@ -5816,7 +6055,7 @@ function M.add_xy(tr, pos, kind)
     end
     local j = M.add_fx(tr, "xyin")
     c = F.index(tr, g)
-    if j and c then r.TrackFX_CopyToTrack(tr, j, tr, F.cpath(tr, c + 1, 1, 1), true) end
+    if j and c then r.TrackFX_CopyToTrack(tr, j, tr, F.cin(tr, c, 1, 1), true) end
     c = F.index(tr, g)
     local la = c and F.citem(tr, c, 0)
     local xf = la and F.citem(tr, la, 0)
@@ -5860,20 +6099,98 @@ end
 -- Note FX Layer / Note FX Selector: notes in, notes out. Every layer hears the notes; the audio
 -- passes once, through the first layer (the others' mixers on Notes: silent audio). Returns true
 -- when a mixer is still the one from before the Notes mode.
-function M.note_sync(tr, ls)
+-- The notes: REAPER passes on only the last layer's, so the others' mixers catch theirs (Role 1)
+-- and the last layer's mixer sends them all (Role 2), through gmem slot (P_EXT TKBIT_NOTE_, 1..300).
+S.noteslot = {}
+function M.note_slot(tr, g)
+  local v = S.noteslot[g]
+  if not v then
+    local key = "P_EXT:TKBIT_NOTE_" .. (g:gsub("[{}]", ""))
+    local _, sv = r.GetSetMediaTrackInfo_String(tr, key, "", false)
+    v = tonumber(sv)
+    if not v or v > 150 then                     -- (1..150; the build before took up to 300)
+      v = math.random(1, 150)
+      r.GetSetMediaTrackInfo_String(tr, key, tostring(v), true)
+    end
+    S.noteslot[g] = v
+  end
+  return v
+end
+-- a Note FX container's layers run one after the other; each starts with TK Bit Note In (a Note
+-- FX Selector: its selector does that) and ends with its mixer sending (Role 2)
+function M.note_sync(tr, ls, cg)
   local old = false
+  local slot = cg and M.note_slot(tr, cg)
+  local isel = cg and M.ct_kind(tr, cg) == "noteselector"
+  local function set(a, p, v) if p and r.TrackFX_GetParam(tr, a, p) ~= v then r.TrackFX_SetParam(tr, a, p, v) end end
+  local missing
   for k, l in ipairs(ls) do
+    local ok, pv = r.TrackFX_GetNamedConfigParm(tr, l.addr, "parallel")
+    if ok and pv ~= "0" then r.TrackFX_SetNamedConfigParm(tr, l.addr, "parallel", "0") end
     if l.mix then
-      local _, _, mx = r.TrackFX_GetParam(tr, l.mix, 7)
-      if mx and mx >= 5 then
-        local want = k == 1 and 0 or 5
-        if math.floor(r.TrackFX_GetParam(tr, l.mix, 7) + 0.5) ~= want then r.TrackFX_SetParam(tr, l.mix, 7, want) end
+      local ps = F.param_index_c(tr, l.mix, "Note Slot")
+      if ps then
+        set(l.mix, 7, 0)                         -- (one after the other: the audio passes every layer once)
+        set(l.mix, ps, slot or 0)
+        set(l.mix, F.param_index_c(tr, l.mix, "Note Role"), 2)
       else
         old = true
       end
     end
+    if isel then
+      local sf = l.sin
+      if sf and r.TrackFX_GetNumParams(tr, sf) > 13 then set(sf, 10, slot or 0) elseif sf then old = true end
+    elseif l.sin and F.mod_kind(tr, l.sin) == "notein" then
+      set(l.sin, 0, slot or 0)
+      set(l.sin, 1, k == 1 and 1 or 2)
+    else
+      missing = missing or k
+    end
+  end
+  if missing and not old and not S.nifix then
+    S.nifix = true
+    H.later(function() S.nifix = nil; M.notein_add(tr, cg, missing) end)
+  end
+  -- a Note Merge at the end (from a build before): no longer used
+  local c = cg and F.at(tr, cg)
+  local n = c and F.ccount(tr, c) or 0
+  local last = n > 0 and F.citem(tr, c, n - 1)
+  if last and F.mod_kind(tr, last) == "notemerge" and not S.nmfix then
+    S.nmfix = true
+    local lg = r.TrackFX_GetFXGUID(tr, last)
+    H.later(function()
+      S.nmfix = nil
+      local a2 = F.find(tr, lg)
+      if a2 then r.TrackFX_Delete(tr, a2) end
+    end)
   end
   return old
+end
+function M.notein_add(tr, cg, k)
+  local c = F.at(tr, cg)
+  local la = c and F.citem(tr, c, k - 1)
+  if not la then return end
+  local f = (F.ccount(tr, la) or 0) > 0 and F.citem(tr, la, 0)
+  if f and F.mod_kind(tr, f) == "notein" then return end
+  local j = M.add_fx(tr, "notein")
+  if not j then return end
+  r.TrackFX_CopyToTrack(tr, j, tr, F.cin(tr, cg, k, 1), true)
+end
+function M.note_merge_add(tr, cg)
+  local c = F.at(tr, cg)
+  if not c then return end
+  local n = F.ccount(tr, c) or 0
+  local last = n > 0 and F.citem(tr, c, n - 1)
+  if last and F.mod_kind(tr, last) == "notemerge" then return end
+  local j = M.add_fx(tr, "notemerge")
+  if not j then return end
+  r.TrackFX_CopyToTrack(tr, j, tr, F.cin(tr, cg, n + 1), true)
+  c = F.at(tr, cg)
+  local a = c and F.citem(tr, c, n)
+  if a then
+    r.TrackFX_SetNamedConfigParm(tr, a, "parallel", "0")      -- after the layers, not beside them
+    r.TrackFX_SetParam(tr, a, 0, M.note_slot(tr, cg))
+  end
 end
 
 -- the link slot of a container (Wet Gain, crossovers), 1..2000, kept in the track
@@ -5909,7 +6226,7 @@ function M.link_sync(tr, cg, ls)
 end
 -- a plug-in into layer k of FX Layer c, at position pos (0-based; before the layer's mixer)
 function M.add_into_layer(tr, cg, k, pos, fxname)
-  local c = F.index(tr, cg)
+  local c = F.at(tr, cg)
   if not c then return end
   local la = F.citem(tr, c, k)
   local cnt = la and F.ccount(tr, la) or 0
@@ -5920,8 +6237,8 @@ function M.add_into_layer(tr, cg, k, pos, fxname)
   r.Undo_BeginBlock2(0)
   local fi = r.TrackFX_AddByName(tr, fxname, false, -1)
   if fi >= 0 then
-    r.TrackFX_CopyToTrack(tr, fi, tr, F.cpath(tr, c + 1, k + 1, pos + 1), true)
-    local na = F.citem(tr, F.citem(tr, c, k) or la, pos)
+    r.TrackFX_CopyToTrack(tr, fi, tr, F.cin(tr, cg, k + 1, pos + 1), true)
+    local na = F.citem(tr, F.citem(tr, F.at(tr, cg) or c, k) or la, pos)
     if na then r.TrackFX_Show(tr, na, 2) end
   else
     H.say("could not add " .. fxname)
@@ -6589,15 +6906,18 @@ function D.mb_body(tr, c, cg, ck, ls, bx, y, h, dl)
   local function pidx(q) return s1 and F.param_index_c(tr, s1, "Freq " .. q) end
   local function hz(q)
     local p = pidx(q)
-    return p and r.TrackFX_GetParam(tr, s1, p) or (q == 1 and 1000 or 5000)
+    return p and (20 + 19980 * F.played(tr, s1, p)) or (q == 1 and 1000 or 5000)   -- (as it plays)
   end
   local function set_hz(q, f)
     if three and q == 1 then f = math.min(f, hz(2) * 0.95) end
     if three and q == 2 then f = math.max(f, hz(1) * 1.05) end
     f = H.clamp(f, 20, 20000)
-    for _, l in ipairs(ls) do
+    for k, l in ipairs(ls) do
       local p = l.sin and F.param_index_c(tr, l.sin, "Freq " .. q)
-      if p then r.TrackFX_SetParamNormalized(tr, l.sin, p, (f - 20) / 19980) end
+      -- (the first band's through its owner: mapped and modulated it snaps back when set directly;
+      -- the others follow it)
+      if p and k == 1 then F.set_norm(tr, l.sin, p, (f - 20) / 19980)
+      elseif p then r.TrackFX_SetParamNormalized(tr, l.sin, p, (f - 20) / 19980) end
     end
   end
   local function fmt(f) return f >= 1000 and ("%.2f kHz"):format(f / 1000) or ("%d Hz"):format(math.floor(f + 0.5)) end
@@ -6611,11 +6931,22 @@ function D.mb_body(tr, c, cg, ck, ls, bx, y, h, dl)
     end
     if S.mbroute ~= id then return false end
     if r.ImGui_IsItemActive(ctx) then
+      -- the amount in octaves around the crossover (the slider runs in plain Hz, so a plain amount
+      -- would be thousands of Hz a pixel at 71 Hz): 40 px an octave, Shift fine, up to 4 octaves
       local oi, op = F.owner(tr, s1, p)
-      local _, ddy = r.ImGui_GetMouseDelta(ctx)
-      if ddy and ddy ~= 0 and (F.cfg(tr, oi, op, "plink.active") or 0) ~= 0 then
-        F.set(tr, oi, op, "plink.scale", H.clamp((F.cfg(tr, oi, op, "plink.scale") or 0) - 2 * ddy / 160, -2, 2))
-        S.drag = "crossover modulation amount"
+      if (F.cfg(tr, oi, op, "plink.active") or 0) ~= 0 then
+        local base = 20 + 19980 * (F.base_get(tr, oi, op) or F.played(tr, s1, p))
+        local sc = F.cfg(tr, oi, op, "plink.scale") or 0
+        local oct = (sc < 0 and -1 or 1) * math.log(1 + math.abs(sc) * 19980 / (2 * base)) / math.log(2)
+        local _, ddy = r.ImGui_GetMouseDelta(ctx)
+        if ddy and ddy ~= 0 then
+          oct = H.clamp(oct - ddy / 40 * (H.mods() and 0.1 or 1), -4, 4)
+          sc = (oct < 0 and -1 or 1) * 2 * base * (2 ^ math.abs(oct) - 1) / 19980
+          F.set(tr, oi, op, "plink.scale", H.clamp(sc, -2, 2))
+          S.drag = "crossover modulation amount"
+        end
+        r.ImGui_SetTooltip(ctx, ("Modulation %s%.2f octaves around %s\nDrag up / down (Shift: fine)")
+          :format(oct < 0 and "-" or "+", math.abs(oct), fmt(base)))
       end
     else
       S.mbroute = nil
@@ -6754,14 +7085,17 @@ function D.mb_body(tr, c, cg, ck, ls, bx, y, h, dl)
     end
     -- the bands' response: LR4 low / band / high, with each band's volume (0 dB at a quarter down)
     local f1, f2 = hz(1), hz(2)
-    local function db_of(l)
+    -- a band's volume: as set (played = false: the base a drag starts from) or as it plays (a
+    -- modulated volume moves the band's curve and its handle, as in Bitwig)
+    local function db_of(l, played)
       local pv = l and l.mix and F.param_index_c(tr, l.mix, "Volume (dB)")
       local pm = l and l.mix and F.param_index_c(tr, l.mix, "Mute")
       if pm and r.TrackFX_GetParam(tr, l.mix, pm) >= 0.5 then return -99 end
-      return pv and (F.get_norm(tr, l.mix, pv) * 72 - 60) or 0
+      if not pv then return 0 end
+      return (played and F.played(tr, l.mix, pv) or F.get_norm(tr, l.mix, pv)) * 72 - 60
     end
-    local vol = { db_of(ls[1]), db_of(ls[2]), db_of(ls[3]) }
-    local vreal = { vol[1], vol[2], vol[3] }      -- (what REAPER has: what a drag compares with)
+    local vol = { db_of(ls[1], true), db_of(ls[2], true), db_of(ls[3], true) }
+    local vreal = { db_of(ls[1]), db_of(ls[2]), db_of(ls[3]) }   -- (as set: what a drag compares with)
     local ov = S.mbov                             -- a handle being dragged: its band as the mouse has it
     if ov and ov.cg == cg then vol[ov.bk] = ov.db end
     local function yof(g)                         -- linear gain -> y (0 dB at 1/4, -36 dB at the bottom)
@@ -6833,7 +7167,12 @@ function D.mb_body(tr, c, cg, ck, ls, bx, y, h, dl)
         if not both then set_hz(q, q == 1 and 200 or 2000) end
         set_db(l, 0)
       end
-      if hh or ha then
+      if S.mbroute == id then                                       -- (the amount, said by xroute)
+      elseif hh and (S.route or S.route_src) and not both then      -- routing: what a click does here
+        local linked = s1 and F.param_index_c(tr, s1, "Link Slot")
+        r.ImGui_SetTooltip(ctx, linked and ("Click: modulate this crossover (" .. fmt(hz(q)) .. "), then drag up / down for the amount")
+          or "To modulate the crossovers: save the project and open it again (the band splits are from before)")
+      elseif hh or ha then
         local vt = (db <= -59.9 and "-inf" or ("%.1f"):format(db)) .. " dB"
         r.ImGui_SetTooltip(ctx, (both and ("Mid band " .. vt .. ",  " .. fmt(hz(1)) .. " - " .. fmt(hz(2)))
           or ((q == 1 and "Low band " or "High band ") .. vt .. ",  crossover " .. fmt(hz(q))))
@@ -7322,8 +7661,8 @@ function D.xy_body(tr, c, cg, ck, ls, bx, y, h, dl)
     r.ImGui_DrawList_AddTextEx(dl, font, 10, fx0 + 4, fy1 - 14, 0x7A7A7AFF, "save and reopen the project")
   end
   if xf and fy1 - fy0 > 10 then
-    local gx = r.TrackFX_GetParam(tr, xf, 0)       -- (as it plays: modulated it moves)
-    local gy = r.TrackFX_GetParam(tr, xf, 1)
+    local gx = F.played(tr, xf, 0)                 -- (as it plays: modulated it moves)
+    local gy = F.played(tr, xf, 1)
     local px, py = fx0 + (fx1 - fx0) * gx, fy1 - (fy1 - fy0) * gy
     r.ImGui_SetCursorScreenPos(ctx, fx0, fy0)
     r.ImGui_InvisibleButton(ctx, "##xyfield", fx1 - fx0, fy1 - fy0)
@@ -7412,14 +7751,14 @@ function D.fxlayer(tr, c, x, y, h)
   local dl = r.ImGui_GetWindowDrawList(ctx)
   local on = r.TrackFX_GetEnabled(tr, c)
   local ls = M.layers(tr, c)
-  if not S.layer_inst then S.layer_inst = true; M.install("layermix"); M.install("splitin") end
+  if not S.layer_inst then S.layer_inst = true; M.install("layermix"); M.install("splitin"); M.install("notemerge") end
   local ckind = M.ct_kind(tr, cg)
   local fixed = (SPLITS[ckind] or ckind == "xyfx" or ckind == "xyinst") and true or false
   for _, l in ipairs(ls) do l.fixed = fixed end
   local sf, sact                                 -- FX Selector: its JSFX, the layer that plays
   M.link_sync(tr, cg, ls)
   local notefx = ckind == "notelayer" or ckind == "noteselector"
-  local nold = notefx and M.note_sync(tr, ls)
+  local nold = notefx and M.note_sync(tr, ls, cg)
   for _, l in ipairs(ls) do l.note = notefx end
   if ckind == "selector" or ckind == "instselector" or ckind == "noteselector" then
     if not S.sel_inst then S.sel_inst = true; M.install("selector") end
@@ -7573,7 +7912,7 @@ function D.fxlayer(tr, c, x, y, h)
     if fixed then r.ImGui_Dummy(ctx, 1, 1) end   -- (a split: no "+", but the cursor moved: an item must follow)
     if not fixed and r.ImGui_InvisibleButton(ctx, "##addlayer", LAYW - 18, 20) then
       H.later(function()
-        local ci = F.index(tr, cg)
+        local ci = F.at(tr, cg)
         if not ci then return end
         r.Undo_BeginBlock2(0)
         r.PreventUIRefresh(1)
@@ -7704,7 +8043,7 @@ function D.fxlayer(tr, c, x, y, h)
     for j, a in ipairs(chain) do
       D.lplus(tr, cg, ok, j - 1, cx, iy, ih)
       cx = cx + GAP
-      cx = cx + D.device(tr, a, cx, iy, ih, true)
+      cx = cx + D.anydev(tr, a, cx, iy, ih)
     end
     D.lplus(tr, cg, ok, #chain, cx, iy, ih)
     cx = cx + GAP
@@ -7730,7 +8069,7 @@ function M.add_chain(tr, pos)
     r.GetSetMediaTrackInfo_String(tr, M.ct_key(g), "chain", true)
     S.ctc[g] = "chain"
     local j = M.add_fx(tr, "layermix")
-    if j then r.TrackFX_CopyToTrack(tr, j, tr, F.cpath(tr, c + 1, 1), true) end
+    if j then r.TrackFX_CopyToTrack(tr, j, tr, F.cin(tr, c, 1), true) end
     S.guid = g
   else
     H.say("REAPER could not add a container (REAPER 7 needed)")
@@ -7755,15 +8094,15 @@ end
 
 -- a plug-in into Chain cg at position pos (0-based; before its mixer)
 function M.add_into_chain(tr, cg, pos, fxname)
-  local c = F.index(tr, cg)
+  local c = F.at(tr, cg)
   if not c then return end
   local cnt = F.ccount(tr, c) or 0
   pos = math.max(0, math.min(pos, math.max(0, cnt - 1)))
   r.Undo_BeginBlock2(0)
   local fi = r.TrackFX_AddByName(tr, fxname, false, -1)
   if fi >= 0 then
-    r.TrackFX_CopyToTrack(tr, fi, tr, F.cpath(tr, c + 1, pos + 1), true)
-    local na = F.citem(tr, F.index(tr, cg) or c, pos)
+    r.TrackFX_CopyToTrack(tr, fi, tr, F.cin(tr, cg, pos + 1), true)
+    local na = F.citem(tr, F.at(tr, cg) or c, pos)
     if na then r.TrackFX_Show(tr, na, 2) end
   else
     H.say("could not add " .. fxname)
@@ -7886,7 +8225,7 @@ function D.chainbox(tr, c, x, y, h)
       D.cplus(tr, "##cplus" .. (j - 1), cx, y, h, function(name) M.add_into_chain(tr, cg, j - 1, name) end,
         { kind = "chain", cg = cg, pos = j - 1 })
       cx = cx + GAP
-      cx = cx + D.device(tr, a, cx, y, h, true)
+      cx = cx + D.anydev(tr, a, cx, y, h)
     end
     D.cplus(tr, "##cplus" .. #chain, cx, y, h, function(name) M.add_into_chain(tr, cg, #chain, name) end,
       { kind = "chain", cg = cg, pos = #chain })
@@ -7926,6 +8265,17 @@ function F.find(tr, g)
   end
 end
 
+-- is FX child (GUID) inside container g (GUID), at any depth
+function M.inside(tr, child, g)
+  local cur = F.find(tr, child)
+  for _ = 1, 16 do
+    if not cur or cur < 0x2000000 then return false end
+    local ok, par = r.TrackFX_GetNamedConfigParm(tr, cur, "parent_container")
+    cur = ok and tonumber(par)
+    if cur and r.TrackFX_GetFXGUID(tr, cur) == g then return true end
+  end
+  return false
+end
 -- why device g may not go to target t (nil = it may)
 -- the container mappings that carry modulation of plug-in g's parameters: { {R guid, q}, ... }
 function M.mapped_mods(g)
@@ -7938,7 +8288,17 @@ end
 function M.move_refusal(tr, g, t, snap)
   if t.kind == "top" then return nil end
   if t.cg == g then return "a container can't go into itself" end
-  if M.ct_kind(tr, g) then return "containers inside containers: not yet" end
+  if M.ct_kind(tr, g) then
+    -- not into one of its own containers
+    local cur = F.at(tr, t.cg)
+    for _ = 1, 16 do
+      if not cur then break end
+      if r.TrackFX_GetFXGUID(tr, cur) == g then return "a container can't go into itself" end
+      if cur < 0x2000000 then break end
+      local ok, par = r.TrackFX_GetNamedConfigParm(tr, cur, "parent_container")
+      cur = ok and tonumber(par)
+    end
+  end
   return nil                      -- (a modulated device: M.move_fx carries its links along)
 end
 
@@ -7959,12 +8319,18 @@ function M.move_fx(tr, g, t)
   -- parameter that the device's parameter is mapped to (as for any plug-in inside)
   local carry = {}
   -- a device inside a container: its modulation sits on the top container's parameters it is
-  -- mapped to; noted, taken off and the mappings removed, made again where the device lands
+  -- mapped to; noted, taken off and the mappings removed, made again where the device lands. A
+  -- container takes the modulation of everything inside it along the same way.
   if par then
+    F.scan(tr, true)                             -- (the mappings as they are now)
+    local isct = M.ct_kind(tr, g)
     local maps = {}
     for k, e in pairs(S.mtc or {}) do
-      local fp = tonumber(k:match("^.-:(%d+)$"))
-      if k:sub(1, #g + 1) == g .. ":" and fp then maps[#maps + 1] = { fp = fp, Rg = e[1], q = e[2] } end
+      local cgd, fps = k:match("^(.-):(%d+)$")
+      local fp = tonumber(fps)
+      if fp and (cgd == g or (isct and M.inside(tr, cgd, g))) then
+        maps[#maps + 1] = { child = cgd, fp = fp, Rg = e[1], q = e[2] }
+      end
     end
     table.sort(maps, function(a, b) return a.q > b.q end)       -- (the last mapping first)
     for _, mp in ipairs(maps) do
@@ -7973,7 +8339,7 @@ function M.move_fx(tr, g, t)
         local e = F.cfg(tr, R, mp.q, "plink.effect") or -1
         local lg = e >= 0 and e < r.TrackFX_GetCount(tr) and r.TrackFX_GetFXGUID(tr, e)
         if lg then
-          carry[#carry + 1] = { p = mp.fp, lg = lg, out = F.cfg(tr, R, mp.q, "plink.param"),
+          carry[#carry + 1] = { child = mp.child, p = mp.fp, lg = lg, out = F.cfg(tr, R, mp.q, "plink.param"),
             scale = F.cfg(tr, R, mp.q, "plink.scale") or 0, off = F.cfg(tr, R, mp.q, "plink.offset") or 0,
             base = F.base_get(tr, R, mp.q) }
         end
@@ -7984,7 +8350,8 @@ function M.move_fx(tr, g, t)
     src, par, si = F.find(tr, g)
     if not src then r.PreventUIRefresh(-1); r.Undo_EndBlock2(0, "Devices: move device", -1); return false end
     for _, cy in ipairs(carry) do
-      if cy.base then r.TrackFX_SetParamNormalized(tr, src, cy.p, cy.base) end
+      local ca = F.find(tr, cy.child or g)
+      if cy.base and ca then r.TrackFX_SetParamNormalized(tr, ca, cy.p, cy.base) end
     end
   end
   if t.kind ~= "top" and not par then
@@ -8014,7 +8381,7 @@ function M.move_fx(tr, g, t)
     end
     done = true
   else
-    local c = F.index(tr, t.cg)
+    local c = F.at(tr, t.cg)
     local list = c and (t.kind == "chain" and c or F.citem(tr, c, t.k))
     if list then
       local lg = r.TrackFX_GetFXGUID(tr, list)
@@ -8029,21 +8396,21 @@ function M.move_fx(tr, g, t)
         r.TrackFX_CopyToTrack(tr, src, tr, n - 1, true)
       end
       local e = r.TrackFX_GetCount(tr) - 1
-      c = F.index(tr, t.cg)
+      c = F.at(tr, t.cg)
       list = c and (t.kind == "chain" and c or F.citem(tr, c, t.k))
       if r.TrackFX_GetFXGUID(tr, e) == g and list then
         local cnt = F.ccount(tr, list) or 0
         local last = cnt > 0 and F.citem(tr, list, cnt - 1)
         local hasmix = last and F.mod_kind(tr, last) == "layermix"
         pos = math.max(off, math.min(pos, hasmix and cnt - 1 or cnt))
-        local dest = t.kind == "chain" and F.cpath(tr, c + 1, pos + 1) or F.cpath(tr, c + 1, t.k + 1, pos + 1)
+        local dest = t.kind == "chain" and F.cin(tr, c, pos + 1) or F.cin(tr, c, t.k + 1, pos + 1)
         if dest then r.TrackFX_CopyToTrack(tr, e, tr, dest, true); done = true end
       end
     end
   end
   M.links_fix(tr, snap)
   for _, cy in ipairs(carry) do                  -- the links again: on the device, or through its container
-    local a = F.find(tr, g)
+    local a = F.find(tr, cy.child or g)
     local li = F.index(tr, cy.lg)
     if done and a and li then
       local R, q
@@ -8175,7 +8542,7 @@ function M.add_dropped(tr, t, names)
     elseif t.kind == "layer" then
       M.add_into_layer(tr, t.cg, t.k, t.pos + i - 1, nm)
     elseif t.kind == "pad" then
-      local c = F.index(tr, t.cg)
+      local c = F.at(tr, t.cg)
       local p = c and M.pads(tr, M.layers(tr, c))[t.note]
       if p then M.add_into_layer(tr, t.cg, p.k, 1000, nm)        -- (the end of its chain)
       else M.add_pad(tr, t.cg, t.note, nm) end
@@ -8204,6 +8571,42 @@ function M.after(tr, g)
   return { kind = "layer", cg = r.TrackFX_GetFXGUID(tr, gp), k = k, pos = si + 1 - M.layer_off(tr, par) }
 end
 
+-- What makes a container one of ours is kept in the track per GUID (its kind, its folding, the
+-- selector's link, Select the pad you play, the joker, its remote pages). A copy gets new GUIDs,
+-- at every depth, so this goes over the source and the copy together (they have the same shape)
+-- and copies each one. The gmem slots (selector, drum, XY, link) are not copied: the copy makes
+-- its own, so the two don't play into each other.
+local COPY_MARKS = { "TKBIT_CT_", "TKBIT_CHIDE_", "TKBIT_FOLD_", "TKBIT_SLINK_", "TKBIT_DFOLLOW_", "TKBIT_JOKER_" }
+function M.marks_of(tr, a)
+  local g = r.TrackFX_GetFXGUID(tr, a)
+  if not g then return nil end
+  local key = g:gsub("[{}]", "")
+  local m = { vals = {}, pages = RC.data.plugins["CT:" .. g], kids = {} }
+  for _, pre in ipairs(COPY_MARKS) do
+    local _, v = r.GetSetMediaTrackInfo_String(tr, "P_EXT:" .. pre .. key, "", false)
+    if v and v ~= "" then m.vals[pre] = v end
+  end
+  for k = 0, (F.ccount(tr, a) or 0) - 1 do
+    local b = F.citem(tr, a, k)
+    m.kids[k + 1] = b and M.marks_of(tr, b) or false
+  end
+  return m
+end
+function M.marks_to(tr, a, m)
+  local g = m and r.TrackFX_GetFXGUID(tr, a)
+  if not g then return end
+  local key = g:gsub("[{}]", "")
+  for pre, v in pairs(m.vals) do
+    r.GetSetMediaTrackInfo_String(tr, "P_EXT:" .. pre .. key, v, true)
+  end
+  S.ctc[g], S.fold[g], S.slink[g], S.dfollow[g] = nil, nil, nil, nil     -- (read again)
+  if m.pages then RC.data.plugins["CT:" .. g] = J.dec(J.enc(m.pages)); S.marks_saved = true end
+  for k, km in ipairs(m.kids) do
+    local b = km and F.citem(tr, a, k - 1)
+    if b then M.marks_to(tr, b, km) end
+  end
+end
+
 -- paste clip { tr, g, cut } to target t: a cut on this track is a move; otherwise a copy (or a
 -- move from the other track) to the end of the track, then moved to t
 function M.paste(tr, clip, t)
@@ -8217,16 +8620,15 @@ function M.paste(tr, clip, t)
   local src = F.find(clip.tr, clip.g)
   if not src then H.say("the copied device is gone"); S.clip = nil; return end
   r.Undo_BeginBlock2(0)
+  local marks = M.marks_of(clip.tr, src)          -- (before the copy: a cut from another track takes it)
   local n = r.TrackFX_GetCount(tr)
   r.TrackFX_CopyToTrack(clip.tr, src, tr, n, clip.cut and true or false)
   local ng = r.TrackFX_GetFXGUID(tr, r.TrackFX_GetCount(tr) - 1)
-  -- a container's remote pages are its own (CT:<guid>): the copy gets them too (a plug-in's are
+  -- the copy is one of ours too, at every depth, with its remote pages (a plug-in's pages are
   -- kept per plug-in name, so a copy has them already)
-  local pages = ng and RC.data.plugins["CT:" .. clip.g]
-  if pages then
-    RC.data.plugins["CT:" .. ng] = J.dec(J.enc(pages))
-    RC.save()
-  end
+  S.marks_saved = nil
+  if ng and marks then M.marks_to(tr, r.TrackFX_GetCount(tr) - 1, marks) end
+  if S.marks_saved then RC.save() end
   if ng and not (t.kind == "top" and t.pos >= n) then M.move_fx(tr, ng, t) end
   r.Undo_EndBlock2(0, "Devices: paste device", -1)
   if clip.cut then S.clip = nil end
@@ -8341,7 +8743,7 @@ function D.devmenu(tr, i, g, name, ct, nested)
     r.ImGui_PopFont(ctx)
     if item("active", "Active", on) then r.TrackFX_SetEnabled(tr, i, not on) end
     r.ImGui_Separator(ctx)
-    if item("group", "Group into Chain", false, "group", "Ctrl+G", not ct and not nested) then
+    if item("group", "Group into Chain", false, "group", "Ctrl+G", not nested) then
       H.later(function() M.group(tr, g) end)
     end
     if item("rename", "Rename...", false, "rename") then S.dren = { g = g, buf = name }; S.dren_open = true end
@@ -8410,29 +8812,41 @@ function D.devmenu(tr, i, g, name, ct, nested)
 end
 
 -- "+" inside a container: the plug-in picker; onpick(name) runs after the frame
-function D.cplus(tr, id, x, y, h, onpick, target)
+function D.inplus(tr, id, x, y, h, target, onpick, inst)
   D.drop_slot(x, y, h, target)
   r.ImGui_SetCursorScreenPos(ctx, x, y)
-  if r.ImGui_InvisibleButton(ctx, id, GAP, h) then r.ImGui_OpenPopup(ctx, id .. "p") end
+  if r.ImGui_InvisibleButton(ctx, id, GAP, h) then r.ImGui_OpenPopup(ctx, id .. "m") end
   local hov = r.ImGui_IsItemHovered(ctx)
-  if hov then r.ImGui_SetTooltip(ctx, "Add a plug-in here") end
+  if hov then r.ImGui_SetTooltip(ctx, "Add a plug-in or a container here") end
   U.plus(r.ImGui_GetWindowDrawList(ctx), x + GAP / 2, y + h / 2, hov and 0x7CB8E8FF or 0x3F7DB0FF)   -- (Bitwig: blue inside a container)
-  D.fxpicker(tr, id .. "p", function(name) H.later(function() onpick(name) end) end)
+  if r.ImGui_BeginPopup(ctx, id .. "m") then
+    if r.ImGui_MenuItem(ctx, "Plug-in...") then S.pickopen = id end
+    D.add_items(tr, target)
+    r.ImGui_EndPopup(ctx)
+  end
+  if S.pickopen == id then S.pickopen = nil; r.ImGui_OpenPopup(ctx, id .. "p") end
+  D.fxpicker(tr, id .. "p", function(name) H.later(function() onpick(name) end) end, inst)
+end
+function D.cplus(tr, id, x, y, h, onpick, target)
+  D.inplus(tr, id, x, y, h, target, onpick)
 end
 
--- "+" inside a layer's chain: the plug-in picker, adding at that place
+-- "+" inside a layer's chain: plug-in, Bit EQ or a container, at that place
 function D.lplus(tr, cg, k, pos, x, y, h)
-  D.drop_slot(x, y, h, { kind = "layer", cg = cg, k = k, pos = pos })
-  r.ImGui_SetCursorScreenPos(ctx, x, y)
-  local id = "##lplus" .. k .. "_" .. pos
-  if r.ImGui_InvisibleButton(ctx, id, GAP, h) then r.ImGui_OpenPopup(ctx, id .. "p") end
-  local hov = r.ImGui_IsItemHovered(ctx)
-  if hov then r.ImGui_SetTooltip(ctx, "Add a plug-in to this layer") end
-  U.plus(r.ImGui_GetWindowDrawList(ctx), x + GAP / 2, y + h / 2, hov and 0x7CB8E8FF or 0x3F7DB0FF)
   local ck = S.ctc[cg]
-  D.fxpicker(tr, id .. "p", function(name)
-    H.later(function() M.add_into_layer(tr, cg, k, pos, name) end)
-  end, (ck == "instlayer" or ck == "instselector" or ck == "drum" or ck == "xyinst") and pos == 0 and not S.ilshow[cg])
+  D.inplus(tr, "##lplus" .. k .. "_" .. pos, x, y, h, { kind = "layer", cg = cg, k = k, pos = pos },
+    function(name) M.add_into_layer(tr, cg, k, pos, name) end,
+    (ck == "instlayer" or ck == "instselector" or ck == "drum" or ck == "xyinst") and pos == 0 and not S.ilshow[cg])
+end
+
+-- an item of a chain or a layer: a container as a container (with its own chain after it), else a
+-- device
+function D.anydev(tr, a, x, y, h)
+  local g = r.TrackFX_GetFXGUID(tr, a)
+  local ck = g and M.ct_kind(tr, g)
+  if ck == "chain" then return D.chainbox(tr, a, x, y, h) end
+  if ck and ck ~= "ilfx" then return D.fxlayer(tr, a, x, y, h) end
+  return D.device(tr, a, x, y, h, true)
 end
 
 -- the track-type icons of the track strip (Bitwig's: a crown, a group, keys, a wave)
@@ -8520,75 +8934,52 @@ function D.plus(k, x, y, h, tr)
   U.plus(r.ImGui_GetWindowDrawList(ctx), x + GAP / 2, y + h / 2, hov and C.text or C.dim)
   if r.ImGui_BeginPopup(ctx, "##plusmenu" .. k) then
     if r.ImGui_MenuItem(ctx, "Plug-in... (REAPER's FX browser)") then r.Main_OnCommand(40271, 0) end
-    if tr and r.ImGui_MenuItem(ctx, "Bit EQ") then
-      local at = k
-      H.later(function() M.add_eq(tr, at) end)
-    end
-    r.ImGui_Separator(ctx)
-    U.text_col(C.accent, "CONTAINERS")
-    if tr and r.ImGui_MenuItem(ctx, "FX Layer") then
-      local at = k
-      H.later(function() M.add_fxlayer(tr, at) end)
-    end
-    if tr and r.ImGui_MenuItem(ctx, "Chain") then
-      local at = k
-      H.later(function() M.add_chain(tr, at) end)
-    end
-    if tr and r.ImGui_MenuItem(ctx, "Mid-Side Split") then
-      local at = k
-      H.later(function() M.add_split(tr, at, "midside") end)
-    end
-    if tr and r.ImGui_MenuItem(ctx, "Stereo Split") then
-      local at = k
-      H.later(function() M.add_split(tr, at, "leftright") end)
-    end
-    if tr and r.ImGui_MenuItem(ctx, "Multiband FX-2") then
-      local at = k
-      H.later(function() M.add_split(tr, at, "mb2") end)
-    end
-    if tr and r.ImGui_MenuItem(ctx, "Multiband FX-3") then
-      local at = k
-      H.later(function() M.add_split(tr, at, "mb3") end)
-    end
-    if tr and r.ImGui_MenuItem(ctx, "FX Selector") then
-      local at = k
-      H.later(function() M.add_selector(tr, at) end)
-    end
-    if tr and r.ImGui_MenuItem(ctx, "Drum Machine") then
-      local at = k
-      H.later(function() M.add_drum(tr, at) end)
-    end
-    if tr and r.ImGui_BeginMenu(ctx, "Drum Machine from a kit") then
-      local at = k
-      D.kit_items(function(f) H.later(function() M.kit_load(tr, at, f) end) end)
-      r.ImGui_EndMenu(ctx)
-    end
-    if tr and r.ImGui_MenuItem(ctx, "Note FX Layer") then
-      local at = k
-      H.later(function() M.add_fxlayer(tr, at, "notelayer") end)
-    end
-    if tr and r.ImGui_MenuItem(ctx, "Note FX Selector") then
-      local at = k
-      H.later(function() M.add_selector(tr, at, "noteselector") end)
-    end
-    if tr and r.ImGui_MenuItem(ctx, "XY FX") then
-      local at = k
-      H.later(function() M.add_xy(tr, at, "xyfx") end)
-    end
-    if tr and r.ImGui_MenuItem(ctx, "XY Instrument") then
-      local at = k
-      H.later(function() M.add_xy(tr, at, "xyinst") end)
-    end
-    if tr and r.ImGui_MenuItem(ctx, "Instrument Layer") then
-      local at = k
-      H.later(function() M.add_fxlayer(tr, at, "instlayer") end)
-    end
-    if tr and r.ImGui_MenuItem(ctx, "Instrument Selector") then
-      local at = k
-      H.later(function() M.add_selector(tr, at, "instselector") end)
-    end
+    if tr then D.add_items(tr, { kind = "top", pos = k }) end
     r.ImGui_EndPopup(ctx)
   end
+end
+
+-- something new where a "+" stands (target t: on the track, or in a chain / a layer): made on the
+-- track (maker(pos)), then, for a place inside a container, moved there (makers set S.guid)
+function M.add_at(tr, t, maker)
+  if t.kind == "top" then maker(t.pos) return end
+  S.guid = nil
+  maker(r.TrackFX_GetCount(tr))
+  local g = S.guid
+  if g then M.move_fx(tr, g, t) end
+end
+-- the "+" menus' Bit EQ and containers, for target t
+function D.add_items(tr, t)
+  local function add(label, maker)
+    if r.ImGui_MenuItem(ctx, label) then H.later(function() M.add_at(tr, t, maker) end) end
+  end
+  local clip = S.clip
+  if clip then                                   -- what was cut or copied, here
+    local cn = r.ValidatePtr(clip.tr, "MediaTrack*") and F.find(clip.tr, clip.g) and F.name(clip.tr, F.find(clip.tr, clip.g)) or "device"
+    if r.ImGui_MenuItem(ctx, "Paste " .. cn) then H.later(function() M.paste(tr, clip, t) end) end
+    r.ImGui_Separator(ctx)
+  end
+  add("Bit EQ", function(p) M.add_eq(tr, p) end)
+  r.ImGui_Separator(ctx)
+  U.text_col(C.accent, "CONTAINERS")
+  add("FX Layer", function(p) M.add_fxlayer(tr, p) end)
+  add("Chain", function(p) M.add_chain(tr, p) end)
+  add("Mid-Side Split", function(p) M.add_split(tr, p, "midside") end)
+  add("Stereo Split", function(p) M.add_split(tr, p, "leftright") end)
+  add("Multiband FX-2", function(p) M.add_split(tr, p, "mb2") end)
+  add("Multiband FX-3", function(p) M.add_split(tr, p, "mb3") end)
+  add("FX Selector", function(p) M.add_selector(tr, p) end)
+  add("Drum Machine", function(p) M.add_drum(tr, p) end)
+  if r.ImGui_BeginMenu(ctx, "Drum Machine from a kit") then
+    D.kit_items(function(f) H.later(function() M.add_at(tr, t, function(p) M.kit_load(tr, p, f) end) end) end)
+    r.ImGui_EndMenu(ctx)
+  end
+  add("Note FX Layer", function(p) M.add_fxlayer(tr, p, "notelayer") end)
+  add("Note FX Selector", function(p) M.add_selector(tr, p, "noteselector") end)
+  add("XY FX", function(p) M.add_xy(tr, p, "xyfx") end)
+  add("XY Instrument", function(p) M.add_xy(tr, p, "xyinst") end)
+  add("Instrument Layer", function(p) M.add_fxlayer(tr, p, "instlayer") end)
+  add("Instrument Selector", function(p) M.add_selector(tr, p, "instselector") end)
 end
 
 local MARGIN = 6
@@ -8693,8 +9084,8 @@ local function frame()
   if S.guid and r.ImGui_IsKeyPressed(ctx, r.ImGui_Key_G(), false) and select(2, H.mods())
     and not r.ImGui_IsAnyItemActive(ctx) and r.ImGui_IsWindowFocused(ctx, r.ImGui_FocusedFlags_RootAndChildWindows()) then
     local g = S.guid
-    if F.index(tr, g) and not M.ct_kind(tr, g) then H.later(function() M.group(tr, g) end)
-    else H.say("Group into Chain: a device on the track itself (not a container)") end
+    if F.index(tr, g) then H.later(function() M.group(tr, g) end)
+    else H.say("Group into Chain: a device on the track itself") end
   end
   -- routing stays on across tracks (global modulation): on the source's track the modulator
   -- itself, elsewhere the Global that already carries it (or none yet: the first click makes it)

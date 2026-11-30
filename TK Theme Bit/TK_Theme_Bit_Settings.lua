@@ -2354,7 +2354,8 @@ HELP.CHAPTERS = {
     { "k", "Drag the name", "Move the device. The orange line shows where it lands: between devices, into a "
       .. "container's chain or layer, or out again. Its modulation goes along." },
     { "k", "Right-click the name", "Its menu: Active, Group into Chain, Rename, cut / copy / paste / duplicate / "
-      .. "delete, which panes to show, the plug-in window." },
+      .. "delete, which panes to show, the plug-in window. After a cut or copy, every + (also inside containers) "
+      .. "has Paste at the top: it goes exactly there. A pasted container keeps its kind and remote pages." },
     { "k", "Ctrl+G", "Group the selected device into a new Chain (while the panel has the keys)." },
     { "i", "Parameters", "Every parameter in a list, with a knob above it for the one you touched last. Type in "
       .. "the search field to filter. The magnifier's menu: only automated and modulated ones, modulated ones "
@@ -2413,8 +2414,12 @@ HELP.CHAPTERS = {
   } },
   { "Containers", {
     { "p", "Bitwig's containers, made from REAPER 7's FX containers. Add one with a + between devices. Inside, "
-      .. "the blue + opens a plug-in list (tick Instruments only for instruments). Drag devices in and out by "
-      .. "their name, or drop a plug-in from a browser on a blue +." },
+      .. "the blue + has the same menu: Plug-in... opens a plug-in list (tick Instruments only for instruments), "
+      .. "and Bit EQ and every container go in there too, so containers can sit in containers (a Chain in a "
+      .. "layer, an FX Layer in a Chain, ...). Drag devices and containers in and out by their name, or drop a "
+      .. "plug-in from a browser on a blue +." },
+    { "p", "Modulation goes along when you move a device or a container, also the modulation of everything "
+      .. "inside a container, wherever it lands." },
     { "i", "FX Layer", "Layers side by side, all hearing the input; their sum goes on. A row per layer: name, "
       .. "S and M, an orange volume fader and a meter. Click a row: its chain shows after the box. Double-click: "
       .. "rename. Right-click: volume, pan, rename, delete. The + under the list adds a layer. Wet Gain and Mix "
