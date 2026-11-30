@@ -2385,6 +2385,57 @@ HELP.CHAPTERS = {
     { "i", "Bottom bar", "The selected band: its number (click for the list), on / off, type, frequency, gain "
       .. "(a cut: its slope) and Q. Drag a value up or down; double-click the gain for 0 dB." },
   } },
+  { "Bit Sampler", {
+    { "p", "ReaSamplOmatic5000 (RS5k) gets a sampler view in the device row, as Bitwig's Sampler: also every "
+      .. "Drum Machine pad with a sample. The sound is still RS5k's; every value is a normal parameter (automate, "
+      .. "modulate, learn). Add one with + > Bit Sampler: it plays on the keys around C3 at once (ROOT)." },
+    { "i", "Name", "The sample's file (blue, with the folder). Click it for another one, or drop a sample on the wave. "
+      .. "A note in the name (Piano_C3.wav, Bass A#1, Pad-Eb2) sets ROOT to it." },
+    { "i", "REV  NORM  MONO", "Reverse the sample, normalize it (0 dB peak) or mix it to mono. Each is a rendered "
+      .. "copy of the original, together with TRANSP in one copy (Piano_C3 (rev, +3 st).wav); click a lit key to "
+      .. "turn it off again, and with everything off the original is back." },
+    { "i", "TRANSP", "Transpose the sample but keep its speed: pick the semitones (-24 .. +24) and Render. REAPER "
+      .. "renders a copy with its own pitch shifter (the project's, elastique by default), next to the project's "
+      .. "media, named like Piano_C3 (+3 st).wav, and the sampler plays that copy. The key then shows the amount; "
+      .. "click it for another amount (always rendered from the original) or No transpose. Playing on the "
+      .. "keys (ROOT) still repitches around it." },
+    { "i", "ROOT", "Off: every key plays the sample at its own pitch (as a drum pad). Click it: the sample plays on "
+      .. "the keys, chromatic, around a root note (C3 at first); that key plays it at its own pitch. Drag ROOT up "
+      .. "or down for another root. The KEYS key in Pitch does the same click. (ROOT puts RS5k in its "
+      .. "'Freely configurable shifted' mode.)" },
+    { "i", "Mode", "SINGLE: one sample over the keys. SLICED: Slice to Drum Machine (below). REPITCH: higher notes play the sample "
+      .. "faster, as RS5k does. VOICES: how many notes sound at once (1 = mono; drag up / down)." },
+    { "i", "Wave", "Drag the yellow flags (start and end) and, with Loop on, the blue one (loop start). "
+      .. "Outside start and end the wave is dim. A stereo file shows both channels, left above right. The orange line is the envelope on the " 
+      .. "sample's own time: attack, decay, sustain, and (dashed) the release, drawn ending at the end flag." },
+    { "k", "Click and hold", "Listen to the sample from there (the file itself; needs SWS)." },
+    { "k", "Wheel", "Zoom in and out around the mouse. Zoomed in: drag to move, double-click for the whole sample." },
+    { "k", "Ctrl+wheel", "Zoom the height (quiet samples; up to x32). Double-click: back." },
+    { "i", "Under the wave", "The PLAY times, the LOOP start, XF (the loop's crossfade: drag up / down, so the "
+      .. "end fades into the loop start) and the length." },
+    { "i", "Pitch", "The sample's pitch in semitones (double-click: back to 0) and Glide. KEYS: play on the keys "
+      .. "(see ROOT). LOOP: loop the sample while the note is held, from the blue flag. PB: the pitchbend range." },
+    { "i", "Filter", "Click OFF to add a filter (a TK Bit Filter right after the sampler; you don't see it as a device "
+      .. "of its own, and it moves along with the sampler). The type key opens a menu: low / high / band pass, 12 "
+      .. "or 24 dB. The big knob is Cutoff, the small slider Res (drag up / down). The filter has its own envelope "
+      .. "(Atk, Dec, and Env: how many octaves it moves the cutoff, also downwards), Key (keytrack: the cutoff "
+      .. "follows the notes, from C4) and Vel (higher velocity, a higher cutoff)." },
+    { "i", "Envelope", "A D S R knobs. GATED: the sample stops when the note ends (with the release); ONE-SHOT: "
+      .. "it plays to its end. NR: a release of its own for when the note ends (click NR to use it)." },
+    { "i", "Out", "Pan, Vel (the gain at the lowest velocity), VEL RANGE (the lowest and highest velocity that "
+      .. "plays) and the big Out knob (the sampler's volume)." },
+    { "i", "List icon", "All of RS5k's parameters; the wave icon there brings the sampler view back." },
+    { "h", "Slice to Drum Machine" },
+    { "p", "Click SLICED: the part between the start and end flags is cut into slices, and a Drum Machine "
+      .. "gets a pad per slice, from C2 up (Slice 1, Slice 2, ...). Each pad is an RS5k with the same file, its own "
+      .. "start and end, so every pad has the full sampler view, choke, kits and so on. While the menu is open the "
+      .. "cuts show on the wave (green-blue lines, numbered)." },
+    { "i", "Transients", "Where the hits start (sensitivity: higher finds more), as TK Bit Clip Edit finds them." },
+    { "i", "Beat grid", "Every 1/4, 1/8, 1/16 or 1/32 at the project's tempo." },
+    { "i", "Equal parts", "2, 4, 8, 16 or 32 slices of the same length." },
+    { "i", "Replace the Sampler", "On: the Drum Machine takes the sampler's place (one undo brings the sampler "
+      .. "back). Off: the Drum Machine comes right after it. At most 64 slices." },
+  } },
   { "Modulators", {
     { "p", "As in Bitwig, modulators belong to a device: the arrow icon in its strip shows its modulators pane. "
       .. "Each one is a small effect (TK Bit ...) that REAPER links to the parameters it moves." },

@@ -989,6 +989,85 @@ slot >= 0.5 ? (
 );
 ]]
 
+-- The Sampler's filter, a block like SPEC (its own prefix flt_, its own instances), so it can sit
+-- in another JSFX later: a TPT state-variable filter (low / high / band pass), 12 or 24 dB, the
+-- cutoff gliding in log every 16 samples (no zipper while dragging or modulating). It reads the
+-- sliders on, type, cut, res, slope.
+local FLT = {
+  init = [[
+function flt_coef() local(f, g) (
+  f = min(max(exp(flt_lc + flt_mod * 0.693147), 20), srate * 0.45);
+  g = tan($pi * f / srate);
+  flt_k = 2 - 1.95 * min(max(res, 0), 1);
+  flt_a1 = 1 / (1 + g * (g + flt_k));  flt_a2 = g * flt_a1;  flt_a3 = g * flt_a2;
+);
+function flt_svf(x) instance(s1, s2) local(v1, v2, v3) (
+  v3 = x - s2;
+  v1 = flt_a1 * s1 + flt_a2 * v3;
+  v2 = s2 + flt_a2 * s1 + flt_a3 * v3;
+  s1 = 2 * v1 - s1;  s2 = 2 * v2 - s2;
+  type < 0.5 ? v2 : type < 1.5 ? x - flt_k * v1 - v2 : v1 * flt_k;
+);
+flt_lc = log(max(cut, 20));
+flt_mod = 0;
+flt_cnt = 0;
+flt_coef();
+]],
+  sample = [[
+flt_cnt <= 0 ? (
+  flt_cnt = 16;
+  flt_lc += (log(max(cut, 20)) - flt_lc) * 0.2;
+  flt_coef();
+);
+flt_cnt -= 1;
+flt_l = flt_aL.flt_svf(flt_l);  flt_r = flt_aR.flt_svf(flt_r);
+slope >= 0.5 ? ( flt_l = flt_bL.flt_svf(flt_l);  flt_r = flt_bR.flt_svf(flt_r); );
+]],
+}
+local FILTER_SRC = [[
+desc:TK Bit Filter
+//tags: filter
+// Written by TK_Theme_Bit_Devices_Panel.lua (TK Theme Bit): the filter of a Bit Sampler, right
+// after its ReaSamplOmatic5000 (the Sampler view draws it).
+slider1:on=0<0,1,1{Off,On}>On
+slider2:type=0<0,2,1{Low pass,High pass,Band pass}>Type
+slider3:cut=2000<20,20000,1:log=632.456>Cutoff
+slider4:res=0.2<0,1,0.01>Resonance
+slider5:slope=0<0,1,1{12 dB/oct,24 dB/oct}>Slope
+slider6:envamt=0<-6,6,0.01>Env Amount (oct)
+slider7:fatt=5<1,2000,1:log=100>Env Attack (ms)
+slider8:fdec=300<1,5000,1:log=500>Env Decay (ms)
+slider9:kt=0<0,1,0.01>Keytrack
+slider10:velamt=0<0,6,0.01>Velocity (oct)
+options:no_meter
+
+@init
+]] .. FLT.init .. [[
+lastnote = 60;  lastvel = 0;  env = 0;  env_st = 0;
+
+@block
+// the notes the sampler gets (they pass on): a note-on starts the envelope, keytrack and
+// velocity follow the last note
+while (midirecv(ofs, m1, m2, m3)) (
+  (m1 & 0xF0) == 0x90 && m3 > 0 ? ( lastnote = m2;  lastvel = m3 / 127;  env_st = 1; );
+  midisend(ofs, m1, m2, m3);
+);
+env_ai = 16 / max(1, fatt * 0.001 * srate);
+env_dc = exp(-4.6 * 16 / max(1, fdec * 0.001 * srate));
+
+@sample
+on >= 0.5 ? (
+  flt_cnt <= 0 ? (
+    env_st == 1 ? ( env += env_ai;  env >= 1 ? ( env = 1;  env_st = 2; ); )
+    : env_st == 2 ? ( env *= env_dc;  env < 0.0001 ? ( env = 0;  env_st = 0; ); );
+    flt_mod = envamt * env + kt * (lastnote - 60) / 12 + velamt * lastvel;
+  );
+  flt_l = spl0;  flt_r = spl1;
+]] .. FLT.sample .. [[
+  spl0 = flt_l;  spl1 = flt_r;
+);
+]]
+
 -- Mid-Side / Left-Right Split: the start of each layer, its part of the signal on both channels
 -- (the layer mixer at the end puts it back: the two layers summed give the input again)
 local SPLIT_SRC = [[
@@ -1307,6 +1386,7 @@ local MODS = {
     src = SELECT_SRC },
   padin = { label = "Pad", menu = "Pad", desc = "TK Bit Pad", file = "TK Bit Pad.jsfx", src = PAD_SRC },
   xyin = { label = "XY", menu = "XY", desc = "TK Bit XY", file = "TK Bit XY.jsfx", src = XY_SRC },
+  smpfilter = { label = "Filter", menu = "Filter", desc = "TK Bit Filter", file = "TK Bit Filter.jsfx", src = FILTER_SRC },
   notein = { label = "Note In", menu = "Note In", desc = "TK Bit Note In", file = "TK Bit Note In.jsfx", src = NOTEIN_SRC },
   notemerge = { label = "Note Merge", menu = "Note Merge", desc = "TK Bit Note Merge", file = "TK Bit Note Merge.jsfx",
     src = NOTEMERGE_SRC },
@@ -2912,7 +2992,7 @@ end
 -- a modulator page, in Bitwig's order: Rate, Mode, Timebase, Phase / Waveform, Bipolar, Curve, Amount
 local TBASE = { "4/1", "2/1", "1/1", "1/2", "1/4", "1/8", "1/16", "1/32" }
 local CHANS = { "Omni", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16" }
-MODS.all = { "gsend", "grecv", "layermix", "splitin", "selector", "padin", "xyin", "notemerge", "notein" }
+MODS.all = { "gsend", "grecv", "layermix", "splitin", "selector", "padin", "xyin", "notemerge", "notein", "smpfilter" }
 for _, k in ipairs(MODS.order) do MODS.all[#MODS.all + 1] = k end
 -- each modulator's page: { kind of control, the JSFX parameter's name, the label, (choices) }
 local PAGES = {
@@ -4499,6 +4579,24 @@ function F.is_eq(tr, i)
 end
 function M.eq_p(b, k) return 4 + (b - 1) * 6 + k end   -- k: 0 on, 1 type, 2 freq, 3 gain, 4 Q, 5 slope
 
+-- Bit Sampler: an RS5k (the Sampler view draws it), playing on the keys around C3 at once, as
+-- Bitwig's Sampler does (ROOT; a drum pad's RS5k plays every key at its own pitch instead)
+function M.add_sampler(tr, pos)
+  local snap = M.links_snap(tr)
+  r.Undo_BeginBlock2(0)
+  local fi = r.TrackFX_AddByName(tr, "ReaSamplOmatic5000 (Cockos)", false, -1000 - pos)
+  if fi >= 0 then
+    M.links_fix(tr, snap)
+    r.TrackFX_Show(tr, fi, 2)
+    local g = r.TrackFX_GetFXGUID(tr, fi)
+    M.smp_set_root(tr, fi, M.smp_map(tr, fi, g), g, 48)
+    S.guid = g
+  else
+    H.say("could not add ReaSamplOmatic5000")
+  end
+  r.Undo_EndBlock2(0, "Devices: add Bit Sampler", -1)
+  F.scan(tr, true)
+end
 function M.add_eq(tr, pos)
   if not M.install("eq") then H.say("could not write TK Bit EQ.jsfx"); return end
   local snap = M.links_snap(tr)
@@ -4508,7 +4606,7 @@ function M.add_eq(tr, pos)
   if fi >= 0 then
     M.links_fix(tr, snap)
     r.TrackFX_SetNamedConfigParm(tr, fi, "renamed_name", "Bit EQ")
-    r.TrackFX_SetParam(tr, fi, 3, math.random(1, 2000))
+    r.TrackFX_SetParam(tr, fi, 3, 0)
     r.TrackFX_Show(tr, fi, 2)
     S.guid = r.TrackFX_GetFXGUID(tr, fi)
   else
@@ -4655,12 +4753,8 @@ end
 -- the spectrum's slot (parameter p, "Spec Slot"): its own per JSFX (a copied one gets a new one)
 function M.eq_slot(tr, i, g, p)
   p = p or 3
-  local v = math.floor(r.TrackFX_GetParam(tr, i, p) + 0.5)
-  if v < 1 or (S.eqslots[v] and S.eqslots[v] ~= g) then
-    v = math.random(1, 2000)
-    r.TrackFX_SetParam(tr, i, p, v)
-  end
-  S.eqslots[v] = g
+  local v, new = M.slot_pick("spec", g, math.floor(r.TrackFX_GetParam(tr, i, p) + 0.5))
+  if new then r.TrackFX_SetParam(tr, i, p, v) end
   return v
 end
 -- the spectrum of slot (key: whose it is) in the box x0..x1, y0..y1: asks for it (the heartbeat)
@@ -4974,6 +5068,1156 @@ function D.eq_body(tr, i, guid, x, y, w, h, dl)
   end
 end
 
+---------------------------------------------------------------- Bit Sampler (a view over RS5k)
+-- ReaSamplOmatic5000 gets a Bitwig-style body instead of the parameter list: the sample's wave
+-- with start, end and loop start to drag, the sample's name (click: another file; or drop one on
+-- the wave), Loop and Note-off keys, and knobs for pitch, gain, pan, velocity and the envelope.
+-- The view talks to a field table, not to RS5k's parameter numbers: each field finds its RS5k
+-- parameter by name, so a later own sampler can take the same fields (phase 3, see the Grid note).
+local SMPW = 760
+local SMP_FIELDS = {
+  { key = "volume", name = "volume", label = "Gain" },
+  { key = "pan", name = "pan", label = "Pan" },
+  { key = "pitch", label = "Pitch",                -- ("Pitch adjust" in REAPER 7, "Pitch offset" before)
+    find = function(n) return n == "pitch adjust" or n == "pitch offset" end },
+  { key = "velmin", name = "gain for minimum velocity", label = "Vel" },
+  { key = "attack", name = "attack", label = "A" },
+  { key = "decay", name = "decay", label = "D" },
+  { key = "sustain", name = "sustain", label = "S" },
+  { key = "release", name = "release", label = "R" },
+  { key = "start", name = "sample start offset" },
+  { key = "stop", name = "sample end offset" },
+  { key = "loopstart", name = "loop start offset" },
+  { key = "loop", name = "loop" },
+  { key = "noteoff", name = "obey note-offs" },
+  { key = "glide", name = "portamento" },
+  { key = "pbrange", name = "pitchbend range" },
+  { key = "voices", name = "max voices" },
+  { key = "xfade", name = "crossfade loop length" },
+  { key = "vlo", name = "minimum velocity" },
+  { key = "vhi", name = "maximum velocity" },
+  { key = "nrel", name = "release (note-off)" },
+  { key = "nrelon", name = "use note-off release override" },
+  -- (ROOT: the note range and the pitch at its start and end note; found by what the name holds)
+  { key = "nstart", find = function(n) return n:find("note", 1, true) and n:find("start", 1, true) and not n:find("pitch", 1, true) end },
+  { key = "nend", find = function(n) return n:find("note", 1, true) and n:find("end", 1, true) and not n:find("pitch", 1, true) and not n:find("off", 1, true) end },
+  { key = "pstart", find = function(n) return n:find("pitch", 1, true) and n:find("start", 1, true) and not n:find("offset", 1, true) end },
+  { key = "pend", find = function(n) return n:find("pitch", 1, true) and n:find("end", 1, true) and not n:find("offset", 1, true) end },
+}
+S.rsc, S.smap, S.smp, S.smplist = {}, {}, {}, {}
+
+-- is FX i ReaSamplOmatic5000 (cached per GUID)
+function F.is_rs5k(tr, i)
+  local g = r.TrackFX_GetFXGUID(tr, i)
+  if not g then return false end
+  local c = S.rsc[g]
+  if c == nil then
+    local ok, on = r.TrackFX_GetNamedConfigParm(tr, i, "original_name")
+    if not ok or on == "" then on = select(2, r.TrackFX_GetFXName(tr, i, "")) end
+    c = on:lower():find("reasamplomatic", 1, true) ~= nil
+    S.rsc[g] = c
+  end
+  return c
+end
+-- the fields of RS5k i: key -> parameter index (by name: exact first, else the name's start)
+function M.smp_map(tr, i, g)
+  local m = S.smap[g]
+  if m then return m end
+  m = {}
+  local list = F.params(tr, i, g).list
+  for _, fd in ipairs(SMP_FIELDS) do
+    for _, e in ipairs(list) do
+      if (fd.find and fd.find(e[3])) or e[3] == fd.name then m[fd.key] = e[1] break end
+    end
+    if not m[fd.key] and fd.name then
+      for _, e in ipairs(list) do
+        if e[3]:sub(1, #fd.name) == fd.name then m[fd.key] = e[1] break end
+      end
+    end
+  end
+  S.smap[g] = m
+  return m
+end
+-- a sample file's wave, a max and a min per column (REAPER's peaks, built on first use, a few
+-- steps a frame); nil while it is being read
+-- a file's cache entry away (its source closed, so the file is free again); a listen to it stops
+S.smpwait = {}
+function M.smp_drop(file)
+  local c = S.smp[file]
+  if not c then return end
+  if S.listen and S.listen.src == c.src then M.smp_listen_stop() end
+  if c.src then r.PCM_Source_Destroy(c.src) end
+  S.smp[file] = nil
+end
+-- (a read that failed, as with a file just rendered: dropped, and tried again a moment later,
+-- so it never sticks until the panel restarts)
+function M.smp_retry(file)
+  M.smp_drop(file)
+  S.smpwait[file] = r.time_precise() + 0.3
+end
+function M.smp_peaks(file, cols)
+  local c = S.smp[file]
+  if not c then
+    local wt = S.smpwait[file]
+    if wt and r.time_precise() < wt then return nil end
+    S.smpwait[file] = nil
+    local src = r.PCM_Source_CreateFromFile(file)
+    if not src then return nil end
+    c = { src = src, len = r.GetMediaSourceLength(src) or 0, building = r.PCM_Source_BuildPeaks(src, 0) ~= 0,
+      nch = math.max(1, math.min(2, r.GetMediaSourceNumChannels(src) or 1)), t0 = r.time_precise() }
+    S.smp[file] = c
+  end
+  if c.building then
+    for _ = 1, 20 do
+      if r.PCM_Source_BuildPeaks(c.src, 1) == 0 then r.PCM_Source_BuildPeaks(c.src, 2); c.building = false; break end
+    end
+    if c.building then
+      if r.time_precise() - c.t0 > 15 then M.smp_retry(file) end
+      return nil
+    end
+  end
+  if c.len <= 0 then M.smp_retry(file) return nil end
+  if c.cols ~= cols then
+    local rate = math.min(8000, cols / c.len)
+    local n = math.max(1, math.floor(c.len * rate))
+    local buf = r.new_array(n * c.nch * 2)
+    local rv = math.floor(r.PCM_Source_GetPeaks(c.src, rate, 0, c.nch, n, 0, buf))
+    local got = rv & 0xFFFFF
+    if got < 1 then M.smp_retry(file) return nil end
+    local t = buf.table()
+    c.mx, c.mn, c.n = {}, {}, got        -- (per channel: c.mx[ch][k])
+    for ch = 1, c.nch do
+      local mx, mn = {}, {}
+      for k = 0, got - 1 do
+        mx[k + 1] = t[k * c.nch + ch] or 0
+        mn[k + 1] = t[n * c.nch + k * c.nch + ch] or 0
+      end
+      c.mx[ch], c.mn[ch] = mx, mn
+    end
+    c.cols = cols
+  end
+  return c
+end
+-- a new sample for RS5k i (its file, at its own pitch as a pad's), and the name of a layer it is in
+-- Transpose, keep the speed: REAPER renders the original sample with its own pitch shifter
+-- (the project's, élastique by default) on a track of its own for a moment (glue), and the
+-- sampler gets that copy. The original and the semitones are kept on the track
+-- (P_EXT TKBIT_SMPORIG_ / TKBIT_SMPST_ + the RS5k's GUID), so 0 brings the original back and the
+-- next render starts from the original again, never from a copy.
+function M.smp_xkey(g, what) return "P_EXT:TKBIT_SMP" .. what .. "_" .. (g:gsub("[{}]", "")) end
+function M.smp_xpose_of(tr, g)
+  local _, st = r.GetSetMediaTrackInfo_String(tr, M.smp_xkey(g, "ST"), "", false)
+  return tonumber(st) or 0
+end
+function M.smp_copy_file(from, to)
+  local a = io.open(from, "rb")
+  if not a then return false end
+  local b = io.open(to, "wb")
+  if not b then a:close() return false end
+  while true do
+    local blk = a:read(1048576)
+    if not blk then break end
+    b:write(blk)
+  end
+  a:close(); b:close()
+  return true
+end
+-- what was done to the original: { st = semitones, rev, norm, mono } (P_EXT ST and OPS)
+function M.smp_ops_of(tr, g)
+  local _, ops = r.GetSetMediaTrackInfo_String(tr, M.smp_xkey(g, "OPS"), "", false)
+  return { st = M.smp_xpose_of(tr, g), rev = ops:find("rev", 1, true) ~= nil,
+    norm = ops:find("norm", 1, true) ~= nil, mono = ops:find("mono", 1, true) ~= nil }
+end
+function M.smp_transpose(tr, g, st)
+  local o = M.smp_ops_of(tr, g)
+  o.st = st
+  M.smp_render(tr, g, o)
+end
+-- one render of the ORIGINAL with all of o (never a copy of a copy); nothing on: the original back
+function M.smp_render(tr, g, o)
+  local i = F.find(tr, g)
+  if not i then return end
+  local _, cur = r.TrackFX_GetNamedConfigParm(tr, i, "FILE0")
+  local _, orig = r.GetSetMediaTrackInfo_String(tr, M.smp_xkey(g, "ORIG"), "", false)
+  if orig == "" then orig = cur or "" end
+  if orig == "" then H.say("no sample loaded") return end
+  local st = o.st or 0
+  local function keep(ops)
+    r.GetSetMediaTrackInfo_String(tr, M.smp_xkey(g, "ORIG"), ops and orig or "", true)
+    r.GetSetMediaTrackInfo_String(tr, M.smp_xkey(g, "ST"), ops and st ~= 0 and tostring(st) or "", true)
+    r.GetSetMediaTrackInfo_String(tr, M.smp_xkey(g, "OPS"), ops or "", true)
+  end
+  if st == 0 and not o.rev and not o.norm and not o.mono then
+    r.Undo_BeginBlock2(0)
+    M.smp_file(tr, i, orig, true)
+    keep(nil)
+    r.Undo_EndBlock2(0, "Devices: sampler back to the original", -1)
+    return
+  end
+  if not r.file_exists(orig) then H.say("the original sample is gone: " .. orig) return end
+  r.Undo_BeginBlock2(0)
+  r.PreventUIRefresh(1)
+  -- (the selection stays as it was)
+  local selit = {}
+  for k = 0, r.CountSelectedMediaItems(0) - 1 do selit[#selit + 1] = r.GetSelectedMediaItem(0, k) end
+  local n = r.CountTracks(0)
+  r.InsertTrackAtIndex(n, false)
+  local tt = r.GetTrack(0, n)
+  local src = r.PCM_Source_CreateFromFile(orig)
+  local out
+  if tt and src then
+    local len = r.GetMediaSourceLength(src)
+    local it = r.AddMediaItemToTrack(tt)
+    r.SetMediaItemInfo_Value(it, "D_POSITION", 0)
+    r.SetMediaItemInfo_Value(it, "D_LENGTH", len)
+    r.SetMediaItemInfo_Value(it, "D_FADEINLEN", 0)
+    r.SetMediaItemInfo_Value(it, "D_FADEOUTLEN", 0)
+    local tk = r.AddTakeToMediaItem(it)
+    r.SetMediaItemTake_Source(tk, src)
+    r.SetMediaItemTakeInfo_Value(tk, "D_PITCH", st)
+    if o.mono then r.SetMediaItemTakeInfo_Value(tk, "I_CHANMODE", 2) end   -- (mono: L + R)
+    r.SelectAllMediaItems(0, false)
+    r.SetMediaItemSelected(it, true)
+    if o.rev then r.Main_OnCommand(41051, 0) end    -- Item properties: Toggle take reverse
+    if o.norm then r.Main_OnCommand(40108, 0) end   -- Item properties: Normalize items
+    r.Main_OnCommand(40362, 0)                 -- Item: Glue items, ignoring time selection
+    local gi = r.GetTrackMediaItem(tt, 0)
+    local gt = gi and r.GetActiveTake(gi)
+    local gs = gt and r.GetMediaItemTake_Source(gt)
+    out = gs and r.GetMediaSourceFileName(gs, "")
+  end
+  if tt then r.DeleteTrack(tt) end
+  r.SelectAllMediaItems(0, false)
+  for _, it in ipairs(selit) do if r.ValidatePtr(it, "MediaItem*") then r.SetMediaItemSelected(it, true) end end
+  r.PreventUIRefresh(-1)
+  if not out or out == "" or not r.file_exists(out) then
+    r.Undo_EndBlock2(0, "Devices: sampler render", -1)
+    H.say("the render did not work")
+    return
+  end
+  -- a name that says what it is: Piano_C3 (rev, +3 st, norm).wav, next to the render
+  local parts, ops = {}, {}
+  if o.rev then parts[#parts + 1] = "rev"; ops[#ops + 1] = "rev" end
+  if st ~= 0 then parts[#parts + 1] = ("%+d st"):format(st) end
+  if o.norm then parts[#parts + 1] = "norm"; ops[#ops + 1] = "norm" end
+  if o.mono then parts[#parts + 1] = "mono"; ops[#ops + 1] = "mono" end
+  local dir = out:match("^(.*)[/\\]") or ""
+  local base = (orig:match("([^/\\]+)$") or orig):gsub("%.[%w]+$", "")
+  local nice = dir .. "/" .. base .. " (" .. table.concat(parts, ", ") .. ")" .. (out:match("%.[%w]+$") or ".wav")
+  if nice ~= out then
+    M.smp_drop(nice); M.smp_drop(out)
+    os.remove(nice)
+    if M.smp_copy_file(out, nice) then os.remove(out) else nice = out end
+  end
+  i = F.find(tr, g)
+  if i then M.smp_file(tr, i, nice, true) end
+  keep(#ops > 0 and table.concat(ops, " ") or "st")
+  r.Undo_EndBlock2(0, "Devices: sampler " .. table.concat(parts, ", "), -1)
+end
+-- a note in a sample's name (Piano_C3.wav, Bass A#1, Pad-Eb2): its number (C4 = 60), the last one
+function M.smp_name_root(file)
+  local nm = (file:match("([^/\\]+)$") or file):gsub("%.[%w]+$", "")
+  local found
+  for l, acc, oct in ("_" .. nm .. "_"):gmatch("[^%a]([A-G])([#b]?)(%-?%d)[^%d%a]") do
+    local n = ({ C = 0, D = 2, E = 4, F = 5, G = 7, A = 9, B = 11 })[l] + (acc == "#" and 1 or acc == "b" and -1 or 0)
+    n = (tonumber(oct) + 1) * 12 + n
+    if n >= 0 and n <= 127 then found = n end
+  end
+  return found
+end
+function M.smp_file(tr, i, file, keep_root)
+  M.smp_drop(file)
+  r.TrackFX_SetNamedConfigParm(tr, i, "FILE0", file)
+  r.TrackFX_SetNamedConfigParm(tr, i, "DONE", "")
+  local g0 = r.TrackFX_GetFXGUID(tr, i)
+  if not keep_root and g0 then   -- (another sample: no longer a transposed copy)
+    r.GetSetMediaTrackInfo_String(tr, M.smp_xkey(g0, "ORIG"), "", true)
+    r.GetSetMediaTrackInfo_String(tr, M.smp_xkey(g0, "ST"), "", true)
+    r.GetSetMediaTrackInfo_String(tr, M.smp_xkey(g0, "OPS"), "", true)
+  end
+  local rt = not keep_root and M.smp_name_root(file)
+  local g = r.TrackFX_GetFXGUID(tr, i)
+  if rt and g then
+    M.smp_set_root(tr, i, M.smp_map(tr, i, g), g, rt)
+    H.say("root " .. H.note(rt) .. " (from the name)")
+  end
+  r.Undo_OnStateChangeEx2(0, "Devices: sample", 2, -1)
+end
+
+-- the Sampler's filter: a TK Bit Filter right after its RS5k (made when the filter is first
+-- switched on; drawn in the sampler, not as a device of its own)
+function M.smp_next(tr, g)
+  local a, par, j = F.find(tr, g)
+  if not a then return nil end
+  local b
+  if not par then b = j + 1 < r.TrackFX_GetCount(tr) and j + 1 or nil
+  else b = F.citem(tr, par, j + 1) end
+  return b
+end
+function M.smp_filter(tr, g)
+  local b = M.smp_next(tr, g)
+  return (b and F.mod_kind(tr, b) == "smpfilter") and b or nil
+end
+-- is FX a the filter of the RS5k before it (prev: that one's address, or nil)
+function M.smp_tail(tr, prev, a)
+  return prev and a and F.mod_kind(tr, a) == "smpfilter" and F.is_rs5k(tr, prev) or false
+end
+function M.smp_filter_add(tr, g)
+  if M.smp_filter(tr, g) then return end
+  local j = M.add_fx(tr, "smpfilter")
+  if not j then return end
+  local fg = r.TrackFX_GetFXGUID(tr, j)
+  local t = M.after(tr, g)
+  if t and not (t.kind == "top" and t.pos >= r.TrackFX_GetCount(tr) - 1) then M.move_fx(tr, fg, t) end
+  local f = F.find(tr, fg)
+  if f then r.TrackFX_SetParam(tr, f, 0, 1) end
+end
+
+-- ROOT (Bitwig's): the sample played chromatically around a root note, with RS5k's own note
+-- range and pitch for its start and end note: the range around the root, the pitch at its ends
+-- the distance in semitones. Off (a drum pad's way): every key plays the sample at its own pitch.
+function M.smp_val(tr, i, p)
+  local _, t = r.TrackFX_GetFormattedParamValue(tr, i, p, "")
+  return tonumber((t or ""):match("[-+]?%d+%.?%d*"))
+end
+-- the root note of RS5k i, or nil when it does not follow the keys
+function M.smp_root(tr, i, m)
+  if not (m.nstart and m.pstart and m.pend) then return nil end
+  local md = M.smp_mode(tr, i)
+  if md and md ~= 0 then return nil end          -- (Sample / Note mode: the keys do not follow the root)
+  local a, b = M.smp_val(tr, i, m.pstart), M.smp_val(tr, i, m.pend)
+  if not a or not b or math.abs(a - b) < 0.5 then return nil end
+  local ns = math.floor(r.TrackFX_GetParamNormalized(tr, i, m.nstart) * 127 + 0.5)
+  return H.clamp(math.floor(ns - a + 0.5), 0, 127)
+end
+-- the semitones RS5k's pitch for start / end note reaches (asked once per plug-in)
+S.smprange = {}
+function M.smp_prange(tr, i, m, g)
+  local c = S.smprange[g]
+  if c then return c[1], c[2] end
+  local keep = r.TrackFX_GetParamNormalized(tr, i, m.pstart)
+  r.TrackFX_SetParamNormalized(tr, i, m.pstart, 0)
+  local lo = M.smp_val(tr, i, m.pstart) or -48
+  r.TrackFX_SetParamNormalized(tr, i, m.pstart, 1)
+  local hi = M.smp_val(tr, i, m.pstart) or 48
+  r.TrackFX_SetParamNormalized(tr, i, m.pstart, keep)
+  lo, hi = math.ceil(math.min(lo, hi)), math.floor(math.max(lo, hi))
+  S.smprange[g] = { lo, hi }
+  return lo, hi
+end
+-- RS5k's play mode is no parameter but the named config MODE (measured in REAPER 7.86):
+-- 0 = Freely configurable shifted (uses the note range and the pitch for start / end note),
+-- 1 = Sample (ignores MIDI note), 2 = Note (Semitone shifted). ROOT needs 0.
+function M.smp_mode(tr, i)
+  local ok, v = r.TrackFX_GetNamedConfigParm(tr, i, "MODE")
+  return ok and tonumber(v) or nil
+end
+function M.smp_free_mode(tr, i)
+  if M.smp_mode(tr, i) ~= 0 then r.TrackFX_SetNamedConfigParm(tr, i, "MODE", "0") end
+end
+-- root: a note (follow the keys around it) or nil (every key at the sample's own pitch)
+function M.smp_set_root(tr, i, m, g, root)
+  if not (m.nstart and m.nend and m.pstart and m.pend) then H.say("this RS5k has no note range"); return end
+  if root then
+    M.smp_free_mode(tr, i)
+    local lo, hi = M.smp_prange(tr, i, m, g)
+    local ns, ne = math.max(0, root + lo), math.min(127, root + hi)
+    r.TrackFX_SetParamNormalized(tr, i, m.nstart, ns / 127)
+    r.TrackFX_SetParamNormalized(tr, i, m.nend, ne / 127)
+    F.norm_for(tr, i, m.pstart, ns - root)
+    F.norm_for(tr, i, m.pend, ne - root)
+    S.smproot[g] = root
+  else
+    r.TrackFX_SetParamNormalized(tr, i, m.nstart, 0)
+    r.TrackFX_SetParamNormalized(tr, i, m.nend, 1)
+    F.norm_for(tr, i, m.pstart, 0)
+    F.norm_for(tr, i, m.pend, 0)
+  end
+end
+S.smproot = {}
+
+local FILTER_NAMES = { [0] = "Low pass", "High pass", "Band pass" }
+local SMP_BLUE = 0x5FA8E8FF
+-- a time in the sample as Bitwig writes it: 0:01.234
+local function smp_time(t)
+  t = math.max(0, t or 0)
+  return ("%d:%06.3f"):format(math.floor(t / 60), t % 60)
+end
+-- listening to the sample (SWS's preview: the file itself, from a point, while the mouse is held)
+function M.smp_listen(g, c, t)
+  M.smp_listen_stop()
+  if not r.CF_CreatePreview then H.say("listening needs the SWS extension"); return end
+  if not (c and c.src and c.len and c.len > 0) then return end
+  local pv = r.CF_CreatePreview(c.src)
+  if not pv then return end
+  r.CF_Preview_SetValue(pv, "D_POSITION", t * c.len)
+  r.CF_Preview_Play(pv)
+  S.listen = { pv = pv, g = g, len = c.len, src = c.src }
+end
+function M.smp_listen_stop()
+  if S.listen then r.CF_Preview_Stop(S.listen.pv); S.listen = nil end
+end
+-- Slice to Drum Machine (Bitwig's): where the slices start, then a Drum Machine with a pad per
+-- slice (each an RS5k with the same file, its own start and end), from C2 up.
+-- The onsets in a file (seconds): its peaks at 200/s, the rise against the last 20 ms (the same
+-- way as TK Bit Clip Edit finds transients), each put where its attack starts (8000/s around it).
+S.onsets = {}
+function M.smp_onsets(file, c, sens)
+  local key = file .. "|" .. sens
+  if S.onsets[key] then return S.onsets[key] end
+  local R = 200
+  local n = math.floor(c.len * R)
+  if n < 8 then return {} end
+  local buf = r.new_array(n * c.nch * 2)
+  local got = math.floor(r.PCM_Source_GetPeaks(c.src, R, 0, c.nch, n, 0, buf)) & 0xFFFFF
+  if got < 8 then return {} end
+  local t = buf.table()
+  local env, gmax = {}, 0
+  for k = 1, got do
+    local v = 0
+    for ch = 1, c.nch do
+      v = math.max(v, math.abs(t[(k - 1) * c.nch + ch] or 0), math.abs(t[n * c.nch + (k - 1) * c.nch + ch] or 0))
+    end
+    env[k] = v
+    if v > gmax then gmax = v end
+  end
+  if gmax <= 0 then return {} end
+  local rise = {}
+  for k = 1, got do
+    local m = 0
+    for j = math.max(1, k - 4), k - 1 do m = m + env[j] end
+    m = k > 1 and m / math.min(4, k - 1) or 0
+    rise[k] = math.max(0, env[k] - m)
+  end
+  local thr = (0.32 - 0.28 * sens) * gmax
+  local list, last = {}, -1
+  local FR, W0, W1 = 8000, 0.015, 0.005
+  local wn = math.floor((W0 + W1) * FR)
+  local wb = r.new_array(wn * c.nch * 2)
+  for k = 2, got do
+    local d = rise[k]
+    if d > thr and env[k] > gmax * 0.05 and (k - last) / R >= 0.06 then
+      local peak = true
+      for j = math.max(1, k - 3), math.min(got, k + 3) do if rise[j] > d then peak = false end end
+      if peak then
+        local tt = (k - 1) / R
+        local a = tt - W0
+        if a > 0 then                           -- (the attack's start, finer)
+          local g2 = math.floor(r.PCM_Source_GetPeaks(c.src, FR, a, c.nch, wn, 0, wb)) & 0xFFFFF
+          if g2 > 0 then
+            local w = wb.table()
+            local amp, base, top = {}, 0, 0
+            for q = 1, g2 do
+              local v = 0
+              for ch = 1, c.nch do
+                v = math.max(v, math.abs(w[(q - 1) * c.nch + ch] or 0), math.abs(w[wn * c.nch + (q - 1) * c.nch + ch] or 0))
+              end
+              amp[q] = v
+              if q <= 24 and v > base then base = v end
+              if v > top then top = v end
+            end
+            if top > base * 1.5 then
+              local lim = base + (top - base) * 0.3
+              for q = 1, g2 do if amp[q] >= lim then tt = a + (q - 1) / FR break end end
+            end
+          end
+        end
+        list[#list + 1] = tt
+        last = k
+      end
+    end
+  end
+  S.onsets[key] = list
+  return list
+end
+-- the slices' starts (fractions of the file) between start and end: by "trans" (sens), "grid"
+-- (div: 4 = quarter notes, at the project's tempo) or "equal" (n parts); at most 64
+function M.smp_slices(file, c, st, en, o)
+  local out = { st }
+  if o.how == "equal" then
+    for k = 1, o.n - 1 do out[#out + 1] = st + (en - st) * k / o.n end
+  elseif o.how == "grid" then
+    local step = 60 / math.max(1, r.Master_GetTempo()) * 4 / o.div / c.len
+    local f = st + step
+    while f < en - 0.0005 and #out < 64 do out[#out + 1] = f; f = f + step end
+  else
+    local gap = 0.06 / c.len
+    for _, tt in ipairs(M.smp_onsets(file, c, o.sens)) do
+      local f = tt / c.len
+      if f > out[#out] + gap and f < en - gap and #out < 64 then out[#out + 1] = f end
+    end
+  end
+  while #out > 64 do out[#out] = nil end
+  return out
+end
+-- the Drum Machine: right after the sampler, a pad per slice from C2 up (each named Slice n);
+-- replace: the sampler (and its filter) away afterwards. One undo step.
+function M.slice_to_drum(tr, g, file, starts, en, replace)
+  if #starts < 1 then return end
+  local t = M.after(tr, g)
+  if not t then return end
+  r.Undo_BeginBlock2(0)
+  r.PreventUIRefresh(1)
+  S.guid = nil
+  M.add_at(tr, t, function(p) M.add_drum(tr, p) end)
+  local cg = S.guid
+  local made = 0
+  if cg then
+    for k, f0 in ipairs(starts) do
+      local note = 36 + k - 1
+      if note > 127 then break end
+      local f1 = starts[k + 1] or en
+      if M.pad_load(tr, cg, note, file) then
+        local c = F.at(tr, cg)
+        local p = c and M.pads(tr, M.layers(tr, c))[note]
+        local la = p and F.citem(tr, c, p.k)
+        local rs = la and M.rs5k_in(tr, la)
+        if rs then
+          local rg = r.TrackFX_GetFXGUID(tr, rs)
+          local mm = M.smp_map(tr, rs, rg)
+          if mm.start then r.TrackFX_SetParamNormalized(tr, rs, mm.start, f0) end
+          if mm.stop then r.TrackFX_SetParamNormalized(tr, rs, mm.stop, f1) end
+          r.TrackFX_SetNamedConfigParm(tr, la, "renamed_name", "Slice " .. k)
+          made = made + 1
+        end
+      end
+    end
+    S.dsel[cg] = 36
+    M.ct_sync(tr, cg)
+  end
+  if replace and made > 0 then
+    local fa = M.smp_filter(tr, g)
+    local fg = fa and r.TrackFX_GetFXGUID(tr, fa)
+    if fg then M.delete_fx(tr, fg) end
+    M.delete_fx(tr, g)
+  end
+  if cg then S.guid = cg end
+  r.PreventUIRefresh(-1)
+  r.Undo_EndBlock2(0, ("Devices: slice to Drum Machine (%d pads)"):format(made), -1)
+  F.scan(tr, true)
+  H.say(("%d slices on pads %s - %s"):format(made, H.note(36), H.note(36 + made - 1)))
+end
+S.slice = {}
+S.smpz, S.smpvz = {}, {}
+function D.smp_body(tr, i, guid, x, y, w, h, dl)
+  local m = M.smp_map(tr, i, guid)
+  local _, file = r.TrackFX_GetNamedConfigParm(tr, i, "FILE0")
+  file = file or ""
+  -- a key as Bitwig's: lit (orange) or dark, its text centred
+  local function key(id, txt, on, kx, ky, kw, tip, dim)
+    r.ImGui_SetCursorScreenPos(ctx, kx, ky)
+    local hit = r.ImGui_InvisibleButton(ctx, id, kw, 15)
+    local hv = r.ImGui_IsItemHovered(ctx)
+    if hv and tip then r.ImGui_SetTooltip(ctx, tip) end
+    r.ImGui_DrawList_AddRectFilled(dl, kx, ky, kx + kw, ky + 15, on and C.accent or (hv and 0x3E3E3EFF or 0x2C2C2CFF), 2)
+    local tw = r.ImGui_CalcTextSize(ctx, txt) * 10 / 11
+    r.ImGui_DrawList_AddTextEx(dl, font_bold, 10, kx + (kw - tw) / 2, ky + 2,
+      on and 0x141414FF or (dim and 0x707070FF or 0xD0D0D0FF), txt)
+    return hit
+  end
+  local function knob(key0, label, cx, cy, reset, rad, off)
+    local p = m[key0]
+    if not p then return end
+    D.pknob(tr, i, p, "##smp" .. key0, dl, cx, cy, rad or 10, label, function()
+      return (label ~= "" and label or "Note-off release") .. " " .. select(2, r.TrackFX_GetFormattedParamValue(tr, i, p, ""))
+    end, reset or r.TrackFX_GetParamNormalized(tr, i, p), off)
+  end
+  local function title(tx, ty, txt) r.ImGui_DrawList_AddTextEx(dl, font_bold, 9, tx, ty, C.dim, txt) end
+  -- a number box: drag up / down a step per 6 px, double-click its default (lab: dim, in front)
+  local function vbox(id, p, bx, by, bw, lab, lo, hi, def, tip)
+    if not p then return end
+    local v = math.floor((M.smp_val(tr, i, p) or 0) + 0.5)
+    r.ImGui_SetCursorScreenPos(ctx, bx, by)
+    r.ImGui_InvisibleButton(ctx, id, bw, 15)
+    local hv, av = r.ImGui_IsItemHovered(ctx), r.ImGui_IsItemActive(ctx)
+    if r.ImGui_IsItemActivated(ctx) then S.vacc = 0 end
+    if av then
+      local _, dy = r.ImGui_GetMouseDelta(ctx)
+      S.vacc = (S.vacc or 0) - dy / 6
+      local st = S.vacc >= 1 and math.floor(S.vacc) or (S.vacc <= -1 and -math.floor(-S.vacc) or 0)
+      if st ~= 0 then
+        S.vacc = S.vacc - st
+        local nv = H.clamp(v + st, lo, hi)
+        if nv ~= v then F.norm_for(tr, i, p, nv); v = nv; S.drag = "sampler " .. tip:match("^[^\n]+"):lower() end
+      end
+    end
+    if r.ImGui_IsItemDeactivated(ctx) and S.drag then
+      r.Undo_OnStateChangeEx2(0, "Devices: " .. S.drag, 2, -1)
+      S.drag = nil
+    end
+    if hv and r.ImGui_IsMouseDoubleClicked(ctx, 0) then F.norm_for(tr, i, p, def) end
+    if hv or av then r.ImGui_SetTooltip(ctx, tip .. "\nDrag up / down, double-click: " .. def) end
+    r.ImGui_DrawList_AddRectFilled(dl, bx, by, bx + bw, by + 15, (hv or av) and 0x2C2C2CFF or 0x1C1C1CFF, 2)
+    local tx = bx + 4
+    if lab then
+      r.ImGui_DrawList_AddTextEx(dl, font_bold, 9, tx, by + 3, C.dim, lab)
+      tx = tx + r.ImGui_CalcTextSize(ctx, lab) * 9 / 11 + 4
+    end
+    r.ImGui_DrawList_AddTextEx(dl, font_bold, 11, tx, by + 1, C.value, tostring(v))
+  end
+  local root = M.smp_root(tr, i, m)
+
+  -- the left column: Single / Sliced, how it plays (Repitch), the voices
+  local lx0, lx1 = x + 2, x + 62
+  D.pane(dl, lx0, y + 3, lx1, y + h - 3)
+  title(lx0 + 6, y + 6, "MODE")
+  key("##smpsingle", "SINGLE", true, lx0 + 5, y + 18, 50, "Single: one sample over the keys")
+  local sli = S.slice[guid] or { how = "trans", sens = 0.5, div = 16, n = 8, replace = true }
+  S.slice[guid] = sli
+  if key("##smpsliced", "SLICED", false, lx0 + 5, y + 36, 50,
+    "Slice to Drum Machine: cut the sample at its transients, on a beat grid or in equal parts;\na pad per slice") then
+    r.ImGui_OpenPopup(ctx, "##smpslice")
+  end
+  if r.ImGui_BeginPopup(ctx, "##smpslice") then
+    r.ImGui_Text(ctx, "Slice to Drum Machine")
+    r.ImGui_TextDisabled(ctx, "the part between the start and end flags; a pad per slice")
+    r.ImGui_Separator(ctx)
+    if r.ImGui_RadioButton(ctx, "Transients", sli.how == "trans") then sli.how = "trans" end
+    r.ImGui_SameLine(ctx)
+    if r.ImGui_RadioButton(ctx, "Beat grid", sli.how == "grid") then sli.how = "grid" end
+    r.ImGui_SameLine(ctx)
+    if r.ImGui_RadioButton(ctx, "Equal parts", sli.how == "equal") then sli.how = "equal" end
+    if sli.how == "trans" then
+      r.ImGui_SetNextItemWidth(ctx, 220)
+      local ch, v = r.ImGui_SliderDouble(ctx, "sensitivity##slsens", sli.sens, 0, 1, "%.2f")
+      if ch then sli.sens = math.floor(v * 20 + 0.5) / 20 end
+    elseif sli.how == "grid" then
+      for _, d in ipairs({ 4, 8, 16, 32 }) do
+        if r.ImGui_RadioButton(ctx, "1/" .. d, sli.div == d) then sli.div = d end
+        r.ImGui_SameLine(ctx)
+      end
+      r.ImGui_TextDisabled(ctx, ("at %.1f BPM"):format(r.Master_GetTempo()))
+    else
+      for _, n in ipairs({ 2, 4, 8, 16, 32 }) do
+        if r.ImGui_RadioButton(ctx, tostring(n) .. "##sln", sli.n == n) then sli.n = n end
+        r.ImGui_SameLine(ctx)
+      end
+      r.ImGui_NewLine(ctx)
+    end
+    local cs = file ~= "" and S.smp[file] or nil
+    local stv = m.start and r.TrackFX_GetParamNormalized(tr, i, m.start) or 0
+    local env0 = m.stop and r.TrackFX_GetParamNormalized(tr, i, m.stop) or 1
+    local list = cs and cs.len and cs.len > 0 and not cs.building and M.smp_slices(file, cs, stv, env0, sli) or {}
+    S.slpv = { g = guid, list = list, f = r.ImGui_GetFrameCount(ctx) }
+    r.ImGui_TextDisabled(ctx, #list > 0 and ("%d slices: pads %s - %s"):format(#list, H.note(36), H.note(math.min(127, 36 + #list - 1)))
+      or "no sample read yet")
+    local rch, rv = r.ImGui_Checkbox(ctx, "Replace the Sampler (one undo brings it back)", sli.replace)
+    if rch then sli.replace = rv end
+    if #list > 0 and r.ImGui_Button(ctx, "Make Drum Machine") then
+      local st2, en2, rep2 = list, env0, sli.replace
+      r.ImGui_CloseCurrentPopup(ctx)
+      H.later(function() M.slice_to_drum(tr, guid, file, st2, en2, rep2) end)
+    end
+    r.ImGui_EndPopup(ctx)
+  end
+  title(lx0 + 6, y + 60, "PLAY")
+  key("##smprepitch", "REPITCH", true, lx0 + 5, y + 72, 50,
+    "Repitch: higher notes play the sample faster (RS5k's way)\nStretch comes later, with an own engine")
+  title(lx0 + 6, y + 96, "VOICES")
+  vbox("##smpvoices", m.voices, lx0 + 5, y + 108, 50, nil, 1, 64, 8, "Voices: how many notes sound at once\n1 = mono")
+
+  -- the right column: Out (pan, velocity, velocity range, the big output knob)
+  local rx0, rx1 = x + w - 90, x + w - 2
+  D.pane(dl, rx0, y + 3, rx1, y + h - 3)
+  title(rx0 + 6, y + 6, "OUT")
+  knob("pan", "Pan", rx0 + 22, y + 38, 0.5, 9)
+  knob("velmin", "Vel", rx0 + 66, y + 38, nil, 9)
+  title(rx0 + 6, y + 66, "VEL RANGE")
+  vbox("##smpvlo", m.vlo, rx0 + 5, y + 78, 39, nil, 1, 127, 1, "Lowest velocity that plays")
+  vbox("##smpvhi", m.vhi, rx0 + 46, y + 78, 39, nil, 1, 127, 127, "Highest velocity that plays")
+  knob("volume", "Out", (rx0 + rx1) / 2, math.max(y + 124, y + h - 42), nil, 17)
+
+  -- the middle: header, wave, play / loop times, sections
+  local mx0, mx1 = x + 66, x + w - 94
+  local mw = mx1 - mx0
+  -- the header: folder + the sample's name in blue (click: another file), ROOT, the list key
+  local name = file ~= "" and (file:match("([^/\\]+)$") or file) or "Drop a sample here, or click"
+  local rbx = mx1 - 110
+  local xops = M.smp_ops_of(tr, guid)
+  local xst = xops.st
+  local xbx = rbx - 58
+  local obx = xbx - 126                          -- (REV NORM MONO)
+  r.ImGui_SetCursorScreenPos(ctx, mx0, y + 4)
+  if r.ImGui_InvisibleButton(ctx, "##smpname", math.max(1, obx - mx0 - 6), 17) then
+    H.later(function()
+      local ok, f = r.GetUserFileNameForRead(file, "Sample", "wav")
+      if ok and f and f ~= "" then M.smp_file(tr, i, f) end
+    end)
+  end
+  local nh = r.ImGui_IsItemHovered(ctx)
+  if nh then r.ImGui_SetTooltip(ctx, (file ~= "" and file or "No sample") .. "\nClick: another sample (or drop one on the wave)") end
+  U.folder(dl, mx0 + 8, y + 12, nh and C.text or SMP_BLUE)
+  r.ImGui_DrawList_AddTextEx(dl, font_bold, 11, mx0 + 19, y + 6, nh and C.text or SMP_BLUE, H.fit(name, obx - mx0 - 28))
+  -- REV / NORM / MONO: each click renders the original again with all that is on
+  local function opkey(id, txt, k, kx, tip)
+    if key(id, txt, xops[k], kx, y + 5, 38, tip .. (xops[k] and "\nClick: off again" or "\nClick: render it (from the original)")) then
+      if file == "" then H.say("no sample loaded") return end
+      local o2 = { st = xops.st, rev = xops.rev, norm = xops.norm, mono = xops.mono }
+      o2[k] = not o2[k]
+      H.later(function() M.smp_render(tr, guid, o2) end)
+    end
+  end
+  opkey("##smprev", "REV", "rev", obx, "Reverse: the sample backwards (a rendered copy)")
+  opkey("##smpnorm", "NORM", "norm", obx + 41, "Normalize: the sample as loud as it goes (0 dB peak, a rendered copy)")
+  opkey("##smpmono", "MONO", "mono", obx + 82, "Mono: left and right mixed into one (a rendered copy)")
+  -- TRANSPOSE (keep the speed): a menu with the semitones and Render
+  if key("##smpxp", xst ~= 0 and ("%+d ST"):format(xst) or "TRANSP", xst ~= 0, xbx, y + 5, 52,
+    xst ~= 0 and ("Transposed " .. ("%+d"):format(xst) .. " semitones, the speed kept (a rendered copy)\nClick: another amount, or the original")
+    or "Transpose the sample, keeping its speed (REAPER renders a copy with its pitch shifter)") then
+    S.xpst = xst ~= 0 and xst or 3
+    r.ImGui_OpenPopup(ctx, "##smpxpose")
+  end
+  if r.ImGui_BeginPopup(ctx, "##smpxpose") then
+    r.ImGui_Text(ctx, "Transpose, keep the speed")
+    r.ImGui_TextDisabled(ctx, "REAPER renders a copy with its pitch shifter")
+    r.ImGui_SetNextItemWidth(ctx, 200)
+    local ch, v = r.ImGui_SliderInt(ctx, "semitones##xpst", S.xpst or 3, -24, 24, "%+d st")
+    if ch then S.xpst = v end
+    if r.ImGui_Button(ctx, "Render") then
+      local stv = S.xpst or 3
+      r.ImGui_CloseCurrentPopup(ctx)
+      H.later(function() M.smp_transpose(tr, guid, stv) end)
+    end
+    if xst ~= 0 then
+      r.ImGui_SameLine(ctx)
+      if r.ImGui_Button(ctx, "No transpose") then
+        r.ImGui_CloseCurrentPopup(ctx)
+        H.later(function() M.smp_transpose(tr, guid, 0) end)
+      end
+    end
+    r.ImGui_EndPopup(ctx)
+  end
+  -- ROOT: click = follow the keys or not; drag up / down = the root note
+  r.ImGui_SetCursorScreenPos(ctx, rbx, y + 4)
+  r.ImGui_InvisibleButton(ctx, "##smproot", 84, 17)
+  local rh, ra = r.ImGui_IsItemHovered(ctx), r.ImGui_IsItemActive(ctx)
+  if r.ImGui_IsItemActivated(ctx) then S.rootacc, S.rootmoved = 0, false end
+  if ra and root then
+    local _, dy = r.ImGui_GetMouseDelta(ctx)
+    S.rootacc = (S.rootacc or 0) - dy / 6
+    local step = S.rootacc >= 1 and math.floor(S.rootacc) or (S.rootacc <= -1 and -math.floor(-S.rootacc) or 0)
+    if step ~= 0 then
+      S.rootacc, S.rootmoved = S.rootacc - step, true
+      root = H.clamp(root + step, 0, 127)
+      M.smp_set_root(tr, i, m, guid, root)
+    end
+  end
+  if r.ImGui_IsItemDeactivated(ctx) then
+    if S.rootmoved then
+      r.Undo_OnStateChangeEx2(0, "Devices: sampler root", 2, -1)
+    else
+      M.smp_set_root(tr, i, m, guid, not root and (S.smproot[guid] or 48) or nil)
+      r.Undo_OnStateChangeEx2(0, root and "Devices: sampler at its own pitch" or "Devices: sampler follows the keys", 2, -1)
+      root = M.smp_root(tr, i, m)
+    end
+    S.rootacc, S.rootmoved = nil, nil
+  end
+  if rh or ra then
+    r.ImGui_SetTooltip(ctx, root and ("Root " .. H.note(root) .. ": that key plays the sample at its own pitch, the keys around it higher and lower" ..
+      "\nDrag up / down: another root. Click: every key at the sample's own pitch (as a drum pad)" ..
+      "\n(A note in the sample's name, as Piano_C3.wav, sets the root when it loads)")
+      or "Every key plays the sample at its own pitch (as a drum pad)\nClick: play it on the keys, around a root (C3)")
+  end
+  r.ImGui_DrawList_AddRectFilled(dl, rbx, y + 4, rbx + 84, y + 21, (rh or ra) and 0x2C2C2CFF or 0x1C1C1CFF, 3)
+  r.ImGui_DrawList_AddTextEx(dl, font_bold, 9, rbx + 6, y + 8, C.dim, "ROOT")
+  r.ImGui_DrawList_AddTextEx(dl, font_bold, 11, rbx + 36, y + 6, root and C.value or 0x707070FF, root and H.note(root) or "off")
+  r.ImGui_SetCursorScreenPos(ctx, mx1 - 22, y + 4)
+  if r.ImGui_InvisibleButton(ctx, "##smplist", 20, 17) then S.smplist[guid] = true end
+  local lh = r.ImGui_IsItemHovered(ctx)
+  if lh then r.ImGui_SetTooltip(ctx, "Show all of RS5k's parameters (the list has a key back)") end
+  U.i_list(dl, mx1 - 12, y + 12, lh and C.text or C.icon)
+
+  -- the wave (zoomed: S.smpz[guid] = the part on show, 0..1), start / end (yellow flags), loop start
+  local secH = 84
+  local wx0, wx1, wy0 = mx0, mx1, y + 25
+  local wy1 = math.max(wy0 + 10, y + h - secH - 24)
+  local ww, wh = wx1 - wx0, wy1 - wy0
+  local z = S.smpz[guid] or { 0, 1 }
+  local za, zs = z[1], z[2] - z[1]
+  local function tx(t) return wx0 + ww * (t - za) / zs end
+  local function xt(px) return za + (px - wx0) / ww * zs end
+  r.ImGui_DrawList_AddRectFilled(dl, wx0, wy0, wx1, wy1, 0x0B0B0BFF, 2)
+  local function nv(key0) return m[key0] and r.TrackFX_GetParamNormalized(tr, i, m[key0]) end
+  local st, en, ls = nv("start") or 0, nv("stop") or 1, nv("loopstart")
+  local loop = m.loop and r.TrackFX_GetParamNormalized(tr, i, m.loop) >= 0.5
+  -- (zoomed in, the peaks come finer: the columns in powers of two, so a zoom step seldom reads them)
+  local cols = math.floor(ww * 2 ^ math.ceil(math.log(1 / zs, 2) - 1e-9))
+  local c = file ~= "" and M.smp_peaks(file, math.min(32768, math.max(1, cols))) or nil
+  local mid = wy0 + wh / 2
+  local vz = S.smpvz[guid] or 1                 -- (the height zoom: Ctrl+wheel)
+  r.ImGui_DrawList_PushClipRect(dl, wx0, wy0, wx1, wy1, true)
+  if c and c.n then
+    local lanes = c.nch
+    local lh = wh / lanes
+    for ch = 1, lanes do
+      local lmid = wy0 + lh * (ch - 0.5)
+      local cmx, cmn = c.mx[ch], c.mn[ch]
+      local amp = lh / 2 * vz - 1
+      for px = 0, math.floor(ww) - 1 do
+        local t0, t1 = xt(wx0 + px), xt(wx0 + px + 1)
+        local k0 = H.clamp(math.floor(t0 * c.n) + 1, 1, c.n)
+        local k1 = H.clamp(math.max(k0, math.floor(t1 * c.n)), 1, c.n)
+        local a, b = -1, 1
+        for k = k0, k1 do
+          if cmx[k] > a then a = cmx[k] end
+          if cmn[k] < b then b = cmn[k] end
+        end
+        local t = (t0 + t1) / 2
+        r.ImGui_DrawList_AddLine(dl, wx0 + px + 0.5, math.max(lmid - lh / 2, lmid - a * amp),
+          wx0 + px + 0.5, math.min(lmid + lh / 2, lmid - b * amp + 1),
+          (t >= st and t <= en) and 0xD8D8D8FF or 0x505050FF, 1)
+      end
+      r.ImGui_DrawList_AddLine(dl, wx0, lmid, wx1, lmid, 0x2A2A2AFF, 1)
+      if ch > 1 then r.ImGui_DrawList_AddLine(dl, wx0, wy0 + lh * (ch - 1), wx1, wy0 + lh * (ch - 1), 0x1E1E1EFF, 1) end
+    end
+    if vz > 1.01 then
+      r.ImGui_DrawList_AddTextEx(dl, font, 10, wx1 - 34, wy0 + 2, C.dim, ("x%.1f"):format(vz))
+    end
+  elseif file ~= "" then
+    r.ImGui_DrawList_AddTextEx(dl, font, 10, wx0 + 6, mid - 6, C.dim, "reading the sample...")
+  end
+  -- outside start .. end dimmed, the loop tinted
+  r.ImGui_DrawList_AddRectFilled(dl, wx0, wy0, math.max(wx0, tx(st)), wy1, 0x00000070)
+  r.ImGui_DrawList_AddRectFilled(dl, math.min(wx1, tx(en)), wy0, wx1, wy1, 0x00000070)
+  local lst = ls and (st + ls * (en - st))
+  if loop and lst then r.ImGui_DrawList_AddRectFilled(dl, tx(lst), wy0, tx(en), wy1, 0x5FA8E826) end
+  local marks = {}
+  local function mark(key0, t, col, label, side, bottom)
+    if not m[key0] or not t then return end
+    local px = tx(t)
+    if px < wx0 - 1 or px > wx1 + 1 then return end
+    r.ImGui_DrawList_AddLine(dl, px, wy0, px, wy1, 0xF0F0F0FF, 1.2)
+    local fy = bottom and wy1 - 8 or wy0
+    r.ImGui_DrawList_AddRectFilled(dl, side > 0 and px or px - 9, fy, side > 0 and px + 9 or px, fy + 8, col, 1)
+    marks[#marks + 1] = { key = key0, x = px, label = label }
+  end
+  mark("start", st, 0xF2C94CFF, "Start", 1)
+  mark("stop", en, 0xF2C94CFF, "End", -1)
+  if loop and lst then mark("loopstart", lst, SMP_BLUE, "Loop start", 1, true) end
+  -- the amplitude envelope over the wave, on the wave's own time from the start flag: attack up,
+  -- decay to the sustain level, held; the release (dashed) ends at the end flag, as when the note
+  -- is let go that long before the end. Times from RS5k's own texts (ms), sustain from its dB.
+  if c and c.len and c.len > 0 and m.attack and m.decay and m.sustain then
+    local function ms(p) return p and math.max(0, M.smp_val(tr, i, p) or 0) / 1000 or 0 end
+    local A, Dc, R = ms(m.attack), ms(m.decay), ms(m.release)
+    local _, stx = r.TrackFX_GetFormattedParamValue(tr, i, m.sustain, "")
+    local sdb = tonumber((stx or ""):match("[-+]?%d+%.?%d*"))
+    local sus = (stx or ""):find("inf") and 0 or math.min(1, 10 ^ ((sdb or 0) / 20))
+    local function ex(sec) return tx(st + sec / c.len) end
+    local ey0, ey1 = wy0 + 3, wy1 - 2
+    local function ey(lv) return ey1 - lv * (ey1 - ey0) end
+    -- (as RS5k draws it: the attack straight, the decay a curve that sinks to the sustain level
+    -- (halfway at the decay time, then slower and slower), the release a curve as well)
+    local function lvl(sec)
+      if sec < A then return A > 0 and sec / A or 1 end
+      return sus + (1 - sus) * math.exp(-0.693 * (sec - A) / math.max(Dc, 0.001))
+    end
+    local pxs = ww / zs / c.len                 -- (pixels per second)
+    local xa, xend = ex(0), tx(en)
+    local xr = math.max(xa, xend - R * pxs)     -- (where the release starts)
+    local ecol = 0xFF6000C0
+    local x0 = math.max(xa, wx0 - 2)
+    local xstop = math.min(xr, wx1 + 2)
+    if xstop > x0 then
+      local xk = ex(A)
+      local px = x0
+      while true do
+        if px < xk and px + 2 > xk then px = xk end   -- (the attack's top, exactly)
+        r.ImGui_DrawList_PathLineTo(dl, px, ey(lvl((px - xa) / pxs)))
+        if px >= xstop then break end
+        px = math.min(px + 2, xstop)
+      end
+      r.ImGui_DrawList_PathStroke(dl, ecol, 0, 1.5)
+    end
+    if m.release and R > 0 and xr < xend then   -- the release, dashed: from where it starts, down
+      local l0 = lvl((xr - xa) / pxs)
+      local function rl(px) return l0 * math.exp(-4.6 * (px - xr) / math.max(1, xend - xr)) end
+      local px = math.max(xr, wx0 - 6)
+      local on = true
+      while px < math.min(xend, wx1 + 6) do
+        local px2 = math.min(px + 4, xend)
+        if on then r.ImGui_DrawList_AddLine(dl, px, ey(rl(px)), px2, ey(rl(px2)), ecol, 1.5) end
+        on = not on
+        px = px2
+      end
+    end
+  end
+  -- the slices while the slice menu is open
+  local pv = S.slpv
+  if pv and pv.g == guid and pv.f == r.ImGui_GetFrameCount(ctx) then
+    for k, f in ipairs(pv.list) do
+      local px = tx(f)
+      if px >= wx0 - 1 and px <= wx1 + 1 then
+        r.ImGui_DrawList_AddLine(dl, px, wy0, px, wy1, 0x2FB3A6FF, 1.2)
+        r.ImGui_DrawList_AddTextEx(dl, font_bold, 9, px + 2, wy0 + 1, 0x2FB3A6FF, tostring(k))
+      end
+    end
+  end
+  -- the play line while listening
+  local L = S.listen
+  if L and L.g == guid then
+    local ok, pos = r.CF_Preview_GetValue(L.pv, "D_POSITION")
+    if ok and pos then
+      local px = tx(pos / L.len)
+      if px >= wx0 and px <= wx1 then r.ImGui_DrawList_AddLine(dl, px, wy0, px, wy1, C.accent, 1.5) end
+    end
+  end
+  r.ImGui_DrawList_PopClipRect(dl)
+  if zs < 0.999 then   -- (zoomed: where the part on show is, a bar at the bottom)
+    r.ImGui_DrawList_AddRectFilled(dl, wx0 + ww * za, wy1 - 2, wx0 + ww * (za + zs), wy1, 0x8A8A8AFF)
+  end
+  r.ImGui_SetCursorScreenPos(ctx, wx0, wy0)
+  r.ImGui_InvisibleButton(ctx, "##smpwave", ww, wh)
+  local dropped, dhov = H.accept_files()
+  if dropped and dropped[1] then
+    local f = dropped[1]
+    if M.is_sample(f) then H.later(function() M.smp_file(tr, i, f) end) else H.say("only audio files") end
+  end
+  -- (a sample dragged from TK Media Browser / Workbench: TK_DRAG, checked against this rectangle)
+  S.smprects[#S.smprects + 1] = { wx0, wy0, wx1, wy1, guid }
+  if dhov or (S.xsmp and S.xsmp[5] == guid) then
+    r.ImGui_DrawList_AddRect(dl, wx0 - 1, wy0 - 1, wx1 + 1, wy1 + 1, C.accent, 2, 0, 2)
+  end
+  local whov, wact = r.ImGui_IsItemHovered(ctx), r.ImGui_IsItemActive(ctx)
+  local mpx = r.ImGui_GetMousePos(ctx)
+  local near
+  for _, mk in ipairs(marks) do
+    local d = math.abs(mk.x - mpx)
+    if d < 7 and (not near or d < near.d) then near = { key = mk.key, d = d, label = mk.label } end
+  end
+  if r.ImGui_IsItemActivated(ctx) then
+    if near then
+      S.smpdrag = { g = guid, key = near.key, label = near.label }
+    else   -- an empty spot: listen from there (held), or pan when zoomed in and dragged
+      S.smpdrag = { g = guid, pan = true, x0 = mpx, za = za }
+      if c then M.smp_listen(guid, c, H.clamp(xt(mpx), 0, 1)) end
+    end
+  end
+  local sd = S.smpdrag
+  if wact and sd and sd.g == guid then
+    if sd.pan then
+      if zs < 0.999 and math.abs(mpx - sd.x0) > 3 then
+        M.smp_listen_stop()
+        local na = H.clamp(sd.za - (mpx - sd.x0) / ww * zs, 0, 1 - zs)
+        S.smpz[guid] = { na, na + zs }
+      end
+    else
+      local t = H.clamp(xt(mpx), 0, 1)
+      if sd.key == "start" then F.set_norm(tr, i, m.start, math.min(t, en - 0.001))
+      elseif sd.key == "stop" then F.set_norm(tr, i, m.stop, math.max(t, st + 0.001))
+      elseif sd.key == "loopstart" then F.set_norm(tr, i, m.loopstart, H.clamp((t - st) / math.max(en - st, 0.001), 0, 1)) end
+      S.drag = "sample " .. sd.key
+      r.ImGui_SetTooltip(ctx, sd.label .. ": " .. select(2, r.TrackFX_GetFormattedParamValue(tr, i, m[sd.key], "")))
+    end
+  end
+  if r.ImGui_IsItemDeactivated(ctx) then
+    if S.smpdrag and not S.smpdrag.pan and S.drag then r.Undo_OnStateChangeEx2(0, "Devices: " .. S.drag, 2, -1) end
+    S.smpdrag, S.drag = nil, nil
+    M.smp_listen_stop()
+  end
+  if S.listen and S.listen.g == guid and not r.ImGui_IsMouseDown(ctx, 0) then M.smp_listen_stop() end
+  if whov then
+    -- the wheel zooms around the mouse; a double-click shows the whole sample again
+    local wl = r.ImGui_GetMouseWheel(ctx)
+    local ctrl = r.ImGui_IsKeyDown(ctx, r.ImGui_Mod_Ctrl())
+    if wl and wl ~= 0 and ctrl then
+      local nz = H.clamp((S.smpvz[guid] or 1) * 1.25 ^ wl, 1, 32)
+      S.smpvz[guid] = nz > 1.01 and nz or nil
+      if r.ImGui_SetItemKeyOwner and r.ImGui_Key_MouseWheelY then r.ImGui_SetItemKeyOwner(ctx, r.ImGui_Key_MouseWheelY()) end
+    elseif wl and wl ~= 0 then
+      local tm = xt(mpx)
+      local ns = H.clamp(zs * 0.8 ^ wl, 0.002, 1)
+      local na = H.clamp(tm - (tm - za) * ns / zs, 0, 1 - ns)
+      S.smpz[guid] = ns >= 0.999 and nil or { na, na + ns }
+      if r.ImGui_SetItemKeyOwner and r.ImGui_Key_MouseWheelY then r.ImGui_SetItemKeyOwner(ctx, r.ImGui_Key_MouseWheelY()) end
+    end
+    if not near and r.ImGui_IsMouseDoubleClicked(ctx, 0) then S.smpz[guid], S.smpvz[guid] = nil, nil end
+    if not wact then
+      r.ImGui_SetTooltip(ctx, near and (near.label .. ": drag") or
+        ("Drag the start or end flag (yellow), or the loop start (blue, with Loop on)" ..
+        "\nClick and hold: listen from there" .. (r.CF_CreatePreview and "" or " (needs SWS)") ..
+        "\nWheel: zoom, Ctrl+wheel: height" .. ((zs < 0.999 or (S.smpvz[guid] or 1) > 1) and ", double-click: back" or "") ..
+        (zs < 0.999 and ", drag: move" or "") ..
+        "\nDrop a sample here (Explorer, Media Explorer, TK Media Browser, Workbench)"))
+    end
+  end
+  -- under the wave: PLAY start - end, LOOP its start, XF the loop's crossfade, the length
+  local iy = wy1 + 4
+  local len = c and c.len or (file ~= "" and S.smp[file] and S.smp[file].len) or nil
+  local function info(ix, lab, val, on)
+    r.ImGui_DrawList_AddTextEx(dl, font_bold, 9, ix, iy + 2, C.dim, lab)
+    r.ImGui_DrawList_AddTextEx(dl, font, 11, ix + r.ImGui_CalcTextSize(ctx, lab) * 9 / 11 + 6, iy, on and C.value or 0x606060FF, val)
+  end
+  if len then
+    info(mx0 + 2, "PLAY", smp_time(st * len) .. "  -  " .. smp_time(en * len), true)
+    info(mx0 + mw * 0.36, "LOOP", lst and smp_time(lst * len) or "-", loop)
+    info(mx1 - 74, "LEN", smp_time((en - st) * len), true)
+  end
+  if m.xfade then   -- the loop's crossfade: drag up / down
+    local xx = mx0 + mw * 0.56
+    local xv = r.TrackFX_GetParamNormalized(tr, i, m.xfade)
+    r.ImGui_SetCursorScreenPos(ctx, xx, iy - 1)
+    r.ImGui_InvisibleButton(ctx, "##smpxf", 80, 15)
+    local hv, av = r.ImGui_IsItemHovered(ctx), r.ImGui_IsItemActive(ctx)
+    if av then
+      local _, dy = r.ImGui_GetMouseDelta(ctx)
+      if dy ~= 0 then
+        F.set_norm(tr, i, m.xfade, H.clamp(xv - dy * (H.mods() and 0.001 or 0.005), 0, 1))
+        S.drag = "sampler loop crossfade"
+      end
+    end
+    if r.ImGui_IsItemDeactivated(ctx) and S.drag then r.Undo_OnStateChangeEx2(0, "Devices: " .. S.drag, 2, -1); S.drag = nil end
+    if hv and r.ImGui_IsMouseDoubleClicked(ctx, 0) then F.set_norm(tr, i, m.xfade, 0) end
+    if hv or av then r.ImGui_SetTooltip(ctx, "Loop crossfade " .. select(2, r.TrackFX_GetFormattedParamValue(tr, i, m.xfade, "")) ..
+      "\nA smooth loop: the end fades into the loop start\nDrag up / down (Shift: fine), double-click: 0") end
+    if hv or av then r.ImGui_DrawList_AddRectFilled(dl, xx - 2, iy - 1, xx + 80, iy + 14, 0x2C2C2CFF, 2) end
+    info(xx, "XF", select(2, r.TrackFX_GetFormattedParamValue(tr, i, m.xfade, "")), loop and xv > 0)
+  end
+
+  -- the sections: Pitch | Filter | Envelope
+  local sy0, sy1 = y + h - secH - 2, y + h - 4
+  local kcy = sy0 + 40
+  local sx = mx0
+  local function section(sx0, sx1, txt)
+    D.pane(dl, sx0, sy0, sx1, sy1)
+    title(sx0 + 5, sy0 + 3, txt)
+  end
+  -- Pitch: the knob, glide, play on the keys (ROOT), Loop, the pitchbend range
+  section(sx, sx + 128, "PITCH")
+  knob("pitch", "Pitch", sx + 22, kcy, 0.5, 11)
+  knob("glide", "Glide", sx + 56, kcy + 2, 0, 8)
+  if key("##smpkeys", "KEYS", root ~= nil, sx + 80, sy0 + 18, 44,
+    root and ("Plays on the keys around root " .. H.note(root) .. "\nClick: every key at the sample's own pitch")
+    or "Every key plays the sample at its own pitch\nClick: play it on the keys, around a root") then
+    M.smp_set_root(tr, i, m, guid, not root and (S.smproot[guid] or 48) or nil)
+    r.Undo_OnStateChangeEx2(0, root and "Devices: sampler at its own pitch" or "Devices: sampler follows the keys", 2, -1)
+  end
+  if m.loop and key("##smploop", "LOOP", loop, sx + 80, sy0 + 38, 44,
+    "Loop the sample (from the loop start, the blue flag) while the note is held") then
+    F.set_norm(tr, i, m.loop, loop and 0 or 1)
+    r.Undo_OnStateChangeEx2(0, "Devices: sampler loop", 2, -1)
+  end
+  vbox("##smppb", m.pbrange, sx + 80, sy0 + 58, 44, "PB", 0, 12, 2, "Pitchbend range in semitones")
+  sx = sx + 130
+  -- Filter: on, type and slope (a menu), the envelope's attack and decay, a big cutoff knob,
+  -- resonance as a slider, and how far the envelope, the key and the velocity move the cutoff
+  section(sx, sx + 250, "FILTER")
+  local fa = M.smp_filter(tr, guid)
+  local fon = fa and r.TrackFX_GetParam(tr, fa, 0) >= 0.5
+  if key("##smpfon", fon and "ON" or "OFF", fon, sx + 212, sy0 + 2, 32, "The filter (a TK Bit Filter right after the sampler)") then
+    if fa then F.set_norm(tr, fa, 0, fon and 0 or 1); r.Undo_OnStateChangeEx2(0, "Devices: sampler filter", 2, -1)
+    else H.later(function() M.smp_filter_add(tr, guid) end) end
+  end
+  if fa then
+    local offt = not fon and "(the filter is off)" or nil
+    local ty = math.floor(r.TrackFX_GetParam(tr, fa, 1) + 0.5)
+    local sl = math.floor(r.TrackFX_GetParam(tr, fa, 4) + 0.5)
+    if key("##smpfty", (FILTER_NAMES[ty] or "Low pass") .. (sl == 1 and " 24" or " 12"), false, sx + 5, sy0 + 18, 72,
+      "The filter's type and slope (click: a menu)") then
+      r.ImGui_OpenPopup(ctx, "##smpftype")
+    end
+    if r.ImGui_BeginPopup(ctx, "##smpftype") then
+      for k = 0, 2 do
+        if r.ImGui_MenuItem(ctx, FILTER_NAMES[k], nil, ty == k) then
+          r.TrackFX_SetParam(tr, fa, 1, k)
+          r.Undo_OnStateChangeEx2(0, "Devices: filter type", 2, -1)
+        end
+      end
+      r.ImGui_Separator(ctx)
+      for k = 0, 1 do
+        if r.ImGui_MenuItem(ctx, k == 1 and "24 dB / oct" or "12 dB / oct", nil, sl == k) then
+          r.TrackFX_SetParam(tr, fa, 4, k)
+          r.Undo_OnStateChangeEx2(0, "Devices: filter slope", 2, -1)
+        end
+      end
+      r.ImGui_EndPopup(ctx)
+    end
+    local function fknob(p, id, label, cx, cy, rad, reset, what)
+      D.pknob(tr, fa, p, id, dl, cx, cy, rad, label, function()
+        return what .. " " .. select(2, r.TrackFX_GetFormattedParamValue(tr, fa, p, ""))
+      end, reset, offt)
+    end
+    local full = r.TrackFX_GetNumParams(tr, fa) >= 10   -- (a filter from before the envelope: reloads later)
+    if full then
+      fknob(6, "##smpfatt", "Atk", sx + 22, kcy + 14, 8, 0.3, "Filter envelope attack")
+      fknob(7, "##smpfdec", "Dec", sx + 60, kcy + 14, 8, 0.5, "Filter envelope decay")
+    end
+    D.pknob(tr, fa, 2, "##smpfcut", dl, sx + 104, kcy + 2, 15, "Cutoff", function()
+      return "Cutoff " .. U.fmt_hz(M.eq_hz(F.played(tr, fa, 2)))
+    end, 1, offt)
+    -- resonance: a small vertical slider (drag up / down)
+    local rsx, ry0, ry1 = sx + 140, sy0 + 22, sy1 - 20
+    r.ImGui_SetCursorScreenPos(ctx, rsx - 6, ry0 - 3)
+    r.ImGui_InvisibleButton(ctx, "##smpfres", 12, ry1 - ry0 + 6)
+    local rv = F.get_norm(tr, fa, 3)
+    local hv, av = r.ImGui_IsItemHovered(ctx), r.ImGui_IsItemActive(ctx)
+    if av then
+      local _, dy = r.ImGui_GetMouseDelta(ctx)
+      if dy ~= 0 then
+        rv = H.clamp(rv - dy * (H.mods() and 0.1 or 1) / (ry1 - ry0), 0, 1)
+        F.set_norm(tr, fa, 3, rv)
+        S.drag = "filter resonance"
+      end
+    end
+    if r.ImGui_IsItemDeactivated(ctx) and S.drag then
+      r.Undo_OnStateChangeEx2(0, "Devices: " .. S.drag, 2, -1)
+      S.drag = nil
+    end
+    if hv and r.ImGui_IsMouseDoubleClicked(ctx, 0) then F.set_norm(tr, fa, 3, 0.2) end
+    if hv or av then r.ImGui_SetTooltip(ctx, ("Resonance %d %%\nDrag up / down, double-click: 20 %%"):format(math.floor(rv * 100 + 0.5))) end
+    local ly = ry1 - rv * (ry1 - ry0)
+    r.ImGui_DrawList_AddRectFilled(dl, rsx - 2, ry0, rsx + 2, ry1, 0x0B0B0BFF, 2)
+    r.ImGui_DrawList_AddRectFilled(dl, rsx - 2, ly, rsx + 2, ry1, fon and C.accent or 0x606060FF, 2)
+    r.ImGui_DrawList_AddRectFilled(dl, rsx - 5, ly - 1.5, rsx + 5, ly + 1.5, (hv or av) and C.text or 0xC0C0C0FF, 1)
+    D.klabel(dl, rsx, sy1 - 17, "Res", fon and 0xDADADAFF or C.dim)
+    if full then
+      fknob(5, "##smpfenv", "Env", sx + 170, kcy + 4, 9, 0.5, "Envelope amount (octaves)")
+      fknob(8, "##smpfkt", "Key", sx + 202, kcy + 4, 9, 0, "Keytrack (1 = an octave per octave, from C4)")
+      fknob(9, "##smpfvel", "Vel", sx + 234, kcy + 4, 9, 0, "Velocity amount (octaves at full velocity)")
+    end
+  else
+    r.ImGui_DrawList_AddTextEx(dl, font, 10, sx + 8, kcy - 6, C.dim, "click OFF to add a filter")
+  end
+  sx = sx + 252
+  -- Envelope: Gated (note-offs) or one-shot, A D S R, and NR (its own release on note-off)
+  section(sx, mx1, "ENVELOPE")
+  if m.noteoff then
+    local gated = r.TrackFX_GetParamNormalized(tr, i, m.noteoff) >= 0.5
+    if key("##smpnoff", gated and "GATED" or "ONE-SHOT", gated, mx1 - 66, sy0 + 2, 62,
+      "Gated: the sample stops when the note ends (with the release)\nOne-shot: it plays to its end") then
+      F.set_norm(tr, i, m.noteoff, gated and 0 or 1)
+      r.Undo_OnStateChangeEx2(0, "Devices: sampler note-offs", 2, -1)
+    end
+  end
+  local ew = mx1 - sx
+  local nk = m.nrel and 5 or 4
+  local step = math.min(42, (ew - 16) / nk)
+  local ex0 = sx + (ew - step * nk) / 2 + step / 2
+  local iy0 = sy0 + 20
+  for k, kk in ipairs({ "attack", "decay", "sustain", "release", "nrel" }) do
+    if k > nk then break end
+    local cx = ex0 + (k - 1) * step
+    -- the ramp of each stage, as Bitwig draws it above the knob
+    local col = 0x8A8A8AFF
+    if k == 1 then r.ImGui_DrawList_AddLine(dl, cx - 6, iy0 + 7, cx + 6, iy0, col, 1.3)
+    elseif k == 2 then r.ImGui_DrawList_AddLine(dl, cx - 6, iy0, cx + 6, iy0 + 4, col, 1.3)
+    elseif k == 3 then r.ImGui_DrawList_AddLine(dl, cx - 6, iy0 + 4, cx + 6, iy0 + 4, col, 1.3)
+    elseif k == 4 then r.ImGui_DrawList_AddLine(dl, cx - 6, iy0 + 4, cx + 6, iy0 + 7, col, 1.3) end
+    if k == 5 then
+      -- NR: a release of its own when the note ends (RS5k's note-off release override)
+      local ovr = m.nrelon and r.TrackFX_GetParamNormalized(tr, i, m.nrelon) >= 0.5
+      if m.nrelon and key("##smpnro", "NR", ovr, cx - 12, sy0 + 18, 24,
+        "NR: a release of its own when the note ends (RS5k's note-off release)\nClick: on / off") then
+        F.set_norm(tr, i, m.nrelon, ovr and 0 or 1)
+        r.Undo_OnStateChangeEx2(0, "Devices: sampler note-off release", 2, -1)
+      end
+      knob(kk, "", cx, kcy + 6, nil, 10, not ovr and "(off: click NR above)" or nil)
+    else
+      knob(kk, ({ "A", "D", "S", "R" })[k], cx, kcy + 6, nil, 10)
+    end
+  end
+end
+
 -- one plug-in device; returns its width (it grows with the panes that are open)
 -- Bitwig: one click on the name selects the device (its strip lights up grey, the edge stays),
 -- a double-click folds it to the strip / unfolds it
@@ -5009,6 +6253,8 @@ function D.device(tr, i, x, y, h, nested)
   local sel = guid == S.guid
   local lfo = F.is_lfo(tr, i)
   local eq = F.is_eq(tr, i)
+  local smp = not eq and F.is_rs5k(tr, i)
+  local smpv = smp and not S.smplist[guid]      -- (the Bit Sampler view, or RS5k's list)
   local name = F.name(tr, i)
   local pl0 = RC.plugin(tr, i)
   if S.vr[guid] == nil then S.vr[guid] = false end
@@ -5016,7 +6262,7 @@ function D.device(tr, i, x, y, h, nested)
   local showr, showm = S.vr[guid], S.vm[guid]
   local nmods = #(S.owned[guid] or {})
   local folded = D.folded(tr, guid)
-  local w = folded and (STRIP + 1) or (STRIP + D.modpanes_w(tr, guid) + (showr and RPW or 0) + (eq and EQW or LW) + 2)
+  local w = folded and (STRIP + 1) or (STRIP + D.modpanes_w(tr, guid) + (showr and RPW or 0) + (eq and EQW or smpv and SMPW or LW) + 2)
   r.ImGui_PushID(ctx, guid)
   r.ImGui_DrawList_AddRectFilled(dl, x, y, x + w, y + h, C.dev, 6)
   D.strip_bg(dl, x, y, h, sel)
@@ -5067,9 +6313,22 @@ function D.device(tr, i, x, y, h, nested)
   bx = bx + D.modpanes(tr, guid, bx, y, h, dl)
   if eq then
     D.eq_body(tr, i, guid, bx, y, EQW, h, dl)
+  elseif smpv then
+    D.smp_body(tr, i, guid, bx, y, SMPW, h, dl)
   else
     local jy, ly = y + 27, y + 27 + ROW + 5
-    D.search(guid, bx + 2, y + 4, LW - 4, dl)
+    D.search(guid, bx + 2, y + 4, LW - (smp and 26 or 4), dl)
+    if smp then                                 -- (RS5k's list: a key back to the Sampler view)
+      r.ImGui_SetCursorScreenPos(ctx, bx + LW - 22, y + 4)
+      if r.ImGui_InvisibleButton(ctx, "##smpback", 20, 18) then S.smplist[guid] = nil end
+      local bh = r.ImGui_IsItemHovered(ctx)
+      if bh then r.ImGui_SetTooltip(ctx, "Back to the Sampler view") end
+      local cx, cy, col = bx + LW - 12, y + 13, bh and C.text or C.icon
+      for k = -4, 4, 2 do
+        local a = (k == 0 and 5) or (math.abs(k) == 2 and 3) or 1.5
+        r.ImGui_DrawList_AddLine(dl, cx + k, cy - a, cx + k, cy + a, col, 1.4)
+      end
+    end
     D.pane(dl, bx + 1, jy, bx + LW - 1, jy + ROW + 2)
     D.joker(tr, i, guid, bx + 2, jy + 1, LW - 4, dl)
     D.pane(dl, bx + 1, ly, bx + LW - 1, y + h - 3)
@@ -5147,6 +6406,126 @@ function F.cin(tr, c, ...)
   for _, v in ipairs({ ... }) do p[#p + 1] = v end
   return F.cpath(tr, table.unpack(p))
 end
+-- gmem slots. Every kind has its own gmem area, so numbers must be unique within a kind, across all
+-- open projects (gmem is shared between project tabs). A new slot takes the lowest free number of its
+-- kind (only read again after a project changed, so playing and recording cost nothing); a number already in use stays (working projects don't change), unless another one holds it
+-- too: then the first one met (project, track, FX order) keeps it and the others get a free one.
+-- The kinds kept in the track (P_EXT TKBIT_<kind>_<guid>) and their upper bounds (which keep each
+-- one inside its gmem area); "spec" lives in an FX parameter (Bit EQ's, a Multiband split's).
+local SLOTS = {
+  sel = { key = "TKBIT_SEL_", max = 20000 },   -- gmem[slot], 70000 + slot * 2
+  drum = { key = "TKBIT_DRUM_", max = 2000 },  -- 200000 + slot * 300
+  xy = { key = "TKBIT_XY_", max = 2000 },      -- 900000 + slot * 2
+  link = { key = "TKBIT_LINK_", max = 2000 },  -- 950000 + slot (TKBitSelect), 960000 + slot * 2 (TKBitSpec)
+  note = { key = "TKBIT_NOTE_", max = 150 },   -- 810000 + slot * 512
+  spec = { max = 2000 },                       -- slot * 200 (TKBitSpec)
+}
+S.slots, S.slotn = {}, 0
+-- what the open projects are now: their change counters (REAPER moves one on every change that
+-- can be undone; playing and recording don't), worked out at most once a frame
+function M.slot_sig()
+  local now = r.time_precise()
+  local sg = S.slotsig
+  if sg and now - sg.t < 0.1 then return sg.v end
+  local t, pi = {}, 0
+  while true do
+    local proj = r.EnumProjects(pi)
+    if not proj or type(proj) == "number" or pi > 128 then break end
+    t[#t + 1] = tostring(r.GetProjectStateChangeCount(proj))
+    pi = pi + 1
+  end
+  S.slotsig = { t = now, v = table.concat(t, ",") }
+  return S.slotsig.v
+end
+-- who holds which number, per kind (in the order met), from every open project; read again only
+-- after a project changed (a scan has an id: a slot checked against an older scan is checked again)
+function M.slot_scan()
+  local sig = M.slot_sig()
+  local sc = S.slotscan
+  if sc and sc.sig == sig then return sc end
+  S.slotn = S.slotn + 1
+  sc = { sig = sig, id = S.slotn, owners = {} }
+  for kind in pairs(SLOTS) do sc.owners[kind] = {} end
+  local function hold(kind, v, g)
+    if not v or v < 1 then return end
+    local l = sc.owners[kind][v]
+    if not l then l = {}; sc.owners[kind][v] = l end
+    l[#l + 1] = g
+  end
+  local pi = 0
+  while true do
+    local proj = r.EnumProjects(pi)
+    if not proj or type(proj) == "number" or pi > 128 then break end   -- (a project is a pointer)
+    local tracks = { r.GetMasterTrack(proj) }
+    for ti = 0, r.CountTracks(proj) - 1 do tracks[#tracks + 1] = r.GetTrack(proj, ti) end
+    for _, tr in ipairs(tracks) do
+      local function visit(a, depth)
+        local g = r.TrackFX_GetFXGUID(tr, a)
+        if not g or depth > 16 then return end
+        local n = F.ccount(tr, a)
+        if n then                                -- a container: its slots are kept in the track
+          local key = g:gsub("[{}]", "")
+          for kind, K in pairs(SLOTS) do
+            if K.key then
+              local _, sv = r.GetSetMediaTrackInfo_String(tr, "P_EXT:" .. K.key .. key, "", false)
+              hold(kind, tonumber(sv), g)
+            end
+          end
+          for j = 0, n - 1 do
+            local b = F.citem(tr, a, j)
+            if b then visit(b, depth + 1) end
+          end
+        elseif F.is_eq(tr, a) then
+          hold("spec", math.floor(r.TrackFX_GetParam(tr, a, 3) + 0.5), g)
+        elseif F.mod_kind(tr, a) == "splitin" then
+          local p = F.param_index_c(tr, a, "Spec Slot")
+          if p then hold("spec", math.floor(r.TrackFX_GetParam(tr, a, p) + 0.5), g) end
+        end
+      end
+      for i = 0, r.TrackFX_GetCount(tr) - 1 do visit(i, 0) end
+    end
+    pi = pi + 1
+  end
+  S.slotscan = sc
+  return sc
+end
+-- the slot of g of a kind, now v (nil: none yet): v itself when it is g's alone (or g came first),
+-- else the lowest free number, written with write(n) and noted in the scan
+function M.slot_pick(kind, g, v)
+  local K, sc = SLOTS[kind], M.slot_scan()
+  local own = sc.owners[kind]
+  local c = S.slots[kind] or {}
+  S.slots[kind] = c
+  local e = c[g]
+  if e and e.id == sc.id and e.v == v then return v, false end
+  local l = v and own[v]
+  if v and v >= 1 and v <= K.max and (not l or l[1] == g) then
+    c[g] = { v = v, id = sc.id }
+    return v, false
+  end
+  local n = 1
+  while own[n] and n <= K.max do n = n + 1 end
+  if n > K.max then n = math.random(1, K.max) end   -- (all taken: share one rather than fail)
+  if l then                                       -- (g no longer holds the old number)
+    for k = #l, 1, -1 do if l[k] == g then table.remove(l, k) end end
+    if #l == 0 then own[v] = nil end
+  end
+  own[n] = own[n] or {}
+  table.insert(own[n], 1, g)
+  c[g] = { v = n, id = sc.id }
+  return n, true
+end
+-- a slot kept in the track (P_EXT TKBIT_<kind>_<guid>)
+function M.slot(tr, g, kind)
+  local key = "P_EXT:" .. SLOTS[kind].key .. (g:gsub("[{}]", ""))
+  local e = (S.slots[kind] or {})[g]
+  if e and S.slotscan and e.id == S.slotscan.id and S.slotscan.sig == M.slot_sig() then return e.v end
+  local _, sv = r.GetSetMediaTrackInfo_String(tr, key, "", false)
+  local v, new = M.slot_pick(kind, g, tonumber(sv))
+  if new then r.GetSetMediaTrackInfo_String(tr, key, tostring(v), true) end
+  return v
+end
+
 function M.ct_key(guid) return "P_EXT:TKBIT_CT_" .. (guid:gsub("[{}]", "")) end
 S.ctc = {}
 -- the fixed-layer splits: title, layer names, split-input part and mixer mode per layer, crossovers
@@ -5219,6 +6598,7 @@ function M.ilfx_add(tr, cg)
     local a = F.citem(tr, F.at(tr, cg) or c, n)
     if a then r.TrackFX_SetNamedConfigParm(tr, a, "parallel", "0") end   -- after the layers: their sum
   end
+  M.sync_all(tr)
   r.Undo_EndBlock2(0, "Devices: Instrument Layer FX", -1)
 end
 function M.add_layer(tr, c)
@@ -5240,20 +6620,7 @@ end
 -- of layer 1; its Index is mapped to the container (a knob there, to automate and modulate);
 -- the slot in gmem is the container's own, kept in the track (P_EXT TKBIT_SEL_<guid>)
 function M.sel_key(g) return "P_EXT:TKBIT_SEL_" .. (g:gsub("[{}]", "")) end
-S.selslot = {}
-function M.sel_slot(tr, g)
-  local v = S.selslot[g]
-  if not v then
-    local _, sv = r.GetSetMediaTrackInfo_String(tr, M.sel_key(g), "", false)
-    v = tonumber(sv)
-    if not v then
-      v = math.random(1, 20000)
-      r.GetSetMediaTrackInfo_String(tr, M.sel_key(g), tostring(v), true)
-    end
-    S.selslot[g] = v
-  end
-  return v
-end
+function M.sel_slot(tr, g) return M.slot(tr, g, "sel") end
 -- the selector JSFX of selector container c (layer 1's first item), or nil
 function M.sel_fx(tr, c)
   local la = F.citem(tr, c, 0)
@@ -5395,6 +6762,7 @@ function M.add_selector(tr, pos, kind)
     H.say("REAPER could not add a container (REAPER 7 needed)")
   end
   r.PreventUIRefresh(-1)
+  M.sync_all(tr)
   r.Undo_EndBlock2(0, "Devices: add " .. title, -1)
   F.scan(tr, true)
 end
@@ -5421,6 +6789,7 @@ function M.add_fxlayer(tr, pos, kind)
     H.say("REAPER could not add a container (REAPER 7 needed)")
   end
   r.PreventUIRefresh(-1)
+  M.sync_all(tr)
   r.Undo_EndBlock2(0, "Devices: add " .. title, -1)
   F.scan(tr, true)
 end
@@ -5493,6 +6862,7 @@ function M.mix_upgrade(tr, cg)
   end
   M.layer_gates(tr, c)
   r.PreventUIRefresh(-1)
+  M.sync_all(tr)
   r.Undo_EndBlock2(0, "Devices: update FX Layer mixers", -1)
 end
 
@@ -5562,6 +6932,7 @@ function M.add_split(tr, pos, kind)
     H.say("REAPER could not add a container (REAPER 7 needed)")
   end
   r.PreventUIRefresh(-1)
+  M.sync_all(tr)
   r.Undo_EndBlock2(0, "Devices: add " .. sp.title, -1)
   F.scan(tr, true)
 end
@@ -5570,21 +6941,8 @@ end
 -- something on it (made when you add to a pad). A chain: TK Bit Pad (its note only, the audio
 -- in silenced, the choke group), the devices, the layer mixer (volume, pan, mute, solo, choke).
 -- Its slot in gmem (1..2000, above the selectors' part) is kept in the track (P_EXT TKBIT_DRUM_).
-S.drumslot, S.dsel, S.dview = {}, {}, {}
-function M.drum_slot(tr, g)
-  local v = S.drumslot[g]
-  if not v then
-    local key = "P_EXT:TKBIT_DRUM_" .. (g:gsub("[{}]", ""))
-    local _, sv = r.GetSetMediaTrackInfo_String(tr, key, "", false)
-    v = tonumber(sv)
-    if not v then
-      v = math.random(1, 2000)
-      r.GetSetMediaTrackInfo_String(tr, key, tostring(v), true)
-    end
-    S.drumslot[g] = v
-  end
-  return v
-end
+S.dsel, S.dview = {}, {}
+function M.drum_slot(tr, g) return M.slot(tr, g, "drum") end
 function M.add_drum(tr, pos)
   local snap = M.links_snap(tr)
   r.Undo_BeginBlock2(0)
@@ -5603,6 +6961,7 @@ function M.add_drum(tr, pos)
     H.say("REAPER could not add a container (REAPER 7 needed)")
   end
   r.PreventUIRefresh(-1)
+  M.sync_all(tr)
   r.Undo_EndBlock2(0, "Devices: add Drum Machine", -1)
   F.scan(tr, true)
 end
@@ -5647,6 +7006,7 @@ function M.add_pad(tr, cg, note, fxname)
   if fxname and la then M.add_into_layer(tr, cg, k, 0, fxname) end
   S.dsel[cg] = note
   r.PreventUIRefresh(-1)
+  M.sync_all(tr)
   r.Undo_EndBlock2(0, "Devices: Drum Machine pad", -1)
   F.scan(tr, true)
   return k
@@ -5673,9 +7033,9 @@ local SAMPLE_EXT = { wav = true, aif = true, aiff = true, flac = true, mp3 = tru
 function M.is_sample(path) return SAMPLE_EXT[(path:match("%.(%w+)$") or ""):lower()] or false end
 function M.rs5k_in(tr, la)
   for j = 0, (F.ccount(tr, la) or 0) - 1 do
+    -- (by its original name: REAPER renames an RS5k after its sample, "Kick (RS5K)")
     local a = F.citem(tr, la, j)
-    local _, nm = r.TrackFX_GetFXName(tr, a, "")
-    if a and nm:find("ReaSamplOmatic", 1, true) then return a end
+    if a and F.is_rs5k(tr, a) then return a end
   end
 end
 function M.pad_load(tr, cg, note, file)
@@ -5704,6 +7064,7 @@ function M.pad_load(tr, cg, note, file)
   local nm = file:match("([^/\\]+)%.[%w]+$") or file:match("([^/\\]+)$")
   if nm then r.TrackFX_SetNamedConfigParm(tr, la, "renamed_name", nm) end
   S.dsel[cg] = note
+  M.ct_sync(tr, cg)
   return true
 end
 function M.pad_sample(tr, cg, note)
@@ -5711,6 +7072,7 @@ function M.pad_sample(tr, cg, note)
   if not ok or not file or file == "" then return end
   r.Undo_BeginBlock2(0)
   M.pad_load(tr, cg, note, file)
+  M.sync_all(tr)
   r.Undo_EndBlock2(0, "Devices: sample on pad", -1)
 end
 -- samples dropped on a pad: the first on that pad, the next ones on the pads after it (as
@@ -5734,6 +7096,7 @@ function M.pad_files(tr, cg, note, paths)
   end
   S.dsel[cg] = note
   r.PreventUIRefresh(-1)
+  M.sync_all(tr)
   r.Undo_EndBlock2(0, n == 1 and "Devices: sample on pad" or "Devices: samples on pads", -1)
   F.scan(tr, true)
 end
@@ -5855,6 +7218,7 @@ function M.kit_load(tr, pos, file, replace)
     H.say("could not load the kit " .. file .. (fi and "" or ""))
   end
   r.PreventUIRefresh(-1)
+  M.sync_all(tr)
   r.Undo_EndBlock2(0, "Devices: load kit", -1)
   F.scan(tr, true)
 end
@@ -5939,6 +7303,7 @@ function M.pad_move(tr, cg, from, to, copy)
   end
   S.dsel[cg] = to
   r.PreventUIRefresh(-1)
+  M.sync_all(tr)
   r.Undo_EndBlock2(0, copy and "Devices: copy pad" or (b and "Devices: swap pads" or "Devices: move pad"), -1)
   F.scan(tr, true)
 end
@@ -5998,18 +7363,38 @@ function D.tk_drag(tr)
     S.xdrag = path
     local x, y = r.GetMousePosition()
     if r.ImGui_PointConvertNative then x, y = r.ImGui_PointConvertNative(ctx, x, y, false) end
-    S.xpad = nil
+    S.xpad, S.xsmp = nil, nil
     for _, pr in ipairs(S.padrects or {}) do
       if x >= pr[1] and x < pr[3] and y >= pr[2] and y < pr[4] then S.xpad = pr break end
     end
+    for _, sr in ipairs(S.smprects or {}) do  -- (a Bit Sampler's wave)
+      if x >= sr[1] and x < sr[3] and y >= sr[2] and y < sr[4] then S.xsmp = sr break end
+    end
+    -- the claim: while a pad or wave is under the mouse the sender inserts nothing in the
+    -- arrange on release (TK Media Browser / Workbench read TK_DRAG/claim)
+    if S.xpad or S.xsmp then
+      r.SetExtState("TK_DRAG", "claim", tostring(r.time_precise()), false)
+      S.claimed = true
+    elseif S.claimed then
+      r.DeleteExtState("TK_DRAG", "claim", false)
+      S.claimed = nil
+    end
     return
   end
+  if S.claimed then r.DeleteExtState("TK_DRAG", "claim", false); S.claimed = nil end
   if not S.xdrag then return end
-  local dropped, pr = S.xdrag, S.xpad
-  S.xdrag, S.xpad = nil, nil
+  local dropped, pr, sr = S.xdrag, S.xpad, S.xsmp
+  S.xdrag, S.xpad, S.xsmp = nil, nil, nil
   if pr then
     local cg, note = pr[5], pr[6]
     H.later(function() M.pad_files(tr, cg, note, { dropped }) end)
+  elseif sr then
+    local g = sr[5]
+    if not M.is_sample(dropped) then H.say("only audio files"); return end
+    H.later(function()
+      local a = F.find(tr, g)
+      if a then M.smp_file(tr, a, dropped) end
+    end)
   end
 end
 
@@ -6019,21 +7404,7 @@ end
 -- kept in the track (P_EXT TKBIT_XY_<guid>).
 local XY_COL = { 0xE5452FFF, 0x3A8EE6FF, 0xF2A92CFF, 0x9B59D6FF }
 local XY_NAMES = { "A", "B", "C", "D" }
-S.xyslot = {}
-function M.xy_slot(tr, g)
-  local v = S.xyslot[g]
-  if not v then
-    local key = "P_EXT:TKBIT_XY_" .. (g:gsub("[{}]", ""))
-    local _, sv = r.GetSetMediaTrackInfo_String(tr, key, "", false)
-    v = tonumber(sv)
-    if not v then
-      v = math.random(1, 2000)
-      r.GetSetMediaTrackInfo_String(tr, key, tostring(v), true)
-    end
-    S.xyslot[g] = v
-  end
-  return v
-end
+function M.xy_slot(tr, g) return M.slot(tr, g, "xy") end
 function M.add_xy(tr, pos, kind)
   local title = kind == "xyinst" and "XY Instrument" or "XY FX"
   if not (M.install("xyin") and M.install("layermix")) then return end
@@ -6075,6 +7446,7 @@ function M.add_xy(tr, pos, kind)
     H.say("REAPER could not add a container (REAPER 7 needed)")
   end
   r.PreventUIRefresh(-1)
+  M.sync_all(tr)
   r.Undo_EndBlock2(0, "Devices: add " .. title, -1)
   F.scan(tr, true)
 end
@@ -6101,21 +7473,7 @@ end
 -- when a mixer is still the one from before the Notes mode.
 -- The notes: REAPER passes on only the last layer's, so the others' mixers catch theirs (Role 1)
 -- and the last layer's mixer sends them all (Role 2), through gmem slot (P_EXT TKBIT_NOTE_, 1..300).
-S.noteslot = {}
-function M.note_slot(tr, g)
-  local v = S.noteslot[g]
-  if not v then
-    local key = "P_EXT:TKBIT_NOTE_" .. (g:gsub("[{}]", ""))
-    local _, sv = r.GetSetMediaTrackInfo_String(tr, key, "", false)
-    v = tonumber(sv)
-    if not v or v > 150 then                     -- (1..150; the build before took up to 300)
-      v = math.random(1, 150)
-      r.GetSetMediaTrackInfo_String(tr, key, tostring(v), true)
-    end
-    S.noteslot[g] = v
-  end
-  return v
-end
+function M.note_slot(tr, g) return M.slot(tr, g, "note") end
 -- a Note FX container's layers run one after the other; each starts with TK Bit Note In (a Note
 -- FX Selector: its selector does that) and ends with its mixer sending (Role 2)
 function M.note_sync(tr, ls, cg)
@@ -6194,21 +7552,7 @@ function M.note_merge_add(tr, cg)
 end
 
 -- the link slot of a container (Wet Gain, crossovers), 1..2000, kept in the track
-S.linkslot = {}
-function M.link_slot(tr, g)
-  local v = S.linkslot[g]
-  if not v then
-    local key = "P_EXT:TKBIT_LINK_" .. (g:gsub("[{}]", ""))
-    local _, sv = r.GetSetMediaTrackInfo_String(tr, key, "", false)
-    v = tonumber(sv)
-    if not v then
-      v = math.random(1, 2000)
-      r.GetSetMediaTrackInfo_String(tr, key, tostring(v), true)
-    end
-    S.linkslot[g] = v
-  end
-  return v
-end
+function M.link_slot(tr, g) return M.slot(tr, g, "link") end
 -- every layer's mixer (Wet Gain) and split (crossovers) knows the slot and whether it leads
 function M.link_sync(tr, cg, ls)
   local slot = M.link_slot(tr, cg)
@@ -6243,6 +7587,7 @@ function M.add_into_layer(tr, cg, k, pos, fxname)
   else
     H.say("could not add " .. fxname)
   end
+  M.sync_all(tr)
   r.Undo_EndBlock2(0, "Devices: add to layer", -1)
 end
 
@@ -6469,6 +7814,7 @@ function D.layer_row(tr, c, cg, k, l, x, y, dl)
       H.later(function()
         r.Undo_BeginBlock2(0)
         r.TrackFX_Delete(tr, addr)
+        M.sync_all(tr)
         r.Undo_EndBlock2(0, "Devices: delete layer", -1)
         S.lsel[cg], S.lopen[cg] = 0, 0
       end)
@@ -7394,11 +8740,48 @@ function D.pad_strip(tr, c, cg, note, l, x, y, w, h, dl)
     end, function(v) r.TrackFX_SetParamNormalized(tr, m, pp, v) end, 0.5)
   end
 end
-function D.drum_body(tr, c, cg, ls, bx, y, h, dl)
-  if not S.pad_inst then S.pad_inst = true; M.install("padin") end
-  local pads = M.pads(tr, ls)
-  -- every pad knows the machine's slot, every mixer its slot and note (a copied machine, a note
-  -- changed by hand); a mixer from before the choke could not: say so once
+-- every pad knows the machine's slot, every mixer its slot and note (a copied machine, a note
+-- changed by hand); a mixer from before the choke could not: say so once. Run by the view every
+-- frame, and inside the undo step of whatever makes pads: a change set by the view afterwards
+-- would be an undo step of its own ("Edit FX parameter"), so one undo would not be enough.
+-- all of a container's bookkeeping the view also does every frame (the Wet Gain link, Note FX,
+-- XY, the pads): run inside the undo step of whatever changed the container, or the view's
+-- correction afterwards is an undo step of its own and one undo is not enough
+function M.ct_sync(tr, cg)
+  local c = F.at(tr, cg)
+  if not c then return end
+  local kind = M.ct_kind(tr, cg)
+  if not kind or kind == "chain" or kind == "ilfx" then return end   -- (no layer view, no bookkeeping)
+  local ls = M.layers(tr, c)
+  M.link_sync(tr, cg, ls)
+  if kind == "selector" or kind == "instselector" or kind == "noteselector" then M.sel_sync(tr, c, cg, ls) end
+  if kind == "notelayer" or kind == "noteselector" then M.note_sync(tr, ls, cg) end
+  if kind == "xyfx" or kind == "xyinst" then M.xy_sync(tr, c, cg, ls) end
+  if kind == "drum" then M.drum_sync(tr, cg, M.pads(tr, ls)) end
+end
+-- every container on the track, at any depth: before an undo step that changed containers ends
+function M.sync_all(tr)
+  if not (tr and r.ValidatePtr(tr, "MediaTrack*")) then return end
+  local gs = {}
+  local function walk(a, depth)
+    local n = F.ccount(tr, a)
+    if not n or depth > 16 then return end
+    local g = r.TrackFX_GetFXGUID(tr, a)
+    if g then gs[#gs + 1] = g end
+    for j = 0, n - 1 do
+      local b = F.citem(tr, a, j)
+      if b then walk(b, depth + 1) end
+    end
+  end
+  for i = 0, r.TrackFX_GetCount(tr) - 1 do walk(i, 0) end
+  for _, g in ipairs(gs) do M.ct_sync(tr, g) end   -- (by GUID: a sync may not move things, but be safe)
+end
+function M.drum_sync(tr, cg, pads)
+  if not pads then
+    local c = F.at(tr, cg)
+    if not c then return end
+    pads = M.pads(tr, M.layers(tr, c))
+  end
   local slot = M.drum_slot(tr, cg)
   local function set(a, p, v) if p and r.TrackFX_GetParam(tr, a, p) ~= v then r.TrackFX_SetParam(tr, a, p, v) end end
   for note, p in pairs(pads) do
@@ -7413,6 +8796,11 @@ function D.drum_body(tr, c, cg, ls, bx, y, h, dl)
       end
     end
   end
+  return pads
+end
+function D.drum_body(tr, c, cg, ls, bx, y, h, dl)
+  if not S.pad_inst then S.pad_inst = true; M.install("padin") end
+  local pads = M.drum_sync(tr, cg, M.pads(tr, ls))
   -- the names for the MIDI editor, when they changed
   local sig = {}
   for note, p in pairs(pads) do sig[#sig + 1] = note .. "=" .. p.l.name end
@@ -7542,6 +8930,7 @@ function D.drum_body(tr, c, cg, ls, bx, y, h, dl)
         H.later(function()
           r.Undo_BeginBlock2(0)
           r.TrackFX_Delete(tr, addr)
+          M.sync_all(tr)
           r.Undo_EndBlock2(0, "Devices: delete pad", -1)
         end)
       end
@@ -7918,6 +9307,7 @@ function D.fxlayer(tr, c, x, y, h)
         r.PreventUIRefresh(1)
         M.add_layer(tr, ci)
         r.PreventUIRefresh(-1)
+        M.sync_all(tr)
         r.Undo_EndBlock2(0, "Devices: add layer", -1)
         S.lsel[cg] = #ls
       end)
@@ -8041,9 +9431,11 @@ function D.fxlayer(tr, c, x, y, h)
     local cx = fx0
     local iy, ih = y, h
     for j, a in ipairs(chain) do
-      D.lplus(tr, cg, ok, j - 1, cx, iy, ih)
-      cx = cx + GAP
-      cx = cx + D.anydev(tr, a, cx, iy, ih)
+      if not M.smp_tail(tr, chain[j - 1], a) then   -- (a sampler's filter: drawn in the sampler)
+        D.lplus(tr, cg, ok, j - 1, cx, iy, ih)
+        cx = cx + GAP
+        cx = cx + D.anydev(tr, a, cx, iy, ih)
+      end
     end
     D.lplus(tr, cg, ok, #chain, cx, iy, ih)
     cx = cx + GAP
@@ -8075,6 +9467,7 @@ function M.add_chain(tr, pos)
     H.say("REAPER could not add a container (REAPER 7 needed)")
   end
   r.PreventUIRefresh(-1)
+  M.sync_all(tr)
   r.Undo_EndBlock2(0, "Devices: add Chain", -1)
   F.scan(tr, true)
 end
@@ -8107,6 +9500,7 @@ function M.add_into_chain(tr, cg, pos, fxname)
   else
     H.say("could not add " .. fxname)
   end
+  M.sync_all(tr)
   r.Undo_EndBlock2(0, "Devices: add to chain", -1)
 end
 
@@ -8222,10 +9616,12 @@ function D.chainbox(tr, c, x, y, h)
   if not hidden then
     local fx0, cx = x + w0, x + w0
     for j, a in ipairs(chain) do
-      D.cplus(tr, "##cplus" .. (j - 1), cx, y, h, function(name) M.add_into_chain(tr, cg, j - 1, name) end,
-        { kind = "chain", cg = cg, pos = j - 1 })
-      cx = cx + GAP
-      cx = cx + D.anydev(tr, a, cx, y, h)
+      if not M.smp_tail(tr, chain[j - 1], a) then   -- (a sampler's filter: drawn in the sampler)
+        D.cplus(tr, "##cplus" .. (j - 1), cx, y, h, function(name) M.add_into_chain(tr, cg, j - 1, name) end,
+          { kind = "chain", cg = cg, pos = j - 1 })
+        cx = cx + GAP
+        cx = cx + D.anydev(tr, a, cx, y, h)
+      end
     end
     D.cplus(tr, "##cplus" .. #chain, cx, y, h, function(name) M.add_into_chain(tr, cg, #chain, name) end,
       { kind = "chain", cg = cg, pos = #chain })
@@ -8305,6 +9701,19 @@ end
 -- move device g to target t: { kind = "top", pos } (before top-level FX pos), { kind = "chain",
 -- cg, pos } or { kind = "layer", cg, k, pos } (before item pos of that list)
 function M.move_fx(tr, g, t)
+  -- a sampler takes its filter along (it moves right after it, below)
+  local follow = F.is_rs5k(tr, F.find(tr, g) or 0) and M.smp_filter(tr, g)
+  local follow_g = follow and r.TrackFX_GetFXGUID(tr, follow)
+  if follow_g and not S.moving_follow then
+    S.moving_follow = true
+    local done0 = M.move_fx(tr, g, t)
+    if done0 then
+      local t2 = M.after(tr, g)
+      if t2 then M.move_fx(tr, follow_g, t2) end
+    end
+    S.moving_follow = nil
+    return done0
+  end
   local snap = M.links_snap(tr)
   local why = M.move_refusal(tr, g, t, snap)
   if why then H.say(why); return false end
@@ -8423,6 +9832,7 @@ function M.move_fx(tr, g, t)
     end
   end
   r.PreventUIRefresh(-1)
+  M.sync_all(tr)
   r.Undo_EndBlock2(0, "Devices: move device", -1)
   F.scan(tr, true)
   return done
@@ -8550,6 +9960,7 @@ function M.add_dropped(tr, t, names)
     end
   end
   r.PreventUIRefresh(-1)
+  M.sync_all(tr)
   r.Undo_EndBlock2(0, #names == 1 and ("Devices: add " .. names[1]) or "Devices: add plug-ins", -1)
   F.scan(tr, true)
 end
@@ -8630,6 +10041,7 @@ function M.paste(tr, clip, t)
   if ng and marks then M.marks_to(tr, r.TrackFX_GetCount(tr) - 1, marks) end
   if S.marks_saved then RC.save() end
   if ng and not (t.kind == "top" and t.pos >= n) then M.move_fx(tr, ng, t) end
+  M.sync_all(tr)
   r.Undo_EndBlock2(0, "Devices: paste device", -1)
   if clip.cut then S.clip = nil end
   F.scan(tr, true)
@@ -8651,6 +10063,7 @@ function M.delete_fx(tr, g)
   local a = F.find(tr, g)
   if a then r.TrackFX_Delete(tr, a) end
   M.links_fix(tr, snap)
+  M.sync_all(tr)
   r.Undo_EndBlock2(0, "Devices: delete device", -1)
   if S.guid == g then S.guid = nil end
   if S.clip and S.clip.g == g then S.clip = nil end
@@ -8960,6 +10373,7 @@ function D.add_items(tr, t)
     r.ImGui_Separator(ctx)
   end
   add("Bit EQ", function(p) M.add_eq(tr, p) end)
+  add("Bit Sampler", function(p) M.add_sampler(tr, p) end)
   r.ImGui_Separator(ctx)
   U.text_col(C.accent, "CONTAINERS")
   add("FX Layer", function(p) M.add_fxlayer(tr, p) end)
@@ -8995,7 +10409,7 @@ function D.row(tr)
   y = y + MARGIN
   local h = math.max(120, ah - 2 * MARGIN - bar)
   S.drop_hit = nil
-  S.padrects, S.fxslots, S.eqslots = {}, {}, {}
+  S.padrects, S.fxslots, S.eqslots, S.smprects = {}, {}, {}, {}
   if not S.eq_inst then S.eq_inst = true; M.install("eq") end
   D.trackstrip(tr, x0, y, h)
   local x = x0 + STRIP + 4
@@ -9012,7 +10426,7 @@ function D.row(tr)
   local n = r.TrackFX_GetCount(tr)
   for i = 0, n - 1 do
     local fg = r.TrackFX_GetFXGUID(tr, i)
-    if not S.lfo_owner[fg] and not S.hidden[fg] then
+    if not S.lfo_owner[fg] and not S.hidden[fg] and not M.smp_tail(tr, i > 0 and i - 1 or nil, i) then
       D.plus(i, x, y, h, tr)
       x = x + GAP
       local ck = M.ct_kind(tr, fg)
