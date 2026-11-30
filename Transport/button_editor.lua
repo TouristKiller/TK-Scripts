@@ -1047,7 +1047,7 @@ function ButtonEditor.ShowPresetsInline(ctx, custom_buttons, opts)
     local current_preset = custom_buttons.current_preset or bar.placeholder
     local avail_w1, _ = r.ImGui_GetContentRegionAvail(ctx)
     r.ImGui_SetNextItemWidth(ctx, math.max(120, math.floor(avail_w1 * bar.combo_fraction)))
-    if r.ImGui_BeginCombo(ctx, "##ButtonPresetCombo", current_preset) then
+    if r.ImGui_BeginCombo(ctx, "##ButtonPresetCombo", current_preset, r.ImGui_ComboFlags_HeightLargest()) then
         for _, preset in ipairs(presets) do
             if preset and type(preset) == "string" then
                 if r.ImGui_Selectable(ctx, preset, preset == current_preset) then
@@ -1102,9 +1102,9 @@ function ButtonEditor.ShowPresetsInline(ctx, custom_buttons, opts)
     rv, new_preset_name = r.ImGui_InputTextWithHint(ctx, "##ButtonNewPreset", bar.new_name_hint, new_preset_name)
     r.ImGui_SameLine(ctx)
     if r.ImGui_Button(ctx, "Save New##SaveNew") and new_preset_name ~= "" then
-        custom_buttons.SaveButtonPreset(new_preset_name)
-        if r.file_exists(button_presets_path .. new_preset_name .. '.json') then
+        if custom_buttons.SaveButtonPreset(new_preset_name) then
             new_preset_name = ""
+            has_unsaved_changes = false
         end
     end
     if r.ImGui_IsItemHovered(ctx) then

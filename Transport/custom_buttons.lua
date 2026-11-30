@@ -28,6 +28,57 @@ local CustomButtons = {
     current_tab_id = 1
 }
 
+-- Preset names become file names, so they may not hold characters Windows
+-- refuses in a file name. Returns the trimmed name, or nil and a reason.
+function CustomButtons.CleanPresetName(name)
+    if type(name) ~= "string" then return nil, "No name given." end
+    name = name:match("^%s*(.-)%s*$")
+    if name == "" then return nil, "The name is empty." end
+    if name:find('[\\/:%*%?"<>|]') then
+        return nil, 'A preset name may not contain any of these characters:\n\\ / : * ? " < > |'
+    end
+    if name:find("%.$") then return nil, "A preset name may not end with a dot." end
+    return name
+end
+
+-- Writes data as JSON without ever leaving a half-written or empty file:
+-- it encodes first, writes a temp file, and only then replaces the old file.
+-- Returns true, or false and a reason.
+function CustomButtons.WriteJsonFile(path, data)
+    local ok, encoded = pcall(json.encode, data)
+    if not ok or type(encoded) ~= "string" then
+        return false, "Could not convert the data to JSON: " .. tostring(encoded)
+    end
+    local tmp = path .. ".tmp"
+    local file, err = io.open(tmp, "w")
+    if not file then return false, tostring(err) end
+    local wok, werr = file:write(encoded)
+    local cok, cerr = file:close()
+    if not wok or not cok then
+        os.remove(tmp)
+        return false, tostring(werr or cerr)
+    end
+    -- Check what landed on disk (a full disk can silently leave a short file)
+    local check = io.open(tmp, "r")
+    local written = check and check:read("*a") or nil
+    if check then check:close() end
+    if written ~= encoded then
+        os.remove(tmp)
+        return false, "The file could not be written completely (is the disk full?)."
+    end
+    os.remove(path)
+    local rok, rerr = os.rename(tmp, path)
+    if not rok then
+        -- Rename failed: fall back to writing the target directly
+        local direct = io.open(path, "w")
+        if not direct then return false, tostring(rerr) end
+        direct:write(encoded)
+        direct:close()
+        os.remove(tmp)
+    end
+    return true
+end
+
 function CustomButtons.CreateNewButton(options)
     options = options or {}
     
@@ -145,11 +196,7 @@ function CustomButtons.SaveCurrentButtons()
     r.RecursiveCreateDirectory(script_path .. "tk_transport_buttons", 0)
     local save_data = CustomButtons.PrepareForSave()
     local path = GetCurrentButtonsPath(CustomButtons.current_tab_id)
-    local file = io.open(path, 'w')
-    if file then
-        file:write(json.encode(save_data))
-        file:close()
-    end
+    CustomButtons.WriteJsonFile(path, save_data)
 end
 
 function CustomButtons.LoadCurrentButtons(tab_id)
@@ -225,22 +272,30 @@ function CustomButtons.ResetToggleStatesIfNeeded(settings)
 end
 
 function CustomButtons.SaveButtonPreset(name)
+    local clean, why = CustomButtons.CleanPresetName(name)
+    if not clean then
+        r.ShowMessageBox("Button preset not saved.\n\n" .. why, "TK Transport", 0)
+        return false
+    end
+    name = clean
     r.RecursiveCreateDirectory(button_presets_path, 0)
-    
+
     local save_data = {
         buttons = CustomButtons.PrepareForSave(),
         settings = {
             remember_toggle_states = CustomButtons.remember_toggle_states
         }
     }
-    
-    local file = io.open(button_presets_path .. name .. '.json', 'w')
-    if file then
-        file:write(json.encode(save_data))
-        file:close()
+
+    local ok, err = CustomButtons.WriteJsonFile(button_presets_path .. name .. '.json', save_data)
+    r.EnumerateFiles(button_presets_path, -1) -- refresh REAPER's cached folder listing
+    if ok then
         CustomButtons.current_preset = name
         r.SetExtState("TK_TRANSPORT", "last_button_preset", name, true)
+        return true
     end
+    r.ShowMessageBox("Button preset '" .. name .. "' could not be saved.\n\n" .. tostring(err), "TK Transport", 0)
+    return false
 end
 
 function CustomButtons.LoadButtonPreset(name)
@@ -323,6 +378,7 @@ function CustomButtons.GetButtonPresets()
         idx = idx + 1
         filename = r.EnumerateFiles(button_presets_path, idx)
     end
+    table.sort(presets, function(a, b) return a:lower() < b:lower() end)
     return presets
 end
 
@@ -336,6 +392,7 @@ end
 function CustomButtons.DeleteButtonPreset(name)
     if name then
         os.remove(button_presets_path .. name .. ".json")
+        r.EnumerateFiles(button_presets_path, -1)
         if CustomButtons.current_preset == name then
             CustomButtons.current_preset = nil
             r.DeleteExtState("TK_TRANSPORT", "last_button_preset", true)

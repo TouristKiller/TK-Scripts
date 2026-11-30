@@ -2,6 +2,16 @@ local r = reaper
 local SECTIONS = 0
 local resource_path = r.GetResourcePath()
 
+-- Right-click menu entries may have an empty or duplicate name; ImGui needs a
+-- non-empty, unique ID, so the visible text gets a hidden ##id suffix.
+local function MenuLabel(item, idx)
+    local name = item and item.name
+    if type(name) ~= "string" or name:gsub("#", "") == "" then
+        name = "(unnamed)"
+    end
+    return name .. "##cbmi_" .. tostring((item and item.unique_id) or idx or 0)
+end
+
 local font_styles = {"Regular", "Bold", "Italic", "Bold Italic"}
 local function GetFontFlags(style_index)
     local flags = {
@@ -2367,8 +2377,8 @@ if r.ImGui_BeginPopup(ctx, "CustomButtonMenu" .. i) then
  if has_folders then
  RenderMenuWithFolders(ctx, button.right_menu.items)
  else
- for _, it in ipairs(button.right_menu.items) do
- if r.ImGui_MenuItem(ctx, it.name) then
+ for mi, it in ipairs(button.right_menu.items) do
+ if r.ImGui_MenuItem(ctx, MenuLabel(it, mi)) then
  ExecuteMenuItem(it)
  end
  end
@@ -2405,13 +2415,13 @@ function RenderMenuWithFolders(ctx, items)
     for idx, it in ipairs(items) do
         if not it.parent_id then
             if it.is_submenu then
-                if r.ImGui_BeginMenu(ctx, it.name) then
+                if r.ImGui_BeginMenu(ctx, MenuLabel(it, idx)) then
                     for child_idx, child_it in ipairs(items) do
                         if child_it.parent_id == it.unique_id then
                             if child_it.is_submenu then
                                 RenderMenuFolder(ctx, items, child_it)
                             else
-                                if r.ImGui_MenuItem(ctx, child_it.name) then
+                                if r.ImGui_MenuItem(ctx, MenuLabel(child_it, child_idx)) then
                                     ExecuteMenuItem(child_it)
                                 end
                             end
@@ -2420,7 +2430,7 @@ function RenderMenuWithFolders(ctx, items)
                     r.ImGui_EndMenu(ctx)
                 end
             else
-                if r.ImGui_MenuItem(ctx, it.name) then
+                if r.ImGui_MenuItem(ctx, MenuLabel(it, idx)) then
                     ExecuteMenuItem(it)
                 end
             end
@@ -2429,13 +2439,13 @@ function RenderMenuWithFolders(ctx, items)
 end
 
 function RenderMenuFolder(ctx, items, folder)
-    if r.ImGui_BeginMenu(ctx, folder.name) then
+    if r.ImGui_BeginMenu(ctx, MenuLabel(folder)) then
         for child_idx, child_it in ipairs(items) do
             if child_it.parent_id == folder.unique_id then
                 if child_it.is_submenu then
                     RenderMenuFolder(ctx, items, child_it)
                 else
-                    if r.ImGui_MenuItem(ctx, child_it.name) then
+                    if r.ImGui_MenuItem(ctx, MenuLabel(child_it, child_idx)) then
                         ExecuteMenuItem(child_it)
                     end
                 end

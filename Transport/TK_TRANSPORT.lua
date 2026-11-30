@@ -1,8 +1,16 @@
 ﻿-- @description TK_TRANSPORT
 -- @author TouristKiller
--- @version 2.0.9
+-- @version 2.0.10
 -- @changelog
 --[[
+    v2.0.10:
+    + Fixed: Opening a button's right-click menu crashed TK Transport ("Cannot have an empty ID at the root of a window") when a menu entry had an empty name - such entries now show as "(unnamed)", and entries with the same name no longer clash - Reported by Andrei
+    + Changed: Safer preset saving, against presets that went missing after restarting REAPER - transport and button presets are now written to a temporary file first and only replace the old file once the save has fully succeeded, so a failed save (for example a full disk) keeps the previous version - Reported by Andrei
+    + Fixed: Saving a preset whose name contains characters Windows does not allow in file names (\ / : * ? " < > |) failed silently while the preset looked saved; such names are now refused with an explanation, and a failed save shows a message instead of saying nothing
+    + Fixed: "Save New" for transport presets did not remember the new preset, so the previous preset was loaded again at the next start
+    + Changed: The transport and button preset lists now show all presets at once and in alphabetical order - the lists stopped at 8 entries and needed scrolling, so presets further down the list could look missing - Reported by Andrei
+    + Added: Copy and paste colour codes on any colour swatch - hover the swatch and press Ctrl+C to copy it as #RRGGBBAA, or Ctrl+V to paste a code like #3A3A3AFF, 3A3A3A or 0x3A3A3AFF. Pasting into the picker's own Hex field did not always take, because the paste lands after the text already there unless it is selected first - Reported by Andrei
+
     v2.0.9:
     + Fixed: TK Transport crashed right after starting with "ImGui_End: Missing PopStyleColor()" on new installs - the Envelope (ENV) button, visible by default, treated REAPER's "No override" state as an active override and pushed one color too many - Reported by Loukas and Bone (SP)
 
@@ -288,8 +296,42 @@ end
 
 local ctx = r.ImGui_CreateContext('Transport Control')
 
+-- Every colour swatch (all ColorEdit4 calls, also in the button editor modules,
+-- which share this reaper table) gets a reliable copy/paste route:
+-- hover a swatch and press Ctrl+C to copy "#RRGGBBAA", Ctrl+V to paste a hex
+-- code such as #3A3A3AFF, 3A3A3A or 0x3A3A3AFF. ImGui's own Hex field in the
+-- picker appends a paste to the text already there unless that is selected first.
+do
+ local orig_ColorEdit4 = r.ImGui_ColorEdit4
+ local function ParseHexColor(text, old_col)
+  if type(text) ~= "string" then return nil end
+  local hex = text:gsub("%s", ""):gsub("^#", ""):gsub("^0[xX]", "")
+  if not hex:match("^%x+$") then return nil end
+  if #hex == 8 then return tonumber(hex, 16) end
+  if #hex == 6 then return (tonumber(hex, 16) << 8) | ((old_col or 0xFF) & 0xFF) end
+  return nil
+ end
+ r.ImGui_ColorEdit4 = function(c, label, col, flags)
+  local rv, new_col = orig_ColorEdit4(c, label, col, flags)
+  local hovered = r.ImGui_IsItemHovered(c) and not r.ImGui_IsAnyItemActive(c)
+  -- Keep Ctrl+C / Ctrl+V away from REAPER (it would copy/paste items) while over a swatch
+  if hovered and r.ImGui_SetNextFrameWantCaptureKeyboard then
+   r.ImGui_SetNextFrameWantCaptureKeyboard(c, true)
+  end
+  if hovered and r.ImGui_IsKeyDown(c, r.ImGui_Mod_Ctrl()) then
+   if r.ImGui_IsKeyPressed(c, r.ImGui_Key_V(), false) then
+    local pasted = ParseHexColor(r.ImGui_GetClipboardText(c), new_col)
+    if pasted then return true, pasted end
+   elseif r.ImGui_IsKeyPressed(c, r.ImGui_Key_C(), false) then
+    r.ImGui_SetClipboardText(c, string.format("#%08X", new_col or 0))
+   end
+  end
+  return rv, new_col
+ end
+end
 
-local script_version = "2.0.9"
+
+local script_version = "2.0.10"
 do
     local info = debug.getinfo(1, 'S')
     if info and info.source then
@@ -5601,11 +5643,12 @@ function SavePreset(name)
  end
  
  r.RecursiveCreateDirectory(preset_path, 0)
- local file = io.open(preset_path .. name .. '.json', 'w')
- if file then
- file:write(json.encode(preset_data))
- file:close()
+ local ok, err = CustomButtons.WriteJsonFile(preset_path .. name .. '.json', preset_data)
+ if not ok then
+ r.ShowMessageBox("Transport preset '" .. tostring(name) .. "' could not be saved.\n\n" .. tostring(err), "TK Transport", 0)
  end
+ r.EnumerateFiles(preset_path, -1) -- refresh REAPER's cached folder listing
+ return ok
 end
 
 function LoadPreset(name)
@@ -5644,7 +5687,7 @@ function LoadPreset(name)
  end
 end
 
-LoadPreset(preset_name)
+if preset_name ~= "" then LoadPreset(preset_name) end
 
 function GetPresetList()
  local presets = {}
@@ -5658,6 +5701,7 @@ function GetPresetList()
  idx = idx + 1
  filename = r.EnumerateFiles(preset_path, idx)
  end
+ table.sort(presets, function(a, b) return a:lower() < b:lower() end)
  return presets
 end
 
@@ -8498,7 +8542,7 @@ if r.ImGui_SmallButton(ctx, "🔘") then
  local presets = GetPresetList()
  local display_name = preset_name and preset_name ~= "" and preset_name or bar.placeholder
  if not preset_input_name then preset_input_name = "" end
- if r.ImGui_BeginCombo(ctx, "##PresetCombo", display_name) then
+ if r.ImGui_BeginCombo(ctx, "##PresetCombo", display_name, r.ImGui_ComboFlags_HeightLargest()) then
  for _, preset in ipairs(presets) do
  if preset and preset ~= "" then
  local is_selected = (preset == preset_name)
@@ -8525,6 +8569,7 @@ if r.ImGui_SmallButton(ctx, "🔘") then
  if answer == 6 then
  local preset_path = CreatePresetsFolder()
  os.remove(preset_path .. "/" .. preset_name .. ".json")
+ r.EnumerateFiles(preset_path, -1)
  preset_name = nil
  end
  end
@@ -8535,10 +8580,14 @@ if r.ImGui_SmallButton(ctx, "🔘") then
  rv, preset_input_name = r.ImGui_InputTextWithHint(ctx, "##NewPreset", bar.new_name_hint, preset_input_name)
  r.ImGui_SameLine(ctx)
  if r.ImGui_Button(ctx, "Save New") and preset_input_name ~= "" then
- preset_name = preset_input_name
- SavePreset(preset_input_name)
- local preset_path = CreatePresetsFolder()
- if r.file_exists(preset_path .. "/" .. preset_input_name .. ".json") then
+ local clean_name, why = CustomButtons.CleanPresetName(preset_input_name)
+ if not clean_name then
+ r.ShowMessageBox("Transport preset not saved.\n\n" .. why, "TK Transport", 0)
+ elseif SavePreset(clean_name) then
+ -- Remember the new preset, so it is the one loaded at the next start
+ preset_name = clean_name
+ SaveLastUsedPreset(clean_name)
+ transport_preset_has_unsaved_changes = false
  preset_input_name = ""
  end
  end
