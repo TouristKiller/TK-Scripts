@@ -2573,6 +2573,7 @@ function clear_drag()
   if r.DeleteExtState then
     r.DeleteExtState("TK_DRAG", "path", false)
     r.DeleteExtState("TK_DRAG", "heartbeat", false)
+    r.DeleteExtState("TK_DRAG", "claim", false)
   end
 end
 
@@ -4459,6 +4460,24 @@ function native_drag_available()
   return r.TK_StartFileDrag ~= nil
 end
 
+-- A top-level window of REAPER's own that is no drop target (Actions, Region manager, a
+-- floating Mixer...) counts as main window: crossing it must not start a native drag, which
+-- would end the TK drag protocol halfway (a docked TK Theme Bit pad behind it would never get
+-- the file). Plugin windows, FX chains, ReaImGui windows and other programs keep the native drag.
+PLUGIN_WINDOW_TITLES = { "^VST", "^JS:", "^CLAP", "^AU", "^LV2", "^DX", "^FX: ", "^Video processor" }
+function reaper_tool_window(w, main)
+  if not r.JS_Window_GetParent or r.JS_Window_GetParent(w) ~= main then return false end
+  local class = r.JS_Window_GetClassName and r.JS_Window_GetClassName(w) or ""
+  local title = r.JS_Window_GetTitle and r.JS_Window_GetTitle(w) or ""
+  -- (a TK script's own ReaImGui window - Workbench itself, TK Bit Devices, Kit Maker - or a
+  -- nameless one such as the drag marker takes the TK drag protocol; any other one an OS drop)
+  if class == "ImGuiWindow" or class:match("^reaper_imgui") then return title == "" or title:match("^TK") ~= nil end
+  for _, p in ipairs(PLUGIN_WINDOW_TITLES) do
+    if title:match(p) then return false end
+  end
+  return true
+end
+
 function point_over_main_window(mx, my)
   if not (r.JS_Window_FromPoint and r.GetMainHwnd) then return true end
   local main = r.GetMainHwnd()
@@ -4474,7 +4493,7 @@ function point_over_main_window(mx, my)
     if r.JS_Window_GetLong then
       local style = tonumber(r.JS_Window_GetLong(w, "STYLE")) or 0
       if style < 0 then style = style + 4294967296 end
-      if math.floor(style / 0x40000000) % 2 == 0 then return false end
+      if math.floor(style / 0x40000000) % 2 == 0 then return reaper_tool_window(w, main) end
     end
     w = r.JS_Window_GetParent(w)
     guard = guard + 1
@@ -4538,6 +4557,11 @@ function update_drag(app)
       end
     end
     local track, lane = track_under_mouse()
+    -- A receiver with a drop target under the mouse (a TK Theme Bit pad or sampler, say) writes
+    -- TK_DRAG/claim every frame: while it is fresh the drop is theirs, so nothing goes in the
+    -- arrange, even when the arrange was crossed on the way.
+    local claim = tonumber(r.GetExtState("TK_DRAG", "claim") or "")
+    if track and claim and r.time_precise() - claim < 0.25 then track, lane = nil, nil end
     state.drag_target_track = track
     state.drag_target_lane = lane
     if track then
