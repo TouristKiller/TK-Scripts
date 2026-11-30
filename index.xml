@@ -821,7 +821,7 @@
 
  <category name="TK Theme Bit">
     <reapack name="TK_Theme_Bit" type="script" desc="TK Theme Bit">
-    <version name="0.7.6" author="TouristKiller" time="2026-11-30T12:46:09Z">
+    <version name="0.8.0" author="TouristKiller" time="2026-11-30T16:35:10Z">
      <source main="main" file="TK_Theme_Bit_Settings.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Settings.lua</source>
      <source main="main" file="TK_Theme_Bit_File_Menu.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_File_Menu.lua</source>
      <source main="main" file="TK_Theme_Bit_Add_Menu.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Add_Menu.lua</source>
@@ -847,13 +847,14 @@
      <source type="theme" file="TK Theme Bit.ReaperThemeZip">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK%20Theme%20Bit.ReaperThemeZip</source>
      <source type="theme" file="TK Theme Bit.ReaperTheme">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK%20Theme%20Bit.ReaperTheme</source>
      <changelog><![CDATA[
-+ New: containers in containers in TK Bit Devices: the blue "+" inside a chain or a layer has the same menu as the track's (plug-in, Bit EQ, every container), containers drag in and out of each other, and a nested container shows as a container with its own chain. Ctrl+G groups containers too. A moved container takes the modulation of everything inside it along.
-+ New: after a cut or copy, every "+" (also inside containers) has Paste, so a device goes exactly where you want it.
-+ Fixed: a pasted or duplicated container became a plain device: it now stays a container of its kind, nested ones too, with its remote pages.
-+ Fixed: Note FX Layer / Note FX Selector: the layers' notes got lost or mixed up (REAPER runs parallel layers side by side). Their layers now run one after the other, each getting the original notes, and every layer's notes come out together, with no delay. Open the project again once.
-+ Fixed: Bit EQ: the curve stayed behind when the device row scrolled sideways.
-+ Fixed: remote controls of a container inside a container: learning stopped at once, and all nested containers shared one set of pages.
-+ Fixed: a modulated Multiband crossover or band volume (and a modulated XY position) now moves in the view too, and a modulated crossover can still be dragged. A crossover's modulation amount is set in octaves (it used to jump thousands of Hz a pixel).
++ New: Bit Sampler in TK Bit Devices (+ > Bit Sampler, and every RS5k, also on Drum Machine pads): a Bitwig-style sampler view. Wave with start / end flags and loop start, zoom (wheel, Ctrl+wheel for height), stereo shown as two lanes, the envelope drawn over the wave, click and hold to listen (SWS). Drop samples from Explorer, Media Explorer, TK Media Browser or Workbench.
++ New: ROOT: play the sample chromatically on your keyboard around a root note (C3 by default; a note in the file name, like Piano_C3.wav, sets it). Off = every key at its own pitch, as a drum pad.
++ New: sampler sections Pitch (pitch, glide, pitchbend range), Filter (low / high / band pass, 12 or 24 dB, cutoff, resonance, its own envelope, keytrack and velocity), Envelope (A D S R, gated or one-shot, note-off release), Out (pan, velocity, velocity range, output), voices and loop crossfade.
++ New: TRANSP renders the sample transposed with its speed kept; REV, NORM and MONO reverse, normalize or mix it to mono. Always rendered from the original, all in one copy, and back to the original when everything is off.
++ New: SLICED: Slice to Drum Machine, at transients, on a beat grid or in equal parts, with the cuts shown on the wave first; a pad per slice.
++ Fixed: a change to a container (pads, layers, slicing, moving, pasting) sometimes needed two undos.
++ Fixed: an RS5k renamed after its sample was not found on a Drum Machine pad (a new sample on that pad added a second RS5k).
++ Changed: the slots containers use to talk to each other are now handed out across all open projects, so containers never share one by accident, and checked only when a project changed.
 ]]></changelog>
     </version>
     </reapack>
