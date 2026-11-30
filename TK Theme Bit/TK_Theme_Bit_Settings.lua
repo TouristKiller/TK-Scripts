@@ -2422,7 +2422,7 @@ HELP.CHAPTERS = {
       .. "follows the notes, from C4) and Vel (higher velocity, a higher cutoff)." },
     { "i", "Envelope", "A D S R knobs. GATED: the sample stops when the note ends (with the release); ONE-SHOT: "
       .. "it plays to its end. NR: a release of its own for when the note ends (click NR to use it)." },
-    { "i", "Out", "Pan, Vel (the gain at the lowest velocity), VEL RANGE (the lowest and highest velocity that "
+    { "i", "Out", "Pan, Vel (the gain at the lowest velocity; new samplers, pads and slices start at -30 dB, so they feel the velocity), VEL RANGE (the lowest and highest velocity that "
       .. "plays) and the big Out knob (the sampler's volume)." },
     { "i", "List icon", "All of RS5k's parameters; the wave icon there brings the sampler view back." },
     { "h", "Slice to Drum Machine" },
@@ -2435,6 +2435,38 @@ HELP.CHAPTERS = {
     { "i", "Equal parts", "2, 4, 8, 16 or 32 slices of the same length." },
     { "i", "Replace the Sampler", "On: the Drum Machine takes the sampler's place (one undo brings the sampler "
       .. "back). Off: the Drum Machine comes right after it. At most 64 slices." },
+  } },
+  { "Bit Step Seq", {
+    { "p", "A step sequencer as a device, after Bitwig's Stepwise: + > Bit Step Seq (not the Steps modulator). Put it before a Drum Machine "
+      .. "(it takes the pads as its rows, with their names), a Bit Sampler or any instrument. It plays with REAPER's "
+      .. "transport, to the sample; the pattern is saved with the project, and every change is one undo step." },
+    { "i", "S  M", "Solo or mute a row." },
+    { "i", "Note", "Drag up / down for another note. Right-click: pick a pad, clear the row, remove it." },
+    { "i", "Rate", "Click: 1/32, 1/16, 1/8, 1/4, 1/2, bar, 1/16T, 1/8T in turn; right-click goes back." },
+    { "i", "Length", "Drag up / down, 1 to 64 steps. Rows of different lengths run against each other." },
+    { "k", "Click a step", "On / off; drag along the row to switch more." },
+    { "k", "Wheel on a step", "What the header's VEL / CHANCE / RATCH / COND key says: the velocity (a higher fill plays "
+      .. "louder; Shift: fine), the chance (a dark inner square: it plays only sometimes, bigger = rarer) or the ratchet (2 to 4 "
+      .. "quick hits, shown as dividers) or the condition (a white corner): always, A:B = the A-th of every B rounds "
+      .. "(1:2 every other round, 4:4 every fourth, from the song's start), first round only, or not the first (counted "
+      .. "from where you press play). The white step is the one playing." },
+    { "i", "Level", "The row's velocity, times this (drag up / down)." },
+    { "i", "Timing %", "The whole row a bit later (+) or earlier (-), up to half a step: a laid-back snare, a pushed hat." },
+    { "i", "SWING", "Every second step later (0 to 75 %), for all rows." },
+    { "i", "A B C D", "Four patterns: each has its own steps (the rows' notes, rates and lengths are shared). Click one "
+      .. "to switch; it changes on the next block, so you can switch while playing." },
+    { "i", "Right-click A-D", "Copy the playing pattern to this one, or clear it." },
+    { "i", "CHAIN", "Patterns one after the other, a round of the longest row each (up to 8: A A A B, A B C D ...). "
+      .. "The playing pattern lights up as it goes; clicking a pattern by hand stops the chain." },
+    { "i", "> MIDI", "The pattern as a MIDI item on the track, once round the longest row, at the time selection or "
+      .. "the edit cursor. Chance is rolled once for the item. Bit Step Seq is switched off afterwards, so nothing plays twice." },
+    { "i", "<  >  Flip  dice", "Shift the row a step, play it backwards, or roll a new random row." },
+    { "i", "E  T", "The two boxes at the end of a row: Euclid hits (E) and turn (T); drag up / down. With hits above 0 the row plays that "
+      .. "many hits spread over it as evenly as they go (3 over 8 = x..x..x.), at the velocity of the steps you drew "
+      .. "there (else 100); turn rotates them. 0 hits = the steps you drew. Both are real parameters of the device: "
+      .. "put a modulator on them (an LFO on hits makes the rhythm grow and shrink, a Random on turn makes it jump), "
+      .. "automate or learn them. The grid shows what plays right now." },
+    { "i", "+ ROW", "A row more: the next pad of the Drum Machine, or a note lower. Up to 16 rows." },
   } },
   { "Modulators", {
     { "p", "As in Bitwig, modulators belong to a device: the arrow icon in its strip shows its modulators pane. "

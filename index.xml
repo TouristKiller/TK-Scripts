@@ -818,7 +818,7 @@
 
  <category name="TK Theme Bit">
     <reapack name="TK_Theme_Bit" type="script" desc="TK Theme Bit">
-    <version name="0.8.1" author="TouristKiller" time="2026-11-30T17:45:05Z">
+    <version name="0.8.2" author="TouristKiller" time="2026-11-30T20:24:36Z">
      <source main="main" file="TK_Theme_Bit_Settings.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Settings.lua</source>
      <source main="main" file="TK_Theme_Bit_File_Menu.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_File_Menu.lua</source>
      <source main="main" file="TK_Theme_Bit_Add_Menu.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Add_Menu.lua</source>
@@ -844,7 +844,13 @@
      <source type="theme" file="TK Theme Bit.ReaperThemeZip">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK%20Theme%20Bit.ReaperThemeZip</source>
      <source type="theme" file="TK Theme Bit.ReaperTheme">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK%20Theme%20Bit.ReaperTheme</source>
      <changelog><![CDATA[
-+ Fixed: TK Bit Devices could stop with "expected a valid ImGui_Context" after switching views (Mix / Arrange) or while another script dragged a file: the panel now builds its window again instead of stopping.
++ New: Bit Step Seq, a step sequencer as a device in TK Bit Devices (+ > Bit Step Seq), after Bitwig's Stepwise. Put it before a Drum Machine and it takes the pads as rows, with their names. Per row: solo, mute, note, rate (1/32 to a bar, triplets), length (rows of different lengths run against each other), level, timing offset, shift, flip and dice. It plays with REAPER's transport, to the sample, and saves its pattern with the project; every change is one undo step.
++ New: per step velocity, chance, ratchets (2 to 4 quick hits) and conditions (1:2 ... 4:4, first round only, not the first), set with the mouse wheel.
++ New: swing, four patterns A-D (copy, clear, switch while playing) and a chain that plays patterns one after the other.
++ New: Euclid per row (hits and turn), as real parameters: put a modulator on them and the rhythm grows, shrinks or jumps.
++ New: > MIDI turns the pattern into a MIDI item on the track.
++ Changed: new Bit Samplers, Drum Machine pads and slices start velocity sensitive (Vel at -30 dB), so soft notes play softer.
++ Changed: the Devices row's scrollbar is thicker and easier to grab; the devices keep their height whether it shows or not.
 ]]></changelog>
     </version>
     </reapack>
