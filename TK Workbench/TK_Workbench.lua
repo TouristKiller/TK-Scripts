@@ -1,10 +1,10 @@
 -- @description TK Workbench
 -- @author TouristKiller
--- @version 1.0.9
+-- @version 1.0.10
 -- @changelog:
--- v1.0.9
---   + Media Browser: Fixed: dragging a sample to a TK Theme Bit sampler or Drum Machine pad put it in the arrange instead when the drag crossed the arrange on the way. A TK script that has a drop target under the mouse can now claim the drop, and the browser then leaves it to that script.
---   + Media Browser: Fixed: crossing one of REAPER's own windows (Actions, Region Manager, a floating Mixer) or a TK script's window on the way no longer turns the drag into a Windows drag halfway, which made a docked TK window behind it miss the file. Plugin windows and other programs still get the Windows drag.
+-- v1.0.10
+--   + Plugin Browser: "Add as virtual instrument to new track" no longer puts the new track's input monitoring on Auto (tape style). It is now On by default, and a new "Instrument track monitoring" choice in the Plugin Browser settings (On / Auto (tape style) / Off) lets you pick another one.
+--   + Plugin Browser: Dropping plugins on empty arrange or track panel space below the last track now creates a new track for them, so a track no longer has to be inserted first. When an instrument is among them, the new track is set up as an instrument track: named after the instrument, all MIDI inputs, and the monitoring chosen above. The exact check needs the js_ReaScriptAPI extension; without it, the space right below the last track counts.
 
 local r = reaper
 

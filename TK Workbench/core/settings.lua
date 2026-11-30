@@ -91,6 +91,7 @@ local defaults = {
     show_x86 = true,
     enable_drag_add_fx = true,
     open_floating_after_drag_add = false,
+    instrument_monitor = 1,
     double_click_insert = false,
     use_type_priority = true,
     dropdown_rows = 18,
