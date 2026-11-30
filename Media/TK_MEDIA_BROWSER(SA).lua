@@ -1,8 +1,12 @@
 ﻿-- @description TK MEDIA BROWSER
 -- @author TouristKiller
--- @version 1.4.0
+-- @version 1.4.1
 -- @changelog:
 --[[
+v1.4.1:
++ Fixed: dragging a sample to a TK Theme Bit sampler or Drum Machine pad put it in the arrange instead when the drag crossed the arrange on the way. A TK script that has a drop target under the mouse can now claim the drop, and the browser then leaves it to that script.
++ Fixed: crossing one of REAPER's own windows (Actions, Region Manager, a floating Mixer) or a TK script's window on the way no longer turns the drag into a Windows drag halfway, which made a docked TK window behind it miss the file. Plugin windows and other programs still get the Windows drag.
+
 v1.4.0:
 + New: Normalize preview, the "norm" button on the transport row. Files from different packs no longer jump in level while you browse. Peak mode brings every file's loudest peak to a target (default -3 dBFS) and works straight away, because it reads the waveform the browser already caches. LUFS mode uses a file's stored LUFS reading and falls back to peak for files that were never analysed, since analysing means putting a temporary track in the project and clicking a file should never do that. The volume knob still works on top of it. Right-click the button for the mode and both targets; the tooltip shows the gain applied to the current file. Requested on the forum
 + Settings: Show Oscilloscope and Show Waveform checkboxes. The oscilloscope could already be hidden, but only with the small toggle at the end of the transport row, which few people found. With the waveform switched off, the file list takes its space in both layouts. Requested on the forum
@@ -9664,6 +9668,24 @@ function tkmb_drag.window_title(hwnd)
     return r.JS_Window_GetTitle(hwnd) or ""
 end
 
+-- A top-level window of REAPER's own that is no drop target (Actions, Region manager, a
+-- floating Mixer...) counts as main window: crossing it must not start a native drag, which
+-- would end the TK drag protocol halfway (a docked TK Theme Bit pad behind it would never get
+-- the file). Plugin windows, FX chains, ReaImGui windows and other programs keep the native drag.
+tkmb_drag.PLUGIN_TITLES = { "^VST", "^JS:", "^CLAP", "^AU", "^LV2", "^DX", "^FX: ", "^Video processor" }
+function tkmb_drag.reaper_tool_window(w, main)
+    if not r.JS_Window_GetParent or r.JS_Window_GetParent(w) ~= main then return false end
+    local class = tkmb_drag.window_class(w)
+    local title = tkmb_drag.window_title(w)
+    -- (a TK script's own ReaImGui window - Workbench, TK Bit Devices, Kit Maker - or a nameless
+    -- one such as a drag marker takes the TK drag protocol; any other ReaImGui window an OS drop)
+    if class == "ImGuiWindow" or class:match("^reaper_imgui") then return title == "" or title:match("^TK") ~= nil end
+    for _, p in ipairs(tkmb_drag.PLUGIN_TITLES) do
+        if title:match(p) then return false end
+    end
+    return true
+end
+
 local function tkmb_point_over_main_window(mx, my)
     if not (r.JS_Window_FromPoint and r.GetMainHwnd) then return true end
     local main = r.GetMainHwnd()
@@ -9688,7 +9710,7 @@ local function tkmb_point_over_main_window(mx, my)
         -- way up would flag them as "main window" and block the native drag.
         -- Stop as soon as we leave the child chain: only real children of the
         -- main window (arrange, track panel, ruler, mixer) count as main window.
-        if not tkmb_drag.is_child_window(w) then return false end
+        if not tkmb_drag.is_child_window(w) then return tkmb_drag.reaper_tool_window(w, main) end
         w = r.JS_Window_GetParent(w)
         guard = guard + 1
     end
@@ -9708,6 +9730,16 @@ function tkmb_drag.unpublish()
     if not r.DeleteExtState then return end
     r.DeleteExtState("TK_DRAG", "path", false)
     r.DeleteExtState("TK_DRAG", "heartbeat", false)
+    r.DeleteExtState("TK_DRAG", "claim", false)
+end
+
+-- A receiver that has a drop target under the mouse (a TK Theme Bit pad or sampler, say)
+-- writes TK_DRAG/claim (its time_precise) every frame. While that is fresh the drop is
+-- theirs: no track target here, so the release inserts nothing in the arrange, even when
+-- the arrange (or a track behind a docked window) was crossed on the way.
+function tkmb_drag.claimed()
+    local t = tonumber(r.GetExtState("TK_DRAG", "claim") or "")
+    return t ~= nil and (r.time_precise() - t) < 0.25
 end
 
 -- MPL's RS5k manager cannot be taught the TK drag protocol from here, and while docked it
@@ -9812,6 +9844,7 @@ local function handle_reaper_drop()
             tkmb_drag.publish(insert_state.drop_file)
         end
         local track, info = r.GetTrackFromPoint(mx, my)
+        if track and tkmb_drag.claimed() then track = nil end   -- (another TK script takes this drop)
         -- Still over the browser: a section that has not left it yet must not
         -- land on whatever track happens to lie under the browser window.
         local rect = insert_state.win_rect

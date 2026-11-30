@@ -1,10 +1,10 @@
 -- @description TK Workbench
 -- @author TouristKiller
--- @version 1.0.8
+-- @version 1.0.9
 -- @changelog:
--- v1.0.8
---   + Chords: New module for writing chord progressions. Eight slots per project hold chords you pick by root, quality, inversion and octave, each with a fold-open keyboard; drag cards to reorder them, play them one by one or as a list, and insert them as one MIDI item at the edit cursor (optionally with markers), with strum, humanize, velocity and fill options. The Inspiration side rolls progressions in the key you choose and sends them to empty slots. Previews play through the target track, which is armed only for the moment the chord sounds; Esc or Stop silences everything, and keys 1-8 insert a slot. Slot sets can be saved and loaded. Ideas by res on the forum.
---   + Home screen: New module icons. The old hand-drawn icons looked uneven, so every module now has a cleanly drawn icon that follows the theme and accent colours. Settings has a choice between Line (outlined) and Bold (solid with cut-out details).
+-- v1.0.9
+--   + Media Browser: Fixed: dragging a sample to a TK Theme Bit sampler or Drum Machine pad put it in the arrange instead when the drag crossed the arrange on the way. A TK script that has a drop target under the mouse can now claim the drop, and the browser then leaves it to that script.
+--   + Media Browser: Fixed: crossing one of REAPER's own windows (Actions, Region Manager, a floating Mixer) or a TK script's window on the way no longer turns the drag into a Windows drag halfway, which made a docked TK window behind it miss the file. Plugin windows and other programs still get the Windows drag.
 
 local r = reaper
 
