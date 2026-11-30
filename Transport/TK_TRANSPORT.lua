@@ -1,8 +1,20 @@
 ﻿-- @description TK_TRANSPORT
 -- @author TouristKiller
--- @version 2.0.10
+-- @version 2.1.0
 -- @changelog
 --[[
+    v2.1.0:
+    + Changed: Settings window redesigned: a title row with search, the pages grouped in a list on the left (General, Playback, Time and position, Mixing, Tools, Decoration) with the visibility dots, every page laid out in cards with the label on the left, and the preset bar in one row at the bottom - all settings, presets and button files stay exactly as they were
+    + Changed: The Settings window can be resized and remembers its size; the window menu (three lines in the title row) has Reset window size
+    + Added: Search (Ctrl+F) finds individual settings as well as pages; click a result to jump to the setting, which lights up for a moment
+    + Added: A dot after a setting that differs from what a fresh install has; click the dot to reset that setting, or use Reset page next to the page title (asks for a second click)
+    + Added: Looks for the Settings window: Graphite (the default), Midnight, Ember, Forest, Dusk, Studio grey and Paper (light), chosen in the window menu (three lines in the title row). While a TK Theme is loaded the window follows its colours instead; switch that off with Follow TK Theme colours
+    + Changed: The Instance Manager is now the Instances tab of the Settings window - the right-click menu item Instance Manager opens it there; creating, launching and deleting instances works as before, and the tab shows which instance you are editing
+    + Changed: Buttons tab: the button list shows groups as headings with Rename and + (drag a button onto a heading to move it into that group), and the editor has a Properties / Actions / Toggle switch with every section in its own card; the click actions (click, Alt, Shift, Ctrl) share one layout
+    + Fixed: Every change on a Transport settings page now lights up Resave - font and colour changes and changes to single H/V lines did not before; pages that save by themselves do not light it up
+    + Fixed: Number fields with + and - no longer overlap larger numbers
+    + Fixed: The Settings window now always restores its styles, also on a frame where it is not drawn, which could otherwise end in a 'Missing PopStyleColor' error
+
     v2.0.10:
     + Fixed: Opening a button's right-click menu crashed TK Transport ("Cannot have an empty ID at the root of a window") when a menu entry had an empty name - such entries now show as "(unnamed)", and entries with the same name no longer clash - Reported by Andrei
     + Changed: Safer preset saving, against presets that went missing after restarting REAPER - transport and button presets are now written to a temporary file first and only replace the old file once the save has fully succeeded, so a failed save (for example a full disk) keeps the previous version - Reported by Andrei
@@ -331,7 +343,7 @@ do
 end
 
 
-local script_version = "2.0.10"
+local script_version = "2.1.0"
 do
     local info = debug.getinfo(1, 'S')
     if info and info.source then
@@ -363,6 +375,7 @@ local ApplyTcpIconVisibility
 local CustomButtons = require('custom_buttons')
 local ButtonEditor = require('button_editor')
 local ButtonRenderer = require('button_renderer')
+local SettingsUI = require('settings_ui')
 local IconBrowser = require('icon_browser')
 
 local COMMANDS = {
@@ -542,7 +555,7 @@ local instance_name_input = ""
 local instance_start_empty = true
 local current_tab_bar_offset = 0
 local window_flags = r.ImGui_WindowFlags_NoTitleBar() | r.ImGui_WindowFlags_TopMost() | r.ImGui_WindowFlags_NoScrollbar() | r.ImGui_WindowFlags_NoScrollWithMouse()
-local settings_flags = r.ImGui_WindowFlags_NoResize() | r.ImGui_WindowFlags_NoTitleBar() | r.ImGui_WindowFlags_NoScrollbar() | r.ImGui_WindowFlags_NoScrollWithMouse() 
+local settings_flags = r.ImGui_WindowFlags_NoTitleBar() | r.ImGui_WindowFlags_NoScrollbar() | r.ImGui_WindowFlags_NoScrollWithMouse()
 
 local text_sizes = {10, 12, 14, 16, 18}
 local fonts = {
@@ -1512,6 +1525,201 @@ local function DrawPixelXYControlsInline(keyx, keyy, main_window_width, main_win
  DrawPixelXYControls(keyx, keyy, main_window_width, main_window_height, opts)
 end
 
+-- ---------------------------------------------------------------------------
+-- Building blocks for the Settings pages (cards with the label on the left).
+-- They read and write exactly the same settings keys, with the same defaults
+-- and side effects, as the controls they replace.
+-- ---------------------------------------------------------------------------
+
+-- Position card: X and Y as a slider plus a number field each
+function SettingsPositionCard(keyx, keyy, main_window_width, main_window_height, id)
+ if not SettingsUI.begin_card(ctx, "Position", (id or keyx) .. "_pos") then return end
+ SettingsPositionRows(keyx, keyy, main_window_width, main_window_height)
+ SettingsUI.end_card(ctx)
+end
+
+-- The X and Y rows on their own (for a card that holds more than the position).
+-- Same keys and clamping as DrawPixelXYControls.
+function SettingsPositionRows(keyx, keyy, main_window_width, main_window_height)
+ main_window_width = math.floor(main_window_width or 0)
+ main_window_height = math.floor(main_window_height or 0)
+ local pixel_keyx, pixel_keyy = keyx .. "_px", keyy .. "_px"
+ if settings[keyx] == nil then settings[keyx] = 0.5 end
+ if settings[keyy] == nil then settings[keyy] = 0.5 end
+ if settings[pixel_keyx] == nil then settings[pixel_keyx] = math.floor(settings[keyx] * main_window_width) end
+ if settings[pixel_keyy] == nil then settings[pixel_keyy] = math.floor(settings[keyy] * main_window_height) end
+ settings[pixel_keyx] = math.floor(settings[pixel_keyx] or 0)
+ settings[pixel_keyy] = math.floor(settings[pixel_keyy] or 0)
+
+ local function axis(label, key, lo, hi)
+  local w = SettingsUI.row(ctx, label)
+  local input_w = SettingsUI.int_input_width(ctx, "-00000")
+  r.ImGui_SetNextItemWidth(ctx, math.max(60, w - input_w - 6))
+  local rv
+  rv, settings[key] = r.ImGui_SliderInt(ctx, "##" .. key .. "_slider", settings[key], lo, hi, "%d px")
+  r.ImGui_SameLine(ctx, 0, 6)
+  r.ImGui_SetNextItemWidth(ctx, input_w)
+  rv, settings[key] = r.ImGui_InputInt(ctx, "##" .. key .. "Input", settings[key])
+  if rv then settings[key] = math.max(lo, math.min(hi, settings[key])) end
+ end
+ axis("X", pixel_keyx, 0, main_window_width)
+ axis("Y", pixel_keyy, -100, main_window_height)
+
+ settings[keyx] = settings[pixel_keyx] / math.max(1, main_window_width)
+ settings[keyy] = settings[pixel_keyy] / math.max(1, main_window_height)
+ SettingsUI.hint(ctx, "You can also drag it on the transport while Edit mode is on.")
+end
+
+-- Font card: font, size and style for one section (keys <prefix>_font_name,
+-- <prefix>_font_size, <prefix>_font_style). opts:
+--   default_size, max_size (48), default_font (settings.current_font)
+--   size_on_change_only: write the size only when the slider moves
+--   no_rebuild: do not call RebuildSectionFonts; no_style: no style row
+--   extra(ctx): more rows at the end of the card
+function SettingsFontCard(prefix, opts)
+ opts = opts or {}
+ if not SettingsUI.begin_card(ctx, opts.title or "Text", prefix .. "_font") then return end
+ local name_key, size_key, style_key = prefix .. "_font_name", prefix .. "_font_size", prefix .. "_font_style"
+ local rebuild = opts.no_rebuild and function() end or RebuildSectionFonts
+
+ local w = SettingsUI.row(ctx, "Font", nil, { { name_key, opts.default_font } })
+ r.ImGui_SetNextItemWidth(ctx, math.max(80, w - 52))
+ DrawFontComboWithSystemFonts(
+  ctx, "##" .. prefix .. "Font", settings[name_key] or opts.default_font or settings.current_font, settings.use_system_fonts,
+  function(new_value) settings[name_key] = new_value; rebuild() end,
+  function(new_value) settings.use_system_fonts = new_value end
+ )
+
+ SettingsUI.row(ctx, "Size", nil, { { size_key, opts.default_size or settings.font_size } })
+ local rv
+ local current_size = settings[size_key] or opts.default_size or settings.font_size
+ if opts.size_on_change_only then
+  local new_size
+  rv, new_size = r.ImGui_SliderInt(ctx, "##" .. prefix .. "Size", current_size, 8, opts.max_size or 48)
+  if rv then settings[size_key] = new_size end
+ else
+  rv, settings[size_key] = r.ImGui_SliderInt(ctx, "##" .. prefix .. "Size", current_size, 8, opts.max_size or 48)
+ end
+ if rv then rebuild() end
+
+ if opts.no_style then
+  if opts.extra then opts.extra(ctx) end
+  SettingsUI.end_card(ctx)
+  return
+ end
+
+ SettingsUI.row(ctx, "Style", nil, { { style_key, 1 } })
+ local current_style = settings[style_key] or 1
+ local current_style_name = font_styles[current_style] and font_styles[current_style].name or "Regular"
+ if r.ImGui_BeginCombo(ctx, "##" .. prefix .. "FontStyle", current_style_name) then
+  for i, style in ipairs(font_styles) do
+   if r.ImGui_Selectable(ctx, style.name, i == current_style) then
+    settings[style_key] = i
+    RebuildSectionFonts()
+   end
+  end
+  r.ImGui_EndCombo(ctx)
+ end
+ if opts.extra then opts.extra(ctx) end
+ SettingsUI.end_card(ctx)
+end
+
+-- One row of colour swatches: list = { {key, default, caption}, ... }
+function SettingsColorRow(label, list, tip)
+ local keys = {}
+ for _, c in ipairs(list) do keys[#keys + 1] = { c[1], c[2] } end
+ SettingsUI.row(ctx, label, tip, keys)
+ local flags = r.ImGui_ColorEditFlags_NoInputs()
+ for i, c in ipairs(list) do
+  if i > 1 then r.ImGui_SameLine(ctx, 0, 14) end
+  local rv
+  rv, settings[c[1]] = r.ImGui_ColorEdit4(ctx, "##" .. c[1], settings[c[1]] or c[2], flags)
+  if c[3] then SettingsUI.after(ctx, c[3], 5) end
+ end
+end
+
+-- Checkbox with its label on the left. value is passed in so each caller keeps
+-- its own default (some settings default to on: `~= false`, others to off)
+function SettingsCheckRow(label, key, value, tip, inline_default)
+ SettingsUI.row(ctx, label, tip, { { key, inline_default } })
+ local rv
+ rv, settings[key] = r.ImGui_Checkbox(ctx, "##" .. key, value)
+ return rv
+end
+
+-- Border rows, same keys and defaults as ShowBorderControls(prefix)
+function SettingsBorderRows(prefix)
+ local show_key, color_key, size_key = prefix .. "_show_border", prefix .. "_border_color", prefix .. "_border_size"
+ if settings[show_key] == nil then settings[show_key] = false end
+ SettingsCheckRow("Border", show_key, settings[show_key], nil, false)
+ if settings[show_key] then
+  SettingsUI.after(ctx, "Colour", 14)
+  r.ImGui_SameLine(ctx, 0, 6)
+  local rv
+  rv, settings[color_key] = r.ImGui_ColorEdit4(ctx, "##BorderColor" .. prefix, settings[color_key] or 0xFFFFFFFF, r.ImGui_ColorEditFlags_NoInputs())
+  SettingsUI.row(ctx, "Border size", nil, { { size_key, 1.0 }, { color_key, 0xFFFFFFFF } })
+  rv, settings[size_key] = r.ImGui_SliderDouble(ctx, "##BorderSize" .. prefix, settings[size_key] or 1.0, 0.5, 5.0, "%.1f")
+ end
+end
+
+-- The "Show on the transport" switch at the top of a component page
+function SettingsShowSwitch(key, value)
+ local rv
+ rv, settings[key] = r.ImGui_Checkbox(ctx, "Show on the transport##show_" .. key, value)
+ r.ImGui_Dummy(ctx, 0, 2)
+ return rv
+end
+
+-- Master Volume and Monitor Volume pages are the same apart from the prefix
+-- ("master_volume" / "monitor_volume"); keys as before the redesign
+function SettingsVolumePage(prefix, main_window_width, main_window_height)
+ local rv
+ local show_key = "show_" .. prefix
+ SettingsShowSwitch(show_key, settings[show_key] ~= false)
+ if not settings[show_key] then return end
+
+ SettingsPositionCard(prefix .. '_x', prefix .. '_y', main_window_width, main_window_height)
+
+ if SettingsUI.begin_card(ctx, "Slider", prefix .. "_slider") then
+  SettingsUI.row(ctx, "Style", nil, { { prefix .. "_style", 0 } })
+  rv, settings[prefix .. "_style"] = r.ImGui_Combo(ctx, "##" .. prefix .. "Style", settings[prefix .. "_style"] or 0, "Slider\0Fader\0")
+  SettingsUI.row(ctx, "Display", nil, { { prefix .. "_display", 0 } })
+  rv, settings[prefix .. "_display"] = r.ImGui_Combo(ctx, "##" .. prefix .. "Display", settings[prefix .. "_display"] or 0, "dB\0Percentage\0")
+  SettingsUI.row(ctx, "Width", nil, { { prefix .. "_width", 150 } })
+  local width
+  rv, width = r.ImGui_SliderInt(ctx, "##" .. prefix .. "Width", settings[prefix .. "_width"] or 150, 50, 400)
+  if rv then settings[prefix .. "_width"] = width end
+  SettingsUI.row(ctx, "Height", nil, { { prefix .. "_height", 20 } })
+  local height
+  rv, height = r.ImGui_SliderInt(ctx, "##" .. prefix .. "Height", settings[prefix .. "_height"] or 20, 8, 100)
+  if rv then settings[prefix .. "_height"] = height end
+  SettingsUI.row(ctx, "Rounding", nil, { { prefix .. "_rounding", 0.0 } })
+  rv, settings[prefix .. "_rounding"] = r.ImGui_SliderDouble(ctx, "##" .. prefix .. "Rounding", settings[prefix .. "_rounding"] or 0.0, 0.0, 12.0, "%.1f")
+  SettingsBorderRows(prefix)
+  SettingsUI.end_card(ctx)
+ end
+
+ SettingsFontCard(prefix, {
+  title = "Label",
+  max_size = 72,
+  size_on_change_only = true,
+  extra = function()
+   SettingsCheckRow("Show label", "show_" .. prefix .. "_label", settings["show_" .. prefix .. "_label"] ~= false)
+  end,
+ })
+
+ if SettingsUI.begin_card(ctx, "Colours", prefix .. "_colours") then
+  SettingsColorRow("Background", { { prefix .. "_slider_bg", 0x333333FF } }, "Slider and fader background")
+  SettingsColorRow("Slider active", { { prefix .. "_slider_active", 0x555555FF } })
+  SettingsColorRow("Handle", {
+   { prefix .. "_grab", 0xFFFFFFFF, "Normal / fader fill" },
+   { prefix .. "_grab_active", 0xAAAAAAFF, "Hover" },
+  })
+  SettingsColorRow("Text", { { prefix .. "_text_color", 0xFFFFFFFF } })
+  SettingsUI.end_card(ctx)
+ end
+end
+
 local function ScalePosX(px, main_window_width, settings)
  if not px then return nil end
  local ref_w = settings and settings.custom_buttons_ref_width or 0
@@ -1579,6 +1787,79 @@ local transport_components = {
  { id = "v_line", name = "V-Line (Vertical)" }
 }
 
+-- Page list of the Settings window, grouped. Only labels and grouping live
+-- here: the ids are the same as before, so every page and setting stays put.
+-- A component that is not placed in a group still shows, under "Other".
+local SETTINGS_NAV_LAYOUT = {
+ { head = "GENERAL", items = {
+  { id = "base_style", label = "Base style", keywords = "look window rounding border popup font colour color background" },
+  { id = "scaling", label = "Scaling", keywords = "size zoom dpi scale" },
+  { id = "alignment_guides", label = "Alignment guides", keywords = "snap grid align edit" },
+  { id = "quick_toggle", label = "Quick toggle", keywords = "show hide components" },
+  { id = "z_order", label = "Z-order (layers)", keywords = "layer order front behind" },
+ }},
+ { head = "PLAYBACK", ids = { "transport_buttons", "tempo_bpm", "time_signature", "taptempo", "playrate", "visual_metronome", "shuttle_wheel", "wave_scrubber" } },
+ { head = "TIME AND POSITION", ids = { "time_display", "cursor_position", "time_selection" } },
+ { head = "MIXING", ids = { "master_volume", "monitor_volume", "envelope", "quick_fx" } },
+ { head = "TOOLS", ids = { "color_picker", "window_set_picker", "matrix_ticker", "battery_status" } },
+ { head = "DECORATION", ids = { "h_line", "v_line" } },
+}
+local SETTINGS_NAV_KEYWORDS = {
+ transport_buttons = "play stop record pause loop rewind buttons images",
+ tempo_bpm = "bpm speed",
+ time_signature = "meter beats",
+ taptempo = "tap bpm",
+ playrate = "rate speed",
+ visual_metronome = "click beat flash",
+ shuttle_wheel = "jog scrub",
+ wave_scrubber = "waveform scrub",
+ time_display = "clock local time seconds",
+ cursor_position = "edit cursor position time",
+ time_selection = "selection start end length",
+ master_volume = "master level fader",
+ monitor_volume = "monitor output level",
+ envelope = "automation override env",
+ quick_fx = "plugins fx",
+ color_picker = "colour color tracks items",
+ window_set_picker = "screensets window sets layouts",
+ matrix_ticker = "text ticker led",
+ battery_status = "battery power laptop",
+ h_line = "horizontal line separator",
+ v_line = "vertical line separator",
+}
+local settings_nav_cache
+
+function SettingsNavGroups()
+ if settings_nav_cache then return settings_nav_cache end
+ local by_id, placed = {}, {}
+ for _, comp in ipairs(transport_components) do by_id[comp.id] = comp end
+ local groups = {}
+ for _, g in ipairs(SETTINGS_NAV_LAYOUT) do
+  local items = {}
+  if g.items then
+   for _, it in ipairs(g.items) do items[#items + 1] = it end
+  else
+   for _, id in ipairs(g.ids) do
+    local comp = by_id[id]
+    if comp then
+     items[#items + 1] = { id = id, label = comp.name, vis_key = comp.visibility_key, keywords = SETTINGS_NAV_KEYWORDS[id] }
+     placed[id] = true
+    end
+   end
+  end
+  groups[#groups + 1] = { head = g.head, items = items }
+ end
+ local other = {}
+ for _, comp in ipairs(transport_components) do
+  if not placed[comp.id] then
+   other[#other + 1] = { id = comp.id, label = comp.name, vis_key = comp.visibility_key }
+  end
+ end
+ if #other > 0 then groups[#groups + 1] = { head = "OTHER", items = other } end
+ settings_nav_cache = groups
+ return groups
+end
+
 function ShowComponentList(ctx)
  local dot_w = 14
  local line_h = r.ImGui_GetTextLineHeight(ctx)
@@ -1634,8 +1915,8 @@ function ShowComponentSettings(ctx, main_window_width, main_window_height)
  return
  end
  
- ButtonEditor.SectionHeader(ctx, component.name)
- 
+ SettingsUI.page_title(ctx, component.name)
+
  local avail_w, avail_h = r.ImGui_GetContentRegionAvail(ctx)
  if r.ImGui_BeginChild(ctx, "ComponentSettingsScroll", avail_w, avail_h, r.ImGui_ChildFlags_None()) then
  if component_id == "transport_buttons" then
@@ -1683,498 +1964,328 @@ function ShowComponentSettings(ctx, main_window_width, main_window_height)
  else
  r.ImGui_TextDisabled(ctx, "Settings for this component are not yet implemented")
  end
+ SettingsUI.apply_flash_scroll(ctx)
  r.ImGui_EndChild(ctx)
  end
 end
 
 function ShowTransportButtonSettings(ctx, main_window_width, main_window_height)
  local rv
- 
+
  local function GetModeKey(base_key)
- local mode_suffix = ""
- if settings.transport_mode == 0 then
- mode_suffix = "_text"
- elseif settings.transport_mode == 1 then
- mode_suffix = "_graphic"
- elseif settings.transport_mode == 2 then
- mode_suffix = "_custom"
- end
- return base_key .. mode_suffix
- end
- 
- local function GetModeSetting(base_key, default_value)
- local mode_key = GetModeKey(base_key)
- local value = settings[mode_key]
- if value == nil then
- return default_value
- end
- return value
- end
- 
- local function SetModeSetting(base_key, value)
- local mode_key = GetModeKey(base_key)
- settings[mode_key] = value
- MarkTransportPresetChanged() 
- end
- 
- rv, settings.show_transport = r.ImGui_Checkbox(ctx, "Show Transport", settings.show_transport ~= false)
- 
- r.ImGui_SameLine(ctx)
- r.ImGui_Dummy(ctx, 20, 0)  
- r.ImGui_SameLine(ctx)
- 
- if not settings.transport_mode then
- settings.transport_mode = settings.use_graphic_buttons and 1 or 0
- end
- 
- local text_mode_active = settings.transport_mode == 0
- if text_mode_active then
- r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), 0x4488FFFF)
- end
- if r.ImGui_Button(ctx, "Text Mode") then
- settings.transport_mode = 0
- settings.use_graphic_buttons = false
- UpdateCustomImages()
- SaveSettings()
- end
- if text_mode_active then
- r.ImGui_PopStyleColor(ctx)
- end
- 
- r.ImGui_SameLine(ctx)
- 
- local graphic_mode_active = settings.transport_mode == 1
- if graphic_mode_active then
- r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), 0x4488FFFF)
- end
- if r.ImGui_Button(ctx, "Graphic Mode") then
- settings.transport_mode = 1
- settings.use_graphic_buttons = true
- UpdateCustomImages()
- SaveSettings()
- end
- if graphic_mode_active then
- r.ImGui_PopStyleColor(ctx)
- end
- 
- r.ImGui_SameLine(ctx)
- 
- local custom_mode_active = settings.transport_mode == 2
- if custom_mode_active then
- r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), 0x4488FFFF)
- end
- if r.ImGui_Button(ctx, "Custom Mode") then
- settings.transport_mode = 2
- settings.use_graphic_buttons = true  
- UpdateCustomImages()  
- SaveSettings()
- end
- if custom_mode_active then
- r.ImGui_PopStyleColor(ctx)
- end
- 
- if graphic_mode_active then
- r.ImGui_Text(ctx, "Graphic Style:")
- r.ImGui_SameLine(ctx)
- r.ImGui_SetNextItemWidth(ctx, 150)
- local style_names = "Filled\0Outlined\0Rounded\0Sharp\0Alien\0Retro\0Gaming\0Neon\0Organic\0Industrial\0Circus\0Crystal\0"
- local rv, new_style = r.ImGui_Combo(ctx, "##GraphicStyle", settings.graphic_style or 0, style_names)
- if rv then
- settings.graphic_style = new_style
- SaveSettings()
- end
- end
- 
- r.ImGui_Separator(ctx)
- 
- if settings.show_transport then
- r.ImGui_Spacing(ctx)
- 
- r.ImGui_Text(ctx, "Position:")
- r.ImGui_SameLine(ctx)
- local current_center = GetModeSetting("center_transport", true)
- rv, current_center = r.ImGui_Checkbox(ctx, "Auto Center", current_center)
- if rv then SetModeSetting("center_transport", current_center) end
- 
- if not current_center then
- local mode_suffix = ""
- if settings.transport_mode == 0 then mode_suffix = "_text"
- elseif settings.transport_mode == 1 then mode_suffix = "_graphic"
- elseif settings.transport_mode == 2 then mode_suffix = "_custom"
- end
- 
- local key_x = "transport_x" .. mode_suffix
- local key_y = "transport_y" .. mode_suffix
- 
- DrawPixelXYControls(key_x, key_y, main_window_width, main_window_height)
- end
- 
- if settings.transport_mode ~= 1 and settings.transport_mode ~= 2 then
- r.ImGui_Separator(ctx)
- end
- 
- if settings.transport_mode ~= 1 and settings.transport_mode ~= 2 then
- if r.ImGui_BeginTable(ctx, "FontTable", 2, r.ImGui_TableFlags_SizingStretchSame()) then
- 
- r.ImGui_TableNextRow(ctx)
- r.ImGui_TableSetColumnIndex(ctx, 0)
- r.ImGui_Text(ctx, "Font:")
- local current_font = settings.transport_font_name or settings.current_font
- r.ImGui_SetNextItemWidth(ctx, -60)
- local font_changed, new_font, sys_changed, new_sys = DrawFontComboWithSystemFonts(
-  ctx, "##Font", current_font, settings.use_system_fonts,
-  function(new_value)
-   settings.transport_font_name = new_value
-   RebuildSectionFonts()
-  end,
-  function(new_value)
-   settings.use_system_fonts = new_value
+  local mode_suffix = ""
+  if settings.transport_mode == 0 then
+   mode_suffix = "_text"
+  elseif settings.transport_mode == 1 then
+   mode_suffix = "_graphic"
+  elseif settings.transport_mode == 2 then
+   mode_suffix = "_custom"
   end
- )
- 
- r.ImGui_TableSetColumnIndex(ctx, 1)
- r.ImGui_Text(ctx, "Size:")
- r.ImGui_SetNextItemWidth(ctx, -1)
- rv, settings.transport_font_size = r.ImGui_SliderInt(ctx, "##Size", settings.transport_font_size or settings.font_size, 8, 48)
- if rv then
- RebuildSectionFonts()
+  return base_key .. mode_suffix
  end
- 
- r.ImGui_TableNextRow(ctx)
- r.ImGui_TableSetColumnIndex(ctx, 0)
- r.ImGui_Text(ctx, "Style:")
- r.ImGui_SetNextItemWidth(ctx, -1)
- local current_style = settings.transport_font_style or 1
- local current_style_name = font_styles[current_style] and font_styles[current_style].name or "Regular"
- if r.ImGui_BeginCombo(ctx, "##FontStyle", current_style_name) then
-  for i, style in ipairs(font_styles) do
-   if r.ImGui_Selectable(ctx, style.name, i == current_style) then
-    settings.transport_font_style = i
-    RebuildSectionFonts()
+
+ local function GetModeSetting(base_key, default_value)
+  local value = settings[GetModeKey(base_key)]
+  if value == nil then
+   return default_value
+  end
+  return value
+ end
+
+ local function SetModeSetting(base_key, value)
+  settings[GetModeKey(base_key)] = value
+  MarkTransportPresetChanged()
+ end
+
+ -- Colour swatches stored per mode; written only when changed, as before
+ local color_flags = r.ImGui_ColorEditFlags_NoInputs()
+ local function ModeColorRow(label, list)
+  local keys = {}
+  for _, c in ipairs(list) do keys[#keys + 1] = { GetModeKey(c[1]), c[2] } end
+  SettingsUI.row(ctx, label, nil, keys)
+  for i, c in ipairs(list) do
+   if i > 1 then r.ImGui_SameLine(ctx, 0, 14) end
+   local value = GetModeSetting(c[1], c[2])
+   local changed
+   changed, value = r.ImGui_ColorEdit4(ctx, "##" .. c[1], value, color_flags)
+   if changed then SetModeSetting(c[1], value) end
+   if c[3] then SettingsUI.after(ctx, c[3], 5) end
+  end
+ end
+ local function ModeCheckRow(label, base_key, default_value)
+  SettingsUI.row(ctx, label, nil, { { GetModeKey(base_key), default_value } })
+  local value = GetModeSetting(base_key, default_value)
+  local changed
+  changed, value = r.ImGui_Checkbox(ctx, "##" .. base_key, value)
+  if changed then SetModeSetting(base_key, value) end
+  return value
+ end
+
+ SettingsShowSwitch("show_transport", settings.show_transport ~= false)
+
+ if not settings.transport_mode then
+  settings.transport_mode = settings.use_graphic_buttons and 1 or 0
+ end
+
+ if SettingsUI.begin_card(ctx, "Mode", "tr_mode") then
+  SettingsUI.row(ctx, "Buttons")
+  local picked = SettingsUI.segmented(ctx, "tr_mode", { "Text", "Graphic", "Custom" }, settings.transport_mode + 1)
+  if picked == 1 then
+   settings.transport_mode = 0
+   settings.use_graphic_buttons = false
+   UpdateCustomImages()
+   SaveSettings()
+  elseif picked == 2 then
+   settings.transport_mode = 1
+   settings.use_graphic_buttons = true
+   UpdateCustomImages()
+   SaveSettings()
+  elseif picked == 3 then
+   settings.transport_mode = 2
+   settings.use_graphic_buttons = true
+   UpdateCustomImages()
+   SaveSettings()
+  end
+  if settings.transport_mode == 1 then
+   SettingsUI.row(ctx, "Graphic style")
+   local style_names = "Filled\0Outlined\0Rounded\0Sharp\0Alien\0Retro\0Gaming\0Neon\0Organic\0Industrial\0Circus\0Crystal\0"
+   local rv_style, new_style = r.ImGui_Combo(ctx, "##GraphicStyle", settings.graphic_style or 0, style_names)
+   if rv_style then
+    settings.graphic_style = new_style
+    SaveSettings()
    end
   end
-  r.ImGui_EndCombo(ctx)
- end
- 
- r.ImGui_EndTable(ctx)
- end
- end  
- 
- r.ImGui_Separator(ctx)
- 
- if r.ImGui_BeginTable(ctx, "SizeTable", 2, r.ImGui_TableFlags_SizingStretchSame()) then
- 
- r.ImGui_TableNextRow(ctx)
- r.ImGui_TableSetColumnIndex(ctx, 0)
- r.ImGui_Text(ctx, "Button Size:")
- r.ImGui_SetNextItemWidth(ctx, -1)
- local current_size = GetModeSetting("transport_button_size", 1.0)
- rv, current_size = r.ImGui_SliderDouble(ctx, "##ButtonSize", current_size, 0.5, 3.0, "%.1f")
- if rv then SetModeSetting("transport_button_size", current_size) end
- 
- r.ImGui_TableSetColumnIndex(ctx, 1)
- r.ImGui_Text(ctx, "Spacing:")
- r.ImGui_SetNextItemWidth(ctx, -1)
- local current_spacing = GetModeSetting("transport_spacing", 1.0)
- rv, current_spacing = r.ImGui_SliderDouble(ctx, "##Spacing", current_spacing, 0.5, 3.0, "%.1f")
- if rv then SetModeSetting("transport_spacing", current_spacing) end
- 
- r.ImGui_EndTable(ctx)
- end
- 
- r.ImGui_Separator(ctx)
- 
- local color_flags = r.ImGui_ColorEditFlags_NoInputs()
- 
- if settings.transport_mode ~= 2 then
- r.ImGui_Text(ctx, "Button Colors:")
- 
- if r.ImGui_BeginTable(ctx, "TransportButtonColors", 3, r.ImGui_TableFlags_SizingStretchSame()) then
- r.ImGui_TableNextRow(ctx)
- 
- r.ImGui_TableSetColumnIndex(ctx, 0)
- local current_normal = GetModeSetting("transport_button_normal", 0x333333FF)
- rv, current_normal = r.ImGui_ColorEdit4(ctx, "Normal", current_normal, color_flags)
- if rv then SetModeSetting("transport_button_normal", current_normal) end
- 
- r.ImGui_TableSetColumnIndex(ctx, 1)
- local current_hover = GetModeSetting("transport_button_hover", 0x555555FF)
- rv, current_hover = r.ImGui_ColorEdit4(ctx, "Hover", current_hover, color_flags)
- if rv then SetModeSetting("transport_button_hover", current_hover) end
- 
- r.ImGui_TableSetColumnIndex(ctx, 2)
- local current_active = GetModeSetting("transport_button_active", 0x777777FF)
- rv, current_active = r.ImGui_ColorEdit4(ctx, "Active", current_active, color_flags)
- if rv then SetModeSetting("transport_button_active", current_active) end
- 
- r.ImGui_EndTable(ctx)
- end
- 
- r.ImGui_Separator(ctx)
- end  
- 
- if settings.transport_mode ~= 2 then
- r.ImGui_Text(ctx, "Active State Colors:")
- 
- if r.ImGui_BeginTable(ctx, "TransportActiveColors", 4, r.ImGui_TableFlags_SizingStretchSame()) then
- r.ImGui_TableNextRow(ctx)
- 
- r.ImGui_TableSetColumnIndex(ctx, 0)
- local current_play_active = GetModeSetting("play_active", 0x00FF00FF)
- rv, current_play_active = r.ImGui_ColorEdit4(ctx, "Play", current_play_active, color_flags)
- if rv then SetModeSetting("play_active", current_play_active) end
- 
- r.ImGui_TableSetColumnIndex(ctx, 1)
- local current_record_active = GetModeSetting("record_active", 0xFF0000FF)
- rv, current_record_active = r.ImGui_ColorEdit4(ctx, "Record", current_record_active, color_flags)
- if rv then SetModeSetting("record_active", current_record_active) end
- 
- r.ImGui_TableSetColumnIndex(ctx, 2)
- local current_pause_active = GetModeSetting("pause_active", 0xFFFF00FF)
- rv, current_pause_active = r.ImGui_ColorEdit4(ctx, "Pause", current_pause_active, color_flags)
- if rv then SetModeSetting("pause_active", current_pause_active) end
- 
- r.ImGui_TableSetColumnIndex(ctx, 3)
- local current_loop_active = GetModeSetting("loop_active", 0x00FFFFFF)
- rv, current_loop_active = r.ImGui_ColorEdit4(ctx, "Loop", current_loop_active, color_flags)
- if rv then SetModeSetting("loop_active", current_loop_active) end
- 
- r.ImGui_EndTable(ctx)
- end
- end  
- 
- if settings.transport_mode ~= 2 then
- local current_show_bg = GetModeSetting("transport_show_button_bg", false)
- rv, current_show_bg = r.ImGui_Checkbox(ctx, "Button Background", current_show_bg)
- if rv then SetModeSetting("transport_show_button_bg", current_show_bg) end
- 
- if current_show_bg then
- r.ImGui_Indent(ctx, 16)
- 
- r.ImGui_Text(ctx, "Background Colors:")
- if r.ImGui_BeginTable(ctx, "BgColors", 3, r.ImGui_TableFlags_SizingStretchSame()) then
- r.ImGui_TableNextRow(ctx)
- r.ImGui_TableSetColumnIndex(ctx, 0)
- local bg_normal = GetModeSetting("transport_bg_color", 0x333333FF)
- rv, bg_normal = r.ImGui_ColorEdit4(ctx, "Normal##bg", bg_normal, color_flags)
- if rv then SetModeSetting("transport_bg_color", bg_normal) end
- r.ImGui_TableSetColumnIndex(ctx, 1)
- local bg_hover = GetModeSetting("transport_bg_hover", 0x555555FF)
- rv, bg_hover = r.ImGui_ColorEdit4(ctx, "Hover##bg", bg_hover, color_flags)
- if rv then SetModeSetting("transport_bg_hover", bg_hover) end
- r.ImGui_TableSetColumnIndex(ctx, 2)
- local bg_active = GetModeSetting("transport_bg_active", 0x777777FF)
- rv, bg_active = r.ImGui_ColorEdit4(ctx, "Active##bg", bg_active, color_flags)
- if rv then SetModeSetting("transport_bg_active", bg_active) end
- r.ImGui_EndTable(ctx)
- end
- 
- r.ImGui_Text(ctx, "Icon Color:")
- r.ImGui_SameLine(ctx)
- local current_icon_color = GetModeSetting("transport_icon_color", 0xFFFFFFFF)
- rv, current_icon_color = r.ImGui_ColorEdit4(ctx, "##IconColor", current_icon_color, color_flags)
- if rv then SetModeSetting("transport_icon_color", current_icon_color) end
- 
- if r.ImGui_BeginTable(ctx, "BgSizeTable", 3, r.ImGui_TableFlags_SizingStretchSame()) then
- r.ImGui_TableNextRow(ctx)
- r.ImGui_TableSetColumnIndex(ctx, 0)
- r.ImGui_Text(ctx, "Padding:")
- r.ImGui_SetNextItemWidth(ctx, -1)
- local bg_padding = GetModeSetting("transport_bg_padding", 4)
- rv, bg_padding = r.ImGui_SliderInt(ctx, "##BgPadding", bg_padding, 0, 20)
- if rv then SetModeSetting("transport_bg_padding", bg_padding) end
- r.ImGui_TableSetColumnIndex(ctx, 1)
- r.ImGui_Text(ctx, "Extra Width:")
- r.ImGui_SetNextItemWidth(ctx, -1)
- local bg_padding_x = GetModeSetting("transport_bg_padding_x", 4)
- rv, bg_padding_x = r.ImGui_SliderInt(ctx, "##BgPaddingX", bg_padding_x, 0, 30)
- if rv then SetModeSetting("transport_bg_padding_x", bg_padding_x) end
- r.ImGui_TableSetColumnIndex(ctx, 2)
- r.ImGui_Text(ctx, "Rounding:")
- r.ImGui_SetNextItemWidth(ctx, -1)
- local bg_rounding = GetModeSetting("transport_bg_rounding", 6)
- rv, bg_rounding = r.ImGui_SliderInt(ctx, "##BgRounding", bg_rounding, 0, 30)
- if rv then SetModeSetting("transport_bg_rounding", bg_rounding) end
- r.ImGui_EndTable(ctx)
- end
- 
- local bg_show_border = GetModeSetting("transport_bg_border", false)
- rv, bg_show_border = r.ImGui_Checkbox(ctx, "Border##bg", bg_show_border)
- if rv then SetModeSetting("transport_bg_border", bg_show_border) end
- if bg_show_border then
- r.ImGui_SameLine(ctx)
- r.ImGui_Text(ctx, "Color:")
- r.ImGui_SameLine(ctx)
- local bg_border_color = GetModeSetting("transport_bg_border_color", 0xFFFFFFFF)
- rv, bg_border_color = r.ImGui_ColorEdit4(ctx, "##BgBorderColor", bg_border_color, color_flags)
- if rv then SetModeSetting("transport_bg_border_color", bg_border_color) end
- r.ImGui_SameLine(ctx)
- r.ImGui_Text(ctx, "Size:")
- r.ImGui_SameLine(ctx)
- r.ImGui_SetNextItemWidth(ctx, 80)
- local bg_border_size = GetModeSetting("transport_bg_border_size", 1.0)
- rv, bg_border_size = r.ImGui_SliderDouble(ctx, "##BgBorderSize", bg_border_size, 0.5, 5.0, "%.1f")
- if rv then SetModeSetting("transport_bg_border_size", bg_border_size) end
- end
- 
- r.ImGui_Unindent(ctx, 16)
- end
- 
- r.ImGui_Separator(ctx)
+  SettingsUI.hint(ctx, "Most settings below are kept per mode.")
+  SettingsUI.end_card(ctx)
  end
 
- r.ImGui_Text(ctx, "Button Order:")
- r.ImGui_SameLine(ctx)
- if r.ImGui_SmallButton(ctx, "Reset##btnorder") then
- settings.transport_button_order = nil
- MarkTransportPresetChanged()
+ if not settings.show_transport then return end
+
+ if SettingsUI.begin_card(ctx, "Position", "tr_position") then
+  local current_center = ModeCheckRow("Auto centre", "center_transport", true)
+  if not current_center then
+   local mode_suffix = ""
+   if settings.transport_mode == 0 then mode_suffix = "_text"
+   elseif settings.transport_mode == 1 then mode_suffix = "_graphic"
+   elseif settings.transport_mode == 2 then mode_suffix = "_custom"
+   end
+   SettingsPositionRows("transport_x" .. mode_suffix, "transport_y" .. mode_suffix, main_window_width, main_window_height)
+  end
+  SettingsUI.end_card(ctx)
  end
- local current_order = settings.transport_button_order or DEFAULT_BUTTON_ORDER
- for i, btn_name in ipairs(current_order) do
- r.ImGui_PushID(ctx, i)
- local can_up = i > 1
- local can_down = i < #current_order
- if not can_up then r.ImGui_BeginDisabled(ctx) end
- if r.ImGui_SmallButton(ctx, "\xE2\x96\xB2") then
- local new_order = {}
- for j, v in ipairs(current_order) do new_order[j] = v end
- new_order[i], new_order[i-1] = new_order[i-1], new_order[i]
- settings.transport_button_order = new_order
- MarkTransportPresetChanged()
+
+ if settings.transport_mode ~= 1 and settings.transport_mode ~= 2 then
+  SettingsFontCard("transport", { default_size = settings.font_size })
  end
- if not can_up then r.ImGui_EndDisabled(ctx) end
- r.ImGui_SameLine(ctx)
- if not can_down then r.ImGui_BeginDisabled(ctx) end
- if r.ImGui_SmallButton(ctx, "\xE2\x96\xBC") then
- local new_order = {}
- for j, v in ipairs(current_order) do new_order[j] = v end
- new_order[i], new_order[i+1] = new_order[i+1], new_order[i]
- settings.transport_button_order = new_order
- MarkTransportPresetChanged()
+
+ if SettingsUI.begin_card(ctx, "Size", "tr_size") then
+  SettingsUI.row(ctx, "Button size", nil, { { GetModeKey("transport_button_size"), 1.0 } })
+  local current_size = GetModeSetting("transport_button_size", 1.0)
+  rv, current_size = r.ImGui_SliderDouble(ctx, "##ButtonSize", current_size, 0.5, 3.0, "%.1f")
+  if rv then SetModeSetting("transport_button_size", current_size) end
+  SettingsUI.row(ctx, "Spacing", nil, { { GetModeKey("transport_spacing"), 1.0 } })
+  local current_spacing = GetModeSetting("transport_spacing", 1.0)
+  rv, current_spacing = r.ImGui_SliderDouble(ctx, "##Spacing", current_spacing, 0.5, 3.0, "%.1f")
+  if rv then SetModeSetting("transport_spacing", current_spacing) end
+  SettingsUI.end_card(ctx)
  end
- if not can_down then r.ImGui_EndDisabled(ctx) end
- r.ImGui_SameLine(ctx)
- r.ImGui_Text(ctx, TRANSPORT_BTN_LABELS[btn_name] or btn_name)
- r.ImGui_PopID(ctx)
+
+ if settings.transport_mode ~= 2 then
+  if SettingsUI.begin_card(ctx, "Colours", "tr_colours") then
+   ModeColorRow("Buttons", {
+    { "transport_button_normal", 0x333333FF, "Normal" },
+    { "transport_button_hover", 0x555555FF, "Hover" },
+    { "transport_button_active", 0x777777FF, "Active" },
+   })
+   ModeColorRow("Active state", {
+    { "play_active", 0x00FF00FF, "Play" },
+    { "record_active", 0xFF0000FF, "Record" },
+    { "pause_active", 0xFFFF00FF, "Pause" },
+    { "loop_active", 0x00FFFFFF, "Loop" },
+   })
+   SettingsUI.end_card(ctx)
+  end
+
+  if SettingsUI.begin_card(ctx, "Button background", "tr_bg") then
+   local current_show_bg = ModeCheckRow("Background", "transport_show_button_bg", false)
+   if current_show_bg then
+    ModeColorRow("Background", {
+     { "transport_bg_color", 0x333333FF, "Normal" },
+     { "transport_bg_hover", 0x555555FF, "Hover" },
+     { "transport_bg_active", 0x777777FF, "Active" },
+    })
+    ModeColorRow("Icon colour", { { "transport_icon_color", 0xFFFFFFFF } })
+
+    SettingsUI.row(ctx, "Padding", nil, { { GetModeKey("transport_bg_padding"), 4 } })
+    local bg_padding = GetModeSetting("transport_bg_padding", 4)
+    rv, bg_padding = r.ImGui_SliderInt(ctx, "##BgPadding", bg_padding, 0, 20)
+    if rv then SetModeSetting("transport_bg_padding", bg_padding) end
+    SettingsUI.row(ctx, "Extra width", nil, { { GetModeKey("transport_bg_padding_x"), 4 } })
+    local bg_padding_x = GetModeSetting("transport_bg_padding_x", 4)
+    rv, bg_padding_x = r.ImGui_SliderInt(ctx, "##BgPaddingX", bg_padding_x, 0, 30)
+    if rv then SetModeSetting("transport_bg_padding_x", bg_padding_x) end
+    SettingsUI.row(ctx, "Rounding", nil, { { GetModeKey("transport_bg_rounding"), 6 } })
+    local bg_rounding = GetModeSetting("transport_bg_rounding", 6)
+    rv, bg_rounding = r.ImGui_SliderInt(ctx, "##BgRounding", bg_rounding, 0, 30)
+    if rv then SetModeSetting("transport_bg_rounding", bg_rounding) end
+
+    local bg_show_border = ModeCheckRow("Border", "transport_bg_border", false)
+    if bg_show_border then
+     SettingsUI.after(ctx, "Colour", 14)
+     r.ImGui_SameLine(ctx, 0, 6)
+     local bg_border_color = GetModeSetting("transport_bg_border_color", 0xFFFFFFFF)
+     rv, bg_border_color = r.ImGui_ColorEdit4(ctx, "##BgBorderColor", bg_border_color, color_flags)
+     if rv then SetModeSetting("transport_bg_border_color", bg_border_color) end
+     SettingsUI.row(ctx, "Border size", nil, { { GetModeKey("transport_bg_border_size"), 1.0 } })
+     local bg_border_size = GetModeSetting("transport_bg_border_size", 1.0)
+     rv, bg_border_size = r.ImGui_SliderDouble(ctx, "##BgBorderSize", bg_border_size, 0.5, 5.0, "%.1f")
+     if rv then SetModeSetting("transport_bg_border_size", bg_border_size) end
+    end
+   end
+   SettingsUI.end_card(ctx)
+  end
  end
- r.ImGui_Separator(ctx)
 
  if settings.transport_mode ~= 1 then
- r.ImGui_Text(ctx, "Button Rounding:")
- r.ImGui_SetNextItemWidth(ctx, 150)
- local current_rounding = GetModeSetting("transport_button_rounding", 0)
- rv, current_rounding = r.ImGui_SliderDouble(ctx, "##TransportRounding", current_rounding, 0, 20, "%.0f px")
- if rv then SetModeSetting("transport_button_rounding", current_rounding) end
- 
- r.ImGui_SameLine(ctx)
- r.ImGui_Dummy(ctx, 20, 0)
- r.ImGui_SameLine(ctx)
- 
- local current_show_border = GetModeSetting("transport_show_border", false)
- rv, current_show_border = r.ImGui_Checkbox(ctx, "Show Border", current_show_border)
- if rv then SetModeSetting("transport_show_border", current_show_border) end
- 
- if current_show_border then
- r.ImGui_SameLine(ctx)
- r.ImGui_Text(ctx, "Color:")
- r.ImGui_SameLine(ctx)
- local color_flags = r.ImGui_ColorEditFlags_NoInputs()
- local current_border_color = GetModeSetting("transport_border_color", 0xFFFFFFFF)
- rv, current_border_color = r.ImGui_ColorEdit4(ctx, "##BorderColorTransport", current_border_color, color_flags)
- if rv then SetModeSetting("transport_border_color", current_border_color) end
- 
- r.ImGui_SameLine(ctx)
- r.ImGui_Text(ctx, "Size:")
- r.ImGui_SameLine(ctx)
- r.ImGui_SetNextItemWidth(ctx, 100)
- local current_border_size = GetModeSetting("transport_border_size", 1.0)
- rv, current_border_size = r.ImGui_SliderDouble(ctx, "##BorderSizeTransport", current_border_size, 0.5, 5.0)
- if rv then SetModeSetting("transport_border_size", current_border_size) end
+  if SettingsUI.begin_card(ctx, "Shape", "tr_shape") then
+   SettingsUI.row(ctx, "Rounding", nil, { { GetModeKey("transport_button_rounding"), 0 } })
+   local current_rounding = GetModeSetting("transport_button_rounding", 0)
+   rv, current_rounding = r.ImGui_SliderDouble(ctx, "##TransportRounding", current_rounding, 0, 20, "%.0f px")
+   if rv then SetModeSetting("transport_button_rounding", current_rounding) end
+
+   local current_show_border = ModeCheckRow("Border", "transport_show_border", false)
+   if current_show_border then
+    SettingsUI.after(ctx, "Colour", 14)
+    r.ImGui_SameLine(ctx, 0, 6)
+    local current_border_color = GetModeSetting("transport_border_color", 0xFFFFFFFF)
+    rv, current_border_color = r.ImGui_ColorEdit4(ctx, "##BorderColorTransport", current_border_color, color_flags)
+    if rv then SetModeSetting("transport_border_color", current_border_color) end
+    SettingsUI.row(ctx, "Border size", nil, { { GetModeKey("transport_border_size"), 1.0 } })
+    local current_border_size = GetModeSetting("transport_border_size", 1.0)
+    rv, current_border_size = r.ImGui_SliderDouble(ctx, "##BorderSizeTransport", current_border_size, 0.5, 5.0, "%.1f")
+    if rv then SetModeSetting("transport_border_size", current_border_size) end
+   end
+   SettingsUI.end_card(ctx)
+  end
  end
+
+ if SettingsUI.begin_card(ctx, "Button order", "tr_order") then
+  local current_order = settings.transport_button_order or DEFAULT_BUTTON_ORDER
+  for i, btn_name in ipairs(current_order) do
+   r.ImGui_PushID(ctx, i)
+   local can_up = i > 1
+   local can_down = i < #current_order
+   if not can_up then r.ImGui_BeginDisabled(ctx) end
+   if r.ImGui_SmallButton(ctx, "\xE2\x96\xB2") then
+    local new_order = {}
+    for j, v in ipairs(current_order) do new_order[j] = v end
+    new_order[i], new_order[i-1] = new_order[i-1], new_order[i]
+    settings.transport_button_order = new_order
+    MarkTransportPresetChanged()
+   end
+   if not can_up then r.ImGui_EndDisabled(ctx) end
+   r.ImGui_SameLine(ctx)
+   if not can_down then r.ImGui_BeginDisabled(ctx) end
+   if r.ImGui_SmallButton(ctx, "\xE2\x96\xBC") then
+    local new_order = {}
+    for j, v in ipairs(current_order) do new_order[j] = v end
+    new_order[i], new_order[i+1] = new_order[i+1], new_order[i]
+    settings.transport_button_order = new_order
+    MarkTransportPresetChanged()
+   end
+   if not can_down then r.ImGui_EndDisabled(ctx) end
+   r.ImGui_SameLine(ctx, 0, 10)
+   r.ImGui_Text(ctx, TRANSPORT_BTN_LABELS[btn_name] or btn_name)
+   r.ImGui_PopID(ctx)
+  end
+  r.ImGui_Dummy(ctx, 0, 2)
+  if r.ImGui_Button(ctx, "Reset order##btnorder") then
+   settings.transport_button_order = nil
+   MarkTransportPresetChanged()
+  end
+  SettingsUI.end_card(ctx)
  end
- 
+
  if settings.transport_mode == 2 then
- r.ImGui_Separator(ctx)
- r.ImGui_Spacing(ctx)
- r.ImGui_Text(ctx, "Custom Button Images:")
- r.ImGui_Separator(ctx)
- 
- rv, settings.use_locked_button_folder = r.ImGui_Checkbox(ctx, "Use Locked Folder", settings.use_locked_button_folder)
- if settings.use_locked_button_folder and settings.locked_button_folder_path ~= "" then
- r.ImGui_TextWrapped(ctx, "Folder: " .. settings.locked_button_folder_path)
- end
- 
- r.ImGui_Separator(ctx)
- 
- local function ImageRow(label, use_key, path_key, size_key, suffix, browseTitle)
- r.ImGui_TableNextRow(ctx)
- r.ImGui_TableNextColumn(ctx)
- r.ImGui_Text(ctx, label)
- r.ImGui_TableNextColumn(ctx)
- local rv_en, new_enable = r.ImGui_Checkbox(ctx, "##enable_"..suffix, settings[use_key])
- if rv_en then 
- settings[use_key] = new_enable
- UpdateCustomImages()  
- SaveSettings()
- end
- r.ImGui_TableNextColumn(ctx)
- if settings[use_key] then
- if r.ImGui_Button(ctx, "Browse##"..suffix, -1, 0) then
- local start_dir = ""
- if settings.use_locked_button_folder and settings.locked_button_folder_path ~= "" then
- start_dir = settings.locked_button_folder_path
- end
- local retval, file = r.GetUserFileNameForRead(start_dir, browseTitle, ".png")
- if retval then
- settings[path_key] = file
- if settings.use_locked_button_folder then
- settings.locked_button_folder_path = file:match("(.*[\\/])") or ""
- end
- UpdateCustomImages()
- SaveSettings()
- end
- end
- else
- r.ImGui_TextDisabled(ctx, "Disabled")
- end
- r.ImGui_TableNextColumn(ctx)
- do
- local img_handle = transport_custom_images[string.lower(suffix)]
- local size = 16
- if settings[use_key] and img_handle and (not r.ImGui_ValidatePtr or r.ImGui_ValidatePtr(img_handle, 'ImGui_Image*')) then
- local draw_list = r.ImGui_GetWindowDrawList(ctx)
- local min_x, min_y = r.ImGui_GetCursorScreenPos(ctx)
- local max_x, max_y = min_x + size, min_y + size
- r.ImGui_DrawList_AddImage(draw_list, img_handle, min_x, min_y, max_x, max_y, 0.0, 0.0, 1/3, 1.0)
- r.ImGui_Dummy(ctx, size, size)
- else
- r.ImGui_TextDisabled(ctx, "N/A")
- end
- end
- r.ImGui_TableNextColumn(ctx)
- r.ImGui_SetNextItemWidth(ctx, -1)
- local rv_sz, new_sz = r.ImGui_SliderDouble(ctx, "##size_"..suffix, settings[size_key], 0.5, 2.0, "%.2f")
- if rv_sz then settings[size_key] = new_sz end
- end
- 
- if r.ImGui_BeginTable(ctx, "TB_ImageTable", 5, r.ImGui_TableFlags_SizingStretchSame()) then
- r.ImGui_TableNextRow(ctx)
- r.ImGui_TableNextColumn(ctx); r.ImGui_Text(ctx, "Button")
- r.ImGui_TableNextColumn(ctx); r.ImGui_Text(ctx, "Enable")
- r.ImGui_TableNextColumn(ctx); r.ImGui_Text(ctx, "Image File")
- r.ImGui_TableNextColumn(ctx); r.ImGui_Text(ctx, "Preview")
- r.ImGui_TableNextColumn(ctx); r.ImGui_Text(ctx, "Size")
- 
- ImageRow("Rewind", 'use_custom_rewind_image', 'custom_rewind_image_path', 'custom_rewind_image_size', 'Rewind', "Select Rewind Button Image")
- ImageRow("Play", 'use_custom_play_image', 'custom_play_image_path', 'custom_play_image_size', 'Play', "Select Play Button Image")
- ImageRow("Stop", 'use_custom_stop_image', 'custom_stop_image_path', 'custom_stop_image_size', 'Stop', "Select Stop Button Image")
- ImageRow("Pause", 'use_custom_pause_image', 'custom_pause_image_path', 'custom_pause_image_size', 'Pause', "Select Pause Button Image")
- ImageRow("Record", 'use_custom_record_image', 'custom_record_image_path', 'custom_record_image_size', 'Record', "Select Record Button Image")
- ImageRow("Loop", 'use_custom_loop_image', 'custom_loop_image_path', 'custom_loop_image_size', 'Loop', "Select Loop Button Image")
- ImageRow("Forward", 'use_custom_forward_image', 'custom_forward_image_path', 'custom_forward_image_size', 'Forward', "Select Forward Button Image")
- r.ImGui_EndTable(ctx)
- end
- end
+  if SettingsUI.begin_card(ctx, "Custom button images", "tr_images") then
+   SettingsUI.row(ctx, "Locked folder")
+   rv, settings.use_locked_button_folder = r.ImGui_Checkbox(ctx, "##use_locked_button_folder", settings.use_locked_button_folder)
+   if settings.use_locked_button_folder and settings.locked_button_folder_path ~= "" then
+    SettingsUI.hint(ctx, "Folder: " .. settings.locked_button_folder_path)
+   end
+   r.ImGui_Dummy(ctx, 0, 2)
+
+   local function ImageRow(label, use_key, path_key, size_key, suffix, browseTitle)
+    r.ImGui_TableNextRow(ctx)
+    r.ImGui_TableNextColumn(ctx)
+    r.ImGui_AlignTextToFramePadding(ctx)
+    r.ImGui_Text(ctx, label)
+    r.ImGui_TableNextColumn(ctx)
+    local rv_en, new_enable = r.ImGui_Checkbox(ctx, "##enable_"..suffix, settings[use_key])
+    if rv_en then
+     settings[use_key] = new_enable
+     UpdateCustomImages()
+     SaveSettings()
+    end
+    r.ImGui_TableNextColumn(ctx)
+    if settings[use_key] then
+     if r.ImGui_Button(ctx, "Browse##"..suffix, -1, 0) then
+      local start_dir = ""
+      if settings.use_locked_button_folder and settings.locked_button_folder_path ~= "" then
+       start_dir = settings.locked_button_folder_path
+      end
+      local retval, file = r.GetUserFileNameForRead(start_dir, browseTitle, ".png")
+      if retval then
+       settings[path_key] = file
+       if settings.use_locked_button_folder then
+        settings.locked_button_folder_path = file:match("(.*[\\/])") or ""
+       end
+       UpdateCustomImages()
+       SaveSettings()
+      end
+     end
+    else
+     r.ImGui_TextDisabled(ctx, "Disabled")
+    end
+    r.ImGui_TableNextColumn(ctx)
+    do
+     local img_handle = transport_custom_images[string.lower(suffix)]
+     local size = 16
+     if settings[use_key] and img_handle and (not r.ImGui_ValidatePtr or r.ImGui_ValidatePtr(img_handle, 'ImGui_Image*')) then
+      local draw_list = r.ImGui_GetWindowDrawList(ctx)
+      local min_x, min_y = r.ImGui_GetCursorScreenPos(ctx)
+      local max_x, max_y = min_x + size, min_y + size
+      r.ImGui_DrawList_AddImage(draw_list, img_handle, min_x, min_y, max_x, max_y, 0.0, 0.0, 1/3, 1.0)
+      r.ImGui_Dummy(ctx, size, size)
+     else
+      r.ImGui_TextDisabled(ctx, "N/A")
+     end
+    end
+    r.ImGui_TableNextColumn(ctx)
+    r.ImGui_SetNextItemWidth(ctx, -1)
+    local rv_sz, new_sz = r.ImGui_SliderDouble(ctx, "##size_"..suffix, settings[size_key], 0.5, 2.0, "%.2f")
+    if rv_sz then settings[size_key] = new_sz end
+   end
+
+   if r.ImGui_BeginTable(ctx, "TB_ImageTable", 5, r.ImGui_TableFlags_SizingStretchSame()) then
+    r.ImGui_TableNextRow(ctx)
+    r.ImGui_TableNextColumn(ctx); SettingsUI.text(ctx, "soft", "Button")
+    r.ImGui_TableNextColumn(ctx); SettingsUI.text(ctx, "soft", "Use")
+    r.ImGui_TableNextColumn(ctx); SettingsUI.text(ctx, "soft", "Image file")
+    r.ImGui_TableNextColumn(ctx); SettingsUI.text(ctx, "soft", "Preview")
+    r.ImGui_TableNextColumn(ctx); SettingsUI.text(ctx, "soft", "Size")
+
+    ImageRow("Rewind", 'use_custom_rewind_image', 'custom_rewind_image_path', 'custom_rewind_image_size', 'Rewind', "Select Rewind Button Image")
+    ImageRow("Play", 'use_custom_play_image', 'custom_play_image_path', 'custom_play_image_size', 'Play', "Select Play Button Image")
+    ImageRow("Stop", 'use_custom_stop_image', 'custom_stop_image_path', 'custom_stop_image_size', 'Stop', "Select Stop Button Image")
+    ImageRow("Pause", 'use_custom_pause_image', 'custom_pause_image_path', 'custom_pause_image_size', 'Pause', "Select Pause Button Image")
+    ImageRow("Record", 'use_custom_record_image', 'custom_record_image_path', 'custom_record_image_size', 'Record', "Select Record Button Image")
+    ImageRow("Loop", 'use_custom_loop_image', 'custom_loop_image_path', 'custom_loop_image_size', 'Loop', "Select Loop Button Image")
+    ImageRow("Forward", 'use_custom_forward_image', 'custom_forward_image_path', 'custom_forward_image_size', 'Forward', "Select Forward Button Image")
+    r.ImGui_EndTable(ctx)
+   end
+   SettingsUI.end_card(ctx)
+  end
  end
 end
 
@@ -2257,1742 +2368,699 @@ end
 
 function ShowTimeDisplaySettings(ctx, main_window_width, main_window_height)
  local rv
- rv, settings.show_local_time = r.ImGui_Checkbox(ctx, "Show Time Display", settings.show_local_time ~= false)
- 
- r.ImGui_Separator(ctx)
- 
- if settings.show_local_time then
- r.ImGui_Spacing(ctx)
- 
- rv, settings.time_display_hide_seconds = r.ImGui_Checkbox(ctx, "Hide Seconds", settings.time_display_hide_seconds or false)
- 
- r.ImGui_Separator(ctx)
- r.ImGui_Spacing(ctx)
- 
- r.ImGui_Text(ctx, "Position:")
- DrawPixelXYControls('local_time_x', 'local_time_y', main_window_width, main_window_height)
- 
- r.ImGui_Separator(ctx)
- 
- if r.ImGui_BeginTable(ctx, "LocalTimeFontTable", 2, r.ImGui_TableFlags_SizingStretchSame()) then
- 
- r.ImGui_TableNextRow(ctx)
- r.ImGui_TableSetColumnIndex(ctx, 0)
- r.ImGui_Text(ctx, "Font:")
- local current_font = settings.local_time_font_name or settings.current_font
- r.ImGui_SetNextItemWidth(ctx, -60)
- DrawFontComboWithSystemFonts(
-  ctx, "##LocalTimeFont", current_font, settings.use_system_fonts,
-  function(new_value)
-   settings.local_time_font_name = new_value
-   RebuildSectionFonts()
+ SettingsShowSwitch("show_local_time", settings.show_local_time ~= false)
+ if not settings.show_local_time then return end
+
+ if SettingsUI.begin_card(ctx, "Content", "td_content") then
+  SettingsCheckRow("Hide seconds", "time_display_hide_seconds", settings.time_display_hide_seconds or false, nil, false)
+  SettingsUI.end_card(ctx)
+ end
+
+ SettingsPositionCard('local_time_x', 'local_time_y', main_window_width, main_window_height)
+
+ SettingsFontCard("local_time", {
+  default_size = settings.font_size,
+  extra = function()
+   SettingsColorRow("Text colour", { { "local_time_color", 0xFFFFFFFF } })
   end,
-  function(new_value)
-   settings.use_system_fonts = new_value
-  end
- )
- 
- r.ImGui_TableSetColumnIndex(ctx, 1)
- r.ImGui_Text(ctx, "Size:")
- r.ImGui_SetNextItemWidth(ctx, -1)
- rv, settings.local_time_font_size = r.ImGui_SliderInt(ctx, "##LocalTimeSize", settings.local_time_font_size or settings.font_size, 8, 48)
- if rv then
- RebuildSectionFonts()
- end
+ })
 
- r.ImGui_TableNextRow(ctx)
- r.ImGui_TableSetColumnIndex(ctx, 0)
- r.ImGui_Text(ctx, "Style:")
- r.ImGui_SetNextItemWidth(ctx, -1)
- local current_style = settings.local_time_font_style or 1
- local current_style_name = font_styles[current_style] and font_styles[current_style].name or "Regular"
- if r.ImGui_BeginCombo(ctx, "##LocalTimeFontStyle", current_style_name) then
-  for i, style in ipairs(font_styles) do
-   if r.ImGui_Selectable(ctx, style.name, i == current_style) then
-    settings.local_time_font_style = i
-    RebuildSectionFonts()
+ if SettingsUI.begin_card(ctx, "Alarm and timer", "td_alarm") then
+  SettingsCheckRow("Alarm", "time_alarm_enabled", settings.time_alarm_enabled or false, nil, false)
+
+  if settings.time_alarm_enabled then
+   SettingsUI.row(ctx, "Type")
+   local alarm_types = {"time", "duration"}
+   local current_type_index = 0
+   for i, alarm_type in ipairs(alarm_types) do
+    if alarm_type == settings.time_alarm_type then
+     current_type_index = i - 1
+     break
+    end
    end
+   rv, current_type_index = r.ImGui_Combo(ctx, "##alarm_type", current_type_index, "Time\0Duration\0")
+   if rv then
+    settings.time_alarm_type = alarm_types[current_type_index + 1]
+   end
+
+   if settings.time_alarm_type == "time" then
+    SettingsUI.row(ctx, "Alarm at")
+    r.ImGui_SetNextItemWidth(ctx, 75)
+    rv, settings.time_alarm_hour = r.ImGui_InputInt(ctx, "##hour_input", settings.time_alarm_hour or 12)
+    if rv then
+     settings.time_alarm_hour = math.max(0, math.min(23, settings.time_alarm_hour))
+     settings.time_alarm_triggered = false
+    end
+    SettingsUI.after(ctx, ":", 4)
+    r.ImGui_SameLine(ctx, 0, 4)
+    r.ImGui_SetNextItemWidth(ctx, 75)
+    rv, settings.time_alarm_minute = r.ImGui_InputInt(ctx, "##minute_input", settings.time_alarm_minute or 0)
+    if rv then
+     settings.time_alarm_minute = math.max(0, math.min(59, settings.time_alarm_minute))
+     settings.time_alarm_triggered = false
+    end
+   elseif settings.time_alarm_type == "duration" then
+    SettingsUI.row(ctx, "Duration")
+    r.ImGui_SetNextItemWidth(ctx, 80)
+    rv, settings.time_alarm_duration_minutes = r.ImGui_InputInt(ctx, "##duration", settings.time_alarm_duration_minutes or 10)
+    if rv then
+     settings.time_alarm_duration_minutes = math.max(1, settings.time_alarm_duration_minutes)
+    end
+    SettingsUI.after(ctx, "min")
+   end
+
+   SettingsCheckRow("Show popup", "time_alarm_popup_enabled", settings.time_alarm_popup_enabled ~= false, nil, true)
+
+   if settings.time_alarm_type == "duration" then
+    SettingsUI.row(ctx, "Timer")
+    if r.ImGui_Button(ctx, "Start Timer") then
+     settings.time_alarm_start_time = os.time()
+     settings.time_alarm_triggered = false
+    end
+    r.ImGui_SameLine(ctx)
+    if r.ImGui_Button(ctx, "Stop Timer") then
+     settings.time_alarm_start_time = 0
+     settings.time_alarm_triggered = false
+    end
+    if settings.time_alarm_start_time > 0 then
+     local elapsed = math.floor((os.time() - settings.time_alarm_start_time) / 60)
+     local remaining = math.max(0, settings.time_alarm_duration_minutes - elapsed)
+     SettingsUI.after(ctx, string.format("Elapsed: %d/%d minutes", elapsed, settings.time_alarm_duration_minutes), 10)
+     if remaining == 0 then
+      r.ImGui_SameLine(ctx)
+      r.ImGui_TextColored(ctx, 0xFF4444FF, "DONE!")
+     end
+    end
+   end
+
+   SettingsUI.row(ctx, "Test")
+   if r.ImGui_Button(ctx, "Test Alarm") then
+    settings.time_alarm_triggered = true
+    settings.time_alarm_start_time = os.time()
+    ShowAlarmPopup()
+   end
+
+   SettingsCheckRow("Auto dismiss", "time_alarm_auto_dismiss", settings.time_alarm_auto_dismiss ~= false, nil, true)
+   if settings.time_alarm_auto_dismiss then
+    r.ImGui_SameLine(ctx, 0, 10)
+    r.ImGui_SetNextItemWidth(ctx, 75)
+    rv, settings.time_alarm_auto_dismiss_seconds = r.ImGui_InputInt(ctx, "##auto_dismiss_time", settings.time_alarm_auto_dismiss_seconds or 10)
+    if rv then
+     settings.time_alarm_auto_dismiss_seconds = math.max(3, math.min(60, settings.time_alarm_auto_dismiss_seconds))
+    end
+    SettingsUI.after(ctx, "seconds")
+   end
+
+   SettingsUI.row(ctx, "Popup text", nil, { { "time_alarm_popup_text", "? ALARM! ?" } })
+   rv, settings.time_alarm_popup_text = r.ImGui_InputText(ctx, "##popup_text", settings.time_alarm_popup_text or "? ALARM! ?")
+
+   SettingsUI.row(ctx, "Popup text size")
+   r.ImGui_SetNextItemWidth(ctx, 110)
+   rv, settings.time_alarm_popup_text_size = r.ImGui_InputInt(ctx, "##popup_size", math.floor(settings.time_alarm_popup_text_size or 20))
+   if rv then
+    settings.time_alarm_popup_text_size = math.max(8, math.min(72, settings.time_alarm_popup_text_size))
+   end
+
+   SettingsUI.row(ctx, "Popup window size")
+   r.ImGui_SetNextItemWidth(ctx, 110)
+   rv, settings.time_alarm_popup_size = r.ImGui_InputInt(ctx, "##popup_window_size", settings.time_alarm_popup_size or 300)
+   if rv then
+    settings.time_alarm_popup_size = math.max(200, math.min(600, settings.time_alarm_popup_size))
+   end
+
+   SettingsColorRow("Colours", {
+    { "time_alarm_set_color", 0xFFFF00FF, "Alarm set" },
+    { "time_alarm_flash_color", 0xFF0000FF, "Alarm active" },
+   })
   end
-  r.ImGui_EndCombo(ctx)
- end
-
- r.ImGui_EndTable(ctx)
- end
-
- r.ImGui_Separator(ctx)
-
- r.ImGui_Spacing(ctx)
- 
- local color_flags = r.ImGui_ColorEditFlags_NoInputs()
- rv, settings.local_time_color = r.ImGui_ColorEdit4(ctx, "Text Color", settings.local_time_color or 0xFFFFFFFF, color_flags)
- 
- r.ImGui_Separator(ctx)
- 
- r.ImGui_Spacing(ctx)
- r.ImGui_Text(ctx, "Alarm/Timer:")
- r.ImGui_SameLine(ctx)
- rv, settings.time_alarm_enabled = r.ImGui_Checkbox(ctx, "Enable##alarm", settings.time_alarm_enabled or false)
- 
- if settings.time_alarm_enabled then
-     r.ImGui_Spacing(ctx)
-     
-     if r.ImGui_BeginTable(ctx, "AlarmMainSettings", 3, r.ImGui_TableFlags_SizingStretchSame()) then
-         r.ImGui_TableNextRow(ctx)
-         
-         r.ImGui_TableSetColumnIndex(ctx, 0)
-         local alarm_types = {"time", "duration"}
-         local current_type_index = 0
-         for i, alarm_type in ipairs(alarm_types) do
-             if alarm_type == settings.time_alarm_type then
-                 current_type_index = i - 1
-                 break
-             end
-         end
-         r.ImGui_SetNextItemWidth(ctx, -1)
-         rv, current_type_index = r.ImGui_Combo(ctx, "##alarm_type", current_type_index, "Time\0Duration\0")
-         if rv then
-             settings.time_alarm_type = alarm_types[current_type_index + 1]
-         end
-         
-         r.ImGui_TableSetColumnIndex(ctx, 1)
-         if settings.time_alarm_type == "time" then
-             r.ImGui_PushItemWidth(ctx, 75)
-             rv, settings.time_alarm_hour = r.ImGui_InputInt(ctx, "##hour_input", settings.time_alarm_hour or 12)
-             if rv then
-                 settings.time_alarm_hour = math.max(0, math.min(23, settings.time_alarm_hour))
-                 settings.time_alarm_triggered = false
-             end
-             r.ImGui_PopItemWidth(ctx)
-             
-             r.ImGui_SameLine(ctx)
-             r.ImGui_Text(ctx, ":")
-             r.ImGui_SameLine(ctx)
-             
-             r.ImGui_PushItemWidth(ctx, 75)
-             rv, settings.time_alarm_minute = r.ImGui_InputInt(ctx, "##minute_input", settings.time_alarm_minute or 0)
-             if rv then
-                 settings.time_alarm_minute = math.max(0, math.min(59, settings.time_alarm_minute))
-                 settings.time_alarm_triggered = false
-             end
-             r.ImGui_PopItemWidth(ctx)
-             
-         elseif settings.time_alarm_type == "duration" then
-             r.ImGui_PushItemWidth(ctx, 80)
-             rv, settings.time_alarm_duration_minutes = r.ImGui_InputInt(ctx, "##duration", settings.time_alarm_duration_minutes or 10)
-             if rv then
-                 settings.time_alarm_duration_minutes = math.max(1, settings.time_alarm_duration_minutes)
-             end
-             r.ImGui_PopItemWidth(ctx)
-             r.ImGui_SameLine(ctx)
-             r.ImGui_Text(ctx, "min")
-         end
-         
-         r.ImGui_TableSetColumnIndex(ctx, 2)
-         rv, settings.time_alarm_popup_enabled = r.ImGui_Checkbox(ctx, "Show Popup", settings.time_alarm_popup_enabled ~= false)
-         
-         r.ImGui_EndTable(ctx)
-     end
-     
-     r.ImGui_Spacing(ctx)
-     
-     if settings.time_alarm_type == "duration" then
-         if r.ImGui_Button(ctx, "Start Timer") then
-             settings.time_alarm_start_time = os.time()
-             settings.time_alarm_triggered = false
-         end
-         r.ImGui_SameLine(ctx)
-         if r.ImGui_Button(ctx, "Stop Timer") then
-             settings.time_alarm_start_time = 0
-             settings.time_alarm_triggered = false
-         end
-         r.ImGui_SameLine(ctx)
-         
-         if settings.time_alarm_start_time > 0 then
-             local elapsed = math.floor((os.time() - settings.time_alarm_start_time) / 60)
-             local remaining = math.max(0, settings.time_alarm_duration_minutes - elapsed)
-             r.ImGui_Text(ctx, string.format("Elapsed: %d/%d minutes", elapsed, settings.time_alarm_duration_minutes))
-             if remaining == 0 then
-                 r.ImGui_SameLine(ctx)
-                 r.ImGui_TextColored(ctx, 0xFF4444FF, "DONE!")
-             end
-         end
-         r.ImGui_SameLine(ctx)
-     end
-     
-     if r.ImGui_Button(ctx, "Test Alarm") then
-         settings.time_alarm_triggered = true
-         settings.time_alarm_start_time = os.time()
-         ShowAlarmPopup()
-     end
-     
-     r.ImGui_Spacing(ctx)
-     
-     rv, settings.time_alarm_auto_dismiss = r.ImGui_Checkbox(ctx, "Auto Dismiss", settings.time_alarm_auto_dismiss ~= false)
-     if settings.time_alarm_auto_dismiss then
-         r.ImGui_SameLine(ctx)
-         r.ImGui_PushItemWidth(ctx, 75)
-         rv, settings.time_alarm_auto_dismiss_seconds = r.ImGui_InputInt(ctx, "##auto_dismiss_time", settings.time_alarm_auto_dismiss_seconds or 10)
-         if rv then
-             settings.time_alarm_auto_dismiss_seconds = math.max(3, math.min(60, settings.time_alarm_auto_dismiss_seconds))
-         end
-         r.ImGui_PopItemWidth(ctx)
-         r.ImGui_SameLine(ctx)
-         r.ImGui_Text(ctx, "seconds")
-     end
-     
-     r.ImGui_Spacing(ctx)
-     
-     if r.ImGui_BeginTable(ctx, "PopupSettings", 3, r.ImGui_TableFlags_SizingStretchSame()) then
-         r.ImGui_TableNextRow(ctx)
-         
-         r.ImGui_TableSetColumnIndex(ctx, 0)
-         r.ImGui_SetNextItemWidth(ctx, -1)
-         rv, settings.time_alarm_popup_text = r.ImGui_InputText(ctx, "##popup_text", settings.time_alarm_popup_text or "? ALARM! ?")
-         
-         r.ImGui_TableSetColumnIndex(ctx, 1)
-         r.ImGui_SetNextItemWidth(ctx, -1)
-         rv, settings.time_alarm_popup_text_size = r.ImGui_InputInt(ctx, "##popup_size", math.floor(settings.time_alarm_popup_text_size or 20))
-         if rv then 
-             settings.time_alarm_popup_text_size = math.max(8, math.min(72, settings.time_alarm_popup_text_size))
-         end
-         
-         r.ImGui_TableSetColumnIndex(ctx, 2)
-         r.ImGui_SetNextItemWidth(ctx, -1)
-         rv, settings.time_alarm_popup_size = r.ImGui_InputInt(ctx, "##popup_window_size", settings.time_alarm_popup_size or 300)
-         if rv then
-             settings.time_alarm_popup_size = math.max(200, math.min(600, settings.time_alarm_popup_size))
-         end
-         
-         r.ImGui_EndTable(ctx)
-     end
-     
-     r.ImGui_Spacing(ctx)
-     
-     if r.ImGui_BeginTable(ctx, "AlarmColors", 2, r.ImGui_TableFlags_SizingStretchSame()) then
-         r.ImGui_TableNextRow(ctx)
-         
-         r.ImGui_TableSetColumnIndex(ctx, 0)
-         local color_flags = r.ImGui_ColorEditFlags_NoInputs()
-         rv, settings.time_alarm_set_color = r.ImGui_ColorEdit4(ctx, "##alarm_set", settings.time_alarm_set_color or 0xFFFF00FF, color_flags)
-         r.ImGui_SameLine(ctx)
-         r.ImGui_Text(ctx, "Alarm Set Color")
-         
-         r.ImGui_TableSetColumnIndex(ctx, 1)
-         rv, settings.time_alarm_flash_color = r.ImGui_ColorEdit4(ctx, "##alarm_flash", settings.time_alarm_flash_color or 0xFF0000FF, color_flags)
-         r.ImGui_SameLine(ctx)
-         r.ImGui_Text(ctx, "Alarm Active Color")
-         
-         r.ImGui_EndTable(ctx)
-     end
- end
+  SettingsUI.end_card(ctx)
  end
 end
 
 function ShowBatteryStatusSettings(ctx, main_window_width, main_window_height)
  local rv
- rv, settings.show_battery_status = r.ImGui_Checkbox(ctx, "Show Battery Status", settings.show_battery_status or false)
- 
- r.ImGui_Separator(ctx)
- 
- if settings.show_battery_status then
- r.ImGui_Spacing(ctx)
- 
- r.ImGui_TextWrapped(ctx, "Manual Update Only: Click on battery display to refresh (prevents freezing)")
- 
- r.ImGui_Separator(ctx)
- 
- r.ImGui_Text(ctx, "Position:")
- DrawPixelXYControls('battery_x', 'battery_y', main_window_width, main_window_height)
- 
- r.ImGui_Separator(ctx)
- 
- r.ImGui_Spacing(ctx)
- r.ImGui_Text(ctx, "Display Options:")
- rv, settings.battery_show_icon = r.ImGui_Checkbox(ctx, "Show Icon", settings.battery_show_icon ~= false)
- rv, settings.battery_show_percentage = r.ImGui_Checkbox(ctx, "Show Percentage", settings.battery_show_percentage ~= false)
- rv, settings.battery_use_custom_icon = r.ImGui_Checkbox(ctx, "Use Custom Icon (Advanced)", settings.battery_use_custom_icon or false)
- 
- r.ImGui_Separator(ctx)
- 
- if r.ImGui_BeginTable(ctx, "BatteryFontTable", 2, r.ImGui_TableFlags_SizingStretchSame()) then
- r.ImGui_TableNextRow(ctx)
- r.ImGui_TableSetColumnIndex(ctx, 0)
- r.ImGui_Text(ctx, "Font:")
- 
- local current_font = settings.battery_font_name or settings.current_font
- r.ImGui_SetNextItemWidth(ctx, -60)
- DrawFontComboWithSystemFonts(
-  ctx, "##BatteryFont", current_font, settings.use_system_fonts,
-  function(new_value)
-   settings.battery_font_name = new_value
-   RebuildSectionFonts()
-  end,
-  function(new_value)
-   settings.use_system_fonts = new_value
-  end
- )
- 
- r.ImGui_TableSetColumnIndex(ctx, 1)
- r.ImGui_Text(ctx, "Size:")
- r.ImGui_SetNextItemWidth(ctx, -1)
- rv, settings.battery_font_size = r.ImGui_SliderInt(ctx, "##BatterySize", settings.battery_font_size or 14, 8, 48)
- if rv then
- RebuildSectionFonts()
+ SettingsShowSwitch("show_battery_status", settings.show_battery_status or false)
+ if not settings.show_battery_status then return end
+
+ SettingsUI.note(ctx, "Updates only when you click the battery display (this keeps REAPER from freezing).")
+ r.ImGui_Dummy(ctx, 0, 2)
+
+ SettingsPositionCard('battery_x', 'battery_y', main_window_width, main_window_height)
+
+ if SettingsUI.begin_card(ctx, "Display", "battery_display") then
+  SettingsCheckRow("Show icon", "battery_show_icon", settings.battery_show_icon ~= false, nil, true)
+  SettingsCheckRow("Show percentage", "battery_show_percentage", settings.battery_show_percentage ~= false, nil, true)
+  SettingsCheckRow("Custom icon", "battery_use_custom_icon", settings.battery_use_custom_icon or false, "Advanced", false)
+  SettingsUI.end_card(ctx)
  end
 
- r.ImGui_TableNextRow(ctx)
- r.ImGui_TableSetColumnIndex(ctx, 0)
- r.ImGui_Text(ctx, "Style:")
- r.ImGui_SetNextItemWidth(ctx, -1)
- local current_style = settings.battery_font_style or 1
- local current_style_name = font_styles[current_style] and font_styles[current_style].name or "Regular"
- if r.ImGui_BeginCombo(ctx, "##BatteryFontStyle", current_style_name) then
-  for i, style in ipairs(font_styles) do
-   if r.ImGui_Selectable(ctx, style.name, i == current_style) then
-    settings.battery_font_style = i
-    RebuildSectionFonts()
-   end
-  end
-  r.ImGui_EndCombo(ctx)
+ SettingsFontCard("battery", { default_size = 14 })
+
+ if SettingsUI.begin_card(ctx, "Colours", "battery_colours") then
+  SettingsColorRow("High (>60%)", { { "battery_color_high", 0x00FF00FF } })
+  SettingsColorRow("Medium (20-60%)", { { "battery_color_medium", 0xFFFF00FF } })
+  SettingsColorRow("Low (<20%)", { { "battery_color_low", 0xFF0000FF } })
+  SettingsColorRow("Charging", { { "battery_color_charging", 0x00FFFFFF } })
+  SettingsUI.end_card(ctx)
  end
- 
- r.ImGui_EndTable(ctx)
- end
- 
- r.ImGui_Separator(ctx)
- 
- r.ImGui_Spacing(ctx)
- r.ImGui_Text(ctx, "Colors:")
- local color_flags = r.ImGui_ColorEditFlags_NoInputs()
- rv, settings.battery_color_high = r.ImGui_ColorEdit4(ctx, "High (>60%)", settings.battery_color_high or 0x00FF00FF, color_flags)
- rv, settings.battery_color_medium = r.ImGui_ColorEdit4(ctx, "Medium (20-60%)", settings.battery_color_medium or 0xFFFF00FF, color_flags)
- rv, settings.battery_color_low = r.ImGui_ColorEdit4(ctx, "Low (<20%)", settings.battery_color_low or 0xFF0000FF, color_flags)
- rv, settings.battery_color_charging = r.ImGui_ColorEdit4(ctx, "Charging", settings.battery_color_charging or 0x00FFFFFF, color_flags)
- 
- r.ImGui_Separator(ctx)
- 
- r.ImGui_Spacing(ctx)
- r.ImGui_Text(ctx, "Warning Thresholds:")
- r.ImGui_SetNextItemWidth(ctx, -1)
- rv, settings.battery_warning_threshold = r.ImGui_SliderInt(ctx, "Warning Level (%)", settings.battery_warning_threshold or 20, 5, 50)
- r.ImGui_SetNextItemWidth(ctx, -1)
- rv, settings.battery_critical_threshold = r.ImGui_SliderInt(ctx, "Critical Level (%) - Blinking", settings.battery_critical_threshold or 10, 5, 30)
+
+ if SettingsUI.begin_card(ctx, "Warnings", "battery_warnings") then
+  SettingsUI.row(ctx, "Warning level", nil, { { "battery_warning_threshold", 20 } })
+  rv, settings.battery_warning_threshold = r.ImGui_SliderInt(ctx, "##battery_warning", settings.battery_warning_threshold or 20, 5, 50, "%d %%")
+  SettingsUI.row(ctx, "Critical level", nil, { { "battery_critical_threshold", 10 } })
+  rv, settings.battery_critical_threshold = r.ImGui_SliderInt(ctx, "##battery_critical", settings.battery_critical_threshold or 10, 5, 30, "%d %%")
+  SettingsUI.hint(ctx, "Below the critical level the display blinks.")
+  SettingsUI.end_card(ctx)
  end
 end
 
 function ShowColorPickerSettings(ctx, main_window_width, main_window_height)
  local rv
- rv, settings.show_color_picker = r.ImGui_Checkbox(ctx, "Show Color Picker", settings.show_color_picker ~= false)
- 
- r.ImGui_Separator(ctx)
- 
- if settings.show_color_picker then
- r.ImGui_Spacing(ctx)
- 
- r.ImGui_Text(ctx, "Position:")
- DrawPixelXYControls('color_picker_x', 'color_picker_y', main_window_width, main_window_height)
- 
- r.ImGui_Separator(ctx)
- r.ImGui_Spacing(ctx)
- 
- if r.ImGui_BeginTable(ctx, "ColorPickerSize", 2, r.ImGui_TableFlags_SizingStretchSame()) then
- r.ImGui_TableNextRow(ctx)
- 
- r.ImGui_TableSetColumnIndex(ctx, 0)
- r.ImGui_Text(ctx, "Button Size:")
- r.ImGui_SetNextItemWidth(ctx, -1)
- rv, settings.color_picker_button_size = r.ImGui_SliderInt(ctx, "##ButtonSize", settings.color_picker_button_size or 20, 10, 50, "%d px")
- 
- r.ImGui_TableSetColumnIndex(ctx, 1)
- r.ImGui_Text(ctx, "Spacing:")
- r.ImGui_SetNextItemWidth(ctx, -1)
- rv, settings.color_picker_spacing = r.ImGui_SliderInt(ctx, "##Spacing", settings.color_picker_spacing or 2, 0, 10, "%d px")
- 
- r.ImGui_EndTable(ctx)
+ SettingsShowSwitch("show_color_picker", settings.show_color_picker ~= false)
+ if not settings.show_color_picker then return end
+
+ SettingsPositionCard('color_picker_x', 'color_picker_y', main_window_width, main_window_height)
+
+ if SettingsUI.begin_card(ctx, "Swatches", "cp_swatches") then
+  SettingsUI.row(ctx, "Apply colour to", nil, { { "color_picker_target", 0 } })
+  rv, settings.color_picker_target = r.ImGui_Combo(ctx, "##ColorTarget", settings.color_picker_target or 0, "Track\0Item\0Take\0Marker\0Region\0")
+
+  SettingsUI.row(ctx, "Layout", nil, { { "color_picker_layout", 0 } })
+  rv, settings.color_picker_layout = r.ImGui_Combo(ctx, "##Layout", settings.color_picker_layout or 0, "Grid\0Horizontal\0Vertical\0")
+
+  SettingsUI.row(ctx, "Number of colours")
+  local num_colors_map = {4, 8, 12, 16}
+  local current_index = 3
+  for i, v in ipairs(num_colors_map) do
+   if v == (settings.color_picker_num_colors or 16) then
+    current_index = i - 1
+    break
+   end
+  end
+  rv, current_index = r.ImGui_Combo(ctx, "##NumColors", current_index, "4\0008\00012\00016\0")
+  if rv then
+   settings.color_picker_num_colors = num_colors_map[current_index + 1]
+  end
+
+  SettingsUI.row(ctx, "Button size", nil, { { "color_picker_button_size", 20 } })
+  rv, settings.color_picker_button_size = r.ImGui_SliderInt(ctx, "##ButtonSize", settings.color_picker_button_size or 20, 10, 50, "%d px")
+  SettingsUI.row(ctx, "Spacing", nil, { { "color_picker_spacing", 2 } })
+  rv, settings.color_picker_spacing = r.ImGui_SliderInt(ctx, "##Spacing", settings.color_picker_spacing or 2, 0, 10, "%d px")
+  SettingsUI.row(ctx, "Rounding", nil, { { "color_picker_rounding", 0 } })
+  rv, settings.color_picker_rounding = r.ImGui_SliderInt(ctx, "##Rounding", settings.color_picker_rounding or 0, 0, 20, "%d px")
+  SettingsUI.end_card(ctx)
  end
- 
- r.ImGui_Text(ctx, "Button Rounding:")
- r.ImGui_SetNextItemWidth(ctx, 150)
- rv, settings.color_picker_rounding = r.ImGui_SliderInt(ctx, "##Rounding", settings.color_picker_rounding or 0, 0, 20, "%d px")
- 
- r.ImGui_Separator(ctx)
- r.ImGui_Spacing(ctx)
- 
- if r.ImGui_BeginTable(ctx, "ColorPickerLayout", 2, r.ImGui_TableFlags_SizingStretchSame()) then
- r.ImGui_TableNextRow(ctx)
- 
- r.ImGui_TableSetColumnIndex(ctx, 0)
- r.ImGui_Text(ctx, "Layout:")
- r.ImGui_SetNextItemWidth(ctx, -1)
- local layout_names = "Grid\0Horizontal\0Vertical\0"
- rv, settings.color_picker_layout = r.ImGui_Combo(ctx, "##Layout", settings.color_picker_layout or 0, layout_names)
- 
- r.ImGui_TableSetColumnIndex(ctx, 1)
- r.ImGui_Text(ctx, "Number of Colors:")
- r.ImGui_SetNextItemWidth(ctx, -1)
- local num_colors_names = "4\0008\00012\00016\0"
- local num_colors_map = {4, 8, 12, 16}
- local current_index = 3
- for i, v in ipairs(num_colors_map) do
- if v == (settings.color_picker_num_colors or 16) then
- current_index = i - 1
- break
+
+ if SettingsUI.begin_card(ctx, "Background", "cp_background") then
+  SettingsCheckRow("Background", "color_picker_show_background", settings.color_picker_show_background ~= false, nil, true)
+  if settings.color_picker_show_background then
+   r.ImGui_SameLine(ctx, 0, 14)
+   rv, settings.color_picker_bg_color = r.ImGui_ColorEdit4(ctx, "##BgColor", settings.color_picker_bg_color or 0x000000AA, r.ImGui_ColorEditFlags_NoInputs())
+   SettingsCheckRow("Border", "color_picker_show_border", settings.color_picker_show_border ~= false, nil, true)
+   if settings.color_picker_show_border then
+    r.ImGui_SameLine(ctx, 0, 14)
+    rv, settings.color_picker_border_color = r.ImGui_ColorEdit4(ctx, "##BorderColor", settings.color_picker_border_color or 0xFFFFFFFF, r.ImGui_ColorEditFlags_NoInputs())
+   end
+  end
+  SettingsUI.end_card(ctx)
  end
- end
- rv, current_index = r.ImGui_Combo(ctx, "##NumColors", current_index, num_colors_names)
- if rv then
- settings.color_picker_num_colors = num_colors_map[current_index + 1]
- end
- 
- r.ImGui_EndTable(ctx)
- end
- 
- r.ImGui_Separator(ctx)
- r.ImGui_Spacing(ctx)
- 
- r.ImGui_Text(ctx, "Apply color to:")
- local target_names = "Track\0Item\0Take\0Marker\0Region\0"
- r.ImGui_SetNextItemWidth(ctx, 150)
- rv, settings.color_picker_target = r.ImGui_Combo(ctx, "##ColorTarget", settings.color_picker_target or 0, target_names)
- 
- r.ImGui_Separator(ctx)
- r.ImGui_Spacing(ctx)
- 
- rv, settings.color_picker_show_background = r.ImGui_Checkbox(ctx, "Show Background", settings.color_picker_show_background ~= false)
- 
- if settings.color_picker_show_background then
- r.ImGui_SameLine(ctx)
- r.ImGui_Text(ctx, "Color:")
- r.ImGui_SameLine(ctx)
- local color_flags = r.ImGui_ColorEditFlags_NoInputs()
- rv, settings.color_picker_bg_color = r.ImGui_ColorEdit4(ctx, "##BgColor", settings.color_picker_bg_color or 0x000000AA, color_flags)
- 
- rv, settings.color_picker_show_border = r.ImGui_Checkbox(ctx, "Show Border", settings.color_picker_show_border ~= false)
- 
- if settings.color_picker_show_border then
- r.ImGui_SameLine(ctx)
- r.ImGui_Text(ctx, "Color:")
- r.ImGui_SameLine(ctx)
- rv, settings.color_picker_border_color = r.ImGui_ColorEdit4(ctx, "##BorderColor", settings.color_picker_border_color or 0xFFFFFFFF, color_flags)
- end
- end
- 
- r.ImGui_Separator(ctx)
- r.ImGui_Spacing(ctx)
- 
- rv, settings.color_picker_use_custom_colors = r.ImGui_Checkbox(ctx, "Use custom colors", settings.color_picker_use_custom_colors == true)
- if rv then
- if settings.color_picker_use_custom_colors and type(settings.color_picker_custom_colors) ~= "table" then
- settings.color_picker_custom_colors = {}
- for i, v in ipairs(default_settings.color_picker_custom_colors) do
- settings.color_picker_custom_colors[i] = v
- end
- end
- SaveSettings()
- end
- r.ImGui_SameLine(ctx)
- r.ImGui_TextDisabled(ctx, "(?)")
- if r.ImGui_IsItemHovered(ctx) then
- r.ImGui_SetTooltip(ctx, "Off: use REAPER's native custom colors.\nOn: use your own colors (edit below or right-click a swatch in the color picker).")
- end
- 
- if settings.color_picker_use_custom_colors then
- if type(settings.color_picker_custom_colors) ~= "table" then
- settings.color_picker_custom_colors = {}
- end
- r.ImGui_Spacing(ctx)
- local swatch_flags = r.ImGui_ColorEditFlags_NoInputs()
- for i = 1, 16 do
- local cur = settings.color_picker_custom_colors[i] or 0x808080FF
- local chg, newc = r.ImGui_ColorEdit4(ctx, "##custom_color_" .. i, cur, swatch_flags)
- if chg then
- settings.color_picker_custom_colors[i] = (newc | 0xFF)
- SaveSettings()
- end
- if i % 8 ~= 0 and i < 16 then
- r.ImGui_SameLine(ctx)
- end
- end
- r.ImGui_Spacing(ctx)
- if r.ImGui_Button(ctx, "Reset to REAPER defaults") then
- settings.color_picker_custom_colors = {}
- for i, v in ipairs(default_settings.color_picker_custom_colors) do
- settings.color_picker_custom_colors[i] = v
- end
- SaveSettings()
- end
- end
+
+ if SettingsUI.begin_card(ctx, "Colours", "cp_colours") then
+  SettingsUI.row(ctx, "Own colours", "Off: use REAPER's native custom colors.\nOn: use your own colors (edit below or right-click a swatch in the color picker).")
+  rv, settings.color_picker_use_custom_colors = r.ImGui_Checkbox(ctx, "##use_custom_colors", settings.color_picker_use_custom_colors == true)
+  if rv then
+   if settings.color_picker_use_custom_colors and type(settings.color_picker_custom_colors) ~= "table" then
+    settings.color_picker_custom_colors = {}
+    for i, v in ipairs(default_settings.color_picker_custom_colors) do
+     settings.color_picker_custom_colors[i] = v
+    end
+   end
+   SaveSettings()
+  end
+  if not settings.color_picker_use_custom_colors then
+   SettingsUI.hint(ctx, "Off: the picker shows REAPER's own custom colours.")
+  end
+
+  if settings.color_picker_use_custom_colors then
+   if type(settings.color_picker_custom_colors) ~= "table" then
+    settings.color_picker_custom_colors = {}
+   end
+   local swatch_flags = r.ImGui_ColorEditFlags_NoInputs()
+   for i = 1, 16 do
+    if (i - 1) % 8 == 0 then
+     r.ImGui_SetCursorPosX(ctx, SettingsUI.LABEL_W)
+    end
+    local cur = settings.color_picker_custom_colors[i] or 0x808080FF
+    local chg, newc = r.ImGui_ColorEdit4(ctx, "##custom_color_" .. i, cur, swatch_flags)
+    if chg then
+     settings.color_picker_custom_colors[i] = (newc | 0xFF)
+     SaveSettings()
+    end
+    if i % 8 ~= 0 and i < 16 then
+     r.ImGui_SameLine(ctx)
+    end
+   end
+   r.ImGui_SetCursorPosX(ctx, SettingsUI.LABEL_W)
+   if r.ImGui_Button(ctx, "Reset to REAPER defaults") then
+    settings.color_picker_custom_colors = {}
+    for i, v in ipairs(default_settings.color_picker_custom_colors) do
+     settings.color_picker_custom_colors[i] = v
+    end
+    SaveSettings()
+   end
+  end
+  SettingsUI.end_card(ctx)
  end
 end
 
 function ShowMasterVolumeSettings(ctx, main_window_width, main_window_height)
- local rv
- rv, settings.show_master_volume = r.ImGui_Checkbox(ctx, "Show Master Volume Slider", settings.show_master_volume ~= false)
- 
- r.ImGui_Separator(ctx)
- 
- if settings.show_master_volume then
- r.ImGui_Spacing(ctx)
- 
- r.ImGui_Text(ctx, "Position:")
- DrawPixelXYControls('master_volume_x', 'master_volume_y', main_window_width, main_window_height)
- 
- r.ImGui_Separator(ctx)
- 
- r.ImGui_Text(ctx, "Style:")
- r.ImGui_SetNextItemWidth(ctx, -1)
- local style_names = "Slider\0Fader\0"
- rv, settings.master_volume_style = r.ImGui_Combo(ctx, "##MasterVolumeStyle", settings.master_volume_style or 0, style_names)
- 
- r.ImGui_Text(ctx, "Display:")
- r.ImGui_SetNextItemWidth(ctx, -1)
- local display_names = "dB\0Percentage\0"
- rv, settings.master_volume_display = r.ImGui_Combo(ctx, "##MasterVolumeDisplay", settings.master_volume_display or 0, display_names)
- 
- r.ImGui_Separator(ctx)
- 
- if r.ImGui_BeginTable(ctx, "MasterVolumeSizeTable", 2, r.ImGui_TableFlags_SizingStretchSame()) then
- r.ImGui_TableNextRow(ctx)
- r.ImGui_TableSetColumnIndex(ctx, 0)
- r.ImGui_Text(ctx, "Slider Width:")
- r.ImGui_SetNextItemWidth(ctx, -1)
- local slider_width = settings.master_volume_width or 150
- rv, slider_width = r.ImGui_SliderInt(ctx, "##MasterVolumeWidth", slider_width, 50, 400)
- if rv then
- settings.master_volume_width = slider_width
- end
- r.ImGui_TableSetColumnIndex(ctx, 1)
- r.ImGui_Text(ctx, "Slider Height:")
- r.ImGui_SetNextItemWidth(ctx, -1)
- local slider_height_setting = settings.master_volume_height or 20
- rv, slider_height_setting = r.ImGui_SliderInt(ctx, "##MasterVolumeHeight", slider_height_setting, 8, 100)
- if rv then
- settings.master_volume_height = slider_height_setting
- end
- r.ImGui_EndTable(ctx)
- end
- 
- r.ImGui_Spacing(ctx)
- r.ImGui_Separator(ctx)
- 
- rv, settings.show_master_volume_label = r.ImGui_Checkbox(ctx, "Show Label", settings.show_master_volume_label ~= false)
- 
- r.ImGui_Spacing(ctx)
- 
- if r.ImGui_BeginTable(ctx, "MasterVolumeFontTable", 2, r.ImGui_TableFlags_SizingStretchSame()) then
- 
- r.ImGui_TableNextRow(ctx)
- r.ImGui_TableSetColumnIndex(ctx, 0)
- r.ImGui_Text(ctx, "Font:")
- r.ImGui_SetNextItemWidth(ctx, -60)
- DrawFontComboWithSystemFonts(
-  ctx, "##MasterVolumeFont",
-  settings.master_volume_font_name or settings.current_font,
-  settings.use_system_fonts,
-  function(new_font) settings.master_volume_font_name = new_font; RebuildSectionFonts() end,
-  function(new_val) settings.use_system_fonts = new_val end
- )
- 
- r.ImGui_TableSetColumnIndex(ctx, 1)
- r.ImGui_Text(ctx, "Size:")
- r.ImGui_SetNextItemWidth(ctx, -1)
- local font_size = settings.master_volume_font_size or settings.font_size
- rv, font_size = r.ImGui_SliderInt(ctx, "##MasterVolumeFontSize", font_size, 8, 72)
- if rv then
- settings.master_volume_font_size = font_size
- RebuildSectionFonts()
- end
-
- r.ImGui_TableNextRow(ctx)
- r.ImGui_TableSetColumnIndex(ctx, 0)
- r.ImGui_Text(ctx, "Style:")
- r.ImGui_SetNextItemWidth(ctx, -1)
- local current_style = settings.master_volume_font_style or 1
- local current_style_name = font_styles[current_style] and font_styles[current_style].name or "Regular"
- if r.ImGui_BeginCombo(ctx, "##MasterVolumeFontStyle", current_style_name) then
-  for i, style in ipairs(font_styles) do
-   if r.ImGui_Selectable(ctx, style.name, i == current_style) then
-    settings.master_volume_font_style = i
-    RebuildSectionFonts()
-   end
-  end
-  r.ImGui_EndCombo(ctx)
- end
- 
- r.ImGui_EndTable(ctx)
- end
- 
- r.ImGui_Spacing(ctx)
- r.ImGui_Separator(ctx)
- 
- r.ImGui_Text(ctx, "Colors:")
- 
- local color_flags = r.ImGui_ColorEditFlags_NoInputs()
- 
- if r.ImGui_BeginTable(ctx, "MasterVolumeColors", 2, r.ImGui_TableFlags_SizingStretchSame()) then
- r.ImGui_TableNextRow(ctx)
- 
- r.ImGui_TableSetColumnIndex(ctx, 0)
- rv, settings.master_volume_slider_bg = r.ImGui_ColorEdit4(ctx, "BG (Slider/Fader)", settings.master_volume_slider_bg or 0x333333FF, color_flags)
- 
- r.ImGui_TableSetColumnIndex(ctx, 1)
- rv, settings.master_volume_slider_active = r.ImGui_ColorEdit4(ctx, "Slider Active", settings.master_volume_slider_active or 0x555555FF, color_flags)
- 
- r.ImGui_TableNextRow(ctx)
- 
- r.ImGui_TableSetColumnIndex(ctx, 0)
- rv, settings.master_volume_grab = r.ImGui_ColorEdit4(ctx, "Handle / Fader Fill", settings.master_volume_grab or 0xFFFFFFFF, color_flags)
- 
- r.ImGui_TableSetColumnIndex(ctx, 1)
- rv, settings.master_volume_grab_active = r.ImGui_ColorEdit4(ctx, "Handle Hover", settings.master_volume_grab_active or 0xAAAAAAFF, color_flags)
- 
- r.ImGui_TableNextRow(ctx)
- 
- r.ImGui_TableSetColumnIndex(ctx, 0)
- rv, settings.master_volume_text_color = r.ImGui_ColorEdit4(ctx, "Text Color", settings.master_volume_text_color or 0xFFFFFFFF, color_flags)
- 
- r.ImGui_EndTable(ctx)
- end
- 
- r.ImGui_Spacing(ctx)
- r.ImGui_Separator(ctx)
- 
- r.ImGui_Text(ctx, "Border & Rounding:")
- 
- rv, settings.master_volume_show_border = r.ImGui_Checkbox(ctx, "Show Border", settings.master_volume_show_border or false)
- 
- if settings.master_volume_show_border then
- r.ImGui_Spacing(ctx)
- 
- if r.ImGui_BeginTable(ctx, "MasterVolumeBorderTable", 2, r.ImGui_TableFlags_SizingStretchSame()) then
- 
- r.ImGui_TableNextRow(ctx)
- r.ImGui_TableSetColumnIndex(ctx, 0)
- r.ImGui_Text(ctx, "Border Color:")
- r.ImGui_TableSetColumnIndex(ctx, 1)
- r.ImGui_SetNextItemWidth(ctx, -1)
- rv, settings.master_volume_border_color = r.ImGui_ColorEdit4(ctx, "##MasterVolumeBorderColor", settings.master_volume_border_color or 0xFFFFFFFF, color_flags)
- 
- r.ImGui_TableNextRow(ctx)
- r.ImGui_TableSetColumnIndex(ctx, 0)
- r.ImGui_Text(ctx, "Border Size:")
- r.ImGui_TableSetColumnIndex(ctx, 1)
- r.ImGui_SetNextItemWidth(ctx, -1)
- rv, settings.master_volume_border_size = r.ImGui_SliderDouble(ctx, "##MasterVolumeBorderSize", settings.master_volume_border_size or 1.0, 0.5, 5.0, "%.1f")
- 
- r.ImGui_EndTable(ctx)
- end
- end
- 
- r.ImGui_Spacing(ctx)
- 
- r.ImGui_Text(ctx, "Rounding:")
- r.ImGui_SetNextItemWidth(ctx, -1)
- rv, settings.master_volume_rounding = r.ImGui_SliderDouble(ctx, "##MasterVolumeRounding", settings.master_volume_rounding or 0.0, 0.0, 12.0, "%.1f")
- 
- r.ImGui_Spacing(ctx)
- end
+ SettingsVolumePage("master_volume", main_window_width, main_window_height)
 end
 
 function ShowMonitorVolumeSettings(ctx, main_window_width, main_window_height)
- local rv
- rv, settings.show_monitor_volume = r.ImGui_Checkbox(ctx, "Show Monitor Volume Slider", settings.show_monitor_volume ~= false)
- 
- r.ImGui_Separator(ctx)
- 
- if settings.show_monitor_volume then
- r.ImGui_Spacing(ctx)
- 
- r.ImGui_Text(ctx, "Position:")
- DrawPixelXYControls('monitor_volume_x', 'monitor_volume_y', main_window_width, main_window_height)
- 
- r.ImGui_Separator(ctx)
- 
- r.ImGui_Text(ctx, "Style:")
- r.ImGui_SetNextItemWidth(ctx, -1)
- local style_names = "Slider\0Fader\0"
- rv, settings.monitor_volume_style = r.ImGui_Combo(ctx, "##MonitorVolumeStyle", settings.monitor_volume_style or 0, style_names)
- 
- r.ImGui_Text(ctx, "Display:")
- r.ImGui_SetNextItemWidth(ctx, -1)
- local display_names = "dB\0Percentage\0"
- rv, settings.monitor_volume_display = r.ImGui_Combo(ctx, "##MonitorVolumeDisplay", settings.monitor_volume_display or 0, display_names)
- 
- r.ImGui_Separator(ctx)
- 
- if r.ImGui_BeginTable(ctx, "MonitorVolumeSizeTable", 2, r.ImGui_TableFlags_SizingStretchSame()) then
- r.ImGui_TableNextRow(ctx)
- r.ImGui_TableSetColumnIndex(ctx, 0)
- r.ImGui_Text(ctx, "Slider Width:")
- r.ImGui_SetNextItemWidth(ctx, -1)
- local slider_width = settings.monitor_volume_width or 150
- rv, slider_width = r.ImGui_SliderInt(ctx, "##MonitorVolumeWidth", slider_width, 50, 400)
- if rv then
- settings.monitor_volume_width = slider_width
- end
- r.ImGui_TableSetColumnIndex(ctx, 1)
- r.ImGui_Text(ctx, "Slider Height:")
- r.ImGui_SetNextItemWidth(ctx, -1)
- local slider_height_setting = settings.monitor_volume_height or 20
- rv, slider_height_setting = r.ImGui_SliderInt(ctx, "##MonitorVolumeHeight", slider_height_setting, 8, 100)
- if rv then
- settings.monitor_volume_height = slider_height_setting
- end
- r.ImGui_EndTable(ctx)
- end
- 
- r.ImGui_Spacing(ctx)
- r.ImGui_Separator(ctx)
- 
- rv, settings.show_monitor_volume_label = r.ImGui_Checkbox(ctx, "Show Label", settings.show_monitor_volume_label ~= false)
- 
- r.ImGui_Spacing(ctx)
- 
- if r.ImGui_BeginTable(ctx, "MonitorVolumeFontTable", 2, r.ImGui_TableFlags_SizingStretchSame()) then
- 
- r.ImGui_TableNextRow(ctx)
- r.ImGui_TableSetColumnIndex(ctx, 0)
- r.ImGui_Text(ctx, "Font:")
- r.ImGui_SetNextItemWidth(ctx, -60)
- DrawFontComboWithSystemFonts(
-  ctx, "##MonitorVolumeFont",
-  settings.monitor_volume_font_name or settings.current_font,
-  settings.use_system_fonts,
-  function(new_font) settings.monitor_volume_font_name = new_font; RebuildSectionFonts() end,
-  function(new_val) settings.use_system_fonts = new_val end
- )
- 
- r.ImGui_TableSetColumnIndex(ctx, 1)
- r.ImGui_Text(ctx, "Size:")
- r.ImGui_SetNextItemWidth(ctx, -1)
- local font_size = settings.monitor_volume_font_size or settings.font_size
- rv, font_size = r.ImGui_SliderInt(ctx, "##MonitorVolumeFontSize", font_size, 8, 72)
- if rv then
- settings.monitor_volume_font_size = font_size
- RebuildSectionFonts()
- end
-
- r.ImGui_TableNextRow(ctx)
- r.ImGui_TableSetColumnIndex(ctx, 0)
- r.ImGui_Text(ctx, "Style:")
- r.ImGui_SetNextItemWidth(ctx, -1)
- local current_style = settings.monitor_volume_font_style or 1
- local current_style_name = font_styles[current_style] and font_styles[current_style].name or "Regular"
- if r.ImGui_BeginCombo(ctx, "##MonitorVolumeFontStyle", current_style_name) then
-  for i, style in ipairs(font_styles) do
-   if r.ImGui_Selectable(ctx, style.name, i == current_style) then
-    settings.monitor_volume_font_style = i
-    RebuildSectionFonts()
-   end
-  end
-  r.ImGui_EndCombo(ctx)
- end
- 
- r.ImGui_EndTable(ctx)
- end
- 
- r.ImGui_Spacing(ctx)
- r.ImGui_Separator(ctx)
- 
- r.ImGui_Text(ctx, "Colors:")
- 
- local color_flags = r.ImGui_ColorEditFlags_NoInputs()
- 
- if r.ImGui_BeginTable(ctx, "MonitorVolumeColors", 2, r.ImGui_TableFlags_SizingStretchSame()) then
- r.ImGui_TableNextRow(ctx)
- 
- r.ImGui_TableSetColumnIndex(ctx, 0)
- rv, settings.monitor_volume_slider_bg = r.ImGui_ColorEdit4(ctx, "BG (Slider/Fader)", settings.monitor_volume_slider_bg or 0x333333FF, color_flags)
- 
- r.ImGui_TableSetColumnIndex(ctx, 1)
- rv, settings.monitor_volume_slider_active = r.ImGui_ColorEdit4(ctx, "Slider Active", settings.monitor_volume_slider_active or 0x555555FF, color_flags)
- 
- r.ImGui_TableNextRow(ctx)
- 
- r.ImGui_TableSetColumnIndex(ctx, 0)
- rv, settings.monitor_volume_grab = r.ImGui_ColorEdit4(ctx, "Handle / Fader Fill", settings.monitor_volume_grab or 0xFFFFFFFF, color_flags)
- 
- r.ImGui_TableSetColumnIndex(ctx, 1)
- rv, settings.monitor_volume_grab_active = r.ImGui_ColorEdit4(ctx, "Handle Hover", settings.monitor_volume_grab_active or 0xAAAAAAFF, color_flags)
- 
- r.ImGui_TableNextRow(ctx)
- 
- r.ImGui_TableSetColumnIndex(ctx, 0)
- rv, settings.monitor_volume_text_color = r.ImGui_ColorEdit4(ctx, "Text Color", settings.monitor_volume_text_color or 0xFFFFFFFF, color_flags)
- 
- r.ImGui_EndTable(ctx)
- end
- 
- r.ImGui_Spacing(ctx)
- r.ImGui_Separator(ctx)
- 
- r.ImGui_Text(ctx, "Border & Rounding:")
- 
- rv, settings.monitor_volume_show_border = r.ImGui_Checkbox(ctx, "Show Border", settings.monitor_volume_show_border or false)
- 
- if settings.monitor_volume_show_border then
- r.ImGui_Spacing(ctx)
- 
- if r.ImGui_BeginTable(ctx, "MonitorVolumeBorderTable", 2, r.ImGui_TableFlags_SizingStretchSame()) then
- 
- r.ImGui_TableNextRow(ctx)
- r.ImGui_TableSetColumnIndex(ctx, 0)
- r.ImGui_Text(ctx, "Border Color:")
- r.ImGui_TableSetColumnIndex(ctx, 1)
- r.ImGui_SetNextItemWidth(ctx, -1)
- rv, settings.monitor_volume_border_color = r.ImGui_ColorEdit4(ctx, "##MonitorVolumeBorderColor", settings.monitor_volume_border_color or 0xFFFFFFFF, color_flags)
- 
- r.ImGui_TableNextRow(ctx)
- r.ImGui_TableSetColumnIndex(ctx, 0)
- r.ImGui_Text(ctx, "Border Size:")
- r.ImGui_TableSetColumnIndex(ctx, 1)
- r.ImGui_SetNextItemWidth(ctx, -1)
- rv, settings.monitor_volume_border_size = r.ImGui_SliderDouble(ctx, "##MonitorVolumeBorderSize", settings.monitor_volume_border_size or 1.0, 0.5, 5.0, "%.1f")
- 
- r.ImGui_EndTable(ctx)
- end
- end
- 
- r.ImGui_Spacing(ctx)
- 
- r.ImGui_Text(ctx, "Rounding:")
- r.ImGui_SetNextItemWidth(ctx, -1)
- rv, settings.monitor_volume_rounding = r.ImGui_SliderDouble(ctx, "##MonitorVolumeRounding", settings.monitor_volume_rounding or 0.0, 0.0, 12.0, "%.1f")
- 
- r.ImGui_Spacing(ctx)
- end
+ SettingsVolumePage("monitor_volume", main_window_width, main_window_height)
 end
 
 
 function ShowEnvelopeSettings(ctx, main_window_width, main_window_height)
  local rv
- rv, settings.show_env_button = r.ImGui_Checkbox(ctx, "Show Envelope Button", settings.show_env_button ~= false)
- 
- r.ImGui_Separator(ctx)
- 
- if settings.show_env_button then
- r.ImGui_Spacing(ctx)
- 
- r.ImGui_Text(ctx, "Position:")
- DrawPixelXYControls('env_x', 'env_y', main_window_width, main_window_height)
- 
- r.ImGui_Separator(ctx)
- 
- if r.ImGui_BeginTable(ctx, "EnvFontTable", 2, r.ImGui_TableFlags_SizingStretchSame()) then
- 
- r.ImGui_TableNextRow(ctx)
- r.ImGui_TableSetColumnIndex(ctx, 0)
- r.ImGui_Text(ctx, "Font:")
- r.ImGui_SetNextItemWidth(ctx, -60)
- DrawFontComboWithSystemFonts(
-  ctx, "##EnvFont",
-  settings.env_font_name or settings.current_font,
-  settings.use_system_fonts,
-  function(new_font) settings.env_font_name = new_font; RebuildSectionFonts() end,
-  function(new_val) settings.use_system_fonts = new_val end
- )
- 
- r.ImGui_TableSetColumnIndex(ctx, 1)
- r.ImGui_Text(ctx, "Size:")
- r.ImGui_SetNextItemWidth(ctx, -1)
- rv, settings.env_font_size = r.ImGui_SliderInt(ctx, "##EnvSize", settings.env_font_size or settings.font_size, 8, 48)
- if rv then
- RebuildSectionFonts()
+ SettingsShowSwitch("show_env_button", settings.show_env_button ~= false)
+ if not settings.show_env_button then return end
+
+ SettingsPositionCard('env_x', 'env_y', main_window_width, main_window_height)
+ SettingsFontCard("env", { default_size = settings.font_size })
+
+ if SettingsUI.begin_card(ctx, "Colours", "env_colours") then
+  SettingsColorRow("Button", {
+   { "env_button_color", 0x333333FF, "Normal" },
+   { "env_button_color_hover", 0x444444FF, "Hover" },
+   { "env_button_color_active", 0x555555FF, "Active" },
+  })
+  SettingsColorRow("Text", {
+   { "env_text_color", 0xFFFFFFFF, "Normal" },
+   { "env_text_color_hover", 0xFFFFFFFF, "Hover" },
+   { "env_text_color_active", 0xFFFFFFFF, "Active" },
+  })
+  SettingsColorRow("Override active", { { "env_override_active_color", 0x66CC66FF } },
+   "Button colour while a global automation override is on")
+  SettingsUI.end_card(ctx)
  end
 
- r.ImGui_TableNextRow(ctx)
- r.ImGui_TableSetColumnIndex(ctx, 0)
- r.ImGui_Text(ctx, "Style:")
- r.ImGui_SetNextItemWidth(ctx, -1)
- local current_style = settings.env_font_style or 1
- local current_style_name = font_styles[current_style] and font_styles[current_style].name or "Regular"
- if r.ImGui_BeginCombo(ctx, "##EnvFontStyle", current_style_name) then
-  for i, style in ipairs(font_styles) do
-   if r.ImGui_Selectable(ctx, style.name, i == current_style) then
-    settings.env_font_style = i
-    RebuildSectionFonts()
-   end
-  end
-  r.ImGui_EndCombo(ctx)
- end
- 
- r.ImGui_EndTable(ctx)
- end
- 
- r.ImGui_Separator(ctx)
- 
- r.ImGui_Spacing(ctx)
- r.ImGui_Text(ctx, "Colors:")
- 
- local color_flags = r.ImGui_ColorEditFlags_NoInputs()
- 
- if r.ImGui_BeginTable(ctx, "EnvelopeColors", 3, r.ImGui_TableFlags_SizingStretchSame()) then
- r.ImGui_TableNextRow(ctx)
- 
- r.ImGui_TableSetColumnIndex(ctx, 0)
- rv, settings.env_button_color = r.ImGui_ColorEdit4(ctx, "Normal", settings.env_button_color or 0x333333FF, color_flags)
- 
- r.ImGui_TableSetColumnIndex(ctx, 1)
- rv, settings.env_button_color_hover = r.ImGui_ColorEdit4(ctx, "Hover", settings.env_button_color_hover or 0x444444FF, color_flags)
- 
- r.ImGui_TableSetColumnIndex(ctx, 2)
- rv, settings.env_button_color_active = r.ImGui_ColorEdit4(ctx, "Active", settings.env_button_color_active or 0x555555FF, color_flags)
- 
- r.ImGui_TableNextRow(ctx)
- 
- r.ImGui_TableSetColumnIndex(ctx, 0)
- rv, settings.env_text_color = r.ImGui_ColorEdit4(ctx, "Text", settings.env_text_color or 0xFFFFFFFF, color_flags)
- 
- r.ImGui_TableSetColumnIndex(ctx, 1)
- rv, settings.env_text_color_hover = r.ImGui_ColorEdit4(ctx, "Text Hover", settings.env_text_color_hover or 0xFFFFFFFF, color_flags)
- 
- r.ImGui_TableSetColumnIndex(ctx, 2)
- rv, settings.env_text_color_active = r.ImGui_ColorEdit4(ctx, "Text Active", settings.env_text_color_active or 0xFFFFFFFF, color_flags)
- 
- r.ImGui_TableNextRow(ctx)
- r.ImGui_TableSetColumnIndex(ctx, 0)
- rv, settings.env_override_active_color = r.ImGui_ColorEdit4(ctx, "Override", settings.env_override_active_color or 0x66CC66FF, color_flags)
- 
- r.ImGui_EndTable(ctx)
- end
- 
- r.ImGui_Separator(ctx)
- 
- r.ImGui_Text(ctx, "Button Rounding:")
- r.ImGui_SetNextItemWidth(ctx, 150)
- rv, settings.env_button_rounding = r.ImGui_SliderDouble(ctx, "##EnvRounding", settings.env_button_rounding or 0, 0, 20, "%.0f px")
- 
- ShowBorderControls("env")
+ if SettingsUI.begin_card(ctx, "Shape", "env_shape") then
+  SettingsUI.row(ctx, "Rounding", nil, { { "env_button_rounding", 0 } })
+  rv, settings.env_button_rounding = r.ImGui_SliderDouble(ctx, "##EnvRounding", settings.env_button_rounding or 0, 0, 20, "%.0f px")
+  SettingsBorderRows("env")
+  SettingsUI.end_card(ctx)
  end
 end
 
 function ShowTempoBPMSettings(ctx, main_window_width, main_window_height)
  local rv
- rv, settings.show_tempo = r.ImGui_Checkbox(ctx, "Show Tempo (BPM)", settings.show_tempo ~= false)
- 
- r.ImGui_Separator(ctx)
- 
- if settings.show_tempo then
- r.ImGui_Spacing(ctx)
- 
- r.ImGui_Text(ctx, "Position:")
- DrawPixelXYControls('tempo_x', 'tempo_y', main_window_width, main_window_height)
- 
- r.ImGui_Separator(ctx)
- 
- if r.ImGui_BeginTable(ctx, "TempoFontTable", 2, r.ImGui_TableFlags_SizingStretchSame()) then
- 
- r.ImGui_TableNextRow(ctx)
- r.ImGui_TableSetColumnIndex(ctx, 0)
- r.ImGui_Text(ctx, "Font:")
- r.ImGui_SetNextItemWidth(ctx, -60)
- DrawFontComboWithSystemFonts(
-  ctx, "##TempoFont",
-  settings.tempo_font_name or settings.current_font,
-  settings.use_system_fonts,
-  function(new_font) settings.tempo_font_name = new_font; RebuildSectionFonts() end,
-  function(new_val) settings.use_system_fonts = new_val end
- )
- 
- r.ImGui_TableSetColumnIndex(ctx, 1)
- r.ImGui_Text(ctx, "Size:")
- r.ImGui_SetNextItemWidth(ctx, -1)
- rv, settings.tempo_font_size = r.ImGui_SliderInt(ctx, "##TempoSize", settings.tempo_font_size or settings.font_size, 8, 48)
- if rv then
- RebuildSectionFonts()
+ SettingsShowSwitch("show_tempo", settings.show_tempo ~= false)
+ if not settings.show_tempo then return end
+
+ SettingsPositionCard('tempo_x', 'tempo_y', main_window_width, main_window_height)
+ SettingsFontCard("tempo", { default_size = settings.font_size })
+
+ if SettingsUI.begin_card(ctx, "Colours", "tempo_colours") then
+  SettingsColorRow("Button", {
+   { "tempo_button_color", 0x333333FF, "Normal" },
+   { "tempo_button_color_hover", 0x444444FF, "Hover" },
+   { "tempo_button_color_active", 0x555555FF, "Active" },
+  })
+  SettingsColorRow("Text", {
+   { "tempo_text_color", 0xFFFFFFFF, "Normal" },
+   { "tempo_text_color_hover", 0xFFFFFFFF, "Hover" },
+   { "tempo_text_color_active", 0xFFFFFFFF, "Active" },
+  })
+  SettingsUI.end_card(ctx)
  end
 
- r.ImGui_TableNextRow(ctx)
- r.ImGui_TableSetColumnIndex(ctx, 0)
- r.ImGui_Text(ctx, "Style:")
- r.ImGui_SetNextItemWidth(ctx, -1)
- local current_style = settings.tempo_font_style or 1
- local current_style_name = font_styles[current_style] and font_styles[current_style].name or "Regular"
- if r.ImGui_BeginCombo(ctx, "##TempoFontStyle", current_style_name) then
-  for i, style in ipairs(font_styles) do
-   if r.ImGui_Selectable(ctx, style.name, i == current_style) then
-    settings.tempo_font_style = i
-    RebuildSectionFonts()
-   end
-  end
-  r.ImGui_EndCombo(ctx)
- end
-
- r.ImGui_EndTable(ctx)
- end
-
- r.ImGui_Separator(ctx)
-
- r.ImGui_Spacing(ctx)
- r.ImGui_Text(ctx, "Colors:")
- 
- local color_flags = r.ImGui_ColorEditFlags_NoInputs()
- local rv
- 
- if r.ImGui_BeginTable(ctx, "TempoColors", 3, r.ImGui_TableFlags_SizingStretchSame()) then
- r.ImGui_TableNextRow(ctx)
- 
- r.ImGui_TableSetColumnIndex(ctx, 0)
- rv, settings.tempo_button_color = r.ImGui_ColorEdit4(ctx, "Normal", settings.tempo_button_color or 0x333333FF, color_flags)
- 
- r.ImGui_TableSetColumnIndex(ctx, 1)
- rv, settings.tempo_button_color_hover = r.ImGui_ColorEdit4(ctx, "Hover", settings.tempo_button_color_hover or 0x444444FF, color_flags)
- 
- r.ImGui_TableSetColumnIndex(ctx, 2)
- rv, settings.tempo_button_color_active = r.ImGui_ColorEdit4(ctx, "Active", settings.tempo_button_color_active or 0x555555FF, color_flags)
- 
- r.ImGui_TableNextRow(ctx)
- 
- r.ImGui_TableSetColumnIndex(ctx, 0)
- rv, settings.tempo_text_color = r.ImGui_ColorEdit4(ctx, "Text", settings.tempo_text_color or 0xFFFFFFFF, color_flags)
- 
- r.ImGui_TableSetColumnIndex(ctx, 1)
- rv, settings.tempo_text_color_hover = r.ImGui_ColorEdit4(ctx, "Text Hover", settings.tempo_text_color_hover or 0xFFFFFFFF, color_flags)
- 
- r.ImGui_TableSetColumnIndex(ctx, 2)
- rv, settings.tempo_text_color_active = r.ImGui_ColorEdit4(ctx, "Text Active", settings.tempo_text_color_active or 0xFFFFFFFF, color_flags)
- 
- r.ImGui_EndTable(ctx)
- end
- 
- r.ImGui_Separator(ctx)
- 
- r.ImGui_Text(ctx, "Button Rounding:")
- r.ImGui_SetNextItemWidth(ctx, 150)
- rv, settings.tempo_button_rounding = r.ImGui_SliderDouble(ctx, "##TempoRounding", settings.tempo_button_rounding or 0, 0, 20, "%.0f px")
- 
- ShowBorderControls("tempo")
+ if SettingsUI.begin_card(ctx, "Shape", "tempo_shape") then
+  SettingsUI.row(ctx, "Rounding", nil, { { "tempo_button_rounding", 0 } })
+  rv, settings.tempo_button_rounding = r.ImGui_SliderDouble(ctx, "##TempoRounding", settings.tempo_button_rounding or 0, 0, 20, "%.0f px")
+  SettingsBorderRows("tempo")
+  SettingsUI.end_card(ctx)
  end
 end
 
 function ShowTimeSignatureSettings(ctx, main_window_width, main_window_height)
  local rv
- rv, settings.show_timesig_button = r.ImGui_Checkbox(ctx, "Show Time Signature", settings.show_timesig_button ~= false)
- 
- r.ImGui_Separator(ctx)
- 
- if settings.show_timesig_button then
- r.ImGui_Spacing(ctx)
- 
- r.ImGui_Text(ctx, "Position:")
- DrawPixelXYControls('timesig_x', 'timesig_y', main_window_width, main_window_height)
- 
- r.ImGui_Separator(ctx)
- 
- if r.ImGui_BeginTable(ctx, "TimeSigFontTable", 2, r.ImGui_TableFlags_SizingStretchSame()) then
- 
- r.ImGui_TableNextRow(ctx)
- r.ImGui_TableSetColumnIndex(ctx, 0)
- r.ImGui_Text(ctx, "Font:")
- r.ImGui_SetNextItemWidth(ctx, -60)
- DrawFontComboWithSystemFonts(
-  ctx, "##TimeSigFont",
-  settings.timesig_font_name or settings.current_font,
-  settings.use_system_fonts,
-  function(new_font) settings.timesig_font_name = new_font; RebuildSectionFonts() end,
-  function(new_val) settings.use_system_fonts = new_val end
- )
- 
- r.ImGui_TableSetColumnIndex(ctx, 1)
- r.ImGui_Text(ctx, "Size:")
- r.ImGui_SetNextItemWidth(ctx, -1)
- rv, settings.timesig_font_size = r.ImGui_SliderInt(ctx, "##TimeSigSize", settings.timesig_font_size or settings.font_size, 8, 48)
- if rv then
- RebuildSectionFonts()
+ SettingsShowSwitch("show_timesig_button", settings.show_timesig_button ~= false)
+ if not settings.show_timesig_button then return end
+
+ SettingsPositionCard('timesig_x', 'timesig_y', main_window_width, main_window_height)
+ SettingsFontCard("timesig", { default_size = settings.font_size })
+
+ if SettingsUI.begin_card(ctx, "Colours", "timesig_colours") then
+  SettingsColorRow("Button", {
+   { "timesig_button_color", 0x333333FF, "Normal" },
+   { "timesig_button_color_hover", 0x444444FF, "Hover" },
+   { "timesig_button_color_active", 0x555555FF, "Active" },
+  })
+  SettingsColorRow("Text", {
+   { "timesig_text_color", 0xFFFFFFFF, "Normal" },
+   { "timesig_text_color_hover", 0xFFFFFFFF, "Hover" },
+   { "timesig_text_color_active", 0xFFFFFFFF, "Active" },
+  })
+  SettingsUI.end_card(ctx)
  end
 
- r.ImGui_TableNextRow(ctx)
- r.ImGui_TableSetColumnIndex(ctx, 0)
- r.ImGui_Text(ctx, "Style:")
- r.ImGui_SetNextItemWidth(ctx, -1)
- local current_style = settings.timesig_font_style or 1
- local current_style_name = font_styles[current_style] and font_styles[current_style].name or "Regular"
- if r.ImGui_BeginCombo(ctx, "##TimeSigFontStyle", current_style_name) then
-  for i, style in ipairs(font_styles) do
-   if r.ImGui_Selectable(ctx, style.name, i == current_style) then
-    settings.timesig_font_style = i
-    RebuildSectionFonts()
-   end
-  end
-  r.ImGui_EndCombo(ctx)
- end
-
- r.ImGui_EndTable(ctx)
- end
-
- r.ImGui_Separator(ctx)
-
- r.ImGui_Spacing(ctx)
- r.ImGui_Text(ctx, "Colors:")
- 
- local color_flags = r.ImGui_ColorEditFlags_NoInputs()
- 
- if r.ImGui_BeginTable(ctx, "TimeSigColors", 3, r.ImGui_TableFlags_SizingStretchSame()) then
- r.ImGui_TableNextRow(ctx)
- 
- r.ImGui_TableSetColumnIndex(ctx, 0)
- rv, settings.timesig_button_color = r.ImGui_ColorEdit4(ctx, "Normal", settings.timesig_button_color or 0x333333FF, color_flags)
- 
- r.ImGui_TableSetColumnIndex(ctx, 1)
- rv, settings.timesig_button_color_hover = r.ImGui_ColorEdit4(ctx, "Hover", settings.timesig_button_color_hover or 0x444444FF, color_flags)
- 
- r.ImGui_TableSetColumnIndex(ctx, 2)
- rv, settings.timesig_button_color_active = r.ImGui_ColorEdit4(ctx, "Active", settings.timesig_button_color_active or 0x555555FF, color_flags)
- 
- r.ImGui_TableNextRow(ctx)
- 
- r.ImGui_TableSetColumnIndex(ctx, 0)
- rv, settings.timesig_text_color = r.ImGui_ColorEdit4(ctx, "Text", settings.timesig_text_color or 0xFFFFFFFF, color_flags)
- 
- r.ImGui_TableSetColumnIndex(ctx, 1)
- rv, settings.timesig_text_color_hover = r.ImGui_ColorEdit4(ctx, "Text Hover", settings.timesig_text_color_hover or 0xFFFFFFFF, color_flags)
- 
- r.ImGui_TableSetColumnIndex(ctx, 2)
- rv, settings.timesig_text_color_active = r.ImGui_ColorEdit4(ctx, "Text Active", settings.timesig_text_color_active or 0xFFFFFFFF, color_flags)
- 
- r.ImGui_EndTable(ctx)
- end
- 
- r.ImGui_Separator(ctx)
- 
- r.ImGui_Text(ctx, "Button Rounding:")
- r.ImGui_SetNextItemWidth(ctx, 150)
- rv, settings.timesig_button_rounding = r.ImGui_SliderDouble(ctx, "##TimeSigRounding", settings.timesig_button_rounding or 0, 0, 20, "%.0f px")
- 
- ShowBorderControls("timesig")
+ if SettingsUI.begin_card(ctx, "Shape", "timesig_shape") then
+  SettingsUI.row(ctx, "Rounding", nil, { { "timesig_button_rounding", 0 } })
+  rv, settings.timesig_button_rounding = r.ImGui_SliderDouble(ctx, "##TimeSigRounding", settings.timesig_button_rounding or 0, 0, 20, "%.0f px")
+  SettingsBorderRows("timesig")
+  SettingsUI.end_card(ctx)
  end
 end
 
 function ShowTimeSelectionSettings(ctx, main_window_width, main_window_height)
  local rv
- rv, settings.show_timesel = r.ImGui_Checkbox(ctx, "Show Time Selection", settings.show_timesel ~= false)
- 
- r.ImGui_Separator(ctx)
- 
- if settings.show_timesel then
- r.ImGui_Spacing(ctx)
- 
- r.ImGui_Text(ctx, "Position:")
- DrawPixelXYControls('timesel_x', 'timesel_y', main_window_width, main_window_height)
- 
- r.ImGui_Separator(ctx)
- 
- if r.ImGui_BeginTable(ctx, "TimeSelFontTable", 2, r.ImGui_TableFlags_SizingStretchSame()) then
- 
- r.ImGui_TableNextRow(ctx)
- r.ImGui_TableSetColumnIndex(ctx, 0)
- r.ImGui_Text(ctx, "Font:")
- r.ImGui_SetNextItemWidth(ctx, -60)
- DrawFontComboWithSystemFonts(
-  ctx, "##TimeSelFont",
-  settings.timesel_font_name or settings.current_font,
-  settings.use_system_fonts,
-  function(new_font) settings.timesel_font_name = new_font; RebuildSectionFonts() end,
-  function(new_val) settings.use_system_fonts = new_val end
- )
- 
- r.ImGui_TableSetColumnIndex(ctx, 1)
- r.ImGui_Text(ctx, "Size:")
- r.ImGui_SetNextItemWidth(ctx, -1)
- rv, settings.timesel_font_size = r.ImGui_SliderInt(ctx, "##TimeSelSize", settings.timesel_font_size or settings.font_size, 8, 48)
- if rv then
- RebuildSectionFonts()
+ SettingsShowSwitch("show_timesel", settings.show_timesel ~= false)
+ if not settings.show_timesel then return end
+
+ SettingsPositionCard('timesel_x', 'timesel_y', main_window_width, main_window_height)
+
+ if SettingsUI.begin_card(ctx, "Content", "timesel_content") then
+  SettingsCheckRow("Time", "show_time", settings.show_time ~= false, nil, true)
+  SettingsCheckRow("Beats", "show_beats", settings.show_beats ~= false, nil, true)
+  SettingsCheckRow("Label", "show_timesel_label", settings.show_timesel_label ~= false, nil, true)
+  SettingsUI.end_card(ctx)
  end
 
- r.ImGui_TableNextRow(ctx)
- r.ImGui_TableSetColumnIndex(ctx, 0)
- r.ImGui_Text(ctx, "Style:")
- r.ImGui_SetNextItemWidth(ctx, -1)
- local current_style = settings.timesel_font_style or 1
- local current_style_name = font_styles[current_style] and font_styles[current_style].name or "Regular"
- if r.ImGui_BeginCombo(ctx, "##TimeSelFontStyle", current_style_name) then
-  for i, style in ipairs(font_styles) do
-   if r.ImGui_Selectable(ctx, style.name, i == current_style) then
-    settings.timesel_font_style = i
-    RebuildSectionFonts()
-   end
-  end
-  r.ImGui_EndCombo(ctx)
+ SettingsFontCard("timesel", { default_size = settings.font_size })
+
+ if SettingsUI.begin_card(ctx, "Colours", "timesel_colours") then
+  SettingsColorRow("Button", {
+   { "timesel_color", 0x333333FF, "Normal" },
+   { "timesel_color_hover", 0x444444FF, "Hover" },
+   { "timesel_color_active", 0x555555FF, "Active" },
+  })
+  SettingsColorRow("Text", {
+   { "timesel_text_color", 0xFFFFFFFF, "Normal" },
+   { "timesel_text_color_hover", 0xFFFFFFFF, "Hover" },
+   { "timesel_text_color_active", 0xFFFFFFFF, "Active" },
+  })
+  SettingsCheckRow("Invisible button", "timesel_toggle_invisible", settings.timesel_toggle_invisible or false,
+   "Toggle Invisible Button", false)
+  SettingsUI.end_card(ctx)
  end
 
- r.ImGui_EndTable(ctx)
- end
-
- r.ImGui_Separator(ctx)
-
- r.ImGui_Spacing(ctx)
- r.ImGui_Text(ctx, "Colors:")
- 
- local color_flags = r.ImGui_ColorEditFlags_NoInputs()
- 
- if r.ImGui_BeginTable(ctx, "TimeSelColors", 3, r.ImGui_TableFlags_SizingStretchSame()) then
- r.ImGui_TableNextRow(ctx)
- 
- r.ImGui_TableSetColumnIndex(ctx, 0)
- rv, settings.timesel_color = r.ImGui_ColorEdit4(ctx, "Normal", settings.timesel_color or 0x333333FF, color_flags)
- 
- r.ImGui_TableSetColumnIndex(ctx, 1)
- rv, settings.timesel_color_hover = r.ImGui_ColorEdit4(ctx, "Hover", settings.timesel_color_hover or 0x444444FF, color_flags)
- 
- r.ImGui_TableSetColumnIndex(ctx, 2)
- rv, settings.timesel_color_active = r.ImGui_ColorEdit4(ctx, "Active", settings.timesel_color_active or 0x555555FF, color_flags)
- 
- r.ImGui_TableNextRow(ctx)
- 
- r.ImGui_TableSetColumnIndex(ctx, 0)
- rv, settings.timesel_text_color = r.ImGui_ColorEdit4(ctx, "Text", settings.timesel_text_color or 0xFFFFFFFF, color_flags)
- 
- r.ImGui_TableSetColumnIndex(ctx, 1)
- rv, settings.timesel_text_color_hover = r.ImGui_ColorEdit4(ctx, "Text Hover", settings.timesel_text_color_hover or 0xFFFFFFFF, color_flags)
- 
- r.ImGui_TableSetColumnIndex(ctx, 2)
- rv, settings.timesel_text_color_active = r.ImGui_ColorEdit4(ctx, "Text Active", settings.timesel_text_color_active or 0xFFFFFFFF, color_flags)
- 
- r.ImGui_EndTable(ctx)
- end
- 
- rv, settings.timesel_toggle_invisible = r.ImGui_Checkbox(ctx, "Toggle Invisible Button", settings.timesel_toggle_invisible or false)
- 
- r.ImGui_Separator(ctx)
- 
- r.ImGui_Text(ctx, "Display Options:")
- rv, settings.show_time = r.ImGui_Checkbox(ctx, "Show Time", settings.show_time ~= false)
- r.ImGui_SameLine(ctx)
- rv, settings.show_beats = r.ImGui_Checkbox(ctx, "Show Beats", settings.show_beats ~= false)
- r.ImGui_SameLine(ctx)
- rv, settings.show_timesel_label = r.ImGui_Checkbox(ctx, "Show Label", settings.show_timesel_label ~= false)
- 
- r.ImGui_Text(ctx, "Button Rounding:")
- r.ImGui_SetNextItemWidth(ctx, 150)
- rv, settings.timesel_button_rounding = r.ImGui_SliderDouble(ctx, "##TimeSelRounding", settings.timesel_button_rounding or 0, 0, 20, "%.0f px")
- 
- ShowBorderControls("timesel")
+ if SettingsUI.begin_card(ctx, "Shape", "timesel_shape") then
+  SettingsUI.row(ctx, "Rounding", nil, { { "timesel_button_rounding", 0 } })
+  rv, settings.timesel_button_rounding = r.ImGui_SliderDouble(ctx, "##TimeSelRounding", settings.timesel_button_rounding or 0, 0, 20, "%.0f px")
+  SettingsBorderRows("timesel")
+  SettingsUI.end_card(ctx)
  end
 end
 
 function ShowCursorPositionSettings(ctx, main_window_width, main_window_height)
  local rv
- rv, settings.show_cursorpos = r.ImGui_Checkbox(ctx, "Show Cursor Position", settings.show_cursorpos ~= false)
- 
- r.ImGui_Separator(ctx)
- 
- if settings.show_cursorpos then
- r.ImGui_Spacing(ctx)
- 
- r.ImGui_Text(ctx, "Position:")
- DrawPixelXYControls('cursorpos_x', 'cursorpos_y', main_window_width, main_window_height)
- 
- r.ImGui_Separator(ctx)
- 
- if r.ImGui_BeginTable(ctx, "CursorPosFontTable", 2, r.ImGui_TableFlags_SizingStretchSame()) then
- 
- r.ImGui_TableNextRow(ctx)
- r.ImGui_TableSetColumnIndex(ctx, 0)
- r.ImGui_Text(ctx, "Font:")
- r.ImGui_SetNextItemWidth(ctx, -60)
- DrawFontComboWithSystemFonts(
-  ctx, "##CursorPosFont",
-  settings.cursorpos_font_name or settings.current_font,
-  settings.use_system_fonts,
-  function(new_font) settings.cursorpos_font_name = new_font; RebuildSectionFonts() end,
-  function(new_val) settings.use_system_fonts = new_val end
- )
- 
- r.ImGui_TableSetColumnIndex(ctx, 1)
- r.ImGui_Text(ctx, "Size:")
- r.ImGui_SetNextItemWidth(ctx, -1)
- rv, settings.cursorpos_font_size = r.ImGui_SliderInt(ctx, "##CursorPosSize", settings.cursorpos_font_size or settings.font_size, 8, 48)
- if rv then
- RebuildSectionFonts()
+ SettingsShowSwitch("show_cursorpos", settings.show_cursorpos ~= false)
+ if not settings.show_cursorpos then return end
+
+ SettingsPositionCard('cursorpos_x', 'cursorpos_y', main_window_width, main_window_height)
+
+ if SettingsUI.begin_card(ctx, "Content", "cursorpos_content") then
+  SettingsUI.row(ctx, "Show")
+  local mode = settings.cursorpos_mode or "both"
+  if r.ImGui_RadioButton(ctx, "Beats (MBT)", mode == "beats") then settings.cursorpos_mode = "beats" end
+  r.ImGui_SameLine(ctx)
+  if r.ImGui_RadioButton(ctx, "Time", mode == "time") then settings.cursorpos_mode = "time" end
+  r.ImGui_SameLine(ctx)
+  if r.ImGui_RadioButton(ctx, "Both", mode == "both") then settings.cursorpos_mode = "both" end
+  SettingsCheckRow("Hide milliseconds", "cursorpos_hide_milliseconds", settings.cursorpos_hide_milliseconds or false, nil, false)
+  SettingsUI.end_card(ctx)
  end
 
- r.ImGui_TableNextRow(ctx)
- r.ImGui_TableSetColumnIndex(ctx, 0)
- r.ImGui_Text(ctx, "Style:")
- r.ImGui_SetNextItemWidth(ctx, -1)
- local current_style = settings.cursorpos_font_style or 1
- local current_style_name = font_styles[current_style] and font_styles[current_style].name or "Regular"
- if r.ImGui_BeginCombo(ctx, "##CursorPosFontStyle", current_style_name) then
-  for i, style in ipairs(font_styles) do
-   if r.ImGui_Selectable(ctx, style.name, i == current_style) then
-    settings.cursorpos_font_style = i
-    RebuildSectionFonts()
-   end
-  end
-  r.ImGui_EndCombo(ctx)
+ SettingsFontCard("cursorpos", { default_size = settings.font_size })
+
+ if SettingsUI.begin_card(ctx, "Colours", "cursorpos_colours") then
+  SettingsColorRow("Button", {
+   { "cursorpos_button_color", 0x333333FF, "Normal" },
+   { "cursorpos_button_color_hover", 0x444444FF, "Hover" },
+   { "cursorpos_button_color_active", 0x555555FF, "Active" },
+  })
+  SettingsColorRow("Text", {
+   { "cursorpos_text_color", 0xFFFFFFFF, "Normal" },
+   { "cursorpos_text_color_hover", 0xFFFFFFFF, "Hover" },
+   { "cursorpos_text_color_active", 0xFFFFFFFF, "Active" },
+  })
+  SettingsCheckRow("Invisible button", "cursorpos_toggle_invisible", settings.cursorpos_toggle_invisible or false,
+   "Toggle Invisible Button", false)
+  SettingsUI.end_card(ctx)
  end
 
- r.ImGui_EndTable(ctx)
- end
-
- r.ImGui_Separator(ctx)
-
- r.ImGui_Spacing(ctx)
- r.ImGui_Text(ctx, "Colors:")
- 
- local color_flags = r.ImGui_ColorEditFlags_NoInputs()
- 
- if r.ImGui_BeginTable(ctx, "CursorPosColors", 3, r.ImGui_TableFlags_SizingStretchSame()) then
- r.ImGui_TableNextRow(ctx)
- 
- r.ImGui_TableSetColumnIndex(ctx, 0)
- rv, settings.cursorpos_button_color = r.ImGui_ColorEdit4(ctx, "Normal", settings.cursorpos_button_color or 0x333333FF, color_flags)
- 
- r.ImGui_TableSetColumnIndex(ctx, 1)
- rv, settings.cursorpos_button_color_hover = r.ImGui_ColorEdit4(ctx, "Hover", settings.cursorpos_button_color_hover or 0x444444FF, color_flags)
- 
- r.ImGui_TableSetColumnIndex(ctx, 2)
- rv, settings.cursorpos_button_color_active = r.ImGui_ColorEdit4(ctx, "Active", settings.cursorpos_button_color_active or 0x555555FF, color_flags)
- 
- r.ImGui_TableNextRow(ctx)
- 
- r.ImGui_TableSetColumnIndex(ctx, 0)
- rv, settings.cursorpos_text_color = r.ImGui_ColorEdit4(ctx, "Text", settings.cursorpos_text_color or 0xFFFFFFFF, color_flags)
- 
- r.ImGui_TableSetColumnIndex(ctx, 1)
- rv, settings.cursorpos_text_color_hover = r.ImGui_ColorEdit4(ctx, "Text Hover", settings.cursorpos_text_color_hover or 0xFFFFFFFF, color_flags)
- 
- r.ImGui_TableSetColumnIndex(ctx, 2)
- rv, settings.cursorpos_text_color_active = r.ImGui_ColorEdit4(ctx, "Text Active", settings.cursorpos_text_color_active or 0xFFFFFFFF, color_flags)
- 
- r.ImGui_EndTable(ctx)
- end
- 
- rv, settings.cursorpos_toggle_invisible = r.ImGui_Checkbox(ctx, "Toggle Invisible Button", settings.cursorpos_toggle_invisible or false)
- 
- r.ImGui_Separator(ctx)
- 
- r.ImGui_Text(ctx, "Display Mode:")
- local mode = settings.cursorpos_mode or "both"
- if r.ImGui_RadioButton(ctx, "Beats (MBT)", mode == "beats") then settings.cursorpos_mode = "beats" end
- r.ImGui_SameLine(ctx)
- if r.ImGui_RadioButton(ctx, "Time", mode == "time") then settings.cursorpos_mode = "time" end
- r.ImGui_SameLine(ctx)
- if r.ImGui_RadioButton(ctx, "Both", mode == "both") then settings.cursorpos_mode = "both" end
- 
- r.ImGui_Separator(ctx)
- 
- rv, settings.cursorpos_hide_milliseconds = r.ImGui_Checkbox(ctx, "Hide Milliseconds", settings.cursorpos_hide_milliseconds or false)
- 
- r.ImGui_Separator(ctx)
- 
- r.ImGui_Text(ctx, "Button Rounding:")
- rv, settings.cursorpos_button_rounding = r.ImGui_SliderDouble(ctx, "##CursorPosRounding", settings.cursorpos_button_rounding or 0.0, 0.0, 20.0, "%.1f px")
- 
- ShowBorderControls("cursorpos")
+ if SettingsUI.begin_card(ctx, "Shape", "cursorpos_shape") then
+  SettingsUI.row(ctx, "Rounding", nil, { { "cursorpos_button_rounding", 0.0 } })
+  rv, settings.cursorpos_button_rounding = r.ImGui_SliderDouble(ctx, "##CursorPosRounding", settings.cursorpos_button_rounding or 0.0, 0.0, 20.0, "%.1f px")
+  SettingsBorderRows("cursorpos")
+  SettingsUI.end_card(ctx)
  end
 end
 
 function ShowWaveScrubberSettings(ctx, main_window_width, main_window_height)
  local rv
- rv, settings.show_waveform_scrubber = r.ImGui_Checkbox(ctx, "Show Wave Scrubber", settings.show_waveform_scrubber ~= false)
- 
- r.ImGui_Separator(ctx)
- 
- if settings.show_waveform_scrubber then
- r.ImGui_Spacing(ctx)
- 
- r.ImGui_Text(ctx, "Position:")
- DrawPixelXYControls('waveform_scrubber_x', 'waveform_scrubber_y', main_window_width, main_window_height)
- 
- r.ImGui_Separator(ctx)
- 
- if r.ImGui_BeginTable(ctx, "WaveScrubSizeTable", 2, r.ImGui_TableFlags_SizingStretchSame()) then
- 
- r.ImGui_TableNextRow(ctx)
- r.ImGui_TableSetColumnIndex(ctx, 0)
- r.ImGui_Text(ctx, "Width:")
- r.ImGui_SetNextItemWidth(ctx, -1)
- rv, settings.waveform_scrubber_width = r.ImGui_SliderInt(ctx, "##WaveWidth", settings.waveform_scrubber_width or 200, 100, 500, "%d px")
- 
- r.ImGui_TableSetColumnIndex(ctx, 1)
- r.ImGui_Text(ctx, "Height:")
- r.ImGui_SetNextItemWidth(ctx, -1)
- rv, settings.waveform_scrubber_height = r.ImGui_SliderInt(ctx, "##WaveHeight", settings.waveform_scrubber_height or 40, 20, 100, "%d px")
+ SettingsShowSwitch("show_waveform_scrubber", settings.show_waveform_scrubber ~= false)
+ if not settings.show_waveform_scrubber then return end
 
- r.ImGui_EndTable(ctx)
+ SettingsPositionCard('waveform_scrubber_x', 'waveform_scrubber_y', main_window_width, main_window_height)
+
+ if SettingsUI.begin_card(ctx, "Size", "wave_size") then
+  SettingsUI.row(ctx, "Width", nil, { { "waveform_scrubber_width", 200 } })
+  rv, settings.waveform_scrubber_width = r.ImGui_SliderInt(ctx, "##WaveWidth", settings.waveform_scrubber_width or 200, 100, 500, "%d px")
+  SettingsUI.row(ctx, "Height", nil, { { "waveform_scrubber_height", 40 } })
+  rv, settings.waveform_scrubber_height = r.ImGui_SliderInt(ctx, "##WaveHeight", settings.waveform_scrubber_height or 40, 20, 100, "%d px")
+  SettingsUI.end_card(ctx)
  end
 
- r.ImGui_Separator(ctx)
-
- r.ImGui_Spacing(ctx)
- r.ImGui_Text(ctx, "Colors:")
- 
- local color_flags = r.ImGui_ColorEditFlags_NoInputs()
- 
- if r.ImGui_BeginTable(ctx, "WaveScrubColors", 5, r.ImGui_TableFlags_SizingStretchSame()) then
- r.ImGui_TableNextRow(ctx)
- 
- r.ImGui_TableSetColumnIndex(ctx, 0)
- rv, settings.waveform_scrubber_bg_color = r.ImGui_ColorEdit4(ctx, "Background", settings.waveform_scrubber_bg_color or 0x222222FF, color_flags)
- 
- r.ImGui_TableSetColumnIndex(ctx, 1)
- rv, settings.waveform_scrubber_wave_color = r.ImGui_ColorEdit4(ctx, "Waveform", settings.waveform_scrubber_wave_color or 0x00AA00FF, color_flags)
- 
- r.ImGui_TableSetColumnIndex(ctx, 2)
- rv, settings.waveform_scrubber_playhead_color = r.ImGui_ColorEdit4(ctx, "Playhead", settings.waveform_scrubber_playhead_color or 0xFF0000FF, color_flags)
- 
- r.ImGui_TableSetColumnIndex(ctx, 3)
- rv, settings.waveform_scrubber_border_color = r.ImGui_ColorEdit4(ctx, "Border", settings.waveform_scrubber_border_color or 0x666666FF, color_flags)
- 
- r.ImGui_TableSetColumnIndex(ctx, 4)
- rv, settings.waveform_scrubber_grid_color = r.ImGui_ColorEdit4(ctx, "Grid", settings.waveform_scrubber_grid_color or 0x444444FF, color_flags)
- 
- r.ImGui_EndTable(ctx)
+ if SettingsUI.begin_card(ctx, "Display", "wave_display") then
+  SettingsCheckRow("Grid", "waveform_scrubber_show_grid", settings.waveform_scrubber_show_grid ~= false, nil, true)
+  SettingsCheckRow("Time labels", "waveform_scrubber_show_time_labels", settings.waveform_scrubber_show_time_labels ~= false, nil, true)
+  SettingsCheckRow("Full project", "waveform_scrubber_show_full_project", settings.waveform_scrubber_show_full_project or false, nil, false)
+  SettingsUI.end_card(ctx)
  end
- 
- r.ImGui_Separator(ctx)
- 
- r.ImGui_Text(ctx, "Display Options:")
- rv, settings.waveform_scrubber_show_grid = r.ImGui_Checkbox(ctx, "Show Grid", settings.waveform_scrubber_show_grid ~= false)
- r.ImGui_SameLine(ctx)
- rv, settings.waveform_scrubber_show_time_labels = r.ImGui_Checkbox(ctx, "Show Time Labels", settings.waveform_scrubber_show_time_labels ~= false)
- r.ImGui_SameLine(ctx)
- rv, settings.waveform_scrubber_show_full_project = r.ImGui_Checkbox(ctx, "Show Full Project", settings.waveform_scrubber_show_full_project or false)
- 
- r.ImGui_Separator(ctx)
- 
- r.ImGui_Text(ctx, "Behavior:")
- rv, settings.waveform_scrubber_window_size = r.ImGui_SliderDouble(ctx, "Window Size", settings.waveform_scrubber_window_size or 10.0, 1.0, 60.0, "%.1f sec")
- rv, settings.waveform_scrubber_handle_size = r.ImGui_SliderInt(ctx, "Handle Size", settings.waveform_scrubber_handle_size or 8, 4, 20, "%d px")
+
+ if SettingsUI.begin_card(ctx, "Colours", "wave_colours") then
+  SettingsColorRow("Background", { { "waveform_scrubber_bg_color", 0x222222FF } })
+  SettingsColorRow("Waveform", { { "waveform_scrubber_wave_color", 0x00AA00FF } })
+  SettingsColorRow("Playhead", { { "waveform_scrubber_playhead_color", 0xFF0000FF } })
+  SettingsColorRow("Border", { { "waveform_scrubber_border_color", 0x666666FF } })
+  SettingsColorRow("Grid", { { "waveform_scrubber_grid_color", 0x444444FF } })
+  SettingsUI.end_card(ctx)
+ end
+
+ if SettingsUI.begin_card(ctx, "Behaviour", "wave_behaviour") then
+  SettingsUI.row(ctx, "Window size", nil, { { "waveform_scrubber_window_size", 10.0 } })
+  rv, settings.waveform_scrubber_window_size = r.ImGui_SliderDouble(ctx, "##wave_window", settings.waveform_scrubber_window_size or 10.0, 1.0, 60.0, "%.1f sec")
+  SettingsUI.row(ctx, "Handle size", nil, { { "waveform_scrubber_handle_size", 8 } })
+  rv, settings.waveform_scrubber_handle_size = r.ImGui_SliderInt(ctx, "##wave_handle", settings.waveform_scrubber_handle_size or 8, 4, 20, "%d px")
+  SettingsUI.end_card(ctx)
  end
 end
 
 function ShowShuttleWheelSettings(ctx, main_window_width, main_window_height)
  local rv
- rv, settings.show_shuttle_wheel = r.ImGui_Checkbox(ctx, "Show Shuttle Wheel", settings.show_shuttle_wheel ~= false)
- 
- r.ImGui_Separator(ctx)
- 
- if settings.show_shuttle_wheel then
- r.ImGui_Spacing(ctx)
- 
- r.ImGui_Text(ctx, "Position:")
- DrawPixelXYControls('shuttle_wheel_x', 'shuttle_wheel_y', main_window_width, main_window_height)
- 
- r.ImGui_Separator(ctx)
- 
- r.ImGui_Text(ctx, "Size:")
- rv, settings.shuttle_wheel_radius = r.ImGui_SliderInt(ctx, "Radius", settings.shuttle_wheel_radius or 30, 10, 60, "%d px")
+ SettingsShowSwitch("show_shuttle_wheel", settings.show_shuttle_wheel ~= false)
+ if not settings.show_shuttle_wheel then return end
 
- r.ImGui_Separator(ctx)
+ SettingsPositionCard('shuttle_wheel_x', 'shuttle_wheel_y', main_window_width, main_window_height)
 
- r.ImGui_Spacing(ctx)
- r.ImGui_Text(ctx, "Colors:")
- 
- local color_flags = r.ImGui_ColorEditFlags_NoInputs()
- 
- if r.ImGui_BeginTable(ctx, "ShuttleColors", 3, r.ImGui_TableFlags_SizingStretchSame()) then
- r.ImGui_TableNextRow(ctx)
- 
- r.ImGui_TableSetColumnIndex(ctx, 0)
- rv, settings.shuttle_wheel_color = r.ImGui_ColorEdit4(ctx, "Normal", settings.shuttle_wheel_color or 0x444444FF, color_flags)
- 
- r.ImGui_TableSetColumnIndex(ctx, 1)
- rv, settings.shuttle_wheel_active_color = r.ImGui_ColorEdit4(ctx, "Active", settings.shuttle_wheel_active_color or 0x0088FFFF, color_flags)
- 
- r.ImGui_TableSetColumnIndex(ctx, 2)
- rv, settings.shuttle_wheel_border_color = r.ImGui_ColorEdit4(ctx, "Border", settings.shuttle_wheel_border_color or 0x666666FF, color_flags)
- 
- r.ImGui_EndTable(ctx)
+ if SettingsUI.begin_card(ctx, "Look", "shuttle_look") then
+  SettingsUI.row(ctx, "Radius", nil, { { "shuttle_wheel_radius", 30 } })
+  rv, settings.shuttle_wheel_radius = r.ImGui_SliderInt(ctx, "##shuttle_radius", settings.shuttle_wheel_radius or 30, 10, 60, "%d px")
+  SettingsColorRow("Colours", {
+   { "shuttle_wheel_color", 0x444444FF, "Normal" },
+   { "shuttle_wheel_active_color", 0x0088FFFF, "Active" },
+   { "shuttle_wheel_border_color", 0x666666FF, "Border" },
+  })
+  SettingsUI.end_card(ctx)
  end
- 
- r.ImGui_Separator(ctx)
- 
- r.ImGui_Text(ctx, "Behavior:")
- rv, settings.shuttle_wheel_sensitivity = r.ImGui_SliderDouble(ctx, "Sensitivity", settings.shuttle_wheel_sensitivity or 2.0, 0.5, 5.0, "%.1f")
- rv, settings.shuttle_wheel_max_speed = r.ImGui_SliderDouble(ctx, "Max Speed", settings.shuttle_wheel_max_speed or 10.0, 1.0, 20.0, "%.1f")
+
+ if SettingsUI.begin_card(ctx, "Behaviour", "shuttle_behaviour") then
+  SettingsUI.row(ctx, "Sensitivity", nil, { { "shuttle_wheel_sensitivity", 2.0 } })
+  rv, settings.shuttle_wheel_sensitivity = r.ImGui_SliderDouble(ctx, "##shuttle_sensitivity", settings.shuttle_wheel_sensitivity or 2.0, 0.5, 5.0, "%.1f")
+  SettingsUI.row(ctx, "Max speed", nil, { { "shuttle_wheel_max_speed", 10.0 } })
+  rv, settings.shuttle_wheel_max_speed = r.ImGui_SliderDouble(ctx, "##shuttle_max_speed", settings.shuttle_wheel_max_speed or 10.0, 1.0, 20.0, "%.1f")
+  SettingsUI.end_card(ctx)
  end
 end
 
 function ShowVisualMetronomeSettings(ctx, main_window_width, main_window_height)
  local rv
- rv, settings.show_visual_metronome = r.ImGui_Checkbox(ctx, "Show Visual Metronome", settings.show_visual_metronome ~= false)
+ rv = SettingsShowSwitch("show_visual_metronome", settings.show_visual_metronome ~= false)
  if rv and settings.show_visual_metronome then
- InitializeVisualMetronome()
+  InitializeVisualMetronome()
  end
- 
- r.ImGui_Separator(ctx)
- 
- if settings.show_visual_metronome then
- r.ImGui_Spacing(ctx)
- 
- r.ImGui_Text(ctx, "Position:")
- DrawPixelXYControls('visual_metronome_x', 'visual_metronome_y', main_window_width, main_window_height)
- 
- r.ImGui_Separator(ctx)
- 
- r.ImGui_Text(ctx, "Size:")
- rv, settings.visual_metronome_size = r.ImGui_SliderInt(ctx, "Size", settings.visual_metronome_size or 40, 10, 100, "%d px")
+ if not settings.show_visual_metronome then return end
 
- r.ImGui_Separator(ctx)
+ SettingsPositionCard('visual_metronome_x', 'visual_metronome_y', main_window_width, main_window_height)
 
- r.ImGui_Spacing(ctx)
- r.ImGui_Text(ctx, "Colors:")
- 
- local color_flags = r.ImGui_ColorEditFlags_NoInputs()
- 
- if r.ImGui_BeginTable(ctx, "MetronomeColors", 4, r.ImGui_TableFlags_SizingStretchSame()) then
- r.ImGui_TableNextRow(ctx)
- 
- r.ImGui_TableSetColumnIndex(ctx, 0)
- rv, settings.visual_metronome_color_beat = r.ImGui_ColorEdit4(ctx, "Beat", settings.visual_metronome_color_beat or 0x00FF00FF, color_flags)
- 
- r.ImGui_TableSetColumnIndex(ctx, 1)
- rv, settings.visual_metronome_color_offbeat = r.ImGui_ColorEdit4(ctx, "Off-Beat", settings.visual_metronome_color_offbeat or 0xFF0000FF, color_flags)
- 
- r.ImGui_TableSetColumnIndex(ctx, 2)
- rv, settings.visual_metronome_color_ring = r.ImGui_ColorEdit4(ctx, "Ring", settings.visual_metronome_color_ring or 0x0080FFFF, color_flags)
- 
- r.ImGui_TableSetColumnIndex(ctx, 3)
- rv, settings.visual_metronome_color_off = r.ImGui_ColorEdit4(ctx, "Off", settings.visual_metronome_color_off or 0x333333FF, color_flags)
- 
- r.ImGui_EndTable(ctx)
+ if SettingsUI.begin_card(ctx, "Look", "metronome_look") then
+  SettingsUI.row(ctx, "Size", nil, { { "visual_metronome_size", 40 } })
+  rv, settings.visual_metronome_size = r.ImGui_SliderInt(ctx, "##metronome_size", settings.visual_metronome_size or 40, 10, 100, "%d px")
+  SettingsColorRow("Colours", {
+   { "visual_metronome_color_beat", 0x00FF00FF, "Beat" },
+   { "visual_metronome_color_offbeat", 0xFF0000FF, "Off-beat" },
+   { "visual_metronome_color_ring", 0x0080FFFF, "Ring" },
+   { "visual_metronome_color_off", 0x333333FF, "Off" },
+  })
+  SettingsUI.end_card(ctx)
  end
- 
- r.ImGui_Separator(ctx)
- 
- r.ImGui_Text(ctx, "Display Options:")
- rv, settings.visual_metronome_show_beat_flash = r.ImGui_Checkbox(ctx, "Beat Flash", settings.visual_metronome_show_beat_flash ~= false)
- r.ImGui_SameLine(ctx)
- rv, settings.visual_metronome_show_position_ring = r.ImGui_Checkbox(ctx, "Position Ring", settings.visual_metronome_show_position_ring ~= false)
- r.ImGui_SameLine(ctx)
- rv, settings.visual_metronome_show_beat_numbers = r.ImGui_Checkbox(ctx, "Beat Numbers", settings.visual_metronome_show_beat_numbers ~= false)
- 
- r.ImGui_Separator(ctx)
- 
- r.ImGui_Text(ctx, "Behavior:")
- rv, settings.visual_metronome_fade_speed = r.ImGui_SliderDouble(ctx, "Fade Speed", settings.visual_metronome_fade_speed or 8.0, 1.0, 20.0, "%.1f")
- rv, settings.visual_metronome_ring_thickness = r.ImGui_SliderInt(ctx, "Ring Thickness", settings.visual_metronome_ring_thickness or 3, 1, 10, "%d px")
+
+ if SettingsUI.begin_card(ctx, "Display", "metronome_display") then
+  SettingsCheckRow("Beat flash", "visual_metronome_show_beat_flash", settings.visual_metronome_show_beat_flash ~= false, nil, true)
+  SettingsCheckRow("Position ring", "visual_metronome_show_position_ring", settings.visual_metronome_show_position_ring ~= false, nil, true)
+  SettingsCheckRow("Beat numbers", "visual_metronome_show_beat_numbers", settings.visual_metronome_show_beat_numbers ~= false, nil, true)
+  SettingsUI.end_card(ctx)
+ end
+
+ if SettingsUI.begin_card(ctx, "Behaviour", "metronome_behaviour") then
+  SettingsUI.row(ctx, "Fade speed", nil, { { "visual_metronome_fade_speed", 8.0 } })
+  rv, settings.visual_metronome_fade_speed = r.ImGui_SliderDouble(ctx, "##metronome_fade", settings.visual_metronome_fade_speed or 8.0, 1.0, 20.0, "%.1f")
+  SettingsUI.row(ctx, "Ring thickness", nil, { { "visual_metronome_ring_thickness", 3 } })
+  rv, settings.visual_metronome_ring_thickness = r.ImGui_SliderInt(ctx, "##metronome_ring", settings.visual_metronome_ring_thickness or 3, 1, 10, "%d px")
+  SettingsUI.end_card(ctx)
  end
 end
 
 function ShowWindowSetPickerSettings(ctx, main_window_width, main_window_height)
  local rv
- rv, settings.show_window_set_picker = r.ImGui_Checkbox(ctx, "Show Window Set Picker", settings.show_window_set_picker ~= false)
- 
- r.ImGui_Separator(ctx)
- 
- if settings.show_window_set_picker then
- r.ImGui_Spacing(ctx)
- 
- r.ImGui_Text(ctx, "Position:")
- DrawPixelXYControls('window_set_picker_x', 'window_set_picker_y', main_window_width, main_window_height)
- 
- r.ImGui_Separator(ctx)
- 
- r.ImGui_Text(ctx, "Button Count:")
- rv, settings.window_set_picker_button_count = r.ImGui_SliderInt(ctx, "Count (2-10)", settings.window_set_picker_button_count or 10, 2, 10, "%d")
- r.ImGui_TextDisabled(ctx, "Choose how many window set buttons to show")
- 
- r.ImGui_Separator(ctx)
- 
- r.ImGui_Text(ctx, "Display:")
- rv, settings.window_set_picker_show_names = r.ImGui_Checkbox(ctx, "Show Window Set Names", settings.window_set_picker_show_names or false)
- r.ImGui_TextDisabled(ctx, "Show custom names instead of numbers")
- 
- -- Show name inputs if names are enabled
- if settings.window_set_picker_show_names then
-  r.ImGui_Spacing(ctx)
-  r.ImGui_Text(ctx, "Custom Names:")
-  
-  -- Initialize names table if needed
-  if not settings.window_set_picker_names then
-   settings.window_set_picker_names = {}
+ SettingsShowSwitch("show_window_set_picker", settings.show_window_set_picker ~= false)
+ if not settings.show_window_set_picker then return end
+
+ SettingsUI.note(ctx, "Window sets 1-10 (command IDs 40454-40463). Left-click a button to load its window set; right-click for Save or Take Screenshot.")
+ r.ImGui_Dummy(ctx, 0, 2)
+
+ SettingsPositionCard('window_set_picker_x', 'window_set_picker_y', main_window_width, main_window_height)
+
+ if SettingsUI.begin_card(ctx, "Buttons", "wsp_buttons") then
+  SettingsUI.row(ctx, "Number of buttons", nil, { { "window_set_picker_button_count", 10 } })
+  rv, settings.window_set_picker_button_count = r.ImGui_SliderInt(ctx, "##wsp_count", settings.window_set_picker_button_count or 10, 2, 10, "%d")
+  SettingsUI.row(ctx, "Width", nil, { { "window_set_picker_button_width", 40 } })
+  rv, settings.window_set_picker_button_width = r.ImGui_SliderInt(ctx, "##wsp_width", settings.window_set_picker_button_width or 40, 20, 100, "%d px")
+  SettingsUI.row(ctx, "Height", nil, { { "window_set_picker_button_height", 30 } })
+  rv, settings.window_set_picker_button_height = r.ImGui_SliderInt(ctx, "##wsp_height", settings.window_set_picker_button_height or 30, 20, 80, "%d px")
+  SettingsUI.row(ctx, "Spacing", nil, { { "window_set_picker_spacing", 4 } })
+  rv, settings.window_set_picker_spacing = r.ImGui_SliderInt(ctx, "##wsp_spacing", settings.window_set_picker_spacing or 4, 0, 20, "%d px")
+  SettingsUI.row(ctx, "Rounding", nil, { { "window_set_picker_rounding", 4 } })
+  rv, settings.window_set_picker_rounding = r.ImGui_SliderInt(ctx, "##wsp_rounding", settings.window_set_picker_rounding or 4, 0, 20, "%d px")
+  SettingsCheckRow("Border", "window_set_picker_show_border", settings.window_set_picker_show_border ~= false, nil, true)
+  if settings.window_set_picker_show_border then
+   SettingsUI.row(ctx, "Border size", nil, { { "window_set_picker_border_size", 1 } })
+   rv, settings.window_set_picker_border_size = r.ImGui_SliderInt(ctx, "##wsp_border_size", settings.window_set_picker_border_size or 1, 1, 5, "%d px")
   end
-  
-  -- Show input fields for each window set
-  for i = 1, 10 do
-   r.ImGui_PushID(ctx, "wsname" .. i)
-   r.ImGui_SetNextItemWidth(ctx, 150)
-   local current_name = settings.window_set_picker_names[i] or ""
-   rv, settings.window_set_picker_names[i] = r.ImGui_InputText(ctx, "Set " .. i, current_name)
-   r.ImGui_PopID(ctx)
-   
-   -- Show 2 per row
-   if i % 2 == 1 and i < 10 then
-    r.ImGui_SameLine(ctx)
-   end
-  end
- end
- 
- r.ImGui_Separator(ctx)
- 
- r.ImGui_Text(ctx, "Size:")
- rv, settings.window_set_picker_button_width = r.ImGui_SliderInt(ctx, "Button Width", settings.window_set_picker_button_width or 40, 20, 100, "%d px")
- rv, settings.window_set_picker_button_height = r.ImGui_SliderInt(ctx, "Button Height", settings.window_set_picker_button_height or 30, 20, 80, "%d px")
- rv, settings.window_set_picker_spacing = r.ImGui_SliderInt(ctx, "Spacing", settings.window_set_picker_spacing or 4, 0, 20, "%d px")
- 
- r.ImGui_Separator(ctx)
- 
- r.ImGui_Text(ctx, "Font:")
- 
- r.ImGui_SetNextItemWidth(ctx, 150)
- DrawFontComboWithSystemFonts(
-  ctx, "##WindowSetPickerFont",
-  settings.window_set_picker_font_name or "Arial",
-  settings.use_system_fonts,
-  function(new_font) settings.window_set_picker_font_name = new_font; RebuildSectionFonts() end,
-  function(new_val) settings.use_system_fonts = new_val end
- )
- 
- r.ImGui_SameLine(ctx)
- rv, settings.window_set_picker_font_size = r.ImGui_SliderInt(ctx, "Font Size##windowsetpicker", settings.window_set_picker_font_size or 12, 8, 24, "%d")
- if rv then
-  RebuildSectionFonts()
+  SettingsUI.end_card(ctx)
  end
 
- r.ImGui_Text(ctx, "Style:")
- r.ImGui_SameLine(ctx)
- r.ImGui_SetNextItemWidth(ctx, 150)
- local current_style = settings.window_set_picker_font_style or 1
- local current_style_name = font_styles[current_style] and font_styles[current_style].name or "Regular"
- if r.ImGui_BeginCombo(ctx, "##WindowSetPickerFontStyle", current_style_name) then
-  for i, style in ipairs(font_styles) do
-   if r.ImGui_Selectable(ctx, style.name, i == current_style) then
-    settings.window_set_picker_font_style = i
-    RebuildSectionFonts()
+ if SettingsUI.begin_card(ctx, "Names", "wsp_names") then
+  SettingsCheckRow("Show names", "window_set_picker_show_names", settings.window_set_picker_show_names or false, nil, false)
+  SettingsUI.hint(ctx, "Show your own names on the buttons instead of numbers.")
+  if settings.window_set_picker_show_names then
+   if not settings.window_set_picker_names then
+    settings.window_set_picker_names = {}
+   end
+   for i = 1, 10 do
+    r.ImGui_PushID(ctx, "wsname" .. i)
+    SettingsUI.row(ctx, "Set " .. i)
+    local current_name = settings.window_set_picker_names[i] or ""
+    rv, settings.window_set_picker_names[i] = r.ImGui_InputText(ctx, "##name", current_name)
+    r.ImGui_PopID(ctx)
    end
   end
-  r.ImGui_EndCombo(ctx)
+  SettingsUI.end_card(ctx)
  end
- 
- r.ImGui_Separator(ctx)
- 
- r.ImGui_Spacing(ctx)
- r.ImGui_Text(ctx, "Colors:")
- 
- local color_flags = r.ImGui_ColorEditFlags_NoInputs()
- 
- if r.ImGui_BeginTable(ctx, "WindowSetPickerColors", 3, r.ImGui_TableFlags_SizingStretchSame()) then
- r.ImGui_TableNextRow(ctx)
- 
- r.ImGui_TableSetColumnIndex(ctx, 0)
- rv, settings.window_set_picker_button_color = r.ImGui_ColorEdit4(ctx, "Normal", settings.window_set_picker_button_color or 0x444444FF, color_flags)
- 
- r.ImGui_TableSetColumnIndex(ctx, 1)
- rv, settings.window_set_picker_button_hover_color = r.ImGui_ColorEdit4(ctx, "Hover", settings.window_set_picker_button_hover_color or 0x666666FF, color_flags)
- 
- r.ImGui_TableSetColumnIndex(ctx, 2)
- rv, settings.window_set_picker_button_active_color = r.ImGui_ColorEdit4(ctx, "Active", settings.window_set_picker_button_active_color or 0x888888FF, color_flags)
- 
- r.ImGui_TableNextRow(ctx)
- 
- r.ImGui_TableSetColumnIndex(ctx, 0)
- rv, settings.window_set_picker_text_color = r.ImGui_ColorEdit4(ctx, "Text", settings.window_set_picker_text_color or 0xFFFFFFFF, color_flags)
- 
- r.ImGui_TableSetColumnIndex(ctx, 1)
- rv, settings.window_set_picker_text_color_hover = r.ImGui_ColorEdit4(ctx, "Text Hover", settings.window_set_picker_text_color_hover or 0xFFFFFFFF, color_flags)
- 
- r.ImGui_TableSetColumnIndex(ctx, 2)
- rv, settings.window_set_picker_text_color_active = r.ImGui_ColorEdit4(ctx, "Text Active", settings.window_set_picker_text_color_active or 0xFFFFFFFF, color_flags)
- 
- r.ImGui_TableNextRow(ctx)
- 
- r.ImGui_TableSetColumnIndex(ctx, 0)
- rv, settings.window_set_picker_border_color = r.ImGui_ColorEdit4(ctx, "Border", settings.window_set_picker_border_color or 0x888888FF, color_flags)
- 
- r.ImGui_EndTable(ctx)
+
+ SettingsFontCard("window_set_picker", { default_font = "Arial", default_size = 12, max_size = 24 })
+
+ if SettingsUI.begin_card(ctx, "Colours", "wsp_colours") then
+  SettingsColorRow("Button", {
+   { "window_set_picker_button_color", 0x444444FF, "Normal" },
+   { "window_set_picker_button_hover_color", 0x666666FF, "Hover" },
+   { "window_set_picker_button_active_color", 0x888888FF, "Active" },
+  })
+  SettingsColorRow("Text", {
+   { "window_set_picker_text_color", 0xFFFFFFFF, "Normal" },
+   { "window_set_picker_text_color_hover", 0xFFFFFFFF, "Hover" },
+   { "window_set_picker_text_color_active", 0xFFFFFFFF, "Active" },
+  })
+  SettingsColorRow("Border", { { "window_set_picker_border_color", 0x888888FF } })
+  SettingsUI.end_card(ctx)
  end
- 
- r.ImGui_Separator(ctx)
- 
- r.ImGui_Text(ctx, "Border:")
- rv, settings.window_set_picker_show_border = r.ImGui_Checkbox(ctx, "Show Border", settings.window_set_picker_show_border ~= false)
- if settings.window_set_picker_show_border then
- rv, settings.window_set_picker_border_size = r.ImGui_SliderInt(ctx, "Border Size", settings.window_set_picker_border_size or 1, 1, 5, "%d px")
- end
- 
- r.ImGui_Separator(ctx)
- 
- r.ImGui_Text(ctx, "Rounding:")
- rv, settings.window_set_picker_rounding = r.ImGui_SliderInt(ctx, "Corner Rounding", settings.window_set_picker_rounding or 4, 0, 20, "%d px")
- 
- r.ImGui_Separator(ctx)
- 
- r.ImGui_Text(ctx, "Screenshot Mode:")
- settings.window_set_picker_screenshot_mode = settings.window_set_picker_screenshot_mode or 1
- local mode_changed, new_mode = r.ImGui_RadioButtonEx(ctx, "REAPER Window Only", settings.window_set_picker_screenshot_mode, 1)
- if mode_changed then 
- settings.window_set_picker_screenshot_mode = new_mode
- SaveSettings()
- end
- r.ImGui_SameLine(ctx)
- mode_changed, new_mode = r.ImGui_RadioButtonEx(ctx, "Full Screen", settings.window_set_picker_screenshot_mode, 2)
- if mode_changed then 
- settings.window_set_picker_screenshot_mode = new_mode
- SaveSettings()
- end
- 
- if settings.window_set_picker_screenshot_mode == 2 then
- r.ImGui_Spacing(ctx)
- r.ImGui_TextDisabled(ctx, "Full Screen captures entire screen including ImGui windows")
- r.ImGui_Spacing(ctx)
- 
- r.ImGui_Text(ctx, "Resolution Preset:")
- local preset_names = {}
- for i, preset in ipairs(windowset_screenshots.resolution_presets) do
- preset_names[i] = preset.name
- end
- local preset_list = table.concat(preset_names, "\0") .. "\0"
- 
- settings.window_set_picker_resolution_preset = settings.window_set_picker_resolution_preset or 3
- r.ImGui_SetNextItemWidth(ctx, 250)
- local changed, new_preset = r.ImGui_Combo(ctx, "##preset", settings.window_set_picker_resolution_preset - 1, preset_list)
- if changed then
- settings.window_set_picker_resolution_preset = new_preset + 1
- local preset = windowset_screenshots.resolution_presets[settings.window_set_picker_resolution_preset]
- if preset then
- settings.window_set_picker_fullscreen_width = preset.w
- settings.window_set_picker_fullscreen_height = preset.h
- SaveSettings()
- end
- end
- 
- r.ImGui_Spacing(ctx)
- r.ImGui_Text(ctx, string.format("Will capture: %dx%d pixels", 
- settings.window_set_picker_fullscreen_width or 1920,
- settings.window_set_picker_fullscreen_height or 1080))
- 
- r.ImGui_Spacing(ctx)
- r.ImGui_Text(ctx, "Custom Resolution:")
- r.ImGui_PushItemWidth(ctx, 100)
- local width_changed, new_width = r.ImGui_InputInt(ctx, "Width##custom", settings.window_set_picker_fullscreen_width or 1920, 0, 0)
- if width_changed and new_width > 0 and new_width <= 15360 then
- settings.window_set_picker_fullscreen_width = new_width
- SaveSettings()
- end
- r.ImGui_SameLine(ctx)
- local height_changed, new_height = r.ImGui_InputInt(ctx, "Height##custom", settings.window_set_picker_fullscreen_height or 1080, 0, 0)
- if height_changed and new_height > 0 and new_height <= 8640 then
- settings.window_set_picker_fullscreen_height = new_height
- SaveSettings()
- end
- r.ImGui_PopItemWidth(ctx)
- 
- r.ImGui_Spacing(ctx)
- if r.ImGui_Button(ctx, "🔍 Auto Detect Screen Resolution", 250) then
- local w, h = GetPhysicalScreenResolution()
- settings.window_set_picker_fullscreen_width = w
- settings.window_set_picker_fullscreen_height = h
- SaveSettings()
- end
- end
- 
- r.ImGui_Separator(ctx)
- 
- r.ImGui_Text(ctx, "Screenshot Preview:")
- local show_preview_changed, new_show_preview = r.ImGui_Checkbox(ctx, "Show screenshot on hover", settings.window_set_picker_show_screenshot_preview)
- if show_preview_changed then
-  settings.window_set_picker_show_screenshot_preview = new_show_preview
-  SaveSettings()
- end
- 
- r.ImGui_Separator(ctx)
- 
- r.ImGui_TextWrapped(ctx, "Window Sets 1-10 (Command IDs 40454-40463)")
- r.ImGui_TextDisabled(ctx, "Left-click to load window set")
- r.ImGui_TextDisabled(ctx, "Right-click for menu (Save or Take Screenshot)")
+
+ if SettingsUI.begin_card(ctx, "Screenshots", "wsp_screenshots") then
+  SettingsUI.row(ctx, "Preview on hover")
+  local show_preview_changed, new_show_preview = r.ImGui_Checkbox(ctx, "##wsp_preview", settings.window_set_picker_show_screenshot_preview)
+  if show_preview_changed then
+   settings.window_set_picker_show_screenshot_preview = new_show_preview
+   SaveSettings()
+  end
+
+  SettingsUI.row(ctx, "Capture")
+  settings.window_set_picker_screenshot_mode = settings.window_set_picker_screenshot_mode or 1
+  local mode_changed, new_mode = r.ImGui_RadioButtonEx(ctx, "REAPER Window Only", settings.window_set_picker_screenshot_mode, 1)
+  if mode_changed then
+   settings.window_set_picker_screenshot_mode = new_mode
+   SaveSettings()
+  end
+  r.ImGui_SameLine(ctx)
+  mode_changed, new_mode = r.ImGui_RadioButtonEx(ctx, "Full Screen", settings.window_set_picker_screenshot_mode, 2)
+  if mode_changed then
+   settings.window_set_picker_screenshot_mode = new_mode
+   SaveSettings()
+  end
+
+  if settings.window_set_picker_screenshot_mode == 2 then
+   SettingsUI.hint(ctx, "Full Screen captures the entire screen, including ImGui windows.")
+
+   SettingsUI.row(ctx, "Resolution preset")
+   local preset_names = {}
+   for i, preset in ipairs(windowset_screenshots.resolution_presets) do
+    preset_names[i] = preset.name
+   end
+   local preset_list = table.concat(preset_names, "\0") .. "\0"
+   settings.window_set_picker_resolution_preset = settings.window_set_picker_resolution_preset or 3
+   local changed, new_preset = r.ImGui_Combo(ctx, "##preset", settings.window_set_picker_resolution_preset - 1, preset_list)
+   if changed then
+    settings.window_set_picker_resolution_preset = new_preset + 1
+    local preset = windowset_screenshots.resolution_presets[settings.window_set_picker_resolution_preset]
+    if preset then
+     settings.window_set_picker_fullscreen_width = preset.w
+     settings.window_set_picker_fullscreen_height = preset.h
+     SaveSettings()
+    end
+   end
+
+   SettingsUI.row(ctx, "Custom resolution")
+   local int_w = SettingsUI.int_input_width(ctx, "00000")
+   r.ImGui_SetNextItemWidth(ctx, int_w)
+   local width_changed, new_width = r.ImGui_InputInt(ctx, "##custom_w", settings.window_set_picker_fullscreen_width or 1920, 0, 0)
+   if width_changed and new_width > 0 and new_width <= 15360 then
+    settings.window_set_picker_fullscreen_width = new_width
+    SaveSettings()
+   end
+   SettingsUI.after(ctx, "x", 6)
+   r.ImGui_SameLine(ctx, 0, 6)
+   r.ImGui_SetNextItemWidth(ctx, int_w)
+   local height_changed, new_height = r.ImGui_InputInt(ctx, "##custom_h", settings.window_set_picker_fullscreen_height or 1080, 0, 0)
+   if height_changed and new_height > 0 and new_height <= 8640 then
+    settings.window_set_picker_fullscreen_height = new_height
+    SaveSettings()
+   end
+
+   SettingsUI.hint(ctx, string.format("Will capture: %dx%d pixels",
+    settings.window_set_picker_fullscreen_width or 1920,
+    settings.window_set_picker_fullscreen_height or 1080))
+
+   r.ImGui_SetCursorPosX(ctx, SettingsUI.LABEL_W)
+   if r.ImGui_Button(ctx, "Auto detect screen resolution") then
+    local w, h = GetPhysicalScreenResolution()
+    settings.window_set_picker_fullscreen_width = w
+    settings.window_set_picker_fullscreen_height = h
+    SaveSettings()
+   end
+  end
+  SettingsUI.end_card(ctx)
  end
 end
 
@@ -4050,424 +3118,223 @@ local function SortVLinesByPosition(main_window_width, main_window_height)
  return false
 end
 
-function ShowHLineSettings(ctx, main_window_width, main_window_height)
+-- Horizontal and vertical line pages share this; kind is "h" or "v". Keys,
+-- defaults and saving are the same as the separate pages had before.
+local SETTINGS_LINE_KEYS = {
+ h = { list = "h_lines", next = "h_line_next_id", color = "h_line_bulk_color",
+       thick = "h_line_bulk_thickness", offset = "h_line_bulk_x_offset" },
+ v = { list = "v_lines", next = "v_line_next_id", color = "v_line_bulk_color",
+       thick = "v_line_bulk_thickness", offset = "v_line_bulk_y_offset" },
+}
+
+function SettingsLinesPage(kind, main_window_width, main_window_height)
  local rv
- 
- if not settings.h_lines then settings.h_lines = {} end
- if not settings.h_line_next_id then settings.h_line_next_id = 1 end
+ local H = kind == "h"
+ local K = SETTINGS_LINE_KEYS[kind]
+ local list_key, next_key = K.list, K.next
+ local W = math.floor(main_window_width)
+ local Hh = math.floor(main_window_height)
+ local len_span = H and main_window_width or main_window_height
+ local len_max = H and W or Hh
+ local tag = H and "H" or "V"
+ local name = H and "H-Line" or "V-Line"
 
- if SortHLinesByPosition(main_window_width, main_window_height) then
-  SaveSettings()
- end
- 
- r.ImGui_Text(ctx, "Horizontal Lines")
- r.ImGui_Separator(ctx)
- 
- if r.ImGui_Button(ctx, "+ Add H-Line") then
-  local new_line = {
-   id = settings.h_line_next_id,
-   x = 0,
-   y = 0.5,
-   length = 1.0,
-   color = 0x888888FF,
-   thickness = 1,
-   visible = true
-  }
-  table.insert(settings.h_lines, new_line)
-  settings.h_line_next_id = settings.h_line_next_id + 1
-  SaveSettings()
- end
+ if not settings[list_key] then settings[list_key] = {} end
+ if not settings[next_key] then settings[next_key] = 1 end
+ local lines = settings[list_key]
 
- r.ImGui_SameLine(ctx)
- if r.ImGui_Button(ctx, "Full Width All") then
-  for _, line in ipairs(settings.h_lines) do
-   line.x_px = 0
-   line.x = 0
-   line.length_px = math.floor(main_window_width)
-   line.length = 1.0
-  end
-  SaveSettings()
- end
-
- r.ImGui_SameLine(ctx)
- if r.ImGui_Button(ctx, "Show All##H") then
-  for _, line in ipairs(settings.h_lines) do
-   line.visible = true
-  end
-  SaveSettings()
- end
-
- r.ImGui_SameLine(ctx)
- if r.ImGui_Button(ctx, "Hide All##H") then
-  for _, line in ipairs(settings.h_lines) do
-   line.visible = false
-  end
-  SaveSettings()
- end
-
- settings.h_line_bulk_color = settings.h_line_bulk_color or 0x888888FF
- settings.h_line_bulk_thickness = settings.h_line_bulk_thickness or 1
- local bulk_color_flags = r.ImGui_ColorEditFlags_NoInputs() | r.ImGui_ColorEditFlags_AlphaBar()
-
- r.ImGui_SetNextItemWidth(ctx, 160)
- rv, settings.h_line_bulk_color = r.ImGui_ColorEdit4(ctx, "Bulk Color##H", settings.h_line_bulk_color, bulk_color_flags)
- r.ImGui_SameLine(ctx)
- if r.ImGui_Button(ctx, "Apply Color##H") then
-  for _, line in ipairs(settings.h_lines) do
-   line.color = settings.h_line_bulk_color
-  end
-  SaveSettings()
- end
-
- r.ImGui_SameLine(ctx)
- r.ImGui_SetNextItemWidth(ctx, 120)
- rv, settings.h_line_bulk_thickness = r.ImGui_SliderInt(ctx, "Bulk Thick##H", settings.h_line_bulk_thickness, 1, 10, "%d")
- r.ImGui_SameLine(ctx)
- if r.ImGui_Button(ctx, "Apply Thickness##H") then
-  for _, line in ipairs(settings.h_lines) do
-   line.thickness = settings.h_line_bulk_thickness
-  end
-  SaveSettings()
- end
-
- settings.h_line_bulk_x_offset = settings.h_line_bulk_x_offset or 0
- r.ImGui_SetNextItemWidth(ctx, 120)
- rv, settings.h_line_bulk_x_offset = r.ImGui_InputInt(ctx, "X Offset##H", settings.h_line_bulk_x_offset)
- r.ImGui_SameLine(ctx)
- if r.ImGui_Button(ctx, "Apply X Offset##H") then
-  local new_x = math.max(0, math.min(math.floor(main_window_width), settings.h_line_bulk_x_offset or 0))
-  for _, line in ipairs(settings.h_lines) do
-   line.x_px = new_x
-   line.x = new_x / math.max(1, main_window_width)
-  end
-  SaveSettings()
- end
- 
- r.ImGui_Spacing(ctx)
- 
- if #settings.h_lines == 0 then
-  r.ImGui_TextDisabled(ctx, "No horizontal lines. Click '+ Add H-Line' to create one.")
+ local sorted
+ if H then
+  sorted = SortHLinesByPosition(main_window_width, main_window_height)
  else
-  local color_flags = r.ImGui_ColorEditFlags_NoInputs() | r.ImGui_ColorEditFlags_AlphaBar()
-  local to_delete = nil
-  local slider_w = 120
-  local input_w = 70
-  
-  for i, line in ipairs(settings.h_lines) do
-   r.ImGui_PushID(ctx, "hline_" .. line.id)
-   
-   r.ImGui_Separator(ctx)
-   r.ImGui_Text(ctx, "H-Line " .. i)
-   
-   r.ImGui_SameLine(ctx, 80)
-   rv, line.visible = r.ImGui_Checkbox(ctx, "Visible", line.visible)
-   
-   r.ImGui_SameLine(ctx, 170)
-   rv, line.color = r.ImGui_ColorEdit4(ctx, "##color", line.color or 0x888888FF, color_flags)
-   r.ImGui_SameLine(ctx)
-   r.ImGui_Text(ctx, "Color")
-   
-   r.ImGui_SameLine(ctx, 280)
-   r.ImGui_SetNextItemWidth(ctx, 60)
-   rv, line.thickness = r.ImGui_SliderInt(ctx, "Thick", line.thickness or 1, 1, 10, "%d")
-   
-   r.ImGui_SameLine(ctx, 380)
-   if r.ImGui_Button(ctx, "Delete") then
-    to_delete = i
+  sorted = SortVLinesByPosition(main_window_width, main_window_height)
+ end
+ if sorted then SaveSettings() end
+
+ SettingsUI.page_title(ctx, H and "Horizontal lines" or "Vertical lines")
+
+ if SettingsUI.begin_card(ctx, "All lines", kind .. "_lines_all") then
+  SettingsUI.row(ctx, "Lines")
+  if r.ImGui_Button(ctx, "+ Add " .. name) then
+   table.insert(lines, {
+    id = settings[next_key],
+    x = H and 0 or 0.5,
+    y = H and 0.5 or 0,
+    length = 1.0,
+    color = 0x888888FF,
+    thickness = 1,
+    visible = true
+   })
+   settings[next_key] = settings[next_key] + 1
+   SaveSettings()
+  end
+  r.ImGui_SameLine(ctx)
+  if r.ImGui_Button(ctx, (H and "Full Width All" or "Full Height All")) then
+   for _, line in ipairs(lines) do
+    if H then
+     line.x_px = 0; line.x = 0
+     line.length_px = W
+    else
+     line.y_px = 0; line.y = 0
+     line.length_px = Hh
+    end
+    line.length = 1.0
    end
-   
-   if line.x == nil then line.x = 0 end
-   if line.y == nil then line.y = 0.5 end
+   SaveSettings()
+  end
+
+  SettingsUI.row(ctx, "Visibility")
+  if r.ImGui_Button(ctx, "Show All##" .. tag) then
+   for _, line in ipairs(lines) do line.visible = true end
+   SaveSettings()
+  end
+  r.ImGui_SameLine(ctx)
+  if r.ImGui_Button(ctx, "Hide All##" .. tag) then
+   for _, line in ipairs(lines) do line.visible = false end
+   SaveSettings()
+  end
+
+  local color_key, thick_key = K.color, K.thick
+  settings[color_key] = settings[color_key] or 0x888888FF
+  settings[thick_key] = settings[thick_key] or 1
+  local bulk_color_flags = r.ImGui_ColorEditFlags_NoInputs() | r.ImGui_ColorEditFlags_AlphaBar()
+
+  SettingsUI.row(ctx, "Colour for all")
+  rv, settings[color_key] = r.ImGui_ColorEdit4(ctx, "##bulk_color" .. tag, settings[color_key], bulk_color_flags)
+  r.ImGui_SameLine(ctx)
+  if r.ImGui_Button(ctx, "Apply##color" .. tag) then
+   for _, line in ipairs(lines) do line.color = settings[color_key] end
+   SaveSettings()
+  end
+
+  local w = SettingsUI.row(ctx, "Thickness for all")
+  r.ImGui_SetNextItemWidth(ctx, math.max(60, w - 70))
+  rv, settings[thick_key] = r.ImGui_SliderInt(ctx, "##bulk_thick" .. tag, settings[thick_key], 1, 10, "%d")
+  r.ImGui_SameLine(ctx)
+  if r.ImGui_Button(ctx, "Apply##thick" .. tag) then
+   for _, line in ipairs(lines) do line.thickness = settings[thick_key] end
+   SaveSettings()
+  end
+
+  local off_key = K.offset
+  settings[off_key] = settings[off_key] or 0
+  SettingsUI.row(ctx, H and "X offset for all" or "Y offset for all")
+  r.ImGui_SetNextItemWidth(ctx, SettingsUI.int_input_width(ctx, "-00000"))
+  rv, settings[off_key] = r.ImGui_InputInt(ctx, "##bulk_offset" .. tag, settings[off_key])
+  r.ImGui_SameLine(ctx)
+  if r.ImGui_Button(ctx, "Apply##offset" .. tag) then
+   if H then
+    local new_x = math.max(0, math.min(W, settings[off_key] or 0))
+    for _, line in ipairs(lines) do
+     line.x_px = new_x
+     line.x = new_x / math.max(1, main_window_width)
+    end
+   else
+    local new_y = math.max(0, math.min(Hh, settings[off_key] or 0))
+    for _, line in ipairs(lines) do
+     line.y_px = new_y
+     line.y = new_y / math.max(1, main_window_height)
+    end
+   end
+   SaveSettings()
+  end
+  SettingsUI.end_card(ctx)
+ end
+
+ if #lines == 0 then
+  SettingsUI.note(ctx, "No lines yet. Click '+ Add " .. name .. "' to create one.")
+  return
+ end
+
+ local color_flags = r.ImGui_ColorEditFlags_NoInputs() | r.ImGui_ColorEditFlags_AlphaBar()
+ local input_w = SettingsUI.int_input_width(ctx, "-00000")
+ local to_delete = nil
+
+ -- slider plus number field for one pixel value of a line
+ local function px_row(label, line, px_key, frac_key, lo, hi, span)
+  local w = SettingsUI.row(ctx, label)
+  r.ImGui_SetNextItemWidth(ctx, math.max(60, w - input_w - 6))
+  local changed
+  changed, line[px_key] = r.ImGui_SliderInt(ctx, "##" .. px_key .. "_slider", line[px_key], lo, hi, "%d px")
+  if changed then
+   line[frac_key] = line[px_key] / span
+   SaveSettings()
+  end
+  r.ImGui_SameLine(ctx, 0, 6)
+  r.ImGui_SetNextItemWidth(ctx, input_w)
+  changed, line[px_key] = r.ImGui_InputInt(ctx, "##" .. px_key .. "_input", line[px_key])
+  if changed then
+   line[px_key] = math.max(lo, math.min(hi, line[px_key]))
+   line[frac_key] = line[px_key] / span
+   SaveSettings()
+  end
+ end
+
+ for i, line in ipairs(lines) do
+  r.ImGui_PushID(ctx, kind .. "line_" .. line.id)
+  if SettingsUI.begin_card(ctx, name .. " " .. i, kind .. "_line_card") then
+   SettingsUI.row(ctx, "Visible")
+   rv, line.visible = r.ImGui_Checkbox(ctx, "##visible", line.visible)
+   if rv then MarkTransportPresetChanged() end
+   SettingsUI.after(ctx, "Colour", 18)
+   r.ImGui_SameLine(ctx, 0, 6)
+   rv, line.color = r.ImGui_ColorEdit4(ctx, "##color", line.color or 0x888888FF, color_flags)
+   if rv then MarkTransportPresetChanged() end
+
+   SettingsUI.row(ctx, "Thickness")
+   rv, line.thickness = r.ImGui_SliderInt(ctx, "##thick", line.thickness or 1, 1, 10, "%d")
+   if rv then MarkTransportPresetChanged() end
+
+   if line.x == nil then line.x = H and 0 or 0.5 end
+   if line.y == nil then line.y = H and 0.5 or 0 end
    if line.length == nil then line.length = 1.0 end
    if not line.x_px then line.x_px = math.floor(line.x * main_window_width) end
    if not line.y_px then line.y_px = math.floor(line.y * main_window_height) end
-   if not line.length_px then line.length_px = math.floor(line.length * main_window_width) end
-   
-   r.ImGui_Text(ctx, "X")
-   r.ImGui_SameLine(ctx)
-   r.ImGui_SetNextItemWidth(ctx, slider_w)
-   rv, line.x_px = r.ImGui_SliderInt(ctx, "##x_slider", line.x_px, 0, math.floor(main_window_width), "%d px")
-   if rv then
-    line.x = line.x_px / main_window_width
-    SaveSettings()
-   end
-   r.ImGui_SameLine(ctx)
-   r.ImGui_SetNextItemWidth(ctx, input_w)
-   rv, line.x_px = r.ImGui_InputInt(ctx, "##x_input", line.x_px)
-   if rv then
-    line.x_px = math.max(0, math.min(math.floor(main_window_width), line.x_px))
-    line.x = line.x_px / main_window_width
-    SaveSettings()
-   end
-   
-   r.ImGui_SameLine(ctx)
-   r.ImGui_Dummy(ctx, 10, 0)
-   r.ImGui_SameLine(ctx)
-   r.ImGui_Text(ctx, "Y")
-   r.ImGui_SameLine(ctx)
-   r.ImGui_SetNextItemWidth(ctx, slider_w)
-   rv, line.y_px = r.ImGui_SliderInt(ctx, "##y_slider", line.y_px, 0, math.floor(main_window_height), "%d px")
-   if rv then
-    line.y = line.y_px / main_window_height
-    SaveSettings()
-   end
-   r.ImGui_SameLine(ctx)
-   r.ImGui_SetNextItemWidth(ctx, input_w)
-   rv, line.y_px = r.ImGui_InputInt(ctx, "##y_input", line.y_px)
-   if rv then
-    line.y_px = math.max(0, math.min(math.floor(main_window_height), line.y_px))
-    line.y = line.y_px / main_window_height
-    SaveSettings()
-   end
-   
-   r.ImGui_Text(ctx, "Length")
-   r.ImGui_SameLine(ctx)
-   r.ImGui_SetNextItemWidth(ctx, slider_w)
-   rv, line.length_px = r.ImGui_SliderInt(ctx, "##length_slider", line.length_px, 1, math.floor(main_window_width), "%d px")
-   if rv then
-    line.length = line.length_px / main_window_width
-    SaveSettings()
-   end
-   r.ImGui_SameLine(ctx)
-   r.ImGui_SetNextItemWidth(ctx, input_w)
-   rv, line.length_px = r.ImGui_InputInt(ctx, "##length_input", line.length_px)
-   if rv then
-    line.length_px = math.max(1, math.min(math.floor(main_window_width), line.length_px))
-    line.length = line.length_px / main_window_width
-    SaveSettings()
-   end
-   r.ImGui_SameLine(ctx)
-   if r.ImGui_Button(ctx, "Full Width") then
-    line.x_px = 0
-    line.x = 0
-    line.length_px = math.floor(main_window_width)
+   if not line.length_px then line.length_px = math.floor(line.length * len_span) end
+
+   px_row("X", line, "x_px", "x", 0, W, main_window_width)
+   px_row("Y", line, "y_px", "y", 0, Hh, main_window_height)
+   px_row("Length", line, "length_px", "length", 1, len_max, len_span)
+
+   r.ImGui_SetCursorPosX(ctx, SettingsUI.LABEL_W)
+   if r.ImGui_Button(ctx, H and "Full Width" or "Full Height") then
+    if H then
+     line.x_px = 0; line.x = 0
+     line.length_px = W
+    else
+     line.y_px = 0; line.y = 0
+     line.length_px = Hh
+    end
     line.length = 1.0
     SaveSettings()
    end
-   
-   r.ImGui_PopID(ctx)
+   r.ImGui_SameLine(ctx)
+   if r.ImGui_Button(ctx, "Delete") then
+    to_delete = i
+   end
+   SettingsUI.end_card(ctx)
   end
-  
-  if to_delete then
-   table.remove(settings.h_lines, to_delete)
-   SaveSettings()
-  end
+  r.ImGui_PopID(ctx)
+ end
+
+ if to_delete then
+  table.remove(lines, to_delete)
+  SaveSettings()
  end
 end
 
+function ShowHLineSettings(ctx, main_window_width, main_window_height)
+ SettingsLinesPage("h", main_window_width, main_window_height)
+end
+
 function ShowVLineSettings(ctx, main_window_width, main_window_height)
- local rv
- 
- if not settings.v_lines then settings.v_lines = {} end
- if not settings.v_line_next_id then settings.v_line_next_id = 1 end
-
- if SortVLinesByPosition(main_window_width, main_window_height) then
-  SaveSettings()
- end
- 
- r.ImGui_Text(ctx, "Vertical Lines")
- r.ImGui_Separator(ctx)
- 
- if r.ImGui_Button(ctx, "+ Add V-Line") then
-  local new_line = {
-   id = settings.v_line_next_id,
-   x = 0.5,
-   y = 0,
-   length = 1.0,
-   color = 0x888888FF,
-   thickness = 1,
-   visible = true
-  }
-  table.insert(settings.v_lines, new_line)
-  settings.v_line_next_id = settings.v_line_next_id + 1
-  SaveSettings()
- end
-
- r.ImGui_SameLine(ctx)
- if r.ImGui_Button(ctx, "Full Height All") then
-  for _, line in ipairs(settings.v_lines) do
-   line.y_px = 0
-   line.y = 0
-   line.length_px = math.floor(main_window_height)
-   line.length = 1.0
-  end
-  SaveSettings()
- end
-
- r.ImGui_SameLine(ctx)
- if r.ImGui_Button(ctx, "Show All##V") then
-  for _, line in ipairs(settings.v_lines) do
-   line.visible = true
-  end
-  SaveSettings()
- end
-
- r.ImGui_SameLine(ctx)
- if r.ImGui_Button(ctx, "Hide All##V") then
-  for _, line in ipairs(settings.v_lines) do
-   line.visible = false
-  end
-  SaveSettings()
- end
-
- settings.v_line_bulk_color = settings.v_line_bulk_color or 0x888888FF
- settings.v_line_bulk_thickness = settings.v_line_bulk_thickness or 1
- local bulk_color_flags = r.ImGui_ColorEditFlags_NoInputs() | r.ImGui_ColorEditFlags_AlphaBar()
-
- r.ImGui_SetNextItemWidth(ctx, 160)
- rv, settings.v_line_bulk_color = r.ImGui_ColorEdit4(ctx, "Bulk Color##V", settings.v_line_bulk_color, bulk_color_flags)
- r.ImGui_SameLine(ctx)
- if r.ImGui_Button(ctx, "Apply Color##V") then
-  for _, line in ipairs(settings.v_lines) do
-   line.color = settings.v_line_bulk_color
-  end
-  SaveSettings()
- end
-
- r.ImGui_SameLine(ctx)
- r.ImGui_SetNextItemWidth(ctx, 120)
- rv, settings.v_line_bulk_thickness = r.ImGui_SliderInt(ctx, "Bulk Thick##V", settings.v_line_bulk_thickness, 1, 10, "%d")
- r.ImGui_SameLine(ctx)
- if r.ImGui_Button(ctx, "Apply Thickness##V") then
-  for _, line in ipairs(settings.v_lines) do
-   line.thickness = settings.v_line_bulk_thickness
-  end
-  SaveSettings()
- end
-
- settings.v_line_bulk_y_offset = settings.v_line_bulk_y_offset or 0
- r.ImGui_SetNextItemWidth(ctx, 120)
- rv, settings.v_line_bulk_y_offset = r.ImGui_InputInt(ctx, "Y Offset##V", settings.v_line_bulk_y_offset)
- r.ImGui_SameLine(ctx)
- if r.ImGui_Button(ctx, "Apply Y Offset##V") then
-  local new_y = math.max(0, math.min(math.floor(main_window_height), settings.v_line_bulk_y_offset or 0))
-  for _, line in ipairs(settings.v_lines) do
-   line.y_px = new_y
-   line.y = new_y / math.max(1, main_window_height)
-  end
-  SaveSettings()
- end
- 
- r.ImGui_Spacing(ctx)
- 
- if #settings.v_lines == 0 then
-  r.ImGui_TextDisabled(ctx, "No vertical lines. Click '+ Add V-Line' to create one.")
- else
-  local color_flags = r.ImGui_ColorEditFlags_NoInputs() | r.ImGui_ColorEditFlags_AlphaBar()
-  local to_delete = nil
-  local slider_w = 120
-  local input_w = 70
-  
-  for i, line in ipairs(settings.v_lines) do
-   r.ImGui_PushID(ctx, "vline_" .. line.id)
-   
-   r.ImGui_Separator(ctx)
-   r.ImGui_Text(ctx, "V-Line " .. i)
-   
-   r.ImGui_SameLine(ctx, 80)
-   rv, line.visible = r.ImGui_Checkbox(ctx, "Visible", line.visible)
-   
-   r.ImGui_SameLine(ctx, 170)
-   rv, line.color = r.ImGui_ColorEdit4(ctx, "##color", line.color or 0x888888FF, color_flags)
-   r.ImGui_SameLine(ctx)
-   r.ImGui_Text(ctx, "Color")
-   
-   r.ImGui_SameLine(ctx, 280)
-   r.ImGui_SetNextItemWidth(ctx, 60)
-   rv, line.thickness = r.ImGui_SliderInt(ctx, "Thick", line.thickness or 1, 1, 10, "%d")
-   
-   r.ImGui_SameLine(ctx, 380)
-   if r.ImGui_Button(ctx, "Delete") then
-    to_delete = i
-   end
-   
-   if line.x == nil then line.x = 0.5 end
-   if line.y == nil then line.y = 0 end
-   if line.length == nil then line.length = 1.0 end
-   if not line.x_px then line.x_px = math.floor(line.x * main_window_width) end
-   if not line.y_px then line.y_px = math.floor(line.y * main_window_height) end
-   if not line.length_px then line.length_px = math.floor(line.length * main_window_height) end
-   
-   r.ImGui_Text(ctx, "X")
-   r.ImGui_SameLine(ctx)
-   r.ImGui_SetNextItemWidth(ctx, slider_w)
-   rv, line.x_px = r.ImGui_SliderInt(ctx, "##x_slider", line.x_px, 0, math.floor(main_window_width), "%d px")
-   if rv then
-    line.x = line.x_px / main_window_width
-    SaveSettings()
-   end
-   r.ImGui_SameLine(ctx)
-   r.ImGui_SetNextItemWidth(ctx, input_w)
-   rv, line.x_px = r.ImGui_InputInt(ctx, "##x_input", line.x_px)
-   if rv then
-    line.x_px = math.max(0, math.min(math.floor(main_window_width), line.x_px))
-    line.x = line.x_px / main_window_width
-    SaveSettings()
-   end
-   
-   r.ImGui_SameLine(ctx)
-   r.ImGui_Dummy(ctx, 10, 0)
-   r.ImGui_SameLine(ctx)
-   r.ImGui_Text(ctx, "Y")
-   r.ImGui_SameLine(ctx)
-   r.ImGui_SetNextItemWidth(ctx, slider_w)
-   rv, line.y_px = r.ImGui_SliderInt(ctx, "##y_slider", line.y_px, 0, math.floor(main_window_height), "%d px")
-   if rv then
-    line.y = line.y_px / main_window_height
-    SaveSettings()
-   end
-   r.ImGui_SameLine(ctx)
-   r.ImGui_SetNextItemWidth(ctx, input_w)
-   rv, line.y_px = r.ImGui_InputInt(ctx, "##y_input", line.y_px)
-   if rv then
-    line.y_px = math.max(0, math.min(math.floor(main_window_height), line.y_px))
-    line.y = line.y_px / main_window_height
-    SaveSettings()
-   end
-   
-   r.ImGui_Text(ctx, "Length")
-   r.ImGui_SameLine(ctx)
-   r.ImGui_SetNextItemWidth(ctx, slider_w)
-   rv, line.length_px = r.ImGui_SliderInt(ctx, "##length_slider", line.length_px, 1, math.floor(main_window_height), "%d px")
-   if rv then
-    line.length = line.length_px / main_window_height
-    SaveSettings()
-   end
-   r.ImGui_SameLine(ctx)
-   r.ImGui_SetNextItemWidth(ctx, input_w)
-   rv, line.length_px = r.ImGui_InputInt(ctx, "##length_input", line.length_px)
-   if rv then
-    line.length_px = math.max(1, math.min(math.floor(main_window_height), line.length_px))
-    line.length = line.length_px / main_window_height
-    SaveSettings()
-   end
-   r.ImGui_SameLine(ctx)
-   if r.ImGui_Button(ctx, "Full Height") then
-    line.y_px = 0
-    line.y = 0
-    line.length_px = math.floor(main_window_height)
-    line.length = 1.0
-    SaveSettings()
-   end
-   
-   r.ImGui_PopID(ctx)
-  end
-  
-  if to_delete then
-   table.remove(settings.v_lines, to_delete)
-   SaveSettings()
-  end
- end
+ SettingsLinesPage("v", main_window_width, main_window_height)
 end
 
 function ShowQuickToggleSettings(ctx, main_window_width, main_window_height)
  local rv
- 
- r.ImGui_TextWrapped(ctx, "Quickly toggle visibility of transport elements.")
- r.ImGui_Spacing(ctx)
- r.ImGui_Separator(ctx)
- r.ImGui_Spacing(ctx)
- 
+ SettingsUI.page_title(ctx, "Quick toggle", "Show or hide transport elements in one place")
+
  local toggle_items = {
   { key = "show_transport", name = "Transport Buttons" },
   { key = "show_cursorpos", name = "Cursor Position" },
@@ -4489,57 +3356,47 @@ function ShowQuickToggleSettings(ctx, main_window_width, main_window_height)
   { key = "show_master_volume", name = "Master Volume" },
   { key = "show_monitor_volume", name = "Monitor Volume" },
  }
- 
- if r.ImGui_BeginTable(ctx, "QuickToggleTable", 2, r.ImGui_TableFlags_SizingStretchSame()) then
-  for i, item in ipairs(toggle_items) do
-   if (i - 1) % 2 == 0 then
-    r.ImGui_TableNextRow(ctx)
+
+ if SettingsUI.begin_card(ctx, "Elements", "qt_elements") then
+  if r.ImGui_BeginTable(ctx, "QuickToggleTable", 2, r.ImGui_TableFlags_SizingStretchSame()) then
+   for i, item in ipairs(toggle_items) do
+    if (i - 1) % 2 == 0 then
+     r.ImGui_TableNextRow(ctx)
+    end
+    r.ImGui_TableNextColumn(ctx)
+    local current_val = settings[item.key]
+    if current_val == nil then current_val = false end
+    rv, settings[item.key] = r.ImGui_Checkbox(ctx, item.name, current_val)
+    if rv then
+     MarkTransportPresetChanged()
+    end
    end
-   r.ImGui_TableNextColumn(ctx)
-   
-   local current_val = settings[item.key]
-   if current_val == nil then current_val = false end
-   
-   rv, settings[item.key] = r.ImGui_Checkbox(ctx, item.name, current_val)
-   if rv then
-    MarkTransportPresetChanged()
-   end
+   r.ImGui_EndTable(ctx)
   end
-  r.ImGui_EndTable(ctx)
- end
- 
- r.ImGui_Spacing(ctx)
- r.ImGui_Separator(ctx)
- r.ImGui_Spacing(ctx)
- 
- if r.ImGui_BeginTable(ctx, "QuickToggleActions", 2, r.ImGui_TableFlags_SizingStretchSame()) then
-  r.ImGui_TableNextRow(ctx)
-  r.ImGui_TableNextColumn(ctx)
-  if r.ImGui_Button(ctx, "Show All", -1, 0) then
+  r.ImGui_Dummy(ctx, 0, 4)
+  if r.ImGui_Button(ctx, "Show All", 110, 0) then
    for _, item in ipairs(toggle_items) do
     settings[item.key] = true
    end
    MarkTransportPresetChanged()
   end
-  r.ImGui_TableNextColumn(ctx)
-  if r.ImGui_Button(ctx, "Hide All", -1, 0) then
+  r.ImGui_SameLine(ctx)
+  if r.ImGui_Button(ctx, "Hide All", 110, 0) then
    for _, item in ipairs(toggle_items) do
     settings[item.key] = false
    end
    MarkTransportPresetChanged()
   end
-  r.ImGui_EndTable(ctx)
+  SettingsUI.end_card(ctx)
  end
 end
 
 function ShowZOrderSettings(ctx, main_window_width, main_window_height)
  local rv
- 
- r.ImGui_TextWrapped(ctx, "Z-Order determines the render order of elements. Higher values are drawn on top of lower values.")
- r.ImGui_Spacing(ctx)
- r.ImGui_Separator(ctx)
- r.ImGui_Spacing(ctx)
- 
+ SettingsUI.page_title(ctx, "Z-order (layers)")
+ SettingsUI.note(ctx, "Higher values are drawn on top of lower values. Use the arrows to swap an element with its neighbour.")
+ r.ImGui_Dummy(ctx, 0, 2)
+
  local z_order_items = {
   { key = "z_order_background_buttons", name = "Background Buttons", default = 5 },
   { key = "z_order_transport", name = "Transport", default = 10 },
@@ -4565,430 +3422,232 @@ function ShowZOrderSettings(ctx, main_window_width, main_window_height)
   { key = "z_order_v_lines", name = "V-Lines", default = 31 },
   { key = "z_order_custom_buttons", name = "Custom Buttons", default = 50 },
  }
- 
+
  table.sort(z_order_items, function(a, b)
   return (settings[a.key] or a.default) < (settings[b.key] or b.default)
  end)
- 
- if r.ImGui_BeginTable(ctx, "ZOrderTable", 3, r.ImGui_TableFlags_Borders() | r.ImGui_TableFlags_RowBg()) then
-  r.ImGui_TableSetupColumn(ctx, "Element", r.ImGui_TableColumnFlags_WidthStretch())
-  r.ImGui_TableSetupColumn(ctx, "Z-Order", r.ImGui_TableColumnFlags_WidthFixed(), 100)
-  r.ImGui_TableSetupColumn(ctx, "Actions", r.ImGui_TableColumnFlags_WidthFixed(), 80)
-  r.ImGui_TableHeadersRow(ctx)
-  
-  for i, item in ipairs(z_order_items) do
-   r.ImGui_TableNextRow(ctx)
-   r.ImGui_PushID(ctx, item.key)
-   
-   r.ImGui_TableSetColumnIndex(ctx, 0)
-   r.ImGui_Text(ctx, item.name)
-   
-   r.ImGui_TableSetColumnIndex(ctx, 1)
-   r.ImGui_SetNextItemWidth(ctx, -1)
-   local current_value = settings[item.key] or item.default
-   rv, settings[item.key] = r.ImGui_InputInt(ctx, "##zorder", current_value)
-   if rv then
-    MarkTransportPresetChanged()
+
+ if SettingsUI.begin_card(ctx, "Layers, bottom to top", "zorder_layers") then
+  local int_w = SettingsUI.int_input_width(ctx, "000")
+  if r.ImGui_BeginTable(ctx, "ZOrderTable", 3, r.ImGui_TableFlags_RowBg()) then
+   r.ImGui_TableSetupColumn(ctx, "Element", r.ImGui_TableColumnFlags_WidthStretch())
+   r.ImGui_TableSetupColumn(ctx, "Z-Order", r.ImGui_TableColumnFlags_WidthFixed(), int_w)
+   r.ImGui_TableSetupColumn(ctx, "Move", r.ImGui_TableColumnFlags_WidthFixed(), 60)
+
+   for i, item in ipairs(z_order_items) do
+    r.ImGui_TableNextRow(ctx)
+    r.ImGui_PushID(ctx, item.key)
+
+    r.ImGui_TableSetColumnIndex(ctx, 0)
+    r.ImGui_AlignTextToFramePadding(ctx)
+    r.ImGui_Text(ctx, item.name)
+
+    r.ImGui_TableSetColumnIndex(ctx, 1)
+    r.ImGui_SetNextItemWidth(ctx, -1)
+    local current_value = settings[item.key] or item.default
+    rv, settings[item.key] = r.ImGui_InputInt(ctx, "##zorder", current_value)
+    if rv then
+     MarkTransportPresetChanged()
+    end
+
+    r.ImGui_TableSetColumnIndex(ctx, 2)
+    if i > 1 and r.ImGui_ArrowButton(ctx, "##up", r.ImGui_Dir_Up()) then
+     local prev_item = z_order_items[i - 1]
+     local prev_value = settings[prev_item.key] or prev_item.default
+     local curr_value = settings[item.key] or item.default
+     settings[prev_item.key] = curr_value
+     settings[item.key] = prev_value
+     MarkTransportPresetChanged()
+    end
+    r.ImGui_SameLine(ctx)
+    if i < #z_order_items and r.ImGui_ArrowButton(ctx, "##down", r.ImGui_Dir_Down()) then
+     local next_item = z_order_items[i + 1]
+     local next_value = settings[next_item.key] or next_item.default
+     local curr_value = settings[item.key] or item.default
+     settings[next_item.key] = curr_value
+     settings[item.key] = next_value
+     MarkTransportPresetChanged()
+    end
+
+    r.ImGui_PopID(ctx)
    end
-   
-   r.ImGui_TableSetColumnIndex(ctx, 2)
-   if i > 1 and r.ImGui_ArrowButton(ctx, "##up", r.ImGui_Dir_Up()) then
-    local prev_item = z_order_items[i - 1]
-    local prev_value = settings[prev_item.key] or prev_item.default
-    local curr_value = settings[item.key] or item.default
-    settings[prev_item.key] = curr_value
-    settings[item.key] = prev_value
-    MarkTransportPresetChanged()
-   end
-   r.ImGui_SameLine(ctx)
-   if i < #z_order_items and r.ImGui_ArrowButton(ctx, "##down", r.ImGui_Dir_Down()) then
-    local next_item = z_order_items[i + 1]
-    local next_value = settings[next_item.key] or next_item.default
-    local curr_value = settings[item.key] or item.default
-    settings[next_item.key] = curr_value
-    settings[item.key] = next_value
-    MarkTransportPresetChanged()
-   end
-   
-   r.ImGui_PopID(ctx)
+
+   r.ImGui_EndTable(ctx)
   end
-  
-  r.ImGui_EndTable(ctx)
- end
- 
- r.ImGui_Spacing(ctx)
- r.ImGui_Separator(ctx)
- r.ImGui_Spacing(ctx)
- 
- if r.ImGui_Button(ctx, "Reset Z-Order to defaults") then
-  for _, item in ipairs(z_order_items) do
-   settings[item.key] = item.default
+
+  r.ImGui_Dummy(ctx, 0, 4)
+  if r.ImGui_Button(ctx, "Reset Z-Order to defaults") then
+   for _, item in ipairs(z_order_items) do
+    settings[item.key] = item.default
+   end
+   MarkTransportPresetChanged()
   end
-  MarkTransportPresetChanged()
+  SettingsUI.end_card(ctx)
  end
 end
 
 function ShowMatrixTickerSettings(ctx, main_window_width, main_window_height)
  local rv
- rv, settings.show_matrix_ticker = r.ImGui_Checkbox(ctx, "Show Matrix Ticker", settings.show_matrix_ticker ~= false)
- 
- r.ImGui_Separator(ctx)
- 
- if settings.show_matrix_ticker then
- r.ImGui_Spacing(ctx)
- 
- r.ImGui_Text(ctx, "Position:")
- DrawPixelXYControls('matrix_ticker_x', 'matrix_ticker_y', main_window_width, main_window_height)
- 
- r.ImGui_Separator(ctx)
- 
- r.ImGui_Text(ctx, "Size:")
- rv, settings.matrix_ticker_width = r.ImGui_SliderInt(ctx, "Width", settings.matrix_ticker_width or 200, 100, 400, "%d px")
- rv, settings.matrix_ticker_height = r.ImGui_SliderInt(ctx, "Height", settings.matrix_ticker_height or 40, 20, 100, "%d px")
- 
- r.ImGui_Separator(ctx)
- 
- r.ImGui_Text(ctx, "Text Messages:")
- r.ImGui_SetNextItemWidth(ctx, -1)
- rv, settings.matrix_ticker_text1 = r.ImGui_InputText(ctx, "##Text1", settings.matrix_ticker_text1 or "REAPER")
- r.ImGui_SetNextItemWidth(ctx, -1)
- rv, settings.matrix_ticker_text2 = r.ImGui_InputText(ctx, "##Text2", settings.matrix_ticker_text2 or "RECORDING")
- r.ImGui_SetNextItemWidth(ctx, -1)
- rv, settings.matrix_ticker_text3 = r.ImGui_InputText(ctx, "##Text3", settings.matrix_ticker_text3 or "STUDIO")
- 
- r.ImGui_Separator(ctx)
- 
- r.ImGui_Text(ctx, "Font:")
- rv, settings.matrix_ticker_font_size = r.ImGui_SliderInt(ctx, "Font Size", settings.matrix_ticker_font_size or 14, 8, 32, "%d px")
- 
- r.ImGui_Separator(ctx)
- 
- r.ImGui_Spacing(ctx)
- r.ImGui_Text(ctx, "Colors:")
- 
- local color_flags = r.ImGui_ColorEditFlags_NoInputs()
- 
- if r.ImGui_BeginTable(ctx, "MatrixTickerColors", 2, r.ImGui_TableFlags_SizingStretchSame()) then
- r.ImGui_TableNextRow(ctx)
- 
- r.ImGui_TableSetColumnIndex(ctx, 0)
- rv, settings.matrix_ticker_bg_color = r.ImGui_ColorEdit4(ctx, "Background", settings.matrix_ticker_bg_color or 0x003300FF, color_flags)
- 
- r.ImGui_TableSetColumnIndex(ctx, 1)
- rv, settings.matrix_ticker_border_color = r.ImGui_ColorEdit4(ctx, "Border", settings.matrix_ticker_border_color or 0x000000FF, color_flags)
- 
- r.ImGui_TableNextRow(ctx)
- 
- r.ImGui_TableSetColumnIndex(ctx, 0)
- rv, settings.matrix_ticker_text_color = r.ImGui_ColorEdit4(ctx, "Text", settings.matrix_ticker_text_color or 0x000000FF, color_flags)
- 
- r.ImGui_TableSetColumnIndex(ctx, 1)
- rv, settings.matrix_ticker_grid_color = r.ImGui_ColorEdit4(ctx, "Grid", settings.matrix_ticker_grid_color or 0x00FF0088, color_flags)
- 
- r.ImGui_EndTable(ctx)
+ SettingsShowSwitch("show_matrix_ticker", settings.show_matrix_ticker ~= false)
+ if not settings.show_matrix_ticker then return end
+
+ SettingsPositionCard('matrix_ticker_x', 'matrix_ticker_y', main_window_width, main_window_height)
+
+ if SettingsUI.begin_card(ctx, "Messages", "ticker_messages") then
+  SettingsUI.row(ctx, "Message 1", nil, { { "matrix_ticker_text1", "REAPER" } })
+  rv, settings.matrix_ticker_text1 = r.ImGui_InputText(ctx, "##Text1", settings.matrix_ticker_text1 or "REAPER")
+  SettingsUI.row(ctx, "Message 2", nil, { { "matrix_ticker_text2", "RECORDING" } })
+  rv, settings.matrix_ticker_text2 = r.ImGui_InputText(ctx, "##Text2", settings.matrix_ticker_text2 or "RECORDING")
+  SettingsUI.row(ctx, "Message 3", nil, { { "matrix_ticker_text3", "STUDIO" } })
+  rv, settings.matrix_ticker_text3 = r.ImGui_InputText(ctx, "##Text3", settings.matrix_ticker_text3 or "STUDIO")
+  SettingsUI.row(ctx, "Switch every", nil, { { "matrix_ticker_switch_interval", 10.0 } })
+  rv, settings.matrix_ticker_switch_interval = r.ImGui_SliderDouble(ctx, "##ticker_interval", settings.matrix_ticker_switch_interval or 10.0, 1.0, 60.0, "%.1f s")
+  SettingsUI.end_card(ctx)
  end
- 
- r.ImGui_Separator(ctx)
- 
- r.ImGui_Text(ctx, "Behavior:")
- rv, settings.matrix_ticker_switch_interval = r.ImGui_SliderDouble(ctx, "Switch Interval (seconds)", settings.matrix_ticker_switch_interval or 10.0, 1.0, 60.0, "%.1f")
- rv, settings.matrix_ticker_grid_size = r.ImGui_SliderInt(ctx, "Grid Size", settings.matrix_ticker_grid_size or 2, 1, 5, "%d px")
- 
- r.ImGui_Separator(ctx)
- 
- r.ImGui_Text(ctx, "Display Options:")
- rv, settings.matrix_ticker_show_bezel = r.ImGui_Checkbox(ctx, "Show Bezel with Screws", settings.matrix_ticker_show_bezel ~= false)
+
+ if SettingsUI.begin_card(ctx, "Look", "ticker_look") then
+  SettingsUI.row(ctx, "Width", nil, { { "matrix_ticker_width", 200 } })
+  rv, settings.matrix_ticker_width = r.ImGui_SliderInt(ctx, "##ticker_width", settings.matrix_ticker_width or 200, 100, 400, "%d px")
+  SettingsUI.row(ctx, "Height", nil, { { "matrix_ticker_height", 40 } })
+  rv, settings.matrix_ticker_height = r.ImGui_SliderInt(ctx, "##ticker_height", settings.matrix_ticker_height or 40, 20, 100, "%d px")
+  SettingsUI.row(ctx, "Font size", nil, { { "matrix_ticker_font_size", 14 } })
+  rv, settings.matrix_ticker_font_size = r.ImGui_SliderInt(ctx, "##ticker_font_size", settings.matrix_ticker_font_size or 14, 8, 32, "%d px")
+  SettingsUI.row(ctx, "Grid size", nil, { { "matrix_ticker_grid_size", 2 } })
+  rv, settings.matrix_ticker_grid_size = r.ImGui_SliderInt(ctx, "##ticker_grid_size", settings.matrix_ticker_grid_size or 2, 1, 5, "%d px")
+  SettingsCheckRow("Bezel with screws", "matrix_ticker_show_bezel", settings.matrix_ticker_show_bezel ~= false, nil, true)
+  SettingsUI.end_card(ctx)
+ end
+
+ if SettingsUI.begin_card(ctx, "Colours", "ticker_colours") then
+  SettingsColorRow("Background", { { "matrix_ticker_bg_color", 0x003300FF } })
+  SettingsColorRow("Text", { { "matrix_ticker_text_color", 0x000000FF } })
+  SettingsColorRow("Grid", { { "matrix_ticker_grid_color", 0x00FF0088 } })
+  SettingsColorRow("Border", { { "matrix_ticker_border_color", 0x000000FF } })
+  SettingsUI.end_card(ctx)
  end
 end
 
 function ShowQuickFXSettings(ctx, main_window_width, main_window_height)
  local rv
- 
- rv, settings.show_quick_fx = r.ImGui_Checkbox(ctx, "Show Quick FX", settings.show_quick_fx or false)
- 
- if r.file_exists(quick_fx.fx_list_path) then
- r.ImGui_TextColored(ctx, 0x00FF00FF, "[OK] FX_LIST.txt found")
- if quick_fx.fx_list_loaded then
- r.ImGui_SameLine(ctx)
- r.ImGui_Text(ctx, string.format("(%d plugins loaded)", #quick_fx.fx_list))
+ SettingsShowSwitch("show_quick_fx", settings.show_quick_fx or false)
+
+ if SettingsUI.begin_card(ctx, "Plugin list", "qfx_list") then
+  if r.file_exists(quick_fx.fx_list_path) then
+   r.ImGui_TextColored(ctx, 0x4CC24CFF, "FX_LIST.txt found")
+   if quick_fx.fx_list_loaded then
+    SettingsUI.after(ctx, string.format("(%d plugins loaded)", #quick_fx.fx_list))
+   end
+  else
+   r.ImGui_TextColored(ctx, 0xE04848FF, "FX_LIST.txt not found")
+   SettingsUI.note(ctx, "Run Sexan FX Browser Parser to generate the list.")
+  end
+  SettingsUI.end_card(ctx)
  end
- else
- r.ImGui_TextColored(ctx, 0xFF0000FF, "[!]Â  FX_LIST.txt not found")
- r.ImGui_Text(ctx, "Run: Sexan FX Browser Parser to generate list")
+
+ if not settings.show_quick_fx then return end
+
+ SettingsPositionCard('quick_fx_x', 'quick_fx_y', main_window_width, main_window_height)
+
+ SettingsFontCard("quick_fx", {
+  default_font = "Arial", default_size = 12, max_size = 24, no_rebuild = true, no_style = true,
+ })
+
+ if SettingsUI.begin_card(ctx, "Layout", "qfx_layout") then
+  SettingsUI.row(ctx, "Search width", nil, { { "quick_fx_search_width", 200 } })
+  rv, settings.quick_fx_search_width = r.ImGui_SliderInt(ctx, "##SearchWidth", settings.quick_fx_search_width or 200, 100, 400)
+  SettingsUI.row(ctx, "Button width", nil, { { "quick_fx_button_width", 40 } })
+  rv, settings.quick_fx_button_width = r.ImGui_SliderInt(ctx, "##ButtonWidth", settings.quick_fx_button_width or 40, 30, 100)
+  SettingsCheckRow("Strip prefix", "quick_fx_strip_prefix", settings.quick_fx_strip_prefix ~= false, nil, true)
+  SettingsCheckRow("Strip developer", "quick_fx_strip_developer", settings.quick_fx_strip_developer or false, nil, false)
+  SettingsUI.row(ctx, "Rounding", nil, { { "quick_fx_rounding", 4.0 } })
+  rv, settings.quick_fx_rounding = r.ImGui_SliderDouble(ctx, "##Rounding", settings.quick_fx_rounding or 4.0, 0.0, 12.0)
+  SettingsCheckRow("Border", "quick_fx_show_border", settings.quick_fx_show_border ~= false, nil, true)
+  if settings.quick_fx_show_border then
+   SettingsUI.row(ctx, "Border size", nil, { { "quick_fx_border_size", 1.0 } })
+   rv, settings.quick_fx_border_size = r.ImGui_SliderDouble(ctx, "##BorderSize", settings.quick_fx_border_size or 1.0, 0.5, 5.0)
+  end
+  SettingsUI.end_card(ctx)
  end
- 
- r.ImGui_Separator(ctx)
- 
- if settings.show_quick_fx then
- r.ImGui_Spacing(ctx)
- 
- r.ImGui_Text(ctx, "Position:")
- DrawPixelXYControls('quick_fx_x', 'quick_fx_y', main_window_width, main_window_height)
- 
- r.ImGui_Separator(ctx)
- 
- if r.ImGui_BeginTable(ctx, "QuickFXFont", 2, r.ImGui_TableFlags_SizingStretchSame()) then
- r.ImGui_TableNextRow(ctx)
- r.ImGui_TableSetColumnIndex(ctx, 0)
- r.ImGui_Text(ctx, "Font:")
- 
- r.ImGui_SetNextItemWidth(ctx, -60)
- DrawFontComboWithSystemFonts(
-  ctx, "##QuickFXFont",
-  settings.quick_fx_font_name or "Arial",
-  settings.use_system_fonts,
-  function(new_font) settings.quick_fx_font_name = new_font end,
-  function(new_val) settings.use_system_fonts = new_val end
- )
- 
- r.ImGui_TableSetColumnIndex(ctx, 1)
- r.ImGui_Text(ctx, "Size:")
- r.ImGui_SetNextItemWidth(ctx, -1)
- rv, settings.quick_fx_font_size = r.ImGui_SliderInt(ctx, "##QuickFXSize", settings.quick_fx_font_size or 12, 8, 24)
- 
- r.ImGui_EndTable(ctx)
- end
- 
- r.ImGui_Separator(ctx)
- 
- if r.ImGui_BeginTable(ctx, "QuickFXSize", 2, r.ImGui_TableFlags_SizingStretchSame()) then
- r.ImGui_TableNextRow(ctx)
- 
- r.ImGui_TableSetColumnIndex(ctx, 0)
- r.ImGui_Text(ctx, "Search Width:")
- r.ImGui_SetNextItemWidth(ctx, -1)
- rv, settings.quick_fx_search_width = r.ImGui_SliderInt(ctx, "##SearchWidth", settings.quick_fx_search_width or 200, 100, 400)
- 
- r.ImGui_TableSetColumnIndex(ctx, 1)
- r.ImGui_Text(ctx, "Button Width:")
- r.ImGui_SetNextItemWidth(ctx, -1)
- rv, settings.quick_fx_button_width = r.ImGui_SliderInt(ctx, "##ButtonWidth", settings.quick_fx_button_width or 40, 30, 100)
- 
- r.ImGui_EndTable(ctx)
- end
- 
- r.ImGui_Separator(ctx)
- 
- if r.ImGui_BeginTable(ctx, "QuickFXDisplay", 2, r.ImGui_TableFlags_SizingStretchSame()) then
- r.ImGui_TableNextRow(ctx)
- 
- r.ImGui_TableSetColumnIndex(ctx, 0)
- rv, settings.quick_fx_strip_prefix = r.ImGui_Checkbox(ctx, "Strip prefix", settings.quick_fx_strip_prefix ~= false)
- 
- r.ImGui_TableSetColumnIndex(ctx, 1)
- rv, settings.quick_fx_strip_developer = r.ImGui_Checkbox(ctx, "Strip developer", settings.quick_fx_strip_developer or false)
- 
- r.ImGui_EndTable(ctx)
- end
- 
- r.ImGui_Separator(ctx)
- 
- r.ImGui_Text(ctx, "Colors:")
- local color_flags = r.ImGui_ColorEditFlags_NoInputs()
- 
- if r.ImGui_BeginTable(ctx, "QuickFXColors", 2, r.ImGui_TableFlags_SizingStretchSame()) then
- r.ImGui_TableNextRow(ctx)
- 
- r.ImGui_TableSetColumnIndex(ctx, 0)
- rv, settings.quick_fx_bg_color = r.ImGui_ColorEdit4(ctx, "Background", settings.quick_fx_bg_color or 0x222222FF, color_flags)
- 
- r.ImGui_TableSetColumnIndex(ctx, 1)
- rv, settings.quick_fx_text_color = r.ImGui_ColorEdit4(ctx, "Text", settings.quick_fx_text_color or 0xFFFFFFFF, color_flags)
- 
- r.ImGui_TableNextRow(ctx)
- 
- r.ImGui_TableSetColumnIndex(ctx, 0)
- rv, settings.quick_fx_border_color = r.ImGui_ColorEdit4(ctx, "Border", settings.quick_fx_border_color or 0x666666FF, color_flags)
- 
- r.ImGui_TableSetColumnIndex(ctx, 1)
- rv, settings.quick_fx_result_highlight_color = r.ImGui_ColorEdit4(ctx, "Highlight", settings.quick_fx_result_highlight_color or 0x0078D7FF, color_flags)
- 
- r.ImGui_EndTable(ctx)
- end
- 
- r.ImGui_Separator(ctx)
- 
- if r.ImGui_BeginTable(ctx, "QuickFXBorder", 2, r.ImGui_TableFlags_SizingStretchSame()) then
- r.ImGui_TableNextRow(ctx)
- 
- r.ImGui_TableSetColumnIndex(ctx, 0)
- rv, settings.quick_fx_show_border = r.ImGui_Checkbox(ctx, "Show Border", settings.quick_fx_show_border ~= false)
- if settings.quick_fx_show_border then
- r.ImGui_Text(ctx, "Border Size:")
- r.ImGui_SetNextItemWidth(ctx, -1)
- rv, settings.quick_fx_border_size = r.ImGui_SliderDouble(ctx, "##BorderSize", settings.quick_fx_border_size or 1.0, 0.5, 5.0)
- end
- 
- r.ImGui_TableSetColumnIndex(ctx, 1)
- r.ImGui_Text(ctx, "Rounding:")
- r.ImGui_SetNextItemWidth(ctx, -1)
- rv, settings.quick_fx_rounding = r.ImGui_SliderDouble(ctx, "##Rounding", settings.quick_fx_rounding or 4.0, 0.0, 12.0)
- 
- r.ImGui_EndTable(ctx)
- end
- 
- r.ImGui_Separator(ctx)
- 
- r.ImGui_Text(ctx, "Result Window:")
- r.ImGui_SetNextItemWidth(ctx, -1)
- rv, settings.quick_fx_result_bg_color = r.ImGui_ColorEdit4(ctx, "Result Background", settings.quick_fx_result_bg_color or 0x1E1E1EFF, color_flags)
+
+ if SettingsUI.begin_card(ctx, "Colours", "qfx_colours") then
+  SettingsColorRow("Background", { { "quick_fx_bg_color", 0x222222FF } })
+  SettingsColorRow("Text", { { "quick_fx_text_color", 0xFFFFFFFF } })
+  SettingsColorRow("Border", { { "quick_fx_border_color", 0x666666FF } })
+  SettingsColorRow("Highlight", { { "quick_fx_result_highlight_color", 0x0078D7FF } })
+  SettingsColorRow("Result window", { { "quick_fx_result_bg_color", 0x1E1E1EFF } })
+  SettingsUI.end_card(ctx)
  end
 end
 
 function ShowTapTempoSettings(ctx, main_window_width, main_window_height)
  local rv
- rv, settings.show_taptempo = r.ImGui_Checkbox(ctx, "Show TapTempo", settings.show_taptempo ~= false)
- 
- r.ImGui_Separator(ctx)
- 
- if settings.show_taptempo then
- r.ImGui_Spacing(ctx)
- 
- r.ImGui_Text(ctx, "Position:")
- DrawPixelXYControls('taptempo_x', 'taptempo_y', main_window_width, main_window_height)
- 
- r.ImGui_Separator(ctx)
- 
- if r.ImGui_BeginTable(ctx, "TapTempoFontTable", 2, r.ImGui_TableFlags_SizingStretchSame()) then
- 
- r.ImGui_TableNextRow(ctx)
- r.ImGui_TableSetColumnIndex(ctx, 0)
- r.ImGui_Text(ctx, "Font:")
- r.ImGui_SetNextItemWidth(ctx, -60)
- DrawFontComboWithSystemFonts(
-  ctx, "##TapTempoFont",
-  settings.taptempo_font_name or settings.current_font,
-  settings.use_system_fonts,
-  function(new_font) settings.taptempo_font_name = new_font; RebuildSectionFonts() end,
-  function(new_val) settings.use_system_fonts = new_val end
- )
- 
- r.ImGui_TableSetColumnIndex(ctx, 1)
- r.ImGui_Text(ctx, "Size:")
- r.ImGui_SetNextItemWidth(ctx, -1)
- rv, settings.taptempo_font_size = r.ImGui_SliderInt(ctx, "##TapTempoSize", settings.taptempo_font_size or settings.font_size, 8, 48)
- if rv then
- RebuildSectionFonts()
+ SettingsShowSwitch("show_taptempo", settings.show_taptempo ~= false)
+ if not settings.show_taptempo then return end
+
+ SettingsPositionCard('taptempo_x', 'taptempo_y', main_window_width, main_window_height)
+
+ if SettingsUI.begin_card(ctx, "Behaviour", "taptempo_behaviour") then
+  SettingsCheckRow("Set tempo on tap", "set_tempo_on_tap", settings.set_tempo_on_tap ~= false, nil, true)
+  SettingsUI.end_card(ctx)
  end
 
- r.ImGui_TableNextRow(ctx)
- r.ImGui_TableSetColumnIndex(ctx, 0)
- r.ImGui_Text(ctx, "Style:")
- r.ImGui_SetNextItemWidth(ctx, -1)
- local current_style = settings.taptempo_font_style or 1
- local current_style_name = font_styles[current_style] and font_styles[current_style].name or "Regular"
- if r.ImGui_BeginCombo(ctx, "##TapTempoFontStyle", current_style_name) then
-  for i, style in ipairs(font_styles) do
-   if r.ImGui_Selectable(ctx, style.name, i == current_style) then
-    settings.taptempo_font_style = i
-    RebuildSectionFonts()
-   end
-  end
-  r.ImGui_EndCombo(ctx)
+ SettingsFontCard("taptempo", { default_size = settings.font_size })
+
+ if SettingsUI.begin_card(ctx, "Colours", "taptempo_colours") then
+  SettingsColorRow("Button", {
+   { "taptempo_button_color", 0x333333FF, "Normal" },
+   { "taptempo_button_color_hover", 0x444444FF, "Hover" },
+   { "taptempo_button_color_active", 0x555555FF, "Active" },
+  })
+  SettingsColorRow("Text", {
+   { "taptempo_text_color", 0xFFFFFFFF, "Normal" },
+   { "taptempo_text_color_hover", 0xFFFFFFFF, "Hover" },
+   { "taptempo_text_color_active", 0xFFFFFFFF, "Active" },
+  })
+  SettingsUI.end_card(ctx)
  end
 
- r.ImGui_EndTable(ctx)
- end
-
- r.ImGui_Separator(ctx)
-
- r.ImGui_Spacing(ctx)
- r.ImGui_Text(ctx, "Colors:")
- 
- local color_flags = r.ImGui_ColorEditFlags_NoInputs()
- if r.ImGui_BeginTable(ctx, "TapTempoColors", 3, r.ImGui_TableFlags_SizingStretchSame()) then
- r.ImGui_TableNextRow(ctx)
- 
- r.ImGui_TableSetColumnIndex(ctx, 0)
- rv, settings.taptempo_button_color = r.ImGui_ColorEdit4(ctx, "Normal", settings.taptempo_button_color or 0x333333FF, color_flags)
- 
- r.ImGui_TableSetColumnIndex(ctx, 1)
- rv, settings.taptempo_button_color_hover = r.ImGui_ColorEdit4(ctx, "Hover", settings.taptempo_button_color_hover or 0x444444FF, color_flags)
- 
- r.ImGui_TableSetColumnIndex(ctx, 2)
- rv, settings.taptempo_button_color_active = r.ImGui_ColorEdit4(ctx, "Active", settings.taptempo_button_color_active or 0x555555FF, color_flags)
- 
- r.ImGui_TableNextRow(ctx)
- 
- r.ImGui_TableSetColumnIndex(ctx, 0)
- rv, settings.taptempo_text_color = r.ImGui_ColorEdit4(ctx, "Text", settings.taptempo_text_color or 0xFFFFFFFF, color_flags)
- 
- r.ImGui_TableSetColumnIndex(ctx, 1)
- rv, settings.taptempo_text_color_hover = r.ImGui_ColorEdit4(ctx, "Text Hover", settings.taptempo_text_color_hover or 0xFFFFFFFF, color_flags)
- 
- r.ImGui_TableSetColumnIndex(ctx, 2)
- rv, settings.taptempo_text_color_active = r.ImGui_ColorEdit4(ctx, "Text Active", settings.taptempo_text_color_active or 0xFFFFFFFF, color_flags)
- 
- r.ImGui_EndTable(ctx)
- end
- 
- r.ImGui_Separator(ctx)
- 
- r.ImGui_Text(ctx, "Settings:")
- rv, settings.set_tempo_on_tap = r.ImGui_Checkbox(ctx, "Set Tempo on Tap", settings.set_tempo_on_tap ~= false)
- 
- r.ImGui_Text(ctx, "Button Rounding:")
- r.ImGui_SetNextItemWidth(ctx, 150)
- rv, settings.taptempo_button_rounding = r.ImGui_SliderDouble(ctx, "##TapTempoRounding", settings.taptempo_button_rounding or 0, 0, 20, "%.0f px")
- 
- ShowBorderControls("taptempo")
+ if SettingsUI.begin_card(ctx, "Shape", "taptempo_shape") then
+  SettingsUI.row(ctx, "Rounding", nil, { { "taptempo_button_rounding", 0 } })
+  rv, settings.taptempo_button_rounding = r.ImGui_SliderDouble(ctx, "##TapTempoRounding", settings.taptempo_button_rounding or 0, 0, 20, "%.0f px")
+  SettingsBorderRows("taptempo")
+  SettingsUI.end_card(ctx)
  end
 end
 
 function ShowPlayrateSettings(ctx, main_window_width, main_window_height)
  local rv
- rv, settings.show_playrate = r.ImGui_Checkbox(ctx, "Show Playrate", settings.show_playrate ~= false)
- 
- r.ImGui_Separator(ctx)
- 
- if settings.show_playrate then
- r.ImGui_Spacing(ctx)
- 
- r.ImGui_Text(ctx, "Position:")
- DrawPixelXYControls('playrate_x', 'playrate_y', main_window_width, main_window_height)
- 
- r.ImGui_Separator(ctx)
- 
- r.ImGui_Spacing(ctx)
- r.ImGui_Text(ctx, "Colors:")
- 
- local color_flags = r.ImGui_ColorEditFlags_NoInputs()
- 
- if r.ImGui_BeginTable(ctx, "PlayrateColors", 3, r.ImGui_TableFlags_SizingStretchSame()) then
- r.ImGui_TableNextRow(ctx)
- 
- r.ImGui_TableSetColumnIndex(ctx, 0)
- rv, settings.playrate_slider_color = r.ImGui_ColorEdit4(ctx, "Slider", settings.playrate_slider_color or 0x4444AAFF, color_flags)
- 
- r.ImGui_TableSetColumnIndex(ctx, 1)
- rv, settings.playrate_handle_color = r.ImGui_ColorEdit4(ctx, "Handle", settings.playrate_handle_color or 0x6666DDFF, color_flags)
- 
- r.ImGui_TableSetColumnIndex(ctx, 2)
- rv, settings.playrate_text_color = r.ImGui_ColorEdit4(ctx, "Text", settings.playrate_text_color or 0xFFFFFFFF, color_flags)
- 
- r.ImGui_EndTable(ctx)
+ SettingsShowSwitch("show_playrate", settings.show_playrate ~= false)
+ if not settings.show_playrate then return end
+
+ SettingsPositionCard('playrate_x', 'playrate_y', main_window_width, main_window_height)
+
+ if SettingsUI.begin_card(ctx, "Slider", "playrate_slider") then
+  SettingsUI.row(ctx, "Width", nil, { { "playrate_slider_width", 120 } })
+  rv, settings.playrate_slider_width = r.ImGui_SliderInt(ctx, "##playrate_width", settings.playrate_slider_width or 120, 60, 300, "%d px")
+  SettingsUI.hint(ctx, "Range: 0.25x - 4.0x")
+  SettingsCheckRow("'Rate:' label", "playrate_show_label", settings.playrate_show_label ~= false, nil, true)
+  SettingsUI.row(ctx, "Frame rounding", nil, { { "playrate_frame_rounding", 4.0 } })
+  rv, settings.playrate_frame_rounding = r.ImGui_SliderDouble(ctx, "##playrate_frame_rounding", settings.playrate_frame_rounding or 4.0, 0.0, 12.0, "%.1f px")
+  SettingsBorderRows("playrate")
+  SettingsUI.end_card(ctx)
  end
- 
- r.ImGui_Separator(ctx)
- 
- r.ImGui_Text(ctx, "Handle:")
- rv, settings.playrate_handle_size = r.ImGui_SliderInt(ctx, "Size", settings.playrate_handle_size or 12, 6, 24, "%d px")
- rv, settings.playrate_handle_rounding = r.ImGui_SliderDouble(ctx, "Rounding", settings.playrate_handle_rounding or 6.0, 0.0, 12.0, "%.1f px")
- 
- r.ImGui_Separator(ctx)
- 
- r.ImGui_Text(ctx, "Frame:")
- rv, settings.playrate_frame_rounding = r.ImGui_SliderDouble(ctx, "Frame Rounding", settings.playrate_frame_rounding or 4.0, 0.0, 12.0, "%.1f px")
- 
- r.ImGui_Separator(ctx)
- 
- r.ImGui_Text(ctx, "Slider:")
- rv, settings.playrate_slider_width = r.ImGui_SliderInt(ctx, "Width", settings.playrate_slider_width or 120, 60, 300, "%d px")
- r.ImGui_TextDisabled(ctx, "Range: 0.25x - 4.0x")
- 
- rv, settings.playrate_show_label = r.ImGui_Checkbox(ctx, "Show 'Rate:' Label", settings.playrate_show_label ~= false)
- 
- ShowBorderControls("playrate")
+
+ if SettingsUI.begin_card(ctx, "Handle", "playrate_handle") then
+  SettingsUI.row(ctx, "Size", nil, { { "playrate_handle_size", 12 } })
+  rv, settings.playrate_handle_size = r.ImGui_SliderInt(ctx, "##playrate_handle_size", settings.playrate_handle_size or 12, 6, 24, "%d px")
+  SettingsUI.row(ctx, "Rounding", nil, { { "playrate_handle_rounding", 6.0 } })
+  rv, settings.playrate_handle_rounding = r.ImGui_SliderDouble(ctx, "##playrate_handle_rounding", settings.playrate_handle_rounding or 6.0, 0.0, 12.0, "%.1f px")
+  SettingsUI.end_card(ctx)
+ end
+
+ if SettingsUI.begin_card(ctx, "Colours", "playrate_colours") then
+  SettingsColorRow("Colours", {
+   { "playrate_slider_color", 0x4444AAFF, "Slider" },
+   { "playrate_handle_color", 0x6666DDFF, "Handle" },
+   { "playrate_text_color", 0xFFFFFFFF, "Text" },
+  })
+  SettingsUI.end_card(ctx)
  end
 end
 
@@ -5578,6 +4237,8 @@ function SaveSettings()
  SavePreset(preset_name)
  SaveLastUsedPreset(preset_name)
  transport_preset_has_unsaved_changes = false
+ -- lets the Settings window see that a page saved by itself
+ SettingsUI.save_serial = (SettingsUI.save_serial or 0) + 1
 end
 
 function MarkTransportPresetChanged()
@@ -6853,787 +5514,1223 @@ function ShowSectionHeader(title, state_key)
  return section_states[state_key]
 end
 
-function ShowSettings(main_window_width , main_window_height)
- if not show_settings then return end
- 
- r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_WindowRounding(), 8)
- r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_FrameRounding(), 4)
- r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_FramePadding(), 4, 2)
- r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_PopupRounding(), 4)
- r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_GrabRounding(), 4)
- r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_GrabMinSize(), 10)
- r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_WindowBorderSize(), 1)
- r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_FrameBorderSize(), 0)
- 
- r.ImGui_PushStyleColor(ctx, r.ImGui_Col_WindowBg(), 0x1E1E1EFF)
- r.ImGui_PushStyleColor(ctx, r.ImGui_Col_FrameBg(), 0x2D2D2DFF)
- r.ImGui_PushStyleColor(ctx, r.ImGui_Col_FrameBgHovered(), 0x3D3D3DFF)
- r.ImGui_PushStyleColor(ctx, r.ImGui_Col_FrameBgActive(), 0x4D4D4DFF)
- r.ImGui_PushStyleColor(ctx, r.ImGui_Col_SliderGrab(), 0x0078D7FF)
- r.ImGui_PushStyleColor(ctx, r.ImGui_Col_SliderGrabActive(), 0x1E90FFFF)
- r.ImGui_PushStyleColor(ctx, r.ImGui_Col_CheckMark(), 0x0078D7FF)
- r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), 0x2D2D2DFF)
- r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), 0x3D3D3DFF)
- r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), 0x4D4D4DFF)
- r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Border(), 0x3C3C3CFF)
- r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), 0xFFFFFFFF)
- r.ImGui_PushStyleColor(ctx, r.ImGui_Col_PopupBg(), 0x1E1E1EFF)
- 
- local settings_window_height = 720 
- r.ImGui_SetNextWindowSize(ctx, 680, settings_window_height)
- local settings_visible, settings_open = r.ImGui_Begin(ctx, 'Transport Settings', true, settings_flags)
- if settings_visible then
- r.ImGui_PushFont(ctx, settings_ui_font, SETTINGS_UI_FONT_SIZE)
- 
- local window_width = r.ImGui_GetWindowWidth(ctx)
- r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), 0xFF0000FF)
- r.ImGui_Text(ctx, "TK")
- r.ImGui_PopStyleColor(ctx)
- r.ImGui_SameLine(ctx)
- r.ImGui_Text(ctx, "TRANSPORT")
- 
- r.ImGui_SameLine(ctx)
- r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), 0x888888FF)
- r.ImGui_Text(ctx, "v" .. script_version)
- r.ImGui_PopStyleColor(ctx)
- 
- local instance_name = _G.TK_TRANSPORT_INSTANCE_NAME
- if instance_name and instance_name ~= "" then
- r.ImGui_SameLine(ctx)
- r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), 0x888888FF)
- r.ImGui_Text(ctx, "(" .. instance_name .. ")")
- r.ImGui_PopStyleColor(ctx)
- end
+-- General pages of the Settings window (were inline in ShowSettings).
+-- Same keys, defaults and side effects as before the redesign.
 
- r.ImGui_SameLine(ctx)
- r.ImGui_SetCursorPosX(ctx, window_width - 25)
- r.ImGui_SetCursorPosY(ctx, 6)
- r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), 0xFF0000FF)
- r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), 0xFF3333FF)
- r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), 0xFF6666FF)
- 
- if r.ImGui_Button(ctx, "##close", 14, 14) then
- settings_open = false
- end
- r.ImGui_PopStyleColor(ctx, 3)
+local function SettingsTip(tip)
+ if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, tip) end
+end
 
- local SETTINGS_TAB_HEIGHT = -30 
-
- do
-  local _tabs_def = {
-   { label = "Transport", idx = 1 },
-   { label = "Buttons",   idx = 2 },
-   { label = "Tabs",      idx = 3 },
-  }
-  local _gap = 6
-  local _active_color  = 0x2D7FE6FF
-  local _hover_color   = 0x3D8FF2FF
-  local _idle_color    = 0x4A4A4AFF
-  local _avail_w = select(1, r.ImGui_GetContentRegionAvail(ctx))
-  local _btn_w = math.floor((_avail_w - _gap * (#_tabs_def - 1)) / #_tabs_def)
-  r.ImGui_Separator(ctx)
-  r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_ItemSpacing(), _gap, 0)
-  for i, t in ipairs(_tabs_def) do
-   if i > 1 then r.ImGui_SameLine(ctx) end
-   local is_active = (settings_active_top_tab == t.idx)
-   r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(),        is_active and _active_color or _idle_color)
-   r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), is_active and _active_color or _hover_color)
-   r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(),  _active_color)
-   local w = (i == #_tabs_def) and math.max(1, _avail_w - (_btn_w + _gap) * (#_tabs_def - 1)) or _btn_w
-   if r.ImGui_Button(ctx, t.label, w, 0) then
-    settings_active_top_tab = t.idx
-   end
-   r.ImGui_PopStyleColor(ctx, 3)
-  end
-  r.ImGui_PopStyleVar(ctx)
-  r.ImGui_Spacing(ctx)
-  r.ImGui_Separator(ctx)
- end
-
- local transport_tab_active = (settings_active_top_tab == 1)
- local buttons_tab_active   = (settings_active_top_tab == 2)
-
- if settings_active_top_tab == 1 then
- local window_width = r.ImGui_GetWindowWidth(ctx)
- local split_pos = math.floor(window_width * 0.2) 
- 
- if r.ImGui_BeginTable(ctx, "LayoutSplit", 2, r.ImGui_TableFlags_BordersInnerV()) then
- r.ImGui_TableSetupColumn(ctx, "Components", r.ImGui_TableColumnFlags_WidthFixed(), split_pos)
- r.ImGui_TableSetupColumn(ctx, "Settings", r.ImGui_TableColumnFlags_WidthStretch())
- 
- r.ImGui_TableNextRow(ctx)
- 
- r.ImGui_TableSetColumnIndex(ctx, 0)
- ButtonEditor.SectionHeader(ctx, "General")
-
- for _, item in ipairs({
-  { "base_style", "Base Style" },
-  { "scaling", "Scaling" },
-  { "alignment_guides", "Alignment Guides" },
-  { "quick_toggle", "Quick Toggle" },
-  { "z_order", "Z-Order (Layer)" },
- }) do
-  if r.ImGui_Selectable(ctx, item[2], selected_transport_component == item[1]) then
-   selected_transport_component = item[1]
-  end
- end
-
- r.ImGui_Spacing(ctx)
- ButtonEditor.SectionHeader(ctx, "Components")
-
- if r.ImGui_BeginChild(ctx, "ComponentList", 0, SETTINGS_TAB_HEIGHT) then
- ShowComponentList(ctx)
- r.ImGui_EndChild(ctx)
- end
- 
- r.ImGui_TableSetColumnIndex(ctx, 1)
- 
- if r.ImGui_BeginChild(ctx, "ComponentSettings", 0, SETTINGS_TAB_HEIGHT) then
- if selected_transport_component == "base_style" then
+function ShowBaseStyleSettings(ctx, main_window_width, main_window_height)
  local rv
- 
- ButtonEditor.SectionHeader(ctx, "Base Style")
- 
- if r.ImGui_BeginTable(ctx, "TransportBaseStyle", 3, r.ImGui_TableFlags_SizingStretchSame()) then
- r.ImGui_TableNextRow(ctx)
- r.ImGui_TableSetColumnIndex(ctx, 0)
- r.ImGui_Text(ctx, "Window Rounding")
- r.ImGui_SetNextItemWidth(ctx, -1)
- rv, settings.transport_window_rounding = r.ImGui_SliderDouble(ctx, "##WindowRounding", settings.transport_window_rounding or settings.window_rounding or 0.0, 0.0, 20.0)
- if rv then MarkTransportPresetChanged() end
- 
- r.ImGui_TableSetColumnIndex(ctx, 1)
- r.ImGui_Text(ctx, "Popup Rounding")
- r.ImGui_SetNextItemWidth(ctx, -1)
- rv, settings.transport_popup_rounding = r.ImGui_SliderDouble(ctx, "##PopupRounding", settings.transport_popup_rounding or settings.popup_rounding or 0.0, 0.0, 20.0)
- if rv then MarkTransportPresetChanged() end
- 
- r.ImGui_TableSetColumnIndex(ctx, 2)
- r.ImGui_Text(ctx, "Border Size")
- r.ImGui_SetNextItemWidth(ctx, -1)
- rv, settings.transport_border_size = r.ImGui_SliderDouble(ctx, "##BorderSize", settings.transport_border_size or settings.border_size or 0.0, 0.0, 5.0)
- if rv then MarkTransportPresetChanged() end
- 
- r.ImGui_TableNextRow(ctx)
- r.ImGui_TableSetColumnIndex(ctx, 0)
- r.ImGui_Text(ctx, "Popup Font")
- r.ImGui_SetNextItemWidth(ctx, -60)
- DrawFontComboWithSystemFonts(
-  ctx, "##PopupFont",
-  settings.transport_popup_font_name or settings.current_font,
-  settings.use_system_fonts,
-  function(new_font) settings.transport_popup_font_name = new_font; RebuildSectionFonts(); MarkTransportPresetChanged() end,
-  function(new_val) settings.use_system_fonts = new_val end
- )
- 
- r.ImGui_TableSetColumnIndex(ctx, 1)
- r.ImGui_Text(ctx, "Popup Font Size")
- local current_popup_size_index = 0
- for i, size in ipairs(text_sizes) do
- if size == (settings.transport_popup_font_size or settings.font_size) then
- current_popup_size_index = i - 1
- break
- end
- end
- 
- local size_strings = {}
- for _, size in ipairs(text_sizes) do
- table.insert(size_strings, tostring(size))
- end
- 
- r.ImGui_SetNextItemWidth(ctx, -1) 
- rv, current_popup_size_index = r.ImGui_Combo(ctx, "##PopupFontSize", current_popup_size_index, table.concat(size_strings, '\0') .. '\0')
- if rv then
- settings.transport_popup_font_size = text_sizes[current_popup_size_index + 1]
- RebuildSectionFonts()
- MarkTransportPresetChanged()
- end
-
- r.ImGui_TableSetColumnIndex(ctx, 2)
- r.ImGui_Text(ctx, "Popup Font Style")
- r.ImGui_SetNextItemWidth(ctx, -1)
- local current_popup_style = settings.transport_popup_font_style or 1
- local current_popup_style_name = font_styles[current_popup_style] and font_styles[current_popup_style].name or "Regular"
- if r.ImGui_BeginCombo(ctx, "##PopupFontStyle", current_popup_style_name) then
-  for i, style in ipairs(font_styles) do
-   if r.ImGui_Selectable(ctx, style.name, i == current_popup_style) then
-    settings.transport_popup_font_style = i
-    RebuildSectionFonts()
-    MarkTransportPresetChanged()
-   end
-  end
-  r.ImGui_EndCombo(ctx)
- end
- 
- r.ImGui_EndTable(ctx)
- end
- 
- r.ImGui_Spacing(ctx)
- 
  local flags = r.ImGui_ColorEditFlags_NoInputs()
+ SettingsUI.page_title(ctx, "Base style", "The transport window itself")
 
- if r.ImGui_BeginTable(ctx, '##transport_window_colors', 3, r.ImGui_TableFlags_SizingStretchSame()) then
-  r.ImGui_TableNextRow(ctx)
-  r.ImGui_TableSetColumnIndex(ctx, 0)
+ if SettingsUI.begin_card(ctx, "Window", "base_window") then
+  SettingsUI.row(ctx, "Rounding", nil, { { "transport_window_rounding" } })
+  rv, settings.transport_window_rounding = r.ImGui_SliderDouble(ctx, "##WindowRounding", settings.transport_window_rounding or settings.window_rounding or 0.0, 0.0, 20.0)
+  if rv then MarkTransportPresetChanged() end
+
+  SettingsUI.row(ctx, "Border size", nil, { { "transport_border_size" } })
+  rv, settings.transport_border_size = r.ImGui_SliderDouble(ctx, "##BorderSize", settings.transport_border_size or settings.border_size or 0.0, 0.0, 5.0)
+  if rv then MarkTransportPresetChanged() end
+
+  SettingsUI.row(ctx, "Colours")
   local bg_current = settings.transport_background or settings.background
-  local rv_bg, new_bg = r.ImGui_ColorEdit4(ctx, "Window Background", bg_current, flags)
+  local rv_bg, new_bg = r.ImGui_ColorEdit4(ctx, "##WindowBackground", bg_current, flags)
   if rv_bg then settings.transport_background = new_bg; MarkTransportPresetChanged() end
-  
-  r.ImGui_TableSetColumnIndex(ctx, 1)
+  SettingsUI.after(ctx, "Background", 5)
+  r.ImGui_SameLine(ctx, 0, 14)
   local border_current = settings.transport_border or settings.border
-  local rv_border, new_border = r.ImGui_ColorEdit4(ctx, "Window Border", border_current, flags)
+  local rv_border, new_border = r.ImGui_ColorEdit4(ctx, "##WindowBorder", border_current, flags)
   if rv_border then settings.transport_border = new_border; MarkTransportPresetChanged() end
-  
-  r.ImGui_TableSetColumnIndex(ctx, 2)
-  r.ImGui_EndTable(ctx)
- end
- 
- r.ImGui_Spacing(ctx)
- 
- if r.ImGui_BeginTable(ctx, '##transport_popup_colors', 3, r.ImGui_TableFlags_SizingStretchSame()) then
-  r.ImGui_TableNextRow(ctx)
-  r.ImGui_TableSetColumnIndex(ctx, 0)
-  local popup_bg_current = settings.transport_popup_bg or settings.background
-  local rv_popup_bg, new_popup_bg = r.ImGui_ColorEdit4(ctx, "Popup Background", popup_bg_current, flags)
-  if rv_popup_bg then settings.transport_popup_bg = new_popup_bg; MarkTransportPresetChanged() end
-  
-  r.ImGui_TableSetColumnIndex(ctx, 1)
-  local popup_text_current = settings.transport_popup_text or settings.text_normal
-  local rv_popup_text, new_popup_text = r.ImGui_ColorEdit4(ctx, "Popup Text", popup_text_current, flags)
-  if rv_popup_text then settings.transport_popup_text = new_popup_text; MarkTransportPresetChanged() end
-  
-  r.ImGui_TableSetColumnIndex(ctx, 2)
-  local popup_hover_current = settings.transport_popup_hover or 0x555555FF
-  local rv_popup_hover, new_popup_hover = r.ImGui_ColorEdit4(ctx, "Popup Hover", popup_hover_current, flags)
-  if rv_popup_hover then settings.transport_popup_hover = new_popup_hover; MarkTransportPresetChanged() end
-  r.ImGui_EndTable(ctx)
- end
- 
- r.ImGui_Spacing(ctx)
- 
- r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), 0x4A90E2FF)
- r.ImGui_Text(ctx, "WINDOW TRANSPARENCY")
- r.ImGui_PopStyleColor(ctx)
- r.ImGui_Separator(ctx)
- 
- r.ImGui_PushItemWidth(ctx, -1)
- local rv_alpha, new_alpha = r.ImGui_SliderDouble(ctx, "##WindowAlpha", settings.window_alpha or 1.0, 0.0, 1.0, "Opacity: %.2f")
- r.ImGui_PopItemWidth(ctx)
- if rv_alpha then
-  settings.window_alpha = new_alpha
-  MarkTransportPresetChanged()
- end
- 
- r.ImGui_Spacing(ctx)
- 
- r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), 0x4A90E2FF)
- r.ImGui_Text(ctx, "GRADIENT BACKGROUND")
- r.ImGui_PopStyleColor(ctx)
- r.ImGui_Separator(ctx)
- 
- local rv_gradient = r.ImGui_Checkbox(ctx, "Use Gradient Background", settings.use_gradient_background or false)
- if rv_gradient then
-  settings.use_gradient_background = not settings.use_gradient_background
-  MarkTransportPresetChanged()
- end
- 
- if settings.use_gradient_background then
-  r.ImGui_Spacing(ctx)
-  
-  local rv_top, new_top = r.ImGui_ColorEdit4(ctx, "Top", settings.gradient_color_top or 0x1A1A1AFF, flags)
-  if rv_top then 
-   settings.gradient_color_top = new_top
+  SettingsUI.after(ctx, "Border", 5)
+
+  SettingsUI.row(ctx, "Opacity")
+  local rv_alpha, new_alpha = r.ImGui_SliderDouble(ctx, "##WindowAlpha", settings.window_alpha or 1.0, 0.0, 1.0, "%.2f")
+  if rv_alpha then
+   settings.window_alpha = new_alpha
    MarkTransportPresetChanged()
   end
-  
-  r.ImGui_SameLine(ctx)
-  local rv_middle, new_middle = r.ImGui_ColorEdit4(ctx, "Middle", settings.gradient_color_middle or 0x0D0D0DFF, flags)
-  if rv_middle then 
-   settings.gradient_color_middle = new_middle
+  SettingsUI.end_card(ctx)
+ end
+
+ if SettingsUI.begin_card(ctx, "Gradient background", "base_gradient") then
+  SettingsUI.row(ctx, "Gradient")
+  local rv_gradient = r.ImGui_Checkbox(ctx, "##use_gradient", settings.use_gradient_background or false)
+  if rv_gradient then
+   settings.use_gradient_background = not settings.use_gradient_background
    MarkTransportPresetChanged()
   end
-  
-  r.ImGui_SameLine(ctx)
-  local rv_bottom, new_bottom = r.ImGui_ColorEdit4(ctx, "Bottom", settings.gradient_color_bottom or 0x000000FF, flags)
-  if rv_bottom then 
-   settings.gradient_color_bottom = new_bottom
-   MarkTransportPresetChanged()
-  end
- end
- 
- r.ImGui_Spacing(ctx)
- 
- r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), 0x4A90E2FF)
- r.ImGui_Text(ctx, "BACKGROUND IMAGE")
- r.ImGui_PopStyleColor(ctx)
- r.ImGui_Separator(ctx)
- 
- local rv_bg_image = r.ImGui_Checkbox(ctx, "Use Background Image", settings.use_background_image or false)
- if rv_bg_image then
-  settings.use_background_image = not settings.use_background_image
-  MarkTransportPresetChanged()
- end
- 
- if settings.use_background_image then
-  r.ImGui_SameLine(ctx)
-  if r.ImGui_Button(ctx, "Select##BgImage") then
-   ButtonEditor.OnBackgroundImageSelected = function(path)
-    settings.background_image_path = path
-    background_image_cache = nil
+  if settings.use_gradient_background then
+   SettingsUI.row(ctx, "Colours")
+   local rv_top, new_top = r.ImGui_ColorEdit4(ctx, "##GradTop", settings.gradient_color_top or 0x1A1A1AFF, flags)
+   if rv_top then
+    settings.gradient_color_top = new_top
     MarkTransportPresetChanged()
    end
-   ButtonEditor.OpenBackgroundImageBrowser()
-  end
-  
-  if settings.background_image_path and settings.background_image_path ~= "" then
-   r.ImGui_SameLine(ctx)
-   if r.ImGui_Button(ctx, "X##ClearBgImage") then
-    settings.background_image_path = ""
-    background_image_cache = nil
+   SettingsUI.after(ctx, "Top", 5)
+   r.ImGui_SameLine(ctx, 0, 14)
+   local rv_middle, new_middle = r.ImGui_ColorEdit4(ctx, "##GradMiddle", settings.gradient_color_middle or 0x0D0D0DFF, flags)
+   if rv_middle then
+    settings.gradient_color_middle = new_middle
     MarkTransportPresetChanged()
    end
-   r.ImGui_SameLine(ctx)
-   local filename = settings.background_image_path:match("([^/\\]+)$") or settings.background_image_path
-   r.ImGui_TextDisabled(ctx, filename)
+   SettingsUI.after(ctx, "Middle", 5)
+   r.ImGui_SameLine(ctx, 0, 14)
+   local rv_bottom, new_bottom = r.ImGui_ColorEdit4(ctx, "##GradBottom", settings.gradient_color_bottom or 0x000000FF, flags)
+   if rv_bottom then
+    settings.gradient_color_bottom = new_bottom
+    MarkTransportPresetChanged()
+   end
+   SettingsUI.after(ctx, "Bottom", 5)
   end
-  
-  local avail_w = r.ImGui_GetContentRegionAvail(ctx)
-  local item_spacing = 8
-  local mode_width = 100
-  local opacity_width = (avail_w - mode_width - item_spacing) * 0.5
-  local checkbox_width = (avail_w - mode_width - item_spacing) * 0.5
-  
-  r.ImGui_SetNextItemWidth(ctx, mode_width)
-  local mode_names = {"Centered", "Repeat", "Fit Width", "Fit Height", "Fit Both"}
-  local mode_values = {"centered", "repeat", "fit_width", "fit_height", "fit_both"}
-  local current_mode = settings.background_image_mode or "fit_both"
-  local current_idx = 1
-  for i, v in ipairs(mode_values) do
-   if v == current_mode then current_idx = i break end
+  SettingsUI.end_card(ctx)
+ end
+
+ if SettingsUI.begin_card(ctx, "Background image", "base_image") then
+  SettingsUI.row(ctx, "Image")
+  local rv_bg_image = r.ImGui_Checkbox(ctx, "##use_bg_image", settings.use_background_image or false)
+  if rv_bg_image then
+   settings.use_background_image = not settings.use_background_image
+   MarkTransportPresetChanged()
   end
-  if r.ImGui_BeginCombo(ctx, "##BgImageMode", mode_names[current_idx]) then
-   for i, name in ipairs(mode_names) do
-    local is_selected = (mode_values[i] == current_mode)
-    if r.ImGui_Selectable(ctx, name, is_selected) then
-     settings.background_image_mode = mode_values[i]
+  if settings.use_background_image then
+   r.ImGui_SameLine(ctx, 0, 10)
+   if r.ImGui_Button(ctx, "Select##BgImage") then
+    ButtonEditor.OnBackgroundImageSelected = function(path)
+     settings.background_image_path = path
+     background_image_cache = nil
+     MarkTransportPresetChanged()
+    end
+    ButtonEditor.OpenBackgroundImageBrowser()
+   end
+   if settings.background_image_path and settings.background_image_path ~= "" then
+    r.ImGui_SameLine(ctx)
+    if r.ImGui_Button(ctx, "X##ClearBgImage") then
+     settings.background_image_path = ""
+     background_image_cache = nil
+     MarkTransportPresetChanged()
+    end
+    if settings.background_image_path ~= "" then
+     local filename = settings.background_image_path:match("([^/\\]+)$") or settings.background_image_path
+     SettingsUI.hint(ctx, filename)
+    end
+   end
+
+   SettingsUI.row(ctx, "Fit")
+   local mode_names = {"Centered", "Repeat", "Fit Width", "Fit Height", "Fit Both"}
+   local mode_values = {"centered", "repeat", "fit_width", "fit_height", "fit_both"}
+   local current_mode = settings.background_image_mode or "fit_both"
+   local current_idx = 1
+   for i, v in ipairs(mode_values) do
+    if v == current_mode then current_idx = i break end
+   end
+   if r.ImGui_BeginCombo(ctx, "##BgImageMode", mode_names[current_idx]) then
+    for i, name in ipairs(mode_names) do
+     local is_selected = (mode_values[i] == current_mode)
+     if r.ImGui_Selectable(ctx, name, is_selected) then
+      settings.background_image_mode = mode_values[i]
+      MarkTransportPresetChanged()
+     end
+    end
+    r.ImGui_EndCombo(ctx)
+   end
+
+   SettingsUI.row(ctx, "Opacity")
+   local rv_opacity, new_opacity = r.ImGui_SliderDouble(ctx, "##BgImageOpacity", settings.background_image_opacity or 1.0, 0.0, 1.0, "%.2f")
+   if rv_opacity then
+    settings.background_image_opacity = new_opacity
+    MarkTransportPresetChanged()
+   end
+
+   SettingsUI.row(ctx, "Scale")
+   local rv_scale, new_scale = r.ImGui_SliderDouble(ctx, "##BgImageScale", settings.background_image_scale or 1.0, 0.1, 3.0, "%.2f")
+   if rv_scale then
+    settings.background_image_scale = new_scale
+    MarkTransportPresetChanged()
+   end
+
+   SettingsUI.row(ctx, "Keep background colour")
+   local rv_keep_bg = r.ImGui_Checkbox(ctx, "##KeepBG", settings.background_image_keep_bg_color ~= false)
+   if rv_keep_bg then
+    settings.background_image_keep_bg_color = not settings.background_image_keep_bg_color
+    MarkTransportPresetChanged()
+   end
+  end
+  SettingsUI.end_card(ctx)
+ end
+
+ if SettingsUI.begin_card(ctx, "Popups", "base_popups") then
+  SettingsUI.row(ctx, "Rounding", nil, { { "transport_popup_rounding" } })
+  rv, settings.transport_popup_rounding = r.ImGui_SliderDouble(ctx, "##PopupRounding", settings.transport_popup_rounding or settings.popup_rounding or 0.0, 0.0, 20.0)
+  if rv then MarkTransportPresetChanged() end
+
+  local w = SettingsUI.row(ctx, "Font")
+  r.ImGui_SetNextItemWidth(ctx, math.max(80, w - 52))
+  DrawFontComboWithSystemFonts(
+   ctx, "##PopupFont",
+   settings.transport_popup_font_name or settings.current_font,
+   settings.use_system_fonts,
+   function(new_font) settings.transport_popup_font_name = new_font; RebuildSectionFonts(); MarkTransportPresetChanged() end,
+   function(new_val) settings.use_system_fonts = new_val end
+  )
+
+  SettingsUI.row(ctx, "Font size")
+  local current_popup_size_index = 0
+  for i, size in ipairs(text_sizes) do
+   if size == (settings.transport_popup_font_size or settings.font_size) then
+    current_popup_size_index = i - 1
+    break
+   end
+  end
+  local size_strings = {}
+  for _, size in ipairs(text_sizes) do
+   table.insert(size_strings, tostring(size))
+  end
+  rv, current_popup_size_index = r.ImGui_Combo(ctx, "##PopupFontSize", current_popup_size_index, table.concat(size_strings, '\0') .. '\0')
+  if rv then
+   settings.transport_popup_font_size = text_sizes[current_popup_size_index + 1]
+   RebuildSectionFonts()
+   MarkTransportPresetChanged()
+  end
+
+  SettingsUI.row(ctx, "Font style")
+  local current_popup_style = settings.transport_popup_font_style or 1
+  local current_popup_style_name = font_styles[current_popup_style] and font_styles[current_popup_style].name or "Regular"
+  if r.ImGui_BeginCombo(ctx, "##PopupFontStyle", current_popup_style_name) then
+   for i, style in ipairs(font_styles) do
+    if r.ImGui_Selectable(ctx, style.name, i == current_popup_style) then
+     settings.transport_popup_font_style = i
+     RebuildSectionFonts()
      MarkTransportPresetChanged()
     end
    end
    r.ImGui_EndCombo(ctx)
   end
-  
-  r.ImGui_SameLine(ctx)
-  r.ImGui_Text(ctx, "Opacity:")
-  r.ImGui_SameLine(ctx)
-  r.ImGui_SetNextItemWidth(ctx, 60)
-  local rv_opacity, new_opacity = r.ImGui_SliderDouble(ctx, "##BgImageOpacity", settings.background_image_opacity or 1.0, 0.0, 1.0, "%.2f")
-  if rv_opacity then
-   settings.background_image_opacity = new_opacity
+
+  SettingsUI.row(ctx, "Colours")
+  local popup_bg_current = settings.transport_popup_bg or settings.background
+  local rv_popup_bg, new_popup_bg = r.ImGui_ColorEdit4(ctx, "##PopupBackground", popup_bg_current, flags)
+  if rv_popup_bg then settings.transport_popup_bg = new_popup_bg; MarkTransportPresetChanged() end
+  SettingsUI.after(ctx, "Background", 5)
+  r.ImGui_SameLine(ctx, 0, 14)
+  local popup_text_current = settings.transport_popup_text or settings.text_normal
+  local rv_popup_text, new_popup_text = r.ImGui_ColorEdit4(ctx, "##PopupText", popup_text_current, flags)
+  if rv_popup_text then settings.transport_popup_text = new_popup_text; MarkTransportPresetChanged() end
+  SettingsUI.after(ctx, "Text", 5)
+  r.ImGui_SameLine(ctx, 0, 14)
+  local popup_hover_current = settings.transport_popup_hover or 0x555555FF
+  local rv_popup_hover, new_popup_hover = r.ImGui_ColorEdit4(ctx, "##PopupHover", popup_hover_current, flags)
+  if rv_popup_hover then settings.transport_popup_hover = new_popup_hover; MarkTransportPresetChanged() end
+  SettingsUI.after(ctx, "Hover", 5)
+  SettingsUI.end_card(ctx)
+ end
+
+ if SettingsUI.begin_card(ctx, "Transparent buttons", "base_transparent") then
+  SettingsUI.row(ctx, "Transparent")
+  local rv_transparent = r.ImGui_Checkbox(ctx, "##use_transparent", settings.use_transparent_buttons or false)
+  if rv_transparent then
+   settings.use_transparent_buttons = not settings.use_transparent_buttons
    MarkTransportPresetChanged()
   end
-  
-  r.ImGui_SameLine(ctx)
-  r.ImGui_Text(ctx, "Scale:")
-  r.ImGui_SameLine(ctx)
-  r.ImGui_SetNextItemWidth(ctx, 60)
-  local rv_scale, new_scale = r.ImGui_SliderDouble(ctx, "##BgImageScale", settings.background_image_scale or 1.0, 0.1, 3.0, "%.2f")
-  if rv_scale then
-   settings.background_image_scale = new_scale
+  if settings.use_transparent_buttons then
+   SettingsUI.row(ctx, "Button opacity")
+   local rv_opacity, new_opacity = r.ImGui_SliderInt(ctx, "##ButtonOpacity", settings.transparent_button_opacity or 0, 0, 255, "%d")
+   if rv_opacity then
+    settings.transparent_button_opacity = new_opacity
+    MarkTransportPresetChanged()
+   end
+  end
+  SettingsUI.hint(ctx, "Applies to the Tempo, Time Signature, Tap Tempo and ENV buttons. Custom buttons have their own opacity; the main transport buttons keep their colours.")
+  SettingsUI.end_card(ctx)
+ end
+
+ if SettingsUI.begin_card(ctx, "Custom buttons offset", "base_offset") then
+  SettingsUI.note(ctx, "Moves all custom buttons together. Saved in the transport preset.")
+  r.ImGui_Dummy(ctx, 0, 2)
+  local old_x = settings.custom_buttons_x_offset_px
+  local old_y = settings.custom_buttons_y_offset_px
+  SettingsPositionRows('custom_buttons_x_offset', 'custom_buttons_y_offset', main_window_width, main_window_height)
+  if settings.custom_buttons_x_offset_px ~= old_x or settings.custom_buttons_y_offset_px ~= old_y then
    MarkTransportPresetChanged()
   end
-  
-  r.ImGui_SameLine(ctx)
-  local rv_keep_bg = r.ImGui_Checkbox(ctx, "Keep BG", settings.background_image_keep_bg_color ~= false)
-  if rv_keep_bg then
-   settings.background_image_keep_bg_color = not settings.background_image_keep_bg_color
+  r.ImGui_SetCursorPosX(ctx, SettingsUI.LABEL_W)
+  if r.ImGui_Button(ctx, "Reset Offset") then
+   settings.custom_buttons_x_offset = 0.0
+   settings.custom_buttons_y_offset = 0.0
+   settings.custom_buttons_x_offset_px = 0
+   settings.custom_buttons_y_offset_px = 0
    MarkTransportPresetChanged()
   end
+  SettingsUI.end_card(ctx)
  end
- 
- r.ImGui_Spacing(ctx)
- 
- r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), 0x4A90E2FF)
- r.ImGui_Text(ctx, "TRANSPARENT BUTTONS")
- r.ImGui_PopStyleColor(ctx)
- r.ImGui_Separator(ctx)
- 
- local rv_transparent = r.ImGui_Checkbox(ctx, "Use Transparent Buttons", settings.use_transparent_buttons or false)
- if rv_transparent then
-  settings.use_transparent_buttons = not settings.use_transparent_buttons
-  MarkTransportPresetChanged()
- end
- 
- if settings.use_transparent_buttons then
-  r.ImGui_Spacing(ctx)
-  r.ImGui_Text(ctx, "Button Opacity:")
-  r.ImGui_SetNextItemWidth(ctx, -1)
-  local rv_opacity, new_opacity = r.ImGui_SliderInt(ctx, "##ButtonOpacity", settings.transparent_button_opacity or 0, 0, 255, "%d")
-  if rv_opacity then
-   settings.transparent_button_opacity = new_opacity
-   MarkTransportPresetChanged()
-  end
-  
-  r.ImGui_Spacing(ctx)
-  r.ImGui_PushFont(ctx, settings_ui_font_small, SETTINGS_UI_FONT_SMALL_SIZE)
-  r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), 0xA0A0A0FF)
-  r.ImGui_TextWrapped(ctx, "Applies to: Tempo, Time Signature, Tap Tempo, and ENV buttons. Custom Buttons have individual opacity settings. Main transport buttons (Play, Stop, etc.) keep their normal colors.")
-  r.ImGui_PopStyleColor(ctx)
-  r.ImGui_PopFont(ctx)
- end
- 
- r.ImGui_Spacing(ctx)
- 
- r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), 0x4A90E2FF) 
- r.ImGui_Text(ctx, "CUSTOM BUTTON GLOBAL OFFSET")
- r.ImGui_PopStyleColor(ctx)
- r.ImGui_Separator(ctx)
- 
- r.ImGui_PushFont(ctx, settings_ui_font_small, SETTINGS_UI_FONT_SMALL_SIZE)
- r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), 0xA0A0A0FF)
- r.ImGui_TextWrapped(ctx, "Global Offset is saved in the Transport preset. Re-save your Transport preset to keep these changes.")
- r.ImGui_PopStyleColor(ctx)
- r.ImGui_PopFont(ctx)
- 
- local old_x = settings.custom_buttons_x_offset_px
- local old_y = settings.custom_buttons_y_offset_px
- DrawPixelXYControls('custom_buttons_x_offset','custom_buttons_y_offset', main_window_width, main_window_height)
- if settings.custom_buttons_x_offset_px ~= old_x or settings.custom_buttons_y_offset_px ~= old_y then
- MarkTransportPresetChanged()
- end
- r.ImGui_SameLine(ctx)
- if r.ImGui_Button(ctx, "Reset Offset") then
- settings.custom_buttons_x_offset = 0.0
- settings.custom_buttons_y_offset = 0.0
- settings.custom_buttons_x_offset_px = 0
- settings.custom_buttons_y_offset_px = 0
- MarkTransportPresetChanged()
- end
- 
- elseif selected_transport_component == "scaling" then
+end
+
+function ShowScalingSettings(ctx, main_window_width, main_window_height)
  local rv
- 
- ButtonEditor.SectionHeader(ctx, "Scaling")
- 
  local changed_scaling = false
  local rvb
- 
- if r.ImGui_BeginTable(ctx, "ScalingOptions", 3, r.ImGui_TableFlags_SizingStretchSame()) then
- r.ImGui_TableNextRow(ctx)
- r.ImGui_TableSetColumnIndex(ctx, 0)
- rvb, settings.lock_window_size = r.ImGui_Checkbox(ctx, "Lock Size", settings.lock_window_size or false)
- if rvb then
- MarkTransportPresetChanged()
+ SettingsUI.page_title(ctx, "Scaling", "Window behaviour and how the layout follows its size")
+
+ if SettingsUI.begin_card(ctx, "Window", "scale_window") then
+  SettingsUI.row(ctx, "Lock size")
+  rvb, settings.lock_window_size = r.ImGui_Checkbox(ctx, "##lock_size", settings.lock_window_size or false)
+  if rvb then MarkTransportPresetChanged() end
+  SettingsUI.row(ctx, "Lock position")
+  rvb, settings.lock_window_position = r.ImGui_Checkbox(ctx, "##lock_position", settings.lock_window_position or false)
+  if rvb then MarkTransportPresetChanged() end
+  SettingsUI.row(ctx, "Always on top")
+  rvb, settings.window_topmost = r.ImGui_Checkbox(ctx, "##topmost", settings.window_topmost ~= false)
+  if rvb then MarkTransportPresetChanged() end
+  SettingsUI.end_card(ctx)
  end
- 
- r.ImGui_TableSetColumnIndex(ctx, 1)
- rvb, settings.lock_window_position = r.ImGui_Checkbox(ctx, "Lock Position", settings.lock_window_position or false)
- if rvb then
- MarkTransportPresetChanged()
- end
- 
- r.ImGui_TableSetColumnIndex(ctx, 2)
- rvb, settings.window_topmost = r.ImGui_Checkbox(ctx, "Always On Top", settings.window_topmost ~= false)
- if rvb then
- MarkTransportPresetChanged()
- end
- 
- r.ImGui_EndTable(ctx)
- end
- 
- r.ImGui_Separator(ctx)
- 
- if r.ImGui_BeginTable(ctx, "SnapOptions", 2, r.ImGui_TableFlags_SizingStretchSame()) then
- r.ImGui_TableNextRow(ctx)
- r.ImGui_TableSetColumnIndex(ctx, 0)
- local snap_changed
- snap_changed, settings.snap_to_reaper_transport = r.ImGui_Checkbox(ctx, "Snap to Transport", settings.snap_to_reaper_transport or false)
- if snap_changed then
- MarkTransportPresetChanged()
- window_state.last_reaper_transport_x = nil
- window_state.last_reaper_transport_y = nil
- if settings.snap_to_reaper_transport then
- settings.snap_to_reaper_tcp = false
- settings.lock_window_position = true
- settings.lock_window_size = true
- window_state.window_name_suffix = "_snap"
- window_state.force_snap_position = true
- local transport_x, transport_y, transport_w, transport_h = GetReaperTransportPosition()
- if transport_x and transport_y then
- window_state.last_reaper_transport_x = transport_x
- window_state.last_reaper_transport_y = transport_y
- end
- else
- window_state.window_name_suffix = ""
- end
- end
- if settings.snap_to_reaper_transport then
- r.ImGui_SameLine(ctx)
- r.ImGui_TextDisabled(ctx, "(?)")
- if r.ImGui_IsItemHovered(ctx) then
- r.ImGui_SetTooltip(ctx, "Positions this window on top of REAPER's transport bar.\nRequires js_ReaScriptAPI extension.")
- end
- end
- 
- r.ImGui_TableSetColumnIndex(ctx, 1)
- local tcp_changed
- tcp_changed, settings.snap_to_reaper_tcp = r.ImGui_Checkbox(ctx, "Snap to TCP", settings.snap_to_reaper_tcp or false)
- if tcp_changed then
- MarkTransportPresetChanged()
- window_state.last_reaper_tcp_x = nil
- window_state.last_reaper_tcp_y = nil
- if settings.snap_to_reaper_tcp then
- settings.snap_to_reaper_transport = false
- settings.lock_window_position = true
- settings.lock_window_size = true
- window_state.window_name_suffix = "_snap"
- window_state.force_snap_position = true
- local tcp_x, tcp_y, tcp_w, tcp_h = GetReaperTCPPosition()
- if tcp_x and tcp_y then
- window_state.last_reaper_tcp_x = tcp_x
- window_state.last_reaper_tcp_y = tcp_y
- end
- else
- window_state.window_name_suffix = ""
- end
- end
- if settings.snap_to_reaper_tcp then
- r.ImGui_SameLine(ctx)
- r.ImGui_TextDisabled(ctx, "(?)")
- if r.ImGui_IsItemHovered(ctx) then
- r.ImGui_SetTooltip(ctx, "Positions this window on top of REAPER's track control panel.\nRequires js_ReaScriptAPI extension.")
- end
- end
- 
- -- Snap offset controls (only show when snap is enabled)
- if settings.snap_to_reaper_transport or settings.snap_to_reaper_tcp then
- r.ImGui_TableNextRow(ctx)
- r.ImGui_TableSetColumnIndex(ctx, 0)
- r.ImGui_SetNextItemWidth(ctx, -50)
- local offset_x_changed, new_offset_x = r.ImGui_DragInt(ctx, "Offset X##SnapOffsetX", settings.snap_offset_x or 0, 1, -1000, 1000)
- if offset_x_changed then
-  settings.snap_offset_x = new_offset_x
-  window_state.force_snap_position = true
-  MarkTransportPresetChanged()
- end
- 
- r.ImGui_TableSetColumnIndex(ctx, 1)
- r.ImGui_SetNextItemWidth(ctx, -50)
- local offset_y_changed, new_offset_y = r.ImGui_DragInt(ctx, "Offset Y##SnapOffsetY", settings.snap_offset_y or 0, 1, -1000, 1000)
- if offset_y_changed then
-  settings.snap_offset_y = new_offset_y
-  window_state.force_snap_position = true
-  MarkTransportPresetChanged()
- end
- end
- 
- r.ImGui_EndTable(ctx)
- end
- 
- r.ImGui_Spacing(ctx)
- r.ImGui_Separator(ctx)
- r.ImGui_TextDisabled(ctx, "SCALING")
- r.ImGui_Spacing(ctx)
- 
- r.ImGui_Text(ctx, "Position Scaling:")
- 
- rvb, settings.custom_buttons_scale_with_width = r.ImGui_Checkbox(ctx, "Scale X positions", settings.custom_buttons_scale_with_width or false)
- changed_scaling = changed_scaling or rvb
- if r.ImGui_IsItemHovered(ctx) then
-  r.ImGui_SetTooltip(ctx, "When the window gets wider/narrower, X positions scale proportionally.\n\nExample: Button at X=100 in 400px window -> X=200 in 800px window.")
- end
- 
- r.ImGui_SameLine(ctx, 180)
- rvb, settings.custom_buttons_scale_with_height = r.ImGui_Checkbox(ctx, "Scale Y positions", settings.custom_buttons_scale_with_height or false)
- changed_scaling = changed_scaling or rvb
- if r.ImGui_IsItemHovered(ctx) then
-  r.ImGui_SetTooltip(ctx, "When the window gets taller/shorter, Y positions scale proportionally.\n\nExample: Button at Y=50 in 100px window -> Y=100 in 200px window.")
- end
- 
- if settings.custom_buttons_scale_with_height then
-  r.ImGui_SameLine(ctx, 360)
-  local rv_lock_y
-  rv_lock_y, settings.custom_buttons_lock_y_position = r.ImGui_Checkbox(ctx, "Lock Y", settings.custom_buttons_lock_y_position or false)
-  if rv_lock_y then MarkTransportPresetChanged() end
-  if r.ImGui_IsItemHovered(ctx) then
-   r.ImGui_SetTooltip(ctx, "Keep Y positions fixed even when Y scaling is enabled.\n\nUseful for horizontal button rows that should stay at the same height.")
+
+ if SettingsUI.begin_card(ctx, "Snap", "scale_snap") then
+  SettingsUI.row(ctx, "Snap to transport", "Positions this window on top of REAPER's transport bar.\nRequires js_ReaScriptAPI extension.")
+  local snap_changed
+  snap_changed, settings.snap_to_reaper_transport = r.ImGui_Checkbox(ctx, "##snap_transport", settings.snap_to_reaper_transport or false)
+  SettingsTip("Positions this window on top of REAPER's transport bar.\nRequires js_ReaScriptAPI extension.")
+  if snap_changed then
+   MarkTransportPresetChanged()
+   window_state.last_reaper_transport_x = nil
+   window_state.last_reaper_transport_y = nil
+   if settings.snap_to_reaper_transport then
+    settings.snap_to_reaper_tcp = false
+    settings.lock_window_position = true
+    settings.lock_window_size = true
+    window_state.window_name_suffix = "_snap"
+    window_state.force_snap_position = true
+    local transport_x, transport_y = GetReaperTransportPosition()
+    if transport_x and transport_y then
+     window_state.last_reaper_transport_x = transport_x
+     window_state.last_reaper_transport_y = transport_y
+    end
+   else
+    window_state.window_name_suffix = ""
+   end
   end
+
+  SettingsUI.row(ctx, "Snap to TCP", "Positions this window on top of REAPER's track control panel.\nRequires js_ReaScriptAPI extension.")
+  local tcp_changed
+  tcp_changed, settings.snap_to_reaper_tcp = r.ImGui_Checkbox(ctx, "##snap_tcp", settings.snap_to_reaper_tcp or false)
+  SettingsTip("Positions this window on top of REAPER's track control panel.\nRequires js_ReaScriptAPI extension.")
+  if tcp_changed then
+   MarkTransportPresetChanged()
+   window_state.last_reaper_tcp_x = nil
+   window_state.last_reaper_tcp_y = nil
+   if settings.snap_to_reaper_tcp then
+    settings.snap_to_reaper_transport = false
+    settings.lock_window_position = true
+    settings.lock_window_size = true
+    window_state.window_name_suffix = "_snap"
+    window_state.force_snap_position = true
+    local tcp_x, tcp_y = GetReaperTCPPosition()
+    if tcp_x and tcp_y then
+     window_state.last_reaper_tcp_x = tcp_x
+     window_state.last_reaper_tcp_y = tcp_y
+    end
+   else
+    window_state.window_name_suffix = ""
+   end
+  end
+
+  if settings.snap_to_reaper_transport or settings.snap_to_reaper_tcp then
+   SettingsUI.row(ctx, "Offset X")
+   local offset_x_changed, new_offset_x = r.ImGui_DragInt(ctx, "##SnapOffsetX", settings.snap_offset_x or 0, 1, -1000, 1000)
+   if offset_x_changed then
+    settings.snap_offset_x = new_offset_x
+    window_state.force_snap_position = true
+    MarkTransportPresetChanged()
+   end
+   SettingsUI.row(ctx, "Offset Y")
+   local offset_y_changed, new_offset_y = r.ImGui_DragInt(ctx, "##SnapOffsetY", settings.snap_offset_y or 0, 1, -1000, 1000)
+   if offset_y_changed then
+    settings.snap_offset_y = new_offset_y
+    window_state.force_snap_position = true
+    MarkTransportPresetChanged()
+   end
+  end
+  SettingsUI.end_card(ctx)
  end
- 
- r.ImGui_Spacing(ctx)
- r.ImGui_Text(ctx, "Size Scaling:")
- 
- rvb, settings.custom_buttons_scale_sizes = r.ImGui_Checkbox(ctx, "Scale button sizes", settings.custom_buttons_scale_sizes or false)
- changed_scaling = changed_scaling or rvb
- if r.ImGui_IsItemHovered(ctx) then
-  r.ImGui_SetTooltip(ctx, "Button sizes (width/height) scale with window width.\n\nExample: 60px button in 400px window -> 120px in 800px window.")
+
+ if SettingsUI.begin_card(ctx, "Custom buttons follow the window", "scale_follow") then
+  local tip_x = "When the window gets wider/narrower, X positions scale proportionally.\n\nExample: Button at X=100 in 400px window -> X=200 in 800px window."
+  SettingsUI.row(ctx, "Scale X positions", tip_x)
+  rvb, settings.custom_buttons_scale_with_width = r.ImGui_Checkbox(ctx, "##scale_x", settings.custom_buttons_scale_with_width or false)
+  changed_scaling = changed_scaling or rvb
+  SettingsTip(tip_x)
+
+  local tip_y = "When the window gets taller/shorter, Y positions scale proportionally.\n\nExample: Button at Y=50 in 100px window -> Y=100 in 200px window."
+  SettingsUI.row(ctx, "Scale Y positions", tip_y)
+  rvb, settings.custom_buttons_scale_with_height = r.ImGui_Checkbox(ctx, "##scale_y", settings.custom_buttons_scale_with_height or false)
+  changed_scaling = changed_scaling or rvb
+  SettingsTip(tip_y)
+
+  if settings.custom_buttons_scale_with_height then
+   local tip_lock = "Keep Y positions fixed even when Y scaling is enabled.\n\nUseful for horizontal button rows that should stay at the same height."
+   SettingsUI.row(ctx, "Lock Y", tip_lock)
+   local rv_lock_y
+   rv_lock_y, settings.custom_buttons_lock_y_position = r.ImGui_Checkbox(ctx, "##lock_y", settings.custom_buttons_lock_y_position or false)
+   if rv_lock_y then MarkTransportPresetChanged() end
+   SettingsTip(tip_lock)
+  end
+
+  local tip_sizes = "Button sizes (width/height) scale with window width.\n\nExample: 60px button in 400px window -> 120px in 800px window."
+  SettingsUI.row(ctx, "Scale button sizes", tip_sizes)
+  rvb, settings.custom_buttons_scale_sizes = r.ImGui_Checkbox(ctx, "##scale_sizes", settings.custom_buttons_scale_sizes or false)
+  changed_scaling = changed_scaling or rvb
+  SettingsTip(tip_sizes)
+
+  local tip_text = "Button text (font size) scales with window width.\n\nKeeps text proportional to button size when scaling."
+  SettingsUI.row(ctx, "Scale text sizes", tip_text)
+  local rv_scale_text
+  rv_scale_text, settings.custom_buttons_scale_text = r.ImGui_Checkbox(ctx, "##scale_text", settings.custom_buttons_scale_text or false)
+  if rv_scale_text then MarkTransportPresetChanged() end
+  SettingsTip(tip_text)
+
+  local tip_auto = "Automatically scale icon/image sizes to fit the window.\n\nDisable this for fixed-size images."
+  SettingsUI.row(ctx, "Auto-scale images", tip_auto)
+  local rv_auto
+  rv_auto, settings.custom_buttons_auto_scale = r.ImGui_Checkbox(ctx, "##auto_scale", settings.custom_buttons_auto_scale or false)
+  if rv_auto then MarkTransportPresetChanged() end
+  SettingsTip(tip_auto)
+
+  local tip_scale = "Manual scale multiplier for all images.\n\n1.0 = original size\n2.0 = double size\n0.5 = half size"
+  local w = SettingsUI.row(ctx, "Image scale", tip_scale)
+  r.ImGui_SetNextItemWidth(ctx, math.max(60, w - 70))
+  local scale_changed, new_scale = r.ImGui_SliderDouble(ctx, "##ImageScale", settings.custom_buttons_image_scale or 1.0, 0.25, 3.0, "%.2fx")
+  if scale_changed then
+   settings.custom_buttons_image_scale = new_scale
+   MarkTransportPresetChanged()
+  end
+  SettingsTip(tip_scale)
+  r.ImGui_SameLine(ctx)
+  if r.ImGui_Button(ctx, "Reset##ImageScale") then
+   settings.custom_buttons_image_scale = 1.0
+   MarkTransportPresetChanged()
+  end
+  SettingsUI.end_card(ctx)
  end
- 
- r.ImGui_SameLine(ctx, 180)
- local rv_scale_text
- rv_scale_text, settings.custom_buttons_scale_text = r.ImGui_Checkbox(ctx, "Scale text sizes", settings.custom_buttons_scale_text or false)
- if rv_scale_text then MarkTransportPresetChanged() end
- if r.ImGui_IsItemHovered(ctx) then
-  r.ImGui_SetTooltip(ctx, "Button text (font size) scales with window width.\n\nKeeps text proportional to button size when scaling.")
+
+ if SettingsUI.begin_card(ctx, "Reference size", "scale_reference") then
+  SettingsUI.note(ctx, "The window size your layout was designed at. Scaling is worked out relative to it.")
+  r.ImGui_Dummy(ctx, 0, 2)
+  local ref_w = settings.custom_buttons_ref_width or 0
+  local ref_h = settings.custom_buttons_ref_height or 0
+  local int_w = SettingsUI.int_input_width(ctx, "00000")
+
+  SettingsUI.row(ctx, "Size")
+  r.ImGui_SetNextItemWidth(ctx, int_w)
+  local rvi
+  rvi, ref_w = r.ImGui_InputInt(ctx, "##ref_width", ref_w)
+  if rvi then settings.custom_buttons_ref_width = math.max(1, ref_w); changed_scaling = true end
+  SettingsUI.after(ctx, "x", 6)
+  r.ImGui_SameLine(ctx, 0, 6)
+  r.ImGui_SetNextItemWidth(ctx, int_w)
+  rvi, ref_h = r.ImGui_InputInt(ctx, "##ref_height", ref_h)
+  if rvi then settings.custom_buttons_ref_height = math.max(1, ref_h); changed_scaling = true end
+
+  r.ImGui_SetCursorPosX(ctx, SettingsUI.LABEL_W)
+  if r.ImGui_Button(ctx, "Set to Current") then
+   settings.custom_buttons_ref_width = math.floor(main_window_width)
+   settings.custom_buttons_ref_height = math.floor(main_window_height)
+   changed_scaling = true
+  end
+  SettingsTip("Set the reference size to the current window size.\n\nCurrent size: " .. math.floor(main_window_width) .. " x " .. math.floor(main_window_height))
+
+  if (settings.custom_buttons_ref_width or 0) == 0 or (settings.custom_buttons_ref_height or 0) == 0 then
+   r.ImGui_SetCursorPosX(ctx, SettingsUI.LABEL_W)
+   r.ImGui_PushTextWrapPos(ctx, 0)
+   r.ImGui_TextColored(ctx, SettingsUI.col("warn"), "Resize the window to the size you want, then click 'Set to Current' before designing.")
+   r.ImGui_PopTextWrapPos(ctx)
+  else
+   SettingsUI.hint(ctx, "Tip: resize the window, then click 'Set to Current' to update the reference.")
+  end
+  SettingsUI.end_card(ctx)
  end
- 
- r.ImGui_Spacing(ctx)
- r.ImGui_Text(ctx, "Image Scaling:")
- 
- local rv_auto
- rv_auto, settings.custom_buttons_auto_scale = r.ImGui_Checkbox(ctx, "Auto-scale images", settings.custom_buttons_auto_scale or false)
- if rv_auto then MarkTransportPresetChanged() end
- if r.ImGui_IsItemHovered(ctx) then
-  r.ImGui_SetTooltip(ctx, "Automatically scale icon/image sizes to fit the window.\n\nDisable this for fixed-size images.")
- end
- 
- r.ImGui_SameLine(ctx, 180)
- r.ImGui_SetNextItemWidth(ctx, 120)
- local scale_changed, new_scale = r.ImGui_SliderDouble(ctx, "##ImageScale", settings.custom_buttons_image_scale or 1.0, 0.25, 3.0, "%.2fx")
- if scale_changed then
-  settings.custom_buttons_image_scale = new_scale
-  MarkTransportPresetChanged()
- end
- if r.ImGui_IsItemHovered(ctx) then
-  r.ImGui_SetTooltip(ctx, "Manual scale multiplier for all images.\n\n1.0 = original size\n2.0 = double size\n0.5 = half size")
- end
- r.ImGui_SameLine(ctx)
- if r.ImGui_Button(ctx, "Reset##ImageScale") then
-  settings.custom_buttons_image_scale = 1.0
-  MarkTransportPresetChanged()
- end
- 
- r.ImGui_Spacing(ctx)
- r.ImGui_Separator(ctx)
- r.ImGui_Text(ctx, "Reference Size:")
- if r.ImGui_IsItemHovered(ctx) then
-  r.ImGui_SetTooltip(ctx, "The 'design size' of your layout.\n\nScaling is calculated relative to this size.\nSet this to the window size where your layout looks correct.")
- end
- 
- local ref_w = settings.custom_buttons_ref_width or 0
- local ref_h = settings.custom_buttons_ref_height or 0
- 
- r.ImGui_SetNextItemWidth(ctx, 100)
- local rvi
- rvi, ref_w = r.ImGui_InputInt(ctx, "##ref_width", ref_w)
- if rvi then settings.custom_buttons_ref_width = math.max(1, ref_w); changed_scaling = true end
- 
- r.ImGui_SameLine(ctx, 0, 10)
- r.ImGui_Text(ctx, "x")
- r.ImGui_SameLine(ctx, 0, 10)
- 
- r.ImGui_SetNextItemWidth(ctx, 100)
- rvi, ref_h = r.ImGui_InputInt(ctx, "##ref_height", ref_h)
- if rvi then settings.custom_buttons_ref_height = math.max(1, ref_h); changed_scaling = true end
- 
- r.ImGui_SameLine(ctx, 0, 20)
- if r.ImGui_Button(ctx, "Set to Current") then
-  settings.custom_buttons_ref_width = math.floor(main_window_width)
-  settings.custom_buttons_ref_height = math.floor(main_window_height)
-  changed_scaling = true
- end
- if r.ImGui_IsItemHovered(ctx) then
-  r.ImGui_SetTooltip(ctx, "Set the reference size to the current window size.\n\nCurrent size: " .. math.floor(main_window_width) .. " x " .. math.floor(main_window_height))
- end
- 
- r.ImGui_Spacing(ctx)
- r.ImGui_TextDisabled(ctx, string.format("Current: %d x %d", settings.custom_buttons_ref_width or 0, settings.custom_buttons_ref_height or 0))
- if (settings.custom_buttons_ref_width or 0) == 0 or (settings.custom_buttons_ref_height or 0) == 0 then
-  r.ImGui_TextColored(ctx, 0xFFAA00FF, "[!]Â  Resize window to desired size, then click 'Set to Current' before designing!")
- else
-  r.ImGui_TextColored(ctx, 0x666666FF, "Tip: Resize window, then click 'Set to Current' to update reference.")
- end
- 
- if changed_scaling then 
+
+ if changed_scaling then
   SaveSettings()
  else
   if rvb then MarkTransportPresetChanged() end
  end
- elseif selected_transport_component == "alignment_guides" then
+end
+
+function ShowAlignmentGuidesSettings(ctx, main_window_width, main_window_height)
  local rv
- 
- ButtonEditor.SectionHeader(ctx, "Alignment Guides")
- r.ImGui_Spacing(ctx)
- 
- rv, settings.show_alignment_guides = r.ImGui_Checkbox(ctx, "Show Alignment Guides", settings.show_alignment_guides or false)
- if rv then MarkTransportPresetChanged() end
- 
- if settings.show_alignment_guides then
- r.ImGui_Spacing(ctx)
- r.ImGui_PushFont(ctx, settings_ui_font_small, SETTINGS_UI_FONT_SMALL_SIZE)
- r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), 0xA0A0A0FF)
- r.ImGui_TextWrapped(ctx, "Alignment guides are visual helper lines to align elements horizontally. They are only visible in edit mode.")
- r.ImGui_PopStyleColor(ctx)
- r.ImGui_PopFont(ctx)
- r.ImGui_Spacing(ctx)
- r.ImGui_Separator(ctx)
- r.ImGui_Spacing(ctx)
- 
- rv, settings.alignment_guide_count = r.ImGui_SliderInt(ctx, "Number of Guides", settings.alignment_guide_count or 3, 0, 10)
- if rv then MarkTransportPresetChanged() end
- 
- if settings.alignment_guide_count > 0 then
- r.ImGui_Spacing(ctx)
- r.ImGui_Text(ctx, "Guide Appearance:")
- 
- if r.ImGui_BeginTable(ctx, "AlignmentGuideAppearance", 2, r.ImGui_TableFlags_SizingStretchSame()) then
- r.ImGui_TableNextRow(ctx)
- r.ImGui_TableSetColumnIndex(ctx, 0)
- r.ImGui_Text(ctx, "Line Thickness")
- r.ImGui_SetNextItemWidth(ctx, -1)
- rv, settings.alignment_guide_thickness = r.ImGui_SliderInt(ctx, "##GuideThickness", settings.alignment_guide_thickness or 1, 1, 5)
- if rv then MarkTransportPresetChanged() end
- 
- r.ImGui_TableSetColumnIndex(ctx, 1)
- r.ImGui_Text(ctx, "Color")
- r.ImGui_SetNextItemWidth(ctx, -1)
- local color_flags = r.ImGui_ColorEditFlags_NoInputs() | r.ImGui_ColorEditFlags_AlphaBar()
- rv, settings.alignment_guide_color = r.ImGui_ColorEdit4(ctx, "##GuideColor", settings.alignment_guide_color or 0x00FFFF88, color_flags)
- if rv then MarkTransportPresetChanged() end
- 
- r.ImGui_EndTable(ctx)
+ SettingsUI.page_title(ctx, "Alignment guides", "Helper lines, only visible in Edit mode")
+
+ if SettingsUI.begin_card(ctx, "Guides", "guides_main") then
+  SettingsUI.row(ctx, "Show guides", nil, { { "show_alignment_guides", false } })
+  rv, settings.show_alignment_guides = r.ImGui_Checkbox(ctx, "##show_guides", settings.show_alignment_guides or false)
+  if rv then MarkTransportPresetChanged() end
+  if settings.show_alignment_guides then
+   SettingsUI.row(ctx, "Number of guides", nil, { { "alignment_guide_count", 3 } })
+   rv, settings.alignment_guide_count = r.ImGui_SliderInt(ctx, "##guide_count", settings.alignment_guide_count or 3, 0, 10)
+   if rv then MarkTransportPresetChanged() end
+   if settings.alignment_guide_count > 0 then
+    SettingsUI.row(ctx, "Line thickness", nil, { { "alignment_guide_thickness", 1 } })
+    rv, settings.alignment_guide_thickness = r.ImGui_SliderInt(ctx, "##GuideThickness", settings.alignment_guide_thickness or 1, 1, 5)
+    if rv then MarkTransportPresetChanged() end
+    SettingsUI.row(ctx, "Colour")
+    local color_flags = r.ImGui_ColorEditFlags_NoInputs() | r.ImGui_ColorEditFlags_AlphaBar()
+    rv, settings.alignment_guide_color = r.ImGui_ColorEdit4(ctx, "##GuideColor", settings.alignment_guide_color or 0x00FFFF88, color_flags)
+    if rv then MarkTransportPresetChanged() end
+   end
+  end
+  SettingsUI.end_card(ctx)
  end
- 
- r.ImGui_Spacing(ctx)
- r.ImGui_Separator(ctx)
- r.ImGui_Spacing(ctx)
- r.ImGui_Text(ctx, "Guide Positions (Y position as fraction of window height):")
- r.ImGui_Spacing(ctx)
- 
- for i = 1, settings.alignment_guide_count do
- local key = "alignment_guide_" .. i .. "_y"
- settings[key] = settings[key] or (i * 0.2)
- 
- r.ImGui_PushID(ctx, "guide_" .. i)
- r.ImGui_Text(ctx, "Guide " .. i .. ":")
- r.ImGui_SameLine(ctx)
- r.ImGui_SetNextItemWidth(ctx, 150)
- rv, settings[key] = r.ImGui_SliderDouble(ctx, "##GuideY", settings[key], 0.0, 1.0, "%.3f")
- if rv then MarkTransportPresetChanged() end
- 
- r.ImGui_SameLine(ctx)
- local guide_y_px = math.floor(settings[key] * main_window_height)
- r.ImGui_Text(ctx, string.format("(%d px)", guide_y_px))
- 
- r.ImGui_SameLine(ctx)
- if r.ImGui_Button(ctx, "Set to 0.00") then
- settings[key] = 0.0
- MarkTransportPresetChanged()
+
+ if not settings.show_alignment_guides or settings.alignment_guide_count <= 0 then return end
+
+ if SettingsUI.begin_card(ctx, "Positions", "guides_positions") then
+  SettingsUI.note(ctx, "Y position as a fraction of the window height.")
+  r.ImGui_Dummy(ctx, 0, 2)
+  for i = 1, settings.alignment_guide_count do
+   local key = "alignment_guide_" .. i .. "_y"
+   settings[key] = settings[key] or (i * 0.2)
+
+   r.ImGui_PushID(ctx, "guide_" .. i)
+   local w = SettingsUI.row(ctx, "Guide " .. i)
+   r.ImGui_SetNextItemWidth(ctx, math.max(80, math.min(w, 180)))
+   rv, settings[key] = r.ImGui_SliderDouble(ctx, "##GuideY", settings[key], 0.0, 1.0, "%.3f")
+   if rv then MarkTransportPresetChanged() end
+   SettingsUI.after(ctx, string.format("%d px", math.floor(settings[key] * main_window_height)))
+   r.ImGui_SameLine(ctx, 0, 10)
+   if r.ImGui_Button(ctx, "0") then
+    settings[key] = 0.0
+    MarkTransportPresetChanged()
+   end
+   SettingsTip("Set to 0.00 (top)")
+   r.ImGui_SameLine(ctx)
+   if r.ImGui_Button(ctx, "1/2") then
+    settings[key] = 0.5
+    MarkTransportPresetChanged()
+   end
+   SettingsTip("Set to 0.50 (middle)")
+   r.ImGui_SameLine(ctx)
+   if r.ImGui_Button(ctx, "1") then
+    settings[key] = 1.0
+    MarkTransportPresetChanged()
+   end
+   SettingsTip("Set to 1.00 (bottom)")
+   r.ImGui_PopID(ctx)
+  end
+  SettingsUI.end_card(ctx)
  end
- r.ImGui_SameLine(ctx)
- if r.ImGui_Button(ctx, "Set to 0.50") then
- settings[key] = 0.5
- MarkTransportPresetChanged()
+end
+
+-- Tabs tab of the Settings window (was inline in ShowSettings).
+-- Tab settings live in ExtState (SaveTabsToExtState), not in a preset.
+function ShowTabsSettings(ctx, main_window_width, main_window_height)
+ local rv
+ local alpha_flags = r.ImGui_ColorEditFlags_NoInputs() | r.ImGui_ColorEditFlags_AlphaBar()
+ SettingsUI.page_title(ctx, "Tabs", "Global: not tied to any preset")
+
+ if SettingsUI.begin_card(ctx, "Tab bar", "tabs_bar") then
+  SettingsUI.row(ctx, "Show tab bar", nil, { { "show_tabs", false } })
+  rv, settings.show_tabs = r.ImGui_Checkbox(ctx, "##show_tabs", settings.show_tabs or false)
+  if rv then SaveTabsToExtState() end
+
+  local tip_expand = "When enabled, window height increases to show tabs.\nWhen disabled, content shifts down (overlay mode)."
+  SettingsUI.row(ctx, "Expand window", tip_expand)
+  rv, settings.tabs_expand_window = r.ImGui_Checkbox(ctx, "##tabs_expand", settings.tabs_expand_window or false)
+  if rv then
+   window_state.last_base_window_height = nil
+   window_state.last_base_window_width = nil
+   SaveTabsToExtState()
+  end
+  if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, tip_expand) end
+
+  local tip_always = "When enabled, the tab bar will always be visible\nwhen reopening the script (not collapsed)."
+  SettingsUI.row(ctx, "Always visible", tip_always)
+  rv, settings.tabs_always_expanded = r.ImGui_Checkbox(ctx, "##tabs_always", settings.tabs_always_expanded or false)
+  if rv then
+   if settings.tabs_always_expanded then
+    settings.tabs_collapsed = false
+   end
+   SaveTabsToExtState()
+  end
+  if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, tip_always) end
+
+  if settings.show_tabs then
+   SettingsUI.row(ctx, "Height", nil, { { "tab_bar_height", 22 } })
+   rv, settings.tab_bar_height = r.ImGui_SliderInt(ctx, "##tabbarheight", settings.tab_bar_height or 22, 18, 40)
+   if rv then SaveTabsToExtState() end
+   SettingsUI.row(ctx, "Toggle size", nil, { { "tab_toggle_size", 16 } })
+   rv, settings.tab_toggle_size = r.ImGui_SliderInt(ctx, "##tabtogglesize", settings.tab_toggle_size or 16, 12, 24)
+   if rv then SaveTabsToExtState() end
+   SettingsUI.row(ctx, "Rounding", nil, { { "tab_rounding", 4 } })
+   rv, settings.tab_rounding = r.ImGui_SliderInt(ctx, "##tabrounding", settings.tab_rounding or 4, 0, 12)
+   if rv then SaveTabsToExtState() end
+   SettingsUI.row(ctx, "Border size", nil, { { "tab_border_size", 0 } })
+   rv, settings.tab_border_size = r.ImGui_SliderInt(ctx, "##tabbordersize", settings.tab_border_size or 0, 0, 3)
+   if rv then SaveTabsToExtState() end
+  end
+  SettingsUI.end_card(ctx)
  end
- r.ImGui_SameLine(ctx)
- if r.ImGui_Button(ctx, "Set to 1.00") then
- settings[key] = 1.0
- MarkTransportPresetChanged()
+
+ if not settings.show_tabs then return end
+
+ if SettingsUI.begin_card(ctx, "Text", "tabs_text") then
+  local w = SettingsUI.row(ctx, "Font")
+  r.ImGui_SetNextItemWidth(ctx, math.max(80, w - 30))
+  local font_list = GetFontList(settings.use_system_fonts)
+  local current_font = settings.tab_font_name or "Arial"
+  local current_idx = 0
+  for i, f in ipairs(font_list) do
+   if f == current_font then current_idx = i - 1; break end
+  end
+  local rv_font, new_idx = r.ImGui_Combo(ctx, "##TabFont", current_idx, table.concat(font_list, '\0') .. '\0')
+  if rv_font then
+   settings.tab_font_name = font_list[new_idx + 1]
+   RebuildSectionFonts()
+   SaveTabsToExtState()
+  end
+  r.ImGui_SameLine(ctx)
+  local rv_sys, new_sys = r.ImGui_Checkbox(ctx, "##TabSys", settings.use_system_fonts or false)
+  if rv_sys then settings.use_system_fonts = new_sys end
+  if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Use System Fonts") end
+
+  SettingsUI.row(ctx, "Size", nil, { { "tab_font_size", 13 } })
+  rv, settings.tab_font_size = r.ImGui_SliderInt(ctx, "##tabfontsize", settings.tab_font_size or 13, 8, 24)
+  if rv then RebuildSectionFonts(); SaveTabsToExtState() end
+
+  SettingsUI.row(ctx, "Style")
+  local current_style = settings.tab_font_style or 1
+  local current_style_name = font_styles[current_style] and font_styles[current_style].name or "Regular"
+  if r.ImGui_BeginCombo(ctx, "##TabFontStyle", current_style_name) then
+   for i, style in ipairs(font_styles) do
+    if r.ImGui_Selectable(ctx, style.name, i == current_style) then
+     settings.tab_font_style = i
+     RebuildSectionFonts()
+     SaveTabsToExtState()
+    end
+   end
+   r.ImGui_EndCombo(ctx)
+  end
+  SettingsUI.end_card(ctx)
  end
- 
- r.ImGui_PopID(ctx)
+
+ if SettingsUI.begin_card(ctx, "Colours", "tabs_colours") then
+  -- one swatch: written every frame like before, saved when changed
+  local function swatch(key, value, caption, first)
+   if not first then r.ImGui_SameLine(ctx, 0, 14) end
+   local changed
+   changed, settings[key] = r.ImGui_ColorEdit4(ctx, "##" .. key, value, alpha_flags)
+   if changed then SaveTabsToExtState() end
+   SettingsUI.after(ctx, caption, 5)
+  end
+  SettingsUI.row(ctx, "Bar")
+  swatch("tab_bar_color", settings.tab_bar_color or 0x2A2A2AFF, "Background", true)
+  swatch("tab_border_color", settings.tab_border_color or 0x555555FF, "Border")
+  SettingsUI.row(ctx, "Tab")
+  swatch("tab_color", settings.tab_color or 0x3A3A3AFF, "Normal", true)
+  swatch("tab_hover_color", settings.tab_hover_color or 0x5A5A5AFF, "Hover")
+  swatch("tab_active_color", settings.tab_active_color or 0x4A4A4AFF, "Active")
+  SettingsUI.row(ctx, "Text")
+  swatch("tab_text_color", settings.tab_text_color or 0xFFFFFFFF, "Normal", true)
+  swatch("tab_text_hover_color", settings.tab_text_hover_color or settings.tab_text_color or 0xFFFFFFFF, "Hover")
+  swatch("tab_text_active_color", settings.tab_text_active_color or settings.tab_text_color or 0xFFFFFFFF, "Active")
+  SettingsUI.end_card(ctx)
  end
+
+ local transport_presets = GetPresetList()
+ local button_presets = CustomButtons.GetButtonPresets and CustomButtons.GetButtonPresets() or {}
+
+ local tabs = settings.tabs or { { name = "Main", id = 1, transport_preset = "", button_preset = "" } }
+ for i, tab in ipairs(tabs) do
+  r.ImGui_PushID(ctx, "tab_manage_" .. i)
+  local is_active = (tab.id == (settings.active_tab or 1))
+  if SettingsUI.begin_card(ctx, tab.name .. (is_active and "   (active)" or ""), "tab_card") then
+   SettingsUI.row(ctx, "Name")
+   local rv_name, new_name = r.ImGui_InputText(ctx, "##tabname_" .. i, tab.name)
+   if rv_name and new_name ~= "" then
+    tab.name = new_name
+    SaveTabsToExtState()
+   end
+
+   SettingsUI.row(ctx, "Transport preset")
+   local current_transport = tab.transport_preset or ""
+   if current_transport == "" then current_transport = "(current)" end
+   if r.ImGui_BeginCombo(ctx, "##transport_preset_" .. i, current_transport, r.ImGui_ComboFlags_HeightLargest()) then
+    if r.ImGui_Selectable(ctx, "(current)##tp_current_" .. i, tab.transport_preset == "" or tab.transport_preset == nil) then
+     tab.transport_preset = ""
+     SaveTabsToExtState()
+    end
+    for pi, pname in ipairs(transport_presets) do
+     if pname and pname ~= "" then
+      if r.ImGui_Selectable(ctx, pname .. "##tp_" .. i .. "_" .. pi, tab.transport_preset == pname) then
+       tab.transport_preset = pname
+       SaveTabsToExtState()
+      end
+     end
+    end
+    r.ImGui_EndCombo(ctx)
+   end
+
+   SettingsUI.row(ctx, "Button preset")
+   local current_buttons = tab.button_preset or ""
+   if current_buttons == "" then current_buttons = "(current)" end
+   if r.ImGui_BeginCombo(ctx, "##button_preset_" .. i, current_buttons, r.ImGui_ComboFlags_HeightLargest()) then
+    if r.ImGui_Selectable(ctx, "(current)##bp_current_" .. i, tab.button_preset == "" or tab.button_preset == nil) then
+     tab.button_preset = ""
+     SaveTabsToExtState()
+    end
+    for pi, pname in ipairs(button_presets) do
+     if pname and pname ~= "" then
+      if r.ImGui_Selectable(ctx, pname .. "##bp_" .. i .. "_" .. pi, tab.button_preset == pname) then
+       tab.button_preset = pname
+       SaveTabsToExtState()
+      end
+     end
+    end
+    r.ImGui_EndCombo(ctx)
+   end
+
+   if not is_active or #tabs > 1 then
+    r.ImGui_SetCursorPosX(ctx, SettingsUI.LABEL_W)
+   end
+   if not is_active then
+    if r.ImGui_Button(ctx, "Switch##" .. i) then
+     SwitchToTab(tab.id)
+    end
+    r.ImGui_SameLine(ctx)
+   end
+   if #tabs > 1 then
+    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), SettingsUI.col(SettingsUI.mix(SettingsUI.c.raised, SettingsUI.c.danger, 0.45)))
+    if r.ImGui_Button(ctx, "Delete##" .. i) then
+     table.remove(settings.tabs, i)
+     if settings.active_tab == tab.id then
+      settings.active_tab = settings.tabs[1].id
+      SwitchToTab(settings.active_tab)
+     end
+     SaveTabsToExtState()
+    end
+    r.ImGui_PopStyleColor(ctx)
+   end
+   SettingsUI.end_card(ctx)
+  end
+  r.ImGui_PopID(ctx)
  end
+
+ if r.ImGui_Button(ctx, "+ Add New Tab") then
+  local new_id = GetNextTabId()
+  table.insert(settings.tabs, { name = "Tab " .. new_id, id = new_id, transport_preset = "", button_preset = "" })
+  SaveTabsToExtState()
  end
+end
+
+-- Buttons tab of the Settings window (was inline in ShowSettings): the button
+-- list on the left, the editor of the selected button on the right. Same data
+-- handling as before; only the layout and look changed.
+function ShowButtonsTab(ctx, main_window_width, main_window_height)
+ local list_w = 220
+
+ local function add_button(opts)
+  if CustomButtons and CustomButtons.CreateNewButton then
+   local new_button = CustomButtons.CreateNewButton(opts)
+   table.insert(CustomButtons.buttons, new_button)
+   selected_button_component = "button_" .. #CustomButtons.buttons
+   CustomButtons.SaveCurrentButtons()
+  end
+ end
+
+ local function new_button_menu(id)
+  if r.ImGui_BeginPopupContextItem(ctx, id) then
+   if r.ImGui_MenuItem(ctx, "New Button (default)") then add_button() end
+   if r.ImGui_MenuItem(ctx, "Copy style from last button") then add_button({copy_style = true}) end
+   if r.ImGui_MenuItem(ctx, "Place next to last button") then add_button({place_next_to = true}) end
+   if r.ImGui_MenuItem(ctx, "Copy style + Place next to last") then add_button({copy_style = true, place_next_to = true}) end
+   r.ImGui_EndPopup(ctx)
+  end
+ end
+
+ local function new_group()
+  if CustomButtons and CustomButtons.CreateNewButton then
+   local new_button = CustomButtons.CreateNewButton()
+   new_button.name = "New Group Button"
+   new_button.group = "New Group"
+   table.insert(CustomButtons.buttons, new_button)
+   selected_button_component = "button_" .. #CustomButtons.buttons
+   CustomButtons.SaveCurrentButtons()
+   editing_group_name = "New Group"
+   group_name_input = "New Group"
+  end
+ end
+
+ -- Dropping button from_idx on button i swaps their positions and moves it
+ -- into new_group (the target's group, or "" for ungrouped)
+ local function drop_on_button(i, new_group, ungrouped)
+  if not r.ImGui_BeginDragDropTarget(ctx) then return end
+  local ok, payload = r.ImGui_AcceptDragDropPayload(ctx, "TK_BUTTON_REORDER")
+  if ok then
+   local from_idx = tonumber(payload)
+   if from_idx and from_idx ~= i and CustomButtons.buttons[from_idx] then
+    local moving_button = CustomButtons.buttons[from_idx]
+    local target_button = CustomButtons.buttons[i]
+
+    local temp_pos_px = moving_button.position_px
+    local temp_pos = moving_button.position
+    local temp_pos_y_px = moving_button.position_y_px
+    local temp_pos_y = moving_button.position_y
+
+    if target_button.position_px ~= nil and moving_button.position_px ~= nil then
+     moving_button.position_px = target_button.position_px
+     target_button.position_px = temp_pos_px
+     moving_button.position = moving_button.position_px / math.max(1, main_window_width)
+     target_button.position = target_button.position_px / math.max(1, main_window_width)
+    elseif target_button.position ~= nil and moving_button.position ~= nil then
+     moving_button.position = target_button.position
+     target_button.position = temp_pos
+     moving_button.position_px = math.floor(moving_button.position * main_window_width)
+     target_button.position_px = math.floor(target_button.position * main_window_width)
+    end
+
+    if target_button.position_y_px ~= nil and moving_button.position_y_px ~= nil then
+     moving_button.position_y_px = target_button.position_y_px
+     target_button.position_y_px = temp_pos_y_px
+     moving_button.position_y = moving_button.position_y_px / math.max(1, main_window_height)
+     target_button.position_y = target_button.position_y_px / math.max(1, main_window_height)
+    elseif target_button.position_y ~= nil and moving_button.position_y ~= nil then
+     moving_button.position_y = target_button.position_y
+     target_button.position_y = temp_pos_y
+     moving_button.position_y_px = math.floor(moving_button.position_y * main_window_height)
+     target_button.position_y_px = math.floor(target_button.position_y * main_window_height)
+    end
+
+    if ungrouped then
+     moving_button.group = ""
+    elseif moving_button.group ~= new_group then
+     moving_button.group = new_group
+    end
+
+    CustomButtons.SaveCurrentButtons()
+    ButtonEditor.MarkUnsavedChanges()
+    selected_button_component = "button_" .. from_idx
+   end
+  end
+  r.ImGui_EndDragDropTarget(ctx)
+ end
+
+ -- Dropping a button on a group heading moves it into that group
+ local function drop_on_group(group_value)
+  if not r.ImGui_BeginDragDropTarget(ctx) then return end
+  local ok, payload = r.ImGui_AcceptDragDropPayload(ctx, "TK_BUTTON_REORDER")
+  if ok then
+   local from_idx = tonumber(payload)
+   if from_idx and CustomButtons.buttons[from_idx] then
+    CustomButtons.buttons[from_idx].group = group_value
+    CustomButtons.SaveCurrentButtons()
+    ButtonEditor.MarkUnsavedChanges()
+    selected_button_component = "button_" .. from_idx
+   end
+  end
+  r.ImGui_EndDragDropTarget(ctx)
+ end
+
+ local function button_row(button, i, group_value, ungrouped)
+  local is_selected = (selected_button_component == "button_" .. i)
+  local x = r.ImGui_GetCursorScreenPos(ctx)
+  r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Header(), SettingsUI.col("raised"))
+  r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), SettingsUI.col(is_selected and "ink" or "text"))
+  if r.ImGui_Selectable(ctx, "   " .. (button.name or ("Button " .. i)) .. "##btn_" .. i, is_selected) then
+   selected_button_component = "button_" .. i
+  end
+  r.ImGui_PopStyleColor(ctx, 2)
+  if is_selected then
+   local _, y1 = r.ImGui_GetItemRectMin(ctx)
+   local _, y2 = r.ImGui_GetItemRectMax(ctx)
+   r.ImGui_DrawList_AddRectFilled(r.ImGui_GetWindowDrawList(ctx), x, y1 + 2, x + 3, y2 - 2, SettingsUI.col("accent"), 1)
+  end
+  if r.ImGui_BeginDragDropSource(ctx) then
+   r.ImGui_SetDragDropPayload(ctx, "TK_BUTTON_REORDER", tostring(i))
+   r.ImGui_Text(ctx, "Move: " .. (button.name or ("Button " .. i)))
+   r.ImGui_EndDragDropSource(ctx)
+  end
+  drop_on_button(i, group_value, ungrouped)
+ end
+
+ -- ------------------------------------------------------------ list (left)
+ if SettingsUI.begin_area(ctx, "##buttons_list", list_w, 0, 8, 8, "base") then
+  r.ImGui_AlignTextToFramePadding(ctx)
+  SettingsUI.text(ctx, "ink", "Buttons")
+  r.ImGui_SameLine(ctx)
+  local add_w = r.ImGui_CalcTextSize(ctx, "+ Button") + 12
+  local grp_w = r.ImGui_CalcTextSize(ctx, "+ Group") + 12
+  r.ImGui_SetCursorPosX(ctx, math.max(r.ImGui_GetCursorPosX(ctx), list_w - 8 - add_w - grp_w - 4))
+  if r.ImGui_Button(ctx, "+ Button##new_btn_top", add_w, 0) then add_button() end
+  if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Create new button\nRight-click for options") end
+  new_button_menu("new_button_context_small")
+  r.ImGui_SameLine(ctx, 0, 4)
+  if r.ImGui_Button(ctx, "+ Group##new_grp_top", grp_w, 0) then new_group() end
+  if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Create new group with button") end
+  r.ImGui_Dummy(ctx, 0, 2)
+
+  local bottom_h = r.ImGui_GetFrameHeightWithSpacing(ctx) * 2 + 4
+  if r.ImGui_BeginChild(ctx, "ButtonGroups", 0, -bottom_h) then
+   if CustomButtons and CustomButtons.buttons then
+    local grouped_buttons = {}
+    local ungrouped_buttons = {}
+    for i, button in ipairs(CustomButtons.buttons) do
+     if button.group and button.group ~= "" then
+      if not grouped_buttons[button.group] then grouped_buttons[button.group] = {} end
+      table.insert(grouped_buttons[button.group], {button = button, index = i})
+     else
+      table.insert(ungrouped_buttons, {button = button, index = i})
+     end
+    end
+    local function by_position(a, b)
+     local pos_a = a.button.position_px or (a.button.position or 0) * 1000
+     local pos_b = b.button.position_px or (b.button.position or 0) * 1000
+     return pos_a < pos_b
+    end
+    for _, buttons in pairs(grouped_buttons) do table.sort(buttons, by_position) end
+    table.sort(ungrouped_buttons, by_position)
+
+    local sorted_group_names = {}
+    for group_name, buttons in pairs(grouped_buttons) do
+     local first_button_pos = buttons[1].button.position_px or (buttons[1].button.position or 0) * 1000
+     table.insert(sorted_group_names, {name = group_name, pos = first_button_pos})
+    end
+    table.sort(sorted_group_names, function(a, b) return a.pos < b.pos end)
+
+    for _, group_info in ipairs(sorted_group_names) do
+     local group_name = group_info.name
+     local buttons = grouped_buttons[group_name]
+
+     if editing_group_name == group_name then
+      r.ImGui_SetNextItemWidth(ctx, -1)
+      local rv, new_name = r.ImGui_InputText(ctx, "##edit_group_" .. group_name, group_name_input, r.ImGui_InputTextFlags_EnterReturnsTrue())
+      group_name_input = new_name
+      if rv then
+       if new_name ~= "" and new_name ~= group_name then
+        for _, button_info in ipairs(buttons) do
+         CustomButtons.buttons[button_info.index].group = new_name
+        end
+        CustomButtons.SaveCurrentButtons()
+       end
+       editing_group_name = nil
+       group_name_input = ""
+      end
+      if r.ImGui_IsKeyPressed(ctx, r.ImGui_Key_Escape()) then
+       editing_group_name = nil
+       group_name_input = ""
+      end
+     else
+      r.ImGui_AlignTextToFramePadding(ctx)
+      SettingsUI.text(ctx, "accent", group_name)
+      if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Drop a button here to move it into this group") end
+      drop_on_group(group_name)
+      r.ImGui_SameLine(ctx, 0, 6)
+      r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), 0)
+      r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_FramePadding(), 3, 0)
+      if r.ImGui_SmallButton(ctx, "Rename##edit_" .. group_name) then
+       editing_group_name = group_name
+       group_name_input = group_name
+      end
+      if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Rename group") end
+      r.ImGui_SameLine(ctx, 0, 2)
+      if r.ImGui_SmallButton(ctx, "+##add_" .. group_name) then
+       local last_button_in_group = buttons[#buttons]
+       if last_button_in_group then
+        if CustomButtons and CustomButtons.CreateNewButton then
+         local new_button = CustomButtons.CreateNewButton({copy_style_from = last_button_in_group.index, place_next_to_idx = last_button_in_group.index})
+         new_button.group = group_name
+         table.insert(CustomButtons.buttons, new_button)
+         selected_button_component = "button_" .. #CustomButtons.buttons
+         CustomButtons.SaveCurrentButtons()
+        end
+       end
+      end
+      if r.ImGui_IsItemHovered(ctx) then
+       r.ImGui_SetTooltip(ctx, "Add new button to this group\n(copies style from last button in group)\nRight-click for default style")
+      end
+      if r.ImGui_BeginPopupContextItem(ctx, "new_button_group_context_" .. group_name) then
+       if r.ImGui_MenuItem(ctx, "New Button (default style)") then
+        if CustomButtons and CustomButtons.CreateNewButton then
+         local new_button = CustomButtons.CreateNewButton()
+         new_button.group = group_name
+         table.insert(CustomButtons.buttons, new_button)
+         selected_button_component = "button_" .. #CustomButtons.buttons
+         CustomButtons.SaveCurrentButtons()
+        end
+       end
+       r.ImGui_EndPopup(ctx)
+      end
+      r.ImGui_PopStyleVar(ctx)
+      r.ImGui_PopStyleColor(ctx)
+     end
+
+     for _, button_info in ipairs(buttons) do
+      button_row(button_info.button, button_info.index, button_info.button.group, false)
+     end
+     r.ImGui_Dummy(ctx, 0, 4)
+    end
+
+    if #ungrouped_buttons > 0 then
+     r.ImGui_AlignTextToFramePadding(ctx)
+     SettingsUI.text(ctx, "dim", "UNGROUPED")
+     if r.ImGui_IsItemHovered(ctx) then
+      r.ImGui_SetTooltip(ctx, "Drag buttons here to remove them from their group")
+     end
+     drop_on_group("")
+     for _, button_info in ipairs(ungrouped_buttons) do
+      button_row(button_info.button, button_info.index, "", true)
+     end
+    end
+   end
+   r.ImGui_EndChild(ctx)
+  end
+
+  if r.ImGui_Button(ctx, "Import", -1, 0) then
+   show_button_import_inline = not show_button_import_inline
+  end
+  if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Import buttons from other presets") end
+  local tooltip_label = settings.show_custom_button_tooltip and "Tooltips: on" or "Tooltips: off"
+  if r.ImGui_Button(ctx, tooltip_label .. "##tooltip_toggle", -1, 0) then
+   settings.show_custom_button_tooltip = not settings.show_custom_button_tooltip
+  end
+  if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Show a tooltip when you point at a custom button") end
+  r.ImGui_EndChild(ctx)
+ end
+
+ r.ImGui_SameLine(ctx, 0, 0)
+
+ -- ------------------------------------------------------------ editor (right)
+ if SettingsUI.begin_area(ctx, "##buttons_editor", 0, 0, 14, 10) then
+  local states = ButtonEditor.cb_section_states
+  if show_button_import_inline then
+   SettingsUI.page_title(ctx, "Import buttons", "From other button presets")
+  elseif selected_button_component:match("^button_") then
+   local button_index = tonumber(selected_button_component:sub(8))
+   if CustomButtons and CustomButtons.buttons and CustomButtons.buttons[button_index] then
+    local button = CustomButtons.buttons[button_index]
+    r.ImGui_AlignTextToFramePadding(ctx)
+    SettingsUI.text(ctx, "ink", button.name or ("Button " .. button_index))
+    local labels = { "Properties", "Actions", "Toggle" }
+    local seg_w = 0
+    for _, l in ipairs(labels) do seg_w = seg_w + r.ImGui_CalcTextSize(ctx, l) + 14 end
+    seg_w = seg_w + 4
+    r.ImGui_SameLine(ctx)
+    local avail = r.ImGui_GetContentRegionAvail(ctx)
+    r.ImGui_SetCursorPosX(ctx, r.ImGui_GetCursorPosX(ctx) + math.max(0, avail - seg_w))
+    local active = states.actions_open and 2 or (states.toggle_open and 3 or 1)
+    local picked = SettingsUI.segmented(ctx, "btn_view", labels, active)
+    if picked == 1 then
+     states.actions_open = false
+     states.toggle_open = false
+    elseif picked == 2 then
+     states.actions_open = true
+     states.toggle_open = false
+    elseif picked == 3 then
+     states.actions_open = false
+     states.toggle_open = true
+    end
+   else
+    r.ImGui_Text(ctx, "Settings for: Unknown Button")
+   end
+  else
+   SettingsUI.page_title(ctx, "Buttons")
+  end
+  r.ImGui_Dummy(ctx, 0, 2)
+
+  local show_group_bar = not show_button_import_inline
+   and selected_button_component:match("^button_")
+   and CustomButtons and CustomButtons.buttons
+   and CustomButtons.buttons[tonumber(selected_button_component:sub(8))] ~= nil
+  local group_bar_h = show_group_bar and ButtonEditor.GroupBarHeight(ctx) or 0
+  if r.ImGui_BeginChild(ctx, "ButtonSettings", 0, -group_bar_h) then
+   if show_button_import_inline then
+    ButtonEditor.ShowImportInline(ctx, CustomButtons)
+   elseif selected_button_component:match("^button_") then
+    local button_index = tonumber(selected_button_component:sub(8))
+    if CustomButtons and CustomButtons.buttons and CustomButtons.buttons[button_index] then
+     CustomButtons.current_edit = button_index
+     ButtonEditor.ShowEditorInline(ctx, CustomButtons, settings, {
+      skip_presets = true,
+      canvas_width = main_window_width,
+      canvas_height = main_window_height
+     })
+    else
+     r.ImGui_Text(ctx, "Button not found")
+    end
+   else
+    SettingsUI.note(ctx, "Select a button in the list on the left to edit it.")
+    r.ImGui_Dummy(ctx, 0, 4)
+    SettingsUI.note(ctx, "+ Button adds a new button (right-click it for more options), + Group starts a new group. Drag buttons in the list to swap them or to move them into another group. Button presets are managed in the bar at the bottom.")
+   end
+   r.ImGui_EndChild(ctx)
+  end
+
+  if show_group_bar then
+   ButtonEditor.ShowGroupBar(ctx, CustomButtons, {
+    canvas_width = main_window_width,
+    canvas_height = main_window_height
+   })
+  end
+  r.ImGui_EndChild(ctx)
+ end
+end
+
+-- Instances tab of the Settings window (was the separate Instance Manager
+-- window). Creating, launching and deleting instances goes through the same
+-- functions as before: CreateNamedInstance, ListInstanceFiles, LaunchInstance
+-- and DeleteInstance (which asks for confirmation itself).
+function ShowInstancesTab(ctx, main_window_width, main_window_height)
+ local rv
+ SettingsUI.page_title(ctx, "Instances", "Extra transport windows, each with its own action")
+
+ if SettingsUI.begin_card(ctx, "This window", "inst_this") then
+  local current = _G.TK_TRANSPORT_INSTANCE_NAME
+  SettingsUI.row(ctx, "You are editing")
+  if current and current ~= "" then
+   SettingsUI.text(ctx, "accent", current)
+  else
+   SettingsUI.text(ctx, "ink", "The main transport")
+  end
+  SettingsUI.end_card(ctx)
+ end
+
+ if SettingsUI.begin_card(ctx, "New instance", "inst_new") then
+  local w = SettingsUI.row(ctx, "Name")
+  r.ImGui_SetNextItemWidth(ctx, math.max(80, w - 80))
+  rv, instance_name_input = r.ImGui_InputTextWithHint(ctx, "##instancename", "e.g. Mixing", instance_name_input)
+  r.ImGui_SameLine(ctx, 0, 6)
+  if r.ImGui_Button(ctx, "Create##create_instance", 74, 0) and instance_name_input ~= "" then
+   CreateNamedInstance(instance_name_input, instance_start_empty)
+   instance_name_input = ""
+  end
+
+  SettingsUI.row(ctx, "Start empty", "All components disabled, so you build it up from scratch")
+  rv, instance_start_empty = r.ImGui_Checkbox(ctx, "##instance_start_empty", instance_start_empty)
+
+  local file_name = "TK_TRANSPORT_" .. (instance_name_input ~= "" and instance_name_input or "name")
+  SettingsUI.hint(ctx, "Creates " .. file_name .. ".lua with its own entry in the Action List and its own window. It shares the presets folder, and remembers its own last-used preset.")
+  SettingsUI.end_card(ctx)
+ end
+
+ if SettingsUI.begin_card(ctx, "Existing instances", "inst_list") then
+  local files = ListInstanceFiles()
+  if #files == 0 then
+   SettingsUI.note(ctx, "No extra instances yet.")
+  end
+  for _, file in ipairs(files) do
+   r.ImGui_PushID(ctx, file)
+   local label = file:gsub("^TK_TRANSPORT_", "")
+   SettingsUI.row(ctx, label, file .. ".lua")
+   if r.ImGui_Button(ctx, "Launch##" .. file) then
+    LaunchInstance(file)
+   end
+   if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Run this instance (its action in the Action List)") end
+   r.ImGui_SameLine(ctx)
+   r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), SettingsUI.col(SettingsUI.mix(SettingsUI.c.raised, SettingsUI.c.danger, 0.45)))
+   if r.ImGui_Button(ctx, "Delete##" .. file) then
+    DeleteInstance(file)
+   end
+   r.ImGui_PopStyleColor(ctx)
+   r.ImGui_PopID(ctx)
+  end
+  SettingsUI.end_card(ctx)
+ end
+end
+
+-- Lets the Settings window compare settings with what a fresh install has
+-- (default_settings, or the row's own default) and reset them
+SettingsUI.bind({
+ get = function(key) return settings[key] end,
+ default = function(key) return default_settings[key] end,
+ reset = function(list)
+  for _, item in ipairs(list) do settings[item.key] = item.value end
+  RebuildSectionFonts()
+  MarkTransportPresetChanged()
+  if settings_active_top_tab == 3 then SaveTabsToExtState() end
+ end,
+})
+
+function ShowSettings(main_window_width , main_window_height)
+ if not show_settings then return end
+
+ SettingsUI.refresh()
+ local sui_cols, sui_vars = SettingsUI.push(ctx)
+ SettingsUI.next_window_size(ctx)
+ local settings_visible, settings_open = r.ImGui_Begin(ctx, 'Transport Settings', true, settings_flags)
+ if settings_visible then
+ r.ImGui_PushFont(ctx, settings_ui_font, SETTINGS_UI_FONT_SIZE)
+ -- The frame is drawn edge to edge; pages, popups and child windows get normal padding
+ r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_WindowPadding(), 8, 8)
+ SettingsUI.remember_size(ctx)
+
+ if r.ImGui_IsWindowFocused(ctx, r.ImGui_FocusedFlags_RootAndChildWindows())
+  and r.ImGui_IsKeyDown(ctx, r.ImGui_Mod_Ctrl()) and r.ImGui_IsKeyPressed(ctx, r.ImGui_Key_F(), false) then
+  SettingsUI.focus_search = true
+ end
+ local close_clicked, search = SettingsUI.title_row(ctx, {
+  version = script_version,
+  instance = _G.TK_TRANSPORT_INSTANCE_NAME,
+  search = SettingsUI.search,
+  focus_search = SettingsUI.focus_search,
+ })
+ SettingsUI.focus_search = nil
+ if close_clicked then settings_open = false end
+ if search ~= SettingsUI.search then
+  SettingsUI.search = search
+  if search ~= "" then settings_active_top_tab = 1 end
+ end
+
+ settings_active_top_tab = SettingsUI.tabs(ctx, {
+  { label = "Transport", idx = 1 },
+  { label = "Buttons",   idx = 2 },
+  { label = "Tabs",      idx = 3 },
+  { label = "Instances", idx = 4 },
+ }, settings_active_top_tab)
+
+ -- Areas end above the footer themselves, so pages need no reserved height
+ local SETTINGS_TAB_HEIGHT = 0
+ local transport_tab_active = (settings_active_top_tab == 1)
+ local buttons_tab_active   = (settings_active_top_tab == 2)
+ local footer_h = (transport_tab_active or buttons_tab_active) and SettingsUI.footer_height(ctx) or 0
+ local body_h = footer_h > 0 and -footer_h or 0
+
+ if settings_active_top_tab == 1 then
+ if SettingsUI.begin_area(ctx, "##settings_nav", 196, body_h, 8, 8, "base") then
+  if (SettingsUI.search or "") ~= "" and not SettingsUI.index then
+   local f = io.open(script_path .. "TK_TRANSPORT.lua", "r")
+   SettingsUI.index = {}
+   if f then
+    local ok, index = pcall(SettingsUI.build_index, f:read("*a"))
+    f:close()
+    if ok and index then SettingsUI.index = index end
+   end
+  end
+  local picked = SettingsUI.nav(ctx, SettingsNavGroups(), {
+   index = SettingsUI.index,
+   selected = selected_transport_component,
+   filter = SettingsUI.search or "",
+   is_visible = function(key) return settings[key] and true or false end,
+   toggle_visible = function(key)
+    settings[key] = not settings[key]
+    MarkTransportPresetChanged()
+   end,
+  })
+  if picked then selected_transport_component = picked end
+  r.ImGui_EndChild(ctx)
+ end
+ r.ImGui_SameLine(ctx, 0, 0)
+
+ -- Any edit on a page marks the transport preset as changed (Resave lights up),
+ -- unless the page saved the preset itself
+ local page_snapshot = SettingsUI.snapshot(settings)
+ SettingsUI.begin_page(selected_transport_component)
+ local page_save_serial = SettingsUI.save_serial
+ if SettingsUI.begin_area(ctx, "##settings_page", 0, body_h, 14, 10) then
+ if selected_transport_component == "base_style" then
+ ShowBaseStyleSettings(ctx, main_window_width, main_window_height)
+ elseif selected_transport_component == "scaling" then
+ ShowScalingSettings(ctx, main_window_width, main_window_height)
+ elseif selected_transport_component == "alignment_guides" then
+ ShowAlignmentGuidesSettings(ctx, main_window_width, main_window_height)
  elseif selected_transport_component == "quick_toggle" then
  ShowQuickToggleSettings(ctx, main_window_width, main_window_height)
  elseif selected_transport_component == "z_order" then
@@ -7641,900 +6738,42 @@ function ShowSettings(main_window_width , main_window_height)
  else
  ShowComponentSettings(ctx, main_window_width, main_window_height)
  end
+ SettingsUI.apply_flash_scroll(ctx)
  r.ImGui_EndChild(ctx)
  end
- 
- r.ImGui_EndTable(ctx)
+ SettingsUI.end_page()
+ if page_save_serial == SettingsUI.save_serial and SettingsUI.changed_since(settings, page_snapshot) then
+  MarkTransportPresetChanged()
  end
  
  end
 
  if settings_active_top_tab == 2 then
- local window_width = r.ImGui_GetWindowWidth(ctx)
- local split_pos = math.floor(window_width * 0.2) 
- 
- if r.ImGui_BeginTable(ctx, "ButtonsSplit", 2, r.ImGui_TableFlags_BordersInnerV()) then
- r.ImGui_TableSetupColumn(ctx, "Categories", r.ImGui_TableColumnFlags_WidthFixed(), split_pos)
- r.ImGui_TableSetupColumn(ctx, "Settings", r.ImGui_TableColumnFlags_WidthStretch())
- 
- r.ImGui_TableNextRow(ctx)
- 
- r.ImGui_TableSetColumnIndex(ctx, 0)
- r.ImGui_Text(ctx, "Buttons")
- r.ImGui_SameLine(ctx)
-if r.ImGui_SmallButton(ctx, "🔘") then
- if CustomButtons and CustomButtons.CreateNewButton then
- local new_button = CustomButtons.CreateNewButton()
- table.insert(CustomButtons.buttons, new_button)
- selected_button_component = "button_" .. #CustomButtons.buttons
- CustomButtons.SaveCurrentButtons()
- end
- end
- if r.ImGui_IsItemHovered(ctx) then
- r.ImGui_SetTooltip(ctx, "Create new button\nRight-click for options")
- end
- if r.ImGui_BeginPopupContextItem(ctx, "new_button_context_small") then
- if r.ImGui_MenuItem(ctx, "New Button (default)") then
- if CustomButtons and CustomButtons.CreateNewButton then
- local new_button = CustomButtons.CreateNewButton()
- table.insert(CustomButtons.buttons, new_button)
- selected_button_component = "button_" .. #CustomButtons.buttons
- CustomButtons.SaveCurrentButtons()
- end
- end
- if r.ImGui_MenuItem(ctx, "Copy style from last button") then
- if CustomButtons and CustomButtons.CreateNewButton then
- local new_button = CustomButtons.CreateNewButton({copy_style = true})
- table.insert(CustomButtons.buttons, new_button)
- selected_button_component = "button_" .. #CustomButtons.buttons
- CustomButtons.SaveCurrentButtons()
- end
- end
- if r.ImGui_MenuItem(ctx, "Place next to last button") then
- if CustomButtons and CustomButtons.CreateNewButton then
- local new_button = CustomButtons.CreateNewButton({place_next_to = true})
- table.insert(CustomButtons.buttons, new_button)
- selected_button_component = "button_" .. #CustomButtons.buttons
- CustomButtons.SaveCurrentButtons()
- end
- end
- if r.ImGui_MenuItem(ctx, "Copy style + Place next to last") then
- if CustomButtons and CustomButtons.CreateNewButton then
- local new_button = CustomButtons.CreateNewButton({copy_style = true, place_next_to = true})
- table.insert(CustomButtons.buttons, new_button)
- selected_button_component = "button_" .. #CustomButtons.buttons
- CustomButtons.SaveCurrentButtons()
- end
- end
- r.ImGui_EndPopup(ctx)
- end
- 
- r.ImGui_SameLine(ctx)
- if r.ImGui_SmallButton(ctx, "📁") then
- if CustomButtons and CustomButtons.CreateNewButton then
- local new_button = CustomButtons.CreateNewButton()
- new_button.name = "New Group Button"
- new_button.group = "New Group"
- table.insert(CustomButtons.buttons, new_button)
- selected_button_component = "button_" .. #CustomButtons.buttons
- CustomButtons.SaveCurrentButtons()
- editing_group_name = "New Group"
- group_name_input = "New Group"
- end
- end
- if r.ImGui_IsItemHovered(ctx) then
- r.ImGui_SetTooltip(ctx, "Create new group with button")
- end
- 
- r.ImGui_Separator(ctx)
- 
- local buttons_section_height = (r.ImGui_GetFrameHeightWithSpacing(ctx) * 2) + 1
- local scroll_height = SETTINGS_TAB_HEIGHT - buttons_section_height
- 
- if r.ImGui_BeginChild(ctx, "ButtonGroups", 0, scroll_height) then
- if CustomButtons and CustomButtons.buttons then
- local grouped_buttons = {}
- local ungrouped_buttons = {}
- 
- for i, button in ipairs(CustomButtons.buttons) do
- if button.group and button.group ~= "" then
- if not grouped_buttons[button.group] then
- grouped_buttons[button.group] = {}
- end
- table.insert(grouped_buttons[button.group], {button = button, index = i})
- else
- table.insert(ungrouped_buttons, {button = button, index = i})
- end
- end
- 
- for group_name, buttons in pairs(grouped_buttons) do
- table.sort(buttons, function(a, b)
- local pos_a = a.button.position_px or (a.button.position or 0) * 1000
- local pos_b = b.button.position_px or (b.button.position or 0) * 1000
- return pos_a < pos_b
- end)
- end
- 
- table.sort(ungrouped_buttons, function(a, b)
- local pos_a = a.button.position_px or (a.button.position or 0) * 1000
- local pos_b = b.button.position_px or (b.button.position or 0) * 1000
- return pos_a < pos_b
- end)
- 
- local sorted_group_names = {}
- for group_name, buttons in pairs(grouped_buttons) do
- local first_button_pos = buttons[1].button.position_px or (buttons[1].button.position or 0) * 1000
- table.insert(sorted_group_names, {name = group_name, pos = first_button_pos})
- end
- table.sort(sorted_group_names, function(a, b)
- return a.pos < b.pos
- end)
- 
- for _, group_info in ipairs(sorted_group_names) do
- local group_name = group_info.name
- local buttons = grouped_buttons[group_name]
- r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), 0x4A90E2FF) 
- 
- if editing_group_name == group_name then
- r.ImGui_SetNextItemWidth(ctx, -1)
- local rv, new_name = r.ImGui_InputText(ctx, "##edit_group_" .. group_name, group_name_input, r.ImGui_InputTextFlags_EnterReturnsTrue())
- 
- group_name_input = new_name
- 
- if rv then
- if new_name ~= "" and new_name ~= group_name then
- for _, button_info in ipairs(buttons) do
- CustomButtons.buttons[button_info.index].group = new_name
- end
- CustomButtons.SaveCurrentButtons()
- end
- editing_group_name = nil
- group_name_input = ""
- end
- 
- if r.ImGui_IsKeyPressed(ctx, r.ImGui_Key_Escape()) then
- editing_group_name = nil
- group_name_input = ""
- end
- else
- r.ImGui_Text(ctx, group_name)
- r.ImGui_SameLine(ctx, 0, 4)
- r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), 0xFFFFFFFF)
- r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), 0x00000000)
- r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), 0x44444488)
- r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), 0x66666688)
- r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_FramePadding(), 2, 0)
- if r.ImGui_SmallButton(ctx, "✎##edit_" .. group_name) then
-  editing_group_name = group_name
-  group_name_input = group_name
- end
- if r.ImGui_IsItemHovered(ctx) then
-  r.ImGui_SetTooltip(ctx, "Rename group")
- end
- r.ImGui_SameLine(ctx, 0, 0)
- if r.ImGui_SmallButton(ctx, "🔘##add_" .. group_name) then
-  if CustomButtons and CustomButtons.CreateNewButton then
-   local last_button_in_group = buttons[#buttons]
-   local new_button
-   if last_button_in_group then
-    new_button = CustomButtons.CreateNewButton({copy_style_from = last_button_in_group.index, place_next_to_idx = last_button_in_group.index})
-   else
-    new_button = CustomButtons.CreateNewButton()
-   end
-   new_button.group = group_name
-   table.insert(CustomButtons.buttons, new_button)
-   selected_button_component = "button_" .. #CustomButtons.buttons
-   CustomButtons.SaveCurrentButtons()
-  end
- end
- if r.ImGui_IsItemHovered(ctx) then
-  r.ImGui_SetTooltip(ctx, "Add new button to this group\n(copies style from last button in group)\nRight-click for default style")
- end
- if r.ImGui_BeginPopupContextItem(ctx, "new_button_group_context_" .. group_name) then
-  if r.ImGui_MenuItem(ctx, "New Button (default style)") then
-   if CustomButtons and CustomButtons.CreateNewButton then
-    local new_button = CustomButtons.CreateNewButton()
-    new_button.group = group_name
-    table.insert(CustomButtons.buttons, new_button)
-    selected_button_component = "button_" .. #CustomButtons.buttons
-    CustomButtons.SaveCurrentButtons()
-   end
-  end
-  r.ImGui_EndPopup(ctx)
- end
- r.ImGui_PopStyleVar(ctx)
- r.ImGui_PopStyleColor(ctx, 4)
- 
- if r.ImGui_BeginDragDropTarget(ctx) then
- local ok, payload = r.ImGui_AcceptDragDropPayload(ctx, "TK_BUTTON_REORDER")
- if ok then
- local from_idx = tonumber(payload)
- if from_idx and CustomButtons.buttons[from_idx] then
- CustomButtons.buttons[from_idx].group = group_name
- CustomButtons.SaveCurrentButtons()
- ButtonEditor.MarkUnsavedChanges() 
- selected_button_component = "button_" .. from_idx
- end
- end
- r.ImGui_EndDragDropTarget(ctx)
- end
- end
- 
- r.ImGui_PopStyleColor(ctx)
- r.ImGui_Separator(ctx)
- 
- for _, button_info in ipairs(buttons) do
- local button = button_info.button
- local i = button_info.index
- local button_name = "  " .. (button.name or ("Button " .. i)) 
- local is_selected = (selected_button_component == "button_" .. i)
- 
- if r.ImGui_Selectable(ctx, button_name .. "##btn_" .. i, is_selected) then
- selected_button_component = "button_" .. i
- end
- 
- if r.ImGui_BeginDragDropSource(ctx) then
- r.ImGui_SetDragDropPayload(ctx, "TK_BUTTON_REORDER", tostring(i))
- r.ImGui_Text(ctx, "Move: " .. (button.name or ("Button " .. i)))
- r.ImGui_EndDragDropSource(ctx)
- end
- 
- if r.ImGui_BeginDragDropTarget(ctx) then
- local ok, payload = r.ImGui_AcceptDragDropPayload(ctx, "TK_BUTTON_REORDER")
- if ok then
- local from_idx = tonumber(payload)
- if from_idx and from_idx ~= i and CustomButtons.buttons[from_idx] then
- local moving_button = CustomButtons.buttons[from_idx]
- local target_button = CustomButtons.buttons[i]
- 
- local temp_pos_px = moving_button.position_px
- local temp_pos = moving_button.position
- local temp_pos_y_px = moving_button.position_y_px
- local temp_pos_y = moving_button.position_y
- 
- if target_button.position_px ~= nil and moving_button.position_px ~= nil then
- moving_button.position_px = target_button.position_px
- target_button.position_px = temp_pos_px
- moving_button.position = moving_button.position_px / math.max(1, main_window_width)
- target_button.position = target_button.position_px / math.max(1, main_window_width)
- elseif target_button.position ~= nil and moving_button.position ~= nil then
- moving_button.position = target_button.position
- target_button.position = temp_pos
- moving_button.position_px = math.floor(moving_button.position * main_window_width)
- target_button.position_px = math.floor(target_button.position * main_window_width)
- end
- 
- if target_button.position_y_px ~= nil and moving_button.position_y_px ~= nil then
- moving_button.position_y_px = target_button.position_y_px
- target_button.position_y_px = temp_pos_y_px
- moving_button.position_y = moving_button.position_y_px / math.max(1, main_window_height)
- target_button.position_y = target_button.position_y_px / math.max(1, main_window_height)
- elseif target_button.position_y ~= nil and moving_button.position_y ~= nil then
- moving_button.position_y = target_button.position_y
- target_button.position_y = temp_pos_y
- moving_button.position_y_px = math.floor(moving_button.position_y * main_window_height)
- target_button.position_y_px = math.floor(target_button.position_y * main_window_height)
- end
- 
- if moving_button.group ~= button.group then
- moving_button.group = button.group
- end
- 
- CustomButtons.SaveCurrentButtons()
- ButtonEditor.MarkUnsavedChanges() 
- selected_button_component = "button_" .. from_idx
- end
- end
- r.ImGui_EndDragDropTarget(ctx)
- end
- end
- 
- r.ImGui_Spacing(ctx)
- end
- 
- if #ungrouped_buttons > 0 then
- r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), 0x888888FF) 
- if r.ImGui_Selectable(ctx, "Ungrouped##ungrouped_header", false, r.ImGui_SelectableFlags_Disabled()) then
- end
- 
- if r.ImGui_BeginDragDropTarget(ctx) then
- local ok, payload = r.ImGui_AcceptDragDropPayload(ctx, "TK_BUTTON_REORDER")
- if ok then
- local from_idx = tonumber(payload)
- if from_idx and CustomButtons.buttons[from_idx] then
- CustomButtons.buttons[from_idx].group = ""
- CustomButtons.SaveCurrentButtons()
- ButtonEditor.MarkUnsavedChanges() 
- selected_button_component = "button_" .. from_idx
- end
- end
- r.ImGui_EndDragDropTarget(ctx)
- end
- 
- if r.ImGui_IsItemHovered(ctx) then
- r.ImGui_SetTooltip(ctx, "Drag buttons here to remove them from their group")
- end
- 
- r.ImGui_PopStyleColor(ctx)
- r.ImGui_Separator(ctx)
- 
- for _, button_info in ipairs(ungrouped_buttons) do
- local button = button_info.button
- local i = button_info.index
- local button_name = "  " .. (button.name or ("Button " .. i)) 
- local is_selected = (selected_button_component == "button_" .. i)
- 
- if r.ImGui_Selectable(ctx, button_name .. "##btn_" .. i, is_selected) then
- selected_button_component = "button_" .. i
- end
- 
- if r.ImGui_BeginDragDropSource(ctx) then
- r.ImGui_SetDragDropPayload(ctx, "TK_BUTTON_REORDER", tostring(i))
- r.ImGui_Text(ctx, "Move: " .. (button.name or ("Button " .. i)))
- r.ImGui_EndDragDropSource(ctx)
- end
- 
- if r.ImGui_BeginDragDropTarget(ctx) then
- local ok, payload = r.ImGui_AcceptDragDropPayload(ctx, "TK_BUTTON_REORDER")
- if ok then
- local from_idx = tonumber(payload)
- if from_idx and from_idx ~= i and CustomButtons.buttons[from_idx] then
- local moving_button = CustomButtons.buttons[from_idx]
- local target_button = CustomButtons.buttons[i]
- 
- local temp_pos_px = moving_button.position_px
- local temp_pos = moving_button.position
- local temp_pos_y_px = moving_button.position_y_px
- local temp_pos_y = moving_button.position_y
- 
- if target_button.position_px ~= nil and moving_button.position_px ~= nil then
- moving_button.position_px = target_button.position_px
- target_button.position_px = temp_pos_px
- moving_button.position = moving_button.position_px / math.max(1, main_window_width)
- target_button.position = target_button.position_px / math.max(1, main_window_width)
- elseif target_button.position ~= nil and moving_button.position ~= nil then
- moving_button.position = target_button.position
- target_button.position = temp_pos
- moving_button.position_px = math.floor(moving_button.position * main_window_width)
- target_button.position_px = math.floor(target_button.position * main_window_width)
- end
- 
- if target_button.position_y_px ~= nil and moving_button.position_y_px ~= nil then
- moving_button.position_y_px = target_button.position_y_px
- target_button.position_y_px = temp_pos_y_px
- moving_button.position_y = moving_button.position_y_px / math.max(1, main_window_height)
- target_button.position_y = target_button.position_y_px / math.max(1, main_window_height)
- elseif target_button.position_y ~= nil and moving_button.position_y ~= nil then
- moving_button.position_y = target_button.position_y
- target_button.position_y = temp_pos_y
- moving_button.position_y_px = math.floor(moving_button.position_y * main_window_height)
- target_button.position_y_px = math.floor(target_button.position_y * main_window_height)
- end
- 
- moving_button.group = ""
- 
- CustomButtons.SaveCurrentButtons()
- ButtonEditor.MarkUnsavedChanges() 
- selected_button_component = "button_" .. from_idx
- end
- end
- r.ImGui_EndDragDropTarget(ctx)
- end
- end
- 
- r.ImGui_Spacing(ctx)
- end
- end
- 
- r.ImGui_Separator(ctx)
- if r.ImGui_Button(ctx, "🔘 New Button", -1, 0) then
- if CustomButtons and CustomButtons.CreateNewButton then
- local new_button = CustomButtons.CreateNewButton()
- table.insert(CustomButtons.buttons, new_button)
- selected_button_component = "button_" .. #CustomButtons.buttons
- CustomButtons.SaveCurrentButtons()
- end
- end
- if r.ImGui_IsItemHovered(ctx) then
- r.ImGui_SetTooltip(ctx, "Right-click for options")
- end
- if r.ImGui_BeginPopupContextItem(ctx, "new_button_context_main") then
- if r.ImGui_MenuItem(ctx, "New Button (default)") then
- if CustomButtons and CustomButtons.CreateNewButton then
- local new_button = CustomButtons.CreateNewButton()
- table.insert(CustomButtons.buttons, new_button)
- selected_button_component = "button_" .. #CustomButtons.buttons
- CustomButtons.SaveCurrentButtons()
- end
- end
- if r.ImGui_MenuItem(ctx, "Copy style from last button") then
- if CustomButtons and CustomButtons.CreateNewButton then
- local new_button = CustomButtons.CreateNewButton({copy_style = true})
- table.insert(CustomButtons.buttons, new_button)
- selected_button_component = "button_" .. #CustomButtons.buttons
- CustomButtons.SaveCurrentButtons()
- end
- end
- if r.ImGui_MenuItem(ctx, "Place next to last button") then
- if CustomButtons and CustomButtons.CreateNewButton then
- local new_button = CustomButtons.CreateNewButton({place_next_to = true})
- table.insert(CustomButtons.buttons, new_button)
- selected_button_component = "button_" .. #CustomButtons.buttons
- CustomButtons.SaveCurrentButtons()
- end
- end
- if r.ImGui_MenuItem(ctx, "Copy style + Place next to last") then
- if CustomButtons and CustomButtons.CreateNewButton then
- local new_button = CustomButtons.CreateNewButton({copy_style = true, place_next_to = true})
- table.insert(CustomButtons.buttons, new_button)
- selected_button_component = "button_" .. #CustomButtons.buttons
- CustomButtons.SaveCurrentButtons()
- end
- end
- r.ImGui_EndPopup(ctx)
- end
- 
- if r.ImGui_Button(ctx, "📁 New Group", -1, 0) then
- if CustomButtons and CustomButtons.CreateNewButton then
- local new_button = CustomButtons.CreateNewButton()
- new_button.name = "New Group Button"
- new_button.group = "New Group"
- table.insert(CustomButtons.buttons, new_button)
- selected_button_component = "button_" .. #CustomButtons.buttons
- CustomButtons.SaveCurrentButtons()
- editing_group_name = "New Group"
- group_name_input = "New Group"
- end
- end
- 
+ if SettingsUI.begin_area(ctx, "##settings_buttons", 0, body_h, 0, 0) then
+ ShowButtonsTab(ctx, main_window_width, main_window_height)
  r.ImGui_EndChild(ctx)
  end
- 
- r.ImGui_Separator(ctx)
- if r.ImGui_Button(ctx, "Import", -1, 0) then
- show_button_import_inline = not show_button_import_inline
  end
- if r.ImGui_IsItemHovered(ctx) then
- r.ImGui_SetTooltip(ctx, "Import buttons from other presets")
- end
- 
- local tooltip_label = settings.show_custom_button_tooltip and "Tooltip On" or "Tooltip Off"
- if r.ImGui_Button(ctx, tooltip_label, -1, 0) then
- settings.show_custom_button_tooltip = not settings.show_custom_button_tooltip
- end
- 
- r.ImGui_TableSetColumnIndex(ctx, 1)
- 
- if show_button_import_inline then
- ButtonEditor.HeaderText(ctx, "Import Buttons from Other Presets")
- elseif selected_button_component:match("^button_") then
- local button_index = tonumber(selected_button_component:sub(8))
- if CustomButtons and CustomButtons.buttons and CustomButtons.buttons[button_index] then
- local button = CustomButtons.buttons[button_index]
- 
- local btn_width = 100
- local btn_spacing = 4
- local total_btns_width = (btn_width * 3) + (btn_spacing * 2)
- local window_width = r.ImGui_GetWindowWidth(ctx)
- local margin = 10
- local buttons_start_x = window_width - margin - total_btns_width
- 
- ButtonEditor.HeaderText(ctx, button.name or ("Button " .. button_index))
- 
- r.ImGui_SameLine(ctx)
- r.ImGui_SetCursorPosX(ctx, buttons_start_x)
- 
- local props_pushed = false
- if not ButtonEditor.cb_section_states.actions_open and not ButtonEditor.cb_section_states.toggle_open then
- r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), 0x4080FFFF)
- r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), 0x5090FFFF)
- r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), 0x3070FFFF)
- props_pushed = true
- end
- if r.ImGui_Button(ctx, "Properties", btn_width, 0) then
- ButtonEditor.cb_section_states.actions_open = false
- ButtonEditor.cb_section_states.toggle_open = false
- end
- if props_pushed then
- r.ImGui_PopStyleColor(ctx, 3)
- end
- if r.ImGui_IsItemHovered(ctx) then
- r.ImGui_SetTooltip(ctx, "Show Properties view")
- end
- 
- r.ImGui_SameLine(ctx, 0, btn_spacing)
- local actions_pushed = false
- if ButtonEditor.cb_section_states.actions_open then
- r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), 0x4080FFFF)
- r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), 0x5090FFFF)
- r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), 0x3070FFFF)
- actions_pushed = true
- end
- if r.ImGui_Button(ctx, "Actions", btn_width, 0) then
- ButtonEditor.cb_section_states.actions_open = true
- ButtonEditor.cb_section_states.toggle_open = false
- end
- if actions_pushed then
- r.ImGui_PopStyleColor(ctx, 3)
- end
- if r.ImGui_IsItemHovered(ctx) then
- r.ImGui_SetTooltip(ctx, "Show Actions view")
- end
- 
- r.ImGui_SameLine(ctx, 0, btn_spacing)
- local toggle_pushed = false
- if ButtonEditor.cb_section_states.toggle_open then
- r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), 0x4080FFFF)
- r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), 0x5090FFFF)
- r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), 0x3070FFFF)
- toggle_pushed = true
- end
- if r.ImGui_Button(ctx, "Toggle", btn_width, 0) then
- ButtonEditor.cb_section_states.actions_open = false
- ButtonEditor.cb_section_states.toggle_open = true
- end
- if toggle_pushed then
- r.ImGui_PopStyleColor(ctx, 3)
- end
- if r.ImGui_IsItemHovered(ctx) then
- r.ImGui_SetTooltip(ctx, "Show Toggle settings")
- end
- else
- r.ImGui_Text(ctx, "Settings for: Unknown Button")
- end
- else
- r.ImGui_Text(ctx, "Settings")
- end
- r.ImGui_Separator(ctx)
- 
- local show_group_bar = not show_button_import_inline
-  and selected_button_component:match("^button_")
-  and CustomButtons and CustomButtons.buttons
-  and CustomButtons.buttons[tonumber(selected_button_component:sub(8))] ~= nil
- local group_bar_h = show_group_bar and ButtonEditor.GroupBarHeight(ctx) or 0
- if r.ImGui_BeginChild(ctx, "ButtonSettings", 0, SETTINGS_TAB_HEIGHT - group_bar_h) then
- if show_button_import_inline then
- ButtonEditor.ShowImportInline(ctx, CustomButtons)
- elseif selected_button_component:match("^button_") then
- local button_index = tonumber(selected_button_component:sub(8)) 
- if CustomButtons and CustomButtons.buttons and CustomButtons.buttons[button_index] then
- local button = CustomButtons.buttons[button_index]
- 
- CustomButtons.current_edit = button_index
- 
- ButtonEditor.ShowEditorInline(ctx, CustomButtons, settings, { 
- skip_presets = true,
- canvas_width = main_window_width, 
- canvas_height = main_window_height
- })
- else
- r.ImGui_Text(ctx, "Button not found")
- end
- 
- else
- r.ImGui_Text(ctx, "Select a button in the list on the left to edit it")
- r.ImGui_Separator(ctx)
- r.ImGui_TextWrapped(ctx, "- Use the button icon next to 'Buttons' to add a new button (right-click for options)")
- r.ImGui_TextWrapped(ctx, "- Use the folder icon to create a new group")
- r.ImGui_TextWrapped(ctx, "- Button presets are managed in the bar at the bottom")
- end
+
+ if settings_active_top_tab == 4 then
+ if SettingsUI.begin_area(ctx, "##settings_instances", 0, 0, 14, 10) then
+ ShowInstancesTab(ctx, main_window_width, main_window_height)
  r.ImGui_EndChild(ctx)
  end
-
- if show_group_bar then
-  r.ImGui_Separator(ctx)
-  ButtonEditor.ShowGroupBar(ctx, CustomButtons, {
-   canvas_width = main_window_width,
-   canvas_height = main_window_height
-  })
  end
-
- r.ImGui_EndTable(ctx)
- end
- 
- 
- end
- 
 
  if settings_active_top_tab == 3 then
- ButtonEditor.SectionHeader(ctx, "Tab Configuration", "Tabs are global and not tied to any preset")
- 
- local rv
- rv, settings.show_tabs = r.ImGui_Checkbox(ctx, "Show Tab Bar", settings.show_tabs or false)
- if rv then SaveTabsToExtState() end
- 
- r.ImGui_SameLine(ctx)
- rv, settings.tabs_expand_window = r.ImGui_Checkbox(ctx, "Expand window", settings.tabs_expand_window or false)
- if rv then 
-     window_state.last_base_window_height = nil
-     window_state.last_base_window_width = nil
-     SaveTabsToExtState()
- end
- if r.ImGui_IsItemHovered(ctx) then
-     r.ImGui_SetTooltip(ctx, "When enabled, window height increases to show tabs.\nWhen disabled, content shifts down (overlay mode).")
- end
- 
- r.ImGui_SameLine(ctx)
- rv, settings.tabs_always_expanded = r.ImGui_Checkbox(ctx, "Always visible", settings.tabs_always_expanded or false)
- if rv then
-     if settings.tabs_always_expanded then
-         settings.tabs_collapsed = false
-     end
-     SaveTabsToExtState()
- end
- if r.ImGui_IsItemHovered(ctx) then
-     r.ImGui_SetTooltip(ctx, "When enabled, the tab bar will always be visible\nwhen reopening the script (not collapsed).")
- end
- 
- if settings.show_tabs then
- r.ImGui_Spacing(ctx)
- 
- if r.ImGui_BeginTable(ctx, "TabSettingsLayout", 2, r.ImGui_TableFlags_SizingStretchSame()) then
- r.ImGui_TableNextRow(ctx)
- r.ImGui_TableSetColumnIndex(ctx, 0)
- r.ImGui_Text(ctx, "Height")
- r.ImGui_SameLine(ctx)
- r.ImGui_SetNextItemWidth(ctx, -1)
- rv, settings.tab_bar_height = r.ImGui_SliderInt(ctx, "##tabbarheight", settings.tab_bar_height or 22, 18, 40)
- if rv then SaveTabsToExtState() end
- 
- r.ImGui_TableSetColumnIndex(ctx, 1)
- r.ImGui_Text(ctx, "Toggle Size")
- r.ImGui_SameLine(ctx)
- r.ImGui_SetNextItemWidth(ctx, -1)
- rv, settings.tab_toggle_size = r.ImGui_SliderInt(ctx, "##tabtogglesize", settings.tab_toggle_size or 16, 12, 24)
- if rv then SaveTabsToExtState() end
- 
- r.ImGui_EndTable(ctx)
- end
- 
- r.ImGui_Spacing(ctx)
- r.ImGui_Separator(ctx)
- r.ImGui_Spacing(ctx)
- 
- if r.ImGui_BeginTable(ctx, "TabColors", 3, r.ImGui_TableFlags_SizingStretchSame()) then
- r.ImGui_TableNextRow(ctx)
- r.ImGui_TableSetColumnIndex(ctx, 0)
- rv, settings.tab_bar_color = r.ImGui_ColorEdit4(ctx, "##tabbarcolor", settings.tab_bar_color or 0x2A2A2AFF, r.ImGui_ColorEditFlags_NoInputs() | r.ImGui_ColorEditFlags_AlphaBar())
- if rv then SaveTabsToExtState() end
- r.ImGui_SameLine(ctx)
- r.ImGui_Text(ctx, "Bar BG")
- 
- r.ImGui_TableSetColumnIndex(ctx, 1)
- rv, settings.tab_border_color = r.ImGui_ColorEdit4(ctx, "##tabbordercolor", settings.tab_border_color or 0x555555FF, r.ImGui_ColorEditFlags_NoInputs() | r.ImGui_ColorEditFlags_AlphaBar())
- if rv then SaveTabsToExtState() end
- r.ImGui_SameLine(ctx)
- r.ImGui_Text(ctx, "Border")
- 
- r.ImGui_TableNextRow(ctx)
- r.ImGui_TableSetColumnIndex(ctx, 0)
- rv, settings.tab_color = r.ImGui_ColorEdit4(ctx, "##tabcolor", settings.tab_color or 0x3A3A3AFF, r.ImGui_ColorEditFlags_NoInputs() | r.ImGui_ColorEditFlags_AlphaBar())
- if rv then SaveTabsToExtState() end
- r.ImGui_SameLine(ctx)
- r.ImGui_Text(ctx, "Tab")
- 
- r.ImGui_TableSetColumnIndex(ctx, 1)
- rv, settings.tab_hover_color = r.ImGui_ColorEdit4(ctx, "##tabhovercolor", settings.tab_hover_color or 0x5A5A5AFF, r.ImGui_ColorEditFlags_NoInputs() | r.ImGui_ColorEditFlags_AlphaBar())
- if rv then SaveTabsToExtState() end
- r.ImGui_SameLine(ctx)
- r.ImGui_Text(ctx, "Tab Hover")
- 
- r.ImGui_TableSetColumnIndex(ctx, 2)
- rv, settings.tab_active_color = r.ImGui_ColorEdit4(ctx, "##tabactivecolor", settings.tab_active_color or 0x4A4A4AFF, r.ImGui_ColorEditFlags_NoInputs() | r.ImGui_ColorEditFlags_AlphaBar())
- if rv then SaveTabsToExtState() end
- r.ImGui_SameLine(ctx)
- r.ImGui_Text(ctx, "Tab Active")
- 
- r.ImGui_TableNextRow(ctx)
- r.ImGui_TableSetColumnIndex(ctx, 0)
- rv, settings.tab_text_color = r.ImGui_ColorEdit4(ctx, "##tabtextcolor", settings.tab_text_color or 0xFFFFFFFF, r.ImGui_ColorEditFlags_NoInputs() | r.ImGui_ColorEditFlags_AlphaBar())
- if rv then SaveTabsToExtState() end
- r.ImGui_SameLine(ctx)
- r.ImGui_Text(ctx, "Text")
- 
- r.ImGui_TableSetColumnIndex(ctx, 1)
- rv, settings.tab_text_hover_color = r.ImGui_ColorEdit4(ctx, "##tabtexthovercolor", settings.tab_text_hover_color or settings.tab_text_color or 0xFFFFFFFF, r.ImGui_ColorEditFlags_NoInputs() | r.ImGui_ColorEditFlags_AlphaBar())
- if rv then SaveTabsToExtState() end
- r.ImGui_SameLine(ctx)
- r.ImGui_Text(ctx, "Text Hover")
- 
- r.ImGui_TableSetColumnIndex(ctx, 2)
- rv, settings.tab_text_active_color = r.ImGui_ColorEdit4(ctx, "##tabtextactivecolor", settings.tab_text_active_color or settings.tab_text_color or 0xFFFFFFFF, r.ImGui_ColorEditFlags_NoInputs() | r.ImGui_ColorEditFlags_AlphaBar())
- if rv then SaveTabsToExtState() end
- r.ImGui_SameLine(ctx)
- r.ImGui_Text(ctx, "Text Active")
- 
- r.ImGui_EndTable(ctx)
- end
- 
- r.ImGui_Spacing(ctx)
- 
- if r.ImGui_BeginTable(ctx, "TabFontLayout", 3, r.ImGui_TableFlags_SizingStretchSame()) then
- r.ImGui_TableNextRow(ctx)
- r.ImGui_TableSetColumnIndex(ctx, 0)
- r.ImGui_Text(ctx, "Font:")
- r.ImGui_SameLine(ctx)
- r.ImGui_SetNextItemWidth(ctx, -30)
- local font_list = GetFontList(settings.use_system_fonts)
- local current_font = settings.tab_font_name or "Arial"
- local current_idx = 0
- for i, f in ipairs(font_list) do
-  if f == current_font then current_idx = i - 1; break end
- end
- local rv_font, new_idx = r.ImGui_Combo(ctx, "##TabFont", current_idx, table.concat(font_list, '\0') .. '\0')
- if rv_font then
-  settings.tab_font_name = font_list[new_idx + 1]
-  RebuildSectionFonts()
-  SaveTabsToExtState()
- end
- r.ImGui_SameLine(ctx)
- local rv_sys, new_sys = r.ImGui_Checkbox(ctx, "##TabSys", settings.use_system_fonts or false)
- if rv_sys then settings.use_system_fonts = new_sys end
- if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Use System Fonts") end
- 
- r.ImGui_TableSetColumnIndex(ctx, 1)
- r.ImGui_Text(ctx, "Size:")
- r.ImGui_SameLine(ctx)
- r.ImGui_SetNextItemWidth(ctx, -1)
- rv, settings.tab_font_size = r.ImGui_SliderInt(ctx, "##tabfontsize", settings.tab_font_size or 13, 8, 24)
- if rv then RebuildSectionFonts(); SaveTabsToExtState() end
- 
- r.ImGui_TableSetColumnIndex(ctx, 2)
- r.ImGui_Text(ctx, "Style:")
- r.ImGui_SameLine(ctx)
- r.ImGui_SetNextItemWidth(ctx, -1)
- local current_style = settings.tab_font_style or 1
- local current_style_name = font_styles[current_style] and font_styles[current_style].name or "Regular"
- if r.ImGui_BeginCombo(ctx, "##TabFontStyle", current_style_name) then
-  for i, style in ipairs(font_styles) do
-   if r.ImGui_Selectable(ctx, style.name, i == current_style) then
-    settings.tab_font_style = i
-    RebuildSectionFonts()
-    SaveTabsToExtState()
-   end
-  end
-  r.ImGui_EndCombo(ctx)
- end
- 
- r.ImGui_EndTable(ctx)
- end
- 
- r.ImGui_Spacing(ctx)
- 
- if r.ImGui_BeginTable(ctx, "TabStyleLayout", 2, r.ImGui_TableFlags_SizingStretchSame()) then
- r.ImGui_TableNextRow(ctx)
- r.ImGui_TableSetColumnIndex(ctx, 0)
- r.ImGui_Text(ctx, "Rounding")
- r.ImGui_SameLine(ctx)
- r.ImGui_SetNextItemWidth(ctx, -1)
- rv, settings.tab_rounding = r.ImGui_SliderInt(ctx, "##tabrounding", settings.tab_rounding or 4, 0, 12)
- if rv then SaveTabsToExtState() end
- 
- r.ImGui_TableSetColumnIndex(ctx, 1)
- r.ImGui_Text(ctx, "Border")
- r.ImGui_SameLine(ctx)
- r.ImGui_SetNextItemWidth(ctx, -1)
- rv, settings.tab_border_size = r.ImGui_SliderInt(ctx, "##tabbordersize", settings.tab_border_size or 0, 0, 3)
- if rv then SaveTabsToExtState() end
- 
- r.ImGui_EndTable(ctx)
- end
- 
- r.ImGui_Spacing(ctx)
- r.ImGui_Separator(ctx)
- r.ImGui_Spacing(ctx)
- 
- r.ImGui_Text(ctx, "Manage Tabs")
- r.ImGui_Spacing(ctx)
- 
- local transport_presets = GetPresetList()
- local button_presets = CustomButtons.GetButtonPresets and CustomButtons.GetButtonPresets() or {}
- 
- local tabs = settings.tabs or { { name = "Main", id = 1, transport_preset = "", button_preset = "" } }
- for i, tab in ipairs(tabs) do
- r.ImGui_PushID(ctx, "tab_manage_" .. i)
- local is_active = (tab.id == (settings.active_tab or 1))
- 
- local header_label = tab.name .. (is_active and " *" or "")
- if r.ImGui_CollapsingHeader(ctx, header_label .. "###tab_header_" .. i) then
-     if r.ImGui_BeginTable(ctx, "TabEdit" .. i, 2, r.ImGui_TableFlags_SizingStretchSame()) then
-     r.ImGui_TableNextRow(ctx)
-     r.ImGui_TableSetColumnIndex(ctx, 0)
-     r.ImGui_Text(ctx, "Name")
-     r.ImGui_SameLine(ctx)
-     r.ImGui_SetNextItemWidth(ctx, -1)
-     local rv_name, new_name = r.ImGui_InputText(ctx, "##tabname_" .. i, tab.name)
-     if rv_name and new_name ~= "" then
-         tab.name = new_name
-         SaveTabsToExtState()
-     end
-     
-     r.ImGui_TableSetColumnIndex(ctx, 1)
-     r.ImGui_Text(ctx, "Transport")
-     r.ImGui_SameLine(ctx)
-     r.ImGui_SetNextItemWidth(ctx, -1)
-     local current_transport = tab.transport_preset or ""
-     if current_transport == "" then current_transport = "(current)" end
-     if r.ImGui_BeginCombo(ctx, "##transport_preset_" .. i, current_transport) then
-         if r.ImGui_Selectable(ctx, "(current)##tp_current_" .. i, tab.transport_preset == "" or tab.transport_preset == nil) then
-             tab.transport_preset = ""
-             SaveTabsToExtState()
-         end
-         for pi, pname in ipairs(transport_presets) do
-             if pname and pname ~= "" then
-                 if r.ImGui_Selectable(ctx, pname .. "##tp_" .. i .. "_" .. pi, tab.transport_preset == pname) then
-                     tab.transport_preset = pname
-                     SaveTabsToExtState()
-                 end
-             end
-         end
-         r.ImGui_EndCombo(ctx)
-     end
-     
-     r.ImGui_TableNextRow(ctx)
-     r.ImGui_TableSetColumnIndex(ctx, 0)
-     r.ImGui_Text(ctx, "Buttons")
-     r.ImGui_SameLine(ctx)
-     r.ImGui_SetNextItemWidth(ctx, -1)
-     local current_buttons = tab.button_preset or ""
-     if current_buttons == "" then current_buttons = "(current)" end
-     if r.ImGui_BeginCombo(ctx, "##button_preset_" .. i, current_buttons) then
-         if r.ImGui_Selectable(ctx, "(current)##bp_current_" .. i, tab.button_preset == "" or tab.button_preset == nil) then
-             tab.button_preset = ""
-             SaveTabsToExtState()
-         end
-         for pi, pname in ipairs(button_presets) do
-             if pname and pname ~= "" then
-                 if r.ImGui_Selectable(ctx, pname .. "##bp_" .. i .. "_" .. pi, tab.button_preset == pname) then
-                     tab.button_preset = pname
-                     SaveTabsToExtState()
-                 end
-             end
-         end
-         r.ImGui_EndCombo(ctx)
-     end
-     
-     r.ImGui_TableSetColumnIndex(ctx, 1)
-     if not is_active then
-         if r.ImGui_Button(ctx, "Switch##" .. i) then
-             SwitchToTab(tab.id)
-         end
-         r.ImGui_SameLine(ctx)
-     end
-     if #tabs > 1 then
-         r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), 0x882222FF)
-         if r.ImGui_Button(ctx, "Delete##" .. i) then
-             table.remove(settings.tabs, i)
-             if settings.active_tab == tab.id then
-                 settings.active_tab = settings.tabs[1].id
-                 SwitchToTab(settings.active_tab)
-             end
-             SaveTabsToExtState()
-         end
-         r.ImGui_PopStyleColor(ctx)
-     end
-     
-     r.ImGui_EndTable(ctx)
-     end
- end
- 
- r.ImGui_PopID(ctx)
- end
- 
- r.ImGui_Spacing(ctx)
- if r.ImGui_Button(ctx, "+ Add New Tab") then
- local new_id = GetNextTabId()
- table.insert(settings.tabs, { name = "Tab " .. new_id, id = new_id, transport_preset = "", button_preset = "" })
- SaveTabsToExtState()
+ if SettingsUI.begin_area(ctx, "##settings_tabs", 0, 0, 14, 10) then
+ SettingsUI.begin_page("TABS")
+ ShowTabsSettings(ctx, main_window_width, main_window_height)
+ SettingsUI.end_page()
+ r.ImGui_EndChild(ctx)
  end
  end
  
- end
- 
- r.ImGui_Separator(ctx)
- 
+ if transport_tab_active or buttons_tab_active then SettingsUI.begin_footer(ctx) end
  if transport_tab_active then
- ButtonEditor.PresetBarLabel(ctx, "Transport preset:")
+ SettingsUI.footer_label(ctx, "Transport preset")
  do
  local bar = ButtonEditor.PRESET_BAR
  local avail_w1 = select(1, r.ImGui_GetContentRegionAvail(ctx))
@@ -8601,19 +6840,18 @@ if r.ImGui_SmallButton(ctx, "🔘") then
  end
  end
  elseif buttons_tab_active then
- ButtonEditor.PresetBarLabel(ctx, "Button preset:")
+ SettingsUI.footer_label(ctx, "Button preset")
  ButtonEditor.ShowPresetsInline(ctx, CustomButtons, { small_font = settings_ui_font_small, small_font_size = SETTINGS_UI_FONT_SMALL_SIZE })
  end
- 
- r.ImGui_Spacing(ctx)
+ if transport_tab_active or buttons_tab_active then SettingsUI.end_footer(ctx) end
 
-
+ r.ImGui_PopStyleVar(ctx) -- WindowPadding for the content
  r.ImGui_PopFont(ctx)
- r.ImGui_PopStyleColor(ctx, 13) 
- r.ImGui_PopStyleVar(ctx, 8) 
  r.ImGui_End(ctx)
  end
- 
+ -- pushed before Begin, so popped whether or not the window was visible
+ SettingsUI.pop(ctx, sui_cols, sui_vars)
+
  show_settings = settings_open
 end
 
@@ -13855,7 +12093,9 @@ function Main()
  end
  r.ImGui_Separator(ctx)
  if r.ImGui_MenuItem(ctx, "Instance Manager") then
- show_instance_manager = true
+ -- the instance manager is the Instances tab of the Settings window now
+ show_settings = true
+ settings_active_top_tab = 4
  end
  if r.ImGui_MenuItem(ctx, "Close Script") then
  open = false
