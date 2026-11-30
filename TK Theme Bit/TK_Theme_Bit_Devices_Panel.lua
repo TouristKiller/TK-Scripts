@@ -10528,6 +10528,18 @@ local function frame()
 end
 
 local function loop()
+  -- ReaImGui throws a context away when a defer cycle passes without it, which happens while
+  -- REAPER sits in a modal loop (another script's Windows drag, a file dialog, a long render):
+  -- then the window, its fonts and the name images are made again (the window's place and
+  -- docking come back from ReaImGui's own settings) instead of the script stopping
+  if not r.ImGui_ValidatePtr(ctx, "ImGui_Context*") then
+    ctx = r.ImGui_CreateContext("TK Bit Devices")
+    font = bit_font()
+    r.ImGui_Attach(ctx, font)
+    font_bold = bit_font(true)
+    r.ImGui_Attach(ctx, font_bold)
+    U.vimg, U.vimg_n = {}, 0
+  end
   r.ImGui_PushFont(ctx, font, 11)
   for _, c in ipairs(STYLE) do r.ImGui_PushStyleColor(ctx, c[1](), c[2]) end
   r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_WindowPadding(), 6, 3)
