@@ -1068,6 +1068,226 @@ on >= 0.5 ? (
 );
 ]]
 
+-- TK Bit Step Seq: Bitwig's Stepwise, a step sequencer as a device (the Steps modulator is "TK Bit Steps"). Its pattern lives in the JSFX
+-- (saved with the project by @serialize); the panel edits a copy of it in gmem (TKBitSpec,
+-- 420000 + slot * 4400) and moves the version, the JSFX copies it in and answers with the same
+-- number. The view, the same at mem[i] and gmem[base + 40 + i]: [0] rows, [1] swing, [2] the
+-- pattern playing, [3] the pattern asked for; row r's settings at 8 + r * 8 (note, rate,
+-- length, mute, solo, level, timing offset), its steps at 160 + r * 64 (velocity, 0 = off),
+-- 1184 + r * 64 (skip chance, 0 = always), 2208 + r * 64 (ratchet: extra hits) and 3232 + r * 64
+-- (condition: 0 always, 1-9 A:B, 10 first round, 11 not the first); [5] a pattern to copy to
+-- (10 + p) or clear (20 + p), [139] the chain's length and [140..147] its patterns. Patterns
+-- A-D keep their steps at 5000 + p * 4096. gmem[base] version, [+1] answer, [+16 + r] playing.
+-- The save starts with a format word (1003); a save without one is the older layout, moved.
+local STEPSEQ_SRC = [[
+desc:TK Bit Step Seq
+//tags: MIDI sequencer step drum
+// Written by TK_Theme_Bit_Devices_Panel.lua (TK Theme Bit): a step sequencer; the Devices
+// panel draws and edits it.
+slider1:slot=0<0,400,1>-Slot
+]] .. (function()            -- (Euclid per row: real parameters, so modulators can move them)
+  local t = {}
+  for r = 1, 16 do
+    t[#t + 1] = ("slider%d:eh%d=0<0,64,1>Euclid hits %d\nslider%d:er%d=0<0,63,1>Euclid turn %d\n"):format(r * 2, r, r, r * 2 + 1, r, r)
+  end
+  return table.concat(t)
+end)() .. [[
+options:gmem=TKBitSpec no_meter
+in_pin:none
+out_pin:none
+
+@init
+ext_noinit = 1;
+VIEW = 4256;  BANK = 5000;  PS = 4096;  OLD = 40000;
+LASTK = 30000;  SC = 30100;  PQ = 31000;  EV = 34000;
+lastslot = -1;  myver = 0;  pub = 1;  clk = 0;  npq = 0;  lastb1 = -1000;
+i = 0; loop(16, LASTK[i] = -1000000000;  i += 1);
+
+function rate_beats(i) (
+  i < 0.5 ? 0.125 : i < 1.5 ? 0.25 : i < 2.5 ? 0.5 : i < 3.5 ? 1 : i < 4.5 ? 2
+  : i < 5.5 ? ts_num * 4 / max(ts_denom, 1) : i < 6.5 ? 1 / 6 : 1 / 3;
+);
+function push(t, a, b, c) (
+  npq < 500 ? ( PQ[npq * 4] = t;  PQ[npq * 4 + 1] = a;  PQ[npq * 4 + 2] = b;  PQ[npq * 4 + 3] = c;  npq += 1; );
+);
+function ev(o, a, b, c) (
+  ne < 500 ? ( EV[ne * 4] = o;  EV[ne * 4 + 1] = a;  EV[ne * 4 + 2] = b;  EV[ne * 4 + 3] = c;  ne += 1; );
+);
+// pattern p into the view (the view's steps first to the pattern playing)
+function play_pattern(p) (
+  cur = max(0, min(3, floor(mem[2] + 0.5)));
+  memcpy(BANK + cur * PS, 160, PS);
+  memcpy(160, BANK + p * PS, PS);
+  mem[2] = p;  mem[3] = p;
+  pub = 1;
+);
+
+@serialize
+fmt = 1003;
+file_var(0, fmt);
+fmt >= 1000 ? (
+  file_mem(0, 0, VIEW);
+  file_mem(0, BANK, 4 * PS);
+) : (
+  // a save from before the conditions (its first word was the rows): moved into this layout
+  mem[0] = fmt;
+  file_mem(0, 1, 3231);
+  file_mem(0, OLD, 4 * 3072);
+  memset(3232, 0, 1024);
+  p = 0;
+  loop(4,
+    memcpy(BANK + p * PS, OLD + p * 3072, 3072);
+    memset(BANK + p * PS + 3072, 0, 1024);
+    p += 1;
+  );
+);
+pub = 1;
+
+@block
+gb = 420000 + slot * 4400;
+slot != lastslot ? ( pub = 1;  lastslot = slot; );
+!pub && gmem[gb] != myver ? (
+  i = 0; loop(VIEW, mem[i] = gmem[gb + 40 + i];  i += 1);
+  myver = gmem[gb];  gmem[gb + 1] = myver;
+  // the steps go to the pattern playing; then what the panel asked: copy / clear a pattern,
+  // another pattern
+  cur = max(0, min(3, floor(mem[2] + 0.5)));
+  memcpy(BANK + cur * PS, 160, PS);
+  op = floor(mem[5] + 0.5);
+  op >= 10 && op < 14 ? ( memcpy(BANK + (op - 10) * PS, 160, PS);  pub = 1; );
+  op >= 20 && op < 24 ? (
+    memset(BANK + (op - 20) * PS, 0, PS);
+    op - 20 == cur ? memset(160, 0, PS);
+    pub = 1;
+  );
+  mem[5] = 0;
+  req = max(0, min(3, floor(mem[3] + 0.5)));
+  req != cur ? play_pattern(req);
+);
+
+ne = 0;
+while (midirecv(o, m1, m2, m3)) ( ev(o, m1, m2, m3); );
+
+playing = play_state & 1;
+bps = tempo / 60 / srate;
+nr = min(mem[0], 16);
+b0 = beat_position;  b1 = b0 + samplesblock * bps;
+abs(b0 - lastb1) > 0.02 ? ( i = 0; loop(16, LASTK[i] = -1000000000;  i += 1); );   // (a jump: loop, seek)
+lastb1 = b1;
+swing = mem[1];
+
+// the chain: pattern after pattern, a round of the longest row each
+cl = max(0, min(8, floor(mem[139] + 0.5)));
+playing && cl > 0 && bps > 0 ? (
+  L = 0;  r = 0;
+  loop(nr, L = max(L, max(1, floor(mem[8 + r * 8 + 2] + 0.5)) * rate_beats(mem[8 + r * 8 + 1]));  r += 1);
+  L > 0 ? (
+    cyc = floor((b1 - 0.000001) / L);
+    want = max(0, min(3, floor(mem[140 + (cyc - floor(cyc / cl) * cl)] + 0.5)));
+    want != floor(mem[2] + 0.5) ? play_pattern(want);
+  );
+);
+
+pub ? (
+  i = 0; loop(VIEW, gmem[gb + 40 + i] = mem[i];  i += 1);
+  gmem[gb] = gmem[gb] + 1;
+  myver = gmem[gb];  gmem[gb + 1] = myver;
+  pub = 0;
+);
+
+anysolo = 0;  r = 0;
+loop(nr, mem[8 + r * 8 + 4] >= 0.5 ? anysolo = 1;  r += 1);
+playing && bps > 0 ? (
+  r = 0;
+  loop(nr,
+    pb = 8 + r * 8;
+    note = mem[pb];  len = max(1, min(64, floor(mem[pb + 2] + 0.5)));
+    on = mem[pb + 3] < 0.5 && (anysolo == 0 || mem[pb + 4] >= 0.5);
+    sl = rate_beats(mem[pb + 1]);
+    kk = floor(b0 / sl) - 2;  kend = ceil(b1 / sl) + 1;
+    while (kk <= kend) (
+      odd = kk - 2 * floor(kk / 2);
+      tb = (kk + mem[pb + 6] + (odd ? swing * 0.5 : 0)) * sl;
+      tb >= b0 && tb < b1 && kk > LASTK[r] ? (
+        cyc = floor(kk / len);
+        LASTK[r] < -100000000 ? ( SC[r] = cyc; );   // (the first round since play / a jump)
+        LASTK[r] = kk;
+        s = kk - cyc * len;
+        gmem[gb + 16 + r] = s;
+        v = mem[160 + r * 64 + s];
+        // Euclid (its parameters, so modulated live): the row plays its hits, at the velocity of the
+        // step drawn there (else 100)
+        eh = min(len, floor(slider(2 + r * 2) + 0.5));
+        eh > 0 ? (
+          ii = s + floor(slider(3 + r * 2) + 0.5);
+          ii -= floor(ii / len) * len;
+          q = ii * eh;
+          q -= floor(q / len) * len;
+          v = q < eh ? ( v > 0 ? v : 100 ) : 0;
+        );
+        // the condition: always, A:B (the A-th of every B rounds), first round, not the first
+        c = floor(mem[3232 + r * 64 + s] + 0.5);
+        ok = 1;
+        c >= 1 && c <= 9 ? (
+          cA = c == 1 ? 1 : c == 2 ? 2 : c == 3 ? 1 : c == 4 ? 2 : c == 5 ? 3 : c == 6 ? 1 : c == 7 ? 2 : c == 8 ? 3 : 4;
+          cB = c <= 2 ? 2 : c <= 5 ? 3 : 4;
+          ok = (cyc - floor(cyc / cB) * cB) == cA - 1;
+        ) : c == 10 ? ( ok = (cyc - SC[r]) == 0; )
+          : c == 11 ? ( ok = (cyc - SC[r]) > 0; );
+        v > 0 && on && ok && rand() >= mem[1184 + r * 64 + s] ? (
+          hits = 1 + max(0, min(3, floor(mem[2208 + r * 64 + s] + 0.5)));
+          vel = max(1, min(127, floor(v * mem[pb + 5] + 0.5)));
+          t0 = clk + (tb - b0) / bps;
+          hl = sl / hits / bps;
+          j = 0;
+          loop(hits,
+            push(t0 + j * hl, 0x90, note, vel);
+            push(t0 + j * hl + max(1, hl * 0.5), 0x80, note, 0);
+            j += 1;
+          );
+        );
+      );
+      kk += 1;
+    );
+    r += 1;
+  );
+) : (
+  i = 0; loop(16, gmem[gb + 16 + i] = -1;  LASTK[i] = -1000000000;  i += 1);
+  i = 0; loop(npq, PQ[i * 4 + 1] == 0x80 ? ev(0, 0x80, PQ[i * 4 + 2], 0);  i += 1);
+  npq = 0;
+);
+r = nr;  loop(16 - nr, gmem[gb + 16 + r] = -1;  r += 1);
+
+// the queued notes that fall in this block, out; the rest stays
+i = 0;  k = 0;
+loop(npq,
+  PQ[i * 4] < clk + samplesblock ? (
+    ev(max(0, floor(PQ[i * 4] - clk)), PQ[i * 4 + 1], PQ[i * 4 + 2], PQ[i * 4 + 3]);
+  ) : (
+    PQ[k * 4] = PQ[i * 4];  PQ[k * 4 + 1] = PQ[i * 4 + 1];  PQ[k * 4 + 2] = PQ[i * 4 + 2];  PQ[k * 4 + 3] = PQ[i * 4 + 3];
+    k += 1;
+  );
+  i += 1;
+);
+npq = k;
+clk += samplesblock;
+
+// in time order (the notes in, the steps' notes out)
+i = 1;
+while (i < ne) (
+  j = i;
+  while (j > 0 && EV[(j - 1) * 4] > EV[j * 4]) (
+    t = EV[j * 4];      EV[j * 4] = EV[(j - 1) * 4];          EV[(j - 1) * 4] = t;
+    t = EV[j * 4 + 1];  EV[j * 4 + 1] = EV[(j - 1) * 4 + 1];  EV[(j - 1) * 4 + 1] = t;
+    t = EV[j * 4 + 2];  EV[j * 4 + 2] = EV[(j - 1) * 4 + 2];  EV[(j - 1) * 4 + 2] = t;
+    t = EV[j * 4 + 3];  EV[j * 4 + 3] = EV[(j - 1) * 4 + 3];  EV[(j - 1) * 4 + 3] = t;
+    j -= 1;
+  );
+  i += 1;
+);
+i = 0;  loop(ne, midisend(EV[i * 4], EV[i * 4 + 1], EV[i * 4 + 2], EV[i * 4 + 3]);  i += 1);
+]]
+
 -- Mid-Side / Left-Right Split: the start of each layer, its part of the signal on both channels
 -- (the layer mixer at the end puts it back: the two layers summed give the input again)
 local SPLIT_SRC = [[
@@ -1386,6 +1606,8 @@ local MODS = {
     src = SELECT_SRC },
   padin = { label = "Pad", menu = "Pad", desc = "TK Bit Pad", file = "TK Bit Pad.jsfx", src = PAD_SRC },
   xyin = { label = "XY", menu = "XY", desc = "TK Bit XY", file = "TK Bit XY.jsfx", src = XY_SRC },
+  stepseq = { label = "Bit Step Seq", menu = "Bit Step Seq", desc = "TK Bit Step Seq", file = "TK Bit Step Seq.jsfx",
+    src = STEPSEQ_SRC },                         -- (a device, not in MODS.all; "steps" is the modulator)
   smpfilter = { label = "Filter", menu = "Filter", desc = "TK Bit Filter", file = "TK Bit Filter.jsfx", src = FILTER_SRC },
   notein = { label = "Note In", menu = "Note In", desc = "TK Bit Note In", file = "TK Bit Note In.jsfx", src = NOTEIN_SRC },
   notemerge = { label = "Note Merge", menu = "Note Merge", desc = "TK Bit Note Merge", file = "TK Bit Note Merge.jsfx",
@@ -4579,6 +4801,13 @@ function F.is_eq(tr, i)
 end
 function M.eq_p(b, k) return 4 + (b - 1) * 6 + k end   -- k: 0 on, 1 type, 2 freq, 3 gain, 4 Q, 5 slope
 
+-- a new RS5k feels the velocity (Bitwig's samplers do): its gain at the lowest velocity -30 dB
+-- below; RS5k's own default plays soft notes almost as loud as hard ones
+function M.smp_velsens(tr, i)
+  local g = r.TrackFX_GetFXGUID(tr, i)
+  local m = g and M.smp_map(tr, i, g)
+  if m and m.velmin then F.norm_for(tr, i, m.velmin, -30) end
+end
 -- Bit Sampler: an RS5k (the Sampler view draws it), playing on the keys around C3 at once, as
 -- Bitwig's Sampler does (ROOT; a drum pad's RS5k plays every key at its own pitch instead)
 function M.add_sampler(tr, pos)
@@ -4590,6 +4819,7 @@ function M.add_sampler(tr, pos)
     r.TrackFX_Show(tr, fi, 2)
     local g = r.TrackFX_GetFXGUID(tr, fi)
     M.smp_set_root(tr, fi, M.smp_map(tr, fi, g), g, 48)
+    M.smp_velsens(tr, fi)
     S.guid = g
   else
     H.say("could not add ReaSamplOmatic5000")
@@ -6218,6 +6448,620 @@ function D.smp_body(tr, i, guid, x, y, w, h, dl)
   end
 end
 
+---------------------------------------------------------------- Bit Step Seq (Bitwig's Stepwise)
+-- A row per note: S M, the note (a Drum Machine pad's name when the steps play one), the rate,
+-- the length, the steps, the level, the timing offset, and shift left / right, Flip, dice. The
+-- header: a row more, what the wheel sets on a step (velocity, chance, ratchet), swing, the
+-- patterns A-D and a MIDI item of the pattern. The pattern is the JSFX's (see STEPS_SRC); here
+-- a copy in gmem, read again when its version moves.
+local ST_ROWS, ST_MAX = 16, 64
+local ST_RATES = { [0] = "1/32", "1/16", "1/8", "1/4", "1/2", "bar", "1/16T", "1/8T" }
+local ST_COLS = { 0x3FC8D8FF, 0xB070E8FF, 0x58B030FF, 0xF2C94CFF, 0x3FA88AFF, 0xE8822FFF, 0x5A9CE8FF, 0xE8404AFF }
+S.stc, S.stdata, S.stinit, S.stmode = {}, {}, {}, {}
+function F.is_steps(tr, i)
+  local g = r.TrackFX_GetFXGUID(tr, i)
+  if not g then return false end
+  local c = S.stc[g]
+  if c == nil then
+    local ok, on = r.TrackFX_GetNamedConfigParm(tr, i, "original_name")
+    local ok2, id = r.TrackFX_GetNamedConfigParm(tr, i, "fx_ident")
+    c = (ok and on:sub(-15) == "TK Bit Step Seq") or (ok2 and id:find("TK Bit Step Seq.jsfx", 1, true) ~= nil) or false
+    S.stc[g] = c
+  end
+  return c
+end
+function M.steps_slot(tr, i, g)
+  local v, new = M.slot_pick("steps", g, math.floor(r.TrackFX_GetParam(tr, i, 0) + 0.5))
+  if new then r.TrackFX_SetParam(tr, i, 0, v) end
+  return v
+end
+local function st_base(slot) return 420000 + slot * 4400 end
+-- the pattern of slot (a table, read again when the JSFX's version moved); nil while the JSFX
+-- has not answered yet
+function M.steps_read(slot)
+  if not S.gmem then r.gmem_attach("TKBitSpec"); S.gmem = true end
+  local b = st_base(slot)
+  local ver, ack = r.gmem_read(b) or 0, r.gmem_read(b + 1) or 0
+  if ack <= 0 then return nil end
+  local d = S.stdata[slot]
+  if d and d.ver == ver then return d end
+  local v0 = b + 40
+  d = { ver = ver, rows = {}, swing = r.gmem_read(v0 + 1) or 0, pat = math.floor((r.gmem_read(v0 + 2) or 0) + 0.5),
+    chain = {} }
+  local cl = math.floor((r.gmem_read(v0 + 139) or 0) + 0.5)
+  for c = 1, math.min(8, cl) do d.chain[c] = math.floor((r.gmem_read(v0 + 139 + c) or 0) + 0.5) end
+  local n = math.min(ST_ROWS, math.floor((r.gmem_read(v0) or 0) + 0.5))
+  for k = 0, n - 1 do
+    local p = v0 + 8 + k * 8
+    local row = { note = math.floor(r.gmem_read(p) + 0.5), rate = math.floor(r.gmem_read(p + 1) + 0.5),
+      len = math.max(1, math.floor(r.gmem_read(p + 2) + 0.5)), mute = r.gmem_read(p + 3) >= 0.5,
+      solo = r.gmem_read(p + 4) >= 0.5, level = r.gmem_read(p + 5), off = r.gmem_read(p + 6) or 0,
+      steps = {}, skip = {}, rat = {}, cond = {} }
+    for s = 0, ST_MAX - 1 do
+      row.steps[s] = r.gmem_read(v0 + 160 + k * 64 + s) or 0
+      row.skip[s] = r.gmem_read(v0 + 1184 + k * 64 + s) or 0
+      row.rat[s] = math.floor((r.gmem_read(v0 + 2208 + k * 64 + s) or 0) + 0.5)
+      row.cond[s] = math.floor((r.gmem_read(v0 + 3232 + k * 64 + s) or 0) + 0.5)
+    end
+    d.rows[k + 1] = row
+  end
+  S.stdata[slot] = d
+  return d
+end
+-- the whole view d back to gmem (req: the pattern to play next, else the one playing), the
+-- version up (the JSFX copies it in); an undo step once the JSFX has it (its state is what
+-- REAPER keeps)
+function M.steps_write(slot, d, undo, req, op)
+  local b = st_base(slot)
+  local v0 = b + 40
+  r.gmem_write(v0, #d.rows)
+  r.gmem_write(v0 + 1, d.swing or 0)
+  r.gmem_write(v0 + 2, d.pat or 0)
+  r.gmem_write(v0 + 3, req or d.pat or 0)
+  r.gmem_write(v0 + 5, op or 0)
+  local ch = d.chain or {}
+  r.gmem_write(v0 + 139, #ch)
+  for c = 1, 8 do r.gmem_write(v0 + 139 + c, ch[c] or 0) end
+  for k, row in ipairs(d.rows) do
+    local p = v0 + 8 + (k - 1) * 8
+    r.gmem_write(p, row.note); r.gmem_write(p + 1, row.rate); r.gmem_write(p + 2, row.len)
+    r.gmem_write(p + 3, row.mute and 1 or 0); r.gmem_write(p + 4, row.solo and 1 or 0); r.gmem_write(p + 5, row.level)
+    r.gmem_write(p + 6, row.off or 0)
+    for s = 0, ST_MAX - 1 do
+      r.gmem_write(v0 + 160 + (k - 1) * 64 + s, row.steps[s] or 0)
+      r.gmem_write(v0 + 1184 + (k - 1) * 64 + s, row.skip[s] or 0)
+      r.gmem_write(v0 + 2208 + (k - 1) * 64 + s, row.rat[s] or 0)
+      r.gmem_write(v0 + 3232 + (k - 1) * 64 + s, row.cond[s] or 0)
+    end
+  end
+  local ver = (r.gmem_read(b) or 0) + 1
+  r.gmem_write(b, ver)
+  d.ver = ver
+  if undo then S.stundo = { b = b, ver = ver, desc = undo } end
+end
+function M.steps_undo_poll()
+  local u = S.stundo
+  if u and (r.gmem_read(u.b + 1) or 0) >= u.ver then
+    r.Undo_OnStateChangeEx2(0, "Devices: steps " .. u.desc, 2, -1)
+    S.stundo = nil
+  end
+end
+local function st_row(note)
+  local steps, skip, rat = {}, {}, {}
+  local cond = {}
+  for s = 0, ST_MAX - 1 do steps[s], skip[s], rat[s], cond[s] = 0, 0, 0, 0 end
+  return { note = note, rate = 1, len = 16, mute = false, solo = false, level = 1, off = 0, steps = steps, skip = skip,
+    rat = rat, cond = cond }
+end
+-- the Drum Machine the steps play (the device right after them), its pads: note -> name
+function M.steps_pads(tr, g)
+  local nb = M.smp_next(tr, g)
+  local ng = nb and r.TrackFX_GetFXGUID(tr, nb)
+  if not (ng and M.ct_kind(tr, ng) == "drum") then return nil end
+  local out = {}
+  for note, p in pairs(M.pads(tr, M.layers(tr, nb))) do out[note] = p.l.name end
+  return out
+end
+-- Bit Step Seq at top-level position pos: rows from the Drum Machine after it, else GM drums
+function M.add_steps(tr, pos)
+  if not M.install("stepseq") then H.say("could not write TK Bit Step Seq.jsfx"); return end
+  local snap = M.links_snap(tr)
+  r.Undo_BeginBlock2(0)
+  local fi = r.TrackFX_AddByName(tr, "JS:TK Theme Bit/TK Bit Step Seq.jsfx", false, -1000 - pos)
+  if fi < 0 then fi = r.TrackFX_AddByName(tr, "JS:TK Bit Step Seq", false, -1000 - pos) end
+  if fi >= 0 then
+    M.links_fix(tr, snap)
+    r.TrackFX_SetNamedConfigParm(tr, fi, "renamed_name", "Bit Step Seq")
+    r.TrackFX_Show(tr, fi, 2)
+    local g = r.TrackFX_GetFXGUID(tr, fi)
+    S.guid = g
+    S.stinit[g] = true                           -- (its rows once the JSFX answers)
+  else
+    H.say("could not add Bit Step Seq")
+  end
+  r.Undo_EndBlock2(0, "Devices: add Bit Step Seq", -1)
+  F.scan(tr, true)
+end
+function M.steps_first_rows(tr, g)
+  local pads = M.steps_pads(tr, g)
+  local notes = {}
+  if pads then for n in pairs(pads) do notes[#notes + 1] = n end end
+  if #notes == 0 then notes = { 36, 37, 38, 39, 41, 42, 46, 49 } end
+  table.sort(notes, function(a, b) return a > b end)
+  local d = { rows = {}, swing = 0, pat = 0, chain = {} }
+  for k = 1, math.min(ST_ROWS, #notes) do d.rows[k] = st_row(notes[k]) end
+  return d
+end
+-- a step's condition (the JSFX's numbers): its name, and whether it plays in round cyc (rel: the
+-- round counted from the first one played)
+local ST_COND = { [0] = "always", "1:2", "2:2", "1:3", "2:3", "3:3", "1:4", "2:4", "3:4", "4:4", "first", "not first" }
+local ST_CAB = { { 1, 2 }, { 2, 2 }, { 1, 3 }, { 2, 3 }, { 3, 3 }, { 1, 4 }, { 2, 4 }, { 3, 4 }, { 4, 4 } }
+function M.steps_cond_ok(c, cyc, rel)
+  local ab = ST_CAB[c]
+  if ab then return cyc % ab[2] == ab[1] - 1 end
+  if c == 10 then return rel == 0 elseif c == 11 then return rel > 0 end
+  return true
+end
+-- Euclid: k hits spread over n steps as evenly as they go, turned by rot
+function M.euclid(k, n, rot)
+  local out = {}
+  for s = 0, n - 1 do
+    local i = (s + rot) % n
+    out[s] = k > 0 and (i * k) % n < k or false     -- (the first hit on the first step: x..x..x.)
+  end
+  return out
+end
+-- a step's length in quarter notes (as the JSFX: bar = the time signature at the cursor)
+local function st_rate_qn(rate)
+  if rate == 0 then return 0.125 elseif rate == 1 then return 0.25 elseif rate == 2 then return 0.5
+  elseif rate == 3 then return 1 elseif rate == 4 then return 2 elseif rate == 6 then return 1 / 6
+  elseif rate == 7 then return 1 / 3 end
+  local _, num, den = r.TimeMap_GetTimeSigAtTime(0, r.GetCursorPosition())
+  return (num or 4) * 4 / math.max(den or 4, 1)
+end
+-- the pattern as a MIDI item on the track (at the time selection, else the edit cursor), once
+-- round (the longest row); the device is switched off, so the notes do not play twice
+function M.steps_render(tr, i, d)
+  local qlen = 0
+  for _, row in ipairs(d.rows) do qlen = math.max(qlen, row.len * st_rate_qn(row.rate)) end
+  if qlen <= 0 then return end
+  local ts, te = r.GetSet_LoopTimeRange2(0, false, false, 0, 0, false)
+  local t0 = te > ts and ts or r.GetCursorPosition()
+  local q0 = r.TimeMap2_timeToQN(0, t0)
+  r.Undo_BeginBlock2(0)
+  local item = r.CreateNewMIDIItemInProj(tr, t0, r.TimeMap2_QNToTime(0, q0 + qlen), false)
+  local take = item and r.GetActiveTake(item)
+  local nn = 0
+  if take then
+    r.GetSetMediaItemTakeInfo_String(take, "P_NAME", "Bit Step Seq", true)
+    local anysolo = false
+    for _, row in ipairs(d.rows) do if row.solo then anysolo = true end end
+    for _, row in ipairs(d.rows) do
+      if not row.mute and (not anysolo or row.solo) then
+        local sl = st_rate_qn(row.rate)
+        local ri = 0
+        for q, rr in ipairs(d.rows) do if rr == row then ri = q end end
+        local eh = math.min(row.len, math.floor(r.TrackFX_GetParam(tr, i, 1 + (ri - 1) * 2) + 0.5))
+        local epat = eh > 0 and M.euclid(eh, row.len, math.floor(r.TrackFX_GetParam(tr, i, 2 + (ri - 1) * 2) + 0.5))
+        local k = 0
+        while k * sl < qlen - 1e-9 do
+          local s = k % row.len
+          local v = row.steps[s] or 0
+          if epat then v = epat[s] and (v > 0 and v or 100) or 0 end
+          local cyc = k // row.len
+          if v > 0 and math.random() >= (row.skip[s] or 0) and M.steps_cond_ok(row.cond[s] or 0, cyc, cyc) then
+            local hits = 1 + H.clamp(row.rat[s] or 0, 0, 3)
+            local tb = (k + (row.off or 0) + ((k % 2 == 1) and (d.swing or 0) * 0.5 or 0)) * sl
+            local vel = H.clamp(math.floor(v * row.level + 0.5), 1, 127)
+            for j = 0, hits - 1 do
+              local a = q0 + tb + j * sl / hits
+              local p0 = r.MIDI_GetPPQPosFromProjQN(take, a)
+              local p1 = r.MIDI_GetPPQPosFromProjQN(take, a + sl / hits * 0.5)
+              r.MIDI_InsertNote(take, false, false, p0, p1, 0, row.note, vel, true)
+              nn = nn + 1
+            end
+          end
+          k = k + 1
+        end
+      end
+    end
+    r.MIDI_Sort(take)
+  end
+  r.TrackFX_SetEnabled(tr, i, false)
+  r.Undo_EndBlock2(0, "Devices: Bit Step Seq to a MIDI item", -1)
+  r.UpdateArrange()
+  H.say(("a MIDI item with %d notes; Bit Step Seq is switched off (switch it on to play it again)"):format(nn))
+end
+-- the device's width: the longest row's steps
+function M.steps_w(tr, i, g)
+  local slot = math.floor(r.TrackFX_GetParam(tr, i, 0) + 0.5)
+  local d = slot > 0 and M.steps_read(slot)
+  local n = 16
+  for _, row in ipairs(d and d.rows or {}) do n = math.max(n, row.len) end
+  S.stw = S.stw or {}
+  local cs = S.stw[g] or 16
+  return 156 + n * (cs + 2) + 276
+end
+function D.steps_body(tr, i, guid, x, y, w, h, dl)
+  if not S.st_inst then S.st_inst = true; M.install("stepseq") end   -- (the JSFX file as this panel has it)
+  local slot = M.steps_slot(tr, i, guid)
+  M.steps_undo_poll()
+  local d = M.steps_read(slot)
+  if not d then
+    S.stwait = S.stwait or {}
+    S.stwait[guid] = S.stwait[guid] or r.time_precise()
+    local long = r.time_precise() - S.stwait[guid] > 2
+    r.ImGui_DrawList_AddTextEx(dl, font, 11, x + 12, y + 12, C.dim, "starting... (the sequencer answers once audio runs)")
+    if long then
+      r.ImGui_DrawList_AddTextEx(dl, font, 11, x + 12, y + 30, C.value,
+        "No answer: the sequencer was updated. Save the project and open it again (or remove this Bit Step Seq")
+      r.ImGui_DrawList_AddTextEx(dl, font, 11, x + 12, y + 44, C.value,
+        "and add a new one) - REAPER loads the new version then. Is audio running (an audio device open)?")
+    end
+    return
+  end
+  if S.stwait then S.stwait[guid] = nil end
+  if S.stinit[guid] and #d.rows == 0 then
+    S.stinit[guid] = nil
+    local nd = M.steps_first_rows(tr, guid)
+    M.steps_write(slot, nd)
+    d = nd
+    S.stdata[slot] = nd
+  end
+  local pads = M.steps_pads(tr, guid)
+  local b = st_base(slot)
+  local n = #d.rows
+  if not r.TrackFX_GetEnabled(tr, i) then      -- (switched off, as "> MIDI" leaves it: say so)
+    r.ImGui_DrawList_AddTextEx(dl, font_bold, 11, x + w - 250, y + 4, C.value,
+      "OFF: nothing plays - switch it on (power key)")
+  end
+  local rowh = H.clamp(math.floor((h - 28) / math.max(n, 6)), 12, 22)
+  local cs = rowh - 4
+  S.stw = S.stw or {}
+  if S.stw[guid] ~= cs then S.stw[guid] = cs end
+  local mode = S.stmode[guid] or "vel"
+  local function changed(desc) M.steps_write(slot, d, desc) end
+  local function key(id, txt, on, kx, ky, kw, kh, tip, col)
+    r.ImGui_SetCursorScreenPos(ctx, kx, ky)
+    local hit = r.ImGui_InvisibleButton(ctx, id, kw, kh)
+    local hv = r.ImGui_IsItemHovered(ctx)
+    if hv and tip then r.ImGui_SetTooltip(ctx, tip) end
+    r.ImGui_DrawList_AddRectFilled(dl, kx, ky, kx + kw, ky + kh, on and (col or C.accent) or (hv and 0x3E3E3EFF or 0x2C2C2CFF), 2)
+    local tw = r.ImGui_CalcTextSize(ctx, txt) * 10 / 11
+    r.ImGui_DrawList_AddTextEx(dl, font_bold, 10, kx + (kw - tw) / 2, ky + (kh - 11) / 2, on and 0x141414FF or 0xC8C8C8FF, txt)
+    return hit
+  end
+  local function drag_num(id, kx, ky, kw, kh, val, lo, hi, step_px, set, tip)
+    r.ImGui_SetCursorScreenPos(ctx, kx, ky)
+    r.ImGui_InvisibleButton(ctx, id, kw, kh)
+    local hv, av = r.ImGui_IsItemHovered(ctx), r.ImGui_IsItemActive(ctx)
+    if r.ImGui_IsItemActivated(ctx) then S.stacc = 0 end
+    if av then
+      local _, dy = r.ImGui_GetMouseDelta(ctx)
+      S.stacc = (S.stacc or 0) - dy / step_px
+      local st = S.stacc >= 1 and math.floor(S.stacc) or (S.stacc <= -1 and -math.floor(-S.stacc) or 0)
+      if st ~= 0 then
+        S.stacc = S.stacc - st
+        local nv = H.clamp(val + st, lo, hi)
+        if nv ~= val then set(nv); M.steps_write(slot, d); S.stdrag = tip:match("^[^:\n]+") end
+      end
+    end
+    if r.ImGui_IsItemDeactivated(ctx) and S.stdrag then
+      S.stundo = { b = b, ver = d.ver, desc = S.stdrag:lower() }
+      S.stdrag = nil
+    end
+    if hv or av then r.ImGui_SetTooltip(ctx, tip .. "\nDrag up / down") end
+    return hv or av
+  end
+  -- the header: a row more, what the wheel sets, swing, patterns, a MIDI item
+  local hx, hy = x + 6, y + 3
+  if n < ST_ROWS and key("##stadd", "+ ROW", false, hx, hy, 44, 14, "A row more (the next pad of the Drum Machine, or a note lower)") then
+    local used, note = {}, nil
+    for _, row in ipairs(d.rows) do used[row.note] = true end
+    if pads then
+      local list = {}
+      for nn in pairs(pads) do if not used[nn] then list[#list + 1] = nn end end
+      table.sort(list)
+      note = list[1]
+    end
+    if not note then
+      note = 60
+      for _, row in ipairs(d.rows) do note = math.min(note, row.note - 1) end
+      note = math.max(0, note)
+    end
+    d.rows[#d.rows + 1] = st_row(note)
+    changed("add row")
+  end
+  hx = hx + 52
+  local MODES = { { "vel", "VEL", 30, "The wheel on a step sets its velocity" },
+    { "chance", "CHANCE", 48, "The wheel on a step sets its chance: how often it plays (an inner square: sometimes)" },
+    { "ratch", "RATCH", 42, "The wheel on a step sets its ratchet: 1 to 4 quick hits in the step" },
+    { "cond", "COND", 36, "The wheel on a step sets its condition: always, A:B (the A-th of every B rounds),\nfirst round only, or not the first (a corner mark)" } }
+  for _, md in ipairs(MODES) do
+    if key("##stmode" .. md[1], md[2], mode == md[1], hx, hy, md[3], 14, md[4]) then S.stmode[guid] = md[1]; mode = md[1] end
+    hx = hx + md[3] + 2
+  end
+  hx = hx + 8
+  local sw = math.floor((d.swing or 0) * 100 + 0.5)
+  local swh = drag_num("##stswing", hx, hy, 70, 14, sw, 0, 75, 2, function(v) d.swing = v / 100 end,
+    "Swing: every second step later, by " .. sw .. " %")
+  r.ImGui_DrawList_AddTextEx(dl, font_bold, 9, hx, hy + 3, C.dim, "SWING")
+  r.ImGui_DrawList_AddTextEx(dl, font, 11, hx + 36, hy + 1, swh and C.text or C.value, sw .. " %")
+  hx = hx + 78
+  for p = 0, 3 do
+    local lbl = string.char(65 + p)
+    if key("##stpat" .. p, lbl, d.pat == p, hx, hy, 16, 14, "Pattern " .. lbl .. (d.pat == p and " (playing)" or
+      "\nClick: play this one (its own steps; the rows' settings are shared)") .. "\nRight-click: copy, clear") then
+      if #(d.chain or {}) > 0 or d.pat ~= p then
+        d.chain = {}                             -- (a pattern picked by hand: the chain stops)
+        M.steps_write(slot, d, "pattern " .. lbl, p)
+      end
+    end
+    if r.ImGui_IsItemClicked(ctx, 1) then S.stpatp = p; r.ImGui_OpenPopup(ctx, "##stpatmenu") end
+    hx = hx + 18
+  end
+  if r.ImGui_BeginPopup(ctx, "##stpatmenu") then
+    local p = S.stpatp or 0
+    local lbl, cur = string.char(65 + p), string.char(65 + (d.pat or 0))
+    if p ~= d.pat and r.ImGui_MenuItem(ctx, "Copy " .. cur .. " (playing) to " .. lbl) then
+      M.steps_write(slot, d, "copy pattern " .. cur .. " to " .. lbl, nil, 10 + p)
+    end
+    if r.ImGui_MenuItem(ctx, "Clear pattern " .. lbl) then
+      M.steps_write(slot, d, "clear pattern " .. lbl, nil, 20 + p)
+    end
+    r.ImGui_EndPopup(ctx)
+  end
+  hx = hx + 4
+  local chain = d.chain or {}
+  local ctxt = #chain > 0 and "" or nil
+  if ctxt then for c = 1, #chain do ctxt = ctxt .. string.char(65 + chain[c]) end end
+  if key("##stchain", ctxt and ("CH " .. ctxt) or "CHAIN", #chain > 0, hx, hy, ctxt and math.max(44, 26 + #chain * 8) or 44, 14,
+    "Chain: patterns one after the other, a round of the longest row each (A A A B ...)\nClick: set it up") then
+    S.stchain = {}
+    for c = 1, 8 do S.stchain[c] = chain[c] end
+    r.ImGui_OpenPopup(ctx, "##stchainpop")
+  end
+  hx = hx + (ctxt and math.max(44, 26 + #chain * 8) or 44) + 6
+  if r.ImGui_BeginPopup(ctx, "##stchainpop") then
+    r.ImGui_Text(ctx, "Chain: the patterns in turn")
+    r.ImGui_TextDisabled(ctx, "a round of the longest row each; empty ends the chain")
+    local sc = S.stchain or {}
+    for c = 1, 8 do
+      r.ImGui_SetNextItemWidth(ctx, 44)
+      local ch, v = r.ImGui_Combo(ctx, "##stch" .. c, (sc[c] or -1) + 1, "-\0A\0B\0C\0D\0")
+      if ch then sc[c] = v > 0 and v - 1 or nil end
+      if c < 8 then r.ImGui_SameLine(ctx) end
+    end
+    S.stchain = sc
+    if r.ImGui_Button(ctx, "Play the chain") then
+      local list = {}
+      for c = 1, 8 do if sc[c] then list[#list + 1] = sc[c] else break end end
+      d.chain = list
+      changed(#list > 0 and "chain" or "chain off")
+      r.ImGui_CloseCurrentPopup(ctx)
+    end
+    r.ImGui_SameLine(ctx)
+    if r.ImGui_Button(ctx, "Off") then
+      d.chain = {}
+      changed("chain off")
+      r.ImGui_CloseCurrentPopup(ctx)
+    end
+    r.ImGui_EndPopup(ctx)
+  end
+  hx = hx + 8
+  if key("##strender", "> MIDI", false, hx, hy, 50, 14,
+    "The pattern as a MIDI item on this track, once round (at the time selection, else the edit cursor)\nBit Step Seq is switched off afterwards, so the notes do not play twice") then
+    local dd = d
+    H.later(function() M.steps_render(tr, i, dd) end)
+  end
+
+  local y0 = y + 22
+  local stepx = x + 156
+  local mx = r.ImGui_GetMousePos(ctx)
+  local mxlen = 16
+  for _, rr in ipairs(d.rows) do mxlen = math.max(mxlen, rr.len) end
+  for k, row in ipairs(d.rows) do
+    local ry = y0 + (k - 1) * rowh
+    local col = ST_COLS[(k - 1) % #ST_COLS + 1]
+    local cy = ry + (rowh - 14) / 2
+    -- S M
+    if key("##sts" .. k, "S", row.solo, x + 6, cy, 16, 14, "Solo this row", 0xE8C547FF) then row.solo = not row.solo; changed("solo") end
+    if key("##stm" .. k, "M", row.mute, x + 24, cy, 16, 14, "Mute this row", 0xE8822FFF) then row.mute = not row.mute; changed("mute") end
+    -- the note (a pad's name); drag up / down: another note, right-click: a menu
+    local lname = pads and pads[row.note] or H.note(row.note)
+    local lhov = drag_num("##stn" .. k, x + 44, cy, 58, 14, row.note, 0, 127, 6, function(v) row.note = v end,
+      "Note " .. H.note(row.note) .. (pads and pads[row.note] and (" (" .. pads[row.note] .. ")") or "") .. "\nRight-click: pads, clear, remove")
+    if r.ImGui_IsItemClicked(ctx, 1) then S.strow = k; r.ImGui_OpenPopup(ctx, "##strowmenu") end
+    r.ImGui_DrawList_AddTextEx(dl, font_bold, 11, x + 46, cy + 1, lhov and C.text or col, H.fit(lname, 56))
+    -- the rate: click = the next, right-click = the one before
+    r.ImGui_SetCursorScreenPos(ctx, x + 104, cy)
+    if r.ImGui_InvisibleButton(ctx, "##str" .. k, 28, 14) then row.rate = (row.rate + 1) % 8; changed("rate") end
+    local rh = r.ImGui_IsItemHovered(ctx)
+    if r.ImGui_IsItemClicked(ctx, 1) then row.rate = (row.rate + 7) % 8; changed("rate") end
+    if rh then r.ImGui_SetTooltip(ctx, "Rate " .. ST_RATES[row.rate] .. "\nClick: faster / slower in turn, right-click: back") end
+    r.ImGui_DrawList_AddTextEx(dl, font_bold, 10, x + 106, cy + 2, rh and C.text or col, ST_RATES[row.rate] or "?")
+    -- the length
+    local lh = drag_num("##stl" .. k, x + 134, cy, 20, 14, row.len, 1, ST_MAX, 6, function(v) row.len = v end,
+      "Length: " .. row.len .. " steps (rows of different lengths run against each other)")
+    r.ImGui_DrawList_AddTextEx(dl, font_bold, 11, x + 136, cy + 1, lh and C.text or col, tostring(row.len))
+    -- the steps: click = on / off, drag along = the same for the next ones, wheel = what the
+    -- header's mode says (velocity, chance, ratchet)
+    local play = math.floor((r.gmem_read(b + 16 + (k - 1)) or -1) + 0.5)
+    local ehits = math.min(row.len, math.floor(r.TrackFX_GetParam(tr, i, 1 + (k - 1) * 2) + 0.5))
+    local epat = ehits > 0 and M.euclid(ehits, row.len, math.floor(r.TrackFX_GetParam(tr, i, 2 + (k - 1) * 2) + 0.5))
+    local cw = cs + 2
+    local cx0, cy0 = stepx, ry + (rowh - cs) / 2
+    r.ImGui_SetCursorScreenPos(ctx, cx0, cy0)
+    r.ImGui_InvisibleButton(ctx, "##stc" .. k, math.max(1, row.len * cw), cs)
+    local chov, cact = r.ImGui_IsItemHovered(ctx), r.ImGui_IsItemActive(ctx)
+    local under = math.floor((mx - cx0) / cw)
+    if under < 0 or under >= row.len then under = nil end
+    if r.ImGui_IsItemActivated(ctx) and under then
+      local v = row.steps[under] > 0 and 0 or 100
+      S.stpaint = { k = k, v = v }
+      row.steps[under] = v
+      M.steps_write(slot, d)
+    end
+    if cact and S.stpaint and S.stpaint.k == k and under and ((row.steps[under] > 0) ~= (S.stpaint.v > 0)) then
+      row.steps[under] = S.stpaint.v
+      M.steps_write(slot, d)
+    end
+    if r.ImGui_IsItemDeactivated(ctx) and S.stpaint then
+      S.stundo = { b = b, ver = d.ver, desc = "steps" }
+      S.stpaint = nil
+    end
+    if chov and under then
+      local wl = r.ImGui_GetMouseWheel(ctx)
+      -- (every step that plays: with Euclid on, its hits; a hit keeps its velocity in the step
+      -- drawn there, 100 when none was)
+      local plays = row.steps[under] > 0 or (epat and epat[under])
+      if wl and wl ~= 0 and plays then
+        local up = wl > 0
+        if mode == "chance" then
+          row.skip[under] = H.clamp((row.skip[under] or 0) + (up and -0.1 or 0.1), 0, 0.9)
+          row.skip[under] = math.floor(row.skip[under] * 10 + 0.5) / 10
+        elseif mode == "ratch" then
+          row.rat[under] = H.clamp((row.rat[under] or 0) + (up and 1 or -1), 0, 3)
+        elseif mode == "cond" then
+          row.cond[under] = ((row.cond[under] or 0) + (up and 1 or -1)) % 12
+        else
+          local fine = H.mods()
+          local v0 = row.steps[under] > 0 and row.steps[under] or 100
+          row.steps[under] = H.clamp(v0 + (up and 1 or -1) * (fine and 2 or 16), 1, 127)
+        end
+        M.steps_write(slot, d, mode == "chance" and "chance" or mode == "ratch" and "ratchet" or mode == "cond" and "condition" or "velocity")
+        if r.ImGui_SetItemKeyOwner and r.ImGui_Key_MouseWheelY then r.ImGui_SetItemKeyOwner(ctx, r.ImGui_Key_MouseWheelY()) end
+      end
+      local v = row.steps[under]
+      if epat then v = epat[under] and (v > 0 and v or 100) or 0 end
+      r.ImGui_SetTooltip(ctx, ("Step %d%s\nClick: on / off (drag along for more), wheel: %s"):format(under + 1,
+        v > 0 and ("  velocity %d, chance %d %%, %d hit%s, %s"):format(math.floor(v), math.floor((1 - (row.skip[under] or 0)) * 100 + 0.5),
+          1 + (row.rat[under] or 0), (row.rat[under] or 0) > 0 and "s" or "", ST_COND[row.cond[under] or 0] or "always") or "",
+        mode == "chance" and "chance" or mode == "ratch" and "ratchet" or mode == "cond" and "condition" or "velocity"))
+    end
+    for s = 0, row.len - 1 do
+      local px = cx0 + s * cw
+      local v = row.steps[s]
+      if epat then v = epat[s] and (v > 0 and v or 100) or 0 end
+      local here = s == play
+      if v > 0 then
+        -- (the velocity as a fill from the bottom: a full step plays at 127)
+        r.ImGui_DrawList_AddRectFilled(dl, px, cy0, px + cs, cy0 + cs, here and 0xFFFFFF60 or ((col & 0xFFFFFF00) | 0x48), 2)
+        local fy = cy0 + cs - cs * math.max(0.15, v / 127)
+        r.ImGui_DrawList_AddRectFilled(dl, px, fy, px + cs, cy0 + cs, here and 0xFFFFFFFF or col, 2)
+        local sk = row.skip[s] or 0
+        if sk > 0 then                           -- (sometimes: a dark inner square, bigger the rarer)
+          local m = cs * (0.5 - 0.42 * sk)
+          r.ImGui_DrawList_AddRectFilled(dl, px + m, cy0 + m, px + cs - m, cy0 + cs - m, 0x161616E0, 1)
+        end
+        local cdn = row.cond[s] or 0
+        if cdn > 0 then                          -- (a condition: a corner mark)
+          r.ImGui_DrawList_AddTriangleFilled(dl, px + cs - 6, cy0, px + cs, cy0, px + cs, cy0 + 6, here and 0x161616FF or 0xFFFFFFE0)
+        end
+        local rt = row.rat[s] or 0
+        for j = 1, rt do                         -- (ratchet: the hits as dividers)
+          local lx = px + cs * j / (rt + 1)
+          r.ImGui_DrawList_AddLine(dl, lx, cy0 + 2, lx, cy0 + cs - 2, 0x161616FF, 1.5)
+        end
+      else
+        r.ImGui_DrawList_AddRectFilled(dl, px, cy0, px + cs, cy0 + cs, 0x161616FF, 2)
+        r.ImGui_DrawList_AddRect(dl, px, cy0, px + cs, cy0 + cs, here and 0xFFFFFFFF or ((col & 0xFFFFFF00) | 0x70), 2, 0, 1)
+      end
+      if s % 4 == 0 and s > 0 then r.ImGui_DrawList_AddLine(dl, px - 1.5, cy0 + cs + 1, px - 1.5, cy0 + cs + 2, 0x505050FF, 1) end
+    end
+    -- the level (velocity scaled), the timing offset, shift left / right, Flip, dice
+    local rx = stepx + mxlen * cw + 6
+    local lv = math.floor(row.level * 100 + 0.5)
+    local lvh = drag_num("##stv" .. k, rx, cy, 50, 14, lv, 0, 100, 2, function(v) row.level = v / 100 end,
+      "Level: the steps' velocity times " .. lv .. " %")
+    r.ImGui_DrawList_AddRectFilled(dl, rx, cy + 1, rx + 3, cy + 13, 0x2A2A2AFF)
+    r.ImGui_DrawList_AddRectFilled(dl, rx, cy + 13 - 12 * row.level, rx + 3, cy + 13, col)
+    r.ImGui_DrawList_AddTextEx(dl, font, 11, rx + 7, cy + 1, lvh and C.text or col, lv .. " %")
+    local ov = math.floor((row.off or 0) * 100 + 0.5)
+    local oh = drag_num("##sto" .. k, rx + 54, cy, 58, 14, ov, -50, 50, 3, function(v) row.off = v / 100 end,
+      "Timing: the row " .. (ov >= 0 and "later" or "earlier") .. " by " .. math.abs(ov) .. " % of a step")
+    r.ImGui_DrawList_AddLine(dl, rx + 56, cy + 7 - 6 * ov / 50, rx + 56, cy + 7, ov ~= 0 and col or 0x505050FF, 2)
+    r.ImGui_DrawList_AddTextEx(dl, font, 11, rx + 60, cy + 1, oh and C.text or (ov ~= 0 and col or 0x808080FF), ("%+d %%"):format(ov))
+    local bx2 = rx + 116
+    local function shift(dir)
+      local t, t2, t3, t4 = {}, {}, {}, {}
+      for s = 0, row.len - 1 do
+        local ns = (s + dir) % row.len
+        t[ns], t2[ns], t3[ns], t4[ns] = row.steps[s], row.skip[s], row.rat[s], row.cond[s]
+      end
+      for s = 0, row.len - 1 do row.steps[s], row.skip[s], row.rat[s], row.cond[s] = t[s], t2[s], t3[s], t4[s] end
+    end
+    if key("##stl<" .. k, "<", false, bx2, cy, 18, 14, "Shift the row a step left") then shift(-1); changed("shift") end
+    if key("##stl>" .. k, ">", false, bx2 + 20, cy, 18, 14, "Shift the row a step right") then shift(1); changed("shift") end
+    if key("##stf" .. k, "Flip", false, bx2 + 40, cy, 30, 14, "Flip: the row backwards") then
+      local t, t2, t3, t4 = {}, {}, {}, {}
+      for s = 0, row.len - 1 do
+        local ns = row.len - 1 - s
+        t[ns], t2[ns], t3[ns], t4[ns] = row.steps[s], row.skip[s], row.rat[s], row.cond[s]
+      end
+      for s = 0, row.len - 1 do row.steps[s], row.skip[s], row.rat[s], row.cond[s] = t[s], t2[s], t3[s], t4[s] end
+      changed("flip")
+    end
+    local dhit = key("##std" .. k, "", false, bx2 + 72, cy, 18, 14, "Dice: a new random row (about a third of the steps on)")
+    do                                           -- (a die: its outline and five pips)
+      local dx, dy, dc = bx2 + 81, cy + 7, r.ImGui_IsItemHovered(ctx) and C.text or col
+      r.ImGui_DrawList_AddRect(dl, dx - 5.5, dy - 5.5, dx + 5.5, dy + 5.5, dc, 2, 0, 1.2)
+      for _, pp in ipairs({ { -2.8, -2.8 }, { 2.8, -2.8 }, { 0, 0 }, { -2.8, 2.8 }, { 2.8, 2.8 } }) do
+        r.ImGui_DrawList_AddCircleFilled(dl, dx + pp[1], dy + pp[2], 1.1, dc, 6)
+      end
+    end
+    if dhit then
+      for s = 0, row.len - 1 do
+        row.steps[s] = math.random() < 0.33 and math.random(60, 127) or 0
+        row.skip[s], row.rat[s], row.cond[s] = 0, 0, 0
+      end
+      changed("dice")
+    end
+    -- Euclid: hits spread evenly over the row and its turn, two knobs that are real parameters
+    -- (modulate them, automate them; 0 hits = the steps you drew)
+    local eph, ept = 1 + (k - 1) * 2, 2 + (k - 1) * 2
+    local ehv = math.floor(r.TrackFX_GetParam(tr, i, eph) + 0.5)
+    local etv = math.floor(r.TrackFX_GetParam(tr, i, ept) + 0.5)
+    D.pfield(tr, i, eph, "##steh" .. k, dl, bx2 + 94, cy, 28, 14, ehv > 0 and ("E " .. math.min(ehv, row.len)) or "E -",
+      function()
+        return ehv > 0 and ("Euclid: %d hits over %d steps"):format(math.min(ehv, row.len), row.len)
+          or "Euclid off: the row plays the steps you drew\nDrag up: hits spread over the row as evenly as they go"
+      end, 0, ehv > 0 and col or 0x707070FF)
+    D.pfield(tr, i, ept, "##stet" .. k, dl, bx2 + 124, cy, 26, 14, "T " .. etv,
+      function() return ("Euclid turn: %d (rotates the hits)"):format(etv) end, 0, ehv > 0 and col or 0x707070FF)
+  end
+  -- the row menu (right-click a note): pads, clear, remove
+  if r.ImGui_BeginPopup(ctx, "##strowmenu") then
+    local row = d.rows[S.strow or 0]
+    if row then
+      if pads and r.ImGui_BeginMenu(ctx, "Pad") then
+        local list = {}
+        for nn in pairs(pads) do list[#list + 1] = nn end
+        table.sort(list, function(a2, b2) return a2 > b2 end)
+        for _, nn in ipairs(list) do
+          if r.ImGui_MenuItem(ctx, H.note(nn) .. "  " .. pads[nn], nil, row.note == nn) then row.note = nn; changed("note") end
+        end
+        r.ImGui_EndMenu(ctx)
+      end
+      if r.ImGui_MenuItem(ctx, "Clear the row") then
+        for s = 0, ST_MAX - 1 do row.steps[s], row.skip[s], row.rat[s], row.cond[s] = 0, 0, 0, 0 end
+        changed("clear row")
+      end
+      if r.ImGui_MenuItem(ctx, "Remove the row") then
+        for rr = S.strow, ST_ROWS - 1 do
+          for e = 1, 2 do
+            r.TrackFX_SetParam(tr, i, e + (rr - 1) * 2, rr < ST_ROWS and r.TrackFX_GetParam(tr, i, e + rr * 2) or 0)
+          end
+        end
+        r.TrackFX_SetParam(tr, i, 1 + (ST_ROWS - 1) * 2, 0); r.TrackFX_SetParam(tr, i, 2 + (ST_ROWS - 1) * 2, 0)
+        table.remove(d.rows, S.strow)
+        changed("remove row")
+      end
+    end
+    r.ImGui_EndPopup(ctx)
+  end
+end
+
 -- one plug-in device; returns its width (it grows with the panes that are open)
 -- Bitwig: one click on the name selects the device (its strip lights up grey, the edge stays),
 -- a double-click folds it to the strip / unfolds it
@@ -6255,6 +7099,7 @@ function D.device(tr, i, x, y, h, nested)
   local eq = F.is_eq(tr, i)
   local smp = not eq and F.is_rs5k(tr, i)
   local smpv = smp and not S.smplist[guid]      -- (the Bit Sampler view, or RS5k's list)
+  local steps = not eq and not smp and F.is_steps(tr, i)
   local name = F.name(tr, i)
   local pl0 = RC.plugin(tr, i)
   if S.vr[guid] == nil then S.vr[guid] = false end
@@ -6262,7 +7107,7 @@ function D.device(tr, i, x, y, h, nested)
   local showr, showm = S.vr[guid], S.vm[guid]
   local nmods = #(S.owned[guid] or {})
   local folded = D.folded(tr, guid)
-  local w = folded and (STRIP + 1) or (STRIP + D.modpanes_w(tr, guid) + (showr and RPW or 0) + (eq and EQW or smpv and SMPW or LW) + 2)
+  local w = folded and (STRIP + 1) or (STRIP + D.modpanes_w(tr, guid) + (showr and RPW or 0) + (eq and EQW or smpv and SMPW or steps and M.steps_w(tr, i, guid) or LW) + 2)
   r.ImGui_PushID(ctx, guid)
   r.ImGui_DrawList_AddRectFilled(dl, x, y, x + w, y + h, C.dev, 6)
   D.strip_bg(dl, x, y, h, sel)
@@ -6315,6 +7160,8 @@ function D.device(tr, i, x, y, h, nested)
     D.eq_body(tr, i, guid, bx, y, EQW, h, dl)
   elseif smpv then
     D.smp_body(tr, i, guid, bx, y, SMPW, h, dl)
+  elseif steps then
+    D.steps_body(tr, i, guid, bx, y, M.steps_w(tr, i, guid), h, dl)
   else
     local jy, ly = y + 27, y + 27 + ROW + 5
     D.search(guid, bx + 2, y + 4, LW - (smp and 26 or 4), dl)
@@ -6419,6 +7266,7 @@ local SLOTS = {
   link = { key = "TKBIT_LINK_", max = 2000 },  -- 950000 + slot (TKBitSelect), 960000 + slot * 2 (TKBitSpec)
   note = { key = "TKBIT_NOTE_", max = 150 },   -- 810000 + slot * 512
   spec = { max = 2000 },                       -- slot * 200 (TKBitSpec)
+  steps = { max = 120 },                       -- 420000 + slot * 4400 (TKBitSpec), in the JSFX's slider 1
 }
 S.slots, S.slotn = {}, 0
 -- what the open projects are now: their change counters (REAPER moves one on every change that
@@ -6475,6 +7323,8 @@ function M.slot_scan()
             local b = F.citem(tr, a, j)
             if b then visit(b, depth + 1) end
           end
+        elseif F.is_steps(tr, a) then
+          hold("steps", math.floor(r.TrackFX_GetParam(tr, a, 0) + 0.5), g)
         elseif F.is_eq(tr, a) then
           hold("spec", math.floor(r.TrackFX_GetParam(tr, a, 3) + 0.5), g)
         elseif F.mod_kind(tr, a) == "splitin" then
@@ -7043,15 +7893,19 @@ function M.pad_load(tr, cg, note, file)
   if not c then return false end
   local p = M.pads(tr, M.layers(tr, c))[note]
   local k = p and p.k
+  local fresh = false
   if not k then
     k = M.add_pad(tr, cg, note, "ReaSamplOmatic5000 (Cockos)")
+    fresh = true
   elseif not M.rs5k_in(tr, p.l.addr) then
     M.add_into_layer(tr, cg, k, 0, "ReaSamplOmatic5000 (Cockos)")
+    fresh = true
   end
   c = k and F.at(tr, cg)
   local la = c and F.citem(tr, c, k)
   local rs = la and M.rs5k_in(tr, la)
   if not rs then H.say("could not add ReaSamplOmatic5000"); return false end
+  if fresh then M.smp_velsens(tr, rs) end
   r.TrackFX_SetNamedConfigParm(tr, rs, "FILE0", file)
   r.TrackFX_SetNamedConfigParm(tr, rs, "DONE", "")
   for q = 0, r.TrackFX_GetNumParams(tr, rs) - 1 do
@@ -8088,6 +8942,42 @@ end
 
 -- a knob for parameter p of FX i (a container's Mix): drag = value, or the amount while a
 -- modulator's routing button is on (a click routes it); blue when modulated
+-- parameter p as a small box with its value (txt), for tight rows: drag up / down, double-click
+-- resets, it learns and takes modulation as a knob does; modulated, the text turns blue and a bar
+-- under it shows the range
+function D.pfield(tr, i, p, id, dl, x, y, w, h, txt, tip, reset, col)
+  local g = r.TrackFX_GetFXGUID(tr, i)
+  local modded = (S.mods[g] or {})[p]
+  local mi, mp = F.mt(tr, i, p)
+  local oa, op = F.owner(tr, i, p)
+  local cur = r.TrackFX_GetParamNormalized(tr, oa, op)
+  local base = modded and (F.base_get(tr, mi, mp) or cur) or cur
+  r.ImGui_SetCursorScreenPos(ctx, x, y)
+  r.ImGui_InvisibleButton(ctx, id, w, h)
+  local hov, act = r.ImGui_IsItemHovered(ctx), r.ImGui_IsItemActive(ctx)
+  local learning = S.learn and (S.learn.guid == g or (S.learn.ct and i >= 0x2000000))
+  if r.ImGui_IsItemActivated(ctx) then
+    if S.learn and S.learn.guid == g then RC.learned(tr, i, p)
+    elseif learning then D.learn_hit(tr, i, p)
+    else D.route_hit(tr, i, p) end
+  end
+  if act and not learning then base, cur = D.drag(tr, mi, mp, base, cur, modded, txt) end
+  if r.ImGui_IsItemDeactivated(ctx) and S.drag then
+    r.Undo_OnStateChangeEx2(0, "Devices: " .. S.drag, 2, -1)
+    S.drag = nil
+  end
+  if hov and r.ImGui_IsMouseDoubleClicked(ctx, 0) then
+    if modded then F.base_set(tr, mi, mp, reset) else r.TrackFX_SetParamNormalized(tr, i, p, reset) end
+  end
+  r.ImGui_DrawList_AddRectFilled(dl, x, y, x + w, y + h, (hov or act) and 0x2C2C2CFF or 0x1C1C1CFF, 2)
+  local lo, hi = D.span(modded, tr, mi, mp, base)
+  if lo then
+    r.ImGui_DrawList_AddRectFilled(dl, x + 1 + (w - 2) * lo, y + h - 2, x + 1 + (w - 2) * hi, y + h, C.mod)
+  end
+  local tw = r.ImGui_CalcTextSize(ctx, txt) * 10 / 11
+  r.ImGui_DrawList_AddTextEx(dl, font_bold, 10, x + (w - tw) / 2, y + (h - 11) / 2, modded and C.mod or (hov and C.text or col or C.value), txt)
+  if hov or act then r.ImGui_SetTooltip(ctx, tip() .. (modded and "\n(modulated)" or "") .. "\nDrag up / down, double-click: off") end
+end
 function D.pknob(tr, i, p, id, dl, cx, cy, rad, label, tip, reset, off, sty)
   -- (i may be a plug-in inside a container, the selector's Index: its modulation is where F.mt says)
   local g = r.TrackFX_GetFXGUID(tr, i)
@@ -10374,6 +11264,7 @@ function D.add_items(tr, t)
   end
   add("Bit EQ", function(p) M.add_eq(tr, p) end)
   add("Bit Sampler", function(p) M.add_sampler(tr, p) end)
+  add("Bit Step Seq", function(p) M.add_steps(tr, p) end)
   r.ImGui_Separator(ctx)
   U.text_col(C.accent, "CONTAINERS")
   add("FX Layer", function(p) M.add_fxlayer(tr, p) end)
@@ -10405,9 +11296,11 @@ function D.row(tr)
   -- the horizontal scrollbar's room (8 px) is kept free all the time, so the row does not jump
   -- when the bar comes or goes: while the bar is there, ImGui already takes its room off the
   -- height we get; while it is not, we leave it free ourselves
-  local bar = r.ImGui_GetScrollMaxX(ctx) > 0 and 0 or 8
+  -- Now the bar is 16 px (see "##row") and takes the place of the bottom margin: the devices keep
+  -- one height whether it shows or not (the full height = what ImGui gives plus the bar when shown)
+  local full = ah + (r.ImGui_GetScrollMaxX(ctx) > 0 and 16 or 0)
   y = y + MARGIN
-  local h = math.max(120, ah - 2 * MARGIN - bar)
+  local h = math.max(120, full - MARGIN - 16 - 1)
   S.drop_hit = nil
   S.padrects, S.fxslots, S.eqslots, S.smprects = {}, {}, {}, {}
   if not S.eq_inst then S.eq_inst = true; M.install("eq") end
@@ -10448,7 +11341,7 @@ function D.row(tr)
   D.fx_drag(tr)
   S.row_w = x - x0
   r.ImGui_SetCursorScreenPos(ctx, x0, y)
-  r.ImGui_Dummy(ctx, x - x0, h + MARGIN)
+  r.ImGui_Dummy(ctx, x - x0, h)      -- (no margin below: the scrollbar's room is there; more = a vertical wobble)
 end
 
 ---------------------------------------------------------------- the window
@@ -10521,7 +11414,13 @@ local function frame()
       .. "  -  click a parameter and drag for the amount; another track works too (Esc ends)")
     or S.learn and "LEARN  -  move a parameter in the plugin's window, or click one in the list (Esc stops)"
     or ("DEVICES  -  " .. math.floor(r.GetMediaTrackInfo_Value(tr, "IP_TRACKNUMBER")) .. ": " .. tname))
-  if r.ImGui_BeginChild(ctx, "##row", 0, 0, 0, r.ImGui_WindowFlags_HorizontalScrollbar()) then
+  -- the device row's scrollbar a good deal thicker than the rest (8): easy to grab and drag
+  r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_ScrollbarSize(), 16)
+  r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ScrollbarGrab(), 0x464646FF)
+  local rowopen = r.ImGui_BeginChild(ctx, "##row", 0, 0, 0, r.ImGui_WindowFlags_HorizontalScrollbar())
+  r.ImGui_PopStyleColor(ctx)
+  r.ImGui_PopStyleVar(ctx)
+  if rowopen then
     D.row(tr)
     r.ImGui_EndChild(ctx)
   end
