@@ -1937,7 +1937,7 @@ v0.2.52
 
 <category name="Transport">
     <reapack name="TK_TRANSPORT.lua" type="script" desc="TK_TRANSPORT">
-        <version name="2.1.0" author="TouristKiller" time="2026-11-30T23:17:00Z">
+        <version name="2.2.0" author="TouristKiller" time="2026-12-01T01:45:00Z">
             <source main="main">https://github.com/TouristKiller/TK-Scripts/raw/master/Transport/TK_TRANSPORT.lua</source>
             <source file="json.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Transport/json.lua</source>
             <source file="button_editor.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Transport/button_editor.lua</source>
@@ -1946,18 +1946,42 @@ v0.2.52
             <source file="settings_ui.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Transport/settings_ui.lua</source>
             <source file="icon_browser.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Transport/icon_browser.lua</source>
             <source file="toolbar_images.zip">https://github.com/TouristKiller/TK-Scripts/raw/master/Transport/toolbar_images.zip</source>
+            <source file="transport_sets/console/rewind.png">https://github.com/TouristKiller/TK-Scripts/raw/master/Transport/transport_sets/console/rewind.png</source>
+            <source file="transport_sets/console/play.png">https://github.com/TouristKiller/TK-Scripts/raw/master/Transport/transport_sets/console/play.png</source>
+            <source file="transport_sets/console/stop.png">https://github.com/TouristKiller/TK-Scripts/raw/master/Transport/transport_sets/console/stop.png</source>
+            <source file="transport_sets/console/pause.png">https://github.com/TouristKiller/TK-Scripts/raw/master/Transport/transport_sets/console/pause.png</source>
+            <source file="transport_sets/console/record.png">https://github.com/TouristKiller/TK-Scripts/raw/master/Transport/transport_sets/console/record.png</source>
+            <source file="transport_sets/console/loop.png">https://github.com/TouristKiller/TK-Scripts/raw/master/Transport/transport_sets/console/loop.png</source>
+            <source file="transport_sets/console/forward.png">https://github.com/TouristKiller/TK-Scripts/raw/master/Transport/transport_sets/console/forward.png</source>
+            <source file="transport_sets/tapedeck/rewind.png">https://github.com/TouristKiller/TK-Scripts/raw/master/Transport/transport_sets/tapedeck/rewind.png</source>
+            <source file="transport_sets/tapedeck/play.png">https://github.com/TouristKiller/TK-Scripts/raw/master/Transport/transport_sets/tapedeck/play.png</source>
+            <source file="transport_sets/tapedeck/stop.png">https://github.com/TouristKiller/TK-Scripts/raw/master/Transport/transport_sets/tapedeck/stop.png</source>
+            <source file="transport_sets/tapedeck/pause.png">https://github.com/TouristKiller/TK-Scripts/raw/master/Transport/transport_sets/tapedeck/pause.png</source>
+            <source file="transport_sets/tapedeck/record.png">https://github.com/TouristKiller/TK-Scripts/raw/master/Transport/transport_sets/tapedeck/record.png</source>
+            <source file="transport_sets/tapedeck/loop.png">https://github.com/TouristKiller/TK-Scripts/raw/master/Transport/transport_sets/tapedeck/loop.png</source>
+            <source file="transport_sets/tapedeck/forward.png">https://github.com/TouristKiller/TK-Scripts/raw/master/Transport/transport_sets/tapedeck/forward.png</source>
+            <source file="transport_sets/sticker/rewind.png">https://github.com/TouristKiller/TK-Scripts/raw/master/Transport/transport_sets/sticker/rewind.png</source>
+            <source file="transport_sets/sticker/play.png">https://github.com/TouristKiller/TK-Scripts/raw/master/Transport/transport_sets/sticker/play.png</source>
+            <source file="transport_sets/sticker/stop.png">https://github.com/TouristKiller/TK-Scripts/raw/master/Transport/transport_sets/sticker/stop.png</source>
+            <source file="transport_sets/sticker/pause.png">https://github.com/TouristKiller/TK-Scripts/raw/master/Transport/transport_sets/sticker/pause.png</source>
+            <source file="transport_sets/sticker/record.png">https://github.com/TouristKiller/TK-Scripts/raw/master/Transport/transport_sets/sticker/record.png</source>
+            <source file="transport_sets/sticker/loop.png">https://github.com/TouristKiller/TK-Scripts/raw/master/Transport/transport_sets/sticker/loop.png</source>
+            <source file="transport_sets/sticker/forward.png">https://github.com/TouristKiller/TK-Scripts/raw/master/Transport/transport_sets/sticker/forward.png</source>
             <changelog><![CDATA[
-    v2.1.0:
-    + Changed: Settings window redesigned: a title row with search, the pages grouped in a list on the left (General, Playback, Time and position, Mixing, Tools, Decoration) with the visibility dots, every page laid out in cards with the label on the left, and the preset bar in one row at the bottom - all settings, presets and button files stay exactly as they were
-    + Changed: The Settings window can be resized and remembers its size; the window menu (three lines in the title row) has Reset window size
-    + Added: Search (Ctrl+F) finds individual settings as well as pages; click a result to jump to the setting, which lights up for a moment
-    + Added: A dot after a setting that differs from what a fresh install has; click the dot to reset that setting, or use Reset page next to the page title (asks for a second click)
-    + Added: Looks for the Settings window: Graphite (the default), Midnight, Ember, Forest, Dusk, Studio grey and Paper (light), chosen in the window menu (three lines in the title row). While a TK Theme is loaded the window follows its colours instead; switch that off with Follow TK Theme colours
-    + Changed: The Instance Manager is now the Instances tab of the Settings window - the right-click menu item Instance Manager opens it there; creating, launching and deleting instances works as before, and the tab shows which instance you are editing
-    + Changed: Buttons tab: the button list shows groups as headings with Rename and + (drag a button onto a heading to move it into that group), and the editor has a Properties / Actions / Toggle switch with every section in its own card; the click actions (click, Alt, Shift, Ctrl) share one layout
-    + Fixed: Every change on a Transport settings page now lights up Resave - font and colour changes and changes to single H/V lines did not before; pages that save by themselves do not light it up
-    + Fixed: Number fields with + and - no longer overlap larger numbers
-    + Fixed: The Settings window now always restores its styles, also on a frame where it is not drawn, which could otherwise end in a 'Missing PopStyleColor' error
+    v2.2.0:
+    + Changed: The graphic transport buttons are redrawn. All twelve styles now draw the same symbols on one shared grid, so the seven buttons have one size and line up; Rewind and Forward show go-to-start and go-to-end symbols (what they do), Loop shows a repeat symbol, and Gaming is hand-drawn pixel art. Presets keep the style they had
+    + Added: Three image sets under Graphic style: Console (dark rubber keys with LEDs and a red record dome), Tape deck (aluminium piano keys that drop when pressed - while recording, Record and Play are both down) and Sticker (die-cut vinyl). They show pressed and lit keys by themselves and keep their own colours
+    + Changed: Button size now goes up to 6.0 and Spacing down to 0, so the transport buttons can be much larger and can touch
+    + Added: Fit window height (Size card, Graphic and Custom mode): switch it off to keep the button size when the window is lower than the buttons. It is on by default, which is how it always worked
+    + Added: Save all, at the right of the tab row, saves the loaded transport preset and button preset in one go; a dot on the Transport and Buttons tabs shows unsaved changes, and closing the Settings window with unsaved changes asks Save / Don't save / Cancel. When things are saved has not changed
+    + Added: Group toggles have a fourth mode, Show / hide: while on it hides only the groups you tick and leaves everything else alone. Radio, Toggle and Cycle work as before (while on, they show only the ticked groups and hide everything else, ungrouped buttons too)
+    + Changed: A button's background is now a clear three-way choice in Properties > Colours: Follow Base style, Solid or See-through. The old checkbox hid the Follow state and set it to a fixed value just by opening the button. The Base style page has a Button backgrounds card that says what See-through affects, counts the custom buttons per choice and can let them all follow again
+    + Added: Fonts page under General, with every transport font on one page
+    + Changed: The page list has a General and an Editing group (Alignment guides, Z-order); Show all / Hide all sits in the list header; card titles name the mode they belong to; cards that save straight away say so; a dot after the preset name shows unsaved changes
+    + Fixed: Renaming a group now carries it along in every group toggle (ticked groups and cycle views); new groups show unticked in the Toggle view instead of being filled in on opening
+    + Fixed: The Time signature visibility dot switched a setting the transport does not read, so it did nothing
+    + Fixed: Time selection Hover and Active colours edited settings the transport does not use; they now change the button
+    + Removed: Unused old code (the old images page, the old Instance Manager window and other leftovers), about 380 lines
 ]]></changelog>
         </version>
     </reapack>

@@ -1,8 +1,23 @@
 ﻿-- @description TK_TRANSPORT
 -- @author TouristKiller
--- @version 2.1.0
+-- @version 2.2.0
 -- @changelog
 --[[
+    v2.2.0:
+    + Changed: The graphic transport buttons are redrawn. All twelve styles now draw the same symbols on one shared grid, so the seven buttons have one size and line up; Rewind and Forward show go-to-start and go-to-end symbols (what they do), Loop shows a repeat symbol, and Gaming is hand-drawn pixel art. Presets keep the style they had
+    + Added: Three image sets under Graphic style: Console (dark rubber keys with LEDs and a red record dome), Tape deck (aluminium piano keys that drop when pressed - while recording, Record and Play are both down) and Sticker (die-cut vinyl). They show pressed and lit keys by themselves and keep their own colours
+    + Changed: Button size now goes up to 6.0 and Spacing down to 0, so the transport buttons can be much larger and can touch
+    + Added: Fit window height (Size card, Graphic and Custom mode): switch it off to keep the button size when the window is lower than the buttons. It is on by default, which is how it always worked
+    + Added: Save all, at the right of the tab row, saves the loaded transport preset and button preset in one go; a dot on the Transport and Buttons tabs shows unsaved changes, and closing the Settings window with unsaved changes asks Save / Don't save / Cancel. When things are saved has not changed
+    + Added: Group toggles have a fourth mode, Show / hide: while on it hides only the groups you tick and leaves everything else alone. Radio, Toggle and Cycle work as before (while on, they show only the ticked groups and hide everything else, ungrouped buttons too)
+    + Changed: A button's background is now a clear three-way choice in Properties > Colours: Follow Base style, Solid or See-through. The old checkbox hid the Follow state and set it to a fixed value just by opening the button. The Base style page has a Button backgrounds card that says what See-through affects, counts the custom buttons per choice and can let them all follow again
+    + Added: Fonts page under General, with every transport font on one page
+    + Changed: The page list has a General and an Editing group (Alignment guides, Z-order); Show all / Hide all sits in the list header; card titles name the mode they belong to; cards that save straight away say so; a dot after the preset name shows unsaved changes
+    + Fixed: Renaming a group now carries it along in every group toggle (ticked groups and cycle views); new groups show unticked in the Toggle view instead of being filled in on opening
+    + Fixed: The Time signature visibility dot switched a setting the transport does not read, so it did nothing
+    + Fixed: Time selection Hover and Active colours edited settings the transport does not use; they now change the button
+    + Removed: Unused old code (the old images page, the old Instance Manager window and other leftovers), about 380 lines
+
     v2.1.0:
     + Changed: Settings window redesigned: a title row with search, the pages grouped in a list on the left (General, Playback, Time and position, Mixing, Tools, Decoration) with the visibility dots, every page laid out in cards with the label on the left, and the preset bar in one row at the bottom - all settings, presets and button files stay exactly as they were
     + Changed: The Settings window can be resized and remembers its size; the window menu (three lines in the title row) has Reset window size
@@ -343,7 +358,7 @@ do
 end
 
 
-local script_version = "2.1.0"
+local script_version = "2.2.0"
 do
     local info = debug.getinfo(1, 'S')
     if info and info.source then
@@ -1451,80 +1466,6 @@ function Layout.move_pixel(dx_px, dy_px, dx_frac, dy_frac, keyx, keyy, max_width
  settings[keyy] = settings[pixel_keyy] / math.max(1, max_height)
 end
 
-local function DrawPixelXYControls(keyx, keyy, main_window_width, main_window_height, opts)
- opts = opts or {}
- main_window_width = math.floor(main_window_width or 0)
- main_window_height = math.floor(main_window_height or 0)
- local pixel_keyx = keyx .. "_px"
- local pixel_keyy = keyy .. "_px"
- 
- if settings[keyx] == nil then
- settings[keyx] = 0.5
- end
- if settings[keyy] == nil then
- settings[keyy] = 0.5
- end
- 
- if settings[pixel_keyx] == nil then
- settings[pixel_keyx] = math.floor(settings[keyx] * main_window_width)
- end
- if settings[pixel_keyy] == nil then
- settings[pixel_keyy] = math.floor(settings[keyy] * main_window_height)
- end
- 
- settings[pixel_keyx] = math.floor(settings[pixel_keyx] or 0)
- settings[pixel_keyy] = math.floor(settings[pixel_keyy] or 0)
- 
- local rv
- 
- local avail_w, _ = r.ImGui_GetContentRegionAvail(ctx)
- local input_w = 90 
- local slider_w = 135  
- local group_gap = 5
-
- r.ImGui_Text(ctx, "X")
- r.ImGui_SameLine(ctx)
- r.ImGui_SetNextItemWidth(ctx, slider_w)
- rv, settings[pixel_keyx] = r.ImGui_SliderInt(ctx, "##"..keyx.."_slider", settings[pixel_keyx], 0, main_window_width, "%d px")
- if rv then MarkTransportPresetChanged() end
- local x_slider_active = r.ImGui_IsItemActive(ctx) or r.ImGui_IsItemHovered(ctx)
- r.ImGui_SameLine(ctx)
- r.ImGui_SetNextItemWidth(ctx, input_w)
- rv, settings[pixel_keyx] = r.ImGui_InputInt(ctx, "##"..keyx.."Input", settings[pixel_keyx])
- if rv then
- settings[pixel_keyx] = math.max(0, math.min(main_window_width, settings[pixel_keyx]))
- MarkTransportPresetChanged()
- end
- local x_input_active = r.ImGui_IsItemActive(ctx) or r.ImGui_IsItemHovered(ctx)
- local x_active = x_slider_active or x_input_active
-
- r.ImGui_SameLine(ctx)
- r.ImGui_Dummy(ctx, group_gap, 0)
- r.ImGui_SameLine(ctx)
- r.ImGui_Text(ctx, "Y")
- r.ImGui_SameLine(ctx)
- r.ImGui_SetNextItemWidth(ctx, slider_w)
- rv, settings[pixel_keyy] = r.ImGui_SliderInt(ctx, "##"..keyy.."_slider", settings[pixel_keyy], -100, main_window_height, "%d px")
- if rv then MarkTransportPresetChanged() end
- local y_slider_active = r.ImGui_IsItemActive(ctx) or r.ImGui_IsItemHovered(ctx)
- r.ImGui_SameLine(ctx)
- r.ImGui_SetNextItemWidth(ctx, input_w)
- rv, settings[pixel_keyy] = r.ImGui_InputInt(ctx, "##"..keyy.."Input", settings[pixel_keyy])
- if rv then
- settings[pixel_keyy] = math.max(-100, math.min(main_window_height, settings[pixel_keyy]))
- MarkTransportPresetChanged()
- end
- local y_input_active = r.ImGui_IsItemActive(ctx) or r.ImGui_IsItemHovered(ctx)
-
- settings[keyx] = settings[pixel_keyx] / math.max(1, main_window_width)
- settings[keyy] = settings[pixel_keyy] / math.max(1, main_window_height)
-end
-
-local function DrawPixelXYControlsInline(keyx, keyy, main_window_width, main_window_height, opts)
- r.ImGui_SameLine(ctx)
- DrawPixelXYControls(keyx, keyy, main_window_width, main_window_height, opts)
-end
-
 -- ---------------------------------------------------------------------------
 -- Building blocks for the Settings pages (cards with the label on the left).
 -- They read and write exactly the same settings keys, with the same defaults
@@ -1539,7 +1480,7 @@ function SettingsPositionCard(keyx, keyy, main_window_width, main_window_height,
 end
 
 -- The X and Y rows on their own (for a card that holds more than the position).
--- Same keys and clamping as DrawPixelXYControls.
+-- Keys <keyx>_px / <keyy>_px, with <keyx> / <keyy> kept as fractions of the window.
 function SettingsPositionRows(keyx, keyy, main_window_width, main_window_height)
  main_window_width = math.floor(main_window_width or 0)
  main_window_height = math.floor(main_window_height or 0)
@@ -1647,7 +1588,7 @@ function SettingsCheckRow(label, key, value, tip, inline_default)
  return rv
 end
 
--- Border rows, same keys and defaults as ShowBorderControls(prefix)
+-- Border rows: <prefix>_show_border, _border_color (white), _border_size (1.0)
 function SettingsBorderRows(prefix)
  local show_key, color_key, size_key = prefix .. "_show_border", prefix .. "_border_color", prefix .. "_border_size"
  if settings[show_key] == nil then settings[show_key] = false end
@@ -1668,6 +1609,130 @@ function SettingsShowSwitch(key, value)
  rv, settings[key] = r.ImGui_Checkbox(ctx, "Show on the transport##show_" .. key, value)
  r.ImGui_Dummy(ctx, 0, 2)
  return rv
+end
+
+-- Fonts page: every element's font, size and style in one table, with the
+-- same keys, limits and defaults as the font cards on the element pages.
+-- Rows write only when changed.
+local SETTINGS_FONT_ELEMENTS = {
+ { "transport", "Transport (text mode)" },
+ { "local_time", "Time display" },
+ { "cursorpos", "Cursor position" },
+ { "timesel", "Time selection" },
+ { "tempo", "Tempo" },
+ { "timesig", "Time signature" },
+ { "taptempo", "Tap tempo" },
+ { "env", "Envelope" },
+ { "battery", "Battery", size = 14 },
+ { "master_volume", "Master volume", max = 72 },
+ { "monitor_volume", "Monitor volume", max = 72 },
+ { "window_set_picker", "Window sets", font = "Arial", size = 12, max = 24 },
+ { "quick_fx", "Quick FX", font = "Arial", size = 12, max = 24, no_style = true },
+}
+
+function ShowFontsSettings(ctx, main_window_width, main_window_height)
+ SettingsUI.page_title(ctx, "Fonts", "Every element in one place")
+ local fonts = GetFontList(settings.use_system_fonts)
+ local font_items = table.concat(fonts, "\0") .. "\0"
+ local style_names = {}
+ for i, st in ipairs(font_styles) do style_names[i] = st.name end
+ local style_items = table.concat(style_names, "\0") .. "\0"
+ SettingsUI.fonts_all = SettingsUI.fonts_all or { font = 0, size = settings.font_size or 12 }
+ local all = SettingsUI.fonts_all
+
+ if SettingsUI.begin_card(ctx, "Set for every element", "fonts_all") then
+  local w = SettingsUI.row(ctx, "Font")
+  r.ImGui_SetNextItemWidth(ctx, math.max(80, w - 70))
+  local rv
+  rv, all.font = r.ImGui_Combo(ctx, "##fonts_all_font", all.font, font_items)
+  r.ImGui_SameLine(ctx, 0, 6)
+  if r.ImGui_Button(ctx, "Apply##fonts_all_font_apply", 64, 0) then
+   local chosen = fonts[all.font + 1]
+   if chosen then
+    for _, e in ipairs(SETTINGS_FONT_ELEMENTS) do settings[e[1] .. "_font_name"] = chosen end
+    RebuildSectionFonts()
+    MarkTransportPresetChanged()
+   end
+  end
+  w = SettingsUI.row(ctx, "Size")
+  r.ImGui_SetNextItemWidth(ctx, math.max(80, w - 70))
+  rv, all.size = r.ImGui_SliderInt(ctx, "##fonts_all_size", all.size, 8, 48)
+  r.ImGui_SameLine(ctx, 0, 6)
+  if r.ImGui_Button(ctx, "Apply##fonts_all_size_apply", 64, 0) then
+   for _, e in ipairs(SETTINGS_FONT_ELEMENTS) do
+    settings[e[1] .. "_font_size"] = math.min(all.size, e.max or 48)
+   end
+   RebuildSectionFonts()
+   MarkTransportPresetChanged()
+  end
+  SettingsUI.hint(ctx, "Sets the font or size of every element below at once. Use Resave to keep it in the preset.")
+  SettingsUI.end_card(ctx)
+ end
+
+ if SettingsUI.begin_card(ctx, "Elements", "fonts_elements") then
+  local flags = r.ImGui_TableFlags_SizingStretchProp() | r.ImGui_TableFlags_RowBg()
+  if r.ImGui_BeginTable(ctx, "##fonts_table", 4, flags) then
+   r.ImGui_TableSetupColumn(ctx, "Element", 0, 1.1)
+   r.ImGui_TableSetupColumn(ctx, "Font", 0, 1.6)
+   r.ImGui_TableSetupColumn(ctx, "Size", 0, 1.0)
+   r.ImGui_TableSetupColumn(ctx, "Style", 0, 1.0)
+   r.ImGui_TableNextRow(ctx)
+   for i, head in ipairs({ "Element", "Font", "Size", "Style" }) do
+    r.ImGui_TableSetColumnIndex(ctx, i - 1)
+    SettingsUI.text(ctx, "soft", head)
+   end
+   for _, e in ipairs(SETTINGS_FONT_ELEMENTS) do
+    local prefix = e[1]
+    local name_key, size_key, style_key = prefix .. "_font_name", prefix .. "_font_size", prefix .. "_font_style"
+    r.ImGui_PushID(ctx, prefix)
+    r.ImGui_TableNextRow(ctx)
+
+    r.ImGui_TableSetColumnIndex(ctx, 0)
+    r.ImGui_AlignTextToFramePadding(ctx)
+    r.ImGui_Text(ctx, e[2])
+
+    r.ImGui_TableSetColumnIndex(ctx, 1)
+    r.ImGui_SetNextItemWidth(ctx, -1)
+    local current_font = settings[name_key] or e.font or settings.current_font or "Arial"
+    local changed
+    if r.ImGui_BeginCombo(ctx, "##font", current_font, r.ImGui_ComboFlags_HeightLarge()) then
+     for fi, f in ipairs(fonts) do
+      if r.ImGui_Selectable(ctx, f .. "##f" .. fi, f == current_font) then
+       settings[name_key] = f
+       RebuildSectionFonts()
+      end
+     end
+     r.ImGui_EndCombo(ctx)
+    end
+
+    r.ImGui_TableSetColumnIndex(ctx, 2)
+    r.ImGui_SetNextItemWidth(ctx, -1)
+    local size
+    changed, size = r.ImGui_SliderInt(ctx, "##size", settings[size_key] or e.size or settings.font_size, 8, e.max or 48)
+    if changed then
+     settings[size_key] = size
+     RebuildSectionFonts()
+    end
+
+    r.ImGui_TableSetColumnIndex(ctx, 3)
+    if e.no_style then
+     r.ImGui_TextDisabled(ctx, "-")
+    else
+     r.ImGui_SetNextItemWidth(ctx, -1)
+     local style_idx
+     changed, style_idx = r.ImGui_Combo(ctx, "##style", (settings[style_key] or 1) - 1, style_items)
+     if changed then
+      settings[style_key] = style_idx + 1
+      RebuildSectionFonts()
+     end
+    end
+    r.ImGui_PopID(ctx)
+   end
+   r.ImGui_EndTable(ctx)
+  end
+  SettingsUI.hint(ctx, "System fonts: switch them on in the font card of any element page.")
+  SettingsUI.end_card(ctx)
+ end
 end
 
 -- Master Volume and Monitor Volume pages are the same apart from the prefix
@@ -1770,7 +1835,7 @@ local transport_components = {
  { id = "monitor_volume", name = "Monitor Volume", visibility_key = "show_monitor_volume" },
  { id = "envelope", name = "Envelope", visibility_key = "show_env_button" },
  { id = "tempo_bpm", name = "Tempo (BPM)", visibility_key = "show_tempo" },
- { id = "time_signature", name = "Time Signature", visibility_key = "show_timesig" },
+ { id = "time_signature", name = "Time Signature", visibility_key = "show_timesig_button" },
  { id = "time_selection", name = "Time Selection", visibility_key = "show_timesel" },
  { id = "time_display", name = "Time Display", visibility_key = "show_local_time" },
  { id = "battery_status", name = "Battery Status", visibility_key = "show_battery_status" },
@@ -1793,9 +1858,11 @@ local transport_components = {
 local SETTINGS_NAV_LAYOUT = {
  { head = "GENERAL", items = {
   { id = "base_style", label = "Base style", keywords = "look window rounding border popup font colour color background" },
-  { id = "scaling", label = "Scaling", keywords = "size zoom dpi scale" },
+  { id = "scaling", label = "Window", keywords = "scaling size zoom dpi scale lock always on top snap reference" },
+  { id = "fonts", label = "Fonts", keywords = "font size style text typeface all elements" },
+ }},
+ { head = "EDITING", items = {
   { id = "alignment_guides", label = "Alignment guides", keywords = "snap grid align edit" },
-  { id = "quick_toggle", label = "Quick toggle", keywords = "show hide components" },
   { id = "z_order", label = "Z-order (layers)", keywords = "layer order front behind" },
  }},
  { head = "PLAYBACK", ids = { "transport_buttons", "tempo_bpm", "time_signature", "taptempo", "playrate", "visual_metronome", "shuttle_wheel", "wave_scrubber" } },
@@ -1858,45 +1925,6 @@ function SettingsNavGroups()
  if #other > 0 then groups[#groups + 1] = { head = "OTHER", items = other } end
  settings_nav_cache = groups
  return groups
-end
-
-function ShowComponentList(ctx)
- local dot_w = 14
- local line_h = r.ImGui_GetTextLineHeight(ctx)
- local draw_list = r.ImGui_GetWindowDrawList(ctx)
- for _, component in ipairs(transport_components) do
- local is_selected = (selected_transport_component == component.id)
-
- -- Visibility dot: green = shown, grey ring = hidden; click to toggle
- local key = component.visibility_key
- local x, y = r.ImGui_GetCursorScreenPos(ctx)
- if key then
- if r.ImGui_InvisibleButton(ctx, "##vis_" .. component.id, dot_w, line_h) then
- settings[key] = not settings[key]
- MarkTransportPresetChanged()
- end
- local cx, cy = x + dot_w * 0.5, y + line_h * 0.5
- if settings[key] then
- r.ImGui_DrawList_AddCircleFilled(draw_list, cx, cy, 4, 0x4CC24CFF)
- else
- r.ImGui_DrawList_AddCircle(draw_list, cx, cy, 4, 0x777777FF, 0, 1.5)
- end
- if r.ImGui_IsItemHovered(ctx) then
- r.ImGui_SetTooltip(ctx, settings[key] and "Visible - click to hide" or "Hidden - click to show")
- end
- else
- r.ImGui_Dummy(ctx, dot_w, line_h)
- end
- r.ImGui_SameLine(ctx, 0, 4)
-
- if r.ImGui_Selectable(ctx, component.name, is_selected) then
- selected_transport_component = component.id
- end
-
- if is_selected then
- r.ImGui_SetItemDefaultFocus(ctx)
- end
- end
 end
 
 function ShowComponentSettings(ctx, main_window_width, main_window_height)
@@ -2048,20 +2076,27 @@ function ShowTransportButtonSettings(ctx, main_window_width, main_window_height)
   end
   if settings.transport_mode == 1 then
    SettingsUI.row(ctx, "Graphic style")
-   local style_names = "Filled\0Outlined\0Rounded\0Sharp\0Alien\0Retro\0Gaming\0Neon\0Organic\0Industrial\0Circus\0Crystal\0"
+   local style_names = "Filled\0Outlined\0Rounded\0Sharp\0Alien\0Retro\0Gaming\0Neon\0Organic\0Industrial\0Circus\0Crystal\0Console (image)\0Tape deck (image)\0Sticker (image)\0"
    local rv_style, new_style = r.ImGui_Combo(ctx, "##GraphicStyle", settings.graphic_style or 0, style_names)
    if rv_style then
     settings.graphic_style = new_style
     SaveSettings()
    end
+   if (tonumber(settings.graphic_style) or 0) >= 12 then
+    SettingsUI.hint(ctx, "Image sets are pictures: they keep their own colours and show pressed and lit keys by themselves. They look best with the button background off.")
+   end
   end
-  SettingsUI.hint(ctx, "Most settings below are kept per mode.")
+  SettingsUI.hint(ctx, "Cards marked with a mode keep their own settings for each mode.")
+  SettingsUI.saved_note(ctx)
   SettingsUI.end_card(ctx)
  end
 
  if not settings.show_transport then return end
 
- if SettingsUI.begin_card(ctx, "Position", "tr_position") then
+ -- cards whose settings are kept per mode say which mode they edit
+ local mode_tag = " (" .. (({ [0] = "Text", [1] = "Graphic", [2] = "Custom" })[settings.transport_mode] or "Text") .. " mode)"
+
+ if SettingsUI.begin_card(ctx, "Position" .. mode_tag, "tr_position") then
   local current_center = ModeCheckRow("Auto centre", "center_transport", true)
   if not current_center then
    local mode_suffix = ""
@@ -2078,20 +2113,25 @@ function ShowTransportButtonSettings(ctx, main_window_width, main_window_height)
   SettingsFontCard("transport", { default_size = settings.font_size })
  end
 
- if SettingsUI.begin_card(ctx, "Size", "tr_size") then
+ if SettingsUI.begin_card(ctx, "Size" .. mode_tag, "tr_size") then
   SettingsUI.row(ctx, "Button size", nil, { { GetModeKey("transport_button_size"), 1.0 } })
   local current_size = GetModeSetting("transport_button_size", 1.0)
-  rv, current_size = r.ImGui_SliderDouble(ctx, "##ButtonSize", current_size, 0.5, 3.0, "%.1f")
+  rv, current_size = r.ImGui_SliderDouble(ctx, "##ButtonSize", current_size, 0.5, 6.0, "%.2f")
   if rv then SetModeSetting("transport_button_size", current_size) end
   SettingsUI.row(ctx, "Spacing", nil, { { GetModeKey("transport_spacing"), 1.0 } })
   local current_spacing = GetModeSetting("transport_spacing", 1.0)
-  rv, current_spacing = r.ImGui_SliderDouble(ctx, "##Spacing", current_spacing, 0.5, 3.0, "%.1f")
+  rv, current_spacing = r.ImGui_SliderDouble(ctx, "##Spacing", current_spacing, 0.0, 3.0, "%.2f")
   if rv then SetModeSetting("transport_spacing", current_spacing) end
+  if settings.use_graphic_buttons then
+   -- on by default: graphic buttons always shrank to the window height
+   ModeCheckRow("Fit window height", "transport_fit_height", true)
+   SettingsUI.hint(ctx, "On: the buttons shrink when the window is lower than they are. Off: they keep their size.")
+  end
   SettingsUI.end_card(ctx)
  end
 
  if settings.transport_mode ~= 2 then
-  if SettingsUI.begin_card(ctx, "Colours", "tr_colours") then
+  if SettingsUI.begin_card(ctx, "Colours" .. mode_tag, "tr_colours") then
    ModeColorRow("Buttons", {
     { "transport_button_normal", 0x333333FF, "Normal" },
     { "transport_button_hover", 0x555555FF, "Hover" },
@@ -2106,7 +2146,7 @@ function ShowTransportButtonSettings(ctx, main_window_width, main_window_height)
    SettingsUI.end_card(ctx)
   end
 
-  if SettingsUI.begin_card(ctx, "Button background", "tr_bg") then
+  if SettingsUI.begin_card(ctx, "Button background" .. mode_tag, "tr_bg") then
    local current_show_bg = ModeCheckRow("Background", "transport_show_button_bg", false)
    if current_show_bg then
     ModeColorRow("Background", {
@@ -2147,7 +2187,7 @@ function ShowTransportButtonSettings(ctx, main_window_width, main_window_height)
  end
 
  if settings.transport_mode ~= 1 then
-  if SettingsUI.begin_card(ctx, "Shape", "tr_shape") then
+  if SettingsUI.begin_card(ctx, "Shape" .. mode_tag, "tr_shape") then
    SettingsUI.row(ctx, "Rounding", nil, { { GetModeKey("transport_button_rounding"), 0 } })
    local current_rounding = GetModeSetting("transport_button_rounding", 0)
    rv, current_rounding = r.ImGui_SliderDouble(ctx, "##TransportRounding", current_rounding, 0, 20, "%.0f px")
@@ -2629,6 +2669,7 @@ function ShowColorPickerSettings(ctx, main_window_width, main_window_height)
     SaveSettings()
    end
   end
+  SettingsUI.saved_note(ctx)
   SettingsUI.end_card(ctx)
  end
 end
@@ -2753,8 +2794,9 @@ function ShowTimeSelectionSettings(ctx, main_window_width, main_window_height)
  if SettingsUI.begin_card(ctx, "Colours", "timesel_colours") then
   SettingsColorRow("Button", {
    { "timesel_color", 0x333333FF, "Normal" },
-   { "timesel_color_hover", 0x444444FF, "Hover" },
-   { "timesel_color_active", 0x555555FF, "Active" },
+   -- the keys the transport reads (the window used timesel_color_hover/_active before, which did nothing)
+   { "timesel_button_color_hover", 0x444444FF, "Hover" },
+   { "timesel_button_color_active", 0x555555FF, "Active" },
   })
   SettingsColorRow("Text", {
    { "timesel_text_color", 0xFFFFFFFF, "Normal" },
@@ -3060,6 +3102,7 @@ function ShowWindowSetPickerSettings(ctx, main_window_width, main_window_height)
     SaveSettings()
    end
   end
+  SettingsUI.saved_note(ctx)
   SettingsUI.end_card(ctx)
  end
 end
@@ -3151,7 +3194,7 @@ function SettingsLinesPage(kind, main_window_width, main_window_height)
  end
  if sorted then SaveSettings() end
 
- SettingsUI.page_title(ctx, H and "Horizontal lines" or "Vertical lines")
+ SettingsUI.page_title(ctx, H and "Horizontal lines" or "Vertical lines", "Line changes are saved straight away")
 
  if SettingsUI.begin_card(ctx, "All lines", kind .. "_lines_all") then
   SettingsUI.row(ctx, "Lines")
@@ -3329,66 +3372,6 @@ end
 
 function ShowVLineSettings(ctx, main_window_width, main_window_height)
  SettingsLinesPage("v", main_window_width, main_window_height)
-end
-
-function ShowQuickToggleSettings(ctx, main_window_width, main_window_height)
- local rv
- SettingsUI.page_title(ctx, "Quick toggle", "Show or hide transport elements in one place")
-
- local toggle_items = {
-  { key = "show_transport", name = "Transport Buttons" },
-  { key = "show_cursorpos", name = "Cursor Position" },
-  { key = "show_local_time", name = "Local Time" },
-  { key = "show_battery_status", name = "Battery Status" },
-  { key = "show_tempo", name = "Tempo (BPM)" },
-  { key = "show_playrate", name = "Playrate" },
-  { key = "show_timesig", name = "Time Signature" },
-  { key = "show_env_button", name = "Envelope Button" },
-  { key = "show_timesel", name = "Time Selection" },
-  { key = "show_taptempo", name = "Tap Tempo" },
-  { key = "show_visual_metronome", name = "Visual Metronome" },
-  { key = "show_shuttle_wheel", name = "Shuttle Wheel" },
-  { key = "show_waveform_scrubber", name = "Waveform Scrubber" },
-  { key = "show_matrix_ticker", name = "Matrix Ticker" },
-  { key = "show_quick_fx", name = "Quick FX" },
-  { key = "show_color_picker", name = "Color Picker" },
-  { key = "show_window_set_picker", name = "Window Set Picker" },
-  { key = "show_master_volume", name = "Master Volume" },
-  { key = "show_monitor_volume", name = "Monitor Volume" },
- }
-
- if SettingsUI.begin_card(ctx, "Elements", "qt_elements") then
-  if r.ImGui_BeginTable(ctx, "QuickToggleTable", 2, r.ImGui_TableFlags_SizingStretchSame()) then
-   for i, item in ipairs(toggle_items) do
-    if (i - 1) % 2 == 0 then
-     r.ImGui_TableNextRow(ctx)
-    end
-    r.ImGui_TableNextColumn(ctx)
-    local current_val = settings[item.key]
-    if current_val == nil then current_val = false end
-    rv, settings[item.key] = r.ImGui_Checkbox(ctx, item.name, current_val)
-    if rv then
-     MarkTransportPresetChanged()
-    end
-   end
-   r.ImGui_EndTable(ctx)
-  end
-  r.ImGui_Dummy(ctx, 0, 4)
-  if r.ImGui_Button(ctx, "Show All", 110, 0) then
-   for _, item in ipairs(toggle_items) do
-    settings[item.key] = true
-   end
-   MarkTransportPresetChanged()
-  end
-  r.ImGui_SameLine(ctx)
-  if r.ImGui_Button(ctx, "Hide All", 110, 0) then
-   for _, item in ipairs(toggle_items) do
-    settings[item.key] = false
-   end
-   MarkTransportPresetChanged()
-  end
-  SettingsUI.end_card(ctx)
- end
 end
 
 function ShowZOrderSettings(ctx, main_window_width, main_window_height)
@@ -3648,96 +3631,6 @@ function ShowPlayrateSettings(ctx, main_window_width, main_window_height)
    { "playrate_text_color", 0xFFFFFFFF, "Text" },
   })
   SettingsUI.end_card(ctx)
- end
-end
-
-function ShowTransportButtonsImagesSettings(ctx, main_window_width, main_window_height)
- local rv
- local changed = false
- 
- if not settings.use_graphic_buttons then
- r.ImGui_TextDisabled(ctx, "Enable 'Use Graphic Buttons' in Transport section to configure custom images")
- return
- end
- 
- r.ImGui_Text(ctx, "Configure custom button images:")
- r.ImGui_Separator(ctx)
- 
- rv, settings.use_locked_button_folder = r.ImGui_Checkbox(ctx, "Use Locked Folder", settings.use_locked_button_folder)
- if settings.use_locked_button_folder and settings.locked_button_folder_path ~= "" then
- r.ImGui_TextWrapped(ctx, "Folder: " .. settings.locked_button_folder_path)
- end
- 
- r.ImGui_Separator(ctx)
- 
- r.ImGui_Text(ctx, "Button Images:")
- 
- local function ImageRow(label, use_key, path_key, size_key, suffix, browseTitle)
- r.ImGui_TableNextRow(ctx)
- r.ImGui_TableNextColumn(ctx)
- r.ImGui_Text(ctx, label)
- r.ImGui_TableNextColumn(ctx)
- local rv_en, new_enable = r.ImGui_Checkbox(ctx, "##enable_"..suffix, settings[use_key])
- if rv_en then settings[use_key] = new_enable; changed = changed or rv_en end
- r.ImGui_TableNextColumn(ctx)
- if settings[use_key] then
- if r.ImGui_Button(ctx, "Browse##"..suffix, -1, 0) then
- local start_dir = ""
- if settings.use_locked_button_folder and settings.locked_button_folder_path ~= "" then
- start_dir = settings.locked_button_folder_path
- end
- local retval, file = r.GetUserFileNameForRead(start_dir, browseTitle, ".png")
- if retval then
- settings[path_key] = file
- changed = true
- if settings.use_locked_button_folder then
- settings.locked_button_folder_path = file:match("(.*[\\/])") or ""
- end
- end
- end
- else
- r.ImGui_TextDisabled(ctx, "Disabled")
- end
- r.ImGui_TableNextColumn(ctx)
- do
- local img_handle = transport_custom_images[string.lower(suffix)]
- local size = 16
- if settings[use_key] and img_handle and (not r.ImGui_ValidatePtr or r.ImGui_ValidatePtr(img_handle, 'ImGui_Image*')) then
- local draw_list = r.ImGui_GetWindowDrawList(ctx)
- local min_x, min_y = r.ImGui_GetCursorScreenPos(ctx)
- local max_x, max_y = min_x + size, min_y + size
- r.ImGui_DrawList_AddImage(draw_list, img_handle, min_x, min_y, max_x, max_y, 0.0, 0.0, 1/3, 1.0)
- r.ImGui_Dummy(ctx, size, size)
- else
- r.ImGui_TextDisabled(ctx, "N/A")
- end
- end
- r.ImGui_TableNextColumn(ctx)
- r.ImGui_SetNextItemWidth(ctx, -1)
- local rv_sz, new_sz = r.ImGui_SliderDouble(ctx, "##size_"..suffix, settings[size_key], 0.5, 2.0, "%.2f")
- if rv_sz then settings[size_key] = new_sz end
- end
- 
- if r.ImGui_BeginTable(ctx, "TB_Table", 5, r.ImGui_TableFlags_SizingStretchSame()) then
- r.ImGui_TableNextRow(ctx)
- r.ImGui_TableNextColumn(ctx); r.ImGui_Text(ctx, "Button")
- r.ImGui_TableNextColumn(ctx); r.ImGui_Text(ctx, "Enable")
- r.ImGui_TableNextColumn(ctx); r.ImGui_Text(ctx, "Image File")
- r.ImGui_TableNextColumn(ctx); r.ImGui_Text(ctx, "Preview")
- r.ImGui_TableNextColumn(ctx); r.ImGui_Text(ctx, "Size")
- 
- ImageRow("Rewind", 'use_custom_rewind_image', 'custom_rewind_image_path', 'custom_rewind_image_size', 'Rewind', "Select Rewind Button Image")
- ImageRow("Play", 'use_custom_play_image', 'custom_play_image_path', 'custom_play_image_size', 'Play', "Select Play Button Image")
- ImageRow("Stop", 'use_custom_stop_image', 'custom_stop_image_path', 'custom_stop_image_size', 'Stop', "Select Stop Button Image")
- ImageRow("Pause", 'use_custom_pause_image', 'custom_pause_image_path', 'custom_pause_image_size', 'Pause', "Select Pause Button Image")
- ImageRow("Record", 'use_custom_record_image', 'custom_record_image_path', 'custom_record_image_size', 'Record', "Select Record Button Image")
- ImageRow("Loop", 'use_custom_loop_image', 'custom_loop_image_path', 'custom_loop_image_size', 'Loop', "Select Loop Button Image")
- ImageRow("Forward", 'use_custom_forward_image', 'custom_forward_image_path', 'custom_forward_image_size', 'Forward', "Select Forward Button Image")
- r.ImGui_EndTable(ctx)
- end
- 
- if changed then
- UpdateCustomImages()
  end
 end
 
@@ -5475,45 +5368,6 @@ function PopTransportPopupStyle()
  PopTransportPopupStyling(6)
 end
 
-function ShowBorderControls(prefix)
- r.ImGui_Separator(ctx)
- 
- local rv
- local show_border_key = prefix .. "_show_border"
- local border_color_key = prefix .. "_border_color"
- local border_size_key = prefix .. "_border_size"
- 
- if settings[show_border_key] == nil then settings[show_border_key] = false end
- rv, settings[show_border_key] = r.ImGui_Checkbox(ctx, "Show Border##" .. prefix, settings[show_border_key])
- 
- if settings[show_border_key] then
- r.ImGui_SameLine(ctx)
- r.ImGui_Text(ctx, "Color:")
- r.ImGui_SameLine(ctx)
- local color_flags = r.ImGui_ColorEditFlags_NoInputs()
- local current_color = settings[border_color_key] or 0xFFFFFFFF
- rv, settings[border_color_key] = r.ImGui_ColorEdit4(ctx, "##BorderColor" .. prefix, current_color, color_flags)
- 
- r.ImGui_SameLine(ctx)
- r.ImGui_Text(ctx, "Size:")
- r.ImGui_SameLine(ctx)
- r.ImGui_SetNextItemWidth(ctx, 100)
- local current_size = settings[border_size_key] or 1.0
- rv, settings[border_size_key] = r.ImGui_SliderDouble(ctx, "##BorderSize" .. prefix, current_size, 0.5, 5.0)
- end
-end
-
-function ShowSectionHeader(title, state_key)
- r.ImGui_Text(ctx, title)
- r.ImGui_SameLine(ctx)
- 
- if r.ImGui_Button(ctx, section_states[state_key] and "-##" .. title or "+##" .. title) then
- section_states[state_key] = not section_states[state_key]
- end
- 
- return section_states[state_key]
-end
-
 -- General pages of the Settings window (were inline in ShowSettings).
 -- Same keys, defaults and side effects as before the redesign.
 
@@ -5727,22 +5581,55 @@ function ShowBaseStyleSettings(ctx, main_window_width, main_window_height)
   SettingsUI.end_card(ctx)
  end
 
- if SettingsUI.begin_card(ctx, "Transparent buttons", "base_transparent") then
-  SettingsUI.row(ctx, "Transparent")
+ if SettingsUI.begin_card(ctx, "Button backgrounds", "base_transparent") then
+  SettingsUI.row(ctx, "See-through")
   local rv_transparent = r.ImGui_Checkbox(ctx, "##use_transparent", settings.use_transparent_buttons or false)
   if rv_transparent then
    settings.use_transparent_buttons = not settings.use_transparent_buttons
    MarkTransportPresetChanged()
   end
-  if settings.use_transparent_buttons then
-   SettingsUI.row(ctx, "Button opacity")
-   local rv_opacity, new_opacity = r.ImGui_SliderInt(ctx, "##ButtonOpacity", settings.transparent_button_opacity or 0, 0, 255, "%d")
-   if rv_opacity then
-    settings.transparent_button_opacity = new_opacity
-    MarkTransportPresetChanged()
+  -- the opacity is also used by custom buttons set to See-through, so it is always shown
+  SettingsUI.row(ctx, "Opacity", "0 = fully see-through, 255 = the full colour")
+  local rv_opacity, new_opacity = r.ImGui_SliderInt(ctx, "##ButtonOpacity", settings.transparent_button_opacity or 0, 0, 255, "%d")
+  if rv_opacity then
+   settings.transparent_button_opacity = new_opacity
+   MarkTransportPresetChanged()
+  end
+  SettingsUI.hint(ctx, "See-through applies to the Tempo, Time signature, Tap tempo, ENV and Time selection buttons, to the transport window's own button colours, and to custom buttons set to Follow. Play, Stop and the other transport buttons keep their colours. The opacity is also used by custom buttons set to See-through.")
+
+  -- how the custom buttons of the loaded button preset are set
+  local follow, solid, see = 0, 0, 0
+  for _, b in ipairs(CustomButtons.buttons or {}) do
+   if not b.image_only then
+    if b.invisible_bg == nil then
+     follow = follow + 1
+    elseif b.invisible_bg then
+     see = see + 1
+    else
+     solid = solid + 1
+    end
    end
   end
-  SettingsUI.hint(ctx, "Applies to the Tempo, Time Signature, Tap Tempo and ENV buttons. Custom buttons have their own opacity; the main transport buttons keep their colours.")
+  SettingsUI.row(ctx, "Custom buttons")
+  SettingsUI.text(ctx, "text", string.format("%d follow this, %d see-through, %d solid", follow, see, solid))
+  if solid + see > 0 then
+   r.ImGui_SetCursorPosX(ctx, SettingsUI.LABEL_W)
+   if r.ImGui_Button(ctx, "Let all custom buttons follow this") then
+    local answer = r.ShowMessageBox(string.format(
+     "Set the %d custom buttons with their own background choice back to Follow?\n\nThey then follow the See-through setting above. This changes the buttons of the loaded button preset: use Resave or Save all to keep it.",
+     solid + see), "TK Transport", 4)
+    if answer == 6 then
+     for _, b in ipairs(CustomButtons.buttons) do
+      if not b.image_only then b.invisible_bg = nil end
+     end
+     CustomButtons.SaveCurrentButtons()
+     if ButtonEditor.MarkUnsavedChanges then ButtonEditor.MarkUnsavedChanges() end
+    end
+   end
+   if r.ImGui_IsItemHovered(ctx) then
+    r.ImGui_SetTooltip(ctx, "Each custom button can also be set on its own: Buttons tab > Properties > Colours > Background")
+   end
+  end
   SettingsUI.end_card(ctx)
  end
 
@@ -5771,7 +5658,7 @@ function ShowScalingSettings(ctx, main_window_width, main_window_height)
  local rv
  local changed_scaling = false
  local rvb
- SettingsUI.page_title(ctx, "Scaling", "Window behaviour and how the layout follows its size")
+ SettingsUI.page_title(ctx, "Window", "Window behaviour, snapping, and how the layout follows its size")
 
  if SettingsUI.begin_card(ctx, "Window", "scale_window") then
   SettingsUI.row(ctx, "Lock size")
@@ -5910,6 +5797,7 @@ function ShowScalingSettings(ctx, main_window_width, main_window_height)
    settings.custom_buttons_image_scale = 1.0
    MarkTransportPresetChanged()
   end
+  SettingsUI.hint(ctx, "Scale X, Scale Y and Scale button sizes are saved straight away; the others need Resave.")
   SettingsUI.end_card(ctx)
  end
 
@@ -5947,6 +5835,7 @@ function ShowScalingSettings(ctx, main_window_width, main_window_height)
   else
    SettingsUI.hint(ctx, "Tip: resize the window, then click 'Set to Current' to update the reference.")
   end
+  SettingsUI.saved_note(ctx)
   SettingsUI.end_card(ctx)
  end
 
@@ -6406,9 +6295,8 @@ function ShowButtonsTab(ctx, main_window_width, main_window_height)
       group_name_input = new_name
       if rv then
        if new_name ~= "" and new_name ~= group_name then
-        for _, button_info in ipairs(buttons) do
-         CustomButtons.buttons[button_info.index].group = new_name
-        end
+        -- renames the group and carries the group toggles' ticks along
+        CustomButtons.RenameGroup(group_name, new_name)
         CustomButtons.SaveCurrentButtons()
        end
        editing_group_name = nil
@@ -6636,6 +6524,29 @@ function ShowInstancesTab(ctx, main_window_width, main_window_height)
  end
 end
 
+-- Which presets have unsaved changes: the transport preset, and the button
+-- preset (only when one is loaded; without one the buttons live in
+-- current_buttons.json and nothing is lost on a restart)
+function SettingsUnsavedParts()
+ local dirty_t = transport_preset_has_unsaved_changes and true or false
+ local dirty_b = (ButtonEditor.HasUnsavedChanges and ButtonEditor.HasUnsavedChanges()
+  and CustomButtons.current_preset ~= nil) and true or false
+ return dirty_t, dirty_b
+end
+
+-- Save both presets in one go, each only if it has unsaved changes
+function SaveAllPresets()
+ local dirty_t, dirty_b = SettingsUnsavedParts()
+ if dirty_t then
+  SaveSettings() -- the loaded transport preset (or "Default"), remembered as last used
+ end
+ if dirty_b then
+  if CustomButtons.SaveButtonPreset(CustomButtons.current_preset) and ButtonEditor.ResetUnsavedChanges then
+   ButtonEditor.ResetUnsavedChanges()
+  end
+ end
+end
+
 -- Lets the Settings window compare settings with what a fresh install has
 -- (default_settings, or the row's own default) and reset them
 SettingsUI.bind({
@@ -6673,18 +6584,42 @@ function ShowSettings(main_window_width , main_window_height)
   focus_search = SettingsUI.focus_search,
  })
  SettingsUI.focus_search = nil
- if close_clicked then settings_open = false end
+ if close_clicked then
+  -- closing with unsaved preset changes asks first (they would be gone after a restart)
+  local dirty_t, dirty_b = SettingsUnsavedParts()
+  if dirty_t or dirty_b then
+   local what = (dirty_t and dirty_b) and "transport preset and the button preset"
+    or (dirty_t and "transport preset" or "button preset")
+   local answer = r.ShowMessageBox("There are unsaved changes in the " .. what .. ".\n\nSave them before closing?\n(No keeps them until REAPER or TK Transport restarts.)", "TK Transport", 3)
+   if answer == 6 then
+    SaveAllPresets()
+    settings_open = false
+   elseif answer == 7 then
+    settings_open = false
+   end
+  else
+   settings_open = false
+  end
+ end
  if search ~= SettingsUI.search then
   SettingsUI.search = search
   if search ~= "" then settings_active_top_tab = 1 end
  end
 
- settings_active_top_tab = SettingsUI.tabs(ctx, {
-  { label = "Transport", idx = 1 },
-  { label = "Buttons",   idx = 2 },
+ local dirty_t, dirty_b = SettingsUnsavedParts()
+ local save_all_clicked
+ settings_active_top_tab, save_all_clicked = SettingsUI.tabs(ctx, {
+  { label = "Transport", idx = 1, dot = dirty_t },
+  { label = "Buttons",   idx = 2, dot = dirty_b },
   { label = "Tabs",      idx = 3 },
   { label = "Instances", idx = 4 },
- }, settings_active_top_tab)
+ }, settings_active_top_tab, {
+  label = "Save all",
+  enabled = dirty_t or dirty_b,
+  tip = (dirty_t or dirty_b) and "Save the transport preset and the button preset with their changes"
+   or "Nothing to save: both presets are up to date",
+ })
+ if save_all_clicked then SaveAllPresets() end
 
  -- Areas end above the footer themselves, so pages need no reserved height
  local SETTINGS_TAB_HEIGHT = 0
@@ -6703,6 +6638,22 @@ function ShowSettings(main_window_width , main_window_height)
     f:close()
     if ok and index then SettingsUI.index = index end
    end
+  end
+  -- Show / hide every element at once (was the Quick toggle page)
+  do
+   local half = math.floor((select(1, r.ImGui_GetContentRegionAvail(ctx)) - 4) / 2)
+   local function set_all(on)
+    for _, comp in ipairs(transport_components) do
+     if comp.visibility_key then settings[comp.visibility_key] = on end
+    end
+    MarkTransportPresetChanged()
+   end
+   if r.ImGui_Button(ctx, "Show all##nav_show_all", half, 0) then set_all(true) end
+   if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Show every element on the transport") end
+   r.ImGui_SameLine(ctx, 0, 4)
+   if r.ImGui_Button(ctx, "Hide all##nav_hide_all", half, 0) then set_all(false) end
+   if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Hide every element; turn them on again with the dots") end
+   r.ImGui_Dummy(ctx, 0, 2)
   end
   local picked = SettingsUI.nav(ctx, SettingsNavGroups(), {
    index = SettingsUI.index,
@@ -6727,12 +6678,12 @@ function ShowSettings(main_window_width , main_window_height)
  if SettingsUI.begin_area(ctx, "##settings_page", 0, body_h, 14, 10) then
  if selected_transport_component == "base_style" then
  ShowBaseStyleSettings(ctx, main_window_width, main_window_height)
+ elseif selected_transport_component == "fonts" then
+ ShowFontsSettings(ctx, main_window_width, main_window_height)
  elseif selected_transport_component == "scaling" then
  ShowScalingSettings(ctx, main_window_width, main_window_height)
  elseif selected_transport_component == "alignment_guides" then
  ShowAlignmentGuidesSettings(ctx, main_window_width, main_window_height)
- elseif selected_transport_component == "quick_toggle" then
- ShowQuickToggleSettings(ctx, main_window_width, main_window_height)
  elseif selected_transport_component == "z_order" then
  ShowZOrderSettings(ctx, main_window_width, main_window_height)
  else
@@ -6773,7 +6724,7 @@ function ShowSettings(main_window_width , main_window_height)
  
  if transport_tab_active or buttons_tab_active then SettingsUI.begin_footer(ctx) end
  if transport_tab_active then
- SettingsUI.footer_label(ctx, "Transport preset")
+ SettingsUI.footer_label(ctx, "Transport preset", transport_preset_has_unsaved_changes)
  do
  local bar = ButtonEditor.PRESET_BAR
  local avail_w1 = select(1, r.ImGui_GetContentRegionAvail(ctx))
@@ -6840,7 +6791,7 @@ function ShowSettings(main_window_width , main_window_height)
  end
  end
  elseif buttons_tab_active then
- SettingsUI.footer_label(ctx, "Button preset")
+ SettingsUI.footer_label(ctx, "Button preset", ButtonEditor.HasUnsavedChanges and ButtonEditor.HasUnsavedChanges())
  ButtonEditor.ShowPresetsInline(ctx, CustomButtons, { small_font = settings_ui_font_small, small_font_size = SETTINGS_UI_FONT_SMALL_SIZE })
  end
  if transport_tab_active or buttons_tab_active then SettingsUI.end_footer(ctx) end
@@ -6853,95 +6804,6 @@ function ShowSettings(main_window_width , main_window_height)
  SettingsUI.pop(ctx, sui_cols, sui_vars)
 
  show_settings = settings_open
-end
-
-function ShowInstanceManager()
- if not show_instance_manager then return end
- 
- r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_WindowRounding(), 8)
- r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_FrameRounding(), 4)
- r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_FramePadding(), 4, 2)
- r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_PopupRounding(), 4)
- r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_GrabRounding(), 4)
- r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_GrabMinSize(), 10)
- r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_WindowBorderSize(), 1)
- r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_FrameBorderSize(), 0)
- 
- r.ImGui_PushStyleColor(ctx, r.ImGui_Col_WindowBg(), 0x1E1E1EFF)
- r.ImGui_PushStyleColor(ctx, r.ImGui_Col_FrameBg(), 0x2D2D2DFF)
- r.ImGui_PushStyleColor(ctx, r.ImGui_Col_FrameBgHovered(), 0x3D3D3DFF)
- r.ImGui_PushStyleColor(ctx, r.ImGui_Col_FrameBgActive(), 0x4D4D4DFF)
- r.ImGui_PushStyleColor(ctx, r.ImGui_Col_SliderGrab(), 0x0078D7FF)
- r.ImGui_PushStyleColor(ctx, r.ImGui_Col_SliderGrabActive(), 0x1E90FFFF)
- r.ImGui_PushStyleColor(ctx, r.ImGui_Col_CheckMark(), 0x0078D7FF)
- r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), 0x2D2D2DFF)
- r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), 0x3D3D3DFF)
- r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), 0x4D4D4DFF)
- r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Border(), 0x3C3C3CFF)
- r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), 0xFFFFFFFF)
- r.ImGui_PushStyleColor(ctx, r.ImGui_Col_PopupBg(), 0x1E1E1EFF)
- 
- r.ImGui_SetNextWindowSize(ctx, 500, 300, r.ImGui_Cond_FirstUseEver())
- local visible, open = r.ImGui_Begin(ctx, 'Instance Manager', true)
- 
- if visible then
- r.ImGui_Text(ctx, "Create Named Transport Instances")
- r.ImGui_Separator(ctx)
- 
- r.ImGui_Text(ctx, "Instance Name:")
- r.ImGui_SameLine(ctx)
- r.ImGui_SetNextItemWidth(ctx, 150)
- local rv
- rv, instance_name_input = r.ImGui_InputText(ctx, "##instancename", instance_name_input)
- 
- r.ImGui_Spacing(ctx)
- rv, instance_start_empty = r.ImGui_Checkbox(ctx, "Start with empty canvas (all components disabled)", instance_start_empty)
- r.ImGui_Spacing(ctx)
- 
- if r.ImGui_Button(ctx, "Create") and instance_name_input ~= "" then
- CreateNamedInstance(instance_name_input, instance_start_empty)
- instance_name_input = ""
- end
- 
- r.ImGui_Spacing(ctx)
- r.ImGui_Text(ctx, "How it works:")
- r.ImGui_BulletText(ctx, "Creates: TK_TRANSPORT_" .. (instance_name_input ~= "" and instance_name_input or "name") .. ".lua")
- r.ImGui_BulletText(ctx, "Window title: TK_TRANSPORT_" .. (instance_name_input ~= "" and instance_name_input or "name"))
- r.ImGui_BulletText(ctx, "Separate Action List entry")
- r.ImGui_BulletText(ctx, "Shares same presets folder")
- r.ImGui_BulletText(ctx, "Independent last-used preset per instance")
- 
- r.ImGui_Spacing(ctx)
- r.ImGui_Separator(ctx)
- r.ImGui_Text(ctx, "Existing Instances:")
- 
- local files = ListInstanceFiles()
- for _, file in ipairs(files) do
- r.ImGui_AlignTextToFramePadding(ctx)
- r.ImGui_BulletText(ctx, file)
- r.ImGui_SameLine(ctx)
- 
- if r.ImGui_Button(ctx, "Launch##" .. file) then
- LaunchInstance(file)
- end
- r.ImGui_SameLine(ctx)
- 
- if r.ImGui_Button(ctx, "Delete##" .. file) then
- DeleteInstance(file)
- end
- end
- 
- if #files == 0 then
- r.ImGui_Text(ctx, "(No additional instances created yet)")
- end
- 
- r.ImGui_End(ctx)
- end
- 
- r.ImGui_PopStyleColor(ctx, 13)
- r.ImGui_PopStyleVar(ctx, 8)
- 
- show_instance_manager = open
 end
 
 function CreateNamedInstance(name, start_empty)
@@ -7327,8 +7189,8 @@ function Transport_Buttons(main_window_width, main_window_height)
  if r.ImGui_ValidatePtr then ok = r.ImGui_ValidatePtr(img_handle, 'ImGui_Image*') end
  if ok then val = base * (per or 1.0) end
  end
- -- Clamp to window height to prevent overflow
- if val > main_window_height - 4 then val = main_window_height - 4 end
+ -- Clamp to window height to prevent overflow (unless switched off in Settings > Size)
+ if settings["transport_fit_height" .. mode_suffix] ~= false and val > main_window_height - 4 then val = main_window_height - 4 end
  return val
  end
  sizes = {
@@ -7502,7 +7364,15 @@ function Transport_Buttons(main_window_width, main_window_height)
  if btn_name == "play" then ShowPlaySyncMenu() end
  if btn_name == "record" then ShowRecordMenu() end
 
- if settings.transport_mode ~= 1 and settings[def.use_custom] and transport_custom_images[def.custom_img] and (not r.ImGui_ValidatePtr or r.ImGui_ValidatePtr(transport_custom_images[def.custom_img], 'ImGui_Image*')) then
+ local set_img = settings.transport_mode == 1 and TransportImageSetImage(def.custom_img)
+ if set_img then
+ if mode_show_button_bg then
+ local active_col = active_colors[btn_name]
+ DrawButtonBg(pos_x + pad, pos_y + pad, btn_size, (is_active and active_col) or GetBgColor())
+ end
+ local frame = is_active and 2 or (r.ImGui_IsItemHovered(ctx) and 1 or 0)
+ r.ImGui_DrawList_AddImage(drawList, set_img, pos_x + pad, pos_y + pad, pos_x + pad + btn_size, pos_y + pad + btn_size, frame / 3, 0, (frame + 1) / 3, 1)
+ elseif settings.transport_mode ~= 1 and settings[def.use_custom] and transport_custom_images[def.custom_img] and (not r.ImGui_ValidatePtr or r.ImGui_ValidatePtr(transport_custom_images[def.custom_img], 'ImGui_Image*')) then
  local uv_x = r.ImGui_IsItemHovered(ctx) and 0.33 or 0
  if is_active then uv_x = 0.66 end
  r.ImGui_DrawList_AddImageRounded(drawList, transport_custom_images[def.custom_img], pos_x + pad, pos_y + pad, pos_x + pad + btn_size, pos_y + pad + btn_size, uv_x, 0, uv_x + 0.33, 1, 0xFFFFFFFF, mode_rounding)
@@ -8002,1041 +7872,469 @@ function MonitorVolumeSlider(main_window_width, main_window_height)
  end
 end
 
-function DrawTransportGraphics(drawList, x, y, size, color)
- local style = settings.graphic_style or 0
+-- Graphic mode transport symbols (redrawn in 2.1.1).
+-- Every symbol is laid out once on a 24-unit grid and each of the 12 styles
+-- draws those same shapes its own way, so all seven buttons share one size
+-- and centre. The style numbers and names are unchanged, so presets keep
+-- their style. Everything sits in this do-block: the main chunk is close to
+-- Lua's limit on locals.
+do
+ local floor, sin, cos, pi, max, min, sqrt = math.floor, math.sin, math.cos, math.pi, math.max, math.min, math.sqrt
 
- local function DrawPlay(x, y, size)
- local adjustedSize = size
- local m = size * 0.05
- local points = {
- x + m, y + m,
- x + m, y + size - m,
- x + size - m, y + size * 0.5
- }
- 
- if style == 1 then
- r.ImGui_DrawList_AddTriangle(drawList,
- points[1], points[2],
- points[3], points[4],
- points[5], points[6],
- color, 2.5)
- elseif style == 2 then
- r.ImGui_DrawList_AddTriangleFilled(drawList,
- points[1], points[2],
- points[3], points[4],
- points[5], points[6],
- color)
- elseif style == 3 then
- local sharpPoints = {
- x, y,
- x, y + size,
- x + size, y + size * 0.5
- }
- r.ImGui_DrawList_AddTriangleFilled(drawList,
- sharpPoints[1], sharpPoints[2],
- sharpPoints[3], sharpPoints[4],
- sharpPoints[5], sharpPoints[6],
- color)
- elseif style == 4 then
- for i = 0, 2 do
- local offset = i * size * 0.25
- local px1 = x + size * 0.2 + offset
- local px2 = x + size * 0.5 + offset
- r.ImGui_DrawList_AddTriangleFilled(drawList,
- px1, y + size * 0.2,
- px1, y + size * 0.8,
- px2, y + size * 0.5,
- color)
+ local function bezier(x0, y0, x1, y1, x2, y2, out)
+  for i = 0, 8 do
+   local t = i / 8
+   local a, b, c = (1 - t) * (1 - t), 2 * (1 - t) * t, t * t
+   out[#out + 1] = a * x0 + b * x1 + c * x2
+   out[#out + 1] = a * y0 + b * y1 + c * y2
+  end
+  return out
  end
- elseif style == 5 then
- r.ImGui_DrawList_AddTriangleFilled(drawList,
- points[1], points[2],
- points[3], points[4],
- points[5], points[6],
- color)
- local innerPoints = {
- x + size * 0.3, y + size * 0.3,
- x + size * 0.3, y + size * 0.7,
- x + size * 0.7, y + size / 2
- }
- r.ImGui_DrawList_AddTriangle(drawList,
- innerPoints[1], innerPoints[2],
- innerPoints[3], innerPoints[4],
- innerPoints[5], innerPoints[6],
- color & 0xFFFFFF88, 1.5)
- elseif style == 6 then
- local pixelSize = size / 8
- for py = 0, 7 do
- local row_width = math.floor(py / 2)
- for px = 0, row_width do
- r.ImGui_DrawList_AddRectFilled(drawList,
- x + size * 0.15 + px * pixelSize,
- y + size * 0.15 + py * pixelSize,
- x + size * 0.15 + (px + 1) * pixelSize,
- y + size * 0.15 + (py + 1) * pixelSize,
- color)
- end
- end
- elseif style == 7 then
- local s7_size = size * 0.8
- local s7_adj = s7_size
- local s7_points = {
- x + size * 0.1 + (size - s7_size)/2, y + size * 0.1 + (size - s7_size)/2,
- x + size * 0.1 + (size - s7_size)/2, y + s7_adj + (size - s7_size)/2,
- x + s7_adj + (size - s7_size)/2, y + size / 2
- }
- r.ImGui_DrawList_AddTriangleFilled(drawList,
- s7_points[1], s7_points[2],
- s7_points[3], s7_points[4],
- s7_points[5], s7_points[6],
- color)
- local glowPoints = {
- s7_points[1] - size * 0.08, s7_points[2] - size * 0.08,
- s7_points[3] - size * 0.08, s7_points[4] + size * 0.08,
- s7_points[5] + size * 0.08, s7_points[6]
- }
- r.ImGui_DrawList_AddTriangle(drawList,
- glowPoints[1], glowPoints[2],
- glowPoints[3], glowPoints[4],
- glowPoints[5], glowPoints[6],
- color & 0xFFFFFF66, 2.5)
- elseif style == 8 then
- local cx, cy = x + size / 2, y + size / 2
- r.ImGui_DrawList_PathClear(drawList)
- for i = 0, 20 do
- local t = i / 20
- local curve_x = x + size * 0.1 + (size * 0.9 * (1 - math.abs(t * 2 - 1)))
- local curve_y = y + size * 0.1 + size * 0.8 * t
- r.ImGui_DrawList_PathLineTo(drawList, curve_x, curve_y)
- end
- r.ImGui_DrawList_PathLineTo(drawList, x + size * 0.1, y + size * 0.1)
- r.ImGui_DrawList_PathFillConvex(drawList, color)
- elseif style == 9 then
- r.ImGui_DrawList_AddTriangleFilled(drawList,
- points[1], points[2],
- points[3], points[4],
- points[5], points[6],
- color)
- local boltSize = size * 0.08
- local bolts = {
- {points[1], points[2]},
- {points[3], points[4]},
- {points[5], points[6]}
- }
- for _, bolt in ipairs(bolts) do
- r.ImGui_DrawList_AddCircleFilled(drawList, bolt[1], bolt[2], boltSize, color & 0xFFFFFF88)
- r.ImGui_DrawList_AddCircle(drawList, bolt[1], bolt[2], boltSize, color, 8, 1)
- end
- elseif style == 10 then
- local cx = x + size * 0.4
- local cy = y + size / 2
- r.ImGui_DrawList_PathClear(drawList)
- for i = 0, 30 do
- local t = i / 30
- local angle = t * math.pi * 3
- local radius = size * 0.15 + size * 0.35 * t
- r.ImGui_DrawList_PathLineTo(drawList,
- cx + radius * math.cos(angle),
- cy + radius * math.sin(angle))
- end
- r.ImGui_DrawList_PathStroke(drawList, color, 0, 3)
- elseif style == 11 then
- local cx, cy = x + size / 2, y + size / 2
- local vertices = {
- {x + size * 0.15, y + size * 0.5},
- {x + size * 0.3, y + size * 0.2},
- {x + size * 0.9, y + size * 0.3},
- {x + size * 0.9, y + size * 0.7},
- {x + size * 0.3, y + size * 0.8}
- }
- for i = 1, #vertices do
- local next_i = (i % #vertices) + 1
- r.ImGui_DrawList_AddTriangleFilled(drawList,
- cx, cy,
- vertices[i][1], vertices[i][2],
- vertices[next_i][1], vertices[next_i][2],
- i % 2 == 0 and color or (color & 0xFFFFFFCC))
- end
- else
- r.ImGui_DrawList_AddTriangleFilled(drawList,
- points[1], points[2],
- points[3], points[4],
- points[5], points[6],
- color)
- end
+ local function poly(...) return { t = "poly", p = { ... } } end
+ local function rect(x1, y1, x2, y2, rnd) return { t = "rect", r = { x1, y1, x2, y2 }, rnd = rnd } end
+ local function line(p) return { t = "line", p = p } end
+ local function mirror(shapes)
+  local out = {}
+  for i, s in ipairs(shapes) do
+   if s.t == "rect" then
+    out[i] = rect(24 - s.r[3], s.r[2], 24 - s.r[1], s.r[4], s.rnd)
+   else
+    local p = {}
+    for j = 1, #s.p, 2 do p[j] = 24 - s.p[j]; p[j + 1] = s.p[j + 1] end
+    out[i] = { t = s.t, p = p }
+   end
+  end
+  return out
  end
 
- local function DrawStop(x, y, size)
- local adjustedSize = size
- local rounding = 0
- local m = size * 0.05
- 
- if style == 1 then
- r.ImGui_DrawList_AddRect(drawList,
- x + m, y + m,
- x + size - m, y + size - m,
- color, 0, nil, 2.5)
- elseif style == 2 then
- rounding = size * 0.15
- r.ImGui_DrawList_AddRectFilled(drawList,
- x + m, y + m,
- x + size - m, y + size - m,
- color, rounding)
- elseif style == 3 then
- r.ImGui_DrawList_AddRectFilled(drawList,
- x, y,
- x + size, y + size,
- color, 0)
- elseif style == 4 then
- local cx, cy = x + size / 2, y + size / 2
- local radius = size * 0.5
- r.ImGui_DrawList_PathClear(drawList)
- local angle = math.pi / 4
- for i = 0, 3 do
- local a = angle + (i * math.pi / 2)
- r.ImGui_DrawList_PathLineTo(drawList, cx + radius * math.cos(a), cy + radius * math.sin(a))
- end
- r.ImGui_DrawList_PathFillConvex(drawList, color)
- 
- r.ImGui_DrawList_PathClear(drawList)
- for i = 0, 3 do
- local a = -angle + (i * math.pi / 2)
- r.ImGui_DrawList_PathLineTo(drawList, cx + radius * math.cos(a), cy + radius * math.sin(a))
- end
- r.ImGui_DrawList_PathFillConvex(drawList, color)
- elseif style == 5 then
- r.ImGui_DrawList_AddRectFilled(drawList,
- x + size * 0.15, y + size * 0.15,
- x + size * 0.85, y + size * 0.85,
- color)
- r.ImGui_DrawList_AddRect(drawList,
- x + size * 0.1, y + size * 0.1,
- x + size * 0.9, y + size * 0.9,
- color, 0, nil, 2)
- elseif style == 6 then
- local pixelSize = size / 8
- for py = 1, 6 do
- for px = 1, 6 do
- r.ImGui_DrawList_AddRectFilled(drawList,
- x + size * 0.15 + px * pixelSize,
- y + size * 0.15 + py * pixelSize,
- x + size * 0.15 + (px + 1) * pixelSize,
- y + size * 0.15 + (py + 1) * pixelSize,
- color)
- end
- end
- elseif style == 7 then
- r.ImGui_DrawList_AddRectFilled(drawList,
- x + size * 0.2, y + size * 0.2,
- x + size * 0.8, y + size * 0.8,
- color)
- r.ImGui_DrawList_AddRect(drawList,
- x + size * 0.15, y + size * 0.15,
- x + size * 0.85, y + size * 0.85,
- color & 0xFFFFFF88, 0, nil, 2)
- r.ImGui_DrawList_AddRect(drawList,
- x + size * 0.08, y + size * 0.08,
- x + size * 0.92, y + size * 0.92,
- color & 0xFFFFFF44, 0, nil, 2)
- elseif style == 8 then
- local cx, cy = x + size / 2, y + size / 2
- r.ImGui_DrawList_PathClear(drawList)
- for i = 0, 16 do
- local angle = (i / 16) * math.pi * 2
- local radius = size * (0.35 + 0.05 * math.sin(angle * 3))
- r.ImGui_DrawList_PathLineTo(drawList,
- cx + radius * math.cos(angle),
- cy + radius * math.sin(angle))
- end
- r.ImGui_DrawList_PathFillConvex(drawList, color)
- elseif style == 9 then
- r.ImGui_DrawList_AddRectFilled(drawList,
- x + size * 0.15, y + size * 0.15,
- x + size * 0.85, y + size * 0.85,
- color)
- local rivetSize = size * 0.06
- local corners = {
- {0.2, 0.2}, {0.8, 0.2}, {0.2, 0.8}, {0.8, 0.8}
+ local loop_top = bezier(5.5, 13, 5.5, 9.6, 7.9, 8, {})
+ loop_top[#loop_top + 1] = 16.4; loop_top[#loop_top + 1] = 8
+ local loop_bottom = bezier(18.5, 11, 18.5, 14.4, 16.1, 16, {})
+ loop_bottom[#loop_bottom + 1] = 7.6; loop_bottom[#loop_bottom + 1] = 16
+
+ local GLYPHS = {
+  play = { poly(8, 5.2, 8, 18.8, 19.2, 12) },
+  stop = { rect(6.5, 6.5, 17.5, 17.5, 1.2) },
+  pause = { rect(6.5, 5.5, 10.3, 18.5, 1), rect(13.7, 5.5, 17.5, 18.5, 1) },
+  record = { { t = "circle", c = { 12, 12, 6.6 } } },
+  -- go to start: a bar and a double triangle (actions 40042 / 40043)
+  rewind = { rect(4.6, 6, 6.6, 18, 0.6), poly(13.2, 6, 13.2, 18, 7.2, 12), poly(19.6, 6, 19.6, 18, 13.6, 12) },
+  loop = { line(loop_top), poly(15.6, 5, 15.6, 11, 19.6, 8), line(loop_bottom), poly(8.4, 13, 8.4, 19, 4.4, 16) },
  }
- for _, corner in ipairs(corners) do
- local rx, ry = x + size * corner[1], y + size * corner[2]
- r.ImGui_DrawList_AddCircleFilled(drawList, rx, ry, rivetSize, color & 0xFFFFFF66)
- r.ImGui_DrawList_AddCircle(drawList, rx, ry, rivetSize * 0.6, color & 0xFFFFFFAA, 6, 1)
+ GLYPHS.forward = mirror(GLYPHS.rewind)
+
+ -- how large the 24-unit grid is drawn in the button box, per style; styles
+ -- with their own plate fill the box, the others are drawn a bit larger so
+ -- the symbols keep about the size the old styles had
+ local ZOOM = { [0] = 1.25, 1.25, 1.25, 1.4, 1.1, 1, 1.2, 1.15, 1.2, 1, 1, 1.2 }
+
+ -- the drawing state of the button being drawn
+ local dl, ox, oy, u, base_a, rgb = nil, 0, 0, 1, 255, 0xFFFFFF00
+ local vk, vdx, vdy = 1, 0, 0 -- extra scale and shift in grid units
+
+ local function SX(gx) return ox + ((gx - 12) * vk + vdx) * u end
+ local function SY(gy) return oy + ((gy - 12) * vk + vdy) * u end
+ local function view(k, dx, dy) vk, vdx, vdy = k or 1, dx or 0, dy or 0 end
+ local function col(a) -- the icon colour at a share of its own alpha
+  local v = floor(base_a * a + 0.5)
+  return rgb | (v > 255 and 255 or v)
  end
- elseif style == 10 then
- for i = 0, 8 do
- local stripe_x = x + size * 0.1 + (i * size * 0.8 / 8)
- local stripe_color = (i % 2 == 0) and color or (color & 0xFFFFFF88)
- r.ImGui_DrawList_AddRectFilled(drawList,
- stripe_x, y + size * 0.1,
- stripe_x + size * 0.8 / 8, y + size * 0.9,
- stripe_color)
+ local function fixed(hex, a) return (hex << 8) | floor(base_a * a + 0.5) end
+ local function dark(a) return floor(base_a * a + 0.5) end
+ local function px(w) local t = w * vk * u; return t < 1 and 1 or t end
+
+ local function round_poly(p, rad)
+  local out, n = {}, #p // 2
+  for i = 0, n - 1 do
+   local ia, ib, ic = (i + n - 1) % n, i, (i + 1) % n
+   local ax, ay, bx, by, cx, cy = p[ia * 2 + 1], p[ia * 2 + 2], p[ib * 2 + 1], p[ib * 2 + 2], p[ic * 2 + 1], p[ic * 2 + 2]
+   local v1x, v1y, v2x, v2y = ax - bx, ay - by, cx - bx, cy - by
+   local l1, l2 = sqrt(v1x * v1x + v1y * v1y), sqrt(v2x * v2x + v2y * v2y)
+   local d = min(rad, l1 / 2.2, l2 / 2.2)
+   local p1x, p1y = bx + v1x / l1 * d, by + v1y / l1 * d
+   local p2x, p2y = bx + v2x / l2 * d, by + v2y / l2 * d
+   for j = 0, 5 do
+    local t = j / 5
+    local a, b, c = (1 - t) * (1 - t), 2 * (1 - t) * t, t * t
+    out[#out + 1] = a * p1x + b * bx + c * p2x
+    out[#out + 1] = a * p1y + b * by + c * p2y
+   end
+  end
+  return out
  end
- elseif style == 11 then
- local cx, cy = x + size / 2, y + size / 2
- local points = {
- {cx, y + size * 0.1},
- {x + size * 0.9, cy},
- {cx, y + size * 0.9},
- {x + size * 0.1, cy}
+
+ -- filled convex polygon; ImGui anti-aliases it best in clockwise order
+ local function fill_pts(p, c)
+  local area, n = 0, #p
+  for i = 1, n, 2 do
+   local j = i + 2 > n and 1 or i + 2
+   area = area + p[i] * p[j + 1] - p[j] * p[i + 1]
+  end
+  r.ImGui_DrawList_PathClear(dl)
+  if area >= 0 then
+   for i = 1, n, 2 do r.ImGui_DrawList_PathLineTo(dl, SX(p[i]), SY(p[i + 1])) end
+  else
+   for i = n - 1, 1, -2 do r.ImGui_DrawList_PathLineTo(dl, SX(p[i]), SY(p[i + 1])) end
+  end
+  r.ImGui_DrawList_PathFillConvex(dl, c)
+ end
+ local function stroke_pts(p, closed, w, c, caps)
+  r.ImGui_DrawList_PathClear(dl)
+  for i = 1, #p, 2 do r.ImGui_DrawList_PathLineTo(dl, SX(p[i]), SY(p[i + 1])) end
+  r.ImGui_DrawList_PathStroke(dl, c, closed and r.ImGui_DrawFlags_Closed() or 0, px(w))
+  if caps and not closed then -- ImGui has no round caps: add them
+   local rad = px(w) / 2
+   r.ImGui_DrawList_AddCircleFilled(dl, SX(p[1]), SY(p[2]), rad, c)
+   r.ImGui_DrawList_AddCircleFilled(dl, SX(p[#p - 1]), SY(p[#p]), rad, c)
+  end
+ end
+ local function fill_rect(x1, y1, x2, y2, rnd, c)
+  r.ImGui_DrawList_AddRectFilled(dl, SX(x1), SY(y1), SX(x2), SY(y2), c, max(0, rnd * vk * u))
+ end
+ local function stroke_rect(x1, y1, x2, y2, rnd, w, c)
+  r.ImGui_DrawList_AddRect(dl, SX(x1), SY(y1), SX(x2), SY(y2), c, max(0, rnd * vk * u), 0, px(w))
+ end
+ local function fill_circle(cx, cy, rad, c)
+  r.ImGui_DrawList_AddCircleFilled(dl, SX(cx), SY(cy), rad * vk * u, c)
+ end
+ local function stroke_circle(cx, cy, rad, w, c)
+  r.ImGui_DrawList_AddCircle(dl, SX(cx), SY(cy), rad * vk * u, c, 0, px(w))
+ end
+ local function ngon(cx, cy, rad, n, rot, c)
+  local p = {}
+  for i = 0, n - 1 do
+   local a = rot + i * 2 * pi / n
+   p[#p + 1] = cx + rad * cos(a); p[#p + 1] = cy + rad * sin(a)
+  end
+  fill_pts(p, c)
+ end
+
+ -- one shape, filled; rnd rounds polygon corners or overrides rect rounding
+ local function fill(s, c, rnd, line_w)
+  if s.t == "poly" then fill_pts(rnd and round_poly(s.p, rnd) or s.p, c)
+  elseif s.t == "rect" then fill_rect(s.r[1], s.r[2], s.r[3], s.r[4], rnd or s.rnd, c)
+  elseif s.t == "circle" then fill_circle(s.c[1], s.c[2], s.c[3], c)
+  else stroke_pts(s.p, false, line_w or 2.1, c, true) end
+ end
+ local function outline(s, w, c)
+  if s.t == "poly" then stroke_pts(s.p, true, w, c)
+  elseif s.t == "rect" then stroke_rect(s.r[1], s.r[2], s.r[3], s.r[4], s.rnd, w, c)
+  elseif s.t == "circle" then stroke_circle(s.c[1], s.c[2], s.c[3], w, c)
+  else stroke_pts(s.p, false, w, c, true) end
+ end
+ -- the outline of a shape as points, for the sketched and cut styles
+ local function outline_pts(s)
+  if s.t == "poly" or s.t == "line" then return s.p, s.t == "poly" end
+  if s.t == "rect" then
+   local x1, y1, x2, y2 = s.r[1], s.r[2], s.r[3], s.r[4]
+   return { x1, y1, x2, y1, x2, y2, x1, y2 }, true
+  end
+  local p = {}
+  for i = 0, 23 do
+   local a = i / 24 * 2 * pi
+   p[#p + 1] = s.c[1] + s.c[3] * cos(a); p[#p + 1] = s.c[2] + s.c[3] * sin(a)
+  end
+  return p, true
+ end
+ local function inside(shapes, x, y)
+  for _, s in ipairs(shapes) do
+   if s.t == "rect" then
+    if x >= s.r[1] and x <= s.r[3] and y >= s.r[2] and y <= s.r[4] then return true end
+   elseif s.t == "circle" then
+    local dx, dy = x - s.c[1], y - s.c[2]
+    if dx * dx + dy * dy <= s.c[3] * s.c[3] then return true end
+   elseif s.t == "poly" then
+    local p, c, n = s.p, false, #s.p // 2
+    local j = n
+    for i = 1, n do
+     local xi, yi, xj, yj = p[i * 2 - 1], p[i * 2], p[j * 2 - 1], p[j * 2]
+     if (yi > y) ~= (yj > y) and x < (xj - xi) * (y - yi) / (yj - yi) + xi then c = not c end
+     j = i
+    end
+    if c then return true end
+   else
+    local p = s.p
+    for i = 3, #p, 2 do
+     local ax, ay, bx, by = p[i - 2], p[i - 1], p[i], p[i + 1]
+     local dx, dy = bx - ax, by - ay
+     local len = dx * dx + dy * dy
+     local t = len > 0 and max(0, min(1, ((x - ax) * dx + (y - ay) * dy) / len)) or 0
+     local ex, ey = ax + t * dx - x, ay + t * dy - y
+     if ex * ex + ey * ey < 1.25 * 1.25 then return true end
+    end
+   end
+  end
+  return false
+ end
+ local function hash(i) local v = sin(i * 127.1) * 43758.5; return v - floor(v) end
+ local function centroid(p)
+  local sx, sy, n = 0, 0, #p // 2
+  for i = 1, #p, 2 do sx = sx + p[i]; sy = sy + p[i + 1] end
+  return sx / n, sy / n
+ end
+
+ -- geometry that only depends on the symbol, worked out once
+ local cache = {}
+ local function cached(kind, name, build)
+  local key = kind .. name
+  if not cache[key] then cache[key] = build(GLYPHS[name], name) end
+  return cache[key]
+ end
+-- Gaming: hand-drawn pixel art on an 11 x 11 grid (rows 2 to 8 shown here)
+ local PIXELS = {
+  play =   { "....#......", "....##.....", "....###....", "....####...", "....###....", "....##.....", "....#......" },
+  stop =   { "...........", "...#####...", "...#####...", "...#####...", "...#####...", "...#####...", "..........." },
+  pause =  { "...##.##...", "...##.##...", "...##.##...", "...##.##...", "...##.##...", "...##.##...", "...##.##..." },
+  record = { "....###....", "...#####...", "..#######..", "..#######..", "..#######..", "...#####...", "....###...." },
+  rewind = { ".#....#..#.", ".#...##.##.", ".#..######.", ".#.#######.", ".#..######.", ".#...##.##.", ".#....#..#." },
+  loop =   { "......#....", "..######...", ".#....#....", ".#.......#.", "....#....#.", "...######..", "....#......" },
  }
- for i = 1, #points do
- local next_i = (i % #points) + 1
- r.ImGui_DrawList_AddTriangleFilled(drawList,
- cx, cy,
- points[i][1], points[i][2],
- points[next_i][1], points[next_i][2],
- i % 2 == 0 and color or (color & 0xFFFFFFDD))
+ PIXELS.forward = {}
+ for i, row in ipairs(PIXELS.rewind) do PIXELS.forward[i] = row:reverse() end
+ local function pixel_cells(_, name)
+  local cells = {}
+  for j, row in ipairs(PIXELS[name]) do
+   for i = 1, #row do
+    if row:sub(i, i) == "#" then cells[#cells + 1] = i - 1; cells[#cells + 1] = j + 1 end
+   end
+  end
+  return cells
  end
- else
- r.ImGui_DrawList_AddRectFilled(drawList,
- x + size * 0.05, y + size * 0.05,
- x + size * 0.95, y + size * 0.95,
- color)
+ local function sketch_lines(shapes) -- Organic: two loose hand-drawn passes
+  local out = {}
+  for k, s in ipairs(shapes) do
+   local p, closed = outline_pts(s)
+   local q = {}
+   for i = 1, #p, 2 do q[#q + 1] = p[i]; q[#q + 1] = p[i + 1] end
+   if closed then q[#q + 1] = p[1]; q[#q + 1] = p[2] end
+   local dense = {}
+   for i = 3, #q, 2 do
+    local ax, ay, bx, by = q[i - 2], q[i - 1], q[i], q[i + 1]
+    local steps = max(1, math.ceil(sqrt((bx - ax) ^ 2 + (by - ay) ^ 2) / 1.2))
+    for j = 0, steps - 1 do
+     dense[#dense + 1] = ax + (bx - ax) * j / steps
+     dense[#dense + 1] = ay + (by - ay) * j / steps
+    end
+   end
+   if not closed then dense[#dense + 1] = q[#q - 1]; dense[#dense + 1] = q[#q] end
+   for pass = 0, 1 do
+    local pts = {}
+    for i = 1, #dense, 2 do
+     local n = (i + 1) // 2 - 1
+     pts[#pts + 1] = dense[i] + (hash(n + pass * 91 + k * 13) - 0.5) * 0.75
+     pts[#pts + 1] = dense[i + 1] + (hash(n * 3 + pass * 47 + k * 7) - 0.5) * 0.75
+    end
+    out[#out + 1] = { pts = pts, closed = closed, pass = pass }
+   end
+  end
+  return out
  end
- end
-
- local function DrawPause(x, y, size)
- local adjustedSize = size
- local barWidth = adjustedSize / 3
- local rounding = (style == 2) and (size * 0.1) or 0
- 
- if style == 1 then
- local m = size * 0.05
- local bw = size * 0.3
- r.ImGui_DrawList_AddRect(drawList,
- x + m, y + m,
- x + m + bw, y + size - m,
- color, 0, nil, 2.5)
- r.ImGui_DrawList_AddRect(drawList,
- x + size - m - bw, y + m,
- x + size - m, y + size - m,
- color, 0, nil, 2.5)
- elseif style == 3 then
- local sharpWidth = size / 3.5
- r.ImGui_DrawList_AddRectFilled(drawList,
- x, y,
- x + sharpWidth, y + size,
- color)
- r.ImGui_DrawList_AddRectFilled(drawList,
- x + size - sharpWidth, y,
- x + size, y + size,
- color)
- elseif style == 4 then
- local dotRadius = size * 0.15
- local cy = y + size / 2
- for i = 0, 2 do
- local cx = x + size * 0.25 + (i * size * 0.25)
- r.ImGui_DrawList_AddCircleFilled(drawList, cx, cy, dotRadius, color)
- end
- elseif style == 5 then
- local barWidth = adjustedSize / 3.2
- r.ImGui_DrawList_AddRectFilled(drawList,
- x + size * 0.15, y + size * 0.1,
- x + size * 0.15 + barWidth, y + adjustedSize,
- color)
- r.ImGui_DrawList_AddRectFilled(drawList,
- x + size * 0.55, y + size * 0.1,
- x + size * 0.55 + barWidth, y + adjustedSize,
- color)
- elseif style == 6 then
- local pixelSize = size / 8
- for bar = 0, 1 do
- local bar_x = bar == 0 and 2 or 5
- for py = 1, 6 do
- for px = 0, 1 do
- r.ImGui_DrawList_AddRectFilled(drawList,
- x + size * 0.15 + (bar_x + px) * pixelSize,
- y + size * 0.15 + py * pixelSize,
- x + size * 0.15 + (bar_x + px + 1) * pixelSize,
- y + size * 0.15 + (py + 1) * pixelSize,
- color)
- end
- end
- end
- elseif style == 7 then
- local barWidth = adjustedSize / 3.5
- r.ImGui_DrawList_AddRectFilled(drawList,
- x + size * 0.2, y + size * 0.15,
- x + size * 0.2 + barWidth, y + size * 0.85,
- color)
- r.ImGui_DrawList_AddRectFilled(drawList,
- x + size * 0.6, y + size * 0.15,
- x + size * 0.6 + barWidth, y + size * 0.85,
- color)
- r.ImGui_DrawList_AddRect(drawList,
- x + size * 0.15, y + size * 0.1,
- x + size * 0.2 + barWidth + size * 0.05, y + size * 0.9,
- color & 0xFFFFFF66, 0, nil, 2)
- r.ImGui_DrawList_AddRect(drawList,
- x + size * 0.55, y + size * 0.1,
- x + size * 0.6 + barWidth + size * 0.05, y + size * 0.9,
- color & 0xFFFFFF66, 0, nil, 2)
- elseif style == 8 then
- local barWidth = adjustedSize / 3.5
- for bar = 0, 1 do
- local bar_x = x + size * (bar == 0 and 0.2 or 0.55)
- r.ImGui_DrawList_PathClear(drawList)
- for i = 0, 20 do
- local t = i / 20
- local wave_x = bar_x + size * 0.03 * math.sin(t * math.pi * 4)
- local wave_y = y + size * 0.1 + size * 0.8 * t
- r.ImGui_DrawList_PathLineTo(drawList, wave_x, wave_y)
- end
- for i = 20, 0, -1 do
- local t = i / 20
- local wave_x = bar_x + barWidth + size * 0.03 * math.sin(t * math.pi * 4)
- local wave_y = y + size * 0.1 + size * 0.8 * t
- r.ImGui_DrawList_PathLineTo(drawList, wave_x, wave_y)
- end
- r.ImGui_DrawList_PathFillConvex(drawList, color)
- end
- elseif style == 9 then
- local barWidth = adjustedSize / 3.2
- for bar = 0, 1 do
- local bar_x = x + size * (bar == 0 and 0.2 or 0.55)
- r.ImGui_DrawList_AddRectFilled(drawList,
- bar_x, y + size * 0.1,
- bar_x + barWidth, y + size * 0.9,
- color)
- for i = 1, 4 do
- local line_y = y + size * (0.1 + i * 0.16)
- r.ImGui_DrawList_AddLine(drawList,
- bar_x, line_y,
- bar_x + barWidth, line_y,
- color & 0xFFFFFF44, 1)
- end
- end
- elseif style == 10 then
- local barWidth = adjustedSize / 3.2
- for bar = 0, 1 do
- local bar_x = x + size * (bar == 0 and 0.2 or 0.55)
- r.ImGui_DrawList_AddRectFilled(drawList,
- bar_x, y + size * 0.1,
- bar_x + barWidth, y + size * 0.9,
- color)
- for i = 0, 4 do
- local dot_y = y + size * (0.2 + i * 0.15)
- r.ImGui_DrawList_AddCircleFilled(drawList,
- bar_x + barWidth / 2, dot_y,
- size * 0.04,
- color & 0xFFFFFF66)
- end
- end
- elseif style == 11 then
- local barWidth = adjustedSize / 3.2
- for bar = 0, 1 do
- local bar_x = x + size * (bar == 0 and 0.2 or 0.55)
- local cx = bar_x + barWidth / 2
- for i = 0, 5 do
- local y1 = y + size * (0.1 + i * 0.13)
- local y2 = y + size * (0.1 + (i + 1) * 0.13)
- local col = i % 2 == 0 and color or (color & 0xFFFFFFDD)
- r.ImGui_DrawList_AddTriangleFilled(drawList,
- bar_x, y1,
- cx, (y1 + y2) / 2,
- bar_x, y2,
- col)
- r.ImGui_DrawList_AddTriangleFilled(drawList,
- bar_x + barWidth, y1,
- cx, (y1 + y2) / 2,
- bar_x + barWidth, y2,
- col)
- end
- end
- else
- local m = size * 0.05
- local bw = size * 0.3
- r.ImGui_DrawList_AddRectFilled(drawList,
- x + m, y + m,
- x + m + bw, y + size - m,
- color, rounding)
- r.ImGui_DrawList_AddRectFilled(drawList,
- x + size - m - bw, y + m,
- x + size - m, y + size - m,
- color, rounding)
- end
+ local SHADES = { 1, 0.68, 0.84, 0.5 }
+ local function facets(shapes) -- Crystal: cut faces from a point near the top left
+  local out = {}
+  for _, s in ipairs(shapes) do
+   if s.t ~= "line" then
+    local p = outline_pts(s)
+    if s.t == "circle" then
+     local q = {}
+     for i = 1, #p, 6 do q[#q + 1] = p[i]; q[#q + 1] = p[i + 1] end
+     p = q
+    end
+    local cx, cy = centroid(p)
+    cx, cy = cx - 0.9, cy - 1.1
+    local n = #p // 2
+    for i = 0, n - 1 do
+     local j = (i + 1) % n
+     out[#out + 1] = { cx, cy, p[i * 2 + 1], p[i * 2 + 2], p[j * 2 + 1], p[j * 2 + 2], shade = SHADES[i % 4 + 1] }
+    end
+   end
+  end
+  return out
  end
 
- local function DrawRecord(x, y, size)
- local adjustedSize = size * 1.1
- 
- if style == 1 then
- r.ImGui_DrawList_AddCircle(drawList,
- x + size / 2, y + size / 2,
- adjustedSize / 2,
- color, 32, 2.5)
- elseif style == 2 then
- r.ImGui_DrawList_AddCircleFilled(drawList,
- x + size / 2, y + size / 2,
- (adjustedSize * 0.8) / 1.9,
- color)
- elseif style == 3 then
- local cx, cy = x + size / 2, y + size / 2
- local radius = adjustedSize / 2
- local segments = 8
- 
- r.ImGui_DrawList_PathClear(drawList)
- for i = 0, segments - 1 do
- local angle = (i * math.pi * 2 / segments) - math.pi / 8
- local px = cx + radius * math.cos(angle)
- local py = cy + radius * math.sin(angle)
- r.ImGui_DrawList_PathLineTo(drawList, px, py)
- end
- r.ImGui_DrawList_PathFillConvex(drawList, color)
- elseif style == 4 then
- local cx, cy = x + size / 2, y + size / 2
- local outerRadius = adjustedSize / 2
- local innerRadius = outerRadius * 0.4
- local points = 8
- 
- r.ImGui_DrawList_PathClear(drawList)
- for i = 0, points * 2 - 1 do
- local angle = (i * math.pi / points) - math.pi / 2
- local radius = (i % 2 == 0) and outerRadius or innerRadius
- r.ImGui_DrawList_PathLineTo(drawList, cx + radius * math.cos(angle), cy + radius * math.sin(angle))
- end
- r.ImGui_DrawList_PathFillConvex(drawList, color)
- elseif style == 5 then
- r.ImGui_DrawList_AddCircleFilled(drawList,
- x + size / 2, y + size / 2,
- adjustedSize / 2.5,
- color)
- r.ImGui_DrawList_AddCircle(drawList,
- x + size / 2, y + size / 2,
- adjustedSize / 2,
- color, 32, 2)
- elseif style == 6 then
- local cx, cy = x + size / 2, y + size / 2
- local radius = size * 0.4
- for angle = 0, 360, 15 do
- local rad = math.rad(angle)
- local px = cx + radius * math.cos(rad)
- local py = cy + radius * math.sin(rad)
- local pixelSize = size * 0.1
- r.ImGui_DrawList_AddRectFilled(drawList,
- px - pixelSize / 2, py - pixelSize / 2,
- px + pixelSize / 2, py + pixelSize / 2,
- color)
- end
- elseif style == 7 then
- local s7_adj = adjustedSize * 0.85
- r.ImGui_DrawList_AddCircleFilled(drawList,
- x + size / 2, y + size / 2,
- s7_adj / 2.5,
- color)
- r.ImGui_DrawList_AddCircle(drawList,
- x + size / 2, y + size / 2,
- s7_adj / 2,
- color & 0xFFFFFF88, 32, 2.5)
- r.ImGui_DrawList_AddCircle(drawList,
- x + size / 2, y + size / 2,
- s7_adj / 1.6,
- color & 0xFFFFFF44, 32, 2)
- elseif style == 8 then
- local cx, cy = x + size / 2, y + size / 2
- for i = 0, 7 do
- local angle = (i / 8) * math.pi * 2
- local petal_x = cx + size * 0.25 * math.cos(angle)
- local petal_y = cy + size * 0.25 * math.sin(angle)
- r.ImGui_DrawList_AddCircleFilled(drawList,
- petal_x, petal_y,
- size * 0.15,
- color & 0xFFFFFFAA)
- end
- r.ImGui_DrawList_AddCircleFilled(drawList,
- cx, cy,
- size * 0.2,
- color)
- elseif style == 9 then
- for i = 3, 1, -1 do
- r.ImGui_DrawList_AddCircleFilled(drawList,
- x + size / 2, y + size / 2,
- adjustedSize / (2 + (3 - i) * 0.6),
- i % 2 == 0 and color or (color & 0xFFFFFF88))
- end
- local cx, cy = x + size / 2, y + size / 2
- local cross_size = size * 0.15
- r.ImGui_DrawList_AddLine(drawList, cx - cross_size, cy, cx + cross_size, cy, color & 0xFFFFFFDD, 2)
- r.ImGui_DrawList_AddLine(drawList, cx, cy - cross_size, cx, cy + cross_size, color & 0xFFFFFFDD, 2)
- elseif style == 10 then
- local cx, cy = x + size / 2, y + size / 2
- for i = 0, 5 do
- local angle1 = (i / 6) * math.pi * 2
- local angle2 = ((i + 0.3) / 6) * math.pi * 2
- r.ImGui_DrawList_AddTriangleFilled(drawList,
- cx, cy,
- cx + size * 0.45 * math.cos(angle1), cy + size * 0.45 * math.sin(angle1),
- cx + size * 0.45 * math.cos(angle2), cy + size * 0.45 * math.sin(angle2),
- i % 2 == 0 and color or (color & 0xFFFFFF99))
- end
- r.ImGui_DrawList_AddCircleFilled(drawList, cx, cy, size * 0.15, color)
- elseif style == 11 then
- local cx, cy = x + size / 2, y + size / 2
- local radius = adjustedSize / 2
- for i = 0, 11 do
- local angle1 = (i / 12) * math.pi * 2
- local angle2 = ((i + 1) / 12) * math.pi * 2
- local col = i % 3 == 0 and color or (i % 3 == 1 and (color & 0xFFFFFFDD) or (color & 0xFFFFFFBB))
- r.ImGui_DrawList_AddTriangleFilled(drawList,
- cx, cy,
- cx + radius * math.cos(angle1), cy + radius * math.sin(angle1),
- cx + radius * math.cos(angle2), cy + radius * math.sin(angle2),
- col)
- end
- else
- r.ImGui_DrawList_AddCircleFilled(drawList,
- x + size / 2, y + size / 2,
- adjustedSize / 2,
- color)
- end
- end
-
- local function DrawLoop(x, y, size)
- local adjustedSize = size
- local thickness = (style == 1) and 2.5 or 2
- 
- if style == 2 then
- local loopSize = adjustedSize * 0.9
- r.ImGui_DrawList_AddCircle(drawList,
- x + size / 2, y + size / 2,
- loopSize / 2.5,
- color, 32, 2.5)
- 
- r.ImGui_DrawList_AddCircle(drawList,
- x + size / 2, y + size / 2,
- loopSize / 2,
- color, 32, 2.5)
- 
- local arrowSize = loopSize / 5
- local positions = {{-0.3, -0.3}, {0.3, 0.3}}
- for _, pos in ipairs(positions) do
- local ax = x + size / 2 + size * pos[1] * 0.9
- local ay = y + size / 2 + size * pos[2] * 0.9
- r.ImGui_DrawList_AddTriangleFilled(drawList,
- ax, ay - arrowSize / 2,
- ax - arrowSize / 2, ay + arrowSize / 2,
- ax + arrowSize / 2, ay + arrowSize / 2,
- color)
- end
- elseif style == 4 then
- local cx, cy = x + size / 2, y + size / 2
- local radius = size * 0.3
- 
- r.ImGui_DrawList_AddCircle(drawList,
- cx - radius * 0.7, cy,
- radius * 0.7,
- color, 16, thickness)
- 
- r.ImGui_DrawList_AddCircle(drawList,
- cx + radius * 0.7, cy,
- radius * 0.7,
- color, 16, thickness)
- 
- r.ImGui_DrawList_AddLine(drawList,
- cx - radius * 0.2, cy - radius * 0.5,
- cx + radius * 0.2, cy + radius * 0.5,
- color, thickness)
- elseif style == 5 then
- r.ImGui_DrawList_AddCircle(drawList,
- x + size / 2, y + size / 2,
- adjustedSize / 2.5,
- color, 32, thickness)
- 
- r.ImGui_DrawList_AddCircle(drawList,
- x + size / 2, y + size / 2,
- adjustedSize / 2,
- color, 32, thickness)
- 
- local arrowSize = adjustedSize / 5
- local positions = {{-0.3, -0.3}, {0.3, 0.3}}
- for _, pos in ipairs(positions) do
- local ax = x + size / 2 + size * pos[1]
- local ay = y + size / 2 + size * pos[2]
- r.ImGui_DrawList_AddTriangleFilled(drawList,
- ax, ay - arrowSize / 2,
- ax - arrowSize / 2, ay + arrowSize / 2,
- ax + arrowSize / 2, ay + arrowSize / 2,
- color)
- end
- elseif style == 6 then
- local cx, cy = x + size / 2, y + size / 2
- local pixelSize = size * 0.08
- for angle = 0, 360, 20 do
- local rad = math.rad(angle)
- local px = cx + size * 0.4 * math.cos(rad)
- local py = cy + size * 0.4 * math.sin(rad)
- r.ImGui_DrawList_AddRectFilled(drawList,
- px - pixelSize / 2, py - pixelSize / 2,
- px + pixelSize / 2, py + pixelSize / 2,
- color)
- end
- local arrow_pixels = {
- {-0.15, 0}, {-0.05, -0.1}, {0.05, -0.1}, {0.05, 0.1}, {-0.05, 0.1}
+ local BLACK = 0x00000000
+ local STYLES = {
+  [0] = function(sh) -- Filled
+   for _, s in ipairs(sh) do fill(s, col(1), s.t == "poly" and 0.9 or nil) end
+  end,
+  [1] = function(sh) -- Outlined
+   for _, s in ipairs(sh) do outline(s, 1.7, col(1)) end
+  end,
+  [2] = function(sh) -- Rounded
+   for _, s in ipairs(sh) do
+    if s.t == "rect" then
+     fill(s, col(1), min(3, min(s.r[3] - s.r[1], s.r[4] - s.r[2]) / 2.2))
+    elseif s.t == "line" then fill(s, col(1), nil, 2.6)
+    else fill(s, col(1), 2.6) end
+   end
+  end,
+  [3] = function(sh) -- Sharp: square corners; record becomes an octagon
+   for _, s in ipairs(sh) do
+    if s.t == "circle" then ngon(s.c[1], s.c[2], s.c[3] * 1.04, 8, pi / 8, col(1))
+    elseif s.t == "rect" then fill(s, col(1), 0)
+    elseif s.t == "line" then stroke_pts(s.p, false, 2.4, col(1))
+    else fill(s, col(1)) end
+   end
+  end,
+  [4] = function(sh) -- Alien: halo rings, a split afterimage and an eye
+   stroke_circle(12, 12, 10.8, 0.6, col(0.22))
+   stroke_circle(12, 12, 8.6, 0.4, col(0.12))
+   for _, s in ipairs(sh) do
+    local rnd = s.t == "poly" and 1.6 or nil
+    view(1, -1.1, 0.2); fill(s, fixed(0x5AFFBE, 0.35), rnd)
+    view(1, 1.1, -0.2); fill(s, fixed(0xBE78FF, 0.35), rnd)
+    view()
+   end
+   local eye
+   for _, s in ipairs(sh) do
+    if s.t ~= "line" then eye = s; break end
+   end
+   for _, s in ipairs(sh) do fill(s, col(1), s.t == "poly" and 1.6 or nil) end
+   if eye then
+    local ex, ey
+    if eye.t == "circle" then ex, ey = eye.c[1], eye.c[2]
+    elseif eye.t == "rect" then ex, ey = (eye.r[1] + eye.r[3]) / 2, (eye.r[2] + eye.r[4]) / 2
+    else ex, ey = centroid(eye.p) end
+    fill_circle(ex, ey, 1.25, BLACK | dark(0.75))
+   end
+  end,
+  [5] = function(sh) -- Retro: a raised tape-deck key with an engraved symbol
+   fill_rect(2, 2.5, 22, 22.5, 2.2, BLACK | dark(0.55))
+   fill_rect(2, 1.5, 22, 21.5, 2.2, col(0.16))
+   fill_rect(3, 2.2, 21, 3.2, 1, col(0.35))
+   for _, s in ipairs(sh) do
+    view(0.62, 0.45, 0.45); fill(s, BLACK | dark(0.55))
+    view(0.62); fill(s, col(0.95))
+   end
+   view()
+  end,
+  [6] = function(sh, name) -- Gaming: pixel art with a drop shadow
+   local cells, c = cached("px", name, pixel_cells), 24 / 11
+   for i = 1, #cells, 2 do
+    local cx, cy = cells[i] * c, cells[i + 1] * c
+    fill_rect(cx + 0.42 * c, cy + 0.42 * c, cx + 1.42 * c, cy + 1.42 * c, 0, BLACK | dark(0.6))
+   end
+   for i = 1, #cells, 2 do
+    local cx, cy = cells[i] * c, cells[i + 1] * c
+    fill_rect(cx + 0.06 * c, cy + 0.06 * c, cx + 0.94 * c, cy + 0.94 * c, 0, col(1))
+   end
+  end,
+  [7] = function(sh) -- Neon: glow in layers around a bright tube
+   for _, s in ipairs(sh) do
+    if s.t ~= "line" then fill(s, col(0.10)) end
+    for _, g in ipairs({ { 3.6, 0.07 }, { 2.6, 0.13 }, { 1.7, 0.28 }, { 0.9, 1 } }) do
+     if s.t == "line" then stroke_pts(s.p, false, g[1] + 1.2, col(g[2]))
+     else outline(s, g[1], col(g[2])) end
+    end
+   end
+  end,
+  [8] = function(sh, name) -- Organic: hand-drawn over a soft fill
+   for _, s in ipairs(sh) do
+    if s.t ~= "line" then fill(s, col(0.22), s.t == "poly" and 1.2 or nil) end
+   end
+   for _, l in ipairs(cached("sk", name, sketch_lines)) do
+    stroke_pts(l.pts, l.closed, l.pass == 1 and 1.0 or 1.5, col(l.pass == 1 and 0.7 or 1))
+   end
+  end,
+  [9] = function(sh) -- Industrial: steel plate, rivets, a stencilled symbol
+   fill_rect(1.5, 1.5, 22.5, 22.5, 2, col(0.13))
+   stroke_rect(1.5, 1.5, 22.5, 22.5, 2, 0.6, col(0.35))
+   for _, p in ipairs({ { 4, 4 }, { 20, 4 }, { 4, 20 }, { 20, 20 } }) do
+    fill_circle(p[1], p[2], 1, BLACK | dark(0.5))
+    fill_circle(p[1] - 0.2, p[2] - 0.2, 0.75, col(0.55))
+   end
+   -- the stencil bridge: draw the symbol twice, clipped above and below a gap
+   local g1, g2 = SY(11.55), SY(12.45)
+   if g2 - g1 < 1 then g1 = (g1 + g2) / 2 - 0.5; g2 = g1 + 1 end
+   local l, rt, t, b = SX(-12), SX(36), SY(-12), SY(36)
+   for half = 1, 2 do
+    if half == 1 then r.ImGui_DrawList_PushClipRect(dl, l, t, rt, g1, true)
+    else r.ImGui_DrawList_PushClipRect(dl, l, g2, rt, b, true) end
+    view(0.7)
+    for _, s in ipairs(sh) do fill(s, col(0.95)) end
+    view()
+    r.ImGui_DrawList_PopClipRect(dl)
+   end
+  end,
+  [10] = function(sh) -- Circus: a striped badge with the symbol in the middle
+   for i = 0, 15 do
+    local a1, a2 = i / 16 * 2 * pi, (i + 1) / 16 * 2 * pi
+    fill_pts({ 12, 12, 12 + 11.2 * cos(a1), 12 + 11.2 * sin(a1), 12 + 11.2 * cos(a2), 12 + 11.2 * sin(a2) },
+     col(i % 2 == 1 and 0.85 or 0.28))
+   end
+   fill_circle(12, 12, 8.3, BLACK | dark(0.75))
+   stroke_circle(12, 12, 8.3, 0.5, col(0.9))
+   view(0.58)
+   for _, s in ipairs(sh) do fill(s, col(1), s.t == "poly" and 0.8 or nil) end
+   view()
+  end,
+  [11] = function(sh, name) -- Crystal: cut facets in four shades and a sparkle
+   for _, f in ipairs(cached("cr", name, facets)) do
+    fill_pts({ f[1], f[2], f[3], f[4], f[5], f[6] }, col(f.shade))
+   end
+   for _, s in ipairs(sh) do
+    if s.t == "line" then stroke_pts(s.p, false, 2.2, col(0.85), true)
+    else outline(s, 0.5, col(1)) end
+   end
+   local sx, sy = 19, 5
+   local star = { sx, sy - 2.2, sx + 0.5, sy - 0.5, sx + 2.2, sy, sx + 0.5, sy + 0.5,
+                  sx, sy + 2.2, sx - 0.5, sy + 0.5, sx - 2.2, sy, sx - 0.5, sy - 0.5 }
+   for i = 1, 16, 2 do -- the star is not convex: fill it as eight slices
+    local j = i + 2 > 16 and 1 or i + 2
+    fill_pts({ sx, sy, star[i], star[i + 1], star[j], star[j + 1] }, col(1))
+   end
+  end,
  }
- for _, pixel in ipairs(arrow_pixels) do
- r.ImGui_DrawList_AddRectFilled(drawList,
- cx + size * pixel[1], cy + size * pixel[2],
- cx + size * pixel[1] + pixelSize, cy + size * pixel[2] + pixelSize,
- color)
- end
- elseif style == 7 then
- r.ImGui_DrawList_AddCircle(drawList,
- x + size / 2, y + size / 2,
- adjustedSize / 2.5,
- color, 32, 3)
- r.ImGui_DrawList_AddCircle(drawList,
- x + size / 2, y + size / 2,
- adjustedSize / 2,
- color & 0xFFFFFF88, 32, 2.5)
- r.ImGui_DrawList_AddCircle(drawList,
- x + size / 2, y + size / 2,
- adjustedSize / 1.6,
- color & 0xFFFFFF44, 32, 2)
- local arrowSize = adjustedSize / 4
- local ax = x + size / 12
- local ay = y + size / 2
- r.ImGui_DrawList_AddTriangleFilled(drawList,
- ax, ay,
- ax - arrowSize / 2, ay + arrowSize / 2,
- ax + arrowSize / 2, ay + arrowSize / 2,
- color)
- elseif style == 8 then
- local cx, cy = x + size / 2, y + size / 2
- r.ImGui_DrawList_PathClear(drawList)
- for i = 0, 32 do
- local angle = (i / 32) * math.pi * 2
- local radius = size * (0.35 + 0.05 * math.sin(angle * 3))
- r.ImGui_DrawList_PathLineTo(drawList,
- cx + radius * math.cos(angle),
- cy + radius * math.sin(angle))
- end
- r.ImGui_DrawList_PathStroke(drawList, color, r.ImGui_DrawFlags_Closed(), 3)
- local arrowSize = size * 0.12
- local ax = x + size * 0.15
- local ay = y + size / 2
- r.ImGui_DrawList_PathClear(drawList)
- r.ImGui_DrawList_PathLineTo(drawList, ax, ay - arrowSize)
- r.ImGui_DrawList_PathLineTo(drawList, ax - arrowSize, ay)
- r.ImGui_DrawList_PathLineTo(drawList, ax, ay + arrowSize)
- r.ImGui_DrawList_PathFillConvex(drawList, color)
- elseif style == 9 then
- local cx, cy = x + size / 2, y + size / 2
- local teeth = 12
- r.ImGui_DrawList_PathClear(drawList)
- for i = 0, teeth - 1 do
- local angle1 = (i / teeth) * math.pi * 2
- local angle2 = ((i + 0.4) / teeth) * math.pi * 2
- local angle3 = ((i + 0.6) / teeth) * math.pi * 2
- local outerR = size * 0.45
- local innerR = size * 0.35
- r.ImGui_DrawList_PathLineTo(drawList, cx + outerR * math.cos(angle1), cy + outerR * math.sin(angle1))
- r.ImGui_DrawList_PathLineTo(drawList, cx + outerR * math.cos(angle2), cy + outerR * math.sin(angle2))
- r.ImGui_DrawList_PathLineTo(drawList, cx + innerR * math.cos(angle2), cy + innerR * math.sin(angle2))
- r.ImGui_DrawList_PathLineTo(drawList, cx + innerR * math.cos(angle3), cy + innerR * math.sin(angle3))
- end
- r.ImGui_DrawList_PathStroke(drawList, color, r.ImGui_DrawFlags_Closed(), 2)
- r.ImGui_DrawList_AddCircle(drawList, cx, cy, size * 0.15, color, 16, 2)
- elseif style == 10 then
- local cx, cy = x + size / 2, y + size / 2
- for pass = 0, 1 do
- r.ImGui_DrawList_PathClear(drawList)
- for i = 0, 24 do
- local t = i / 24
- local angle = t * math.pi * 2
- local radius = size * 0.4
- local twist = math.sin(angle * 2) * size * 0.08
- local px = cx + (radius + twist * (pass == 0 and 1 or -1)) * math.cos(angle)
- local py = cy + (radius + twist * (pass == 0 and 1 or -1)) * math.sin(angle)
- r.ImGui_DrawList_PathLineTo(drawList, px, py)
- end
- r.ImGui_DrawList_PathStroke(drawList, pass == 0 and color or (color & 0xFFFFFF88), r.ImGui_DrawFlags_Closed(), 3)
- end
- elseif style == 11 then
- local cx, cy = x + size / 2, y + size / 2
- local segments = 16
- for i = 0, segments - 1 do
- local angle1 = (i / segments) * math.pi * 2
- local angle2 = ((i + 1) / segments) * math.pi * 2
- local outerR = size * 0.45
- local innerR = size * 0.3
- local col = i % 2 == 0 and color or (color & 0xFFFFFFDD)
- r.ImGui_DrawList_AddTriangleFilled(drawList,
- cx + outerR * math.cos(angle1), cy + outerR * math.sin(angle1),
- cx + outerR * math.cos(angle2), cy + outerR * math.sin(angle2),
- cx + innerR * math.cos((angle1 + angle2) / 2), cy + innerR * math.sin((angle1 + angle2) / 2),
- col)
- end
- else
- r.ImGui_DrawList_AddCircle(drawList,
- x + size / 2, y + size / 2,
- adjustedSize / 2,
- color, 32, thickness)
 
- local arrowSize = adjustedSize / 4
- local ax = x + size / 12
- local ay = y + size / 2
- 
- if style == 1 then
- r.ImGui_DrawList_AddTriangle(drawList,
- ax, ay,
- ax - arrowSize / 2, ay + arrowSize / 2,
- ax + arrowSize / 2, ay + arrowSize / 2,
- color, thickness)
- else
- r.ImGui_DrawList_AddTriangleFilled(drawList,
- ax, ay,
- ax - arrowSize / 2, ay + arrowSize / 2,
- ax + arrowSize / 2, ay + arrowSize / 2,
- color)
- end
- end
+ -- Image sets (graphic styles 12 and up): pre-rendered PNG strips in
+ -- transport_sets/<set>/<button>.png, three square frames side by side
+ -- (normal, hover, active). Made by _dev/make_transport_sets.py.
+ local IMAGE_SETS = { [12] = "console", [13] = "tapedeck", [14] = "sticker" }
+ local set_images = {}
+ -- the image strip of the chosen image set for one button, or nil when the
+ -- style is a drawn one or the file is missing (then the drawn style is used)
+ function TransportImageSetImage(btn_name)
+  local set = IMAGE_SETS[floor(tonumber(settings.graphic_style) or 0)]
+  if not set then return nil end
+  local key = set .. "/" .. btn_name
+  local img = set_images[key]
+  if img == nil then
+   img = false
+   local path = script_path .. "transport_sets/" .. set .. "/" .. btn_name .. ".png"
+   if r.file_exists(path) then
+    local ok, loaded = pcall(r.ImGui_CreateImage, path)
+    if ok and loaded then
+     r.ImGui_Attach(ctx, loaded) -- kept for the whole session, never freed
+     img = loaded
+    end
+   end
+   set_images[key] = img
+  end
+  return img or nil
  end
 
- local function DrawArrows(x, y, size, forward)
- local arrowSize = size / 1.8
- local spacing = size / 6
- local yCenter = y + size / 2
- 
- if style == 3 then
- arrowSize = size / 1.6
- spacing = size / 8
- elseif style == 4 then
- arrowSize = size / 2
- spacing = size / 10
- elseif style == 5 then
- arrowSize = size / 2.2
- spacing = size / 8
- elseif style == 6 then
- arrowSize = size / 2
- spacing = size / 12
- elseif style == 7 then
- arrowSize = size / 2
- spacing = size / 10
- elseif style == 8 then
- arrowSize = size / 1.9
- spacing = size / 9
- elseif style == 9 then
- arrowSize = size / 1.8
- spacing = size / 8
- elseif style == 10 then
- arrowSize = size / 2.1
- spacing = size / 12
- elseif style == 11 then
- arrowSize = size / 2
- spacing = size / 10
- end
+ function DrawTransportGraphics(drawList, x, y, size, color)
+  local style = floor(tonumber(settings.graphic_style) or 0)
+  if not STYLES[style] then style = 0 end
+  color = floor(tonumber(color) or 0xFFFFFFFF) & 0xFFFFFFFF
 
- local totalArrowWidth
- if style == 4 then
- totalArrowWidth = arrowSize * 2 + spacing * 2
- else
- totalArrowWidth = arrowSize * 2 + spacing
- end
- local offsetX = (size - totalArrowWidth) / 2
- x = x + offsetX
+  local function draw(name, bx, by, bsize)
+   dl, base_a, rgb = drawList, color & 0xFF, color & 0xFFFFFF00
+   ox, oy = bx + bsize / 2, by + bsize / 2
+   u = bsize * ZOOM[style] / 24
+   view()
+   STYLES[style](GLYPHS[name], name)
+  end
 
- if style == 4 then
- for i = 0, 1 do
- local startX = x + (i * (arrowSize + spacing * 2))
- local cx = startX + arrowSize / 2
- local width = arrowSize * 0.3
- 
- if forward then
- r.ImGui_DrawList_AddTriangleFilled(drawList,
- cx - width, yCenter - arrowSize / 2,
- cx - width, yCenter + arrowSize / 2,
- cx + width, yCenter,
- color)
- else
- r.ImGui_DrawList_AddTriangleFilled(drawList,
- cx + width, yCenter - arrowSize / 2,
- cx + width, yCenter + arrowSize / 2,
- cx - width, yCenter,
- color)
+  return {
+   DrawPlay = function(bx, by, bsize) draw("play", bx, by, bsize) end,
+   DrawStop = function(bx, by, bsize) draw("stop", bx, by, bsize) end,
+   DrawPause = function(bx, by, bsize) draw("pause", bx, by, bsize) end,
+   DrawRecord = function(bx, by, bsize) draw("record", bx, by, bsize) end,
+   DrawArrows = function(bx, by, bsize, forward) draw(forward and "forward" or "rewind", bx, by, bsize) end,
+   DrawLoop = function(bx, by, bsize) draw("loop", bx, by, bsize) end,
+  }
  end
- end
- else
- for i = 0, 1 do
- local startX = x + (i * (arrowSize + spacing))
- local points
-
- if forward then
- points = {
- startX, yCenter - arrowSize / 2.2,
- startX, yCenter + arrowSize / 2.2,
- startX + arrowSize, yCenter
- }
- else
- points = {
- startX + arrowSize, yCenter - arrowSize / 2,
- startX + arrowSize, yCenter + arrowSize / 2,
- startX, yCenter
- }
- end
-
- if style == 1 then
- r.ImGui_DrawList_AddTriangle(drawList,
- points[1], points[2],
- points[3], points[4],
- points[5], points[6],
- color, 2.5)
- elseif style == 5 then
- r.ImGui_DrawList_AddTriangleFilled(drawList,
- points[1], points[2],
- points[3], points[4],
- points[5], points[6],
- color)
- r.ImGui_DrawList_AddTriangle(drawList,
- points[1], points[2],
- points[3], points[4],
- points[5], points[6],
- color & 0xFFFFFF88, 1.5)
- elseif style == 6 then
- local pixelSize = size * 0.12
- local pattern = forward and {
- {0, 0}, {0, 1}, {0, 2}, {0, 3}, {0, 4},
- {1, 1}, {1, 2}, {1, 3},
- {2, 2}
- } or {
- {2, 0}, {2, 1}, {2, 2}, {2, 3}, {2, 4},
- {1, 1}, {1, 2}, {1, 3},
- {0, 2}
- }
- for _, pix in ipairs(pattern) do
- r.ImGui_DrawList_AddRectFilled(drawList,
- startX + pix[1] * pixelSize, yCenter - arrowSize / 2 + pix[2] * pixelSize,
- startX + (pix[1] + 1) * pixelSize, yCenter - arrowSize / 2 + (pix[2] + 1) * pixelSize,
- color)
- end
- elseif style == 7 then
- r.ImGui_DrawList_AddTriangleFilled(drawList,
- points[1], points[2],
- points[3], points[4],
- points[5], points[6],
- color)
- local glow_offset = size * 0.06
- local glow_points = forward and {
- points[1] - glow_offset, points[2] - glow_offset,
- points[3] - glow_offset, points[4] + glow_offset,
- points[5] + glow_offset, points[6]
- } or {
- points[1] + glow_offset, points[2] - glow_offset,
- points[3] + glow_offset, points[4] + glow_offset,
- points[5] - glow_offset, points[6]
- }
- r.ImGui_DrawList_AddTriangle(drawList,
- glow_points[1], glow_points[2],
- glow_points[3], glow_points[4],
- glow_points[5], glow_points[6],
- color & 0xFFFFFF66, 2)
- elseif style == 8 then
- r.ImGui_DrawList_PathClear(drawList)
- for t = 0, 1, 0.1 do
- local curve = math.sin(t * math.pi) * size * 0.05
- if forward then
- local px = startX + arrowSize * t
- local py = yCenter - arrowSize / 2 + arrowSize * t + curve
- r.ImGui_DrawList_PathLineTo(drawList, px, py)
- else
- local px = startX + arrowSize * (1 - t)
- local py = yCenter - arrowSize / 2 + arrowSize * t + curve
- r.ImGui_DrawList_PathLineTo(drawList, px, py)
- end
- end
- for t = 1, 0, -0.1 do
- local curve = math.sin(t * math.pi) * size * 0.05
- if forward then
- local px = startX + arrowSize * t
- local py = yCenter + arrowSize / 2 - arrowSize * (1 - t) + curve
- r.ImGui_DrawList_PathLineTo(drawList, px, py)
- else
- local px = startX + arrowSize * (1 - t)
- local py = yCenter + arrowSize / 2 - arrowSize * (1 - t) + curve
- r.ImGui_DrawList_PathLineTo(drawList, px, py)
- end
- end
- r.ImGui_DrawList_PathFillConvex(drawList, color)
- elseif style == 9 then
- r.ImGui_DrawList_AddTriangleFilled(drawList,
- points[1], points[2],
- points[3], points[4],
- points[5], points[6],
- color)
- for j = 1, 3 do
- local line_t = j / 4
- local lx = forward and (startX + arrowSize * line_t) or (startX + arrowSize * (1 - line_t))
- local ly1 = yCenter - arrowSize / 2 * (1 - line_t)
- local ly2 = yCenter + arrowSize / 2 * (1 - line_t)
- r.ImGui_DrawList_AddLine(drawList, lx, ly1, lx, ly2, color & 0xFFFFFF44, 1)
- end
- elseif style == 10 then
- r.ImGui_DrawList_PathClear(drawList)
- local turns = 1.5
- for t = 0, 1, 0.05 do
- local angle = t * turns * math.pi * 2
- local radius = arrowSize * 0.3 * (1 - t)
- if forward then
- local px = startX + arrowSize * t + radius * math.cos(angle)
- local py = yCenter + radius * math.sin(angle)
- r.ImGui_DrawList_PathLineTo(drawList, px, py)
- else
- local px = startX + arrowSize * (1 - t) - radius * math.cos(angle)
- local py = yCenter + radius * math.sin(angle)
- r.ImGui_DrawList_PathLineTo(drawList, px, py)
- end
- end
- r.ImGui_DrawList_PathStroke(drawList, color, 0, 3)
- elseif style == 11 then
- local segments = 4
- for seg = 0, segments - 1 do
- local t1 = seg / segments
- local t2 = (seg + 1) / segments
- local col = seg % 2 == 0 and color or (color & 0xFFFFFFDD)
- 
- if forward then
- r.ImGui_DrawList_AddTriangleFilled(drawList,
- startX + arrowSize * t1, yCenter - arrowSize / 2 * (1 - t1),
- startX + arrowSize * t2, yCenter - arrowSize / 2 * (1 - t2),
- startX + arrowSize * ((t1 + t2) / 2), yCenter,
- col)
- r.ImGui_DrawList_AddTriangleFilled(drawList,
- startX + arrowSize * t1, yCenter + arrowSize / 2 * (1 - t1),
- startX + arrowSize * t2, yCenter + arrowSize / 2 * (1 - t2),
- startX + arrowSize * ((t1 + t2) / 2), yCenter,
- col)
- else
- r.ImGui_DrawList_AddTriangleFilled(drawList,
- startX + arrowSize * (1 - t1), yCenter - arrowSize / 2 * (1 - t1),
- startX + arrowSize * (1 - t2), yCenter - arrowSize / 2 * (1 - t2),
- startX + arrowSize * (1 - (t1 + t2) / 2), yCenter,
- col)
- r.ImGui_DrawList_AddTriangleFilled(drawList,
- startX + arrowSize * (1 - t1), yCenter + arrowSize / 2 * (1 - t1),
- startX + arrowSize * (1 - t2), yCenter + arrowSize / 2 * (1 - t2),
- startX + arrowSize * (1 - (t1 + t2) / 2), yCenter,
- col)
- end
- end
- else
- r.ImGui_DrawList_AddTriangleFilled(drawList,
- points[1], points[2],
- points[3], points[4],
- points[5], points[6],
- color)
- end
- end
- end
- end
-
- return {
- DrawPlay = DrawPlay,
- DrawStop = DrawStop,
- DrawPause = DrawPause,
- DrawRecord = DrawRecord,
- DrawArrows = DrawArrows,
- DrawLoop = DrawLoop
- }
 end
 
 function PlayRate_Slider(main_window_width, main_window_height)
@@ -12036,7 +11334,6 @@ function Main()
  RenderAlignmentGuides()
  
  ShowSettings(main_window_width, main_window_height)
- ShowInstanceManager()
  
  if CustomButtons then
      ButtonEditor.HandleIconBrowser(ctx, CustomButtons, settings)

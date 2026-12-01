@@ -693,7 +693,7 @@ local STYLE_COPY_GROUPS = {
         { "color_base", "Normal" },
         { "color_hover", "Hover" },
         { "color_active", "Active" },
-        { "invisible_bg", "Invisible BG" },
+        { "invisible_bg", "Background (follow / solid / see-through)" },
         { "toggle_colors", "Toggle ON/OFF Colors" },
     }},
     { label = "Button Text", items = {
@@ -1789,13 +1789,23 @@ function ButtonEditor.ShowEditorInline(ctx, custom_buttons, settings, opts)
         if SUI.begin_card(ctx, "Colours", "be_colours") then
             local toggle_colors_active = button.show_toggle_state
             if not button.image_only then
-                if button.invisible_bg == nil then
-                    button.invisible_bg = settings.use_transparent_buttons or false
+                -- invisible_bg: nil = follow Base style, false = solid, true = see-through
+                -- (see-through uses the opacity set on Base style). Only written when chosen.
+                local choice = button.invisible_bg == nil and 1 or (button.invisible_bg and 3 or 2)
+                SUI.row(ctx, "Background", "Follow: the Button backgrounds setting on Settings > Base style decides\nSolid: always the full colour\nSee-through: uses the opacity set on Base style")
+                local picked = SUI.segmented(ctx, "be_bg", { "Follow Base style", "Solid", "See-through" }, choice)
+                if picked and picked ~= choice then
+                    if picked == 1 then
+                        button.invisible_bg = nil
+                    else
+                        button.invisible_bg = picked == 3
+                    end
+                    changed = true
                 end
-                SUI.row(ctx, "Invisible background")
-                local rv_inv
-                rv_inv, button.invisible_bg = r.ImGui_Checkbox(ctx, "##InvisibleBG", button.invisible_bg)
-                if rv_inv then changed = true end
+                if choice == 1 then
+                    SUI.hint(ctx, settings.use_transparent_buttons and "Base style is set to see-through, so this button is too."
+                        or "Base style is set to solid, so this button is too.")
+                end
             end
             if toggle_colors_active then
                 SUI.row(ctx, "Button")
@@ -2523,6 +2533,12 @@ function ButtonEditor.ShowEditorInline(ctx, custom_buttons, settings, opts)
             return all_groups
         end
 
+        local function all_groups_ticked()
+            local t = {}
+            for _, g in ipairs(all_groups_sorted()) do t[g] = true end
+            return t
+        end
+
         if SUI.begin_card(ctx, "Group visibility", "be_tg_groups") then
             if not button.is_group_visibility_toggle then
                 button.is_group_visibility_toggle = false
@@ -2571,7 +2587,7 @@ function ButtonEditor.ShowEditorInline(ctx, custom_buttons, settings, opts)
                 if r.ImGui_RadioButton(ctx, "Cycle##cycleMode", button.toggle_mode == "cycle") then
                     button.toggle_mode = "cycle"
                     if not button.cycle_views then
-                        button.cycle_views = {{name = "View 1", visible_groups = {}}}
+                        button.cycle_views = {{name = "View 1", visible_groups = all_groups_ticked()}}
                     end
                     if not button.cycle_current_view then
                         button.cycle_current_view = 1
@@ -2581,18 +2597,26 @@ function ButtonEditor.ShowEditorInline(ctx, custom_buttons, settings, opts)
                 if r.ImGui_IsItemHovered(ctx) then
                     r.ImGui_SetTooltip(ctx, "Click to cycle through different views")
                 end
+                r.ImGui_SameLine(ctx)
+                if r.ImGui_RadioButton(ctx, "Show / hide##switchMode", button.toggle_mode == "switch") then
+                    button.toggle_mode = "switch"
+                    mode_changed = true
+                end
+                if r.ImGui_IsItemHovered(ctx) then
+                    r.ImGui_SetTooltip(ctx, "Click to hide the chosen groups, click again to show them.\nOther groups and buttons stay as they are.")
+                end
                 if mode_changed then
                     changed = true
                 end
 
                 if button.toggle_mode == "cycle" then
                     if not button.cycle_views then
-                        button.cycle_views = {{name = "View 1", visible_groups = {}}}
+                        button.cycle_views = {{name = "View 1", visible_groups = all_groups_ticked()}}
                     end
                     if not button.cycle_current_view then
                         button.cycle_current_view = 1
                     end
-                    SUI.hint(ctx, "Each click shows the next view; the highlighted view is the current one.")
+                    SUI.hint(ctx, "Each click shows the next view, with only its groups. Everything else is hidden, including buttons without a group. The highlighted view is the current one.")
                     r.ImGui_Dummy(ctx, 0, 2)
 
                     local all_groups = all_groups_sorted()
@@ -2677,11 +2701,9 @@ function ButtonEditor.ShowEditorInline(ctx, custom_buttons, settings, opts)
                             SUI.row(ctx, "Visible groups")
                             if #all_groups > 0 then
                                 for gi, group_name in ipairs(all_groups) do
-                                    if view.visible_groups[group_name] == nil then
-                                        view.visible_groups[group_name] = true
-                                    end
                                     if gi > 1 then r.ImGui_SetCursorPosX(ctx, SUI.LABEL_W) end
-                                    local rv_grp, new_grp = r.ImGui_Checkbox(ctx, group_name .. "##" .. view_idx, view.visible_groups[group_name])
+                                    -- a group this view does not know yet is hidden by the transport, so it shows unticked
+                                    local rv_grp, new_grp = r.ImGui_Checkbox(ctx, group_name .. "##" .. view_idx, view.visible_groups[group_name] == true)
                                     if rv_grp then
                                         view.visible_groups[group_name] = new_grp
                                         changed = true
@@ -2706,10 +2728,29 @@ function ButtonEditor.ShowEditorInline(ctx, custom_buttons, settings, opts)
                     if r.ImGui_Button(ctx, "+ Add View") then
                         table.insert(button.cycle_views, {
                             name = "View " .. (#button.cycle_views + 1),
-                            visible_groups = {}
+                            visible_groups = all_groups_ticked()
                         })
                         changed = true
                     end
+                elseif button.toggle_mode == "switch" then
+                    -- Show / hide: the groups this button hides while on (own list, so the
+                    -- groups of the other modes are kept if you switch back)
+                    local all_groups = all_groups_sorted()
+                    SUI.row(ctx, "Groups to hide")
+                    if #all_groups > 0 then
+                        button.switch_groups = button.switch_groups or {}
+                        for gi, group_name in ipairs(all_groups) do
+                            if gi > 1 then r.ImGui_SetCursorPosX(ctx, SUI.LABEL_W) end
+                            local rv_sw, new_sw = r.ImGui_Checkbox(ctx, group_name .. "##sw", button.switch_groups[group_name] == true)
+                            if rv_sw then
+                                button.switch_groups[group_name] = new_sw or nil
+                                changed = true
+                            end
+                        end
+                    else
+                        r.ImGui_TextDisabled(ctx, "No groups available")
+                    end
+                    SUI.hint(ctx, "Click the button to hide these groups, click again to show them. Other groups and buttons without a group stay as they are. With Show state on, the button lights up while the groups are hidden.")
                 else
                     local all_groups = all_groups_sorted()
                     if not button.visible_groups then
@@ -2718,19 +2759,21 @@ function ButtonEditor.ShowEditorInline(ctx, custom_buttons, settings, opts)
                             button.visible_groups[g] = true
                         end
                     end
-                    SUI.row(ctx, "Visible when active")
+                    SUI.row(ctx, "Show while on")
                     if #all_groups > 0 then
                         for gi, group_name in ipairs(all_groups) do
-                            if button.visible_groups[group_name] == nil then
-                                button.visible_groups[group_name] = true
-                            end
                             if gi > 1 then r.ImGui_SetCursorPosX(ctx, SUI.LABEL_W) end
-                            rv, button.visible_groups[group_name] = r.ImGui_Checkbox(ctx, group_name, button.visible_groups[group_name])
-                            if rv then changed = true end
+                            -- a group this button does not know yet is hidden by the transport, so it shows unticked
+                            local rv_vg, new_vg = r.ImGui_Checkbox(ctx, group_name, button.visible_groups[group_name] == true)
+                            if rv_vg then
+                                button.visible_groups[group_name] = new_vg
+                                changed = true
+                            end
                         end
                     else
                         r.ImGui_TextDisabled(ctx, "No groups available")
                     end
+                    SUI.hint(ctx, "While this button is on, only the ticked groups show. Everything else is hidden, including buttons without a group and groups made later (tick them here). For switching a few groups on and off, use Show / hide.")
                 end
             end
             SUI.end_card(ctx)
