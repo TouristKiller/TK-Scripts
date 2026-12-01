@@ -2204,6 +2204,9 @@ HELP.CHAPTERS = {
     { "k", "Add MIDI editor action...", "MIDI clips only: an action from the MIDI Editor's list. The clip "
       .. "opens in the editor when none is open." },
     { "k", "Right-click an action", "Rename it, move it up or down, or remove it." },
+    { "k", "Layout", "List (a key across the panel each), Compact (small keys as wide as their names, "
+      .. "side by side) or Grid (equal columns). Compact and Grid leave out prefixes such as \"Track: \"; "
+      .. "rename an action for a shorter key. Each kind of selection keeps its own layout." },
   } },
   { "Clip Edit", {
     { "p", "The theme's own audio editor, like Bitwig's. It follows the selected audio clip; dock it at the "

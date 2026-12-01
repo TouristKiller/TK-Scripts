@@ -507,6 +507,14 @@ function U.load()
     end
     U.actions[key_] = list
   end
+  U.lay = {}
+  for k, v in (r.GetExtState(U.EXT, "insp_layout") or ""):gmatch("(%w+)=(%w+)") do U.lay[k] = v end
+end
+function U.save_layout()
+  local out = {}
+  for k, v in pairs(U.lay) do out[#out + 1] = k .. "=" .. v end
+  table.sort(out)
+  r.SetExtState(U.EXT, "insp_layout", table.concat(out, ","), true)
 end
 function U.save_hidden()
   local out = {}
@@ -585,25 +593,52 @@ function U.fit(s, w)
   return s .. "..."
 end
 
--- the ACTIONS block: one key per action, orange while its toggle is on; right-click edits it
+-- the ACTIONS block: one key per action, orange while its toggle is on; right-click edits it.
+-- Layout per context (Vagelis): list = a key across the panel each; compact = keys as wide
+-- as their names, wrapping; grid = equal columns (about 90 px each, at least 2). Compact and
+-- grid drop REAPER's "Track: " style prefix; the full name stays in the tooltip.
+U.LAYOUTS = { { "list", "List" }, { "compact", "Compact" }, { "grid", "Grid" } }
+function U.layout(key_) return U.lay[key_] or "list" end
 function U.draw_actions()
   local key_ = U.ctx_key
   local list = U.actions[key_]
   local picking = U.pick and U.pick.key == key_
+  local lay = U.layout(key_)
   head("ACTIONS")
+  local avail = r.ImGui_GetContentRegionAvail(ctx)
+  local cols = math.max(2, math.floor((avail + 3) / 93))
+  local cell = math.max(1, math.floor((avail - (cols - 1) * 3) / cols))
+  local used = 0                               -- compact: width taken on this line
   for i, a in ipairs(list) do
     local id = U.id(a)
     local on = id ~= 0 and r.GetToggleCommandStateEx(a.sec, id) == 1
-    local w = r.ImGui_GetContentRegionAvail(ctx)
     local text = id == 0 and (a.name .. " (missing)") or a.name
-    if key("ua" .. i, U.fit(text, w - 12), on, w, ROW_H) then U.run(a) end
+    if lay ~= "list" then
+      local short = text:match("^[^:]-:%s+(.+)$")
+      if short and #text - #short <= 24 then text = short end
+    end
+    local w = avail
+    if lay == "grid" then
+      w = cell
+      if (i - 1) % cols > 0 then r.ImGui_SameLine(ctx, 0, 3) end
+    elseif lay == "compact" then
+      w = math.max(1, math.min(avail, math.floor(r.ImGui_CalcTextSize(ctx, text)) + 12))
+      if used > 0 and used + 3 + w <= avail then
+        r.ImGui_SameLine(ctx, 0, 3)
+        used = used + 3 + w
+      else
+        used = w
+      end
+    end
+    if key("ua" .. i, U.fit(text, w - 8), on, w, ROW_H) then U.run(a) end
     if r.ImGui_IsItemHovered(ctx) then
       r.ImGui_SetTooltip(ctx, a.name .. (a.sec == U.MIDI_SECTION and "\nMIDI editor action" or "")
         .. "\nRight-click: rename, move or remove")
     end
     if r.ImGui_IsItemClicked(ctx, 1) then U.want_edit = { key = key_, i = i, buf = a.name } end
-    r.ImGui_Dummy(ctx, 0, 0)
+    if lay == "list" then r.ImGui_Dummy(ctx, 0, 0) end
   end
+  if lay ~= "list" and #list > 0 then r.ImGui_Dummy(ctx, 0, 0) end
   if picking then
     label("Pick an action in the Action List,")
     label("then press Select.")
@@ -643,6 +678,15 @@ function U.menu()
       U.pick_start(U.MIDI_SECTION)
     end
     if #U.actions[key_] > 0 then
+      if r.ImGui_BeginMenu(ctx, "Layout") then
+        for _, l in ipairs(U.LAYOUTS) do
+          if r.ImGui_MenuItem(ctx, l[2], nil, U.layout(key_) == l[1]) then
+            U.lay[key_] = l[1] ~= "list" and l[1] or nil
+            U.save_layout()
+          end
+        end
+        r.ImGui_EndMenu(ctx)
+      end
       text_col(C.dim, "Right-click an action to edit it.")
     end
     r.ImGui_EndPopup(ctx)
