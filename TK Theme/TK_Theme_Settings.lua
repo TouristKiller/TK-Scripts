@@ -491,13 +491,14 @@ local PAGES = {
             -- (look is a local further down: the loaded theme's name says the same)
             -- the Dark look has dark glass anyway: hidden there; in Light grey without a plate
             (function()
-                -- grey without a plate, and with the track LCDs Like the transport: their windows
-                -- are the transport's display then, which is dark in every skin (2026-11-30)
+                -- grey without a plate, and while the track LCDs show (Display colour or Like the
+                -- transport, with a display other than Standard): the glass is dark then, the
+                -- display's, whatever this says (parts.write light_glass, 2026-12-01)
                 local function no_plate() return not (global_value("tkTcpPlate") or global_value("tkMcpPlate")) end
-                local item = state.Elsewhere(function() return no_plate() or state.lcd_full() end,
+                local item = state.Elsewhere(function() return no_plate() or state.lcd_shown() end,
                     function()
                         if no_plate() then return "Only with a plate: Style on the Track panel or the Mixer page." end
-                        return "Track LCDs Like the transport: the windows take the display's colour, which is dark. Display colour keeps the glass chosen here."
+                        return "Track LCDs on: the windows take the display's colour, which is dark in every display skin. With the track LCDs As now, or the display Standard, the glass is chosen here."
                     end,
                     function() return no_plate() and "Track panel" or nil end,
                     { kind = "part", part = "light_glass", label = "Glass", choices = { { "light", "Light" }, { "dark", "Dark" } },
@@ -532,7 +533,7 @@ local PAGES = {
         } },
         { "MIDI editor", {
             { kind = "part", part = "midi_keys", label = "Key seams", choices = { { "accent", "Accent" }, { "grey", "Grey" }, { "black", "Black" } },
-              hint = "The lines between the white keys of the piano roll. REAPER gives the key under the mouse the same colour: with Black it turns black, with Grey a light grey. Requested by res." },
+              hint = "The lines between the white keys of the piano roll. REAPER gives the key under the mouse the same colour: with Black it turns black, with Grey a light grey." },
         } },
         { "Window and toolbars", {
             { kind = "menubar", label = "Menu bar", hint = "TK_Theme_Toggle_Menu_Bar does this from a shortcut." },
@@ -541,7 +542,7 @@ local PAGES = {
             { kind = "part", part = "toolbar_text", label = "Text size", choices = { { "small", "Small" }, { "normal", "Normal" }, { "large", "Large" } } },
             -- (res, 2026-11-26) the window scrollbars are an image sheet, so choices, not a colour
             { kind = "part", part = "scrollbar", label = "Scrollbars", choices = { { "own", "Auto" }, { "light", "Light" }, { "dark", "Dark" }, { "grey", "Grey" } },
-              hint = "REAPER's scrollbars in the arrange, mixer and other windows. Auto: this look's own; Light or Dark: either look's; Grey: a neutral grey for both looks. A dragged scrollbar shows in your accent colour. Requested by res." },
+              hint = "REAPER's scrollbars in the arrange, mixer and other windows. Auto: this look's own; Light or Dark: either look's; Grey: a neutral grey for both looks. A dragged scrollbar shows in your accent colour." },
             { kind = "part", part = "ruler_font", label = "Ruler and markers", choices = { { "inter", "Inter" }, { "arial", "Arial" } },
               hint = "The font of the ruler and the marker and region labels. Inter is the one REAPER ships with, as Default 7 uses. Arial: for when the ruler or the markers show wrong characters, which a copy of Inter you installed yourself can cause." },
         } },
@@ -600,7 +601,7 @@ local PAGES = {
             -- envelope lanes' background
             { kind = "part", part = "icon_bg", label = "Icon background",
               choices = { { "own", "Auto" }, { "light", "Light" }, { "dark", "Dark" }, { "track", "Track colour" }, { "white", "White" }, { "grey", "Grey" }, { "black", "Black" } },
-              hint = "The column beside the track panel where track icons sit (mixer too). Auto: this look's panel over the track colour, as the windows' rims; Light or Dark: either look's panel that way; Track colour: the track colour as it is; White, Grey and Black: one colour for every track (Grey fits Light and keeps white icons clear). Envelope lanes leave this column free. Requested by res." },
+              hint = "The column beside the track panel where track icons sit (mixer too). Auto: this look's panel over the track colour, as the windows' rims; Light or Dark: either look's panel that way; Track colour: the track colour as it is; White, Grey and Black: one colour for every track (Grey fits Light and keeps white icons clear). Envelope lanes leave this column free." },
             -- a plate has knobs: then the handle is only the envelope lanes' (on their tab)
             Off(function() return global_value("tkTcpPlate") end,
                 { kind = "part", part = "tcp_thumb", label = "Slider handle", choices = SLIDER_HANDLES, hint = "For volume, pan and width, also on the master and in envelope lanes." }),
@@ -696,7 +697,7 @@ local PAGES = {
             -- (res, 2026-11-25/26; in their own card since 2026-11-26, the user)
             { kind = "choice", label = "Background", param = "tkEnvBg", choices = { "Auto", "Light", "Dark", "Track colour", "Plate" },
               after = function() patina.forge.ensure() end,
-              hint = "The background of envelope lanes. Auto as the look has it (on a plate in Light with dark glass, Dark's); Track colour: the panel with the track colour in it; Plate: the track panel's plate, in its material (with a plate on). The lane's display stays as it is. Requested by res." },
+              hint = "The background of envelope lanes. Auto as the look has it (on a plate in Light with dark glass, Dark's); Track colour: the panel with the track colour in it; Plate: the track panel's plate, in its material (with a plate on). The lane's display stays as it is." },
             Off(function() return not (global_value("tkTcpPlate") and P.tkEnvBg and math.floor(P.tkEnvBg.value) == 4) end, (function()
                 local item = T("Screw strips", "tkEnvNoEars", nil,
                     "The plate's screw strips on envelope lanes too. Off: the plate without them there (the tracks keep theirs, set on the Track panel page).", true)
@@ -736,7 +737,7 @@ local PAGES = {
               hint = "R, M and S on the plate. Metal takes the metal chosen under Hardware on the Materials page (Keys); a Record arm other than Cap goes over its R." }),
             Off(function() return not global_value("tkMcpPlate") end, { kind = "choice", label = "Hardware keys", param = "tkMcHwKeys",
               choices = { "Off", "Hardware", "Metal", "Round", "Backlit" }, after = function() state.side_sync() end,
-              hint = "FX, bypass, IO, automation, phase and monitor as keys on the metal, in a style of their own (Keys is R, M and S). Hardware keys have no glass: REAPER has one image for each in the whole mixer, so this is every strip and the master too. Above the knobs they sit in rows under the window, beside the fader they fill the column. Metal takes the metal chosen under Hardware on the Materials page (Keys). Requested by res." }),
+              hint = "FX, bypass, IO, automation, phase and monitor as keys on the metal, in a style of their own (Keys is R, M and S). Hardware keys have no glass: REAPER has one image for each in the whole mixer, so this is every strip and the master too. Above the knobs they sit in rows under the window, beside the fader they fill the column. Metal takes the metal chosen under Hardware on the Materials page (Keys)." }),
             Off(function() return not global_value("tkMcpPlate") end, { kind = "part", part = "mcp_knob", label = "Knobs",
               choices = { { "classic", "Classic" }, { "chicken", "Chicken head" }, { "machined", "Machined" } },
               hint = "The plate's pan and width knobs. Classic and Machined take the metal chosen under Hardware on the Materials page." }),
@@ -747,7 +748,7 @@ local PAGES = {
         { "Handles", {
             Off(function() return global_value("tkMcpPlate") end, { kind = "handle", label = "Fader", hint = "For all layouts." }),
             { kind = "choice", label = "Fader line", param = "tkMcFadThin", choices = { "Normal", "Thin" },
-              hint = "The fader's line (on a plate its slot) thinner. Requested by res." },
+              hint = "The fader's line (on a plate its slot) thinner." },
             Off(function() return not global_value("tkMcpPlate") end, { kind = "part", part = "mcp_volthumb", label = "Fader cap",
               choices = { { "hw", "Console" }, { "hw_long", "Long throw" }, { "hw_chrome", "Chrome" }, { "hw_colour", "Colour cap" },
                           { "hw_round", "Round top" }, { "hw_wide", "Wide grip" }, { "hw_studio", "Studio" },
@@ -757,8 +758,8 @@ local PAGES = {
               hint = "For all layouts and the master." }),
         } },
         { "FX and send lists", {
-            { kind = "part", part = "mcp_extmixbg", label = "Lists", choices = { { "grid", "Boxes" }, { "plain", "Plain" } },
-              hint = "The FX and send lists above the strips: each in its own box, the empty places as a grid, or the names straight on the background." },
+            { kind = "part", part = "mcp_extmixbg", label = "Lists", choices = { { "grid", "Boxes" }, { "filled", "Boxes on glass" }, { "plain", "Plain" } },
+              hint = "The FX and send lists above the strips: each in its own box, the empty places as a grid, or the names straight on the background. Boxes on glass: the boxes on the windows' own colour instead of the background, dark under dark glass and the display's with the track LCDs Like the transport." },
             state.See("The track panel's lists", "Track panel", "Per layout"),
         } },
         { "All strips", {
@@ -861,7 +862,7 @@ local PAGES = {
         } },
         { "Transport", {
             N("Metronome", "metro", "With a small arrow for the metronome and pre-roll settings."),
-            N("Count-in", "countin", "1234: the metronome's count-in on or off, lit while on. Needs the SWS extension: REAPER itself has no action for it. Requested by Vincent."),
+            N("Count-in", "countin", "1234: the metronome's count-in on or off, lit while on. Needs the SWS extension: REAPER itself has no action for it."),
             { kind = "choice", label = "Count-in before", param = "tkCountInMode", choices = { "Recording", "Playback" },
               hint = "Which count-in the 1234 button switches." },
         } },
@@ -1350,6 +1351,21 @@ function parts.read(zip, accent, part, variant, file)
     -- the track panel's, from glass.zip. Writing and the in-place check both read through here,
     -- so the choice can't fight the glass. Before, the slots stayed light while the list text
     -- went bright for the dark track panel (res, 2026-11-30)
+    -- Lists, Boxes on glass: Boxes' slots on Plain's background, so each glass and the track
+    -- LCDs give theirs as below (a light background around dark boxes, 2026-12-01)
+    if part == "mcp_extmixbg" and variant == "filled" and file ~= "preview.png" then
+        variant = file == "mcp_extmixbg.png" and "plain" or "grid"
+    end
+    -- and under the track LCDs Like the transport: in the display's LCD, from its pack (extmix/),
+    -- as the track panel's lists are then (res, 2026-12-01). Boxes keeps the background behind
+    -- them, so that one comes from below
+    if part == "mcp_extmixbg" and file ~= "preview.png" and state.lcd_full() then
+        local _, _, shown = parts.lcd_on()
+        local display = parts.display_pack(zip, shown)
+        local data = display and display["tracks/" .. (zip:match("([^\\/]+)%.ReaperThemeZip$") or "") .. "/extmix/"
+            .. variant:gsub("_dark$", "") .. "/" .. file]
+        if data then return data end
+    end
     if part == "mcp_extmixbg" and file ~= "preview.png" and not variant:find("_dark$") and parts.glass_dark(zip) then
         local data = parts.glass_get(zip, accent, "parts/mcp_extmixbg/" .. variant .. "_dark/" .. file)
         if data then return data end
@@ -1503,8 +1519,11 @@ function parts.lcd_on(shown)
     return mode ~= "own" and display ~= "standard", mode, display
 end
 
--- the track LCDs Like the transport: their windows are the display's, dark in every skin, so
--- Light's Glass has no say (it greys out on the Look page)
+-- the track LCDs showing at all (Light's Glass greys out: the glass is dark then)
+function state.lcd_shown() return (parts.lcd_on()) end
+
+-- the track LCDs Like the transport: everything on the glass in the display's LCD, the mixer's
+-- Lists too (see parts.read)
 function state.lcd_full()
     local on, mode = parts.lcd_on()
     return on and mode == "full"
@@ -1520,7 +1539,8 @@ function parts.lcd_files(zip, display, mode)
     elseif mode == "full" then
         for name in pairs(display) do
             local sub = name:sub(#dir + 1, #dir + 4)
-            if name:sub(1, #dir) == dir and name:find("%.png$") and sub ~= "own/" and sub:sub(1, 3) ~= "hw/" then
+            -- (not extmix/: the mixer's Lists, Boxes or Plain, which that part writes, see parts.read)
+            if name:sub(1, #dir) == dir and name:find("%.png$") and sub ~= "own/" and sub:sub(1, 3) ~= "hw/" and sub ~= "extm" then
                 list[#list + 1] = name:sub(#dir + 1)
             end
         end
@@ -1758,6 +1778,26 @@ function parts.write_display(variant, zip, root, accent)
                 end
             end
         end
+    elseif not (on and mode == "full") then
+        -- Light: the images on the glass its light_glass part doesn't hold (the mixer's menu key,
+        -- the info block's icons, the pinned divider, the input icon), its own again where the
+        -- display's are. They kept the display's colour when the track LCDs went off, some until
+        -- the next opening, the input icon for good (2026-12-01). Only what differs
+        local std = parts.display_pack(zip, "standard") or {}
+        local own = dir .. "own/"
+        -- (never what the light_glass part holds: that one decides those, light or dark)
+        local glass = {}
+        for _, n in ipairs(parts.files("light_glass", zip, accent)) do glass[n] = true end
+        for name, data in pairs(std) do
+            if name:sub(1, #own) == own and name:sub(#own + 1, #own + 3) ~= "hw/" and not glass[name:sub(#own + 1)] then
+                local rel = name:sub(#own + 1)
+                local want = pack[rel] or data
+                if Zip.crc_of(zip, root .. "/" .. rel) ~= Zip.crc32(want) then
+                    files[root .. "/" .. rel] = want
+                    restored = true
+                end
+            end
+        end
     end
     if on then
         for _, rel in ipairs(list) do
@@ -1817,8 +1857,10 @@ function parts.write_display(variant, zip, root, accent)
         ok, err = parts.write("tcp_lists", "plain", zip, accent)
         if not ok then return nil, err end
     end
-    if (parts.chosen.mcp_extmixbg or parts.default.mcp_extmixbg) == "plain" and not (restored and b_now and b_now ~= "off") then
-        ok, err = parts.write("mcp_extmixbg", "plain", zip, accent)
+    -- the mixer's Lists, Boxes too: in the display's LCD with the track LCDs Like the transport,
+    -- else the look's own again (see parts.read)
+    if not (restored and b_now and b_now ~= "off") then
+        ok, err = parts.write("mcp_extmixbg", parts.chosen.mcp_extmixbg or parts.default.mcp_extmixbg, zip, accent)
         if not ok then return nil, err end
     end
     -- the glass that came back (or the display's) with the display light chosen
@@ -2188,6 +2230,9 @@ function parts.in_zip(part, variant, zip)
     -- recoloured in a metal (Materials page, Hardware) and still as drawn: that is in place
     if patina and patina.forge.hw_owns(zip, part) then return (parts.keys(parts.read(zip, nil, part, variant, "keys.txt"), zip, part)) end
     local name = parts.files(part, zip)[1]
+    -- the mixer's Lists by a slot: under the track LCDs Boxes keeps the look's background, so
+    -- that alone said "in place" with the glass's slots still there
+    if part == "mcp_extmixbg" then name = "mcp_fxlist_norm.png" end
     -- the slider handles under a plate's lying fader cap (0.9.99): their volume handle is the
     -- cap's now, so the envelope's handle tells (else both were written at every opening)
     if part == "tcp_thumb" and (parts.chosen.tcp_volcap or parts.default.tcp_volcap) ~= "off" then name = "envcp_fader.png" end
@@ -5894,6 +5939,10 @@ local function startup_checks()
     state.log("switches done")
     if look.current() and look.own_colours() then r.ThemeLayout_RefreshAll() state.log("own colours: layout refreshed") end
     restore_my_colours()
+    -- and the colours as they are now noted, however they were set: only the Colours page's
+    -- Save noted them, so colours saved in REAPER's own colour editor were gone after an
+    -- update (res, 2026-12-01)
+    if look.current() and not parts.colours_unsaved() then remember_colours() end
     if handle_is_dot() then sync_track_handles(true) end
     refresh_palette()
     state.log("checks end")
