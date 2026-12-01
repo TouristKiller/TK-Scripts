@@ -2059,7 +2059,7 @@ slider11:chr=0<0,5,1{Vanilla,Smooth,Over,Glue,Resist,Smash}>Character
 slider12:mode=0<0,1,1{Standard,Upward}>Mode
 slider13:src=0<0,1,1{Device Input,Sidechain 3/4}>Sidechain
 slider14:schp=0<0,1,1{Off,On}>Sidechain FX
-slider15:schpf=120<20,1000,1:log>Sidechain high-pass (Hz)
+slider15:schpk=0.458<0,1,0.0001>Sidechain high-pass
 slider16:amk=0<0,1,1{Off,On}>Auto make-up
 slider17:lim=0<0,1,1{Off,On}>Limit
 slider18:grm=0<-60,60,0.01>-Gain reduction
@@ -2093,6 +2093,7 @@ k120 = op(120);  k250 = op(250);  k300 = op(300);  k4k = op(4000);  k8k = op(800
 function sgr(o) ( 2 * o < -kn ? 0 : (kn > 0 && 2 * abs(o) <= kn) ? slope * (o + kn / 2) * (o + kn / 2) / (2 * kn) : slope * o );
 
 @slider
+schpf = 20 * 50 ^ schpk;                             // (20 Hz to 1 kHz, logarithmic)
 w = 2 * $pi * min(schpf, srate * 0.45) / srate;
 cw = cos(w);  al = sin(w) / (2 * 0.7071);  a0 = 1 + al;
 hb0 = (1 + cw) / 2 / a0;  hb1 = -(1 + cw) / a0;  hb2 = hb0;  ha1 = -2 * cw / a0;  ha2 = (1 - al) / a0;
@@ -2320,6 +2321,9 @@ local MODS = {
   macro4 = { label = "Macro-4", menu = "Macro-4", desc = "TK Bit Macro-4", file = "TK Bit Macro-4.jsfx", src = MACRO4_SRC },
   button = { label = "Button", menu = "Button", desc = "TK Bit Button", file = "TK Bit Button.jsfx", src = BUTTON_SRC },
   buttons = { label = "Buttons", menu = "Buttons", desc = "TK Bit Buttons", file = "TK Bit Buttons.jsfx", src = BUTTONS_SRC },
+  -- a plug-in of any kind used as a modulator, its parameters as outputs (marked in the track, not
+  -- found by its name: never in MODS.all)
+  ext = { label = "Plug-in", menu = "Plug-in as modulator", desc = "", file = "" },
   gsend = { label = "Global Send", menu = "Global Send", desc = "TK Bit Global Send", file = "TK Bit Global Send.jsfx", src = GSEND_SRC },
   grecv = { label = "Global", menu = "Global", desc = "TK Bit Global", file = "TK Bit Global.jsfx", src = GRECV_SRC },
 }
@@ -2355,7 +2359,8 @@ local S = {
   hidden = {},             -- FX GUIDs the row does not show (Global Send / Global)
   fold = {},   -- per device GUID: folded to its strip (double-click on the name)
   lsel = {}, lopen = {},   -- per FX Layer GUID: the selected layer, the layer whose chain is open (0-based)
-  pinmod = r.GetExtState("TK Bit Devices", "pin_mod") ~= "0",   -- modulated parameters on top of the list
+  pinmod = r.GetExtState("TK Bit Devices", "pin_mod") ~= "0",
+  rbadge = r.GetExtState("TK Bit Devices", "route_badge") == "1",  -- (an option: the number of routes on a modulator tile)   -- modulated parameters on top of the list
   route_src = nil,         -- the modulator being routed: { track, lg, out, label } (across tracks)
   route = nil,             -- the LFO (GUID) whose routing button is on
   routes = {},             -- per LFO GUID: { { tgt = FX GUID, p = param } }
@@ -2439,6 +2444,8 @@ function F.mod_kind(tr, i)
   if not g then return nil end
   local c = S.lfoc[g]
   if c ~= nil then return c or nil end
+  local _, ex = r.GetSetMediaTrackInfo_String(tr, M.extkey(g), "", false)
+  if ex ~= "" then S.lfoc[g] = "ext"; return "ext" end
   local _, n = r.TrackFX_GetFXName(tr, i, "")
   local ok, id = r.TrackFX_GetNamedConfigParm(tr, i, "fx_ident")
   local kind = false
@@ -2679,7 +2686,11 @@ S.out_cache = {}
 function F.param_index_cached(tr, li)
   local g = r.TrackFX_GetFXGUID(tr, li)
   local c = S.out_cache[g]
-  if not c then c = F.param_index(tr, li, "Output") or 0; S.out_cache[g] = c end
+  if not c then
+    if F.mod_kind(tr, li) == "ext" then c = M.ext_outs(tr, g)[1] or 0   -- (a plug-in: its first output)
+    else c = F.param_index(tr, li, "Output") or 0 end
+    S.out_cache[g] = c
+  end
   return c
 end
 
@@ -2690,7 +2701,7 @@ function U.text_col(col, s)
   r.ImGui_PopStyleColor(ctx)
 end
 
--- the header bar with the dock and close icons at its right end
+-- the header bar with the help, dock and close icons at its right end
 function U.head(title)
   local dl = r.ImGui_GetWindowDrawList(ctx)
   local x, y = r.ImGui_GetCursorScreenPos(ctx)
@@ -2700,6 +2711,18 @@ function U.head(title)
   local tw, th = r.ImGui_CalcTextSize(ctx, title)
   r.ImGui_DrawList_AddText(dl, x + math.max(0, (w - 40 - tw) / 2), y + (20 - th) / 2, C.headtext, title)
   r.ImGui_PopFont(ctx)
+  r.ImGui_SetCursorScreenPos(ctx, x + w - 58, y + 2)
+  if r.ImGui_InvisibleButton(ctx, "##help", 16, 16) then S.helpwin = not S.helpwin end
+  do                                              -- ?: the devices' Help, in a window of its own
+    local gh = r.ImGui_IsItemHovered(ctx)
+    local gc = S.helpwin and C.accent or (gh and C.text or C.dim)
+    r.ImGui_DrawList_AddCircle(dl, x + w - 50, y + 10, 6.5, gc, 16, 1.3)
+    r.ImGui_PushFont(ctx, font_bold, 10)
+    local qw = r.ImGui_CalcTextSize(ctx, "?")
+    r.ImGui_PopFont(ctx)
+    r.ImGui_DrawList_AddTextEx(dl, font_bold, 10, x + w - 50 - qw / 2, y + 4, gc, "?")
+    if gh then r.ImGui_SetTooltip(ctx, "Help: every device, the modulators, the containers") end
+  end
   local docked = r.ImGui_IsWindowDocked(ctx)
   r.ImGui_SetCursorScreenPos(ctx, x + w - 38, y + 2)
   if r.ImGui_InvisibleButton(ctx, "##dock", 16, 16) then S.dock_to = docked and 0 or -1 end
@@ -2971,6 +2994,104 @@ function RC.save()
   f:close()
   S.rcres = {}
 end
+---------------------------------------------------------------- modulator presets
+-- A modulator as set (its kind and every parameter by name, but its output), saved under a name
+-- in Data/TK Theme Bit/mod_presets.json: { "version": 1, "presets": [ { "name", "kind",
+-- "values": { "<parameter name>": value } } ] }. They show in the "+" of the modulators.
+local MP = { file = r.GetResourcePath() .. "/Data/TK Theme Bit/mod_presets.json" }
+function MP.load()
+  if MP.data then return MP.data end
+  local d
+  local f = io.open(MP.file, "rb")
+  if f then
+    local text = f:read("*a")
+    f:close()
+    local ok, v = pcall(J.dec, text)
+    if ok and type(v) == "table" then d = v else H.say("could not read " .. MP.file .. ": " .. tostring(v)) end
+  end
+  d = d or {}
+  d.version = d.version or 1
+  d.presets = d.presets or {}
+  MP.data = d
+  return d
+end
+function MP.save()
+  r.RecursiveCreateDirectory(MP.file:match("^(.*)/"), 0)
+  local f = io.open(MP.file, "wb")
+  if not f then H.say("could not write " .. MP.file); return end
+  f:write(J.enc(MP.data), "\n")
+  f:close()
+end
+local MP_SKIP = { Wet = true, Bypass = true, Delta = true, Output = true }
+-- the modulator li's settings as a preset named name (a preset of that name and kind is replaced)
+function MP.store(tr, li, kind, name)
+  local d = MP.load()
+  local out = F.param_index_cached(tr, li)
+  local vals = {}
+  for p = 0, r.TrackFX_GetNumParams(tr, li) - 1 do
+    local _, pn = r.TrackFX_GetParamName(tr, li, p, "")
+    if p ~= out and pn ~= "" and not MP_SKIP[pn] then vals[pn] = r.TrackFX_GetParam(tr, li, p) end
+  end
+  for k = #d.presets, 1, -1 do
+    if d.presets[k].name == name and d.presets[k].kind == kind then table.remove(d.presets, k) end
+  end
+  d.presets[#d.presets + 1] = { name = name, kind = kind, values = vals }
+  table.sort(d.presets, function(a, b) return a.name:lower() < b.name:lower() end)
+  MP.save()
+  H.say("modulator preset saved: " .. name)
+end
+-- a new modulator of the preset's kind on owner, set as the preset says; returns its index
+function MP.add(tr, owner, pr)
+  if not MODS[pr.kind] or pr.kind == "ext" then H.say("unknown modulator kind in the preset: " .. tostring(pr.kind)); return end
+  local li = M.add_mod(tr, owner, pr.kind)
+  if not li then return end
+  r.Undo_BeginBlock2(0)
+  for p = 0, r.TrackFX_GetNumParams(tr, li) - 1 do
+    local _, pn = r.TrackFX_GetParamName(tr, li, p, "")
+    local v = pr.values and pr.values[pn]
+    if type(v) == "number" then r.TrackFX_SetParam(tr, li, p, v) end
+  end
+  r.Undo_EndBlock2(0, "Devices: modulator preset " .. pr.name, -1)
+  return li
+end
+-- the presets in the "+" menu (click: add; right-click: rename, delete) and their editing popups;
+-- onadd(preset) adds one
+function D.mp_items(onadd)
+  local d = MP.load()
+  if #d.presets == 0 then return end
+  r.ImGui_Separator(ctx)
+  U.text_col(C.dim, "PRESETS")
+  for k, pr in ipairs(d.presets) do
+    if r.ImGui_MenuItem(ctx, pr.name .. "##mp" .. k, MODS[pr.kind] and MODS[pr.kind].menu or pr.kind) then onadd(pr) end
+    if r.ImGui_IsItemClicked(ctx, 1) then S.mpedit = { k = k, buf = pr.name }; r.ImGui_OpenPopup(ctx, "##mpedit") end
+    if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Click: add this modulator\nRight-click: rename, delete") end
+  end
+  if r.ImGui_BeginPopup(ctx, "##mpedit") then
+    local e = S.mpedit
+    local pr = e and d.presets[e.k]
+    if pr then
+      U.text_col(C.dim, "Rename")
+      r.ImGui_SetNextItemWidth(ctx, 180)
+      if r.ImGui_IsWindowAppearing(ctx) then r.ImGui_SetKeyboardFocusHere(ctx) end
+      local chg, buf = r.ImGui_InputText(ctx, "##mpname", e.buf)
+      if chg then e.buf = buf end
+      if (r.ImGui_IsItemDeactivatedAfterEdit(ctx) or r.ImGui_IsKeyPressed(ctx, r.ImGui_Key_Enter(), false)) and e.buf ~= "" then
+        pr.name = e.buf
+        table.sort(d.presets, function(a, b) return a.name:lower() < b.name:lower() end)
+        MP.save()
+        r.ImGui_CloseCurrentPopup(ctx)
+      end
+      r.ImGui_Separator(ctx)
+      if r.ImGui_MenuItem(ctx, "Delete " .. pr.name) then
+        table.remove(d.presets, e.k)
+        MP.save()
+        S.mpedit = nil
+      end
+    end
+    r.ImGui_EndPopup(ctx)
+  end
+end
+
 function RC.key(tr, i)
   local g = r.TrackFX_GetFXGUID(tr, i)
   if not g then return "" end                   -- (an address gone stale this frame)
@@ -3259,6 +3380,60 @@ end
 -- end of the track's chain (plink only works within one track); the device it belongs to is
 -- kept in the track (P_EXT), and the row hides it.
 function M.key(lg) return "P_EXT:TKBIT_MOD_" .. (lg:gsub("[{}]", "")) end
+function M.extkey(g) return "P_EXT:TKBIT_EXTMOD_" .. (g:gsub("[{}]", "")) end
+-- a plug-in modulator's outputs (parameter indices, in order)
+function M.ext_outs(tr, g)
+  local _, v = r.GetSetMediaTrackInfo_String(tr, M.extkey(g), "", false)
+  local out = {}
+  for n in v:gmatch("%d+") do out[#out + 1] = tonumber(n) end
+  return out
+end
+function M.ext_set_outs(tr, g, outs)
+  r.GetSetMediaTrackInfo_String(tr, M.extkey(g), #outs > 0 and table.concat(outs, ",") or "none", true)
+  S.out_cache[g], S.lfoc[g] = nil, nil
+end
+-- plug-in i (on tr) becomes a modulator of owner (a device's GUID, or "TRACK"): its Wet goes to 0,
+-- so it changes no sound (bypassed, its parameters would stand still); then pick its outputs
+function M.ext_make(tr, i, owner)
+  local g = r.TrackFX_GetFXGUID(tr, i)
+  if not g then return end
+  r.Undo_BeginBlock2(0)
+  local wp = r.TrackFX_GetParamFromIdent and r.TrackFX_GetParamFromIdent(tr, i, ":wet") or -1
+  if wp and wp >= 0 then r.TrackFX_SetParamNormalized(tr, i, wp, 0) end
+  r.GetSetMediaTrackInfo_String(tr, M.extkey(g), "none", true)
+  r.GetSetMediaTrackInfo_String(tr, M.key(g), owner, true)
+  r.TrackFX_Show(tr, i, 2)
+  r.Undo_EndBlock2(0, "Devices: plug-in as modulator", -1)
+  S.lfoc[g], S.out_cache[g] = nil, nil
+  S.vm[owner] = true
+  S.extout_open = g                               -- (its tile opens the outputs list)
+  F.scan(tr, true)
+end
+-- a new plug-in (by name) at the end of the chain, as a modulator of owner
+function M.ext_add(tr, owner, name)
+  local fi = r.TrackFX_AddByName(tr, name, false, -1)
+  if fi < 0 then H.say("could not add " .. name); return end
+  M.ext_make(tr, fi, owner)
+end
+-- back to an ordinary plug-in: its routes go, its Wet back to 100 %
+function M.ext_unmake(tr, lg)
+  local li = F.index(tr, lg)
+  r.Undo_BeginBlock2(0)
+  for _, rt in ipairs(S.routes[lg] or {}) do
+    local ti = F.index(tr, rt.tgt)
+    if ti then M.unroute(tr, ti, rt.p, true) end
+  end
+  if li then
+    local wp = r.TrackFX_GetParamFromIdent and r.TrackFX_GetParamFromIdent(tr, li, ":wet") or -1
+    if wp and wp >= 0 then r.TrackFX_SetParamNormalized(tr, li, wp, 1) end
+  end
+  r.GetSetMediaTrackInfo_String(tr, M.extkey(lg), "", true)
+  r.GetSetMediaTrackInfo_String(tr, M.key(lg), "", true)
+  r.Undo_EndBlock2(0, "Devices: plug-in back as a device", -1)
+  S.lfoc[lg], S.out_cache[lg] = nil, nil
+  if S.route == lg then S.route = nil end
+  F.scan(tr, true)
+end
 function M.add_lfo(tr, owner) return M.add_mod(tr, owner, "lfo") end
 -- Every link by GUID (target FX, parameter, source FX), to put plink.effect right again after
 -- FX were inserted, moved or deleted: whether or not REAPER renumbers the links itself, the
@@ -3349,6 +3524,7 @@ function M.delete_lfo(tr, lg)
   end
   M.links_fix(tr, snap)                       -- the FX after it moved up one
   r.GetSetMediaTrackInfo_String(tr, M.key(lg), "", true)
+  r.GetSetMediaTrackInfo_String(tr, M.extkey(lg), "", true)
   r.Undo_EndBlock2(0, "Devices: delete modulator", -1)
   if S.route == lg then S.route = nil end
   F.scan(tr, true)
@@ -4940,6 +5116,67 @@ local KT_SHAPES = {
   { "Step", { { 0, 0 }, { 0.495, 0 }, { 0.505, 1 }, { 1, 1 } } },
 }
 
+-- the devices' Help (TK_Theme_Bit_Devices_Help.lua, shared with the Settings window): the
+-- chapters on the left, the page on the right
+function D.help_window()
+  if not S.helpwin then return end
+  if not S.helpdata then
+    local dir = (({ r.get_action_context() })[2] or ""):match("^(.*)[/\\]") or "."
+    local ok, v = pcall(dofile, dir .. "/TK_Theme_Bit_Devices_Help.lua")
+    S.helpdata = (ok and type(v) == "table") and v or { { "Help", { { "p", "Could not read TK_Theme_Bit_Devices_Help.lua: " .. tostring(v) } } } }
+    S.helppage = S.helppage or 1
+  end
+  r.ImGui_SetNextWindowSize(ctx, 760, 520, r.ImGui_Cond_FirstUseEver())
+  r.ImGui_PushStyleColor(ctx, r.ImGui_Col_WindowBg(), 0x1A1A1AFF)
+  local vis, open = r.ImGui_Begin(ctx, "TK Bit Devices - Help###tkbithelp", true,
+    r.ImGui_WindowFlags_NoCollapse() | (r.ImGui_WindowFlags_NoDocking and r.ImGui_WindowFlags_NoDocking() or 0))
+  r.ImGui_PopStyleColor(ctx)
+  if vis then
+    local chs = S.helpdata
+    if r.ImGui_BeginChild(ctx, "##hside", 170, 0) then
+      for k, c in ipairs(chs) do
+        if r.ImGui_Selectable(ctx, c[1] .. "##hc" .. k, S.helppage == k) then S.helppage = k end
+      end
+      r.ImGui_EndChild(ctx)
+    end
+    r.ImGui_SameLine(ctx)
+    if r.ImGui_BeginChild(ctx, "##hpage", 0, 0) then
+      local c = chs[S.helppage] or chs[1]
+      r.ImGui_PushFont(ctx, font, 18)
+      U.text_col(C.text, c[1])
+      r.ImGui_PopFont(ctx)
+      r.ImGui_Dummy(ctx, 1, 6)
+      r.ImGui_PushFont(ctx, font, 12)
+      for _, b in ipairs(c[2]) do
+        if b[1] == "h" then
+          r.ImGui_Dummy(ctx, 1, 6)
+          U.text_col(C.accent, b[2]:upper())
+          r.ImGui_Dummy(ctx, 1, 2)
+        elseif b[1] == "p" then
+          r.ImGui_PushTextWrapPos(ctx, 0)
+          U.text_col(C.dim, b[2])
+          r.ImGui_PopTextWrapPos(ctx)
+          r.ImGui_Dummy(ctx, 1, 4)
+        else                                      -- a key (pill) or a name, and what it does
+          local x0, y0 = r.ImGui_GetCursorScreenPos(ctx)
+          local hdl = r.ImGui_GetWindowDrawList(ctx)
+          local tw, th = r.ImGui_CalcTextSize(ctx, b[2])
+          if b[1] == "k" then r.ImGui_DrawList_AddRectFilled(hdl, x0, y0, x0 + tw + 12, y0 + th + 4, 0x333333FF, 4) end
+          r.ImGui_DrawList_AddText(hdl, x0 + (b[1] == "k" and 6 or 0), y0 + 2, C.text, b[2])
+          r.ImGui_SetCursorScreenPos(ctx, x0 + 160, y0 + 2)
+          r.ImGui_PushTextWrapPos(ctx, 0)
+          U.text_col(C.dim, b[3] or "")
+          r.ImGui_PopTextWrapPos(ctx)
+          r.ImGui_Dummy(ctx, 1, 4)
+        end
+      end
+      r.ImGui_PopFont(ctx)
+      r.ImGui_EndChild(ctx)
+    end
+    r.ImGui_End(ctx)
+  end
+  if not open then S.helpwin = false end
+end
 function D.kt_window()
   local lg = S.ktwin
   if not lg then return end
@@ -5163,6 +5400,86 @@ function D.route_btn(id, lg, out, cx, cy, dl, tip, tr, label)
   if rh then r.ImGui_SetTooltip(ctx, routing and "Click a parameter and drag. Click here (or Esc) to finish." or tip) end
 end
 
+-- a plug-in used as a modulator: its name, then a row per output (its name, a bar with its value,
+-- its routing arrow). A click opens the plug-in's window; right-click: its outputs, more.
+function D.tile_ext(tr, li, lg, x, y, w, th, dl, owner, on)
+  local outs = M.ext_outs(tr, lg)
+  local nrt = #(S.routes[lg] or {})
+  local badge = S.rbadge and nrt > 0
+  r.ImGui_SetCursorScreenPos(ctx, x, y)
+  -- (narrower with the round key at its right: in ImGui the first of two overlapping items wins)
+  if r.ImGui_InvisibleButton(ctx, "##tile", math.max(1, w - (badge and 22 or 0)), 16) then r.TrackFX_Show(tr, li, r.TrackFX_GetOpen(tr, li) and 2 or 3) end
+  local hov = r.ImGui_IsItemHovered(ctx)
+  if r.ImGui_IsItemClicked(ctx, 1) then r.ImGui_OpenPopup(ctx, "##tilemenu") end
+  if hov then
+    r.ImGui_DrawList_AddRectFilled(dl, x, y, x + w, y + 16, C.hover)
+    r.ImGui_SetTooltip(ctx, F.name(tr, li) .. " as a modulator, " .. #outs .. (#outs == 1 and " output" or " outputs")
+      .. "\nClick: its window. Right-click: its outputs, more")
+  end
+  r.ImGui_DrawList_AddText(dl, x + 4, y + 2, on and C.label or C.dim, H.fit(F.name(tr, li), w - (badge and 26 or 8)))
+  if badge then D.route_badge(tr, lg, x + w - 10, y + 9, nrt, dl) end   -- (the option: all its routes, every output)
+  if #outs == 0 then
+    r.ImGui_SetCursorScreenPos(ctx, x + 4, y + 20)
+    if r.ImGui_InvisibleButton(ctx, "##pickout", math.max(1, w - 8), math.max(1, th - 24)) then S.extout_open = lg end
+    local ph = r.ImGui_IsItemHovered(ctx)
+    r.ImGui_DrawList_AddText(dl, x + 6, y + 24, ph and C.text or C.accent, "Pick its outputs...")
+  end
+  local rowh = math.max(14, math.min(22, (th - 20) / math.max(1, #outs)))
+  for k, p in ipairs(outs) do
+    local cy = y + 18 + (k - 0.5) * rowh
+    if cy + rowh / 2 > y + th then break end
+    local v = r.TrackFX_GetParamNormalized(tr, li, p)
+    local _, pn = r.TrackFX_GetParamName(tr, li, p, "")
+    r.ImGui_DrawList_AddTextEx(dl, font, 10, x + 4, cy - 7, C.dim, H.fit(pn, w - 34))
+    r.ImGui_DrawList_AddRectFilled(dl, x + 4, cy + 4, x + w - 28, cy + 6, C.k_track, 1)
+    r.ImGui_DrawList_AddRectFilled(dl, x + 4, cy + 4, x + 4 + (w - 32) * v, cy + 6, on and C.mod or C.dim, 1)
+    D.route_btn("##xo" .. k, lg, p, x + w - 13, cy, dl, "Route " .. pn .. ": click, then a parameter, and drag", tr, pn)
+  end
+  -- its outputs: every parameter of the plug-in, ticked = an output
+  if S.extout_open == lg then S.extout_open = nil; S.extq = ""; r.ImGui_OpenPopup(ctx, "##extouts") end
+  r.ImGui_SetNextWindowSize(ctx, 320, 0)
+  if r.ImGui_BeginPopup(ctx, "##extouts") then
+    U.text_col(C.dim, "OUTPUTS OF " .. F.name(tr, li):upper())
+    U.text_col(C.dim, "Tick the parameters that move: each becomes an output with its own routing.")
+    if r.ImGui_Button(ctx, "Add the last touched") then
+      local ok, ttr, tfx, tp = r.GetTouchedOrFocusedFX and r.GetTouchedOrFocusedFX(0)
+      if ok and tfx == li and tp then
+        local has = false
+        for _, q in ipairs(outs) do if q == tp then has = true end end
+        if not has then outs[#outs + 1] = tp; M.ext_set_outs(tr, lg, outs) end
+      else
+        H.say("move a knob in " .. F.name(tr, li) .. "'s window first")
+      end
+    end
+    if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Move a knob in the plug-in's window, then click this") end
+    r.ImGui_SetNextItemWidth(ctx, -1)
+    local _, q = r.ImGui_InputTextWithHint(ctx, "##extq", "Search parameters", S.extq or "")
+    S.extq = q
+    if r.ImGui_BeginChild(ctx, "##extlist", 0, 260) then
+      local set = {}
+      for _, o in ipairs(outs) do set[o] = true end
+      for p = 0, r.TrackFX_GetNumParams(tr, li) - 1 do
+        local _, pn = r.TrackFX_GetParamName(tr, li, p, "")
+        if q == "" or pn:lower():find(q:lower(), 1, true) then
+          local _, fv = r.TrackFX_GetFormattedParamValue(tr, li, p, "")
+          -- (### : the ID is only what follows, so a value that moves does not make it a new item every frame)
+          if r.ImGui_Checkbox(ctx, pn .. "  (" .. fv .. ")###eo" .. p, set[p] or false) then
+            if set[p] then
+              for k = #outs, 1, -1 do if outs[k] == p then table.remove(outs, k) end end
+            else
+              outs[#outs + 1] = p
+            end
+            M.ext_set_outs(tr, lg, outs)
+          end
+        end
+      end
+      r.ImGui_EndChild(ctx)
+    end
+    r.ImGui_EndPopup(ctx)
+  end
+  D.tile_menu(tr, li, lg, "ext", on, 0, function() r.TrackFX_Show(tr, li, 3) end, owner)
+end
+
 -- the tiles that are their own control (as Bitwig's): Macro-4 (four routing arrows, its knobs in
 -- the editor), Button (one key), Buttons (A and B, each its own routing)
 function D.tile_controls(tr, li, lg, kind, x, y, w, th, dl, owner, on, routing, shown)
@@ -5249,6 +5566,7 @@ function D.tile(tr, lg, x, y, w, th, dl, owner)
   if kind == "macro4" or kind == "button" or kind == "buttons" then
     return D.tile_controls(tr, li, lg, kind, x, y, w, th, dl, owner, on, routing, shown)
   end
+  if kind == "ext" then return D.tile_ext(tr, li, lg, x, y, w, th, dl, owner, on) end
   r.ImGui_SetCursorScreenPos(ctx, x, y)
   r.ImGui_InvisibleButton(ctx, "##tile", w, math.max(1, th - 22))
   local hov, act = r.ImGui_IsItemHovered(ctx), r.ImGui_IsItemActive(ctx)
@@ -5338,7 +5656,10 @@ function D.tile(tr, lg, x, y, w, th, dl, owner)
     r.ImGui_DrawList_AddRectFilled(dl, x + 2, cy0 + (1 - v) * ch, x + 4, cy0 + ch, C.mod)
   end
   U.arrow(dl, x + w - 5, y + (th - 22) / 2, 1, shown and C.text or C.dim)   -- Bitwig's ">"
-  r.ImGui_DrawList_AddText(dl, x + 26, y + th - 19, C.dim, H.fit(MODS[kind].label, w - 30))
+  local nrt = #(S.routes[lg] or {})
+  local badge = S.rbadge and nrt > 0
+  r.ImGui_DrawList_AddText(dl, x + 26, y + th - 19, C.dim, H.fit(MODS[kind].label, w - (badge and 50 or 30)))
+  if badge then D.route_badge(tr, lg, x + w - 12, y + th - 12, nrt, dl) end
   if hov and not act then
     local n = #(S.routes[lg] or {})
     r.ImGui_SetTooltip(ctx, MODS[kind].menu .. (kind == "lfo" and (" - " .. SHAPES[shape + 1]) or "") .. ", " .. n
@@ -5361,6 +5682,49 @@ function D.tile(tr, lg, x, y, w, th, dl, owner)
   end
   D.tile_menu(tr, li, lg, kind, on, shape, open_page, owner)
 end
+-- the number of a modulator's routes in a small round key (an option); a click lists them, each
+-- with its amount to drag, its device to select and a cross to remove it
+function D.route_badge(tr, lg, cx, cy, n, dl)
+  r.ImGui_SetCursorScreenPos(ctx, cx - 8, cy - 8)
+  if r.ImGui_InvisibleButton(ctx, "##rbadge", 16, 16) then r.ImGui_OpenPopup(ctx, "##rlist") end
+  local hov = r.ImGui_IsItemHovered(ctx)
+  r.ImGui_DrawList_AddCircleFilled(dl, cx, cy, 7.5, hov and 0x2E2E2EFF or 0x0E0E0EFF, 16)
+  r.ImGui_DrawList_AddCircle(dl, cx, cy, 7.5, C.mod, 16, 1)
+  local t = tostring(n)
+  local tw = r.ImGui_CalcTextSize(ctx, t) * 10 / 13
+  r.ImGui_DrawList_AddTextEx(dl, font_bold, 10, cx - tw / 2, cy - 6, C.mod, t)
+  if hov then r.ImGui_SetTooltip(ctx, n .. (n == 1 and " route" or " routes") .. "\nClick: the list (amounts, remove)") end
+  if r.ImGui_BeginPopup(ctx, "##rlist") then
+    U.text_col(C.dim, "ROUTES")
+    for k, rt in ipairs(S.routes[lg] or {}) do
+      local ti = F.index(tr, rt.tgt)
+      if ti then
+        r.ImGui_PushID(ctx, k)
+        local pn = select(2, r.TrackFX_GetParamName(tr, ti, rt.p, ""))
+        local sc = F.cfg(tr, ti, rt.p, "plink.scale") or 0
+        r.ImGui_SetNextItemWidth(ctx, 70)
+        local chg, v = r.ImGui_DragDouble(ctx, "##amt", sc * 100, 0.5, -200, 200, "%.0f %%")
+        if chg then F.set(tr, ti, rt.p, "plink.scale", v / 100); S.rldrag = true end
+        if r.ImGui_IsItemDeactivatedAfterEdit(ctx) and S.rldrag then
+          S.rldrag = nil
+          r.Undo_OnStateChangeEx2(0, "Devices: modulation amount", 2, -1)
+        end
+        if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Amount: drag (Shift: fine), double-click: type") end
+        r.ImGui_SameLine(ctx)
+        if r.ImGui_Selectable(ctx, F.name(tr, ti) .. " / " .. pn, S.guid == rt.tgt, 0, 220, 0) then S.guid = rt.tgt end
+        if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Click: select this device") end
+        r.ImGui_SameLine(ctx)
+        if r.ImGui_SmallButton(ctx, "x") then
+          local tp = rt.p
+          H.later(function() M.unroute(tr, F.index(tr, rt.tgt) or ti, tp) end)
+        end
+        if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Remove this route") end
+        r.ImGui_PopID(ctx)
+      end
+    end
+    r.ImGui_EndPopup(ctx)
+  end
+end
 function D.tile_menu(tr, li, lg, kind, on, shape, open_page, owner)
   if r.ImGui_BeginPopup(ctx, "##tilemenu") then
     if kind == "lfo" then
@@ -5373,14 +5737,18 @@ function D.tile_menu(tr, li, lg, kind, on, shape, open_page, owner)
     if EXTRA[kind] and (kind == "button" or kind == "buttons") then
       D.extra_items(tr, li, lg, EXTRA[kind])
       r.ImGui_Separator(ctx)
-    elseif r.ImGui_MenuItem(ctx, "Its editor", nil, S.mexp[owner] == lg) then
+    elseif kind ~= "ext" and r.ImGui_MenuItem(ctx, "Its editor", nil, S.mexp[owner] == lg) then
       open_page()
     end
     if kind == "lfo" and owner ~= "TRACK" and r.ImGui_MenuItem(ctx, "Its remote controls page") then
       S.vr[owner], S.rcmod[owner] = true, lg
     end
     if r.ImGui_MenuItem(ctx, "Active", nil, on) then r.TrackFX_SetEnabled(tr, li, not on) end
-    if r.ImGui_MenuItem(ctx, "Show the JSFX") then r.TrackFX_Show(tr, li, 3) end
+    if kind == "ext" then
+      if r.ImGui_MenuItem(ctx, "Its outputs...") then S.extout_open = lg end
+      if r.ImGui_MenuItem(ctx, "Show the plug-in") then r.TrackFX_Show(tr, li, 3) end
+      if r.ImGui_MenuItem(ctx, "Back to an ordinary plug-in") then H.later(function() M.ext_unmake(tr, lg) end) end
+    elseif r.ImGui_MenuItem(ctx, "Show the JSFX") then r.TrackFX_Show(tr, li, 3) end
     for _, rt in ipairs(S.routes[lg] or {}) do
       local ti = F.index(tr, rt.tgt)
       if ti then
@@ -5389,7 +5757,34 @@ function D.tile_menu(tr, li, lg, kind, on, shape, open_page, owner)
       end
     end
     r.ImGui_Separator(ctx)
+    if kind ~= "ext" and r.ImGui_MenuItem(ctx, "Save as preset...") then S.mpsave = { li = li, lg = lg, kind = kind, buf = MODS[kind].menu }; S.mpsave_open = true end
+    if r.ImGui_MenuItem(ctx, "Show the number of routes on the tiles", nil, S.rbadge) then
+      S.rbadge = not S.rbadge
+      r.SetExtState("TK Bit Devices", "route_badge", S.rbadge and "1" or "0", true)
+    end
+    r.ImGui_Separator(ctx)
     if r.ImGui_MenuItem(ctx, "Delete") then H.later(function() M.delete_lfo(tr, lg) end) end
+    r.ImGui_EndPopup(ctx)
+  end
+  -- the name for a new preset
+  if S.mpsave_open and S.mpsave and S.mpsave.lg == lg then S.mpsave_open = nil; r.ImGui_OpenPopup(ctx, "##mpsave") end
+  if r.ImGui_BeginPopup(ctx, "##mpsave") then
+    local e = S.mpsave
+    if e then
+      U.text_col(C.dim, "Save as preset (it shows in the + of the modulators)")
+      r.ImGui_SetNextItemWidth(ctx, 200)
+      if r.ImGui_IsWindowAppearing(ctx) then r.ImGui_SetKeyboardFocusHere(ctx) end
+      local chg, buf = r.ImGui_InputText(ctx, "##mpsname", e.buf)
+      if chg then e.buf = buf end
+      local enter = r.ImGui_IsItemDeactivatedAfterEdit(ctx) or r.ImGui_IsKeyPressed(ctx, r.ImGui_Key_Enter(), false)
+      r.ImGui_SameLine(ctx)
+      if (r.ImGui_Button(ctx, "Save") or enter) and e.buf ~= "" then
+        local eli = F.index(tr, e.lg) or e.li
+        MP.store(tr, eli, e.kind, e.buf)
+        S.mpsave = nil
+        r.ImGui_CloseCurrentPopup(ctx)
+      end
+    end
     r.ImGui_EndPopup(ctx)
   end
 end
@@ -5430,6 +5825,17 @@ function D.mods(tr, guid, x, y, w, h)
             end)
           end
         end
+        r.ImGui_Separator(ctx)
+        if r.ImGui_MenuItem(ctx, "Plug-in as modulator...") then M.browse(tr, nil, { mode = "ext", owner = guid }) end
+        if r.ImGui_IsItemHovered(ctx) then
+          r.ImGui_SetTooltip(ctx, "Any plug-in (an LFO, a generator, a JSFX of your own): its parameters become outputs\nyou route like any modulator. It changes no sound (its Wet goes to 0).")
+        end
+        D.mp_items(function(pr)
+          H.later(function()
+            local li = MP.add(tr, guid, pr)
+            if li then S.vr[guid], S.rcmod[guid] = true, r.TrackFX_GetFXGUID(tr, li) end
+          end)
+        end)
         r.ImGui_EndPopup(ctx)
       end
     end
@@ -5437,6 +5843,8 @@ function D.mods(tr, guid, x, y, w, h)
     if col > 0 and row == 0 then r.ImGui_DrawList_AddLine(dl, tx - 1, y0, tx - 1, y0 + 3 * th, C.pane_edge, 1) end
     r.ImGui_PopID(ctx)
   end
+  if S.extpick == guid then S.extpick = nil; r.ImGui_OpenPopup(ctx, "##extpick") end
+  D.fxpicker(tr, "##extpick", function(name) H.later(function() M.ext_add(tr, guid, name) end) end, false)
   r.ImGui_SetCursorScreenPos(ctx, x0, y0 + 3 * th)
   r.ImGui_Dummy(ctx, 1, 0)
   r.ImGui_EndChild(ctx)
@@ -8535,12 +8943,12 @@ end
 -- a history of a device's levels (in, out, gain reduction), 30 entries a second whatever the frame
 -- rate; returns the ring: h.n entries, h.i the newest
 function M.hist(key, a, b, c, n)
-  S.hist = S.hist or {}
-  local h = S.hist[key]
+  S.lvhist = S.lvhist or {}
+  local h = S.lvhist[key]
   if not h or h.n ~= n then
     h = { n = n, i = 0, t = 0, a = {}, b = {}, c = {} }
     for k = 0, n - 1 do h.a[k], h.b[k], h.c[k] = -90, -90, 0 end
-    S.hist[key] = h
+    S.lvhist[key] = h
   end
   local now = r.time_precise()
   local steps = h.t == 0 and 1 or math.min(n, math.floor((now - h.t) * 30))
@@ -8642,7 +9050,7 @@ function D.comp_body(tr, i, guid, x, y, w, h, dl)
   end
   local fx0, fx1, fy0, fy1 = mx0 + 141, mx0 + 223, Y(3), Y(22)
   local fh, fhov = D.nhit("##cscfx", fx0, fy0, fx1 - fx0, fy1 - fy0, (schp and "Sidechain FX on" or "Sidechain FX off")
-    .. (": a high-pass at %d Hz in front of the detector, so the low end does not pump it"):format(math.floor(pv(tr, i, 14) + 0.5))
+    .. (": a high-pass at %d Hz in front of the detector, so the low end does not pump it"):format(math.floor(20 * 50 ^ pv(tr, i, 14) + 0.5))
     .. "\nClick: on / off, right-click: its frequency")
   r.ImGui_DrawList_AddRectFilled(dl, fx0, fy0, fx1, fy1, fhov and 0x1C1C1CFF or 0x131313FF, 2)
   r.ImGui_DrawList_AddRectFilled(dl, fx0 + 6, fy0 + 3, fx1 - 6, fy0 + 5, schp and 0x3586E5FF or 0x1C4257FF)
@@ -8657,8 +9065,8 @@ function D.comp_body(tr, i, guid, x, y, w, h, dl)
   if r.ImGui_BeginPopup(ctx, "##cscf") then
     r.ImGui_Text(ctx, "Sidechain high-pass")
     r.ImGui_SetNextItemWidth(ctx, 160)
-    local chg, v = r.ImGui_SliderDouble(ctx, "##cschpf", pv(tr, i, 14), 20, 1000, "%.0f Hz", r.ImGui_SliderFlags_Logarithmic())
-    if chg then r.TrackFX_SetParam(tr, i, 14, v); S.cschpf = true end
+    local chg, v = r.ImGui_SliderDouble(ctx, "##cschpf", 20 * 50 ^ pv(tr, i, 14), 20, 1000, "%.0f Hz", r.ImGui_SliderFlags_Logarithmic())
+    if chg then r.TrackFX_SetParam(tr, i, 14, math.log(v / 20) / math.log(50)); S.cschpf = true end
     if r.ImGui_IsItemDeactivatedAfterEdit(ctx) and S.cschpf then
       S.cschpf = nil
       r.Undo_OnStateChangeEx2(0, "Devices: sidechain high-pass", 2, -1)
@@ -8938,6 +9346,927 @@ function D.lim_body(tr, i, guid, x, y, w, h, dl)
   D.bwknob(tr, i, 2, "##lceil", dl, px0 + 162, Y(173), 15, "dark", "ceiling", function() return "Ceiling " .. db(pv(tr, i, 2)) .. " (nothing goes over it)" end, 1,
     false, 0x3586E5FF, 1)
   D.bwlabel(dl, px0 + 162, Y(193), "Ceiling", LBL)
+end
+
+---------------------------------------------------------------- the browser (Bitwig's)
+-- One window for every "+": what to add, sorted as Bitwig's browser. Read straight from REAPER's
+-- own files (no other script needed): reaper-vstplugins64.ini (VST / VST3, "!!!VSTi" =
+-- instrument), reaper-clap-*.ini (per id "flags|name", 1 = instrument), reaper-jsfx.ini (NAME
+-- path "JS: name"), reaper-fxtags.ini ([developer] / [category] per plug-in key), reaper-
+-- fxfolders.ini (the user's folders: Name/Id, items typed 2 JS path, 3 VST path, 7 CLAP id,
+-- 1048576 a search), [HiddenFX] left out.
+local BR = {}
+-- an ini as sections of key = value (lines kept in order too)
+function BR.ini(path)
+  local f = io.open(path, "rb")
+  if not f then return nil end
+  local secs, cur = {}, nil
+  for line in f:lines() do
+    line = line:gsub("\r$", "")
+    local sec = line:match("^%[(.-)%]$")
+    if sec then cur = { name = sec, kv = {}, order = {} }; secs[sec] = cur
+    elseif cur then
+      local k, v = line:match("^([^=]+)=(.*)$")
+      if k then cur.kv[k] = v; cur.order[#cur.order + 1] = k end
+    end
+  end
+  f:close()
+  return secs
+end
+-- a VST file key / path to compare by: the file name, letters and digits only, lower case; a shell
+-- plug-in keeps its "<id"
+function BR.vkey(s)
+  local base, shell = s:match("^(.-)(<%d+)$")
+  base = (base or s):match("([^/\\]+)$") or base or s
+  return base:lower():gsub("[^%w]", "") .. (shell or "")
+end
+function BR.jkey(s) return s:lower():gsub("\\", "/"):gsub("%.jsfx$", "") end
+-- the whole catalogue (asked once; "Rescan" asks again)
+function BR.load()
+  if BR.cat then return BR.cat end
+  local res = r.GetResourcePath()
+  local list, byv, byj, byc = {}, {}, {}, {}
+  local tags = BR.ini(res .. "/reaper-fxtags.ini") or {}
+  local dev = tags.developer and tags.developer.kv or {}
+  local cats = tags.category and tags.category.kv or {}
+  local fold = BR.ini(res .. "/reaper-fxfolders.ini") or {}
+  local hidden = {}
+  for _, sn in ipairs({ "HiddenFX", "HiddenFX_AutoAdded" }) do
+    for _, v in pairs(fold[sn] and fold[sn].kv or {}) do hidden[BR.jkey(v)] = true; hidden[BR.vkey(v)] = true; hidden[v] = true end
+  end
+  local function split_vendor(name, vendor)
+    if vendor and vendor ~= "" then
+      local s, e = name:find(" (" .. vendor .. ")", 1, true)
+      if s then return (name:sub(1, s - 1) .. name:sub(e + 1)), vendor end
+    end
+    local base, v = name:match("^(.-)%s*%(([^()]*)%)%s*$")
+    if base and v and not v:find("out$") and not v:find("^%d") then return base, v end
+    return name, vendor or ""
+  end
+  local function catlist(key)
+    local c = cats[key]
+    local out = {}
+    if c then for part in c:gmatch("[^|]+") do out[#out + 1] = part end end
+    return out
+  end
+  local function push(e)
+    e.nl = (e.name .. " " .. (e.vendor or "")):lower()
+    list[#list + 1] = e
+    return e
+  end
+  -- VST / VST3
+  local vst = BR.ini(res .. "/reaper-vstplugins64.ini") or BR.ini(res .. "/reaper-vstplugins.ini") or {}
+  local vc = vst.vstcache
+  for _, k in ipairs(vc and vc.order or {}) do
+    local v = vc.kv[k]
+    local nm = v:match("^[^,]*,[^,]*,(.*)$")
+    if nm and nm ~= "" and not nm:find("^<") then
+      local inst = nm:find("!!!VSTi", 1, true) ~= nil
+      nm = nm:gsub("!!!VSTi", ""):gsub("^#", "")
+      local fmt = k:lower():find("%.vst3") and "VST3" or "VST"
+      local fkey = k:match("^(.-)<") or k
+      if not (hidden[BR.vkey(k)]) then
+        local disp, vendor = split_vendor(nm, dev[fkey] or dev[k])
+        local e = push({ name = disp, vendor = vendor, fmt = fmt, inst = inst, add = fmt .. (inst and "i" or "") .. ": " .. nm,
+          cats = catlist(fkey), file = k })
+        byv[BR.vkey(k)] = byv[BR.vkey(k)] or {}
+        table.insert(byv[BR.vkey(k)], e)
+      end
+    end
+  end
+  -- CLAP
+  local cl = BR.ini(res .. "/reaper-clap-win64.ini") or BR.ini(res .. "/reaper-clap-x86_64.ini") or BR.ini(res .. "/reaper-clap-arm64.ini") or {}
+  for sn, sec in pairs(cl) do
+    for _, id in ipairs(sec.order) do
+      if id ~= "_" then
+        local fl, nm = sec.kv[id]:match("^(%d+)|(.*)$")
+        if nm and not hidden[id] then
+          local inst = (tonumber(fl) or 0) & 1 == 1
+          local disp, vendor = split_vendor(nm, dev[id])
+          byc[id] = push({ name = disp, vendor = vendor, fmt = "CLAP", inst = inst, add = "CLAP" .. (inst and "i" or "") .. ": " .. nm,
+            cats = catlist(id), file = sn .. " / " .. id })
+        end
+      end
+    end
+  end
+  -- JS
+  local jf = io.open(res .. "/reaper-jsfx.ini", "rb")
+  if jf then
+    for line in jf:lines() do
+      line = line:gsub("\r$", "")
+      local p, d = line:match('^NAME%s+"([^"]+)"%s+"([^"]*)"')
+      if not p then p, d = line:match('^NAME%s+(%S+)%s+"([^"]*)"') end
+      if p and not hidden[BR.jkey(p)] then
+        local parts = {}
+        for seg in p:gmatch("[^/\\]+") do parts[#parts + 1] = seg end
+        local folder = #parts > 2 and parts[#parts - 1] or nil
+        local e = push({ name = (d:gsub("^JS:%s*", "")), vendor = #parts > 1 and parts[1] or "", fmt = "JS", inst = false,
+          add = "JS: " .. p, cats = folder and { folder } or {}, file = p, midi = p:lower():find("midi") ~= nil })
+        byj[BR.jkey(p)] = e
+      end
+    end
+    jf:close()
+  end
+  -- kinds: instruments, note FX (MIDI), audio FX
+  for _, e in ipairs(list) do
+    local midi = e.midi
+    for _, c in ipairs(e.cats) do if c:lower():find("midi") then midi = true end end
+    e.kind = e.inst and "inst" or (midi and "note" or "fx")
+    e.key = e.add
+  end
+  -- FX chains and track templates: the files in REAPER's own folders (subfolders too)
+  local function walk(root, ext, out, rel)
+    local dir = root .. (rel ~= "" and ("/" .. rel) or "")
+    local k = 0
+    while true do
+      local f = r.EnumerateFiles(dir, k)
+      if not f then break end
+      if f:lower():sub(-#ext) == ext then out[#out + 1] = (rel ~= "" and (rel .. "/") or "") .. f end
+      k = k + 1
+    end
+    k = 0
+    while true do
+      local sd = r.EnumerateSubdirectories(dir, k)
+      if not sd then break end
+      walk(root, ext, out, (rel ~= "" and (rel .. "/") or "") .. sd)
+      k = k + 1
+    end
+  end
+  local chains, tpls = {}, {}
+  if r.EnumerateFiles then
+    walk(res .. "/FXChains", ".rfxchain", chains, "")
+    walk(res .. "/TrackTemplates", ".rtracktemplate", tpls, "")
+  end
+  for _, rel in ipairs(chains) do
+    local sub = rel:match("^(.*)/[^/]*$")
+    local nm = (rel:match("([^/]*)$") or rel):gsub("%.[Rr][Ff][Xx][Cc][Hh][Aa][Ii][Nn]$", "")
+    list[#list + 1] = { name = nm, vendor = sub or "", fmt = "FX Chain", kind = "chain", cats = { sub or "FX Chains" },
+      add = rel, file = rel, loc = "FX Chains", key = "chain:" .. rel, nl = (nm .. " " .. (sub or "")):lower() }
+  end
+  for _, rel in ipairs(tpls) do
+    local sub = rel:match("^(.*)/[^/]*$")
+    local nm = (rel:match("([^/]*)$") or rel):gsub("%.[Rr][Tt][Rr][Aa][Cc][Kk][Tt][Ee][Mm][Pp][Ll][Aa][Tt][Ee]$", "")
+    list[#list + 1] = { name = nm, vendor = sub or "", fmt = "Track Template", kind = "tpl", cats = { sub or "Track Templates" },
+      add = res .. "/TrackTemplates/" .. rel, file = rel, loc = "Track Templates", key = "tpl:" .. rel, nl = (nm .. " " .. (sub or "")):lower() }
+  end
+  table.sort(list, function(a, b) return a.name:lower() < b.name:lower() end)
+  -- the user's folders
+  local folders = {}
+  local fs = fold.Folders and fold.Folders.kv or {}
+  for n = 0, 999 do
+    local nm, id = fs["Name" .. n], fs["Id" .. n]
+    if not nm then break end
+    local sec = fold["Folder" .. (id or n)]
+    local items, smart = {}, {}
+    if sec then
+      local cnt = tonumber(sec.kv.Nb) or 0
+      for k = 0, cnt - 1 do
+        local it, ty = sec.kv["Item" .. k], tonumber(sec.kv["Type" .. k] or "")
+        if it then
+          if ty == 2 then local e = byj[BR.jkey(it)]; if e then items[e] = true end
+          elseif ty == 3 then for _, e in ipairs(byv[BR.vkey(it)] or {}) do items[e] = true end
+          elseif ty == 7 then local e = byc[it]; if e then items[e] = true end
+          elseif ty == 1048576 then smart[#smart + 1] = it:lower() end
+        end
+      end
+    end
+    folders[#folders + 1] = { name = nm, items = items, smart = smart }
+  end
+  -- the filter values present
+  local catset, venset = {}, {}
+  for _, e in ipairs(list) do
+    for _, c in ipairs(e.cats) do catset[c] = (catset[c] or 0) + 1 end
+    if e.vendor ~= "" then venset[e.vendor] = (venset[e.vendor] or 0) + 1 end
+  end
+  local function keys(t) local o = {}; for k in pairs(t) do o[#o + 1] = k end; table.sort(o, function(a, b) return a:lower() < b:lower() end); return o end
+  BR.cat = { list = list, folders = folders, cats = keys(catset), vendors = keys(venset) }
+  return BR.cat
+end
+-- the user's collections (Bitwig's star and coloured dots) and recent picks, in
+-- Data/TK Theme Bit/browser.json: { "version": 1, "coll": { "<key>": [ 1, 3 ] }, "recent": [ "<key>" ] }
+BR.file = r.GetResourcePath() .. "/Data/TK Theme Bit/browser.json"
+BR.COLL = { { "Favorites", 0xF2C94CFF, true }, { "Red", 0xE8584AFF }, { "Orange", 0xF29A2EFF }, { "Yellow", 0xF2D84AFF },
+  { "Green", 0x5CC86AFF }, { "Blue", 0x4AA3E0FF }, { "Purple", 0xB46CF0FF } }
+function BR.data()
+  if BR.dat then return BR.dat end
+  local d
+  local f = io.open(BR.file, "rb")
+  if f then
+    local ok, v = pcall(J.dec, f:read("*a"))
+    f:close()
+    if ok and type(v) == "table" then d = v end
+  end
+  d = d or {}
+  d.version, d.coll, d.recent = d.version or 1, d.coll or {}, d.recent or {}
+  BR.dat = d
+  return d
+end
+function BR.save()
+  r.RecursiveCreateDirectory(BR.file:match("^(.*)/"), 0)
+  local f = io.open(BR.file, "wb")
+  if not f then H.say("could not write " .. BR.file); return end
+  f:write(J.enc(BR.dat), "\n")
+  f:close()
+end
+function BR.in_coll(key, n)
+  for _, c in ipairs(BR.data().coll[key] or {}) do if c == n then return true end end
+  return false
+end
+function BR.toggle_coll(key, n)
+  local d = BR.data()
+  local l = d.coll[key] or {}
+  local found
+  for k, c in ipairs(l) do if c == n then found = k end end
+  if found then table.remove(l, found) else l[#l + 1] = n; table.sort(l) end
+  d.coll[key] = #l > 0 and l or nil
+  BR.ver = (BR.ver or 0) + 1
+  BR.save()
+end
+function BR.touch(e)
+  local d = BR.data()
+  for k = #d.recent, 1, -1 do if d.recent[k] == e.key then table.remove(d.recent, k) end end
+  table.insert(d.recent, 1, e.key)
+  while #d.recent > 40 do table.remove(d.recent) end
+  BR.ver = (BR.ver or 0) + 1
+  BR.save()
+end
+-- TK FX Browser's screenshot of a plug-in (its file name: the full name, every character but
+-- letters, digits, spaces and "-" as "_")
+function BR.shot(e)
+  if e.shotp ~= nil then return e.shotp or nil end  -- (looked for once; Rescan looks again)
+  e.shotp = BR.shot_(e) or false
+  return e.shotp or nil
+end
+function BR.shot_(e)
+  if not (e.fmt and (e.fmt == "VST" or e.fmt == "VST3" or e.fmt == "CLAP" or e.fmt == "JS")) then return nil end
+  local full = e.fmt == "JS" and ("JS: " .. e.name) or e.add
+  local base = r.GetResourcePath() .. "/Scripts/TK Scripts/FX/Screenshots/" .. full:gsub("[^%w%s-]", "_")
+  for _, ext in ipairs({ ".png", ".jpg" }) do
+    if r.file_exists(base .. ext) then return base .. ext end
+  end
+end
+function D.shot(dl, path, x, y, w, hmax)
+  local im = S.brimg
+  if not im or im.path ~= path or not (im.img and r.ImGui_ValidatePtr(im.img, "ImGui_Image*")) then
+    local ok, img = pcall(r.ImGui_CreateImage, path)
+    im = { path = path, img = ok and img or nil }
+    S.brimg = im
+  end
+  if not im.img then return 0 end
+  local iw, ih = r.ImGui_Image_GetSize(im.img)
+  if not iw or iw <= 0 or ih <= 0 then return 0 end
+  local sc = math.min(w / iw, hmax / ih)
+  local dw, dh = iw * sc, ih * sc
+  r.ImGui_DrawList_AddImage(dl, im.img, x, y, x + dw, y + dh)
+  r.ImGui_DrawList_AddRect(dl, x, y, x + dw, y + dh, 0x3A3A3AFF, 0, 0, 1)
+  return dh
+end
+-- in folder f: listed, or matching one of its searches (every word)
+function BR.in_folder(f, e)
+  f.memo = f.memo or {}
+  local m = f.memo[e]
+  if m ~= nil then return m end
+  m = BR.in_folder_(f, e)
+  f.memo[e] = m
+  return m
+end
+function BR.in_folder_(f, e)
+  if f.items[e] then return true end
+  for _, q in ipairs(f.smart) do
+    local all = true
+    for w in q:gmatch("%S+") do if not e.nl:find(w, 1, true) then all = false; break end end
+    if all then return true end
+  end
+  return false
+end
+
+-- our own devices among the plug-ins (Bitwig puts its own in each kind, Location "Devices"):
+-- label, kind, category, what it is, its maker (pos -> adds it)
+function BR.bitdevs(tr)
+  local d = {}
+  local function add(label, kind, catg, what, maker)
+    d[#d + 1] = { name = label, vendor = "TK Theme Bit", fmt = "Device", kind = kind, cats = { catg }, what = what, maker = maker,
+      nl = (label .. " tk theme bit"):lower(), loc = "Devices", box = catg == "Container", key = "bit:" .. label }
+  end
+  add("Bit EQ", "fx", "EQ", "An EQ of eight bands with the spectrum behind it (Bitwig's EQ+)", function(p) M.add_eq(tr, p) end)
+  add("Bit Compressor", "fx", "Dynamics", "Compressor with characters, colours, sidechain and its curve (Bitwig's Compressor+)", function(p) M.add_notefx(tr, p, "comp") end)
+  add("Bit Limiter", "fx", "Dynamics", "A look-ahead brickwall limiter (Bitwig's Peak Limiter)", function(p) M.add_notefx(tr, p, "lim") end)
+  add("Bit Sampler", "inst", "Sampler", "A sampler on ReaSamplOmatic5000, with its wave, pitch, filter and envelope", function(p) M.add_sampler(tr, p) end)
+  add("Bit Step Seq", "note", "Sequencer", "A step sequencer as a device (Bitwig's Stepwise)", function(p) M.add_steps(tr, p) end)
+  add("Bit Note Echo", "note", "Delay", "Every note comes back as echoes (Bitwig's Note Echo)", function(p) M.add_notefx(tr, p, "echo") end)
+  add("Bit Arpeggiator", "note", "Arpeggiator", "An arpeggiator with a row of steps (Bitwig's Arpeggiator)", function(p) M.add_notefx(tr, p, "arp") end)
+  add("FX Layer", "fx", "Container", "Parallel layers of effects", function(p) M.add_fxlayer(tr, p) end)
+  add("Chain", "fx", "Container", "A serial chain in one box, with Mix", function(p) M.add_chain(tr, p) end)
+  add("Mid-Side Split", "fx", "Container", "Mid and side, each with its own chain", function(p) M.add_split(tr, p, "midside") end)
+  add("Stereo Split", "fx", "Container", "Left and right, each with its own chain", function(p) M.add_split(tr, p, "leftright") end)
+  add("Multiband FX-2", "fx", "Container", "Two bands, each with its own chain", function(p) M.add_split(tr, p, "mb2") end)
+  add("Multiband FX-3", "fx", "Container", "Three bands, each with its own chain", function(p) M.add_split(tr, p, "mb3") end)
+  add("FX Selector", "fx", "Container", "One of its layers plays at a time", function(p) M.add_selector(tr, p) end)
+  add("XY FX", "fx", "Container", "Four effect layers blended with an XY pad", function(p) M.add_xy(tr, p, "xyfx") end)
+  add("Drum Machine", "inst", "Container", "A chain per note: pads", function(p) M.add_drum(tr, p) end)
+  add("Instrument Layer", "inst", "Container", "Instruments layered", function(p) M.add_fxlayer(tr, p, "instlayer") end)
+  add("Instrument Selector", "inst", "Container", "One of its instruments plays at a time", function(p) M.add_selector(tr, p, "instselector") end)
+  add("XY Instrument", "inst", "Container", "Four instruments blended with an XY pad", function(p) M.add_xy(tr, p, "xyinst") end)
+  add("Note FX Layer", "note", "Container", "Note effects in parallel layers", function(p) M.add_fxlayer(tr, p, "notelayer") end)
+  add("Note FX Selector", "note", "Container", "One of its note layers plays at a time", function(p) M.add_selector(tr, p, "noteselector") end)
+  return d
+end
+-- our modulators (Bit only): added to the track's own modulators, under the track strip's arrow
+function BR.bitmods()
+  if BR.mods then return BR.mods end
+  local d = {}
+  for _, mk in ipairs(MODS.order) do
+    local m = MODS[mk]
+    d[#d + 1] = { name = m.menu, vendor = "TK Theme Bit", fmt = "Modulator", kind = "mod", cats = { "Modulator" }, mod = mk,
+      what = "A modulator: it goes with the track's own modulators (the track strip's arrow); route it to any parameter",
+      nl = (m.menu .. " modulator tk theme bit"):lower(), loc = "Devices", key = "mod:" .. mk }
+  end
+  BR.mods = d
+  return d
+end
+
+-- open it for target t ({ kind = "top", pos } / chain / layer / pad), or opt.mode "ext" (a plug-in
+-- as a modulator of opt.owner); opt.onpick(name) instead of adding it at t
+function M.browse(tr, t, opt)
+  opt = opt or {}
+  local kind = opt.inst and "inst" or (S.br_kind or "fx")
+  S.br = { track = r.GetTrackGUID(tr), t = t, mode = opt.mode or "add", owner = opt.owner, onpick = opt.onpick,
+    kind = kind, q = "", sel = nil, focus = true, replace = opt.replace, rname = opt.name }
+  S.br_open = true
+end
+function BR.pick(e)
+  local b = S.br
+  local tr = b and H.track_by_guid(b.track)
+  if not (b and tr and e) then return end
+  S.br, S.br_open = nil, nil
+  BR.touch(e)
+  H.later(function()
+    if e.kind == "tpl" then                         -- (a track template: its tracks, after the selected track)
+      r.Main_openProject(e.add)
+      return
+    end
+    if e.mod then                                   -- (a modulator: the track's own)
+      local li = M.add_mod(tr, "TRACK", e.mod)
+      if li then S.vm.TRACK = true end
+      return
+    end
+    if e.loc == "Devices" then
+      if b.t then M.add_at(tr, b.t, e.maker) end
+    elseif b.mode == "ext" then M.ext_add(tr, b.owner, e.add)
+    elseif b.onpick then b.onpick(e.add)
+    elseif b.t then M.add_dropped(tr, b.t, { e.add }) end
+    if b.replace and F.find(tr, b.replace) then M.delete_fx(tr, b.replace) end   -- (Replace: the old one goes)
+  end)
+end
+
+-- Bitwig's content icons: a rounded tile in the kind's colour with its picture (measured from the
+-- user's screenshots); s = the tile's size
+local BR_KINDS = {
+  { "all", "Everything" }, { "bit", "Bit" }, { "inst", "Instruments" }, { "fx", "Audio FX" }, { "note", "Note FX" }, { "plug", "Plug-ins" },
+  { "chain", "FX Chains" }, { "tpl", "Track Templates" }, { "recent", "Recent" },
+}
+local BR_TILE = {
+  all = { 0x1C1C1CFF, 0x161616FF, 0x5A5A5AFF }, plug = { 0x1C1C1CFF, 0x161616FF, 0x5A5A5AFF },
+  inst = { 0x8A7014FF, 0x6A560EFF }, fx = { 0xF27C46FF, 0xE2541CFF }, note = { 0x2A7896FF, 0x1A5A72FF },
+  chain = { 0x5A5AA8FF, 0x404088FF }, tpl = { 0x4A8A56FF, 0x346A40FF }, recent = { 0x1C1C1CFF, 0x161616FF, 0x5A5A5AFF },
+  bit = { 0xFF7A26FF, 0xE85A00FF }, mod = { 0x4A9AD8FF, 0x2E72AAFF },
+}
+function U.i_tile(dl, x, y, s, k, dim)
+  local t = BR_TILE[k] or BR_TILE.all
+  local rr = math.max(2, s * 0.14)
+  local top, bot = t[1], t[2]
+  if dim then top, bot = U.mixc(top, 0x000000FF, 0.35), U.mixc(bot, 0x000000FF, 0.35) end
+  r.ImGui_DrawList_AddRectFilled(dl, x, y, x + s, y + s, bot, rr)
+  r.ImGui_DrawList_AddRectFilledMultiColor(dl, x + 1, y + rr * 0.6, x + s - 1, y + s - rr * 0.6, top, top, bot, bot)
+  r.ImGui_DrawList_AddRectFilled(dl, x + rr * 0.6, y, x + s - rr * 0.6, y + rr, top)
+  if t[3] then r.ImGui_DrawList_AddRect(dl, x + 0.5, y + 0.5, x + s - 0.5, y + s - 0.5, t[3], rr, 0, 1) end
+  local cx, cy, u = x + s / 2, y + s / 2, s / 32       -- (the picture in 32 units)
+  if k == "all" then                                -- an asterisk
+    local c = 0xE6E6E6FF
+    r.ImGui_DrawList_AddLine(dl, cx, cy - 9 * u, cx, cy + 9 * u, c, math.max(1, 1.8 * u))
+    r.ImGui_DrawList_AddLine(dl, cx - 8 * u, cy - 4.5 * u, cx + 8 * u, cy + 4.5 * u, c, math.max(1, 1.8 * u))
+    r.ImGui_DrawList_AddLine(dl, cx - 8 * u, cy + 4.5 * u, cx + 8 * u, cy - 4.5 * u, c, math.max(1, 1.8 * u))
+  elseif k == "inst" then                           -- a little piano: cream keys, three black ones
+    local kx0, ky0, kx1, ky1 = cx - 11 * u, cy - 9 * u, cx + 11 * u, cy + 9 * u
+    r.ImGui_DrawList_AddRectFilled(dl, kx0 - u, ky0 - u, kx1 + u, ky1 + u, 0x2A2008FF, 2 * u)
+    r.ImGui_DrawList_AddRectFilled(dl, kx0, ky0, kx1, ky1, 0xF2E8C8FF, 1.5 * u)
+    for j = 1, 3 do
+      local lx = kx0 + j * (kx1 - kx0) / 4
+      r.ImGui_DrawList_AddLine(dl, lx, ky0 + 9 * u, lx, ky1, 0x8A7A50FF, math.max(1, u))
+      r.ImGui_DrawList_AddRectFilled(dl, lx - 2.2 * u, ky0, lx + 2.2 * u, ky0 + 10 * u, 0x2A2008FF)
+    end
+  elseif k == "fx" then                             -- a stomp box: two knobs, the footswitch below
+    local bx0, by0, bx1, by1 = cx - 8 * u, cy - 11 * u, cx + 8 * u, cy + 11 * u
+    r.ImGui_DrawList_AddRectFilled(dl, bx0 - 2.4 * u, cy - 2 * u, bx1 + 2.4 * u, cy + 2 * u, 0x1A0A06FF, 1.5 * u)
+    r.ImGui_DrawList_AddRectFilled(dl, bx0 - 1.2 * u, by0 - 1.2 * u, bx1 + 1.2 * u, by1 + 1.2 * u, 0x1A0A06FF, 3.5 * u)
+    r.ImGui_DrawList_AddRectFilledMultiColor(dl, bx0, by0 + 2 * u, bx1, by1 - 2 * u, 0xF5A78CFF, 0xF5A78CFF, 0xF08868FF, 0xF08868FF)
+    r.ImGui_DrawList_AddRectFilled(dl, bx0 + 1.5 * u, by0, bx1 - 1.5 * u, by0 + 3 * u, 0xF5A78CFF, 2 * u)
+    r.ImGui_DrawList_AddRectFilled(dl, bx0, by0 + 7.5 * u, bx1, by0 + 9 * u, 0xC27058FF)
+    r.ImGui_DrawList_AddCircleFilled(dl, cx - 3.5 * u, by0 + 4 * u, 2.6 * u, 0x0C0604FF, 12)
+    r.ImGui_DrawList_AddCircleFilled(dl, cx + 3.5 * u, by0 + 4 * u, 2.6 * u, 0x0C0604FF, 12)
+    r.ImGui_DrawList_AddRectFilled(dl, bx0 + 1.5 * u, by1 - 9 * u, bx1 - 1.5 * u, by1 - 1.5 * u, 0x4A2820FF, 1.5 * u)
+  elseif k == "note" then                           -- note effects: two rows of dashes
+    local c = 0xD8EEF5FF
+    local wl = math.max(1.5, 3 * u)
+    r.ImGui_DrawList_AddLine(dl, cx - 10 * u, cy - 4 * u, cx + 1 * u, cy - 4 * u, c, wl)
+    r.ImGui_DrawList_AddLine(dl, cx + 5 * u, cy - 4 * u, cx + 10 * u, cy - 4 * u, c, wl)
+    r.ImGui_DrawList_AddLine(dl, cx - 10 * u, cy + 4 * u, cx - 5 * u, cy + 4 * u, c, wl)
+    r.ImGui_DrawList_AddLine(dl, cx - 1 * u, cy + 4 * u, cx + 10 * u, cy + 4 * u, c, wl)
+  elseif k == "plug" then                           -- a plug with its cable
+    local c = 0xE6E6E6FF
+    r.ImGui_DrawList_AddRectFilled(dl, cx - 5 * u, cy - 6 * u, cx + 3 * u, cy + 6 * u, c, 3 * u)
+    r.ImGui_DrawList_AddRectFilled(dl, cx - 1 * u, cy - 6 * u, cx + 3 * u, cy + 6 * u, c)
+    r.ImGui_DrawList_AddLine(dl, cx + 3 * u, cy - 3 * u, cx + 9 * u, cy - 3 * u, c, math.max(1, 1.8 * u))
+    r.ImGui_DrawList_AddLine(dl, cx + 3 * u, cy + 3 * u, cx + 9 * u, cy + 3 * u, c, math.max(1, 1.8 * u))
+    r.ImGui_DrawList_AddLine(dl, cx - 5 * u, cy, cx - 11 * u, cy, c, math.max(1, 2.2 * u))
+  elseif k == "bit" then                            -- ours: "Bit" on the orange
+    local fs = math.floor(13 * u * 1.15 + 0.5)
+    r.ImGui_PushFont(ctx, font_bold, fs)
+    local tw, th = r.ImGui_CalcTextSize(ctx, "Bit")
+    r.ImGui_PopFont(ctx)
+    r.ImGui_DrawList_AddTextEx(dl, font_bold, fs, cx - tw / 2, cy - th / 2, 0x141414FF, "Bit")
+  elseif k == "mod" then                            -- a modulator: a sine
+    local c = 0xE6F2FAFF
+    for j = 0, 15 do
+      local t1, t2 = j / 16, (j + 1) / 16
+      r.ImGui_DrawList_AddLine(dl, cx - 10 * u + t1 * 20 * u, cy - math.sin(t1 * 2 * math.pi) * 7 * u,
+        cx - 10 * u + t2 * 20 * u, cy - math.sin(t2 * 2 * math.pi) * 7 * u, c, math.max(1, 1.8 * u))
+    end
+  elseif k == "chain" then                          -- an FX chain: three devices in a row, linked
+    local c = 0xE6E6F5FF
+    for j = -1, 1 do r.ImGui_DrawList_AddRectFilled(dl, cx + j * 8 * u - 3 * u, cy - 5 * u, cx + j * 8 * u + 3 * u, cy + 5 * u, c, u) end
+    r.ImGui_DrawList_AddLine(dl, cx - 5 * u, cy, cx + 5 * u, cy, c, math.max(1, 1.5 * u))
+  elseif k == "tpl" then                            -- a track template: track lanes
+    local c = 0xE6F5E8FF
+    for j = -1, 1 do
+      r.ImGui_DrawList_AddRectFilled(dl, cx - 10 * u, cy + j * 6 * u - 2 * u, cx - 6 * u, cy + j * 6 * u + 2 * u, c, u)
+      r.ImGui_DrawList_AddRectFilled(dl, cx - 4 * u, cy + j * 6 * u - 1.2 * u, cx + 10 * u, cy + j * 6 * u + 1.2 * u, c)
+    end
+  elseif k == "recent" then                         -- a clock
+    local c = 0xE6E6E6FF
+    r.ImGui_DrawList_AddCircle(dl, cx, cy, 9 * u, c, 20, math.max(1, 1.8 * u))
+    r.ImGui_DrawList_AddLine(dl, cx, cy, cx, cy - 6 * u, c, math.max(1, 1.8 * u))
+    r.ImGui_DrawList_AddLine(dl, cx, cy, cx + 4.5 * u, cy + 2.5 * u, c, math.max(1, 1.8 * u))
+  elseif k == "box" then                            -- a container: a folder
+    r.ImGui_DrawList_AddRectFilled(dl, cx - 9 * u, cy - 6 * u, cx - 1 * u, cy - 2 * u, 0x1A0A06FF, u)
+    r.ImGui_DrawList_AddRectFilled(dl, cx - 9 * u, cy - 4 * u, cx + 9 * u, cy + 7 * u, 0x1A0A06FF, 1.5 * u)
+  end
+end
+-- an entry's icon: its kind's tile (a container: the kind's colour with a folder)
+function U.i_entry(dl, x, y, s, e)
+  if e.box then                                     -- (a container: the kind's colour, a folder on it)
+    local t = BR_TILE[e.kind] or BR_TILE.fx
+    local rr = math.max(2, s * 0.14)
+    r.ImGui_DrawList_AddRectFilled(dl, x, y, x + s, y + s, t[2], rr)
+    r.ImGui_DrawList_AddRectFilledMultiColor(dl, x + 1, y + rr * 0.6, x + s - 1, y + s - rr * 0.6, t[1], t[1], t[2], t[2])
+    r.ImGui_DrawList_AddRectFilled(dl, x + rr * 0.6, y, x + s - rr * 0.6, y + rr, t[1])
+    local fc = 0x1A0A06FF
+    r.ImGui_DrawList_AddRectFilled(dl, x + s * 0.2, y + s * 0.26, x + s * 0.46, y + s * 0.36, fc, s * 0.03)
+    r.ImGui_DrawList_AddRectFilled(dl, x + s * 0.2, y + s * 0.32, x + s * 0.8, y + s * 0.74, fc, s * 0.05)
+  else
+    U.i_tile(dl, x, y, s, e.kind)
+  end
+end
+-- a value's round icon (Bitwig's pink disc with a little folder)
+function U.i_disc(dl, cx, cy, rad)
+  r.ImGui_DrawList_AddCircleFilled(dl, cx, cy, rad, 0xF3B1AEFF, 20)
+  r.ImGui_DrawList_AddCircle(dl, cx, cy, rad, 0x5C4242FF, 20, 1)
+  r.ImGui_DrawList_AddRectFilled(dl, cx - rad * 0.55, cy - rad * 0.2, cx + rad * 0.55, cy + rad * 0.45, 0x5C4242FF, 1)
+  r.ImGui_DrawList_AddRectFilled(dl, cx - rad * 0.55, cy - rad * 0.38, cx - rad * 0.05, cy - rad * 0.15, 0x5C4242FF, 1)
+end
+-- a collection's mark: a dot (filled when in it) or, for Favorites, a star
+function U.i_coll(dl, cx, cy, rad, col, filled, star)
+  if star then
+    local pts = {}
+    for k = 0, 9 do
+      local a = -math.pi / 2 + k * math.pi / 5
+      local rr = (k % 2 == 0) and rad * 1.15 or rad * 0.5
+      pts[#pts + 1] = cx + math.cos(a) * rr
+      pts[#pts + 1] = cy + math.sin(a) * rr
+    end
+    local arr = r.new_array(pts)
+    if filled then                                  -- (an older ReaImGui has no concave fill: a dot in the middle)
+      if r.ImGui_DrawList_AddConcavePolyFilled then r.ImGui_DrawList_AddConcavePolyFilled(dl, arr, col)
+      else r.ImGui_DrawList_AddCircleFilled(dl, cx, cy, rad * 0.6, col, 12) end
+    end
+    r.ImGui_DrawList_AddPolyline(dl, arr, col, r.ImGui_DrawFlags_Closed(), 1.3)
+  else
+    if filled then r.ImGui_DrawList_AddCircleFilled(dl, cx, cy, rad, col, 16) end
+    r.ImGui_DrawList_AddCircle(dl, cx, cy, rad, col, 16, 1.3)
+  end
+end
+-- an asterisk (Bitwig's "any" in the filter rows)
+function U.i_star(dl, cx, cy, rad, col)
+  for j = 0, 2 do
+    local a = j * math.pi / 3 + math.pi / 2
+    r.ImGui_DrawList_AddLine(dl, cx - math.cos(a) * rad, cy - math.sin(a) * rad, cx + math.cos(a) * rad, cy + math.sin(a) * rad, col, 1.4)
+  end
+end
+-- Bitwig's buttons: dark grey, a lighter edge; OK lit
+function U.bwbutton(dl, id, txt, x, y, w, h, prime, tip)
+  local hit, hov = D.nhit(id, x, y, w, h, tip)
+  local bg = hov and 0x3A3A3AFF or 0x2E2E2EFF
+  r.ImGui_DrawList_AddRectFilled(dl, x, y, x + w, y + h, bg, 3)
+  r.ImGui_DrawList_AddRect(dl, x, y, x + w, y + h, prime and 0x5A5A5AFF or 0x3A3A3AFF, 3, 0, 1)
+  local tw = r.ImGui_CalcTextSize(ctx, txt)
+  r.ImGui_DrawList_AddTextEx(dl, font_bold, 12, x + (w - tw) / 2, y + (h - 13) / 2, C.text, txt)
+  return hit
+end
+
+-- the filters (Bitwig's two columns of rows): where it comes from, its file kind, category,
+-- creator, the user's REAPER folders
+local BR_TABS = { { "loc", "Location" }, { "fmt", "File Kind" }, { "cat", "Category" }, { "ven", "Creator" }, { "fold", "Folder" },
+  { "coll", "Collection" } }
+function D.browser()
+  if not S.br then return end
+  local b = S.br
+  local tr = H.track_by_guid(b.track)
+  if not tr then S.br = nil; return end
+  local cat = BR.load()
+  b.tab = b.tab or "cat"
+  b.f = b.f or {}
+  local W0, H0 = 900, 560
+  if S.br_open then
+    S.br_open = nil
+    local vx, vy = r.ImGui_Viewport_GetCenter(r.ImGui_GetMainViewport(ctx))
+    r.ImGui_SetNextWindowPos(ctx, vx, vy, r.ImGui_Cond_Appearing(), 0.5, 0.5)
+  end
+  r.ImGui_SetNextWindowSize(ctx, W0, H0, r.ImGui_Cond_FirstUseEver())
+  -- Bitwig's frame (measured): round corners (10), a 3 px border in 4C4C4C, no title bar (drag it by
+  -- an empty spot; Cancel or Esc closes it)
+  r.ImGui_PushStyleColor(ctx, r.ImGui_Col_WindowBg(), 0x121212FF)
+  r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ChildBg(), 0x00000000)
+  r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Border(), 0x4C4C4CFF)
+  r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_WindowPadding(), 3, 3)
+  r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_WindowRounding(), 10)
+  r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_WindowBorderSize(), 3)
+  local title = b.mode == "ext" and "Plug-in as modulator" or b.replace and ("Replace " .. (b.rname or "device"))
+    or (b.t and b.t.kind == "pad") and ("Pad " .. H.note(b.t.note)) or "Add a device"
+  local vis, open = r.ImGui_Begin(ctx, title .. "###tkbitbrowser", true,
+    r.ImGui_WindowFlags_NoCollapse() | r.ImGui_WindowFlags_NoTitleBar()
+    | (r.ImGui_WindowFlags_NoDocking and r.ImGui_WindowFlags_NoDocking() or 0) | r.ImGui_WindowFlags_NoScrollbar())
+  r.ImGui_PopStyleVar(ctx, 3)
+  r.ImGui_PopStyleColor(ctx, 3)
+  if vis then
+    local dl = r.ImGui_GetWindowDrawList(ctx)
+    local x0, y0 = r.ImGui_GetCursorScreenPos(ctx)
+    local ww, wh = r.ImGui_GetContentRegionAvail(ctx)
+    local AW, BW, DW = 46, 210, 210
+    local CW = math.max(180, ww - AW - BW - DW)
+    local ax, bx, cx, dx = x0, x0 + AW, x0 + AW + BW, x0 + AW + BW + CW
+    local y1 = y0 + wh
+    -- our devices only where a place is known (not on a pad, not as a modulator)
+    local devs_ok = b.mode ~= "ext" and b.t ~= nil and b.t.kind ~= "pad"
+    -- A: the kinds (Bitwig's tiles, low in the column)
+    local ky = y0 + 8
+    for _, k in ipairs(BR_KINDS) do
+      -- (FX chains / templates only where devices can go; a template not as a modulator / on a pad)
+      local fits = not ((k[1] == "chain" or k[1] == "tpl" or k[1] == "bit") and not devs_ok)
+      local on = b.kind == k[1]
+      if fits then
+      local hit, hov = D.nhit("##brk" .. k[1], ax + 7, ky, 32, 32, k[2])
+      if on then r.ImGui_DrawList_AddRect(dl, ax + 5, ky - 2, ax + 41, ky + 34, 0xE6E6E6FF, 5, 0, 1.5) end
+      U.i_tile(dl, ax + 9, ky + 2, 28, k[1], not on and not hov)
+      if hit then b.kind = k[1]; S.br_kind = k[1]; b.sel = nil end
+      ky = ky + 40
+      end
+    end
+    if not devs_ok and (b.kind == "chain" or b.kind == "tpl" or b.kind == "bit") then b.kind = "fx" end
+    -- the entries of this kind: worked out again only when something they depend on changed (CPU:
+    -- every frame over 3000+ plug-ins, and the folder counts over all of them, cost ~8-10 %)
+    local sigA = table.concat({ b.kind, tostring(devs_ok), tostring(cat), tostring(BR.ver or 0) }, "|")
+    b.cA = b.cA or {}
+    local base = b.cA.base
+    if b.cA.sig ~= sigA then
+    base = {}
+    local bits = devs_ok and BR.bitdevs(tr) or {}
+    if b.kind == "bit" then                         -- everything of our own: devices, containers, modulators
+      for _, e in ipairs(bits) do base[#base + 1] = e end
+      for _, e in ipairs(BR.bitmods()) do base[#base + 1] = e end
+    elseif b.kind == "recent" then                      -- the last ones picked, newest first
+      local byk = {}
+      for _, e in ipairs(bits) do byk[e.key] = e end
+      if devs_ok then for _, e in ipairs(BR.bitmods()) do byk[e.key] = e end end
+      for _, e in ipairs(cat.list) do e.loc = e.loc or "Plug-ins"; byk[e.key] = e end
+      for _, key in ipairs(BR.data().recent) do
+        local e = byk[key]
+        if e and (devs_ok or (e.kind ~= "chain" and e.kind ~= "tpl")) then base[#base + 1] = e end
+      end
+    else
+      if b.kind ~= "plug" and b.kind ~= "chain" and b.kind ~= "tpl" then
+        for _, e in ipairs(bits) do if b.kind == "all" or e.kind == b.kind then base[#base + 1] = e end end
+      end
+      for _, e in ipairs(cat.list) do
+        e.loc = e.loc or "Plug-ins"
+        local ok
+        if b.kind == "all" then ok = e.kind ~= "tpl" and (devs_ok or e.kind ~= "chain")
+        elseif b.kind == "plug" then ok = e.kind == "inst" or e.kind == "fx" or e.kind == "note"
+        else ok = e.kind == b.kind end
+        if ok then base[#base + 1] = e end
+      end
+    end
+    b.cA.sig, b.cA.base = sigA, base
+    end
+    -- B: the kind's name and big tile, the filter rows, the values of the one chosen
+    local kname = "?"
+    for _, k in ipairs(BR_KINDS) do if k[1] == b.kind then kname = k[2] end end
+    do
+      r.ImGui_PushFont(ctx, font_bold, 13)
+      local tw = r.ImGui_CalcTextSize(ctx, kname)
+      r.ImGui_PopFont(ctx)
+      r.ImGui_DrawList_AddTextEx(dl, font_bold, 13, bx + (BW - tw) / 2, y0 + 12, C.text, kname)
+      if b.replace then                             -- (what this browser is for, when it replaces)
+        local tt = H.fit(title, BW - 20)
+        local tw2 = r.ImGui_CalcTextSize(ctx, tt)
+        r.ImGui_DrawList_AddText(dl, bx + (BW - tw2) / 2, y0 + 98, C.accent, tt)
+      end
+      U.i_tile(dl, bx + (BW - 60) / 2, y0 + 36, 60, b.kind)
+    end
+    local function fval(tab)
+      if tab == "cat" then
+        local cl = {}
+        for c in pairs(b.f.cat or {}) do cl[#cl + 1] = c end
+        table.sort(cl)
+        return #cl > 0 and table.concat(cl, ", ") or nil
+      elseif tab == "fold" then return b.f.fold and cat.folders[b.f.fold] and cat.folders[b.f.fold].name or nil
+      elseif tab == "coll" then return b.f.coll and BR.COLL[b.f.coll] and BR.COLL[b.f.coll][1] or nil end
+      return b.f[tab]
+    end
+    local ry = y0 + 108 + (b.replace and 14 or 0)    -- (room for "Replace ..." under the big tile)
+    for n, tb in ipairs(BR_TABS) do
+      local col = (n - 1) % 2
+      local rx = bx + 6 + col * (BW - 12) / 2
+      local rw = (BW - 12) / 2 - 2
+      local on = b.tab == tb[1]
+      local val = fval(tb[1])
+      local hit, hov = D.nhit("##brt" .. tb[1], rx, ry, rw, 22, val and (tb[2] .. ": " .. val .. "\nRight-click: clear") or ("Show the " .. tb[2]:lower() .. " values"))
+      if on then r.ImGui_DrawList_AddRectFilled(dl, rx, ry, rx + rw, ry + 22, 0x000000FF, 3) end
+      if val then
+        r.ImGui_DrawList_AddCircleFilled(dl, rx + 10, ry + 11, 3, 0x149AF7FF, 10)
+      else
+        U.i_star(dl, rx + 10, ry + 11, 4.5, 0xB3B3B3FF)
+      end
+      r.ImGui_DrawList_AddTextEx(dl, font_bold, 12, rx + 21, ry + 4, on and 0x149AF7FF or (hov and C.text or 0xB3B3B3FF), H.fit(val or tb[2], rw - 24))
+      if hit then b.tab = tb[1] end
+      if r.ImGui_IsItemClicked(ctx, 1) then
+        if tb[1] == "cat" then b.f.cat = nil else b.f[tb[1]] = nil end
+        b.sel = nil
+      end
+      if col == 1 then ry = ry + 25 end
+    end
+    ry = ry + 30
+    -- the values: "Any ..." first, then each with its count among the entries of this kind
+    r.ImGui_DrawList_AddRectFilled(dl, bx, ry, cx, y1, 0x000000FF)
+    local sigB = sigA .. "|" .. b.tab
+    b.cB = b.cB or {}
+    local vals, counts = b.cB.vals, b.cB.counts
+    if b.cB.sig ~= sigB then
+    vals, counts = {}, {}
+    local function addv(v) if not counts[v] then counts[v] = 0; vals[#vals + 1] = v end; counts[v] = counts[v] + 1 end
+    for _, e in ipairs(base) do
+      if b.tab == "cat" then for _, c in ipairs(e.cats) do addv(c) end
+      elseif b.tab == "ven" then if (e.vendor or "") ~= "" then addv(e.vendor) end
+      elseif b.tab == "fmt" then addv(e.fmt)
+      elseif b.tab == "loc" then addv(e.loc) end
+    end
+    if b.tab == "coll" then
+      for n2 = 1, #BR.COLL do
+        local c2 = 0
+        for _, e in ipairs(base) do if BR.in_coll(e.key, n2) then c2 = c2 + 1 end end
+        vals[#vals + 1] = n2; counts[n2] = c2
+      end
+    elseif b.tab == "fold" then
+      for k2, f in ipairs(cat.folders) do
+        local n2 = 0
+        for _, e in ipairs(base) do if BR.in_folder(f, e) then n2 = n2 + 1 end end
+        if n2 > 0 then vals[#vals + 1] = k2; counts[k2] = n2 end
+      end
+    else
+      table.sort(vals, function(p, q) return tostring(p):lower() < tostring(q):lower() end)
+    end
+    b.cB.sig, b.cB.vals, b.cB.counts = sigB, vals, counts
+    end
+    local tname = ({ cat = "Category", ven = "Creator", fmt = "File Kind", loc = "Location", fold = "Folder", coll = "Collection" })[b.tab]
+    r.ImGui_SetCursorScreenPos(ctx, bx, ry + 2)
+    if r.ImGui_BeginChild(ctx, "##brvals", BW - 2, y1 - ry - 4) then
+      local vdl = r.ImGui_GetWindowDrawList(ctx)
+      local function vrow(id, label, cnt, on, any, ccol, star)
+        local vx0, vy0 = r.ImGui_GetCursorScreenPos(ctx)
+        local hit = r.ImGui_InvisibleButton(ctx, id, BW - 10, 22)
+        local hv = r.ImGui_IsItemHovered(ctx)
+        if on then r.ImGui_DrawList_AddRectFilled(vdl, vx0, vy0, vx0 + BW - 10, vy0 + 22, 0x0E1921FF)
+        elseif hv then r.ImGui_DrawList_AddRectFilled(vdl, vx0, vy0, vx0 + BW - 10, vy0 + 22, 0x0A0F14FF) end
+        if any then U.i_star(vdl, vx0 + 16, vy0 + 11, 5, 0xB3B3B3FF)
+        elseif ccol then U.i_coll(vdl, vx0 + 16, vy0 + 11, 6, ccol, true, star)
+        else U.i_disc(vdl, vx0 + 16, vy0 + 11, 7) end
+        r.ImGui_DrawList_AddTextEx(vdl, font_bold, 12, vx0 + 30, vy0 + 4, C.text, H.fit(label, BW - 80))
+        local lw = math.min(BW - 80, r.ImGui_CalcTextSize(ctx, label) * 12 / 11)
+        r.ImGui_DrawList_AddTextEx(vdl, font, 10, vx0 + 34 + lw, vy0 + 6, 0x7A7A7AFF, tostring(cnt))
+        return hit
+      end
+      local anyon = (b.tab == "cat" and not (b.f.cat and next(b.f.cat))) or (b.tab ~= "cat" and b.f[b.tab] == nil)
+      if vrow("##brvany", "Any " .. tname, #base, anyon, true) then
+        if b.tab == "cat" then b.f.cat = nil else b.f[b.tab] = nil end
+        b.sel = nil
+      end
+      local vfirst = math.max(1, math.floor(r.ImGui_GetScrollY(ctx) / 22))
+      local vlast = math.min(#vals, vfirst + math.ceil((y1 - ry) / 22) + 1)
+      if vfirst > 1 then r.ImGui_SetCursorPosY(ctx, vfirst * 22) end
+      for n = vfirst, vlast do
+        local v = vals[n]
+        local label = b.tab == "fold" and cat.folders[v].name or b.tab == "coll" and BR.COLL[v][1] or v
+        local on = (b.tab == "cat" and b.f.cat and b.f.cat[v]) or (b.tab ~= "cat" and b.f[b.tab] == v)
+        local cc = b.tab == "coll" and BR.COLL[v]
+        if vrow("##brv" .. n, label, counts[v], on, false, cc and cc[2], cc and cc[3]) then
+          if b.tab == "cat" then                     -- (categories: several at once)
+            b.f.cat = b.f.cat or {}
+            b.f.cat[v] = (not b.f.cat[v]) or nil
+          else
+            b.f[b.tab] = b.f[b.tab] ~= v and v or nil
+          end
+          b.sel = nil
+        end
+      end
+      r.ImGui_SetCursorPosY(ctx, (#vals + 1) * 22)
+      r.ImGui_Dummy(ctx, 1, 1)
+      r.ImGui_EndChild(ctx)
+    end
+    -- C: the search and the list
+    r.ImGui_DrawList_AddRectFilled(dl, cx, y0, dx, y1, 0x000000FF)
+    -- (a thin black line inside the grey frame, as Bitwig's)
+    do
+      local wx, wy = r.ImGui_GetWindowPos(ctx)
+      local wsx, wsy = r.ImGui_GetWindowSize(ctx)
+      r.ImGui_DrawList_AddRect(dl, wx + 3, wy + 3, wx + wsx - 3, wy + wsy - 3, 0x000000FF, 8, 0, 1)
+    end
+    r.ImGui_DrawList_AddCircle(dl, cx + 16, y0 + 16, 5.5, 0xB4B4B4FF, 16, 1.6)
+    r.ImGui_DrawList_AddLine(dl, cx + 20, y0 + 20, cx + 24, y0 + 24, 0xB4B4B4FF, 1.8)
+    r.ImGui_SetCursorScreenPos(ctx, cx + 32, y0 + 6)
+    r.ImGui_SetNextItemWidth(ctx, CW - 70)
+    if b.focus then r.ImGui_SetKeyboardFocusHere(ctx); b.focus = false end
+    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_FrameBg(), 0x000000FF)
+    local _, q = r.ImGui_InputTextWithHint(ctx, "##brq", "Search", b.q or "")
+    r.ImGui_PopStyleColor(ctx)
+    if q ~= b.q then b.q = q; b.sel = nil end
+    if (b.q or "") ~= "" then
+      local qh, qhov = D.nhit("##brqx", dx - 26, y0 + 8, 18, 18, "Clear the search")
+      r.ImGui_DrawList_AddLine(dl, dx - 21, y0 + 13, dx - 13, y0 + 21, qhov and C.text or C.dim, 1.4)
+      r.ImGui_DrawList_AddLine(dl, dx - 13, y0 + 13, dx - 21, y0 + 21, qhov and C.text or C.dim, 1.4)
+      if qh then b.q = ""; b.sel = nil end
+    end
+    local ql = (b.q or ""):lower()
+    local fc = {}
+    for c in pairs(b.f.cat or {}) do fc[#fc + 1] = c end
+    table.sort(fc)
+    local sigC = table.concat({ sigA, ql, table.concat(fc, ","), tostring(b.f.ven), tostring(b.f.fmt), tostring(b.f.loc),
+      tostring(b.f.fold), tostring(b.f.coll) }, "|")
+    b.cC = b.cC or {}
+    local shown = b.cC.shown
+    if b.cC.sig ~= sigC then
+    shown = {}
+    for _, e in ipairs(base) do
+      local ok = true
+      if ql ~= "" then for w in ql:gmatch("%S+") do if not e.nl:find(w, 1, true) then ok = false; break end end end
+      if ok and b.f.cat and next(b.f.cat) then
+        local any = false
+        for _, c in ipairs(e.cats) do if b.f.cat[c] then any = true end end
+        ok = any
+      end
+      if ok and b.f.ven and e.vendor ~= b.f.ven then ok = false end
+      if ok and b.f.fmt and e.fmt ~= b.f.fmt then ok = false end
+      if ok and b.f.loc and e.loc ~= b.f.loc then ok = false end
+      if ok and b.f.fold and not (cat.folders[b.f.fold] and BR.in_folder(cat.folders[b.f.fold], e)) then ok = false end
+      if ok and b.f.coll and not BR.in_coll(e.key, b.f.coll) then ok = false end
+      if ok then shown[#shown + 1] = e end
+    end
+    b.cC.sig, b.cC.shown = sigC, shown
+    end
+    if not b.sel or not b.sel.nl then b.sel = shown[1] end
+    local kdn = r.ImGui_IsKeyPressed(ctx, r.ImGui_Key_DownArrow())
+    local kup = r.ImGui_IsKeyPressed(ctx, r.ImGui_Key_UpArrow())
+    if r.ImGui_IsWindowFocused(ctx, r.ImGui_FocusedFlags_RootAndChildWindows()) then
+      local si
+      if kdn or kup then for k2, e in ipairs(shown) do if e == b.sel then si = k2 end end end   -- (only on a key)
+      if kdn and si and si < #shown then b.sel = shown[si + 1]; b.scrollto = true end
+      if kup and si and si > 1 then b.sel = shown[si - 1]; b.scrollto = true end
+      if r.ImGui_IsKeyPressed(ctx, r.ImGui_Key_Enter(), false) and b.sel then BR.pick(b.sel) end
+      if r.ImGui_IsKeyPressed(ctx, r.ImGui_Key_Escape(), false) then open = false end
+    end
+    r.ImGui_SetCursorScreenPos(ctx, cx, y0 + 34)
+    if S.br and r.ImGui_BeginChild(ctx, "##brlist", CW, y1 - y0 - 34) then
+      local ldl = r.ImGui_GetWindowDrawList(ctx)
+      local lh = 23
+      local first = math.max(1, math.floor(r.ImGui_GetScrollY(ctx) / lh) + 1)
+      local last = math.min(#shown, first + math.ceil((y1 - y0) / lh) + 1)
+      r.ImGui_SetCursorPosY(ctx, (first - 1) * lh)
+      for k2 = first, last do
+        local e = shown[k2]
+        local lx0, ly0 = r.ImGui_GetCursorScreenPos(ctx)
+        if r.ImGui_InvisibleButton(ctx, "##bre" .. k2, CW - 10, lh) then b.sel = e end
+        if r.ImGui_IsItemActive(ctx) and not S.brdrag and r.ImGui_IsMouseDragging(ctx, 0, 6) and e.kind ~= "tpl" and not e.mod then
+          S.brdrag = { e = e, track = b.track }           -- (dropped by D.fx_drag: on a +, in a container, on a pad)
+        end
+        local hv = r.ImGui_IsItemHovered(ctx)
+        if hv and r.ImGui_IsMouseDoubleClicked(ctx, 0) then BR.pick(e) end
+        if not S.br then break end
+        local on = b.sel == e
+        if on and b.scrollto then r.ImGui_SetScrollHereY(ctx, 0.5); b.scrollto = false end
+        if on then r.ImGui_DrawList_AddRectFilled(ldl, lx0, ly0, lx0 + CW - 10, ly0 + lh, 0x174871FF)
+        elseif hv then r.ImGui_DrawList_AddRectFilled(ldl, lx0, ly0, lx0 + CW - 10, ly0 + lh, 0x0E1921FF) end
+        U.i_entry(ldl, lx0 + 12, ly0 + 3, 17, e)
+        r.ImGui_DrawList_AddTextEx(ldl, font_bold, 12, lx0 + 37, ly0 + 5, C.text, H.fit(e.name, CW - 110))
+        local ft = (e.loc == "Devices" or e.kind == "chain" or e.kind == "tpl") and "" or e.fmt
+        local fw = r.ImGui_CalcTextSize(ctx, ft)
+        r.ImGui_DrawList_AddText(ldl, lx0 + CW - 20 - fw, ly0 + 5, 0x5A5A5AFF, ft)
+        local dx2 = lx0 + CW - 28 - fw
+        for n2 = #BR.COLL, 1, -1 do               -- (its collections: small dots, the star a small star)
+          if BR.in_coll(e.key, n2) then
+            U.i_coll(ldl, dx2, ly0 + lh / 2, 3.5, BR.COLL[n2][2], true, BR.COLL[n2][3])
+            dx2 = dx2 - 10
+          end
+        end
+      end
+      r.ImGui_SetCursorPosY(ctx, #shown * lh)
+      r.ImGui_Dummy(ctx, 1, 1)
+      if #shown == 0 then U.text_col(C.dim, "   Nothing matches") end
+      r.ImGui_EndChild(ctx)
+    end
+    -- D: what the chosen one is (Bitwig's: TYPE / CATEGORY / VENDOR, LOCATION)
+    local e = S.br and b.sel
+    if e then
+      local iy = y0 + 12
+      U.i_entry(dl, dx + 12, iy, 18, e)
+      r.ImGui_DrawList_AddTextEx(dl, font_bold, 13, dx + 38, iy + 1, C.text, H.fit(e.name, DW - 50))
+      iy = iy + 32
+      if e.what then
+        r.ImGui_SetCursorScreenPos(ctx, dx + 12, iy)
+        local wpx = r.ImGui_GetWindowPos(ctx)
+        r.ImGui_PushTextWrapPos(ctx, dx + DW - 12 - wpx)
+        U.text_col(0xC8C8C8FF, e.what)
+        r.ImGui_PopTextWrapPos(ctx)
+        local _, cy2 = r.ImGui_GetCursorScreenPos(ctx)
+        iy = cy2 + 10
+      end
+      local function info(label, val)
+        if not val or val == "" then return end
+        r.ImGui_DrawList_AddTextEx(dl, font_bold, 10, dx + 14, iy + 2, 0x8A8A8AFF, label)
+        r.ImGui_DrawList_AddTextEx(dl, font_bold, 12, dx + 84, iy, C.text, H.fit(val, DW - 96))
+        iy = iy + 20
+      end
+      local kn = e.mod and "Modulator" or "?"
+      for _, k in ipairs(BR_KINDS) do if k[1] == e.kind then kn = k[2] end end
+      info("TYPE", kn)
+      info("CATEGORY", #e.cats > 0 and table.concat(e.cats, ", ") or nil)
+      info("VENDOR", e.vendor)
+      info("FILE KIND", e.loc == "Devices" and nil or (e.fmt .. (e.inst and " instrument" or "")))
+      iy = iy + 10
+      r.ImGui_DrawList_AddTextEx(dl, font_bold, 10, dx + 14, iy, 0x8A8A8AFF, "LOCATION")
+      iy = iy + 16
+      r.ImGui_DrawList_AddTextEx(dl, font_bold, 12, dx + 14, iy, C.text, e.loc == "Devices" and "Devices" or H.fit(e.file or "", DW - 28))
+      iy = iy + 24
+      local inf = {}
+      if e.loc ~= "Devices" then
+        if not e.finf then
+          e.finf = {}
+          for _, f in ipairs(cat.folders) do if BR.in_folder(f, e) then e.finf[#e.finf + 1] = f.name end end
+        end
+        inf = e.finf
+      end
+      if #inf > 0 then
+        r.ImGui_DrawList_AddTextEx(dl, font_bold, 10, dx + 14, iy, 0x8A8A8AFF, "FOLDERS")
+        iy = iy + 16
+        r.ImGui_SetCursorScreenPos(ctx, dx + 14, iy)
+        local wpx = r.ImGui_GetWindowPos(ctx)
+        r.ImGui_PushTextWrapPos(ctx, dx + DW - 12 - wpx)
+        U.text_col(0xC8C8C8FF, table.concat(inf, ", "))
+        r.ImGui_PopTextWrapPos(ctx)
+        local _, cy3 = r.ImGui_GetCursorScreenPos(ctx)
+        iy = cy3 + 6
+      end
+      -- COLLECTIONS: Bitwig's star and coloured dots, a click puts it in or takes it out
+      r.ImGui_DrawList_AddTextEx(dl, font_bold, 10, dx + 14, iy, 0x8A8A8AFF, "COLLECTIONS")
+      iy = iy + 16
+      for n2, cc in ipairs(BR.COLL) do
+        local ccx = dx + 22 + (n2 - 1) * 24
+        local inside = BR.in_coll(e.key, n2)
+        local ch, chov = D.nhit("##brc" .. n2, ccx - 10, iy - 1, 20, 20, (inside and "In " or "Put it in ") .. cc[1] .. (inside and "\nClick: take it out" or ""))
+        U.i_coll(dl, ccx, iy + 9, 7, (chov and not inside) and U.mixc(cc[2], 0xFFFFFFFF, 0.3) or cc[2], inside, cc[3])
+        if ch then BR.toggle_coll(e.key, n2) end
+      end
+      iy = iy + 28
+      -- TK FX Browser's screenshot of it, when there is one
+      local sp = BR.shot(e)
+      if sp then iy = iy + D.shot(dl, sp, dx + 12, iy, DW - 24, math.max(40, y1 - 112 - iy)) end
+    end
+    if S.br then
+      local by = y1 - 34
+      if U.bwbutton(dl, "##brscan", "Rescan", dx + 8, by - 32, DW - 16, 24, false, "Read REAPER's plug-in lists, tags and folders again (after installing plug-ins)") then BR.cat = nil end
+      if U.bwbutton(dl, "##brcancel", "Cancel", dx + 6, by, (DW - 16) / 2, 26, false, "Close (Esc)") then open = false end
+      if U.bwbutton(dl, "##brok", "OK", dx + 10 + (DW - 16) / 2, by, (DW - 16) / 2, 26, true, "Add it (or double-click it, or Enter)") and b.sel then BR.pick(b.sel) end
+    end
+    r.ImGui_End(ctx)
+  end
+  if not open then S.br = nil end
 end
 
 -- one plug-in device; returns its width (it grows with the panes that are open)
@@ -11453,7 +12782,7 @@ function D.pad(tr, c, cg, note, p, x, y, ph, sel, dl)
   r.ImGui_SetCursorScreenPos(ctx, x, y)
   if r.ImGui_InvisibleButton(ctx, "##pad" .. note, PADW, math.max(1, bh)) then
     S.dsel[cg] = note
-    if not l then S.dpick = note; r.ImGui_OpenPopup(ctx, "##padpick") end
+    if not l then M.browse(tr, { kind = "pad", cg = cg, note = note }, { inst = true }) end
   end
   if l and not S.pdrag and r.ImGui_IsItemActive(ctx) and r.ImGui_IsMouseDragging(ctx, 0, 6) == true then
     S.pdrag = { cg = cg, note = note, name = D.pad_name(l, note) }
@@ -11783,7 +13112,7 @@ function D.drum_body(tr, c, cg, ls, bx, y, h, dl)
     U.text_col(C.dim, D.pad_name(l, note) .. (l and ("  (" .. H.note(note) .. ")") or ""))
     r.ImGui_Separator(ctx)
     if not l then
-      if r.ImGui_MenuItem(ctx, "Add a plug-in...") then S.dpick, S.dpick_open = note, true end
+      if r.ImGui_MenuItem(ctx, "Add a plug-in...") then M.browse(tr, { kind = "pad", cg = cg, note = note }, { inst = true }) end
       if r.ImGui_MenuItem(ctx, "Load a sample...") then H.later(function() M.pad_sample(tr, cg, note) end) end
     else
       if r.ImGui_MenuItem(ctx, "Play") then r.TrackFX_SetParam(tr, l.sin, 4, 100) end
@@ -12813,7 +14142,50 @@ end
 -- release first adds nothing; this panel adds at the exact place and sets drag_consumed, so a
 -- browser that sees the release later adds nothing either. Docking makes no difference.
 S.fxslots = {}
+-- where the mouse is over: a "+" (S.fxslots) or a pad (S.padrects), as { t, key }
+function D.drop_at(x, y)
+  for _, sl in ipairs(S.fxslots) do
+    if x >= sl[1] and x < sl[3] and y >= sl[2] and y <= sl[4] then return { t = sl[5], key = sl[6] } end
+  end
+  for _, pr in ipairs(S.padrects or {}) do
+    if x >= pr[1] and x < pr[3] and y >= pr[2] and y < pr[4] then
+      return { t = { kind = "pad", cg = pr[5], note = pr[6] }, key = "pad:" .. pr[5] .. ":" .. pr[6] }
+    end
+  end
+end
+-- a drag out of the browser's list (this script's own): the ghost under the mouse, the place lit,
+-- added there when the mouse is let go (our devices not on a pad)
+function D.br_drag(tr)
+  local bd = S.brdrag
+  if not bd then return false end
+  local e = bd.e
+  S.xfx_on = true
+  local mx, my = r.ImGui_GetMousePos(ctx)
+  local hit = D.drop_at(mx, my)
+  if hit and e.loc == "Devices" and hit.t.kind == "pad" then hit = nil end
+  S.fxkey = hit and hit.key or nil
+  local fdl = r.ImGui_GetForegroundDrawList(ctx)
+  local t = e.name .. (hit and "" or "   (drop it on a + or a pad)")
+  local tw = r.ImGui_CalcTextSize(ctx, t)
+  r.ImGui_DrawList_AddRectFilled(fdl, mx + 14, my + 8, mx + 50 + tw, my + 30, 0x262626EE, 4)
+  r.ImGui_DrawList_AddRect(fdl, mx + 14, my + 8, mx + 50 + tw, my + 30, hit and C.accent or 0x4C4C4CFF, 4, 0, 1)
+  U.i_entry(fdl, mx + 20, my + 11, 16, e)
+  r.ImGui_DrawList_AddText(fdl, mx + 42, my + 12, C.text, t)
+  if not r.ImGui_IsMouseDown(ctx, 0) then
+    S.brdrag, S.xfx_on, S.fxkey = nil, false, nil
+    if hit and r.GetTrackGUID(tr) == bd.track then
+      local target = hit.t
+      BR.touch(e)
+      H.later(function()
+        if e.loc == "Devices" then M.add_at(tr, target, e.maker)
+        else M.add_dropped(tr, target, { e.add }) end
+      end)
+    end
+  end
+  return true
+end
 function D.fx_drag(tr)
+  if D.br_drag(tr) then return end
   local st = S.xfx_st or {}
   S.xfx_st = st
   local drag = r.GetExtState("TKFXB", "drag_fx")
@@ -13087,6 +14459,17 @@ function D.devmenu(tr, i, g, name, ct, nested)
       H.later(function() M.group(tr, g) end)
     end
     if item("rename", "Rename...", false, "rename") then S.dren = { g = g, buf = name }; S.dren_open = true end
+    if item("replace", "Replace...", false, nil) then
+      local t = M.after(tr, g)                       -- (right after it: the new one, then the old one goes)
+      if t then M.browse(tr, t, { replace = g, name = name }) end
+    end
+    -- (a plug-in of any kind: from now on a modulator among the track's own, the strip's arrow)
+    if not ct and not nested and item("asmod", "Use as modulator", false, nil) then
+      H.later(function() M.ext_make(tr, F.index(tr, g) or i, "TRACK") end)
+    end
+    if not ct and not nested and r.ImGui_IsItemHovered(ctx) then
+      r.ImGui_SetTooltip(ctx, "This plug-in becomes a modulator (with the track's own, under the track strip's arrow):\npick which of its parameters are outputs, then route them. Its Wet goes to 0, so it changes no sound.")
+    end
     r.ImGui_Separator(ctx)
     -- CUT COPY PASTE DUPL. DELETE
     local bw, bh = (MENU_W - 4 * 4) / 5, 38
@@ -13155,12 +14538,13 @@ end
 function D.inplus(tr, id, x, y, h, target, onpick, inst)
   D.drop_slot(x, y, h, target)
   r.ImGui_SetCursorScreenPos(ctx, x, y)
-  if r.ImGui_InvisibleButton(ctx, id, GAP, h) then r.ImGui_OpenPopup(ctx, id .. "m") end
+  if r.ImGui_InvisibleButton(ctx, id, GAP, h) then M.browse(tr, target, { onpick = onpick, inst = inst }) end
+  if r.ImGui_IsItemClicked(ctx, 1) then r.ImGui_OpenPopup(ctx, id .. "m") end
   local hov = r.ImGui_IsItemHovered(ctx)
-  if hov then r.ImGui_SetTooltip(ctx, "Add a plug-in or a container here") end
+  if hov then r.ImGui_SetTooltip(ctx, "Add a device here: click for the browser, right-click for the quick menu") end
   U.plus(r.ImGui_GetWindowDrawList(ctx), x + GAP / 2, y + h / 2, hov and 0x7CB8E8FF or 0x3F7DB0FF)   -- (Bitwig: blue inside a container)
   if r.ImGui_BeginPopup(ctx, id .. "m") then
-    if r.ImGui_MenuItem(ctx, "Plug-in...") then S.pickopen = id end
+    if r.ImGui_MenuItem(ctx, "Browse...") then M.browse(tr, target, { onpick = onpick, inst = inst }) end
     D.add_items(tr, target)
     r.ImGui_EndPopup(ctx)
   end
@@ -13268,12 +14652,14 @@ end
 function D.plus(k, x, y, h, tr)
   D.drop_slot(x, y, h, { kind = "top", pos = k })
   r.ImGui_SetCursorScreenPos(ctx, x, y)
-  if r.ImGui_InvisibleButton(ctx, "##plus" .. k, GAP, h) then r.ImGui_OpenPopup(ctx, "##plusmenu" .. k) end
+  if r.ImGui_InvisibleButton(ctx, "##plus" .. k, GAP, h) and tr then M.browse(tr, { kind = "top", pos = k }) end
+  if r.ImGui_IsItemClicked(ctx, 1) then r.ImGui_OpenPopup(ctx, "##plusmenu" .. k) end
   local hov = r.ImGui_IsItemHovered(ctx)
-  if hov then r.ImGui_SetTooltip(ctx, "Add a plug-in or a container here") end
+  if hov then r.ImGui_SetTooltip(ctx, "Add a device here: click for the browser, right-click for the quick menu (paste, ...)") end
   U.plus(r.ImGui_GetWindowDrawList(ctx), x + GAP / 2, y + h / 2, hov and C.text or C.dim)
   if r.ImGui_BeginPopup(ctx, "##plusmenu" .. k) then
-    if r.ImGui_MenuItem(ctx, "Plug-in... (REAPER's FX browser)") then r.Main_OnCommand(40271, 0) end
+    if tr and r.ImGui_MenuItem(ctx, "Browse...") then M.browse(tr, { kind = "top", pos = k }) end
+    if r.ImGui_MenuItem(ctx, "REAPER's FX browser") then r.Main_OnCommand(40271, 0) end
     if tr then D.add_items(tr, { kind = "top", pos = k }) end
     r.ImGui_EndPopup(ctx)
   end
@@ -13500,6 +14886,8 @@ local function loop()
     r.ImGui_End(ctx)
   end
   D.kt_window()
+  D.help_window()
+  D.browser()
   if S.close then open = false end
   r.ImGui_PopStyleVar(ctx, 4)
   r.ImGui_PopStyleColor(ctx, #STYLE)
