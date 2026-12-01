@@ -1,0 +1,382 @@
+-- TK Theme Bit: the Help chapters of TK Bit Devices (the device row, the Bit devices, modulators,
+-- containers, the Drum Machine). One file for two readers: the Settings window's HELP shows them
+-- among its chapters, and the Devices panel shows them in its own Help window (the ? key), so they
+-- can be read when the theme itself is not in use. Blocks as Settings' HELP:
+--   { "h", "Heading" }  { "p", "Paragraph" }  { "k", "Key / mouse", "What" }  { "i", "Name", "What" }
+return {
+  { "Devices", {
+    { "p", "TK Bit Devices is Bitwig's device panel: the selected track's plug-ins side by side in one row, "
+      .. "each with its parameters, remote controls and modulators. Open it with the Devices icon or D "
+      .. "(Bitwig shortcuts), and dock it at the bottom." },
+    { "h", "The browser" },
+    { "p", "Click a + (between the devices, inside a container, an empty pad) for the browser, as Bitwig's: "
+      .. "right-click a + for the quick menu (paste, REAPER's own FX browser)." },
+    { "i", "Left", "What to add: Everything, Bit (all of TK Theme Bit's own: devices, containers and modulators; a "
+      .. "modulator picked here goes with the track's own, under the track strip's arrow), Instruments, Audio FX, Note FX "
+      .. "(the Bit devices among them, Location "
+      .. "Devices), Plug-ins (others' only), FX Chains, Track Templates (their tracks, after the selected one) and Recent "
+      .. "(the last 40 picked). The kind shows big at the top of the second column." },
+    { "i", "Location / File Kind / Category / Creator / Folder / Collection", "Filters: click a row, then a value "
+      .. "below (with its count; categories: several at once); right-click a row clears it. Categories and creators are "
+      .. "REAPER's own (its FX browser's tags), folders are yours from REAPER's FX browser, smart folders included." },
+    { "k", "Search", "Type words: every one must match (name and creator). Up / Down choose, Enter or double-click adds, Esc closes." },
+    { "k", "Drag from the list", "Drag a plug-in or device out of the list onto a + in the row, in a container or onto a "
+      .. "pad: it goes exactly there (the place lights up)." },
+    { "i", "Replace...", "Right-click a device > Replace...: the browser opens at its place; what you pick goes there "
+      .. "and the old device goes (its modulation too)." },
+    { "i", "Right", "What the chosen one is: type, category, vendor, file kind, where it is, the folders it is in, its "
+      .. "collections and, when TK FX Browser made one, its screenshot. Rescan reads REAPER's lists again (after installing "
+      .. "plug-ins)." },
+    { "i", "Collections", "The star (Favorites) and six coloured dots: click them on the right to put the chosen one in "
+      .. "or take it out; the Collection filter shows one. In the list its dots show after the name." },
+    { "h", "The row" },
+    { "i", "Track strip", "First in the row: the track's colour, its kind (audio, instrument, group, master) and "
+      .. "its name. Its arrow icon shows the track's own modulators (on the master: the project's)." },
+    { "i", "+ between devices", "Adds REAPER's FX browser's plug-in there, a container (see Containers), or a "
+      .. "Drum Machine from a kit." },
+    { "i", "Drag in a plug-in", "From TK FX Browser, its Mini or Workbench's plug-in browser: drop it on any + "
+      .. "(also inside a container) and it goes exactly there. Docked or not." },
+    { "h", "A device" },
+    { "i", "Strip", "The bar at the left: power (bypass), presets, remote controls, modulators. The name reads "
+      .. "upwards." },
+    { "k", "Click the name", "Select the device." },
+    { "k", "Double-click the name", "Fold it to its strip, or unfold it." },
+    { "k", "Drag the name", "Move the device. The orange line shows where it lands: between devices, into a "
+      .. "container's chain or layer, or out again. Its modulation goes along." },
+    { "k", "Right-click the name", "Its menu: Active, Group into Chain, Rename, cut / copy / paste / duplicate / "
+      .. "delete, which panes to show, the plug-in window. After a cut or copy, every + (also inside containers) "
+      .. "has Paste at the top: it goes exactly there. A pasted container keeps its kind and remote pages." },
+    { "k", "Ctrl+G", "Group the selected device into a new Chain (while the panel has the keys)." },
+    { "i", "Parameters", "Every parameter in a list, with a knob above it for the one you touched last. Type in "
+      .. "the search field to filter. The magnifier's menu: only automated and modulated ones, modulated ones "
+      .. "on top, recent searches." },
+    { "k", "Drag a knob", "Change it. Shift: fine steps. Right-click: its modulation menu." },
+    { "h", "Remote controls" },
+    { "p", "The dial icon opens a pane of 8 knobs (4 x 2) per page, as on Bitwig's controllers. The pages are "
+      .. "kept per plug-in, so a new instance has them too." },
+    { "i", "Page menu", "Click the page name: choose a page, add one, make pages from the parameter groups "
+      .. "(Osc, Filter, Envelope, ...), fill the next 8, clear or delete. Double-click it to rename." },
+    { "i", "Learn", "Click an empty slot (the blue mark), then move a parameter in the plug-in window or click "
+      .. "one in the list. The next empty slot waits; Esc stops." },
+  } },
+  { "Bit EQ", {
+    { "p", "Bit's own EQ, in the style of Bitwig's EQ+: 8 bands and a live spectrum, drawn in the device. Add "
+      .. "it with + between devices > Bit EQ. Every value is a normal parameter: automate it, modulate it, put "
+      .. "it on a remote control." },
+    { "i", "Top row", "Shift moves every band up or down in semitones. Gain is the output level. Range (10, 20, "
+      .. "30 dB) only sets the scale of the graph." },
+    { "i", "Graph", "The grey spectrum is what comes out (it is only measured while you look at it). The curve "
+      .. "is the EQ: white where it is flat, coloured where it bends. Each band has a numbered node." },
+    { "k", "Double-click an empty spot", "A new band there (a bell)." },
+    { "k", "Drag a node", "Frequency and gain. Shift: fine steps." },
+    { "k", "Alt+drag or wheel on a node", "Q (the width)." },
+    { "k", "Right-click a node", "Its type: bell, low / high shelf, low / high cut (12 to 48 dB/oct), notch, "
+      .. "band pass. Also on / off, reset and remove." },
+    { "i", "Bottom bar", "The selected band: its number (click for the list), on / off, type, frequency, gain "
+      .. "(a cut: its slope) and Q. Drag a value up or down; double-click the gain for 0 dB." },
+  } },
+  { "Bit Sampler", {
+    { "p", "ReaSamplOmatic5000 (RS5k) gets a sampler view in the device row, as Bitwig's Sampler: also every "
+      .. "Drum Machine pad with a sample. The sound is still RS5k's; every value is a normal parameter (automate, "
+      .. "modulate, learn). Add one with + > Bit Sampler: it plays on the keys around C3 at once (ROOT)." },
+    { "i", "Name", "The sample's file (blue, with the folder). Click it for another one, or drop a sample on the wave. "
+      .. "A note in the name (Piano_C3.wav, Bass A#1, Pad-Eb2) sets ROOT to it." },
+    { "i", "REV  NORM  MONO", "Reverse the sample, normalize it (0 dB peak) or mix it to mono. Each is a rendered "
+      .. "copy of the original, together with TRANSP in one copy (Piano_C3 (rev, +3 st).wav); click a lit key to "
+      .. "turn it off again, and with everything off the original is back." },
+    { "i", "TRANSP", "Transpose the sample but keep its speed: pick the semitones (-24 .. +24) and Render. REAPER "
+      .. "renders a copy with its own pitch shifter (the project's, elastique by default), next to the project's "
+      .. "media, named like Piano_C3 (+3 st).wav, and the sampler plays that copy. The key then shows the amount; "
+      .. "click it for another amount (always rendered from the original) or No transpose. Playing on the "
+      .. "keys (ROOT) still repitches around it." },
+    { "i", "ROOT", "Off: every key plays the sample at its own pitch (as a drum pad). Click it: the sample plays on "
+      .. "the keys, chromatic, around a root note (C3 at first); that key plays it at its own pitch. Drag ROOT up "
+      .. "or down for another root. The KEYS key in Pitch does the same click. (ROOT puts RS5k in its "
+      .. "'Freely configurable shifted' mode.)" },
+    { "i", "Mode", "SINGLE: one sample over the keys. SLICED: Slice to Drum Machine (below). REPITCH: higher notes play the sample "
+      .. "faster, as RS5k does. VOICES: how many notes sound at once (1 = mono; drag up / down)." },
+    { "i", "Wave", "Drag the yellow flags (start and end) and, with Loop on, the blue one (loop start). "
+      .. "Outside start and end the wave is dim. A stereo file shows both channels, left above right. The orange line is the envelope on the " 
+      .. "sample's own time: attack, decay, sustain, and (dashed) the release, drawn ending at the end flag." },
+    { "k", "Click and hold", "Listen to the sample from there (the file itself; needs SWS)." },
+    { "k", "Wheel", "Zoom in and out around the mouse. Zoomed in: drag to move, double-click for the whole sample." },
+    { "k", "Ctrl+wheel", "Zoom the height (quiet samples; up to x32). Double-click: back." },
+    { "i", "Under the wave", "The PLAY times, the LOOP start, XF (the loop's crossfade: drag up / down, so the "
+      .. "end fades into the loop start) and the length." },
+    { "i", "Pitch", "The sample's pitch in semitones (double-click: back to 0) and Glide. KEYS: play on the keys "
+      .. "(see ROOT). LOOP: loop the sample while the note is held, from the blue flag. PB: the pitchbend range." },
+    { "i", "Filter", "Click OFF to add a filter (a TK Bit Filter right after the sampler; you don't see it as a device "
+      .. "of its own, and it moves along with the sampler). The type key opens a menu: low / high / band pass, 12 "
+      .. "or 24 dB. The big knob is Cutoff, the small slider Res (drag up / down). The filter has its own envelope "
+      .. "(Atk, Dec, and Env: how many octaves it moves the cutoff, also downwards), Key (keytrack: the cutoff "
+      .. "follows the notes, from C4) and Vel (higher velocity, a higher cutoff)." },
+    { "i", "Envelope", "A D S R knobs. GATED: the sample stops when the note ends (with the release); ONE-SHOT: "
+      .. "it plays to its end. NR: a release of its own for when the note ends (click NR to use it)." },
+    { "i", "Out", "Pan, Vel (the gain at the lowest velocity; new samplers, pads and slices start at -30 dB, so they feel the velocity), VEL RANGE (the lowest and highest velocity that "
+      .. "plays) and the big Out knob (the sampler's volume)." },
+    { "i", "List icon", "All of RS5k's parameters; the wave icon there brings the sampler view back." },
+    { "h", "Slice to Drum Machine" },
+    { "p", "Click SLICED: the part between the start and end flags is cut into slices, and a Drum Machine "
+      .. "gets a pad per slice, from C2 up (Slice 1, Slice 2, ...). Each pad is an RS5k with the same file, its own "
+      .. "start and end, so every pad has the full sampler view, choke, kits and so on. While the menu is open the "
+      .. "cuts show on the wave (green-blue lines, numbered)." },
+    { "i", "Transients", "Where the hits start (sensitivity: higher finds more), as TK Bit Clip Edit finds them." },
+    { "i", "Beat grid", "Every 1/4, 1/8, 1/16 or 1/32 at the project's tempo." },
+    { "i", "Equal parts", "2, 4, 8, 16 or 32 slices of the same length." },
+    { "i", "Replace the Sampler", "On: the Drum Machine takes the sampler's place (one undo brings the sampler "
+      .. "back). Off: the Drum Machine comes right after it. At most 64 slices." },
+  } },
+  { "Bit Step Seq", {
+    { "p", "A step sequencer as a device, after Bitwig's Stepwise: + > Bit Step Seq (not the Steps modulator). Put it before a Drum Machine "
+      .. "(it takes the pads as its rows, with their names), a Bit Sampler or any instrument. It plays with REAPER's "
+      .. "transport, to the sample; the pattern is saved with the project, and every change is one undo step." },
+    { "i", "S  M", "Solo or mute a row." },
+    { "i", "Note", "Drag up / down for another note. Right-click: pick a pad, copy the row, paste a copied row into "
+      .. "this one (its steps with all their settings, and its length; also into another Bit Step Seq), clear the row, remove it." },
+    { "i", "Rate", "Click: 1/32, 1/16, 1/8, 1/4, 1/2, bar, 1/16T, 1/8T in turn; right-click goes back." },
+    { "i", "Length", "Drag up / down, 1 to 64 steps. Rows of different lengths run against each other." },
+    { "k", "Click a step", "On / off; drag along the row to switch more." },
+    { "k", "Wheel on a step", "What the header's VEL / CHANCE / RATCH / COND / GATE / TIME key says: the velocity (a higher fill plays "
+      .. "louder; Shift: fine), the chance (a dark inner square: it plays only sometimes, bigger = rarer) or the ratchet (2 to 4 "
+      .. "quick hits, shown as dividers) or the condition (a white corner): always, A:B = the A-th of every B rounds "
+      .. "(1:2 every other round, 4:4 every fourth, from the song's start), first round only, or not the first (counted "
+      .. "from where you press play), FILL or not FILL (a yellow corner, see FILL). The white step is the one playing." },
+    { "k", "GATE", "How long a step's note lasts: 10 to 100 % of the step (half a step when you never set it), or tied over "
+      .. "2 to 4 steps for long bass and pad notes. While GATE is lit the steps show it as a fill from the left; a tied note "
+      .. "has a bar into the next steps. A ratchet's hits keep a gap between them." },
+    { "k", "TIME", "Microtiming: one step a little earlier or later, up to half a step (Shift: fine, in 96ths of a step). "
+      .. "A dark line in the step shows where it falls; while TIME is lit every step shows its line. For a laid-back snare "
+      .. "on one beat only, where Timing % moves the whole row." },
+    { "i", "MIX", "The rows' end shows one of two sets, to keep the device narrow: unlit, shift / Flip / dice and "
+      .. "Euclid; lit, each row's Level, Timing % and swing (SW)." },
+    { "i", "Level", "The row's velocity, times this (drag up / down)." },
+    { "i", "Timing %", "The whole row a bit later (+) or earlier (-), up to half a step: a laid-back snare, a pushed hat." },
+    { "i", "SW", "The row's own swing: G follows the header's SWING; drag up for its own amount (a swung hat over a "
+      .. "straight kick). Right-click: back to G." },
+    { "i", "SWING", "Every second step later (0 to 75 %), for all rows that follow it (G)." },
+    { "i", "FILL", "Hold it down: the steps with the FILL condition play, those with not FILL rest. Shift-click keeps it "
+      .. "on until you click again. The device's Fill parameter does the same, so a MIDI controller's button can be learned "
+      .. "to it." },
+    { "i", "A B C D", "Four patterns: each has its own steps (the rows' notes, rates and lengths are shared). Click one "
+      .. "to switch; it changes on the next block, so you can switch while playing." },
+    { "i", "Right-click A-D", "Copy the playing pattern to this one, or clear it." },
+    { "i", "CHAIN", "Patterns one after the other, a round of the longest row each (up to 8: A A A B, A B C D ...). "
+      .. "The playing pattern lights up as it goes; clicking a pattern by hand stops the chain." },
+    { "i", "> MIDI", "The pattern as a MIDI item on the track, once round the longest row, at the time selection or "
+      .. "the edit cursor. Chance is rolled once for the item. Bit Step Seq is switched off afterwards, so nothing plays twice." },
+    { "i", "<  >  Flip  dice", "Shift the row a step, play it backwards, or roll a new random row." },
+    { "i", "E  T", "The two boxes at the end of a row: Euclid hits (E) and turn (T); drag up / down. With hits above 0 the row plays that "
+      .. "many hits spread over it as evenly as they go (3 over 8 = x..x..x.), at the velocity of the steps you drew "
+      .. "there (else 100); turn rotates them. 0 hits = the steps you drew. Both are real parameters of the device: "
+      .. "put a modulator on them (an LFO on hits makes the rhythm grow and shrink, a Random on turn makes it jump), "
+      .. "automate or learn them. The grid shows what plays right now." },
+    { "i", "+ ROW", "A row more: the next pad of the Drum Machine, or a note lower. Up to 16 rows." },
+  } },
+  { "Bit Note Echo", {
+    { "p", "Bitwig's Note Echo: + > Bit Note Echo, before an instrument (or a Drum Machine). Every note you play comes back "
+      .. "as echoes; the notes themselves pass on as they are. Every box is a real parameter: drag it, route a modulator to it, learn it." },
+    { "i", "Time", "The note icon's boxes: the gap before the first echo, in steps of the grid (3 / 16 = three sixteenths). "
+      .. "Drag the first box for the count, the second for the grid (1/4, 1/8, 1/16, 1/32). It follows the tempo." },
+    { "i", "Velocity", "The echoes start at this share of the velocity you played." },
+    { "i", "Echoes", "How many echoes, at most. The loop key makes them endless: on until the velocity runs out (64 at most)." },
+    { "i", "Delay (arrows)", "Stretch: each gap longer (+) or shorter (-) than the one before, for echoes that slow down or speed up." },
+    { "i", "Delay (dice)", "Random: each echo a little early or late, up to this share of the time." },
+    { "i", "Length", "Each echo longer (+) or shorter (-) than the one before. An echo's length follows the note you played; "
+      .. "while you still hold the note, echoes that already started end when you let go." },
+    { "i", "Velocity (lower box)", "Added to every next echo: -15 makes them die away, a positive number swells." },
+    { "i", "Pitch", "Semitones added to every next echo: 7 climbs in fifths, -12 falls by octaves." },
+    { "i", "Min/Max", "Echoes whose pitch leaves this range stop there." },
+    { "i", "Polyphony", "How many notes echo at once; a new one stops the oldest. The cells show the notes echoing now." },
+    { "i", "Mono / Kill Now", "Mono: a new note stops the echoes before it. Kill Now: every echo stops at once." },
+    { "i", "x  +", "The two keys right of the display: how the changes per echo build up. x: each echo is the one before "
+      .. "times a factor (velocity -15 = x0.88 each time, so it dies away gradually). +: the same step each time. "
+      .. "Velocity, delay stretch and length follow it; pitch always adds semitones." },
+    { "p", "The black strip at the top shows the echoes of one note: across = time, height = velocity. It lights up while notes echo." },
+  } },
+  { "Bit Arpeggiator", {
+    { "p", "Bitwig's Arpeggiator: + > Bit Arpeggiator, before an instrument. Hold a chord: its notes play one after the other. "
+      .. "Every key and box is a real parameter, the steps too, so modulators can move them." },
+    { "i", "Mode (the icon)", "Click: Up, Down, Up/Down, Down/Up, As played, Random, Chord (all at once) or Converge (outside in)." },
+    { "i", "oct", "Over how many octaves the notes run (1 to 4)." },
+    { "i", "R", "Retrigger: every new note starts the steps from the first. Off: the steps follow the song's grid." },
+    { "i", "Note key", "Lit: the notes keep the velocity you played. Off: all at full velocity." },
+    { "i", "Rate", "1/1 to 1/64; the three note keys after it: straight, dotted, triplet. The next key: shuffle (every second step later)." },
+    { "i", "steps", "How long the row is, 1 to 16 steps; the steps after it are dim." },
+    { "k", "The keyboard lane", "Each step's pitch offset: drag up / down (along for more), double-click = 0. ±24 semitones." },
+    { "k", "Step Skip", "Click a cross: that step rests (red). Drag along for more." },
+    { "k", "Velocity / Gate Len.", "Draw the bars: each step's velocity and length. The value under the name scales them all "
+      .. "(Gate over 100 %: the notes overlap, legato)." },
+    { "p", "While it plays, the step playing is lighter. The arpeggiator runs on the song's beat while playing and on its own clock "
+      .. "when stopped, so you can play it live too." },
+  } },
+  { "Bit Compressor", {
+    { "p", "After Bitwig's Compressor+: + > Bit Compressor. Every knob is a real parameter: drag it, route a modulator to it, learn it." },
+    { "i", "Input", "The level going in (the left pane), with its meter; the blue marks are the threshold." },
+    { "i", "Graph", "In across, out up (-60 to 0 dB). The white line is what the compressor does (white up to where the "
+      .. "signal is now), the blue line the threshold. While it plays the last seconds scroll behind it: the output in "
+      .. "light grey, the input in dark grey, the gain reduction as a band of colours from the top." },
+    { "i", "Threshold / Ratio", "Above the threshold the level is turned down by the ratio (4:1: 4 dB more in gives 1 dB more out; "
+      .. "shown as Bitwig does, 1:2 in the middle, 1:oo at the far right: a limiter)." },
+    { "i", "Attack / Release", "How fast it clamps down (0 to 593 ms) and lets go (0 to 2.2 s), as Bitwig's." },
+    { "i", "Vanilla", "The character (arrows, or click the name for the list): Vanilla (the knobs as set), Smooth (slow "
+      .. "and averaged, the least distortion), Over (quick, for heavy compression), Glue (slow attack, quick release: the "
+      .. "transients stay), Resist (longer, the bass does not make it pump) or Smash (very quick and harder)." },
+    { "i", "Auto Timing", "The release follows the music: fast after short hits, slow on long notes." },
+    { "i", "Mix", "How much of the compressed sound: below 100 % it is parallel compression." },
+    { "i", "Knee / Relax", "Knee (0-100 %): the compression comes in gradually round the threshold (100 % is about 45 dB "
+      .. "wide). Relax works over the threshold only: a second corner past which the reduction stops growing, so the "
+      .. "loudest parts keep their punch. Turning it up moves that corner down to the threshold; at 100 % nothing is "
+      .. "compressed. The curve shows it." },
+    { "i", "Standard", "Standard turns loud parts down; Upward brings quiet parts up instead." },
+    { "i", "Device Input", "What it listens to: the device's own input, or channels 3/4 of the track (sidechain). For "
+      .. "ducking, send the kick's track to channels 3/4 of this track." },
+    { "i", "Sidechain FX", "A high-pass in front of what it listens to, so the bass does not make it pump. Right-click: its frequency." },
+    { "i", "Make-up", "The level going out (the right pane). L is a limiter at the end, so nothing goes over 0 dB; A (top "
+      .. "left) puts back the level the compression takes off by itself. The blue bar on the left is the gain reduction, "
+      .. "the blue number its peak over the last 2 s." },
+    { "i", "Color (the round key)", "How the compressed sound is coloured: Clear (not), Prism (a blend of two-band and "
+      .. "full-band compression), Transistor (a low bump and softer highs as it compresses) or Saturate (tape-like warmth, "
+      .. "a mid bump as it compresses)." },
+  } },
+  { "Bit Limiter", {
+    { "p", "After Bitwig's Peak Limiter: + > Bit Limiter. A brickwall: nothing goes over the Ceiling. It looks 1.5 ms "
+      .. "ahead, so it is fully down when a peak arrives (REAPER knows about the delay and keeps everything in time)." },
+    { "i", "Input", "How hard you drive into it (-36 to +36 dB): more input, more loudness and more limiting. The blue marks on the input "
+      .. "meter show where limiting starts." },
+    { "i", "Release", "How fast it lets go again (10 ms to 10 s): short is louder but can distort low notes, long is cleaner." },
+    { "i", "Ceiling", "The highest level that comes out (0 to -36 dB)." },
+    { "i", "Meters", "Left the input (green to red, a line where its peak was), right the gain reduction (blue, from "
+      .. "the top, with its scale); the blue number is the gain reduction's peak. While it plays, the last seconds scroll "
+      .. "between them: the gain reduction in light blue from the top, the levels in grey from the bottom." },
+  } },
+  { "Modulators", {
+    { "p", "As in Bitwig, modulators belong to a device: the arrow icon in its strip shows its modulators pane. "
+      .. "Each one is a small effect (TK Bit ...) that REAPER links to the parameters it moves." },
+    { "i", "+", "Adds one: LFO, Steps, Random, Envelope Follower, ADSR, MIDI, Keytrack+, Macro, Macro-4, Button, "
+      .. "Buttons. The pane grows a column when it is full." },
+    { "i", "Tile", "Shows its curve or value. Click it for its editor or page, right-click for its menu." },
+    { "i", "Presets", "Right-click a tile > Save as preset...: the modulator as set (its kind and all its settings) under "
+      .. "a name. Saved presets show at the bottom of the modulators' + menu; click one to add it, right-click it to "
+      .. "rename or delete it. Its routes are not saved (they belong to a project)." },
+    { "i", "Plug-in as modulator", "Any plug-in can be a modulator: an LFO or generator of another maker, or a JSFX of "
+      .. "your own. Modulators' + > Plug-in as modulator... picks one from the list; or right-click a plug-in already in "
+      .. "the row > Use as modulator (it goes with the track's own modulators, under the track strip's arrow). Then tick "
+      .. "which of its parameters move (Add the last touched: move a knob in its window first): each becomes an output "
+      .. "row on its tile with its own routing arrow. Its Wet goes to 0, so it changes no sound (bypassed, its parameters "
+      .. "would stand still). Click its name for its window; right-click: its outputs, or back to an ordinary plug-in." },
+    { "i", "Number of routes", "An option (right-click a tile > Show the number of routes on the tiles): a small round "
+      .. "key with how many parameters the modulator moves. Click it for the list: drag an amount, click a name to select "
+      .. "that device, x removes the route." },
+    { "h", "Routing" },
+    { "k", "Click the arrow", "Routing is on (the header says so)." },
+    { "k", "Click a parameter", "A knob, a row in the list, a layer's volume, a container's Mix: it gets this "
+      .. "modulator." },
+    { "k", "Drag after the click", "The amount, up or down (also below zero). A modulated parameter turns blue "
+      .. "and shows its range." },
+    { "k", "Esc", "Routing off." },
+    { "i", "Other tracks", "Keep routing on, select another track and click a parameter there: the modulation "
+      .. "goes across (through a hidden Global effect on both tracks)." },
+    { "i", "Modulating a modulator", "Route to a knob of another modulator's page, as to any parameter." },
+    { "h", "The kinds" },
+    { "i", "LFO", "Shape, rate (free or synced), phase, curve, amount, bipolar." },
+    { "i", "Steps", "16 steps, synced to the project." },
+    { "i", "Random", "A new value per step, with glide." },
+    { "i", "Envelope Follower", "Follows the level of the track (or its sidechain on inputs 3 / 4)." },
+    { "i", "ADSR  MIDI  Keytrack+", "Follow the notes: an envelope per note, a controller / bend / aftertouch / "
+      .. "velocity, or the key through a curve of your own (Keytrack+ opens its own window). They sit at the "
+      .. "start of the chain, where the notes come in." },
+    { "i", "Macro  Macro-4", "One knob, or four with their own names, to drive many parameters at once." },
+    { "i", "Button  Buttons", "On / off keys as sources (Buttons: A and B)." },
+  } },
+  { "Containers", {
+    { "p", "Bitwig's containers, made from REAPER 7's FX containers. Add one with a + between devices. Inside, "
+      .. "the blue + has the same menu: Plug-in... opens a plug-in list (tick Instruments only for instruments), "
+      .. "and Bit EQ and every container go in there too, so containers can sit in containers (a Chain in a "
+      .. "layer, an FX Layer in a Chain, ...). Drag devices and containers in and out by their name, or drop a "
+      .. "plug-in from a browser on a blue +." },
+    { "p", "Modulation goes along when you move a device or a container, also the modulation of everything "
+      .. "inside a container, wherever it lands." },
+    { "i", "FX Layer", "Layers side by side, all hearing the input; their sum goes on. A row per layer: name, "
+      .. "S and M, an orange volume fader and a meter. Click a row: its chain shows after the box. Double-click: "
+      .. "rename. Right-click: volume, pan, rename, delete. The + under the list adds a layer. Wet Gain and Mix "
+      .. "at the right." },
+    { "i", "Chain", "Devices in series in one box, with Wet Gain and Mix. The CHAIN key shows or hides them. "
+      .. "Group into Chain (device menu) puts a device in a new one." },
+    { "i", "Mid-Side Split", "Two chains: Mid and Side. Click a key to see that chain; each has a volume and S." },
+    { "i", "Stereo Split", "The same with Left and Right." },
+    { "i", "Multiband FX-2 / FX-3", "Two or three bands, split by crossovers you drag (they add up flat again), "
+      .. "each band its own chain with a volume and S (FX-3: S and M). FX-3's view shows the input's spectrum "
+      .. "behind the bands (measured only while you look at it)." },
+    { "i", "FX Selector", "Layers of which one plays. The head shows it; its arrows step through them."
+      .. " The Mode button picks how: Manual (the Index, which you can automate or modulate), Round-robin, "
+      .. "Free-robin, Free Voice, Random, Random Other, Keyswitches, CC, Program Change. The link icon: on, the "
+      .. "layer shown follows the one that plays and a click on a row chooses it." },
+    { "i", "Instrument Layer", "Instruments side by side on the same notes. The FX key shows an FX chain after "
+      .. "the layers, which gets their sum. Gain at the bottom." },
+    { "i", "Instrument Selector", "One instrument per note, chosen in the same nine modes. Tails ring on." },
+    { "i", "Note FX Layer", "Chains of note effects (arpeggiator, chords, transpose, ...) side by side, before the "
+      .. "instrument: every chain hears the notes, and all their notes go on. The audio passes once, untouched." },
+    { "i", "Note FX Selector", "The same, but one chain at a time gets the notes, chosen in the same nine modes "
+      .. "as the other selectors (the gear) and with the link. Notes that play ring on, unless Solo Active "
+      .. "Layer is ticked in the gear's menu: then a layer that is not the chosen one ends its notes at once "
+      .. "(on an Instrument Selector it also goes silent)." },
+    { "i", "XY FX", "Four chains in the corners of a field: A and B under it, C and D over it. Drag the point "
+      .. "to blend them (in a corner you hear only that one; anywhere the four add up to the same level); "
+      .. "double-click for the middle. Click a corner's key to see its chain; S and M beside it. Post FX is a "
+      .. "chain after the blend, then Wet Gain and Mix. X and Y are the container's own parameters: modulate "
+      .. "them (while routing, a click in the field takes X, Shift+click Y), automate them, learn them." },
+    { "i", "XY Instrument", "The same with four instruments on the same notes; Gain instead of Wet Gain and Mix." },
+    { "i", "Drum Machine", "A chain per note, see that chapter." },
+    { "h", "Modulation and remote controls" },
+    { "p", "A container has its own modulators and remote controls (the icons in its strip). They can drive the "
+      .. "Mix, Wet Gain, a multiband's crossovers (click one while routing, then drag for the amount), a layer's "
+      .. "volume (click its row while routing) and every plug-in inside. To learn a remote slot, click a knob of a "
+      .. "plug-in inside, or a layer row. A duplicated or pasted container takes its remote pages along." },
+  } },
+  { "Drum Machine", {
+    { "p", "Bitwig's Drum Machine: a chain per note. A chain is only made when something goes on a pad, so "
+      .. "empty pads cost nothing. Add one with a + between devices > Drum Machine." },
+    { "h", "The pads" },
+    { "i", "Grid", "16 pads, 4 x 4, the lowest note at the bottom left (C2 = note 36, the kick in General MIDI)." },
+    { "i", "Strip at the left", "All 128 notes; the lit part is on show, a mark shows a pad that has a chain. "
+      .. "Click or drag in it for other notes." },
+    { "i", "A pad", "Its name and note. It lights up when it plays. At the bottom: play, S and M." },
+    { "i", "Mixer (right)", "The selected pad's S, M, volume (orange; route or learn it as any parameter), "
+      .. "pan and meter." },
+    { "k", "Click a pad", "Select it: its chain shows after the box, to add effects with the blue +. An empty "
+      .. "pad opens the plug-in list." },
+    { "k", "Double-click a pad", "Rename it." },
+    { "k", "Right-click a pad", "Add a plug-in, load a sample, play, choke group, colour, select the pad you play, "
+      .. "rename, delete." },
+    { "i", "Colour", "Right-click a pad > Colour: 16 colours or None. The pad gets a tint and a stripe, its chain the "
+      .. "line in that colour, and its mark in the strip at the left too. The colour stays with the pad when you move or "
+      .. "copy it and in a saved kit. Pads made before this need the project opened again once." },
+    { "k", "Drag a pad onto another", "Move it there; onto a pad that has a chain, the two swap. Hold Ctrl for a "
+      .. "copy. Held over the strip at the left, other notes come into view." },
+    { "h", "Samples" },
+    { "i", "Drop a sample", "From Windows Explorer, REAPER's Media Explorer, TK Media Browser or Workbench. An "
+      .. "empty pad gets ReaSamplOmatic5000 with it, playing at its own pitch; a pad with a sample gets the new "
+      .. "one. Several files go on the pads after it. Only audio files." },
+    { "i", "Drop a plug-in", "From TK FX Browser, its Mini or Workbench: an empty pad gets a chain with it (an "
+      .. "instrument, say), a pad that has one gets it at the end." },
+    { "i", "Load a sample...", "The same through a file dialog (right-click an empty pad)." },
+    { "h", "Playing" },
+    { "p", "Arm the track with your MIDI keyboard as its input: every pad plays on its own note, on any channel." },
+    { "i", "Choke group", "Right-click a pad > Choke group 1 to 8. A note on one pad of a group cuts the others "
+      .. "at once (open and closed hi-hat). After an update of TK Theme Bit, open the project again once before "
+      .. "choke works." },
+    { "i", "Cuts / Cut by", "Bitwig's chokes, pad by pad (right-click a pad): Cuts = the pads this one silences when it "
+      .. "plays, Cut by = the pads that silence this one, Cut each other = both ways at once. Tick as many as you like; "
+      .. "they work beside the choke groups. Hover a pad: its tooltip lists them, and the pads it cuts get a red cross. "
+      .. "Moving or swapping pads keeps their chokes. Pads made before this need the project opened again once." },
+    { "i", "Select the pad you play", "The folder icon's menu (or a pad's): the selection follows the notes "
+      .. "you play, so their chain shows." },
+    { "i", "Names in the MIDI editor", "The pads' names become the track's note names, so the MIDI editor shows "
+      .. "\"Kick\" instead of C2. A pad still called by its note gives none." },
+    { "h", "Kits" },
+    { "p", "The folder icon in the strip: Save kit... stores the whole Drum Machine (pads, samples, plug-ins, "
+      .. "choke groups, volumes) as an FX chain in FXChains/TK Bit Kits. Load kit puts one in its place; "
+      .. "+ > Drum Machine from a kit adds one as a new device. Samples are kept by their path: move them and the "
+      .. "kit can't find them." },
+  } },
+}

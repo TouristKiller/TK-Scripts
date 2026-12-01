@@ -818,7 +818,7 @@
 
  <category name="TK Theme Bit">
     <reapack name="TK_Theme_Bit" type="script" desc="TK Theme Bit">
-    <version name="0.9.0" author="TouristKiller" time="2026-12-01T20:28:16Z">
+    <version name="0.9.1" author="TouristKiller" time="2026-12-01T23:40:35Z">
      <source main="main" file="TK_Theme_Bit_Settings.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Settings.lua</source>
      <source main="main" file="TK_Theme_Bit_File_Menu.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_File_Menu.lua</source>
      <source main="main" file="TK_Theme_Bit_Add_Menu.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Add_Menu.lua</source>
@@ -838,18 +838,20 @@
      <source file="TK_Theme_Bit_Menu.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Menu.lua</source>
      <source file="TK_Theme_Bit_View.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_View.lua</source>
      <source file="TK_Theme_Bit_Keys.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Keys.lua</source>
+     <source file="TK_Theme_Bit_Devices_Help.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Devices_Help.lua</source>
      <source file="fonts/Lato-Regular.ttf">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/fonts/Lato-Regular.ttf</source>
      <source file="fonts/Lato-Semibold.ttf">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/fonts/Lato-Semibold.ttf</source>
      <source file="fonts/OFL.txt">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/fonts/OFL.txt</source>
      <source type="theme" file="TK Theme Bit.ReaperThemeZip">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK%20Theme%20Bit.ReaperThemeZip</source>
      <source type="theme" file="TK Theme Bit.ReaperTheme">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK%20Theme%20Bit.ReaperTheme</source>
      <changelog><![CDATA[
-+ New device: Bit Note Echo (after Bitwig's Note Echo): every note comes back as echoes, with time, velocity and pitch per echo, stretch, random timing, length, min/max range, polyphony, Mono and Kill Now; x / + keys (the changes per echo multiply or add up); the notes going by in its display
-+ New device: Bit Arpeggiator (after Bitwig's Arpeggiator): 8 modes over 1-4 octaves, rate with dotted / triplet and shuffle, retrigger, key velocity, and up to 16 steps with pitch, skip, velocity and gate per step
-+ New device: Bit Compressor (after Bitwig's Compressor+): threshold, ratio up to infinite, attack, release, knee, Relax, Auto Timing, mix, six characters, four colour modes, Standard / Upward, sidechain (channels 3/4) with a high-pass, auto make-up and a limit key; while it plays the transfer curve shows the last seconds (levels and gain reduction) behind it, with coloured meters
-+ New device: Bit Limiter (after Bitwig's Peak Limiter): look-ahead brickwall with input, release (10 ms - 10 s) and ceiling, coloured input meter, gain reduction meter and the last seconds between them while it plays
-+ New: Bit Step Seq: gate per step (GATE), microtiming per step (TIME), swing per row (MIX page), copy / paste a row, FILL and not-FILL conditions with a FILL key (and a Fill parameter for MIDI learn); the rows' end shows EDIT or MIX, so the device stays narrow. Open your project once after updating
-+ New: Drum Machine: a colour per pad (pad, chain line, strip); Bitwig's chokes per pad: Cuts, Cut by, Cut each other, beside the choke groups. Open your project once after updating
++ New: Bit browser (after Bitwig's browser): click any + in the Devices panel. Kinds (Everything, Bit, Instruments, Audio FX, Note FX, Plug-ins, FX Chains, Track Templates, Recent), search, filters for location, file kind, category, creator, your REAPER FX folders (smart folders too) and collections, info with the TK FX Browser screenshot when there is one. Reads REAPER's own plug-in lists and tags, no other script needed
++ New: Bit browser: collections (a star and six coloured dots), Recent, drag from the list onto a + or a pad, Replace... in the device menu
++ New: any plug-in as a modulator (modulators' + > Plug-in as modulator..., or right-click a plug-in > Use as modulator): tick its moving parameters, each becomes an output with its own routing. Requested by Alain
++ New: modulator presets: right-click a modulator > Save as preset; they show in the modulators' +, right-click one to rename or delete it. Requested by Alain
++ New: an option to show the number of routes on each modulator (right-click a modulator); click it for the list: amounts, select the device, remove. Requested by Alain
++ New: the Devices panel's own Help window (the ? in its header), also without the theme in use
++ Fixed: Bit Compressor's sidechain high-pass: the frequency shown was wrong and its slider could make REAPER unstable. Remove and add the compressor again (or reopen the project) to get the new version
 ]]></changelog>
     </version>
     </reapack>
