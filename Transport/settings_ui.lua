@@ -334,8 +334,12 @@ end
 -- ---------------------------------------------------------------- page tabs
 
 -- defs: { {label=, idx=}, ... }. Returns the clicked idx or active
-function SUI.tabs(ctx, defs, active)
+-- defs: { {label=, idx=, dot=true when that part has unsaved changes}, ... }
+-- right: optional { label=, enabled=, tip= } for a button at the right end of
+-- the row. Returns the clicked or active idx, and whether the right button was clicked.
+function SUI.tabs(ctx, defs, active, right)
     local new_active = active
+    local right_clicked = false
     local start_x, start_y = r.ImGui_GetCursorPos(ctx)
     r.ImGui_SetCursorPos(ctx, 10, start_y + 6)
     local dl = r.ImGui_GetWindowDrawList(ctx)
@@ -348,21 +352,51 @@ function SUI.tabs(ctx, defs, active)
         r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), SUI.col(is_active and "raised" or mix(SUI.c.panel, SUI.c.raised, 0.6)))
         r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), SUI.col("raised"))
         r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), SUI.col(is_active and "ink" or "soft"))
-        if r.ImGui_Button(ctx, t.label .. "##sui_tab" .. t.idx) then new_active = t.idx end
+        -- room for the unsaved dot after the label
+        local label = t.label .. (t.dot and "   " or "")
+        if r.ImGui_Button(ctx, label .. "##sui_tab" .. t.idx) then new_active = t.idx end
         r.ImGui_PopStyleColor(ctx, 4)
+        local x1, y1 = r.ImGui_GetItemRectMin(ctx)
+        local x2, y2b = r.ImGui_GetItemRectMax(ctx)
         if is_active then
-            local x1, y1 = r.ImGui_GetItemRectMin(ctx)
-            local x2 = r.ImGui_GetItemRectMax(ctx)
             r.ImGui_DrawList_AddRectFilled(dl, x1 + 1, y1, x2 - 1, y1 + 2, SUI.col("accent"), 1)
+        end
+        if t.dot then
+            r.ImGui_DrawList_AddCircleFilled(dl, x2 - 14, (y1 + y2b) / 2, 3.5, SUI.col("warn"))
+            if r.ImGui_IsItemHovered(ctx) then
+                r.ImGui_SetTooltip(ctx, t.label .. ": unsaved changes in the preset")
+            end
         end
     end
     r.ImGui_PopStyleVar(ctx, 2)
     local _, y2 = r.ImGui_GetItemRectMax(ctx)
+
+    if right then
+        local frame_h = r.ImGui_GetFrameHeight(ctx)
+        local bw = r.ImGui_CalcTextSize(ctx, right.label) + 20
+        r.ImGui_SameLine(ctx)
+        local win_w = r.ImGui_GetWindowWidth(ctx)
+        r.ImGui_SetCursorPosX(ctx, math.max(r.ImGui_GetCursorPosX(ctx) + 8, win_w - 10 - bw))
+        local _, cy = r.ImGui_GetCursorPos(ctx)
+        r.ImGui_SetCursorPosY(ctx, cy + 1)
+        if right.enabled then
+            r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), SUI.col(mix(SUI.c.raised, SUI.c.warn, 0.45)))
+            r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), SUI.col(mix(SUI.c.raised, SUI.c.warn, 0.6)))
+        end
+        r.ImGui_BeginDisabled(ctx, not right.enabled)
+        if r.ImGui_Button(ctx, right.label .. "##sui_tabs_right", bw, frame_h) then right_clicked = true end
+        r.ImGui_EndDisabled(ctx)
+        if right.enabled then r.ImGui_PopStyleColor(ctx, 2) end
+        if right.tip and r.ImGui_IsItemHovered(ctx, r.ImGui_HoveredFlags_AllowWhenDisabled()) then
+            r.ImGui_SetTooltip(ctx, right.tip)
+        end
+    end
+
     local win_x = r.ImGui_GetWindowPos(ctx)
     local win_w = r.ImGui_GetWindowWidth(ctx)
     r.ImGui_DrawList_AddLine(dl, win_x, y2, win_x + win_w, y2, SUI.col("raised"), 1)
-    r.ImGui_SetCursorPos(ctx, 0, select(2, r.ImGui_GetCursorPos(ctx)) + 1)
-    return new_active
+    r.ImGui_SetCursorScreenPos(ctx, win_x, y2 + 1)
+    return new_active, right_clicked
 end
 
 -- ---------------------------------------------------------------- page list
@@ -693,7 +727,8 @@ function SUI.begin_card(ctx, title, id)
     if visible and title and title ~= "" then
         -- a search hit can be a card title: light up the title line
         local f = SUI.flash
-        if f and f.page == SUI.page_id and f.label == title:lower() then
+        local low = title:lower()
+        if f and f.page == SUI.page_id and (low == f.label or low:sub(1, #f.label + 2) == f.label .. " (") then
             local age = r.time_precise() - f.t
             local _, ty = r.ImGui_GetCursorScreenPos(ctx)
             if age <= 1.8 then
@@ -890,11 +925,29 @@ function SUI.end_footer(ctx)
     r.ImGui_PopStyleVar(ctx)
 end
 
--- Label in front of a footer control
-function SUI.footer_label(ctx, text)
+-- Label in front of a footer control; with unsaved = true a warning-coloured
+-- dot follows it, so it is clear the preset itself still needs Resave
+function SUI.footer_label(ctx, text, unsaved)
     r.ImGui_AlignTextToFramePadding(ctx)
     text_col(ctx, "soft", text)
+    if unsaved then
+        r.ImGui_SameLine(ctx, 0, 6)
+        local x, y = r.ImGui_GetCursorScreenPos(ctx)
+        local fh = r.ImGui_GetFrameHeight(ctx)
+        r.ImGui_Dummy(ctx, 8, fh)
+        r.ImGui_DrawList_AddCircleFilled(r.ImGui_GetWindowDrawList(ctx), x + 4, y + fh / 2, 3.5, SUI.col("warn"))
+        if r.ImGui_IsItemHovered(ctx) then
+            r.ImGui_SetTooltip(ctx, "Unsaved changes: click Resave to keep them in this preset")
+        end
+    end
     r.ImGui_SameLine(ctx)
+end
+
+-- Note on cards whose changes are saved at once (no Resave needed)
+function SUI.saved_note(ctx)
+    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), SUI.col("dim"))
+    r.ImGui_Text(ctx, "Saved straight away")
+    r.ImGui_PopStyleColor(ctx)
 end
 
 -- ---------------------------------------------------------------- window size

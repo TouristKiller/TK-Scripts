@@ -599,6 +599,32 @@ function CustomButtons.RestoreGroupVisibilityStates()
     end
 end
 
+-- Rename a group in the loaded buttons. Group toggles remember groups by
+-- name (visible_groups, switch_groups, and the visible_groups of each cycle
+-- view), so their ticks move to the new name too; without that the renamed
+-- group would vanish while such a toggle is on. If a toggle already has the
+-- new name (two groups merged), its own setting for that name is kept.
+function CustomButtons.RenameGroup(old_name, new_name)
+    if not old_name or old_name == "" or not new_name or new_name == "" or old_name == new_name then
+        return false
+    end
+    local function move(t)
+        if type(t) == "table" and t[old_name] ~= nil then
+            if t[new_name] == nil then t[new_name] = t[old_name] end
+            t[old_name] = nil
+        end
+    end
+    for _, b in ipairs(CustomButtons.buttons) do
+        if b.group == old_name then b.group = new_name end
+        move(b.visible_groups)
+        move(b.switch_groups)
+        if type(b.cycle_views) == "table" then
+            for _, view in ipairs(b.cycle_views) do move(view.visible_groups) end
+        end
+    end
+    return true
+end
+
 -- Get all unique group names
 function CustomButtons.GetAllGroups()
     local groups = {}

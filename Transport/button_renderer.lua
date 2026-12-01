@@ -218,12 +218,18 @@ local function DrawShape(dl, shape_type, x1, y1, x2, y2, fill_col, border_col, b
     end
 end
 
-local function ExecuteButtonAction(ctx, button)
-    if button.is_group_visibility_toggle then
-        local CustomButtons = require('custom_buttons')
+local ButtonRenderer = {}
+
+-- What a click on a group toggle does (Radio, Toggle, Cycle, Show / hide)
+function ButtonRenderer.ClickGroupToggle(button, buttons, save)
+        local CustomButtons = { buttons = buttons, SaveCurrentButtons = save or function() end }
         local toggle_mode = button.toggle_mode or "radio"
         
-        if toggle_mode == "cycle" then
+        if toggle_mode == "switch" then
+            -- Show / hide: hides its chosen groups while on, shows them again
+            -- when off; other toggles and groups are left as they are
+            button.toggle_state = not button.toggle_state
+        elseif toggle_mode == "cycle" then
             -- Cycle Mode
             if button.cycle_views and #button.cycle_views > 0 then
                 -- Advance to next view
@@ -234,7 +240,7 @@ local function ExecuteButtonAction(ctx, button)
                 
                 -- Deactivate other toggles and reset their cycle position
                 for _, other_btn in ipairs(CustomButtons.buttons) do
-                    if other_btn.is_group_visibility_toggle and other_btn ~= button then
+                    if other_btn.is_group_visibility_toggle and other_btn.toggle_mode ~= "switch" and other_btn ~= button then
                         other_btn.toggle_state = false
                         if other_btn.toggle_mode == "cycle" then
                             other_btn.cycle_current_view = 1
@@ -250,7 +256,7 @@ local function ExecuteButtonAction(ctx, button)
             -- Radio Mode
             if not button.toggle_state then
                 for _, other_btn in ipairs(CustomButtons.buttons) do
-                    if other_btn.is_group_visibility_toggle and other_btn ~= button then
+                    if other_btn.is_group_visibility_toggle and other_btn.toggle_mode ~= "switch" and other_btn ~= button then
                         other_btn.toggle_state = false
                         if other_btn.toggle_mode == "cycle" then
                             other_btn.cycle_current_view = 1
@@ -266,7 +272,7 @@ local function ExecuteButtonAction(ctx, button)
             
             if not button.toggle_state then
                 for _, other_btn in ipairs(CustomButtons.buttons) do
-                    if other_btn.is_group_visibility_toggle then
+                    if other_btn.is_group_visibility_toggle and other_btn.toggle_mode ~= "switch" then
                         other_btn.toggle_state = false
                         if other_btn.toggle_mode == "cycle" then
                             other_btn.cycle_current_view = 1
@@ -275,7 +281,7 @@ local function ExecuteButtonAction(ctx, button)
                 end
             else
                 for _, other_btn in ipairs(CustomButtons.buttons) do
-                    if other_btn.is_group_visibility_toggle and other_btn ~= button then
+                    if other_btn.is_group_visibility_toggle and other_btn.toggle_mode ~= "switch" and other_btn ~= button then
                         other_btn.toggle_state = false
                         if other_btn.toggle_mode == "cycle" then
                             other_btn.cycle_current_view = 1
@@ -285,6 +291,58 @@ local function ExecuteButtonAction(ctx, button)
             end
         end
         
+end
+
+-- Which buttons show: a Radio/Toggle/Cycle toggle that is on shows only its
+-- groups; a Show / hide toggle that is on hides its own groups.
+function ButtonRenderer.VisibilityFilter(buttons)
+    local active_toggle = nil
+    local switched_off = {}   -- groups hidden by Show / hide toggles that are on
+    for _, btn in ipairs(buttons) do
+        if btn.is_group_visibility_toggle and btn.toggle_state then
+            if btn.toggle_mode == "switch" then
+                for g, on in pairs(btn.switch_groups or {}) do
+                    if on then switched_off[g] = true end
+                end
+            elseif not active_toggle then
+                active_toggle = btn
+            end
+        end
+    end
+
+    local function should_show_button(button)
+        local should_show = true
+        if not button.is_group_visibility_toggle and button.group and switched_off[button.group] then
+            return false
+        end
+        
+        if active_toggle then
+            should_show = false
+            if button.is_group_visibility_toggle then
+                should_show = true
+            elseif button.group and button.group ~= "" then
+                if active_toggle.toggle_mode == "cycle" and active_toggle.cycle_views then
+                    local current_view_idx = active_toggle.cycle_current_view or 1
+                    local current_view = active_toggle.cycle_views[current_view_idx]
+                    if current_view and current_view.visible_groups then
+                        should_show = current_view.visible_groups[button.group] == true
+                    end
+                elseif active_toggle.visible_groups then
+                    should_show = active_toggle.visible_groups[button.group] == true
+                end
+            end
+        end
+        
+        return button.visible and should_show
+    end
+
+    return should_show_button
+end
+
+local function ExecuteButtonAction(ctx, button)
+    if button.is_group_visibility_toggle then
+        local CustomButtons = require('custom_buttons')
+        ButtonRenderer.ClickGroupToggle(button, CustomButtons.buttons, CustomButtons.SaveCurrentButtons)
         CustomButtons.SaveCurrentButtons()
     end
     
@@ -345,7 +403,6 @@ end
 r.GetResourcePath()
 
 
-local ButtonRenderer = {}
 ButtonRenderer.image_cache = {}
 ButtonRenderer.drag_active_index = nil
 ButtonRenderer.last_mx = nil
@@ -532,36 +589,7 @@ function ButtonRenderer.RenderButtons(ctx, custom_buttons, settings, layer)
         end
     end
 
-    local active_toggle = nil
-    for _, btn in ipairs(custom_buttons.buttons) do
-        if btn.is_group_visibility_toggle and btn.toggle_state then
-            active_toggle = btn
-            break
-        end
-    end
-
-    local function should_show_button(button)
-        local should_show = true
-        
-        if active_toggle then
-            should_show = false
-            if button.is_group_visibility_toggle then
-                should_show = true
-            elseif button.group and button.group ~= "" then
-                if active_toggle.toggle_mode == "cycle" and active_toggle.cycle_views then
-                    local current_view_idx = active_toggle.cycle_current_view or 1
-                    local current_view = active_toggle.cycle_views[current_view_idx]
-                    if current_view and current_view.visible_groups then
-                        should_show = current_view.visible_groups[button.group] == true
-                    end
-                elseif active_toggle.visible_groups then
-                    should_show = active_toggle.visible_groups[button.group] == true
-                end
-            end
-        end
-        
-        return button.visible and should_show
-    end
+    local should_show_button = ButtonRenderer.VisibilityFilter(custom_buttons.buttons)
 
     local sorted_buttons = {}
     for i, button in ipairs(custom_buttons.buttons) do
