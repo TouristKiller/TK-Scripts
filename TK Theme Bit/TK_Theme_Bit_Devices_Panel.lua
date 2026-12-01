@@ -1208,10 +1208,10 @@ playing && bps > 0 ? (
     while (kk <= kend) (
       odd = kk - 2 * floor(kk / 2);
       tb = (kk + mem[pb + 6] + (odd ? swing * 0.5 : 0)) * sl;
-      tb >= b0 && tb < b1 && kk > LASTK[r] ? (
+      tb >= b0 && tb < b1 && tb > LASTK[r] + 0.00001 ? (   // (LASTK: the last step's time, so a rate change keeps playing)
         cyc = floor(kk / len);
         LASTK[r] < -100000000 ? ( SC[r] = cyc; );   // (the first round since play / a jump)
-        LASTK[r] = kk;
+        LASTK[r] = tb;
         s = kk - cyc * len;
         gmem[gb + 16 + r] = s;
         v = mem[160 + r * 64 + s];
@@ -1386,6 +1386,7 @@ slider2:slot=0<0,65535,1>-Slot
 slider3:choke=0<0,8,1{Off,1,2,3,4,5,6,7,8}>Choke group
 slider4:hit=0<0,1,0.01>-Hit
 slider5:prev=0<0,127,1>-Preview
+slider6:hits=0<0,1000000,1>-Hits
 options:no_meter gmem=TKBitSelect
 
 @init
@@ -1399,6 +1400,8 @@ function start() (
   );
   choked = 0;
   hit = 1;
+  hits = hits >= 999999 ? 1 : hits + 1;     // (counted: the panel's "Select the pad you play" never misses one)
+  sliderchange(32);
 );
 
 @block
@@ -9707,9 +9710,19 @@ function D.drum_body(tr, c, cg, ls, bx, y, h, dl)
     local best, bv
     for note, p in pairs(pads) do
       local hk = cg .. note
-      local hv = r.TrackFX_GetParam(tr, p.l.sin, 3)
-      if hv > (S.lasthit[hk] or 0) + 0.05 and hv > 0.5 and (not bv or hv > bv) then best, bv = note, hv end
-      S.lasthit[hk] = hv
+      if r.TrackFX_GetNumParams(tr, p.l.sin) > 5 then
+        local cnt = r.TrackFX_GetParam(tr, p.l.sin, 5)
+        local seen = S.lasthit[hk]
+        if seen and cnt ~= seen then
+          local dv = (cnt - seen) % 1000000
+          if not bv or dv > bv then best, bv = note, dv end
+        end
+        S.lasthit[hk] = cnt
+      else
+        local hv = r.TrackFX_GetParam(tr, p.l.sin, 3)
+        if hv > (S.lasthit[hk] or 0) + 0.05 and hv > 0.5 and (not bv or hv > bv) then best, bv = note, hv end
+        S.lasthit[hk] = hv
+      end
     end
     if best then
       S.dsel[cg] = best
