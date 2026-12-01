@@ -547,6 +547,14 @@ slider16:wlead=0<0,1,1>-WG Lead
 slider17:nslot=0<0,150,1>-Note Slot
 slider18:nrole=0<0,2,1>-Note Role
 slider19:ncount=0<0,100000,1>-Notes Caught
+slider20:cb1=0<0,65535,1>-Choke by 1
+slider21:cb2=0<0,65535,1>-Choke by 2
+slider22:cb3=0<0,65535,1>-Choke by 3
+slider23:cb4=0<0,65535,1>-Choke by 4
+slider24:cb5=0<0,65535,1>-Choke by 5
+slider25:cb6=0<0,65535,1>-Choke by 6
+slider26:cb7=0<0,65535,1>-Choke by 7
+slider27:cb8=0<0,65535,1>-Choke by 8
 options:no_meter gmem=TKBitSelect
 
 @init
@@ -581,6 +589,20 @@ dslot >= 0.5 ? (
   dn = floor(dnote + 0.5);
   grp = floor(gmem[db + 129 + dn] + 0.5);
   nc = grp >= 1 && gmem[db + 270 + grp] != dn && gmem[db + 260 + grp] > gmem[db + 1 + dn] ? 0 : 1;
+  // Bitwig's "choked by": the pads (notes, 16 to a slider) that cut this one, when they started a
+  // note after this pad's last one
+  cbw = 0;
+  while (nc && cbw < 8) (
+    cbm = floor(slider(20 + cbw) + 0.5);
+    cbm > 0 ? (
+      cbk = 0;
+      loop(16,
+        (cbm & (1 << cbk)) && gmem[db + 1 + cbw * 16 + cbk] > gmem[db + 1 + dn] ? nc = 0;
+        cbk += 1;
+      );
+    );
+    cbw += 1;
+  );
   nc != chk ? (
     chk = nc;
     calc();
@@ -1075,9 +1097,13 @@ on >= 0.5 ? (
 -- pattern playing, [3] the pattern asked for; row r's settings at 8 + r * 8 (note, rate,
 -- length, mute, solo, level, timing offset), its steps at 160 + r * 64 (velocity, 0 = off),
 -- 1184 + r * 64 (skip chance, 0 = always), 2208 + r * 64 (ratchet: extra hits) and 3232 + r * 64
--- (condition: 0 always, 1-9 A:B, 10 first round, 11 not the first); [5] a pattern to copy to
+-- (a step's word: condition + 16 * gate + 256 * microtiming. Condition 0 always, 1-9 A:B, 10 first
+-- round, 11 not the first, 12 FILL, 13 not FILL; gate 0 = half a step, 1-10 = 10-100 %, 11-13 = 2-4
+-- steps; microtiming -48..48 = 96ths of a step: packed into the one word, so the layout, the saves and
+-- gmem stay as they were); row setting + 7: its own swing + 1 (0 = the global one); [5] a pattern to copy to
 -- (10 + p) or clear (20 + p), [139] the chain's length and [140..147] its patterns. Patterns
--- A-D keep their steps at 5000 + p * 4096. gmem[base] version, [+1] answer, [+16 + r] playing.
+-- A-D keep their steps at 5000 + p * 4096. gmem[base] version, [+1] answer, [+2] FILL held in the
+-- panel, [+16 + r] playing.
 -- The save starts with a format word (1003); a save without one is the older layout, moved.
 local STEPSEQ_SRC = [[
 desc:TK Bit Step Seq
@@ -1092,6 +1118,7 @@ slider1:slot=0<0,400,1>-Slot
   end
   return table.concat(t)
 end)() .. [[
+slider34:fill=0<0,1,1{Off,On}>Fill
 options:gmem=TKBitSpec no_meter
 in_pin:none
 out_pin:none
@@ -1099,9 +1126,28 @@ out_pin:none
 @init
 ext_noinit = 1;
 VIEW = 4256;  BANK = 5000;  PS = 4096;  OLD = 40000;
-LASTK = 30000;  SC = 30100;  PQ = 31000;  EV = 34000;
+LASTK = 30000;  SC = 30100;  RING = 30200;  RP = 30400;  PQ = 31000;  EV = 34000;
 lastslot = -1;  myver = 0;  pub = 1;  clk = 0;  npq = 0;  lastb1 = -1000;
 i = 0; loop(16, LASTK[i] = -1000000000;  i += 1);
+i = 0; loop(128, RING[i] = -1000000000;  i += 1);
+
+// the steps a row played lately (their times): a step plays once, also when two blocks overlap a
+// hair; no order is assumed, so microtiming and swing may move a step past its neighbour
+function played(rr, t) local(j, f) (
+  f = 0;  j = 0;
+  loop(8, abs(RING[rr * 8 + j] - t) < 0.00001 ? f = 1;  j += 1);
+  f;
+);
+function mark(rr, t) local(q) (
+  q = RP[rr];                                    // (no two closing brackets in a row: the Lua string ends there)
+  RING[rr * 8 + q] = t;
+  RP[rr] = (RP[rr] + 1) % 8;
+);
+// a new note n at t: a longer note of the same pitch still waiting for its end ends there first
+function cut(n, t) local(j) (
+  j = 0;
+  loop(npq, PQ[j * 4 + 1] == 0x80 && PQ[j * 4 + 2] == n && PQ[j * 4] > t ? PQ[j * 4] = t;  j += 1);
+);
 
 function rate_beats(i) (
   i < 0.5 ? 0.125 : i < 1.5 ? 0.25 : i < 2.5 ? 0.5 : i < 3.5 ? 1 : i < 4.5 ? 2
@@ -1172,7 +1218,10 @@ playing = play_state & 1;
 bps = tempo / 60 / srate;
 nr = min(mem[0], 16);
 b0 = beat_position;  b1 = b0 + samplesblock * bps;
-abs(b0 - lastb1) > 0.02 ? ( i = 0; loop(16, LASTK[i] = -1000000000;  i += 1); );   // (a jump: loop, seek)
+abs(b0 - lastb1) > 0.02 ? (                     // (a jump: loop, seek)
+  i = 0; loop(16, LASTK[i] = -1000000000;  i += 1);
+  i = 0; loop(128, RING[i] = -1000000000;  i += 1);
+);
 lastb1 = b1;
 swing = mem[1];
 
@@ -1197,6 +1246,7 @@ pub ? (
 
 anysolo = 0;  r = 0;
 loop(nr, mem[8 + r * 8 + 4] >= 0.5 ? anysolo = 1;  r += 1);
+fillon = fill >= 0.5 || gmem[gb + 2] >= 0.5;
 playing && bps > 0 ? (
   r = 0;
   loop(nr,
@@ -1204,15 +1254,23 @@ playing && bps > 0 ? (
     note = mem[pb];  len = max(1, min(64, floor(mem[pb + 2] + 0.5)));
     on = mem[pb + 3] < 0.5 && (anysolo == 0 || mem[pb + 4] >= 0.5);
     sl = rate_beats(mem[pb + 1]);
+    swr = mem[pb + 7] >= 0.5 ? mem[pb + 7] - 1 : swing;   // (the row's own swing, else the global one)
     kk = floor(b0 / sl) - 2;  kend = ceil(b1 / sl) + 1;
     while (kk <= kend) (
+      cyc = floor(kk / len);
+      s = kk - cyc * len;
+      // the step's word: condition, gate, microtiming
+      cwd = mem[3232 + r * 64 + s];
+      mi = floor(cwd / 256);
+      crm = cwd - mi * 256;
+      gi = floor(crm / 16);
+      c = floor(crm - gi * 16 + 0.5);
       odd = kk - 2 * floor(kk / 2);
-      tb = (kk + mem[pb + 6] + (odd ? swing * 0.5 : 0)) * sl;
-      tb >= b0 && tb < b1 && tb > LASTK[r] + 0.00001 ? (   // (LASTK: the last step's time, so a rate change keeps playing)
-        cyc = floor(kk / len);
+      tb = (kk + mem[pb + 6] + mi / 96 + (odd ? swr * 0.5 : 0)) * sl;
+      tb >= b0 && tb < b1 && !played(r, tb) ? (
         LASTK[r] < -100000000 ? ( SC[r] = cyc; );   // (the first round since play / a jump)
         LASTK[r] = tb;
-        s = kk - cyc * len;
+        mark(r, tb);
         gmem[gb + 16 + r] = s;
         v = mem[160 + r * 64 + s];
         // Euclid (its parameters, so modulated live): the row plays its hits, at the velocity of the
@@ -1225,24 +1283,30 @@ playing && bps > 0 ? (
           q -= floor(q / len) * len;
           v = q < eh ? ( v > 0 ? v : 100 ) : 0;
         );
-        // the condition: always, A:B (the A-th of every B rounds), first round, not the first
-        c = floor(mem[3232 + r * 64 + s] + 0.5);
+        // the condition: always, A:B (the A-th of every B rounds), first round, not the first, FILL
+        // (while FILL is held), not FILL
         ok = 1;
         c >= 1 && c <= 9 ? (
           cA = c == 1 ? 1 : c == 2 ? 2 : c == 3 ? 1 : c == 4 ? 2 : c == 5 ? 3 : c == 6 ? 1 : c == 7 ? 2 : c == 8 ? 3 : 4;
           cB = c <= 2 ? 2 : c <= 5 ? 3 : 4;
           ok = (cyc - floor(cyc / cB) * cB) == cA - 1;
         ) : c == 10 ? ( ok = (cyc - SC[r]) == 0; )
-          : c == 11 ? ( ok = (cyc - SC[r]) > 0; );
+          : c == 11 ? ( ok = (cyc - SC[r]) > 0; )
+          : c == 12 ? ( ok = fillon; )
+          : c == 13 ? ( ok = !fillon; );
         v > 0 && on && ok && rand() >= mem[1184 + r * 64 + s] ? (
           hits = 1 + max(0, min(3, floor(mem[2208 + r * 64 + s] + 0.5)));
           vel = max(1, min(127, floor(v * mem[pb + 5] + 0.5)));
           t0 = clk + (tb - b0) / bps;
           hl = sl / hits / bps;
+          // the gate: half a step (0), 10-100 % (1-10), 2-4 steps (11-13); a ratchet's hits stay apart
+          gl = gi < 0.5 ? 0.5 : gi < 10.5 ? gi / 10 : gi - 9;
+          nl = hits > 1 ? hl * min(gl, 0.95) : hl * gl;
           j = 0;
           loop(hits,
+            cut(note, t0 + j * hl);
             push(t0 + j * hl, 0x90, note, vel);
-            push(t0 + j * hl + max(1, hl * 0.5), 0x80, note, 0);
+            push(t0 + j * hl + max(1, nl), 0x80, note, 0);
             j += 1;
           );
         );
@@ -1253,6 +1317,7 @@ playing && bps > 0 ? (
   );
 ) : (
   i = 0; loop(16, gmem[gb + 16 + i] = -1;  LASTK[i] = -1000000000;  i += 1);
+  i = 0; loop(128, RING[i] = -1000000000;  i += 1);
   i = 0; loop(npq, PQ[i * 4 + 1] == 0x80 ? ev(0, 0x80, PQ[i * 4 + 2], 0);  i += 1);
   npq = 0;
 );
@@ -1387,6 +1452,7 @@ slider3:choke=0<0,8,1{Off,1,2,3,4,5,6,7,8}>Choke group
 slider4:hit=0<0,1,0.01>-Hit
 slider5:prev=0<0,127,1>-Preview
 slider6:hits=0<0,1000000,1>-Hits
+slider7:colour=0<0,16,1>-Colour
 options:no_meter gmem=TKBitSelect
 
 @init
@@ -1595,6 +1661,633 @@ spec_in = (spl0 + spl1) * 0.5;
   EQ_SRC = table.concat(t)
 end
 
+-- Bit Note Echo (Bitwig's Note Echo): every note played comes back after Time, Echoes times (or
+-- on and on); velocity and pitch change per echo, the time stretches and wanders, the length
+-- grows or shrinks; a note outside Min..Max ends its echoes. Polyphony caps the notes echoing
+-- (the oldest stops), Mono keeps only the newest, Kill stops them all.
+local ECHO_SRC = [[
+desc:TK Bit Note Echo
+//tags: MIDI echo delay
+// Written by TK_Theme_Bit_Devices_Panel.lua (TK Theme Bit): Bitwig's Note Echo; the Devices
+// panel draws it.
+slider1:tnum=3<1,32,1>Time
+slider2:tden=2<0,3,1{1/4,1/8,1/16,1/32}>Time grid
+slider3:vel=100<0,100,0.1>Velocity (%)
+slider4:echoes=3<1,32,1>Echoes
+slider5:inf=0<0,1,1{Off,On}>Endless
+slider6:dshift=0<-50,50,0.01>Delay stretch (%)
+slider7:drand=0<0,50,0.01>Delay random (%)
+slider8:glen=0<-50,50,0.01>Length (%)
+slider9:vstep=-15<-64,64,1>Velocity step
+slider10:pstep=0<-24,24,1>Pitch step
+slider11:nmin=0<0,127,1>Min note
+slider12:nmax=127<0,127,1>Max note
+slider13:poly=128<1,128,1>Polyphony
+slider14:mono=0<0,1,1{Off,On}>Mono
+slider15:kill=0<0,1,1>-Kill
+slider16:act=0<0,128,1>-Active
+slider17:nsent=0<0,1000000,1>-Notes sent
+slider18:vsent=0<0,127,1>-Velocity sent
+slider19:sound=0<0,1,1>-Sounding
+slider20:fbm=0<0,1,1{Multiply,Add}>Echo changes
+options:no_meter
+in_pin:none
+out_pin:none
+
+@init
+ext_noinit = 1;
+// chains (one per note played, 12 words): [0] echoing, [1] channel, [2] note, [3] velocity,
+// [4] start, [5] its length (once it ended), [6] echoes made, [7] the next one's time, [8] age,
+// [10] the note still held
+CN = 1000;  OQ = 4000;  EV = 8000;  WT = 12000;
+nq = 0;  nw = 0;  clk = 0;  age = 0;  vht = 0;  vblk = 0;
+
+function ev(o, a, b, c) (
+  ne < 600 ? ( EV[ne * 4] = o;  EV[ne * 4 + 1] = a;  EV[ne * 4 + 2] = b;  EV[ne * 4 + 3] = c;  ne += 1; );
+);
+// (before release(), which uses them: EEL knows a function only after it is defined)
+// echo k's length from the note's length L, its gap after the delay time T, its velocity from the
+// note's v: multiplied per echo (x) or added up (+)
+function lenf(L, k) ( fbm >= 0.5 ? L * max(0.05, 1 + glen / 100 * k) : L * pow(1 + glen / 100, k) );
+function gapf(T, k) ( fbm >= 0.5 ? T * max(0.05, 1 + dshift / 100 * k) : T * pow(1 + dshift / 100, k) );
+function velf(v, k) ( fbm >= 0.5 ? v * vel / 100 + (k - 1) * vstep : v * vel / 100 * pow(max(0, (127 + vstep) / 127), k - 1) );
+// a note-off to send at t
+function qoff(t, st, n) (
+  nq < 1000 ? ( OQ[nq * 3] = t;  OQ[nq * 3 + 1] = st;  OQ[nq * 3 + 2] = n;  nq += 1; );
+);
+// a new note at t: an older one of the same pitch still waiting for its end ends there
+function cutq(st, n, t) local(j) (
+  j = 0;
+  loop(nq, OQ[j * 3 + 1] == st && OQ[j * 3 + 2] == n && OQ[j * 3] > t ? OQ[j * 3] = t;  j += 1);
+);
+// chain c's note ended at t: the echoes that started while it was held get their end now
+function release(c, t) local(j, k, lk, q) (
+  CN[c * 12 + 5] = max(16, t - CN[c * 12 + 4]);
+  CN[c * 12 + 10] = 0;
+  j = 0;  k = 0;
+  loop(nw,
+    WT[j * 4] == c ? (
+      lk = lenf(CN[c * 12 + 5], WT[j * 4 + 3]);
+      q = WT[j * 4 + 1] + max(16, lk);
+      qoff(max(t, q), 0x80 + CN[c * 12 + 1], WT[j * 4 + 2]);
+    ) : (
+      WT[k * 4] = WT[j * 4];  WT[k * 4 + 1] = WT[j * 4 + 1];  WT[k * 4 + 2] = WT[j * 4 + 2];  WT[k * 4 + 3] = WT[j * 4 + 3];
+      k += 1;
+    );
+    j += 1;
+  );
+  nw = k;
+);
+function ison(x) ( (EV[x * 4 + 1] & 0xF0) == 0x90 && EV[x * 4 + 3] > 0 );
+
+@block
+ne = 0;
+spb = srate * 60 / max(tempo, 1);
+T = max(1, floor(tnum + 0.5)) / (2 ^ floor(tden + 0.5)) * spb;
+P = max(1, min(128, floor(poly + 0.5)));
+kill >= 0.5 ? (                                  // Kill Now: every echo stops, every note ends
+  c = 0;  loop(128, CN[c * 12] = 0;  c += 1);
+  j = 0;
+  loop(nw,
+    c = WT[j * 4];
+    qoff(clk, 0x80 + CN[c * 12 + 1], WT[j * 4 + 2]);
+    j += 1;
+  );
+  nw = 0;
+  j = 0;  loop(nq, OQ[j * 3] = clk;  j += 1);
+  kill = 0;
+  sliderchange(16384);
+);
+while (midirecv(o, m1, m2, m3)) (
+  ev(o, m1, m2, m3);                             // (what is played passes on)
+  st = m1 & 0xF0;
+  st == 0x90 && m3 > 0 ? ( nsent = nsent >= 999999 ? 1 : nsent + 1;  vblk = max(vblk, m3); );
+  st == 0x90 && m3 > 0 ? (
+    mono >= 0.5 ? ( c = 0;  loop(128, CN[c * 12] = 0;  c += 1); );
+    // a free chain; when Polyphony is reached the oldest stops echoing
+    nact = 0;  fc = -1;  oc = -1;  oa = 1000000000000;
+    c = 0;
+    loop(128,
+      CN[c * 12] >= 0.5 ? (
+        nact += 1;
+        CN[c * 12 + 8] < oa ? ( oa = CN[c * 12 + 8];  oc = c; );
+      ) : CN[c * 12 + 10] < 0.5 && fc < 0 ? ( fc = c; );
+      c += 1;
+    );
+    nact >= P && oc >= 0 ? ( CN[oc * 12] = 0; );
+    fc >= 0 ? (
+      c = fc;
+      CN[c * 12] = 1;  CN[c * 12 + 1] = m1 & 15;  CN[c * 12 + 2] = m2;  CN[c * 12 + 3] = m3;
+      CN[c * 12 + 4] = clk + o;  CN[c * 12 + 5] = -1;  CN[c * 12 + 6] = 0;
+      CN[c * 12 + 7] = clk + o + T;  CN[c * 12 + 8] = age;  CN[c * 12 + 10] = 1;
+      age += 1;
+    );
+  ) : st == 0x80 || (st == 0x90 && m3 == 0) ? (
+    c = 0;  done = 0;
+    loop(128,
+      !done && CN[c * 12 + 10] >= 0.5 && CN[c * 12 + 2] == m2 && CN[c * 12 + 1] == (m1 & 15) ? (
+        release(c, clk + o);
+        done = 1;
+      );
+      c += 1;
+    );
+  );
+);
+// the echoes that fall in this block
+held_ = 0;  c = 0;  loop(128, CN[c * 12 + 10] >= 0.5 ? held_ = 1;  c += 1);
+nact = 0;
+c = 0;
+loop(128,
+  CN[c * 12] >= 0.5 ? (
+    while (CN[c * 12] >= 0.5 && CN[c * 12 + 7] < clk + samplesblock) (
+      k = CN[c * 12 + 6] + 1;
+      CN[c * 12 + 6] = k;
+      tn = CN[c * 12 + 7];
+      pn = CN[c * 12 + 2] + k * floor(pstep + 0.5);
+      vv = velf(CN[c * 12 + 3], k);
+      pn < nmin || pn > nmax || pn < 0 || pn > 127 || vv < 1 ? ( CN[c * 12] = 0; ) : (
+        ch = CN[c * 12 + 1];
+        cutq(0x80 + ch, pn, tn);
+        ev(max(0, floor(tn - clk)), 0x90 + ch, pn, min(127, floor(vv + 0.5)));
+        nsent = nsent >= 999999 ? 1 : nsent + 1;  vblk = max(vblk, min(127, floor(vv + 0.5)));
+        CN[c * 12 + 10] < 0.5 ? (
+          qoff(tn + max(16, lenf(CN[c * 12 + 5], k)), 0x80 + ch, pn);
+        ) : nw < 1024 ? (
+          WT[nw * 4] = c;  WT[nw * 4 + 1] = tn;  WT[nw * 4 + 2] = pn;  WT[nw * 4 + 3] = k;
+          nw += 1;
+        );
+        (inf < 0.5 && k >= echoes) || k >= 64 ? ( CN[c * 12] = 0; );
+        gap = gapf(T, k) + T * drand / 100 * (2 * rand() - 1);
+        CN[c * 12 + 7] = tn + max(16, gap);
+      );
+    );
+    CN[c * 12] >= 0.5 ? nact += 1;
+  );
+  c += 1;
+);
+// the note-offs due in this block
+j = 0;  k = 0;
+loop(nq,
+  OQ[j * 3] < clk + samplesblock ? (
+    ev(max(0, floor(OQ[j * 3] - clk)), OQ[j * 3 + 1], OQ[j * 3 + 2], 0);
+  ) : (
+    OQ[k * 3] = OQ[j * 3];  OQ[k * 3 + 1] = OQ[j * 3 + 1];  OQ[k * 3 + 2] = OQ[j * 3 + 2];
+    k += 1;
+  );
+  j += 1;
+);
+nq = k;
+clk += samplesblock;
+nact != act ? ( act = nact;  sliderchange(32768); );
+vht += samplesblock / srate;                          // (the velocity held 50 ms, for the panel)
+vht > 0.05 ? ( vht = 0;  vsent = vblk; ) : vsent = max(vsent, vblk);
+vblk = 0;
+sound = nq > 0 || nact > 0 || held_ > 0;
+sliderchange(458752);
+// in time order, a note's end before a new start at the same moment
+i = 1;
+while (i < ne) (
+  j = i;
+  while (j > 0 && EV[(j - 1) * 4] * 2 + ison(j - 1) > EV[j * 4] * 2 + ison(j)) (
+    t = EV[j * 4];      EV[j * 4] = EV[(j - 1) * 4];          EV[(j - 1) * 4] = t;
+    t = EV[j * 4 + 1];  EV[j * 4 + 1] = EV[(j - 1) * 4 + 1];  EV[(j - 1) * 4 + 1] = t;
+    t = EV[j * 4 + 2];  EV[j * 4 + 2] = EV[(j - 1) * 4 + 2];  EV[(j - 1) * 4 + 2] = t;
+    t = EV[j * 4 + 3];  EV[j * 4 + 3] = EV[(j - 1) * 4 + 3];  EV[(j - 1) * 4 + 3] = t;
+    j -= 1;
+  );
+  i += 1;
+);
+i = 0;  loop(ne, midisend(EV[i * 4], EV[i * 4 + 1], EV[i * 4 + 2], EV[i * 4 + 3]);  i += 1);
+]]
+
+-- Bit Arpeggiator (Bitwig's Arpeggiator): the notes held play one after the other at Rate, in
+-- Mode's order over Octaves; up to 16 steps give each its pitch offset, a skip, a velocity and a
+-- gate length (real parameters, so modulators can move them).
+local ARP_SRC = [[
+desc:TK Bit Arpeggiator
+//tags: MIDI arpeggiator
+// Written by TK_Theme_Bit_Devices_Panel.lua (TK Theme Bit): Bitwig's Arpeggiator; the Devices
+// panel draws it.
+slider1:mode=0<0,7,1{Up,Down,Up/Down,Down/Up,As played,Random,Chord,Converge}>Mode
+slider2:oct=1<1,4,1>Octaves
+slider3:retrig=1<0,1,1{Off,On}>Retrigger
+slider4:keyvel=1<0,1,1{Off,On}>Key velocity
+slider5:rate=4<0,6,1{1/1,1/2,1/4,1/8,1/16,1/32,1/64}>Rate
+slider6:rtype=0<0,2,1{Straight,Dotted,Triplet}>Rate type
+slider7:shuf=0<0,1,1{Off,On}>Shuffle
+slider8:nsteps=8<1,16,1>Steps
+slider9:gvel=80<0,100,0.1>Velocity (%)
+slider10:ggate=100<1,200,0.1>Gate (%)
+]] .. (function()
+  local t = {}
+  for s = 1, 16 do t[#t + 1] = ("slider%d:sp%d=0<-24,24,1>Step %d pitch\n"):format(10 + s, s, s) end
+  for s = 1, 16 do t[#t + 1] = ("slider%d:sk%d=0<0,1,1{Off,On}>Step %d skip\n"):format(26 + s, s, s) end
+  for s = 1, 16 do t[#t + 1] = ("slider%d:sv%d=1<0,1,0.001>Step %d velocity\n"):format(42 + s, s, s) end
+  for s = 1, 16 do t[#t + 1] = ("slider%d:sg%d=1<0,1,0.001>Step %d gate\n"):format(58 + s, s, s) end
+  return table.concat(t)
+end)() .. [[
+slider75:pos=-1<-1,15,1>-Position
+options:no_meter
+in_pin:none
+out_pin:none
+
+@init
+ext_noinit = 1;
+HN = 1000;  SN = 1200;  SQ = 1400;  PQ = 3000;  EV = 6000;
+nh = 0;  npq = 0;  clk = 0;  fb = 0;  lastt = -1000000000;  korig = 0;  apos = 0;  lastb1 = -1000;  rst = 1;  ch = 0;
+
+function push(t, a, b, c) (
+  npq < 500 ? ( PQ[npq * 4] = t;  PQ[npq * 4 + 1] = a;  PQ[npq * 4 + 2] = b;  PQ[npq * 4 + 3] = c;  npq += 1; );
+);
+function ev(o, a, b, c) (
+  ne < 600 ? ( EV[ne * 4] = o;  EV[ne * 4 + 1] = a;  EV[ne * 4 + 2] = b;  EV[ne * 4 + 3] = c;  ne += 1; );
+);
+function cut(n, t) local(j) (
+  j = 0;
+  loop(npq, PQ[j * 4 + 1] == 0x80 + ch && PQ[j * 4 + 2] == n && PQ[j * 4] > t ? PQ[j * 4] = t;  j += 1);
+);
+function ison(x) ( (EV[x * 4 + 1] & 0xF0) == 0x90 && EV[x * 4 + 3] > 0 );
+// the notes held, low to high (SN), and the sequence over the octaves (SQ: pitch, velocity)
+function build() local(i, j, t, o, v, q) (
+  i = 0;  loop(nh, SN[i] = HN[i * 2];  i += 1);
+  i = 1;
+  while (i < nh) (
+    j = i;
+    while (j > 0 && SN[j - 1] > SN[j]) ( t = SN[j];  SN[j] = SN[j - 1];  SN[j - 1] = t;  j -= 1; );
+    i += 1;
+  );
+  nsq = 0;  o = 0;
+  loop(max(1, floor(oct + 0.5)),
+    i = 0;
+    loop(nh,
+      floor(mode + 0.5) == 4 ? (
+        SQ[nsq * 2] = HN[i * 2] + 12 * o;  SQ[nsq * 2 + 1] = HN[i * 2 + 1];
+      ) : (
+        v = 100;  q = 0;
+        loop(nh, HN[q * 2] == SN[i] ? v = HN[q * 2 + 1];  q += 1);
+        SQ[nsq * 2] = SN[i] + 12 * o;  SQ[nsq * 2 + 1] = v;
+      );
+      nsq += 1;  i += 1;
+    );
+    o += 1;
+  );
+);
+// which entry of the sequence plays at arp position p
+function pick(p) local(m, per, i) (
+  m = floor(mode + 0.5);
+  m == 1 ? ( i = nsq - 1 - (p % nsq); )
+  : m == 2 ? ( per = max(1, 2 * nsq - 2);  i = p % per;  i >= nsq ? i = per - i; )
+  : m == 3 ? ( per = max(1, 2 * nsq - 2);  i = p % per;  i >= nsq ? i = per - i;  i = nsq - 1 - i; )
+  : m == 5 ? ( i = min(nsq - 1, floor(rand(nsq))); )
+  : m == 7 ? ( i = p % nsq;  i = (i % 2) == 0 ? i / 2 : nsq - 1 - (i - 1) / 2; )
+  : ( i = p % nsq; );
+  max(0, min(nsq - 1, i));
+);
+function play1(n, v) local(pn, vv) (
+  pn = max(0, min(127, n + tsp));
+  vv = max(1, min(127, floor((keyvel >= 0.5 ? v : 127) * vs + 0.5)));
+  cut(pn, t0);
+  push(t0, 0x90 + ch, pn, vv);
+  push(t0 + gl, 0x80 + ch, pn, 0);
+);
+
+@block
+ne = 0;
+bps = tempo / 60 / srate;
+while (midirecv(o, m1, m2, m3)) (
+  st = m1 & 0xF0;
+  st == 0x90 && m3 > 0 ? (
+    f = 0;  i = 0;  loop(nh, HN[i * 2] == m2 ? f = 1;  i += 1);
+    !f && nh < 64 ? ( HN[nh * 2] = m2;  HN[nh * 2 + 1] = m3;  nh += 1; );
+    ch = m1 & 15;
+    retrig >= 0.5 || nh == 1 ? rst = 1;           // (a new phrase, or Retrigger: from the first step)
+  ) : st == 0x80 || (st == 0x90 && m3 == 0) ? (
+    i = 0;  k = 0;
+    loop(nh, HN[i * 2] != m2 ? ( HN[k * 2] = HN[i * 2];  HN[k * 2 + 1] = HN[i * 2 + 1];  k += 1; );  i += 1);
+    nh = k;
+  ) : ev(o, m1, m2, m3);                          // (all but the notes passes on)
+);
+// the clock: the song's beats while playing, its own while stopped
+sl = 4 / (2 ^ floor(rate + 0.5)) * (rtype > 1.5 ? 2 / 3 : rtype > 0.5 ? 1.5 : 1);
+b0 = (play_state & 1) ? beat_position : fb;
+b1 = b0 + samplesblock * bps;
+abs(b0 - lastb1) > 0.02 ? lastt = -1000000000;   // (a jump: loop, seek, play pressed)
+lastb1 = b1;  fb = b1;
+nh == 0 ? pos = -1;
+bps > 0 ? (
+  kk = floor(b0 / sl) - 1;  kend = ceil(b1 / sl) + 1;
+  while (kk <= kend) (
+    odd = kk - 2 * floor(kk / 2);
+    tb = (kk + (shuf >= 0.5 && odd ? 0.3 : 0)) * sl;
+    tb >= b0 && tb < b1 && tb > lastt + 0.00001 ? (
+      lastt = tb;
+      nh > 0 ? (
+        rst ? ( retrig >= 0.5 ? korig = kk;  apos = 0;  rst = 0; );
+        ns = max(1, floor(nsteps + 0.5));
+        stp = kk - korig - floor((kk - korig) / ns) * ns;
+        pos = stp;
+        slider(27 + stp) < 0.5 ? (
+          build();
+          t0 = clk + (tb - b0) / bps;
+          gl = sl / bps * ggate / 100 * slider(59 + stp);
+          vs = gvel / 100 * slider(43 + stp);
+          tsp = floor(slider(11 + stp) + 0.5);
+          gl >= 1 && vs > 0 && nsq > 0 ? (
+            floor(mode + 0.5) == 6 ? (
+              i = 0;  loop(nsq, play1(SQ[i * 2], SQ[i * 2 + 1]);  i += 1);
+            ) : (
+              i = pick(apos);
+              play1(SQ[i * 2], SQ[i * 2 + 1]);
+            );
+          );
+          apos += 1;
+        );
+      );
+    );
+    kk += 1;
+  );
+);
+// the queued notes that fall in this block
+i = 0;  k = 0;
+loop(npq,
+  PQ[i * 4] < clk + samplesblock ? (
+    ev(max(0, floor(PQ[i * 4] - clk)), PQ[i * 4 + 1], PQ[i * 4 + 2], PQ[i * 4 + 3]);
+  ) : (
+    PQ[k * 4] = PQ[i * 4];  PQ[k * 4 + 1] = PQ[i * 4 + 1];  PQ[k * 4 + 2] = PQ[i * 4 + 2];  PQ[k * 4 + 3] = PQ[i * 4 + 3];
+    k += 1;
+  );
+  i += 1;
+);
+npq = k;
+clk += samplesblock;
+i = 1;
+while (i < ne) (
+  j = i;
+  while (j > 0 && EV[(j - 1) * 4] * 2 + ison(j - 1) > EV[j * 4] * 2 + ison(j)) (
+    t = EV[j * 4];      EV[j * 4] = EV[(j - 1) * 4];          EV[(j - 1) * 4] = t;
+    t = EV[j * 4 + 1];  EV[j * 4 + 1] = EV[(j - 1) * 4 + 1];  EV[(j - 1) * 4 + 1] = t;
+    t = EV[j * 4 + 2];  EV[j * 4 + 2] = EV[(j - 1) * 4 + 2];  EV[(j - 1) * 4 + 2] = t;
+    t = EV[j * 4 + 3];  EV[j * 4 + 3] = EV[(j - 1) * 4 + 3];  EV[(j - 1) * 4 + 3] = t;
+    j -= 1;
+  );
+  i += 1;
+);
+i = 0;  loop(ne, midisend(EV[i * 4], EV[i * 4 + 1], EV[i * 4 + 2], EV[i * 4 + 3]);  i += 1);
+]]
+
+-- Bit Compressor (Bitwig's Compressor+): threshold, ratio, attack, release, a soft knee, input and
+-- make-up gain, mix; four characters, Auto Timing (program-dependent release) and Relax (a release
+-- that slows down while it compresses hard); Standard or Upward; the detector listens to the
+-- device's input or to channels 3/4 (sidechain), through a high-pass when Sidechain FX is on.
+-- It writes its meters into hidden sliders 18-23 for the panel.
+local COMP_SRC = [[
+desc:TK Bit Compressor
+//tags: dynamics compressor
+// Written by TK_Theme_Bit_Devices_Panel.lua (TK Theme Bit): Bitwig's Compressor+; the Devices
+// panel draws it.
+slider1:thr=-15<-60,0,0.1>Threshold (dB)
+slider2:ratio=0.5<0,1,0.0001>Ratio
+slider3:att=0.2565<0,1,0.0001>Attack
+slider4:rel=0.3794<0,1,0.0001>Release
+slider5:ingain=0<-24,24,0.1>Input (dB)
+slider6:mkup=0<-24,24,0.1>Make-up (dB)
+slider7:kneep=25<0,100,0.1>Knee (%)
+slider8:relax=0<0,100,0.1>Relax (%)
+slider9:mix=100<0,100,0.1>Mix (%)
+slider10:autot=0<0,100,0.1>Auto Timing (%)
+slider11:chr=0<0,5,1{Vanilla,Smooth,Over,Glue,Resist,Smash}>Character
+slider12:mode=0<0,1,1{Standard,Upward}>Mode
+slider13:src=0<0,1,1{Device Input,Sidechain 3/4}>Sidechain
+slider14:schp=0<0,1,1{Off,On}>Sidechain FX
+slider15:schpf=120<20,1000,1:log>Sidechain high-pass (Hz)
+slider16:amk=0<0,1,1{Off,On}>Auto make-up
+slider17:lim=0<0,1,1{Off,On}>Limit
+slider18:grm=0<-60,60,0.01>-Gain reduction
+slider19:inl=-90<-90,12,0.01>-In L
+slider20:inr=-90<-90,12,0.01>-In R
+slider21:otl=-90<-90,12,0.01>-Out L
+slider22:otr=-90<-90,12,0.01>-Out R
+slider23:det=-90<-90,12,0.01>-Detector
+slider24:color=0<0,3,1{Clear,Prism,Transistor,Saturate}>Color
+in_pin:L
+in_pin:R
+in_pin:Sidechain L
+in_pin:Sidechain R
+out_pin:L
+out_pin:R
+options:no_meter
+
+@init
+env = 0;  ef = 0;  es = 0;  rms = 0;  envl = 0;  envh = 0;
+hz1 = hz2 = hz3 = hz4 = 0;  rz1 = rz2 = rz3 = rz4 = 0;
+pkil = pkir = pkol = pkor = 0;  gmin = 0;  dmax = -140;
+// Resist's detector high-pass (150 Hz: the bass does not make it pump)
+w = 2 * $pi * 150 / srate;
+cw = cos(w);  al = sin(w) / (2 * 0.7071);  a0 = 1 + al;
+rb0 = (1 + cw) / 2 / a0;  rb1 = -(1 + cw) / a0;  rb2 = rb0;  ra1 = -2 * cw / a0;  ra2 = (1 - al) / a0;
+// one-pole coefficients for the colours
+function op(f) ( 1 - exp(-2 * $pi * f / srate) );
+k120 = op(120);  k250 = op(250);  k300 = op(300);  k4k = op(4000);  k8k = op(8000);
+
+// the gain change of a soft-knee compressor at ov dB over the threshold (kn, slope: the block's)
+function sgr(o) ( 2 * o < -kn ? 0 : (kn > 0 && 2 * abs(o) <= kn) ? slope * (o + kn / 2) * (o + kn / 2) / (2 * kn) : slope * o );
+
+@slider
+w = 2 * $pi * min(schpf, srate * 0.45) / srate;
+cw = cos(w);  al = sin(w) / (2 * 0.7071);  a0 = 1 + al;
+hb0 = (1 + cw) / 2 / a0;  hb1 = -(1 + cw) / a0;  hb2 = hb0;  ha1 = -2 * cw / a0;  ha2 = (1 - al) / a0;
+ig = 10 ^ (ingain / 20);
+
+@block
+// the meters, for the panel: the highest of the blocks over the last 50 ms (it draws ~30 times a
+// second and would miss the peaks in between)
+vil = pkil > 0.0000001 ? 20 * log10(pkil) : -90;  vir = pkir > 0.0000001 ? 20 * log10(pkir) : -90;
+vol = pkol > 0.0000001 ? 20 * log10(pkol) : -90;  vor = pkor > 0.0000001 ? 20 * log10(pkor) : -90;
+mht += samplesblock / srate;
+mht > 0.05 ? (
+  mht = 0;  inl = vil;  inr = vir;  otl = vol;  otr = vor;  grm = gmin;  det = max(-90, dmax);
+) : (
+  inl = max(inl, vil);  inr = max(inr, vir);  otl = max(otl, vol);  otr = max(otr, vor);
+  abs(gmin) > abs(grm) ? grm = gmin;  det = max(det, dmax);
+);
+sliderchange(8257536);
+pkil = pkir = pkol = pkor = 0;  gmin = 0;  dmax = -140;
+knee = kneep * 0.45;
+// the character: Vanilla as set; Smooth slow and averaged (RMS), a wide knee; Over quick, for
+// heavy compression; Glue a slow attack and quick release (the transients stay); Resist longer,
+// its detector deaf to the bass; Smash very quick and harder
+ch = floor(chr + 0.5);
+attk = 593 * att * att * att * (ch == 1 ? 1.5 : ch == 2 ? 0.3 : ch == 3 ? 2.5 : ch == 4 ? 1.5 : ch == 5 ? 0.2 : 1);
+relk = 2200 * rel * rel * rel * (ch == 1 ? 1.6 : ch == 2 ? 0.4 : ch == 3 ? 0.6 : ch == 4 ? 1.5 : ch == 5 ? 0.3 : 1);
+kn = ch == 1 ? knee + 8 : ch == 2 ? knee * 0.5 : ch == 3 ? knee + 4 : ch == 4 ? knee + 2 : ch == 5 ? knee * 0.5 : knee;
+rmsw = ch == 1 ? 30 : ch == 3 ? 10 : 0;
+// (the slope above the threshold: the Ratio knob; Over and Smash push it towards infinite)
+rt = min(1, ratio + (1 - ratio) * (ch == 2 ? 0.33 : ch == 5 ? 0.5 : 0));
+co = floor(color + 0.5);
+ca = exp(-1 / max(1, attk * srate / 1000));
+cr = exp(-1 / max(1, relk * srate / 1000));
+cr1 = exp(-1 / max(1, relk * 0.3 * srate / 1000));     // (Auto Timing: a fast and a slow release)
+cr2 = exp(-1 / max(1, relk * 3 * srate / 1000));
+crms = rmsw > 0 ? exp(-1 / (rmsw * srate / 1000)) : 0;
+slope = -rt;
+mk = 10 ^ ((mkup + (amk >= 0.5 ? -thr * rt * 0.5 : 0)) / 20);
+wet = mix / 100;  au = autot / 100;  rx = relax / 100;
+rd = 30 * (1 - rx);                                       // (Relax: where the second corner is)
+kw = min(1, kn / 45);
+up = mode >= 0.5;
+
+@sample
+xl = spl0 * ig;  xr = spl1 * ig;
+src >= 0.5 ? ( sl = spl2;  sr = spl3; ) : ( sl = xl;  sr = xr; );
+schp >= 0.5 ? (
+  t = hb0 * sl + hz1;  hz1 = hb1 * sl - ha1 * t + hz2;  hz2 = hb2 * sl - ha2 * t;  sl = t;
+  t = hb0 * sr + hz3;  hz3 = hb1 * sr - ha1 * t + hz4;  hz4 = hb2 * sr - ha2 * t;  sr = t;
+);
+ch == 4 ? (
+  t = rb0 * sl + rz1;  rz1 = rb1 * sl - ra1 * t + rz2;  rz2 = rb2 * sl - ra2 * t;  sl = t;
+  t = rb0 * sr + rz3;  rz3 = rb1 * sr - ra1 * t + rz4;  rz4 = rb2 * sr - ra2 * t;  sr = t;
+);
+lv = max(abs(sl), abs(sr));
+crms > 0 ? ( rms = crms * rms + (1 - crms) * lv * lv;  lv = sqrt(rms) * 1.414; );
+xdb = lv > 0.0000001 ? 20 * log10(lv) : -140;
+ov = xdb - thr;
+!up ? (
+  gt = sgr(ov);
+  rx > 0 ? (
+    ov > 0 ? gt -= sgr(ov - rd) - sgr(-rd);
+  );
+) : (
+  // upward: the quiet parts come up, at most 40 dB under the threshold; near silence stays silent
+  gt = slope * max(-40, min(0, ov));
+  xdb < -70 ? gt *= max(0, (xdb + 90) / 20);
+);
+// smoothing in dB: towards more gain change at the attack, back at the release
+rr = cr;
+abs(gt) > abs(env) ? env = ca * env + (1 - ca) * gt : env = rr * env + (1 - rr) * gt;
+au > 0 ? (
+  r1 = cr1;  r2 = cr2;
+  abs(gt) > abs(ef) ? ef = ca * ef + (1 - ca) * gt : ef = r1 * ef + (1 - r1) * gt;
+  abs(gt) > abs(es) ? es = ca * es + (1 - ca) * gt : es = r2 * es + (1 - r2) * gt;
+  gg = env * (1 - au) + au * (ef + es) * 0.5;
+) : gg = env;
+g = exp(gg * 0.1151292546) * mk;
+cl = xl * g;  cr_ = xr * g;
+// the colour of the compressed sound (d: how hard it compresses, 0..1)
+d = min(1, abs(gg) / 12);
+co == 1 ? (
+  // Prism: the same compression on a low and a high band too, blended half and half
+  ll = ll + k250 * (xl - ll);  lr = lr + k250 * (xr - lr);
+  lb = max(abs(ll), abs(lr));  hb = max(abs(xl - ll), abs(xr - lr));
+  bdl = lb > 0.0000001 ? 20 * log10(lb) : -140;  bdh = hb > 0.0000001 ? 20 * log10(hb) : -140;
+  tl = bdl - thr > 0 ? slope * (bdl - thr) : 0;  th = bdh - thr > 0 ? slope * (bdh - thr) : 0;
+  abs(tl) > abs(envl) ? envl = ca * envl + (1 - ca) * tl : envl = cr * envl + (1 - cr) * tl;
+  abs(th) > abs(envh) ? envh = ca * envh + (1 - ca) * th : envh = cr * envh + (1 - cr) * th;
+  gl_ = exp(envl * 0.1151292546) * mk;  gh_ = exp(envh * 0.1151292546) * mk;
+  cl = 0.5 * cl + 0.5 * (ll * gl_ + (xl - ll) * gh_);
+  cr_ = 0.5 * cr_ + 0.5 * (lr * gl_ + (xr - lr) * gh_);
+) : co == 2 ? (
+  // Transistor: a low bump and softer highs as it compresses, a touch of warmth
+  bl = bl + k120 * (cl - bl);  br = br + k120 * (cr_ - br);
+  hl = hl + k8k * (cl - hl);  hr = hr + k8k * (cr_ - hr);
+  cl = cl + bl * 0.25 * d - (cl - hl) * 0.4 * d;
+  cr_ = cr_ + br * 0.25 * d - (cr_ - hr) * 0.4 * d;
+  cl = cl / (1 + 0.1 * abs(cl));  cr_ = cr_ / (1 + 0.1 * abs(cr_));
+) : co == 3 ? (
+  // Saturate: tape-like, a bump in the mids and more warmth as it compresses
+  m1l = m1l + k4k * (cl - m1l);  m1r = m1r + k4k * (cr_ - m1r);
+  m2l = m2l + k300 * (cl - m2l);  m2r = m2r + k300 * (cr_ - m2r);
+  cl = cl + (m1l - m2l) * 0.35 * d;  cr_ = cr_ + (m1r - m2r) * 0.35 * d;
+  cl = max(-1.5, min(1.5, cl));  cr_ = max(-1.5, min(1.5, cr_));
+  cl = cl - (0.05 + 0.1 * d) * cl * cl * cl;  cr_ = cr_ - (0.05 + 0.1 * d) * cr_ * cr_ * cr_;
+);
+yl = xl * (1 - wet) + cl * wet;
+yr = xr * (1 - wet) + cr_ * wet;
+lim >= 0.5 ? (
+  yl = yl / (1 + yl * yl * yl * yl) ^ 0.25;
+  yr = yr / (1 + yr * yr * yr * yr) ^ 0.25;
+);
+spl0 = yl;  spl1 = yr;
+pkil = max(pkil, abs(xl));  pkir = max(pkir, abs(xr));
+pkol = max(pkol, abs(yl));  pkor = max(pkor, abs(yr));
+!up ? gmin = min(gmin, gg) : gmin = max(gmin, gg);
+dmax = max(dmax, xdb);
+]]
+
+-- Bit Limiter (Bitwig's Peak Limiter): Input gain, Release, Ceiling. A look-ahead brickwall: the gain
+-- it needs over the next 1.5 ms (a running minimum), released smoothly, then averaged over the same
+-- 1.5 ms so it is fully down when the peak arrives (the audio is delayed by as much; REAPER is told,
+-- so it stays in time). A last clip at the ceiling catches what is left. Meters in hidden sliders.
+local LIM_SRC = [[
+desc:TK Bit Limiter
+//tags: dynamics limiter
+// Written by TK_Theme_Bit_Devices_Panel.lua (TK Theme Bit): Bitwig's Peak Limiter; the Devices
+// panel draws it.
+slider1:ingain=0<-36,36,0.1>Input (dB)
+slider2:relk=0.3333<0,1,0.0001>Release
+slider3:ceilg=0<-36,0,0.1>Ceiling (dB)
+slider4:grm=0<-60,0,0.01>-Gain reduction
+slider5:inl=-90<-90,36,0.01>-In L
+slider6:inr=-90<-90,36,0.01>-In R
+slider7:otl=-90<-90,12,0.01>-Out L
+slider8:otr=-90<-90,12,0.01>-Out R
+in_pin:L
+in_pin:R
+out_pin:L
+out_pin:R
+options:no_meter
+
+@init
+L = max(1, floor(srate * 0.0015));
+pdc_delay = L;  pdc_bot_ch = 0;  pdc_top_ch = 2;
+DLL = 0;  DLR = 8192;  BX = 16384;  DQV = 24576;  DQI = 28672;  DQN = 4096;
+memset(0, 0, 32768);
+n = 0;  dh = 0;  dt = 0;  dn = 0;  bsum = L;  i = 0;  loop(L, BX[i] = 1;  i += 1);
+rg = 1;  pkil = pkir = pkol = pkor = 0;  gmin = 1;
+
+@slider
+ig = 10 ^ (ingain / 20);
+cl = 10 ^ (ceilg / 20);
+
+@block
+vil = pkil > 0.0000001 ? 20 * log10(pkil) : -90;  vir = pkir > 0.0000001 ? 20 * log10(pkir) : -90;
+vol = pkol > 0.0000001 ? 20 * log10(pkol) : -90;  vor = pkor > 0.0000001 ? 20 * log10(pkor) : -90;
+vgr = gmin < 1 ? 20 * log10(max(gmin, 0.000001)) : 0;
+mht += samplesblock / srate;                         // (held 50 ms for the panel, as the compressor's)
+mht > 0.05 ? ( mht = 0;  inl = vil;  inr = vir;  otl = vol;  otr = vor;  grm = vgr; )
+  : ( inl = max(inl, vil);  inr = max(inr, vir);  otl = max(otl, vol);  otr = max(otr, vor);  grm = min(grm, vgr); );
+sliderchange(248);                                   // (sliders 4 to 8)
+pkil = pkir = pkol = pkor = 0;  gmin = 1;
+rms_ = 10 * 1000 ^ relk;                              // (the release: 10 ms to 10 s, logarithmic)
+rc = exp(-1 / max(1, rms_ * srate / 1000));
+
+@sample
+xl = spl0 * ig;  xr = spl1 * ig;
+pk = max(abs(xl), abs(xr));
+req = pk > cl ? cl / pk : 1;
+// the running minimum of the gain needed over the last L samples (a monotonic queue)
+while (dn > 0 && DQV[(dt - 1 + DQN) % DQN] >= req) ( dt = (dt - 1 + DQN) % DQN;  dn -= 1; );
+DQV[dt] = req;  DQI[dt] = n;  dt = (dt + 1) % DQN;  dn += 1;
+while (dn > 0 && DQI[dh] <= n - L) ( dh = (dh + 1) % DQN;  dn -= 1; );
+m = DQV[dh];
+// released smoothly, down at once
+rg = m < rg ? m : m + (rg - m) * rc;
+// averaged over L, so the gain is fully down when the peak comes out of the delay
+bi = n % L;
+bsum += rg - BX[bi];  BX[bi] = rg;
+g = bsum / L;
+// the audio, L samples late
+di = n % L;
+yl = DLL[di];  yr = DLR[di];
+DLL[di] = xl;  DLR[di] = xr;
+yl *= g;  yr *= g;
+yl = max(-cl, min(cl, yl));  yr = max(-cl, min(cl, yr));
+spl0 = yl;  spl1 = yr;
+n += 1;
+pkil = max(pkil, abs(xl));  pkir = max(pkir, abs(xr));
+pkol = max(pkol, abs(yl));  pkor = max(pkor, abs(yr));
+gmin = min(gmin, g);
+]]
+
 -- the modulators: what the "+" offers, how they are found back in the chain (desc)
 local MODS = {
   order = { "lfo", "steps", "random", "follower", "adsr", "midi", "keytrack", "macro", "macro4", "button", "buttons" },
@@ -1616,6 +2309,10 @@ local MODS = {
   notemerge = { label = "Note Merge", menu = "Note Merge", desc = "TK Bit Note Merge", file = "TK Bit Note Merge.jsfx",
     src = NOTEMERGE_SRC },
   eq = { label = "Bit EQ", menu = "Bit EQ", desc = "TK Bit EQ", file = "TK Bit EQ.jsfx", src = EQ_SRC },   -- (a device, not in MODS.all)
+  notecho = { label = "Note Echo", menu = "Note Echo", desc = "TK Bit Note Echo", file = "TK Bit Note Echo.jsfx", src = ECHO_SRC },
+  arp = { label = "Arpeggiator", menu = "Arpeggiator", desc = "TK Bit Arpeggiator", file = "TK Bit Arpeggiator.jsfx", src = ARP_SRC },
+  comp = { label = "Compressor", menu = "Compressor", desc = "TK Bit Compressor", file = "TK Bit Compressor.jsfx", src = COMP_SRC },
+  lim = { label = "Limiter", menu = "Limiter", desc = "TK Bit Limiter", file = "TK Bit Limiter.jsfx", src = LIM_SRC },
   adsr = { label = "ADSR", menu = "ADSR", desc = "TK Bit ADSR", file = "TK Bit ADSR.jsfx", src = ADSR_SRC, first = true },
   midi = { label = "MIDI", menu = "MIDI", desc = "TK Bit MIDI", file = "TK Bit MIDI.jsfx", src = MIDI_SRC, first = true },
   keytrack = { label = "Keytrack+", menu = "Keytrack+", desc = "TK Bit Keytrack", file = "TK Bit Keytrack.jsfx",
@@ -6499,12 +7196,18 @@ function M.steps_read(slot)
     local row = { note = math.floor(r.gmem_read(p) + 0.5), rate = math.floor(r.gmem_read(p + 1) + 0.5),
       len = math.max(1, math.floor(r.gmem_read(p + 2) + 0.5)), mute = r.gmem_read(p + 3) >= 0.5,
       solo = r.gmem_read(p + 4) >= 0.5, level = r.gmem_read(p + 5), off = r.gmem_read(p + 6) or 0,
-      steps = {}, skip = {}, rat = {}, cond = {} }
+      sw = r.gmem_read(p + 7) or 0, steps = {}, skip = {}, rat = {}, cond = {}, gate = {}, micro = {} }
     for s = 0, ST_MAX - 1 do
       row.steps[s] = r.gmem_read(v0 + 160 + k * 64 + s) or 0
       row.skip[s] = r.gmem_read(v0 + 1184 + k * 64 + s) or 0
       row.rat[s] = math.floor((r.gmem_read(v0 + 2208 + k * 64 + s) or 0) + 0.5)
-      row.cond[s] = math.floor((r.gmem_read(v0 + 3232 + k * 64 + s) or 0) + 0.5)
+      -- (one word: condition + 16 * gate + 256 * microtiming, see STEPSEQ_SRC)
+      local wd = math.floor((r.gmem_read(v0 + 3232 + k * 64 + s) or 0) + 0.5)
+      local mi = wd // 256
+      local rest = wd - mi * 256
+      row.gate[s] = rest // 16
+      row.cond[s] = rest - row.gate[s] * 16
+      row.micro[s] = mi
     end
     d.rows[k + 1] = row
   end
@@ -6529,12 +7232,13 @@ function M.steps_write(slot, d, undo, req, op)
     local p = v0 + 8 + (k - 1) * 8
     r.gmem_write(p, row.note); r.gmem_write(p + 1, row.rate); r.gmem_write(p + 2, row.len)
     r.gmem_write(p + 3, row.mute and 1 or 0); r.gmem_write(p + 4, row.solo and 1 or 0); r.gmem_write(p + 5, row.level)
-    r.gmem_write(p + 6, row.off or 0)
+    r.gmem_write(p + 6, row.off or 0); r.gmem_write(p + 7, row.sw or 0)
+    local gt, mc = row.gate or {}, row.micro or {}
     for s = 0, ST_MAX - 1 do
       r.gmem_write(v0 + 160 + (k - 1) * 64 + s, row.steps[s] or 0)
       r.gmem_write(v0 + 1184 + (k - 1) * 64 + s, row.skip[s] or 0)
       r.gmem_write(v0 + 2208 + (k - 1) * 64 + s, row.rat[s] or 0)
-      r.gmem_write(v0 + 3232 + (k - 1) * 64 + s, row.cond[s] or 0)
+      r.gmem_write(v0 + 3232 + (k - 1) * 64 + s, (row.cond[s] or 0) + 16 * (gt[s] or 0) + 256 * (mc[s] or 0))
     end
   end
   local ver = (r.gmem_read(b) or 0) + 1
@@ -6551,10 +7255,26 @@ function M.steps_undo_poll()
 end
 local function st_row(note)
   local steps, skip, rat = {}, {}, {}
-  local cond = {}
-  for s = 0, ST_MAX - 1 do steps[s], skip[s], rat[s], cond[s] = 0, 0, 0, 0 end
-  return { note = note, rate = 1, len = 16, mute = false, solo = false, level = 1, off = 0, steps = steps, skip = skip,
-    rat = rat, cond = cond }
+  local cond, gate, micro = {}, {}, {}
+  for s = 0, ST_MAX - 1 do steps[s], skip[s], rat[s], cond[s], gate[s], micro[s] = 0, 0, 0, 0, 0, 0 end
+  return { note = note, rate = 1, len = 16, mute = false, solo = false, level = 1, off = 0, sw = 0, steps = steps, skip = skip,
+    rat = rat, cond = cond, gate = gate, micro = micro }
+end
+-- a step's lanes (shift, flip, copy and clear move them all)
+M.ST_LANES = { "steps", "skip", "rat", "cond", "gate", "micro" }
+-- a gate (0 = half a step, 1-10 = 10-100 %, 11-13 = 2-4 steps) in steps
+function M.st_glen(g)
+  if g <= 0 then return 0.5 elseif g <= 10 then return g / 10 end
+  return g - 9
+end
+function M.st_gname(g)
+  if g <= 0 then return "50 % (default)" elseif g <= 10 then return (g * 10) .. " %" end
+  return (g - 9) .. " steps (tied)"
+end
+-- a row's swing (0..0.75): its own, else the header's
+function M.st_swing(row, d)
+  if (row.sw or 0) >= 0.5 then return row.sw - 1 end
+  return d.swing or 0
 end
 -- the Drum Machine the steps play (the device right after them), its pads: note -> name
 function M.steps_pads(tr, g)
@@ -6597,13 +7317,14 @@ function M.steps_first_rows(tr, g)
 end
 -- a step's condition (the JSFX's numbers): its name, and whether it plays in round cyc (rel: the
 -- round counted from the first one played)
-local ST_COND = { [0] = "always", "1:2", "2:2", "1:3", "2:3", "3:3", "1:4", "2:4", "3:4", "4:4", "first", "not first" }
+local ST_COND = { [0] = "always", "1:2", "2:2", "1:3", "2:3", "3:3", "1:4", "2:4", "3:4", "4:4", "first", "not first", "FILL",
+  "not FILL" }
 local ST_CAB = { { 1, 2 }, { 2, 2 }, { 1, 3 }, { 2, 3 }, { 3, 3 }, { 1, 4 }, { 2, 4 }, { 3, 4 }, { 4, 4 } }
 function M.steps_cond_ok(c, cyc, rel)
   local ab = ST_CAB[c]
   if ab then return cyc % ab[2] == ab[1] - 1 end
-  if c == 10 then return rel == 0 elseif c == 11 then return rel > 0 end
-  return true
+  if c == 10 then return rel == 0 elseif c == 11 then return rel > 0 elseif c == 12 then return false end
+  return true                                    -- (13, not FILL: a MIDI item is made without FILL)
 end
 -- Euclid: k hits spread over n steps as evenly as they go, turned by rot
 function M.euclid(k, n, rot)
@@ -6654,12 +7375,14 @@ function M.steps_render(tr, i, d)
           local cyc = k // row.len
           if v > 0 and math.random() >= (row.skip[s] or 0) and M.steps_cond_ok(row.cond[s] or 0, cyc, cyc) then
             local hits = 1 + H.clamp(row.rat[s] or 0, 0, 3)
-            local tb = (k + (row.off or 0) + ((k % 2 == 1) and (d.swing or 0) * 0.5 or 0)) * sl
+            local tb = (k + (row.off or 0) + ((row.micro or {})[s] or 0) / 96 + ((k % 2 == 1) and M.st_swing(row, d) * 0.5 or 0)) * sl
             local vel = H.clamp(math.floor(v * row.level + 0.5), 1, 127)
+            local gl = M.st_glen((row.gate or {})[s] or 0)
+            local nl = hits > 1 and sl / hits * math.min(gl, 0.95) or sl * gl
             for j = 0, hits - 1 do
               local a = q0 + tb + j * sl / hits
               local p0 = r.MIDI_GetPPQPosFromProjQN(take, a)
-              local p1 = r.MIDI_GetPPQPosFromProjQN(take, a + sl / hits * 0.5)
+              local p1 = r.MIDI_GetPPQPosFromProjQN(take, a + nl)
               r.MIDI_InsertNote(take, false, false, p0, p1, 0, row.note, vel, true)
               nn = nn + 1
             end
@@ -6683,7 +7406,8 @@ function M.steps_w(tr, i, g)
   for _, row in ipairs(d and d.rows or {}) do n = math.max(n, row.len) end
   S.stw = S.stw or {}
   local cs = S.stw[g] or 16
-  return 156 + n * (cs + 2) + 276
+  -- (the rows' end: EDIT or MIX, one at a time, so the device stays narrow; the header needs ~610)
+  return math.max(156 + n * (cs + 2) + 190, 628)
 end
 function D.steps_body(tr, i, guid, x, y, w, h, dl)
   if not S.st_inst then S.st_inst = true; M.install("stepseq") end   -- (the JSFX file as this panel has it)
@@ -6776,18 +7500,20 @@ function D.steps_body(tr, i, guid, x, y, w, h, dl)
     changed("add row")
   end
   hx = hx + 52
-  local MODES = { { "vel", "VEL", 30, "The wheel on a step sets its velocity" },
-    { "chance", "CHANCE", 48, "The wheel on a step sets its chance: how often it plays (an inner square: sometimes)" },
-    { "ratch", "RATCH", 42, "The wheel on a step sets its ratchet: 1 to 4 quick hits in the step" },
-    { "cond", "COND", 36, "The wheel on a step sets its condition: always, A:B (the A-th of every B rounds),\nfirst round only, or not the first (a corner mark)" } }
+  local MODES = { { "vel", "VEL", 28, "The wheel on a step sets its velocity" },
+    { "chance", "CHANCE", 46, "The wheel on a step sets its chance: how often it plays (an inner square: sometimes)" },
+    { "ratch", "RATCH", 40, "The wheel on a step sets its ratchet: 1 to 4 quick hits in the step" },
+    { "cond", "COND", 36, "The wheel on a step sets its condition: always, A:B (the A-th of every B rounds),\nfirst round only, not the first, FILL (only while FILL is held) or not FILL (a corner mark)" },
+    { "gate", "GATE", 34, "The wheel on a step sets its gate: how long the note lasts,\n10 to 100 % of the step, or tied over 2 to 4 steps (the steps show it while GATE is lit)" },
+    { "time", "TIME", 32, "The wheel on a step sets its microtiming: that one step a little earlier or later,\nup to half a step (Shift: fine). A line in the step shows where it falls" } }
   for _, md in ipairs(MODES) do
     if key("##stmode" .. md[1], md[2], mode == md[1], hx, hy, md[3], 14, md[4]) then S.stmode[guid] = md[1]; mode = md[1] end
     hx = hx + md[3] + 2
   end
-  hx = hx + 8
+  hx = hx + 6
   local sw = math.floor((d.swing or 0) * 100 + 0.5)
   local swh = drag_num("##stswing", hx, hy, 70, 14, sw, 0, 75, 2, function(v) d.swing = v / 100 end,
-    "Swing: every second step later, by " .. sw .. " %")
+    "Swing: every second step later, by " .. sw .. " %\n(a row can have its own: MIX, at the rows' end)")
   r.ImGui_DrawList_AddTextEx(dl, font_bold, 9, hx, hy + 3, C.dim, "SWING")
   r.ImGui_DrawList_AddTextEx(dl, font, 11, hx + 36, hy + 1, swh and C.text or C.value, sw .. " %")
   hx = hx + 78
@@ -6851,11 +7577,35 @@ function D.steps_body(tr, i, guid, x, y, w, h, dl)
     end
     r.ImGui_EndPopup(ctx)
   end
-  hx = hx + 8
+  hx = hx + 4
   if key("##strender", "> MIDI", false, hx, hy, 50, 14,
     "The pattern as a MIDI item on this track, once round (at the time selection, else the edit cursor)\nBit Step Seq is switched off afterwards, so the notes do not play twice") then
     local dd = d
     H.later(function() M.steps_render(tr, i, dd) end)
+  end
+  hx = hx + 56
+  -- FILL: held = on (steps with the FILL condition play, "not FILL" ones rest), Shift-click = stays
+  -- on; its parameter (Fill) does the same, for a MIDI controller (learn it)
+  S.stfill, S.stfillon, S.stfillw = S.stfill or {}, S.stfillon or {}, S.stfillw or {}
+  local _, fpn = r.TrackFX_GetParamName(tr, i, 33)  -- (an older Step Seq has Wet there: by name)
+  local fpar = fpn == "Fill" and r.TrackFX_GetParam(tr, i, 33) >= 0.5
+  key("##stfill", "FILL", S.stfillon[guid] or fpar, hx, hy, 32, 14,
+    "FILL: hold it down, and the steps with the FILL condition play (\"not FILL\" steps rest)\n" ..
+    "Shift-click: stays on until clicked again. The device's Fill parameter does the same (MIDI learn it)", 0xE8C547FF)
+  if r.ImGui_IsItemActivated(ctx) then
+    if H.mods() then S.stfill[guid] = not S.stfill[guid]; S.stfillsh = true else S.stfillsh = false end
+  end
+  local fon = S.stfill[guid] or (r.ImGui_IsItemActive(ctx) and not S.stfillsh) or false
+  S.stfillon[guid] = fon
+  if S.stfillw[slot] ~= fon then S.stfillw[slot] = fon; r.gmem_write(b + 2, fon and 1 or 0) end
+  hx = hx + 36
+  -- the rows' end: EDIT (shift, flip, dice, Euclid) or MIX (level, timing, swing)
+  local page = S.strp and S.strp[guid] or "edit"
+  if key("##stpage", "MIX", page == "mix", hx, hy, 28, 14,
+    "The rows' end: MIX (lit) shows each row's level, timing and swing;\nunlit: shift, flip, dice and Euclid") then
+    S.strp = S.strp or {}
+    page = page == "mix" and "edit" or "mix"
+    S.strp[guid] = page
   end
 
   local y0 = y + 22
@@ -6926,21 +7676,33 @@ function D.steps_body(tr, i, guid, x, y, w, h, dl)
         elseif mode == "ratch" then
           row.rat[under] = H.clamp((row.rat[under] or 0) + (up and 1 or -1), 0, 3)
         elseif mode == "cond" then
-          row.cond[under] = ((row.cond[under] or 0) + (up and 1 or -1)) % 12
+          row.cond[under] = ((row.cond[under] or 0) + (up and 1 or -1)) % 14
+        elseif mode == "gate" then              -- (0 is 50 %: it sits between 40 and 60)
+          local g = row.gate[under] or 0
+          local p = g == 0 and 5 or g
+          p = H.clamp(p + (up and 1 or -1), 1, 13)
+          row.gate[under] = p == 5 and 0 or p
+        elseif mode == "time" then
+          local fine = H.mods()
+          row.micro[under] = H.clamp((row.micro[under] or 0) + (up and 1 or -1) * (fine and 1 or 4), -48, 48)
         else
           local fine = H.mods()
           local v0 = row.steps[under] > 0 and row.steps[under] or 100
           row.steps[under] = H.clamp(v0 + (up and 1 or -1) * (fine and 2 or 16), 1, 127)
         end
-        M.steps_write(slot, d, mode == "chance" and "chance" or mode == "ratch" and "ratchet" or mode == "cond" and "condition" or "velocity")
+        M.steps_write(slot, d, mode == "chance" and "chance" or mode == "ratch" and "ratchet" or mode == "cond" and "condition"
+          or mode == "gate" and "gate" or mode == "time" and "microtiming" or "velocity")
         if r.ImGui_SetItemKeyOwner and r.ImGui_Key_MouseWheelY then r.ImGui_SetItemKeyOwner(ctx, r.ImGui_Key_MouseWheelY()) end
       end
       local v = row.steps[under]
       if epat then v = epat[under] and (v > 0 and v or 100) or 0 end
+      local mcu = row.micro[under] or 0
       r.ImGui_SetTooltip(ctx, ("Step %d%s\nClick: on / off (drag along for more), wheel: %s"):format(under + 1,
-        v > 0 and ("  velocity %d, chance %d %%, %d hit%s, %s"):format(math.floor(v), math.floor((1 - (row.skip[under] or 0)) * 100 + 0.5),
-          1 + (row.rat[under] or 0), (row.rat[under] or 0) > 0 and "s" or "", ST_COND[row.cond[under] or 0] or "always") or "",
-        mode == "chance" and "chance" or mode == "ratch" and "ratchet" or mode == "cond" and "condition" or "velocity"))
+        v > 0 and ("  velocity %d, chance %d %%, %d hit%s, %s\ngate %s, timing %s"):format(math.floor(v), math.floor((1 - (row.skip[under] or 0)) * 100 + 0.5),
+          1 + (row.rat[under] or 0), (row.rat[under] or 0) > 0 and "s" or "", ST_COND[row.cond[under] or 0] or "always",
+          M.st_gname(row.gate[under] or 0), mcu == 0 and "on the grid" or ("%+d %% of a step"):format(math.floor(mcu * 100 / 96 + (mcu > 0 and 0.5 or -0.5)))) or "",
+        mode == "chance" and "chance" or mode == "ratch" and "ratchet" or mode == "cond" and "condition"
+          or mode == "gate" and "gate" or mode == "time" and "microtiming (Shift: fine)" or "velocity"))
     end
     for s = 0, row.len - 1 do
       local px = cx0 + s * cw
@@ -6948,18 +7710,35 @@ function D.steps_body(tr, i, guid, x, y, w, h, dl)
       if epat then v = epat[s] and (v > 0 and v or 100) or 0 end
       local here = s == play
       if v > 0 then
-        -- (the velocity as a fill from the bottom: a full step plays at 127)
         r.ImGui_DrawList_AddRectFilled(dl, px, cy0, px + cs, cy0 + cs, here and 0xFFFFFF60 or ((col & 0xFFFFFF00) | 0x48), 2)
-        local fy = cy0 + cs - cs * math.max(0.15, v / 127)
-        r.ImGui_DrawList_AddRectFilled(dl, px, fy, px + cs, cy0 + cs, here and 0xFFFFFFFF or col, 2)
+        if mode == "gate" then
+          -- (GATE lit: the note's length as a fill from the left; tied over more steps: a bar on)
+          local gl = M.st_glen(row.gate[s] or 0)
+          r.ImGui_DrawList_AddRectFilled(dl, px, cy0, px + cs * math.min(1, gl), cy0 + cs, here and 0xFFFFFFFF or col, 2)
+          if gl > 1 then
+            local ty = cy0 + cs / 2
+            r.ImGui_DrawList_AddRectFilled(dl, px + cs, ty - 1.5, px + cs + (gl - 1) * cw, ty + 1.5, col, 1)
+          end
+        else
+          -- (the velocity as a fill from the bottom: a full step plays at 127)
+          local fy = cy0 + cs - cs * math.max(0.15, v / 127)
+          r.ImGui_DrawList_AddRectFilled(dl, px, fy, px + cs, cy0 + cs, here and 0xFFFFFFFF or col, 2)
+        end
         local sk = row.skip[s] or 0
         if sk > 0 then                           -- (sometimes: a dark inner square, bigger the rarer)
           local m = cs * (0.5 - 0.42 * sk)
           r.ImGui_DrawList_AddRectFilled(dl, px + m, cy0 + m, px + cs - m, cy0 + cs - m, 0x161616E0, 1)
         end
         local cdn = row.cond[s] or 0
-        if cdn > 0 then                          -- (a condition: a corner mark)
-          r.ImGui_DrawList_AddTriangleFilled(dl, px + cs - 6, cy0, px + cs, cy0, px + cs, cy0 + 6, here and 0x161616FF or 0xFFFFFFE0)
+        if cdn > 0 then                          -- (a condition: a corner mark, yellow for FILL / not FILL)
+          r.ImGui_DrawList_AddTriangleFilled(dl, px + cs - 6, cy0, px + cs, cy0, px + cs, cy0 + 6,
+            here and 0x161616FF or (cdn >= 12 and 0xE8C547FF or 0xFFFFFFE0))
+        end
+        local mc = row.micro[s] or 0
+        if mc ~= 0 or mode == "time" then        -- (microtiming: where the step falls; full height while TIME is lit)
+          local lx = px + cs / 2 + mc / 96 * cw
+          local tall = mode == "time"
+          r.ImGui_DrawList_AddLine(dl, lx, tall and cy0 + 1 or cy0 + cs - 4, lx, cy0 + cs - 1, 0x161616FF, tall and 2 or 2.5)
         end
         local rt = row.rat[s] or 0
         for j = 1, rt do                         -- (ratchet: the hits as dividers)
@@ -6974,6 +7753,7 @@ function D.steps_body(tr, i, guid, x, y, w, h, dl)
     end
     -- the level (velocity scaled), the timing offset, shift left / right, Flip, dice
     local rx = stepx + mxlen * cw + 6
+    if page == "mix" then
     local lv = math.floor(row.level * 100 + 0.5)
     local lvh = drag_num("##stv" .. k, rx, cy, 50, 14, lv, 0, 100, 2, function(v) row.level = v / 100 end,
       "Level: the steps' velocity times " .. lv .. " %")
@@ -6985,24 +7765,28 @@ function D.steps_body(tr, i, guid, x, y, w, h, dl)
       "Timing: the row " .. (ov >= 0 and "later" or "earlier") .. " by " .. math.abs(ov) .. " % of a step")
     r.ImGui_DrawList_AddLine(dl, rx + 56, cy + 7 - 6 * ov / 50, rx + 56, cy + 7, ov ~= 0 and col or 0x505050FF, 2)
     r.ImGui_DrawList_AddTextEx(dl, font, 11, rx + 60, cy + 1, oh and C.text or (ov ~= 0 and col or 0x808080FF), ("%+d %%"):format(ov))
-    local bx2 = rx + 116
-    local function shift(dir)
-      local t, t2, t3, t4 = {}, {}, {}, {}
-      for s = 0, row.len - 1 do
-        local ns = (s + dir) % row.len
-        t[ns], t2[ns], t3[ns], t4[ns] = row.steps[s], row.skip[s], row.rat[s], row.cond[s]
+    -- the row's own swing (G: the header's); right-click: back to G
+    local own = (row.sw or 0) >= 0.5
+    local rsv = own and math.floor((row.sw - 1) * 100 + 0.5) or -1
+    local rsh = drag_num("##stsw" .. k, rx + 116, cy, 54, 14, rsv, -1, 75, 2, function(v) row.sw = v < 0 and 0 or 1 + v / 100 end,
+      own and ("Swing for this row: " .. rsv .. " % (right-click: follow the header's SWING)")
+        or "Swing: this row follows the header's SWING (G)\nDrag up for its own (a swung hat over a straight kick)")
+    if r.ImGui_IsItemClicked(ctx, 1) and own then row.sw = 0; changed("row swing") end
+    r.ImGui_DrawList_AddTextEx(dl, font_bold, 9, rx + 118, cy + 3, C.dim, "SW")
+    r.ImGui_DrawList_AddTextEx(dl, font, 11, rx + 134, cy + 1, rsh and C.text or (own and col or 0x808080FF), own and (rsv .. " %") or "G")
+    else
+    local bx2 = rx
+    local function remap(f)                      -- (every lane of step s to step f(s))
+      for _, ln in ipairs(M.ST_LANES) do
+        local src, t = row[ln], {}
+        for s = 0, row.len - 1 do t[f(s)] = src[s] end
+        for s = 0, row.len - 1 do src[s] = t[s] or 0 end
       end
-      for s = 0, row.len - 1 do row.steps[s], row.skip[s], row.rat[s], row.cond[s] = t[s], t2[s], t3[s], t4[s] end
     end
-    if key("##stl<" .. k, "<", false, bx2, cy, 18, 14, "Shift the row a step left") then shift(-1); changed("shift") end
-    if key("##stl>" .. k, ">", false, bx2 + 20, cy, 18, 14, "Shift the row a step right") then shift(1); changed("shift") end
+    if key("##stl<" .. k, "<", false, bx2, cy, 18, 14, "Shift the row a step left") then remap(function(s2) return (s2 - 1) % row.len end); changed("shift") end
+    if key("##stl>" .. k, ">", false, bx2 + 20, cy, 18, 14, "Shift the row a step right") then remap(function(s2) return (s2 + 1) % row.len end); changed("shift") end
     if key("##stf" .. k, "Flip", false, bx2 + 40, cy, 30, 14, "Flip: the row backwards") then
-      local t, t2, t3, t4 = {}, {}, {}, {}
-      for s = 0, row.len - 1 do
-        local ns = row.len - 1 - s
-        t[ns], t2[ns], t3[ns], t4[ns] = row.steps[s], row.skip[s], row.rat[s], row.cond[s]
-      end
-      for s = 0, row.len - 1 do row.steps[s], row.skip[s], row.rat[s], row.cond[s] = t[s], t2[s], t3[s], t4[s] end
+      remap(function(s2) return row.len - 1 - s2 end)
       changed("flip")
     end
     local dhit = key("##std" .. k, "", false, bx2 + 72, cy, 18, 14, "Dice: a new random row (about a third of the steps on)")
@@ -7016,7 +7800,7 @@ function D.steps_body(tr, i, guid, x, y, w, h, dl)
     if dhit then
       for s = 0, row.len - 1 do
         row.steps[s] = math.random() < 0.33 and math.random(60, 127) or 0
-        row.skip[s], row.rat[s], row.cond[s] = 0, 0, 0
+        row.skip[s], row.rat[s], row.cond[s], row.gate[s], row.micro[s] = 0, 0, 0, 0, 0
       end
       changed("dice")
     end
@@ -7032,6 +7816,7 @@ function D.steps_body(tr, i, guid, x, y, w, h, dl)
       end, 0, ehv > 0 and col or 0x707070FF)
     D.pfield(tr, i, ept, "##stet" .. k, dl, bx2 + 124, cy, 26, 14, "T " .. etv,
       function() return ("Euclid turn: %d (rotates the hits)"):format(etv) end, 0, ehv > 0 and col or 0x707070FF)
+    end
   end
   -- the row menu (right-click a note): pads, clear, remove
   if r.ImGui_BeginPopup(ctx, "##strowmenu") then
@@ -7046,8 +7831,27 @@ function D.steps_body(tr, i, guid, x, y, w, h, dl)
         end
         r.ImGui_EndMenu(ctx)
       end
+      if r.ImGui_MenuItem(ctx, "Copy the row") then    -- (its steps with every lane and its length)
+        local cp = { len = row.len }
+        for _, ln in ipairs(M.ST_LANES) do
+          cp[ln] = {}
+          for s = 0, ST_MAX - 1 do cp[ln][s] = row[ln][s] or 0 end
+        end
+        S.strowclip = cp
+      end
+      local cp = S.strowclip
+      if r.ImGui_MenuItem(ctx, "Paste into this row", nil, false, cp ~= nil) and cp then
+        row.len = cp.len
+        for _, ln in ipairs(M.ST_LANES) do
+          for s = 0, ST_MAX - 1 do row[ln][s] = cp[ln][s] or 0 end
+        end
+        changed("paste row")
+      end
+      r.ImGui_Separator(ctx)
       if r.ImGui_MenuItem(ctx, "Clear the row") then
-        for s = 0, ST_MAX - 1 do row.steps[s], row.skip[s], row.rat[s], row.cond[s] = 0, 0, 0, 0 end
+        for _, ln in ipairs(M.ST_LANES) do
+          for s = 0, ST_MAX - 1 do row[ln][s] = 0 end
+        end
         changed("clear row")
       end
       if r.ImGui_MenuItem(ctx, "Remove the row") then
@@ -7063,6 +7867,1077 @@ function D.steps_body(tr, i, guid, x, y, w, h, dl)
     end
     r.ImGui_EndPopup(ctx)
   end
+end
+
+---------------------------------------------------------------- Bit Note Echo / Bit Arpeggiator
+-- Bitwig's two note devices, drawn after the user's Bitwig screenshots. Every value is a real
+-- parameter of the JSFX, so the boxes route, learn and show modulation as every other one.
+M.ECHOW, M.ARPW = 300, 440
+S.ndk = {}
+-- "echo", "arp" or false: which of the two a plug-in is (by its original name, cached)
+function M.devkind(tr, i)
+  local g = r.TrackFX_GetFXGUID(tr, i)
+  if not g then return false end
+  local c = S.ndk[g]
+  if c == nil then
+    local ok, on = r.TrackFX_GetNamedConfigParm(tr, i, "original_name")
+    local ok2, id = r.TrackFX_GetNamedConfigParm(tr, i, "fx_ident")
+    on, id = ok and on or "", ok2 and id or ""
+    c = (on:sub(-16) == "TK Bit Note Echo" or id:find("TK Bit Note Echo.jsfx", 1, true)) and "echo"
+      or (on:sub(-18) == "TK Bit Arpeggiator" or id:find("TK Bit Arpeggiator.jsfx", 1, true)) and "arp"
+      or (on:sub(-17) == "TK Bit Compressor" or id:find("TK Bit Compressor.jsfx", 1, true)) and "comp"
+      or (on:sub(-14) == "TK Bit Limiter" or id:find("TK Bit Limiter.jsfx", 1, true)) and "lim" or false
+    S.ndk[g] = c
+  end
+  return c
+end
+local NOTEFX = { echo = { "notecho", "TK Bit Note Echo", "Echo", "Note Echo" }, arp = { "arp", "TK Bit Arpeggiator", "Arpeggiator", "Arpeggiator" },
+  comp = { "comp", "TK Bit Compressor", "Compressor", "Compressor" }, lim = { "lim", "TK Bit Limiter", "Peak Limiter", "Limiter" } }
+function M.add_notefx(tr, pos, kind)
+  local nf = NOTEFX[kind]
+  local file = nf[2]
+  if not M.install(nf[1]) then H.say("could not write " .. file .. ".jsfx"); return end
+  local snap = M.links_snap(tr)
+  r.Undo_BeginBlock2(0)
+  local fi = r.TrackFX_AddByName(tr, "JS:TK Theme Bit/" .. file .. ".jsfx", false, -1000 - pos)
+  if fi < 0 then fi = r.TrackFX_AddByName(tr, "JS:" .. file, false, -1000 - pos) end
+  if fi >= 0 then
+    M.links_fix(tr, snap)
+    r.TrackFX_SetNamedConfigParm(tr, fi, "renamed_name", nf[3])
+    r.TrackFX_Show(tr, fi, 2)
+    S.guid = r.TrackFX_GetFXGUID(tr, fi)
+  else
+    H.say("could not add " .. file)
+  end
+  r.Undo_EndBlock2(0, "Devices: add " .. nf[4], -1)
+  F.scan(tr, true)
+end
+-- a parameter's value as a number
+local function pv(tr, i, p) return r.TrackFX_GetParam(tr, i, p) end
+-- a value box as Bitwig draws them (grey, the value at the right); the parameter's own box
+function D.nbox(tr, i, p, id, dl, x, y, w, h, txt, tip, reset, col)
+  D.pfield(tr, i, p, id, dl, x, y, w, h, txt, tip, reset, col or 0x262626FF, "r", S.nboxbg or 0x787878FF)
+end
+-- a parameter switched by a click (a toggle, or the next value), one undo step
+function M.nset(tr, i, p, v, desc)
+  r.Undo_BeginBlock2(0)
+  r.TrackFX_SetParam(tr, i, p, v)
+  r.Undo_EndBlock2(0, "Devices: " .. desc, -1)
+end
+-- a click area; returns clicked, hovered
+function D.nhit(id, x, y, w, h, tip)
+  r.ImGui_SetCursorScreenPos(ctx, x, y)
+  local hit = r.ImGui_InvisibleButton(ctx, id, math.max(1, w), math.max(1, h))
+  local hov = r.ImGui_IsItemHovered(ctx)
+  if hov and tip then r.ImGui_SetTooltip(ctx, tip) end
+  return hit, hov
+end
+-- small icons
+function U.i_note(dl, x, y, col, s)                 -- (a quaver: head, stem, flag)
+  s = s or 1
+  r.ImGui_DrawList_AddCircleFilled(dl, x + 3 * s, y + 9 * s, 2.6 * s, col, 10)
+  r.ImGui_DrawList_AddLine(dl, x + 5.3 * s, y + 9 * s, x + 5.3 * s, y + 1 * s, col, 1.3)
+  r.ImGui_DrawList_AddLine(dl, x + 5.3 * s, y + 1 * s, x + 8.5 * s, y + 4 * s, col, 1.3)
+end
+function U.i_dice(dl, cx, cy, col)
+  r.ImGui_DrawList_AddRect(dl, cx - 5, cy - 5, cx + 5, cy + 5, col, 2, 0, 1.2)
+  for _, pp in ipairs({ { -2.4, -2.4 }, { 2.4, -2.4 }, { 0, 0 }, { -2.4, 2.4 }, { 2.4, 2.4 } }) do
+    r.ImGui_DrawList_AddCircleFilled(dl, cx + pp[1], cy + pp[2], 0.9, col, 6)
+  end
+end
+function U.i_lr(dl, cx, cy, col)                    -- (a double arrow)
+  r.ImGui_DrawList_AddLine(dl, cx - 6, cy, cx + 6, cy, col, 1.2)
+  r.ImGui_DrawList_AddTriangleFilled(dl, cx - 7, cy, cx - 3.5, cy - 3, cx - 3.5, cy + 3, col)
+  r.ImGui_DrawList_AddTriangleFilled(dl, cx + 7, cy, cx + 3.5, cy - 3, cx + 3.5, cy + 3, col)
+end
+function U.i_pulse(dl, cx, cy, col)                 -- (a gate: a pulse)
+  r.ImGui_DrawList_AddPolyline(dl, r.new_array({ cx - 7, cy + 4, cx - 4, cy + 4, cx - 4, cy - 4, cx + 4, cy - 4, cx + 4, cy + 4,
+    cx + 7, cy + 4 }), col, 0, 1.2)
+end
+function U.i_loop(dl, cx, cy, col)                  -- (round and round: endless)
+  r.ImGui_DrawList_AddRect(dl, cx - 6, cy - 4, cx + 6, cy + 4, col, 4, 0, 1.3)
+  r.ImGui_DrawList_AddTriangleFilled(dl, cx + 1, cy - 7, cx + 1, cy - 1, cx + 4.5, cy - 4, col)
+end
+function U.i_le(dl, x, cy, col)                     -- (at most: < over a line)
+  r.ImGui_DrawList_AddLine(dl, x + 6, cy - 5, x, cy - 2, col, 1.2)
+  r.ImGui_DrawList_AddLine(dl, x, cy - 2, x + 6, cy + 1, col, 1.2)
+  r.ImGui_DrawList_AddLine(dl, x, cy + 4, x + 6, cy + 4, col, 1.2)
+end
+function U.i_keys(dl, x, y, col)                    -- (a little keyboard)
+  for k = 0, 3 do r.ImGui_DrawList_AddRectFilled(dl, x + k * 4, y, x + k * 4 + 3, y + 10, col) end
+  for _, k in ipairs({ 2.5, 6.5 }) do r.ImGui_DrawList_AddRectFilled(dl, x + k, y, x + k + 2, y + 6, 0x161616FF) end
+end
+function U.i_swing(dl, cx, cy, col)                 -- (shuffle: two notes, the second later)
+  r.ImGui_DrawList_AddLine(dl, cx - 6, cy + 3, cx + 6, cy + 3, col, 1.2)
+  r.ImGui_DrawList_AddLine(dl, cx - 6, cy - 1, cx - 1, cy - 1, col, 1.2)
+  r.ImGui_DrawList_AddLine(dl, cx + 1, cy - 5, cx + 6, cy - 5, col, 1.2)
+end
+-- the Arpeggiator's mode as a small line (its order)
+local ARP_MODES = { [0] = "Up", "Down", "Up/Down", "Down/Up", "As played", "Random", "Chord", "Converge" }
+function U.i_arp(dl, x, y, m, col)
+  local pts = m == 0 and { 0, 9, 4, 6, 8, 3, 12, 0 } or m == 1 and { 0, 0, 4, 3, 8, 6, 12, 9 }
+    or m == 2 and { 0, 9, 4, 3, 8, 3, 12, 9 } or m == 3 and { 0, 0, 4, 6, 8, 6, 12, 0 }
+    or m == 4 and { 0, 5, 4, 1, 8, 8, 12, 3 } or m == 5 and { 0, 3, 4, 8, 8, 0, 12, 6 }
+    or m == 7 and { 0, 9, 4, 0, 8, 6, 12, 3 } or nil
+  if m == 6 then                                   -- (a chord: three notes at once)
+    for k = 0, 2 do r.ImGui_DrawList_AddRectFilled(dl, x + 3, y + k * 3.5, x + 10, y + k * 3.5 + 2, col) end
+    return
+  end
+  for k = 0, 3 do
+    local px, py = x + pts[k * 2 + 1], y + pts[k * 2 + 2]
+    r.ImGui_DrawList_AddRectFilled(dl, px, py, px + 3, py + 2, col)
+    if k > 0 then
+      r.ImGui_DrawList_AddLine(dl, x + pts[k * 2 - 1] + 1.5, y + pts[k * 2] + 1, px + 1.5, py + 1, (col & 0xFFFFFF00) | 0x80, 1)
+    end
+  end
+end
+
+---------------------------------------------------------------- Note Echo
+-- the notes the Echo sent, as a ring of 30 steps a second: per step the highest velocity of the
+-- notes started in it (0: none) and whether notes sounded; h.any: one still in view
+function M.ehist(key, cnt, vel, snd, n)
+  S.ehs = S.ehs or {}
+  local h = S.ehs[key]
+  if not h or h.n ~= n then
+    h = { n = n, i = 0, t = 0, c = cnt, v = {}, s = {}, any = false, last = -1e9 }
+    for k = 0, n - 1 do h.v[k], h.s[k] = 0, false end
+    S.ehs[key] = h
+  end
+  local now = r.time_precise()
+  local steps = h.t == 0 and 1 or math.min(n, math.floor((now - h.t) * 30))
+  local nv = cnt ~= h.c and (vel > 0 and vel or 90) or 0
+  h.c = cnt
+  if steps > 0 then
+    for k = 1, steps do h.i = (h.i + 1) % n; h.v[h.i], h.s[h.i] = k == steps and nv or 0, snd end
+    h.t = h.t == 0 and now or h.t + steps / 30
+    if now - h.t > 1 then h.t = now end
+  else
+    h.v[h.i] = math.max(h.v[h.i], nv)
+    h.s[h.i] = h.s[h.i] or snd
+  end
+  if nv > 0 or snd then h.last = now end
+  h.any = now - h.last < n / 30
+  return h
+end
+-- params: 0 time, 1 grid, 2 velocity, 3 echoes, 4 endless, 5 delay stretch, 6 delay random,
+-- 7 length, 8 velocity step, 9 pitch step, 10 min, 11 max, 12 polyphony, 13 mono, 14 kill, 15 active
+local ECHO_GRID = { [0] = 4, 8, 16, 32 }
+function D.echo_body(tr, i, guid, x, y, w, h, dl)
+  if not S.echo_inst then S.echo_inst = true; M.install("notecho") end
+  local LBL, LBLB = 0x9A9A9AFF, 0xC8C8C8FF
+  local tn, td = math.floor(pv(tr, i, 0) + 0.5), ECHO_GRID[math.floor(pv(tr, i, 1) + 0.5)] or 16
+  local vel, ech, inf = pv(tr, i, 2), math.floor(pv(tr, i, 3) + 0.5), pv(tr, i, 4) >= 0.5
+  local dsh, drn, gln = pv(tr, i, 5), pv(tr, i, 6), pv(tr, i, 7)
+  local vst, pst = math.floor(pv(tr, i, 8) + 0.5), math.floor(pv(tr, i, 9) + 0.5)
+  local nmin, nmax = math.floor(pv(tr, i, 10) + 0.5), math.floor(pv(tr, i, 11) + 0.5)
+  local poly, mono, act = math.floor(pv(tr, i, 12) + 0.5), pv(tr, i, 13) >= 0.5, math.floor(pv(tr, i, 15) + 0.5)
+  -- live (as Bitwig's): notes went through in the last 1.5 s, so the labels take their colours
+  -- and the display shows the notes going by
+  local nsent, vsent, sounding = pv(tr, i, 16), pv(tr, i, 17), pv(tr, i, 18) >= 0.5
+  S.eact = S.eact or {}
+  local ea = S.eact[guid]
+  if not ea then ea = { n = nsent, t = 0 }; S.eact[guid] = ea end
+  if nsent ~= ea.n or sounding then ea.n = nsent; ea.t = r.time_precise() end
+  local live = r.TrackFX_GetEnabled(tr, i)         -- (Bitwig: the colours while the device is on, grey when off)
+  local CO, CP, CC, CY = 0xF0701AFF, 0xA864F0FF, 0x1EB4E6FF, 0xF0CE37FF
+  local BODY, BOXC, DARK, CELL = live and 0x131313FF or C.dev, live and 0xBBBBBBFF or 0x787878FF,
+    live and 0x040404FF or 0x111111FF, live and 0x131313FF or 0x1C1C1CFF
+  if live then r.ImGui_DrawList_AddRectFilled(dl, x, y + 1, x + w, y + h - 1, BODY) end
+  S.nboxbg = BOXC
+  -- the display: the echoes of a note at velocity 100 (time across, height = velocity, a dash
+  -- for the pitch); lit while notes echo
+  local tx0, ty0, tx1, ty1 = x + 6, y + 6, x + w - 24, y + 36
+  local fbm = pv(tr, i, 19) >= 0.5
+  for k = 0, 1 do                                   -- x and +: the changes per echo multiply or add up
+    local kx, ky = x + w - 19, y + 6 + k * 16
+    local add = k == 1
+    local kh, khov = D.nhit("##efbm" .. k, kx, ky, 14, 14, add and "+: each echo changes by the same step (velocity, delay stretch, length)"
+      or "x: each echo is the one before times a factor (velocity, delay stretch, length)")
+    local on = fbm == add
+    local kc = on and (live and 0xA846FFFF or 0xC8C8C8FF) or (khov and C.text or 0x5A5A5AFF)
+    local cx2, cy2 = kx + 7, ky + 7
+    if add then
+      r.ImGui_DrawList_AddLine(dl, cx2 - 4, cy2, cx2 + 4, cy2, kc, 2)
+      r.ImGui_DrawList_AddLine(dl, cx2, cy2 - 4, cx2, cy2 + 4, kc, 2)
+    else
+      r.ImGui_DrawList_AddLine(dl, cx2 - 3.5, cy2 - 3.5, cx2 + 3.5, cy2 + 3.5, kc, 2)
+      r.ImGui_DrawList_AddLine(dl, cx2 - 3.5, cy2 + 3.5, cx2 + 3.5, cy2 - 3.5, kc, 2)
+    end
+    if kh and not on then M.nset(tr, i, 19, add and 1 or 0, "echo changes " .. (add and "add" or "multiply")) end
+  end
+  r.ImGui_DrawList_AddRectFilled(dl, tx0 - 2, ty0 - 2, tx1 + 2, ty1 + 2, 0x262626FF, 3)
+  r.ImGui_DrawList_AddRectFilled(dl, tx0, ty0, tx1, ty1, DARK, 2)
+  local dh = M.ehist(guid, nsent, vsent, sounding, math.floor((tx1 - tx0 - 4) / 2))
+  if dh.any then
+    for k = 0, dh.n - 1 do
+      local j = (dh.i - (dh.n - 1 - k)) % dh.n
+      local cx0 = tx0 + 2 + k * 2
+      local v = dh.v[j]
+      if v > 0 then r.ImGui_DrawList_AddLine(dl, cx0 + 0.5, ty1 - 3, cx0 + 0.5, ty1 - 3 - (ty1 - ty0 - 6) * v / 127, 0xA846FFFF, 1.2) end
+      if dh.s[j] then r.ImGui_DrawList_AddRectFilled(dl, cx0, ty1 - 3, cx0 + 2, ty1 - 1, 0x8E3DD6FF) end
+    end
+  else
+    local n = inf and 16 or math.min(ech, 16)
+    local ts, t, g = { 0 }, 0, 1
+    for k = 1, n do t = t + g; ts[#ts + 1] = t; g = fbm and math.max(0.05, 1 + dsh / 100 * k) or g * (1 + dsh / 100) end
+    local span = t + 1
+    for k = 0, n do
+      local v = k == 0 and 100 or (fbm and 100 * vel / 100 + (k - 1) * vst or 100 * vel / 100 * math.max(0, (127 + vst) / 127) ^ (k - 1))
+      local pn = 60 + k * pst
+      if k > 0 and (v < 1 or pn < nmin or pn > nmax) then break end
+      local bx = tx0 + 6 + (tx1 - tx0 - 14) * ts[k + 1] / span
+      local bh = (ty1 - ty0 - 6) * H.clamp(v / 127, 0.05, 1)
+      local col = k == 0 and 0x9A9A9AFF or 0x6A4A2AFF
+      r.ImGui_DrawList_AddRectFilled(dl, bx, ty1 - 3 - bh, bx + 3, ty1 - 3, col, 1)
+    end
+  end
+  -- the rows: left time / velocity / echoes, right delay stretch / random / length
+  local lx, rx = x + 8, x + 152
+  local rh, ry = 17, y + 44
+  local function lbl(t, px, py, col) r.ImGui_DrawList_AddTextEx(dl, font, 11, px, py + 3, col or LBL, t) end
+  U.i_note(dl, lx + 13, ry + 3, live and C.accent or 0x6A6A6AFF)
+  D.pfield(tr, i, 0, "##ent", dl, lx + 30, ry, 30, rh, tn .. " /", function()
+    return ("Time: %d / %d (the gap before the first echo)"):format(tn, td) end, (3 - 1) / 31, 0x262626FF, "r", BOXC)
+  D.pfield(tr, i, 1, "##end", dl, lx + 60, ry, 24, rh, tostring(td), function()
+    return "Time grid: 1/" .. td .. " (drag: 1/4, 1/8, 1/16, 1/32)" end, 2 / 3, 0x262626FF, "l", BOXC)
+  do                                               -- (the small dark box: its bar lights while notes echo)
+    local mx0 = lx + 88
+    r.ImGui_DrawList_AddRectFilled(dl, mx0, ry, mx0 + 44, ry + rh, live and 0x030303FF or 0x111111FF, 2)
+    local f = H.clamp(act / math.max(1, math.min(poly, 8)), 0, 1)
+    r.ImGui_DrawList_AddRectFilled(dl, mx0 + 13, ry + 2, mx0 + 15, ry + rh - 2, live and C.accent or (f > 0 and 0xC8C8C8FF or 0x565656FF))
+  end
+  ry = ry + rh + 4
+  lbl("Velocity", lx, ry, live and CO)
+  D.nbox(tr, i, 2, "##evel", dl, lx + 72, ry, 60, rh, ("%d %%"):format(math.floor(vel + 0.5)), function()
+    return "Velocity: the echoes play at " .. math.floor(vel + 0.5) .. " % of the note's velocity" end, 1)
+  ry = ry + rh + 4
+  lbl("Echoes", lx, ry, live and CO)
+  local lh, lhov = D.nhit("##einf", lx + 48, ry, 20, rh, inf and "Endless: echoes until the velocity runs out (max 64)\nClick: a set number"
+    or "Click: endless (until the velocity runs out)")
+  U.i_loop(dl, lx + 58, ry + rh / 2 + 1, inf and 0x5FB8FFFF or (lhov and C.text or 0x8A8A8AFF))
+  if lh then M.nset(tr, i, 4, inf and 0 or 1, "echo endless") end
+  D.nbox(tr, i, 3, "##eech", dl, lx + 72, ry, 60, rh, inf and "" or tostring(ech), function()
+    return inf and "Endless is on (the loop key)" or ("Echoes: at most " .. ech) end, 2 / 31)
+  if inf then
+    r.ImGui_DrawList_AddCircle(dl, lx + 116, ry + rh / 2, 3, 0x262626FF, 12, 1.3)   -- (endless: a lying eight)
+    r.ImGui_DrawList_AddCircle(dl, lx + 122, ry + rh / 2, 3, 0x262626FF, 12, 1.3)
+  else
+    U.i_le(dl, lx + 112 - 7 * #tostring(ech), ry + rh / 2, 0x262626FF)
+  end
+  -- right column
+  ry = y + 44
+  lbl("Delay", rx, ry, live and CP); U.i_lr(dl, rx + 47, ry + rh / 2, live and CP or 0x9A9A9AFF)
+  D.nbox(tr, i, 5, "##esh", dl, rx + 66, ry, w - 6 - rx + x - 66 - 2, rh, ("%.2f %%"):format(dsh), function()
+    return "Delay stretch: each gap " .. (dsh >= 0 and "longer" or "shorter") .. " than the one before, by " .. ("%.2f"):format(math.abs(dsh)) .. " %" end, 0.5)
+  ry = ry + rh + 4
+  lbl("Delay", rx, ry, live and CP); U.i_dice(dl, rx + 47, ry + rh / 2, live and CP or 0x9A9A9AFF)
+  D.nbox(tr, i, 6, "##ern", dl, rx + 66, ry, w - 6 - rx + x - 66 - 2, rh, ("±%.2f %%"):format(drn), function()
+    return "Delay random: each echo up to " .. ("%.2f"):format(drn) .. " % of the time early or late" end, 0)
+  ry = ry + rh + 4
+  lbl("Length", rx, ry, live and CP); U.i_pulse(dl, rx + 51, ry + rh / 2, live and CP or 0x9A9A9AFF)
+  D.nbox(tr, i, 7, "##egl", dl, rx + 66, ry, w - 6 - rx + x - 66 - 2, rh, ("%.2f %%"):format(gln), function()
+    return "Length: each echo " .. (gln >= 0 and "longer" or "shorter") .. " than the one before, by " .. ("%.2f"):format(math.abs(gln)) .. " %" end, 0.5)
+  -- the lower half: Polyphony (left), Velocity / Pitch / Min-Max (right)
+  local py0, py1 = y + 116, y + h - 4
+  if py1 - py0 < 60 then py0 = py1 - 60 end
+  local mid = x + 146
+  r.ImGui_DrawList_AddRectFilled(dl, x + 2, py0, mid - 2, py1, DARK, 2)
+  r.ImGui_DrawList_AddTextEx(dl, font, 11, x + 8, py0 + 6, live and CC or LBLB, "Polyphony")
+  D.pfield(tr, i, 12, "##epoly", dl, mid - 44, py0 + 3, 38, rh, tostring(poly), function()
+    return "Polyphony: at most " .. poly .. " notes echo at once (the oldest stops)" end, 1, live and CC or LBLB, "r", DARK)
+  -- the voices: a cell per note echoing (Bitwig's: 7 wide, 3 apart)
+  local cy0, cy1 = py0 + 26, math.max(py0 + 36, py1 - 31)
+  local cx0, cx1 = x + 6, mid - 6
+  local cells = math.floor((cx1 - cx0 + 3) / 10)
+  local lit = math.min(cells, act)
+  for k = 0, cells - 1 do
+    r.ImGui_DrawList_AddRectFilled(dl, cx0 + k * 10, cy0, cx0 + k * 10 + 7, cy1, k < lit and 0xFFCD1FFF or CELL)
+  end
+  local by = py1 - 24
+  local bw = (mid - 2 - x - 2 - 10) / 2
+  local function button(id, bx, txt, on, tip)    -- (Bitwig's: dark grey, a lighter top edge)
+    local hit, hov = D.nhit(id, bx, by, bw, 20, tip)
+    local top = on and C.accent or (hov and 0x363636FF or 0x2C2C2CFF)
+    local bot = on and 0xD85200FF or (hov and 0x2E2E2EFF or 0x252525FF)
+    r.ImGui_DrawList_AddRectFilledMultiColor(dl, bx, by, bx + bw, by + 20, top, top, bot, bot)
+    r.ImGui_DrawList_AddLine(dl, bx + 1, by + 0.5, bx + bw - 1, by + 0.5, on and 0xFF8A3AFF or 0x3A3A3AFF, 1)
+    local tw2 = r.ImGui_CalcTextSize(ctx, txt)
+    r.ImGui_DrawList_AddTextEx(dl, font, 11, bx + (bw - tw2) / 2, by + 4, on and 0x141414FF or 0xB4B4B4FF, txt)
+    return hit
+  end
+  if button("##emono", x + 6, "Mono", mono, mono and "Mono: a new note stops the echoes before it\nClick: off"
+    or "Mono: click so a new note stops the echoes before it") then M.nset(tr, i, 13, mono and 0 or 1, "echo mono") end
+  local kh = button("##ekill", x + 10 + bw, "Kill Now", false, "Kill Now: every echo stops at once")
+  if kh then M.nset(tr, i, 14, 1, "echo kill") end
+  local qx, qw = mid + 8, x + w - 10 - (mid + 8)
+  local qy = py0 + 6
+  local bxw = 62
+  r.ImGui_DrawList_AddTextEx(dl, font_bold, 11, qx, qy + 3, live and CY or LBLB, "Velocity")
+  D.nbox(tr, i, 8, "##evst", dl, qx + qw - bxw, qy, bxw, rh, tostring(vst), function()
+    return "Velocity per echo: " .. (vst >= 0 and "+" or "") .. vst .. (fbm and " (added each echo)" or (" (each echo times %.2f)"):format(math.max(0, (127 + vst) / 127))) end, (-15 + 64) / 128)
+  qy = qy + rh + 6
+  r.ImGui_DrawList_AddTextEx(dl, font_bold, 11, qx, qy + 3, live and CY or LBLB, "Pitch")
+  D.nbox(tr, i, 9, "##epst", dl, qx + qw - bxw, qy, bxw, rh, (pst > 0 and "+" or "") .. pst .. " st", function()
+    return "Pitch per echo: " .. (pst > 0 and "+" or "") .. pst .. " semitones" end, 0.5)
+  qy = qy + rh + 6
+  r.ImGui_DrawList_AddTextEx(dl, font_bold, 11, qx, qy + 3, live and CY or LBLB, "Min/Max")
+  D.pfield(tr, i, 10, "##enmin", dl, qx + qw - 74, qy, 32, rh, H.note(nmin), function()
+    return "Min: echoes below " .. H.note(nmin) .. " stop" end, 0, LBLB, "r", BODY)
+  r.ImGui_DrawList_AddTextEx(dl, font, 10, qx + qw - 39, qy + 3, 0x7A7A7AFF, "to")
+  D.pfield(tr, i, 11, "##enmax", dl, qx + qw - 26, qy, 26, rh, H.note(nmax), function()
+    return "Max: echoes above " .. H.note(nmax) .. " stop" end, 1, LBLB, "r", BODY)
+  S.nboxbg = nil
+end
+
+---------------------------------------------------------------- Arpeggiator
+-- params: 0 mode, 1 octaves, 2 retrigger, 3 key velocity, 4 rate, 5 rate type, 6 shuffle,
+-- 7 steps, 8 velocity, 9 gate, 10 + s pitch, 26 + s skip, 42 + s velocity, 58 + s gate, 74 position
+local ARP_RATES = { [0] = "1/1", "1/2", "1/4", "1/8", "1/16", "1/32", "1/64" }
+function D.arp_body(tr, i, guid, x, y, w, h, dl)
+  if not S.arp_inst then S.arp_inst = true; M.install("arp") end
+  local OR, ORD = 0xF27A1EFF, 0x8A4A1AFF
+  local mode = math.floor(pv(tr, i, 0) + 0.5)
+  local oct, retrig, keyvel = math.floor(pv(tr, i, 1) + 0.5), pv(tr, i, 2) >= 0.5, pv(tr, i, 3) >= 0.5
+  local rate, rtype, shuf = math.floor(pv(tr, i, 4) + 0.5), math.floor(pv(tr, i, 5) + 0.5), pv(tr, i, 6) >= 0.5
+  local ns, gvel, ggate = math.floor(pv(tr, i, 7) + 0.5), pv(tr, i, 8), pv(tr, i, 9)
+  local play = math.floor(pv(tr, i, 74) + 0.5)
+  -- the header
+  local hy, hh = y + 5, 18
+  local mh, mhov = D.nhit("##amode", x + 6, hy, 30, hh, "Mode: " .. ARP_MODES[mode] .. "\nClick: another order")
+  U.i_arp(dl, x + 9, hy + 4, mode, mhov and 0xFFA050FF or OR)
+  r.ImGui_DrawList_AddTriangleFilled(dl, x + 27, hy + 8, x + 33, hy + 8, x + 30, hy + 12, mhov and C.text or 0x8A8A8AFF)
+  if mh then r.ImGui_OpenPopup(ctx, "##amodes") end
+  if r.ImGui_BeginPopup(ctx, "##amodes") then
+    for m = 0, 7 do
+      if r.ImGui_MenuItem(ctx, ARP_MODES[m], nil, m == mode) then M.nset(tr, i, 0, m, "arp mode") end
+    end
+    r.ImGui_EndPopup(ctx)
+  end
+  local function htxt(px, txt, col) r.ImGui_DrawList_AddTextEx(dl, font_bold, 11, px, hy + 3, col, txt) end
+  D.pfield(tr, i, 1, "##aoct", dl, x + 44, hy, 42, hh, oct .. " oct", function()
+    return "Octaves: the notes over " .. oct .. " octave" .. (oct > 1 and "s" or "") end, 0, OR, "c", C.dev)
+  r.ImGui_DrawList_AddTriangleFilled(dl, x + 44, hy, x + 49, hy, x + 44, hy + 5, 0x5FB8FFFF)
+  local rh2, rhov = D.nhit("##aret", x + 92, hy, 18, hh, retrig and "Retrigger: every new note starts the steps again\nClick: off (the steps follow the song)"
+    or "Retrigger off: the steps follow the song's grid\nClick: every new note starts them again")
+  htxt(x + 97, "R", retrig and OR or (rhov and C.text or 0x6A6A6AFF))
+  if rh2 then M.nset(tr, i, 2, retrig and 0 or 1, "arp retrigger") end
+  local kh, khov = D.nhit("##akv", x + 114, hy, 20, hh, keyvel and "Key velocity: the notes keep the velocity you played\nClick: all at full velocity"
+    or "Full velocity\nClick: the notes keep the velocity you played")
+  r.ImGui_DrawList_AddRectFilled(dl, x + 114, hy, x + 134, hy + hh, keyvel and OR or (khov and 0x3A3A3AFF or 0x2A2A2AFF), 2)
+  U.i_note(dl, x + 120, hy + 3, keyvel and 0x1A1A1AFF or 0x9A9A9AFF)
+  if kh then M.nset(tr, i, 3, keyvel and 0 or 1, "arp key velocity") end
+  D.pfield(tr, i, 4, "##arate", dl, x + 142, hy, 40, hh, ARP_RATES[rate] or "?", function()
+    return "Rate: a note every " .. (ARP_RATES[rate] or "?") .. (rtype == 1 and " dotted" or rtype == 2 and " triplet" or "") end, 4 / 6, OR, "c", C.dev)
+  r.ImGui_DrawList_AddTriangleFilled(dl, x + 142, hy, x + 147, hy, x + 142, hy + 5, 0x5FB8FFFF)
+  -- straight, dotted, triplet
+  for t = 0, 2 do
+    local tx = x + 190 + t * 22
+    local th, thov = D.nhit("##art" .. t, tx, hy, 20, hh, ({ "Straight", "Dotted (1.5 times as long)", "Triplet (2/3 as long)" })[t + 1])
+    local col = rtype == t and OR or (thov and C.text or 0x8A8A8AFF)
+    if t == 2 then
+      r.ImGui_DrawList_AddTextEx(dl, font_bold, 9, tx + 10, hy + 1, col, "3")
+      U.i_note(dl, tx + 2, hy + 3, col, 0.85)
+      U.i_note(dl, tx + 7, hy + 3, col, 0.85)
+    else
+      U.i_note(dl, tx + 6, hy + 3, col)
+      if t == 1 then r.ImGui_DrawList_AddCircleFilled(dl, tx + 16, hy + 12, 1.2, col, 6) end
+    end
+    if rtype == t then r.ImGui_DrawList_AddLine(dl, tx + 2, hy + hh, tx + 18, hy + hh, OR, 2) end
+    if th then M.nset(tr, i, 5, t, "arp rate type") end
+  end
+  local sh, shov = D.nhit("##ashuf", x + 264, hy, 22, hh, shuf and "Shuffle: every second step later\nClick: off" or "Shuffle off\nClick: every second step later")
+  U.i_swing(dl, x + 275, hy + hh / 2, shuf and OR or (shov and C.text or 0x8A8A8AFF))
+  if sh then M.nset(tr, i, 6, shuf and 0 or 1, "arp shuffle") end
+  D.pfield(tr, i, 7, "##asteps", dl, x + w - 66, hy, 60, hh, ns .. " steps", function()
+    return "Steps: the row is " .. ns .. " steps long" end, 7 / 15, OR, "r", C.dev)
+  r.ImGui_DrawList_AddTriangleFilled(dl, x + w - 66, hy, x + w - 61, hy, x + w - 66, hy + 5, 0x5FB8FFFF)
+  -- the lanes: pitch, skip, velocity, gate; 16 columns, the first Steps bright
+  local gx0, gx1 = x + 74, x + w - 8
+  local cw = (gx1 - gx0) / 16
+  local top, bot = y + 28, y + h - 6
+  local skh = 16
+  local free = bot - top - skh - 12
+  local ph = math.floor(free * 0.4)
+  local vh = math.floor((free - ph) / 2)
+  local p0, s0 = top, top + ph + 4
+  local v0 = s0 + skh + 4
+  local g0 = v0 + vh + 4
+  local function col_on(s) return s < ns end
+  -- painting a lane: the column under the mouse while the button is held
+  local function lane(id, ly, lh, tip, paint)
+    r.ImGui_SetCursorScreenPos(ctx, gx0, ly)
+    r.ImGui_InvisibleButton(ctx, id, math.max(1, gx1 - gx0), math.max(1, lh))
+    local hov, act = r.ImGui_IsItemHovered(ctx), r.ImGui_IsItemActive(ctx)
+    local mx, my = r.ImGui_GetMousePos(ctx)
+    local s = H.clamp(math.floor((mx - gx0) / cw), 0, 15)
+    if act then paint(s, my, r.ImGui_IsItemActivated(ctx)) end
+    if r.ImGui_IsItemDeactivated(ctx) and S.adrag then
+      r.Undo_OnStateChangeEx2(0, "Devices: " .. S.adrag, 2, -1)
+      S.adrag = nil
+    end
+    if hov then r.ImGui_SetTooltip(ctx, tip(s)) end
+    return hov, s
+  end
+  local function setp(p, v, desc)
+    if math.abs(pv(tr, i, p) - v) > 1e-6 then r.TrackFX_SetParam(tr, i, p, v); S.adrag = desc end
+  end
+  -- pitch: an orange dash per step, at its offset
+  r.ImGui_DrawList_AddRectFilled(dl, gx0, p0, gx1, p0 + ph, 0x161616FF, 2)
+  U.i_keys(dl, x + 34, p0 + ph / 2 - 5, 0xF27A1EFF)
+  local pmid, pscale = p0 + ph / 2, (ph / 2 - 4) / 24
+  r.ImGui_DrawList_AddLine(dl, gx0, pmid, gx1, pmid, 0x242424FF, 1)
+  lane("##apitch", p0, ph, function(s)
+    local v = math.floor(pv(tr, i, 10 + s) + 0.5)
+    return ("Step %d: %s%d semitones\nDrag up / down (along for more), double-click: 0"):format(s + 1, v > 0 and "+" or "", v)
+  end, function(s, my, first)
+    if first and r.ImGui_IsMouseDoubleClicked(ctx, 0) then setp(10 + s, 0, "arp step pitch"); return end
+    setp(10 + s, H.clamp(math.floor((pmid - my) / pscale + 0.5), -24, 24), "arp step pitch")
+  end)
+  for s = 0, 15 do
+    local v = pv(tr, i, 10 + s)
+    local dy = pmid - v * pscale
+    local on = col_on(s) and pv(tr, i, 26 + s) < 0.5
+    r.ImGui_DrawList_AddRectFilled(dl, gx0 + s * cw + 2, dy - 1, gx0 + (s + 1) * cw - 3, dy + 1, on and OR or ORD)
+  end
+  -- skip: a cross per step, red when skipped
+  r.ImGui_DrawList_AddTextEx(dl, font_bold, 11, x + 8, s0 + 2, 0xE0402FFF, "Step Skip")
+  lane("##askip", s0, skh, function(s)
+    return ("Step %d: %s\nClick: %s (drag along for more)"):format(s + 1, pv(tr, i, 26 + s) >= 0.5 and "skipped" or "plays",
+      pv(tr, i, 26 + s) >= 0.5 and "play it" or "skip it")
+  end, function(s, _, first)
+    if first then S.askip = pv(tr, i, 26 + s) >= 0.5 and 0 or 1 end
+    if S.askip then setp(26 + s, S.askip, "arp step skip") end
+  end)
+  for s = 0, 15 do
+    local sk = pv(tr, i, 26 + s) >= 0.5
+    local cx, cy = gx0 + (s + 0.5) * cw, s0 + skh / 2
+    local col = sk and 0xE0402FFF or (col_on(s) and 0x8A8A8AFF or 0x4A4A4AFF)
+    r.ImGui_DrawList_AddLine(dl, cx - 3.5, cy - 3.5, cx + 3.5, cy + 3.5, col, 1.6)
+    r.ImGui_DrawList_AddLine(dl, cx - 3.5, cy + 3.5, cx + 3.5, cy - 3.5, col, 1.6)
+  end
+  -- velocity and gate: bars
+  local function bars(id, ly, lh, p, c1, c2, name)
+    r.ImGui_DrawList_AddRectFilled(dl, gx0, ly, gx1, ly + lh, 0x161616FF, 2)
+    lane(id, ly, lh, function(s)
+      return ("Step %d: %s %d %%\nDrag to draw (along for more), double-click: 100 %%"):format(s + 1, name, math.floor(pv(tr, i, p + s) * 100 + 0.5))
+    end, function(s, my, first)
+      if first and r.ImGui_IsMouseDoubleClicked(ctx, 0) then setp(p + s, 1, "arp step " .. name); return end
+      setp(p + s, H.clamp((ly + lh - my) / lh, 0, 1), "arp step " .. name)
+    end)
+    for s = 0, 15 do
+      local v = pv(tr, i, p + s)
+      local on = col_on(s) and pv(tr, i, 26 + s) < 0.5
+      local bx = gx0 + s * cw + 1
+      r.ImGui_DrawList_AddRectFilled(dl, bx, ly + lh - lh * v, bx + cw - 3, ly + lh, on and c1 or c2, 1)
+    end
+  end
+  bars("##avel", v0, vh, 42, 0x3D7CC9FF, 0x1C3350FF, "velocity")
+  bars("##agate", g0, vh, 58, 0xC9A227FF, 0x4A3E1AFF, "gate")
+  if play >= 0 and play < 16 then                -- (the step playing: a lighter column over the lanes)
+    r.ImGui_DrawList_AddRectFilled(dl, gx0 + play * cw, top, gx0 + (play + 1) * cw - 1, bot, 0xFFFFFF16)
+  end
+  r.ImGui_DrawList_AddTextEx(dl, font_bold, 11, x + 8, v0 + 2, 0x5A9CE8FF, "Velocity")
+  D.pfield(tr, i, 8, "##agvel", dl, x + 6, v0 + 16, 60, 16, ("%.1f %%"):format(gvel), function()
+    return "Velocity: all steps times " .. ("%.1f"):format(gvel) .. " %" end, 0.8, 0x5A9CE8FF, "l", C.dev)
+  r.ImGui_DrawList_AddTextEx(dl, font_bold, 11, x + 8, g0 + 2, 0xE0B030FF, "Gate Len.")
+  D.pfield(tr, i, 9, "##aggate", dl, x + 6, g0 + 16, 60, 16, ("%d %%"):format(math.floor(ggate + 0.5)), function()
+    return "Gate length: every note " .. math.floor(ggate + 0.5) .. " % of its step (over 100: they overlap)" end, (100 - 1) / 199, 0xE0B030FF, "l", C.dev)
+end
+
+---------------------------------------------------------------- Bit Compressor (Bitwig's Compressor+)
+-- Drawn after the user's Bitwig screenshot, its pixels measured: three panes (Input | the graph and
+-- its knobs | Make-up) on the device's grey, each a dark vertical gradient; light, mid-grey and
+-- dark knobs with a dark ring; the transfer curve white on black with the threshold as a blue line.
+-- Positions are Bitwig's, counted from the pane's top (209 px there) and scaled to the height here.
+-- params: 0 threshold, 1 ratio, 2 attack, 3 release, 4 input, 5 make-up, 6 knee, 7 relax, 8 mix,
+-- 9 auto timing, 10 character, 11 mode, 12 sidechain source, 13 sidechain FX, 14 its frequency,
+-- 15 auto make-up, 16 limit, 17 gain reduction, 18 / 19 in L R, 20 / 21 out L R, 22 detector
+M.COMPW = 491
+local COMP_CHR = { [0] = "Vanilla", "Smooth", "Over", "Glue", "Resist", "Smash" }
+local COMP_CHRD = { [0] = "The knobs exactly as you set them", "Slow and averaged, the least distortion",
+  "Quick envelopes, for heavy compression", "Slow attack, quick release: the transients stay",
+  "Longer envelopes, the bass does not make it pump", "Very quick and harder" }
+local COMP_COL = { [0] = "Clear", "Prism", "Transistor", "Saturate" }
+local COMP_COLD = { [0] = "No colouring", "Blend of two-band and full-band compression",
+  "Analog feel: a low bump, softer highs as it compresses", "Tape-like warmth, a mid bump as it compresses" }
+-- the colour modes' icons (Bitwig's: =, a star of lines, a triangle, a lying eight)
+function U.i_ccol(dl, cx, cy, m, col)
+  if m == 0 then
+    r.ImGui_DrawList_AddRectFilled(dl, cx - 4, cy - 3, cx + 4, cy - 1, col)
+    r.ImGui_DrawList_AddRectFilled(dl, cx - 4, cy + 1, cx + 4, cy + 3, col)
+  elseif m == 1 then
+    r.ImGui_DrawList_AddLine(dl, cx - 5, cy, cx + 5, cy, col, 1.2)
+    r.ImGui_DrawList_AddLine(dl, cx, cy, cx - 4, cy - 4, col, 1.2); r.ImGui_DrawList_AddLine(dl, cx, cy, cx + 4, cy - 4, col, 1.2)
+    r.ImGui_DrawList_AddLine(dl, cx, cy, cx - 4, cy + 4, col, 1.2); r.ImGui_DrawList_AddLine(dl, cx, cy, cx + 4, cy + 4, col, 1.2)
+  elseif m == 2 then
+    r.ImGui_DrawList_AddTriangle(dl, cx - 3, cy - 4, cx - 3, cy + 4, cx + 4, cy, col, 1.2)
+  else
+    r.ImGui_DrawList_AddCircle(dl, cx - 3, cy, 2.8, col, 12, 1.2)
+    r.ImGui_DrawList_AddCircle(dl, cx + 3, cy, 2.8, col, 12, 1.2)
+  end
+end
+-- a Bitwig list menu: per row an optional icon, the name bright, its description dim; returns the
+-- row picked
+function D.bwlist(names, descs, cur, icon)
+  local pick
+  local dlp = r.ImGui_GetWindowDrawList(ctx)
+  for k = 0, #names do
+    local nw = r.ImGui_CalcTextSize(ctx, names[k])
+    local dw = r.ImGui_CalcTextSize(ctx, descs[k])
+    local x0 = icon and 18 or 0
+    if r.ImGui_Selectable(ctx, "##bwl" .. k, k == cur, 0, x0 + nw + 8 + dw, 0) then pick = k end
+    local ix, iy = r.ImGui_GetItemRectMin(ctx)
+    if icon then icon(dlp, ix + 7, iy + 8, k, 0xC8C8C8FF) end
+    r.ImGui_DrawList_AddText(dlp, ix + x0, iy, 0xF0F0F0FF, names[k])
+    r.ImGui_DrawList_AddText(dlp, ix + x0 + nw + 8, iy, 0x8A8A8AFF, descs[k])
+  end
+  return pick
+end
+-- a colour between a and b (0xRRGGBBAA), t 0..1
+function U.mixc(a, b, t)
+  local function ch(c, s) return (c >> s) & 0xFF end
+  local o = 0
+  for _, s in ipairs({ 24, 16, 8, 0 }) do
+    o = o | (math.floor(ch(a, s) + (ch(b, s) - ch(a, s)) * t + 0.5) << s)
+  end
+  return o
+end
+-- a pane: Bitwig's dark vertical gradient
+function U.vpane(dl, x0, y0, x1, y1, top, bot)
+  r.ImGui_DrawList_AddRectFilledMultiColor(dl, x0, y0 + 2, x1, y1 - 2, top, top, bot, bot)
+  r.ImGui_DrawList_AddRectFilled(dl, x0 + 1, y0, x1 - 1, y0 + 2, top)
+  r.ImGui_DrawList_AddRectFilled(dl, x0 + 1, y1 - 2, x1 - 1, y1, bot)
+end
+-- a round body with a vertical gradient (line by line)
+function U.gball(dl, cx, cy, rb, top, bot, edge)
+  for k = -rb, rb do
+    local half = math.sqrt(math.max(0, rb * rb - k * k))
+    r.ImGui_DrawList_AddLine(dl, cx - half, cy + k, cx + half, cy + k, U.mixc(top, bot, (k + rb) / (2 * rb)), 1.2)
+  end
+  r.ImGui_DrawList_AddCircle(dl, cx, cy, rb, edge or U.mixc(top, bot, 0.5), 32, 1)
+end
+-- Bitwig's knob: the dark ring (with a modulation arc), the body (light, mid or dark) and its
+-- pointer; bip: a red mark at the top (0 in the middle). The parameter's own interaction (drag,
+-- route, learn, double-click = reset) as every knob of the panel.
+local BWK = {
+  light = { 0xEBEBEBFF, 0xABABABFF, 0x1A1A1AFF },
+  mid = { 0xABABABFF, 0x79797AFF, 0x1A1A1AFF },
+  dark = { 0x3A3A3AFF, 0x141414FF, 0xE6E6E6FF },
+}
+function D.bwknob(tr, i, p, id, dl, cx, cy, rb, sty, label, tip, reset, bip, arcc, aorg)
+  local g = r.TrackFX_GetFXGUID(tr, i)
+  local modded = (S.mods[g] or {})[p]
+  local mi, mp = F.mt(tr, i, p)
+  local oa, op = F.owner(tr, i, p)
+  local cur = r.TrackFX_GetParamNormalized(tr, oa, op)
+  local base = modded and (F.base_get(tr, mi, mp) or cur) or cur
+  local rr = rb + 6
+  r.ImGui_SetCursorScreenPos(ctx, cx - rr, cy - rr)
+  r.ImGui_InvisibleButton(ctx, id, rr * 2, rr * 2)
+  local hov, act = r.ImGui_IsItemHovered(ctx), r.ImGui_IsItemActive(ctx)
+  local learning = S.learn and (S.learn.guid == g or (S.learn.ct and i >= 0x2000000))
+  if r.ImGui_IsItemActivated(ctx) then
+    if S.learn and S.learn.guid == g then RC.learned(tr, i, p)
+    elseif learning then D.learn_hit(tr, i, p)
+    else D.route_hit(tr, i, p) end
+  end
+  if act and not learning then base, cur = D.drag(tr, mi, mp, base, cur, modded, label) end
+  if r.ImGui_IsItemDeactivated(ctx) and S.drag then
+    r.Undo_OnStateChangeEx2(0, "Devices: " .. S.drag, 2, -1)
+    S.drag = nil
+  end
+  if hov and r.ImGui_IsMouseDoubleClicked(ctx, 0) then
+    if modded then F.base_set(tr, mi, mp, reset) else r.TrackFX_SetParamNormalized(tr, i, p, reset) end
+  end
+  local a0, a1 = math.rad(135), math.rad(405)
+  r.ImGui_DrawList_PathArcTo(dl, cx, cy, rr - 1, a0, a1, 40)
+  r.ImGui_DrawList_PathStroke(dl, 0x1F1F1FFF, 0, 2.5)
+  local lo, hi = D.span(modded, tr, mi, mp, base)
+  if lo and hi > lo then
+    r.ImGui_DrawList_PathArcTo(dl, cx, cy, rr - 1, a0 + (a1 - a0) * lo, a0 + (a1 - a0) * hi, 24)
+    r.ImGui_DrawList_PathStroke(dl, C.mod, 0, 2.5)
+  elseif not modded then
+    local v0 = aorg or (bip and 0.5 or 0)             -- (where the arc starts: left, the middle, or the right for Threshold)
+    local va, vb = math.min(v0, cur), math.max(v0, cur)
+    if vb - va > 0.004 then
+      r.ImGui_DrawList_PathArcTo(dl, cx, cy, rr - 1, a0 + (a1 - a0) * va, a0 + (a1 - a0) * vb, 24)
+      r.ImGui_DrawList_PathStroke(dl, arcc or 0xFF5700FF, 0, 2.5)
+    end
+  end
+  if bip then r.ImGui_DrawList_AddLine(dl, cx, cy - rr - 0.5, cx, cy - rr + 2.5, 0xFF5500FF, 1.5) end
+  local k = BWK[sty] or BWK.light
+  U.gball(dl, cx, cy, rb, (hov or act) and U.mixc(k[1], 0xFFFFFFFF, 0.08) or k[1], k[2])
+  if sty == "dark" then r.ImGui_DrawList_PathArcTo(dl, cx, cy, rb - 0.5, math.rad(200), math.rad(340), 16); r.ImGui_DrawList_PathStroke(dl, 0x555555FF, 0, 1) end
+  local an = a0 + (a1 - a0) * cur
+  local ca, sa = math.cos(an), math.sin(an)
+  r.ImGui_DrawList_AddLine(dl, cx + ca * rb * 0.3, cy + sa * rb * 0.3, cx + ca * (rb - 2), cy + sa * (rb - 2), k[3], sty == "dark" and 3 or 2.5)
+  if hov or act then r.ImGui_SetTooltip(ctx, tip() .. (modded and "\n(modulated)" or "") .. "\nDrag up / down (Shift: fine), double-click: default") end
+  return hov or act
+end
+-- the Ratio knob as Bitwig shows it: 1:x, x = 1 / (1 - knob)
+function M.ratio_txt(v)
+  if v >= 0.9995 then return "1:oo" end
+  return ("1:%.2f"):format(1 / (1 - v))
+end
+-- a label centred under a knob, Bitwig's light grey
+function D.bwlabel(dl, cx, ty, txt, col)
+  r.ImGui_PushFont(ctx, font, 12)
+  local tw = r.ImGui_CalcTextSize(ctx, txt)
+  r.ImGui_PopFont(ctx)
+  r.ImGui_DrawList_AddTextEx(dl, font, 12, cx - tw / 2, ty, col or 0xB4B4B4FF, txt)
+end
+-- a meter bar as Bitwig's: level (dB) from the bottom, 0 dB at the top and -range at the bottom,
+-- coloured by level (dark green, green, yellow, orange, red), a line where its peak was (held 1.5 s,
+-- per key); red at the top over 0 dB
+local MSTOPS = { { -90, 0x123A0CFF }, { -40, 0x1E6A12FF }, { -20, 0x5DB31AFF }, { -12, 0x8CC21EFF }, { -8, 0xF2C12EFF },
+  { -4, 0xFF6A00FF }, { 0, 0xFF3A1EFF } }
+function U.mcol(db)
+  if db <= MSTOPS[1][1] then return MSTOPS[1][2] end
+  for k = 2, #MSTOPS do
+    if db <= MSTOPS[k][1] then
+      local a, b = MSTOPS[k - 1], MSTOPS[k]
+      return U.mixc(a[2], b[2], (db - a[1]) / (b[1] - a[1]))
+    end
+  end
+  return MSTOPS[#MSTOPS][2]
+end
+function U.mbar(dl, x0, y0, x1, y1, db, range, key)
+  range = range or 60
+  r.ImGui_DrawList_AddRectFilled(dl, x0, y0, x1, y1, 0x131313FF)
+  local function yy(d) return y1 - (y1 - y0) * H.clamp((d + range) / range, 0, 1) end
+  if db and db > -range then
+    local lv = math.min(db, 0)
+    local lo = -range
+    for k = 2, #MSTOPS do                           -- (the fill, stop by stop, each a gradient)
+      local d1 = MSTOPS[k][1]
+      if d1 > lo then
+        local top = math.min(lv, d1)
+        if top > lo then
+          local cb, ct = U.mcol(lo), U.mcol(top)
+          r.ImGui_DrawList_AddRectFilledMultiColor(dl, x0, yy(top), x1, yy(lo), ct, ct, cb, cb)
+        end
+        lo = d1
+        if lo >= lv then break end
+      end
+    end
+    if db > 0 then r.ImGui_DrawList_AddRectFilled(dl, x0, y0, x1, y0 + 3, 0xE0402FFF) end
+  end
+  if key then                                       -- (the peak line, held 1.5 s)
+    S.mhd = S.mhd or {}
+    local now, hd = r.time_precise(), S.mhd[key]
+    if db and (not hd or db >= hd.v or now - hd.t > 1.5) then hd = { v = db, t = now }; S.mhd[key] = hd end
+    if hd and hd.v > -range then
+      local py = yy(math.min(hd.v, 0))
+      r.ImGui_DrawList_AddRectFilled(dl, x0, py, x1, py + 2, U.mixc(U.mcol(hd.v), 0xFFFFFFFF, 0.2))
+    end
+  end
+end
+-- a history of a device's levels (in, out, gain reduction), 30 entries a second whatever the frame
+-- rate; returns the ring: h.n entries, h.i the newest
+function M.hist(key, a, b, c, n)
+  S.hist = S.hist or {}
+  local h = S.hist[key]
+  if not h or h.n ~= n then
+    h = { n = n, i = 0, t = 0, a = {}, b = {}, c = {} }
+    for k = 0, n - 1 do h.a[k], h.b[k], h.c[k] = -90, -90, 0 end
+    S.hist[key] = h
+  end
+  local now = r.time_precise()
+  local steps = h.t == 0 and 1 or math.min(n, math.floor((now - h.t) * 30))
+  if steps > 0 then
+    for _ = 1, steps do h.i = (h.i + 1) % n; h.a[h.i], h.b[h.i], h.c[h.i] = a, b, c end
+    h.t = h.t == 0 and now or h.t + steps / 30
+    if now - h.t > 1 then h.t = now end            -- (after a pause, e.g. the panel hidden: catch up)
+  else                                              -- (between two steps: the newest keeps the highest)
+    h.a[h.i], h.b[h.i] = math.max(h.a[h.i], a), math.max(h.b[h.i], b)
+    if math.abs(c) > math.abs(h.c[h.i]) then h.c[h.i] = c end
+  end
+  return h
+end
+-- the gain reduction's peak (dB, positive), held 2 s, as Bitwig's blue readout: "-12.9" (-oo: none)
+function M.grtxt(key, gr)
+  S.grpk = S.grpk or {}
+  local now, pk = r.time_precise(), S.grpk[key]
+  if not pk or gr > pk.v or now - pk.t > 2 then pk = { v = gr, t = now }; S.grpk[key] = pk end
+  return pk.v < 0.05 and "-oo" or ("-%.1f"):format(pk.v)
+end
+-- the meters fall back slowly (a peak per frame from the JSFX)
+function M.mfall(key, v)
+  S.mfl = S.mfl or {}
+  local now = r.time_precise()
+  local o = S.mfl[key]
+  if not o or v >= o.v then S.mfl[key] = { v = v, t = now }; return v end
+  local f = o.v - (now - o.t) * 30                 -- (30 dB a second)
+  if v > f then f = v end
+  S.mfl[key] = { v = f, t = now }
+  return f
+end
+function D.comp_body(tr, i, guid, x, y, w, h, dl)
+  if not S.comp_inst then S.comp_inst = true; M.install("comp") end
+  local pt, pb = y + 3, y + h - 3
+  local sy = (pb - pt) / 209
+  local function Y(v) return pt + v * sy end
+  local LBL = 0xB4B4B4FF
+  local thr, ratio = pv(tr, i, 0), pv(tr, i, 1)
+  local col = math.floor(pv(tr, i, 23) + 0.5)
+  local knee, chr, mode = pv(tr, i, 6) * 0.45, math.floor(pv(tr, i, 10) + 0.5), math.floor(pv(tr, i, 11) + 0.5)
+  local src, schp, amk, lim = pv(tr, i, 12) >= 0.5, pv(tr, i, 13) >= 0.5, pv(tr, i, 15) >= 0.5, pv(tr, i, 16) >= 0.5
+  local function db(v) return math.abs(v) < 0.05 and "0.0 dB" or ("%+.1f dB"):format(v) end
+  local function ms(v) return v < 10 and ("%.2f ms"):format(v) or v < 100 and ("%.1f ms"):format(v) or ("%d ms"):format(math.floor(v + 0.5)) end
+  -- the panes
+  local ix0, ix1 = x + 3, x + 76
+  local mx0, mx1 = x + 79, x + 412
+  local ox0, ox1 = x + 415, x + 488
+  U.vpane(dl, ix0, pt, ix1, pb, 0x0F0F0FFF, 0x040404FF)
+  U.vpane(dl, mx0, pt, mx1, pb, 0x151515FF, 0x010101FF)
+  U.vpane(dl, ox0, pt, ox1, pb, 0x0F0F0FFF, 0x040404FF)
+  local m0, m1 = Y(28), Y(150)
+  local function ticks(xa, xb)
+    for k = 0, 6 do
+      local ty = Y(33) + (Y(146) - Y(33)) * k / 6
+      r.ImGui_DrawList_AddRectFilled(dl, xa, ty, xb, ty + 2, 0x131313FF)
+    end
+  end
+  ---------------------------------------------------------------- Input
+  local inl, inr = M.mfall(guid .. "il", pv(tr, i, 18)), M.mfall(guid .. "ir", pv(tr, i, 19))
+  ticks(ix0 + 16, ix0 + 21); ticks(ix0 + 50, ix0 + 55)
+  r.ImGui_DrawList_AddRectFilled(dl, ix0 + 28, m0 - 1, ix0 + 49, m1 + 1, 0x030303FF)
+  U.mbar(dl, ix0 + 29, m0, ix0 + 38, m1, inl, 60, guid .. "cil")
+  U.mbar(dl, ix0 + 39, m0, ix0 + 48, m1, inr, 60, guid .. "cir")
+  local ty = m1 - (m1 - m0) * H.clamp((thr + 60) / 60, 0, 1)   -- (the threshold, blue, on both sides)
+  r.ImGui_DrawList_AddRectFilled(dl, ix0 + 16, ty - 1, ix0 + 28, ty + 1, 0x25558FFF)
+  r.ImGui_DrawList_AddRectFilled(dl, ix0 + 49, ty - 1, ix0 + 61, ty + 1, 0x25558FFF)
+  local icx = (ix0 + ix1) / 2
+  D.bwknob(tr, i, 4, "##cin", dl, icx, Y(177), 10.5, "dark", "input", function() return "Input " .. db(pv(tr, i, 4)) end, 0.5, true)
+  D.bwlabel(dl, icx, Y(193), "Input", LBL)
+  ---------------------------------------------------------------- the middle: sidechain, graph, knobs
+  -- sidechain: its icon, the source, Sidechain FX
+  do
+    local sx, sy2 = mx0 + 17, Y(12)
+    r.ImGui_DrawList_AddLine(dl, sx - 5, sy2 + 3, sx + 6, sy2 + 3, 0x9A9A9AFF, 1)
+    r.ImGui_DrawList_AddLine(dl, sx, sy2 - 5, sx, sy2 + 3, 0x9A9A9AFF, 1)
+    r.ImGui_DrawList_AddRect(dl, sx - 2, sy2 + 1, sx + 2, sy2 + 5, 0x9A9A9AFF, 0, 0, 1)
+    r.ImGui_DrawList_AddTriangleFilled(dl, sx + 6, sy2 + 1, sx + 6, sy2 + 5, sx + 9, sy2 + 3, 0x9A9A9AFF)
+  end
+  local dx0, dx1, dy0, dy1 = mx0 + 33, mx0 + 131, Y(4), Y(22)
+  local dh, dhov = D.nhit("##csrc", dx0, dy0, dx1 - dx0, dy1 - dy0, "Sidechain: what the compressor listens to\nClick: the device's input, or channels 3/4 of the track (send a track there)")
+  r.ImGui_DrawList_AddRectFilledMultiColor(dl, dx0, dy0, dx1, dy1, dhov and 0x363636FF or 0x2C2C2CFF, dhov and 0x363636FF or 0x2C2C2CFF, 0x202020FF, 0x202020FF)
+  r.ImGui_DrawList_AddLine(dl, dx0 + 1, dy0 + 0.5, dx1 - 1, dy0 + 0.5, 0x5E5E5EFF, 1)
+  local dcy = (dy0 + dy1) / 2
+  r.ImGui_DrawList_AddLine(dl, dx0 + 6, dcy - 4, dx0 + 14, dcy + 4, 0xB9B9B9FF, 1.2)
+  r.ImGui_DrawList_AddLine(dl, dx0 + 6, dcy + 4, dx0 + 14, dcy - 4, 0xB9B9B9FF, 1.2)
+  r.ImGui_DrawList_AddTextEx(dl, font, 12, dx0 + 19, dcy - 7, 0xB9B9B9FF, src and "Sidechain 3/4" or "Device Input")
+  r.ImGui_DrawList_AddTriangleFilled(dl, dx1 - 12, dcy - 2, dx1 - 6, dcy - 2, dx1 - 9, dcy + 1, 0x8A8A8AFF)
+  if dh then r.ImGui_OpenPopup(ctx, "##csrcm") end
+  if r.ImGui_BeginPopup(ctx, "##csrcm") then
+    if r.ImGui_MenuItem(ctx, "Device Input", nil, not src) then M.nset(tr, i, 12, 0, "compressor sidechain") end
+    if r.ImGui_MenuItem(ctx, "Sidechain (channels 3/4)", nil, src) then
+      r.Undo_BeginBlock2(0)
+      if (r.GetMediaTrackInfo_Value(tr, "I_NCHAN") or 2) < 4 then r.SetMediaTrackInfo_Value(tr, "I_NCHAN", 4) end
+      r.TrackFX_SetParam(tr, i, 12, 1)
+      r.Undo_EndBlock2(0, "Devices: compressor sidechain", -1)
+      H.say("sidechain: send the track that should duck this one to channels 3/4 of this track")
+    end
+    r.ImGui_EndPopup(ctx)
+  end
+  local fx0, fx1, fy0, fy1 = mx0 + 141, mx0 + 223, Y(3), Y(22)
+  local fh, fhov = D.nhit("##cscfx", fx0, fy0, fx1 - fx0, fy1 - fy0, (schp and "Sidechain FX on" or "Sidechain FX off")
+    .. (": a high-pass at %d Hz in front of the detector, so the low end does not pump it"):format(math.floor(pv(tr, i, 14) + 0.5))
+    .. "\nClick: on / off, right-click: its frequency")
+  r.ImGui_DrawList_AddRectFilled(dl, fx0, fy0, fx1, fy1, fhov and 0x1C1C1CFF or 0x131313FF, 2)
+  r.ImGui_DrawList_AddRectFilled(dl, fx0 + 6, fy0 + 3, fx1 - 6, fy0 + 5, schp and 0x3586E5FF or 0x1C4257FF)
+  do
+    r.ImGui_PushFont(ctx, font_bold, 11)
+    local tw = r.ImGui_CalcTextSize(ctx, "Sidechain FX")
+    r.ImGui_PopFont(ctx)
+    r.ImGui_DrawList_AddTextEx(dl, font_bold, 11, (fx0 + fx1 - tw) / 2, fy0 + 6, schp and 0xFFFFFFFF or 0xC8C8C8FF, "Sidechain FX")
+  end
+  if fh then M.nset(tr, i, 13, schp and 0 or 1, "compressor sidechain FX") end
+  if r.ImGui_IsItemClicked(ctx, 1) then r.ImGui_OpenPopup(ctx, "##cscf") end
+  if r.ImGui_BeginPopup(ctx, "##cscf") then
+    r.ImGui_Text(ctx, "Sidechain high-pass")
+    r.ImGui_SetNextItemWidth(ctx, 160)
+    local chg, v = r.ImGui_SliderDouble(ctx, "##cschpf", pv(tr, i, 14), 20, 1000, "%.0f Hz", r.ImGui_SliderFlags_Logarithmic())
+    if chg then r.TrackFX_SetParam(tr, i, 14, v); S.cschpf = true end
+    if r.ImGui_IsItemDeactivatedAfterEdit(ctx) and S.cschpf then
+      S.cschpf = nil
+      r.Undo_OnStateChangeEx2(0, "Devices: sidechain high-pass", 2, -1)
+    end
+    r.ImGui_EndPopup(ctx)
+  end
+  -- the graph: in -60..0 dB across, out -60..0 dB up (as Bitwig: the knee where the threshold is)
+  local gx0, gx1, gy0, gy1 = mx0 + 8, mx0 + 228, Y(31), Y(143)
+  r.ImGui_DrawList_AddRectFilled(dl, gx0, gy0, gx1, gy1, 0x000000FF, 3)
+  local kn = chr == 1 and knee + 8 or (chr == 2 or chr == 5) and knee * 0.5 or chr == 3 and knee + 4 or chr == 4 and knee + 2 or knee
+  local slope = -math.min(1, ratio + (1 - ratio) * (chr == 2 and 0.33 or chr == 5 and 0.5 or 0))
+  local rx = pv(tr, i, 7) / 100
+  local function curve(xdb)
+    local ov = xdb - thr
+    if mode == 1 then return xdb + slope * math.max(-40, math.min(0, ov)) end
+    local function sgr(o)
+      if 2 * o < -kn then return 0 end
+      if kn > 0 and 2 * math.abs(o) <= kn then return slope * (o + kn / 2) ^ 2 / (2 * kn) end
+      return slope * o
+    end
+    local gd = sgr(ov)
+    if rx > 0 and ov > 0 then                       -- (Relax, over the threshold only: a second corner, then 1:1 again)
+      local rd = 30 * (1 - rx)
+      gd = gd - (sgr(ov - rd) - sgr(-rd))
+    end
+    return xdb + gd
+  end
+  local function gxy(xdb, ydb) return gx0 + (gx1 - gx0) * (xdb + 60) / 60, gy1 - (gy1 - gy0) * (ydb + 60) / 60 end
+  r.ImGui_DrawList_PushClipRect(dl, gx0, gy0, gx1, gy1, true)
+  -- the history, right = now (as Bitwig's while playing): the output from the bottom (a lighter
+  -- gradient with a grey line on top), the input above it in dark grey, the gain reduction hanging
+  -- from the top as a band of colours
+  local dnow = pv(tr, i, 22)
+  local hcw = 2
+  local hn = math.floor((gx1 - gx0) / hcw)
+  local hs = M.hist(guid .. "c", dnow, math.max(pv(tr, i, 20), pv(tr, i, 21)), pv(tr, i, 17), hn)
+  local function hy(d) return gy1 - (gy1 - gy0) * H.clamp((d + 60) / 60, 0, 1) end
+  local GRC = { 0xF24A4AFF, 0xF59A2AFF, 0xF2D84AFF, 0x34C88CFF, 0xB46CF0FF }
+  local pdb = (gy1 - gy0) / 60
+  local ply = nil
+  for k = 0, hn - 1 do
+    local j = (hs.i - (hn - 1 - k)) % hn
+    local cx0 = gx0 + k * hcw
+    local iv, ov, gv = hs.a[j], hs.b[j], math.abs(hs.c[j])
+    if iv > -60 then r.ImGui_DrawList_AddRectFilled(dl, cx0, hy(iv), cx0 + hcw, gy1, 0x262626FF) end
+    if ov > -60 then
+      local oy = hy(ov)
+      r.ImGui_DrawList_AddRectFilledMultiColor(dl, cx0, oy, cx0 + hcw, gy1, 0x2C2C2CFF, 0x2C2C2CFF, 0x484848FF, 0x484848FF)
+      if ply then r.ImGui_DrawList_AddLine(dl, cx0 - hcw / 2, ply, cx0 + hcw / 2, oy, 0x9A9A9AFF, 2) end
+      ply = oy
+    else ply = nil end
+    if gv > 0.05 then
+      local th = math.min(gy1 - gy0, gv * pdb * 2)
+      for c = 1, 5 do
+        r.ImGui_DrawList_AddRectFilled(dl, cx0, gy0 + th * (c - 1) / 5, cx0 + hcw, gy0 + th * c / 5, GRC[c])
+      end
+    end
+  end
+  local _, thy = gxy(0, thr)
+  r.ImGui_DrawList_AddLine(dl, gx0, thy, gx1, thy, 0x3586E5FF, 2)
+  local dv = M.mfall(guid .. "dt", dnow)
+  local xcut = dv > -60 and math.min(0, dv) or 1  -- (the curve white up to where the signal is, thin above)
+  for k = 0, 59 do
+    local xa, xb = -60 + k, -59 + k
+    local ax, ay = gxy(xa, curve(xa))
+    local bx2, by2 = gxy(xb, curve(xb))
+    if xa < xcut then r.ImGui_DrawList_AddLine(dl, ax, ay, bx2, by2, 0xFFFFFFFF, 3)
+    else r.ImGui_DrawList_AddLine(dl, ax, ay, bx2, by2, 0x8C7EA8FF, 1.5) end
+  end
+  r.ImGui_DrawList_PopClipRect(dl)
+  -- a compressor still running an older JSFX (other ranges): REAPER loads the new one only for a
+  -- new instance or a reopened project; say so instead of showing wrong values
+  local _, _, amax = r.TrackFX_GetParamEx(tr, i, 2)
+  local _, kname = r.TrackFX_GetParamName(tr, i, 6)
+  if (amax and amax > 1.01) or kname ~= "Knee (%)" then
+    r.ImGui_DrawList_AddRectFilled(dl, gx0 + 4, gy0 + 4, gx1 - 4, gy0 + 40, 0x2A1A10F0, 3)
+    r.ImGui_DrawList_AddTextEx(dl, font_bold, 11, gx0 + 10, gy0 + 8, 0xF7520CFF, "An older version of this compressor.")
+    r.ImGui_DrawList_AddTextEx(dl, font, 11, gx0 + 10, gy0 + 22, 0xC8C8C8FF, "Remove it and add it again, or reopen the project.")
+  end
+  r.ImGui_SetCursorScreenPos(ctx, gx0, gy0)
+  r.ImGui_InvisibleButton(ctx, "##cgraph", gx1 - gx0, math.max(1, gy1 - gy0))
+  if r.ImGui_IsItemHovered(ctx) then
+    r.ImGui_SetTooltip(ctx, ("Threshold %.1f dB, ratio %s, knee %.1f dB%s\nAcross: in, up: out (-60 to 0 dB). Blue line: the threshold"):format(
+      thr, M.ratio_txt(ratio), kn, mode == 1 and ", upward" or ""))
+  end
+  -- the four knobs under the graph
+  local ky, kl = Y(173), Y(193)
+  local kxs = { mx0 + 36, mx0 + 88, mx0 + 145, mx0 + 201 }
+  D.bwknob(tr, i, 0, "##cthr", dl, kxs[1], ky, 15, "light", "threshold", function() return ("Threshold %.1f dB"):format(pv(tr, i, 0)) end, 0.75, false, 0x3586E5FF, 1)
+  D.bwlabel(dl, kxs[1], kl, "Threshold", LBL)
+  D.bwknob(tr, i, 1, "##crat", dl, kxs[2], ky, 15, "light", "ratio", function()
+    local v = pv(tr, i, 1); return "Ratio " .. M.ratio_txt(v) .. (v >= 0.9995 and " (a limiter)" or "") end, 0.5, false, 0x3586E5FF)
+  D.bwlabel(dl, kxs[2], kl, "Ratio", LBL)
+  D.bwknob(tr, i, 2, "##catt", dl, kxs[3], ky, 15, "light", "attack", function() return "Attack " .. ms(593 * pv(tr, i, 2) ^ 3) end, 0.2565)
+  D.bwlabel(dl, kxs[3], kl, "Attack", LBL)
+  D.bwknob(tr, i, 3, "##crel", dl, kxs[4], ky, 15, "light", "release", function() return "Release " .. ms(2200 * pv(tr, i, 3) ^ 3) end, 0.3794)
+  D.bwlabel(dl, kxs[4], kl, "Release", LBL)
+  -- the right column: character + Auto Timing, Mix, Knee, Relax, mode
+  local bx0, bx1 = mx0 + 240, mx0 + 320
+  local bcx = (bx0 + bx1) / 2
+  r.ImGui_DrawList_AddRectFilled(dl, bx0, Y(3), bx1, Y(91), 0x040404FF, 4)
+  local vy = Y(12)
+  for dir = -1, 1, 2 do                             -- (the arrows: the character before / after)
+    local ax = dir < 0 and bx0 + 6 or bx1 - 12
+    local ah, ahov = D.nhit("##cchr" .. dir, ax - 2, vy - 6, 10, 12, "Character: " .. COMP_CHR[chr] .. " (" .. COMP_CHRD[chr] .. ")")
+    local ac = ahov and 0xC8C8C8FF or 0x5A5A5AFF
+    if dir < 0 then r.ImGui_DrawList_AddTriangleFilled(dl, ax + 5, vy - 4, ax + 5, vy + 4, ax + 1, vy, ac)
+    else r.ImGui_DrawList_AddTriangleFilled(dl, ax + 1, vy - 4, ax + 1, vy + 4, ax + 5, vy, ac) end
+    if ah then M.nset(tr, i, 10, (chr + dir) % 6, "compressor character") end
+  end
+  do
+    r.ImGui_PushFont(ctx, font, 13)
+    local tw = r.ImGui_CalcTextSize(ctx, COMP_CHR[chr])
+    r.ImGui_PopFont(ctx)
+    r.ImGui_DrawList_AddTextEx(dl, font, 13, bcx - tw / 2, vy - 8, 0x8C5CF5FF, COMP_CHR[chr])
+    if D.nhit("##cchrn", bcx - tw / 2 - 2, vy - 8, tw + 4, 16, "Character: " .. COMP_CHR[chr] .. " (" .. COMP_CHRD[chr] .. ")\nClick: all of them") then
+      r.ImGui_OpenPopup(ctx, "##cchrm")
+    end
+  end
+  if r.ImGui_BeginPopup(ctx, "##cchrm") then
+    local k = D.bwlist(COMP_CHR, COMP_CHRD, chr)
+    if k then M.nset(tr, i, 10, k, "compressor character"); r.ImGui_CloseCurrentPopup(ctx) end
+    r.ImGui_EndPopup(ctx)
+  end
+  D.bwknob(tr, i, 9, "##cauto", dl, bcx, Y(53), 15, "dark", "auto timing", function()
+    return ("Auto Timing %d %%: the release follows the music (fast after hits, slow on long notes)"):format(math.floor(pv(tr, i, 9) + 0.5)) end, 0)
+  D.bwlabel(dl, bcx, Y(70), "Auto Timing", LBL)
+  local my = Y(101)
+  r.ImGui_DrawList_AddTextEx(dl, font, 12, bx0 + 3, my, LBL, "Mix")
+  D.pfield(tr, i, 8, "##cmix", dl, bx0 + 34, my - 2, 48, 17, ("%d %%"):format(math.floor(pv(tr, i, 8) + 0.5)), function()
+    return ("Mix: %d %% compressed (lower: parallel compression)"):format(math.floor(pv(tr, i, 8) + 0.5)) end, 1, 0xF7520CFF, "l", 0x070707FF)
+  local kny = Y(142)
+  D.bwknob(tr, i, 6, "##cknee", dl, bx0 + 18, kny, 12, "mid", "knee", function() return ("Knee %d %% (soft: the compression comes in gradually round the threshold; 100 %% is about 45 dB wide)"):format(math.floor(pv(tr, i, 6) + 0.5)) end, 0.25, false, 0x3586E5FF)
+  D.bwlabel(dl, bx0 + 18, Y(158), "Knee", LBL)
+  D.bwknob(tr, i, 7, "##crelax", dl, bx1 - 18, kny, 12, "mid", "relax", function()
+    return ("Relax %d %%: a second corner over the threshold, past which the reduction stops growing; at 100 %% it sits on the threshold (no compression)"):format(math.floor(pv(tr, i, 7) + 0.5)) end, 0, false, 0x3586E5FF)
+  D.bwlabel(dl, bx1 - 18, Y(158), "Relax", LBL)
+  local sx0, sx1, sy0, sy1 = bx0 + 4, bx1 - 4, Y(179), Y(199)
+  local sh, shov = D.nhit("##cmode", sx0, sy0, sx1 - sx0, sy1 - sy0, "Standard: loud parts come down\nUpward: quiet parts come up")
+  r.ImGui_DrawList_AddRectFilled(dl, sx0, sy0, sx1, sy1, shov and 0x303030FF or 0x252525FF, 2)
+  r.ImGui_DrawList_AddTextEx(dl, font_bold, 12, sx0 + 6, (sy0 + sy1) / 2 - 7, 0xE6E6E6FF, mode == 1 and "Upward" or "Standard")
+  r.ImGui_DrawList_AddTriangleFilled(dl, sx1 - 12, (sy0 + sy1) / 2 - 2, sx1 - 6, (sy0 + sy1) / 2 - 2, sx1 - 9, (sy0 + sy1) / 2 + 1, 0x8A8A8AFF)
+  if sh then r.ImGui_OpenPopup(ctx, "##cmodem") end
+  if r.ImGui_BeginPopup(ctx, "##cmodem") then
+    if r.ImGui_MenuItem(ctx, "Standard", nil, mode == 0) then M.nset(tr, i, 11, 0, "compressor mode") end
+    if r.ImGui_MenuItem(ctx, "Upward", nil, mode == 1) then M.nset(tr, i, 11, 1, "compressor mode") end
+    r.ImGui_EndPopup(ctx)
+  end
+  ---------------------------------------------------------------- Make-up
+  local ocx = (ox0 + ox1) / 2
+  do                                                -- the colour mode: its icon in a dark circle
+    local ey = Y(18)
+    local eh, ehov = D.nhit("##ccol", ocx - 9, ey - 9, 18, 18, "Color: " .. COMP_COL[col] .. " (" .. COMP_COLD[col] .. ")\nClick: all of them")
+    r.ImGui_DrawList_AddCircleFilled(dl, ocx, ey, 9, ehov and 0x141414FF or 0x060606FF, 20)
+    U.i_ccol(dl, ocx, ey, col, 0x8C5CF5FF)
+    if eh then r.ImGui_OpenPopup(ctx, "##ccolm") end
+    if r.ImGui_BeginPopup(ctx, "##ccolm") then
+      local k = D.bwlist(COMP_COL, COMP_COLD, col, U.i_ccol)
+      if k then M.nset(tr, i, 23, k, "compressor color"); r.ImGui_CloseCurrentPopup(ctx) end
+      r.ImGui_EndPopup(ctx)
+    end
+  end
+  local gr = M.mfall(guid .. "gr", math.abs(pv(tr, i, 17)))
+  local otl, otr = M.mfall(guid .. "ol", pv(tr, i, 20)), M.mfall(guid .. "or", pv(tr, i, 21))
+  ticks(ox0 + 4, ox0 + 7); ticks(ox1 - 7, ox1 - 4)
+  -- left: gain reduction (wide, blue, from the top) and the detector; right: the output
+  r.ImGui_DrawList_AddRectFilled(dl, ox0 + 8, m0 - 1, ox0 + 25, m1 + 1, 0x030303FF)
+  r.ImGui_DrawList_AddRectFilled(dl, ox0 + 9, m0, ox0 + 16, m1, 0x131313FF)
+  if gr > 0.05 then
+    r.ImGui_DrawList_AddRectFilled(dl, ox0 + 9, m0, ox0 + 16, m0 + (m1 - m0) * H.clamp(gr / 24, 0, 1), 0x3586E5FF)
+  end
+  local dlv = M.mfall(guid .. "dt2", pv(tr, i, 22))
+  U.mbar(dl, ox0 + 17, m0, ox0 + 20, m1, dlv)
+  U.mbar(dl, ox0 + 21, m0, ox0 + 24, m1, dlv)
+  r.ImGui_DrawList_AddRectFilled(dl, ox1 - 25, m0 - 1, ox1 - 8, m1 + 1, 0x030303FF)
+  U.mbar(dl, ox1 - 24, m0, ox1 - 21, m1, otl)
+  U.mbar(dl, ox1 - 20, m0, ox1 - 17, m1, otr)
+  U.mbar(dl, ox1 - 16, m0, ox1 - 9, m1, math.max(otl, otr), 60, guid .. "cot")
+  do                                                -- (the gain reduction's peak, as Bitwig's blue readout)
+    local txt = M.grtxt(guid .. "c", gr)
+    local tw = r.ImGui_CalcTextSize(ctx, txt) * 10 / 13
+    r.ImGui_DrawList_AddTextEx(dl, font_bold, 10, ocx - tw / 2, Y(48), 0x2F6FD0FF, txt)
+  end
+  D.bwknob(tr, i, 5, "##cmk", dl, ocx, Y(177), 10.5, "dark", "make-up", function() return "Make-up " .. db(pv(tr, i, 5)) end, 0.5, true)
+  D.bwlabel(dl, ocx - 6, Y(193), "Make-up", LBL)
+  do                                                -- L: a limiter at the end (nothing over 0 dB)
+    local lx0, ly0 = ox1 - 16, Y(193)
+    local lh, lhov = D.nhit("##clim", lx0, ly0, 12, 12, lim and "Limit on: nothing goes over 0 dB\nClick: off" or "Limit off\nClick: nothing goes over 0 dB")
+    r.ImGui_DrawList_AddRectFilled(dl, lx0, ly0, lx0 + 12, ly0 + 12, lim and 0x7A7A7AFF or (lhov and 0x3A3A3AFF or 0x2A2A2AFF), 2)
+    r.ImGui_DrawList_AddTextEx(dl, font_bold, 10, lx0 + 3, ly0 + 0.5, lim and 0x141414FF or 0x9A9A9AFF, "L")
+    if lh then M.nset(tr, i, 16, lim and 0 or 1, "compressor limit") end
+    local ax0, ay0 = ox0 + 6, Y(18) - 6             -- A (top left): auto make-up
+    local ah, ahov = D.nhit("##camk", ax0, ay0, 12, 12, amk and "Auto make-up on: the level the compression takes off comes back\nClick: off"
+      or "Auto make-up off\nClick: the level the compression takes off comes back by itself")
+    r.ImGui_DrawList_AddRectFilled(dl, ax0, ay0, ax0 + 12, ay0 + 12, amk and 0x7A7A7AFF or (ahov and 0x3A3A3AFF or 0x2A2A2AFF), 2)
+    r.ImGui_DrawList_AddTextEx(dl, font_bold, 10, ax0 + 3, ay0 + 0.5, amk and 0x141414FF or 0x9A9A9AFF, "A")
+    if ah then M.nset(tr, i, 15, amk and 0 or 1, "compressor auto make-up") end
+  end
+end
+
+---------------------------------------------------------------- Bit Limiter (Bitwig's Peak Limiter)
+-- Drawn after the user's Bitwig screenshot, its pixels measured: one dark pane; the input meter
+-- (two 10 px bars) with blue marks where limiting starts, the gain reduction meter (13 px) with its
+-- -10 / -20 / -30 scale (0 dB at the top, 32 px per 10 dB there), the output peak in blue; Input
+-- (dark, 0 in the middle), Release (light, orange) and Ceiling (dark, its blue arc from the right).
+-- params: 0 input (-36..36), 1 release (0..1: 10 ms - 10 s, logarithmic), 2 ceiling (-36..0), 3 gain reduction, 4 / 5 in, 6 / 7 out
+M.LIMW = 199
+function D.lim_body(tr, i, guid, x, y, w, h, dl)
+  if not S.lim_inst then S.lim_inst = true; M.install("lim") end
+  local pt, pb = y + 3, y + h - 3
+  local sy = (pb - pt) / 209
+  local function Y(v) return pt + v * sy end
+  local LBL = 0xB4B4B4FF
+  local px0, px1 = x + 3, x + 196
+  U.vpane(dl, px0, pt, px1, pb, 0x040404FF, 0x090909FF)
+  local m0, m1 = Y(29), Y(142)
+  local RANGE = 35.3                                -- (the meters: 0 dB at the top, -35 at the bottom)
+  local function my(db) return m0 + (m1 - m0) * H.clamp(-db / RANGE, 0, 1) end
+  local function ticks(xa, xb)
+    for k = 1, 3 do
+      local ty = my(-10 * k)
+      r.ImGui_DrawList_AddRectFilled(dl, xa, ty - 0.5, xb, ty + 1, 0x1A1A1AFF)
+    end
+  end
+  -- the input meter, and blue marks where limiting starts (the ceiling, less the input gain)
+  local ing, ceil = pv(tr, i, 0), pv(tr, i, 2)
+  local inl, inr = M.mfall(guid .. "li", pv(tr, i, 4)), M.mfall(guid .. "ri", pv(tr, i, 5))
+  ticks(px0 + 14, px0 + 17); ticks(px0 + 45, px0 + 48)
+  U.mbar(dl, px0 + 20, m0, px0 + 30, m1, inl, RANGE, guid .. "lil")
+  U.mbar(dl, px0 + 31, m0, px0 + 41, m1, inr, RANGE, guid .. "lir")
+  local ty = my(ceil - ing)
+  r.ImGui_DrawList_AddRectFilled(dl, px0 + 8, ty - 1, px0 + 18, ty + 1, 0x25558FFF)
+  r.ImGui_DrawList_AddRectFilled(dl, px0 + 44, ty - 1, px0 + 54, ty + 1, 0x25558FFF)
+  -- the gain reduction meter, its scale, the output peak
+  local gx0, gx1 = px0 + 156, px0 + 169
+  local gr = M.mfall(guid .. "lg", -pv(tr, i, 3))
+  do                                                -- the history between the meters (Bitwig's while playing)
+    local hx0, hx1 = px0 + 62, px0 + 146
+    local hcw = 2
+    local hn = math.floor((hx1 - hx0) / hcw)
+    local hs = M.hist(guid .. "l", math.max(pv(tr, i, 4), pv(tr, i, 5)), math.max(pv(tr, i, 6), pv(tr, i, 7)), -pv(tr, i, 3), hn)
+    for k = 0, hn - 1 do
+      local j = (hs.i - (hn - 1 - k)) % hn
+      local cx0 = hx0 + k * hcw
+      local iv, ov, gv = hs.a[j], hs.b[j], hs.c[j]
+      if iv > -RANGE then r.ImGui_DrawList_AddRectFilled(dl, cx0, my(iv), cx0 + hcw, m1, 0x2A2A2AFF) end
+      if ov > -RANGE then r.ImGui_DrawList_AddRectFilled(dl, cx0, my(ov), cx0 + hcw, m1, 0x5A5A5AFF) end
+      if gv > 0.05 then
+        r.ImGui_DrawList_AddRectFilled(dl, cx0, m0, cx0 + hcw, my(-gv), 0x5DB0F2FF)
+        r.ImGui_DrawList_AddRectFilled(dl, cx0, m0, cx0 + hcw, math.min(my(-gv), m0 + 3), 0x2D5C85FF)
+      end
+    end
+  end
+  r.ImGui_DrawList_AddRectFilled(dl, gx0, m0, gx1, m1, 0x131313FF)
+  if gr > 0.05 then r.ImGui_DrawList_AddRectFilled(dl, gx0, m0, gx1, my(-gr), 0x3586E5FF) end
+  ticks(gx0 - 8, gx0 - 5); ticks(gx1 + 5, gx1 + 8)
+  for k = 1, 3 do
+    r.ImGui_DrawList_AddTextEx(dl, font, 11, gx1 + 5, my(-10 * k) - 6, 0x8A8A8AFF, tostring(-10 * k))
+  end
+  do
+    local txt = M.grtxt(guid .. "l", gr)
+    local tw = r.ImGui_CalcTextSize(ctx, txt) * 10 / 13
+    r.ImGui_DrawList_AddTextEx(dl, font_bold, 10, (gx0 + gx1) / 2 - tw / 2, Y(10), 0x2F6FD0FF, txt)
+  end
+  r.ImGui_SetCursorScreenPos(ctx, gx0, m0)
+  r.ImGui_InvisibleButton(ctx, "##lgr", gx1 - gx0, math.max(1, m1 - m0))
+  if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, ("Gain reduction %.1f dB"):format(gr)) end
+  -- the knobs
+  local function db(v) return math.abs(v) < 0.05 and "0.0 dB" or ("%+.1f dB"):format(v) end
+  D.bwknob(tr, i, 0, "##lin", dl, px0 + 30, Y(173), 15, "dark", "input", function() return "Input " .. db(pv(tr, i, 0)) .. " (drive into the limiter)" end, 0.5, true)
+  D.bwlabel(dl, px0 + 30, Y(193), "Input", LBL)
+  D.bwknob(tr, i, 1, "##lrel", dl, px0 + 98, Y(176), 12.5, "light", "release", function()
+    local ms = 10 * 1000 ^ pv(tr, i, 1)
+    return ms < 100 and ("Release %.1f ms"):format(ms) or ms < 1000 and ("Release %d ms"):format(math.floor(ms + 0.5)) or ("Release %.2f s"):format(ms / 1000)
+  end, 1 / 3)
+  D.bwlabel(dl, px0 + 98, Y(193), "Release", LBL)
+  D.bwknob(tr, i, 2, "##lceil", dl, px0 + 162, Y(173), 15, "dark", "ceiling", function() return "Ceiling " .. db(pv(tr, i, 2)) .. " (nothing goes over it)" end, 1,
+    false, 0x3586E5FF, 1)
+  D.bwlabel(dl, px0 + 162, Y(193), "Ceiling", LBL)
 end
 
 -- one plug-in device; returns its width (it grows with the panes that are open)
@@ -7103,6 +8978,7 @@ function D.device(tr, i, x, y, h, nested)
   local smp = not eq and F.is_rs5k(tr, i)
   local smpv = smp and not S.smplist[guid]      -- (the Bit Sampler view, or RS5k's list)
   local steps = not eq and not smp and F.is_steps(tr, i)
+  local kd = not eq and not smp and not steps and M.devkind(tr, i)
   local name = F.name(tr, i)
   local pl0 = RC.plugin(tr, i)
   if S.vr[guid] == nil then S.vr[guid] = false end
@@ -7110,7 +8986,8 @@ function D.device(tr, i, x, y, h, nested)
   local showr, showm = S.vr[guid], S.vm[guid]
   local nmods = #(S.owned[guid] or {})
   local folded = D.folded(tr, guid)
-  local w = folded and (STRIP + 1) or (STRIP + D.modpanes_w(tr, guid) + (showr and RPW or 0) + (eq and EQW or smpv and SMPW or steps and M.steps_w(tr, i, guid) or LW) + 2)
+  local w = folded and (STRIP + 1) or (STRIP + D.modpanes_w(tr, guid) + (showr and RPW or 0) + (eq and EQW or smpv and SMPW or steps and M.steps_w(tr, i, guid)
+    or kd == "echo" and M.ECHOW or kd == "arp" and M.ARPW or kd == "comp" and M.COMPW or kd == "lim" and M.LIMW or LW) + 2)
   r.ImGui_PushID(ctx, guid)
   r.ImGui_DrawList_AddRectFilled(dl, x, y, x + w, y + h, C.dev, 6)
   D.strip_bg(dl, x, y, h, sel)
@@ -7165,6 +9042,14 @@ function D.device(tr, i, x, y, h, nested)
     D.smp_body(tr, i, guid, bx, y, SMPW, h, dl)
   elseif steps then
     D.steps_body(tr, i, guid, bx, y, M.steps_w(tr, i, guid), h, dl)
+  elseif kd == "echo" then
+    D.echo_body(tr, i, guid, bx, y, M.ECHOW, h, dl)
+  elseif kd == "arp" then
+    D.arp_body(tr, i, guid, bx, y, M.ARPW, h, dl)
+  elseif kd == "comp" then
+    D.comp_body(tr, i, guid, bx, y, M.COMPW, h, dl)
+  elseif kd == "lim" then
+    D.lim_body(tr, i, guid, bx, y, M.LIMW, h, dl)
   else
     local jy, ly = y + 27, y + 27 + ROW + 5
     D.search(guid, bx + 2, y + 4, LW - (smp and 26 or 4), dl)
@@ -7824,10 +9709,65 @@ function M.pads(tr, ls)
   for k, l in ipairs(ls) do
     if l.sin and F.mod_kind(tr, l.sin) == "padin" then
       local n = math.floor(r.TrackFX_GetParam(tr, l.sin, 0) + 0.5)
-      if not out[n] then out[n] = { k = k - 1, l = l } end
+      if not out[n] then out[n] = { k = k - 1, l = l, col = M.pad_col(tr, l.sin) } end
     end
   end
   return out
+end
+-- pad colours (Bitwig's palette, roughly): 1-16; 0 = none
+M.PAD_COLS = { 0xD9534AFF, 0xE8822FFF, 0xF2C94CFF, 0xB5CC4AFF, 0x58B030FF, 0x3FA88AFF, 0x3FC8D8FF, 0x5A9CE8FF,
+  0x7A6CE8FF, 0xB070E8FF, 0xE070C0FF, 0xC8A27AFF, 0x9A6A4AFF, 0xA0A0A0FF, 0x6A8A9AFF, 0xE8E8E8FF }
+-- the colour of the pad whose TK Bit Pad is at sin (nil: none, or a pad from before the colours);
+-- false when the pad cannot keep one yet (its JSFX is older: a project reopen loads the new one)
+function M.pad_col(tr, sin)
+  local _, pn = r.TrackFX_GetParamName(tr, sin, 6)
+  if not (pn and pn:find("Colour", 1, true)) then return false end
+  local v = math.floor(r.TrackFX_GetParam(tr, sin, 6) + 0.5)
+  return M.PAD_COLS[v] or nil
+end
+-- Bitwig's choke: a pad's mixer keeps the notes that cut it ("choked by"); "cuts" is the same
+-- data read from the other pads. The first mask parameter's index, or nil (a mixer from before)
+function M.choke_p0(tr, mix)
+  return mix and F.param_index_c(tr, mix, "Choke by 1")
+end
+function M.choke_has(tr, mix, note)
+  local p0 = M.choke_p0(tr, mix)
+  if not p0 then return false end
+  local w = math.floor(r.TrackFX_GetParam(tr, mix, p0 + note // 16) + 0.5)
+  return (w >> (note % 16)) & 1 == 1
+end
+function M.choke_put(tr, mix, note, on)
+  local p0 = M.choke_p0(tr, mix)
+  if not p0 then return end
+  local w = math.floor(r.TrackFX_GetParam(tr, mix, p0 + note // 16) + 0.5)
+  local bit = 1 << (note % 16)
+  local nw = on and (w | bit) or (w & ~bit)
+  if nw ~= w then r.TrackFX_SetParam(tr, mix, p0 + note // 16, nw) end
+end
+-- set a choke (pad `by` cuts pad `note`), one undo step; both: the other way round too
+function M.choke_set(tr, pads, by, note, on, both)
+  r.Undo_BeginBlock2(0)
+  if pads[note] then M.choke_put(tr, pads[note].l.mix, by, on) end
+  if both and pads[by] then M.choke_put(tr, pads[by].l.mix, note, on) end
+  r.Undo_EndBlock2(0, "Devices: pad choke", -1)
+end
+-- the pads that note cuts and those that cut it (notes, sorted)
+function M.choke_lists(tr, pads, note)
+  local cuts, by = {}, {}
+  local me = pads[note]
+  for n, p in pairs(pads) do
+    if n ~= note then
+      if M.choke_has(tr, p.l.mix, note) then cuts[#cuts + 1] = n end
+      if me and M.choke_has(tr, me.l.mix, n) then by[#by + 1] = n end
+    end
+  end
+  table.sort(cuts); table.sort(by)
+  return cuts, by
+end
+function M.pad_set_col(tr, sin, v)
+  r.Undo_BeginBlock2(0)
+  r.TrackFX_SetParam(tr, sin, 6, v)
+  r.Undo_EndBlock2(0, "Devices: pad colour", -1)
 end
 -- a pad's chain for note (Drum Machine cg), with plug-in fxname on it when given; its index
 function M.add_pad(tr, cg, note, fxname)
@@ -8157,6 +10097,13 @@ function M.pad_move(tr, cg, from, to, copy)
   else
     r.TrackFX_SetParam(tr, a.l.sin, 0, to)
     if b then r.TrackFX_SetParam(tr, b.l.sin, 0, from) end
+    for _, p in pairs(pads) do
+      local m = p.l.mix
+      if M.choke_p0(tr, m) then
+        local hf, ht = M.choke_has(tr, m, from), M.choke_has(tr, m, to)
+        if hf ~= ht then M.choke_put(tr, m, to, hf); M.choke_put(tr, m, from, ht) end
+      end
+    end
   end
   S.dsel[cg] = to
   r.PreventUIRefresh(-1)
@@ -8948,7 +10895,7 @@ end
 -- parameter p as a small box with its value (txt), for tight rows: drag up / down, double-click
 -- resets, it learns and takes modulation as a knob does; modulated, the text turns blue and a bar
 -- under it shows the range
-function D.pfield(tr, i, p, id, dl, x, y, w, h, txt, tip, reset, col)
+function D.pfield(tr, i, p, id, dl, x, y, w, h, txt, tip, reset, col, align, bg)
   local g = r.TrackFX_GetFXGUID(tr, i)
   local modded = (S.mods[g] or {})[p]
   local mi, mp = F.mt(tr, i, p)
@@ -8972,13 +10919,16 @@ function D.pfield(tr, i, p, id, dl, x, y, w, h, txt, tip, reset, col)
   if hov and r.ImGui_IsMouseDoubleClicked(ctx, 0) then
     if modded then F.base_set(tr, mi, mp, reset) else r.TrackFX_SetParamNormalized(tr, i, p, reset) end
   end
-  r.ImGui_DrawList_AddRectFilled(dl, x, y, x + w, y + h, (hov or act) and 0x2C2C2CFF or 0x1C1C1CFF, 2)
+  r.ImGui_DrawList_AddRectFilled(dl, x, y, x + w, y + h, (hov or act) and (bg and (bg + 0x10101000) or 0x2C2C2CFF) or bg or 0x1C1C1CFF, 2)
   local lo, hi = D.span(modded, tr, mi, mp, base)
   if lo then
     r.ImGui_DrawList_AddRectFilled(dl, x + 1 + (w - 2) * lo, y + h - 2, x + 1 + (w - 2) * hi, y + h, C.mod)
   end
   local tw = r.ImGui_CalcTextSize(ctx, txt) * 10 / 11
-  r.ImGui_DrawList_AddTextEx(dl, font_bold, 10, x + (w - tw) / 2, y + (h - 11) / 2, modded and C.mod or (hov and C.text or col or C.value), txt)
+  local tx = align == "r" and (x + w - tw - 5) or align == "l" and (x + 3) or (x + (w - tw) / 2)
+  local light = bg and bg >= 0x60606000
+  if light then r.ImGui_DrawList_AddLine(dl, x + 1, y + h + 0.5, x + w - 1, y + h + 0.5, 0x171717FF, 1) end
+  r.ImGui_DrawList_AddTextEx(dl, font_bold, 10, tx, y + (h - 11) / 2, modded and C.mod or ((hov and not light) and C.text or col or C.value), txt)
   if hov or act then r.ImGui_SetTooltip(ctx, tip() .. (modded and "\n(modulated)" or "") .. "\nDrag up / down, double-click: off") end
 end
 function D.pknob(tr, i, p, id, dl, cx, cy, rad, label, tip, reset, off, sty)
@@ -9530,21 +11480,37 @@ function D.pad(tr, c, cg, note, p, x, y, ph, sel, dl)
     r.ImGui_OpenPopup(ctx, "##padmenu")
   end
   if hov then
-    r.ImGui_SetTooltip(ctx, (l and (D.pad_name(l, note) .. "  (" .. H.note(note) .. ")") or H.note(note))
+    local ck = ""
+    if l and S.dpads then
+      local cuts, by = M.choke_lists(tr, S.dpads, note)
+      local function names(t)
+        local o = {}
+        for _, n in ipairs(t) do o[#o + 1] = D.pad_name(S.dpads[n].l, n) end
+        return table.concat(o, ", ")
+      end
+      if #cuts > 0 then ck = ck .. "\nCuts: " .. names(cuts) end
+      if #by > 0 then ck = ck .. "\nCut by: " .. names(by) end
+    end
+    r.ImGui_SetTooltip(ctx, (l and (D.pad_name(l, note) .. "  (" .. H.note(note) .. ")" .. ck) or H.note(note))
       .. (l and "\nClick: show its chain, double-click: rename, right-click: menu\nDrag onto another pad: move (Ctrl: copy)"
         or "\nClick: add a plug-in, right-click: load a sample") .. "\nDrop samples or plug-ins here")
   end
   local bg = l and (sel and 0x3C3C3CFF or (hov and 0x353535FF or 0x2C2C2CFF))
     or (sel and 0x262626FF or (hov and 0x1E1E1EFF or 0x161616FF))
   r.ImGui_DrawList_AddRectFilled(dl, x, y, x + PADW, y + ph, bg, 2)
+  local pcol = p and p.col
+  if pcol then                                   -- (its colour: a tint, and a stripe on the left)
+    r.ImGui_DrawList_AddRectFilled(dl, x, y, x + PADW, y + ph, (pcol & 0xFFFFFF00) | (sel and 0x40 or 0x2C), 2)
+    r.ImGui_DrawList_AddRectFilled(dl, x, y, x + 3, y + ph, pcol, 2, r.ImGui_DrawFlags_RoundCornersLeft())
+  end
   local hv = l and l.sin and r.TrackFX_GetParam(tr, l.sin, 3) or 0
   if hv > 0.02 then                              -- a note on this pad: its top lights up
     local a = math.floor(H.clamp(hv, 0, 1) * 255)
     r.ImGui_DrawList_AddRectFilled(dl, x + 1, y + 1, x + PADW - 1, y + 4, (0xF2C94C00 | a), 1)
   end
   if l then
-    r.ImGui_DrawList_AddTextEx(dl, sel and font_bold or font, 11, x + 4, y + 4, muted and C.dim or C.text,
-      H.fit(D.pad_name(l, note), PADW - 8))
+    r.ImGui_DrawList_AddTextEx(dl, sel and font_bold or font, 11, x + (pcol and 6 or 4), y + 4, muted and C.dim or C.text,
+      H.fit(D.pad_name(l, note), PADW - (pcol and 10 or 8)))
     if bh >= 30 then r.ImGui_DrawList_AddTextEx(dl, font, 10, x + 4, y + bh - 13, 0x7A7A7AFF, H.note(note)) end
   else
     local t = H.note(note)
@@ -9563,12 +11529,20 @@ function D.pad(tr, c, cg, note, p, x, y, ph, sel, dl)
       D.pad_mute(tr, m, pm)
     end
   end
+  if S.dchoke and S.dchoke.cg == cg and S.dchoke[note] then             -- (the pad under the mouse cuts this one: a cross)
+    local cx2, cy2 = x + PADW - 7, y + 7
+    r.ImGui_DrawList_AddLine(dl, cx2 - 3, cy2 - 3, cx2 + 3, cy2 + 3, 0xE8404AFF, 1.5)
+    r.ImGui_DrawList_AddLine(dl, cx2 - 3, cy2 + 3, cx2 + 3, cy2 - 3, 0xE8404AFF, 1.5)
+  end
+  if hov and l and S.dpads then S.dchoke_next = { cg = cg }; for _, n in ipairs((M.choke_lists(tr, S.dpads, note))) do S.dchoke_next[n] = true end end
   if sel then r.ImGui_DrawList_AddRect(dl, x, y, x + PADW, y + ph, DRUM_SEL, 2, 0, 1.5) end
   if dhov then r.ImGui_DrawList_AddRect(dl, x - 1, y - 1, x + PADW + 1, y + ph + 1, C.accent, 2, 0, 2) end
 end
 -- the selected pad's mixer: name, S and M, the volume (orange, as a layer's), pan, the meter
 function D.pad_strip(tr, c, cg, note, l, x, y, w, h, dl)
   D.pane(dl, x, y + 3, x + w, y + h - 3)
+  local pcol = l and l.sin and M.pad_col(tr, l.sin)
+  if pcol then r.ImGui_DrawList_AddRectFilled(dl, x + 2, y + 5, x + w - 2, y + 7, pcol, 1) end
   r.ImGui_DrawList_AddTextEx(dl, font_bold, 11, x + 5, y + 8, C.text, H.fit(D.pad_name(l, note), w - 10))
   r.ImGui_DrawList_AddTextEx(dl, font, 10, x + 5, y + 22, 0x7A7A7AFF, H.note(note))
   local m = l and l.mix
@@ -9694,6 +11668,7 @@ end
 function D.drum_body(tr, c, cg, ls, bx, y, h, dl)
   if not S.pad_inst then S.pad_inst = true; M.install("padin") end
   local pads = M.drum_sync(tr, cg, M.pads(tr, ls))
+  S.dpads = pads                                 -- (for the pads' tooltips: their chokes)
   -- the names for the MIDI editor, when they changed
   local sig = {}
   for note, p in pairs(pads) do sig[#sig + 1] = note .. "=" .. p.l.name end
@@ -9751,9 +11726,9 @@ function D.drum_body(tr, c, cg, ls, bx, y, h, dl)
   end
   local vy1 = gy1 - base * rh
   r.ImGui_DrawList_AddRectFilled(dl, sx, vy1 - 4 * rh, sx + sw, vy1, 0x4A4A4AFF, 2)
-  for note in pairs(pads) do
+  for note, p in pairs(pads) do
     local ry = gy1 - (note // 4 + 0.5) * rh
-    r.ImGui_DrawList_AddRectFilled(dl, sx + 2, ry - 0.75, sx + sw - 2, ry + 0.75, DRUM_SEL)
+    r.ImGui_DrawList_AddRectFilled(dl, sx + 2, ry - 0.75, sx + sw - 2, ry + 0.75, p.col or DRUM_SEL)
   end
   -- a pad being dragged, held over the strip: other notes come into view
   local pd = S.pdrag
@@ -9765,7 +11740,8 @@ function D.drum_body(tr, c, cg, ls, bx, y, h, dl)
     end
     S.pdrop = nil
   end
-  -- the pads
+  -- the pads (the crosses: what the pad hovered last frame cuts)
+  S.dchoke, S.dchoke_next = S.dchoke_next, nil
   local sel = S.dsel[cg] or 36
   for row = 0, 3 do
     for col = 0, 3 do
@@ -9823,6 +11799,54 @@ function D.drum_body(tr, c, cg, ls, bx, y, h, dl)
       end
       if r.ImGui_IsItemHovered(ctx) then
         r.ImGui_SetTooltip(ctx, "A note on one pad of a group cuts the others (open / closed hi-hat)")
+      end
+      if not M.choke_p0(tr, l.mix) then
+        r.ImGui_MenuItem(ctx, "Chokes (save and reopen the project first)", nil, false, false)
+      else
+        local others = {}
+        for n in pairs(pads) do if n ~= note then others[#others + 1] = n end end
+        table.sort(others)
+        local function plist(menu, tip, get, set)
+          if r.ImGui_BeginMenu(ctx, menu, #others > 0) then
+            U.text_col(C.dim, tip)
+            for _, n in ipairs(others) do
+              local on = get(n)
+              local chg = r.ImGui_Checkbox(ctx, D.pad_name(pads[n].l, n) .. "  (" .. H.note(n) .. ")##ck" .. n, on)
+              if chg then H.later(function() set(n, not on) end) end
+            end
+            r.ImGui_EndMenu(ctx)
+          end
+        end
+        plist("Cuts", "Playing this pad cuts:", function(n) return M.choke_has(tr, pads[n].l.mix, note) end,
+          function(n, on) M.choke_set(tr, pads, note, n, on) end)
+        plist("Cut by", "This pad is cut by:", function(n) return M.choke_has(tr, l.mix, n) end,
+          function(n, on) M.choke_set(tr, pads, n, note, on) end)
+        plist("Cut each other", "This pad and these cut each other:",
+          function(n) return M.choke_has(tr, l.mix, n) and M.choke_has(tr, pads[n].l.mix, note) end,
+          function(n, on) M.choke_set(tr, pads, n, note, on, true) end)
+      end
+      if p.col == false then
+        r.ImGui_MenuItem(ctx, "Colour (save and reopen the project first)", nil, false, false)
+      elseif r.ImGui_BeginMenu(ctx, "Colour") then
+        local cur = math.floor(r.TrackFX_GetParam(tr, l.sin, 6) + 0.5)
+        local sin = l.sin
+        for q, cc in ipairs(M.PAD_COLS) do
+          r.ImGui_PushID(ctx, q)
+          -- (ColorButton takes 0xRRGGBBAA here; a ring round the one in use)
+          if r.ImGui_ColorButton(ctx, "##pc", cc, r.ImGui_ColorEditFlags_NoTooltip(), 18, 18) then
+            H.later(function() M.pad_set_col(tr, sin, q) end)
+            r.ImGui_CloseCurrentPopup(ctx)
+          end
+          if cur == q then
+            local x0, y0 = r.ImGui_GetItemRectMin(ctx)
+            local x1, y1 = r.ImGui_GetItemRectMax(ctx)
+            r.ImGui_DrawList_AddRect(r.ImGui_GetWindowDrawList(ctx), x0 - 2, y0 - 2, x1 + 2, y1 + 2, 0xFFFFFFFF, 2, 0, 1.5)
+          end
+          r.ImGui_PopID(ctx)
+          if q % 8 ~= 0 then r.ImGui_SameLine(ctx, 0, 5) end
+        end
+        if r.ImGui_MenuItem(ctx, "None", nil, cur == 0) then H.later(function() M.pad_set_col(tr, sin, 0) end) end
+        r.ImGui_EndMenu(ctx)
       end
       r.ImGui_Separator(ctx)
       if r.ImGui_MenuItem(ctx, "Rename") then S.pren = { addr = l.addr, buf = D.pad_name(l, note) }; S.pren_open = true end
@@ -10327,7 +12351,7 @@ function D.fxlayer(tr, c, x, y, h)
   -- the selected layer's chain, inline, under a line in the layer's colour
   local w = w0
   if ok then
-    local col = fxshow and 0x9A9A9AFF or (ckind == "drum" and DRUM_SEL)
+    local col = fxshow and 0x9A9A9AFF or (ckind == "drum" and (ls[ok + 1] and ls[ok + 1].sin and M.pad_col(tr, ls[ok + 1].sin) or DRUM_SEL))
       or ((ckind == "xyfx" or ckind == "xyinst") and XY_COL[(ok % 4) + 1])
       or (bodyw and D.split_cols(ckind)[ok + 1] or LAYER_COL[(ok % #LAYER_COL) + 1])
     local fx0 = x + w0
@@ -11276,8 +13300,12 @@ function D.add_items(tr, t)
     r.ImGui_Separator(ctx)
   end
   add("Bit EQ", function(p) M.add_eq(tr, p) end)
+  add("Bit Compressor", function(p) M.add_notefx(tr, p, "comp") end)
+  add("Bit Limiter", function(p) M.add_notefx(tr, p, "lim") end)
   add("Bit Sampler", function(p) M.add_sampler(tr, p) end)
   add("Bit Step Seq", function(p) M.add_steps(tr, p) end)
+  add("Bit Note Echo", function(p) M.add_notefx(tr, p, "echo") end)
+  add("Bit Arpeggiator", function(p) M.add_notefx(tr, p, "arp") end)
   r.ImGui_Separator(ctx)
   U.text_col(C.accent, "CONTAINERS")
   add("FX Layer", function(p) M.add_fxlayer(tr, p) end)
