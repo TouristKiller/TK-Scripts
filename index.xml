@@ -818,7 +818,7 @@
 
  <category name="TK Theme Bit">
     <reapack name="TK_Theme_Bit" type="script" desc="TK Theme Bit">
-    <version name="0.8.3" author="TouristKiller" time="2026-12-01T11:59:42Z">
+    <version name="0.9.0" author="TouristKiller" time="2026-12-01T20:28:16Z">
      <source main="main" file="TK_Theme_Bit_Settings.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Settings.lua</source>
      <source main="main" file="TK_Theme_Bit_File_Menu.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_File_Menu.lua</source>
      <source main="main" file="TK_Theme_Bit_Add_Menu.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Add_Menu.lua</source>
@@ -844,9 +844,12 @@
      <source type="theme" file="TK Theme Bit.ReaperThemeZip">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK%20Theme%20Bit.ReaperThemeZip</source>
      <source type="theme" file="TK Theme Bit.ReaperTheme">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK%20Theme%20Bit.ReaperTheme</source>
      <changelog><![CDATA[
-+ Fixed: Drum Machine, Select the pad you play: it sometimes needed several hits before the selection followed. Pads now count their hits, so every note is caught. Open your project once after updating. Reported by DaniloVillanova
-+ Fixed: Bit Step Seq: changing a row's rate while playing made that row stop until you stopped and started again. Open your project once after updating. Reported by axtronaut
-+ New: Inspector, ACTIONS: a Layout choice in the right-click menu, List, Compact (small keys as wide as their names) or Grid (equal columns), kept per kind of selection. Requested by Vagelis
++ New device: Bit Note Echo (after Bitwig's Note Echo): every note comes back as echoes, with time, velocity and pitch per echo, stretch, random timing, length, min/max range, polyphony, Mono and Kill Now; x / + keys (the changes per echo multiply or add up); the notes going by in its display
++ New device: Bit Arpeggiator (after Bitwig's Arpeggiator): 8 modes over 1-4 octaves, rate with dotted / triplet and shuffle, retrigger, key velocity, and up to 16 steps with pitch, skip, velocity and gate per step
++ New device: Bit Compressor (after Bitwig's Compressor+): threshold, ratio up to infinite, attack, release, knee, Relax, Auto Timing, mix, six characters, four colour modes, Standard / Upward, sidechain (channels 3/4) with a high-pass, auto make-up and a limit key; while it plays the transfer curve shows the last seconds (levels and gain reduction) behind it, with coloured meters
++ New device: Bit Limiter (after Bitwig's Peak Limiter): look-ahead brickwall with input, release (10 ms - 10 s) and ceiling, coloured input meter, gain reduction meter and the last seconds between them while it plays
++ New: Bit Step Seq: gate per step (GATE), microtiming per step (TIME), swing per row (MIX page), copy / paste a row, FILL and not-FILL conditions with a FILL key (and a Fill parameter for MIDI learn); the rows' end shows EDIT or MIX, so the device stays narrow. Open your project once after updating
++ New: Drum Machine: a colour per pad (pad, chain line, strip); Bitwig's chokes per pad: Cuts, Cut by, Cut each other, beside the choke groups. Open your project once after updating
 ]]></changelog>
     </version>
     </reapack>

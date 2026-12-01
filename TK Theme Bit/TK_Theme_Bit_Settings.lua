@@ -2444,18 +2444,32 @@ HELP.CHAPTERS = {
       .. "(it takes the pads as its rows, with their names), a Bit Sampler or any instrument. It plays with REAPER's "
       .. "transport, to the sample; the pattern is saved with the project, and every change is one undo step." },
     { "i", "S  M", "Solo or mute a row." },
-    { "i", "Note", "Drag up / down for another note. Right-click: pick a pad, clear the row, remove it." },
+    { "i", "Note", "Drag up / down for another note. Right-click: pick a pad, copy the row, paste a copied row into "
+      .. "this one (its steps with all their settings, and its length; also into another Bit Step Seq), clear the row, remove it." },
     { "i", "Rate", "Click: 1/32, 1/16, 1/8, 1/4, 1/2, bar, 1/16T, 1/8T in turn; right-click goes back." },
     { "i", "Length", "Drag up / down, 1 to 64 steps. Rows of different lengths run against each other." },
     { "k", "Click a step", "On / off; drag along the row to switch more." },
-    { "k", "Wheel on a step", "What the header's VEL / CHANCE / RATCH / COND key says: the velocity (a higher fill plays "
+    { "k", "Wheel on a step", "What the header's VEL / CHANCE / RATCH / COND / GATE / TIME key says: the velocity (a higher fill plays "
       .. "louder; Shift: fine), the chance (a dark inner square: it plays only sometimes, bigger = rarer) or the ratchet (2 to 4 "
       .. "quick hits, shown as dividers) or the condition (a white corner): always, A:B = the A-th of every B rounds "
       .. "(1:2 every other round, 4:4 every fourth, from the song's start), first round only, or not the first (counted "
-      .. "from where you press play). The white step is the one playing." },
+      .. "from where you press play), FILL or not FILL (a yellow corner, see FILL). The white step is the one playing." },
+    { "k", "GATE", "How long a step's note lasts: 10 to 100 % of the step (half a step when you never set it), or tied over "
+      .. "2 to 4 steps for long bass and pad notes. While GATE is lit the steps show it as a fill from the left; a tied note "
+      .. "has a bar into the next steps. A ratchet's hits keep a gap between them." },
+    { "k", "TIME", "Microtiming: one step a little earlier or later, up to half a step (Shift: fine, in 96ths of a step). "
+      .. "A dark line in the step shows where it falls; while TIME is lit every step shows its line. For a laid-back snare "
+      .. "on one beat only, where Timing % moves the whole row." },
+    { "i", "MIX", "The rows' end shows one of two sets, to keep the device narrow: unlit, shift / Flip / dice and "
+      .. "Euclid; lit, each row's Level, Timing % and swing (SW)." },
     { "i", "Level", "The row's velocity, times this (drag up / down)." },
     { "i", "Timing %", "The whole row a bit later (+) or earlier (-), up to half a step: a laid-back snare, a pushed hat." },
-    { "i", "SWING", "Every second step later (0 to 75 %), for all rows." },
+    { "i", "SW", "The row's own swing: G follows the header's SWING; drag up for its own amount (a swung hat over a "
+      .. "straight kick). Right-click: back to G." },
+    { "i", "SWING", "Every second step later (0 to 75 %), for all rows that follow it (G)." },
+    { "i", "FILL", "Hold it down: the steps with the FILL condition play, those with not FILL rest. Shift-click keeps it "
+      .. "on until you click again. The device's Fill parameter does the same, so a MIDI controller's button can be learned "
+      .. "to it." },
     { "i", "A B C D", "Four patterns: each has its own steps (the rows' notes, rates and lengths are shared). Click one "
       .. "to switch; it changes on the next block, so you can switch while playing." },
     { "i", "Right-click A-D", "Copy the playing pattern to this one, or clear it." },
@@ -2470,6 +2484,83 @@ HELP.CHAPTERS = {
       .. "put a modulator on them (an LFO on hits makes the rhythm grow and shrink, a Random on turn makes it jump), "
       .. "automate or learn them. The grid shows what plays right now." },
     { "i", "+ ROW", "A row more: the next pad of the Drum Machine, or a note lower. Up to 16 rows." },
+  } },
+  { "Bit Note Echo", {
+    { "p", "Bitwig's Note Echo: + > Bit Note Echo, before an instrument (or a Drum Machine). Every note you play comes back "
+      .. "as echoes; the notes themselves pass on as they are. Every box is a real parameter: drag it, route a modulator to it, learn it." },
+    { "i", "Time", "The note icon's boxes: the gap before the first echo, in steps of the grid (3 / 16 = three sixteenths). "
+      .. "Drag the first box for the count, the second for the grid (1/4, 1/8, 1/16, 1/32). It follows the tempo." },
+    { "i", "Velocity", "The echoes start at this share of the velocity you played." },
+    { "i", "Echoes", "How many echoes, at most. The loop key makes them endless: on until the velocity runs out (64 at most)." },
+    { "i", "Delay (arrows)", "Stretch: each gap longer (+) or shorter (-) than the one before, for echoes that slow down or speed up." },
+    { "i", "Delay (dice)", "Random: each echo a little early or late, up to this share of the time." },
+    { "i", "Length", "Each echo longer (+) or shorter (-) than the one before. An echo's length follows the note you played; "
+      .. "while you still hold the note, echoes that already started end when you let go." },
+    { "i", "Velocity (lower box)", "Added to every next echo: -15 makes them die away, a positive number swells." },
+    { "i", "Pitch", "Semitones added to every next echo: 7 climbs in fifths, -12 falls by octaves." },
+    { "i", "Min/Max", "Echoes whose pitch leaves this range stop there." },
+    { "i", "Polyphony", "How many notes echo at once; a new one stops the oldest. The cells show the notes echoing now." },
+    { "i", "Mono / Kill Now", "Mono: a new note stops the echoes before it. Kill Now: every echo stops at once." },
+    { "i", "x  +", "The two keys right of the display: how the changes per echo build up. x: each echo is the one before "
+      .. "times a factor (velocity -15 = x0.88 each time, so it dies away gradually). +: the same step each time. "
+      .. "Velocity, delay stretch and length follow it; pitch always adds semitones." },
+    { "p", "The black strip at the top shows the echoes of one note: across = time, height = velocity. It lights up while notes echo." },
+  } },
+  { "Bit Arpeggiator", {
+    { "p", "Bitwig's Arpeggiator: + > Bit Arpeggiator, before an instrument. Hold a chord: its notes play one after the other. "
+      .. "Every key and box is a real parameter, the steps too, so modulators can move them." },
+    { "i", "Mode (the icon)", "Click: Up, Down, Up/Down, Down/Up, As played, Random, Chord (all at once) or Converge (outside in)." },
+    { "i", "oct", "Over how many octaves the notes run (1 to 4)." },
+    { "i", "R", "Retrigger: every new note starts the steps from the first. Off: the steps follow the song's grid." },
+    { "i", "Note key", "Lit: the notes keep the velocity you played. Off: all at full velocity." },
+    { "i", "Rate", "1/1 to 1/64; the three note keys after it: straight, dotted, triplet. The next key: shuffle (every second step later)." },
+    { "i", "steps", "How long the row is, 1 to 16 steps; the steps after it are dim." },
+    { "k", "The keyboard lane", "Each step's pitch offset: drag up / down (along for more), double-click = 0. ±24 semitones." },
+    { "k", "Step Skip", "Click a cross: that step rests (red). Drag along for more." },
+    { "k", "Velocity / Gate Len.", "Draw the bars: each step's velocity and length. The value under the name scales them all "
+      .. "(Gate over 100 %: the notes overlap, legato)." },
+    { "p", "While it plays, the step playing is lighter. The arpeggiator runs on the song's beat while playing and on its own clock "
+      .. "when stopped, so you can play it live too." },
+  } },
+  { "Bit Compressor", {
+    { "p", "After Bitwig's Compressor+: + > Bit Compressor. Every knob is a real parameter: drag it, route a modulator to it, learn it." },
+    { "i", "Input", "The level going in (the left pane), with its meter; the blue marks are the threshold." },
+    { "i", "Graph", "In across, out up (-60 to 0 dB). The white line is what the compressor does (white up to where the "
+      .. "signal is now), the blue line the threshold. While it plays the last seconds scroll behind it: the output in "
+      .. "light grey, the input in dark grey, the gain reduction as a band of colours from the top." },
+    { "i", "Threshold / Ratio", "Above the threshold the level is turned down by the ratio (4:1: 4 dB more in gives 1 dB more out; "
+      .. "shown as Bitwig does, 1:2 in the middle, 1:oo at the far right: a limiter)." },
+    { "i", "Attack / Release", "How fast it clamps down (0 to 593 ms) and lets go (0 to 2.2 s), as Bitwig's." },
+    { "i", "Vanilla", "The character (arrows, or click the name for the list): Vanilla (the knobs as set), Smooth (slow "
+      .. "and averaged, the least distortion), Over (quick, for heavy compression), Glue (slow attack, quick release: the "
+      .. "transients stay), Resist (longer, the bass does not make it pump) or Smash (very quick and harder)." },
+    { "i", "Auto Timing", "The release follows the music: fast after short hits, slow on long notes." },
+    { "i", "Mix", "How much of the compressed sound: below 100 % it is parallel compression." },
+    { "i", "Knee / Relax", "Knee (0-100 %): the compression comes in gradually round the threshold (100 % is about 45 dB "
+      .. "wide). Relax works over the threshold only: a second corner past which the reduction stops growing, so the "
+      .. "loudest parts keep their punch. Turning it up moves that corner down to the threshold; at 100 % nothing is "
+      .. "compressed. The curve shows it." },
+    { "i", "Standard", "Standard turns loud parts down; Upward brings quiet parts up instead." },
+    { "i", "Device Input", "What it listens to: the device's own input, or channels 3/4 of the track (sidechain). For "
+      .. "ducking, send the kick's track to channels 3/4 of this track." },
+    { "i", "Sidechain FX", "A high-pass in front of what it listens to, so the bass does not make it pump. Right-click: its frequency." },
+    { "i", "Make-up", "The level going out (the right pane). L is a limiter at the end, so nothing goes over 0 dB; A (top "
+      .. "left) puts back the level the compression takes off by itself. The blue bar on the left is the gain reduction, "
+      .. "the blue number its peak over the last 2 s." },
+    { "i", "Color (the round key)", "How the compressed sound is coloured: Clear (not), Prism (a blend of two-band and "
+      .. "full-band compression), Transistor (a low bump and softer highs as it compresses) or Saturate (tape-like warmth, "
+      .. "a mid bump as it compresses)." },
+  } },
+  { "Bit Limiter", {
+    { "p", "After Bitwig's Peak Limiter: + > Bit Limiter. A brickwall: nothing goes over the Ceiling. It looks 1.5 ms "
+      .. "ahead, so it is fully down when a peak arrives (REAPER knows about the delay and keeps everything in time)." },
+    { "i", "Input", "How hard you drive into it (-36 to +36 dB): more input, more loudness and more limiting. The blue marks on the input "
+      .. "meter show where limiting starts." },
+    { "i", "Release", "How fast it lets go again (10 ms to 10 s): short is louder but can distort low notes, long is cleaner." },
+    { "i", "Ceiling", "The highest level that comes out (0 to -36 dB)." },
+    { "i", "Meters", "Left the input (green to red, a line where its peak was), right the gain reduction (blue, from "
+      .. "the top, with its scale); the blue number is the gain reduction's peak. While it plays, the last seconds scroll "
+      .. "between them: the gain reduction in light blue from the top, the levels in grey from the bottom." },
   } },
   { "Modulators", {
     { "p", "As in Bitwig, modulators belong to a device: the arrow icon in its strip shows its modulators pane. "
@@ -2556,8 +2647,11 @@ HELP.CHAPTERS = {
     { "k", "Click a pad", "Select it: its chain shows after the box, to add effects with the blue +. An empty "
       .. "pad opens the plug-in list." },
     { "k", "Double-click a pad", "Rename it." },
-    { "k", "Right-click a pad", "Add a plug-in, load a sample, play, choke group, select the pad you play, "
+    { "k", "Right-click a pad", "Add a plug-in, load a sample, play, choke group, colour, select the pad you play, "
       .. "rename, delete." },
+    { "i", "Colour", "Right-click a pad > Colour: 16 colours or None. The pad gets a tint and a stripe, its chain the "
+      .. "line in that colour, and its mark in the strip at the left too. The colour stays with the pad when you move or "
+      .. "copy it and in a saved kit. Pads made before this need the project opened again once." },
     { "k", "Drag a pad onto another", "Move it there; onto a pad that has a chain, the two swap. Hold Ctrl for a "
       .. "copy. Held over the strip at the left, other notes come into view." },
     { "h", "Samples" },
@@ -2572,6 +2666,10 @@ HELP.CHAPTERS = {
     { "i", "Choke group", "Right-click a pad > Choke group 1 to 8. A note on one pad of a group cuts the others "
       .. "at once (open and closed hi-hat). After an update of TK Theme Bit, open the project again once before "
       .. "choke works." },
+    { "i", "Cuts / Cut by", "Bitwig's chokes, pad by pad (right-click a pad): Cuts = the pads this one silences when it "
+      .. "plays, Cut by = the pads that silence this one, Cut each other = both ways at once. Tick as many as you like; "
+      .. "they work beside the choke groups. Hover a pad: its tooltip lists them, and the pads it cuts get a red cross. "
+      .. "Moving or swapping pads keeps their chokes. Pads made before this need the project opened again once." },
     { "i", "Select the pad you play", "The folder icon's menu (or a pad's): the selection follows the notes "
       .. "you play, so their chain shows." },
     { "i", "Names in the MIDI editor", "The pads' names become the track's note names, so the MIDI editor shows "
