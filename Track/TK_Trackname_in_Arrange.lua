@@ -1,8 +1,19 @@
 -- @description TK_Trackname_in_Arrange
 -- @author TouristKiller
--- @version 2.0.3
+-- @version 2.1.0
 -- @changelog
 --[[
+v2.1.0:
++ Changed: new Settings window, in the style of TK Transport. Pages are listed on the left in groups (Track names, Colors, Tracks, Extra) and every page is laid out as cards with the name of each setting on the left, so settings are easier to find and read
++ Added: search field at the top (Ctrl+F) that searches every setting on every page; matches show under their page in the list, and clicking one opens the page and lights the setting up
++ Added: a dot after every setting that differs from its default; click the dot to set just that setting back. "Reset page" (click twice) resets only the page you are on; "Reset all" works as before
++ Added: the Settings window can be resized and remembers its size. Its colours can be chosen in the window menu, and it follows the TK Theme colours when a TK Theme is loaded
++ Presets (load, save, delete with right-click), Reset all and the switch for the floating O / S buttons sit in the footer of the window
++ Unchanged: every setting, preset file and default works exactly as before; nothing has to be set up again
++ Fixed: clicking Save in the preset popup without typing a name gave a script error
++ Fixed: icons on the Icons page could stay grey squares until you switched the icon scale
++ Fixed: small drawing errors in the old Settings window (an item width left set on the Colors page, a list closed that was never opened)
+
 v2.0.3:
 + Fixed: envelope lanes lost their color when their track's own row was scrolled out of view; the visible-track check now counts the envelope lanes as part of the track
 + Fixed: envelope lanes below a track that is hidden behind pinned tracks lost their color too; only the hidden track row is skipped now, the envelopes below it are still colored
@@ -201,6 +212,7 @@ local freeze_icon_image  = nil
 local json               = dofile(script_path .. "json.lua")
 local track_icon_browser = dofile(script_path .. "track_icon_browser.lua")
 local track_icon_manager = dofile(script_path .. "track_icon_manager.lua")
+local SettingsUI         = dofile(script_path .. "trackname_settings_ui.lua")
 package.path             = r.ImGui_GetBuiltinPath() .. '/?.lua;' .. package.path
 local im                 = require 'imgui' '0.9.3'
 local ctx                = im.CreateContext('Track Names')
@@ -469,9 +481,30 @@ local function GetOverlayWindowFlags()
     return wflags
 end
 
-local settings_flags     = r.ImGui_WindowFlags_NoTitleBar() | 
+local settings_flags     = r.ImGui_WindowFlags_NoTitleBar() |
                            r.ImGui_WindowFlags_TopMost() |
-                           r.ImGui_WindowFlags_NoResize() 
+                           r.ImGui_WindowFlags_NoScrollbar() |
+                           r.ImGui_WindowFlags_NoScrollWithMouse()
+
+-- Pages of the Settings window, grouped; id = the page number in settings_tab
+SETTINGS_PAGES = {
+    { head = "TRACK NAMES", items = {
+        { id = 1, label = "Labels" },
+        { id = 7, label = "Envelopes" },
+        { id = 4, label = "Icons" },
+    } },
+    { head = "COLORS", items = {
+        { id = 2, label = "Colors" },
+        { id = 3, label = "Grid & BG" },
+        { id = 8, label = "Activity" },
+    } },
+    { head = "TRACKS", items = {
+        { id = 5, label = "Track Visibility" },
+    } },
+    { head = "EXTRA", items = {
+        { id = 6, label = "Time Selection" },
+    } },
+}
 
 
 
@@ -1703,1002 +1736,704 @@ local function GetTrackVisibilityData()
     return data
 end
 
-function ShowSettingsWindow()
-    if not settings_visible then return end
-    
-    -- Use Sexan's positioning
-    local _, DPI_RPR = r.get_config_var_string("uiscale")
-    local window_x = LEFT + (RIGHT - LEFT - 520) / 2  
-    local window_y = TOP + (BOT - TOP - 520) / 2      
-    
-    r.ImGui_SetNextWindowPos(ctx, window_x, window_y, r.ImGui_Cond_FirstUseEver())
-    r.ImGui_SetNextWindowSize(ctx, 520, 565)
-    
-    r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_WindowRounding(), 12.0)
-    r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_FrameRounding(), 6.0)
-    r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_PopupRounding(), 6.0)
-    r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_GrabRounding(), 12.0)
-    r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_GrabMinSize(), 8.0)
+-- ---------------------------------------------------------------------------
+-- Building blocks for the Settings pages (cards, label on the left).
+-- They read and write exactly the same settings keys, with the same side
+-- effects, as the radio buttons and sliders of 2.0.3 they replace.
+-- ---------------------------------------------------------------------------
 
-    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_WindowBg(), 0x111111FF) 
-    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_FrameBg(), 0x333333FF)        
-    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_FrameBgHovered(), 0x444444FF)
-    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_FrameBgActive(), 0x555555FF)  
-    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_SliderGrab(), 0x999999FF)     
-    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_SliderGrabActive(), 0xAAAAAAFF)
-    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_CheckMark(), 0x999999FF)      
-    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), 0x333333FF)         
-    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), 0x444444FF)  
-    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), 0x555555FF)   
-    r.ImGui_PushFont(ctx, settings_font)
-    local visible, open = r.ImGui_Begin(ctx, 'Track Names Settings', true, settings_flags)
-    
-    if visible then
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), 0xFF0000FF) 
-        r.ImGui_Text(ctx, "TK")
-        r.ImGui_PopStyleColor(ctx)
-        r.ImGui_SameLine(ctx)
-        r.ImGui_Text(ctx, "ARRANGE READECORATOR")
-        r.ImGui_SameLine(ctx)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), 0x888888FF)
-        r.ImGui_Text(ctx, "v" .. SCRIPT_VERSION)
-        r.ImGui_PopStyleColor(ctx)
-        
-        local window_width = r.ImGui_GetWindowWidth(ctx)
-        local padding = r.ImGui_GetStyleVar(ctx, r.ImGui_StyleVar_WindowPadding())
-        local item_spacing = r.ImGui_GetStyleVar(ctx, r.ImGui_StyleVar_ItemSpacing())
-        local content_width = window_width - (padding * 2)
-        local column_width = content_width / 4
-        local slider_width = column_width - item_spacing
-        local col2 = column_width + 8
-        local col3 = column_width * 2
-        local col4 = col3 + slider_width + item_spacing
+-- Switch row: label on the left, checkbox on the right. Flips settings[key]
+-- like the old radio buttons did; returns true when clicked.
+function SettingsToggleRow(label, key, tip, keys)
+    SettingsUI.row(ctx, label, tip, keys or key)
+    if r.ImGui_Checkbox(ctx, "##" .. key, settings[key]) then
+        settings[key] = not settings[key]
+        return true
+    end
+    return false
+end
 
-        r.ImGui_SameLine(ctx)
-        r.ImGui_SetCursorPosX(ctx, window_width - 25)
-        r.ImGui_SetCursorPosY(ctx, 6)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), 0xFF0000FF)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), 0xFF3333FF)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), 0xFF6666FF)
-        
-        if r.ImGui_Button(ctx, "##close", 14, 14) then
-            SaveSettings()
-            r.SetExtState("TK_TRACKNAMES", "settings_visible", "0", false)
+-- Checkbox with its caption after it, for several switches on one row
+function SettingsInlineToggle(caption, key, first)
+    if not first then r.ImGui_SameLine(ctx, 0, 14) end
+    if r.ImGui_Checkbox(ctx, caption .. "##" .. key, settings[key]) then
+        settings[key] = not settings[key]
+        return true
+    end
+    return false
+end
+
+-- Slider row; is_int picks SliderInt. Returns true when the value moved.
+function SettingsSliderRow(label, key, lo, hi, is_int, fmt, tip)
+    SettingsUI.row(ctx, label, tip, key)
+    local changed
+    if is_int then
+        changed, settings[key] = r.ImGui_SliderInt(ctx, "##" .. key, settings[key], lo, hi, fmt)
+    else
+        changed, settings[key] = r.ImGui_SliderDouble(ctx, "##" .. key, settings[key], lo, hi, fmt)
+    end
+    return changed
+end
+
+-- Combo over a list of names; values (optional) are what gets stored, else the
+-- index. fallback is shown when the stored value is none of them.
+-- Uses the next item width. Returns true when something was picked.
+function SettingsCombo(id, key, names, values, fallback)
+    local cur = settings[key]
+    local preview = fallback or ""
+    for i, name in ipairs(names) do
+        if (values and values[i] or i) == cur then preview = name end
+    end
+    local picked = false
+    if r.ImGui_BeginCombo(ctx, "##" .. id, preview) then
+        for i, name in ipairs(names) do
+            local v = values and values[i] or i
+            if r.ImGui_Selectable(ctx, name, cur == v) then
+                settings[key] = v
+                picked = true
+            end
         end
-        r.ImGui_PopStyleColor(ctx, 3)
-        r.ImGui_Separator(ctx)
+        r.ImGui_EndCombo(ctx)
+    end
+    return picked
+end
 
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Tab(), 0x404040FF)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_TabHovered(), 0xFF5555FF)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_TabSelected(), 0xFF0000FF)
-        
-        if r.ImGui_BeginTabBar(ctx, "SettingsTabs") then
-            if r.ImGui_BeginTabItem(ctx, "Labels", nil, settings_tab_restore == 1 and r.ImGui_TabItemFlags_SetSelected() or 0) then
-                settings_tab = 1
-                r.ImGui_EndTabItem(ctx)
-            end
-            if r.ImGui_BeginTabItem(ctx, "Colors", nil, settings_tab_restore == 2 and r.ImGui_TabItemFlags_SetSelected() or 0) then
-                settings_tab = 2
-                r.ImGui_EndTabItem(ctx)
-            end
-            if r.ImGui_BeginTabItem(ctx, "Grid & BG", nil, settings_tab_restore == 3 and r.ImGui_TabItemFlags_SetSelected() or 0) then
-                settings_tab = 3
-                r.ImGui_EndTabItem(ctx)
-            end
-            if r.ImGui_BeginTabItem(ctx, "Envelopes", nil, settings_tab_restore == 7 and r.ImGui_TabItemFlags_SetSelected() or 0) then
-                settings_tab = 7
-                r.ImGui_EndTabItem(ctx)
-            end
-            if r.ImGui_BeginTabItem(ctx, "Icons", nil, settings_tab_restore == 4 and r.ImGui_TabItemFlags_SetSelected() or 0) then
-                settings_tab = 4
-                r.ImGui_EndTabItem(ctx)
-            end
-            if r.ImGui_BeginTabItem(ctx, "Track Visibility", nil, settings_tab_restore == 5 and r.ImGui_TabItemFlags_SetSelected() or 0) then
-                settings_tab = 5
-                r.ImGui_EndTabItem(ctx)
-            end
-            if r.ImGui_BeginTabItem(ctx, "Time Selection", nil, settings_tab_restore == 6 and r.ImGui_TabItemFlags_SetSelected() or 0) then
-                settings_tab = 6
-                r.ImGui_EndTabItem(ctx)
-            end
-            if r.ImGui_BeginTabItem(ctx, "Activity", nil, settings_tab_restore == 8 and r.ImGui_TabItemFlags_SetSelected() or 0) then
-                settings_tab = 8
-                r.ImGui_EndTabItem(ctx)
-            end
-            r.ImGui_EndTabBar(ctx)
-            settings_tab_restore = nil
-        end
-        
-        r.ImGui_PopStyleColor(ctx, 3)
-        
-        r.ImGui_Separator(ctx)
+-- Width of a control placed after another one on the same row
+function SettingsRestWidth(min_w)
+    return math.max(min_w or 80, math.min(r.ImGui_GetContentRegionAvail(ctx), SettingsUI.CONTROL_W))
+end
+
+SETTINGS_NAME_LENGTHS = { "Full length", "Max 16 chars", "Max 32 chars", "Fixed length" }
+
+-- Body of the selected Settings page (settings_tab holds the old tab number).
+-- Drawn inside the page area of the Settings window.
+function ShowSettingsPage()
+        local S = SettingsUI
 
         if settings_tab == 1 then
         -- ═══════════════════════════════════════════════════════════════════
-        -- LABELS TAB - tekst, fonts, posities, lengtes, nummers, visibility
+        -- LABELS - which tracks get a label, what it shows, look and place
         -- ═══════════════════════════════════════════════════════════════════
-        local changed
-        
-        r.ImGui_Text(ctx, "Label Visibility:")
-        if r.ImGui_RadioButton(ctx, "Parent", settings.show_parent_tracks) then
-            settings.show_parent_tracks = not settings.show_parent_tracks
-            needs_font_update = CheckNeedsUpdate()
-        end
-        r.ImGui_SameLine(ctx, column_width)
-        
-        if r.ImGui_RadioButton(ctx, "Child", settings.show_child_tracks) then
-            settings.show_child_tracks = not settings.show_child_tracks
-            needs_font_update = CheckNeedsUpdate()
-        end
-        r.ImGui_SameLine(ctx, column_width * 2)
-        
-        if r.ImGui_RadioButton(ctx, "Normal", settings.show_normal_tracks) then
-            settings.show_normal_tracks = not settings.show_normal_tracks
-            needs_font_update = CheckNeedsUpdate()
-        end
-        
-        if r.ImGui_RadioButton(ctx, "First FX", settings.show_first_fx) then
-            settings.show_first_fx = not settings.show_first_fx
-        end
-        r.ImGui_SameLine(ctx, column_width)
-        if r.ImGui_RadioButton(ctx, "Info Line", settings.show_info_line) then
-            settings.show_info_line = not settings.show_info_line
-        end
-        r.ImGui_SameLine(ctx, column_width * 2)
-        if r.ImGui_RadioButton(ctx, "Track #", settings.show_track_numbers) then
-            settings.show_track_numbers = not settings.show_track_numbers
-        end
-        r.ImGui_BeginDisabled(ctx, not settings.show_track_numbers)
-        r.ImGui_SameLine(ctx, column_width * 3)
-        r.ImGui_SetNextItemWidth(ctx, 90)
-        if r.ImGui_BeginCombo(ctx, "##Number Style", 
-            settings.track_number_style == 1 and " Before Name" or
-            settings.track_number_style == 2 and " After Name" or
-            "Above Name") then
-            if r.ImGui_Selectable(ctx, " Before Name", settings.track_number_style == 1) then
-                settings.track_number_style = 1
+        S.page_title(ctx, "Labels", "track names over the arrange")
+
+        if S.begin_card(ctx, "Show labels", "lbl_show") then
+            S.row(ctx, "Tracks", "Which kinds of tracks get a name label",
+                { "show_parent_tracks", "show_child_tracks", "show_normal_tracks" })
+            if SettingsInlineToggle("Parent", "show_parent_tracks", true) then needs_font_update = CheckNeedsUpdate() end
+            if SettingsInlineToggle("Child", "show_child_tracks") then needs_font_update = CheckNeedsUpdate() end
+            if SettingsInlineToggle("Normal", "show_normal_tracks") then needs_font_update = CheckNeedsUpdate() end
+
+            if SettingsToggleRow("Inherit parent", "show_parent_label", "Show the parent's name on its child tracks") then
+                needs_font_update = CheckNeedsUpdate()
             end
-            if r.ImGui_Selectable(ctx, " After Name", settings.track_number_style == 2) then
-                settings.track_number_style = 2
-            end
-            r.ImGui_EndCombo(ctx)
-        end
-        r.ImGui_EndDisabled(ctx)
-        
-        if r.ImGui_RadioButton(ctx, "Inherit parent", settings.show_parent_label) then
-            settings.show_parent_label = not settings.show_parent_label
-            needs_font_update = CheckNeedsUpdate()
-        end
-        r.ImGui_SameLine(ctx, column_width)
-        if r.ImGui_RadioButton(ctx, "Hide selected", settings.text_hover_hide) then
-            settings.text_hover_hide = not settings.text_hover_hide
-        end
-        r.ImGui_SameLine(ctx, column_width * 2)
-        if r.ImGui_RadioButton(ctx, "Hide on hover", settings.text_hover_enabled) then
-            settings.text_hover_enabled = not settings.text_hover_enabled
-        end
-        r.ImGui_SameLine(ctx, column_width * 3)
-        if r.ImGui_RadioButton(ctx, "Status dots", settings.show_status_dots) then
-            settings.show_status_dots = not settings.show_status_dots
+            SettingsToggleRow("Hide selected", "text_hover_hide", "Hide the label of selected tracks")
+            SettingsToggleRow("Hide on hover", "text_hover_enabled", "Hide a label while the mouse is over its track")
+            S.end_card(ctx)
         end
 
-        r.ImGui_BeginDisabled(ctx, not settings.show_status_dots)
-        settings.status_dot_arm_color = (settings.status_dot_arm_color & 0xFFFFFF00) | 0xFF
-        settings.status_dot_solo_color = (settings.status_dot_solo_color & 0xFFFFFF00) | 0xFF
-        settings.status_dot_mute_color = (settings.status_dot_mute_color & 0xFFFFFF00) | 0xFF
-        local status_dot_color_flags = r.ImGui_ColorEditFlags_NoInputs()
-        r.ImGui_Text(ctx, "Dot colors:")
-        r.ImGui_SameLine(ctx)
-        local color_changed, new_color = r.ImGui_ColorEdit3(ctx, "Arm##StatusDotArm", (settings.status_dot_arm_color >> 8) & 0xFFFFFF, status_dot_color_flags)
-        if color_changed then settings.status_dot_arm_color = ((new_color & 0xFFFFFF) << 8) | 0xFF end
-        r.ImGui_SameLine(ctx)
-        color_changed, new_color = r.ImGui_ColorEdit3(ctx, "Solo##StatusDotSolo", (settings.status_dot_solo_color >> 8) & 0xFFFFFF, status_dot_color_flags)
-        if color_changed then settings.status_dot_solo_color = ((new_color & 0xFFFFFF) << 8) | 0xFF end
-        r.ImGui_SameLine(ctx)
-        color_changed, new_color = r.ImGui_ColorEdit3(ctx, "Mute##StatusDotMute", (settings.status_dot_mute_color >> 8) & 0xFFFFFF, status_dot_color_flags)
-        if color_changed then settings.status_dot_mute_color = ((new_color & 0xFFFFFF) << 8) | 0xFF end
-        r.ImGui_EndDisabled(ctx)
-        
-        r.ImGui_Dummy(ctx, 0, 4)
-        r.ImGui_Separator(ctx)
-        r.ImGui_Dummy(ctx, 0, 2)
-        r.ImGui_Text(ctx, "Label BG:")
+        if S.begin_card(ctx, "Extra info", "lbl_extra") then
+            SettingsToggleRow("First FX", "show_first_fx", "Name of the first FX on the track")
+            SettingsToggleRow("Info line", "show_info_line")
 
-        if r.ImGui_RadioButton(ctx, "Show Label BG", settings.show_label) then
-            settings.show_label = not settings.show_label
+            S.row(ctx, "Track number", nil, { "show_track_numbers", "track_number_style" })
+            if r.ImGui_Checkbox(ctx, "##show_track_numbers", settings.show_track_numbers) then
+                settings.show_track_numbers = not settings.show_track_numbers
+            end
+            r.ImGui_SameLine(ctx, 0, 10)
+            r.ImGui_BeginDisabled(ctx, not settings.show_track_numbers)
+            r.ImGui_SetNextItemWidth(ctx, 130)
+            SettingsCombo("Number Style", "track_number_style", { "Before name", "After name" }, nil, "Above name")
+            r.ImGui_EndDisabled(ctx)
+            S.end_card(ctx)
         end
 
-        if settings.show_label then
-            r.ImGui_SetNextItemWidth(ctx, slider_width)
-            changed, settings.label_alpha = r.ImGui_SliderDouble(ctx, "##LabelOpacity", settings.label_alpha, 0.0, 1.0)
-            r.ImGui_SameLine(ctx, col2)
-            r.ImGui_Text(ctx, "Opacity")
-            r.ImGui_SameLine(ctx, col3)
-            r.ImGui_SetNextItemWidth(ctx, slider_width)
-            if r.ImGui_BeginCombo(ctx, "##LabelColor", color_modes[settings.label_color_mode]) then
-                for i, color_name in ipairs(color_modes) do
-                    if r.ImGui_Selectable(ctx, color_name, settings.label_color_mode == i) then
-                        settings.label_color_mode = i
-                    end
-                end
-                r.ImGui_EndCombo(ctx)
-            end
-            r.ImGui_SameLine(ctx, col4)
-            r.ImGui_Text(ctx, "Color")
-            
-            r.ImGui_SetNextItemWidth(ctx, slider_width)
-            changed, settings.label_height_padding = r.ImGui_SliderInt(ctx, "##LabelHeight", settings.label_height_padding, 0, 10)
-            r.ImGui_SameLine(ctx, col2)
-            r.ImGui_Text(ctx, "Height")
+        if S.begin_card(ctx, "Status dots", "lbl_dots") then
+            SettingsToggleRow("Status dots", "show_status_dots", "Small dots for record arm, solo and mute")
+
+            r.ImGui_BeginDisabled(ctx, not settings.show_status_dots)
+            settings.status_dot_arm_color = (settings.status_dot_arm_color & 0xFFFFFF00) | 0xFF
+            settings.status_dot_solo_color = (settings.status_dot_solo_color & 0xFFFFFF00) | 0xFF
+            settings.status_dot_mute_color = (settings.status_dot_mute_color & 0xFFFFFF00) | 0xFF
+            local status_dot_color_flags = r.ImGui_ColorEditFlags_NoInputs()
+            S.row(ctx, "Colors", nil, { "status_dot_arm_color", "status_dot_solo_color", "status_dot_mute_color" })
+            local color_changed, new_color = r.ImGui_ColorEdit3(ctx, "Arm##StatusDotArm", (settings.status_dot_arm_color >> 8) & 0xFFFFFF, status_dot_color_flags)
+            if color_changed then settings.status_dot_arm_color = ((new_color & 0xFFFFFF) << 8) | 0xFF end
+            r.ImGui_SameLine(ctx, 0, 14)
+            color_changed, new_color = r.ImGui_ColorEdit3(ctx, "Solo##StatusDotSolo", (settings.status_dot_solo_color >> 8) & 0xFFFFFF, status_dot_color_flags)
+            if color_changed then settings.status_dot_solo_color = ((new_color & 0xFFFFFF) << 8) | 0xFF end
+            r.ImGui_SameLine(ctx, 0, 14)
+            color_changed, new_color = r.ImGui_ColorEdit3(ctx, "Mute##StatusDotMute", (settings.status_dot_mute_color >> 8) & 0xFFFFFF, status_dot_color_flags)
+            if color_changed then settings.status_dot_mute_color = ((new_color & 0xFFFFFF) << 8) | 0xFF end
+            r.ImGui_EndDisabled(ctx)
+            S.end_card(ctx)
         end
-        
-        if r.ImGui_RadioButton(ctx, "Border", settings.label_border) then
-            settings.label_border = not settings.label_border
-        end
-        r.ImGui_BeginDisabled(ctx, not settings.label_border)
-        r.ImGui_SetNextItemWidth(ctx, slider_width)
-        changed, settings.label_border_thickness = r.ImGui_SliderDouble(ctx, "##LabelBorderThickness", settings.label_border_thickness, 0.5, 4.0)
-        r.ImGui_SameLine(ctx, col2)
-        r.ImGui_Text(ctx, "Thickness")
-        r.ImGui_SameLine(ctx, col3)
-        r.ImGui_SetNextItemWidth(ctx, slider_width)
-        changed, settings.label_border_opacity = r.ImGui_SliderDouble(ctx, "##LabelBorderOpacity", settings.label_border_opacity, 0.0, 1.0)
-        r.ImGui_SameLine(ctx, col4)
-        r.ImGui_Text(ctx, "Opacity")
-        r.ImGui_EndDisabled(ctx)
-        
-        r.ImGui_Dummy(ctx, 0, 4)
-        r.ImGui_Separator(ctx)
-        r.ImGui_Dummy(ctx, 0, 2)
-        r.ImGui_Text(ctx, "Label Text:")
-        
-        r.ImGui_SetNextItemWidth(ctx, slider_width)
-        if r.ImGui_BeginCombo(ctx, "##Font", GetActiveFontName(), r.ImGui_ComboFlags_HeightLargest()) then
-            local sys_changed
-            sys_changed, settings.use_system_fonts = r.ImGui_Checkbox(ctx, "System Fonts", settings.use_system_fonts)
-            if sys_changed and settings.use_system_fonts and not GetSystemFontList() then
-                ScanSystemFonts()
-            end
-            if settings.use_system_fonts then
-                r.ImGui_SameLine(ctx)
-                if r.ImGui_SmallButton(ctx, "Rescan") then
+
+        if S.begin_card(ctx, "Text", "lbl_text") then
+            S.row(ctx, "Font", nil, { "font_name", "selected_font", "use_system_fonts" })
+            if r.ImGui_BeginCombo(ctx, "##Font", GetActiveFontName(), r.ImGui_ComboFlags_HeightLargest()) then
+                local sys_changed
+                sys_changed, settings.use_system_fonts = r.ImGui_Checkbox(ctx, "System Fonts", settings.use_system_fonts)
+                if sys_changed and settings.use_system_fonts and not GetSystemFontList() then
                     ScanSystemFonts()
                 end
-                r.ImGui_SetNextItemWidth(ctx, -1)
-                local _, search = r.ImGui_InputTextWithHint(ctx, "##FontSearch", "Search...", system_fonts.search)
-                system_fonts.search = search
-                local needle = search:lower()
-                local list = GetSystemFontList()
-                if r.ImGui_BeginChild(ctx, "##SystemFontList", 0, 250) then
-                    if not list then
-                        r.ImGui_TextDisabled(ctx, "No fonts found - try Rescan")
-                    else
-                        for _, font_name in ipairs(list) do
-                            if needle == "" or font_name:lower():find(needle, 1, true) then
-                                if r.ImGui_Selectable(ctx, font_name, settings.font_name == font_name) then
-                                    settings.font_name = font_name
-                                    r.ImGui_CloseCurrentPopup(ctx)
+                if settings.use_system_fonts then
+                    r.ImGui_SameLine(ctx)
+                    if r.ImGui_SmallButton(ctx, "Rescan") then
+                        ScanSystemFonts()
+                    end
+                    r.ImGui_SetNextItemWidth(ctx, -1)
+                    local _, search = r.ImGui_InputTextWithHint(ctx, "##FontSearch", "Search...", system_fonts.search)
+                    system_fonts.search = search
+                    local needle = search:lower()
+                    local list = GetSystemFontList()
+                    if r.ImGui_BeginChild(ctx, "##SystemFontList", 0, 250) then
+                        if not list then
+                            r.ImGui_TextDisabled(ctx, "No fonts found - try Rescan")
+                        else
+                            for _, font_name in ipairs(list) do
+                                if needle == "" or font_name:lower():find(needle, 1, true) then
+                                    if r.ImGui_Selectable(ctx, font_name, settings.font_name == font_name) then
+                                        settings.font_name = font_name
+                                        r.ImGui_CloseCurrentPopup(ctx)
+                                    end
                                 end
                             end
                         end
+                        r.ImGui_EndChild(ctx)
                     end
-                    r.ImGui_EndChild(ctx)
-                end
-            else
-                for i, font_name in ipairs(fonts) do
-                    if r.ImGui_Selectable(ctx, font_name, settings.selected_font == i) then
-                        settings.selected_font = i
-                    end
-                end
-            end
-            r.ImGui_EndCombo(ctx)
-        end
-        r.ImGui_SameLine(ctx, col2)
-        r.ImGui_Text(ctx, "Font")
-        r.ImGui_SameLine(ctx, col3)
-        r.ImGui_SetNextItemWidth(ctx, slider_width)
-        if r.ImGui_BeginCombo(ctx, "##Size", tostring(settings.text_size)) then
-            for _, size in ipairs(text_sizes) do
-                if r.ImGui_Selectable(ctx, tostring(size), settings.text_size == size) then
-                    settings.text_size = size
-                    needs_font_update = true
-                end
-            end
-            r.ImGui_EndCombo(ctx)
-        end
-        r.ImGui_SameLine(ctx, col4)
-        r.ImGui_Text(ctx, "Size")
-        
-        r.ImGui_SetNextItemWidth(ctx, slider_width)
-        if r.ImGui_BeginCombo(ctx, "##Color", color_modes[settings.color_mode]) then
-            for i, color_name in ipairs(color_modes) do
-                if r.ImGui_Selectable(ctx, color_name, settings.color_mode == i) then
-                    settings.color_mode = i
-                end
-            end
-            r.ImGui_EndCombo(ctx)
-        end
-        r.ImGui_SameLine(ctx, col2)
-        r.ImGui_Text(ctx, "Color")
-        r.ImGui_SameLine(ctx, col3)
-        r.ImGui_SetNextItemWidth(ctx, slider_width)
-        changed, settings.text_opacity = r.ImGui_SliderDouble(ctx, "##TextOpacity", settings.text_opacity, 0.0, 1.0)
-        r.ImGui_SameLine(ctx, col4)
-        r.ImGui_Text(ctx, "Opacity")
-
-        r.ImGui_Dummy(ctx, 0, 4)
-        r.ImGui_Separator(ctx)
-        r.ImGui_Dummy(ctx, 0, 2)
-        
-        r.ImGui_Text(ctx, "Name length:")
-        r.ImGui_SameLine(ctx, column_width)
-        r.ImGui_SetNextItemWidth(ctx, 140)
-        if r.ImGui_BeginCombo(ctx, "##Track name length", 
-            settings.track_name_length == 1 and " Full length" or
-            settings.track_name_length == 2 and " Max 16 chars" or 
-            settings.track_name_length == 3 and " Max 32 chars" or " Fixed length") then
-            if r.ImGui_Selectable(ctx, " Full length", settings.track_name_length == 1) then
-                settings.track_name_length = 1
-            end
-            if r.ImGui_Selectable(ctx, " Max 16 chars", settings.track_name_length == 2) then
-                settings.track_name_length = 2
-            end
-            if r.ImGui_Selectable(ctx, " Max 32 chars", settings.track_name_length == 3) then
-                settings.track_name_length = 3
-            end
-            if r.ImGui_Selectable(ctx, " Fixed length", settings.track_name_length == 4) then
-                settings.track_name_length = 4
-            end
-            r.ImGui_EndCombo(ctx)
-        end
-        if settings.track_name_length == 4 then
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetNextItemWidth(ctx, 80)  
-            local changed, new_length = r.ImGui_InputInt(ctx, "##FixedLength", settings.fixed_label_length)
-            if changed then
-                settings.fixed_label_length = math.max(1, math.min(100, new_length)) 
-            end
-        end
-        
-        r.ImGui_Text(ctx, "FX length:")
-        r.ImGui_SameLine(ctx, column_width)
-        r.ImGui_SetNextItemWidth(ctx, 140)
-        if r.ImGui_BeginCombo(ctx, "##FX name length", 
-            settings.fx_name_length == 1 and " Full length" or
-            settings.fx_name_length == 2 and " Max 16 chars" or 
-            settings.fx_name_length == 3 and " Max 32 chars" or " Fixed length") then
-            if r.ImGui_Selectable(ctx, " Full length", settings.fx_name_length == 1) then
-                settings.fx_name_length = 1
-            end
-            if r.ImGui_Selectable(ctx, " Max 16 chars", settings.fx_name_length == 2) then
-                settings.fx_name_length = 2
-            end
-            if r.ImGui_Selectable(ctx, " Max 32 chars", settings.fx_name_length == 3) then
-                settings.fx_name_length = 3
-            end
-            if r.ImGui_Selectable(ctx, " Fixed length", settings.fx_name_length == 4) then
-                settings.fx_name_length = 4
-            end
-            r.ImGui_EndCombo(ctx)
-        end
-        if settings.fx_name_length == 4 then
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetNextItemWidth(ctx, 80)
-            local changed, new_fx_length = r.ImGui_InputInt(ctx, "##FixedFXLength", settings.fx_fixed_label_length)
-            if changed then
-                settings.fx_fixed_label_length = math.max(1, math.min(100, new_fx_length))
-            end
-        end
-        
-        r.ImGui_Dummy(ctx, 0, 4)
-        r.ImGui_Separator(ctx)
-        r.ImGui_Dummy(ctx, 0, 2)
-        r.ImGui_Text(ctx, "Label Positioning:")
-        
-        if r.ImGui_RadioButton(ctx, "Center", settings.text_centered) then
-            settings.text_centered = not settings.text_centered
-            settings.auto_center = settings.text_centered
-            if settings.text_centered then
-                settings.right_align = false
-            end
-        end
-        r.ImGui_SameLine(ctx, column_width)
-        r.ImGui_BeginDisabled(ctx, settings.text_centered)
-        if r.ImGui_RadioButton(ctx, "Right align", settings.right_align) then
-            settings.right_align = not settings.right_align
-        end
-        r.ImGui_EndDisabled(ctx)
-        
-        r.ImGui_BeginDisabled(ctx, settings.text_centered)
-        r.ImGui_SetNextItemWidth(ctx, slider_width)
-        changed, settings.horizontal_offset = r.ImGui_SliderInt(ctx, "##HOffset", settings.horizontal_offset, 0, RIGHT - LEFT)
-        r.ImGui_EndDisabled(ctx)
-        r.ImGui_SameLine(ctx, col2)
-        r.ImGui_Text(ctx, "H Offset")
-        r.ImGui_SameLine(ctx, col3)
-        r.ImGui_SetNextItemWidth(ctx, slider_width)
-        changed, settings.vertical_offset = r.ImGui_SliderInt(ctx, "##VOffset", settings.vertical_offset, -50, 50)
-        r.ImGui_SameLine(ctx, col4)
-        r.ImGui_Text(ctx, "V Offset")
-
-        elseif settings_tab == 2 then
-        -- ═══════════════════════════════════════════════════════════════════
-        -- COLORS TAB - track kleuren, gradients, borders, master
-        -- ═══════════════════════════════════════════════════════════════════
-        local changed
-        local Slider_Collumn_2 = 270
-        r.ImGui_PushItemWidth(ctx, 140)
-        
-        -- Rij 1: Parent Color, Child Color, Normal Color, Env Color
-        if r.ImGui_RadioButton(ctx, "Parent Color", settings.show_parent_colors) then
-            settings.show_parent_colors = not settings.show_parent_colors
-            needs_font_update = CheckTrackColorUpdate()
-        end
-        r.ImGui_SameLine(ctx, column_width)
-        if r.ImGui_RadioButton(ctx, "Child Color", settings.show_child_colors) then
-            settings.show_child_colors = not settings.show_child_colors
-            needs_font_update = CheckTrackColorUpdate()
-        end
-        r.ImGui_SameLine(ctx, column_width * 2)
-        if r.ImGui_RadioButton(ctx, "Normal Color", settings.show_normal_colors) then
-            settings.show_normal_colors = not settings.show_normal_colors
-            needs_font_update = CheckTrackColorUpdate()
-        end
-        r.ImGui_SameLine(ctx, column_width * 3)
-        if r.ImGui_RadioButton(ctx, "Env Color", settings.show_envelope_colors) then
-            settings.show_envelope_colors = not settings.show_envelope_colors
-        end
-        
-        -- Rij 2: Dark Parent, Dark Nested, Inherit, Deep Inherit
-        if r.ImGui_RadioButton(ctx, "Dark Parent", settings.darker_parent_tracks) then
-            settings.darker_parent_tracks = not settings.darker_parent_tracks
-        end
-        r.ImGui_SameLine(ctx, column_width)
-        if r.ImGui_RadioButton(ctx, "Dark Nested", settings.nested_parents_darker) then
-            settings.nested_parents_darker = not settings.nested_parents_darker
-        end
-        r.ImGui_SameLine(ctx, column_width * 2)
-        if r.ImGui_RadioButton(ctx, "Inherit", settings.inherit_parent_color) then
-            settings.inherit_parent_color = not settings.inherit_parent_color
-            if settings.inherit_parent_color then
-                settings.deep_inherit_color = false
-            end
-        end
-        r.ImGui_SameLine(ctx, column_width * 3)
-        if r.ImGui_RadioButton(ctx, "Deep Inherit", settings.deep_inherit_color) then
-            settings.deep_inherit_color = not settings.deep_inherit_color
-            if settings.deep_inherit_color then
-                settings.inherit_parent_color = false
-            end
-        end
-        
-        -- Rij 3: Gradual, Master Color + ColorPicker, Master Grad, Rec Color
-        if r.ImGui_RadioButton(ctx, "Gradual", settings.color_gradient_enabled) then
-            settings.color_gradient_enabled = not settings.color_gradient_enabled
-        end
-        r.ImGui_SameLine(ctx, column_width)
-        if r.ImGui_RadioButton(ctx, "Master Color", settings.use_custom_master_color) then
-            settings.use_custom_master_color = not settings.use_custom_master_color
-        end
-        r.ImGui_SameLine(ctx)
-        r.ImGui_BeginDisabled(ctx, not settings.use_custom_master_color)
-        if r.ImGui_ColorButton(ctx, "##MasterColor", settings.master_track_color) then
-            r.ImGui_OpenPopup(ctx, "MasterColorPopup")
-        end
-        r.ImGui_EndDisabled(ctx)
-        if r.ImGui_BeginPopup(ctx, "MasterColorPopup") then
-            local changed, new_color = r.ImGui_ColorEdit4(ctx, "Master Color", settings.master_track_color)
-            if changed then settings.master_track_color = new_color end
-            r.ImGui_EndPopup(ctx)
-        end
-        r.ImGui_SameLine(ctx, column_width * 2)
-        r.ImGui_BeginDisabled(ctx, not settings.use_custom_master_color)
-        if r.ImGui_RadioButton(ctx, "Master Gradual", settings.master_gradient_enabled) then
-            settings.master_gradient_enabled = not settings.master_gradient_enabled
-        end
-        r.ImGui_EndDisabled(ctx)
-        r.ImGui_SameLine(ctx, column_width * 3)
-        if r.ImGui_RadioButton(ctx, "Rec Color", settings.show_record_color) then
-            settings.show_record_color = not settings.show_record_color
-        end
-
-        r.ImGui_BeginDisabled(ctx, not settings.use_custom_master_color)
-        if r.ImGui_RadioButton(ctx, "Fill Master Gap", settings.fill_master_gap) then
-            settings.fill_master_gap = not settings.fill_master_gap
-        end
-        r.ImGui_EndDisabled(ctx)
-        
-        r.ImGui_Dummy(ctx, 0, 4)
-        r.ImGui_Separator(ctx)
-        r.ImGui_Dummy(ctx, 0, 2)
-        
-        -- Rij 4: Track colors, dropdown, Gradient, dropdown
-        if r.ImGui_RadioButton(ctx, "Track colors", settings.show_track_colors) then
-            settings.show_track_colors = not settings.show_track_colors
-            needs_font_update = true
-        end
-        r.ImGui_SameLine(ctx, column_width)
-        r.ImGui_SetNextItemWidth(ctx, slider_width)
-        if r.ImGui_BeginCombo(ctx, "##Blend Mode", blend_modes[settings.blend_mode]) then
-            for i, mode in ipairs(blend_modes) do
-                if r.ImGui_Selectable(ctx, mode, settings.blend_mode == i) then
-                    settings.blend_mode = i
-                end
-            end
-            r.ImGui_EndCombo(ctx)
-        end
-        r.ImGui_SameLine(ctx, col3)
-        if r.ImGui_RadioButton(ctx, "Gradient", settings.gradient_enabled) then
-            settings.gradient_enabled = not settings.gradient_enabled
-        end
-        r.ImGui_SameLine(ctx, col4)
-        r.ImGui_SetNextItemWidth(ctx, slider_width)
-        if r.ImGui_BeginCombo(ctx, "##Gradient Direction", 
-            settings.gradient_direction == 1 and " Horizontal" or " Vertical") then
-            if r.ImGui_Selectable(ctx, " Horizontal", settings.gradient_direction == 1) then
-                settings.gradient_direction = 1
-            end
-            if r.ImGui_Selectable(ctx, " Vertical", settings.gradient_direction == 2) then
-                settings.gradient_direction = 2
-            end
-            r.ImGui_EndCombo(ctx)
-        end
-        
-        -- Rij 5: F Border, dropdown, T Border, dropdown
-        if r.ImGui_RadioButton(ctx, "Folder Border", settings.folder_border) then
-            settings.folder_border = not settings.folder_border
-        end
-        r.ImGui_SameLine(ctx, column_width)
-        r.ImGui_BeginDisabled(ctx, not settings.folder_border)
-        r.ImGui_SetNextItemWidth(ctx, slider_width)
-        if r.ImGui_BeginCombo(ctx, "##Folder Border Options", " Sel Borders") then
-            local clicked, new_state = r.ImGui_Checkbox(ctx, "All Borders", 
-                settings.folder_border_left and
-                settings.folder_border_right and
-                settings.folder_border_top and
-                settings.folder_border_bottom)
-            if clicked then
-                settings.folder_border_left = new_state
-                settings.folder_border_right = new_state
-                settings.folder_border_top = new_state
-                settings.folder_border_bottom = new_state
-            end
-            clicked, settings.folder_border_left = r.ImGui_Checkbox(ctx, "Left Border", settings.folder_border_left)
-            clicked, settings.folder_border_right = r.ImGui_Checkbox(ctx, "Right Border", settings.folder_border_right)
-            clicked, settings.folder_border_top = r.ImGui_Checkbox(ctx, "Top Border", settings.folder_border_top)
-            clicked, settings.folder_border_bottom = r.ImGui_Checkbox(ctx, "Bottom Border", settings.folder_border_bottom)
-            r.ImGui_EndCombo(ctx)
-        end
-        r.ImGui_EndDisabled(ctx)
-        r.ImGui_SameLine(ctx, col3)
-        if r.ImGui_RadioButton(ctx, "Track Border", settings.track_border) then
-            settings.track_border = not settings.track_border
-        end
-        r.ImGui_SameLine(ctx, col4)
-        r.ImGui_BeginDisabled(ctx, not settings.track_border)
-        r.ImGui_SetNextItemWidth(ctx, slider_width)
-        if r.ImGui_BeginCombo(ctx, "##Track Border Options", " Sel Borders") then
-            local clicked, new_state = r.ImGui_Checkbox(ctx, "All Borders",
-                settings.track_border_left and
-                settings.track_border_right and
-                settings.track_border_top and
-                settings.track_border_bottom)
-            if clicked then
-                settings.track_border_left = new_state
-                settings.track_border_right = new_state
-                settings.track_border_top = new_state
-                settings.track_border_bottom = new_state
-            end
-            clicked, settings.track_border_left = r.ImGui_Checkbox(ctx, "Left Border", settings.track_border_left)
-            clicked, settings.track_border_right = r.ImGui_Checkbox(ctx, "Right Border", settings.track_border_right)
-            clicked, settings.track_border_top = r.ImGui_Checkbox(ctx, "Top Border", settings.track_border_top)
-            clicked, settings.track_border_bottom = r.ImGui_Checkbox(ctx, "Bottom Border", settings.track_border_bottom)
-            r.ImGui_EndCombo(ctx)
-        end
-        r.ImGui_EndDisabled(ctx)
-        
-        r.ImGui_Dummy(ctx, 0, 2)
-        r.ImGui_Separator(ctx)
-        r.ImGui_Dummy(ctx, 0, 2)
-        local Slider_Collumn_2 = 270 
-        r.ImGui_PushItemWidth(ctx, 140)
-        if settings.show_track_colors then
-            if not settings.gradient_enabled then    
-                changed, settings.overlay_alpha = r.ImGui_SliderDouble(ctx, "Color Intensity", settings.overlay_alpha, 0.0, 1.0)
-            end
-            if settings.gradient_enabled then
-                changed, settings.gradient_start_alpha = r.ImGui_SliderDouble(ctx, "Start Gradient", settings.gradient_start_alpha, 0.0, 1.0)
-                if changed then UpdateGradientAlphaCache() end
-                r.ImGui_SameLine(ctx)
-                r.ImGui_SetCursorPosX(ctx, Slider_Collumn_2)
-                changed, settings.gradient_end_alpha = r.ImGui_SliderDouble(ctx, "End Gradient", settings.gradient_end_alpha, 0.0, 1.0)
-                if changed then UpdateGradientAlphaCache() end
-            end
-            
-            if settings.darker_parent_tracks then
-                changed, settings.parent_darkness = r.ImGui_SliderDouble(ctx, "Parent Darkness", settings.parent_darkness, 0.1, 1.0)
-                r.ImGui_SameLine(ctx)
-                r.ImGui_SetCursorPosX(ctx, Slider_Collumn_2)
-                changed, settings.darker_parent_opacity = r.ImGui_SliderDouble(ctx, "Parent Opacity", settings.darker_parent_opacity, 0.0, 1.0)
-            end
-            
-            if (settings.folder_border and settings.show_parent_colors) or 
-            (settings.track_border and settings.show_normal_colors) then    
-                changed, settings.border_thickness = r.ImGui_SliderDouble(ctx, "Border Thickness", settings.border_thickness, 1, 20.0)
-                r.ImGui_SameLine(ctx)
-                r.ImGui_SetCursorPosX(ctx, Slider_Collumn_2)
-                changed, settings.border_opacity = r.ImGui_SliderDouble(ctx, "Border Opacity", settings.border_opacity, 0.0, 1.0)     
-            end
-            
-            if settings.use_custom_master_color then
-                if not settings.master_gradient_enabled then
-                    changed, settings.master_overlay_alpha = r.ImGui_SliderDouble(ctx, "Master Intensity", settings.master_overlay_alpha, 0.0, 1.0)
-                end
-                if settings.master_gradient_enabled then
-                    changed, settings.master_gradient_start_alpha = r.ImGui_SliderDouble(ctx, "Master Start", settings.master_gradient_start_alpha, 0.0, 1.0)
-                    r.ImGui_SameLine(ctx)
-                    r.ImGui_SetCursorPosX(ctx, Slider_Collumn_2)
-                    changed, settings.master_gradient_end_alpha = r.ImGui_SliderDouble(ctx, "Master End", settings.master_gradient_end_alpha, 0.0, 1.0)
-                end
-                if settings.fill_master_gap then
-                    changed, settings.master_gap_track_bg_opacity = r.ImGui_SliderDouble(ctx, "Gap Track BG Match", settings.master_gap_track_bg_opacity, 0.0, 1.0)
-                end
-            end
-            
-            if settings.show_envelope_colors then
-                changed, settings.envelope_color_intensity = r.ImGui_SliderDouble(ctx, "Env Intensity", settings.envelope_color_intensity, 0.0, 1.0)
-            end
-        end
-        
-        r.ImGui_PopItemWidth(ctx)
-
-        elseif settings_tab == 7 then
-        local changed
-        r.ImGui_Text(ctx, "Envelope Labels:")
-        if r.ImGui_RadioButton(ctx, "Env Names", settings.show_envelope_names) then
-            settings.show_envelope_names = not settings.show_envelope_names
-        end
-        r.ImGui_SameLine(ctx, column_width)
-        if r.ImGui_RadioButton(ctx, "Env Values", settings.show_envelope_point_values) then
-            settings.show_envelope_point_values = not settings.show_envelope_point_values
-        end
-        r.ImGui_BeginDisabled(ctx, not settings.show_envelope_point_values)
-        r.ImGui_SameLine(ctx, column_width * 2)
-        r.ImGui_SetNextItemWidth(ctx, slider_width)
-        local visibility_label = settings.envelope_values_visible_mode == 2 and "Selected Points" or settings.envelope_values_visible_mode == 3 and "Selected Env/AI" or "All Points"
-        if r.ImGui_BeginCombo(ctx, "##EnvValueVisibility", visibility_label) then
-            if r.ImGui_Selectable(ctx, "All Points", settings.envelope_values_visible_mode == 1) then
-                settings.envelope_values_visible_mode = 1
-                settings.show_envelope_point_values_selected_only = false
-            end
-            if r.ImGui_Selectable(ctx, "Selected Points", settings.envelope_values_visible_mode == 2) then
-                settings.envelope_values_visible_mode = 2
-                settings.show_envelope_point_values_selected_only = true
-            end
-            if r.ImGui_Selectable(ctx, "Selected Env/AI", settings.envelope_values_visible_mode == 3) then
-                settings.envelope_values_visible_mode = 3
-                settings.show_envelope_point_values_selected_only = false
-            end
-            r.ImGui_EndCombo(ctx)
-        end
-        r.ImGui_SameLine(ctx, col4)
-        r.ImGui_Text(ctx, "Visibility")
-        r.ImGui_EndDisabled(ctx)
-        r.ImGui_Dummy(ctx, 0, 4)
-        r.ImGui_Separator(ctx)
-        r.ImGui_Dummy(ctx, 0, 2)
-        r.ImGui_Text(ctx, "Envelope Text:")
-        r.ImGui_SetNextItemWidth(ctx, slider_width)
-        changed, settings.envelope_text_opacity = r.ImGui_SliderDouble(ctx, "##EnvOpacity", settings.envelope_text_opacity, 0.0, 1.0)
-        r.ImGui_SameLine(ctx, col2)
-        r.ImGui_Text(ctx, "Opacity")
-        if r.ImGui_RadioButton(ctx, "Custom Color", settings.envelope_text_custom_color) then
-            settings.envelope_text_custom_color = not settings.envelope_text_custom_color
-        end
-        r.ImGui_SameLine(ctx, col2)
-        r.ImGui_BeginDisabled(ctx, not settings.envelope_text_custom_color)
-        if r.ImGui_ColorButton(ctx, "##EnvTextColorButton", settings.envelope_text_color) then
-            r.ImGui_OpenPopup(ctx, "EnvTextColorPicker")
-        end
-        if r.ImGui_BeginPopup(ctx, "EnvTextColorPicker") then
-            changed, settings.envelope_text_color = r.ImGui_ColorPicker4(ctx, "##EnvTextColor", settings.envelope_text_color)
-            r.ImGui_EndPopup(ctx)
-        end
-        r.ImGui_EndDisabled(ctx)
-        r.ImGui_SameLine(ctx, col3)
-        r.ImGui_Text(ctx, "Color")
-        r.ImGui_SetNextItemWidth(ctx, slider_width)
-        changed, settings.envelope_point_text_size = r.ImGui_SliderInt(ctx, "##EnvPointSize", settings.envelope_point_text_size, 6, 24)
-        r.ImGui_SameLine(ctx, col2)
-        r.ImGui_Text(ctx, "Point Value Size")
-        r.ImGui_SameLine(ctx, col3)
-        r.ImGui_SetNextItemWidth(ctx, slider_width)
-        local format_label = settings.envelope_value_format_mode == 2 and "Raw" or settings.envelope_value_format_mode == 3 and "Compact" or "Smart"
-        if r.ImGui_BeginCombo(ctx, "##EnvValueFormat", format_label) then
-            if r.ImGui_Selectable(ctx, "Smart", settings.envelope_value_format_mode == 1) then settings.envelope_value_format_mode = 1 end
-            if r.ImGui_Selectable(ctx, "Raw", settings.envelope_value_format_mode == 2) then settings.envelope_value_format_mode = 2 end
-            if r.ImGui_Selectable(ctx, "Compact", settings.envelope_value_format_mode == 3) then settings.envelope_value_format_mode = 3 end
-            r.ImGui_EndCombo(ctx)
-        end
-        r.ImGui_SameLine(ctx, col4)
-        r.ImGui_Text(ctx, "Format")
-        r.ImGui_Dummy(ctx, 0, 4)
-        r.ImGui_Separator(ctx)
-        r.ImGui_Dummy(ctx, 0, 2)
-        r.ImGui_Text(ctx, "Value Display:")
-        if r.ImGui_RadioButton(ctx, "Background", settings.envelope_value_bg_enabled) then
-            settings.envelope_value_bg_enabled = not settings.envelope_value_bg_enabled
-        end
-        r.ImGui_SameLine(ctx, column_width)
-        if r.ImGui_RadioButton(ctx, "Connector Lines", settings.envelope_value_connector_lines) then
-            settings.envelope_value_connector_lines = not settings.envelope_value_connector_lines
-        end
-        r.ImGui_SameLine(ctx, column_width * 2)
-        r.ImGui_SetNextItemWidth(ctx, slider_width)
-        changed, settings.envelope_max_labels_per_lane = r.ImGui_SliderInt(ctx, "##EnvMaxLabels", settings.envelope_max_labels_per_lane, 1, 200)
-        r.ImGui_SameLine(ctx, col4)
-        r.ImGui_Text(ctx, "Max Labels")
-        r.ImGui_BeginDisabled(ctx, not settings.envelope_value_bg_enabled)
-        if r.ImGui_ColorButton(ctx, "##EnvValueBgColorButton", settings.envelope_value_bg_color) then
-            r.ImGui_OpenPopup(ctx, "EnvValueBgColorPicker")
-        end
-        if r.ImGui_BeginPopup(ctx, "EnvValueBgColorPicker") then
-            changed, settings.envelope_value_bg_color = r.ImGui_ColorPicker4(ctx, "##EnvValueBgColor", settings.envelope_value_bg_color)
-            r.ImGui_EndPopup(ctx)
-        end
-        r.ImGui_SameLine(ctx, col2)
-        r.ImGui_SetNextItemWidth(ctx, slider_width)
-        changed, settings.envelope_value_bg_opacity = r.ImGui_SliderDouble(ctx, "##EnvValueBgOpacity", settings.envelope_value_bg_opacity, 0.0, 1.0)
-        r.ImGui_EndDisabled(ctx)
-        r.ImGui_SameLine(ctx, col3)
-        r.ImGui_Text(ctx, "BG / Opacity")
-        r.ImGui_SetNextItemWidth(ctx, slider_width)
-        changed, settings.envelope_value_zoom_threshold = r.ImGui_SliderDouble(ctx, "##EnvValueZoom", settings.envelope_value_zoom_threshold, 0.0, 400.0)
-        r.ImGui_SameLine(ctx, col2)
-        r.ImGui_Text(ctx, "Zoom Threshold")
-        if r.ImGui_RadioButton(ctx, "AI Color", settings.automation_item_text_differentiate) then
-            settings.automation_item_text_differentiate = not settings.automation_item_text_differentiate
-        end
-        r.ImGui_SameLine(ctx, column_width)
-        r.ImGui_BeginDisabled(ctx, not settings.automation_item_text_differentiate)
-        if r.ImGui_RadioButton(ctx, "Custom AI Color", settings.automation_item_text_custom_color) then
-            settings.automation_item_text_custom_color = not settings.automation_item_text_custom_color
-        end
-        r.ImGui_SameLine(ctx, col3)
-        r.ImGui_BeginDisabled(ctx, not settings.automation_item_text_custom_color)
-        if r.ImGui_ColorButton(ctx, "##AITextColorButton", settings.automation_item_text_color) then
-            r.ImGui_OpenPopup(ctx, "AITextColorPicker")
-        end
-        if r.ImGui_BeginPopup(ctx, "AITextColorPicker") then
-            changed, settings.automation_item_text_color = r.ImGui_ColorPicker4(ctx, "##AITextColor", settings.automation_item_text_color)
-            r.ImGui_EndPopup(ctx)
-        end
-        r.ImGui_EndDisabled(ctx)
-        r.ImGui_EndDisabled(ctx)
-        r.ImGui_SameLine(ctx, col4)
-        r.ImGui_Text(ctx, "Automation")
-
-        elseif settings_tab == 4 then
-        -- ═══════════════════════════════════════════════════════════════════
-        -- ICONS TAB - icon settings
-        -- ═══════════════════════════════════════════════════════════════════
-        local changed
-        
-        if r.ImGui_RadioButton(ctx, "Show Icons", settings.show_track_icons) then
-            settings.show_track_icons = not settings.show_track_icons
-        end
-        r.ImGui_SameLine(ctx)
-        if r.ImGui_RadioButton(ctx, "Use TCP Icons", settings.use_tcp_icons) then
-            settings.use_tcp_icons = not settings.use_tcp_icons
-        end
-        if r.ImGui_IsItemHovered(ctx) then
-            r.ImGui_BeginTooltip(ctx)
-            r.ImGui_Text(ctx, "TCP icons hebben voorrang en worden gesynchroniseerd")
-            r.ImGui_EndTooltip(ctx)
-        end
-        r.ImGui_SameLine(ctx, col3)
-        if r.ImGui_Button(ctx, "Clear Icons", slider_width) then
-            for i = 0, r.CountSelectedTracks(0) - 1 do
-                local track = r.GetSelectedTrack(0, i)
-                track_icon_manager.ClearTrackIcon(track, settings.use_tcp_icons)
-            end
-        end
-        if settings.use_tcp_icons then
-            r.ImGui_SameLine(ctx, col4)
-            if r.ImGui_Button(ctx, "Sync TCP", slider_width) then
-                local synced, cleared = track_icon_manager.SyncFromTCP()
-            end
-            if r.ImGui_IsItemHovered(ctx) then
-                r.ImGui_BeginTooltip(ctx)
-                r.ImGui_Text(ctx, "Synchroniseer overlay icons met TCP icons")
-                r.ImGui_EndTooltip(ctx)
-            end
-        end
-        
-        r.ImGui_SetNextItemWidth(ctx, slider_width)
-        changed, settings.icon_size = r.ImGui_SliderInt(ctx, "##IconSize", settings.icon_size, 12, 64)
-        r.ImGui_SameLine(ctx, col2)
-        r.ImGui_Text(ctx, "Size")
-        r.ImGui_SameLine(ctx, col3)
-        r.ImGui_SetNextItemWidth(ctx, slider_width)
-        changed, settings.icon_spacing = r.ImGui_SliderInt(ctx, "##IconSpacing", settings.icon_spacing, 0, 40)
-        r.ImGui_SameLine(ctx, col4)
-        r.ImGui_Text(ctx, "Spacing")
-        
-        r.ImGui_SetNextItemWidth(ctx, slider_width)
-        changed, settings.icon_opacity = r.ImGui_SliderDouble(ctx, "##IconOpacity", settings.icon_opacity, 0.0, 1.0)
-        r.ImGui_SameLine(ctx, col2)
-        r.ImGui_Text(ctx, "Opacity")
-        r.ImGui_SameLine(ctx, col3)
-        if r.ImGui_RadioButton(ctx, "Left", settings.icon_position == 1) then
-            settings.icon_position = 1
-        end
-        r.ImGui_SameLine(ctx)
-        if r.ImGui_RadioButton(ctx, "Right", settings.icon_position == 2) then
-            settings.icon_position = 2
-        end
-        r.ImGui_SameLine(ctx, col4)
-        r.ImGui_Text(ctx, "Position")
-        
-        if r.ImGui_RadioButton(ctx, "Show Freeze Icon", settings.show_freeze_icon) then
-            settings.show_freeze_icon = not settings.show_freeze_icon
-        end
-        if r.ImGui_IsItemHovered(ctx) then
-            r.ImGui_BeginTooltip(ctx)
-            r.ImGui_Text(ctx, "Toon een freeze icon op gefreezde tracks")
-            r.ImGui_EndTooltip(ctx)
-        end
-        
-        if settings.show_freeze_icon then
-            r.ImGui_SameLine(ctx, col2)
-            if r.ImGui_RadioButton(ctx, "Free Position", settings.freeze_icon_free_position) then
-                settings.freeze_icon_free_position = not settings.freeze_icon_free_position
-                if not settings.freeze_icon_free_position then
-                    settings.freeze_icon_lock_position = false
-                    settings.freeze_icon_offset_x = 0
-                    settings.freeze_icon_offset_y = 0
-                end
-            end
-            if r.ImGui_IsItemHovered(ctx) then
-                r.ImGui_BeginTooltip(ctx)
-                r.ImGui_Text(ctx, "Sleep de freeze icon vrij over de track")
-                r.ImGui_EndTooltip(ctx)
-            end
-            
-            if settings.freeze_icon_free_position then
-                r.ImGui_SameLine(ctx, col3)
-                local lock_label = settings.freeze_icon_lock_position and "Unlock" or "Lock"
-                if r.ImGui_Button(ctx, lock_label, 50) then
-                    settings.freeze_icon_lock_position = not settings.freeze_icon_lock_position
-                    if settings.freeze_icon_lock_position then
-                        settings.freeze_icon_locked_x = LEFT + 50 + settings.freeze_icon_offset_x
-                        local freeze_icon_scale = 0.65
-                        local icon_size = settings.icon_size * freeze_icon_scale
-                        local track_count = r.CountTracks(0)
-                        for i = 0, track_count - 1 do
-                            local track = r.GetTrack(0, i)
-                            if IsTrackFrozen(track) then
-                                local track_h = r.GetMediaTrackInfo_Value(track, "I_TCPH") / screen_scale
-                                local center_offset = (track_h * 0.5) - (icon_size * 0.5)
-                                settings.freeze_icon_locked_y = center_offset + settings.freeze_icon_offset_y
-                                break
-                            end
+                else
+                    for i, font_name in ipairs(fonts) do
+                        if r.ImGui_Selectable(ctx, font_name, settings.selected_font == i) then
+                            settings.selected_font = i
                         end
-                    end
-                    SaveSettings()
-                end
-                if r.ImGui_IsItemHovered(ctx) then
-                    r.ImGui_BeginTooltip(ctx)
-                    r.ImGui_Text(ctx, settings.freeze_icon_lock_position and "Ontgrendel positie om te slepen" or "Vergrendel huidige positie")
-                    r.ImGui_EndTooltip(ctx)
-                end
-                
-                r.ImGui_SameLine(ctx, col4)
-                if r.ImGui_Button(ctx, "Reset", 50) then
-                    settings.freeze_icon_offset_x = 0
-                    settings.freeze_icon_offset_y = 0
-                    settings.freeze_icon_lock_position = false
-                    settings.freeze_icon_locked_x = nil
-                    settings.freeze_icon_locked_y = nil
-                    SaveSettings()
-                end
-                if r.ImGui_IsItemHovered(ctx) then
-                    r.ImGui_BeginTooltip(ctx)
-                    r.ImGui_Text(ctx, "Reset positie naar standaard")
-                    r.ImGui_EndTooltip(ctx)
-                end
-            end
-        end
-        
-        r.ImGui_Dummy(ctx, 0, 4)
-        r.ImGui_Separator(ctx)
-        r.ImGui_Dummy(ctx, 0, 2)
-        
-        if r.ImGui_RadioButton(ctx, "Toolbar", track_icon_browser.browse_mode == "icons") then
-            if track_icon_browser.browse_mode ~= "icons" then
-                track_icon_browser.SetBrowseMode("icons")
-            end
-        end
-        r.ImGui_SameLine(ctx)
-        if r.ImGui_RadioButton(ctx, "Track Icons", track_icon_browser.browse_mode == "track_icons") then
-            if track_icon_browser.browse_mode ~= "track_icons" then
-                track_icon_browser.SetBrowseMode("track_icons")
-            end
-        end
-        r.ImGui_SameLine(ctx)
-        if r.ImGui_RadioButton(ctx, "Custom", track_icon_browser.browse_mode == "images") then
-            if track_icon_browser.browse_mode ~= "images" then
-                track_icon_browser.SetBrowseMode("images", track_icon_browser.custom_image_folder)
-            end
-        end
-        r.ImGui_SameLine(ctx, col3)
-        r.ImGui_SetNextItemWidth(ctx, slider_width + column_width)
-        local rv
-        rv, track_icon_browser.search_text = r.ImGui_InputTextWithHint(ctx, "##IconSearch", "Search...", track_icon_browser.search_text)
-        if rv then
-            track_icon_browser.FilterIcons()
-        end
-        
-        if track_icon_browser.browse_mode == "icons" then
-            if r.ImGui_RadioButton(ctx, "100%", track_icon_browser.icon_scale == 100) then
-                if track_icon_browser.icon_scale ~= 100 then
-                    track_icon_browser.icon_scale = 100
-                    track_icon_browser.ReloadIcons()
-                end
-            end
-            r.ImGui_SameLine(ctx)
-            if r.ImGui_RadioButton(ctx, "150%", track_icon_browser.icon_scale == 150) then
-                if track_icon_browser.icon_scale ~= 150 then
-                    track_icon_browser.icon_scale = 150
-                    track_icon_browser.ReloadIcons()
-                end
-            end
-            r.ImGui_SameLine(ctx)
-            if r.ImGui_RadioButton(ctx, "200%", track_icon_browser.icon_scale == 200) then
-                if track_icon_browser.icon_scale ~= 200 then
-                    track_icon_browser.icon_scale = 200
-                    track_icon_browser.ReloadIcons()
-                end
-            end
-            r.ImGui_SameLine(ctx, col3)
-            r.ImGui_Text(ctx, string.format("(%d icons)", #track_icon_browser.filtered_icons))
-        elseif track_icon_browser.browse_mode == "track_icons" then
-            if not track_icon_browser.track_icons_subfolders or #track_icon_browser.track_icons_subfolders == 0 then
-                track_icon_browser.LoadTrackIconsSubfolders()
-            end
-            r.ImGui_SetNextItemWidth(ctx, slider_width)
-            if r.ImGui_BeginCombo(ctx, "##SubfolderCombo", track_icon_browser.track_icons_subfolder) then
-                for _, subfolder in ipairs(track_icon_browser.track_icons_subfolders) do
-                    if r.ImGui_Selectable(ctx, subfolder, track_icon_browser.track_icons_subfolder == subfolder) then
-                        track_icon_browser.SetTrackIconsSubfolder(subfolder)
                     end
                 end
                 r.ImGui_EndCombo(ctx)
             end
-            r.ImGui_SameLine(ctx, col2)
-            r.ImGui_Text(ctx, "Folder")
-            r.ImGui_SameLine(ctx, col3)
-            r.ImGui_Text(ctx, string.format("(%d icons)", #track_icon_browser.filtered_icons))
-        else
-            if r.ImGui_Button(ctx, "Select Folder", slider_width) then
-                folder_browser_path = track_icon_browser.custom_image_folder ~= "" and track_icon_browser.custom_image_folder or ""
-                folder_browser_open = true
-                r.ImGui_OpenPopup(ctx, "TK FOLDER BROWSER##FolderBrowser")
+
+            S.row(ctx, "Size", nil, "text_size")
+            local size_names = {}
+            for i, size in ipairs(text_sizes) do size_names[i] = tostring(size) end
+            if SettingsCombo("Size", "text_size", size_names, text_sizes, tostring(settings.text_size)) then
+                needs_font_update = true
             end
-            
-            local selected = DrawFolderBrowserPopup(ctx)
-            if selected then
-                track_icon_browser.custom_image_folder = selected
-                track_icon_browser.SaveLastImageFolder()
-                track_icon_browser.ReloadIcons()
-            end
-            
-            r.ImGui_SameLine(ctx, col3)
-            r.ImGui_Text(ctx, string.format("(%d icons)", #track_icon_browser.filtered_icons))
+
+            S.row(ctx, "Color", nil, "color_mode")
+            SettingsCombo("Color", "color_mode", color_modes)
+            SettingsSliderRow("Opacity", "text_opacity", 0.0, 1.0)
+            S.end_card(ctx)
         end
-        
-        r.ImGui_Dummy(ctx, 0, 2)
-        
+
+        if S.begin_card(ctx, "Label background", "lbl_bg") then
+            SettingsToggleRow("Background", "show_label", "A box behind the label")
+            if settings.show_label then
+                SettingsSliderRow("Opacity", "label_alpha", 0.0, 1.0)
+                S.row(ctx, "Color", nil, "label_color_mode")
+                SettingsCombo("LabelColor", "label_color_mode", color_modes)
+                SettingsSliderRow("Height", "label_height_padding", 0, 10, true)
+            end
+
+            SettingsToggleRow("Border", "label_border", "A line around the label")
+            r.ImGui_BeginDisabled(ctx, not settings.label_border)
+            SettingsSliderRow("Border thickness", "label_border_thickness", 0.5, 4.0)
+            SettingsSliderRow("Border opacity", "label_border_opacity", 0.0, 1.0)
+            r.ImGui_EndDisabled(ctx)
+            S.end_card(ctx)
+        end
+
+        if S.begin_card(ctx, "Name length", "lbl_length") then
+            S.row(ctx, "Track name", nil, { "track_name_length", "fixed_label_length" })
+            r.ImGui_SetNextItemWidth(ctx, 140)
+            SettingsCombo("Track name length", "track_name_length", SETTINGS_NAME_LENGTHS, nil, "Fixed length")
+            if settings.track_name_length == 4 then
+                r.ImGui_SameLine(ctx, 0, 8)
+                r.ImGui_SetNextItemWidth(ctx, 90)
+                local changed, new_length = r.ImGui_InputInt(ctx, "##FixedLength", settings.fixed_label_length)
+                if changed then
+                    settings.fixed_label_length = math.max(1, math.min(100, new_length))
+                end
+                S.after(ctx, "chars")
+            end
+
+            S.row(ctx, "FX name", nil, { "fx_name_length", "fx_fixed_label_length" })
+            r.ImGui_SetNextItemWidth(ctx, 140)
+            SettingsCombo("FX name length", "fx_name_length", SETTINGS_NAME_LENGTHS, nil, "Fixed length")
+            if settings.fx_name_length == 4 then
+                r.ImGui_SameLine(ctx, 0, 8)
+                r.ImGui_SetNextItemWidth(ctx, 90)
+                local changed, new_fx_length = r.ImGui_InputInt(ctx, "##FixedFXLength", settings.fx_fixed_label_length)
+                if changed then
+                    settings.fx_fixed_label_length = math.max(1, math.min(100, new_fx_length))
+                end
+                S.after(ctx, "chars")
+            end
+            S.end_card(ctx)
+        end
+
+        if S.begin_card(ctx, "Position", "lbl_pos") then
+            S.row(ctx, "Center", "Center the label in the arrange", { "text_centered", "auto_center" })
+            if r.ImGui_Checkbox(ctx, "##text_centered", settings.text_centered) then
+                settings.text_centered = not settings.text_centered
+                settings.auto_center = settings.text_centered
+                if settings.text_centered then
+                    settings.right_align = false
+                end
+            end
+            r.ImGui_BeginDisabled(ctx, settings.text_centered)
+            SettingsToggleRow("Right align", "right_align")
+            SettingsSliderRow("Horizontal offset", "horizontal_offset", 0, RIGHT - LEFT, true, "%d px")
+            r.ImGui_EndDisabled(ctx)
+            SettingsSliderRow("Vertical offset", "vertical_offset", -50, 50, true, "%d px")
+            S.end_card(ctx)
+        end
+
+        elseif settings_tab == 2 then
+        -- ═══════════════════════════════════════════════════════════════════
+        -- COLORS - track colours, folders, master, borders
+        -- ═══════════════════════════════════════════════════════════════════
+        S.page_title(ctx, "Colors", "track colours over the arrange")
+
+        if S.begin_card(ctx, "Track colors", "col_tracks") then
+            if SettingsToggleRow("Track colors", "show_track_colors", "Tint each track with its own colour") then
+                needs_font_update = true
+            end
+            S.row(ctx, "Color on", "Which kinds of tracks get tinted",
+                { "show_parent_colors", "show_child_colors", "show_normal_colors" })
+            if SettingsInlineToggle("Parent", "show_parent_colors", true) then needs_font_update = CheckTrackColorUpdate() end
+            if SettingsInlineToggle("Child", "show_child_colors") then needs_font_update = CheckTrackColorUpdate() end
+            if SettingsInlineToggle("Normal", "show_normal_colors") then needs_font_update = CheckTrackColorUpdate() end
+
+            S.row(ctx, "Blend mode", nil, "blend_mode")
+            SettingsCombo("Blend Mode", "blend_mode", blend_modes)
+            if settings.show_track_colors and not settings.gradient_enabled then
+                SettingsSliderRow("Intensity", "overlay_alpha", 0.0, 1.0)
+            end
+            SettingsToggleRow("Recording", "show_record_color", "Recording tracks get the record colour")
+            S.end_card(ctx)
+        end
+
+        if S.begin_card(ctx, "Gradient", "col_gradient") then
+            S.row(ctx, "Gradient", "Fade the colour out across the track", { "gradient_enabled", "gradient_direction" })
+            if r.ImGui_Checkbox(ctx, "##gradient_enabled", settings.gradient_enabled) then
+                settings.gradient_enabled = not settings.gradient_enabled
+            end
+            r.ImGui_SameLine(ctx, 0, 10)
+            r.ImGui_SetNextItemWidth(ctx, 130)
+            SettingsCombo("Gradient Direction", "gradient_direction", { "Horizontal", "Vertical" }, nil, "Vertical")
+            if settings.show_track_colors and settings.gradient_enabled then
+                if SettingsSliderRow("Start", "gradient_start_alpha", 0.0, 1.0) then UpdateGradientAlphaCache() end
+                if SettingsSliderRow("End", "gradient_end_alpha", 0.0, 1.0) then UpdateGradientAlphaCache() end
+            end
+            S.end_card(ctx)
+        end
+
+        if S.begin_card(ctx, "Folders", "col_folders") then
+            SettingsToggleRow("Darker parent", "darker_parent_tracks", "Folder tracks get a darker shade")
+            SettingsToggleRow("Darker nested", "nested_parents_darker", "Nested folders get darker too")
+            if settings.show_track_colors and settings.darker_parent_tracks then
+                SettingsSliderRow("Parent darkness", "parent_darkness", 0.1, 1.0)
+                SettingsSliderRow("Parent opacity", "darker_parent_opacity", 0.0, 1.0)
+            end
+            if SettingsToggleRow("Inherit color", "inherit_parent_color", "Child tracks take their parent's colour") then
+                if settings.inherit_parent_color then
+                    settings.deep_inherit_color = false
+                end
+            end
+            if SettingsToggleRow("Deep inherit", "deep_inherit_color", "Child tracks take the colour of the top folder") then
+                if settings.deep_inherit_color then
+                    settings.inherit_parent_color = false
+                end
+            end
+            SettingsToggleRow("Gradual", "color_gradient_enabled", "Each child track a little lighter than the one above")
+            S.end_card(ctx)
+        end
+
+        if S.begin_card(ctx, "Master track", "col_master") then
+            S.row(ctx, "Own color", "Give the master track a colour of its own",
+                { "use_custom_master_color", "master_track_color" })
+            if r.ImGui_Checkbox(ctx, "##use_custom_master_color", settings.use_custom_master_color) then
+                settings.use_custom_master_color = not settings.use_custom_master_color
+            end
+            r.ImGui_SameLine(ctx, 0, 10)
+            r.ImGui_BeginDisabled(ctx, not settings.use_custom_master_color)
+            if r.ImGui_ColorButton(ctx, "##MasterColor", settings.master_track_color) then
+                r.ImGui_OpenPopup(ctx, "MasterColorPopup")
+            end
+            r.ImGui_EndDisabled(ctx)
+            if r.ImGui_BeginPopup(ctx, "MasterColorPopup") then
+                local changed, new_color = r.ImGui_ColorEdit4(ctx, "Master Color", settings.master_track_color)
+                if changed then settings.master_track_color = new_color end
+                r.ImGui_EndPopup(ctx)
+            end
+
+            r.ImGui_BeginDisabled(ctx, not settings.use_custom_master_color)
+            SettingsToggleRow("Gradient", "master_gradient_enabled")
+            SettingsToggleRow("Fill master gap", "fill_master_gap", "Colour the gap between the master and the first track")
+            r.ImGui_EndDisabled(ctx)
+
+            if settings.show_track_colors and settings.use_custom_master_color then
+                if not settings.master_gradient_enabled then
+                    SettingsSliderRow("Intensity", "master_overlay_alpha", 0.0, 1.0)
+                end
+                if settings.master_gradient_enabled then
+                    SettingsSliderRow("Gradient start", "master_gradient_start_alpha", 0.0, 1.0)
+                    SettingsSliderRow("Gradient end", "master_gradient_end_alpha", 0.0, 1.0)
+                end
+                if settings.fill_master_gap then
+                    SettingsSliderRow("Gap track BG match", "master_gap_track_bg_opacity", 0.0, 1.0)
+                end
+            end
+            S.end_card(ctx)
+        end
+
+        if S.begin_card(ctx, "Borders", "col_borders") then
+            S.row(ctx, "Folder border", "A line around each folder",
+                { "folder_border", "folder_border_left", "folder_border_right", "folder_border_top", "folder_border_bottom" })
+            if r.ImGui_Checkbox(ctx, "##folder_border", settings.folder_border) then
+                settings.folder_border = not settings.folder_border
+            end
+            r.ImGui_SameLine(ctx, 0, 10)
+            r.ImGui_BeginDisabled(ctx, not settings.folder_border)
+            r.ImGui_SetNextItemWidth(ctx, 130)
+            if r.ImGui_BeginCombo(ctx, "##Folder Border Options", "Sides") then
+                local clicked, new_state = r.ImGui_Checkbox(ctx, "All Borders",
+                    settings.folder_border_left and
+                    settings.folder_border_right and
+                    settings.folder_border_top and
+                    settings.folder_border_bottom)
+                if clicked then
+                    settings.folder_border_left = new_state
+                    settings.folder_border_right = new_state
+                    settings.folder_border_top = new_state
+                    settings.folder_border_bottom = new_state
+                end
+                clicked, settings.folder_border_left = r.ImGui_Checkbox(ctx, "Left Border", settings.folder_border_left)
+                clicked, settings.folder_border_right = r.ImGui_Checkbox(ctx, "Right Border", settings.folder_border_right)
+                clicked, settings.folder_border_top = r.ImGui_Checkbox(ctx, "Top Border", settings.folder_border_top)
+                clicked, settings.folder_border_bottom = r.ImGui_Checkbox(ctx, "Bottom Border", settings.folder_border_bottom)
+                r.ImGui_EndCombo(ctx)
+            end
+            r.ImGui_EndDisabled(ctx)
+
+            S.row(ctx, "Track border", "A line around each track",
+                { "track_border", "track_border_left", "track_border_right", "track_border_top", "track_border_bottom" })
+            if r.ImGui_Checkbox(ctx, "##track_border", settings.track_border) then
+                settings.track_border = not settings.track_border
+            end
+            r.ImGui_SameLine(ctx, 0, 10)
+            r.ImGui_BeginDisabled(ctx, not settings.track_border)
+            r.ImGui_SetNextItemWidth(ctx, 130)
+            if r.ImGui_BeginCombo(ctx, "##Track Border Options", "Sides") then
+                local clicked, new_state = r.ImGui_Checkbox(ctx, "All Borders",
+                    settings.track_border_left and
+                    settings.track_border_right and
+                    settings.track_border_top and
+                    settings.track_border_bottom)
+                if clicked then
+                    settings.track_border_left = new_state
+                    settings.track_border_right = new_state
+                    settings.track_border_top = new_state
+                    settings.track_border_bottom = new_state
+                end
+                clicked, settings.track_border_left = r.ImGui_Checkbox(ctx, "Left Border", settings.track_border_left)
+                clicked, settings.track_border_right = r.ImGui_Checkbox(ctx, "Right Border", settings.track_border_right)
+                clicked, settings.track_border_top = r.ImGui_Checkbox(ctx, "Top Border", settings.track_border_top)
+                clicked, settings.track_border_bottom = r.ImGui_Checkbox(ctx, "Bottom Border", settings.track_border_bottom)
+                r.ImGui_EndCombo(ctx)
+            end
+            r.ImGui_EndDisabled(ctx)
+
+            if settings.show_track_colors and ((settings.folder_border and settings.show_parent_colors) or
+                (settings.track_border and settings.show_normal_colors)) then
+                SettingsSliderRow("Thickness", "border_thickness", 1, 20.0)
+                SettingsSliderRow("Opacity", "border_opacity", 0.0, 1.0)
+            end
+            S.end_card(ctx)
+        end
+
+        if S.begin_card(ctx, "Envelope lanes", "col_env") then
+            SettingsToggleRow("Envelope color", "show_envelope_colors", "Tint envelope lanes with the track colour")
+            if settings.show_track_colors and settings.show_envelope_colors then
+                SettingsSliderRow("Intensity", "envelope_color_intensity", 0.0, 1.0)
+            end
+            S.end_card(ctx)
+        end
+
+        elseif settings_tab == 7 then
+        -- ═══════════════════════════════════════════════════════════════════
+        -- ENVELOPES - names and point values on envelope lanes
+        -- ═══════════════════════════════════════════════════════════════════
+        S.page_title(ctx, "Envelopes", "names and point values on envelope lanes")
+
+        if S.begin_card(ctx, "Envelope labels", "env_labels") then
+            SettingsToggleRow("Envelope names", "show_envelope_names")
+            SettingsToggleRow("Point values", "show_envelope_point_values", "Show the value of each envelope point")
+            r.ImGui_BeginDisabled(ctx, not settings.show_envelope_point_values)
+            S.row(ctx, "Show values of", nil, { "envelope_values_visible_mode", "show_envelope_point_values_selected_only" })
+            local visibility_label = settings.envelope_values_visible_mode == 2 and "Selected Points" or settings.envelope_values_visible_mode == 3 and "Selected Env/AI" or "All Points"
+            if r.ImGui_BeginCombo(ctx, "##EnvValueVisibility", visibility_label) then
+                if r.ImGui_Selectable(ctx, "All Points", settings.envelope_values_visible_mode == 1) then
+                    settings.envelope_values_visible_mode = 1
+                    settings.show_envelope_point_values_selected_only = false
+                end
+                if r.ImGui_Selectable(ctx, "Selected Points", settings.envelope_values_visible_mode == 2) then
+                    settings.envelope_values_visible_mode = 2
+                    settings.show_envelope_point_values_selected_only = true
+                end
+                if r.ImGui_Selectable(ctx, "Selected Env/AI", settings.envelope_values_visible_mode == 3) then
+                    settings.envelope_values_visible_mode = 3
+                    settings.show_envelope_point_values_selected_only = false
+                end
+                r.ImGui_EndCombo(ctx)
+            end
+            r.ImGui_EndDisabled(ctx)
+            S.end_card(ctx)
+        end
+
+        if S.begin_card(ctx, "Text", "env_text") then
+            SettingsSliderRow("Opacity", "envelope_text_opacity", 0.0, 1.0)
+
+            S.row(ctx, "Custom color", nil, { "envelope_text_custom_color", "envelope_text_color" })
+            if r.ImGui_Checkbox(ctx, "##envelope_text_custom_color", settings.envelope_text_custom_color) then
+                settings.envelope_text_custom_color = not settings.envelope_text_custom_color
+            end
+            r.ImGui_SameLine(ctx, 0, 10)
+            r.ImGui_BeginDisabled(ctx, not settings.envelope_text_custom_color)
+            if r.ImGui_ColorButton(ctx, "##EnvTextColorButton", settings.envelope_text_color) then
+                r.ImGui_OpenPopup(ctx, "EnvTextColorPicker")
+            end
+            if r.ImGui_BeginPopup(ctx, "EnvTextColorPicker") then
+                local changed
+                changed, settings.envelope_text_color = r.ImGui_ColorPicker4(ctx, "##EnvTextColor", settings.envelope_text_color)
+                r.ImGui_EndPopup(ctx)
+            end
+            r.ImGui_EndDisabled(ctx)
+
+            SettingsSliderRow("Point value size", "envelope_point_text_size", 6, 24, true)
+            S.row(ctx, "Format", "Smart: units where known. Raw: the plain number. Compact: short form", "envelope_value_format_mode")
+            SettingsCombo("EnvValueFormat", "envelope_value_format_mode", { "Smart", "Raw", "Compact" }, nil, "Smart")
+            S.end_card(ctx)
+        end
+
+        if S.begin_card(ctx, "Value display", "env_values") then
+            S.row(ctx, "Background", "A box behind each value",
+                { "envelope_value_bg_enabled", "envelope_value_bg_color", "envelope_value_bg_opacity" })
+            if r.ImGui_Checkbox(ctx, "##envelope_value_bg_enabled", settings.envelope_value_bg_enabled) then
+                settings.envelope_value_bg_enabled = not settings.envelope_value_bg_enabled
+            end
+            r.ImGui_SameLine(ctx, 0, 10)
+            r.ImGui_BeginDisabled(ctx, not settings.envelope_value_bg_enabled)
+            if r.ImGui_ColorButton(ctx, "##EnvValueBgColorButton", settings.envelope_value_bg_color) then
+                r.ImGui_OpenPopup(ctx, "EnvValueBgColorPicker")
+            end
+            if r.ImGui_BeginPopup(ctx, "EnvValueBgColorPicker") then
+                local changed
+                changed, settings.envelope_value_bg_color = r.ImGui_ColorPicker4(ctx, "##EnvValueBgColor", settings.envelope_value_bg_color)
+                r.ImGui_EndPopup(ctx)
+            end
+            r.ImGui_SameLine(ctx, 0, 10)
+            r.ImGui_SetNextItemWidth(ctx, SettingsRestWidth(80) - 60)
+            local changed
+            changed, settings.envelope_value_bg_opacity = r.ImGui_SliderDouble(ctx, "##EnvValueBgOpacity", settings.envelope_value_bg_opacity, 0.0, 1.0)
+            r.ImGui_EndDisabled(ctx)
+
+            SettingsToggleRow("Connector lines", "envelope_value_connector_lines", "A line from each value to its point")
+            SettingsSliderRow("Max labels", "envelope_max_labels_per_lane", 1, 200, true, nil, "Most values drawn on one lane")
+            SettingsSliderRow("Zoom threshold", "envelope_value_zoom_threshold", 0.0, 400.0, false, nil, "Values show once you zoom in this far")
+            S.end_card(ctx)
+        end
+
+        if S.begin_card(ctx, "Automation items", "env_ai") then
+            SettingsToggleRow("Own text color", "automation_item_text_differentiate", "Values inside automation items get a colour of their own")
+            r.ImGui_BeginDisabled(ctx, not settings.automation_item_text_differentiate)
+            S.row(ctx, "Custom color", nil, { "automation_item_text_custom_color", "automation_item_text_color" })
+            if r.ImGui_Checkbox(ctx, "##automation_item_text_custom_color", settings.automation_item_text_custom_color) then
+                settings.automation_item_text_custom_color = not settings.automation_item_text_custom_color
+            end
+            r.ImGui_SameLine(ctx, 0, 10)
+            r.ImGui_BeginDisabled(ctx, not settings.automation_item_text_custom_color)
+            if r.ImGui_ColorButton(ctx, "##AITextColorButton", settings.automation_item_text_color) then
+                r.ImGui_OpenPopup(ctx, "AITextColorPicker")
+            end
+            if r.ImGui_BeginPopup(ctx, "AITextColorPicker") then
+                local changed
+                changed, settings.automation_item_text_color = r.ImGui_ColorPicker4(ctx, "##AITextColor", settings.automation_item_text_color)
+                r.ImGui_EndPopup(ctx)
+            end
+            r.ImGui_EndDisabled(ctx)
+            r.ImGui_EndDisabled(ctx)
+            S.end_card(ctx)
+        end
+
+        elseif settings_tab == 4 then
+        -- ═══════════════════════════════════════════════════════════════════
+        -- ICONS - track icons, freeze icon, icon browser
+        -- ═══════════════════════════════════════════════════════════════════
+        S.page_title(ctx, "Icons", "click an icon to put it on the selected tracks")
+
+        if S.begin_card(ctx, "Track icons", "ico_tracks") then
+            SettingsToggleRow("Show icons", "show_track_icons")
+            SettingsToggleRow("Use TCP icons", "use_tcp_icons", "TCP icons come first and are kept in sync")
+
+            S.row(ctx, "Selected tracks")
+            if r.ImGui_Button(ctx, "Clear icons") then
+                for i = 0, r.CountSelectedTracks(0) - 1 do
+                    local track = r.GetSelectedTrack(0, i)
+                    track_icon_manager.ClearTrackIcon(track, settings.use_tcp_icons)
+                end
+            end
+            if settings.use_tcp_icons then
+                r.ImGui_SameLine(ctx, 0, 6)
+                if r.ImGui_Button(ctx, "Sync TCP") then
+                    local synced, cleared = track_icon_manager.SyncFromTCP()
+                end
+                if r.ImGui_IsItemHovered(ctx) then
+                    r.ImGui_SetTooltip(ctx, "Make the overlay icons match the TCP icons")
+                end
+            end
+
+            SettingsSliderRow("Size", "icon_size", 12, 64, true, "%d px")
+            SettingsSliderRow("Spacing", "icon_spacing", 0, 40, true, "%d px")
+            SettingsSliderRow("Opacity", "icon_opacity", 0.0, 1.0)
+            S.row(ctx, "Position", nil, "icon_position")
+            local pos = S.segmented(ctx, "icon_position", { "Left", "Right" }, settings.icon_position)
+            if pos == 1 then settings.icon_position = 1 end
+            if pos == 2 then settings.icon_position = 2 end
+            S.end_card(ctx)
+        end
+
+        if S.begin_card(ctx, "Freeze icon", "ico_freeze") then
+            SettingsToggleRow("Freeze icon", "show_freeze_icon", "Show a freeze icon on frozen tracks")
+            if settings.show_freeze_icon then
+                S.row(ctx, "Free position", "Drag the freeze icon anywhere over the track")
+                if r.ImGui_Checkbox(ctx, "##freeze_icon_free_position", settings.freeze_icon_free_position) then
+                    settings.freeze_icon_free_position = not settings.freeze_icon_free_position
+                    if not settings.freeze_icon_free_position then
+                        settings.freeze_icon_lock_position = false
+                        settings.freeze_icon_offset_x = 0
+                        settings.freeze_icon_offset_y = 0
+                    end
+                end
+
+                if settings.freeze_icon_free_position then
+                    r.ImGui_SameLine(ctx, 0, 10)
+                    local lock_label = settings.freeze_icon_lock_position and "Unlock" or "Lock"
+                    if r.ImGui_Button(ctx, lock_label .. "##freeze_lock", 70) then
+                        settings.freeze_icon_lock_position = not settings.freeze_icon_lock_position
+                        if settings.freeze_icon_lock_position then
+                            settings.freeze_icon_locked_x = LEFT + 50 + settings.freeze_icon_offset_x
+                            local freeze_icon_scale = 0.65
+                            local icon_size = settings.icon_size * freeze_icon_scale
+                            local track_count = r.CountTracks(0)
+                            for i = 0, track_count - 1 do
+                                local track = r.GetTrack(0, i)
+                                if IsTrackFrozen(track) then
+                                    local track_h = r.GetMediaTrackInfo_Value(track, "I_TCPH") / screen_scale
+                                    local center_offset = (track_h * 0.5) - (icon_size * 0.5)
+                                    settings.freeze_icon_locked_y = center_offset + settings.freeze_icon_offset_y
+                                    break
+                                end
+                            end
+                        end
+                        SaveSettings()
+                    end
+                    if r.ImGui_IsItemHovered(ctx) then
+                        r.ImGui_SetTooltip(ctx, settings.freeze_icon_lock_position and "Unlock the position so you can drag it" or "Lock the current position")
+                    end
+
+                    r.ImGui_SameLine(ctx, 0, 6)
+                    if r.ImGui_Button(ctx, "Reset##freeze_reset", 70) then
+                        settings.freeze_icon_offset_x = 0
+                        settings.freeze_icon_offset_y = 0
+                        settings.freeze_icon_lock_position = false
+                        settings.freeze_icon_locked_x = nil
+                        settings.freeze_icon_locked_y = nil
+                        SaveSettings()
+                    end
+                    if r.ImGui_IsItemHovered(ctx) then
+                        r.ImGui_SetTooltip(ctx, "Put the freeze icon back in its standard place")
+                    end
+                end
+            end
+            S.end_card(ctx)
+        end
+
+        if S.begin_card(ctx, "Icon browser", "ico_browser") then
+            S.row(ctx, "Source")
+            local modes = { "icons", "track_icons", "images" }
+            local active = 1
+            for i, m in ipairs(modes) do
+                if track_icon_browser.browse_mode == m then active = i end
+            end
+            local src = S.segmented(ctx, "icon_source", { "Toolbar", "Track icons", "Custom" }, active)
+            if src == 1 then
+                if track_icon_browser.browse_mode ~= "icons" then
+                    track_icon_browser.SetBrowseMode("icons")
+                end
+            elseif src == 2 then
+                if track_icon_browser.browse_mode ~= "track_icons" then
+                    track_icon_browser.SetBrowseMode("track_icons")
+                end
+            elseif src == 3 then
+                if track_icon_browser.browse_mode ~= "images" then
+                    track_icon_browser.SetBrowseMode("images", track_icon_browser.custom_image_folder)
+                end
+            end
+
+            if track_icon_browser.browse_mode == "icons" then
+                S.row(ctx, "Scale")
+                local scales = { 100, 150, 200 }
+                local cur = 0
+                for i, sc in ipairs(scales) do
+                    if track_icon_browser.icon_scale == sc then cur = i end
+                end
+                local pick = S.segmented(ctx, "icon_scale", { "100%", "150%", "200%" }, cur)
+                if pick and track_icon_browser.icon_scale ~= scales[pick] then
+                    track_icon_browser.icon_scale = scales[pick]
+                    track_icon_browser.ReloadIcons()
+                end
+            elseif track_icon_browser.browse_mode == "track_icons" then
+                if not track_icon_browser.track_icons_subfolders or #track_icon_browser.track_icons_subfolders == 0 then
+                    track_icon_browser.LoadTrackIconsSubfolders()
+                end
+                S.row(ctx, "Folder")
+                if r.ImGui_BeginCombo(ctx, "##SubfolderCombo", track_icon_browser.track_icons_subfolder) then
+                    for _, subfolder in ipairs(track_icon_browser.track_icons_subfolders) do
+                        if r.ImGui_Selectable(ctx, subfolder, track_icon_browser.track_icons_subfolder == subfolder) then
+                            track_icon_browser.SetTrackIconsSubfolder(subfolder)
+                        end
+                    end
+                    r.ImGui_EndCombo(ctx)
+                end
+            else
+                S.row(ctx, "Folder")
+                if r.ImGui_Button(ctx, "Select folder...") then
+                    folder_browser_path = track_icon_browser.custom_image_folder ~= "" and track_icon_browser.custom_image_folder or ""
+                    folder_browser_open = true
+                    r.ImGui_OpenPopup(ctx, "TK FOLDER BROWSER##FolderBrowser")
+                end
+
+                local selected = DrawFolderBrowserPopup(ctx)
+                if selected then
+                    track_icon_browser.custom_image_folder = selected
+                    track_icon_browser.SaveLastImageFolder()
+                    track_icon_browser.ReloadIcons()
+                end
+                if track_icon_browser.custom_image_folder ~= "" then
+                    S.after(ctx, track_icon_browser.custom_image_folder)
+                end
+            end
+
+            S.row(ctx, "Search")
+            local rv
+            rv, track_icon_browser.search_text = r.ImGui_InputTextWithHint(ctx, "##IconSearch", "Search...", track_icon_browser.search_text)
+            if rv then
+                track_icon_browser.FilterIcons()
+            end
+            S.after(ctx, string.format("%d icons", #track_icon_browser.filtered_icons))
+            S.end_card(ctx)
+        end
+
         if #track_icon_browser.icons == 0 then
             if track_icon_browser.browse_mode == "images" and track_icon_browser.custom_image_folder == "" then
                 track_icon_browser.LoadLastImageFolder()
@@ -2710,39 +2445,52 @@ function ShowSettingsWindow()
             track_icon_browser.LoadIcons()
             track_icon_browser.FilterIcons()
         end
-        
-        local footer_height = 32
+
+        -- the grid takes the rest of the page (the page scrolls when that is little)
         local _, avail_height = r.ImGui_GetContentRegionAvail(ctx)
-        local available_height = avail_height - footer_height - 8
-        if available_height < 50 then available_height = 50 end
-        
+        local available_height = math.max(180, avail_height - 2)
+
         if r.ImGui_BeginChild(ctx, "EmbeddedIconGrid", 0, available_height, 1) then
+            -- measure the real button width from the style (the Settings look pads
+            -- buttons more than ImGui's default), and leave room for the scrollbar
             local child_width = r.ImGui_GetContentRegionAvail(ctx)
             local icon_display_size = 32
             local icon_spacing = 4
-            local frame_padding = 4
+            local frame_padding, frame_padding_y = r.ImGui_GetStyleVar(ctx, r.ImGui_StyleVar_FramePadding())
             local button_size = icon_display_size + (frame_padding * 2)
             local cell_size = button_size + icon_spacing
-            local scrollbar_width = 20
-            local window_padding = 8
-            local usable_width = child_width - scrollbar_width - window_padding
+            local scrollbar_width = r.ImGui_GetStyleVar(ctx, r.ImGui_StyleVar_ScrollbarSize()) + 2
+            local usable_width = child_width - scrollbar_width + icon_spacing
             local columns = math.floor(usable_width / cell_size)
             if columns < 1 then columns = 1 end
-            
+
+            -- ReaImGui frees an image that was not drawn for a frame, and a new image
+            -- can get its address (ValidatePtr then still passes). So a cached image is
+            -- only trusted when it was drawn (or made) in this or the previous frame of
+            -- this context; otherwise it is loaded again when it scrolls into view.
+            local frame = r.ImGui_GetFrameCount(ctx)
+            track_icon_browser.image_frame = track_icon_browser.image_frame or {}
+            local image_frame = track_icon_browser.image_frame
+
             for idx, icon in ipairs(track_icon_browser.filtered_icons) do
                 local col = (idx - 1) % columns
-                
+
                 if col > 0 then
                     r.ImGui_SameLine(ctx, nil, icon_spacing)
                 end
-                
+
                 local cache_key = icon.path
-                local has_image = track_icon_browser.image_cache[cache_key] and 
+                local seen = image_frame[cache_key]
+                if track_icon_browser.image_cache[cache_key] and seen ~= frame and seen ~= frame - 1 then
+                    track_icon_browser.image_cache[cache_key] = nil
+                end
+                local has_image = track_icon_browser.image_cache[cache_key] and
                                 r.ImGui_ValidatePtr(track_icon_browser.image_cache[cache_key], 'ImGui_Image*')
-                
+
                 if has_image then
+                    image_frame[cache_key] = frame
                     local uv_u2 = (track_icon_browser.browse_mode == "icons") and 0.33 or 1.0
-                    
+
                     if r.ImGui_ImageButton(ctx, "##embicon" .. idx, track_icon_browser.image_cache[cache_key],
                         icon_display_size, icon_display_size, 0, 0, uv_u2, 1) then
                         for i = 0, r.CountSelectedTracks(0) - 1 do
@@ -2754,7 +2502,7 @@ function ShowSettingsWindow()
                     end
                 else
                     r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), 0x404040FF)
-                    if r.ImGui_Button(ctx, "##embicon" .. idx, icon_display_size, icon_display_size) then
+                    if r.ImGui_Button(ctx, "##embicon" .. idx, button_size, icon_display_size + (frame_padding_y or frame_padding) * 2) then
                         for i = 0, r.CountSelectedTracks(0) - 1 do
                             local track = r.GetSelectedTrack(0, i)
                             if track then
@@ -2763,230 +2511,162 @@ function ShowSettingsWindow()
                         end
                     end
                     r.ImGui_PopStyleColor(ctx)
-                    
+
                     if r.ImGui_IsItemVisible(ctx) and not track_icon_browser.image_cache[cache_key] then
                         local ok, img = pcall(r.ImGui_CreateImage, icon.path)
                         if ok and img then
                             track_icon_browser.image_cache[cache_key] = img
+                            image_frame[cache_key] = frame
                         else
                             track_icon_browser.image_cache[cache_key] = false
                         end
                     end
                 end
-                
+
                 if r.ImGui_IsItemHovered(ctx) then
                     r.ImGui_BeginTooltip(ctx)
                     r.ImGui_Text(ctx, icon.name)
                     r.ImGui_EndTooltip(ctx)
                 end
             end
-            
+
             r.ImGui_EndChild(ctx)
         end
 
         elseif settings_tab == 3 then
         -- ═══════════════════════════════════════════════════════════════════
-        -- GRID & BG TAB - custom colors grid/background
+        -- GRID & BG - REAPER's own grid/background colours, overlay grid
         -- ═══════════════════════════════════════════════════════════════════
-        local changed
-        local Slider_Collumn_2 = 270
-        r.ImGui_PushItemWidth(ctx, 140)
-        
-        if r.ImGui_Button(ctx, settings.custom_colors_enabled and "Disable Custom Colors" or "Enable Custom Colors", 180) then
-            reaper.Undo_BeginBlock()
-            ToggleColors()
-            reaper.Undo_EndBlock("Toggle Custom Grid and Background Colors", -1)
-        end
-        
-        r.ImGui_Separator(ctx)
-        r.ImGui_Dummy(ctx, 0, 2)
-        
-        if settings.custom_colors_enabled then
-            r.ImGui_Text(ctx, "Grid Settings:")
-            r.ImGui_BeginDisabled(ctx, not settings.grid_color_enabled)
-            r.ImGui_SetNextItemWidth(ctx, 140)
-            local changed_grid, new_grid = r.ImGui_SliderDouble(ctx, "Grid Color", settings.grid_color, 0.0, 1.0)
-            if changed_grid then settings.grid_color = new_grid end
-            r.ImGui_EndDisabled(ctx)
-            
-            r.ImGui_SameLine(ctx)
-            if r.ImGui_RadioButton(ctx, "Grid##toggle", settings.grid_color_enabled) then
-                settings.grid_color_enabled = not settings.grid_color_enabled
-                if not settings.grid_color_enabled then
-                    r.SetThemeColor("col_gridlines", -1, 0)
-                    r.SetThemeColor("col_gridlines2", -1, 0)
-                    r.SetThemeColor("col_gridlines3", -1, 0)
-                    r.SetThemeColor("col_tr1_divline", -1, 0)
-                    r.SetThemeColor("col_tr2_divline", -1, 0)
-                    r.UpdateArrange()
-                else
+        S.page_title(ctx, "Grid & background", "REAPER's grid and arrange colours")
+
+        if S.begin_card(ctx, "Custom grid and background colors", "grid_custom") then
+            S.row(ctx, "Custom colors", "Changes REAPER's theme colours for the grid and the arrange background while on")
+            if r.ImGui_Checkbox(ctx, "##custom_colors_enabled", settings.custom_colors_enabled) then
+                reaper.Undo_BeginBlock()
+                ToggleColors()
+                reaper.Undo_EndBlock("Toggle Custom Grid and Background Colors", -1)
+            end
+
+            if settings.custom_colors_enabled then
+                S.row(ctx, "Grid lines", nil, { "grid_color_enabled", "grid_color" })
+                if r.ImGui_Checkbox(ctx, "##grid_color_enabled", settings.grid_color_enabled) then
+                    settings.grid_color_enabled = not settings.grid_color_enabled
+                    if not settings.grid_color_enabled then
+                        r.SetThemeColor("col_gridlines", -1, 0)
+                        r.SetThemeColor("col_gridlines2", -1, 0)
+                        r.SetThemeColor("col_gridlines3", -1, 0)
+                        r.SetThemeColor("col_tr1_divline", -1, 0)
+                        r.SetThemeColor("col_tr2_divline", -1, 0)
+                        r.UpdateArrange()
+                    else
+                        UpdateGridColors()
+                    end
+                end
+                r.ImGui_SameLine(ctx, 0, 10)
+                r.ImGui_BeginDisabled(ctx, not settings.grid_color_enabled)
+                r.ImGui_SetNextItemWidth(ctx, SettingsRestWidth(80) - 34)
+                local changed_grid, new_grid = r.ImGui_SliderDouble(ctx, "##grid_color", settings.grid_color, 0.0, 1.0)
+                if changed_grid then settings.grid_color = new_grid end
+                r.ImGui_EndDisabled(ctx)
+                if changed_grid and settings.grid_color_enabled then
                     UpdateGridColors()
                 end
-            end
-            
-            if changed_grid and settings.grid_color_enabled then
-                UpdateGridColors()
-            end
-            
-            r.ImGui_Dummy(ctx, 0, 4)
-            r.ImGui_Separator(ctx)
-            r.ImGui_Dummy(ctx, 0, 2)
-            r.ImGui_Text(ctx, "Background Settings:")
-            
-            r.ImGui_BeginDisabled(ctx, not settings.bg_brightness_enabled)
-            r.ImGui_SetNextItemWidth(ctx, 140)
-            local changed_bg, new_bg = r.ImGui_SliderDouble(ctx, "Bg Brightness", settings.bg_brightness, 0.0, 1.0)
-            if changed_bg then settings.bg_brightness = new_bg end
-            r.ImGui_EndDisabled(ctx)
-            
-            r.ImGui_SameLine(ctx)
-            if r.ImGui_RadioButton(ctx, "BG##toggle", settings.bg_brightness_enabled) then
-                settings.bg_brightness_enabled = not settings.bg_brightness_enabled
-                if not settings.bg_brightness_enabled then
-                    r.SetThemeColor("col_arrangebg", -1, 0)
-                    r.UpdateArrange()
-                else
+
+                S.row(ctx, "Background", nil, { "bg_brightness_enabled", "bg_brightness" })
+                if r.ImGui_Checkbox(ctx, "##bg_brightness_enabled", settings.bg_brightness_enabled) then
+                    settings.bg_brightness_enabled = not settings.bg_brightness_enabled
+                    if not settings.bg_brightness_enabled then
+                        r.SetThemeColor("col_arrangebg", -1, 0)
+                        r.UpdateArrange()
+                    else
+                        UpdateArrangeBG()
+                    end
+                end
+                r.ImGui_SameLine(ctx, 0, 10)
+                r.ImGui_BeginDisabled(ctx, not settings.bg_brightness_enabled)
+                r.ImGui_SetNextItemWidth(ctx, SettingsRestWidth(80) - 34)
+                local changed_bg, new_bg = r.ImGui_SliderDouble(ctx, "##bg_brightness", settings.bg_brightness, 0.0, 1.0)
+                if changed_bg then settings.bg_brightness = new_bg end
+                r.ImGui_EndDisabled(ctx)
+                if changed_bg and settings.bg_brightness_enabled then
                     UpdateArrangeBG()
                 end
+            else
+                S.hint(ctx, "Off: REAPER's own theme colours are used.")
             end
-            
-            if changed_bg and settings.bg_brightness_enabled then
-                UpdateArrangeBG()
-            end
-            
-            r.ImGui_Dummy(ctx, 0, 4)
-            r.ImGui_Separator(ctx)
-            r.ImGui_Dummy(ctx, 0, 2)
-            r.ImGui_Text(ctx, "Track Background Colors:")
-            
-            local changed_bg_tr1, new_bg_tr1 = r.ImGui_SliderDouble(ctx, "Track (odd) ", settings.bg_brightness_tr1, 0.0, 1.0)
-            if changed_bg_tr1 then settings.bg_brightness_tr1 = new_bg_tr1 end
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, Slider_Collumn_2)
-            local changed_sel_tr1, new_sel_tr1 = r.ImGui_SliderDouble(ctx, "Sel Track (odd)", settings.sel_brightness_tr1, 0.0, 1.0)
-            if changed_sel_tr1 then settings.sel_brightness_tr1 = new_sel_tr1 end
-            
-            local changed_bg_tr2, new_bg_tr2 = r.ImGui_SliderDouble(ctx, "Track (even) ", settings.bg_brightness_tr2, 0.0, 1.0)
-            if changed_bg_tr2 then settings.bg_brightness_tr2 = new_bg_tr2 end
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, Slider_Collumn_2)
-            local changed_sel_tr2, new_sel_tr2 = r.ImGui_SliderDouble(ctx, "Sel Track (even)", settings.sel_brightness_tr2, 0.0, 1.0)
-            if changed_sel_tr2 then settings.sel_brightness_tr2 = new_sel_tr2 end
-            
+            S.end_card(ctx)
+        end
+
+        if settings.custom_colors_enabled and S.begin_card(ctx, "Track backgrounds", "grid_tracks") then
+            local changed_bg_tr1 = SettingsSliderRow("Odd tracks", "bg_brightness_tr1", 0.0, 1.0)
+            local changed_sel_tr1 = SettingsSliderRow("Odd, selected", "sel_brightness_tr1", 0.0, 1.0)
+            local changed_bg_tr2 = SettingsSliderRow("Even tracks", "bg_brightness_tr2", 0.0, 1.0)
+            local changed_sel_tr2 = SettingsSliderRow("Even, selected", "sel_brightness_tr2", 0.0, 1.0)
             if changed_bg_tr1 or changed_bg_tr2 or changed_sel_tr1 or changed_sel_tr2 then
                 UpdateTrackColors()
             end
-        else
-            r.ImGui_TextWrapped(ctx, "Custom colors are disabled. Click the button above to enable custom grid and background colors.")
+            S.end_card(ctx)
         end
-        
-        r.ImGui_Dummy(ctx, 0, 8)
-        r.ImGui_Separator(ctx)
-        r.ImGui_Dummy(ctx, 0, 4)
-        r.ImGui_Text(ctx, "Overlay Grid:")
-        
-        if r.ImGui_Checkbox(ctx, "Show Overlay Grid", settings.overlay_grid_enabled) then
-            settings.overlay_grid_enabled = not settings.overlay_grid_enabled
-        end
-        
-        r.ImGui_BeginDisabled(ctx, not settings.overlay_grid_enabled)
-        
-        if r.ImGui_Checkbox(ctx, "Vertical", settings.overlay_grid_vertical) then
-            settings.overlay_grid_vertical = not settings.overlay_grid_vertical
-        end
-        r.ImGui_SameLine(ctx)
-        r.ImGui_SetCursorPosX(ctx, 120)
-        if r.ImGui_Checkbox(ctx, "Horizontal", settings.overlay_grid_horizontal) then
-            settings.overlay_grid_horizontal = not settings.overlay_grid_horizontal
-        end
-        r.ImGui_SameLine(ctx)
-        r.ImGui_SetCursorPosX(ctx, Slider_Collumn_2)
-        if r.ImGui_Checkbox(ctx, "Avoid Items", settings.overlay_grid_avoid_items) then
-            settings.overlay_grid_avoid_items = not settings.overlay_grid_avoid_items
-        end
-        
-        local grid_divisions = { "Adaptive", "1 (Beat)", "1/2", "1/4", "1/8", "1/16", "1/32" }
-        local grid_div_values = { 0, 1, 2, 4, 8, 16, 32 }
-        local current_div_idx = 2
-        for i, v in ipairs(grid_div_values) do
-            if settings.overlay_grid_division == v then current_div_idx = i break end
-        end
-        r.ImGui_SetNextItemWidth(ctx, 140)
-        if r.ImGui_BeginCombo(ctx, "Grid Division", grid_divisions[current_div_idx]) then
-            for i, label in ipairs(grid_divisions) do
-                if r.ImGui_Selectable(ctx, label, i == current_div_idx) then
-                    settings.overlay_grid_division = grid_div_values[i]
-                end
+
+        if S.begin_card(ctx, "Overlay grid", "grid_overlay") then
+            SettingsToggleRow("Overlay grid", "overlay_grid_enabled", "A grid drawn over the arrange by this script")
+
+            r.ImGui_BeginDisabled(ctx, not settings.overlay_grid_enabled)
+            S.row(ctx, "Lines", nil, { "overlay_grid_vertical", "overlay_grid_horizontal" })
+            SettingsInlineToggle("Vertical", "overlay_grid_vertical", true)
+            SettingsInlineToggle("Horizontal", "overlay_grid_horizontal")
+            SettingsToggleRow("Avoid items", "overlay_grid_avoid_items", "Leave the grid out where media items are")
+
+            S.row(ctx, "Division", nil, "overlay_grid_division")
+            SettingsCombo("Grid Division", "overlay_grid_division",
+                { "Adaptive", "1 (Beat)", "1/2", "1/4", "1/8", "1/16", "1/32" }, { 0, 1, 2, 4, 8, 16, 32 }, "1 (Beat)")
+            SettingsSliderRow("Opacity", "overlay_grid_opacity", 0.0, 1.0)
+            SettingsSliderRow("Bar thickness", "overlay_grid_bar_thickness", 0.5, 5.0)
+            SettingsSliderRow("Beat thickness", "overlay_grid_beat_thickness", 0.5, 3.0)
+            SettingsSliderRow("Grid thickness", "overlay_grid_thickness", 0.5, 2.0)
+
+            S.row(ctx, "Colors", nil, { "overlay_grid_bar_color", "overlay_grid_beat_color", "overlay_grid_color" })
+            local btn_flags = r.ImGui_ColorEditFlags_NoAlpha()
+            if r.ImGui_ColorButton(ctx, "##OverlayBarColor", settings.overlay_grid_bar_color, btn_flags) then
+                r.ImGui_OpenPopup(ctx, "OverlayBarColorPopup")
             end
-            r.ImGui_EndCombo(ctx)
+            S.after(ctx, "Bar")
+            r.ImGui_SameLine(ctx, 0, 14)
+            if r.ImGui_ColorButton(ctx, "##OverlayBeatColor", settings.overlay_grid_beat_color, btn_flags) then
+                r.ImGui_OpenPopup(ctx, "OverlayBeatColorPopup")
+            end
+            S.after(ctx, "Beat")
+            r.ImGui_SameLine(ctx, 0, 14)
+            if r.ImGui_ColorButton(ctx, "##OverlayGridColor", settings.overlay_grid_color, btn_flags) then
+                r.ImGui_OpenPopup(ctx, "OverlayGridColorPopup")
+            end
+            S.after(ctx, "Grid")
+
+            if r.ImGui_BeginPopup(ctx, "OverlayGridColorPopup") then
+                local chg, new_color = r.ImGui_ColorPicker4(ctx, "##gridpick", settings.overlay_grid_color)
+                if chg then settings.overlay_grid_color = new_color end
+                r.ImGui_EndPopup(ctx)
+            end
+            if r.ImGui_BeginPopup(ctx, "OverlayBeatColorPopup") then
+                local chg, new_color = r.ImGui_ColorPicker4(ctx, "##beatpick", settings.overlay_grid_beat_color)
+                if chg then settings.overlay_grid_beat_color = new_color end
+                r.ImGui_EndPopup(ctx)
+            end
+            if r.ImGui_BeginPopup(ctx, "OverlayBarColorPopup") then
+                local chg, new_color = r.ImGui_ColorPicker4(ctx, "##barpick", settings.overlay_grid_bar_color)
+                if chg then settings.overlay_grid_bar_color = new_color end
+                r.ImGui_EndPopup(ctx)
+            end
+            r.ImGui_EndDisabled(ctx)
+            S.end_card(ctx)
         end
-        r.ImGui_SameLine(ctx)
-        r.ImGui_SetCursorPosX(ctx, Slider_Collumn_2)
-        r.ImGui_SetNextItemWidth(ctx, 140)
-        local changed_opac, new_opac = r.ImGui_SliderDouble(ctx, "Grid Opacity", settings.overlay_grid_opacity, 0.0, 1.0)
-        if changed_opac then settings.overlay_grid_opacity = new_opac end
-        
-        r.ImGui_SetNextItemWidth(ctx, 140)
-        local changed_bar_thick, new_bar_thick = r.ImGui_SliderDouble(ctx, "Bar Thickness", settings.overlay_grid_bar_thickness, 0.5, 5.0)
-        if changed_bar_thick then settings.overlay_grid_bar_thickness = new_bar_thick end
-        r.ImGui_SameLine(ctx)
-        r.ImGui_SetCursorPosX(ctx, Slider_Collumn_2)
-        r.ImGui_SetNextItemWidth(ctx, 140)
-        local changed_beat_thick, new_beat_thick = r.ImGui_SliderDouble(ctx, "Beat Thickness", settings.overlay_grid_beat_thickness, 0.5, 3.0)
-        if changed_beat_thick then settings.overlay_grid_beat_thickness = new_beat_thick end
-        
-        r.ImGui_SetNextItemWidth(ctx, 140)
-        local changed_grid_thick, new_grid_thick = r.ImGui_SliderDouble(ctx, "Grid Thickness", settings.overlay_grid_thickness, 0.5, 2.0)
-        if changed_grid_thick then settings.overlay_grid_thickness = new_grid_thick end
-        
-        local btn_flags = r.ImGui_ColorEditFlags_NoAlpha()
-        if r.ImGui_ColorButton(ctx, "##OverlayBarColor", settings.overlay_grid_bar_color, btn_flags) then
-            r.ImGui_OpenPopup(ctx, "OverlayBarColorPopup")
-        end
-        r.ImGui_SameLine(ctx)
-        r.ImGui_Text(ctx, "Bar")
-        r.ImGui_SameLine(ctx)
-        r.ImGui_SetCursorPosX(ctx, 120)
-        if r.ImGui_ColorButton(ctx, "##OverlayBeatColor", settings.overlay_grid_beat_color, btn_flags) then
-            r.ImGui_OpenPopup(ctx, "OverlayBeatColorPopup")
-        end
-        r.ImGui_SameLine(ctx)
-        r.ImGui_Text(ctx, "Beat")
-        r.ImGui_SameLine(ctx)
-        r.ImGui_SetCursorPosX(ctx, Slider_Collumn_2)
-        if r.ImGui_ColorButton(ctx, "##OverlayGridColor", settings.overlay_grid_color, btn_flags) then
-            r.ImGui_OpenPopup(ctx, "OverlayGridColorPopup")
-        end
-        r.ImGui_SameLine(ctx)
-        r.ImGui_Text(ctx, "Grid")
-        
-        if r.ImGui_BeginPopup(ctx, "OverlayGridColorPopup") then
-            local chg, new_color = r.ImGui_ColorPicker4(ctx, "##gridpick", settings.overlay_grid_color)
-            if chg then settings.overlay_grid_color = new_color end
-            r.ImGui_EndPopup(ctx)
-        end
-        if r.ImGui_BeginPopup(ctx, "OverlayBeatColorPopup") then
-            local chg, new_color = r.ImGui_ColorPicker4(ctx, "##beatpick", settings.overlay_grid_beat_color)
-            if chg then settings.overlay_grid_beat_color = new_color end
-            r.ImGui_EndPopup(ctx)
-        end
-        if r.ImGui_BeginPopup(ctx, "OverlayBarColorPopup") then
-            local chg, new_color = r.ImGui_ColorPicker4(ctx, "##barpick", settings.overlay_grid_bar_color)
-            if chg then settings.overlay_grid_bar_color = new_color end
-            r.ImGui_EndPopup(ctx)
-        end
-        
-        r.ImGui_EndDisabled(ctx)
-        
-        r.ImGui_PopItemWidth(ctx)
 
         elseif settings_tab == 5 then
         -- ═══════════════════════════════════════════════════════════════════
-        -- TRACK VISIBILITY TAB
+        -- TRACK VISIBILITY - which tracks get the overlay
         -- ═══════════════════════════════════════════════════════════════════
-        
             local track_count = r.CountTracks(0)
-            
+
             if settings.toplevel_mode and not settings.reversed_mode then
                 local needs_update = false
                 for i = 0, track_count - 1 do
@@ -3011,7 +2691,7 @@ function ShowSettingsWindow()
                     SaveExcludedTracks()
                 end
             end
-            
+
             local visible_count = 0
             for i = 0, track_count - 1 do
                 local track = r.GetTrack(0, i)
@@ -3019,261 +2699,263 @@ function ShowSettingsWindow()
                     visible_count = visible_count + 1
                 end
             end
-            
-            local col1 = 0
-            local col2 = 104
-            local col3 = 208
-            local col4 = 312
-            local col5 = 416
-            local btn_width = 95
-            
-            local changed
-            changed, settings.exclude_hide_label = r.ImGui_Checkbox(ctx, "Label", settings.exclude_hide_label)
-            r.ImGui_SameLine(ctx, col2)
-            changed, settings.exclude_hide_color = r.ImGui_Checkbox(ctx, "Color", settings.exclude_hide_color)
-            r.ImGui_SameLine(ctx, col3)
-            changed, settings.exclude_hide_border = r.ImGui_Checkbox(ctx, "Border", settings.exclude_hide_border)
-            r.ImGui_SameLine(ctx, col4)
-            if r.ImGui_Button(ctx, "Check All", btn_width) then
-                excluded_tracks = {}
-                settings.reversed_mode = false
-                settings.toplevel_mode = false
-                settings.folders_only_mode = false
-                SaveExcludedTracks()
-            end
-            r.ImGui_SameLine(ctx, col5)
-            if r.ImGui_Button(ctx, "Uncheck All", btn_width) then
-                for i = 0, r.CountTracks(0) - 1 do
-                    local track = r.GetTrack(0, i)
-                    excluded_tracks[GetTrackGUID(track)] = true
-                end
-                settings.reversed_mode = false
-                settings.toplevel_mode = false
-                settings.folders_only_mode = false
-                SaveExcludedTracks()
-            end
-            
-            r.ImGui_Text(ctx, "Name:")
-            r.ImGui_SameLine(ctx, 45)
-            r.ImGui_SetNextItemWidth(ctx, col3 - 55)
-            local changed
-            changed, exclude_filter = r.ImGui_InputText(ctx, "##exclude_filter", exclude_filter)
-            r.ImGui_SameLine(ctx, col3)
-            if r.ImGui_Button(ctx, "Check", btn_width) and exclude_filter ~= "" then
-                local filter_lower = exclude_filter:lower()
-                for i = 0, r.CountTracks(0) - 1 do
-                    local track = r.GetTrack(0, i)
-                    local _, track_name = r.GetTrackName(track)
-                    if track_name:lower():find(filter_lower, 1, true) then
-                        excluded_tracks[GetTrackGUID(track)] = nil
+
+            S.page_title(ctx, "Track visibility", "unchecked tracks get no overlay")
+
+            if S.begin_card(ctx, "Unchecked tracks", "vis_hide") then
+                S.row(ctx, "Leave out", "What unchecked tracks do not get",
+                    { "exclude_hide_label", "exclude_hide_color", "exclude_hide_border" })
+                local changed
+                changed, settings.exclude_hide_label = r.ImGui_Checkbox(ctx, "Label##exclude_hide_label", settings.exclude_hide_label)
+                r.ImGui_SameLine(ctx, 0, 14)
+                changed, settings.exclude_hide_color = r.ImGui_Checkbox(ctx, "Color##exclude_hide_color", settings.exclude_hide_color)
+                r.ImGui_SameLine(ctx, 0, 14)
+                changed, settings.exclude_hide_border = r.ImGui_Checkbox(ctx, "Border##exclude_hide_border", settings.exclude_hide_border)
+
+                S.row(ctx, "TCP / mixer", "Hide the unchecked tracks in REAPER's track panel or mixer as well")
+                local tcp_label = tcp_synced and "Show TCP" or "Hide TCP"
+                if r.ImGui_Button(ctx, tcp_label .. "##tcp_sync", 90) then
+                    r.Undo_BeginBlock()
+                    r.PreventUIRefresh(1)
+                    if tcp_synced then
+                        for i = 0, r.CountTracks(0) - 1 do
+                            local track = r.GetTrack(0, i)
+                            r.SetMediaTrackInfo_Value(track, "B_SHOWINTCP", 1)
+                        end
+                        tcp_synced = false
+                    else
+                        for i = 0, r.CountTracks(0) - 1 do
+                            local track = r.GetTrack(0, i)
+                            local is_visible = not IsTrackExcluded(track)
+                            r.SetMediaTrackInfo_Value(track, "B_SHOWINTCP", is_visible and 1 or 0)
+                        end
+                        tcp_synced = true
                     end
+                    r.TrackList_AdjustWindows(true)
+                    r.PreventUIRefresh(-1)
+                    r.Undo_EndBlock(tcp_synced and "Hide unchecked in TCP" or "Show all in TCP", -1)
                 end
-                SaveExcludedTracks()
+                r.ImGui_SameLine(ctx, 0, 6)
+                local mcp_label = mcp_synced and "Show MCP" or "Hide MCP"
+                if r.ImGui_Button(ctx, mcp_label .. "##mcp_sync", 90) then
+                    r.Undo_BeginBlock()
+                    r.PreventUIRefresh(1)
+                    if mcp_synced then
+                        for i = 0, r.CountTracks(0) - 1 do
+                            local track = r.GetTrack(0, i)
+                            r.SetMediaTrackInfo_Value(track, "B_SHOWINMIXER", 1)
+                        end
+                        mcp_synced = false
+                    else
+                        for i = 0, r.CountTracks(0) - 1 do
+                            local track = r.GetTrack(0, i)
+                            local is_visible = not IsTrackExcluded(track)
+                            r.SetMediaTrackInfo_Value(track, "B_SHOWINMIXER", is_visible and 1 or 0)
+                        end
+                        mcp_synced = true
+                    end
+                    r.TrackList_AdjustWindows(true)
+                    r.PreventUIRefresh(-1)
+                    r.Undo_EndBlock(mcp_synced and "Hide unchecked in MCP" or "Show all in MCP", -1)
+                end
+                S.end_card(ctx)
             end
-            r.ImGui_SameLine(ctx, col4)
-            if r.ImGui_Button(ctx, "Uncheck", btn_width) and exclude_filter ~= "" then
-                local filter_lower = exclude_filter:lower()
-                for i = 0, r.CountTracks(0) - 1 do
-                    local track = r.GetTrack(0, i)
-                    local _, track_name = r.GetTrackName(track)
-                    if track_name:lower():find(filter_lower, 1, true) then
+
+            if S.begin_card(ctx, "Check tracks", "vis_check") then
+                S.row(ctx, "All tracks")
+                if r.ImGui_Button(ctx, "Check all", 90) then
+                    excluded_tracks = {}
+                    settings.reversed_mode = false
+                    settings.toplevel_mode = false
+                    settings.folders_only_mode = false
+                    SaveExcludedTracks()
+                end
+                r.ImGui_SameLine(ctx, 0, 6)
+                if r.ImGui_Button(ctx, "Uncheck all", 90) then
+                    for i = 0, r.CountTracks(0) - 1 do
+                        local track = r.GetTrack(0, i)
                         excluded_tracks[GetTrackGUID(track)] = true
                     end
-                end
-                SaveExcludedTracks()
-            end
-            r.ImGui_SameLine(ctx, col5)
-            if r.ImGui_Checkbox(ctx, "Reverse", settings.reversed_mode) then
-                local new_excluded = {}
-                for i = 0, r.CountTracks(0) - 1 do
-                    local track = r.GetTrack(0, i)
-                    local guid = GetTrackGUID(track)
-                    if not excluded_tracks[guid] then
-                        new_excluded[guid] = true
-                    end
-                end
-                excluded_tracks = new_excluded
-                settings.reversed_mode = not settings.reversed_mode
-                SaveExcludedTracks()
-            end
-            
-            if r.ImGui_Checkbox(ctx, "Folder", settings.folders_only_mode) then
-                settings.folders_only_mode = not settings.folders_only_mode
-                if settings.folders_only_mode then
+                    settings.reversed_mode = false
                     settings.toplevel_mode = false
-                    settings.reversed_mode = false
-                    excluded_tracks = {}
-                    for i = 0, r.CountTracks(0) - 1 do
-                        local track = r.GetTrack(0, i)
-                        local is_folder = r.GetMediaTrackInfo_Value(track, "I_FOLDERDEPTH") == 1
-                        if not is_folder then
-                            excluded_tracks[GetTrackGUID(track)] = true
-                        end
-                    end
-                    SaveExcludedTracks()
-                else
-                    settings.reversed_mode = false
-                    excluded_tracks = {}
-                    SaveExcludedTracks()
-                end
-            end
-            r.ImGui_SameLine(ctx, col2)
-            if r.ImGui_Checkbox(ctx, "Toplevel", settings.toplevel_mode) then
-                settings.toplevel_mode = not settings.toplevel_mode
-                if settings.toplevel_mode then
                     settings.folders_only_mode = false
-                    settings.reversed_mode = false
-                    excluded_tracks = {}
-                    for i = 0, r.CountTracks(0) - 1 do
-                        local track = r.GetTrack(0, i)
-                        if IsToplevelOrClosedFolder(track) and not settings.dark_parent then
-                            excluded_tracks[GetTrackGUID(track)] = true
-                        end
-                    end
-                    SaveExcludedTracks()
-                else
-                    settings.reversed_mode = false
-                    excluded_tracks = {}
                     SaveExcludedTracks()
                 end
-            end
-            r.ImGui_SameLine(ctx, col3)
-            local tcp_label = tcp_synced and "Show TCP" or "Hide TCP"
-            if r.ImGui_Button(ctx, tcp_label, btn_width) then
-                r.Undo_BeginBlock()
-                r.PreventUIRefresh(1)
-                if tcp_synced then
-                    for i = 0, r.CountTracks(0) - 1 do
-                        local track = r.GetTrack(0, i)
-                        r.SetMediaTrackInfo_Value(track, "B_SHOWINTCP", 1)
-                    end
-                    tcp_synced = false
-                else
-                    for i = 0, r.CountTracks(0) - 1 do
-                        local track = r.GetTrack(0, i)
-                        local is_visible = not IsTrackExcluded(track)
-                        r.SetMediaTrackInfo_Value(track, "B_SHOWINTCP", is_visible and 1 or 0)
-                    end
-                    tcp_synced = true
-                end
-                r.TrackList_AdjustWindows(true)
-                r.PreventUIRefresh(-1)
-                r.Undo_EndBlock(tcp_synced and "Hide unchecked in TCP" or "Show all in TCP", -1)
-            end
-            r.ImGui_SameLine(ctx, col4)
-            local mcp_label = mcp_synced and "Show MCP" or "Hide MCP"
-            if r.ImGui_Button(ctx, mcp_label, btn_width) then
-                r.Undo_BeginBlock()
-                r.PreventUIRefresh(1)
-                if mcp_synced then
-                    for i = 0, r.CountTracks(0) - 1 do
-                        local track = r.GetTrack(0, i)
-                        r.SetMediaTrackInfo_Value(track, "B_SHOWINMIXER", 1)
-                    end
-                    mcp_synced = false
-                else
-                    for i = 0, r.CountTracks(0) - 1 do
-                        local track = r.GetTrack(0, i)
-                        local is_visible = not IsTrackExcluded(track)
-                        r.SetMediaTrackInfo_Value(track, "B_SHOWINMIXER", is_visible and 1 or 0)
-                    end
-                    mcp_synced = true
-                end
-                r.TrackList_AdjustWindows(true)
-                r.PreventUIRefresh(-1)
-                r.Undo_EndBlock(mcp_synced and "Hide unchecked in MCP" or "Show all in MCP", -1)
-            end
-            r.ImGui_SameLine(ctx, col5)
-            r.ImGui_SetNextItemWidth(ctx, btn_width)
-            if r.ImGui_BeginCombo(ctx, "##TrackTypeFilter", "Filter") then
-                local changed_filter = false
-                local _, new_audio = r.ImGui_Checkbox(ctx, "Hide Audio", settings.filter_hide_audio)
-                if new_audio ~= settings.filter_hide_audio then
-                    settings.filter_hide_audio = new_audio
-                    changed_filter = true
-                end
-                local _, new_midi = r.ImGui_Checkbox(ctx, "Hide MIDI", settings.filter_hide_midi)
-                if new_midi ~= settings.filter_hide_midi then
-                    settings.filter_hide_midi = new_midi
-                    changed_filter = true
-                end
-                local _, new_bus = r.ImGui_Checkbox(ctx, "Hide Bus/Aux", settings.filter_hide_bus)
-                if new_bus ~= settings.filter_hide_bus then
-                    settings.filter_hide_bus = new_bus
-                    changed_filter = true
-                end
-                local _, new_folder = r.ImGui_Checkbox(ctx, "Hide Folders", settings.filter_hide_folder)
-                if new_folder ~= settings.filter_hide_folder then
-                    settings.filter_hide_folder = new_folder
-                    changed_filter = true
-                end
-                if changed_filter then
+                r.ImGui_SameLine(ctx, 0, 14)
+                if r.ImGui_Checkbox(ctx, "Reverse", settings.reversed_mode) then
+                    local new_excluded = {}
                     for i = 0, r.CountTracks(0) - 1 do
                         local track = r.GetTrack(0, i)
                         local guid = GetTrackGUID(track)
-                        local num_items = r.CountTrackMediaItems(track)
-                        local is_folder = r.GetMediaTrackInfo_Value(track, "I_FOLDERDEPTH") == 1
-                        local has_audio = false
-                        local has_midi = false
-                        for j = 0, num_items - 1 do
-                            local item = r.GetTrackMediaItem(track, j)
-                            local take = r.GetActiveTake(item)
-                            if take then
-                                if r.TakeIsMIDI(take) then
-                                    has_midi = true
-                                else
-                                    has_audio = true
-                                end
-                            end
+                        if not excluded_tracks[guid] then
+                            new_excluded[guid] = true
                         end
-                        local is_bus = num_items == 0 and not is_folder and r.GetTrackNumSends(track, -1) > 0
-                        
-                        local dominated_by_audio = has_audio and not has_midi
-                        local dominated_by_midi = has_midi and not has_audio
-                        
-                        local should_hide = false
-                        if settings.filter_hide_audio and dominated_by_audio then should_hide = true end
-                        if settings.filter_hide_midi and dominated_by_midi then should_hide = true end
-                        if settings.filter_hide_bus and is_bus then should_hide = true end
-                        if settings.filter_hide_folder and is_folder then should_hide = true end
-                        
-                        local dominated_by_audio_filter = dominated_by_audio and not settings.filter_hide_audio
-                        local dominated_by_midi_filter = dominated_by_midi and not settings.filter_hide_midi
-                        local is_bus_filter = is_bus and not settings.filter_hide_bus
-                        local is_folder_filter = is_folder and not settings.filter_hide_folder
-                        
-                        local should_show = dominated_by_audio_filter or dominated_by_midi_filter or is_bus_filter or is_folder_filter
-                        
-                        if should_hide then
-                            excluded_tracks[guid] = true
-                        elseif should_show then
-                            excluded_tracks[guid] = nil
+                    end
+                    excluded_tracks = new_excluded
+                    settings.reversed_mode = not settings.reversed_mode
+                    SaveExcludedTracks()
+                end
+
+                S.row(ctx, "By name", "Check or uncheck every track whose name contains this text")
+                r.ImGui_SetNextItemWidth(ctx, 150)
+                local changed
+                changed, exclude_filter = r.ImGui_InputTextWithHint(ctx, "##exclude_filter", "Part of a name", exclude_filter)
+                r.ImGui_SameLine(ctx, 0, 6)
+                if r.ImGui_Button(ctx, "Check", 70) and exclude_filter ~= "" then
+                    local filter_lower = exclude_filter:lower()
+                    for i = 0, r.CountTracks(0) - 1 do
+                        local track = r.GetTrack(0, i)
+                        local _, track_name = r.GetTrackName(track)
+                        if track_name:lower():find(filter_lower, 1, true) then
+                            excluded_tracks[GetTrackGUID(track)] = nil
                         end
                     end
                     SaveExcludedTracks()
                 end
-                r.ImGui_EndCombo(ctx)
+                r.ImGui_SameLine(ctx, 0, 6)
+                if r.ImGui_Button(ctx, "Uncheck", 70) and exclude_filter ~= "" then
+                    local filter_lower = exclude_filter:lower()
+                    for i = 0, r.CountTracks(0) - 1 do
+                        local track = r.GetTrack(0, i)
+                        local _, track_name = r.GetTrackName(track)
+                        if track_name:lower():find(filter_lower, 1, true) then
+                            excluded_tracks[GetTrackGUID(track)] = true
+                        end
+                    end
+                    SaveExcludedTracks()
+                end
+
+                S.row(ctx, "Only", "Folder: only folder tracks stay checked. Toplevel: top-level tracks and closed folders are left out")
+                if r.ImGui_Checkbox(ctx, "Folders", settings.folders_only_mode) then
+                    settings.folders_only_mode = not settings.folders_only_mode
+                    if settings.folders_only_mode then
+                        settings.toplevel_mode = false
+                        settings.reversed_mode = false
+                        excluded_tracks = {}
+                        for i = 0, r.CountTracks(0) - 1 do
+                            local track = r.GetTrack(0, i)
+                            local is_folder = r.GetMediaTrackInfo_Value(track, "I_FOLDERDEPTH") == 1
+                            if not is_folder then
+                                excluded_tracks[GetTrackGUID(track)] = true
+                            end
+                        end
+                        SaveExcludedTracks()
+                    else
+                        settings.reversed_mode = false
+                        excluded_tracks = {}
+                        SaveExcludedTracks()
+                    end
+                end
+                r.ImGui_SameLine(ctx, 0, 14)
+                if r.ImGui_Checkbox(ctx, "Toplevel", settings.toplevel_mode) then
+                    settings.toplevel_mode = not settings.toplevel_mode
+                    if settings.toplevel_mode then
+                        settings.folders_only_mode = false
+                        settings.reversed_mode = false
+                        excluded_tracks = {}
+                        for i = 0, r.CountTracks(0) - 1 do
+                            local track = r.GetTrack(0, i)
+                            if IsToplevelOrClosedFolder(track) and not settings.dark_parent then
+                                excluded_tracks[GetTrackGUID(track)] = true
+                            end
+                        end
+                        SaveExcludedTracks()
+                    else
+                        settings.reversed_mode = false
+                        excluded_tracks = {}
+                        SaveExcludedTracks()
+                    end
+                end
+                r.ImGui_SameLine(ctx, 0, 14)
+                r.ImGui_SetNextItemWidth(ctx, 110)
+                if r.ImGui_BeginCombo(ctx, "##TrackTypeFilter", "Track types") then
+                    local changed_filter = false
+                    local _, new_audio = r.ImGui_Checkbox(ctx, "Hide Audio", settings.filter_hide_audio)
+                    if new_audio ~= settings.filter_hide_audio then
+                        settings.filter_hide_audio = new_audio
+                        changed_filter = true
+                    end
+                    local _, new_midi = r.ImGui_Checkbox(ctx, "Hide MIDI", settings.filter_hide_midi)
+                    if new_midi ~= settings.filter_hide_midi then
+                        settings.filter_hide_midi = new_midi
+                        changed_filter = true
+                    end
+                    local _, new_bus = r.ImGui_Checkbox(ctx, "Hide Bus/Aux", settings.filter_hide_bus)
+                    if new_bus ~= settings.filter_hide_bus then
+                        settings.filter_hide_bus = new_bus
+                        changed_filter = true
+                    end
+                    local _, new_folder = r.ImGui_Checkbox(ctx, "Hide Folders", settings.filter_hide_folder)
+                    if new_folder ~= settings.filter_hide_folder then
+                        settings.filter_hide_folder = new_folder
+                        changed_filter = true
+                    end
+                    if changed_filter then
+                        for i = 0, r.CountTracks(0) - 1 do
+                            local track = r.GetTrack(0, i)
+                            local guid = GetTrackGUID(track)
+                            local num_items = r.CountTrackMediaItems(track)
+                            local is_folder = r.GetMediaTrackInfo_Value(track, "I_FOLDERDEPTH") == 1
+                            local has_audio = false
+                            local has_midi = false
+                            for j = 0, num_items - 1 do
+                                local item = r.GetTrackMediaItem(track, j)
+                                local take = r.GetActiveTake(item)
+                                if take then
+                                    if r.TakeIsMIDI(take) then
+                                        has_midi = true
+                                    else
+                                        has_audio = true
+                                    end
+                                end
+                            end
+                            local is_bus = num_items == 0 and not is_folder and r.GetTrackNumSends(track, -1) > 0
+
+                            local dominated_by_audio = has_audio and not has_midi
+                            local dominated_by_midi = has_midi and not has_audio
+
+                            local should_hide = false
+                            if settings.filter_hide_audio and dominated_by_audio then should_hide = true end
+                            if settings.filter_hide_midi and dominated_by_midi then should_hide = true end
+                            if settings.filter_hide_bus and is_bus then should_hide = true end
+                            if settings.filter_hide_folder and is_folder then should_hide = true end
+
+                            local dominated_by_audio_filter = dominated_by_audio and not settings.filter_hide_audio
+                            local dominated_by_midi_filter = dominated_by_midi and not settings.filter_hide_midi
+                            local is_bus_filter = is_bus and not settings.filter_hide_bus
+                            local is_folder_filter = is_folder and not settings.filter_hide_folder
+
+                            local should_show = dominated_by_audio_filter or dominated_by_midi_filter or is_bus_filter or is_folder_filter
+
+                            if should_hide then
+                                excluded_tracks[guid] = true
+                            elseif should_show then
+                                excluded_tracks[guid] = nil
+                            end
+                        end
+                        SaveExcludedTracks()
+                    end
+                    r.ImGui_EndCombo(ctx)
+                end
+                S.end_card(ctx)
             end
-            
-            r.ImGui_Separator(ctx)
-            r.ImGui_Dummy(ctx, 0, 2)
-            
-            local footer_height = 32
+
+            -- the track list takes the rest of the page
             local _, avail_height = r.ImGui_GetContentRegionAvail(ctx)
-            local list_height = avail_height - footer_height - 8
-            
-            r.ImGui_BeginChild(ctx, "TrackVisibilityList", 0, list_height, 1)
-            
+            local list_height = math.max(160, avail_height - 2)
+
+            if r.ImGui_BeginChild(ctx, "TrackVisibilityList", 0, list_height, 1) then
+
             local draw_list = r.ImGui_GetWindowDrawList(ctx)
             local content_width = r.ImGui_GetContentRegionAvail(ctx)
             local indent_pixels = 20
             local line_height = r.ImGui_GetTextLineHeightWithSpacing(ctx)
-            
+
             if not track_visibility_clipper or not r.ImGui_ValidatePtr(track_visibility_clipper, 'ImGui_ListClipper*') then
                 track_visibility_clipper = r.ImGui_CreateListClipper(ctx)
             end
             r.ImGui_ListClipper_Begin(track_visibility_clipper, track_count)
-            
+
             while r.ImGui_ListClipper_Step(track_visibility_clipper) do
                 local display_start, display_end = r.ImGui_ListClipper_GetDisplayRange(track_visibility_clipper)
                 for i = display_start, display_end - 1 do
@@ -3286,17 +2968,17 @@ function ShowSettingsWindow()
                             depth = depth + 1
                             parent = r.GetParentTrack(parent)
                         end
-                        
+
                         local is_folder = r.GetMediaTrackInfo_Value(track, "I_FOLDERDEPTH") == 1
                         local is_child = depth > 0 and not is_folder
                         local folder_space = is_folder and "     " or ""
                         local child_indent = is_child and "          " or ""
                         local display_name = child_indent .. folder_space .. track_name
-                        
+
                         local show_label = not IsTrackExcluded(track)
-                
+
                 local display_color = r.GetTrackColor(track)
-                
+
                 if settings.deep_inherit_color then
                     local current = track
                     local main_parent = nil
@@ -3315,57 +2997,57 @@ function ShowSettingsWindow()
                         display_color = r.GetTrackColor(parent_track)
                     end
                 end
-                
+
                 local cursor_x, cursor_y = r.ImGui_GetCursorScreenPos(ctx)
                 local item_indent = is_child and indent_pixels or 0
-                
+
                 local has_color = display_color ~= 0
                 local text_color = 0xFFFFFFFF
                 local icon_color = 0xAAAAAAFF
-                
+
                 if has_color then
                     local b = (display_color >> 16) & 0xFF
                     local g = (display_color >> 8) & 0xFF
                     local rb = display_color & 0xFF
-                    
+
                     local luminance = (0.299 * rb + 0.587 * g + 0.114 * b) / 255
                     text_color = luminance > 0.5 and 0x000000FF or 0xFFFFFFFF
                     icon_color = text_color
-                    
+
                     local bg_color = (rb << 24) | (g << 16) | (b << 8) | 0xDD
-                    
+
                     local bg_start_x = cursor_x + 20 + item_indent
                     r.ImGui_DrawList_AddRectFilled(draw_list, bg_start_x, cursor_y, cursor_x + content_width, cursor_y + line_height - 2, bg_color, 2)
-                    
+
                     r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), text_color)
                 end
-                
+
                 r.ImGui_PushID(ctx, i)
                 local changed, new_value = r.ImGui_Checkbox(ctx, display_name, show_label)
                 if changed then
                     SetTrackExcluded(track, not new_value)
                 end
                 r.ImGui_PopID(ctx)
-                
+
                 if is_folder then
                     local icon_x = cursor_x + 24
                     local icon_y = cursor_y + 2
-                    
+
                     r.ImGui_DrawList_AddRectFilled(draw_list, icon_x, icon_y + 3, icon_x + 12, icon_y + 11, icon_color, 1)
                     r.ImGui_DrawList_AddRectFilled(draw_list, icon_x, icon_y, icon_x + 6, icon_y + 4, icon_color, 1)
                 end
-                
+
                 if has_color then
                     r.ImGui_PopStyleColor(ctx, 1)
                 end
                     end
                 end
             end
-            
+
             local child_draw_list = r.ImGui_GetWindowDrawList(ctx)
             local child_pos_x, child_pos_y = r.ImGui_GetWindowPos(ctx)
             local child_size_x, child_size_y = r.ImGui_GetWindowSize(ctx)
-            
+
             local count_text = string.format(" %d / %d ", visible_count, track_count)
             local text_width = r.ImGui_CalcTextSize(ctx, count_text)
             local box_padding = 6
@@ -3373,243 +3055,339 @@ function ShowSettingsWindow()
             local box_height = 22
             local box_x = child_pos_x + child_size_x - box_width - 10
             local box_y = child_pos_y + child_size_y - box_height - 6
-            
+
             r.ImGui_DrawList_AddRectFilled(child_draw_list, box_x, box_y, box_x + box_width, box_y + box_height, 0x1A1A1ACC, 4)
             r.ImGui_DrawList_AddRect(child_draw_list, box_x, box_y, box_x + box_width, box_y + box_height, 0x666666FF, 4, 0, 1)
             r.ImGui_DrawList_AddText(child_draw_list, box_x + box_padding, box_y + 4, 0xFFFFFFFF, count_text)
-            
+
             r.ImGui_EndChild(ctx)
-        
+            end
+
         elseif settings_tab == 6 then
         -- ═══════════════════════════════════════════════════════════════════
-        -- TIME SELECTION TAB - time selection/loop color settings
+        -- TIME SELECTION - settings of TK_time selection loop color.lua
         -- ═══════════════════════════════════════════════════════════════════
-        
+        S.page_title(ctx, "Time selection", "colours of the time selection and loop")
+
         local timesel_cmd_id = GetTimeSelCommandID()
-        
+
         if not timesel_cmd_id then
-            r.ImGui_TextColored(ctx, 0xFF6666FF, "TK_time selection loop color.lua not found!")
-            r.ImGui_Dummy(ctx, 0, 4)
-            r.ImGui_TextWrapped(ctx, "Please install the script from:")
-            r.ImGui_TextWrapped(ctx, "TK Scripts/Tools/TK_time selection loop color.lua")
-            r.ImGui_Dummy(ctx, 0, 8)
-            r.ImGui_TextWrapped(ctx, "This script allows you to change the time selection and loop colors dynamically.")
+            if S.begin_card(ctx, "Not installed", "ts_missing") then
+                r.ImGui_TextColored(ctx, 0xFF6666FF, "TK_time selection loop color.lua not found!")
+                r.ImGui_Dummy(ctx, 0, 4)
+                r.ImGui_TextWrapped(ctx, "Please install the script from:")
+                r.ImGui_TextWrapped(ctx, "TK Scripts/Tools/TK_time selection loop color.lua")
+                r.ImGui_Dummy(ctx, 0, 8)
+                r.ImGui_TextWrapped(ctx, "This script allows you to change the time selection and loop colors dynamically.")
+                S.end_card(ctx)
+            end
         else
             local is_enabled = r.GetToggleCommandState(timesel_cmd_id) == 1
             local loop_color, default_color, midi_color, only_loop, only_arrange, enable_midi, disco_mode = GetTimeSelSettings()
-            
-            r.ImGui_PushItemWidth(ctx, 140)
-            
-            if r.ImGui_Button(ctx, is_enabled and "Disable Time Selection Colors" or "Enable Time Selection Colors", 220) then
-                r.Main_OnCommand(timesel_cmd_id, 0)
+
+            if S.begin_card(ctx, "Colors", "ts_colors") then
+                S.row(ctx, "Time selection colors", "Runs TK_time selection loop color.lua (toggle)")
+                if r.ImGui_Checkbox(ctx, "##timesel_enabled", is_enabled) then
+                    r.Main_OnCommand(timesel_cmd_id, 0)
+                end
+
+                local color_flags = r.ImGui_ColorEditFlags_NoInputs()
+                S.row(ctx, "Loop")
+                local rv1, new_loop = r.ImGui_ColorEdit3(ctx, "##timesel_loop_color", ProcessTimeSelColor(loop_color), color_flags)
+                if rv1 then
+                    SaveTimeSelSettings(ProcessTimeSelColor(new_loop), default_color, midi_color, only_loop, only_arrange, enable_midi, disco_mode)
+                end
+
+                S.row(ctx, "Time selection")
+                local rv2, new_default = r.ImGui_ColorEdit3(ctx, "##timesel_default_color", ProcessTimeSelColor(default_color), color_flags)
+                if rv2 then
+                    SaveTimeSelSettings(loop_color, ProcessTimeSelColor(new_default), midi_color, only_loop, only_arrange, enable_midi, disco_mode)
+                end
+
+                S.row(ctx, "MIDI editor")
+                local rv3, new_midi = r.ImGui_ColorEdit3(ctx, "##timesel_midi_color", ProcessTimeSelColor(midi_color), color_flags)
+                if rv3 then
+                    SaveTimeSelSettings(loop_color, default_color, ProcessTimeSelColor(new_midi), only_loop, only_arrange, enable_midi, disco_mode)
+                end
+                S.end_card(ctx)
             end
-            
-            r.ImGui_Dummy(ctx, 0, 4)
-            r.ImGui_Separator(ctx)
-            r.ImGui_Dummy(ctx, 0, 4)
-            
-            r.ImGui_Text(ctx, "Loop Color")
-            r.ImGui_SameLine(ctx, 120)
-            local rv1, new_loop = r.ImGui_ColorEdit3(ctx, "##timesel_loop_color", ProcessTimeSelColor(loop_color))
-            if rv1 then
-                SaveTimeSelSettings(ProcessTimeSelColor(new_loop), default_color, midi_color, only_loop, only_arrange, enable_midi, disco_mode)
+
+            if S.begin_card(ctx, "Options", "ts_options") then
+                local link_state = r.GetToggleCommandState(40621) == 1
+                S.row(ctx, "Link loop points", "REAPER's own option: loop points follow the time selection")
+                if r.ImGui_Checkbox(ctx, "##timesel_link", link_state) then
+                    r.Main_OnCommand(40621, 0)
+                end
+
+                local new_only_loop = only_loop
+                local new_only_arrange = only_arrange
+
+                S.row(ctx, "Only loop color")
+                if r.ImGui_Checkbox(ctx, "##timesel_only_loop", only_loop) then
+                    new_only_loop = not only_loop
+                    if new_only_loop then new_only_arrange = false end
+                    SaveTimeSelSettings(loop_color, default_color, midi_color, new_only_loop, new_only_arrange, enable_midi, disco_mode)
+                end
+
+                S.row(ctx, "Only arrange color")
+                if r.ImGui_Checkbox(ctx, "##timesel_only_arrange", only_arrange) then
+                    new_only_arrange = not only_arrange
+                    if new_only_arrange then new_only_loop = false end
+                    SaveTimeSelSettings(loop_color, default_color, midi_color, new_only_loop, new_only_arrange, enable_midi, disco_mode)
+                end
+
+                S.row(ctx, "MIDI editor colors")
+                if r.ImGui_Checkbox(ctx, "##timesel_midi", enable_midi) then
+                    SaveTimeSelSettings(loop_color, default_color, midi_color, only_loop, only_arrange, not enable_midi, disco_mode)
+                end
+
+                S.row(ctx, "Disco mode")
+                if r.ImGui_Checkbox(ctx, "##timesel_disco", disco_mode) then
+                    SaveTimeSelSettings(loop_color, default_color, midi_color, only_loop, only_arrange, enable_midi, not disco_mode)
+                end
+                S.end_card(ctx)
             end
-            
-            r.ImGui_Text(ctx, "Default Color")
-            r.ImGui_SameLine(ctx, 120)
-            local rv2, new_default = r.ImGui_ColorEdit3(ctx, "##timesel_default_color", ProcessTimeSelColor(default_color))
-            if rv2 then
-                SaveTimeSelSettings(loop_color, ProcessTimeSelColor(new_default), midi_color, only_loop, only_arrange, enable_midi, disco_mode)
-            end
-            
-            r.ImGui_Text(ctx, "MIDI Color")
-            r.ImGui_SameLine(ctx, 120)
-            local rv3, new_midi = r.ImGui_ColorEdit3(ctx, "##timesel_midi_color", ProcessTimeSelColor(midi_color))
-            if rv3 then
-                SaveTimeSelSettings(loop_color, default_color, ProcessTimeSelColor(new_midi), only_loop, only_arrange, enable_midi, disco_mode)
-            end
-            
-            r.ImGui_Dummy(ctx, 0, 4)
-            r.ImGui_Separator(ctx)
-            r.ImGui_Dummy(ctx, 0, 4)
-            
-            local link_state = r.GetToggleCommandState(40621) == 1
-            if r.ImGui_Checkbox(ctx, "Link loop points to time selection", link_state) then
-                r.Main_OnCommand(40621, 0)
-            end
-            
-            local new_only_loop = only_loop
-            local new_only_arrange = only_arrange
-            
-            if r.ImGui_Checkbox(ctx, "Only loop color", only_loop) then
-                new_only_loop = not only_loop
-                if new_only_loop then new_only_arrange = false end
-                SaveTimeSelSettings(loop_color, default_color, midi_color, new_only_loop, new_only_arrange, enable_midi, disco_mode)
-            end
-            
-            if r.ImGui_Checkbox(ctx, "Only arrange color", only_arrange) then
-                new_only_arrange = not only_arrange
-                if new_only_arrange then new_only_loop = false end
-                SaveTimeSelSettings(loop_color, default_color, midi_color, new_only_loop, new_only_arrange, enable_midi, disco_mode)
-            end
-            
-            if r.ImGui_Checkbox(ctx, "Enable MIDI editor colors", enable_midi) then
-                SaveTimeSelSettings(loop_color, default_color, midi_color, only_loop, only_arrange, not enable_midi, disco_mode)
-            end
-            
-            if r.ImGui_Checkbox(ctx, "Disco mode", disco_mode) then
-                SaveTimeSelSettings(loop_color, default_color, midi_color, only_loop, only_arrange, enable_midi, not disco_mode)
-            end
-            
-            r.ImGui_PopItemWidth(ctx)
         end
 
         elseif settings_tab == 8 then
         -- ═══════════════════════════════════════════════════════════════════
-        -- ACTIVITY TAB - activity glow (signaalniveau per track)
+        -- ACTIVITY - activity glow (post-fader level per track)
         -- ═══════════════════════════════════════════════════════════════════
-        local changed
-        local label_col = 130
-        local glow_modes = {" Bar", " Track color", " Bar + Track color"}
-        local glow_sides = {" Left", " Right"}
+        S.page_title(ctx, "Activity", "tracks light up with their level")
 
-        if r.ImGui_RadioButton(ctx, "Activity Glow", settings.activity_glow_enabled) then
-            settings.activity_glow_enabled = not settings.activity_glow_enabled
-            activity_glow_state = {}
-        end
-        r.ImGui_SameLine(ctx, column_width * 2)
-        if r.ImGui_RadioButton(ctx, "Clip flash", settings.activity_glow_clip_flash) then
-            settings.activity_glow_clip_flash = not settings.activity_glow_clip_flash
-        end
-
-        r.ImGui_Dummy(ctx, 0, 4)
-        r.ImGui_Separator(ctx)
-        r.ImGui_Dummy(ctx, 0, 4)
-
-        r.ImGui_BeginDisabled(ctx, not settings.activity_glow_enabled)
-        r.ImGui_PushItemWidth(ctx, 180)
-
-        r.ImGui_Text(ctx, "Style")
-        r.ImGui_SameLine(ctx, label_col)
-        if r.ImGui_BeginCombo(ctx, "##GlowMode", glow_modes[settings.activity_glow_mode] or glow_modes[1]) then
-            for i, name in ipairs(glow_modes) do
-                if r.ImGui_Selectable(ctx, name, settings.activity_glow_mode == i) then
-                    settings.activity_glow_mode = i
-                end
+        if S.begin_card(ctx, "Activity glow", "act_glow") then
+            if SettingsToggleRow("Activity glow", "activity_glow_enabled", "Light up each visible track with its post-fader level") then
+                activity_glow_state = {}
             end
-            r.ImGui_EndCombo(ctx)
+            SettingsToggleRow("Clip flash", "activity_glow_clip_flash", "The glow turns red for a moment when a track goes over 0 dBFS")
+            S.end_card(ctx)
         end
 
-        local uses_bar = settings.activity_glow_mode ~= 2
-        local uses_color = settings.activity_glow_mode ~= 1
+        if S.begin_card(ctx, "Look", "act_look") then
+            r.ImGui_BeginDisabled(ctx, not settings.activity_glow_enabled)
+            S.row(ctx, "Style", nil, "activity_glow_mode")
+            SettingsCombo("GlowMode", "activity_glow_mode", { "Bar", "Track color", "Bar + Track color" }, nil, "Bar")
 
-        r.ImGui_BeginDisabled(ctx, not uses_bar)
-        r.ImGui_Text(ctx, "Bar side")
-        r.ImGui_SameLine(ctx, label_col)
-        if r.ImGui_BeginCombo(ctx, "##GlowSide", glow_sides[settings.activity_glow_bar_side] or glow_sides[1]) then
-            for i, name in ipairs(glow_sides) do
-                if r.ImGui_Selectable(ctx, name, settings.activity_glow_bar_side == i) then
-                    settings.activity_glow_bar_side = i
+            local uses_bar = settings.activity_glow_mode ~= 2
+            local uses_color = settings.activity_glow_mode ~= 1
+
+            r.ImGui_BeginDisabled(ctx, not uses_bar)
+            S.row(ctx, "Bar side", nil, "activity_glow_bar_side")
+            SettingsCombo("GlowSide", "activity_glow_bar_side", { "Left", "Right" }, nil, "Left")
+            SettingsSliderRow("Bar width", "activity_glow_bar_width", 2, 16, true, "%d px")
+            r.ImGui_EndDisabled(ctx)
+
+            r.ImGui_BeginDisabled(ctx, not uses_color)
+            SettingsSliderRow("Color intensity", "activity_glow_color_intensity", 0.05, 1.0, false, "%.2f")
+            r.ImGui_EndDisabled(ctx)
+
+            SettingsSliderRow("Floor", "activity_glow_floor_db", -90, -20, true, "%d dB", "The level where the glow starts")
+            SettingsSliderRow("Release", "activity_glow_release_ms", 50, 2000, true, "%d ms", "How fast the glow fades")
+            r.ImGui_EndDisabled(ctx)
+            S.end_card(ctx)
+        end
+
+        end
+end
+
+-- Footer of the Settings window: presets, reset, floating buttons
+function ShowSettingsFooter()
+    SettingsUI.footer_label(ctx, "Preset")
+    local presets = GetPresetList()
+    r.ImGui_SetNextItemWidth(ctx, 170)
+    if r.ImGui_BeginCombo(ctx, "##Load Preset", "Load preset", r.ImGui_ComboFlags_HeightLargest()) then
+        for _, preset in ipairs(presets) do
+            local is_clicked = r.ImGui_Selectable(ctx, preset)
+            if r.ImGui_BeginPopupContextItem(ctx) then
+                if r.ImGui_MenuItem(ctx, "Delete") then
+                    os.remove(preset_path .. preset .. '.json')
                 end
+                r.ImGui_EndPopup(ctx)
             end
-            r.ImGui_EndCombo(ctx)
-        end
-        r.ImGui_Text(ctx, "Bar width")
-        r.ImGui_SameLine(ctx, label_col)
-        changed, settings.activity_glow_bar_width = r.ImGui_SliderInt(ctx, "##GlowBarWidth", settings.activity_glow_bar_width, 2, 16, "%d px")
-        r.ImGui_EndDisabled(ctx)
-
-        r.ImGui_BeginDisabled(ctx, not uses_color)
-        r.ImGui_Text(ctx, "Color intensity")
-        r.ImGui_SameLine(ctx, label_col)
-        changed, settings.activity_glow_color_intensity = r.ImGui_SliderDouble(ctx, "##GlowColorIntensity", settings.activity_glow_color_intensity, 0.05, 1.0, "%.2f")
-        r.ImGui_EndDisabled(ctx)
-
-        r.ImGui_Text(ctx, "Floor")
-        r.ImGui_SameLine(ctx, label_col)
-        changed, settings.activity_glow_floor_db = r.ImGui_SliderInt(ctx, "##GlowFloor", settings.activity_glow_floor_db, -90, -20, "%d dB")
-        r.ImGui_Text(ctx, "Release")
-        r.ImGui_SameLine(ctx, label_col)
-        changed, settings.activity_glow_release_ms = r.ImGui_SliderInt(ctx, "##GlowRelease", settings.activity_glow_release_ms, 50, 2000, "%d ms")
-
-        r.ImGui_PopItemWidth(ctx)
-        r.ImGui_EndDisabled(ctx)
-
-        r.ImGui_Dummy(ctx, 0, 8)
-        r.ImGui_TextWrapped(ctx, "Lights up each visible track with its post-fader level. Floor is the level where the glow starts; Release is how fast it fades. Clip flash turns the glow red for a moment when a track goes over 0 dBFS.")
-
-        end
-
-        -- ═══════════════════════════════════════════════════════════════════
-        -- FOOTER - presets, autosave, save/reset (altijd zichtbaar)
-        -- ═══════════════════════════════════════════════════════════════════
-        local footer_height = 32
-        local window_height = r.ImGui_GetWindowHeight(ctx)
-        
-        r.ImGui_SetCursorPosY(ctx, window_height - footer_height)
-        r.ImGui_Separator(ctx)
-        
-        r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_WindowPadding(), 0, 0)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ChildBg(), 0x1A1A1AFF)
-        r.ImGui_BeginChild(ctx, "Footer", 0, 0, 0)
-        r.ImGui_PopStyleVar(ctx)
-        
-        local footer_btn_width = column_width - item_spacing
-        
-        if r.ImGui_Button(ctx, "Save Preset", footer_btn_width) then
-            r.ImGui_OpenPopup(ctx, "Save Preset##popup")
-        end
-        r.ImGui_SameLine(ctx, column_width)
-        local presets = GetPresetList()
-        r.ImGui_SetNextItemWidth(ctx, footer_btn_width)
-        if r.ImGui_BeginCombo(ctx, "##Load Preset", "Load Preset") then
-            for _, preset_name in ipairs(presets) do
-                local is_clicked = r.ImGui_Selectable(ctx, preset_name)
-                if r.ImGui_BeginPopupContextItem(ctx) then
-                    if r.ImGui_MenuItem(ctx, "Delete") then
-                        os.remove(preset_path .. preset_name .. '.json')
-                    end
-                    r.ImGui_EndPopup(ctx)
-                end
-                if is_clicked then
-                    LoadPreset(preset_name)
-                end
+            if is_clicked then
+                LoadPreset(preset)
             end
-            r.ImGui_EndCombo(ctx)
         end
-        r.ImGui_SameLine(ctx, column_width * 2)
-        if r.ImGui_Button(ctx, "Reset", footer_btn_width) then
-            ResetSettings()
-        end
-        
-        r.ImGui_SameLine(ctx, column_width * 3)
-        if r.ImGui_RadioButton(ctx, "Show button", settings.show_settings_button) then
-            settings.show_settings_button = not settings.show_settings_button
-        end
-        
-        if r.ImGui_BeginPopup(ctx, "Save Preset##popup") then
-            r.ImGui_Text(ctx, "Enter preset name:")
-            local changed, new_name = r.ImGui_InputText(ctx, "##preset_name", preset_name)
-            if changed then preset_name = new_name end
-            
-            if r.ImGui_Button(ctx, "Save") then
-                if preset_name ~= "" then
-                    SavePreset(preset_name)
-                    r.ImGui_CloseCurrentPopup(ctx)
-                end
-            end
-            r.ImGui_EndPopup(ctx)
-        end
-        
-        r.ImGui_EndChild(ctx)
-        r.ImGui_PopStyleColor(ctx)
-        
+        if #presets == 0 then r.ImGui_TextDisabled(ctx, "No presets saved yet") end
+        r.ImGui_EndCombo(ctx)
     end
-    
+    if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Load a preset. Right-click a preset in the list to delete it.") end
+    r.ImGui_SameLine(ctx)
+    if r.ImGui_Button(ctx, "Save as...") then
+        r.ImGui_OpenPopup(ctx, "Save Preset##popup")
+    end
+    if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Save the current settings as a preset") end
+    r.ImGui_SameLine(ctx)
+    if r.ImGui_Button(ctx, "Reset all") then
+        ResetSettings()
+    end
+    if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Set every setting back to its default. Saved presets are kept.") end
+
+    -- floating O / S buttons over the arrange, at the right end
+    local label = "Floating buttons"
+    local box_w = r.ImGui_GetFrameHeight(ctx) + 4 + r.ImGui_CalcTextSize(ctx, label)
+    r.ImGui_SameLine(ctx)
+    r.ImGui_SetCursorPosX(ctx, math.max(r.ImGui_GetCursorPosX(ctx) + 8, r.ImGui_GetWindowWidth(ctx) - box_w - 12))
+    if r.ImGui_Checkbox(ctx, label, settings.show_settings_button) then
+        settings.show_settings_button = not settings.show_settings_button
+    end
+    if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Show the small O (overlay on/off) and S (settings) buttons over the arrange") end
+
+    if r.ImGui_BeginPopup(ctx, "Save Preset##popup") then
+        r.ImGui_Text(ctx, "Enter preset name:")
+        local changed, new_name = r.ImGui_InputText(ctx, "##preset_name", preset_name or "")
+        if changed then preset_name = new_name end
+
+        if r.ImGui_Button(ctx, "Save") then
+            if preset_name and preset_name ~= "" then
+                SavePreset(preset_name)
+                r.ImGui_CloseCurrentPopup(ctx)
+            end
+        end
+        r.ImGui_EndPopup(ctx)
+    end
+end
+
+-- Changed dots and "Reset page": a row is changed when its setting differs from
+-- default_settings (what a fresh install has). Resetting sets the defaults and
+-- then does what the controls themselves do after a change.
+function ApplySettingsReset(list)
+    local had = {}
+    for _, item in ipairs(list) do
+        settings[item.key] = item.value
+        had[item.key] = true
+    end
+    local function any(...)
+        for _, k in ipairs({ ... }) do if had[k] then return true end end
+        return false
+    end
+    if any("text_size", "show_track_colors") then
+        needs_font_update = true
+    end
+    if any("show_parent_tracks", "show_child_tracks", "show_normal_tracks", "show_parent_label") then
+        needs_font_update = needs_font_update or CheckNeedsUpdate()
+    end
+    if any("show_parent_colors", "show_child_colors", "show_normal_colors") then
+        needs_font_update = needs_font_update or CheckTrackColorUpdate()
+    end
+    if any("gradient_start_alpha", "gradient_end_alpha") then
+        UpdateGradientAlphaCache()
+    end
+    if any("activity_glow_enabled") then
+        activity_glow_state = {}
+    end
+    if settings.custom_colors_enabled then
+        if any("grid_color_enabled", "grid_color") then
+            if settings.grid_color_enabled then
+                UpdateGridColors()
+            else
+                r.SetThemeColor("col_gridlines", -1, 0)
+                r.SetThemeColor("col_gridlines2", -1, 0)
+                r.SetThemeColor("col_gridlines3", -1, 0)
+                r.SetThemeColor("col_tr1_divline", -1, 0)
+                r.SetThemeColor("col_tr2_divline", -1, 0)
+                r.UpdateArrange()
+            end
+        end
+        if any("bg_brightness_enabled", "bg_brightness") then
+            if settings.bg_brightness_enabled then
+                UpdateArrangeBG()
+            else
+                r.SetThemeColor("col_arrangebg", -1, 0)
+                r.UpdateArrange()
+            end
+        end
+        if any("bg_brightness_tr1", "bg_brightness_tr2", "sel_brightness_tr1", "sel_brightness_tr2") then
+            UpdateTrackColors()
+        end
+    end
+end
+
+SettingsUI.bind({
+    get = function(key) return settings[key] end,
+    default = function(key) return default_settings[key] end,
+    reset = ApplySettingsReset,
+})
+
+function ShowSettingsWindow()
+    if not settings_visible then return end
+
+    local window_x = LEFT + (RIGHT - LEFT - SettingsUI.DEFAULT_W) / 2
+    local window_y = TOP + (BOT - TOP - SettingsUI.DEFAULT_H) / 2
+    r.ImGui_SetNextWindowPos(ctx, window_x, window_y, r.ImGui_Cond_FirstUseEver())
+
+    SettingsUI.refresh()
+    local sui_cols, sui_vars = SettingsUI.push(ctx)
+    SettingsUI.next_window_size(ctx)
+    r.ImGui_PushFont(ctx, settings_font)
+    local visible = r.ImGui_Begin(ctx, 'Track Names Settings', true, settings_flags)
+
+    if visible then
+        -- the frame is drawn edge to edge; pages, popups and child windows get normal padding
+        r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_WindowPadding(), 8, 8)
+        SettingsUI.remember_size(ctx)
+
+        if r.ImGui_IsWindowFocused(ctx, r.ImGui_FocusedFlags_RootAndChildWindows())
+            and (r.ImGui_GetKeyMods(ctx) & r.ImGui_Mod_Ctrl()) ~= 0
+            and r.ImGui_IsKeyPressed(ctx, r.ImGui_Key_F(), false) then
+            SettingsUI.focus_search = true
+        end
+        local close_clicked, search = SettingsUI.title_row(ctx, {
+            name = "ARRANGE READECORATOR",
+            version = SCRIPT_VERSION,
+            search = SettingsUI.search,
+            focus_search = SettingsUI.focus_search,
+        })
+        SettingsUI.focus_search = nil
+        SettingsUI.search = search
+        if close_clicked then
+            SaveSettings()
+            r.SetExtState("TK_TRACKNAMES", "settings_visible", "0", false)
+        end
+
+        -- search index: read once from this script's own source, the first time
+        -- something is typed in the search field
+        if (SettingsUI.search or "") ~= "" and not SettingsUI.index then
+            SettingsUI.index = {}
+            local f = io.open(script_path .. "TK_Trackname_in_Arrange.lua", "r")
+            if f then
+                local ok, index = pcall(SettingsUI.build_index, f:read("*a"))
+                f:close()
+                if ok and index then SettingsUI.index = index end
+            end
+        end
+
+        -- page list on the left, the page on the right, footer below both
+        local body_h = -SettingsUI.footer_height(ctx)
+        if SettingsUI.begin_area(ctx, "##settings_nav", 170, body_h, 8, 8, "base") then
+            local picked = SettingsUI.nav(ctx, SETTINGS_PAGES, {
+                selected = settings_tab,
+                filter = SettingsUI.search or "",
+                index = SettingsUI.index,
+            })
+            if picked then settings_tab = picked end
+            r.ImGui_EndChild(ctx)
+        end
+        r.ImGui_SameLine(ctx, 0, 0)
+
+        SettingsUI.begin_page(settings_tab)
+        if SettingsUI.begin_area(ctx, "##settings_page", 0, body_h, 14, 10) then
+            ShowSettingsPage()
+            SettingsUI.apply_flash_scroll(ctx)
+            r.ImGui_EndChild(ctx)
+        end
+        SettingsUI.end_page()
+
+        SettingsUI.begin_footer(ctx)
+        ShowSettingsFooter()
+        SettingsUI.end_footer(ctx)
+
+        r.ImGui_PopStyleVar(ctx) -- WindowPadding for the content
+    end
+
     r.ImGui_End(ctx)
     r.ImGui_PopFont(ctx)
-    r.ImGui_PopStyleVar(ctx, 5)
-    r.ImGui_PopStyleColor(ctx, 10)
+    SettingsUI.pop(ctx, sui_cols, sui_vars)
 end
 
 function IsTrackVisible(track)
