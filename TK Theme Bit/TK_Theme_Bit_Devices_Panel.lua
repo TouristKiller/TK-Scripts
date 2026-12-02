@@ -5240,8 +5240,6 @@ local EXTRA = {
   adsr = { { "knob", "Velocity", "Velocity" }, { "choose", "Single", "Single trigger", { "Off", "On" } },
     { "knob", "Amount", "Amount" }, { "bip" } },
   midi = { { "knob", "Smooth", "Smooth" }, { "knob", "Amount", "Amount" }, { "bip" } },
-  macro4 = { { "bip" } },
-  macro8 = { { "bip" } },
   keytrack = { { "knob", "Glide", "Glide" }, { "knob", "Amount", "Amount" } },
   button = { { "choose", "Mode", "Mode", { "Toggle", "Momentary" } }, { "knob", "Smooth", "Smooth" },
     { "knob", "Amount", "Amount" }, { "bip" } },
@@ -5284,7 +5282,8 @@ function D.mexp(tr, li, lg, kind, x, y, w, h, dl)
   local tw = r.ImGui_CalcTextSize(ctx, title)
   -- (in a narrow editor to the left, clear of the three dots)
   local ttx = x + (w - tw) / 2
-  if EXTRA[kind] then ttx = math.max(x + 2, math.min(ttx, x + w - 22 - tw * 12 / 11)) end
+  local mac = kind == "macro4" or kind == "macro8"
+  if EXTRA[kind] or mac then ttx = math.max(x + 2, math.min(ttx, x + w - 22 - tw * 12 / 11)) end
   r.ImGui_DrawList_AddTextEx(dl, font_bold, 12, ttx, y + 3, C.accent, title)
   if EXTRA[kind] then
     r.ImGui_SetCursorScreenPos(ctx, x + w - 20, y + 2)
@@ -5295,6 +5294,13 @@ function D.mexp(tr, li, lg, kind, x, y, w, h, dl)
     if r.ImGui_BeginPopup(ctx, "##extra") then
       D.extra_items(tr, li, lg, EXTRA[kind])
       r.ImGui_EndPopup(ctx)
+    end
+  end
+  if mac then                                   -- Bipolar, at the right of the title
+    local bip = M.bipolar(tr, li)
+    r.ImGui_SetCursorScreenPos(ctx, x + w - 22, y + 2)
+    if U.key("mbip" .. lg, "\u{00B1}", bip, 20, 15, bip and "Bipolar: its routes swing around the value" or "Unipolar: its routes go up from the value") then
+      M.set_bipolar(tr, lg, not bip)
     end
   end
   local by = y + 20
@@ -6465,6 +6471,17 @@ function D.route_badge(tr, lg, cx, cy, n, dl)
           r.Undo_EndBlock2(0, "Devices: invert modulation", -1)
         end
         if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Invert the polarity: what went up goes down") end
+        r.ImGui_SameLine(ctx)
+        -- this route around the base or up from it (the modulator's own Bipolar sets all of its routes)
+        local bi = (F.cfg(tr, ti, rt.p, "plink.offset") or 0) < -0.25
+        if U.sbtn(bi and "bi###bip" or "uni###bip", bi) then
+          F.set(tr, ti, rt.p, "plink.offset", bi and 0 or -0.5)
+          r.Undo_OnStateChangeEx2(0, "Devices: route bipolar", 2, -1)
+        end
+        if r.ImGui_IsItemHovered(ctx) then
+          r.ImGui_SetTooltip(ctx, (bi and "Bipolar: swings around the base. Click: unipolar" or "Unipolar: goes up from the base. Click: bipolar")
+            .. " (this route only)")
+        end
         r.ImGui_SameLine(ctx)
         -- (lit while it works; 0 % has nothing to bypass)
         local bhit = U.sbtn(byp and "off###byp" or "on###byp", not byp)

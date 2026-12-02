@@ -839,7 +839,7 @@
 
  <category name="TK Theme Bit">
     <reapack name="TK_Theme_Bit" type="script" desc="TK Theme Bit">
-    <version name="0.9.4" author="TouristKiller" time="2026-12-02T23:59:15Z">
+    <version name="0.9.4.1" author="TouristKiller" time="2026-12-03T00:18:16Z">
      <source main="main" file="TK_Theme_Bit_Settings.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Settings.lua</source>
      <source main="main" file="TK_Theme_Bit_File_Menu.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_File_Menu.lua</source>
      <source main="main" file="TK_Theme_Bit_Add_Menu.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Add_Menu.lua</source>
@@ -867,6 +867,9 @@
      <source type="theme" file="TK Theme Bit.ReaperThemeZip">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK%20Theme%20Bit.ReaperThemeZip</source>
      <source type="theme" file="TK Theme Bit.ReaperTheme">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK%20Theme%20Bit.ReaperTheme</source>
      <changelog><![CDATA[
++ New: uni / bi per route in the list of a modulator's routes: up from the base or around it (a modulator's own Bipolar still sets all of its routes). Requested on the forum
++ New: Bipolar directly on the panels of Macro-4 and Macro-8. Requested on the forum
+From 0.9.4:
 + New: remap: a curve of its own for each route ("curve" in the list of a modulator's routes): up to 8 points, lines that bend, ready shapes (Linear, Exp, Log, S, Triangle, Steps, Invert). It adds a small hidden FX (TK Bit Remap) after the modulator. Requested on the forum
 + New: hide parameters in a device's list: right-click one > Hide in the list, or Hide all like it (the same name but for its numbers, e.g. hundreds of MIDI CCs), or hide everything a search finds. Kept per plug-in; modulated and automated ones stay. The magnifier's menu brings them back. Requested on the forum
 + Changed: the keys in the list of routes: dark, with blue letters
