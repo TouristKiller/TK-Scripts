@@ -57,7 +57,7 @@ end
 if r.set_action_options then r.set_action_options(1 | 4) end
 local _, _, section_id, cmd_id = r.get_action_context()
 
-local ctx = r.ImGui_CreateContext("TK Bit Devices")
+local ctx = r.ImGui_CreateContext(TKBIT_BROWSER and "TK Bit Browser" or "TK Bit Devices")
 -- a docked window dragged very narrow gives sizes of 0 or less, and ImGui then stops the
 -- script ("size_arg.x != 0.0f"); docked windows ignore size constraints, so every
 -- InvisibleButton of this script gets at least 1 x 1 px
@@ -2069,6 +2069,7 @@ slider21:otl=-90<-90,12,0.01>-Out L
 slider22:otr=-90<-90,12,0.01>-Out R
 slider23:det=-90<-90,12,0.01>-Detector
 slider24:color=0<0,3,1{Clear,Prism,Transistor,Saturate}>Color
+slider25:osm=0<0,3,1{Off,2x,4x,8x}>Oversampling
 in_pin:L
 in_pin:R
 in_pin:Sidechain L
@@ -2085,12 +2086,142 @@ pkil = pkir = pkol = pkor = 0;  gmin = 0;  dmax = -140;
 w = 2 * $pi * 150 / srate;
 cw = cos(w);  al = sin(w) / (2 * 0.7071);  a0 = 1 + al;
 rb0 = (1 + cw) / 2 / a0;  rb1 = -(1 + cw) / a0;  rb2 = rb0;  ra1 = -2 * cw / a0;  ra2 = (1 - al) / a0;
-// one-pole coefficients for the colours
-function op(f) ( 1 - exp(-2 * $pi * f / srate) );
-k120 = op(120);  k250 = op(250);  k300 = op(300);  k4k = op(4000);  k8k = op(8000);
+// one-pole coefficients for the colours (osr: the rate the compressor runs at)
+function op(f) ( 1 - exp(-2 * $pi * f / osr) );
 
 // the gain change of a soft-knee compressor at ov dB over the threshold (kn, slope: the block's)
 function sgr(o) ( 2 * o < -kn ? 0 : (kn > 0 && 2 * abs(o) <= kn) ? slope * (o + kn / 2) * (o + kn / 2) / (2 * kn) : slope * o );
+
+// Oversampling (2x / 4x / 8x): half-band linear-phase filters, one per doubling (127, 23 and 15 taps;
+// the first keeps 0-20 kHz at 44.1 kHz). Half of their taps are 0: one output is an nk-pair FIR, the
+// other just a delay. Up and down again delays 63 / 69 / 71 samples, which REAPER is told
+function bes(x) local(a q i) ( a = q = 1;  i = 1;  loop(30, q *= (x / 2 / i) * (x / 2 / i);  a += q;  i += 1; );  a );
+function hbcoef(n, m) local(i o c t) (
+  t = 0;  i = 0;
+  loop(n, o = 2 * n - 1 - 2 * i;  c = o / (2 * n - 1);
+    c = sin($pi * o / 2) / ($pi * o) * bes(8.96 * sqrt(max(0, 1 - c * c)));  m[i] = c;  t += c;  i += 1; );
+  i = 0;  loop(n, m[i] = m[i] * 0.25 / t;  i += 1; );
+);
+hbcoef(32, 0);  hbcoef(6, 64);  hbcoef(4, 96);
+osmem = 1024;
+function hb_init(n, h) instance(nk nh nb nc nm np) (
+  nk = n;  nh = h;  nm = 2 * n;  nb = osmem;  nc = nb + 4 * n;  np = 0;  osmem += 8 * n;
+);
+function hb_fir() local(a b h s) instance(nk nh nb nm np) (
+  a = nb + np;  b = a + nm - 1;  h = nh;  s = 0;
+  loop(nk, s += h[0] * (a[0] + b[0]);  h += 1;  a += 1;  b -= 1; );
+  s
+);
+// one sample in, two out (y0, y1)
+function hb_up(x) instance(nk nb nm np y0 y1) (
+  np -= 1;  np < 0 ? np = nm - 1;
+  nb[np] = x;  nb[np + nm] = x;
+  y0 = 2 * this.hb_fir();  y1 = nb[np + nk - 1];
+);
+// two samples in, one out
+function hb_dn(v, w) instance(nk nb nc nm np) (
+  np -= 1;  np < 0 ? np = nm - 1;
+  nb[np] = v;  nb[np + nm] = v;  nc[np] = w;  nc[np + nm] = w;
+  this.hb_fir() + 0.5 * nc[np + nk];
+);
+// one channel: up into o[], down from o[] (z2, z3: one sample, so the whole delay is whole samples)
+function ch_init() ( this.s1.hb_init(32, 0);  this.s2.hb_init(6, 64);  this.s3.hb_init(4, 96);  this.z2 = this.z3 = 0; );
+function up4(v, o) (
+  this.s3.hb_up(this.z3);  this.z3 = v;
+  o[0] = this.s3.y0;  o[1] = this.s3.y1;
+);
+function up2(v, o) (
+  this.s2.hb_up(this.z2);  this.z2 = v;
+  os == 4 ? ( o[0] = this.s2.y0;  o[1] = this.s2.y1; ) : ( this.up4(this.s2.y0, o);  this.up4(this.s2.y1, o + 2); );
+);
+function ch_up(x, o) (
+  this.s1.hb_up(x);
+  os == 2 ? ( o[0] = this.s1.y0;  o[1] = this.s1.y1; ) : ( this.up2(this.s1.y0, o);  this.up2(this.s1.y1, o + os / 2); );
+);
+function ch_dn(o) local(a b c e) (
+  os == 2 ? ( a = o[0];  b = o[1]; ) : (
+    os == 4 ? ( a = o[0];  b = o[1];  c = o[2];  e = o[3]; ) : (
+      a = this.s3.hb_dn(o[0], o[1]);  b = this.s3.hb_dn(o[2], o[3]);
+      c = this.s3.hb_dn(o[4], o[5]);  e = this.s3.hb_dn(o[6], o[7]);
+    );
+    a = this.s2.hb_dn(a, b);  b = this.s2.hb_dn(c, e);
+  );
+  this.s1.hb_dn(a, b)
+);
+function os_set(n) (
+  os = n;  osr = srate * n;
+  memset(1024, 0, 8192);  osmem = 1024;
+  u_l.ch_init();  u_r.ch_init();  u_s.ch_init();  u_t.ch_init();  d_l.ch_init();  d_r.ch_init();
+  k120 = op(120);  k250 = op(250);  k300 = op(300);  k4k = op(4000);  k8k = op(8000);
+  pdc_bot_ch = 0;  pdc_top_ch = 2;
+  pdc_delay = n == 8 ? 71 : n == 4 ? 69 : n == 2 ? 63 : 0;
+);
+os_set(2 ^ floor(osm + 0.5));
+
+// the compressor on one (oversampled) sample: xl xr, the detector sl sr -> yl yr
+function core() (
+  lv = max(abs(sl), abs(sr));
+  crms > 0 ? ( rms = crms * rms + (1 - crms) * lv * lv;  lv = sqrt(rms) * 1.414; );
+  xdb = lv > 0.0000001 ? 20 * log10(lv) : -140;
+  ov = xdb - thr;
+  !up ? (
+    gt = sgr(ov);
+    rx > 0 ? (
+      ov > 0 ? gt -= sgr(ov - rd) - sgr(-rd);
+    );
+  ) : (
+    // upward: the quiet parts come up, at most 40 dB under the threshold; near silence stays silent
+    gt = slope * max(-40, min(0, ov));
+    xdb < -70 ? gt *= max(0, (xdb + 90) / 20);
+  );
+  // smoothing in dB: towards more gain change at the attack, back at the release
+  rr = cr;
+  abs(gt) > abs(env) ? env = ca * env + (1 - ca) * gt : env = rr * env + (1 - rr) * gt;
+  au > 0 ? (
+    r1 = cr1;  r2 = cr2;
+    abs(gt) > abs(ef) ? ef = ca * ef + (1 - ca) * gt : ef = r1 * ef + (1 - r1) * gt;
+    abs(gt) > abs(es) ? es = ca * es + (1 - ca) * gt : es = r2 * es + (1 - r2) * gt;
+    gg = env * (1 - au) + au * (ef + es) * 0.5;
+  ) : gg = env;
+  g = exp(gg * 0.1151292546) * mk;
+  cl = xl * g;  cr_ = xr * g;
+  // the colour of the compressed sound (d: how hard it compresses, 0..1)
+  d = min(1, abs(gg) / 12);
+  co == 1 ? (
+    // Prism: the same compression on a low and a high band too, blended half and half
+    ll = ll + k250 * (xl - ll);  lr = lr + k250 * (xr - lr);
+    lb = max(abs(ll), abs(lr));  hb = max(abs(xl - ll), abs(xr - lr));
+    bdl = lb > 0.0000001 ? 20 * log10(lb) : -140;  bdh = hb > 0.0000001 ? 20 * log10(hb) : -140;
+    tl = bdl - thr > 0 ? slope * (bdl - thr) : 0;  th = bdh - thr > 0 ? slope * (bdh - thr) : 0;
+    abs(tl) > abs(envl) ? envl = ca * envl + (1 - ca) * tl : envl = cr * envl + (1 - cr) * tl;
+    abs(th) > abs(envh) ? envh = ca * envh + (1 - ca) * th : envh = cr * envh + (1 - cr) * th;
+    gl_ = exp(envl * 0.1151292546) * mk;  gh_ = exp(envh * 0.1151292546) * mk;
+    cl = 0.5 * cl + 0.5 * (ll * gl_ + (xl - ll) * gh_);
+    cr_ = 0.5 * cr_ + 0.5 * (lr * gl_ + (xr - lr) * gh_);
+  ) : co == 2 ? (
+    // Transistor: a low bump and softer highs as it compresses, a touch of warmth
+    bl = bl + k120 * (cl - bl);  br = br + k120 * (cr_ - br);
+    hl = hl + k8k * (cl - hl);  hr = hr + k8k * (cr_ - hr);
+    cl = cl + bl * 0.25 * d - (cl - hl) * 0.4 * d;
+    cr_ = cr_ + br * 0.25 * d - (cr_ - hr) * 0.4 * d;
+    cl = cl / (1 + 0.1 * abs(cl));  cr_ = cr_ / (1 + 0.1 * abs(cr_));
+  ) : co == 3 ? (
+    // Saturate: tape-like, a bump in the mids and more warmth as it compresses
+    m1l = m1l + k4k * (cl - m1l);  m1r = m1r + k4k * (cr_ - m1r);
+    m2l = m2l + k300 * (cl - m2l);  m2r = m2r + k300 * (cr_ - m2r);
+    cl = cl + (m1l - m2l) * 0.35 * d;  cr_ = cr_ + (m1r - m2r) * 0.35 * d;
+    cl = max(-1.5, min(1.5, cl));  cr_ = max(-1.5, min(1.5, cr_));
+    cl = cl - (0.05 + 0.1 * d) * cl * cl * cl;  cr_ = cr_ - (0.05 + 0.1 * d) * cr_ * cr_ * cr_;
+  );
+  yl = xl * (1 - wet) + cl * wet;
+  yr = xr * (1 - wet) + cr_ * wet;
+  lim >= 0.5 ? (
+    yl = yl / (1 + yl * yl * yl * yl) ^ 0.25;
+    yr = yr / (1 + yr * yr * yr * yr) ^ 0.25;
+  );
+  !up ? gmin = min(gmin, gg) : gmin = max(gmin, gg);
+  dmax = max(dmax, xdb);
+);
 
 @slider
 schpf = 20 * 50 ^ schpk;                             // (20 Hz to 1 kHz, logarithmic)
@@ -2104,6 +2235,7 @@ ig = 10 ^ (ingain / 20);
 // second and would miss the peaks in between)
 vil = pkil > 0.0000001 ? 20 * log10(pkil) : -90;  vir = pkir > 0.0000001 ? 20 * log10(pkir) : -90;
 vol = pkol > 0.0000001 ? 20 * log10(pkol) : -90;  vor = pkor > 0.0000001 ? 20 * log10(pkor) : -90;
+(2 ^ floor(osm + 0.5)) != os ? os_set(2 ^ floor(osm + 0.5));
 mht += samplesblock / srate;
 mht > 0.05 ? (
   mht = 0;  inl = vil;  inr = vir;  otl = vol;  otr = vor;  grm = gmin;  det = max(-90, dmax);
@@ -2125,11 +2257,11 @@ rmsw = ch == 1 ? 30 : ch == 3 ? 10 : 0;
 // (the slope above the threshold: the Ratio knob; Over and Smash push it towards infinite)
 rt = min(1, ratio + (1 - ratio) * (ch == 2 ? 0.33 : ch == 5 ? 0.5 : 0));
 co = floor(color + 0.5);
-ca = exp(-1 / max(1, attk * srate / 1000));
-cr = exp(-1 / max(1, relk * srate / 1000));
-cr1 = exp(-1 / max(1, relk * 0.3 * srate / 1000));     // (Auto Timing: a fast and a slow release)
-cr2 = exp(-1 / max(1, relk * 3 * srate / 1000));
-crms = rmsw > 0 ? exp(-1 / (rmsw * srate / 1000)) : 0;
+ca = exp(-1 / max(1, attk * osr / 1000));
+cr = exp(-1 / max(1, relk * osr / 1000));
+cr1 = exp(-1 / max(1, relk * 0.3 * osr / 1000));     // (Auto Timing: a fast and a slow release)
+cr2 = exp(-1 / max(1, relk * 3 * osr / 1000));
+crms = rmsw > 0 ? exp(-1 / (rmsw * osr / 1000)) : 0;
 slope = -rt;
 mk = 10 ^ ((mkup + (amk >= 0.5 ? -thr * rt * 0.5 : 0)) / 20);
 wet = mix / 100;  au = autot / 100;  rx = relax / 100;
@@ -2148,70 +2280,24 @@ ch == 4 ? (
   t = rb0 * sl + rz1;  rz1 = rb1 * sl - ra1 * t + rz2;  rz2 = rb2 * sl - ra2 * t;  sl = t;
   t = rb0 * sr + rz3;  rz3 = rb1 * sr - ra1 * t + rz4;  rz4 = rb2 * sr - ra2 * t;  sr = t;
 );
-lv = max(abs(sl), abs(sr));
-crms > 0 ? ( rms = crms * rms + (1 - crms) * lv * lv;  lv = sqrt(rms) * 1.414; );
-xdb = lv > 0.0000001 ? 20 * log10(lv) : -140;
-ov = xdb - thr;
-!up ? (
-  gt = sgr(ov);
-  rx > 0 ? (
-    ov > 0 ? gt -= sgr(ov - rd) - sgr(-rd);
+pkil = max(pkil, abs(xl));  pkir = max(pkir, abs(xr));
+os == 1 ? core() : (
+  // up (the detector on its own only when it is not the input itself), the compressor, down
+  u_l.ch_up(xl, 12288);  u_r.ch_up(xr, 12304);
+  sep = src >= 0.5 || schp >= 0.5 || ch == 4;
+  sep ? ( u_s.ch_up(sl, 12320);  u_t.ch_up(sr, 12336); );
+  oi = 0;
+  loop(os,
+    xl = 12288[oi];  xr = 12304[oi];
+    sep ? ( sl = 12320[oi];  sr = 12336[oi]; ) : ( sl = xl;  sr = xr; );
+    core();
+    12288[oi] = yl;  12304[oi] = yr;  oi += 1;
   );
-) : (
-  // upward: the quiet parts come up, at most 40 dB under the threshold; near silence stays silent
-  gt = slope * max(-40, min(0, ov));
-  xdb < -70 ? gt *= max(0, (xdb + 90) / 20);
-);
-// smoothing in dB: towards more gain change at the attack, back at the release
-rr = cr;
-abs(gt) > abs(env) ? env = ca * env + (1 - ca) * gt : env = rr * env + (1 - rr) * gt;
-au > 0 ? (
-  r1 = cr1;  r2 = cr2;
-  abs(gt) > abs(ef) ? ef = ca * ef + (1 - ca) * gt : ef = r1 * ef + (1 - r1) * gt;
-  abs(gt) > abs(es) ? es = ca * es + (1 - ca) * gt : es = r2 * es + (1 - r2) * gt;
-  gg = env * (1 - au) + au * (ef + es) * 0.5;
-) : gg = env;
-g = exp(gg * 0.1151292546) * mk;
-cl = xl * g;  cr_ = xr * g;
-// the colour of the compressed sound (d: how hard it compresses, 0..1)
-d = min(1, abs(gg) / 12);
-co == 1 ? (
-  // Prism: the same compression on a low and a high band too, blended half and half
-  ll = ll + k250 * (xl - ll);  lr = lr + k250 * (xr - lr);
-  lb = max(abs(ll), abs(lr));  hb = max(abs(xl - ll), abs(xr - lr));
-  bdl = lb > 0.0000001 ? 20 * log10(lb) : -140;  bdh = hb > 0.0000001 ? 20 * log10(hb) : -140;
-  tl = bdl - thr > 0 ? slope * (bdl - thr) : 0;  th = bdh - thr > 0 ? slope * (bdh - thr) : 0;
-  abs(tl) > abs(envl) ? envl = ca * envl + (1 - ca) * tl : envl = cr * envl + (1 - cr) * tl;
-  abs(th) > abs(envh) ? envh = ca * envh + (1 - ca) * th : envh = cr * envh + (1 - cr) * th;
-  gl_ = exp(envl * 0.1151292546) * mk;  gh_ = exp(envh * 0.1151292546) * mk;
-  cl = 0.5 * cl + 0.5 * (ll * gl_ + (xl - ll) * gh_);
-  cr_ = 0.5 * cr_ + 0.5 * (lr * gl_ + (xr - lr) * gh_);
-) : co == 2 ? (
-  // Transistor: a low bump and softer highs as it compresses, a touch of warmth
-  bl = bl + k120 * (cl - bl);  br = br + k120 * (cr_ - br);
-  hl = hl + k8k * (cl - hl);  hr = hr + k8k * (cr_ - hr);
-  cl = cl + bl * 0.25 * d - (cl - hl) * 0.4 * d;
-  cr_ = cr_ + br * 0.25 * d - (cr_ - hr) * 0.4 * d;
-  cl = cl / (1 + 0.1 * abs(cl));  cr_ = cr_ / (1 + 0.1 * abs(cr_));
-) : co == 3 ? (
-  // Saturate: tape-like, a bump in the mids and more warmth as it compresses
-  m1l = m1l + k4k * (cl - m1l);  m1r = m1r + k4k * (cr_ - m1r);
-  m2l = m2l + k300 * (cl - m2l);  m2r = m2r + k300 * (cr_ - m2r);
-  cl = cl + (m1l - m2l) * 0.35 * d;  cr_ = cr_ + (m1r - m2r) * 0.35 * d;
-  cl = max(-1.5, min(1.5, cl));  cr_ = max(-1.5, min(1.5, cr_));
-  cl = cl - (0.05 + 0.1 * d) * cl * cl * cl;  cr_ = cr_ - (0.05 + 0.1 * d) * cr_ * cr_ * cr_;
-);
-yl = xl * (1 - wet) + cl * wet;
-yr = xr * (1 - wet) + cr_ * wet;
-lim >= 0.5 ? (
-  yl = yl / (1 + yl * yl * yl * yl) ^ 0.25;
-  yr = yr / (1 + yr * yr * yr * yr) ^ 0.25;
+  yl = d_l.ch_dn(12288);  yr = d_r.ch_dn(12304);
+  lim >= 0.5 ? ( yl = max(-1, min(1, yl));  yr = max(-1, min(1, yr)); );   // (what the filter overshoots)
 );
 spl0 = yl;  spl1 = yr;
-pkil = max(pkil, abs(xl));  pkir = max(pkir, abs(xr));
 pkol = max(pkol, abs(yl));  pkor = max(pkor, abs(yr));
-!up ? gmin = min(gmin, gg) : gmin = max(gmin, gg);
-dmax = max(dmax, xdb);
 ]]
 
 -- Bit Limiter (Bitwig's Peak Limiter): Input gain, Release, Ceiling. A look-ahead brickwall: the gain
@@ -2689,7 +2775,7 @@ function F.param_index_cached(tr, li)
   if not c then
     if F.mod_kind(tr, li) == "ext" then c = M.ext_outs(tr, g)[1] or 0   -- (a plug-in: its first output)
     else c = F.param_index(tr, li, "Output") or 0 end
-    S.out_cache[g] = c
+    if not r.TrackFX_GetOffline(tr, li) then S.out_cache[g] = c end   -- (offline: it has no parameters to find)
   end
   return c
 end
@@ -3482,9 +3568,27 @@ function M.add_mod(tr, owner, kind)
   F.scan(tr, true)
   if li >= 0 then return li end
 end
+-- a bypassed route: its amount (plink.scale) is 0 and the real one waits in the track's P_EXT. Any
+-- amount set elsewhere (the ring, a new route) makes it an ordinary route again
+function M.rbyp_key(g, p) return "P_EXT:TKBIT_RBYP_" .. (g:gsub("[{}]", "")) .. "_" .. p end
+function M.rbyp(tr, g, p, sc)
+  if sc ~= 0 then return nil end
+  return tonumber((select(2, r.GetSetMediaTrackInfo_String(tr, M.rbyp_key(g, p), "", false))))
+end
+function M.rbyp_set(tr, g, p, v) r.GetSetMediaTrackInfo_String(tr, M.rbyp_key(g, p), v and ("%.6f"):format(v) or "", true) end
+function M.rbyp_clear(tr, ti, p)
+  local g = r.TrackFX_GetFXGUID(tr, ti)
+  if g and select(2, r.GetSetMediaTrackInfo_String(tr, M.rbyp_key(g, p), "", false)) ~= "" then M.rbyp_set(tr, g, p) end
+end
+-- a route's amount, also while it is bypassed
+function M.ramt(tr, ti, p)
+  local sc = F.cfg(tr, ti, p, "plink.scale") or 0
+  return M.rbyp(tr, r.TrackFX_GetFXGUID(tr, ti), p, sc) or sc
+end
 -- route LFO li to parameter p of FX ti: played = base + scale * (lfo - 0.5) (measured formula)
 function M.route(tr, li, ti, p, scale, quiet, outp)
   local out = outp or F.param_index_cached(tr, li)
+  M.rbyp_clear(tr, ti, p)
   local base = r.TrackFX_GetParamNormalized(tr, ti, p)
   if (F.cfg(tr, ti, p, "mod.active") or 0) ~= 0 then base = F.base_get(tr, ti, p) or base end
   F.set(tr, ti, p, "mod.active", 1)
@@ -4470,6 +4574,7 @@ function D.drag(tr, i, p, base, cur, modded, label)
   local li = S.route and F.index(tr, S.route)
   if li and (F.cfg(tr, i, p, "plink.active") or 0) ~= 0 and F.cfg(tr, i, p, "plink.effect") == li
     and F.cfg(tr, i, p, "plink.param") == (S.route_out or F.param_index_cached(tr, li)) then
+    M.rbyp_clear(tr, i, p)
     F.set(tr, i, p, "plink.scale", H.clamp((F.cfg(tr, i, p, "plink.scale") or 0) - 2 * k, -2, 2))
     S.drag = "modulation amount"
     return base, cur
@@ -4816,7 +4921,10 @@ function D.mexp(tr, li, lg, kind, x, y, w, h, dl)
   r.ImGui_PushID(ctx, "mexp" .. lg)
   local title = MODS[kind].label
   local tw = r.ImGui_CalcTextSize(ctx, title)
-  r.ImGui_DrawList_AddTextEx(dl, font_bold, 12, x + (w - tw) / 2, y + 3, C.accent, title)
+  -- (in a narrow editor to the left, clear of the three dots)
+  local ttx = x + (w - tw) / 2
+  if EXTRA[kind] then ttx = math.max(x + 2, math.min(ttx, x + w - 22 - tw * 12 / 11)) end
+  r.ImGui_DrawList_AddTextEx(dl, font_bold, 12, ttx, y + 3, C.accent, title)
   if EXTRA[kind] then
     r.ImGui_SetCursorScreenPos(ctx, x + w - 20, y + 2)
     if r.ImGui_InvisibleButton(ctx, "##more", 18, 14) then r.ImGui_OpenPopup(ctx, "##extra") end
@@ -5182,7 +5290,7 @@ function D.kt_window()
   if not lg then return end
   local tr = F.track()
   local li = tr and F.index(tr, lg)
-  if not li then S.ktwin = nil; return end
+  if not li or r.TrackFX_GetOffline(tr, li) then S.ktwin = nil; return end
   r.ImGui_SetNextWindowSize(ctx, 460, 310, r.ImGui_Cond_FirstUseEver())
   r.ImGui_PushStyleColor(ctx, r.ImGui_Col_WindowBg(), 0x1A1A1AFF)
   local vis, open = r.ImGui_Begin(ctx, "Keytrack+  -  " .. F.name(tr, F.index(tr, S.lfo_owner[lg] or lg) or li) .. "###tkbitkt", true,
@@ -5488,7 +5596,11 @@ function D.tile_controls(tr, li, lg, kind, x, y, w, th, dl, owner, on, routing, 
     S.guid = owner
   end
   if shown then r.ImGui_DrawList_AddRectFilled(dl, x, y, x + w, y + th, C.tile_on) end
+  local nrt = #(S.routes[lg] or {})
+  local badge = S.rbadge and nrt > 0
   if kind == "macro4" then
+    -- (first: of two overlapping items the first one wins)
+    if badge then D.route_badge(tr, lg, x + (w - 30) / 2 + 2, y + th / 2 + 14, nrt, dl) end
     -- the tile: a click unfolds the editor (the four knobs); one routing arrow per macro
     r.ImGui_SetCursorScreenPos(ctx, x, y)
     if r.ImGui_InvisibleButton(ctx, "##tile", math.max(1, w - 30), math.max(1, th)) then open_page() end
@@ -5499,14 +5611,21 @@ function D.tile_controls(tr, li, lg, kind, x, y, w, th, dl, owner, on, routing, 
       local p = F.param_index_c(tr, li, "Macro " .. k)
       if p then
         local cy = y + 4 + (k - 0.5) * rowh
-        local mv = r.TrackFX_GetParam(tr, li, p)
-        r.ImGui_DrawList_AddRectFilled(dl, x + 6, cy - 2, x + 6 + (w - 46) * mv, cy + 2, C.k_body_hi, 2)
         D.route_btn("##mr" .. k, lg, p, x + w - 22, cy, dl, "Route " .. M.macro_name(tr, lg, k) .. ": click, then a parameter, and drag",
           tr, M.macro_name(tr, lg, k))
       end
     end
+    do                                                -- its name, above the round key
+      local tx = x + (w - 30) / 2 + 2
+      local ny = y + th / 2 - (badge and 23 or 12)
+      for k, t in ipairs({ "Macro", "4" }) do
+        local tw = r.ImGui_CalcTextSize(ctx, t)
+        r.ImGui_DrawList_AddText(dl, tx - tw / 2, ny + (k - 1) * 12, C.label, t)
+      end
+    end
     U.arrow(dl, x + w - 5, y + th / 2, 1, shown and C.text or C.dim)
   else
+    if badge then D.route_badge(tr, lg, x + w - 10, y + th - 10, nrt, dl) end
     local keys = kind == "button" and { { "Button", "Button" } } or { { "A", "A" }, { "B", "B" } }
     local mp = F.param_index_c(tr, li, "Mode")
     local momentary = mp and r.TrackFX_GetParam(tr, li, mp) >= 0.5
@@ -5557,6 +5676,23 @@ function D.tile(tr, lg, x, y, w, th, dl, owner)
   local li = F.index(tr, lg)
   if not li then return end
   local kind = F.mod_kind(tr, li) or "lfo"
+  if r.TrackFX_GetOffline(tr, li) then                -- (offline: no parameters to draw)
+    local ot = H.fit(F.name(tr, li), w - 8)
+    local otw = r.ImGui_CalcTextSize(ctx, ot)
+    r.ImGui_DrawList_AddText(dl, x + (w - otw) / 2, y + th / 2 - 13, C.dim, ot)
+    otw = r.ImGui_CalcTextSize(ctx, "Offline")
+    r.ImGui_DrawList_AddText(dl, x + (w - otw) / 2, y + th / 2 + 1, C.dim, "Offline")
+    if D.nhit("##toff", x, y, w, math.max(1, th), "Offline. Click: bring this modulator back") then
+      H.later(function()
+        local a = F.index(tr, lg)
+        if a then
+          r.TrackFX_SetOffline(tr, a, false)
+          r.Undo_OnStateChangeEx2(0, "Devices: modulator online", 2, -1)
+        end
+      end)
+    end
+    return
+  end
   local on = r.TrackFX_GetEnabled(tr, li)
   local out = F.param_index_cached(tr, li)
   local v = r.TrackFX_GetParamNormalized(tr, li, out)
@@ -5693,7 +5829,7 @@ function D.route_badge(tr, lg, cx, cy, n, dl)
   local t = tostring(n)
   local tw = r.ImGui_CalcTextSize(ctx, t) * 10 / 13
   r.ImGui_DrawList_AddTextEx(dl, font_bold, 10, cx - tw / 2, cy - 6, C.mod, t)
-  if hov then r.ImGui_SetTooltip(ctx, n .. (n == 1 and " route" or " routes") .. "\nClick: the list (amounts, remove)") end
+  if hov then r.ImGui_SetTooltip(ctx, n .. (n == 1 and " route" or " routes") .. "\nClick: the list (amounts, invert, bypass, remove)") end
   if r.ImGui_BeginPopup(ctx, "##rlist") then
     U.text_col(C.dim, "ROUTES")
     for k, rt in ipairs(S.routes[lg] or {}) do
@@ -5702,17 +5838,48 @@ function D.route_badge(tr, lg, cx, cy, n, dl)
         r.ImGui_PushID(ctx, k)
         local pn = select(2, r.TrackFX_GetParamName(tr, ti, rt.p, ""))
         local sc = F.cfg(tr, ti, rt.p, "plink.scale") or 0
+        local byp = M.rbyp(tr, rt.tgt, rt.p, sc)      -- (bypassed: the amount that waits)
+        local amt = byp or sc
+        local function put(nv)
+          if byp then M.rbyp_set(tr, rt.tgt, rt.p, nv) else F.set(tr, ti, rt.p, "plink.scale", nv) end
+        end
+        if byp then r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), C.dim) end
         r.ImGui_SetNextItemWidth(ctx, 70)
-        local chg, v = r.ImGui_DragDouble(ctx, "##amt", sc * 100, 0.5, -200, 200, "%.0f %%")
-        if chg then F.set(tr, ti, rt.p, "plink.scale", v / 100); S.rldrag = true end
+        local chg, v = r.ImGui_DragDouble(ctx, "##amt", amt * 100, 0.5, -200, 200, "%.0f %%")
+        if chg then put(v / 100); S.rldrag = true end
         if r.ImGui_IsItemDeactivatedAfterEdit(ctx) and S.rldrag then
           S.rldrag = nil
-          r.Undo_OnStateChangeEx2(0, "Devices: modulation amount", 2, -1)
+          r.Undo_OnStateChangeEx2(0, "Devices: modulation amount", -1, -1)
         end
         if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Amount: drag (Shift: fine), double-click: type") end
         r.ImGui_SameLine(ctx)
         if r.ImGui_Selectable(ctx, F.name(tr, ti) .. " / " .. pn, S.guid == rt.tgt, 0, 220, 0) then S.guid = rt.tgt end
         if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Click: select this device") end
+        if byp then r.ImGui_PopStyleColor(ctx) end
+        r.ImGui_SameLine(ctx)
+        if r.ImGui_SmallButton(ctx, "+/-") and amt ~= 0 then
+          r.Undo_BeginBlock2(0)
+          put(-amt)
+          r.Undo_EndBlock2(0, "Devices: invert modulation", -1)
+        end
+        if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Invert the polarity: what went up goes down") end
+        r.ImGui_SameLine(ctx)
+        -- (lit while it works; 0 % has nothing to bypass)
+        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), byp and C.dim or C.accent)
+        local bhit = r.ImGui_SmallButton(ctx, byp and "off###byp" or "on###byp")
+        r.ImGui_PopStyleColor(ctx)
+        if bhit and (byp or sc ~= 0) then
+          r.Undo_BeginBlock2(0)
+          if byp then
+            F.set(tr, ti, rt.p, "plink.scale", byp)
+            M.rbyp_set(tr, rt.tgt, rt.p)
+          else
+            M.rbyp_set(tr, rt.tgt, rt.p, sc)
+            F.set(tr, ti, rt.p, "plink.scale", 0)
+          end
+          r.Undo_EndBlock2(0, byp and "Devices: modulation on" or "Devices: bypass modulation", -1)
+        end
+        if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, byp and "Bypassed. Click: on again" or "Click: bypass this route (it keeps its amount)") end
         r.ImGui_SameLine(ctx)
         if r.ImGui_SmallButton(ctx, "x") then
           local tp = rt.p
@@ -5862,7 +6029,7 @@ function D.modpanes_w(tr, owner)
   local ex = S.mexp[owner]
   local exli = ex and F.index(tr, ex)
   if ex and not exli then S.mexp[owner], ex = nil, nil end
-  local exkind = ex and F.mod_kind(tr, exli)
+  local exkind = ex and not r.TrackFX_GetOffline(tr, exli) and F.mod_kind(tr, exli)
   return MPW * M.mod_cols(owner) + (exkind and (EXW[exkind] or 4 * SLOT + 16) or 0)
 end
 function D.modpanes(tr, owner, bx, y, h, dl)
@@ -5873,7 +6040,7 @@ function D.modpanes(tr, owner, bx, y, h, dl)
   local w = mpw
   local ex = S.mexp[owner]
   local exli = ex and F.index(tr, ex)
-  local exkind = exli and F.mod_kind(tr, exli)
+  local exkind = exli and not r.TrackFX_GetOffline(tr, exli) and F.mod_kind(tr, exli)
   if exkind then                              -- the unfolded modulator editor, right of the tiles
     local exw = EXW[exkind] or 4 * SLOT + 16
     D.pane(dl, bx + w + 1, y + 3, bx + w + exw - 2, y + h - 3)
@@ -8980,6 +9147,7 @@ function M.mfall(key, v)
   S.mfl[key] = { v = f, t = now }
   return f
 end
+D.COMP_OS = { [0] = "off", "2x", "4x", "8x" }
 function D.comp_body(tr, i, guid, x, y, w, h, dl)
   if not S.comp_inst then S.comp_inst = true; M.install("comp") end
   local pt, pb = y + 3, y + h - 3
@@ -9258,6 +9426,28 @@ function D.comp_body(tr, i, guid, x, y, w, h, dl)
     r.ImGui_DrawList_AddRectFilled(dl, lx0, ly0, lx0 + 12, ly0 + 12, lim and 0x7A7A7AFF or (lhov and 0x3A3A3AFF or 0x2A2A2AFF), 2)
     r.ImGui_DrawList_AddTextEx(dl, font_bold, 10, lx0 + 3, ly0 + 0.5, lim and 0x141414FF or 0x9A9A9AFF, "L")
     if lh then M.nset(tr, i, 16, lim and 0 or 1, "compressor limit") end
+    do                                              -- top right: oversampling (off, 2x, 4x, 8x)
+      local qx0, qx1, qy0 = ox1 - 22, ox1 - 5, Y(18) - 6
+      local _, oname = r.TrackFX_GetParamName(tr, i, 24)
+      local has = oname == "Oversampling"           -- (an older instance has another parameter there)
+      local osv = has and H.clamp(math.floor(pv(tr, i, 24) + 0.5), 0, 3) or 0
+      local qh, qhov = D.nhit("##cos", qx0, qy0, qx1 - qx0, 12, not has and "Oversampling: reopen the project (or remove the compressor and add it again) to get it"
+        or ("Oversampling " .. D.COMP_OS[osv] .. "\nThe compressor and its colors run at a higher rate: cleaner, for more CPU and a short delay "
+          .. "REAPER compensates\nClick: off, 2x, 4x or 8x"))
+      r.ImGui_DrawList_AddRectFilled(dl, qx0, qy0, qx1, qy0 + 12, osv > 0 and 0x7A7A7AFF or (qhov and 0x3A3A3AFF or 0x2A2A2AFF), 2)
+      local qt = osv > 0 and D.COMP_OS[osv] or "OS"
+      r.ImGui_PushFont(ctx, font_bold, 10)
+      local qw = r.ImGui_CalcTextSize(ctx, qt)
+      r.ImGui_PopFont(ctx)
+      r.ImGui_DrawList_AddTextEx(dl, font_bold, 10, (qx0 + qx1 - qw) / 2, qy0 + 0.5, osv > 0 and 0x141414FF or 0x9A9A9AFF, qt)
+      if qh and has then r.ImGui_OpenPopup(ctx, "##cosm") end
+      if r.ImGui_BeginPopup(ctx, "##cosm") then
+        for k = 0, 3 do
+          if r.ImGui_MenuItem(ctx, k == 0 and "Oversampling off" or D.COMP_OS[k], nil, osv == k) then M.nset(tr, i, 24, k, "compressor oversampling") end
+        end
+        r.ImGui_EndPopup(ctx)
+      end
+    end
     local ax0, ay0 = ox0 + 6, Y(18) - 6             -- A (top left): auto make-up
     local ah, ahov = D.nhit("##camk", ax0, ay0, 12, 12, amk and "Auto make-up on: the level the compression takes off comes back\nClick: off"
       or "Auto make-up off\nClick: the level the compression takes off comes back by itself")
@@ -9500,13 +9690,13 @@ function BR.load()
   for _, rel in ipairs(chains) do
     local sub = rel:match("^(.*)/[^/]*$")
     local nm = (rel:match("([^/]*)$") or rel):gsub("%.[Rr][Ff][Xx][Cc][Hh][Aa][Ii][Nn]$", "")
-    list[#list + 1] = { name = nm, vendor = sub or "", fmt = "FX Chain", kind = "chain", cats = { sub or "FX Chains" },
+    list[#list + 1] = { name = nm, vendor = "", dir = sub or "", fmt = "FX Chain", kind = "chain", cats = { sub or "FX Chains" },
       add = rel, file = rel, loc = "FX Chains", key = "chain:" .. rel, nl = (nm .. " " .. (sub or "")):lower() }
   end
   for _, rel in ipairs(tpls) do
     local sub = rel:match("^(.*)/[^/]*$")
     local nm = (rel:match("([^/]*)$") or rel):gsub("%.[Rr][Tt][Rr][Aa][Cc][Kk][Tt][Ee][Mm][Pp][Ll][Aa][Tt][Ee]$", "")
-    list[#list + 1] = { name = nm, vendor = sub or "", fmt = "Track Template", kind = "tpl", cats = { sub or "Track Templates" },
+    list[#list + 1] = { name = nm, vendor = "", dir = sub or "", fmt = "Track Template", kind = "tpl", cats = { sub or "Track Templates" },
       add = res .. "/TrackTemplates/" .. rel, file = rel, loc = "Track Templates", key = "tpl:" .. rel, nl = (nm .. " " .. (sub or "")):lower() }
   end
   table.sort(list, function(a, b) return a.name:lower() < b.name:lower() end)
@@ -9622,6 +9812,38 @@ function D.shot(dl, path, x, y, w, hmax)
   return dh
 end
 -- in folder f: listed, or matching one of its searches (every word)
+-- the folders on disk of FX chains or track templates, as a tree: { path, label, depth, n }, each
+-- count with the subfolders in it; path "" = the files in no folder (only when there are folders)
+function BR.dirtree(base)
+  local n, paths, loose = {}, {}, 0
+  for _, e in ipairs(base) do
+    local p = e.dir or ""
+    if p == "" then loose = loose + 1 end
+    while p ~= "" do                                  -- (its folder and every one above it)
+      if not n[p] then n[p] = 0; paths[#paths + 1] = p end
+      n[p] = n[p] + 1
+      p = p:match("^(.*)/[^/]*$") or ""
+    end
+  end
+  table.sort(paths, function(a, b)                    -- (a folder right before its subfolders)
+    local la, lb = a:lower():gsub("/", "\1"), b:lower():gsub("/", "\1")
+    if la ~= lb then return la < lb end
+    return a < b
+  end)
+  local out = {}
+  for _, p in ipairs(paths) do
+    local _, depth = p:gsub("/", "")
+    out[#out + 1] = { path = p, label = p:match("([^/]*)$"), depth = depth, n = n[p] }
+  end
+  if #out > 0 and loose > 0 then table.insert(out, 1, { path = "", label = "(no folder)", depth = 0, n = loose }) end
+  return out
+end
+
+function BR.in_dir(dir, e)
+  local p = e.dir or ""
+  return p == dir or (dir ~= "" and p:sub(1, #dir + 1) == dir .. "/")
+end
+
 function BR.in_folder(f, e)
   f.memo = f.memo or {}
   local m = f.memo[e]
@@ -9698,7 +9920,7 @@ function BR.pick(e)
   local b = S.br
   local tr = b and H.track_by_guid(b.track)
   if not (b and tr and e) then return end
-  S.br, S.br_open = nil, nil
+  if not TKBIT_BROWSER then S.br, S.br_open = nil, nil end   -- (on its own it stays open: pick more, Esc closes)
   BR.touch(e)
   H.later(function()
     if e.kind == "tpl" then                         -- (a track template: its tracks, after the selected track)
@@ -9934,7 +10156,7 @@ function D.browser()
     if not devs_ok and (b.kind == "chain" or b.kind == "tpl" or b.kind == "bit") then b.kind = "fx" end
     -- the entries of this kind: worked out again only when something they depend on changed (CPU:
     -- every frame over 3000+ plug-ins, and the folder counts over all of them, cost ~8-10 %)
-    local sigA = table.concat({ b.kind, tostring(devs_ok), tostring(cat), tostring(BR.ver or 0) }, "|")
+    local sigA = table.concat({ b.kind, tostring(devs_ok), tostring(cat), tostring(BR.ver or 0), tostring(b.track) }, "|")
     b.cA = b.cA or {}
     local base = b.cA.base
     if b.cA.sig ~= sigA then
@@ -9942,11 +10164,11 @@ function D.browser()
     local bits = devs_ok and BR.bitdevs(tr) or {}
     if b.kind == "bit" then                         -- everything of our own: devices, containers, modulators
       for _, e in ipairs(bits) do base[#base + 1] = e end
-      for _, e in ipairs(BR.bitmods()) do base[#base + 1] = e end
+      if not TKBIT_BROWSER then for _, e in ipairs(BR.bitmods()) do base[#base + 1] = e end end
     elseif b.kind == "recent" then                      -- the last ones picked, newest first
       local byk = {}
       for _, e in ipairs(bits) do byk[e.key] = e end
-      if devs_ok then for _, e in ipairs(BR.bitmods()) do byk[e.key] = e end end
+      if devs_ok and not TKBIT_BROWSER then for _, e in ipairs(BR.bitmods()) do byk[e.key] = e end end
       for _, e in ipairs(cat.list) do e.loc = e.loc or "Plug-ins"; byk[e.key] = e end
       for _, key in ipairs(BR.data().recent) do
         local e = byk[key]
@@ -9967,6 +10189,18 @@ function D.browser()
     end
     b.cA.sig, b.cA.base = sigA, base
     end
+    -- FX chains and track templates: Folder is the folders on disk (b.f.dir), for the others REAPER's
+    -- FX folders (b.f.fold). With folders there, Folder opens by itself; leaving puts the tab back
+    local dkind = b.kind == "chain" or b.kind == "tpl"
+    if b.dirk ~= b.kind then
+      b.dirk, b.f.dir = b.kind, nil
+      if b.dirtab then
+        if b.tab == "fold" then b.tab = b.dirtab end
+        b.dirtab = nil
+      end
+      if dkind and b.tab ~= "fold" and #BR.dirtree(base) > 0 then b.dirtab, b.tab = b.tab, "fold" end
+    end
+    local function fkey(tab) return tab == "fold" and dkind and "dir" or tab end
     -- B: the kind's name and big tile, the filter rows, the values of the one chosen
     local kname = "?"
     for _, k in ipairs(BR_KINDS) do if k[1] == b.kind then kname = k[2] end end
@@ -9975,8 +10209,8 @@ function D.browser()
       local tw = r.ImGui_CalcTextSize(ctx, kname)
       r.ImGui_PopFont(ctx)
       r.ImGui_DrawList_AddTextEx(dl, font_bold, 13, bx + (BW - tw) / 2, y0 + 12, C.text, kname)
-      if b.replace then                             -- (what this browser is for, when it replaces)
-        local tt = H.fit(title, BW - 20)
+      if b.replace or b.dest then                   -- (what this browser is for: replacing, or on its own, the track)
+        local tt = H.fit(b.replace and title or b.dest, BW - 20)
         local tw2 = r.ImGui_CalcTextSize(ctx, tt)
         r.ImGui_DrawList_AddText(dl, bx + (BW - tw2) / 2, y0 + 98, C.accent, tt)
       end
@@ -9988,11 +10222,12 @@ function D.browser()
         for c in pairs(b.f.cat or {}) do cl[#cl + 1] = c end
         table.sort(cl)
         return #cl > 0 and table.concat(cl, ", ") or nil
+      elseif tab == "fold" and dkind then return b.f.dir and (b.f.dir == "" and "(no folder)" or b.f.dir:match("([^/]*)$")) or nil
       elseif tab == "fold" then return b.f.fold and cat.folders[b.f.fold] and cat.folders[b.f.fold].name or nil
       elseif tab == "coll" then return b.f.coll and BR.COLL[b.f.coll] and BR.COLL[b.f.coll][1] or nil end
       return b.f[tab]
     end
-    local ry = y0 + 108 + (b.replace and 14 or 0)    -- (room for "Replace ..." under the big tile)
+    local ry = y0 + 108 + ((b.replace or b.dest) and 14 or 0)    -- (room for "Replace ..." / "To: ..." under the big tile)
     for n, tb in ipairs(BR_TABS) do
       local col = (n - 1) % 2
       local rx = bx + 6 + col * (BW - 12) / 2
@@ -10009,7 +10244,7 @@ function D.browser()
       r.ImGui_DrawList_AddTextEx(dl, font_bold, 12, rx + 21, ry + 4, on and 0x149AF7FF or (hov and C.text or 0xB3B3B3FF), H.fit(val or tb[2], rw - 24))
       if hit then b.tab = tb[1] end
       if r.ImGui_IsItemClicked(ctx, 1) then
-        if tb[1] == "cat" then b.f.cat = nil else b.f[tb[1]] = nil end
+        if tb[1] == "cat" then b.f.cat = nil else b.f[fkey(tb[1])] = nil end
         b.sel = nil
       end
       if col == 1 then ry = ry + 25 end
@@ -10035,6 +10270,8 @@ function D.browser()
         for _, e in ipairs(base) do if BR.in_coll(e.key, n2) then c2 = c2 + 1 end end
         vals[#vals + 1] = n2; counts[n2] = c2
       end
+    elseif b.tab == "fold" and dkind then
+      vals = BR.dirtree(base)
     elseif b.tab == "fold" then
       for k2, f in ipairs(cat.folders) do
         local n2 = 0
@@ -10050,7 +10287,8 @@ function D.browser()
     r.ImGui_SetCursorScreenPos(ctx, bx, ry + 2)
     if r.ImGui_BeginChild(ctx, "##brvals", BW - 2, y1 - ry - 4) then
       local vdl = r.ImGui_GetWindowDrawList(ctx)
-      local function vrow(id, label, cnt, on, any, ccol, star)
+      local function vrow(id, label, cnt, on, any, ccol, star, ind)
+        ind = math.min(ind or 0, 5) * 12              -- (a subfolder: indented)
         local vx0, vy0 = r.ImGui_GetCursorScreenPos(ctx)
         local hit = r.ImGui_InvisibleButton(ctx, id, BW - 10, 22)
         local hv = r.ImGui_IsItemHovered(ctx)
@@ -10058,15 +10296,15 @@ function D.browser()
         elseif hv then r.ImGui_DrawList_AddRectFilled(vdl, vx0, vy0, vx0 + BW - 10, vy0 + 22, 0x0A0F14FF) end
         if any then U.i_star(vdl, vx0 + 16, vy0 + 11, 5, 0xB3B3B3FF)
         elseif ccol then U.i_coll(vdl, vx0 + 16, vy0 + 11, 6, ccol, true, star)
-        else U.i_disc(vdl, vx0 + 16, vy0 + 11, 7) end
-        r.ImGui_DrawList_AddTextEx(vdl, font_bold, 12, vx0 + 30, vy0 + 4, C.text, H.fit(label, BW - 80))
-        local lw = math.min(BW - 80, r.ImGui_CalcTextSize(ctx, label) * 12 / 11)
-        r.ImGui_DrawList_AddTextEx(vdl, font, 10, vx0 + 34 + lw, vy0 + 6, 0x7A7A7AFF, tostring(cnt))
+        else U.i_disc(vdl, vx0 + 16 + ind, vy0 + 11, 7) end
+        r.ImGui_DrawList_AddTextEx(vdl, font_bold, 12, vx0 + 30 + ind, vy0 + 4, C.text, H.fit(label, BW - 80 - ind))
+        local lw = math.min(BW - 80 - ind, r.ImGui_CalcTextSize(ctx, label) * 12 / 11)
+        r.ImGui_DrawList_AddTextEx(vdl, font, 10, vx0 + 34 + ind + lw, vy0 + 6, 0x7A7A7AFF, tostring(cnt))
         return hit
       end
-      local anyon = (b.tab == "cat" and not (b.f.cat and next(b.f.cat))) or (b.tab ~= "cat" and b.f[b.tab] == nil)
+      local anyon = (b.tab == "cat" and not (b.f.cat and next(b.f.cat))) or (b.tab ~= "cat" and b.f[fkey(b.tab)] == nil)
       if vrow("##brvany", "Any " .. tname, #base, anyon, true) then
-        if b.tab == "cat" then b.f.cat = nil else b.f[b.tab] = nil end
+        if b.tab == "cat" then b.f.cat = nil else b.f[fkey(b.tab)] = nil end
         b.sel = nil
       end
       local vfirst = math.max(1, math.floor(r.ImGui_GetScrollY(ctx) / 22))
@@ -10074,15 +10312,18 @@ function D.browser()
       if vfirst > 1 then r.ImGui_SetCursorPosY(ctx, vfirst * 22) end
       for n = vfirst, vlast do
         local v = vals[n]
-        local label = b.tab == "fold" and cat.folders[v].name or b.tab == "coll" and BR.COLL[v][1] or v
-        local on = (b.tab == "cat" and b.f.cat and b.f.cat[v]) or (b.tab ~= "cat" and b.f[b.tab] == v)
+        local dv = type(v) == "table" and v or nil     -- (a folder on disk)
+        if dv then v = dv.path end
+        local label = dv and dv.label or b.tab == "fold" and cat.folders[v].name or b.tab == "coll" and BR.COLL[v][1] or v
+        local on = (b.tab == "cat" and b.f.cat and b.f.cat[v]) or (b.tab ~= "cat" and b.f[fkey(b.tab)] == v)
         local cc = b.tab == "coll" and BR.COLL[v]
-        if vrow("##brv" .. n, label, counts[v], on, false, cc and cc[2], cc and cc[3]) then
+        if vrow("##brv" .. n, label, dv and dv.n or counts[v], on, false, cc and cc[2], cc and cc[3], dv and dv.depth) then
           if b.tab == "cat" then                     -- (categories: several at once)
             b.f.cat = b.f.cat or {}
             b.f.cat[v] = (not b.f.cat[v]) or nil
           else
-            b.f[b.tab] = b.f[b.tab] ~= v and v or nil
+            local fk = fkey(b.tab)
+            if b.f[fk] ~= v then b.f[fk] = v else b.f[fk] = nil end
           end
           b.sel = nil
         end
@@ -10119,7 +10360,7 @@ function D.browser()
     for c in pairs(b.f.cat or {}) do fc[#fc + 1] = c end
     table.sort(fc)
     local sigC = table.concat({ sigA, ql, table.concat(fc, ","), tostring(b.f.ven), tostring(b.f.fmt), tostring(b.f.loc),
-      tostring(b.f.fold), tostring(b.f.coll) }, "|")
+      tostring(b.f.fold), tostring(b.f.coll), tostring(b.f.dir) }, "|")
     b.cC = b.cC or {}
     local shown = b.cC.shown
     if b.cC.sig ~= sigC then
@@ -10135,7 +10376,8 @@ function D.browser()
       if ok and b.f.ven and e.vendor ~= b.f.ven then ok = false end
       if ok and b.f.fmt and e.fmt ~= b.f.fmt then ok = false end
       if ok and b.f.loc and e.loc ~= b.f.loc then ok = false end
-      if ok and b.f.fold and not (cat.folders[b.f.fold] and BR.in_folder(cat.folders[b.f.fold], e)) then ok = false end
+      if ok and dkind and b.f.dir and not BR.in_dir(b.f.dir, e) then ok = false end
+      if ok and not dkind and b.f.fold and not (cat.folders[b.f.fold] and BR.in_folder(cat.folders[b.f.fold], e)) then ok = false end
       if ok and b.f.coll and not BR.in_coll(e.key, b.f.coll) then ok = false end
       if ok then shown[#shown + 1] = e end
     end
@@ -10163,7 +10405,7 @@ function D.browser()
         local e = shown[k2]
         local lx0, ly0 = r.ImGui_GetCursorScreenPos(ctx)
         if r.ImGui_InvisibleButton(ctx, "##bre" .. k2, CW - 10, lh) then b.sel = e end
-        if r.ImGui_IsItemActive(ctx) and not S.brdrag and r.ImGui_IsMouseDragging(ctx, 0, 6) and e.kind ~= "tpl" and not e.mod then
+        if r.ImGui_IsItemActive(ctx) and not S.brdrag and r.ImGui_IsMouseDragging(ctx, 0, 6) and e.kind ~= "tpl" and not e.mod and not TKBIT_BROWSER then
           S.brdrag = { e = e, track = b.track }           -- (dropped by D.fx_drag: on a +, in a container, on a pad)
         end
         local hv = r.ImGui_IsItemHovered(ctx)
@@ -10218,6 +10460,7 @@ function D.browser()
       info("TYPE", kn)
       info("CATEGORY", #e.cats > 0 and table.concat(e.cats, ", ") or nil)
       info("VENDOR", e.vendor)
+      info("FOLDER", e.dir)
       info("FILE KIND", e.loc == "Devices" and nil or (e.fmt .. (e.inst and " instrument" or "")))
       iy = iy + 10
       r.ImGui_DrawList_AddTextEx(dl, font_bold, 10, dx + 14, iy, 0x8A8A8AFF, "LOCATION")
@@ -10297,7 +10540,57 @@ end
 function D.strip_click(tr, guid)
   if r.ImGui_IsItemHovered(ctx) and r.ImGui_IsMouseDoubleClicked(ctx, 0) then D.set_fold(tr, guid, not D.folded(tr, guid)) end
 end
+-- an offline device or container (the Inspector's Active: Off, or REAPER's own offline): it has no
+-- parameters then, so nothing of its body can be drawn. Its strip, and a key to bring it back: all of
+-- the track's when all are offline (a deactivated track), else this one
+function D.offbox(tr, i, x, y, h, nested, ct)
+  local guid = r.TrackFX_GetFXGUID(tr, i)
+  local dl = r.ImGui_GetWindowDrawList(ctx)
+  local name = F.name(tr, i)
+  local folded = D.folded(tr, guid)
+  local w = folded and (STRIP + 1) or (STRIP + 122)
+  local all = true
+  for k = 0, r.TrackFX_GetCount(tr) - 1 do if not r.TrackFX_GetOffline(tr, k) then all = false; break end end
+  local function activate()
+    H.later(function()
+      r.Undo_BeginBlock2(0)
+      if all then
+        for k = 0, r.TrackFX_GetCount(tr) - 1 do r.TrackFX_SetOffline(tr, k, false) end
+      else
+        local a = F.at(tr, guid)
+        if a then r.TrackFX_SetOffline(tr, a, false) end
+      end
+      r.Undo_EndBlock2(0, "Devices: devices online", -1)
+      F.scan(tr, true)
+    end)
+  end
+  local tip = all and "Offline: the track is deactivated. Click: bring all of its devices back" or "Offline. Click: bring it back"
+  r.ImGui_PushID(ctx, guid)
+  r.ImGui_DrawList_AddRectFilled(dl, x, y, x + w, y + h, C.dev, 6)
+  D.strip_bg(dl, x, y, h, guid == S.guid)
+  if D.sicon("##pow", x, y + 4, U.power, false, tip, dl) then activate() end
+  local ny0, ny1 = y + 46, y + h - 22
+  r.ImGui_SetCursorScreenPos(ctx, x, ny0)
+  if r.ImGui_InvisibleButton(ctx, "##strip", STRIP, math.max(1, ny1 - ny0)) then S.guid = guid end
+  D.drag_src(guid, name)
+  D.strip_click(tr, guid)
+  if r.ImGui_IsItemClicked(ctx, 1) then r.ImGui_OpenPopup(ctx, "##devmenu") end
+  if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, name .. " (offline)") end
+  D.devmenu(tr, i, guid, name, ct or false, nested)
+  U.vcenter(dl, x + STRIP / 2 - 4.5, ny0, ny1, name, C.dim, 1.5, 1.6)
+  if not folded then
+    local mx, my = x + STRIP + 61, y + h / 2
+    local tw = r.ImGui_CalcTextSize(ctx, "Offline")
+    r.ImGui_DrawList_AddText(dl, mx - tw / 2, my - 26, C.dim, "Offline")
+    if U.bwbutton(dl, "##act", "Activate", mx - 45, my - 4, 90, 24, false, tip) then activate() end
+  end
+  r.ImGui_DrawList_AddRect(dl, x, y, x + w, y + h, C.dev_edge, 6, 0, 1.5)
+  r.ImGui_PopID(ctx)
+  return w
+end
+
 function D.device(tr, i, x, y, h, nested)
+  if r.TrackFX_GetOffline(tr, i) then return D.offbox(tr, i, x, y, h, nested) end
   local guid = r.TrackFX_GetFXGUID(tr, i)
   local dl = r.ImGui_GetWindowDrawList(ctx)
   local on = r.TrackFX_GetEnabled(tr, i)
@@ -10308,6 +10601,7 @@ function D.device(tr, i, x, y, h, nested)
   local smpv = smp and not S.smplist[guid]      -- (the Bit Sampler view, or RS5k's list)
   local steps = not eq and not smp and F.is_steps(tr, i)
   local kd = not eq and not smp and not steps and M.devkind(tr, i)
+  if kd and r.TrackFX_GetNumParams(tr, i) < 6 then kd = false end   -- (its JSFX did not load: the plain list)
   local name = F.name(tr, i)
   local pl0 = RC.plugin(tr, i)
   if S.vr[guid] == nil then S.vr[guid] = false end
@@ -13392,6 +13686,7 @@ function D.xy_body(tr, c, cg, ck, ls, bx, y, h, dl)
 end
 
 function D.fxlayer(tr, c, x, y, h)
+  if r.TrackFX_GetOffline(tr, c) then return D.offbox(tr, c, x, y, h, nil, true) end
   local cg = r.TrackFX_GetFXGUID(tr, c)
   local dl = r.ImGui_GetWindowDrawList(ctx)
   local on = r.TrackFX_GetEnabled(tr, c)
@@ -13776,6 +14071,7 @@ end
 -- the Chain device: strip, a column with the CHAIN key, Wet Gain and Mix; its devices follow
 -- inline under a grey bar (as the FX Layer's open layer)
 function D.chainbox(tr, c, x, y, h)
+  if r.TrackFX_GetOffline(tr, c) then return D.offbox(tr, c, x, y, h, nil, true) end
   local cg = r.TrackFX_GetFXGUID(tr, c)
   local dl = r.ImGui_GetWindowDrawList(ctx)
   local on = r.TrackFX_GetEnabled(tr, c)
@@ -14005,7 +14301,7 @@ function M.move_fx(tr, g, t)
         local lg = e >= 0 and e < r.TrackFX_GetCount(tr) and r.TrackFX_GetFXGUID(tr, e)
         if lg then
           carry[#carry + 1] = { child = mp.child, p = mp.fp, lg = lg, out = F.cfg(tr, R, mp.q, "plink.param"),
-            scale = F.cfg(tr, R, mp.q, "plink.scale") or 0, off = F.cfg(tr, R, mp.q, "plink.offset") or 0,
+            scale = M.ramt(tr, R, mp.q), off = F.cfg(tr, R, mp.q, "plink.offset") or 0,
             base = F.base_get(tr, R, mp.q) }
         end
         M.unroute(tr, R, mp.q, true)
@@ -14026,7 +14322,7 @@ function M.move_fx(tr, g, t)
         local lg = e >= 0 and e < r.TrackFX_GetCount(tr) and r.TrackFX_GetFXGUID(tr, e)
         if lg then
           carry[#carry + 1] = { p = p, lg = lg, out = F.cfg(tr, src, p, "plink.param"),
-            scale = F.cfg(tr, src, p, "plink.scale") or 0, off = F.cfg(tr, src, p, "plink.offset") or 0,
+            scale = M.ramt(tr, src, p), off = F.cfg(tr, src, p, "plink.offset") or 0,
             base = F.base_get(tr, src, p) }
         end
       end
@@ -14814,6 +15110,17 @@ local function frame()
   if r.ImGui_IsKeyPressed(ctx, r.ImGui_Key_Escape(), false) then
     S.learn, S.route, S.route_out, S.route_src = nil, nil, nil, nil
   end
+  -- Ctrl+Z / Ctrl+Shift+Z: REAPER's undo and redo (while the panel, or a list of it, has the keys
+  -- REAPER does not get them); typing in a field keeps its own
+  if r.ImGui_IsKeyPressed(ctx, r.ImGui_Key_Z(), false) and select(2, H.mods()) and not r.ImGui_IsAnyItemActive(ctx)
+    and r.ImGui_IsWindowFocused(ctx, r.ImGui_FocusedFlags_RootAndChildWindows()) then
+    local redo = H.mods()
+    H.later(function()
+      r.Main_OnCommand(redo and 40030 or 40029, 0)
+      local t = F.track()
+      if t then F.scan(t, true) end
+    end)
+  end
   -- Ctrl+G (Bitwig's): the selected device into a new Chain, while the panel has the keys
   if S.guid and r.ImGui_IsKeyPressed(ctx, r.ImGui_Key_G(), false) and select(2, H.mods())
     and not r.ImGui_IsAnyItemActive(ctx) and r.ImGui_IsWindowFocused(ctx, r.ImGui_FocusedFlags_RootAndChildWindows()) then
@@ -14895,11 +15202,47 @@ local function loop()
   if open then r.defer(loop) end
 end
 
+-- browser-only mode (TK_Theme_Bit_Browser.lua): the browser on its own, for the selected track
+-- (after the FX shown in its FX window, else at the end); it ends when the browser closes
+local function bloop()
+  if not r.ImGui_ValidatePtr(ctx, "ImGui_Context*") then
+    ctx = r.ImGui_CreateContext("TK Bit Browser")
+    font = bit_font()
+    r.ImGui_Attach(ctx, font)
+    font_bold = bit_font(true)
+    r.ImGui_Attach(ctx, font_bold)
+    U.vimg, U.vimg_n, S.brimg = {}, 0, nil
+  end
+  local tr = r.GetSelectedTrack(0, 0) or (r.GetLastTouchedTrack and r.GetLastTouchedTrack()) or r.GetMasterTrack(0)
+  if not S.br then
+    if S.br_started then return end               -- (closed: the script ends)
+    S.br_started = true
+    M.browse(tr, { kind = "top", pos = r.TrackFX_GetCount(tr) })
+  end
+  local b = S.br
+  b.track = r.GetTrackGUID(tr)
+  local vis = r.TrackFX_GetChainVisible(tr)
+  b.t = { kind = "top", pos = (vis and vis >= 0) and (vis + 1) or r.TrackFX_GetCount(tr) }
+  local _, tn = r.GetTrackName(tr)
+  b.dest = "To: " .. tn .. ((vis and vis >= 0) and "  (after the FX shown)" or "")
+  r.ImGui_PushFont(ctx, font, 11)
+  for _, c in ipairs(STYLE) do r.ImGui_PushStyleColor(ctx, c[1](), c[2]) end
+  D.browser()
+  H.run_later()
+  r.ImGui_PopStyleColor(ctx, #STYLE)
+  r.ImGui_PopFont(ctx)
+  if S.br then r.defer(bloop) end
+end
+
 RC.load()
+if cmd_id and cmd_id ~= 0 and TKBIT_BROWSER then
+  r.SetToggleCommandState(section_id, cmd_id, 1)
+  r.RefreshToolbar2(section_id, cmd_id)
+end
 r.atexit(function()
   if cmd_id and cmd_id ~= 0 then
     r.SetToggleCommandState(section_id, cmd_id, 0)
     r.RefreshToolbar2(section_id, cmd_id)
   end
 end)
-r.defer(loop)
+if TKBIT_BROWSER then r.defer(bloop) else r.defer(loop) end
