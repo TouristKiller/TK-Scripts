@@ -258,20 +258,22 @@ return {
   { "Modulators", {
     { "p", "As in Bitwig, modulators belong to a device: the arrow icon in its strip shows its modulators pane. "
       .. "Each one is a small effect (TK Bit ...) that REAPER links to the parameters it moves." },
-    { "i", "+", "Adds one: LFO, Steps, Random, Envelope Follower, ADSR, MIDI, Keytrack+, Macro, Macro-4, Button, "
+    { "i", "+", "Adds one: LFO, Steps, Random, Envelope Follower, ADSR, MIDI, Keytrack+, Macro, Macro-4, Macro-8, Button, "
       .. "Buttons. The pane grows a column when it is full." },
     { "i", "Tile", "Shows its curve or value. Click it for its editor or page, right-click for its menu." },
     { "i", "Presets", "Right-click a tile > Save as preset...: the modulator as set (its kind and all its settings) under "
       .. "a name. Saved presets show at the bottom of the modulators' + menu; click one to add it, right-click it to "
-      .. "rename or delete it. Its routes are not saved (they belong to a project)." },
+      .. "rename or delete it. Its routes are not saved (they belong to a project). A plug-in as modulator is saved with its whole state and its outputs." },
     { "i", "Plug-in as modulator", "Any plug-in can be a modulator: an LFO or generator of another maker, or a JSFX of "
       .. "your own. Modulators' + > Plug-in as modulator... picks one from the list; or right-click a plug-in already in "
       .. "the row > Use as modulator (it goes with the track's own modulators, under the track strip's arrow). Then tick "
       .. "which of its parameters move (Add the last touched: move a knob in its window first): each becomes an output "
       .. "row on its tile with its own routing arrow. Its Wet goes to 0, so it changes no sound (bypassed, its parameters "
-      .. "would stand still). Click its name for its window; right-click: its outputs, or back to an ordinary plug-in." },
+      .. "would stand still). Click its name for its knobs: the plug-in's remote control "
+      .. "pages (New page and learn, or Auto pages), with its window key at the top right; right-click: its window, its "
+      .. "outputs, or back to an ordinary plug-in." },
     { "i", "Number of routes", "An option (right-click a tile > Show the number of routes on the tiles): a small round "
-      .. "key with how many parameters the modulator moves. Click it for the list: drag an amount, click a name to select "
+      .. "key with how many parameters the modulator moves. Click it for the list: drag a knob for the base value (dim blue: the range the modulator sweeps, with where it starts and ends in text), drag an amount, click a name to select "
       .. "that device, +/- inverts the route, on / off bypasses it (it keeps its amount), x removes it." },
     { "h", "Routing" },
     { "k", "Click the arrow", "Routing is on (the header says so)." },
@@ -291,7 +293,7 @@ return {
     { "i", "ADSR  MIDI  Keytrack+", "Follow the notes: an envelope per note, a controller / bend / aftertouch / "
       .. "velocity, or the key through a curve of your own (Keytrack+ opens its own window). They sit at the "
       .. "start of the chain, where the notes come in." },
-    { "i", "Macro  Macro-4", "One knob, or four with their own names, to drive many parameters at once." },
+    { "i", "Macro  Macro-4  Macro-8", "One knob, or four or eight with their own names, to drive many parameters at once. Their knobs can be modulated themselves: route another modulator to a Macro's tile or to a knob of Macro-4 or Macro-8." },
     { "i", "Button  Buttons", "On / off keys as sources (Buttons: A and B)." },
   } },
   { "Containers", {

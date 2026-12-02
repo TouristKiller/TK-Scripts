@@ -839,7 +839,7 @@
 
  <category name="TK Theme Bit">
     <reapack name="TK_Theme_Bit" type="script" desc="TK Theme Bit">
-    <version name="0.9.2" author="TouristKiller" time="2026-12-02T20:52:39Z">
+    <version name="0.9.3" author="TouristKiller" time="2026-12-02T22:38:53Z">
      <source main="main" file="TK_Theme_Bit_Settings.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Settings.lua</source>
      <source main="main" file="TK_Theme_Bit_File_Menu.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_File_Menu.lua</source>
      <source main="main" file="TK_Theme_Bit_Add_Menu.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Add_Menu.lua</source>
@@ -867,13 +867,12 @@
      <source type="theme" file="TK Theme Bit.ReaperThemeZip">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK%20Theme%20Bit.ReaperThemeZip</source>
      <source type="theme" file="TK Theme Bit.ReaperTheme">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK%20Theme%20Bit.ReaperTheme</source>
      <changelog><![CDATA[
-+ New: TK Bit Browser as its own action (TK_Theme_Bit_Browser.lua): what you pick goes on the selected track; works without the Devices panel and without the theme
-+ New: Bit browser: at FX Chains and Track Templates, Folder shows your folders on disk as a tree, with subfolders. Requested on the forum
-+ New: Bit Compressor: oversampling, off, 2x, 4x or 8x (the OS button, top right). Off has no latency and is the default; the others add 63 to 71 samples, which REAPER compensates. Remove and add the compressor again (or reopen the project) to get it. Requested on the forum
-+ New: the list of a modulator's routes: +/- inverts a route, on / off bypasses it without deleting it. Requested on the forum
-+ New: the number of routes on Macro-4, Button and Buttons too; Macro-4's small tile without the value bars
-+ New: Ctrl+Z and Ctrl+Shift+Z (undo, redo) in the Devices panel
-+ Fixed: an error in the Devices panel with a Bit Compressor on a track whose devices are offline (the Inspector's Active: Off). Offline devices, containers and modulators now show as such, with a key to bring them back
++ New: the list of a modulator's routes: each target has its knob, with the base value to drag, the range the modulator sweeps and its start and end in text. Requested on the forum
++ New: Macro and Macro-4 can be modulated themselves: route another modulator to a Macro's tile or to a knob of Macro-4. Requested on the forum
++ New: Macro-8, eight knobs with their own names and routing arrows (modulators' +). Requested on the forum
++ New: a plug-in as modulator unfolds its own panel: its remote control pages, its window and its outputs (click its name). Requested on the forum
++ New: Save as preset for a plug-in as modulator: its whole state and its outputs. Requested on the forum
++ Changed: a route that would go round in a loop through several modulators is refused, with a note in the header
 ]]></changelog>
     </version>
     </reapack>

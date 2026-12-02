@@ -2377,7 +2377,7 @@ gmin = min(gmin, g);
 
 -- the modulators: what the "+" offers, how they are found back in the chain (desc)
 local MODS = {
-  order = { "lfo", "steps", "random", "follower", "adsr", "midi", "keytrack", "macro", "macro4", "button", "buttons" },
+  order = { "lfo", "steps", "random", "follower", "adsr", "midi", "keytrack", "macro", "macro4", "macro8", "button", "buttons" },
   lfo = { label = "LFO", menu = "LFO", desc = "TK Bit LFO", file = "TK Bit LFO.jsfx", src = LFO_SRC },
   steps = { label = "Steps", menu = "Steps", desc = "TK Bit Steps", file = "TK Bit Steps.jsfx", src = STEPS_SRC },
   random = { label = "Random", menu = "Random", desc = "TK Bit Random", file = "TK Bit Random.jsfx", src = RANDOM_SRC },
@@ -2405,6 +2405,10 @@ local MODS = {
   keytrack = { label = "Keytrack+", menu = "Keytrack+", desc = "TK Bit Keytrack", file = "TK Bit Keytrack.jsfx",
     src = KEYTRACK_SRC, first = true },
   macro4 = { label = "Macro-4", menu = "Macro-4", desc = "TK Bit Macro-4", file = "TK Bit Macro-4.jsfx", src = MACRO4_SRC },
+  macro8 = { label = "Macro-8", menu = "Macro-8", desc = "TK Bit Macro-8", file = "TK Bit Macro-8.jsfx",
+    src = (MACRO4_SRC:gsub("Macro%-4", "Macro-8"):gsub("four knobs", "eight knobs")
+      :gsub("slider5:bipolar", "slider5:mc5=0<0,1,0.001>Macro 5\nslider6:mc6=0<0,1,0.001>Macro 6\nslider7:mc7=0<0,1,0.001>Macro 7\n"
+        .. "slider8:mc8=0<0,1,0.001>Macro 8\nslider9:bipolar")) },
   button = { label = "Button", menu = "Button", desc = "TK Bit Button", file = "TK Bit Button.jsfx", src = BUTTON_SRC },
   buttons = { label = "Buttons", menu = "Buttons", desc = "TK Bit Buttons", file = "TK Bit Buttons.jsfx", src = BUTTONS_SRC },
   -- a plug-in of any kind used as a modulator, its parameters as outputs (marked in the track, not
@@ -3109,25 +3113,87 @@ function MP.save()
   f:close()
 end
 local MP_SKIP = { Wet = true, Bypass = true, Delta = true, Output = true }
+-- a plug-in as modulator: its whole state, as REAPER keeps it in the track's FX chain (the li-th FX of
+-- it), without what belongs to this project: its id, modulation and automation
+function MP.state(tr, li)
+  local ok, chunk = r.GetTrackStateChunk(tr, "", false)
+  local body = ok and M.chunk_fxchain(chunk)
+  if not body then return nil end
+  local out, n, depth, skip = {}, -1, 0, nil
+  for line in body:gmatch("[^\r\n]+") do
+    local t = line:match("^%s*(.-)%s*$")
+    if depth == 0 and t:match("^BYPASS") then n = n + 1 end
+    if t:sub(1, 1) == "<" then
+      if not skip and depth == 0 and (t:match("^<PROGRAMENV") or t:match("^<PARMENV")) then skip = depth end
+      depth = depth + 1
+    end
+    if n == li and not skip and not (depth == 0 and t:match("^FXID")) then out[#out + 1] = line end
+    if t == ">" then
+      depth = depth - 1
+      if skip and depth == skip then skip = nil end
+    end
+    if n > li then break end
+  end
+  return #out > 0 and table.concat(out, "\n") .. "\n" or nil
+end
+-- such a state as a new FX at the end of the track (by a chain file for a moment); returns its index
+function MP.from_state(tr, body)
+  local dir, name = r.GetResourcePath() .. "/FXChains", "TK Bit modulator preset.RfxChain"
+  r.RecursiveCreateDirectory(dir, 0)
+  local path = dir .. "/" .. name
+  if r.file_exists(path) then os.remove(path) end
+  local f = io.open(path, "wb")
+  if not f then H.say("could not write " .. path); return nil end
+  f:write(body)
+  f:close()
+  local n0 = r.TrackFX_GetCount(tr)
+  r.TrackFX_AddByName(tr, name, false, -1)
+  os.remove(path)
+  return r.TrackFX_GetCount(tr) == n0 + 1 and n0 or nil
+end
 -- the modulator li's settings as a preset named name (a preset of that name and kind is replaced)
 function MP.store(tr, li, kind, name)
   local d = MP.load()
   local out = F.param_index_cached(tr, li)
   local vals = {}
-  for p = 0, r.TrackFX_GetNumParams(tr, li) - 1 do
+  local state, outs
+  if kind == "ext" then
+    state = MP.state(tr, li)
+    if not state then H.say("could not read the plug-in's state: preset not saved"); return end
+    outs = M.ext_outs(tr, r.TrackFX_GetFXGUID(tr, li))
+  end
+  for p = 0, kind == "ext" and -1 or r.TrackFX_GetNumParams(tr, li) - 1 do
     local _, pn = r.TrackFX_GetParamName(tr, li, p, "")
     if p ~= out and pn ~= "" and not MP_SKIP[pn] then vals[pn] = r.TrackFX_GetParam(tr, li, p) end
   end
   for k = #d.presets, 1, -1 do
     if d.presets[k].name == name and d.presets[k].kind == kind then table.remove(d.presets, k) end
   end
-  d.presets[#d.presets + 1] = { name = name, kind = kind, values = vals }
+  d.presets[#d.presets + 1] = { name = name, kind = kind, values = vals, state = state, outs = outs, plug = state and F.name(tr, li) or nil }
   table.sort(d.presets, function(a, b) return a.name:lower() < b.name:lower() end)
   MP.save()
   H.say("modulator preset saved: " .. name)
 end
 -- a new modulator of the preset's kind on owner, set as the preset says; returns its index
 function MP.add(tr, owner, pr)
+  if pr.kind == "ext" and type(pr.state) == "string" then
+    r.Undo_BeginBlock2(0)
+    local li = MP.from_state(tr, pr.state)
+    if li then
+      local g = r.TrackFX_GetFXGUID(tr, li)
+      local outs = {}
+      for _, p in ipairs(pr.outs or {}) do outs[#outs + 1] = math.floor(p) end
+      M.ext_set_outs(tr, g, outs)
+      r.GetSetMediaTrackInfo_String(tr, M.key(g), owner, true)
+      r.TrackFX_Show(tr, li, 2)
+      S.vm[owner] = true
+    else
+      H.say("could not add " .. tostring(pr.plug or pr.name) .. " (is the plug-in installed?)")
+    end
+    r.Undo_EndBlock2(0, "Devices: modulator preset " .. pr.name, -1)
+    F.scan(tr, true)
+    return li
+  end
   if not MODS[pr.kind] or pr.kind == "ext" then H.say("unknown modulator kind in the preset: " .. tostring(pr.kind)); return end
   local li = M.add_mod(tr, owner, pr.kind)
   if not li then return end
@@ -3148,7 +3214,7 @@ function D.mp_items(onadd)
   r.ImGui_Separator(ctx)
   U.text_col(C.dim, "PRESETS")
   for k, pr in ipairs(d.presets) do
-    if r.ImGui_MenuItem(ctx, pr.name .. "##mp" .. k, MODS[pr.kind] and MODS[pr.kind].menu or pr.kind) then onadd(pr) end
+    if r.ImGui_MenuItem(ctx, pr.name .. "##mp" .. k, pr.plug or (MODS[pr.kind] and MODS[pr.kind].menu) or pr.kind) then onadd(pr) end
     if r.ImGui_IsItemClicked(ctx, 1) then S.mpedit = { k = k, buf = pr.name }; r.ImGui_OpenPopup(ctx, "##mpedit") end
     if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Click: add this modulator\nRight-click: rename, delete") end
   end
@@ -4589,6 +4655,16 @@ function D.drag(tr, i, p, base, cur, modded, label)
 end
 -- a click on a parameter while a routing button is on: route that LFO to it (amount 0, the
 -- drag sets it). Returns true when it was a routing click.
+-- whether modulator a (its GUID) moves b, through other modulators too
+function M.reaches(a, b, seen)
+  seen = seen or {}
+  if seen[a] then return false end
+  seen[a] = true
+  for _, rt in ipairs(S.routes[a] or {}) do
+    if rt.tgt == b or M.reaches(rt.tgt, b, seen) then return true end
+  end
+  return false
+end
 function D.route_hit(tr, i, p)
   if (S.route or S.route_src) and i >= 0x2000000 then
     local R, q = M.map_param(tr, i, p)
@@ -4606,8 +4682,9 @@ function D.route_hit(tr, i, p)
   if not li then S.route = nil; return false end
   if li == i then return true end
   local tg = r.TrackFX_GetFXGUID(tr, i)
-  for _, rt in ipairs(S.routes[tg] or {}) do         -- the target modulates this modulator: a loop
-    if rt.tgt == S.route then return true end
+  if M.reaches(tg, S.route) then                     -- the target moves this modulator: a loop
+    H.say("not routed: it would go round in a loop")
+    return true
   end
   local out = S.route_out or F.param_index_cached(tr, li)
   local same = (F.cfg(tr, i, p, "plink.active") or 0) ~= 0 and F.cfg(tr, i, p, "plink.effect") == li
@@ -4881,12 +4958,13 @@ local EXTRA = {
     { "knob", "Amount", "Amount" }, { "bip" } },
   midi = { { "knob", "Smooth", "Smooth" }, { "knob", "Amount", "Amount" }, { "bip" } },
   macro4 = { { "bip" } },
+  macro8 = { { "bip" } },
   keytrack = { { "knob", "Glide", "Glide" }, { "knob", "Amount", "Amount" } },
   button = { { "choose", "Mode", "Mode", { "Toggle", "Momentary" } }, { "knob", "Smooth", "Smooth" },
     { "knob", "Amount", "Amount" }, { "bip" } },
   buttons = { { "choose", "Mode", "Mode", { "Toggle", "Momentary" } }, { "bip" } },
 }
-local EXW = { adsr = 4 * SLOT + 18, midi = 196, macro4 = 78 }   -- the editor's width (else 4 x SLOT)
+local EXW = { adsr = 4 * SLOT + 18, midi = 196, macro4 = 78, macro8 = 152, ext = RPW }   -- the editor's width (else 4 x SLOT)
 
 -- extra settings as plain controls (in a popup)
 function D.extra_items(tr, li, lg, list)
@@ -4919,7 +4997,7 @@ end
 -- own layout (ADSR, MIDI, Macro-4) or its controls as on a remote page
 function D.mexp(tr, li, lg, kind, x, y, w, h, dl)
   r.ImGui_PushID(ctx, "mexp" .. lg)
-  local title = MODS[kind].label
+  local title = kind == "ext" and H.fit(F.name(tr, li), w - 84) or MODS[kind].label
   local tw = r.ImGui_CalcTextSize(ctx, title)
   -- (in a narrow editor to the left, clear of the three dots)
   local ttx = x + (w - tw) / 2
@@ -4937,12 +5015,30 @@ function D.mexp(tr, li, lg, kind, x, y, w, h, dl)
     end
   end
   local by = y + 20
-  if kind == "adsr" then
+  if kind == "ext" then
+    -- a plug-in: its remote control pages (the same ones it has as a device), its window, its outputs
+    local open = r.TrackFX_GetOpen(tr, li)
+    local wh, whov = D.nhit("##exwin", x + w - 22, y + 1, 18, 16, open and "Close the plug-in window" or "Open the plug-in window")
+    U.window(dl, x + w - 13, y + 9, open and C.accent or (whov and C.text or C.icon), open)
+    if wh then r.TrackFX_Show(tr, li, open and 2 or 3) end
+    local oh, ohov = D.nhit("##exout", x + 2, y + 2, 42, 14, "Its outputs: which parameters move")
+    r.ImGui_DrawList_AddTextEx(dl, font, 10, x + 4, y + 4, ohov and C.text or C.dim, "Outputs")
+    if oh then S.extout_open = lg end
+    r.ImGui_PushFont(ctx, font, 12)
+    local pl, page = D.remote(tr, li, lg, x + 6, by + 5, RPW - 16, dl)
+    r.ImGui_PopFont(ctx)
+    D.preset_menu(tr, li)
+    D.card_menus(tr, li, lg, pl, page)
+    if S.guid == lg then                        -- (its device stays the selected one)
+      local ow = S.lfo_owner[lg]
+      S.guid = ow ~= "TRACK" and ow or nil
+    end
+  elseif kind == "adsr" then
     D.adsr_editor(tr, li, x, by, w, h - 20, dl)
   elseif kind == "midi" then
     D.midi_editor(tr, li, x, by, w, h - 20, dl)
-  elseif kind == "macro4" then
-    D.macro4_editor(tr, li, lg, x, by, w, h - 20, dl)
+  elseif kind == "macro4" or kind == "macro8" then
+    D.macro4_editor(tr, li, lg, x, by, w, h - 20, dl, kind == "macro8" and 8 or 4)
   else
     r.ImGui_PushFont(ctx, font, 12)
     D.modpage(tr, lg, x + 4, by + 2, w - 8, dl)
@@ -5135,28 +5231,37 @@ function M.macro_name(tr, lg, k)
   local _, n = r.GetSetMediaTrackInfo_String(tr, "P_EXT:TKBIT_MN_" .. (lg:gsub("[{}]", "")) .. "_" .. k, "", false)
   return n ~= "" and n or ("Macro " .. k)
 end
-function D.macro4_editor(tr, li, lg, x, y, w, h, dl)
+function D.macro4_editor(tr, li, lg, x0, y, w0, h, dl, n)   -- (n: 4, or 8 in two columns)
   local rowh = h / 4
-  for k = 1, 4 do
+  local w = w0 / (n / 4)
+  for k = 1, n do
     local p = F.param_index_c(tr, li, "Macro " .. k)
     if p then
-      local ry = y + (k - 1) * rowh
+      local x = x0 + (k - 1) // 4 * w
+      local ry = y + (k - 1) % 4 * rowh
       local cx, cy = x + w / 2, ry + rowh / 2 - 6
       r.ImGui_SetCursorScreenPos(ctx, x + 4, ry)
       r.ImGui_InvisibleButton(ctx, "##mk" .. k, math.max(1, w - 8), math.max(1, rowh - 16))
       local hov, act = r.ImGui_IsItemHovered(ctx), r.ImGui_IsItemActive(ctx)
       local v = r.TrackFX_GetParam(tr, li, p)
-      if act then
-        local _, dy = r.ImGui_GetMouseDelta(ctx)
-        if dy ~= 0 then
-          v = H.clamp(v - dy / 160 * (H.mods() and 0.1 or 1), 0, 1)
-          r.TrackFX_SetParam(tr, li, p, v)
-        end
+      local modded = (S.mods[lg] or {})[p]
+      local base = modded and (F.base_get(tr, li, p) or v) or v
+      if r.ImGui_IsItemActivated(ctx) then D.route_hit(tr, li, p) end   -- (another modulator can be routed to it)
+      if act then base, v = D.drag(tr, li, p, base, v, modded, "macro " .. k) end
+      if r.ImGui_IsItemDeactivated(ctx) and S.drag then
+        r.Undo_OnStateChangeEx2(0, "Devices: " .. S.drag, 2, -1)
+        S.drag = nil
       end
-      if r.ImGui_IsItemDeactivated(ctx) then r.Undo_OnStateChangeEx2(0, "Devices: macro " .. k, 2, -1) end
+      if r.ImGui_IsItemClicked(ctx, 1) then r.ImGui_OpenPopup(ctx, "##mkmenu" .. k) end
+      if r.ImGui_BeginPopup(ctx, "##mkmenu" .. k) then
+        U.text_col(C.dim, M.macro_name(tr, lg, k))
+        r.ImGui_Separator(ctx)
+        M.menu_items(tr, lg, p, modded)
+        r.ImGui_EndPopup(ctx)
+      end
       local rad = math.max(7, math.min(12, rowh / 2 - 12))
-      U.knob(dl, cx, cy, rad, v, v, false, hov)
-      if hov and not act then r.ImGui_SetTooltip(ctx, ("%d %%"):format(math.floor(v * 100 + 0.5))) end
+      U.knob(dl, cx, cy, rad, base, v, modded, hov, D.span(modded, tr, li, p, base))
+      if hov and not act then r.ImGui_SetTooltip(ctx, ("%d %%"):format(math.floor(v * 100 + 0.5)) .. (modded and "\n(modulated)" or "")) end
       -- the name
       local name = M.macro_name(tr, lg, k)
       local nm = H.fit(name, w - 6)
@@ -5493,10 +5598,11 @@ function D.adsr_shape(tr, li, x, y, w, h, col, dl)
 end
 
 -- a routing arrow button for one source (out = its parameter, nil = Output)
-function D.route_btn(id, lg, out, cx, cy, dl, tip, tr, label)
+function D.route_btn(id, lg, out, cx, cy, dl, tip, tr, label, hh)   -- (hh: its height, where they stand close)
   local routing = S.route == lg and S.route_out == out
-  r.ImGui_SetCursorScreenPos(ctx, cx - 11, cy - 8)
-  if r.ImGui_InvisibleButton(ctx, id, 22, 16) then
+  hh = math.max(1, hh or 16)
+  r.ImGui_SetCursorScreenPos(ctx, cx - 11, cy - hh / 2)
+  if r.ImGui_InvisibleButton(ctx, id, 22, hh) then
     if routing then S.route, S.route_out, S.route_src = nil, nil, nil
     else
       S.route, S.route_out = lg, out
@@ -5512,17 +5618,23 @@ end
 -- its routing arrow). A click opens the plug-in's window; right-click: its outputs, more.
 function D.tile_ext(tr, li, lg, x, y, w, th, dl, owner, on)
   local outs = M.ext_outs(tr, lg)
+  local function open_page()                  -- its remote controls, unfolded to the right
+    S.mexp[owner] = S.mexp[owner] ~= lg and lg or nil
+    S.guid = owner
+  end
+  local shown = S.mexp[owner] == lg
+  if shown then r.ImGui_DrawList_AddRectFilled(dl, x, y, x + w, y + th, C.tile_on) end
   local nrt = #(S.routes[lg] or {})
   local badge = S.rbadge and nrt > 0
   r.ImGui_SetCursorScreenPos(ctx, x, y)
   -- (narrower with the round key at its right: in ImGui the first of two overlapping items wins)
-  if r.ImGui_InvisibleButton(ctx, "##tile", math.max(1, w - (badge and 22 or 0)), 16) then r.TrackFX_Show(tr, li, r.TrackFX_GetOpen(tr, li) and 2 or 3) end
+  if r.ImGui_InvisibleButton(ctx, "##tile", math.max(1, w - (badge and 22 or 0)), 16) then open_page() end
   local hov = r.ImGui_IsItemHovered(ctx)
   if r.ImGui_IsItemClicked(ctx, 1) then r.ImGui_OpenPopup(ctx, "##tilemenu") end
   if hov then
     r.ImGui_DrawList_AddRectFilled(dl, x, y, x + w, y + 16, C.hover)
     r.ImGui_SetTooltip(ctx, F.name(tr, li) .. " as a modulator, " .. #outs .. (#outs == 1 and " output" or " outputs")
-      .. "\nClick: its window. Right-click: its outputs, more")
+      .. "\nClick: its knobs. Right-click: its window, its outputs, more")
   end
   r.ImGui_DrawList_AddText(dl, x + 4, y + 2, on and C.label or C.dim, H.fit(F.name(tr, li), w - (badge and 26 or 8)))
   if badge then D.route_badge(tr, lg, x + w - 10, y + 9, nrt, dl) end   -- (the option: all its routes, every output)
@@ -5585,7 +5697,7 @@ function D.tile_ext(tr, li, lg, x, y, w, th, dl, owner, on)
     end
     r.ImGui_EndPopup(ctx)
   end
-  D.tile_menu(tr, li, lg, "ext", on, 0, function() r.TrackFX_Show(tr, li, 3) end, owner)
+  D.tile_menu(tr, li, lg, "ext", on, 0, open_page, owner)
 end
 
 -- the tiles that are their own control (as Bitwig's): Macro-4 (four routing arrows, its knobs in
@@ -5598,7 +5710,28 @@ function D.tile_controls(tr, li, lg, kind, x, y, w, th, dl, owner, on, routing, 
   if shown then r.ImGui_DrawList_AddRectFilled(dl, x, y, x + w, y + th, C.tile_on) end
   local nrt = #(S.routes[lg] or {})
   local badge = S.rbadge and nrt > 0
-  if kind == "macro4" then
+  if kind == "macro8" then
+    -- two columns of routing arrows, each with its number; the name and the round key under them
+    -- (the arrows and the key first: of two overlapping items the first one wins)
+    if badge then D.route_badge(tr, lg, x + w - 10, y + th - 10, nrt, dl) end
+    local rowh = (th - 24) / 4
+    for k = 1, 8 do
+      local p = F.param_index_c(tr, li, "Macro " .. k)
+      if p then
+        local cx = x + 5 + (k - 1) // 4 * 29
+        local cy = y + 4 + ((k - 1) % 4 + 0.5) * rowh
+        r.ImGui_DrawList_AddTextEx(dl, font, 10, cx, cy - 6, C.dim, tostring(k))
+        D.route_btn("##mr" .. k, lg, p, cx + 16, cy, dl, "Route " .. M.macro_name(tr, lg, k) .. ": click, then a parameter, and drag",
+          tr, M.macro_name(tr, lg, k), rowh)
+      end
+    end
+    r.ImGui_SetCursorScreenPos(ctx, x, y)
+    if r.ImGui_InvisibleButton(ctx, "##tile", math.max(1, w), math.max(1, th)) then open_page() end
+    if r.ImGui_IsItemClicked(ctx, 1) then r.ImGui_OpenPopup(ctx, "##tilemenu") end
+    if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Macro-8\nClick: its knobs. Right-click: more") end
+    r.ImGui_DrawList_AddText(dl, x + 5, y + th - 17, on and C.label or C.dim, "Macro-8")
+    U.arrow(dl, x + w - 5, y + 4 + 2 * rowh, 1, shown and C.text or C.dim)
+  elseif kind == "macro4" then
     -- (first: of two overlapping items the first one wins)
     if badge then D.route_badge(tr, lg, x + (w - 30) / 2 + 2, y + th / 2 + 14, nrt, dl) end
     -- the tile: a click unfolds the editor (the four knobs); one routing arrow per macro
@@ -5699,7 +5832,7 @@ function D.tile(tr, lg, x, y, w, th, dl, owner)
   local routing = S.route == lg
   local shown = S.mexp[owner] == lg
   local vp = kind == "macro" and F.param_index_c(tr, li, "Value")
-  if kind == "macro4" or kind == "button" or kind == "buttons" then
+  if kind == "macro4" or kind == "macro8" or kind == "button" or kind == "buttons" then
     return D.tile_controls(tr, li, lg, kind, x, y, w, th, dl, owner, on, routing, shown)
   end
   if kind == "ext" then return D.tile_ext(tr, li, lg, x, y, w, th, dl, owner, on) end
@@ -5712,16 +5845,23 @@ function D.tile(tr, lg, x, y, w, th, dl, owner)
     S.mexp[owner] = S.mexp[owner] ~= lg and lg or nil
   end
   if vp then                                  -- the Macro: drag = its value, a click = its editor
-    if r.ImGui_IsItemActivated(ctx) then S.tdrag = 0 end
+    if r.ImGui_IsItemActivated(ctx) then
+      S.tdrag = 0
+      S.trouted = D.route_hit(tr, li, vp)            -- (another modulator being routed: to its value)
+    end
     if act then
       local _, dy = r.ImGui_GetMouseDelta(ctx)
       if dy ~= 0 then
         S.tdrag = (S.tdrag or 0) + math.abs(dy)
-        r.TrackFX_SetParam(tr, li, vp, H.clamp(r.TrackFX_GetParam(tr, li, vp) - dy / 160 * (H.mods() and 0.1 or 1), 0, 1))
+        local vm = (S.mods[lg] or {})[vp]
+        local vc = r.TrackFX_GetParamNormalized(tr, li, vp)
+        D.drag(tr, li, vp, vm and (F.base_get(tr, li, vp) or vc) or vc, vc, vm, "macro")
       end
     end
     if r.ImGui_IsItemDeactivated(ctx) then
-      if (S.tdrag or 0) < 2 then open_page() else r.Undo_OnStateChangeEx2(0, "Devices: macro", 2, -1) end
+      if (S.tdrag or 0) < 2 and not S.trouted then open_page()
+      elseif S.drag then r.Undo_OnStateChangeEx2(0, "Devices: " .. S.drag, 2, -1) end
+      S.drag, S.trouted = nil, nil
     end
   elseif r.ImGui_IsItemClicked(ctx, 0) then
     open_page()
@@ -5770,8 +5910,10 @@ function D.tile(tr, lg, x, y, w, th, dl, owner)
     r.ImGui_DrawList_PathStroke(dl, on and C.kt or C.dim, 0, 1.6)
   elseif kind == "macro" then
     local mv = vp and r.TrackFX_GetParam(tr, li, vp) or 0
+    local vm = vp and (S.mods[lg] or {})[vp]
+    local vb = vm and F.base_get(tr, li, vp) or mv
     local rad = math.max(8, math.min(cw, ch) / 2 - 4)
-    U.knob(dl, cx0 + cw / 2, cy0 + ch / 2, rad, mv, mv, false, hov)
+    U.knob(dl, cx0 + cw / 2, cy0 + ch / 2, rad, vb, mv, vm, hov, D.span(vm, tr, li, vp, vb))
   else                                        -- Random, Follower, MIDI: the last ~2 s of output
     if kind == "midi" then
       local tp, cc = F.param_index_c(tr, li, "Type"), F.param_index_c(tr, li, "CC")
@@ -5818,6 +5960,47 @@ function D.tile(tr, lg, x, y, w, th, dl, owner)
   end
   D.tile_menu(tr, li, lg, kind, on, shape, open_page, owner)
 end
+-- a parameter's value at t (0..1) as text: the plug-in's own when it can say it, else its own units
+-- (a JSFX), else per cent
+function M.vtext(tr, i, p, t)
+  t = H.clamp(t, 0, 1)
+  local ok, txt = r.TrackFX_FormatParamValueNormalized(tr, i, p, t, "")
+  if ok and txt ~= "" then return txt end
+  local mn, mx = F.range(tr, i, p)
+  if mn == 0 and mx == 1 then return ("%d %%"):format(math.floor(t * 100 + 0.5)) end
+  local v = mn + t * (mx - mn)
+  return (mx - mn >= 100 and "%.0f" or "%.2f"):format(v)
+end
+-- the target's knob in the list of routes: its base (drag it), the range the modulator sweeps (also
+-- of a bypassed route, so it can be set before it is on), where it is now. Returns the base
+function D.route_knob(tr, ti, p, amt, byp)
+  local x, y = r.ImGui_GetCursorScreenPos(ctx)
+  r.ImGui_InvisibleButton(ctx, "##rk", 34, 36)
+  local hov, act = r.ImGui_IsItemHovered(ctx), r.ImGui_IsItemActive(ctx)
+  local cur = r.TrackFX_GetParamNormalized(tr, ti, p)
+  local base = F.base_get(tr, ti, p) or cur
+  -- (own drag, not D.drag: with routing on that one sets the amount; here the knob is always the base.
+  -- It goes on from its own value: a stepped parameter would lose the small moves)
+  if r.ImGui_IsItemActivated(ctx) then S.rkv = base end
+  if act and S.rkv then
+    local _, dy = r.ImGui_GetMouseDelta(ctx)
+    if dy ~= 0 then
+      S.rkv = H.clamp(S.rkv - dy / 160 * (H.mods() and 0.1 or 1), 0, 1)
+      F.base_set(tr, ti, p, S.rkv)
+      S.rkmoved = true
+    end
+    base = S.rkv
+  end
+  if r.ImGui_IsItemDeactivated(ctx) then
+    if S.rkmoved then r.Undo_OnStateChangeEx2(0, "Devices: base value", 2, -1) end
+    S.rkv, S.rkmoved = nil, nil
+  end
+  local off = F.cfg(tr, ti, p, "plink.offset") or 0
+  local a, b = base + amt * off, base + amt * (1 + off)
+  U.knob(r.ImGui_GetWindowDrawList(ctx), x + 17, y + 18, 11, base, byp and base or cur, true, hov, math.min(a, b), math.max(a, b))
+  if hov and not act then r.ImGui_SetTooltip(ctx, "Base value: drag (Shift: fine)\nOrange: the base, dim blue: the range, blue: where it is now") end
+  return base, a, b
+end
 -- the number of a modulator's routes in a small round key (an option); a click lists them, each
 -- with its amount to drag, its device to select and a cross to remove it
 function D.route_badge(tr, lg, cx, cy, n, dl)
@@ -5843,6 +6026,11 @@ function D.route_badge(tr, lg, cx, cy, n, dl)
         local function put(nv)
           if byp then M.rbyp_set(tr, rt.tgt, rt.p, nv) else F.set(tr, ti, rt.p, "plink.scale", nv) end
         end
+        local kx, ky = r.ImGui_GetCursorScreenPos(ctx)
+        local base, ra, rb = D.route_knob(tr, ti, rt.p, amt, byp)
+        local rtxt = M.vtext(tr, ti, rt.p, ra) .. "  >  " .. M.vtext(tr, ti, rt.p, rb) .. "     base " .. M.vtext(tr, ti, rt.p, base)
+        r.ImGui_DrawList_AddText(r.ImGui_GetWindowDrawList(ctx), kx + 118, ky + 20, byp and C.dim or C.mod, H.fit(rtxt, 300))
+        r.ImGui_SetCursorScreenPos(ctx, kx + 42, ky + 2)
         if byp then r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), C.dim) end
         r.ImGui_SetNextItemWidth(ctx, 70)
         local chg, v = r.ImGui_DragDouble(ctx, "##amt", amt * 100, 0.5, -200, 200, "%.0f %%")
@@ -5886,6 +6074,8 @@ function D.route_badge(tr, lg, cx, cy, n, dl)
           H.later(function() M.unroute(tr, F.index(tr, rt.tgt) or ti, tp) end)
         end
         if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Remove this route") end
+        r.ImGui_SetCursorScreenPos(ctx, kx, ky + 37)
+        r.ImGui_Dummy(ctx, 1, 1)
         r.ImGui_PopID(ctx)
       end
     end
@@ -5904,7 +6094,7 @@ function D.tile_menu(tr, li, lg, kind, on, shape, open_page, owner)
     if EXTRA[kind] and (kind == "button" or kind == "buttons") then
       D.extra_items(tr, li, lg, EXTRA[kind])
       r.ImGui_Separator(ctx)
-    elseif kind ~= "ext" and r.ImGui_MenuItem(ctx, "Its editor", nil, S.mexp[owner] == lg) then
+    elseif r.ImGui_MenuItem(ctx, kind == "ext" and "Its knobs" or "Its editor", nil, S.mexp[owner] == lg) then
       open_page()
     end
     if kind == "lfo" and owner ~= "TRACK" and r.ImGui_MenuItem(ctx, "Its remote controls page") then
@@ -5924,7 +6114,7 @@ function D.tile_menu(tr, li, lg, kind, on, shape, open_page, owner)
       end
     end
     r.ImGui_Separator(ctx)
-    if kind ~= "ext" and r.ImGui_MenuItem(ctx, "Save as preset...") then S.mpsave = { li = li, lg = lg, kind = kind, buf = MODS[kind].menu }; S.mpsave_open = true end
+    if r.ImGui_MenuItem(ctx, "Save as preset...") then S.mpsave = { li = li, lg = lg, kind = kind, buf = kind == "ext" and F.name(tr, li) or MODS[kind].menu }; S.mpsave_open = true end
     if r.ImGui_MenuItem(ctx, "Show the number of routes on the tiles", nil, S.rbadge) then
       S.rbadge = not S.rbadge
       r.SetExtState("TK Bit Devices", "route_badge", S.rbadge and "1" or "0", true)
@@ -6000,7 +6190,7 @@ function D.mods(tr, guid, x, y, w, h)
         D.mp_items(function(pr)
           H.later(function()
             local li = MP.add(tr, guid, pr)
-            if li then S.vr[guid], S.rcmod[guid] = true, r.TrackFX_GetFXGUID(tr, li) end
+            if li and pr.kind ~= "ext" then S.vr[guid], S.rcmod[guid] = true, r.TrackFX_GetFXGUID(tr, li) end
           end)
         end)
         r.ImGui_EndPopup(ctx)
