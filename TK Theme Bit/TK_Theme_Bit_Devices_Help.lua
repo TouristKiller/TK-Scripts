@@ -18,8 +18,11 @@ return {
       .. "(the last 40 picked). The kind shows big at the top of the second column." },
     { "i", "Location / File Kind / Category / Creator / Folder / Collection", "Filters: click a row, then a value "
       .. "below (with its count; categories: several at once); right-click a row clears it. Categories and creators are "
-      .. "REAPER's own (its FX browser's tags), folders are yours from REAPER's FX browser, smart folders included." },
+      .. "REAPER's own (its FX browser's tags), folders are yours from REAPER's FX browser, smart folders included. At FX Chains and Track Templates, Folder is your folders on disk, with their subfolders." },
     { "k", "Search", "Type words: every one must match (name and creator). Up / Down choose, Enter or double-click adds, Esc closes." },
+    { "i", "On its own", "The action TK Bit Browser opens the browser without the Devices panel (and without the "
+      .. "theme): what you pick goes on the selected track, after the FX shown in its open FX window, else at the end. It "
+      .. "stays open, so pick more; Esc or Cancel closes it. (No modulators and no dragging there: they need the panel.)" },
     { "k", "Drag from the list", "Drag a plug-in or device out of the list onto a + in the row, in a container or onto a "
       .. "pad: it goes exactly there (the place lights up)." },
     { "i", "Replace...", "Right-click a device > Replace...: the browser opens at its place; what you pick goes there "
@@ -222,6 +225,9 @@ return {
       .. "and averaged, the least distortion), Over (quick, for heavy compression), Glue (slow attack, quick release: the "
       .. "transients stay), Resist (longer, the bass does not make it pump) or Smash (very quick and harder)." },
     { "i", "Auto Timing", "The release follows the music: fast after short hits, slow on long notes." },
+    { "i", "OS (top right)", "Oversampling: off, 2x, 4x or 8x. The compressor, its colors and the limit (L) run at a higher rate: "
+      .. "less aliasing, most with fast times and the Transistor and Saturate colors. Costs CPU (8x the most) and delays 63 to "
+      .. "71 samples, which REAPER compensates." },
     { "i", "Mix", "How much of the compressed sound: below 100 % it is parallel compression." },
     { "i", "Knee / Relax", "Knee (0-100 %): the compression comes in gradually round the threshold (100 % is about 45 dB "
       .. "wide). Relax works over the threshold only: a second corner past which the reduction stops growing, so the "
@@ -266,7 +272,7 @@ return {
       .. "would stand still). Click its name for its window; right-click: its outputs, or back to an ordinary plug-in." },
     { "i", "Number of routes", "An option (right-click a tile > Show the number of routes on the tiles): a small round "
       .. "key with how many parameters the modulator moves. Click it for the list: drag an amount, click a name to select "
-      .. "that device, x removes the route." },
+      .. "that device, +/- inverts the route, on / off bypasses it (it keeps its amount), x removes it." },
     { "h", "Routing" },
     { "k", "Click the arrow", "Routing is on (the header says so)." },
     { "k", "Click a parameter", "A knob, a row in the list, a layer's volume, a container's Mix: it gets this "

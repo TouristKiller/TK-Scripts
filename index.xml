@@ -818,7 +818,7 @@
 
  <category name="TK Theme Bit">
     <reapack name="TK_Theme_Bit" type="script" desc="TK Theme Bit">
-    <version name="0.9.1" author="TouristKiller" time="2026-12-01T23:40:35Z">
+    <version name="0.9.2" author="TouristKiller" time="2026-12-02T20:52:39Z">
      <source main="main" file="TK_Theme_Bit_Settings.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Settings.lua</source>
      <source main="main" file="TK_Theme_Bit_File_Menu.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_File_Menu.lua</source>
      <source main="main" file="TK_Theme_Bit_Add_Menu.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Add_Menu.lua</source>
@@ -835,6 +835,7 @@
      <source main="main" file="TK_Theme_Bit_Editor.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Editor.lua</source>
      <source main="main" file="TK_Theme_Bit_Devices_Panel.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Devices_Panel.lua</source>
      <source main="main" file="TK_Theme_Bit_Launcher.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Launcher.lua</source>
+     <source main="main" file="TK_Theme_Bit_Browser.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Browser.lua</source>
      <source file="TK_Theme_Bit_Menu.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Menu.lua</source>
      <source file="TK_Theme_Bit_View.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_View.lua</source>
      <source file="TK_Theme_Bit_Keys.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Keys.lua</source>
@@ -845,13 +846,13 @@
      <source type="theme" file="TK Theme Bit.ReaperThemeZip">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK%20Theme%20Bit.ReaperThemeZip</source>
      <source type="theme" file="TK Theme Bit.ReaperTheme">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK%20Theme%20Bit.ReaperTheme</source>
      <changelog><![CDATA[
-+ New: Bit browser (after Bitwig's browser): click any + in the Devices panel. Kinds (Everything, Bit, Instruments, Audio FX, Note FX, Plug-ins, FX Chains, Track Templates, Recent), search, filters for location, file kind, category, creator, your REAPER FX folders (smart folders too) and collections, info with the TK FX Browser screenshot when there is one. Reads REAPER's own plug-in lists and tags, no other script needed
-+ New: Bit browser: collections (a star and six coloured dots), Recent, drag from the list onto a + or a pad, Replace... in the device menu
-+ New: any plug-in as a modulator (modulators' + > Plug-in as modulator..., or right-click a plug-in > Use as modulator): tick its moving parameters, each becomes an output with its own routing. Requested by Alain
-+ New: modulator presets: right-click a modulator > Save as preset; they show in the modulators' +, right-click one to rename or delete it. Requested by Alain
-+ New: an option to show the number of routes on each modulator (right-click a modulator); click it for the list: amounts, select the device, remove. Requested by Alain
-+ New: the Devices panel's own Help window (the ? in its header), also without the theme in use
-+ Fixed: Bit Compressor's sidechain high-pass: the frequency shown was wrong and its slider could make REAPER unstable. Remove and add the compressor again (or reopen the project) to get the new version
++ New: TK Bit Browser as its own action (TK_Theme_Bit_Browser.lua): what you pick goes on the selected track; works without the Devices panel and without the theme
++ New: Bit browser: at FX Chains and Track Templates, Folder shows your folders on disk as a tree, with subfolders. Requested on the forum
++ New: Bit Compressor: oversampling, off, 2x, 4x or 8x (the OS button, top right). Off has no latency and is the default; the others add 63 to 71 samples, which REAPER compensates. Remove and add the compressor again (or reopen the project) to get it. Requested on the forum
++ New: the list of a modulator's routes: +/- inverts a route, on / off bypasses it without deleting it. Requested on the forum
++ New: the number of routes on Macro-4, Button and Buttons too; Macro-4's small tile without the value bars
++ New: Ctrl+Z and Ctrl+Shift+Z (undo, redo) in the Devices panel
++ Fixed: an error in the Devices panel with a Bit Compressor on a track whose devices are offline (the Inspector's Active: Off). Offline devices, containers and modulators now show as such, with a key to bring them back
 ]]></changelog>
     </version>
     </reapack>
