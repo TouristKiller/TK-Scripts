@@ -367,7 +367,7 @@
 
  <category name="TK Theme">
     <reapack name="TK_Theme_Dark" type="script" desc="TK Theme">
-    <version name="0.9.99.7" author="TouristKiller" time="2026-12-01T17:13:27Z">
+    <version name="0.9.99.8" author="TouristKiller" time="2026-12-02T22:28:29Z">
      <source main="main" file="TK_Theme_Settings.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme/TK_Theme_Settings.lua</source>
      <source main="main" file="TK_Theme_Metronome.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme/TK_Theme_Metronome.lua</source>
      <source main="main" file="TK_Theme_Metronome_Watch.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme/TK_Theme_Metronome_Watch.lua</source>
@@ -805,12 +805,33 @@
      <source type="data" file="toolbar_icons/TK_Wood_Bar_Walnut_Tall_Plate.png">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme/toolbar_icons/TK_Wood_Bar_Walnut_Tall_Plate.png</source>
      <source type="data" file="toolbar_icons/TK_Zoom.png">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme/toolbar_icons/TK_Zoom.png</source>
      <changelog><![CDATA[
-+ Added: Mixer FX and send slots follow the track LCDs: with Like the transport they are in the display's LCD, as the track panel's lists, for Boxes and Plain. Requested by res.
-+ Added: Lists (Mixer page): Boxes on glass, the boxes on the windows' own colour instead of the background; dark under dark glass, the display's with the track LCDs.
-+ Changed: Light: Glass (Look page, Displays) is greyed out whenever the track LCDs show (Display colour too): the glass is the display's then, dark in every skin.
-+ Changed: No user names in the settings window's tips any more; they stay in the changelogs.
-+ Fixed: Colours saved in REAPER's own theme colour editor were lost after an update: the settings window now notes your colours each time it opens, however they were set. Reported by res.
-+ Fixed: Light: after switching the track LCDs off, the mixer's menu key, the info block icons, the pinned divider and the input icon kept the display's colour (the input icon for good).
++ Added: TK Theme Icons, a package of its own in this repository: REAPER's own toolbar icons, all of them, drawn for both looks in every accent colour. Install it from Toolbar icons on the Look page, or in ReaPack; the settings window puts the icons in and they follow the accent and the look. Without it the theme keeps the hundred or so it already had, in blue under every accent.
++ Changed: Apply and Save colours are in a bar at the bottom of the settings window, on every page, grey while there is nothing to apply. Apply does all that waits on the Look and Materials pages with one reload and saves your colours first; Discard drops what waits. Requested by res, reported by eddieC.
++ Changed: accent packs no longer hold the toolbar icons, which makes every update some 12 MB smaller.
++ Changed: clearer names on other buttons: Set height, Put on the plate, Save (dark mode).
++ Fixed: closing the settings window lost materials not applied and colours not saved without asking.
++ Fixed: the item volume knob had its bright ring at 0 dB; now it is faint at 0 dB and ringed when the volume is changed.
+]]></changelog>
+    </version>
+    </reapack>
+    <reapack name="TK_Theme_Icons" type="script" desc="TK Theme Icons">
+    <version name="1.0.0" author="TouristKiller" time="2026-12-02T22:28:29Z">
+     <source file="dist/icons/TK Theme Dark/blue.zip">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme/dist/icons/TK%20Theme%20Dark/blue.zip</source>
+     <source file="dist/icons/TK Theme Dark/common.zip">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme/dist/icons/TK%20Theme%20Dark/common.zip</source>
+     <source file="dist/icons/TK Theme Dark/graphite.zip">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme/dist/icons/TK%20Theme%20Dark/graphite.zip</source>
+     <source file="dist/icons/TK Theme Dark/green.zip">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme/dist/icons/TK%20Theme%20Dark/green.zip</source>
+     <source file="dist/icons/TK Theme Dark/orange.zip">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme/dist/icons/TK%20Theme%20Dark/orange.zip</source>
+     <source file="dist/icons/TK Theme Dark/red.zip">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme/dist/icons/TK%20Theme%20Dark/red.zip</source>
+     <source file="dist/icons/TK Theme Dark/violet.zip">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme/dist/icons/TK%20Theme%20Dark/violet.zip</source>
+     <source file="dist/icons/TK Theme Light/blue.zip">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme/dist/icons/TK%20Theme%20Light/blue.zip</source>
+     <source file="dist/icons/TK Theme Light/common.zip">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme/dist/icons/TK%20Theme%20Light/common.zip</source>
+     <source file="dist/icons/TK Theme Light/graphite.zip">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme/dist/icons/TK%20Theme%20Light/graphite.zip</source>
+     <source file="dist/icons/TK Theme Light/green.zip">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme/dist/icons/TK%20Theme%20Light/green.zip</source>
+     <source file="dist/icons/TK Theme Light/orange.zip">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme/dist/icons/TK%20Theme%20Light/orange.zip</source>
+     <source file="dist/icons/TK Theme Light/red.zip">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme/dist/icons/TK%20Theme%20Light/red.zip</source>
+     <source file="dist/icons/TK Theme Light/violet.zip">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme/dist/icons/TK%20Theme%20Light/violet.zip</source>
+     <changelog><![CDATA[
++ REAPER's own toolbar icons, all of them, drawn for TK Theme Dark and TK Theme Light in every accent colour. TK Theme puts them in by itself: open its settings window once after installing.
 ]]></changelog>
     </version>
     </reapack>

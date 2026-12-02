@@ -548,7 +548,7 @@ local PAGES = {
         } },
     } },
     { title = "Track panel", tabs = {
-        { "All tracks", { "All tracks" } },
+        { "All tracks", { "All tracks", "Layouts from another theme" } },
         { "Per layout", { "Per layout", "Set track height" }, layout = true },
         { "Master", { "Master" } },
         { "Envelope lanes", { "Envelope lanes" } },
@@ -674,6 +674,10 @@ local PAGES = {
         } },
         { "Set track height", {
             { kind = "tracks", hint = "A fixed height for the selected tracks, saved in the project. Make divider needs Name only on that layout." },
+        } },
+        { "Layouts from another theme", {
+            { kind = "foreign_layouts", label = "Layouts",
+              hint = "Tracks keep the layout they were given, saved in the project: from another theme that is a name TK Theme doesn't have. This sets every track with such a name (track panel and mixer, the master too, in all open projects) back to TK Theme's own; the window also offers it when it finds them. Layouts of TK Theme you chose stay, and so do REAPER's default layouts (Options > Layouts), which other themes keep for when you switch back. One undo step." },
         } },
         { "Master", {
             T("Only a meter", "tkMasterMeterOnly", nil, "The whole master becomes one big meter."),
@@ -1716,6 +1720,46 @@ function parts.layout_fix(text, items)
     return (text:gsub("([\r\n])tinttcp %d+", "%1tinttcp " .. value, 1))
 end
 
+-- REAPER's own toolbar icons, drawn in this look and accent: the package TK Theme Icons, whose
+-- files come beside these (dist/icons). Without it the theme keeps the ones it was built with.
+-- Only the set last asked for is kept: one is some 5 MB
+parts.icon_set = {}
+function parts.icon_path(zip, accent)
+    local dir = here .. "dist/icons/" .. (zip:match("([^\\/]+)%.ReaperThemeZip$") or "") .. "/"
+    return dir .. (accent or parts.chosen.accent or parts.default.accent) .. ".zip", dir .. "common.zip"
+end
+
+function parts.icons_installed()
+    local f = io.open((parts.icon_path(parts.zip_path())), "rb")
+    if f then f:close() end
+    return f ~= nil
+end
+
+function parts.icons(zip, accent)
+    local path, shared = parts.icon_path(zip, accent)
+    if parts.icon_set.path ~= path then
+        local own = Zip.read_stored(path)
+        local common = own and Zip.read_stored(shared)
+        if not common then return nil end
+        parts.icon_set = { path = path, files = Zip.merge_stored(common, own) }
+    end
+    return parts.icon_set.files
+end
+
+-- writes what the theme doesn't have of them yet. Returns whether there was any, or nil and why
+function parts.write_icons(zip, accent)
+    local root, icons = Zip.root(zip), parts.icons(zip, accent)
+    if not root or not icons then return false end
+    local files = {}
+    for name, data in pairs(icons) do
+        if Zip.crc_of(zip, root .. "/" .. name) ~= Zip.stored_crc(icons, name) then files[root .. "/" .. name] = data end
+    end
+    if not next(files) then return false end
+    local ok, err = Zip.replace(zip, files)
+    if not ok then return nil, err end
+    return true
+end
+
 -- the meter comes from the pack too, so an accent writes the chosen type in its own colour,
 -- and the other parts go back over what it holds
 function parts.write_accent(variant, zip, root)
@@ -1729,6 +1773,8 @@ function parts.write_accent(variant, zip, root)
     end
     local ok, err = Zip.replace(zip, files)
     if not ok then return nil, err end
+    local icons_ok, icons_err = parts.write_icons(zip, variant)
+    if icons_ok == nil then return nil, icons_err end
     local same, text, loose = parts.keys(pack["keys.txt"], zip, "accent")
     if not same then
         ok, err = Zip.save(loose, text)
@@ -2143,8 +2189,10 @@ function parts.accent_in_zip(variant, zip, root)
             for _, name in ipairs(parts.files(part, zip, variant)) do by_part[name] = true end
         end
     end
+    -- (the toolbar icons of an accent pack from before the icon package: that one's go over them)
+    local icons = parts.icons(zip, variant) or {}
     for name, data in pairs(pack) do
-        local skinned = (display and (display[name] or name == "rtconfig.txt")) or glass[name] or by_part[name]
+        local skinned = (display and (display[name] or name == "rtconfig.txt")) or glass[name] or by_part[name] or icons[name]
         local want = Zip.stored_crc(pack, name)
         if name == "rtconfig.txt" and (parts.chosen.items or parts.default.items) ~= parts.default.items then
             want = Zip.crc32(parts.layout_fix(data))     -- Reversed items: the layout has its own tinttcp
@@ -2452,9 +2500,15 @@ function parts.restore()
                     if parts.write(rp, rv, zip) then wrote = true end
                 end
             end
+            -- the toolbar icons in the accent, installed since or lost in an update
+            if parts.write_icons(zip) then
+                wrote = true
+                state.log("restore: the toolbar icons written again")
+            end
             return true
         end)
         parts.keep_own = nil
+        parts.icons_seen = parts.icons_installed()
         local changed = wrote and ok
         if look.apply_icons(look.current()) then changed = true state.log("restore: the icons written again") end
         if changed then parts.reload() end
@@ -3094,6 +3148,122 @@ local function apply_to_tracks(tracks, layout, undo_name)
     state.msg = count .. (count == 1 and " track" or " tracks") .. " changed."
 end
 
+-- Layouts from another theme (forum, 2026-12-01: after iLogic the tracks still asked for its
+-- layouts): a track (track panel or mixer, the master too) on a layout name this theme doesn't
+-- have. Only the tracks, never REAPER's default layouts (Options > Layouts, kept in reaper.ini
+-- for every theme): measured 2026-12-01, a name another theme doesn't know does no harm there
+-- (it shows its own default) and the theme that has it gets it back when you return to it, so
+-- clearing it would only cost a theme-switcher their setting. TK Theme's own names stay.
+-- the layout names the loaded theme has: read from its rtconfig.txt (Layout "A" ...), as
+-- REAPER's ThemeLayout_GetLayout lists none (measured 2026-12-01: 0 for TK Theme and nvk alike).
+-- One set for every section; kept per rtconfig checksum
+function state.theme_layout_names()
+    local zip = parts.zip_path()
+    local root = zip and Zip.root(zip)
+    local crc = root and Zip.crc_of(zip, root .. "/rtconfig.txt")
+    if not crc then return nil end
+    if state.layout_names_crc ~= crc then
+        local data, method = Zip.read_entry(zip, root .. "/rtconfig.txt")
+        local text = data and patina.forge.unzip(data, method)
+        if not text then return nil end
+        local names = {}
+        for name in ("\n" .. text):gmatch('\n%s*Layout%s+"([^"]+)"') do names[name] = true end
+        state.layout_names, state.layout_names_crc = names, crc
+    end
+    return state.layout_names
+end
+
+-- (apply, only): the tracks of project only (or every open project) on such a layout, and with
+-- apply each back to the theme's own (""). Returns the tracks and the names found
+function state.foreign_layouts(apply, only)
+    -- (no layout file to read, or one without layouts: nothing can be told apart, nothing counts)
+    local known = state.theme_layout_names()
+    if not known or next(known) == nil then return 0, {} end
+    local tracks, found = 0, {}
+    local p = 0
+    while true do
+        local project = only or r.EnumProjects(p)
+        if not project then break end
+        local list = { r.GetMasterTrack(project) }
+        for i = 0, r.CountTracks(project) - 1 do list[#list + 1] = r.GetTrack(project, i) end
+        for _, track in ipairs(list) do
+            local hit = false
+            for _, key in ipairs({ "P_TCP_LAYOUT", "P_MCP_LAYOUT" }) do
+                local _, name = r.GetSetMediaTrackInfo_String(track, key, "", false)
+                if name and name ~= "" and not known[name] then
+                    found[name] = true
+                    hit = true
+                    if apply then r.GetSetMediaTrackInfo_String(track, key, "", true) end
+                end
+            end
+            if hit then tracks = tracks + 1 end
+        end
+        if only then break end
+        p = p + 1
+    end
+    return tracks, found
+end
+
+-- the button (Track panel page) and the notice: every open project. Returns the message to show
+function state.reset_foreign_layouts()
+    if not look.current() then return "Load one of TK Theme's looks first." end
+    r.Undo_BeginBlock()
+    local tracks = state.foreign_layouts(true)
+    r.Undo_EndBlock("TK Theme: tracks on another theme's layouts back to TK Theme's", -1)
+    state.layout_notice = nil
+    if tracks == 0 then return "No tracks on layouts of another theme: all are TK Theme's." end
+    r.ThemeLayout_RefreshAll()
+    r.TrackList_AdjustWindows(false)
+    r.UpdateArrange()
+    return string.format("Back to TK Theme's layouts: %d %s.", tracks, tracks == 1 and "track" or "tracks")
+end
+
+-- "Not now" is kept per project and per set of names (Data/TK Theme/layouts_later.txt): the
+-- same project asks again only when other foreign names come in. Written nowhere in the project
+-- itself, so the project isn't marked as changed
+state.layouts_later_file = r.GetResourcePath() .. "/Data/TK Theme/layouts_later.txt"
+
+function state.layout_key(found)
+    local _, path = r.EnumProjects(-1)
+    local names = {}
+    for name in pairs(found) do names[#names + 1] = name end
+    table.sort(names)
+    return ((path ~= nil and path ~= "") and path or "(unsaved project)") .. "\t" .. table.concat(names, "|")
+end
+
+-- at opening, and when another project comes up while the window is open: a notice when this
+-- project has tracks on layouts of another theme, unless put off for these
+function state.check_layouts()
+    state.layout_proj = r.EnumProjects(-1)
+    state.layout_notice = nil
+    if not look.current() then return end
+    local tracks, found = state.foreign_layouts(false, state.layout_proj)
+    if tracks == 0 then return end
+    local key = state.layout_key(found)
+    for line in ((read_all(state.layouts_later_file) or "") .. "\n"):gmatch("([^\n]*)\n") do
+        if line == key then return end
+    end
+    state.layout_notice = { tracks = tracks, key = key }
+end
+
+function state.draw_layout_notice()
+    local n = state.layout_notice
+    if not n then return end
+    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), rgba(UI.warn))
+    r.ImGui_AlignTextToFramePadding(ctx)
+    r.ImGui_Text(ctx, n.tracks .. (n.tracks == 1 and " track in this project is" or " tracks in this project are") .. " on a layout of another theme.")
+    r.ImGui_PopStyleColor(ctx)
+    r.ImGui_SameLine(ctx)
+    if r.ImGui_Button(ctx, "Back to TK Theme's layouts##notice") then state.msg = state.reset_foreign_layouts() end
+    r.ImGui_SameLine(ctx)
+    if r.ImGui_Button(ctx, "Not now##layouts") then
+        r.RecursiveCreateDirectory(r.GetResourcePath() .. "/Data/TK Theme", 0)
+        local f = io.open(state.layouts_later_file, "ab")
+        if f then f:write(n.key, "\n") f:close() end
+        state.layout_notice = nil
+    end
+end
+
 local function selected_tracks()
     local tracks = {}
     for i = 0, r.CountSelectedTracks(0) - 1 do tracks[#tracks + 1] = r.GetSelectedTrack(0, i) end
@@ -3129,9 +3299,9 @@ local function draw_selected_tracks(id)
         r.SetExtState(SCRIPT, "track_lock", track_lock and "1" or "0", true)
     end
     r.ImGui_SetCursorPosX(ctx, LABEL_W)
-    if r.ImGui_Button(ctx, "Apply##" .. id) then apply_to_tracks(selected_tracks()) end
+    if r.ImGui_Button(ctx, "Set height##" .. id) then apply_to_tracks(selected_tracks()) end
     r.ImGui_SameLine(ctx)
-    if r.ImGui_Button(ctx, "Apply to all on layout " .. tcp_layout .. "##" .. id) then
+    if r.ImGui_Button(ctx, "Set height on layout " .. tcp_layout .. "##" .. id) then
         apply_to_tracks(tracks_on_layout(tcp_layout), nil, "TK Theme: set height on layout " .. tcp_layout)
     end
     r.ImGui_SameLine(ctx)
@@ -3177,7 +3347,7 @@ local function draw_plate_name(item, id)
         r.ImGui_Text(ctx, "plate_font.bin is missing: update TK Theme.")
     end
     r.ImGui_SetCursorPosX(ctx, LABEL_W)
-    if r.ImGui_Button(ctx, "Apply##plate") then
+    if r.ImGui_Button(ctx, "Put on the plate##plate") then
         plate_name.save()
         plate_name.ensure(true)
     end
@@ -3298,6 +3468,11 @@ local function draw_setting(item, id)
             state.go_to(item.page, item.card)
         end
         r.ImGui_PopStyleColor(ctx, 3)
+        r.ImGui_PopID(ctx)
+    elseif item.kind == "foreign_layouts" then
+        row_label(item.label)
+        r.ImGui_PushID(ctx, id)
+        if r.ImGui_Button(ctx, "Back to TK Theme's layouts") then state.msg = state.reset_foreign_layouts() end
         r.ImGui_PopID(ctx)
     elseif item.kind == "see_materials" then
         row_label(item.label)
@@ -3836,6 +4011,23 @@ local function repaint_after_colour()
     r.DockWindowRefresh()
 end
 
+-- Save colours in the bar at the bottom, and back to the theme file's on the Colours page
+function parts.save_colours()
+    if not parts.colours_unsaved() then return true end
+    local ok = save_colours()
+    state.msg = ok and "Colours saved." or "Could not write the theme file."
+    return ok
+end
+
+function parts.undo_colours()
+    local path = theme_file()
+    if not path then return end
+    changed_colours = {}
+    r.OpenColorThemeFile(path)
+    refresh_palette()
+    repaint_after_colour()
+end
+
 -- the colours as the theme comes, from the file a factory reset uses
 local factory_colours
 local function factory_colour(key)
@@ -4028,16 +4220,8 @@ local function draw_colours()
     if not path then
         hint_text("Saving needs the theme's .ReaperTheme file next to its zip; it wasn't found.")
     elseif dirty then
-        if r.ImGui_Button(ctx, "Save colours") then
-            state.msg = save_colours() and "Colours saved." or "Could not write the theme file."
-        end
-        r.ImGui_SameLine(ctx)
-        if r.ImGui_Button(ctx, "Undo changes") then
-            changed_colours = {}
-            r.OpenColorThemeFile(path)
-            refresh_palette()
-            repaint_after_colour()
-        end
+        if r.ImGui_Button(ctx, "Undo changes") then parts.undo_colours() end
+        hint_text("Not saved yet: Save colours is at the bottom of the window.")
     else
         hint_text("No unsaved changes.")
     end
@@ -4253,7 +4437,7 @@ local function draw_darkmode()
         end
         r.ImGui_Dummy(ctx, 0, 2)
     end
-    if r.ImGui_Button(ctx, dark.dirty and "Apply (restart needed)" or "Apply") then apply_dark() end
+    if r.ImGui_Button(ctx, dark.dirty and "Save (restart needed)" or "Save") then apply_dark() end
     r.ImGui_SameLine(ctx)
     if r.ImGui_Button(ctx, "Theme colours") then
         dark.slots, dark.dirty = parse_dark(theme_dark_value()), true
@@ -4894,6 +5078,7 @@ function look.switch(entry, forced, choices, own_colours)
         end
         parts.keep_own = nil
         made = parts.write_choices(choices or {}, zip)
+        parts.write_icons(zip)
         return true
     end)
     parts.keep_own = nil
@@ -5337,16 +5522,23 @@ function parts.stage(part, variant)
     end
 end
 
-function parts.apply_pending()
+-- the accent, display and track LCDs waiting, as choices, and whether they show nothing (the
+-- track LCDs while the display is Standard): those are only noted
+function parts.pending_list()
     local p, list = parts.pending, {}
     for _, k in ipairs(parts.PENDING) do
         if p[k] then list[#list + 1] = { k, p[k] } end
     end
-    if #list == 0 then return false end
-    -- a choice that shows nothing (the track LCDs while the display is Standard) is only noted
     local mode = p.track_lcd or parts.chosen.track_lcd or parts.default.track_lcd
     local shown = p.display or parts.chosen.display or parts.default.display
-    if #list == 1 and p.track_lcd and not parts.lcd_on() and (mode == "own" or shown == "standard") then
+    return list, #list == 1 and p.track_lcd ~= nil and not parts.lcd_on() and (mode == "own" or shown == "standard")
+end
+
+function parts.apply_pending()
+    local p = parts.pending
+    local list, noted = parts.pending_list()
+    if #list == 0 then return false end
+    if noted then
         parts.chosen.track_lcd = p.track_lcd
         parts.save()
         parts.pending = {}
@@ -5357,8 +5549,7 @@ function parts.apply_pending()
     return ok
 end
 
--- the Apply row, under the accent colours and under the display while something waits
--- what waits for Apply, by name ("accent Red", ...), or nil when nothing does
+-- what waits for Apply on the Look page, by name ("accent Red", ...), or nil when nothing does
 function parts.pending_names()
     local p = parts.pending
     if not (p.accent or p.display or p.track_lcd) then return nil end
@@ -5373,8 +5564,51 @@ function parts.pending_names()
     return names
 end
 
--- closing the window with an accent, display or track LCDs not applied: asked first, as the
--- choice was lost without a word (res, 2026-11-23: "the accent is forgotten on reopening")
+-- everything that waits for Apply, the Look page's and the Materials page's, or nil. The one
+-- Apply is in the bar at the bottom of the window (Search.footer), so it's there on every page:
+-- below the Materials page it was missed (eddieC, res, 2026-12-02)
+function parts.waiting()
+    if not look.current() then return nil end
+    local names = {}
+    for _, n in ipairs(parts.pending_names() or {}) do names[#names + 1] = n end
+    for _, n in ipairs(patina.forge.waiting()) do names[#names + 1] = n end
+    return #names > 0 and names or nil
+end
+
+-- with something waiting on both pages, the theme is written and reloaded once for all of it
+function parts.apply_all()
+    local names = parts.waiting()
+    if not names then return end
+    if not parts.save_colours() then return end
+    local list, noted = parts.pending_list()
+    local materials = #patina.forge.waiting() > 0
+    local ok = true
+    if #list > 0 and not noted and materials then
+        ok = look.keep_mood(function()
+            local done = false
+            parts.together(function()
+                done = parts.choose_many(list)
+                if done ~= false then
+                    parts.pending = {}
+                    patina.forge.apply()
+                end
+            end)
+            return done
+        end)
+    else
+        if #list > 0 then ok = parts.apply_pending() end
+        if ok ~= false and materials then patina.forge.apply() end
+    end
+    if ok ~= false then state.msg = "Applied: " .. table.concat(names, ", ") .. "." end
+end
+
+function parts.drop_waiting()
+    parts.pending = {}
+    patina.forge.discard()
+end
+
+-- closing the window with something not applied: asked first, as the choice was lost without
+-- a word (res, 2026-11-23: "the accent is forgotten on reopening")
 function parts.draw_close_ask()
     local id = "Not applied yet##closeask"
     if state.ask_close then
@@ -5382,30 +5616,38 @@ function parts.draw_close_ask()
         state.ask_close = nil
     end
     if not r.ImGui_BeginPopupModal(ctx, id, nil, r.ImGui_WindowFlags_AlwaysAutoResize()) then return end
-    local names = parts.pending_names()
-    if not names then
+    local names, colours = parts.waiting(), parts.colours_unsaved()
+    if not names and not colours then
         r.ImGui_CloseCurrentPopup(ctx)
         r.ImGui_EndPopup(ctx)
         return
     end
-    r.ImGui_Text(ctx, "Not applied yet: " .. table.concat(names, ", ") .. ".")
-    r.ImGui_Text(ctx, "Without Apply these choices are lost when the window closes.")
+    r.ImGui_PushTextWrapPos(ctx, 460)
+    if names then r.ImGui_Text(ctx, "Not applied yet: " .. table.concat(names, ", ") .. ".") end
+    if colours then r.ImGui_Text(ctx, "Your colour changes are not saved yet.") end
+    r.ImGui_PopTextWrapPos(ctx)
+    r.ImGui_Text(ctx, names and "Without Apply these choices are lost when the window closes."
+        or "Without saving they are lost when the theme is loaded again.")
     r.ImGui_Dummy(ctx, 0, 6)
     r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), rgba(UI.accent))
     r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), rgba(UI.base))
-    local apply = r.ImGui_Button(ctx, "Apply and close", 130, 28)
+    local apply = r.ImGui_Button(ctx, names and "Apply and close" or "Save and close", 130, 28)
     r.ImGui_PopStyleColor(ctx, 2)
     r.ImGui_SameLine(ctx, 0, 6)
-    local drop = r.ImGui_Button(ctx, "Close without applying", 170, 28)
+    local drop = r.ImGui_Button(ctx, names and "Close without applying" or "Close without saving", 170, 28)
     r.ImGui_SameLine(ctx, 0, 6)
     local stay = r.ImGui_Button(ctx, "Keep open", 90, 28)
     if apply then
         -- the rebuild waits for "Rebuilding theme..." (busy queue); the window closes after it
-        if parts.apply_pending() then state.msg = "Applied: " .. table.concat(names, ", ") .. "." end
-        state.close_after = true
+        -- (not saved: the window stays, with why in the bar)
+        if parts.save_colours() then
+            if names then parts.apply_all() end
+            state.close_after = true
+        end
         r.ImGui_CloseCurrentPopup(ctx)
     elseif drop then
-        parts.pending = {}
+        parts.drop_waiting()
+        if colours then parts.undo_colours() end
         state.close_after = true
         r.ImGui_CloseCurrentPopup(ctx)
     elseif stay then
@@ -5418,14 +5660,12 @@ function parts.draw_apply(id)
     local names = parts.pending_names()
     if not names then return end
     r.ImGui_Dummy(ctx, 0, 4)
-    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), rgba(UI.accent))
-    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), rgba(UI.base))
-    local go = r.ImGui_Button(ctx, "Apply##apply" .. id, 90, 28)
-    r.ImGui_PopStyleColor(ctx, 2)
-    r.ImGui_SameLine(ctx, 0, 6)
     local undo = r.ImGui_Button(ctx, "Cancel##cancel" .. id, 70, 28)
-    hint_text("Not applied yet: " .. table.concat(names, ", ") .. ". Apply rebuilds the theme once for all of it.")
-    if go and parts.apply_pending() then state.msg = "Applied: " .. table.concat(names, ", ") .. "." end
+    r.ImGui_SameLine(ctx, 0, 8)
+    r.ImGui_AlignTextToFramePadding(ctx)
+    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), rgba(UI.accent))
+    r.ImGui_Text(ctx, "Waiting: " .. table.concat(names, ", ") .. ". Press Apply at the bottom.")
+    r.ImGui_PopStyleColor(ctx)
     if undo then parts.pending = {} end
 end
 
@@ -5522,8 +5762,47 @@ local function draw_accents(current)
         end
     end
     r.ImGui_Dummy(ctx, 0, 2)
-    hint_text("The colour of what's on: selections, FX, highlights, meters. Mute, solo, record and play keep theirs. Apply rebuilds the theme.")
+    hint_text("The colour of what's on: selections, FX, highlights, meters. Mute, solo, record and play keep theirs. Apply, at the bottom of the window, rebuilds the theme.")
     parts.draw_apply("accent")
+    r.ImGui_EndChild(ctx)
+end
+
+-- the icon package: installed or not, looked up now and then, and put in when it comes while
+-- this window is open (else at its next opening)
+function parts.draw_icons()
+    r.ImGui_Dummy(ctx, 0, 2)
+    if not begin_card("Toolbar icons", "lkt") then return end
+    local now = r.time_precise()
+    if not parts.icons_at or now - parts.icons_at > 2 then
+        parts.icons_at, parts.icons_here = now, parts.icons_installed()
+    end
+    if not parts.icons_here then
+        hint_text("REAPER's own toolbar icons, all of them, drawn in this look and following the accent colour. They are a package of their own, TK Theme Icons, in the same ReaPack repository (some 70 MB). Without it the theme has about a hundred of them, in blue.")
+        if r.ReaPack_BrowsePackages then
+            if r.ImGui_Button(ctx, "Install with ReaPack##icons") then r.ReaPack_BrowsePackages("TK Theme Icons") end
+        else
+            hint_text("Install it with ReaPack: Extensions > ReaPack > Browse packages.")
+        end
+    elseif parts.icons_seen == false then
+        hint_text("TK Theme Icons is installed.")
+        if r.ImGui_Button(ctx, "Use the icons##icons") then
+            local zip = parts.zip_path()
+            local wrote, err
+            local ok, berr = Zip.batch(zip, function()
+                wrote, err = parts.write_icons(zip)
+                return wrote ~= nil, err
+            end)
+            if not ok then
+                state.msg = "Could not change the theme file: " .. tostring(err or berr) .. "."
+            else
+                parts.icons_seen = true
+                if wrote then parts.reload() end
+                state.msg = "The toolbar icons are in."
+            end
+        end
+    else
+        hint_text("TK Theme Icons is installed: REAPER's own toolbar icons are drawn in this look and follow the accent colour. Choose them with Customize toolbar, Icon.")
+    end
     r.ImGui_EndChild(ctx)
 end
 
@@ -5570,6 +5849,7 @@ local function draw_look()
     if current then
         draw_moods(current)
         draw_accents(current)
+        parts.draw_icons()
         if current.name == "Dark" then draw_shade() end
         draw_display()
         draw_auto()
@@ -5594,6 +5874,7 @@ end
 
 local GUIDE = {
     { "Look", {
+        "What takes a rebuild of the theme (the accent colour, the display, the track LCDs, everything on the Materials page) waits until you press Apply, in the bar at the bottom of the window, on every page. The bar says what waits; Apply lights up with how many, and does them in one go. Discard drops them. Save colours, beside it, keeps the colours you changed on the Colours page; Apply saves them too.",
         "A small round arrow after a setting's name means that choosing it reloads the theme, so the screen may blink. Point at the arrow to read it. If items don't change straight away after choosing Classic or Reversed, restart REAPER.",
         "The Look page chooses Dark or Light. A look changes colours and images only: your layout settings go along. Colours you changed are kept per look, and a preset remembers which look it was saved with. When a look uses your own colours, this page says so and can take it back to the look's own.",
         "A transport plate, on the Transport page, puts brushed metal, with screws and a maker's plate, behind the whole transport, which gets a little taller. It goes with any look and display skin.",
@@ -5636,7 +5917,7 @@ local GUIDE = {
     } },
     { "Colours", {
         "The Look page also has colour settings: Standard, Warm, Cool and Neutral. They change the arrange, grid, mixer background and lists. The Inverted switch beside them gives a look the other look's arrange, in whichever of the four you pick. Panels and glass windows are images, so they stay as they are. A colour setting goes along when you change the look, in that look's version of it.",
-        "A colour that differs from the theme's own gets a Reset button, and Reset all colours does them all. A change is temporary until you click Save colours; Undo changes goes back to the last saved colours.",
+        "A colour that differs from the theme's own gets a Reset button, and Reset all colours does them all. A change is temporary until you click Save colours, at the bottom of the window; Undo changes goes back to the last saved colours.",
         "An update of the theme replaces its colour file. Colours you saved come back by themselves the next time you open this window.",
         "Colour processing changes the whole theme at once, images included: gamma, highlights, midtones, shadows, saturation and tint.",
         "The General page chooses the meter type and the size of its segments, for the track panel and the mixer. The colour steps assume REAPER's standard meter range of -60 to +6 dB: with another range they fall elsewhere.",
@@ -5646,6 +5927,7 @@ local GUIDE = {
         "Hiding the menu bar needs TK Native Helper 1.1.0 or newer, from ReaPack. Give the action TK_Theme_Toggle_Menu_Bar a shortcut to do it from the keyboard. The menu bar comes back when REAPER restarts.",
     } },
     { "Toolbar icons", {
+        "REAPER's own toolbar icons, the ones Customize toolbar offers, are drawn by the theme too. The package TK Theme Icons (Look page, Toolbar icons) has all of them, in every accent colour; they follow the accent and the look by themselves.",
         "ReaPack also installs a set of TK_ icons for toolbars and menus you make yourself, in Data/toolbar_icons in REAPER's resource folder. Right-click a toolbar, choose Customize toolbar, select a button and click Icon. A button that toggles has an _off and an _on file: choose _off.",
     } },
     { "Presets", {
@@ -5708,6 +5990,11 @@ state.icons.bind({ r = r, ctx = ctx, parts = parts, Zip = Zip,
 state.search = dofile(here .. "TK_Theme_Search.lua")
 state.search.bind({ r = r, ctx = ctx, PAGES = PAGES, draw_setting = draw_setting, begin_card = begin_card,
     hint_text = hint_text, state = state, UI = UI, rgba = rgba, mix = mix,
+    -- the bar at the bottom: what waits, applying or dropping it, your own colours, and
+    -- whether a rebuild is under way
+    waiting = function() return parts.waiting() end, apply = function() parts.apply_all() end,
+    drop = function() parts.drop_waiting() end, busy = function() return #busy.queue > 0 or busy.running end,
+    colours = function() return parts.colours_unsaved() end, save_colours = function() parts.save_colours() end,
     mono = r.ImGui_CreateFont(IS_WINDOWS and "Consolas" or "monospace") })
 r.ImGui_Attach(ctx, state.search.E.mono)
 
@@ -5736,7 +6023,7 @@ function state.nav_order()
 end
 
 local function draw_nav()
-    if r.ImGui_BeginChild(ctx, "##nav", 170, 0, r.ImGui_ChildFlags_AlwaysUseWindowPadding and r.ImGui_ChildFlags_AlwaysUseWindowPadding() or 0) then
+    if r.ImGui_BeginChild(ctx, "##nav", 170, -state.search.FOOTER_H, r.ImGui_ChildFlags_AlwaysUseWindowPadding and r.ImGui_ChildFlags_AlwaysUseWindowPadding() or 0) then
         for _, i in ipairs(state.nav_order()) do
           if type(i) == "table" then
             r.ImGui_Dummy(ctx, 0, i.head == state.NAV_GROUPS[1][1] and 0 or 6)
@@ -5795,7 +6082,7 @@ end
 
 local function draw_content()
     r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ChildBg(), rgba(UI.panel))
-    local visible = r.ImGui_BeginChild(ctx, "##content", 0, 0, 0)
+    local visible = r.ImGui_BeginChild(ctx, "##content", 0, -state.search.FOOTER_H, 0)
     r.ImGui_PopStyleColor(ctx)
     if not visible then return end
     r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ChildBg(), rgba(UI.glass))   -- the cards
@@ -5829,11 +6116,7 @@ local function draw_content()
             r.Main_OnCommand(40004, 0)      -- File: Quit REAPER
         end
     end
-    if state.msg then
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), rgba(UI.accent))
-        r.ImGui_Text(ctx, state.msg)
-        r.ImGui_PopStyleColor(ctx)
-    end
+    if not state.checking then state.draw_layout_notice() end
     r.ImGui_Dummy(ctx, 0, 2)
     if state.checking then
         hint_text("Checking the theme...")
@@ -5943,6 +6226,8 @@ local function startup_checks()
     -- Save noted them, so colours saved in REAPER's own colour editor were gone after an
     -- update (res, 2026-12-01)
     if look.current() and not parts.colours_unsaved() then remember_colours() end
+    -- tracks still on layouts of another theme: a notice with one click
+    state.check_layouts()
     if handle_is_dot() then sync_track_handles(true) end
     refresh_palette()
     state.log("checks end")
@@ -6054,6 +6339,8 @@ local function loop()
         load_params()     -- the panel's own buttons change these too
         refresh_palette()
     end
+    -- another project tab or a project opened while the window is open: its layouts checked
+    if frame % 30 == 0 and not state.checking and r.EnumProjects(-1) ~= state.layout_proj then state.check_layouts() end
     local colours, vars = push_theme()
     r.ImGui_PushFont(ctx, font, 15)
     r.ImGui_SetNextWindowSize(ctx, 780, 640, r.ImGui_Cond_FirstUseEver())
@@ -6080,6 +6367,7 @@ local function loop()
             draw_nav()
             r.ImGui_SameLine(ctx)
             draw_content()
+            state.search.footer()
             parts.draw_close_ask()
             busy.ui = false
             local wx, wy = r.ImGui_GetWindowPos(ctx)
@@ -6094,9 +6382,10 @@ local function loop()
     r.ImGui_PopStyleColor(ctx, colours)
     if state.close then open = false end
     state.close = nil
-    -- an accent, display or track LCDs not applied: ask before closing (parts.draw_close_ask);
+    -- something not applied: ask before closing (parts.draw_close_ask);
     -- after its answer the window closes once a rebuild it started has run
-    if not open and not state.close_after and parts.pending_names() and visible and not loading then
+    if not open and not state.close_after and visible and not loading
+        and (parts.waiting() or parts.colours_unsaved()) then
         open, state.ask_close = true, true
     end
     if state.close_after and #busy.queue == 0 and not busy.running then open = false end
@@ -6112,6 +6401,7 @@ end
 -- a code, a reset or undo and your plate's name all show it
 parts.choose_many = deferred(parts.choose_many)
 parts.together = deferred(parts.together)
+parts.apply_all = deferred(parts.apply_all)
 look.switch = deferred(look.switch)
 plate_name.ensure = deferred(plate_name.ensure)
 patina.ensure = deferred(patina.ensure)
