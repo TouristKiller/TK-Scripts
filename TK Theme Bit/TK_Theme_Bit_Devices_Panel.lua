@@ -2414,6 +2414,52 @@ local MODS = {
   -- a plug-in of any kind used as a modulator, its parameters as outputs (marked in the track, not
   -- found by its name: never in MODS.all)
   ext = { label = "Plug-in", menu = "Plug-in as modulator", desc = "", file = "" },
+  -- between a modulator and one of its targets: the route's own curve (a hidden FX, M.remap_add)
+  remap = { label = "Remap", menu = "Remap", desc = "TK Bit Remap", file = "TK Bit Remap.jsfx", src = [[
+desc:TK Bit Remap
+//tags: modulation
+// Written by TK_Theme_Bit_Devices_Panel.lua (TK Theme Bit): In (linked from a modulator) through
+// a curve to Output, which a parameter is linked to. Audio passes through.
+slider1:out=0<0,1,0.0001>Output
+slider2:inp=0<0,1,0.0001>In
+slider3:np=2<2,8,1>-Points
+slider4:0<0,1,0.0001>-X1
+slider5:1<0,1,0.0001>-X2
+slider6:1<0,1,0.0001>-X3
+slider7:1<0,1,0.0001>-X4
+slider8:1<0,1,0.0001>-X5
+slider9:1<0,1,0.0001>-X6
+slider10:1<0,1,0.0001>-X7
+slider11:1<0,1,0.0001>-X8
+slider12:0<0,1,0.0001>-Y1
+slider13:1<0,1,0.0001>-Y2
+slider14:1<0,1,0.0001>-Y3
+slider15:1<0,1,0.0001>-Y4
+slider16:1<0,1,0.0001>-Y5
+slider17:1<0,1,0.0001>-Y6
+slider18:1<0,1,0.0001>-Y7
+slider19:1<0,1,0.0001>-Y8
+slider20:0<-1,1,0.0001>-Bend 1
+slider21:0<-1,1,0.0001>-Bend 2
+slider22:0<-1,1,0.0001>-Bend 3
+slider23:0<-1,1,0.0001>-Bend 4
+slider24:0<-1,1,0.0001>-Bend 5
+slider25:0<-1,1,0.0001>-Bend 6
+slider26:0<-1,1,0.0001>-Bend 7
+options:no_meter
+
+@block
+// the points X1 Y1 .. (sliders 4.. and 12..), from point k to k + 1 bent by Bend k (sliders 20..)
+x = max(0, min(1, inp));
+n = max(2, min(8, floor(np + 0.5)));
+k = 0;
+while (k < n - 2 && x >= slider(5 + k)) ( k += 1; );
+xa = slider(4 + k);  xb = slider(5 + k);  ya = slider(12 + k);  yb = slider(13 + k);
+t = xb > xa ? max(0, min(1, (x - xa) / (xb - xa))) : 1;
+bd = slider(20 + k);                                // (below 0: the same bend, mirrored)
+t = bd >= 0 ? t ^ (8 ^ bd) : 1 - (1 - t) ^ (8 ^ -bd);
+out = max(0, min(1, ya + (yb - ya) * t));
+]] },
   gsend = { label = "Global Send", menu = "Global Send", desc = "TK Bit Global Send", file = "TK Bit Global Send.jsfx", src = GSEND_SRC },
   grecv = { label = "Global", menu = "Global", desc = "TK Bit Global", file = "TK Bit Global.jsfx", src = GRECV_SRC },
 }
@@ -2631,7 +2677,7 @@ function F.scan(tr, force)
           if src >= 0 and src < r.TrackFX_GetCount(tr) and F.is_lfo(tr, src) then
             local lg = r.TrackFX_GetFXGUID(tr, src)
             S.routes[lg] = S.routes[lg] or {}
-            table.insert(S.routes[lg], { tgt = guid, p = p })
+            table.insert(S.routes[lg], { tgt = guid, p = p, ord = i * 100000 + p })
           end
         end
       end
@@ -2640,10 +2686,27 @@ function F.scan(tr, force)
     S.auto[guid] = aut
     if F.ccount(tr, i) then F.scan_maps(tr, i, set) end
   end
+  S.nremap = 0
+  for i = 0, r.TrackFX_GetCount(tr) - 1 do
+    if F.mod_kind(tr, i) == "remap" then
+      local rg = r.TrackFX_GetFXGUID(tr, i)
+      S.nremap = S.nremap + 1
+      local li = M.remap_src(tr, i)
+      local lg = li and r.TrackFX_GetFXGUID(tr, li)
+      if lg and lg ~= rg then
+        local list = S.routes[lg] or {}
+        for k = #list, 1, -1 do if list[k].tgt == rg then table.remove(list, k) end end
+        for _, rt in ipairs(S.routes[rg] or {}) do list[#list + 1] = { tgt = rt.tgt, p = rt.p, remap = rg, ord = rt.ord } end
+        table.sort(list, function(u, v) return u.ord < v.ord end)
+        S.routes[lg] = #list > 0 and list or nil
+        S.routes[rg] = nil
+      end
+    end
+  end
   -- every LFO belongs to a device: the one stored in the track, else its first target's
   for i = 0, r.TrackFX_GetCount(tr) - 1 do
     local mk = F.mod_kind(tr, i)
-    if mk == "gsend" or mk == "grecv" then
+    if mk == "gsend" or mk == "grecv" or mk == "remap" then
       S.hidden[r.TrackFX_GetFXGUID(tr, i)] = true
     elseif mk then
       local lg = r.TrackFX_GetFXGUID(tr, i)
@@ -3585,6 +3648,7 @@ function M.ext_unmake(tr, lg)
   S.lfoc[lg], S.out_cache[lg] = nil, nil
   if S.route == lg then S.route = nil end
   F.scan(tr, true)
+  M.remap_tidy(tr)
 end
 function M.add_lfo(tr, owner) return M.add_mod(tr, owner, "lfo") end
 -- Every link by GUID (target FX, parameter, source FX), to put plink.effect right again after
@@ -3666,6 +3730,147 @@ function M.route(tr, li, ti, p, scale, quiet, outp)
   F.set(tr, ti, p, "plink.offset", M.bipolar(tr, li) and -0.5 or 0)
   if not quiet then r.Undo_OnStateChangeEx2(0, "Devices: route LFO", 2, -1) end
   F.scan(tr, true)
+  if not quiet then M.remap_tidy(tr) end            -- (it may have replaced a route with a curve)
+end
+-- what a remap (FX i) listens to: the modulator's index and output
+function M.remap_src(tr, i)
+  local pin = F.param_index_c(tr, i, "In")
+  if not pin or (F.cfg(tr, i, pin, "plink.active") or 0) == 0 then return nil end
+  local e = F.cfg(tr, i, pin, "plink.effect") or -1
+  if e < 0 or e >= r.TrackFX_GetCount(tr) then return nil end
+  return e, F.cfg(tr, i, pin, "plink.param"), pin
+end
+-- what drives parameter p of FX i, seen through a remap: index, output, the remap's index (or nil)
+function M.psource(tr, i, p)
+  if (F.cfg(tr, i, p, "plink.active") or 0) == 0 then return nil end
+  local e = F.cfg(tr, i, p, "plink.effect") or -1
+  if e >= 0 and e < r.TrackFX_GetCount(tr) and F.mod_kind(tr, e) == "remap" then
+    local s2, o2 = M.remap_src(tr, e)
+    if s2 then return s2, o2, e end
+  end
+  return e, F.cfg(tr, i, p, "plink.param")
+end
+-- a curve between a modulator and parameter p of the FX tgt (GUIDs): the remap FX right after the
+-- modulator, the parameter linked to it with the amount it had
+function M.remap_add(tr, tgt, p)
+  local ti = F.index(tr, tgt)
+  if not ti then return end
+  local li, out, has = M.psource(tr, ti, p)
+  if not li or li < 0 or has then return end
+  if not M.install("remap") then H.say("could not write " .. MODS.remap.file); return end
+  local lg = r.TrackFX_GetFXGUID(tr, li)
+  local snap = M.links_snap(tr)
+  r.Undo_BeginBlock2(0)
+  local ri = r.TrackFX_AddByName(tr, "JS:TK Theme Bit/" .. MODS.remap.file, false, -1000 - (li + 1))
+  if ri < 0 then ri = r.TrackFX_AddByName(tr, "JS:" .. MODS.remap.desc, false, -1000 - (li + 1)) end
+  if ri >= 0 then
+    local rg = r.TrackFX_GetFXGUID(tr, ri)
+    M.links_fix(tr, snap)
+    r.TrackFX_Show(tr, ri, 2)
+    ri, li, ti = F.index(tr, rg), F.index(tr, lg), F.index(tr, tgt)
+    local pin, pout = F.param_index(tr, ri, "In"), F.param_index(tr, ri, "Output")
+    if li and ti and pin and pout then
+      F.set(tr, ri, pin, "mod.active", 1)
+      F.set(tr, ri, pin, "mod.baseline", 0)
+      F.set(tr, ri, pin, "plink.active", 1)
+      F.set(tr, ri, pin, "plink.effect", li)
+      F.set(tr, ri, pin, "plink.param", out)
+      F.set(tr, ri, pin, "plink.scale", 1)
+      F.set(tr, ri, pin, "plink.offset", 0)
+      F.set(tr, ti, p, "plink.effect", ri)
+      F.set(tr, ti, p, "plink.param", pout)
+    end
+  else
+    H.say("could not add " .. MODS.remap.desc)
+  end
+  r.Undo_EndBlock2(0, "Devices: remap a route", -1)
+  F.scan(tr, true)
+end
+-- a remap's points { x, y, b } (b: the bend of the line after it); nil when it has none (an older one)
+function M.rm_get(tr, ri)
+  local _, nm = r.TrackFX_GetParamName(tr, ri, 2, "")
+  if nm:gsub("^%-", "") ~= "Points" then return nil end
+  local pts = {}
+  for k = 1, math.floor(H.clamp(r.TrackFX_GetParam(tr, ri, 2), 2, 8) + 0.5) do
+    pts[k] = { x = r.TrackFX_GetParam(tr, ri, 2 + k), y = r.TrackFX_GetParam(tr, ri, 10 + k),
+      b = k < 8 and r.TrackFX_GetParam(tr, ri, 18 + k) or 0 }
+  end
+  return pts
+end
+function M.rm_set(tr, ri, pts)
+  for k, e in ipairs(pts) do
+    r.TrackFX_SetParam(tr, ri, 2 + k, H.clamp(e.x, 0, 1))
+    r.TrackFX_SetParam(tr, ri, 10 + k, H.clamp(e.y, 0, 1))
+    if k < 8 then r.TrackFX_SetParam(tr, ri, 18 + k, H.clamp(e.b or 0, -1, 1)) end
+  end
+  r.TrackFX_SetParam(tr, ri, 2, #pts)
+end
+function M.rm_bend(t, b) return b >= 0 and t ^ (8 ^ b) or 1 - (1 - t) ^ (8 ^ -b) end   -- (as the JSFX)
+function M.rm_eval(pts, x)
+  local k = 1
+  while k < #pts - 1 and x >= pts[k + 1].x do k = k + 1 end
+  local a, b = pts[k], pts[k + 1]
+  local t = b.x > a.x and H.clamp((x - a.x) / (b.x - a.x), 0, 1) or 1
+  return H.clamp(a.y + (b.y - a.y) * M.rm_bend(t, a.b), 0, 1)
+end
+M.RM_SHAPES = {
+  { "Linear", { { x = 0, y = 0, b = 0 }, { x = 1, y = 1, b = 0 } } },
+  { "Exp", { { x = 0, y = 0, b = 0.53 }, { x = 1, y = 1, b = 0 } } },
+  { "Log", { { x = 0, y = 0, b = -0.53 }, { x = 1, y = 1, b = 0 } } },
+  { "S", { { x = 0, y = 0, b = 0.4 }, { x = 0.5, y = 0.5, b = -0.4 }, { x = 1, y = 1, b = 0 } } },
+  { "Triangle", { { x = 0, y = 0, b = 0 }, { x = 0.5, y = 1, b = 0 }, { x = 1, y = 0, b = 0 } } },
+  { "Steps", { { x = 0, y = 0, b = 0 }, { x = 0.25, y = 0, b = 0 }, { x = 0.25, y = 1 / 3, b = 0 }, { x = 0.5, y = 1 / 3, b = 0 },
+    { x = 0.5, y = 2 / 3, b = 0 }, { x = 0.75, y = 2 / 3, b = 0 }, { x = 0.75, y = 1, b = 0 }, { x = 1, y = 1, b = 0 } } },
+}
+-- a remap two routes share (a duplicated device): this route gets its own
+function M.remap_own(tr, lg, tgt, p)
+  local n, rg = 0, nil
+  for _, rt in ipairs(S.routes[lg] or {}) do if rt.tgt == tgt and rt.p == p then rg = rt.remap end end
+  for _, rt in ipairs(S.routes[lg] or {}) do if rg and rt.remap == rg then n = n + 1 end end
+  local ri = rg and F.index(tr, rg)
+  if n < 2 or not ri then return end
+  local pts = M.rm_get(tr, ri)
+  M.remap_remove(tr, tgt, p)
+  M.remap_add(tr, tgt, p)
+  local ti = F.index(tr, tgt)
+  local _, _, r2 = M.psource(tr, ti or 0, p)
+  if ti and r2 and pts then M.rm_set(tr, r2, pts) end
+end
+-- the curve off again: the parameter on the modulator itself
+function M.remap_remove(tr, tgt, p)
+  local ti = F.index(tr, tgt)
+  if not ti then return end
+  local li, out, ri = M.psource(tr, ti, p)
+  if not ri then return end
+  r.Undo_BeginBlock2(0)
+  F.set(tr, ti, p, "plink.effect", li)
+  F.set(tr, ti, p, "plink.param", out)
+  M.remap_clean(tr)
+  r.Undo_EndBlock2(0, "Devices: remove a remap", -1)
+  F.scan(tr, true)
+end
+-- remaps no parameter uses any more, and those whose modulator is gone
+function M.remap_clean(tr)
+  for i = 0, r.TrackFX_GetCount(tr) - 1 do        -- (an offline device has no parameters: its links cannot be seen)
+    if r.TrackFX_GetOffline(tr, i) then return end
+  end
+  local snap = M.links_snap(tr)
+  local used = {}
+  for _, e in ipairs(snap) do used[e.src] = true end
+  local gone = false
+  for i = r.TrackFX_GetCount(tr) - 1, 0, -1 do
+    if F.mod_kind(tr, i) == "remap" and not used[r.TrackFX_GetFXGUID(tr, i)] then
+      r.TrackFX_Delete(tr, i)
+      gone = true
+    end
+  end
+  if gone then M.links_fix(tr, snap); F.scan(tr, true) end
+end
+function M.remap_tidy(tr)                         -- (after the frame: deleting moves the addresses)
+  if (S.nremap or 0) == 0 then return end
+  H.later(function()
+    if r.ValidatePtr2(0, tr, "MediaTrack*") then M.remap_clean(tr) end
+  end)
 end
 function M.unroute(tr, ti, p, quiet)
   local base = F.base_get(tr, ti, p)
@@ -3676,6 +3881,7 @@ function M.unroute(tr, ti, p, quiet)
   if not quiet then
     r.Undo_OnStateChangeEx2(0, "Devices: remove modulation", 2, -1)
     F.scan(tr, true)
+    M.remap_tidy(tr)
   end
 end
 function M.delete_lfo(tr, lg)
@@ -3698,6 +3904,7 @@ function M.delete_lfo(tr, lg)
   r.Undo_EndBlock2(0, "Devices: delete modulator", -1)
   if S.route == lg then S.route = nil end
   F.scan(tr, true)
+  M.remap_tidy(tr)
 end
 function H.track_by_guid(g)
   local m = r.GetMasterTrack(0)
@@ -3829,7 +4036,7 @@ function M.set_bipolar(tr, lg, on)
         if rbp then r.TrackFX_SetParamNormalized(t, ri, rbp, on and 1 or 0) end
         for e = 0, r.TrackFX_GetCount(t) - 1 do
           for q = 0, r.TrackFX_GetNumParams(t, e) - 1 do
-            if (F.cfg(t, e, q, "plink.active") or 0) ~= 0 and F.cfg(t, e, q, "plink.effect") == ri then
+            if M.psource(t, e, q) == ri and F.mod_kind(t, e) ~= "remap" then   -- (through a curve too; the curve itself stays 0..1)
               F.set(t, e, q, "plink.offset", on and -0.5 or 0)
             end
           end
@@ -3881,7 +4088,7 @@ function M.menu_items(tr, guid, p, modded)
     local mi, mp = F.mt(tr, na, p)
     if mi ~= na then ti, p = mi, mp end
   end
-  local src = modded and (F.cfg(tr, ti, p, "plink.active") or 0) ~= 0 and F.cfg(tr, ti, p, "plink.effect") or nil
+  local src = modded and M.psource(tr, ti, p) or nil
   if src and src >= 0 and src < r.TrackFX_GetCount(tr) then
     U.text_col(C.dim, "MODULATION ROUTINGS")
     local d = F.cfg(tr, ti, p, "plink.scale") or 0
@@ -4260,7 +4467,7 @@ end
 -- a modulator page, in Bitwig's order: Rate, Mode, Timebase, Phase / Waveform, Bipolar, Curve, Amount
 local TBASE = { "4/1", "2/1", "1/1", "1/2", "1/4", "1/8", "1/16", "1/32" }
 local CHANS = { "Omni", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16" }
-MODS.all = { "gsend", "grecv", "layermix", "splitin", "selector", "padin", "xyin", "notemerge", "notein", "smpfilter" }
+MODS.all = { "gsend", "grecv", "remap", "layermix", "splitin", "selector", "padin", "xyin", "notemerge", "notein", "smpfilter" }
 for _, k in ipairs(MODS.order) do MODS.all[#MODS.all + 1] = k end
 -- each modulator's page: { kind of control, the JSFX parameter's name, the label, (choices) }
 local PAGES = {
@@ -4605,9 +4812,39 @@ end
 -- Bitwig's plug-in device (user guide, Plug-ins chapter): ONE list with every parameter, a
 -- search field whose magnifier is a menu (only automated and modulated parameters; recent
 -- searches), and above the list a single knob that follows the last touched parameter.
+-- hidden parameters, per plug-in (by name, in the remote controls' file): left out of the list, but
+-- never a modulated or automated one; the filter menu shows them again
+S.showhid, S.hidver = {}, 0
+function RC.hset(guid, make)                    -- { [name] = true }, or nil
+  local k = S.rckey[guid]
+  if not k then return nil end
+  if make then
+    RC.data.hidden = RC.data.hidden or {}
+    RC.data.hidden[k] = RC.data.hidden[k] or {}
+  end
+  return RC.data.hidden and RC.data.hidden[k]
+end
+function RC.hide(guid, names, on)
+  local set = RC.hset(guid, true)
+  if not set then return end
+  for _, n in ipairs(names) do set[n] = on and true or nil end
+  if not next(set) then RC.data.hidden[S.rckey[guid]] = nil end
+  S.hidver = S.hidver + 1
+  RC.save()
+end
+-- the names alike but for their numbers (MIDI CC 0|1, MIDI CC 0|2, ...)
+function RC.alike(guid, name)
+  local out, pat, seen = {}, name:gsub("%d+", "#"), {}
+  for _, e in ipairs((S.names[guid] or {}).list or {}) do
+    if not seen[e[2]] and e[2]:gsub("%d+", "#") == pat then seen[e[2]] = true; out[#out + 1] = e[2] end
+  end
+  return out
+end
 function D.filtered(guid, c, q)
   local only = S.fmod[guid] and true or false
+  local hset = not S.showhid[guid] and RC.hset(guid) or nil
   local key = c.n .. "|" .. q .. "|" .. tostring(only) .. "|" .. S.scan_count .. "|" .. tostring(S.pinmod)
+    .. "|" .. S.hidver .. tostring(S.showhid[guid] or false)
   local hit = S.filt[guid]
   if hit and hit.key == key then return hit.list, hit.npin end
   local out, pinned = {}, {}
@@ -4615,7 +4852,8 @@ function D.filtered(guid, c, q)
   local pin = S.pinmod and q == "" and not only
   q = q:lower()
   for _, e in ipairs(c.list) do
-    if (q == "" or e[3]:find(q, 1, true)) and (not only or mods[e[1]] or aut[e[1]]) then
+    if (q == "" or e[3]:find(q, 1, true)) and (not only or mods[e[1]] or aut[e[1]])
+      and not (hset and hset[e[2]] and not mods[e[1]] and not aut[e[1]]) then
       if pin and mods[e[1]] then pinned[#pinned + 1] = e else out[#out + 1] = e end
     end
   end
@@ -4638,8 +4876,9 @@ function D.drag(tr, i, p, base, cur, modded, label)
   if dy == 0 then return base, cur end
   local k = dy / 160 * (H.mods() and 0.1 or 1)
   local li = S.route and F.index(tr, S.route)
-  if li and (F.cfg(tr, i, p, "plink.active") or 0) ~= 0 and F.cfg(tr, i, p, "plink.effect") == li
-    and F.cfg(tr, i, p, "plink.param") == (S.route_out or F.param_index_cached(tr, li)) then
+  local ds, dout
+  if li then ds, dout = M.psource(tr, i, p) end
+  if li and ds == li and dout == (S.route_out or F.param_index_cached(tr, li)) then
     M.rbyp_clear(tr, i, p)
     F.set(tr, i, p, "plink.scale", H.clamp((F.cfg(tr, i, p, "plink.scale") or 0) - 2 * k, -2, 2))
     S.drag = "modulation amount"
@@ -4687,8 +4926,8 @@ function D.route_hit(tr, i, p)
     return true
   end
   local out = S.route_out or F.param_index_cached(tr, li)
-  local same = (F.cfg(tr, i, p, "plink.active") or 0) ~= 0 and F.cfg(tr, i, p, "plink.effect") == li
-    and F.cfg(tr, i, p, "plink.param") == out
+  local ps, pout = M.psource(tr, i, p)
+  local same = ps == li and pout == out
   if not same then M.route(tr, li, i, p, 0, nil, out) end
   return true
 end
@@ -4712,7 +4951,8 @@ function D.prow(tr, i, guid, p, name, x, y, w, hov, act, dl)
   if hov or act then r.ImGui_DrawList_AddRectFilled(dl, x, y, x + w, y + ROW - 1, C.hover) end
   r.ImGui_DrawList_AddLine(dl, x, y + ROW - 0.5, x + w, y + ROW - 0.5, C.pane_edge, 1)
   U.knob(dl, x + 16, y + ROW / 2, 11, base, cur, modded, hov, D.span(modded, tr, mi, mp, base))
-  r.ImGui_DrawList_AddTextEx(dl, font_bold, 12, x + 33, y + 2, modded and C.mod or C.text, H.fit(name, w - 38))
+  r.ImGui_DrawList_AddTextEx(dl, font_bold, 12, x + 33, y + 2, modded and C.mod
+    or (S.showhid[guid] and (RC.hset(guid) or {})[name] and C.dim) or C.text, H.fit(name, w - 38))
   r.ImGui_DrawList_AddText(dl, x + 33, y + 16, act and C.value or C.label, H.fit(tc[2], w - 38))
   if hov then r.ImGui_SetTooltip(ctx, name .. "\n" .. tc[2] .. (modded and "\n(modulated)" or "")) end
 end
@@ -4862,6 +5102,18 @@ function D.param_menu(tr, i, guid)
       r.ImGui_Separator(ctx)
       if r.ImGui_MenuItem(ctx, "Add to remote controls") then RC.add(tr, i, guid, m.p); S.vr[guid] = true end
       r.ImGui_Separator(ctx)
+      local set = RC.hset(guid)
+      local hid = set and set[m.name]
+      if r.ImGui_MenuItem(ctx, hid and "Show in the list again" or "Hide in the list") then RC.hide(guid, { m.name }, not hid) end
+      if m.alike_of ~= m.name then m.alike_of, m.alike = m.name, RC.alike(guid, m.name) end
+      if #m.alike > 1 and r.ImGui_MenuItem(ctx, (hid and "Show" or "Hide") .. " all " .. #m.alike .. " like it") then
+        RC.hide(guid, m.alike, not hid)
+      end
+      if r.ImGui_IsItemHovered(ctx) and #m.alike > 1 then
+        r.ImGui_SetTooltip(ctx, "The same name but for its numbers: " .. m.alike[1] .. ", " .. m.alike[2] .. (#m.alike > 2 and ", ..." or "")
+          .. "\nFor every instance of this plug-in. Modulated and automated ones stay in the list")
+      end
+      r.ImGui_Separator(ctx)
       M.menu_items(tr, guid, m.p, m.modded)
     end
     r.ImGui_EndPopup(ctx)
@@ -4871,6 +5123,17 @@ end
 -- the search field; its magnifier opens the filter and the recent searches
 function D.search(guid, x, y, w, dl)
   local q = S.q[guid] or ""
+  -- the magnifier and the cross first: of two overlapping items the first one gets the mouse
+  r.ImGui_SetCursorScreenPos(ctx, x, y)
+  if r.ImGui_InvisibleButton(ctx, "##qmenu", 22, 18) then r.ImGui_OpenPopup(ctx, "##qpop") end
+  local mh = r.ImGui_IsItemHovered(ctx)
+  local xh, xhit = false, false
+  local hasq = q ~= ""
+  if hasq then
+    r.ImGui_SetCursorScreenPos(ctx, x + w - 16, y)
+    xhit = r.ImGui_InvisibleButton(ctx, "##qx", 16, 18)
+    xh = r.ImGui_IsItemHovered(ctx)
+  end
   r.ImGui_SetCursorScreenPos(ctx, x, y)
   r.ImGui_SetNextItemWidth(ctx, w)
   r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_FramePadding(), 24, 2)
@@ -4882,9 +5145,6 @@ function D.search(guid, x, y, w, dl)
     table.insert(S.hist, 1, q)
     S.hist[9] = nil
   end
-  r.ImGui_SetCursorScreenPos(ctx, x, y)
-  if r.ImGui_InvisibleButton(ctx, "##qmenu", 22, 18) then r.ImGui_OpenPopup(ctx, "##qpop") end
-  local mh = r.ImGui_IsItemHovered(ctx)
   local mc = S.fmod[guid] and C.accent or (mh and C.text or C.icon)
   r.ImGui_DrawList_AddCircle(dl, x + 8, y + 8, 3.5, mc, 12, 1.3)
   r.ImGui_DrawList_AddLine(dl, x + 10.5, y + 10.5, x + 13, y + 13, mc, 1.3)
@@ -4898,6 +5158,30 @@ function D.search(guid, x, y, w, dl)
       S.pinmod = not S.pinmod
       r.SetExtState("TK Bit Devices", "pin_mod", S.pinmod and "1" or "0", true)
     end
+    do                                                -- hiding: what a search finds, and back
+      local set = RC.hset(guid)
+      local nh = 0
+      for _ in pairs(set or {}) do nh = nh + 1 end
+      local f = S.filt[guid]
+      if q ~= "" and f and #f.list > 0 then
+        r.ImGui_Separator(ctx)
+        if r.ImGui_MenuItem(ctx, "Hide the " .. #f.list .. " found") then
+          local names = {}
+          for _, e in ipairs(f.list) do names[#names + 1] = e[2] end
+          RC.hide(guid, names, true)
+          S.q[guid] = ""
+        end
+      end
+      if nh > 0 then
+        r.ImGui_Separator(ctx)
+        if r.ImGui_MenuItem(ctx, "Show hidden parameters (" .. nh .. ")", nil, S.showhid[guid] == true) then S.showhid[guid] = not S.showhid[guid] end
+        if r.ImGui_MenuItem(ctx, "Unhide all") then
+          RC.data.hidden[S.rckey[guid]] = nil
+          S.hidver, S.showhid[guid] = S.hidver + 1, nil
+          RC.save()
+        end
+      end
+    end
     if #S.hist > 0 then
       r.ImGui_Separator(ctx)
       U.text_col(C.dim, "SEARCH HISTORY")
@@ -4907,10 +5191,9 @@ function D.search(guid, x, y, w, dl)
     end
     r.ImGui_EndPopup(ctx)
   end
-  if q ~= "" then
-    r.ImGui_SetCursorScreenPos(ctx, x + w - 16, y)
-    if r.ImGui_InvisibleButton(ctx, "##qx", 16, 18) then S.q[guid] = "" end
-    local xc = r.ImGui_IsItemHovered(ctx) and C.text or C.icon
+  if xhit then S.q[guid] = "" end
+  if hasq then
+    local xc = xh and C.text or C.icon
     r.ImGui_DrawList_AddLine(dl, x + w - 11, y + 5, x + w - 5, y + 11, xc, 1.4)
     r.ImGui_DrawList_AddLine(dl, x + w - 5, y + 5, x + w - 11, y + 11, xc, 1.4)
   end
@@ -5971,9 +6254,133 @@ function M.vtext(tr, i, p, t)
   local v = mn + t * (mx - mn)
   return (mx - mn >= 100 and "%.0f" or "%.2f"):format(v)
 end
+-- a small key in a list, as Bitwig's: dark, the letters in the blue of modulation (grey: off)
+function U.sbtn(label, lit)
+  r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), 0x2A2A2AFF)
+  r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), 0x3A3A3AFF)
+  r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), 0x1A1A1AFF)
+  r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), lit == false and 0x8A8A8AFF or C.mod)
+  local hit = r.ImGui_SmallButton(ctx, label)
+  r.ImGui_PopStyleColor(ctx, 4)
+  return hit
+end
+-- the curve of a route: points to drag (double-click: one more / one less), the lines bend by dragging
+-- them; the moving dot is where the modulator is
+function D.remap_editor(tr, rt)
+  local ri = rt.remap and F.index(tr, rt.remap)
+  if not ri then U.text_col(C.dim, "..."); return end
+  local pts = M.rm_get(tr, ri)
+  local W, HH = 260, 170
+  if not pts then
+    U.text_col(C.dim, "An older curve: remove it and add it again.")
+  else
+    local dl = r.ImGui_GetWindowDrawList(ctx)
+    local x0, y0 = r.ImGui_GetCursorScreenPos(ctx)
+    r.ImGui_InvisibleButton(ctx, "##rmg", W, HH)
+    local hov, act = r.ImGui_IsItemHovered(ctx), r.ImGui_IsItemActive(ctx)
+    local gx, gy, gw, gh = x0 + 8, y0 + 8, W - 16, HH - 16
+    local function X(v) return gx + gw * v end
+    local function Y(v) return gy + gh * (1 - v) end
+    local mx, my = r.ImGui_GetMousePos(ctx)
+    local near, nd = nil, 9 * 9
+    for k, e in ipairs(pts) do
+      local d = (mx - X(e.x)) ^ 2 + (my - Y(e.y)) ^ 2
+      if d < nd then near, nd = k, d end
+    end
+    local seg = 1
+    local fx = H.clamp((mx - gx) / gw, 0, 1)
+    while seg < #pts - 1 and fx >= pts[seg + 1].x do seg = seg + 1 end
+    if hov and r.ImGui_IsMouseDoubleClicked(ctx, 0) then
+      local ok = false
+      if near then
+        if near > 1 and near < #pts then table.remove(pts, near); ok = true end
+      elseif #pts < 8 then
+        table.insert(pts, seg + 1, { x = fx, y = H.clamp(1 - (my - gy) / gh, 0, 1), b = 0 })
+        ok = true
+      else
+        H.say("a curve has at most 8 points")
+      end
+      if ok then
+        r.Undo_BeginBlock2(0)
+        M.rm_set(tr, ri, pts)
+        r.Undo_EndBlock2(0, "Devices: remap curve", -1)
+      end
+      S.rmdrag = nil
+    elseif r.ImGui_IsItemActivated(ctx) then
+      S.rmdrag = { k = near, seg = seg, moved = false }
+    end
+    local d = S.rmdrag
+    if act and d and not (d.k and not pts[d.k]) and pts[(d.seg or 1) + 1] then
+      local dx, dy = r.ImGui_GetMouseDelta(ctx)
+      if dx ~= 0 or dy ~= 0 then
+        local fine = H.mods() and 0.1 or 1
+        if d.k then
+          local e = pts[d.k]
+          d.x, d.y = (d.x or e.x) + dx / gw * fine, (d.y or e.y) - dy / gh * fine   -- (its own place, also past an edge)
+          if d.k > 1 and d.k < #pts then e.x = H.clamp(d.x, pts[d.k - 1].x, pts[d.k + 1].x) end
+          e.y = H.clamp(d.y, 0, 1)
+        else
+          local e = pts[d.seg]
+          local up = pts[d.seg + 1].y >= e.y and 1 or -1
+          e.b = H.clamp(e.b + dy / 90 * up * fine, -1, 1)
+        end
+        M.rm_set(tr, ri, pts)
+        d.moved = true
+      end
+    end
+    if r.ImGui_IsItemDeactivated(ctx) then
+      if d and d.moved then r.Undo_OnStateChangeEx2(0, "Devices: remap curve", 2, -1) end
+      S.rmdrag = nil
+    end
+    r.ImGui_DrawList_AddRectFilled(dl, x0, y0, x0 + W, y0 + HH, C.headbox, 3)
+    for k = 1, 3 do
+      r.ImGui_DrawList_AddLine(dl, X(k / 4), gy, X(k / 4), gy + gh, 0xFFFFFF10, 1)
+      r.ImGui_DrawList_AddLine(dl, gx, Y(k / 4), gx + gw, Y(k / 4), 0xFFFFFF10, 1)
+    end
+    for k = 1, #pts - 1 do                          -- (each line apart, so a step stays upright)
+      local a, b = pts[k], pts[k + 1]
+      for t8 = 0, 24 do
+        local t = t8 / 24
+        r.ImGui_DrawList_PathLineTo(dl, X(a.x + (b.x - a.x) * t), Y(a.y + (b.y - a.y) * M.rm_bend(t, a.b)))
+      end
+      r.ImGui_DrawList_PathStroke(dl, (hov and not near and not act and seg == k) and C.text or C.accent, 0, 2)
+    end
+    for k, e in ipairs(pts) do
+      local on = (d and d.k == k) or (not act and near == k and hov)
+      r.ImGui_DrawList_AddCircleFilled(dl, X(e.x), Y(e.y), on and 5 or 4, on and C.text or C.accent, 12)
+    end
+    local xi = H.clamp(r.TrackFX_GetParamNormalized(tr, ri, 1), 0, 1)
+    r.ImGui_DrawList_AddLine(dl, X(xi), gy, X(xi), gy + gh, C.mod_dim, 1)
+    r.ImGui_DrawList_AddCircleFilled(dl, X(xi), Y(M.rm_eval(pts, xi)), 4, C.mod, 12)
+    if hov and not act then
+      r.ImGui_SetTooltip(ctx, near and ((near > 1 and near < #pts) and "Drag: move. Double-click: remove" or "Drag: up and down")
+        or "Drag a line: bend it. Double-click: a new point")
+    end
+    for k, sh in ipairs(M.RM_SHAPES) do
+      if k > 1 then r.ImGui_SameLine(ctx) end
+      if U.sbtn(sh[1]) then
+        r.Undo_BeginBlock2(0)
+        M.rm_set(tr, ri, sh[2])
+        r.Undo_EndBlock2(0, "Devices: remap curve", -1)
+      end
+    end
+    if U.sbtn("Invert") then
+      for _, e in ipairs(pts) do e.y = 1 - e.y end
+      r.Undo_BeginBlock2(0)
+      M.rm_set(tr, ri, pts)
+      r.Undo_EndBlock2(0, "Devices: remap curve", -1)
+    end
+    r.ImGui_SameLine(ctx)
+  end
+  if U.sbtn("Remove remap") then
+    local tg, tp = rt.tgt, rt.p
+    H.later(function() M.remap_remove(tr, tg, tp) end)
+    r.ImGui_CloseCurrentPopup(ctx)
+  end
+end
 -- the target's knob in the list of routes: its base (drag it), the range the modulator sweeps (also
 -- of a bypassed route, so it can be set before it is on), where it is now. Returns the base
-function D.route_knob(tr, ti, p, amt, byp)
+function D.route_knob(tr, ti, p, amt, byp, pts)       -- (pts: its curve, which sets the range)
   local x, y = r.ImGui_GetCursorScreenPos(ctx)
   r.ImGui_InvisibleButton(ctx, "##rk", 34, 36)
   local hov, act = r.ImGui_IsItemHovered(ctx), r.ImGui_IsItemActive(ctx)
@@ -5996,8 +6403,14 @@ function D.route_knob(tr, ti, p, amt, byp)
     S.rkv, S.rkmoved = nil, nil
   end
   local off = F.cfg(tr, ti, p, "plink.offset") or 0
-  local a, b = base + amt * off, base + amt * (1 + off)
-  U.knob(r.ImGui_GetWindowDrawList(ctx), x + 17, y + 18, 11, base, byp and base or cur, true, hov, math.min(a, b), math.max(a, b))
+  local s0, s1, lo, hi = 0, 1, 0, 1
+  if pts then
+    s0, s1, lo, hi = pts[1].y, pts[#pts].y, 1, 0
+    for _, e in ipairs(pts) do lo, hi = math.min(lo, e.y), math.max(hi, e.y) end
+  end
+  local a, b = base + amt * (s0 + off), base + amt * (s1 + off)
+  local ka, kb = base + amt * (lo + off), base + amt * (hi + off)
+  U.knob(r.ImGui_GetWindowDrawList(ctx), x + 17, y + 18, 11, base, byp and base or cur, true, hov, math.min(ka, kb), math.max(ka, kb))
   if hov and not act then r.ImGui_SetTooltip(ctx, "Base value: drag (Shift: fine)\nOrange: the base, dim blue: the range, blue: where it is now") end
   return base, a, b
 end
@@ -6018,7 +6431,7 @@ function D.route_badge(tr, lg, cx, cy, n, dl)
     for k, rt in ipairs(S.routes[lg] or {}) do
       local ti = F.index(tr, rt.tgt)
       if ti then
-        r.ImGui_PushID(ctx, k)
+        r.ImGui_PushID(ctx, rt.tgt .. ":" .. rt.p)     -- (not its place: its curve window is open while the list changes)
         local pn = select(2, r.TrackFX_GetParamName(tr, ti, rt.p, ""))
         local sc = F.cfg(tr, ti, rt.p, "plink.scale") or 0
         local byp = M.rbyp(tr, rt.tgt, rt.p, sc)      -- (bypassed: the amount that waits)
@@ -6027,7 +6440,8 @@ function D.route_badge(tr, lg, cx, cy, n, dl)
           if byp then M.rbyp_set(tr, rt.tgt, rt.p, nv) else F.set(tr, ti, rt.p, "plink.scale", nv) end
         end
         local kx, ky = r.ImGui_GetCursorScreenPos(ctx)
-        local base, ra, rb = D.route_knob(tr, ti, rt.p, amt, byp)
+        local rmi = rt.remap and F.index(tr, rt.remap)
+        local base, ra, rb = D.route_knob(tr, ti, rt.p, amt, byp, rmi and M.rm_get(tr, rmi))
         local rtxt = M.vtext(tr, ti, rt.p, ra) .. "  >  " .. M.vtext(tr, ti, rt.p, rb) .. "     base " .. M.vtext(tr, ti, rt.p, base)
         r.ImGui_DrawList_AddText(r.ImGui_GetWindowDrawList(ctx), kx + 118, ky + 20, byp and C.dim or C.mod, H.fit(rtxt, 300))
         r.ImGui_SetCursorScreenPos(ctx, kx + 42, ky + 2)
@@ -6045,7 +6459,7 @@ function D.route_badge(tr, lg, cx, cy, n, dl)
         if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Click: select this device") end
         if byp then r.ImGui_PopStyleColor(ctx) end
         r.ImGui_SameLine(ctx)
-        if r.ImGui_SmallButton(ctx, "+/-") and amt ~= 0 then
+        if U.sbtn("+/-") and amt ~= 0 then
           r.Undo_BeginBlock2(0)
           put(-amt)
           r.Undo_EndBlock2(0, "Devices: invert modulation", -1)
@@ -6053,9 +6467,7 @@ function D.route_badge(tr, lg, cx, cy, n, dl)
         if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Invert the polarity: what went up goes down") end
         r.ImGui_SameLine(ctx)
         -- (lit while it works; 0 % has nothing to bypass)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), byp and C.dim or C.accent)
-        local bhit = r.ImGui_SmallButton(ctx, byp and "off###byp" or "on###byp")
-        r.ImGui_PopStyleColor(ctx)
+        local bhit = U.sbtn(byp and "off###byp" or "on###byp", not byp)
         if bhit and (byp or sc ~= 0) then
           r.Undo_BeginBlock2(0)
           if byp then
@@ -6069,7 +6481,21 @@ function D.route_badge(tr, lg, cx, cy, n, dl)
         end
         if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, byp and "Bypassed. Click: on again" or "Click: bypass this route (it keeps its amount)") end
         r.ImGui_SameLine(ctx)
-        if r.ImGui_SmallButton(ctx, "x") then
+        -- its curve (remap): a click makes one (straight) or opens the one it has
+        local chit = U.sbtn("curve", rt.remap ~= nil)
+        if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, rt.remap and "Its remap curve. Click: edit it" or "Remap: a curve between the modulator and this parameter") end
+        if chit then
+          local on, tg, tp = rt.remap, rt.tgt, rt.p
+          H.later(function() if on then M.remap_own(tr, lg, tg, tp) else M.remap_add(tr, tg, tp) end end)
+          r.ImGui_OpenPopup(ctx, "##remap")
+        end
+        if r.ImGui_BeginPopup(ctx, "##remap") then
+          U.text_col(C.dim, "REMAP  " .. pn)
+          D.remap_editor(tr, rt)
+          r.ImGui_EndPopup(ctx)
+        end
+        r.ImGui_SameLine(ctx)
+        if U.sbtn("x") then
           local tp = rt.p
           H.later(function() M.unroute(tr, F.index(tr, rt.tgt) or ti, tp) end)
         end
@@ -14853,6 +15279,7 @@ function M.delete_fx(tr, g)
   if S.guid == g then S.guid = nil end
   if S.clip and S.clip.g == g then S.clip = nil end
   F.scan(tr, true)
+  M.remap_tidy(tr)
 end
 
 -- Group (Ctrl+G in Bitwig): put a track-level device into a new Chain

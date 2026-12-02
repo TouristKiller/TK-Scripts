@@ -54,6 +54,9 @@ return {
       .. "the search field to filter. The magnifier's menu: only automated and modulated ones, modulated ones "
       .. "on top, recent searches." },
     { "k", "Drag a knob", "Change it. Shift: fine steps. Right-click: its modulation menu." },
+    { "k", "Hide parameters", "Right-click a parameter > Hide in the list, or Hide all like it (the same name but for "
+      .. "its numbers: hundreds of MIDI CCs at once). Or search, then the magnifier's menu > Hide the found ones. Kept per "
+      .. "plug-in; modulated and automated ones stay. The magnifier's menu shows the hidden ones again, or unhides all." },
     { "h", "Remote controls" },
     { "p", "The dial icon opens a pane of 8 knobs (4 x 2) per page, as on Bitwig's controllers. The pages are "
       .. "kept per plug-in, so a new instance has them too." },
@@ -274,7 +277,7 @@ return {
       .. "outputs, or back to an ordinary plug-in." },
     { "i", "Number of routes", "An option (right-click a tile > Show the number of routes on the tiles): a small round "
       .. "key with how many parameters the modulator moves. Click it for the list: drag a knob for the base value (dim blue: the range the modulator sweeps, with where it starts and ends in text), drag an amount, click a name to select "
-      .. "that device, +/- inverts the route, on / off bypasses it (it keeps its amount), x removes it." },
+      .. "that device, +/- inverts the route, on / off bypasses it (it keeps its amount), x removes it. curve opens its remap: a curve between the modulator and the parameter (drag points and lines, double-click for one more or less, or a ready shape; Remove remap makes it straight again). It adds a small hidden FX (TK Bit Remap) after the modulator." },
     { "h", "Routing" },
     { "k", "Click the arrow", "Routing is on (the header says so)." },
     { "k", "Click a parameter", "A knob, a row in the list, a layer's volume, a container's Mix: it gets this "
