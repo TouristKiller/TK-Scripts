@@ -2538,6 +2538,7 @@ function Forge.from_saved(text, label)
 end
 
 function Forge.discard()
+    if not Forge.applied then return end
     Forge.draft = copy_lib(Forge.applied)
     ui.picked = {}
     ui.plate = { v = {}, scratch = false, graffiti = false }
@@ -2777,6 +2778,12 @@ local function changes()
     return out
 end
 
+-- for Apply in the window's title row: nothing can wait before the page has been opened
+function Forge.waiting()
+    if not (E and Forge.applied and Forge.draft) then return {} end
+    return changes()
+end
+
 local function names_in(lib)
     local list = {}
     for _, f in ipairs(Forge.FINISHES) do list[#list + 1] = { "base:" .. f.name, lib.bases[f.name], f.name } end
@@ -2787,7 +2794,7 @@ end
 function Forge.draw()
     local r, ctx = E.r, E.ctx
     Forge.load()
-    E.hint_text("Pick a material and set it up, then choose which plates use it. Nothing is built until you press Apply.")
+    E.hint_text("Pick a material and set it up, then choose which plates use it. Nothing is built until you press Apply, at the bottom of the window.")
     r.ImGui_Dummy(ctx, 0, 2)
     if not E.look.current() then
         E.hint_text("Choose one of TK Theme's looks first.")
@@ -3141,13 +3148,8 @@ function Forge.draw()
     if #list > 0 then
         soft(#list == 1 and "1 change waiting" or (#list .. " changes waiting"), E.UI.warn)
         r.ImGui_TextWrapped(ctx, concat(list, "   ·   "))
-        E.hint_text("Only the images that changed are drawn again, then the theme reloads once.")
+        E.hint_text("Apply is at the bottom of the window. Only the images that changed are drawn again, then the theme reloads once.")
         if r.ImGui_Button(ctx, "Discard") then Forge.discard() end
-        r.ImGui_SameLine(ctx)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), E.rgba(E.UI.accent))
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), E.rgba(0xFFFFFF))
-        if r.ImGui_Button(ctx, "  Apply  ") then Forge.apply() end
-        r.ImGui_PopStyleColor(ctx, 2)
     end
 end
 

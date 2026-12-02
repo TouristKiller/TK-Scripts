@@ -11,7 +11,8 @@ You need [ReaPack](https://reapack.com) and, for the settings window, ReaImGui
 
 1. In ReaPack, import this repository:
    `https://github.com/TouristKiller/TK-Scripts/raw/master/index.xml`
-2. Install **TK Theme** (category TK Theme).
+2. Install **TK Theme** (category TK Theme), and **TK Theme Icons** with it for REAPER's toolbar
+   icons in the theme's style (some 70 MB, optional).
 3. Options > Themes > **TK Theme Dark** or **TK Theme Light**.
 4. Click the gear at the end of the transport to open the settings.
 5. Click the columns button in a track panel to show the FX and IO columns on that
@@ -55,7 +56,7 @@ lists, menus and borders. That takes effect after a restart.
   water stains and creases on board, worn varnish on wood, dents on cork; staples, tape, push pins or
   screws can hold it. Drawn on your own computer from the theme's own plates: nothing extra to download.
   Save a setting under a name of its own, and use another material on the track panel, the mixer
-  and the transport. Materials go along in theme codes and presets. Nothing is drawn until Apply.
+  and the transport. Materials go along in theme codes and presets. Nothing is drawn until Apply, at the bottom of the settings window.
 - **Hardware in metal:** knobs, fader caps, folder brackets and the transport's screws in any metal
   (Materials page, Hardware). The knobs keep their shape, their ticks and pointer; only the cap changes.
 - **Fader caps:** on a mixer with a plate, Console, Long throw, Chrome, Colour cap (in your accent
@@ -121,6 +122,12 @@ Popup menus, buttons and dropdowns in REAPER's windows keep their own grey: none
 REAPER's colour settings changes them.
 
 ## Toolbar icons
+
+**TK Theme Icons** is a package of its own: REAPER's own toolbar icons, the ones Customize toolbar
+offers, all drawn for both looks in every accent colour. Install it from the Look page (Toolbar
+icons) or in ReaPack, and open the settings window once: it puts them in, and they follow the accent
+and the look from then on. It is only downloaded again when the icons change. Without it the theme
+has about a hundred of them, in blue.
 
 ReaPack also installs a set of `TK_` icons for your own toolbars, including `TK_MIDI_`
 icons for the MIDI editor. Right-click a toolbar > Customize toolbar, select a button,

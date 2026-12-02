@@ -185,6 +185,85 @@ function Search.box(width)
     if r.ImGui_IsItemActive(ctx) and r.ImGui_IsKeyPressed(ctx, r.ImGui_Key_Escape()) then Search.text = "" end
 end
 
+-- The bar at the bottom, on every page: what waits for Apply or the last message at the left;
+-- Discard, Save colours and Apply at the right, grey while there is nothing for them. It keeps
+-- its place and its height, so nothing on the page moves and nothing scrolls it away
+Search.FOOTER_H = 50
+local foot = {}
+function Search.footer()
+    local E = Search.E
+    local r, ctx = E.r, E.ctx
+    local x0, y0 = r.ImGui_GetCursorScreenPos(ctx)
+    local w, h = r.ImGui_GetContentRegionAvail(ctx)
+    r.ImGui_DrawList_AddLine(r.ImGui_GetWindowDrawList(ctx), x0, y0, x0 + w, y0, E.rgba(E.UI.dim), 1)
+    local list, colours = E.waiting(), E.colours()
+    local busy = E.busy()
+    local wait = nil
+    if list then wait = "Waiting: " .. table.concat(list, ", ") end
+    if colours then wait = (wait and wait .. ". " or "") .. "Colours not saved" end
+    -- whichever came last is shown: a message, or what waits
+    local msg = E.state.msg
+    if wait ~= foot.wait then foot.wait, foot.msg_last = wait, false end
+    if msg ~= foot.msg then foot.msg, foot.msg_last = msg, msg ~= nil end
+    local text = (foot.msg_last and msg) or wait or msg
+    local bh, gap = 28, 6
+    local bw = { 70, 104, 84 }
+    local bx = x0 + w - bw[1] - bw[2] - bw[3] - 2 * gap
+    local by = y0 + math.max(6, (h - bh) / 2)
+
+    local tw = bx - x0 - 12
+    if tw > 60 then
+        r.ImGui_SetCursorScreenPos(ctx, x0 + 2, by - 4)
+        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ChildBg(), 0)
+        local visible = r.ImGui_BeginChild(ctx, "##tk_foot", tw, bh + 8, 0,
+            r.ImGui_WindowFlags_NoScrollbar() | r.ImGui_WindowFlags_NoScrollWithMouse())
+        r.ImGui_PopStyleColor(ctx)
+        if visible then
+            local full = text or "Nothing to apply."
+            r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_ItemSpacing(), 0, 0)
+            r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), E.rgba(text and E.UI.accent or E.UI.dim))
+            -- one line in the middle of the bar, or two; what is longer shows when pointed at
+            local one = r.ImGui_CalcTextSize(ctx, full) <= tw
+            r.ImGui_SetCursorPosY(ctx, one and 9 or 0)
+            r.ImGui_TextWrapped(ctx, full)
+            r.ImGui_PopStyleColor(ctx)
+            r.ImGui_PopStyleVar(ctx)
+            if r.ImGui_IsWindowHovered(ctx) and text then
+                local tip = list and ("Waiting:\n  " .. table.concat(list, "\n  ")) or nil
+                if msg and foot.msg_last then tip = msg .. (tip and "\n" .. tip or "") end
+                if tip then r.ImGui_SetTooltip(ctx, tip) end
+            end
+            r.ImGui_EndChild(ctx)
+        end
+    end
+
+    local function button(i, label, live, accent, tip)
+        r.ImGui_SetCursorScreenPos(ctx, bx, by)
+        bx = bx + bw[i] + gap
+        if not live then
+            r.ImGui_BeginDisabled(ctx)
+        elseif accent then
+            r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), E.rgba(E.UI.accent))
+            r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), E.rgba(E.mix(E.UI.accent, 0xFFFFFF, 0.2)))
+            r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), E.rgba(E.UI.base))
+        end
+        local clicked = r.ImGui_Button(ctx, label, bw[i], bh)
+        if not live then r.ImGui_EndDisabled(ctx) elseif accent then r.ImGui_PopStyleColor(ctx, 3) end
+        if r.ImGui_IsItemHovered(ctx, r.ImGui_HoveredFlags_AllowWhenDisabled()) then r.ImGui_SetTooltip(ctx, tip) end
+        return clicked and live
+    end
+    local drop = button(1, "Discard###tk_drop", list and not busy, false,
+        list and "Drops what waits. Your colours stay: Undo changes on the Colours page is for those." or "Nothing waits.")
+    local save = button(2, "Save colours###tk_save", colours and not busy, true,
+        colours and "Keeps the colours you changed. No rebuild." or "No colours changed since the last save.")
+    local apply = button(3, (list and #list > 1 and "Apply " .. #list or "Apply") .. "###tk_apply", list and not busy, true,
+        list and ("Rebuilds the theme once for:\n  " .. table.concat(list, "\n  ") .. (colours and "\nYour colours are saved first." or ""))
+            or "Nothing to apply. What rebuilds the theme (accent, display, track LCDs, materials) waits here.")
+    if drop then E.drop() end
+    if save then E.save_colours() end
+    if apply then E.apply() end
+end
+
 -- the results, in the content area
 function Search.draw()
     local E = Search.E
