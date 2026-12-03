@@ -1,8 +1,16 @@
 -- @description TK_Trackname_in_Arrange
 -- @author TouristKiller
--- @version 2.1.0
+-- @version 2.2.0
 -- @changelog
 --[[
+v2.2.0:
++ Added: Item overlay (new ITEMS page in the Settings window, off by default). Marks the selected media items, or every item that passes the filters you set, with a color of your choice or the item's own color, an optional border with its own color, opacity and width, and the item name
++ Filters: length, item name, track name, muted or soloed, MIDI (number of notes, velocity) and audio (sample rate, bit depth, channels, item volume, fades). They can be combined (all or any) and reversed
++ Built to stay light in large projects: only items in view are read, filters run again only after a change, and nothing is done when the page is switched off
++ Improved (Windows): drag & drop from Windows Explorer and other programs now falls straight through the overlay onto the arrange, so there is no need to hide the overlay first. ReaImGui 0.10.0.3 and newer does this by itself; the script now also does it on older versions
++ Fixed: the Bar, Beat and Grid color swatches of the overlay grid showed the wrong color (blue instead of black, for example); the grid itself was always drawn in the right color
++ Unchanged: existing settings and presets look exactly as before
+
 v2.1.0:
 + Changed: new Settings window, in the style of TK Transport. Pages are listed on the left in groups (Track names, Colors, Tracks, Extra) and every page is laid out as cards with the name of each setting on the left, so settings are easier to find and read
 + Added: search field at the top (Ctrl+F) that searches every setting on every page; matches show under their page in the list, and clicking one opens the page and lights the setting up
@@ -213,6 +221,7 @@ local json               = dofile(script_path .. "json.lua")
 local track_icon_browser = dofile(script_path .. "track_icon_browser.lua")
 local track_icon_manager = dofile(script_path .. "track_icon_manager.lua")
 local SettingsUI         = dofile(script_path .. "trackname_settings_ui.lua")
+local ItemOverlay        = dofile(script_path .. "trackname_item_overlay.lua")
 package.path             = r.ImGui_GetBuiltinPath() .. '/?.lua;' .. package.path
 local im                 = require 'imgui' '0.9.3'
 local ctx                = im.CreateContext('Track Names')
@@ -501,6 +510,9 @@ SETTINGS_PAGES = {
     { head = "TRACKS", items = {
         { id = 5, label = "Track Visibility" },
     } },
+    { head = "ITEMS", items = {
+        { id = 9, label = "Item overlay" },
+    } },
     { head = "EXTRA", items = {
         { id = 6, label = "Time Selection" },
     } },
@@ -562,6 +574,37 @@ local function FindVisibleTrackRange(track_count, view_bottom)
         end
     end
     return first_idx, last_idx
+end
+
+-- Windows looks for a drop target with WindowFromPoint. NoInputs alone only hides the
+-- overlay from REAPER itself; for a drag that another program started the window must also
+-- have WS_EX_TRANSPARENT + WS_EX_LAYERED. ReaImGui sets those since 0.10.0.3, older ones do not.
+-- Checked again twice a second, as ReaImGui makes a new window after hiding the overlay.
+-- The window is remembered: looking it up by title walks through every open window.
+do
+    local is_windows = (r.GetOS() or ""):match("^Win") ~= nil
+    local next_check = 0
+    local hwnd = nil
+    function EnsureOverlayDropThrough()
+        if not is_windows or not r.JS_Window_SetLong or not r.JS_Window_GetLong then return end
+        local now = r.time_precise()
+        if now < next_check then return end
+        next_check = now + 0.5
+        if not (hwnd and r.JS_Window_IsWindow(hwnd) and r.JS_Window_GetTitle(hwnd) == "Track Names Display") then
+            hwnd = r.JS_Window_Find("Track Names Display", true)
+            if not hwnd then return end
+        end
+        local ex = math.floor(tonumber(r.JS_Window_GetLong(hwnd, "EXSTYLE")) or 0)
+        if ex == 0 or ex & 0x80020 == 0x80020 then return end
+        if ex & 0x80000 == 0 then
+            -- a layered window stays invisible until its opacity is set
+            if not r.JS_Window_SetOpacity then return end
+            r.JS_Window_SetOpacity(hwnd, "ALPHA", 1)
+            ex = math.floor(tonumber(r.JS_Window_GetLong(hwnd, "EXSTYLE")) or 0)
+            if ex & 0x80000 == 0 then return end
+        end
+        r.JS_Window_SetLong(hwnd, "EXSTYLE", ex | 0x20)
+    end
 end
 
 local function ensureOverlayBehindWindows()
@@ -787,6 +830,10 @@ local default_settings              = {
     activity_glow_release_ms        = 400,
     activity_glow_clip_flash        = true,
 }
+
+for k, v in pairs(ItemOverlay.defaults) do
+    default_settings[k] = v
+end
 
 local settings = {}
 for k, v in pairs(default_settings) do
@@ -1775,6 +1822,38 @@ function SettingsSliderRow(label, key, lo, hi, is_int, fmt, tip)
     return changed
 end
 
+-- Minimum and maximum side by side on one row
+function SettingsRangeRow(label, key_min, key_max, speed, lo, hi, is_int, fmt, tip)
+    local w = SettingsUI.row(ctx, label, tip, { key_min, key_max })
+    local half = (w - 24) / 2
+    local drag = is_int and r.ImGui_DragInt or r.ImGui_DragDouble
+    local changed, v
+    r.ImGui_SetNextItemWidth(ctx, half)
+    changed, v = drag(ctx, "##" .. key_min, settings[key_min], speed, lo, hi, fmt, r.ImGui_SliderFlags_AlwaysClamp())
+    if changed then settings[key_min] = v end
+    SettingsUI.after(ctx, "to")
+    r.ImGui_SameLine(ctx, 0, 6)
+    r.ImGui_SetNextItemWidth(ctx, half)
+    changed, v = drag(ctx, "##" .. key_max, settings[key_max], speed, lo, hi, fmt, r.ImGui_SliderFlags_AlwaysClamp())
+    if changed then settings[key_max] = v end
+end
+
+-- Text to look for, with a switch for upper and lower case
+function SettingsSearchRow(label, key_text, key_case, tip)
+    SettingsUI.row(ctx, label, tip, { key_text, key_case })
+    r.ImGui_SetNextItemWidth(ctx, 190)
+    local changed, text = r.ImGui_InputText(ctx, "##" .. key_text, settings[key_text])
+    if changed then settings[key_text] = text end
+    SettingsInlineToggle("Match case", key_case)
+end
+
+-- Color swatch; the stored color is RGBA with a full alpha
+function SettingsColorRow(label, key, tip)
+    SettingsUI.row(ctx, label, tip, key)
+    local changed, rgb = r.ImGui_ColorEdit3(ctx, "##" .. key, (settings[key] >> 8) & 0xFFFFFF, r.ImGui_ColorEditFlags_NoInputs())
+    if changed then settings[key] = ((rgb & 0xFFFFFF) << 8) | 0xFF end
+end
+
 -- Combo over a list of names; values (optional) are what gets stored, else the
 -- index. fallback is shown when the stored value is none of them.
 -- Uses the next item width. Returns true when something was picked.
@@ -2626,18 +2705,19 @@ function ShowSettingsPage()
             SettingsSliderRow("Grid thickness", "overlay_grid_thickness", 0.5, 2.0)
 
             S.row(ctx, "Colors", nil, { "overlay_grid_bar_color", "overlay_grid_beat_color", "overlay_grid_color" })
+            -- with NoAlpha a color button wants 0xRRGGBB; the settings hold 0xRRGGBBAA
             local btn_flags = r.ImGui_ColorEditFlags_NoAlpha()
-            if r.ImGui_ColorButton(ctx, "##OverlayBarColor", settings.overlay_grid_bar_color, btn_flags) then
+            if r.ImGui_ColorButton(ctx, "##OverlayBarColor", (settings.overlay_grid_bar_color >> 8) & 0xFFFFFF, btn_flags) then
                 r.ImGui_OpenPopup(ctx, "OverlayBarColorPopup")
             end
             S.after(ctx, "Bar")
             r.ImGui_SameLine(ctx, 0, 14)
-            if r.ImGui_ColorButton(ctx, "##OverlayBeatColor", settings.overlay_grid_beat_color, btn_flags) then
+            if r.ImGui_ColorButton(ctx, "##OverlayBeatColor", (settings.overlay_grid_beat_color >> 8) & 0xFFFFFF, btn_flags) then
                 r.ImGui_OpenPopup(ctx, "OverlayBeatColorPopup")
             end
             S.after(ctx, "Beat")
             r.ImGui_SameLine(ctx, 0, 14)
-            if r.ImGui_ColorButton(ctx, "##OverlayGridColor", settings.overlay_grid_color, btn_flags) then
+            if r.ImGui_ColorButton(ctx, "##OverlayGridColor", (settings.overlay_grid_color >> 8) & 0xFFFFFF, btn_flags) then
                 r.ImGui_OpenPopup(ctx, "OverlayGridColorPopup")
             end
             S.after(ctx, "Grid")
@@ -3186,6 +3266,114 @@ function ShowSettingsPage()
             r.ImGui_EndDisabled(ctx)
             S.end_card(ctx)
         end
+
+        elseif settings_tab == 9 then
+        -- ═══════════════════════════════════════════════════════════════════
+        -- ITEM OVERLAY - marks over selected items or items that pass filters
+        -- ═══════════════════════════════════════════════════════════════════
+        S.page_title(ctx, "Item overlay", "marks over the media items")
+
+        if S.begin_card(ctx, "Item overlay", "itm_main") then
+            SettingsToggleRow("Show item overlay", "item_overlay_enabled", "Mark media items in the arrange")
+            r.ImGui_BeginDisabled(ctx, not settings.item_overlay_enabled)
+            S.row(ctx, "Mark", "Which items are marked", "item_overlay_mode")
+            SettingsCombo("ItemOverlayMode", "item_overlay_mode", { "Selected items", "Items that pass the filters" }, nil, "Selected items")
+            r.ImGui_EndDisabled(ctx)
+            S.end_card(ctx)
+        end
+
+        r.ImGui_BeginDisabled(ctx, not settings.item_overlay_enabled)
+        if S.begin_card(ctx, "Look", "itm_look") then
+            S.row(ctx, "Color from", nil, "item_overlay_color_mode")
+            SettingsCombo("ItemOverlayColorMode", "item_overlay_color_mode", { "Fixed color", "Item color" }, nil, "Fixed color")
+            SettingsColorRow("Mark color", "item_overlay_color", "Also used for items without a color of their own")
+            SettingsSliderRow("Mark opacity", "item_overlay_alpha", 0.0, 1.0, false, "%.2f", "0 with a border: only the border is drawn")
+            S.end_card(ctx)
+        end
+
+        if S.begin_card(ctx, "Border", "itm_border") then
+            SettingsToggleRow("Show border", "item_overlay_border", "A line around every mark")
+            r.ImGui_BeginDisabled(ctx, not settings.item_overlay_border)
+            S.row(ctx, "Border color from", nil, "item_overlay_border_mode")
+            SettingsCombo("ItemOverlayBorderMode", "item_overlay_border_mode", { "Same as mark", "Fixed color", "Item color" }, nil, "Same as mark")
+            r.ImGui_BeginDisabled(ctx, settings.item_overlay_border_mode ~= 2)
+            SettingsColorRow("Border color", "item_overlay_border_color")
+            r.ImGui_EndDisabled(ctx)
+            SettingsSliderRow("Border opacity", "item_overlay_border_alpha", 0.0, 1.0, false, "%.2f")
+            SettingsSliderRow("Border width", "item_overlay_border_width", 1, 5, true, "%d px")
+            r.ImGui_EndDisabled(ctx)
+            S.end_card(ctx)
+        end
+
+        if S.begin_card(ctx, "Item names", "itm_names") then
+            SettingsToggleRow("Show item names", "item_overlay_names", "Name of the active take, where it fits")
+            r.ImGui_BeginDisabled(ctx, not settings.item_overlay_names)
+            SettingsSliderRow("Name size", "item_overlay_text_size", 8, 24, true, "%d px")
+            SettingsColorRow("Name color", "item_overlay_text_color")
+            SettingsSliderRow("Name opacity", "item_overlay_text_opacity", 0.0, 1.0, false, "%.2f")
+            r.ImGui_EndDisabled(ctx)
+            S.end_card(ctx)
+        end
+
+        if settings.item_overlay_mode == 2 then
+            if S.begin_card(ctx, "Filters", "itm_filters") then
+                S.row(ctx, "Match", "With more than one filter switched on", "item_filter_match")
+                SettingsCombo("ItemFilterMatch", "item_filter_match", { "All filters", "Any filter" }, nil, "All filters")
+                SettingsToggleRow("Reverse", "item_filter_reverse", "Mark the items that do NOT pass")
+                S.hint(ctx, "Without a filter switched on every item is marked.")
+                S.end_card(ctx)
+            end
+
+            if S.begin_card(ctx, "Length and names", "itm_f_basic") then
+                SettingsToggleRow("Filter on length", "item_filter_duration")
+                if settings.item_filter_duration then
+                    SettingsRangeRow("Length (s)", "item_filter_duration_min", "item_filter_duration_max", 0.05, 0.0, 3600.0, false, "%.2f", "Seconds; a maximum of 0 means no maximum")
+                end
+                SettingsToggleRow("Filter on item name", "item_filter_name")
+                if settings.item_filter_name then
+                    SettingsSearchRow("Item name has", "item_filter_name_text", "item_filter_name_case")
+                end
+                SettingsToggleRow("Filter on track name", "item_filter_track")
+                if settings.item_filter_track then
+                    SettingsSearchRow("Track name has", "item_filter_track_text", "item_filter_track_case")
+                end
+                S.end_card(ctx)
+            end
+
+            if S.begin_card(ctx, "Mute and solo", "itm_f_status") then
+                SettingsToggleRow("Filter on status", "item_filter_status")
+                if settings.item_filter_status then
+                    S.row(ctx, "Item is", nil, { "item_filter_muted", "item_filter_solo" })
+                    SettingsInlineToggle("Muted", "item_filter_muted", true)
+                    SettingsInlineToggle("Soloed", "item_filter_solo")
+                end
+                S.end_card(ctx)
+            end
+
+            if S.begin_card(ctx, "MIDI items", "itm_f_midi") then
+                SettingsToggleRow("Filter on MIDI", "item_filter_midi", "Only MIDI items pass")
+                if settings.item_filter_midi then
+                    SettingsRangeRow("Notes", "item_filter_midi_notes_min", "item_filter_midi_notes_max", 1, 0, 10000, true, "%d", "Number of notes; a maximum of 0 means no maximum")
+                    SettingsRangeRow("Velocity", "item_filter_midi_vel_min", "item_filter_midi_vel_max", 1, 0, 127, true, "%d", "Every note of the item must be in this range")
+                end
+                S.end_card(ctx)
+            end
+
+            if S.begin_card(ctx, "Audio items", "itm_f_audio") then
+                SettingsToggleRow("Filter on audio", "item_filter_audio", "Only audio items pass")
+                if settings.item_filter_audio then
+                    SettingsRangeRow("Sample rate (Hz)", "item_filter_audio_rate_min", "item_filter_audio_rate_max", 100, 0, 384000, true, "%d", "0 = any")
+                    SettingsRangeRow("Bit depth", "item_filter_audio_bits_min", "item_filter_audio_bits_max", 1, 0, 64, true, "%d", "0 = any. Needs the SWS extension")
+                    SettingsRangeRow("Channels", "item_filter_audio_chan_min", "item_filter_audio_chan_max", 1, 0, 128, true, "%d", "0 = any")
+                    SettingsRangeRow("Item volume (dB)", "item_filter_audio_vol_min", "item_filter_audio_vol_max", 0.5, -150.0, 24.0, false, "%.1f", "-150 to 24 = any")
+                    S.row(ctx, "Has a fade", nil, { "item_filter_audio_fade_in", "item_filter_audio_fade_out" })
+                    SettingsInlineToggle("In", "item_filter_audio_fade_in", true)
+                    SettingsInlineToggle("Out", "item_filter_audio_fade_out")
+                end
+                S.end_card(ctx)
+            end
+        end
+        r.ImGui_EndDisabled(ctx)
 
         end
 end
@@ -4773,6 +4961,7 @@ function loop()
             draw_list = r.ImGui_GetWindowDrawList(ctx)
             WX, WY = r.ImGui_GetWindowPos(ctx)
         end
+        EnsureOverlayDropThrough()
     end
     
     if visible then
@@ -4825,6 +5014,11 @@ function loop()
                 pinned_tracks_height = pinned_tracks_height + 8
             end
         end
+
+        ItemOverlay.begin_frame(settings, {
+            draw_list = draw_list, ctx = ctx, font = GetActiveFont(), scale = screen_scale,
+            left = LEFT, right = RIGHT - scroll_size, top = WY, bottom = WY + view_bottom - scroll_size,
+        })
 
         for pass = 1, 2 do
             local current_height = 0  
@@ -5008,6 +5202,10 @@ function loop()
                 end
                 
                 local track_visible = r.GetMediaTrackInfo_Value(track, "B_SHOWINTCP") == 1
+                if track_visible and not IsTrackVisible(track) then
+                    -- too low for a label or color, but its items can still be marked
+                    ItemOverlay.draw_track(track, track_y, is_pinned and 0 or pinned_tracks_height)
+                end
                 if track_visible and IsTrackVisible(track) then
                     local is_armed = settings.show_status_dots and r.GetMediaTrackInfo_Value(track, "I_RECARM") == 1
                     local is_muted = settings.show_status_dots and r.GetMediaTrackInfo_Value(track, "B_MUTE") == 1
@@ -5133,6 +5331,9 @@ function loop()
                         DrawActivityGlow(draw_list, track, track_y, track_height, track_color, WY,
                             is_pinned and 0 or pinned_tracks_height, r.time_precise())
                     end
+
+                    -- over the track colors, under the labels
+                    ItemOverlay.draw_track(track, track_y, is_pinned and 0 or pinned_tracks_height)
 
                     local should_show_track = false
                     local should_show_name = false
