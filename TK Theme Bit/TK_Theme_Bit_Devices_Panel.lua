@@ -2677,7 +2677,7 @@ function F.scan(tr, force)
           if src >= 0 and src < r.TrackFX_GetCount(tr) and F.is_lfo(tr, src) then
             local lg = r.TrackFX_GetFXGUID(tr, src)
             S.routes[lg] = S.routes[lg] or {}
-            table.insert(S.routes[lg], { tgt = guid, p = p, ord = i * 100000 + p })
+            table.insert(S.routes[lg], { tgt = guid, p = p, ord = i * 100000 + p, out = F.cfg(tr, i, p, "plink.param") })
           end
         end
       end
@@ -2691,12 +2691,12 @@ function F.scan(tr, force)
     if F.mod_kind(tr, i) == "remap" then
       local rg = r.TrackFX_GetFXGUID(tr, i)
       S.nremap = S.nremap + 1
-      local li = M.remap_src(tr, i)
+      local li, lout = M.remap_src(tr, i)
       local lg = li and r.TrackFX_GetFXGUID(tr, li)
       if lg and lg ~= rg then
         local list = S.routes[lg] or {}
         for k = #list, 1, -1 do if list[k].tgt == rg then table.remove(list, k) end end
-        for _, rt in ipairs(S.routes[rg] or {}) do list[#list + 1] = { tgt = rt.tgt, p = rt.p, remap = rg, ord = rt.ord } end
+        for _, rt in ipairs(S.routes[rg] or {}) do list[#list + 1] = { tgt = rt.tgt, p = rt.p, remap = rg, ord = rt.ord, out = lout } end
         table.sort(list, function(u, v) return u.ord < v.ord end)
         S.routes[lg] = #list > 0 and list or nil
         S.routes[rg] = nil
@@ -3229,15 +3229,30 @@ function MP.store(tr, li, kind, name)
     local _, pn = r.TrackFX_GetParamName(tr, li, p, "")
     if p ~= out and pn ~= "" and not MP_SKIP[pn] then vals[pn] = r.TrackFX_GetParam(tr, li, p) end
   end
+  local bips
+  if M.bip_multi(tr, li) then                         -- (per output, as 1 / 0)
+    bips = {}
+    for p = 0, math.min(r.TrackFX_GetNumParams(tr, li), 2000) - 1 do
+      local _, v = r.GetSetMediaTrackInfo_String(tr, M.bip_key(r.TrackFX_GetFXGUID(tr, li), p), "", false)
+      if v ~= "" then bips[tostring(p)] = tonumber(v) end
+    end
+    if not next(bips) then bips = nil end
+  end
   for k = #d.presets, 1, -1 do
     if d.presets[k].name == name and d.presets[k].kind == kind then table.remove(d.presets, k) end
   end
-  d.presets[#d.presets + 1] = { name = name, kind = kind, values = vals, state = state, outs = outs, plug = state and F.name(tr, li) or nil }
+  d.presets[#d.presets + 1] = { name = name, kind = kind, values = vals, state = state, outs = outs, plug = state and F.name(tr, li) or nil, bips = bips }
   table.sort(d.presets, function(a, b) return a.name:lower() < b.name:lower() end)
   MP.save()
   H.say("modulator preset saved: " .. name)
 end
 -- a new modulator of the preset's kind on owner, set as the preset says; returns its index
+function MP.put_bips(tr, li, pr)
+  local g = r.TrackFX_GetFXGUID(tr, li)
+  for p, v in pairs(type(pr.bips) == "table" and pr.bips or {}) do
+    if tonumber(p) then r.GetSetMediaTrackInfo_String(tr, M.bip_key(g, math.floor(tonumber(p))), v == 1 and "1" or "0", true) end
+  end
+end
 function MP.add(tr, owner, pr)
   if pr.kind == "ext" and type(pr.state) == "string" then
     r.Undo_BeginBlock2(0)
@@ -3247,6 +3262,7 @@ function MP.add(tr, owner, pr)
       local outs = {}
       for _, p in ipairs(pr.outs or {}) do outs[#outs + 1] = math.floor(p) end
       M.ext_set_outs(tr, g, outs)
+      MP.put_bips(tr, li, pr)
       r.GetSetMediaTrackInfo_String(tr, M.key(g), owner, true)
       r.TrackFX_Show(tr, li, 2)
       S.vm[owner] = true
@@ -3266,6 +3282,7 @@ function MP.add(tr, owner, pr)
     local v = pr.values and pr.values[pn]
     if type(v) == "number" then r.TrackFX_SetParam(tr, li, p, v) end
   end
+  MP.put_bips(tr, li, pr)
   r.Undo_EndBlock2(0, "Devices: modulator preset " .. pr.name, -1)
   return li
 end
@@ -3727,7 +3744,7 @@ function M.route(tr, li, ti, p, scale, quiet, outp)
   F.set(tr, ti, p, "plink.effect", li)
   F.set(tr, ti, p, "plink.param", out)
   F.set(tr, ti, p, "plink.scale", scale)
-  F.set(tr, ti, p, "plink.offset", M.bipolar(tr, li) and -0.5 or 0)
+  F.set(tr, ti, p, "plink.offset", M.bipolar(tr, li, out) and -0.5 or 0)
   if not quiet then r.Undo_OnStateChangeEx2(0, "Devices: route LFO", 2, -1) end
   F.scan(tr, true)
   if not quiet then M.remap_tidy(tr) end            -- (it may have replaced a route with a curve)
@@ -3992,7 +4009,7 @@ function M.route_global(src, tr, ti, p)
       M.set_slot(tr, ri, n)
       local bp = F.param_index_c(tr, ri, "Bipolar")
       local sli2 = F.index(str, src.lg)
-      if bp and sli2 then r.TrackFX_SetParamNormalized(tr, ri, bp, M.bipolar(str, sli2) and 1 or 0) end
+      if bp and sli2 then r.TrackFX_SetParamNormalized(tr, ri, bp, M.bipolar(str, sli2, src.out) and 1 or 0) end
     end
   end
   r.Undo_EndBlock2(0, "Devices: global modulation", -1)
@@ -4012,22 +4029,41 @@ function M.gslots_of(tr, lg)
 end
 
 -- the LFO's Bipolar switch (an LFO from before it existed counts as bipolar)
-function M.bipolar(tr, li)
+-- Macro-4 / Macro-8 and plug-ins have a polarity per output (P_EXT TKBIT_BIP_<guid>_<parameter>, "1" /
+-- "0"; not set: their Bipolar, a plug-in: bipolar). Every other modulator has one, its Bipolar
+function M.bip_key(g, out) return "P_EXT:TKBIT_BIP_" .. (g:gsub("[{}]", "")) .. "_" .. ("%d"):format(out) end
+function M.bip_multi(tr, li)
+  local k = F.mod_kind(tr, li)
+  return k == "macro4" or k == "macro8" or k == "ext"
+end
+function M.bipolar(tr, li, out)
+  if out and M.bip_multi(tr, li) then
+    local _, v = r.GetSetMediaTrackInfo_String(tr, M.bip_key(r.TrackFX_GetFXGUID(tr, li), out), "", false)
+    if v ~= "" then return v == "1" end
+    if F.mod_kind(tr, li) == "ext" then return true end
+  end
   local bp = F.param_index_c(tr, li, "Bipolar")
   return not bp or r.TrackFX_GetParam(tr, li, bp) >= 0.5
 end
 -- Bipolar on: every route swings around its base (offset -0.5); off: up from it (offset 0)
-function M.set_bipolar(tr, lg, on)
+function M.set_bipolar(tr, lg, on, out)
   local li = F.index(tr, lg)
-  local bp = li and F.param_index_c(tr, li, "Bipolar")
-  if not bp then return end
-  r.TrackFX_SetParam(tr, li, bp, on and 1 or 0)
+  if not li then return end
+  local multi = M.bip_multi(tr, li)
+  if multi then
+    if not out then return end
+    r.GetSetMediaTrackInfo_String(tr, M.bip_key(lg, out), on and "1" or "0", true)
+  else
+    local bp = F.param_index_c(tr, li, "Bipolar")
+    if not bp then return end
+    r.TrackFX_SetParam(tr, li, bp, on and 1 or 0)
+  end
   for _, rt in ipairs(S.routes[lg] or {}) do
     local ti = F.index(tr, rt.tgt)
-    if ti then F.set(tr, ti, rt.p, "plink.offset", on and -0.5 or 0) end
+    if ti and (not multi or rt.out == out) then F.set(tr, ti, rt.p, "plink.offset", on and -0.5 or 0) end
   end
   -- its Globals on other tracks follow: their Bipolar and their routes' offset
-  for _, n in ipairs(M.gslots_of(tr, lg)) do
+  for _, n in ipairs(multi and { M.gslot(r.GetTrackGUID(tr), lg, out) } or M.gslots_of(tr, lg)) do
     for k = -1, r.CountTracks(0) - 1 do
       local t = k < 0 and r.GetMasterTrack(0) or r.GetTrack(0, k)
       local ri = M.find_slot_fx(t, "grecv", n)
@@ -4044,7 +4080,7 @@ function M.set_bipolar(tr, lg, on)
       end
     end
   end
-  r.Undo_OnStateChangeEx2(0, "Devices: LFO bipolar", 2, -1)
+  r.Undo_OnStateChangeEx2(0, "Devices: bipolar", -1, -1)
 end
 -- the LFO's shape, 0..1 over one cycle (as the JSFX computes it)
 local RND = { 0.25, 0.8, 0.45, 0.95, 0.1, 0.6, 0.35, 0.7 }
@@ -4171,7 +4207,10 @@ local GLYPH = {
 -- drawn once (white, bold system font) into a LICE bitmap with the JS extension, its black made
 -- transparent, and the image drawn on its side with AddImageQuad, tinted. Kept per name. Without
 -- the JS extension (or CreateImageFromLICE) the stroke font below is used.
+-- On a Mac the names are drawn at twice the size (U.vpx): a Retina screen has two pixels to a point,
+-- and an image of one pixel to a point looked blocky there. ExtState TK Bit Devices / name_px overrides
 U.vimg, U.vimg_n = {}, 0
+U.vpx = math.max(1, math.min(3, math.floor(tonumber(r.GetExtState("TK Bit Devices", "name_px")) or (r.GetOS():find("OSX") or r.GetOS():find("macOS")) and 2 or 1)))
 function U.textimg(s)
   local hit = U.vimg[s]
   if hit ~= nil then return hit or nil end
@@ -4180,9 +4219,10 @@ function U.textimg(s)
     return nil
   end
   local ok, res = pcall(function()
+    local m = U.vpx
     if not U.vfont then
       local face = r.GetOS():find("Win") and "Segoe UI" or "Arial"
-      U.vgdi = r.JS_GDI_CreateFont(-11, 600, 0, false, false, false, face)
+      U.vgdi = r.JS_GDI_CreateFont(-11 * m, 600, 0, false, false, false, face)
       U.vfont = r.JS_LICE_CreateFont()
       r.JS_LICE_SetFontFromGDI(U.vfont, U.vgdi, "")
       r.JS_LICE_SetFontColor(U.vfont, 0xFFFFFFFF)
@@ -4190,26 +4230,26 @@ function U.textimg(s)
     -- letter by letter (so the spacing can be set; Bitwig's is the font's own, 0 extra): each
     -- letter's own width read from a small scratch bitmap
     local TRACK = 0
-    local w, h = 10 * #s + 12, 16
+    local w, h = (10 * #s + 12) * m, 16 * m
     local bm = r.JS_LICE_CreateBitmap(true, w, h)
     r.JS_LICE_Clear(bm, 0xFF000000)
-    local one = r.JS_LICE_CreateBitmap(true, 20, h)
-    local pen = 1
+    local one = r.JS_LICE_CreateBitmap(true, 20 * m, h)
+    local pen = m
     for k = 1, #s do
       local ch = s:sub(k, k)
       if ch == " " then
-        pen = pen + 3 + TRACK
+        pen = pen + 3 * m + TRACK
       else
         r.JS_LICE_Clear(one, 0xFF000000)
-        r.JS_LICE_DrawText(one, U.vfont, ch, 1, 0, 0, 20, h)
+        r.JS_LICE_DrawText(one, U.vfont, ch, 1, 0, 0, 20 * m, h)
         local cw = 0
         for py = 0, h - 1 do
-          for px = 0, 19 do
+          for px = 0, 20 * m - 1 do
             if ((r.JS_LICE_GetPixel(one, px, py) >> 16) & 0xFF) > 24 and px + 1 > cw then cw = px + 1 end
           end
         end
         r.JS_LICE_DrawText(bm, U.vfont, ch, 1, math.floor(pen + 0.5), 0, w, h)
-        pen = pen + math.max(cw, 2) + TRACK
+        pen = pen + math.max(cw, 2 * m) + TRACK
       end
     end
     r.JS_LICE_DestroyBitmap(one)
@@ -4229,7 +4269,7 @@ function U.textimg(s)
     local img = r.ImGui_CreateImageFromLICE(bm)
     r.JS_LICE_DestroyBitmap(bm)
     r.ImGui_Attach(ctx, img)
-    return { img = img, w = w, h = h, tw = right + 2, mid = top <= bot and (top + bot + 1) / 2 or h / 2 }
+    return { img = img, w = w / m, h = h / m, tw = right / m + 2, mid = (top <= bot and (top + bot + 1) / 2 or h / 2) / m }   -- (in points)
   end)
   if not ok or not res then H.say("name image failed: " .. tostring(res)); res = false end
   if U.vimg_n > 300 then U.vimg, U.vimg_n = {}, 0 end
@@ -5282,8 +5322,7 @@ function D.mexp(tr, li, lg, kind, x, y, w, h, dl)
   local tw = r.ImGui_CalcTextSize(ctx, title)
   -- (in a narrow editor to the left, clear of the three dots)
   local ttx = x + (w - tw) / 2
-  local mac = kind == "macro4" or kind == "macro8"
-  if EXTRA[kind] or mac then ttx = math.max(x + 2, math.min(ttx, x + w - 22 - tw * 12 / 11)) end
+  if EXTRA[kind] then ttx = math.max(x + 2, math.min(ttx, x + w - 22 - tw * 12 / 11)) end
   r.ImGui_DrawList_AddTextEx(dl, font_bold, 12, ttx, y + 3, C.accent, title)
   if EXTRA[kind] then
     r.ImGui_SetCursorScreenPos(ctx, x + w - 20, y + 2)
@@ -5294,13 +5333,6 @@ function D.mexp(tr, li, lg, kind, x, y, w, h, dl)
     if r.ImGui_BeginPopup(ctx, "##extra") then
       D.extra_items(tr, li, lg, EXTRA[kind])
       r.ImGui_EndPopup(ctx)
-    end
-  end
-  if mac then                                   -- Bipolar, at the right of the title
-    local bip = M.bipolar(tr, li)
-    r.ImGui_SetCursorScreenPos(ctx, x + w - 22, y + 2)
-    if U.key("mbip" .. lg, "\u{00B1}", bip, 20, 15, bip and "Bipolar: its routes swing around the value" or "Unipolar: its routes go up from the value") then
-      M.set_bipolar(tr, lg, not bip)
     end
   end
   local by = y + 20
@@ -5529,6 +5561,20 @@ function D.macro4_editor(tr, li, lg, x0, y, w0, h, dl, n)   -- (n: 4, or 8 in tw
       local x = x0 + (k - 1) // 4 * w
       local ry = y + (k - 1) % 4 * rowh
       local cx, cy = x + w / 2, ry + rowh / 2 - 6
+      local rad = math.max(7, math.min(12, rowh / 2 - 12))
+      -- its polarity, a small plus-minus at the right of the knob (Bitwig's); before the knob: of two
+      -- overlapping items the first one gets the mouse
+      local bip = M.bipolar(tr, li, p)
+      local bh, bhov = D.nhit("##mbip" .. k, cx + rad + 6, cy - 9, 14, 16, bip and "Bipolar: its routes swing around the value\nClick: unipolar"
+        or "Unipolar: its routes go up from the value\nClick: bipolar")
+      do
+        local px, py = cx + rad + 13, cy - 2
+        local pc = bip and C.accent or (bhov and C.text or 0x8A8A8AFF)
+        r.ImGui_DrawList_AddLine(dl, px - 3.5, py, px + 3.5, py, pc, 1.2)
+        r.ImGui_DrawList_AddLine(dl, px, py - 3.5, px, py + 3.5, pc, 1.2)
+        r.ImGui_DrawList_AddLine(dl, px - 3.5, py + 6, px + 3.5, py + 6, pc, 1.2)
+      end
+      if bh then M.set_bipolar(tr, lg, not bip, p) end
       r.ImGui_SetCursorScreenPos(ctx, x + 4, ry)
       r.ImGui_InvisibleButton(ctx, "##mk" .. k, math.max(1, w - 8), math.max(1, rowh - 16))
       local hov, act = r.ImGui_IsItemHovered(ctx), r.ImGui_IsItemActive(ctx)
@@ -5548,8 +5594,8 @@ function D.macro4_editor(tr, li, lg, x0, y, w0, h, dl, n)   -- (n: 4, or 8 in tw
         M.menu_items(tr, lg, p, modded)
         r.ImGui_EndPopup(ctx)
       end
-      local rad = math.max(7, math.min(12, rowh / 2 - 12))
-      U.knob(dl, cx, cy, rad, base, v, modded, hov, D.span(modded, tr, li, p, base))
+      local lo, hi = D.span(modded, tr, li, p, base)
+      U.knob(dl, cx, cy, rad, base, v, modded, hov, lo, hi, bip and { org = 0.5 } or nil)   -- (bipolar: the arc from the middle)
       if hov and not act then r.ImGui_SetTooltip(ctx, ("%d %%"):format(math.floor(v * 100 + 0.5)) .. (modded and "\n(modulated)" or "")) end
       -- the name
       local name = M.macro_name(tr, lg, k)
@@ -6465,22 +6511,21 @@ function D.route_badge(tr, lg, cx, cy, n, dl)
         if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Click: select this device") end
         if byp then r.ImGui_PopStyleColor(ctx) end
         r.ImGui_SameLine(ctx)
-        if U.sbtn("+/-") and amt ~= 0 then
+        if U.sbtn("inv") and amt ~= 0 then
           r.Undo_BeginBlock2(0)
           put(-amt)
           r.Undo_EndBlock2(0, "Devices: invert modulation", -1)
         end
-        if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Invert the polarity: what went up goes down") end
+        if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Invert: what went up goes down") end
         r.ImGui_SameLine(ctx)
-        -- this route around the base or up from it (the modulator's own Bipolar sets all of its routes)
+        -- up from the base or around it: the source's polarity (Bitwig's), so all routes of this source
         local bi = (F.cfg(tr, ti, rt.p, "plink.offset") or 0) < -0.25
-        if U.sbtn(bi and "bi###bip" or "uni###bip", bi) then
-          F.set(tr, ti, rt.p, "plink.offset", bi and 0 or -0.5)
-          r.Undo_OnStateChangeEx2(0, "Devices: route bipolar", 2, -1)
-        end
+        local sli = F.index(tr, lg)
+        local canbip = sli and (M.bip_multi(tr, sli) or F.param_index_c(tr, sli, "Bipolar"))
+        if U.sbtn(bi and "bi###bip" or "uni###bip", bi) and canbip then M.set_bipolar(tr, lg, not bi, rt.out) end
         if r.ImGui_IsItemHovered(ctx) then
           r.ImGui_SetTooltip(ctx, (bi and "Bipolar: swings around the base. Click: unipolar" or "Unipolar: goes up from the base. Click: bipolar")
-            .. " (this route only)")
+            .. "\n(the source's polarity: all routes of this " .. (sli and M.bip_multi(tr, sli) and "macro or output" or "modulator") .. ")")
         end
         r.ImGui_SameLine(ctx)
         -- (lit while it works; 0 % has nothing to bypass)
