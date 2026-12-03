@@ -24,6 +24,10 @@ local DRAG_RESCAN = 0.2        -- same, while a mouse button is held
 local READ_EVERY = 0.1         -- items in view are read again this often when nothing happens
 local LIVE_MAX = 300           -- items read again in one frame; more are spread over frames
 local MIN_NAME_W = 18          -- narrower items get no name
+local LABEL_H = 16             -- height REAPER's own label needs inside an item
+-- REAPER puts the first lane of items 4 px below the top of the track, and about
+-- 15 px below it when the labels are drawn above the items (the label font decides)
+local ABOVE_MIN, ABOVE_MAX = 9, 30
 
 -- default settings, added to default_settings of the main script
 IO.defaults = {
@@ -37,10 +41,20 @@ IO.defaults = {
     item_overlay_border_color    = 0xFFFFFFFF,
     item_overlay_border_alpha    = 1.0,
     item_overlay_border_width    = 1,
+    item_overlay_border_around   = 1,      -- 1=Item, 2=Item and the label REAPER draws above it
     item_overlay_names           = true,
     item_overlay_text_size       = 12,
     item_overlay_text_color      = 0xFFFFFFFF,
     item_overlay_text_opacity    = 1.0,
+    item_overlay_text_mode       = 2,      -- with a name background: 1=Fixed color, 2=Automatic (black or white)
+    item_overlay_name_bg         = false,
+    item_overlay_name_bg_mode    = 1,      -- 1=Track color, 2=Item color, 3=Fixed color
+    item_overlay_name_bg_color   = 0x303030FF,
+    item_overlay_name_bg_tint    = -0.3,   -- of the track color: below 0 darker, above 0 lighter
+    item_overlay_name_bg_item_tint = 0.0,  -- of the item color: 0 = the same as the item
+    item_overlay_name_bg_sel     = 0.16,   -- item color: what the theme adds to selected items (TK Theme 0.16, Default 7 0.33)
+    item_overlay_name_bg_alpha   = 1.0,
+    item_overlay_name_bg_width   = 1,      -- 1=Whole item, 2=Name only
     item_filter_match            = 1,      -- 1=All filters, 2=Any filter
     item_filter_reverse          = false,
     item_filter_duration         = false,
@@ -75,7 +89,7 @@ IO.defaults = {
 
 -- settings that decide which items match and what is kept of them: a change means looking again
 local MATCH_KEYS = { "item_overlay_mode", "item_overlay_names", "item_overlay_color_mode",
-    "item_overlay_border_mode" }
+    "item_overlay_border_mode", "item_overlay_name_bg", "item_overlay_name_bg_mode" }
 for k in pairs(IO.defaults) do
     if k:match("^item_filter_") then MATCH_KEYS[#MATCH_KEYS + 1] = k end
 end
@@ -84,6 +98,8 @@ local lists = {}          -- [track] = list of matching items, sorted by positio
 local generation = 0      -- goes up when the lists have to be made again
 local last_count = nil    -- project state change count of this generation
 local last_match = {}     -- values of MATCH_KEYS of this generation
+local last_labels = nil   -- REAPER's item label setting of this generation
+local last_strip = nil    -- whether this generation has a name background
 local last_rescan = 0
 local last_project = nil
 local last_selected = 0
@@ -224,16 +240,28 @@ end
 local function read_entry(L, e)
     local item = r.GetTrackMediaItem(L.track, e.idx)
     if item ~= e.item then return false end
-    e.sel = F.filter or r.IsMediaItemSelected(item)
+    if F.filter then
+        e.sel = true
+        e.lit = F.item_strip and r.IsMediaItemSelected(item)
+    else
+        e.sel = r.IsMediaItemSelected(item)
+        e.lit = e.sel
+    end
     e.pos = r.GetMediaItemInfo_Value(item, "D_POSITION")
     e.len = r.GetMediaItemInfo_Value(item, "D_LENGTH")
     e.y = r.GetMediaItemInfo_Value(item, "I_LASTY")
     e.h = r.GetMediaItemInfo_Value(item, "I_LASTH")
+    if e.lanes then
+        -- more than one take: the name belongs in the lane of the active one
+        local take = r.GetActiveTake(item)
+        e.ty = take and r.GetMediaItemTakeInfo_Value(take, "I_LASTY") or 0
+        e.th = take and r.GetMediaItemTakeInfo_Value(take, "I_LASTH") or 0
+    end
     return true
 end
 
 local function start_scan(L)
-    L.scan = { i = 0, total = L.total, out = {}, maxlen = 0, last = -math.huge, sorted = true, gen = generation }
+    L.scan = { i = 0, total = L.total, out = {}, maxlen = 0, last = -math.huge, sorted = true, gen = generation, top = math.huge }
     if F.S.item_overlay_mode == 2 and F.S.item_filter_track then
         local _, name = r.GetTrackName(L.track)
         L.scan.track_name = name
@@ -251,6 +279,7 @@ local function scan_track(L)
         local take = r.GetActiveTake(item)
         if not filter or item_matches(S, item, take, sc.track_name or "") then
             local e = { item = item, idx = sc.i }
+            if F.strip and r.CountTakes(item) > 1 then e.lanes = true end
             read_entry(L, e)
             e.key = e.pos   -- stays as it is while the item is dragged: the search relies on it
             if F.item_color then e.native = r.GetDisplayedMediaItemColor(item) end
@@ -260,6 +289,10 @@ local function scan_track(L)
             if len > sc.maxlen then sc.maxlen = len end
             if pos < sc.last then sc.sorted = false end
             sc.last = pos
+            if e.h > 0 and e.y < sc.top then sc.top = e.y end
+        elseif F.labels_above then
+            local y = r.GetMediaItemInfo_Value(item, "I_LASTY")
+            if y < sc.top and r.GetMediaItemInfo_Value(item, "I_LASTH") > 0 then sc.top = y end
         end
         sc.i = sc.i + 1
         IO.stats.scanned = IO.stats.scanned + 1
@@ -267,6 +300,9 @@ local function scan_track(L)
     end
     L.entries, L.maxlen, L.sorted = out, sc.maxlen, sc.sorted
     L.gen, L.scanned_total, L.read_at = sc.gen, sc.total, F.now
+    -- room REAPER keeps above each item for its label; 0 = the label is inside the item
+    local scale = F.env.scale
+    L.label_h = (F.labels_above and sc.top >= ABOVE_MIN * scale and sc.top <= ABOVE_MAX * scale) and sc.top or 0
     L.scan, L.stale = nil, nil
 end
 
@@ -307,6 +343,19 @@ function IO.begin_frame(S, env)
             dirty = true
         end
     end
+    local strip = S.item_overlay_names and S.item_overlay_name_bg and S.item_overlay_name_bg_alpha > 0
+    local border = S.item_overlay_border and S.item_overlay_border_alpha > 0
+    local label_place = strip or (border and S.item_overlay_border_around == 2)
+    local labels = 0
+    if strip ~= last_strip then last_strip, dirty = strip, true end
+    if label_place then
+        -- switching REAPER's item labels is not a project change
+        local _, v = r.get_config_var_string("labelitems2")
+        labels = math.floor(tonumber(v) or 0)
+        if labels ~= last_labels then last_labels, dirty = labels, true end
+    else
+        last_labels = nil
+    end
     local held = r.JS_Mouse_GetState and r.JS_Mouse_GetState(1) ~= 0
     local live = held or dirty or selected ~= last_selected
     last_selected = selected
@@ -333,7 +382,7 @@ function IO.begin_frame(S, env)
         S = S, env = env, dl = env.draw_list, filter = filter, now = now,
         vs = vs, ve = ve, zoom = zoom,
         scan_until = now + SCAN_BUDGET,
-        item_color = S.item_overlay_color_mode == 2 or border_mode == 3,
+        item_color = S.item_overlay_color_mode == 2 or border_mode == 3 or (strip and S.item_overlay_name_bg_mode == 2) or false,
         fill_item = S.item_overlay_color_mode == 2,
         line_item = border_mode == 3,
         names = S.item_overlay_names,
@@ -341,20 +390,115 @@ function IO.begin_frame(S, env)
         alpha = math.floor(S.item_overlay_alpha * 255 + 0.5),
         line = ((border_mode == 2 and S.item_overlay_border_color or S.item_overlay_color) & 0xFFFFFF00) | line_alpha,
         line_alpha = line_alpha,
-        border = S.item_overlay_border and line_alpha > 0,
+        border = border,
+        border_label = border and S.item_overlay_border_around == 2,
         text = (S.item_overlay_text_color & 0xFFFFFF00) | math.floor(S.item_overlay_text_opacity * 255 + 0.5),
         -- with a lot in view each track is read again less often, a few per frame
         read_every = many and math.max(READ_EVERY, in_view_last / LIVE_MAX / 20) or (live and 0 or READ_EVERY),
         read_left = LIVE_MAX,
         border_from = many and 16 or 6,   -- narrower marks are drawn without a border
+        strip = strip,
+        item_strip = strip and S.item_overlay_name_bg_mode == 2,
+        strip_from = many and 8 or 3,     -- and without a name background
+        strip_alpha = math.floor(S.item_overlay_name_bg_alpha * 255 + 0.5),
+        label_place = label_place,
+        labels_above = label_place and labels & 8 ~= 0,
+        tinted = {},
     }
+end
+
+-- color without alpha (0xRRGGBB00) of a REAPER color
+local function rgb_of_native(native)
+    local cr, cg, cb = r.ColorFromNative(native & 0xFFFFFF)
+    return (cr << 24) | (cg << 16) | (cb << 8)
+end
+
+-- name background of this color, and black or white on top of it: { background, text }
+-- lift: white the theme lays over the item when it is selected
+local function strip_colours(rgb, tint, lift)
+    local key = lift and rgb | 1 or rgb
+    local c = F.tinted[key]
+    if c then return c end
+    local cr, cg, cb = rgb >> 24 & 0xFF, rgb >> 16 & 0xFF, rgb >> 8 & 0xFF
+    local to, by = tint < 0 and 0 or 255, math.abs(tint)
+    lift = lift or 0
+    local function mix(v)
+        v = v + (to - v) * by
+        return math.floor(v + (255 - v) * lift + 0.5)
+    end
+    cr, cg, cb = mix(cr), mix(cg), mix(cb)
+    local text = F.text
+    if F.S.item_overlay_text_mode == 2 then
+        local light = cr * 0.299 + cg * 0.587 + cb * 0.114 > 140
+        text = (light and 0x00000000 or 0xFFFFFF00) | (F.text & 0xFF)
+    end
+    c = { (cr << 24) | (cg << 16) | (cb << 8) | F.strip_alpha, text }
+    F.tinted[key] = c
+    return c
+end
+
+-- colors of the name background on this track when the item has none of its own
+local function track_strip(track)
+    local S = F.S
+    if S.item_overlay_name_bg_mode == 1 then
+        local native = r.GetTrackColor(track)
+        if native ~= 0 then return strip_colours(rgb_of_native(native), S.item_overlay_name_bg_tint) end
+    end
+    if not F.fixed_strip then
+        local tinted = F.tinted
+        F.tinted = {}   -- the fixed color is used as it is, so it stays out of the tinted ones
+        F.fixed_strip = strip_colours(S.item_overlay_name_bg_color & 0xFFFFFF00, 0)
+        F.tinted = tinted
+    end
+    return F.fixed_strip
+end
+
+-- Name on its background. cx1..cx2: the item, cut to the arrange; y1, y2: the item, not cut
+local function draw_strip(L, e, cx1, cx2, y1, y2, top, bottom, colours)
+    local S, scale = F.S, F.env.scale
+    local size = S.item_overlay_text_size
+    local sy, sh, low
+    if L.label_h > 0 then
+        local label_h = L.label_h / scale
+        sh = math.max(label_h, size + 2)
+        sy, low = y1 - label_h, y2
+    else
+        sh, sy, low = math.max(LABEL_H, size + 4), y1, y2
+        if e.lanes and e.th > 0 then
+            sy = y1 + (e.ty - e.y) / scale
+            low = sy + e.th / scale
+        end
+    end
+    local cy1, cy2 = math.max(sy, top), math.min(sy + sh, low, bottom)
+    if cy2 - cy1 < 1 then return end
+    if F.item_strip then
+        local rgb = e.lit and L.theme_sel or L.theme_rgb
+        if e.native and e.native ~= 0 then
+            if e.rgb_of ~= e.native then e.rgb, e.rgb_of = rgb_of_native(e.native), e.native end
+            rgb = e.rgb
+        end
+        colours = strip_colours(rgb, S.item_overlay_name_bg_item_tint, e.lit and S.item_overlay_name_bg_sel)
+    end
+    local named = e.name and e.name ~= "" and cx2 - cx1 >= MIN_NAME_W and math.min(sy + sh, low) - sy >= size
+    if S.item_overlay_name_bg_width == 2 then
+        if not named then return end
+        local at = r.ImGui_GetFontSize(F.env.ctx)
+        if e.w_of ~= e.name or e.w_at ~= at then
+            e.w, e.w_of, e.w_at = r.ImGui_CalcTextSize(F.env.ctx, e.name), e.name, at
+        end
+        cx2 = math.min(cx2, cx1 + e.w * size / at + 7)
+    end
+    r.ImGui_DrawList_AddRectFilled(F.dl, cx1, cy1, cx2, cy2, colours[1])
+    if named then
+        r.ImGui_DrawList_AddTextEx(F.dl, F.env.font, size, cx1 + 3, sy + (sh - size) / 2,
+            colours[2], e.name, 0, cx1, cy1, cx2 - 1, cy2)
+    end
 end
 
 local function colours_of(e)
     if F.item_color and e.native and e.native ~= 0 then
         if e.rgb_of ~= e.native then
-            local cr, cg, cb = r.ColorFromNative(e.native & 0xFFFFFF)
-            e.rgb, e.rgb_of = (cr << 24) | (cg << 16) | (cb << 8), e.native
+            e.rgb, e.rgb_of = rgb_of_native(e.native), e.native
         end
         return F.fill_item and (e.rgb | F.alpha) or F.fill, F.line_item and (e.rgb | F.line_alpha) or F.line
     end
@@ -362,17 +506,20 @@ local function colours_of(e)
 end
 
 local function draw_mark(x1, y1, x2, y2, fill, line)
-    local bordered = F.border and x2 - x1 >= F.border_from
     if F.alpha > 0 then
         r.ImGui_DrawList_AddRectFilled(F.dl, x1, y1, x2, y2, fill)
-    elseif F.border and not bordered then
+    elseif F.border and x2 - x1 < F.border_from then
         -- only a border wanted, but too narrow for one: fill it, so it stays visible
         r.ImGui_DrawList_AddRectFilled(F.dl, x1, y1, x2, y2, line)
     end
-    if bordered then
+    IO.stats.drawn = IO.stats.drawn + 1
+end
+
+-- After the name background, so that one does not hide it
+local function draw_border(x1, y1, x2, y2, line)
+    if F.border and x2 - x1 >= F.border_from and y2 > y1 then
         r.ImGui_DrawList_AddRect(F.dl, x1, y1, x2, y2, line, 0, 0, F.S.item_overlay_border_width)
     end
-    IO.stats.drawn = IO.stats.drawn + 1
 end
 
 -- One track. track_y: top of the track in the arrange (ImGui pixels);
@@ -381,7 +528,7 @@ function IO.draw_track(track, track_y, clip_top)
     if not F then return end
     local L = lists[track]
     if not L then
-        L = { track = track, entries = {}, maxlen = 0, sorted = true, gen = -1, read_at = 0, row_h = 0 }
+        L = { track = track, entries = {}, maxlen = 0, sorted = true, gen = -1, read_at = 0, row_h = 0, label_h = 0 }
         lists[track] = L
     end
     L.total = r.CountTrackMediaItems(track)
@@ -412,6 +559,7 @@ function IO.draw_track(track, track_y, clip_top)
 
     -- another track height means other item heights
     local row_h = r.GetMediaTrackInfo_Value(track, "I_TCPH")
+    if F.label_place and row_h ~= L.row_h then L.stale = true end   -- labels can move in or out of the items
     local read = row_h ~= L.row_h or (F.now - L.read_at >= F.read_every and F.read_left > 0)
     if read then L.read_at, L.row_h = F.now, row_h end
 
@@ -419,6 +567,17 @@ function IO.draw_track(track, track_y, clip_top)
     local top, bottom = env.top + clip_top, env.bottom
     local base_y = env.top + track_y
     local count = 0
+    local strip = F.strip and track_strip(track)
+    if F.item_strip then
+        -- items without a color of their own get the one of the theme, which has two (odd and even tracks), and two more for selected items
+        local odd = r.GetMediaTrackInfo_Value(track, "IP_TRACKNUMBER") % 2 == 1
+        local native = r.GetThemeColor(odd and "col_mi_bg" or "col_mi_bg2", 0)
+        L.theme_rgb = native >= 0 and rgb_of_native(native) or S.item_overlay_name_bg_color & 0xFFFFFF00
+        native = r.GetThemeColor(odd and "col_tr1_itembgsel" or "col_tr2_itembgsel", 0)
+        L.theme_sel = native >= 0 and rgb_of_native(native) or L.theme_rgb
+    end
+    local above = F.labels_above and L.label_h / scale or 0
+    local border_up = F.border_label and above or 0
     -- pending run of marks thinner than a pixel
     local px1, px2, py1, py2, pfill, pline
     for i = first, n do
@@ -437,7 +596,16 @@ function IO.draw_track(track, track_y, clip_top)
                 local y2 = y1 + e.h / scale
                 local cx1, cx2 = math.max(x1, env.left), math.min(x2, env.right)
                 local cy1, cy2 = math.max(y1, top), math.min(y2, bottom)
-                if cx2 > cx1 and cy2 > cy1 then
+                if cx2 > cx1 and cy2 <= cy1 and above > 0 and y2 > top and y1 - above < bottom then
+                    -- only the label above the item is in view
+                    if strip and x2 - x1 >= F.strip_from then
+                        draw_strip(L, e, cx1, cx2, y1, y2, top, bottom, strip)
+                    end
+                    if border_up > 0 then
+                        local _, line = colours_of(e)
+                        draw_border(cx1, math.max(y1 - border_up, top), cx2, bottom, line)
+                    end
+                elseif cx2 > cx1 and cy2 > cy1 then
                     local fill, line = colours_of(e)
                     if x2 - x1 < 1.5 then
                         if px1 and fill == pfill and line == pline and cy1 == py1 and cy2 == py2 and cx1 <= px2 + 0.5 then
@@ -448,7 +616,13 @@ function IO.draw_track(track, track_y, clip_top)
                         end
                     else
                         draw_mark(cx1, cy1, cx2, cy2, fill, line)
-                        if F.names and e.name and e.name ~= "" and cx2 - cx1 >= MIN_NAME_W
+                        if strip then
+                            if x2 - x1 >= F.strip_from then
+                                draw_strip(L, e, cx1, cx2, y1, y2, top, bottom, strip)
+                            end
+                        end
+                        draw_border(cx1, math.max(y1 - border_up, top), cx2, cy2, line)
+                        if not strip and F.names and e.name and e.name ~= "" and cx2 - cx1 >= MIN_NAME_W
                             and cy2 - cy1 >= S.item_overlay_text_size then
                             r.ImGui_DrawList_AddTextEx(F.dl, env.font, S.item_overlay_text_size, cx1 + 3, y1 + 2,
                                 F.text, e.name, 0, cx1, cy1, cx2 - 1, cy2)

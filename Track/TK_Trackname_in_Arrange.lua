@@ -1,8 +1,13 @@
 -- @description TK_Trackname_in_Arrange
 -- @author TouristKiller
--- @version 2.2.0
+-- @version 2.3.0
 -- @changelog
 --[[
+v2.3.0:
++ Added: Item overlay: a solid background behind the item names (off by default), in the track color, the item color or a color of your choice, made darker or lighter with a tint (the item color is by default exactly that of the item), with its own opacity and as wide as the item or the name. It covers REAPER's own item label, also when labels are drawn above the items, and the name on it turns black or white by itself
++ Added: Item overlay: the border can go around the item only, or around the item and the label above it
++ Unchanged: existing settings and presets look exactly as before
+
 v2.2.0:
 + Added: Item overlay (new ITEMS page in the Settings window, off by default). Marks the selected media items, or every item that passes the filters you set, with a color of your choice or the item's own color, an optional border with its own color, opacity and width, and the item name
 + Filters: length, item name, track name, muted or soloed, MIDI (number of notes, velocity) and audio (sample rate, bit depth, channels, item volume, fades). They can be combined (all or any) and reversed
@@ -3301,6 +3306,8 @@ function ShowSettingsPage()
             r.ImGui_EndDisabled(ctx)
             SettingsSliderRow("Border opacity", "item_overlay_border_alpha", 0.0, 1.0, false, "%.2f")
             SettingsSliderRow("Border width", "item_overlay_border_width", 1, 5, true, "%d px")
+            S.row(ctx, "Border around", "The label counts when REAPER draws item labels above the items", "item_overlay_border_around")
+            SettingsCombo("ItemOverlayBorderAround", "item_overlay_border_around", { "Item", "Item and label" }, nil, "Item")
             r.ImGui_EndDisabled(ctx)
             S.end_card(ctx)
         end
@@ -3311,6 +3318,35 @@ function ShowSettingsPage()
             SettingsSliderRow("Name size", "item_overlay_text_size", 8, 24, true, "%d px")
             SettingsColorRow("Name color", "item_overlay_text_color")
             SettingsSliderRow("Name opacity", "item_overlay_text_opacity", 0.0, 1.0, false, "%.2f")
+            r.ImGui_EndDisabled(ctx)
+            S.end_card(ctx)
+        end
+
+        if S.begin_card(ctx, "Name background", "itm_name_bg") then
+            r.ImGui_BeginDisabled(ctx, not settings.item_overlay_names)
+            SettingsToggleRow("Show background", "item_overlay_name_bg", "A solid strip behind the name, over REAPER's own item label")
+            r.ImGui_BeginDisabled(ctx, not settings.item_overlay_name_bg)
+            S.row(ctx, "Background color from", nil, "item_overlay_name_bg_mode")
+            SettingsCombo("ItemOverlayNameBgMode", "item_overlay_name_bg_mode", { "Track color", "Item color", "Fixed color" }, nil, "Track color")
+            r.ImGui_BeginDisabled(ctx, settings.item_overlay_name_bg_mode == 2)
+            SettingsColorRow("Background color", "item_overlay_name_bg_color", "Also used for tracks without a color of their own")
+            r.ImGui_EndDisabled(ctx)
+            r.ImGui_BeginDisabled(ctx, settings.item_overlay_name_bg_mode == 3)
+            S.row(ctx, "Background tint", "Below 0 darker, above 0 lighter than the track or item color; each has its own tint",
+                { "item_overlay_name_bg_tint", "item_overlay_name_bg_item_tint" })
+            local tint_key = settings.item_overlay_name_bg_mode == 2 and "item_overlay_name_bg_item_tint" or "item_overlay_name_bg_tint"
+            local tint_changed, tint = r.ImGui_SliderDouble(ctx, "##" .. tint_key, settings[tint_key], -1.0, 1.0, "%.2f")
+            if tint_changed then settings[tint_key] = tint end
+            r.ImGui_EndDisabled(ctx)
+            r.ImGui_BeginDisabled(ctx, settings.item_overlay_name_bg_mode ~= 2)
+            SettingsSliderRow("Selected lighter", "item_overlay_name_bg_sel", 0.0, 1.0, false, "%.2f", "Item color: how much lighter your theme draws selected items (TK Theme 0.16, REAPER's Default 7 theme 0.33)")
+            r.ImGui_EndDisabled(ctx)
+            SettingsSliderRow("Background opacity", "item_overlay_name_bg_alpha", 0.0, 1.0, false, "%.2f")
+            S.row(ctx, "Background width", "Name only looks best with REAPER's own item labels hidden", "item_overlay_name_bg_width")
+            SettingsCombo("ItemOverlayNameBgWidth", "item_overlay_name_bg_width", { "Whole item", "Name only" }, nil, "Whole item")
+            S.row(ctx, "Name color on it", nil, "item_overlay_text_mode")
+            SettingsCombo("ItemOverlayTextMode", "item_overlay_text_mode", { "Name color", "Black or white" }, nil, "Black or white")
+            r.ImGui_EndDisabled(ctx)
             r.ImGui_EndDisabled(ctx)
             S.end_card(ctx)
         end

@@ -2353,14 +2353,11 @@ v0.2.52
 
 <category name="Track">
     <reapack name="TK_Trackname_in_Arrange.lua" type="script" desc="TK_Trackname_in_Arrange">
-        <version name="2.2.0" author="TouristKiller" time="2026-12-03T01:23:02Z">
+        <version name="2.3.0" author="TouristKiller" time="2026-12-03T15:15:44Z">
             <changelog><![CDATA[
-            v2.2.0:
-            + Added: Item overlay (new ITEMS page in the Settings window, off by default). Marks the selected media items, or every item that passes the filters you set, with a color of your choice or the item's own color, an optional border with its own color, opacity and width, and the item name
-            + Filters: length, item name, track name, muted or soloed, MIDI (number of notes, velocity) and audio (sample rate, bit depth, channels, item volume, fades). They can be combined (all or any) and reversed
-            + Built to stay light in large projects: only items in view are read, filters run again only after a change, and nothing is done when the page is switched off
-            + Improved (Windows): drag & drop from Windows Explorer and other programs now falls straight through the overlay onto the arrange, so there is no need to hide the overlay first. ReaImGui 0.10.0.3 and newer does this by itself; the script now also does it on older versions
-            + Fixed: the Bar, Beat and Grid color swatches of the overlay grid showed the wrong color (blue instead of black, for example); the grid itself was always drawn in the right color
+            v2.3.0:
+            + Added: Item overlay: a solid background behind the item names (off by default), in the track color, the item color or a color of your choice, made darker or lighter with a tint (the item color is by default exactly that of the item), with its own opacity and as wide as the item or the name. It covers REAPER's own item label, also when labels are drawn above the items, and the name on it turns black or white by itself
+            + Added: Item overlay: the border can go around the item only, or around the item and the label above it
             + Unchanged: existing settings and presets look exactly as before
 ]]></changelog>
             <source main="main">https://github.com/TouristKiller/TK-Scripts/raw/master/Track/TK_Trackname_in_Arrange.lua</source>
