@@ -277,7 +277,7 @@ return {
       .. "outputs, or back to an ordinary plug-in." },
     { "i", "Number of routes", "An option (right-click a tile > Show the number of routes on the tiles): a small round "
       .. "key with how many parameters the modulator moves. Click it for the list: drag a knob for the base value (dim blue: the range the modulator sweeps, with where it starts and ends in text), drag an amount, click a name to select "
-      .. "that device, +/- inverts the route, uni / bi makes it go up from the base or swing around it (this route only; the modulator's own Bipolar sets them all), on / off bypasses it (it keeps its amount), x removes it. curve opens its remap: a curve between the modulator and the parameter (drag points and lines, double-click for one more or less, or a ready shape; Remove remap makes it straight again). It adds a small hidden FX (TK Bit Remap) after the modulator." },
+      .. "that device, uni / bi is the source's polarity: up from the base or around it (all routes of that modulator, macro or plug-in output), inv inverts the route, on / off bypasses it (it keeps its amount), x removes it. curve opens its remap: a curve between the modulator and the parameter (drag points and lines, double-click for one more or less, or a ready shape; Remove remap makes it straight again). It adds a small hidden FX (TK Bit Remap) after the modulator." },
     { "h", "Routing" },
     { "k", "Click the arrow", "Routing is on (the header says so)." },
     { "k", "Click a parameter", "A knob, a row in the list, a layer's volume, a container's Mix: it gets this "
@@ -296,7 +296,7 @@ return {
     { "i", "ADSR  MIDI  Keytrack+", "Follow the notes: an envelope per note, a controller / bend / aftertouch / "
       .. "velocity, or the key through a curve of your own (Keytrack+ opens its own window). They sit at the "
       .. "start of the chain, where the notes come in." },
-    { "i", "Macro  Macro-4  Macro-8", "One knob, or four or eight with their own names, to drive many parameters at once. Their knobs can be modulated themselves: route another modulator to a Macro's tile or to a knob of Macro-4 or Macro-8. The \u{00B1} key on their panel: Bipolar." },
+    { "i", "Macro  Macro-4  Macro-8", "One knob, or four or eight with their own names, to drive many parameters at once. Their knobs can be modulated themselves: route another modulator to a Macro's tile or to a knob of Macro-4 or Macro-8. The \u{00B1} beside a knob of Macro-4 or Macro-8: that macro's polarity (bipolar: its arc starts in the middle)." },
     { "i", "Button  Buttons", "On / off keys as sources (Buttons: A and B)." },
   } },
   { "Containers", {
