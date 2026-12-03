@@ -1,0 +1,466 @@
+-- @noindex
+-- Item overlay of TK_Trackname_in_Arrange: marks selected items, or every item
+-- that passes a set of filters, on the same overlay window as the track names.
+--
+-- How it stays cheap:
+--  * off, or "selected items" with nothing selected: nothing is done at all
+--  * the filters run once per item and only again when the project changed, per
+--    track, only for tracks on screen, and at most SCAN_BUDGET seconds per frame
+--  * per track a binary search finds the first item in view; only items in view
+--    are read again: every frame while a mouse button is held (so marks follow a
+--    drag, which REAPER's change counter does not count), else ten times a second
+--  * with a lot of items in view those reads are spread over several frames, and
+--    marks thinner than a pixel are drawn as one
+--
+-- An item pointer is never used unless the track still returns that same pointer
+-- at that index, so a deleted item is never touched.
+
+local r = reaper
+local IO = {}
+
+local SCAN_BUDGET = 0.002      -- seconds of filter work per frame
+local FALLBACK_RESCAN = 3.0    -- some script edits make no undo point: look again anyway
+local DRAG_RESCAN = 0.2        -- same, while a mouse button is held
+local READ_EVERY = 0.1         -- items in view are read again this often when nothing happens
+local LIVE_MAX = 300           -- items read again in one frame; more are spread over frames
+local MIN_NAME_W = 18          -- narrower items get no name
+
+-- default settings, added to default_settings of the main script
+IO.defaults = {
+    item_overlay_enabled         = false,
+    item_overlay_mode            = 1,      -- 1=Selected items, 2=Filter
+    item_overlay_color_mode      = 1,      -- 1=Fixed color, 2=Item color
+    item_overlay_color           = 0xFF0000FF,
+    item_overlay_alpha           = 0.3,
+    item_overlay_border          = false,
+    item_overlay_border_mode     = 1,      -- 1=Same as mark, 2=Fixed color, 3=Item color
+    item_overlay_border_color    = 0xFFFFFFFF,
+    item_overlay_border_alpha    = 1.0,
+    item_overlay_border_width    = 1,
+    item_overlay_names           = true,
+    item_overlay_text_size       = 12,
+    item_overlay_text_color      = 0xFFFFFFFF,
+    item_overlay_text_opacity    = 1.0,
+    item_filter_match            = 1,      -- 1=All filters, 2=Any filter
+    item_filter_reverse          = false,
+    item_filter_duration         = false,
+    item_filter_duration_min     = 0.0,
+    item_filter_duration_max     = 0.0,    -- 0 = no maximum
+    item_filter_name             = false,
+    item_filter_name_text        = "",
+    item_filter_name_case        = false,
+    item_filter_track            = false,
+    item_filter_track_text       = "",
+    item_filter_track_case       = false,
+    item_filter_status           = false,
+    item_filter_muted            = false,
+    item_filter_solo             = false,
+    item_filter_midi             = false,
+    item_filter_midi_notes_min   = 0,
+    item_filter_midi_notes_max   = 0,      -- 0 = no maximum
+    item_filter_midi_vel_min     = 0,
+    item_filter_midi_vel_max     = 127,
+    item_filter_audio            = false,
+    item_filter_audio_rate_min   = 0,      -- 0 = any
+    item_filter_audio_rate_max   = 0,
+    item_filter_audio_bits_min   = 0,
+    item_filter_audio_bits_max   = 0,
+    item_filter_audio_chan_min   = 0,
+    item_filter_audio_chan_max   = 0,
+    item_filter_audio_fade_in    = false,
+    item_filter_audio_fade_out   = false,
+    item_filter_audio_vol_min    = -150.0, -- -150 = any
+    item_filter_audio_vol_max    = 24.0,   -- 24 = any
+}
+
+-- settings that decide which items match and what is kept of them: a change means looking again
+local MATCH_KEYS = { "item_overlay_mode", "item_overlay_names", "item_overlay_color_mode",
+    "item_overlay_border_mode" }
+for k in pairs(IO.defaults) do
+    if k:match("^item_filter_") then MATCH_KEYS[#MATCH_KEYS + 1] = k end
+end
+
+local lists = {}          -- [track] = list of matching items, sorted by position
+local generation = 0      -- goes up when the lists have to be made again
+local last_count = nil    -- project state change count of this generation
+local last_match = {}     -- values of MATCH_KEYS of this generation
+local last_rescan = 0
+local last_project = nil
+local last_selected = 0
+local in_view, in_view_last = 0, 0
+local midi_cache = {}     -- [take hash] = { notes, lowest, highest velocity }
+local midi_cache_n = 0
+local F = nil             -- what draw_track needs this frame; nil = draw nothing
+
+IO.stats = { scanned = 0, drawn = 0, in_view = 0 }   -- for the dev tests
+
+-- ---------------------------------------------------------------- filters
+
+local function contains(text, part, case)
+    if case then return text:find(part, 1, true) ~= nil end
+    return text:lower():find(part:lower(), 1, true) ~= nil
+end
+
+local function in_range(v, lo, hi)
+    if lo > 0 and v < lo then return false end
+    if hi > 0 and v > hi then return false end
+    return true
+end
+
+local function midi_velocities(take, notes)
+    local ok, hash = r.MIDI_GetHash(take, true, "")
+    local e = ok and hash ~= "" and midi_cache[hash] or nil
+    if e then return e.lo, e.hi end
+    local lo, hi = 127, 0
+    for i = 0, notes - 1 do
+        local rv, _, _, _, _, _, _, vel = r.MIDI_GetNote(take, i)
+        if rv then
+            if vel < lo then lo = vel end
+            if vel > hi then hi = vel end
+        end
+    end
+    if ok and hash ~= "" then
+        if midi_cache_n > 4000 then midi_cache, midi_cache_n = {}, 0 end
+        midi_cache[hash] = { lo = lo, hi = hi }
+        midi_cache_n = midi_cache_n + 1
+    end
+    return lo, hi
+end
+
+-- Each filter: on(S) = switched on and set to something; test(S, item, ...) = item passes
+local FILTERS = {
+    {
+        on = function(S) return S.item_filter_duration end,
+        test = function(S, item)
+            local len = r.GetMediaItemInfo_Value(item, "D_LENGTH")
+            return len >= S.item_filter_duration_min
+                and (S.item_filter_duration_max <= 0 or len <= S.item_filter_duration_max)
+        end,
+    },
+    {
+        on = function(S) return S.item_filter_name and S.item_filter_name_text ~= "" end,
+        test = function(S, item, take)
+            local name = take and r.GetTakeName(take) or ""
+            return contains(name, S.item_filter_name_text, S.item_filter_name_case)
+        end,
+    },
+    {
+        on = function(S) return S.item_filter_track and S.item_filter_track_text ~= "" end,
+        test = function(S, _, _, track_name)
+            return contains(track_name, S.item_filter_track_text, S.item_filter_track_case)
+        end,
+    },
+    {
+        on = function(S) return S.item_filter_status and (S.item_filter_muted or S.item_filter_solo) end,
+        test = function(S, item)
+            if S.item_filter_muted and r.GetMediaItemInfo_Value(item, "B_MUTE") == 1 then return true end
+            -- C_MUTE_SOLO: -1 = soloed (overrides the item's own mute)
+            return S.item_filter_solo and r.GetMediaItemInfo_Value(item, "C_MUTE_SOLO") == -1
+        end,
+    },
+    {
+        on = function(S) return S.item_filter_midi end,
+        test = function(S, _, take)
+            if not take or not r.TakeIsMIDI(take) then return false end
+            local _, notes = r.MIDI_CountEvts(take)
+            notes = notes or 0
+            if not in_range(notes, S.item_filter_midi_notes_min, S.item_filter_midi_notes_max) then return false end
+            if S.item_filter_midi_vel_min <= 0 and S.item_filter_midi_vel_max >= 127 then return true end
+            if notes == 0 then return false end
+            local lo, hi = midi_velocities(take, notes)
+            return lo >= S.item_filter_midi_vel_min and hi <= S.item_filter_midi_vel_max
+        end,
+    },
+    {
+        on = function(S) return S.item_filter_audio end,
+        test = function(S, item, take)
+            if not take or r.TakeIsMIDI(take) then return false end
+            local source = r.GetMediaItemTake_Source(take)
+            if not source then return false end
+            if not in_range(r.GetMediaSourceSampleRate(source), S.item_filter_audio_rate_min, S.item_filter_audio_rate_max) then return false end
+            if not in_range(r.GetMediaSourceNumChannels(source), S.item_filter_audio_chan_min, S.item_filter_audio_chan_max) then return false end
+            -- the bit depth is only known with the SWS extension, and 0 when the format has none
+            if (S.item_filter_audio_bits_min > 0 or S.item_filter_audio_bits_max > 0) and r.CF_GetMediaSourceBitDepth then
+                local bits = r.CF_GetMediaSourceBitDepth(source) or 0
+                if bits <= 0 or not in_range(bits, S.item_filter_audio_bits_min, S.item_filter_audio_bits_max) then return false end
+            end
+            if S.item_filter_audio_fade_in and math.max(r.GetMediaItemInfo_Value(item, "D_FADEINLEN"),
+                r.GetMediaItemInfo_Value(item, "D_FADEINLEN_AUTO")) <= 0 then return false end
+            if S.item_filter_audio_fade_out and math.max(r.GetMediaItemInfo_Value(item, "D_FADEOUTLEN"),
+                r.GetMediaItemInfo_Value(item, "D_FADEOUTLEN_AUTO")) <= 0 then return false end
+            local lo, hi = S.item_filter_audio_vol_min, S.item_filter_audio_vol_max
+            if lo > -150 or hi < 24 then
+                local vol = math.abs(r.GetMediaItemInfo_Value(item, "D_VOL"))
+                local db = vol > 0 and 20 * math.log(vol, 10) or -150
+                if (lo > -150 and db < lo) or (hi < 24 and db > hi) then return false end
+            end
+            return true
+        end,
+    },
+}
+
+local function item_matches(S, item, take, track_name)
+    local active, passed = 0, 0
+    for i = 1, #FILTERS do
+        local f = FILTERS[i]
+        if f.on(S) then
+            active = active + 1
+            if f.test(S, item, take, track_name) then
+                passed = passed + 1
+            elseif S.item_filter_match == 1 then
+                return S.item_filter_reverse
+            end
+        end
+    end
+    -- no filter set: every item, or none when reversed
+    local ok = active == 0 or passed > 0
+    return ok ~= S.item_filter_reverse
+end
+
+-- ---------------------------------------------------------------- lists per track
+
+-- Reads what can change without the project change counter moving. False when
+-- the item is no longer where the list says.
+local function read_entry(L, e)
+    local item = r.GetTrackMediaItem(L.track, e.idx)
+    if item ~= e.item then return false end
+    e.sel = F.filter or r.IsMediaItemSelected(item)
+    e.pos = r.GetMediaItemInfo_Value(item, "D_POSITION")
+    e.len = r.GetMediaItemInfo_Value(item, "D_LENGTH")
+    e.y = r.GetMediaItemInfo_Value(item, "I_LASTY")
+    e.h = r.GetMediaItemInfo_Value(item, "I_LASTH")
+    return true
+end
+
+local function start_scan(L)
+    L.scan = { i = 0, total = L.total, out = {}, maxlen = 0, last = -math.huge, sorted = true, gen = generation }
+    if F.S.item_overlay_mode == 2 and F.S.item_filter_track then
+        local _, name = r.GetTrackName(L.track)
+        L.scan.track_name = name
+    end
+end
+
+-- Goes on with the scan of this track until the time of this frame is used up
+local function scan_track(L)
+    local sc, S = L.scan, F.S
+    local filter = S.item_overlay_mode == 2
+    local out = sc.out
+    while sc.i < sc.total do
+        local item = r.GetTrackMediaItem(L.track, sc.i)
+        if not item then break end
+        local take = r.GetActiveTake(item)
+        if not filter or item_matches(S, item, take, sc.track_name or "") then
+            local e = { item = item, idx = sc.i }
+            read_entry(L, e)
+            e.key = e.pos   -- stays as it is while the item is dragged: the search relies on it
+            if F.item_color then e.native = r.GetDisplayedMediaItemColor(item) end
+            if F.names then e.name = take and r.GetTakeName(take) or "" end
+            out[#out + 1] = e
+            local pos, len = e.pos, e.len
+            if len > sc.maxlen then sc.maxlen = len end
+            if pos < sc.last then sc.sorted = false end
+            sc.last = pos
+        end
+        sc.i = sc.i + 1
+        IO.stats.scanned = IO.stats.scanned + 1
+        if sc.i % 8 == 0 and r.time_precise() >= F.scan_until then return end
+    end
+    L.entries, L.maxlen, L.sorted = out, sc.maxlen, sc.sorted
+    L.gen, L.scanned_total, L.read_at = sc.gen, sc.total, F.now
+    L.scan, L.stale = nil, nil
+end
+
+-- ---------------------------------------------------------------- frame
+
+function IO.clear()
+    lists = {}
+    generation = generation + 1
+end
+
+-- Once per frame, before the tracks. env: draw_list, ctx, font, left, right, top, bottom (screen, of the visible arrange), scale
+function IO.begin_frame(S, env)
+    F = nil
+    if not S.item_overlay_enabled then
+        if next(lists) then IO.clear() end
+        return
+    end
+    local filter = S.item_overlay_mode == 2
+    local selected = filter and 0 or r.CountSelectedMediaItems(0)
+    if not filter and selected == 0 then
+        last_selected = 0
+        return
+    end
+
+    local now = r.time_precise()
+    local project = r.EnumProjects(-1)
+    local count = r.GetProjectStateChangeCount(0)
+    local dirty = count ~= last_count
+    if project ~= last_project then
+        lists = {}
+        last_project = project
+        dirty = true
+    end
+    for i = 1, #MATCH_KEYS do
+        local k = MATCH_KEYS[i]
+        if last_match[k] ~= S[k] then
+            last_match[k] = S[k]
+            dirty = true
+        end
+    end
+    local held = r.JS_Mouse_GetState and r.JS_Mouse_GetState(1) ~= 0
+    local live = held or dirty or selected ~= last_selected
+    last_selected = selected
+    if not dirty then
+        dirty = now - last_rescan >= (held and DRAG_RESCAN or FALLBACK_RESCAN)
+    end
+    if dirty then
+        generation = generation + 1
+        last_count, last_rescan = count, now
+    end
+
+    local vs, ve = r.GetSet_ArrangeView2(0, false, 0, 0)
+    local zoom = r.GetHZoomLevel() / env.scale
+    if ve <= vs or zoom <= 0 or env.right <= env.left then return end
+
+    in_view_last, in_view = in_view, 0
+    IO.stats.drawn, IO.stats.in_view = 0, in_view_last
+    local many = in_view_last > LIVE_MAX
+    local line_alpha = math.floor(S.item_overlay_border_alpha * 255 + 0.5)
+    -- "same as mark" follows the color setting of the mark
+    local border_mode = S.item_overlay_border_mode
+    if border_mode == 1 then border_mode = S.item_overlay_color_mode == 2 and 3 or 0 end
+    F = {
+        S = S, env = env, dl = env.draw_list, filter = filter, now = now,
+        vs = vs, ve = ve, zoom = zoom,
+        scan_until = now + SCAN_BUDGET,
+        item_color = S.item_overlay_color_mode == 2 or border_mode == 3,
+        fill_item = S.item_overlay_color_mode == 2,
+        line_item = border_mode == 3,
+        names = S.item_overlay_names,
+        fill = (S.item_overlay_color & 0xFFFFFF00) | math.floor(S.item_overlay_alpha * 255 + 0.5),
+        alpha = math.floor(S.item_overlay_alpha * 255 + 0.5),
+        line = ((border_mode == 2 and S.item_overlay_border_color or S.item_overlay_color) & 0xFFFFFF00) | line_alpha,
+        line_alpha = line_alpha,
+        border = S.item_overlay_border and line_alpha > 0,
+        text = (S.item_overlay_text_color & 0xFFFFFF00) | math.floor(S.item_overlay_text_opacity * 255 + 0.5),
+        -- with a lot in view each track is read again less often, a few per frame
+        read_every = many and math.max(READ_EVERY, in_view_last / LIVE_MAX / 20) or (live and 0 or READ_EVERY),
+        read_left = LIVE_MAX,
+        border_from = many and 16 or 6,   -- narrower marks are drawn without a border
+    }
+end
+
+local function colours_of(e)
+    if F.item_color and e.native and e.native ~= 0 then
+        if e.rgb_of ~= e.native then
+            local cr, cg, cb = r.ColorFromNative(e.native & 0xFFFFFF)
+            e.rgb, e.rgb_of = (cr << 24) | (cg << 16) | (cb << 8), e.native
+        end
+        return F.fill_item and (e.rgb | F.alpha) or F.fill, F.line_item and (e.rgb | F.line_alpha) or F.line
+    end
+    return F.fill, F.line
+end
+
+local function draw_mark(x1, y1, x2, y2, fill, line)
+    local bordered = F.border and x2 - x1 >= F.border_from
+    if F.alpha > 0 then
+        r.ImGui_DrawList_AddRectFilled(F.dl, x1, y1, x2, y2, fill)
+    elseif F.border and not bordered then
+        -- only a border wanted, but too narrow for one: fill it, so it stays visible
+        r.ImGui_DrawList_AddRectFilled(F.dl, x1, y1, x2, y2, line)
+    end
+    if bordered then
+        r.ImGui_DrawList_AddRect(F.dl, x1, y1, x2, y2, line, 0, 0, F.S.item_overlay_border_width)
+    end
+    IO.stats.drawn = IO.stats.drawn + 1
+end
+
+-- One track. track_y: top of the track in the arrange (ImGui pixels);
+-- clip_top: height at the top that belongs to pinned tracks (0 for a pinned track)
+function IO.draw_track(track, track_y, clip_top)
+    if not F then return end
+    local L = lists[track]
+    if not L then
+        L = { track = track, entries = {}, maxlen = 0, sorted = true, gen = -1, read_at = 0, row_h = 0 }
+        lists[track] = L
+    end
+    L.total = r.CountTrackMediaItems(track)
+    if L.total == 0 then
+        L.entries, L.scan, L.gen, L.scanned_total = {}, nil, generation, 0
+        return
+    end
+    if not L.scan and (L.gen ~= generation or L.scanned_total ~= L.total or L.stale) then
+        L.stale = nil
+        start_scan(L)
+    end
+    if L.scan and r.time_precise() < F.scan_until then scan_track(L) end
+
+    local entries, env = L.entries, F.env
+    local n = #entries
+    if n == 0 then return end
+
+    -- first item that can reach into view
+    local first = 1
+    if L.sorted then
+        local lo, hi, from = 1, n + 1, F.vs - L.maxlen
+        while lo < hi do
+            local mid = (lo + hi) // 2
+            if entries[mid].key < from then lo = mid + 1 else hi = mid end
+        end
+        first = lo
+    end
+
+    -- another track height means other item heights
+    local row_h = r.GetMediaTrackInfo_Value(track, "I_TCPH")
+    local read = row_h ~= L.row_h or (F.now - L.read_at >= F.read_every and F.read_left > 0)
+    if read then L.read_at, L.row_h = F.now, row_h end
+
+    local S, scale = F.S, env.scale
+    local top, bottom = env.top + clip_top, env.bottom
+    local base_y = env.top + track_y
+    local count = 0
+    -- pending run of marks thinner than a pixel
+    local px1, px2, py1, py2, pfill, pline
+    for i = first, n do
+        local e = entries[i]
+        if e.key > F.ve and L.sorted then break end
+        if e.pos + e.len >= F.vs and e.pos <= F.ve then
+            count = count + 1
+            local ok = true
+            if read then ok = read_entry(L, e) end
+            if not ok then
+                L.stale = true
+            elseif e.sel and (e.h or 0) > 0 then
+                local x1 = env.left + (e.pos - F.vs) * F.zoom
+                local x2 = x1 + e.len * F.zoom
+                local y1 = base_y + e.y / scale
+                local y2 = y1 + e.h / scale
+                local cx1, cx2 = math.max(x1, env.left), math.min(x2, env.right)
+                local cy1, cy2 = math.max(y1, top), math.min(y2, bottom)
+                if cx2 > cx1 and cy2 > cy1 then
+                    local fill, line = colours_of(e)
+                    if x2 - x1 < 1.5 then
+                        if px1 and fill == pfill and line == pline and cy1 == py1 and cy2 == py2 and cx1 <= px2 + 0.5 then
+                            px2 = math.max(px2, cx2, cx1 + 1)
+                        else
+                            if px1 then draw_mark(px1, py1, px2, py2, pfill, pline) end
+                            px1, px2, py1, py2, pfill, pline = cx1, math.max(cx2, cx1 + 1), cy1, cy2, fill, line
+                        end
+                    else
+                        draw_mark(cx1, cy1, cx2, cy2, fill, line)
+                        if F.names and e.name and e.name ~= "" and cx2 - cx1 >= MIN_NAME_W
+                            and cy2 - cy1 >= S.item_overlay_text_size then
+                            r.ImGui_DrawList_AddTextEx(F.dl, env.font, S.item_overlay_text_size, cx1 + 3, y1 + 2,
+                                F.text, e.name, 0, cx1, cy1, cx2 - 1, cy2)
+                        end
+                    end
+                end
+            end
+        end
+    end
+    if px1 then draw_mark(px1, py1, px2, py2, pfill, pline) end
+    in_view = in_view + count
+    if read then F.read_left = F.read_left - count end
+end
+
+return IO

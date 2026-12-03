@@ -2353,18 +2353,15 @@ v0.2.52
 
 <category name="Track">
     <reapack name="TK_Trackname_in_Arrange.lua" type="script" desc="TK_Trackname_in_Arrange">
-        <version name="2.1.0" author="TouristKiller" time="2026-12-01T11:42:19Z">
+        <version name="2.2.0" author="TouristKiller" time="2026-12-03T01:23:02Z">
             <changelog><![CDATA[
-            v2.1.0:
-            + Changed: new Settings window, in the style of TK Transport. Pages are listed on the left in groups (Track names, Colors, Tracks, Extra) and every page is laid out as cards with the name of each setting on the left, so settings are easier to find and read
-            + Added: search field at the top (Ctrl+F) that searches every setting on every page; matches show under their page in the list, and clicking one opens the page and lights the setting up
-            + Added: a dot after every setting that differs from its default; click the dot to set just that setting back. "Reset page" (click twice) resets only the page you are on; "Reset all" works as before
-            + Added: the Settings window can be resized and remembers its size. Its colours can be chosen in the window menu, and it follows the TK Theme colours when a TK Theme is loaded
-            + Presets (load, save, delete with right-click), Reset all and the switch for the floating O / S buttons sit in the footer of the window
-            + Unchanged: every setting, preset file and default works exactly as before; nothing has to be set up again
-            + Fixed: clicking Save in the preset popup without typing a name gave a script error
-            + Fixed: icons on the Icons page could stay grey squares until you switched the icon scale
-            + Fixed: small drawing errors in the old Settings window (an item width left set on the Colors page, a list closed that was never opened)
+            v2.2.0:
+            + Added: Item overlay (new ITEMS page in the Settings window, off by default). Marks the selected media items, or every item that passes the filters you set, with a color of your choice or the item's own color, an optional border with its own color, opacity and width, and the item name
+            + Filters: length, item name, track name, muted or soloed, MIDI (number of notes, velocity) and audio (sample rate, bit depth, channels, item volume, fades). They can be combined (all or any) and reversed
+            + Built to stay light in large projects: only items in view are read, filters run again only after a change, and nothing is done when the page is switched off
+            + Improved (Windows): drag & drop from Windows Explorer and other programs now falls straight through the overlay onto the arrange, so there is no need to hide the overlay first. ReaImGui 0.10.0.3 and newer does this by itself; the script now also does it on older versions
+            + Fixed: the Bar, Beat and Grid color swatches of the overlay grid showed the wrong color (blue instead of black, for example); the grid itself was always drawn in the right color
+            + Unchanged: existing settings and presets look exactly as before
 ]]></changelog>
             <source main="main">https://github.com/TouristKiller/TK-Scripts/raw/master/Track/TK_Trackname_in_Arrange.lua</source>
             <source main="main" file="TK_Trackname_Overlay_Toggle.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Track/TK_Trackname_Overlay_Toggle.lua</source>
@@ -2381,6 +2378,7 @@ v0.2.52
             <source file="track_icon_browser.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Track/track_icon_browser.lua</source>
             <source file="track_icon_manager.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Track/track_icon_manager.lua</source>
             <source file="trackname_settings_ui.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Track/trackname_settings_ui.lua</source>
+            <source file="trackname_item_overlay.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Track/trackname_item_overlay.lua</source>
             <source file="FREEZE.png">https://github.com/TouristKiller/TK-Scripts/raw/master/Track/FREEZE.png</source>
         </version>
     </reapack>
