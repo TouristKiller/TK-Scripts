@@ -72,12 +72,15 @@ local C = {
   sub = 0x131313FF, wave = 0xB4B4B4FF, wave_dim = 0x5A5A5AFF, mid = 0x3A3A3AFF, over = 0x4A4A4AFF,
   marker = 0xE8C34AFF, sel = 0xFF60001E, handle = 0xE6E6E6FF,
   icon = 0x7A7A7AFF, icon_hi = 0xC8C8C8FF, hover = 0x262626FF, tabbar = 0x1B1B1BFF, tab_on = 0x262626FF,
-  split = 0x000000FF, env = 0xF2A33AFF, env_dim = 0xA7752EFF, env_fill = 0xF2A33A33, env_fill_dim = 0xA7752E1E,   -- Bitwig's amber
+  split = 0x000000FF, env = 0xF2A33AFF, env_dim = 0xA7752EFF, env_fill = 0xF2A33A33, env_fill_dim = 0xA7752E1E,
+  tenv = 0x58B9CFFF, tenv_fill = 0x58B9CF2C, ai_tint = 0x58B9CF12, ai_bar = 0x58B9CF60,     -- track envelopes: teal, apart from the take's
+    -- Bitwig's amber
 }
 local ROW_H, RULER_H, OVER_H, BAR_H, HEAD_H, TOOLS_W = 18, 22, 22, 14, 13, 30
 local EXT = "TK Bit Clip Edit"
 local CMD = { remove = 40006, duplicate = 41295, split_sel = 40061, split_cur = 40757, trim = 40508, reverse = 41051, normalize = 40108,
-  play = 40044, undo = 40029, redo = 40030, unselect = 40289, vol_env = 40693 }
+  play = 40044, undo = 40029, redo = 40030, unselect = 40289, vol_env = 40693, reduce = 40887, ai_props = 42090,
+  midi_editor = 40153 }
 
 -- what the panel shows and how: kept between runs
 local function ext(k, def)
@@ -119,7 +122,12 @@ end
 
 ---------------------------------------------------------------- helpers
 local H = { tick = 0 }    -- tick: counts our own drags (see P.state)
-function H.undo(desc) r.Undo_OnStateChangeEx2(0, "Clip Edit: " .. desc, -1, -1) end
+-- every change ends here: the undo point, and the arrange redrawn at once (a change made
+-- from a menu or a key is not followed by a drag that would redraw it)
+function H.undo(desc)
+  r.Undo_OnStateChangeEx2(0, "Clip Edit: " .. desc, -1, -1)
+  r.UpdateArrange()
+end
 function H.mods()
   local m = r.ImGui_GetKeyMods(ctx)
   return (m & r.ImGui_Mod_Shift()) ~= 0, (m & r.ImGui_Mod_Ctrl()) ~= 0, (m & r.ImGui_Mod_Alt()) ~= 0
@@ -187,9 +195,16 @@ function H.run(cmd) H.queued = cmd end
 function H.run_queued()
   local cmd = H.queued
   H.queued = nil
+  if type(cmd) == "function" then cmd(); return end
   if not cmd or not S.item or not r.ValidatePtr2(0, S.item, "MediaItem*") then return end
   if not r.IsMediaItemSelected(S.item) then H.select(S.item) end
   r.Main_OnCommand(cmd, 0)
+end
+
+-- the shown track: the event's, or (an automation item chosen, no audio there) the item's
+function H.track()
+  if S.item and r.ValidatePtr2(0, S.item, "MediaItem*") then return r.GetMediaItem_Track(S.item) end
+  return S.ai and S.ai.tr
 end
 
 function H.time_sel()
@@ -496,8 +511,8 @@ local K = {}   -- the selected event's values, read once per frame
 -- one event (an item): what drawing it needs
 function K.info(item)
   local take = r.GetActiveTake(item)
-  if not take or r.TakeIsMIDI(take) then return nil end
-  local e = { item = item, take = take }
+  if not take then return nil end
+  local e = { item = item, take = take, midi = r.TakeIsMIDI(take) }
   e.pos = r.GetMediaItemInfo_Value(item, "D_POSITION")
   e.len = r.GetMediaItemInfo_Value(item, "D_LENGTH")
   e.rate = r.GetMediaItemTakeInfo_Value(take, "D_PLAYRATE")
@@ -512,7 +527,7 @@ function K.info(item)
   local own = H.native_rgb(math.floor(r.GetMediaItemInfo_Value(item, "I_CUSTOMCOLOR")))
   e.rgb = own or H.native_rgb(r.GetTrackColor(r.GetMediaItem_Track(item))) or 0x8A8A8A
   e.name = select(2, r.GetSetMediaItemTakeInfo_String(take, "P_NAME", "", false))
-  e.src = r.GetMediaItemTake_Source(take)
+  e.src = not e.midi and r.GetMediaItemTake_Source(take) or false   -- MIDI: no audio source
   e.nch = 1
   if e.src then
     e.nch = math.min(2, math.max(1, r.GetMediaSourceNumChannels(e.src)))
@@ -572,17 +587,37 @@ end
 function K.span()
   local a, b = math.huge, -math.huge
   for _, e in ipairs(S.group) do a, b = math.min(a, e.pos), math.max(b, e.pos + e.len) end
+  if S.ai then a, b = math.min(a, S.ai.a), math.max(b, S.ai.b) end
   if a > b then return K.pos, K.pos + K.len end
   return a, b
 end
 
 -- the shown item: the first selected audio item (unless Follow is off)
 function K.pick()
+  local isig = K.item_sig()
+  local asig, env, ai = K.ai_sig()
+  if K.asig == nil then                    -- the first frame: an item only when no audio is selected
+    if env and isig == "nil" then K.enter_ai(env, ai) end
+  else
+    -- Follow off: the shown one stays, whatever is chosen (unless nothing is shown)
+    local free = S.follow or not (S.ai or (S.item and r.ValidatePtr2(0, S.item, "MediaItem*")))
+    if free and asig ~= K.asig and env then K.enter_ai(env, ai)          -- chosen last: the automation item
+    elseif free and isig ~= K.isig and isig ~= "nil" then S.ai = nil end  -- chosen last: an audio item
+  end
+  K.isig, K.asig = isig, asig
+  if S.ai then
+    if r.ValidatePtr2(0, S.ai.env, "TrackEnvelope*") and r.ValidatePtr2(0, S.ai.tr, "MediaTrack*") then
+      if S.item and not r.ValidatePtr2(0, S.item, "MediaItem*") then S.item = nil end
+      S.take = S.item and r.GetActiveTake(S.item)
+      if not S.take then S.item = nil end
+      return true
+    end
+    S.ai = nil
+  end
   local item = S.item
   if item and not r.ValidatePtr2(0, item, "MediaItem*") then item = nil end
   if S.follow or not item then item = r.GetSelectedMediaItem(0, 0) end
   local take = item and r.GetActiveTake(item)
-  if take and r.TakeIsMIDI(take) then take = nil end
   S.item, S.take = take and item, take
   return take ~= nil
 end
@@ -847,20 +882,585 @@ E.KINDS = {
     to = function(v) return (H.clamp(v, -12, 12) + 12) / 24 end, from = function(f) return f * 24 - 12 end,
     fmt = function(v) return string.format("%+.2f st", v) end },
 }
+-- the take's Mute envelope (1 plays, 0 mutes), as the track's
+E.KINDS.mute = { name = "Mute", env = "Mute", cmd = 40695, zero = function() return 0 end,
+  to = function(v) return v >= 0.5 and 1 or 0 end, from = function(f) return f >= 0.5 and 1 or 0 end,
+  fmt = function(v) return v >= 0.5 and "On" or "Muted" end, steps = { { "On", 1 }, { "Mute", 0 } } }
+E.TAKE = { "vol", "pan", "pitch", "mute" }
 function E.on(k) return ("," .. S.lanes .. ","):find("," .. k .. ",", 1, true) ~= nil end
 function E.toggle(k)
-  local list = {}
-  for _, kk in ipairs(E.ORDER) do
-    if (kk == k) ~= E.on(kk) then list[#list + 1] = kk end
+  local list, found = {}, false
+  for kk in S.lanes:gmatch("[^,]+") do
+    if kk == k then found = true elseif kk ~= "none" then list[#list + 1] = kk end
   end
-  S.lanes = table.concat(list, ",")
-  S.lane = #list > 0
-  if not S.lane then S.lanes = "vol" end
+  if not found then list[#list + 1] = k end
+  S.lanes = #list > 0 and table.concat(list, ",") or "none"
+  if #list == 0 and #E.track_lanes() == 0 then S.lane, S.lanes = false, "vol" end
   save()
+end
+
+-- A take FX parameter as a take lane: key "fx:<param>:<FX name>" (by name, so every event with
+-- that plug-in shows it); each take's own envelope is found, or made, by that name
+function E.fx_name(take, i)
+  local _, n = r.TakeFX_GetFXName(take, i, "")
+  return (n:gsub("[,:]", " "))
+end
+function E.fx_env(take, k, make)
+  local p, name = k:match("^fx:(%d+):(.*)$")
+  if not p or not take then return nil end
+  for i = 0, r.TakeFX_GetCount(take) - 1 do
+    if E.fx_name(take, i) == name then
+      local env = r.TakeFX_GetEnvelope(take, i, tonumber(p), make)
+      if env or not make then return env end
+    end
+  end
+end
+function E.has_fx(take, k)
+  local name = k:match("^fx:%d+:(.*)$")
+  if not name or not take then return false end
+  for i = 0, r.TakeFX_GetCount(take) - 1 do if E.fx_name(take, i) == name then return true end end
+  return false
+end
+-- what a lane key means: the fixed kinds, or a take FX parameter's (its range from the
+-- envelope's own state, as a track's plug-in lane; 0..100% until there is an envelope)
+function E.kind(k, env, take)
+  if E.KINDS[k] then return E.KINDS[k] end
+  E.fxk = E.fxk or {}
+  local id = k .. "|" .. tostring(env)
+  if E.fxk[id] then return E.fxk[id] end
+  local name
+  if env then name = select(2, r.GetEnvelopeName(env)) end
+  if not name or name == "" then
+    local p, fx = k:match("^fx:(%d+):(.*)$")
+    name = fx or k
+    for i = 0, take and r.TakeFX_GetCount(take) - 1 or -1 do
+      if E.fx_name(take, i) == fx then name = select(2, r.TakeFX_GetParamName(take, i, tonumber(p), "")) .. " / " .. fx end
+    end
+  end
+  local base
+  if env then
+    E.tinfo = E.tinfo or {}
+    base = E.track_kind({ env = env, name = name })[2]
+  else
+    base = { zero = function() return 0 end, to = function(v) return H.clamp(v, 0, 1) end,
+      from = function(f) return f end, fmt = function(v) return string.format("%.0f%%", v * 100) end,
+      steps = { { "0%", 0 }, { "100%", 1 }, { "50%", 0.5 } } }
+  end
+  local kind = setmetatable({ name = name, col = false, fill = false, sub = "Take FX", fxkey = true }, { __index = base })
+  E.fxk[id] = kind
+  return kind
+end
+-- the take lanes there are, in order: volume, pan, pitch, mute, then the take FX lanes that are
+-- on and whose plug-in this take has
+function E.take_keys()
+  local out = { "vol", "pan", "pitch", "mute" }
+  for kk in S.lanes:gmatch("[^,]+") do
+    if kk:sub(1, 3) == "fx:" and E.has_fx(S.take, kk) then out[#out + 1] = kk end
+  end
+  return out
+end
+
+-- the menu's take lanes: those above, plus the take FX envelopes the take already has
+function E.take_menu_keys()
+  local out, seen = E.take_keys(), {}
+  for _, k in ipairs(out) do seen[k] = true end
+  local take = S.take
+  for i = 0, take and r.CountTakeEnvelopes(take) - 1 or -1 do
+    local _, fx, par = r.Envelope_GetParentTake(r.GetTakeEnvelope(take, i))
+    if fx and fx >= 0 and par and par >= 0 then
+      local k = "fx:" .. par .. ":" .. E.fx_name(take, fx)
+      if not seen[k] then seen[k] = true; out[#out + 1] = k end
+    end
+  end
+  return out
+end
+-- a take lane's envelope on the shown take (nil when there is none yet)
+function E.take_env(k)
+  if not S.take then return nil end
+  if k:sub(1, 3) == "fx:" then return E.fx_env(S.take, k, false) end
+  return r.GetTakeEnvelopeByName(S.take, E.KINDS[k].env)
+end
+-- an envelope's points, automation items and bypass; "active": it holds automation (more than
+-- one point, or an item). Asked again when the project changes.
+function E.stat(env)
+  if not env then return nil end
+  E.scache = E.scache or {}
+  local count = r.GetProjectStateChangeCount(0)
+  local c = E.scache[env]
+  if c and c.count == count then return c end
+  local _, act = r.GetSetEnvelopeInfo_String(env, "ACTIVE", "", false)
+  c = { count = count, pts = r.CountEnvelopePoints(env), ais = r.CountAutomationItems(env), bypass = act == "0" }
+  c.active = c.pts > 1 or c.ais > 0
+  E.scache[env] = c
+  return c
+end
+-- lanes with automation that are not shown (off, or no room): the lane key's dot
+function E.hidden_count()
+  local key = table.concat({ r.GetProjectStateChangeCount(0), S.lanes, tostring(S.lane), tostring(S.take),
+    (E.chosen()), tostring(H.track()), E.dropped or 0 }, "|")
+  if key == E.hkey then return E.hval end
+  local n = E.dropped or 0
+  for _, k in ipairs(E.take_menu_keys()) do
+    local st = E.stat(E.take_env(k))
+    if st and st.active and not (S.lane and E.on(k)) then n = n + 1 end
+  end
+  for _, t in ipairs(E.track_list()) do
+    local st = E.stat(t.env)
+    if st and st.active and not (S.lane and E.track_on(t)) then n = n + 1 end
+  end
+  E.hkey, E.hval = key, n
+  return n
+end
+-- Show all with automation (added to what is on) / Hide all
+function E.show_active()
+  local list = {}
+  if S.lane then for kk in S.lanes:gmatch("[^,]+") do if kk ~= "none" then list[#list + 1] = kk end end end
+  local on = {}
+  for _, kk in ipairs(list) do on[kk] = true end
+  for _, k in ipairs(E.take_menu_keys()) do
+    local st = E.stat(E.take_env(k))
+    if st and st.active and not on[k] then list[#list + 1], on[k] = k, true end
+  end
+  local tl, tg = {}, select(2, E.chosen())
+  for _, t in ipairs(E.track_list()) do
+    local st = E.stat(t.env)
+    if t.guid ~= "" and ((S.lane and E.track_on(t)) or (st and st.active)) then tl[#tl + 1] = t.guid end
+  end
+  if tg and tg ~= "" then r.SetProjExtState(0, EXT, "lanes" .. tg, table.concat(tl, ",")) end
+  S.lane, S.lanes = true, #list > 0 and table.concat(list, ",") or "none"
+  save()
+end
+function E.hide_all()
+  local _, tg = E.chosen()
+  if tg and tg ~= "" then r.SetProjExtState(0, EXT, "lanes" .. tg, "") end
+  S.lane, S.lanes = false, "vol"
+  save()
+end
+
+-- Track envelopes as lanes: they are the track's (project time, through the gaps) and stay
+-- where they are when an event moves. Which ones show is kept in the project, per track, by
+-- the envelopes' own GUIDs.
+function E.guid(env)
+  local ok, g = r.GetSetEnvelopeInfo_String(env, "GUID", "", false)
+  if ok and g ~= "" then return g end
+  local _, chunk = r.GetEnvelopeStateChunk(env, "", false)
+  return chunk:match("EGUID%s+(%b{})") or ""
+end
+-- the track's envelopes {env, guid, name}, asked again when the project changes
+function E.track_list()
+  local tr = H.track()
+  if not tr then return {} end
+  local key = tostring(tr) .. "|" .. r.GetProjectStateChangeCount(0) .. "|" .. r.CountTrackEnvelopes(tr)
+  if E.tkey ~= key then
+    E.tkey, E.tlist, E.tinfo = key, {}, {}
+    for i = 0, r.CountTrackEnvelopes(tr) - 1 do
+      local env = r.GetTrackEnvelope(tr, i)
+      local _, name = r.GetEnvelopeName(env)
+      E.tlist[#E.tlist + 1] = { env = env, guid = E.guid(env), name = name }
+    end
+  end
+  return E.tlist
+end
+function E.chosen()
+  local tr = H.track()
+  if not tr then return "", "" end
+  local tg = r.GetTrackGUID(tr)
+  local _, v = r.GetProjExtState(0, EXT, "lanes" .. tg)
+  return v or "", tg
+end
+function E.track_on(t) return t.guid ~= "" and E.chosen():find(t.guid, 1, true) ~= nil end
+function E.track_toggle(t)
+  local _, tg = E.chosen()
+  local list = {}
+  for _, o in ipairs(E.track_list()) do
+    if (o.guid == t.guid) ~= E.track_on(o) then list[#list + 1] = o.guid end
+  end
+  r.SetProjExtState(0, EXT, "lanes" .. tg, table.concat(list, ","))
+  if #list == 0 and S.lanes == "none" then S.lane, S.lanes = false, "vol"; save() end
+end
+function E.track_lanes()
+  local out, v = {}, E.chosen()
+  if v == "" then return out end
+  for _, t in ipairs(E.track_list()) do
+    if t.guid ~= "" and v:find(t.guid, 1, true) then out[#out + 1] = t end
+  end
+  return out
+end
+-- what an envelope's values mean, from its own state (so it works in every language)
+function E.track_kind(t)
+  local id = tostring(t.env)
+  if E.tinfo[id] then return E.tinfo[id] end
+  local _, chunk = r.GetEnvelopeStateChunk(t.env, "", false)
+  local tag = chunk:match("^%s*<(%S+)") or ""
+  local k, kind = "fx", nil
+  local base
+  if tag:find("VOLENV") then k, base = "vol", E.KINDS.vol
+  elseif tag:find("PANENV") then k, base = "pan", E.KINDS.pan end
+  if base then
+    kind = setmetatable({ name = t.name }, { __index = base })
+  elseif tag:find("MUTEENV") then
+    kind = { name = t.name, zero = function() return 0 end,
+      to = function(v) return v >= 0.5 and 1 or 0 end, from = function(f) return f >= 0.5 and 1 or 0 end,
+      fmt = function(v) return v >= 0.5 and "On" or "Muted" end, steps = { { "On", 1 }, { "Mute", 0 } } }
+  else
+    local lo, hi = chunk:match("^%s*<%S+%s+%S+%s+(%S+)%s+(%S+)")
+    lo, hi = tonumber(lo), tonumber(hi)
+    if tag ~= "PARMENV" or not lo or not hi or hi <= lo then lo, hi = 0, 1 end
+    if tag:find("WIDTHENV") then lo, hi = -1, 1 end
+    kind = { name = t.name, zero = function() return lo < 0 and hi > 0 and -lo / (hi - lo) or 0 end,
+      to = function(v, mode)
+        if mode then v = r.ScaleFromEnvelopeMode(mode, v) end
+        return H.clamp((v - lo) / (hi - lo), 0, 1)
+      end,
+      from = function(f, mode)
+        local v = lo + f * (hi - lo)
+        return mode and r.ScaleToEnvelopeMode(mode, v) or v
+      end,
+      fmt = function(v)
+        local text = r.Envelope_FormatValue and r.Envelope_FormatValue(t.env, v)
+        if text and text ~= "" then return text end
+        return string.format("%.0f%%", (v - lo) / (hi - lo) * 100)
+      end,
+      steps = { { "0%", lo }, { "100%", hi }, { "50%", (lo + hi) / 2 } } }
+  end
+  kind.col, kind.fill, kind.sub = C.tenv, C.tenv_fill, "Track"
+  E.tinfo[id] = { k, kind }
+  return E.tinfo[id]
+end
+-- its lane: one "event" from 0 on, so take time is project time. Each automation item is a
+-- lane of its own in L.subs (same envelope, ai = its index, r0..r1 its time): its points live
+-- in the item, and REAPER gives their times as project time (measured 2026-12-04)
+E.AI_BAR = 13          -- an automation item's bar: its height
+-- a looping automation item: where its source starts again (project times), as the arrange
+-- marks them. The pool's length is in quarter notes; the start offset is source seconds.
+function E.loop_points(info, a, b)
+  local out = {}
+  if info("D_LOOPSRC") == 0 then return out end
+  local qlen, rate = info("D_POOL_QNLEN"), info("D_PLAYRATE")
+  if qlen <= 0 or rate <= 0 then return out end
+  local q0, q1 = r.TimeMap2_timeToQN(0, a), r.TimeMap2_timeToQN(0, b)
+  local qoff = r.TimeMap2_timeToQN(0, a + info("D_STARTOFFS")) - q0
+  local k = math.floor(qoff / qlen) + 1
+  while #out < 500 do
+    local q = q0 + (k * qlen - qoff) / rate
+    if q >= q1 - 0.0001 then break end
+    if q > q0 + 0.0001 then out[#out + 1] = r.TimeMap2_QNToTime(0, q) end
+    k = k + 1
+  end
+  return out
+end
+function E.track_lane(t, y0, y1, pad)
+  local info = E.track_kind(t)
+  local L = { k = info[1], kind = info[2], env = t.env, track = true, id = "t" .. tostring(t.env),
+    e = { pos = 0, len = 1e9, rate = 1, item = S.item, take = S.take }, y0 = y0, y1 = y1, et = y0 + pad, eb = y1 - pad }
+  L.ais, L.subs = {}, {}
+  local pools = {}
+  for i = 0, r.CountAutomationItems(t.env) - 1 do
+    local function info(k) return r.GetSetAutomationItemInfo(t.env, i, k, 0, false) end
+    local a = info("D_POSITION")
+    local b = a + info("D_LENGTH")
+    L.ais[#L.ais + 1] = { a, b }
+    local pool = info("D_POOL_ID")
+    pools[pool] = (pools[pool] or 0) + 1
+    L.subs[#L.subs + 1] = setmetatable({ ai = i, r0 = a, r1 = b, ais = {}, subs = {}, id = L.id .. "a" .. i,
+      pool = pool, sel = info("D_UISEL") ~= 0, loops = E.loop_points(info, a, b) }, { __index = L })
+  end
+  for _, sb in ipairs(L.subs) do sb.pooled = pools[sb.pool] > 1 end
+  if #L.subs > 0 then L.et = math.min(L.y0 + E.AI_BAR + 4, L.eb - 6) end    -- the top value under the bar
+  return L
+end
+-- an automation item touching a..b (project time)?
+-- (an item's own lane: is a..b outside the item?)
+function E.covered(L, a, b)
+  if L.r0 then return (a < L.r0 or b > L.r1) or nil end
+  for _, ai in ipairs(L.ais or {}) do if b >= ai[1] and a <= ai[2] then return ai end end
+end
+-- A lane's points, through its item (L.ai) or the envelope itself (-1)
+function E.n(L)
+  local a = L.ai or -1
+  if a < 0 then return r.CountEnvelopePoints(L.env) end
+  return r.CountEnvelopePointsEx(L.env, a)
+end
+function E.pt(L, i)
+  local a = L.ai or -1
+  if a < 0 then return r.GetEnvelopePoint(L.env, i) end
+  return r.GetEnvelopePointEx(L.env, a, i)
+end
+function E.set(L, i, t, v, shape, tens, sel)
+  local a = L.ai or -1
+  if a < 0 then return r.SetEnvelopePoint(L.env, i, t, v, shape, tens, sel, true) end
+  return r.SetEnvelopePointEx(L.env, a, i, t, v, shape, tens, sel, true)
+end
+function E.ins(L, t, v, sel)
+  local a = L.ai or -1
+  if a < 0 then return r.InsertEnvelopePoint(L.env, t, v, 0, 0, sel, true) end
+  return r.InsertEnvelopePointEx(L.env, a, t, v, 0, 0, sel, true)
+end
+function E.del(L, i) return r.DeleteEnvelopePointEx(L.env, L.ai or -1, i) end
+function E.del_range(L, a, b)
+  local ai = L.ai or -1
+  if ai < 0 then return r.DeleteEnvelopePointRange(L.env, a, b) end
+  return r.DeleteEnvelopePointRangeEx(L.env, ai, a, b)
+end
+function E.sort(L)
+  local a = L.ai or -1
+  if a < 0 then r.Envelope_SortPoints(L.env) else r.Envelope_SortPointsEx(L.env, a) end
+end
+-- the last point at or before t (-1: none); in an item REAPER's own search gave nonsense
+function E.at_time(L, t)
+  if (L.ai or -1) < 0 then return r.GetEnvelopePointByTime(L.env, t) end
+  local lo, hi, k = 0, E.n(L) - 1, -1
+  while lo <= hi do
+    local mid = (lo + hi) // 2
+    local _, mt = E.pt(L, mid)
+    if mt <= t then k, lo = mid, mid + 1 else hi = mid - 1 end
+  end
+  return k
+end
+-- where a lane's points may go (take time)
+function E.lo(L) return L.r0 or 0 end
+function E.hi(L) return L.r1 or (L.track and math.huge or L.e.len * L.e.rate) end
+function E.same(A, B) return A.env == B.env and (A.ai or -1) == (B.ai or -1) end
+-- the item's lane under time t, else the lane itself
+function E.sub_at(L, t)
+  for _, sb in ipairs(L.subs or {}) do if t >= sb.r0 and t <= sb.r1 then return sb end end
+  return L
+end
+-- a new automation item over a..b, starting from the envelope's shape there
+function E.new_item(L, a, b)
+  local _, va = r.Envelope_Evaluate(L.env, a, 0, 0)
+  local _, vb = r.Envelope_Evaluate(L.env, b - 0.000001, 0, 0)
+  local idx = r.InsertAutomationItem(L.env, -1, a, b - a)
+  if idx and idx >= 0 and r.CountEnvelopePointsEx(L.env, idx) == 0 then
+    r.InsertEnvelopePointEx(L.env, idx, a, va, 0, 0, false, true)
+    r.InsertEnvelopePointEx(L.env, idx, b, vb, 0, 0, false, true)
+    r.Envelope_SortPointsEx(L.env, idx)
+  end
+  H.undo("new automation item")
+end
+-- Reduce points, the editor's own (REAPER's window takes the item under the mouse, which a
+-- script cannot give it). The points to work on: the selected ones when there are 3 or more,
+-- else those in the time selection, else all of the lane; each { i, t, v, y = height 0..1 }.
+-- Point operations of the editor's own, on lane L's points (an item's lane: the item's points).
+-- REAPER's and SWS's actions take the envelope itself even with an item selected, so these are
+-- done here. Heights are 0..1 of the lane, so they act alike on every kind of envelope.
+function E.op_points(L)                  -- every pickable point: { i, t, v, y, shape, tens, sel }
+  local mode, out = r.GetEnvelopeScalingMode(L.env), {}
+  for i = 0, E.n(L) - 1 do
+    local _, t, v, shape, tens, sel = E.pt(L, i)
+    if E.pickable(L, t) then
+      out[#out + 1] = { i = i, t = t, v = v, y = L.kind.to(v, mode), shape = shape, tens = tens, sel = sel }
+    end
+  end
+  return out, mode
+end
+function E.op_invert(L)
+  for _, p in ipairs(E.op_points(L)) do E.set(L, p.i, p.t, p.v, p.shape, p.tens, not p.sel) end
+  H.tick = H.tick + 1
+  S.pfocus = true
+  r.UpdateArrange()
+end
+-- peaks (dips): points higher (lower) than both neighbours; they become the selection
+function E.op_peaks(L, dips)
+  local pts = E.op_points(L)
+  for k, p in ipairs(pts) do
+    local a, b = pts[k - 1], pts[k + 1]
+    local on = (a or b) and true or false
+    if a then on = on and (dips and p.y < a.y or not dips and p.y > a.y) end
+    if b then on = on and (dips and p.y < b.y or not dips and p.y > b.y) end
+    E.set(L, p.i, p.t, p.v, p.shape, p.tens, on)
+  end
+  H.tick = H.tick + 1
+  S.pfocus = true
+  r.UpdateArrange()
+end
+-- the selected points changed by f(p) -> new take time, new height (nil: as it was)
+function E.op_change(L, desc, f)
+  local pts, mode = E.op_points(L)
+  local n = 0
+  for _, p in ipairs(pts) do
+    if p.sel then
+      local t, y = f(p, pts)
+      t = H.clamp(t or p.t, E.lo(L), E.hi(L))
+      local v = y and L.kind.from(H.clamp(y, 0, 1), mode) or p.v
+      E.set(L, p.i, t, v, p.shape, p.tens, true)
+      n = n + 1
+    end
+  end
+  if n > 0 then E.sort(L); H.undo(desc) end
+end
+-- one grid step from project time t (dir -1 / 1)
+function E.grid_step(t, dir)
+  local _, div = r.GetSetProjectGrid(0, false)
+  local qn = r.TimeMap2_timeToQN(0, t)
+  return r.TimeMap2_QNToTime(0, qn + dir * div * 4)
+end
+function E.op_nudge(L, dir)
+  E.op_change(L, dir < 0 and "move points left" or "move points right", function(p)
+    return E.to_take(L, E.grid_step(E.from_take(L, p.t), dir))
+  end)
+end
+function E.op_updown(L, dy)
+  E.op_change(L, dy > 0 and "move points up" or "move points down", function(p) return nil, p.y + dy end)
+end
+-- expand / compress round the middle of the selected heights
+function E.op_scale(L, k)
+  local lo, hi = math.huge, -math.huge
+  for _, p in ipairs(E.op_points(L)) do
+    if p.sel then lo, hi = math.min(lo, p.y), math.max(hi, p.y) end
+  end
+  local mid = (lo + hi) / 2
+  E.op_change(L, k > 1 and "expand points" or "compress points", function(p) return nil, mid + (p.y - mid) * k end)
+end
+function E.op_reset(L)
+  E.op_change(L, "reset points", function() return nil, L.kind.zero() end)
+end
+-- copy / cut / paste: the selected points, times from the first one, heights 0..1 (so they
+-- paste into any kind of lane); paste puts them at the edit cursor, the pasted ones selected
+function E.op_copy(L, cut)
+  local clip = {}
+  for _, p in ipairs(E.op_points(L)) do
+    if p.sel then clip[#clip + 1] = { E.from_take(L, p.t), p.y, p.shape, p.tens } end
+  end
+  if #clip == 0 then return end
+  local t0 = clip[1][1]
+  for _, c in ipairs(clip) do c[1] = c[1] - t0 end
+  E.clip = clip
+  if cut then
+    local list = E.selected(L)
+    for j = #list, 1, -1 do E.del(L, list[j].i) end
+    E.sort(L)
+    H.undo("cut points")
+  end
+end
+function E.op_paste(L)
+  if not E.clip then return end
+  local mode = r.GetEnvelopeScalingMode(L.env)
+  local cur = r.GetCursorPosition()
+  E.deselect_all()
+  for _, c in ipairs(E.clip) do
+    local tt = E.to_take(L, cur + c[1])
+    if E.pickable(L, tt) and tt >= E.lo(L) and tt <= E.hi(L) then
+      local v = L.kind.from(c[2], mode)
+      local a = L.ai or -1
+      if a < 0 then r.InsertEnvelopePoint(L.env, tt, v, c[3], c[4], true, true)
+      else r.InsertEnvelopePointEx(L.env, a, tt, v, c[3], c[4], true, true) end
+    end
+  end
+  E.sort(L)
+  S.pfocus = true
+  H.undo("paste points")
+end
+function E.reduce_list(L)
+  local mode = r.GetEnvelopeScalingMode(L.env)
+  local all, sel, inside = {}, {}, {}
+  local ta, tb = H.time_sel()
+  for i = 0, E.n(L) - 1 do
+    local _, t, v, _, _, s = E.pt(L, i)
+    if E.pickable(L, t) then
+      local p = { i = i, t = t, v = v, y = L.kind.to(v, mode) }
+      all[#all + 1] = p
+      if s then sel[#sel + 1] = p end
+      local pt = E.from_take(L, t)
+      if ta and pt >= ta and pt <= tb then inside[#inside + 1] = p end
+    end
+  end
+  if #sel >= 3 then return sel, "selected" end
+  if #inside >= 3 then return inside, "time selection" end
+  return all, (L.ai or -1) >= 0 and "automation item" or "whole lane"
+end
+-- how much each point is needed: the ends first (0), then, again and again, the point the
+-- straight lines miss most (Ramer-Douglas-Peucker taken one point at a time, on the height).
+-- Keeping the n best gives the n points that follow the shape most closely.
+function E.reduce_rank(list)
+  local n, rank, open = #list, {}, {}
+  local function part(a, b)
+    local ta, ya, tb, yb = list[a].t, list[a].y, list[b].t, list[b].y
+    local worst, wi = -1, nil
+    for i = a + 1, b - 1 do
+      local f = tb > ta and (list[i].t - ta) / (tb - ta) or 0
+      local d = math.abs(list[i].y - (ya + (yb - ya) * f))
+      if d > worst then worst, wi = d, i end
+    end
+    if wi then open[#open + 1] = { a, b, worst, wi } end
+  end
+  if n >= 2 then part(1, n) end
+  local k = 0
+  while #open > 0 do
+    local bi = 1
+    for q = 2, #open do if open[q][3] > open[bi][3] then bi = q end end
+    local pa = table.remove(open, bi)
+    k = k + 1
+    rank[pa[4]] = k
+    part(pa[1], pa[4]); part(pa[4], pa[2])
+  end
+  rank[1], rank[n] = 0, 0
+  return rank
+end
+-- by time, not by index: the item's points are cleared over the reduced stretch and the
+-- kept ones put back (an index into an item need not match its pool's own order)
+function E.reduce_apply(L, list, keep)
+  local kept, n, inlist = {}, 0, {}
+  for _, p in ipairs(list) do inlist[p.i] = true end
+  for i = 0, E.n(L) - 1 do              -- points in the stretch that are not worked on stay
+    local _, t, v, shape, tens, sel = E.pt(L, i)
+    if not inlist[i] and t >= list[1].t and t <= list[#list].t then kept[#kept + 1] = { t, v, shape, tens, sel } end
+  end
+  for j, p in ipairs(list) do
+    if keep[j] then
+      local _, t, v, shape, tens, sel = E.pt(L, p.i)
+      kept[#kept + 1] = { t, v, shape, tens, sel }
+    else n = n + 1 end
+  end
+  if n == 0 then return end
+  table.sort(kept, function(x, y) return x[1] < y[1] end)
+  r.Undo_BeginBlock2(0)
+  E.del_range(L, list[1].t - 0.0000001, list[#list].t + 0.0000001)
+  for _, q in ipairs(kept) do
+    local a = L.ai or -1
+    if a < 0 then r.InsertEnvelopePoint(L.env, q[1], q[2], q[3], q[4], q[5], true)
+    else r.InsertEnvelopePointEx(L.env, a, q[1], q[2], q[3], q[4], q[5], true) end
+  end
+  E.sort(L)
+  r.Undo_EndBlock2(0, "Clip Edit: reduce points", -1)
+  r.UpdateArrange()
+  -- check it: the stretch must now hold exactly the kept points; if not, undo and say what came back
+  local got, first = 0, nil
+  for i = 0, E.n(L) - 1 do
+    local _, t = E.pt(L, i)
+    if t >= list[1].t - 0.0001 and t <= list[#list].t + 0.0001 then got = got + 1; first = first or t end
+  end
+  if got ~= #kept or (#kept > 0 and math.abs((first or -1) - kept[1][1]) > 0.0001) then
+    r.Main_OnCommand(CMD.undo, 0)
+    r.ShowMessageBox(string.format("Reduce points went wrong and was undone.\n\nKept %d of %d points from %.3f to %.3f s; "
+      .. "the item then held %d there, the first at %s.", #kept, #kept + n, list[1].t, list[#list].t, got, tostring(first)),
+      "TK Bit Clip Edit", 0)
+  end
+end
+-- may the part between point i and the next be moved or bent?
+function E.part_free(L, i)
+  if not L.track then return true end
+  local ok, t0 = E.pt(L, i)
+  local ok2, t1 = E.pt(L, i + 1)
+  return ok and ok2 and not E.covered(L, t0, t1)
+end
+-- is one of these lanes' envelopes gone (undo, or deleted in the arrange)?
+function E.gone(lanes)
+  for _, L in pairs(lanes or {}) do
+    if L.track and not r.ValidatePtr2(0, L.env, "TrackEnvelope*") then return true end
+    if (L.ai or -1) >= 0 and L.ai >= r.CountAutomationItems(L.env) then return true end
+    if L.events and E.gone(L.events) then return true end
+  end
+  return false
 end
 -- the take's envelope of a kind, made when there is none (for this item alone)
 function E.ensure(L)
   if L.env then return L.env end
+  if L.k:sub(1, 3) == "fx:" then            -- a take FX parameter: TakeFX_GetEnvelope makes it
+    L.env = E.fx_env(L.e.take, L.k, true)
+    if L.env then L.kind = E.kind(L.k, L.env, L.e.take) end
+    return L.env
+  end
   local sel = {}
   for i = 0, r.CountSelectedMediaItems(0) - 1 do sel[#sel + 1] = r.GetSelectedMediaItem(0, i) end
   H.unselect_all()
@@ -876,12 +1476,16 @@ end
 -- e: the event whose envelope it shows (the selected one when left out)
 function E.lane(k, y0, y1, pad, e)
   e = e or K.e or K
-  return { k = k, kind = E.KINDS[k], env = r.GetTakeEnvelopeByName(e.take, E.KINDS[k].env), e = e,
+  local env
+  if k:sub(1, 3) == "fx:" then env = E.fx_env(e.take, k, false)
+  else env = r.GetTakeEnvelopeByName(e.take, E.KINDS[k].env) end
+  return { k = k, kind = E.kind(k, env, e.take), env = env, e = e,
     y0 = y0, y1 = y1, et = y0 + pad, eb = y1 - pad }
 end
 -- an event's take time <-> project time
 function E.to_take(L, t) return (t - L.e.pos) * L.e.rate end
 function E.from_take(L, tt) return L.e.pos + tt / L.e.rate end
+
 -- a lane's scale: the steps that fit (zero, top and bottom first, then the rest), as
 -- {text, y}; the volume lane keeps REAPER's fader curve, so its dB steps lie unevenly
 E.STEPS = {
@@ -892,7 +1496,7 @@ E.STEPS = {
 }
 function E.ticks(L)
   local out, h = {}, L.eb - L.et
-  for _, st in ipairs(E.STEPS[L.k]) do
+  for _, st in ipairs(L.kind.steps or E.STEPS[L.k]) do
     local f
     if L.k == "vol" then f = st[2] and H.amp_to_y(10 ^ (st[2] / 20)) or 0
     else f = L.kind.to(st[2]) end
@@ -908,6 +1512,89 @@ function E.value(L, my, mode) return L.kind.from(H.clamp((L.eb - my) / (L.eb - L
 
 ---------------------------------------------------------------- view
 local V = {}   -- view mapping, set each frame: V.x, V.w, V.pps
+
+-- Point selection: REAPER's own flag on each point, so the arrange and REAPER's actions
+-- (Reduce points) see the same selection. The envelopes on screen, each with its lane
+-- (a take lane has one per event):
+function E.shown()
+  local out = {}
+  for _, L in ipairs(V.lanes or {}) do
+    if L.track then
+      if L.env then
+        out[#out + 1] = L
+        for _, sb in ipairs(L.subs or {}) do out[#out + 1] = sb end
+      end
+    else
+      for _, Le in pairs(L.events or {}) do if Le.env then out[#out + 1] = Le end end
+    end
+  end
+  for _, Le in pairs(V.cliplanes or {}) do if Le.env then out[#out + 1] = Le end end
+  return out
+end
+-- a point (take time) is drawn, so it can be picked: inside its event, not under an automation item
+function E.pickable(L, tt)
+  if L.track then return not E.covered(L, tt, tt) end
+  return tt >= 0 and tt <= L.e.len * L.e.rate
+end
+function E.set_sel(L, i, on)
+  local ok, t, v, shape, tens, sel = E.pt(L, i)
+  if ok and (sel and true or false) ~= on then E.set(L, i, t, v, shape, tens, on) end
+  H.tick = H.tick + 1
+end
+-- every shown point selected or not as pick(L, i, take time) says
+function E.each_sel(pick)
+  for _, L in ipairs(E.shown()) do
+    for i = 0, E.n(L) - 1 do
+      local _, t, v, shape, tens, sel = E.pt(L, i)
+      local on = pick(L, i, t)
+      if on ~= (sel and true or false) then E.set(L, i, t, v, shape, tens, on) end
+    end
+  end
+  H.tick = H.tick + 1
+end
+function E.deselect_all() E.each_sel(function() return false end) end
+-- the points inside a..b (project time) selected, the others not
+function E.select_time(a, b)
+  E.each_sel(function(L, _, t)
+    local pt = E.from_take(L, t)
+    return pt >= a - 0.000001 and pt <= b + 0.000001 and E.pickable(L, t)
+  end)
+end
+-- lane L's selected points: { i, t, v, y }
+function E.selected(L)
+  local out = {}
+  if not L.env then return out end
+  local mode = r.GetEnvelopeScalingMode(L.env)
+  for i = 0, E.n(L) - 1 do
+    local _, t, v, _, _, sel = E.pt(L, i)
+    if sel and E.pickable(L, t) then out[#out + 1] = { i = i, t = t, v = v, y = E.y(L, v, mode) } end
+  end
+  return out
+end
+function E.any_sel()
+  for _, L in ipairs(E.shown()) do if #E.selected(L) > 0 then return true end end
+  return false
+end
+function E.delete_selected()
+  local n = 0
+  for _, L in ipairs(E.shown()) do
+    local list = E.selected(L)
+    for j = #list, 1, -1 do E.del(L, list[j].i); n = n + 1 end
+    if #list > 0 then E.sort(L) end
+  end
+  if n > 0 then H.undo(n == 1 and "delete point" or "delete points") end
+  return n > 0
+end
+E.SHAPES = { "Linear", "Square", "Slow start/end", "Fast start", "Fast end", "Bezier" }
+function E.shape_selected(shape)
+  for _, L in ipairs(E.shown()) do
+    for _, p in ipairs(E.selected(L)) do
+      local _, _, _, _, tens = E.pt(L, p.i)
+      E.set(L, p.i, p.t, p.v, shape, shape == 5 and tens or 0, true)
+    end
+  end
+  H.undo("point shape")
+end
 function V.X(t) return V.x + (t - S.vs) * V.pps end
 function V.T(x) return S.vs + (x - V.x) / V.pps end
 function V.snap(t, shift)
@@ -1006,7 +1693,78 @@ function V.zigzag(cols)
   return n >= 4 and r.new_array(pts) or nil
 end
 
+-- a MIDI event's notes, as rectangles {x0, y0, x1, y1, ...}, between its lowest and highest
+-- note (as the arrange); a looped event repeats its source. Only the part in view.
+function V.note_rects(e, top, bot, loop)
+  local take = e.take
+  local _, n = r.MIDI_CountEvts(take)
+  local out = { r = {} }
+  if n == 0 then out.none = true; return out end
+  local notes, lo, hi = {}, 127, 0
+  for i = 0, n - 1 do
+    local _, _, _, sp, ep, _, pitch = r.MIDI_GetNote(take, i)
+    notes[#notes + 1] = { sp, ep, pitch }
+    lo, hi = math.min(lo, pitch), math.max(hi, pitch)
+  end
+  -- one pass of the source in ticks (a looped event repeats it)
+  local span = 0
+  if loop then
+    local len, qn = r.GetMediaSourceLength(r.GetMediaItemTake_Source(take))
+    if qn then
+      local q0 = r.MIDI_GetProjQNFromPPQPos(take, 0)
+      span = (r.MIDI_GetPPQPosFromProjQN(take, q0 + 1) - r.MIDI_GetPPQPosFromProjQN(take, q0)) * len / e.rate
+    else
+      span = r.MIDI_GetPPQPosFromProjTime(take, r.MIDI_GetProjTimeFromPPQPos(take, 0) + len / e.rate)
+    end
+  end
+  local pa = r.MIDI_GetPPQPosFromProjTime(take, math.max(e.pos, S.vs))
+  local pb = r.MIDI_GetPPQPosFromProjTime(take, math.min(e.pos + e.len, S.ve))
+  local k0, k1 = 0, 0
+  if span > 1 then k0, k1 = math.floor(pa / span), math.floor(pb / span) end
+  if k1 - k0 > 2000 then k1 = k0 + 2000 end
+  local rows = math.max(hi - lo + 1, 8)
+  local rowh = math.min(8, (bot - top - 4) / rows)
+  local ytop = (top + bot) / 2 - rows * rowh / 2
+  local base = math.floor((lo + hi) / 2 - rows / 2 + 0.5)
+  local rr = out.r
+  for k = k0, k1 do
+    local off = k * span
+    for _, q in ipairs(notes) do
+      local a, b = q[1] + off, q[2] + off
+      if b >= pa and a <= pb and #rr < 80000 then
+        local x0 = V.X(r.MIDI_GetProjTimeFromPPQPos(take, a))
+        local x1 = math.max(x0 + 2, V.X(r.MIDI_GetProjTimeFromPPQPos(take, b)) - 1)
+        local y0 = ytop + (base + rows - 1 - q[3]) * rowh
+        rr[#rr + 1], rr[#rr + 2], rr[#rr + 3], rr[#rr + 4] = x0, y0, x1, y0 + math.max(1, rowh - 1)
+      end
+    end
+  end
+  return out
+end
+function V.notes(dl, e, top, bot, active)
+  local x0, x1 = math.max(V.X(e.pos), V.x), math.min(V.X(e.pos + e.len), V.x + V.w)
+  if x1 <= x0 then return end
+  if active then r.ImGui_DrawList_AddRectFilled(dl, x0, top, x1, bot, C.active) end
+  local _, hash = r.MIDI_GetHash(e.take, true, "")
+  local loop = r.GetMediaItemInfo_Value(e.item, "B_LOOPSRC") ~= 0
+  local key = table.concat({ tostring(hash), P.state, e.pos, e.len, e.rate, tostring(loop), S.vs, S.ve, V.x, V.w,
+    top, bot }, "|")
+  local c = V.cached("n" .. tostring(e.take), key, function() return V.note_rects(e, top, bot, loop) end)
+  local col = e.mute and C.wave_dim or H.shade(e.rgb, active and 0.35 or 0.1)
+  r.ImGui_DrawList_PushClipRect(dl, x0, top, x1, bot, true)
+  local rr = c.r
+  for i = 1, #rr, 4 do r.ImGui_DrawList_AddRectFilled(dl, rr[i], rr[i + 1], rr[i + 2], rr[i + 3], col) end
+  if c.none then         -- no notes, or a .mid file (REAPER's MIDI functions cannot read those)
+    local txt = "No notes to show: double-click for the MIDI editor"
+    local tw = r.ImGui_CalcTextSize(ctx, txt)
+    r.ImGui_DrawList_AddText(dl, math.max(x0 + 4, (x0 + x1 - tw) / 2), (top + bot) / 2 - 7, C.dim, txt)
+  end
+  r.ImGui_DrawList_PopClipRect(dl)
+  V.fades(dl, e, top, bot, active)           -- REAPER fades MIDI too: the same curves as audio
+end
+
 function V.wave(dl, id, e, top, bot, active)
+  if e.midi then return V.notes(dl, e, top, bot, active) end
   local x0, x1 = math.max(V.X(e.pos), V.x), math.min(V.X(e.pos + e.len), V.x + V.w)
   if x1 <= x0 then return end
   if active then r.ImGui_DrawList_AddRectFilled(dl, x0, top, x1, bot, C.active) end
@@ -1231,7 +1989,7 @@ function V.clip(dl, top, bot)
   end
 
   V.sms = {}
-  if S.show_sm then
+  if S.show_sm and not K.midi then
     local prev
     for i = 0, r.GetTakeNumStretchMarkers(S.take) - 1 do
       local _, pos, srcpos = r.GetTakeStretchMarker(S.take, i)
@@ -1253,7 +2011,7 @@ function V.clip(dl, top, bot)
 
   -- the Stretch tool shows the onsets: dashed lines, a hollow tick in the header
   V.onsets = {}
-  if S.tool == "stretch" then
+  if S.tool == "stretch" and not K.midi then
     local col = C.marker
     for _, t in ipairs(O.get()) do
       local x = V.X(t)
@@ -1278,8 +2036,9 @@ function V.env(dl, L, active)
   if not L.env then return end
   local e = L.e
   local key = table.concat({ tostring(L.env), P.state, S.vs, S.ve, V.x, V.w, L.et, L.eb, e.pos, e.len, e.rate,
-    tostring(S.lane) }, "|")
-  local c = V.cached("e" .. L.k .. tostring(e.take), key, function()
+    tostring(S.lane), L.y0, L.y1 }, "|")
+  for _, ai in ipairs(L.ais or {}) do key = key .. "|" .. ai[1] .. "|" .. ai[2] end
+  local c = V.cached("e" .. (L.id or L.k .. tostring(e.take)), key, function()
     local ax0, ax1 = V.X(e.pos), V.X(e.pos + e.len)
     local mode = r.GetEnvelopeScalingMode(L.env)
     local xa, xb = math.max(ax0, V.x), math.min(ax1, V.x + V.w)
@@ -1294,21 +2053,73 @@ function V.env(dl, L, active)
       if L.y0 then cols[#cols + 1], cols[#cols + 2], cols[#cols + 3] = xx - 0.5, y, base end
     end
     local dots = {}
-    for i = 0, r.CountEnvelopePoints(L.env) - 1 do
-      local _, tt, v = r.GetEnvelopePoint(L.env, i)
-      dots[#dots + 1] = { i = i, x = V.X(E.from_take(L, tt)), y = E.y(L, v, mode) }
+    local i0, i1 = 0, r.CountEnvelopePoints(L.env) - 1
+    if L.track then      -- a track's envelope can be long: the points in view and one beside them
+      i0 = math.max(0, r.GetEnvelopePointByTime(L.env, S.vs) - 1)
+      i1 = math.min(i1, math.max(0, r.GetEnvelopePointByTime(L.env, S.ve)) + 1)
+    end
+    for i = i0, i1 do
+      local _, tt, v, _, _, sel = r.GetEnvelopePoint(L.env, i)
+      if not (L.track and E.covered(L, tt, tt)) then
+        dots[#dots + 1] = { i = i, x = V.X(E.from_take(L, tt)), y = E.y(L, v, mode), s = sel }
+      end
+    end
+    local t0, t1 = V.T(V.x - 10), V.T(V.x + V.w + 10)
+    for _, sb in ipairs(L.subs or {}) do            -- the automation items' own points
+      for i = 0, E.n(sb) - 1 do
+        local _, tt, v, _, _, sel = E.pt(sb, i)
+        if tt >= sb.r0 - 0.000001 and tt <= sb.r1 + 0.000001 and tt >= t0 and tt <= t1 then
+          dots[#dots + 1] = { i = i, x = V.X(tt), y = E.y(L, v, mode), s = sel, L = sb }
+        end
+      end
     end
     return { line = #pts >= 4 and r.new_array(pts) or nil, dots = dots, fill = S.lane and V.zigzag(cols) or nil }
   end)
+  -- automation items: a faint tint, a bar along the top (lit when the item is selected)
+  for _, sb in ipairs(L.subs or {}) do
+    sb.x0, sb.x1 = V.X(sb.r0), V.X(sb.r1)
+    local x0, x1 = math.max(sb.x0, V.x), math.min(sb.x1, V.x + V.w)
+    if x1 > x0 then
+      r.ImGui_DrawList_AddRectFilled(dl, x0, L.y0 + 1, x1, L.y1, C.ai_tint)
+      -- the bar: the envelope's name in it (as a clip's header), "pooled" at its right
+      local by1 = L.y0 + 1 + E.AI_BAR
+      r.ImGui_DrawList_AddRectFilled(dl, x0, L.y0 + 1, x1, by1, sb.sel and C.tenv or C.ai_bar)
+      r.ImGui_DrawList_AddLine(dl, sb.x0, L.y0 + 1, sb.x0, L.y1, C.ai_bar)
+      r.ImGui_DrawList_AddLine(dl, sb.x1, L.y0 + 1, sb.x1, L.y1, C.ai_bar)
+      -- looping: a mark where the source starts again (a notch in the bar, a line down the lane)
+      for _, lt in ipairs(sb.loops or {}) do
+        local lx = V.X(lt)
+        if lx > x0 and lx < x1 then
+          r.ImGui_DrawList_AddLine(dl, lx, by1, lx, L.y1, C.ai_bar)
+          r.ImGui_DrawList_AddTriangleFilled(dl, lx - 4, L.y0 + 1, lx + 4, L.y0 + 1, lx, by1 - 3,
+            sb.sel and 0x141414C0 or C.tenv)
+        end
+      end
+      if x1 - x0 > 16 then
+        local ink = sb.sel and 0x141414FF or C.text
+        r.ImGui_DrawList_PushClipRect(dl, x0 + 2, L.y0 + 1, x1 - 2, by1, true)
+        r.ImGui_DrawList_AddTextEx(dl, font_bold, 10, math.max(sb.x0, V.x) + 4, L.y0 + 2, ink, L.kind.name)
+        if sb.pooled and x1 - x0 > 110 then
+          r.ImGui_DrawList_AddTextEx(dl, font, 10, x1 - 40, L.y0 + 2, ink, "pooled")
+        end
+        r.ImGui_DrawList_PopClipRect(dl)
+      end
+    end
+  end
   -- the area under the line, see-through (one cached zigzag of 3 px columns)
-  if c.fill then r.ImGui_DrawList_AddPolyline(dl, c.fill, active and C.env_fill or C.env_fill_dim, 0, 3) end
-  local col = active and C.env or C.env_dim
+  if c.fill then r.ImGui_DrawList_AddPolyline(dl, c.fill, L.kind.fill or (active and C.env_fill or C.env_fill_dim), 0, 3) end
+  local col = L.kind.col or (active and C.env or C.env_dim)
   if c.line then r.ImGui_DrawList_AddPolyline(dl, c.line, col, 0, active and 2 or 1.5) end
   for _, d in ipairs(c.dots) do
-    V.env_pts[#V.env_pts + 1] = { i = d.i, x = d.x, y = d.y, L = L }
+    V.env_pts[#V.env_pts + 1] = { i = d.i, x = d.x, y = d.y, L = d.L or L }
     if d.x >= V.x - 5 and d.x <= V.x + V.w + 5 then
-      r.ImGui_DrawList_AddCircleFilled(dl, d.x, d.y, active and 4 or 3, col)
-      r.ImGui_DrawList_AddCircle(dl, d.x, d.y, 4, 0x141414FF)
+      if d.s then         -- selected: white, ringed in the lane's colour
+        r.ImGui_DrawList_AddCircleFilled(dl, d.x, d.y, 5, C.text)
+        r.ImGui_DrawList_AddCircle(dl, d.x, d.y, 5, col, 0, 1.5)
+      else
+        r.ImGui_DrawList_AddCircleFilled(dl, d.x, d.y, active and 4 or 3, col)
+        r.ImGui_DrawList_AddCircle(dl, d.x, d.y, 4, 0x141414FF)
+      end
     end
   end
 end
@@ -1322,7 +2133,11 @@ function V.overview(dl, x, y, w, h)
   local pps = gw / full
   local mid = y + h / 2
   for i, e in ipairs(S.group) do
-    local pk = P.get("ov" .. i, { take = e.take, pos = e.pos, len = e.len, nch = 1 }, lo, lo + full, pps)
+    if e.midi then
+      local bx0, bx1 = x + (e.pos - lo) * pps, x + (e.pos + e.len - lo) * pps
+      r.ImGui_DrawList_AddRectFilled(dl, bx0, mid - 3, math.max(bx0 + 1, bx1), mid + 3, C.over)
+    end
+    local pk = not e.midi and P.get("ov" .. i, { take = e.take, pos = e.pos, len = e.len, nch = 1 }, lo, lo + full, pps)
     if pk and pk.n > 0 then
       local key = table.concat({ tostring(pk.key), pk.n, x, y, h, lo, pps }, "|")
       local arr = V.cached("ov" .. i, key, function()
@@ -1372,7 +2187,7 @@ function M.hit(mx, my, ry1, oy0)
   if not V.wt then return { kind = "time" } end
   if my <= V.bar_y1 then return { kind = "bar" } end
   local ltop = V.lane_top
-  if ltop and math.abs(my - ltop) <= 3 then return { kind = "split" } end
+  if ltop and V.audio and math.abs(my - ltop) <= 3 then return { kind = "split" } end
   local in_lane = ltop and my > ltop
   local L
   local ev0
@@ -1381,7 +2196,9 @@ function M.hit(mx, my, ry1, oy0)
   end
   if in_lane then
     for _, l in ipairs(V.lanes or {}) do
-      if my >= l.y0 and my <= l.y1 then L = ev0 and l.events and l.events[ev0.item] end
+      if my >= l.y0 and my <= l.y1 then
+        if l.track then L = l else L = ev0 and l.events and l.events[ev0.item] end
+      end
     end
   elseif V.cliplanes and ev0 then
     L = V.cliplanes[ev0.item]
@@ -1419,15 +2236,29 @@ function M.hit(mx, my, ry1, oy0)
     if math.abs(mx - p.x) <= 6 and math.abs(my - p.y) <= 6 then return { kind = "pt", idx = p.i, erase = erase, L = p.L } end
   end
   if my <= V.head_y1 then return { kind = ev and "head" or "time", e = ev } end
+  -- an automation item's bar: drag it, or its edges; elsewhere in an item, the item's own lane
+  if in_lane and L and L.track then
+    for _, sb in ipairs(L.subs or {}) do
+      if sb.x0 and my <= L.y0 + 2 + E.AI_BAR and mx >= sb.x0 - 4 and mx <= sb.x1 + 4 then
+        if math.abs(mx - sb.x1) <= 4 then return { kind = "ai_r", L = sb, in_lane = true } end
+        if math.abs(mx - sb.x0) <= 4 then return { kind = "ai_l", L = sb, in_lane = true } end
+        return { kind = "ai_bar", L = sb, in_lane = true }
+      end
+    end
+    L = E.sub_at(L, V.T(mx))
+  end
+  if L and L.track and E.covered(L, V.T(mx), V.T(mx)) then return { kind = "ai", e = ev, in_lane = true } end
   if L and L.env and S.tool ~= "knife" and (in_lane or active) then
     local tt = E.to_take(L, V.T(mx))
     local _, v = r.Envelope_Evaluate(L.env, tt, 0, 0)
     local d = math.abs(my - E.y(L, v, r.GetEnvelopeScalingMode(L.env)))
-    if d <= 5 then return { kind = "line", L = L } end
+    if d <= 5 then return { kind = "line", L = L, in_lane = in_lane } end
     -- just above or below the line, between two points (in a lane): the part moves as one
     if in_lane and d <= 16 and S.tool ~= "erase" then
-      local i = r.GetEnvelopePointByTime(L.env, tt)
-      if i and i >= 0 and i < r.CountEnvelopePoints(L.env) - 1 then return { kind = "seg", L = L, idx = i } end
+      local i = E.at_time(L, tt)
+      if i and i >= 0 and i < E.n(L) - 1 and E.part_free(L, i) then
+        return { kind = "seg", L = L, idx = i, in_lane = true }
+      end
     end
   end
   if in_lane then return { kind = L and "lane" or "time", e = ev, L = L, in_lane = true } end
@@ -1441,10 +2272,20 @@ function M.add_point(mx, my, shift, L)
   if not env then return end
   local mode = r.GetEnvelopeScalingMode(env)
   local tt = E.to_take(L, V.snap(V.T(mx), shift))
-  r.InsertEnvelopePoint(env, tt, E.value(L, my, mode), 0, 0, false, true)
-  r.Envelope_SortPoints(env)
-  local idx = r.GetEnvelopePointByTime(env, tt + 0.0000001)
-  if idx then M.kind, M.idx, M.L = "pt", idx, L end
+  if L.track then
+    tt = math.max(0, tt)
+    if E.covered(L, tt, tt) then return end
+  end
+  E.deselect_all()
+  E.ins(L, tt, E.value(L, my, mode), true)
+  E.sort(L)
+  local idx = E.at_time(L, tt + 0.0000001)
+  M.added, S.pfocus = true, true
+  if idx then
+    M.kind, M.idx, M.L = "pt", idx, L
+    -- Draw: a drag goes on drawing (a point every few pixels); Pointer: it moves the point
+    if S.tool == "draw" then M.kind, M.lt, M.lx = "draw", tt, mx end
+  end
   return idx
 end
 
@@ -1457,7 +2298,7 @@ end
 
 function M.delete(h)
   if h.kind == "pt" then
-    r.DeleteEnvelopePointEx(h.L.env, -1, h.idx); r.Envelope_SortPoints(h.L.env); H.undo("delete point")
+    E.del(h.L, h.idx); E.sort(h.L); H.undo("delete point")
   elseif h.kind == "sm" then
     r.DeleteTakeStretchMarkers(S.take, h.idx); H.undo("delete stretch marker")
   end
@@ -1498,13 +2339,28 @@ end
 
 function M.press(h, mx, my, alt, shift, right, double)
   local k = h.kind
-  M.x0, M.y0, M.moved, M.idx, M.L = mx, my, false, h.idx, h.L
+  -- REAPER's cursor context, which the TK Bit inspector follows: a lane or automation item
+  -- makes its envelope the selected one, an event the clips
+  local cenv = h.L and h.L.env
+  if cenv and r.ValidatePtr2(0, cenv, "TrackEnvelope*") then
+    if r.GetCursorContext2(true) ~= 2 or r.GetSelectedEnvelope(0) ~= cenv then r.SetCursorContext(2, cenv) end
+  elseif (h.e or S.item) and (k == "head" or k == "body" or k == "edge_l" or k == "edge_r" or k == "fin" or k == "fout"
+    or k == "gain") then
+    if r.GetCursorContext2(true) ~= 1 then r.SetCursorContext(1) end
+  end
+  M.x0, M.y0, M.moved, M.idx, M.L, M.added = mx, my, false, h.idx, h.L, false
   M.t0 = V.snap(V.T(mx), shift)
+  if k == "head" or k == "body" or k == "edge_l" or k == "edge_r" then S.pfocus = false end   -- Delete: events
+  if double and not right and (k == "head" or k == "body") and h.e and h.e.midi then
+    S.item, S.take = h.e.item, h.e.take            -- a MIDI event: REAPER's MIDI editor
+    H.run(CMD.midi_editor)
+    return
+  end
   if k == "seg" and not right and not alt then
     local L, env = h.L, h.L.env
     local mode = r.GetEnvelopeScalingMode(env)
-    local _, _, va = r.GetEnvelopePoint(env, h.idx)
-    local _, _, vb = r.GetEnvelopePoint(env, h.idx + 1)
+    local _, _, va = E.pt(L, h.idx)
+    local _, _, vb = E.pt(L, h.idx + 1)
     M.kind, M.idx, M.L = "seg", h.idx, L
     M.ya, M.yb = E.y(L, va, mode), E.y(L, vb, mode)
     return
@@ -1513,24 +2369,24 @@ function M.press(h, mx, my, alt, shift, right, double)
   -- shape and its tension); Alt+double-click makes it straight again
   if alt and not right and k == "line" and h.L and h.L.env then
     local L, env = h.L, h.L.env
-    local n = r.CountEnvelopePoints(env)
-    local i = r.GetEnvelopePointByTime(env, E.to_take(L, V.T(mx)))
-    if i and i >= 0 and i < n - 1 then
-      local _, t0, v0, shape, tension, sel = r.GetEnvelopePoint(env, i)
-      local _, t1 = r.GetEnvelopePoint(env, i + 1)
+    local n = E.n(L)
+    local i = E.at_time(L, E.to_take(L, V.T(mx)))
+    if i and i >= 0 and i < n - 1 and E.part_free(L, i) then
+      local _, t0, v0, shape, tension, sel = E.pt(L, i)
+      local _, t1 = E.pt(L, i + 1)
       if double then
-        r.SetEnvelopePoint(env, i, t0, v0, 0, 0, sel, true)
+        E.set(L, i, t0, v0, 0, 0, sel)
         H.undo("envelope curve")
         return
       end
       -- which way positive tension bends this segment on screen: try it at its middle
       local mode = r.GetEnvelopeScalingMode(env)
       local tm = (t0 + t1) / 2
-      r.SetEnvelopePoint(env, i, t0, v0, 5, 0, sel, true)
+      E.set(L, i, t0, v0, 5, 0, sel)
       local _, flat = r.Envelope_Evaluate(env, tm, 0, 0)
-      r.SetEnvelopePoint(env, i, t0, v0, 5, 0.5, sel, true)
+      E.set(L, i, t0, v0, 5, 0.5, sel)
       local _, bent = r.Envelope_Evaluate(env, tm, 0, 0)
-      r.SetEnvelopePoint(env, i, t0, v0, shape, tension, sel, true)
+      E.set(L, i, t0, v0, shape, tension, sel)
       M.kind, M.idx, M.L = "curve", i, L
       M.tens0 = shape == 5 and tension or 0
       M.cdir = E.y(L, bent, mode) <= E.y(L, flat, mode) and 1 or -1
@@ -1542,7 +2398,7 @@ function M.press(h, mx, my, alt, shift, right, double)
     M.kind, M.e, M.edge_t = k, h.e, nil
     return
   end
-  if alt and not right and S.tool == "pointer" and (k == "body" or k == "head") and h.e then
+  if alt and not right and S.tool == "pointer" and (k == "body" or k == "head") and h.e and not h.e.midi then
     if h.e.item ~= S.item then H.select(h.e.item) end
     M.kind, M.e, M.dt = "slip", h.e, 0
     M.sp = M.slip_source(h.e)
@@ -1556,14 +2412,35 @@ function M.press(h, mx, my, alt, shift, right, double)
       r.SetMediaItemInfo_Value(S.item, key, (math.floor(r.GetMediaItemInfo_Value(S.item, key)) + 1) % 7)
       H.undo("fade shape")
     elseif right and h.in_lane then
+      M.menu_L = h.L
       r.ImGui_OpenPopup(ctx, "##lanes")
-    elseif right then
+    elseif right and S.take then
       if h.e and h.e.item ~= S.item then H.select(h.e.item) end
       r.ImGui_OpenPopup(ctx, "##menu")
     end
     return
   end
   if k == "grid" then r.ImGui_OpenPopup(ctx, "##grid"); return end
+  if k == "ai" then k = "time" end
+  -- an automation item's bar: select the item; drag moves it, its edges trim it.
+  -- Double-click: select its points.
+  if k == "ai_bar" or k == "ai_l" or k == "ai_r" then
+    local sb = h.L
+    if double and k == "ai_bar" then
+      E.deselect_all()
+      for i = 0, E.n(sb) - 1 do E.set_sel(sb, i, true) end
+      S.pfocus = true
+      return
+    end
+    for a = 0, r.CountAutomationItems(sb.env) - 1 do
+      r.GetSetAutomationItemInfo(sb.env, a, "D_UISEL", a == sb.ai and 1 or 0, true)
+    end
+    H.tick = H.tick + 1
+    local function info(key) return r.GetSetAutomationItemInfo(sb.env, sb.ai, key, 0, false) end
+    M.kind, M.L = k, sb
+    M.p0, M.l0, M.o0, M.rate0 = info("D_POSITION"), info("D_LENGTH"), info("D_STARTOFFS"), info("D_PLAYRATE")
+    return
+  end
   if k == "tsel" and not right then M.kind, M.fixed = "tsel", h.fixed; return end
   if (k == "pt" or k == "line" or k == "lane") and h.L and h.L.e and h.L.e.item ~= S.item and not right then
     H.select(h.L.e.item)
@@ -1612,7 +2489,7 @@ function M.press(h, mx, my, alt, shift, right, double)
     end
     return
   end
-  if double and k == "head" and S.show_sm then M.add_marker(mx, shift); return end
+  if double and k == "head" and S.show_sm and not K.midi then M.add_marker(mx, shift); return end
   if double and k == "bar" then K.fit(); return end
   if k == "body" or k == "head" then
     local t = V.snap(V.T(mx), shift)
@@ -1622,7 +2499,7 @@ function M.press(h, mx, my, alt, shift, right, double)
     elseif S.tool == "draw" and k == "body" and V.cliplanes and V.cliplanes[h.e.item] then
       M.add_point(mx, my, shift, V.cliplanes[h.e.item])
       return
-    elseif S.tool == "stretch" and k == "body" then
+    elseif S.tool == "stretch" and k == "body" and not h.e.midi then
       S.show_sm = true
       M.add_marker(mx, shift)
       return
@@ -1631,6 +2508,49 @@ function M.press(h, mx, my, alt, shift, right, double)
       return
     end
     k = "time"
+  end
+  -- a point: a click selects it (Shift adds, Ctrl adds or removes); a drag moves the
+  -- selected points of its lane together
+  if k == "pt" and h.L and h.L.env then
+    local L, env = h.L, h.L.env
+    local _, pt, _, _, _, sel = E.pt(L, h.idx)
+    S.pfocus = true
+    if ctrl then E.set_sel(L, h.idx, not sel); M.kind = nil; return end
+    if not sel then
+      if not shift then E.deselect_all() end
+      E.set_sel(L, h.idx, true)
+    end
+    local list = E.selected(L)
+    if #list < 2 then M.kind = "pt"; return end
+    M.kind, M.pts, M.grab_t, M.plain = "pts", list, pt, sel and not shift
+    -- how far they may go: no run of selected points passes an unselected one, an
+    -- automation item, zero or the event's end
+    local n = E.n(L)
+    local lo, hi = -math.huge, math.huge
+    local insel = {}
+    for _, p in ipairs(list) do insel[p.i] = true end
+    for _, p in ipairs(list) do
+      if not insel[p.i - 1] then
+        lo = math.max(lo, math.max(E.lo(L), p.i > 0 and select(2, E.pt(L, p.i - 1)) or -math.huge) - p.t)
+      end
+      if not insel[p.i + 1] then
+        local nx = math.min(E.hi(L), p.i < n - 1 and select(2, E.pt(L, p.i + 1)) or math.huge)
+        hi = math.min(hi, nx - p.t)
+      end
+      for _, ai in ipairs(L.ais or {}) do
+        if ai[2] <= p.t then lo = math.max(lo, ai[2] + 0.0001 - p.t) end
+        if ai[1] >= p.t then hi = math.min(hi, ai[1] - 0.0001 - p.t) end
+      end
+    end
+    M.dlo, M.dhi = math.min(lo, 0), math.max(hi, 0)
+    return
+  end
+  -- Pointer on an empty spot of a lane (or on its line): a drag boxes points to select them,
+  -- a double-click makes a point
+  if (k == "lane" or k == "line") and S.tool == "pointer" then
+    if double then M.add_point(mx, my, shift, h.L); return end
+    M.kind, M.add, M.bx, M.by = "box", shift or ctrl, mx, my
+    return
   end
   if k == "lane" then
     if S.tool == "erase" or S.tool == "knife" or S.tool == "time" then M.kind = "time"; return end
@@ -1673,14 +2593,13 @@ function M.drag(mx, my, shift)
     dy = H.clamp(dy, L.et - math.min(M.ya, M.yb), L.eb - math.max(M.ya, M.yb))    -- both stay in the lane
     for j, y in ipairs({ M.ya, M.yb }) do
       local i = M.idx + j - 1
-      local _, t, _, shape, tension, sel = r.GetEnvelopePoint(env, i)
-      r.SetEnvelopePoint(env, i, t, E.value(L, y + dy, mode), shape, tension, sel, true)
+      local _, t, _, shape, tension, sel = E.pt(L, i)
+      E.set(L, i, t, E.value(L, y + dy, mode), shape, tension, sel)
     end
   elseif k == "curve" and M.L and M.L.env then
-    local env = M.L.env
-    local _, t0, v0, _, _, sel = r.GetEnvelopePoint(env, M.idx)
+    local _, t0, v0, _, _, sel = E.pt(M.L, M.idx)
     local tension = H.clamp(M.tens0 + (M.y0 - my) / 80 * M.cdir, -1, 1)
-    r.SetEnvelopePoint(env, M.idx, t0, v0, 5, tension, sel, true)
+    E.set(M.L, M.idx, t0, v0, 5, tension, sel)
   elseif k == "edge_l" then        -- shown while dragging, done by REAPER on release
     local e = M.e
     M.edge_t = H.clamp(t, 0, e.pos + e.len - 0.005)
@@ -1713,13 +2632,71 @@ function M.drag(mx, my, shift)
     r.SetMediaItemTakeInfo_Value(S.take, "D_VOL", 10 ^ (db / 20))
   elseif k == "pt" and M.L and M.L.env then
     local L, env = M.L, M.L.env
-    local n = r.CountEnvelopePoints(env)
-    local lo = M.idx > 0 and select(2, r.GetEnvelopePoint(env, M.idx - 1)) or 0
-    local hi = M.idx < n - 1 and select(2, r.GetEnvelopePoint(env, M.idx + 1)) or L.e.len * L.e.rate
+    local n = E.n(L)
+    local lo = math.max(E.lo(L), M.idx > 0 and select(2, E.pt(L, M.idx - 1)) or -math.huge)
+    local hi = math.min(E.hi(L), M.idx < n - 1 and select(2, E.pt(L, M.idx + 1)) or math.huge)
+    if L.track then
+      local _, now = E.pt(L, M.idx)
+      for _, ai in ipairs(L.ais) do
+        if ai[2] < now then lo = math.max(lo, ai[2] + 0.0001) end
+        if ai[1] > now then hi = math.min(hi, ai[1] - 0.0001) end
+      end
+    end
     local tt = H.clamp(E.to_take(L, t), lo, hi)
-    local _, _, _, shape, tension, sel = r.GetEnvelopePoint(env, M.idx)
-    r.SetEnvelopePoint(env, M.idx, tt, E.value(L, my, r.GetEnvelopeScalingMode(env)), shape, tension, sel, true)
-    r.Envelope_SortPoints(env)
+    local _, _, _, shape, tension, sel = E.pt(L, M.idx)
+    E.set(L, M.idx, tt, E.value(L, my, r.GetEnvelopeScalingMode(env)), shape, tension, sel)
+    E.sort(L)
+  elseif k == "box" then
+    M.bx, M.by = mx, my
+  elseif (k == "ai_bar" or k == "ai_l" or k == "ai_r") and M.L then
+    local sb = M.L
+    local function set(key, v) r.GetSetAutomationItemInfo(sb.env, sb.ai, key, v, true) end
+    if k == "ai_bar" then
+      if M.moved then set("D_POSITION", math.max(0, V.snap(M.p0 + V.T(mx) - V.T(M.x0), shift))) end
+    elseif k == "ai_r" then
+      set("D_LENGTH", math.max(0.01, t - M.p0))
+    else                           -- the start: the contents stay where they are
+      local np = H.clamp(t, 0, M.p0 + M.l0 - 0.01)
+      set("D_POSITION", np)
+      set("D_LENGTH", M.l0 - (np - M.p0))
+      set("D_STARTOFFS", M.o0 + (np - M.p0) * M.rate0)
+    end
+  elseif k == "pts" and M.L and M.L.env then      -- the selected points, together
+    local L, env = M.L, M.L.env
+    local mode = r.GetEnvelopeScalingMode(env)
+    local dt = M.moved and H.clamp(E.to_take(L, t) - M.grab_t, M.dlo, M.dhi) or 0
+    local ylo, yhi = math.huge, -math.huge
+    for _, p in ipairs(M.pts) do ylo, yhi = math.min(ylo, p.y), math.max(yhi, p.y) end
+    local dy = M.moved and H.clamp(my - M.y0, L.et - ylo, L.eb - yhi) or 0
+    for _, p in ipairs(M.pts) do
+      local _, _, _, shape, tens = E.pt(L, p.i)
+      E.set(L, p.i, p.t + dt, dy == 0 and p.v or E.value(L, p.y + dy, mode), shape, tens, true)
+    end
+  elseif k == "draw" and M.L and M.L.env then
+    -- Draw: a new point each time the mouse has gone 4 px on; the points it passes go
+    local L, env = M.L, M.L.env
+    local tt = E.to_take(L, t)
+    tt = H.clamp(tt, E.lo(L), E.hi(L))
+    local v = E.value(L, my, r.GetEnvelopeScalingMode(env))
+    if math.abs(tt - M.lt) < 0.000001 or math.abs(mx - M.lx) < 4 then
+      if M.idx then          -- still at the last point: it takes the height
+        local ok, pt, _, shape, tens, sel = E.pt(L, M.idx)
+        if ok then E.set(L, M.idx, pt, v, shape, tens, sel) end
+      end
+    else
+      local a, b = math.min(tt, M.lt), math.max(tt, M.lt)
+      if not (L.track and E.covered(L, a, b)) then      -- the last drawn point stays, one at the new spot goes
+        if tt > M.lt then E.del_range(L, a + 0.0000001, b + 0.0000001)
+        else E.del_range(L, a - 0.0000001, b - 0.0000001) end
+      end
+      M.idx = nil
+      if not (L.track and E.covered(L, tt, tt)) then
+        E.ins(L, tt, v, false)
+        E.sort(L)
+        M.idx = E.at_time(L, tt + 0.0000001)
+      end
+      M.lt, M.lx = tt, mx
+    end
   elseif k == "sm" then
     local n = r.GetTakeNumStretchMarkers(S.take)
     local lo = M.idx > 0 and select(2, r.GetTakeStretchMarker(S.take, M.idx - 1)) + 0.001 or 0
@@ -1735,6 +2712,28 @@ function M.release()
   if k == "time" and not M.moved then
     r.SetEditCurPos(M.t0, false, false)
     r.GetSet_LoopTimeRange2(0, true, false, 0, 0, false)
+    E.deselect_all()
+  elseif (k == "time" or k == "tsel") and M.moved then   -- a time selection selects the points in it
+    local a, b = H.time_sel()
+    if a then E.select_time(a, b); S.pfocus = true end
+  elseif k == "box" then
+    if not M.add then E.deselect_all() end
+    if M.moved and M.bx then
+      local x0, x1 = math.min(M.x0, M.bx), math.max(M.x0, M.bx)
+      local y0, y1 = math.min(M.y0, M.by), math.max(M.y0, M.by)
+      for _, p in ipairs(V.env_pts or {}) do
+        if p.L.env and p.x >= x0 and p.x <= x1 and p.y >= y0 and p.y <= y1 then E.set_sel(p.L, p.i, true) end
+      end
+    end
+    S.pfocus = true
+  elseif k == "pts" then
+    if M.moved then E.sort(M.L); H.undo("move points")
+    elseif M.plain then E.deselect_all(); E.set_sel(M.L, M.idx, true) end    -- a click: that one alone
+  elseif k == "ai_bar" and M.moved then H.undo("move automation item")
+  elseif (k == "ai_l" or k == "ai_r") and M.moved then H.undo("trim automation item")
+  elseif k == "draw" then
+    if M.L and M.L.env then E.sort(M.L) end
+    H.undo((M.L and M.L.kind.name:lower() or "take") .. " envelope drawn")
   elseif k == "move" then
     if M.moved then H.undo(#(M.movers or {}) > 1 and "move events" or "move event")
     else
@@ -1743,7 +2742,7 @@ function M.release()
     end
   elseif k == "fin" or k == "fout" then H.undo("fade")
   elseif k == "gain" then H.undo("clip gain")
-  elseif k == "pt" then H.undo((M.L and M.L.kind.name:lower() or "take") .. " envelope")
+  elseif k == "pt" and (M.moved or M.added) then H.undo((M.L and M.L.kind.name:lower() or "take") .. " envelope")
   elseif k == "sm" then H.undo("stretch marker")
   elseif k == "split" then save()
   elseif k == "curve" and M.moved then H.undo("envelope curve")
@@ -1847,15 +2846,21 @@ end
 
 -- right-click: the edits
 function M.menu()
+  if not S.take then return end              -- no audio: there is no event to act on
   if not r.ImGui_BeginPopup(ctx, "##menu") then return end
   local a = H.time_sel()
   if r.ImGui_MenuItem(ctx, a and "Split at time selection" or "Split at edit cursor", "S") then
     H.run(a and CMD.split_sel or CMD.split_cur)
   end
   if r.ImGui_MenuItem(ctx, "Trim to time selection", nil, false, a ~= nil) then H.run(CMD.trim) end
+  if K.midi then
+    if r.ImGui_MenuItem(ctx, "Open in MIDI editor") then H.run(CMD.midi_editor) end
+  else
   if r.ImGui_MenuItem(ctx, "Reverse") then H.run(CMD.reverse) end
   if r.ImGui_MenuItem(ctx, "Normalize") then H.run(CMD.normalize) end
+  end
   r.ImGui_Separator(ctx)
+  if not K.midi then
   if r.ImGui_MenuItem(ctx, "Slice at transients") then M.slice() end
   if r.ImGui_MenuItem(ctx, "Stretch markers on transients") then
     O.get()
@@ -1878,9 +2883,10 @@ function M.menu()
     r.ImGui_EndMenu(ctx)
   end
   r.ImGui_Separator(ctx)
+  end
   local where = a and " (time selection)" or ""
   if r.ImGui_MenuItem(ctx, "Quantize events" .. where, nil, false, #S.group > 0) then M.quantize_events() end
-  if r.ImGui_MenuItem(ctx, "Quantize stretch markers" .. where, nil, false, r.GetTakeNumStretchMarkers(S.take) > 0) then
+  if not K.midi and r.ImGui_MenuItem(ctx, "Quantize stretch markers" .. where, nil, false, r.GetTakeNumStretchMarkers(S.take) > 0) then
     M.quantize_markers()
   end
   if r.ImGui_BeginMenu(ctx, "Quantize strength: " .. S.qstr .. "%") then
@@ -1890,7 +2896,7 @@ function M.menu()
     r.ImGui_EndMenu(ctx)
   end
   r.ImGui_Separator(ctx)
-  if r.ImGui_MenuItem(ctx, "Remove all stretch markers", nil, false, r.GetTakeNumStretchMarkers(S.take) > 0) then
+  if not K.midi and r.ImGui_MenuItem(ctx, "Remove all stretch markers", nil, false, r.GetTakeNumStretchMarkers(S.take) > 0) then
     r.DeleteTakeStretchMarkers(S.take, 0, r.GetTakeNumStretchMarkers(S.take))
     H.undo("remove stretch markers")
   end
@@ -1911,6 +2917,131 @@ end
 
 ---------------------------------------------------------------- the panel's parts
 local D = {}
+
+-- REAPER's own envelope actions, from its envelope right-click menu (ids as in reaper-menu.ini).
+-- Strings are SWS actions: shown only when SWS is there.
+D.ACTS = {
+  lfo = { { "LFO generator...", "_PADRE_ENVLFO" } },
+  item = {
+    { "Duplicate (pooled)", 42085 }, { "Duplicate (unpooled)", 42083 }, false,
+    { "Split at edit cursor", 42087 }, { "Glue", 42089 }, { "Mute", 42211 },
+    { "Remove from pool", 42084 }, false,
+    { "Delete", 42086 }, { "Delete, keep its points", 42088 }, false,
+    { "Save...", 42092 }, { "Load...", 42093 },
+  },
+  envelope = { { "Bypass", 40883, "bypass" }, { "Clear envelope", 40065 } },
+  -- the track's automation mode (I_AUTOMODE), set directly: REAPER's actions take the selected tracks
+  modes = { { "Trim/Read", 0 }, { "Read", 1 }, { "Touch", 2 }, { "Latch", 4 }, { "Latch Preview", 5 }, { "Write", 3 } },
+}
+function D.cmd_id(c)
+  if type(c) == "number" then return c end
+  D.named = D.named or {}
+  if D.named[c] == nil then D.named[c] = r.NamedCommandLookup(c) or 0 end
+  return D.named[c]
+end
+-- run one of them on lane L: its envelope selected, and its automation item alone (none
+-- when L is the envelope itself), at the end of the frame
+function D.native(L, c)
+  local id = D.cmd_id(c)
+  if id == 0 then return end
+  local env, ai = L.env, L.ai or -1
+  H.run(function()
+    r.SetCursorContext(2, env)
+    if L.track then
+      for a = 0, r.CountAutomationItems(env) - 1 do
+        r.GetSetAutomationItemInfo(env, a, "D_UISEL", a == ai and 1 or 0, true)
+      end
+    end
+    r.Main_OnCommand(id, 0)
+    H.tick = H.tick + 1
+    r.UpdateArrange()
+  end)
+end
+-- one submenu per plug-in, its parameters inside, found by a search field; api "TrackFX" or
+-- "TakeFX" on obj (a track or a take). checked(fx, param), pick(fx, param).
+function D.lane_item(label, id, on, env)
+  local st = E.stat(env)
+  local info = ""
+  if st then
+    info = st.pts .. (st.pts == 1 and " pt" or " pts")
+    if st.ais > 0 then info = info .. ", " .. st.ais .. (st.ais == 1 and " item" or " items") end
+    if st.bypass then info = info .. ", bypassed" end
+  end
+  local dim = not (st and st.active)
+  if dim then r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), C.dim) end
+  local hit = r.ImGui_MenuItem(ctx, label:gsub("#", "# ") .. "##" .. id, info, on)
+  if dim then r.ImGui_PopStyleColor(ctx) end
+  return hit
+end
+-- the lane key's dot: automation that is not shown
+function D.lane_dot()
+  if E.hidden_count() == 0 then return end
+  local x1 = select(1, r.ImGui_GetItemRectMax(ctx))
+  local _, y0 = r.ImGui_GetItemRectMin(ctx)
+  r.ImGui_DrawList_AddCircleFilled(r.ImGui_GetWindowDrawList(ctx), x1 - 4, y0 + 4, 3, C.accent)
+end
+function D.param_menu(id, api, obj, checked, pick)
+  for i = 0, r[api .. "_GetCount"](obj) - 1 do
+    local _, fname = r[api .. "_GetFXName"](obj, i, "")
+    if r.ImGui_BeginMenu(ctx, fname:gsub("#", "# ") .. "##" .. id .. i) then
+      r.ImGui_SetNextItemWidth(ctx, 220)
+      local _, f = r.ImGui_InputTextWithHint(ctx, "##pf" .. id .. i, "Search", D.pfilter or "")
+      D.pfilter = f or ""
+      local q, shown, more = D.pfilter:lower(), 0, false
+      for p = 0, r[api .. "_GetNumParams"](obj, i) - 1 do
+        local _, pn = r[api .. "_GetParamName"](obj, i, p, "")
+        if q == "" or pn:lower():find(q, 1, true) then
+          if shown >= 60 then more = true; break end
+          shown = shown + 1
+          if r.ImGui_MenuItem(ctx, pn:gsub("#", "# ") .. "##p" .. p, nil, checked(i, p)) then pick(i, p) end
+        end
+      end
+      if shown == 0 then r.ImGui_TextDisabled(ctx, "No parameter matches") end
+      if more then r.ImGui_TextDisabled(ctx, "More: type to search") end
+      r.ImGui_EndMenu(ctx)
+    end
+  end
+end
+function D.points_menu(L)
+  local any = E.any_sel()
+  local function item(label, on, f)
+    if r.ImGui_MenuItem(ctx, label, nil, false, on) then f() end
+  end
+  item("Invert selection", true, function() E.op_invert(L) end)
+  item("Select peaks", true, function() E.op_peaks(L, false) end)
+  item("Select dips", true, function() E.op_peaks(L, true) end)
+  r.ImGui_Separator(ctx)
+  item("Copy", any, function() E.op_copy(L, false) end)
+  item("Cut", any, function() E.op_copy(L, true) end)
+  item("Paste at edit cursor", E.clip ~= nil, function() E.op_paste(L) end)
+  r.ImGui_Separator(ctx)
+  item("Move left by grid", any, function() E.op_nudge(L, -1) end)
+  item("Move right by grid", any, function() E.op_nudge(L, 1) end)
+  item("Move up", any, function() E.op_updown(L, 0.02) end)
+  item("Move down", any, function() E.op_updown(L, -0.02) end)
+  r.ImGui_Separator(ctx)
+  item("Expand", any, function() E.op_scale(L, 1.25) end)
+  item("Compress", any, function() E.op_scale(L, 0.8) end)
+  item("Reset to default", any, function() E.op_reset(L) end)
+  if (L.ai or -1) < 0 and D.cmd_id("_PADRE_ENVLFO") ~= 0 then    -- SWS: on the envelope itself only
+    r.ImGui_Separator(ctx)
+    D.act_menu(L, D.ACTS.lfo)
+  end
+end
+function D.act_menu(L, list)
+  for _, a in ipairs(list) do
+    if not a then
+      r.ImGui_Separator(ctx)
+    elseif D.cmd_id(a[2]) ~= 0 then
+      local on
+      if a[3] == "bypass" then
+        local _, v = r.GetSetEnvelopeInfo_String(L.env, "ACTIVE", "", false)
+        on = v == "0"
+      end
+      if r.ImGui_MenuItem(ctx, a[1], nil, on) then D.native(L, a[2]) end
+    end
+  end
+end
 -- the selected event is read every frame (the inspector may be changing it): put that
 -- fresh copy in the clip's cached list, so its waveform follows while dragging
 function D.fresh_active()
@@ -1926,14 +3057,17 @@ D.TIPS = { fin = "Fade in: drag (right-click: next shape)", fout = "Fade out: dr
   onset = "Transient: drag to make it a stretch marker and stretch",
   pt = "Envelope point: drag (Alt / right-click: delete)", line = "Click to add a point (Alt+drag: bend the curve, Alt+double-click: straight)",
   split = "Drag: lane height", seg = "Drag: move this part up / down", lane = "Click to add a point (right-click: choose the lanes)",
+  ai = "Automation item (right-click: menu)",
+  ai_bar = "Automation item: drag to move, double-click: select its points (right-click: loop, new item)",
+  ai_l = "Drag: trim the automation item's start", ai_r = "Drag: trim the automation item's end",
   bar = "Drag: time selection, double-click: show the whole clip" }
 
 -- an envelope point's value, in a small box above it (inside the canvas)
 function D.point_label(dl, L, i, cx, cw)
-  local ok, _, v = r.GetEnvelopePoint(L.env, i)
+  local ok, _, v = E.pt(L, i)
   if not ok then return end
   local px, py
-  for _, p in ipairs(V.env_pts or {}) do if p.L.env == L.env and p.i == i then px, py = p.x, p.y end end
+  for _, p in ipairs(V.env_pts or {}) do if E.same(p.L, L) and p.i == i then px, py = p.x, p.y end end
   if not px then return end
   local text = L.kind.fmt(v, r.GetEnvelopeScalingMode(L.env))
   local tw, th = r.ImGui_CalcTextSize(ctx, text)
@@ -1941,7 +3075,7 @@ function D.point_label(dl, L, i, cx, cw)
   local by = py - th - 12
   if by < L.y0 then by = py + 8 end            -- no room above: below the point
   r.ImGui_DrawList_AddRectFilled(dl, bx, by, bx + tw + 8, by + th + 2, C.field, 3)
-  r.ImGui_DrawList_AddRect(dl, bx, by, bx + tw + 8, by + th + 2, C.env, 3)
+  r.ImGui_DrawList_AddRect(dl, bx, by, bx + tw + 8, by + th + 2, L.kind.col or C.env, 3)
   r.ImGui_DrawList_AddText(dl, bx + 4, by + 1, C.text, text)
 end
 
@@ -1950,13 +3084,18 @@ function D.canvas(w, h)
   local x, y = r.ImGui_GetCursorScreenPos(ctx)
   if w < 40 or h < RULER_H + OVER_H + 40 then r.ImGui_Dummy(ctx, w, h); return end
   V.x, V.w = x, w
-  local gkey = tostring(r.GetMediaItem_Track(S.item)) .. S.scope .. tostring(S.group[1] and S.group[1].item)
+  local gkey = tostring(H.track()) .. S.scope .. tostring(S.group[1] and S.group[1].item)
   if gkey ~= S.gkey then
     S.gkey = gkey
     P.cache, P.max = {}, {}
     K.fit()
   end
   if S.fit then K.fit(); S.fit = false end
+  if S.jump then                            -- an automation item chosen: the view on it
+    local a, b = S.jump[1], S.jump[2]
+    local pad = math.max(0.01, (b - a) * 0.1)
+    S.vs, S.ve, S.jump = a - pad, b + pad, nil
+  end
   V.pps = w / (S.ve - S.vs)
   local ry1 = y + RULER_H
   local oy0 = y + h - OVER_H
@@ -1967,6 +3106,13 @@ function D.canvas(w, h)
   local hov = r.ImGui_IsItemHovered(ctx)
   local mx, my = r.ImGui_GetMousePos(ctx)
   local shift, _, alt = H.mods()
+  -- envelopes deleted since the last frame (undo, the arrange): drop what was drawn from them
+  local count = r.GetProjectStateChangeCount(0)
+  if count ~= E.gcount then
+    E.gcount = count
+    if E.gone(V.lanes) or E.gone(V.cliplanes) then V.lanes, V.cliplanes, V.env_pts = {}, nil, {} end
+  end
+  if M.kind and M.L and E.gone({ M.L }) then M.kind, M.L = nil, nil end
   if hov then
     local left, right = r.ImGui_IsMouseClicked(ctx, 0), r.ImGui_IsMouseClicked(ctx, 1)
     if left or right then
@@ -1977,7 +3123,10 @@ function D.canvas(w, h)
   if M.kind then
     if r.ImGui_IsMouseDown(ctx, 0) then M.drag(mx, my, shift) else M.release() end
   end
-  if not r.ValidatePtr2(0, S.item, "MediaItem*") then return end
+  local audio = S.item ~= nil and r.ValidatePtr2(0, S.item, "MediaItem*")
+  if not audio and not S.ai then return end
+  V.audio = audio
+  if not audio then S.group = {} else
   K.read()
   if M.kind ~= "move" then S.group = K.group_cached()    -- while moving, the clip holds still,
   else                                                      -- but its moving events are read anew
@@ -1989,6 +3138,7 @@ function D.canvas(w, h)
   end
   D.fresh_active()
   if #S.group == 0 then S.group = { K.info(S.item) } end
+  end
   -- playing: when the play cursor runs off the right (or jumps back before the left), the
   -- view pages so it stands near the left again. Not while dragging; only inside the clip.
   if S.pfollow and not M.kind and r.GetPlayState() & 1 == 1 then
@@ -2004,7 +3154,66 @@ function D.canvas(w, h)
   -- the project's change count, plus our own drags (REAPER counts those only at the undo point)
   P.state = r.GetProjectStateChangeCount(0) .. "." .. H.tick
   M.menu()
-  if D.open_lanes then r.ImGui_OpenPopup(ctx, "##lanes"); D.open_lanes = false end
+  if D.open_lanes then r.ImGui_OpenPopup(ctx, "##lanes"); D.open_lanes, M.menu_L = false, nil end
+  if D.open_reduce then r.ImGui_OpenPopup(ctx, "##reduce"); D.open_reduce = false end
+  r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_WindowPadding(), 8, 8)
+  r.ImGui_PushStyleColor(ctx, r.ImGui_Col_PopupBg(), C.bg)
+  r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Border(), C.key_edge)
+  local red_open = r.ImGui_BeginPopup(ctx, "##reduce")
+  r.ImGui_PopStyleColor(ctx, 2)
+  r.ImGui_PopStyleVar(ctx)
+  if red_open then
+    local R = D.reduce
+    if not R or E.gone({ R.L }) then
+      D.reduce = nil
+      r.ImGui_CloseCurrentPopup(ctx)
+    else
+      if not R.list then
+        R.list, R.what = E.reduce_list(R.L)
+        R.rank = E.reduce_rank(R.list)
+        R.n = #R.list                  -- it opens at the right: every point stays
+      end
+      local n, W = #R.list, 240
+      local pdl = r.ImGui_GetWindowDrawList(ctx)
+      local x, y = r.ImGui_GetCursorScreenPos(ctx)
+      r.ImGui_DrawList_AddRectFilled(pdl, x, y, x + W, y + 18, C.headbar, 2)
+      r.ImGui_PushFont(ctx, font_bold, 11)
+      r.ImGui_DrawList_AddText(pdl, x + 6, y + 3, C.headtext, "REDUCE POINTS")
+      r.ImGui_PopFont(ctx)
+      local tw = r.ImGui_CalcTextSize(ctx, R.what)
+      r.ImGui_DrawList_AddText(pdl, x + W - tw - 6, y + 2, C.dim, R.what)
+      r.ImGui_Dummy(ctx, W, 22)
+      -- the bar: how many points stay; drag left for fewer, double-click: all again
+      local sx, sy = r.ImGui_GetCursorScreenPos(ctx)
+      r.ImGui_InvisibleButton(ctx, "##rbar", W, 22)
+      if n > 0 and r.ImGui_IsItemActive(ctx) then
+        local mx = r.ImGui_GetMousePos(ctx)
+        R.n = math.floor(H.clamp((mx - sx) / W, 0, 1) * n + 0.5)    -- down to none
+      end
+      if r.ImGui_IsItemHovered(ctx) and r.ImGui_IsMouseDoubleClicked(ctx, 0) then R.n = n end
+      local f = n > 0 and R.n / n or 1
+      r.ImGui_DrawList_AddRectFilled(pdl, sx, sy, sx + W, sy + 22, C.field, 2)
+      if f > 0 then r.ImGui_DrawList_AddRectFilled(pdl, sx, sy, sx + W * f, sy + 22, C.fill, 2) end
+      r.ImGui_DrawList_AddLine(pdl, sx + W * f, sy, sx + W * f, sy + 22, C.accent, 2)
+      local txt = R.n .. " of " .. n .. (n == 1 and " point" or " points")
+      local bw, bh = r.ImGui_CalcTextSize(ctx, txt)
+      r.ImGui_DrawList_AddText(pdl, sx + (W - bw) / 2, sy + (22 - bh) / 2, C.text, txt)
+      R.keep = {}
+      -- two or more: the best ones (the ends first); one: the first point alone; none: all go
+      for q = 1, n do R.keep[q] = R.n >= 2 and (R.rank[q] or 0) <= R.n - 2 or (R.n == 1 and q == 1) end
+      r.ImGui_Dummy(ctx, 0, 4)
+      if U.key("rd_ok", "Reduce", true, (W - 4) / 2, 20) then
+        if R.n < n then E.reduce_apply(R.L, R.list, R.keep) end
+        D.reduce = nil
+        r.ImGui_CloseCurrentPopup(ctx)
+      end
+      r.ImGui_SameLine(ctx, 0, 4)
+      if U.key("rd_no", "Cancel", false, (W - 4) / 2, 20) then D.reduce = nil; r.ImGui_CloseCurrentPopup(ctx) end
+    end
+    r.ImGui_EndPopup(ctx)
+  elseif D.reduce and not D.open_reduce then
+    D.reduce = nil                          -- closed by a click outside
+  end
   if r.ImGui_BeginPopup(ctx, "##grid") then
     local _, div = r.GetSetProjectGrid(0, false)
     for _, g in ipairs({ { "1/1", 1 }, { "1/2", 1 / 2 }, { "1/4", 1 / 4 }, { "1/8", 1 / 8 }, { "1/16", 1 / 16 },
@@ -2016,10 +3225,127 @@ function D.canvas(w, h)
     r.ImGui_EndPopup(ctx)
   end
   if r.ImGui_BeginPopup(ctx, "##lanes") then
-    for _, k in ipairs(E.ORDER) do
-      if r.ImGui_MenuItem(ctx, E.KINDS[k].name, nil, S.lane and E.on(k)) then
-        if not S.lane then S.lane, S.lanes = true, k; save() else E.toggle(k) end
+    local ml = M.menu_L
+    if ml and ml.env and not E.gone({ ml }) then          -- the points of the lane under the mouse
+      local any = E.any_sel()
+      if r.ImGui_MenuItem(ctx, "Select all points") then
+        E.deselect_all()
+        for i = 0, E.n(ml) - 1 do
+          if E.pickable(ml, select(2, E.pt(ml, i))) then E.set_sel(ml, i, true) end
+        end
+        S.pfocus = true
       end
+      if r.ImGui_MenuItem(ctx, "Delete selected points", "Del", false, any) then E.delete_selected() end
+      if r.ImGui_BeginMenu(ctx, "Point shape", any) then
+        for n, name in ipairs(E.SHAPES) do
+          if r.ImGui_MenuItem(ctx, name) then E.shape_selected(n - 1) end
+        end
+        r.ImGui_EndMenu(ctx)
+      end
+      if r.ImGui_MenuItem(ctx, "Reduce points...") then D.reduce, D.open_reduce = { L = ml }, true end
+      -- REAPER's own actions, in three groups
+      if r.ImGui_BeginMenu(ctx, "Points") then D.points_menu(ml); r.ImGui_EndMenu(ctx) end
+      if (ml.ai or -1) >= 0 and r.ImGui_BeginMenu(ctx, "Automation item") then
+        D.act_menu(ml, D.ACTS.item)
+        r.ImGui_EndMenu(ctx)
+      end
+      if r.ImGui_BeginMenu(ctx, "Envelope") then
+        D.act_menu(ml, D.ACTS.envelope)
+        local tr = H.track()
+        if tr and r.ImGui_BeginMenu(ctx, "Automation mode (track)") then
+          local cur = math.floor(r.GetMediaTrackInfo_Value(tr, "I_AUTOMODE"))
+          for _, m in ipairs(D.ACTS.modes) do
+            if r.ImGui_MenuItem(ctx, m[1], nil, cur == m[2]) then
+              r.SetMediaTrackInfo_Value(tr, "I_AUTOMODE", m[2])
+              H.undo("automation mode")
+            end
+          end
+          r.ImGui_EndMenu(ctx)
+        end
+        r.ImGui_EndMenu(ctx)
+      end
+      if ml.track then
+        r.ImGui_Separator(ctx)
+        local ta, tb = H.time_sel()
+        if r.ImGui_MenuItem(ctx, "New automation item from time selection", nil, false, ta ~= nil) then
+          E.new_item(ml, ta, tb)
+        end
+        if (ml.ai or -1) >= 0 then
+          local on = r.GetSetAutomationItemInfo(ml.env, ml.ai, "D_LOOPSRC", 0, false) ~= 0
+          if r.ImGui_MenuItem(ctx, "Loop automation item", nil, on) then
+            r.GetSetAutomationItemInfo(ml.env, ml.ai, "D_LOOPSRC", on and 0 or 1, true)
+            H.undo("automation item loop")
+          end
+          if r.ImGui_MenuItem(ctx, "Automation item properties...") then
+            local env, ai = ml.env, ml.ai
+            H.run(function()        -- REAPER's own window (42090), for this item alone
+              r.SetCursorContext(2, env)
+              for a = 0, r.CountAutomationItems(env) - 1 do
+                r.GetSetAutomationItemInfo(env, a, "D_UISEL", a == ai and 1 or 0, true)
+              end
+              r.UpdateArrange()
+              r.Main_OnCommand(CMD.ai_props, 0)
+            end)
+          end
+        end
+      end
+      r.ImGui_Separator(ctx)
+    end
+    local hidden = E.hidden_count()
+    if r.ImGui_MenuItem(ctx, "Show all with automation", nil, false, hidden > (E.dropped or 0)) then E.show_active() end
+    if r.ImGui_MenuItem(ctx, "Hide all", nil, false, S.lane) then E.hide_all() end
+    if (E.dropped or 0) > 0 then r.ImGui_TextDisabled(ctx, E.dropped .. " not shown: no room") end
+    r.ImGui_Separator(ctx)
+    if S.take then
+      r.ImGui_TextDisabled(ctx, "Take")
+      for _, k in ipairs(E.take_menu_keys()) do
+        local env = E.take_env(k)
+        if D.lane_item(E.kind(k, env, S.take).name, "tk" .. k, S.lane and E.on(k), env) then
+          if not S.lane then S.lane = true; if not E.on(k) then E.toggle(k) else save() end else E.toggle(k) end
+        end
+      end
+      local tk = S.take
+      if r.ImGui_BeginMenu(ctx, "Take FX parameter", r.TakeFX_GetCount(tk) > 0) then
+        D.param_menu("t", "TakeFX", tk, function(i, p)
+          return E.on("fx:" .. p .. ":" .. E.fx_name(tk, i))
+        end, function(i, p)
+          local k = "fx:" .. p .. ":" .. E.fx_name(tk, i)
+          if not S.lane then          -- lanes were off: on, with this one among them
+            S.lane = true
+            if not E.on(k) then E.toggle(k) else save() end
+          else E.toggle(k) end
+        end)
+        r.ImGui_EndMenu(ctx)
+      end
+      r.ImGui_Separator(ctx)
+    end
+    local list = E.track_list()
+    r.ImGui_TextDisabled(ctx, #list > 0 and "Track" or "Track: no envelopes yet")
+    for n, t in ipairs(list) do
+      local on = E.track_on(t)
+      if D.lane_item(t.name, "tl" .. n, S.lane and on, t.env) then
+        if S.lane or not on then E.track_toggle(t) end
+        if not S.lane then S.lane = true; save() end
+      end
+    end
+    local tr = H.track()
+    if tr and r.ImGui_BeginMenu(ctx, "Plug-in parameter", r.TrackFX_GetCount(tr) > 0) then
+      D.param_menu("r", "TrackFX", tr, function(i, p)
+        return r.GetFXEnvelope(tr, i, p, false) ~= nil
+      end, function(i, p)        -- made when there is none; its lane on (or off when it was on)
+        local had = r.GetFXEnvelope(tr, i, p, false)
+        local env = r.GetFXEnvelope(tr, i, p, true)
+        if not env then return end
+        E.tkey = nil
+        for _, t in ipairs(E.track_list()) do
+          if t.env == env then
+            if not S.lane then S.lane = true; save(); if not E.track_on(t) then E.track_toggle(t) end
+            else E.track_toggle(t) end
+          end
+        end
+        if not had then H.undo("add envelope") end
+      end)
+      r.ImGui_EndMenu(ctx)
     end
     r.ImGui_EndPopup(ctx)
   end
@@ -2035,9 +3361,30 @@ function D.canvas(w, h)
   local cy1 = wy1
   V.lane_top, V.lanes, V.area, V.env_pts = nil, {}, { wy0, wy1 }, {}
   local kinds = {}
-  for _, k in ipairs(E.ORDER) do if E.on(k) then kinds[#kinds + 1] = k end end
-  if S.lane and #kinds > 0 then
-    local lh = H.clamp(math.floor((wy1 - wy0) * S.lane_frac), 26 * #kinds, math.max(26, wy1 - wy0 - 70))
+  E.dropped = 0
+  if S.lane then
+    if audio then             -- the take's lanes need a take
+      for _, k in ipairs(E.take_keys()) do if E.on(k) then kinds[#kinds + 1] = k end end
+    end
+    for _, t in ipairs(E.track_lanes()) do kinds[#kinds + 1] = t end
+    if #kinds == 0 and audio then kinds[1] = "vol" end
+    local room = math.max(1, math.floor((wy1 - wy0 - (audio and 70 or 0)) / 26))      -- only as many as fit
+    E.dropped = math.max(0, #kinds - room)
+    while #kinds > room do
+      -- an automation item chosen: the take's lanes go first, so its own lane stays
+      local drop = #kinds
+      if S.ai and type(kinds[1]) ~= "table" then drop = 1 end
+      table.remove(kinds, drop)
+    end
+  end
+  if #kinds == 0 and not audio then
+    local txt = "No lane: turn one on with the lane key"
+    local tw = r.ImGui_CalcTextSize(ctx, txt)
+    r.ImGui_DrawList_AddText(dl, x + (w - tw) / 2, (wy0 + wy1) / 2 - 7, C.label, txt)
+  end
+  if #kinds > 0 then
+    local lh = audio and H.clamp(math.floor((wy1 - wy0) * S.lane_frac), 26 * #kinds, math.max(26, wy1 - wy0 - 70))
+      or wy1 - wy0
     local ly0 = wy1 - lh
     cy1 = ly0 - 2
     V.lane_top = ly0
@@ -2045,20 +3392,24 @@ function D.canvas(w, h)
     local each = lh / #kinds
     local named = not H.inspector_open()
     for i, k in ipairs(kinds) do
-      local L = E.lane(k, ly0 + (i - 1) * each, ly0 + i * each, 5)
+      local trk = type(k) == "table"
+      local ya, yb = ly0 + (i - 1) * each, ly0 + i * each
+      local L = trk and E.track_lane(k, ya, yb, 5) or E.lane(k, ya, yb, 5)
       V.lanes[i] = L
       if i > 1 then r.ImGui_DrawList_AddLine(dl, x, L.y0, x + w, L.y0, C.split, 1) end
       local yz = L.eb - L.kind.zero() * (L.eb - L.et)
       r.ImGui_DrawList_AddLine(dl, x, yz, x + w, yz, C.mid)
       L.events = {}
-      for _, ev in ipairs(S.group) do
+      for _, ev in ipairs(trk and {} or S.group) do
         local Le = E.lane(k, L.y0, L.y1, 5, ev)
         L.events[ev.item] = Le
         if not Le.env then     -- none yet: a flat line, a click makes the envelope
           r.ImGui_DrawList_AddLine(dl, math.max(V.X(ev.pos), x), yz, math.min(V.X(ev.pos + ev.len), x + w), yz, C.dim, 1)
         end
       end
-      if named then r.ImGui_DrawList_AddText(dl, x + 4, L.y0 + 2, C.dim, L.kind.name) end
+      if named then
+        r.ImGui_DrawList_AddText(dl, x + 4, L.y0 + 2, L.kind.col or C.dim, L.kind.name .. (trk and "  (Track)" or ""))
+      end
       L.ticks = E.ticks(L)
       for _, tk in ipairs(L.ticks) do
         if not tk.zero then r.ImGui_DrawList_AddLine(dl, x, tk.y, x + w, tk.y, C.line) end
@@ -2067,14 +3418,20 @@ function D.canvas(w, h)
           r.ImGui_DrawList_AddText(dl, x + w - tw - 4, H.clamp(tk.y - 7, L.y0 + 1, L.y1 - 14), C.dim, tk.text)
         end
       end
-      for _, ev in ipairs(S.group) do            -- the selected event's line last, on top
+      if trk then V.env(dl, L, true) end
+      for _, ev in ipairs(trk and {} or S.group) do            -- the selected event's line last, on top
         if ev.item ~= S.item then V.env(dl, L.events[ev.item], false) end
       end
       if L.events[S.item] then V.env(dl, L.events[S.item], true) end
     end
-    r.ImGui_DrawList_AddRectFilled(dl, x, ly0 - 2, x + w, ly0 + 1, C.split)
+    if audio then r.ImGui_DrawList_AddRectFilled(dl, x, ly0 - 2, x + w, ly0 + 1, C.split) end
   end
-  V.clip(dl, wy0 + 1, cy1)
+  if audio then V.clip(dl, wy0 + 1, cy1)
+  else                                     -- no audio: nothing above the lanes to hit
+    V.wt, V.wb, V.bar_y1, V.head_y0, V.head_y1 = wy0, wy0, wy0, wy0, wy0
+    V.events, V.sms, V.onsets, V.gain, V.cliplanes = {}, {}, {}, nil, nil
+    V.hfin, V.hfout = -1e9, -1e9
+  end
 
   local a, b = H.time_sel()
   if a then
@@ -2102,22 +3459,43 @@ function D.canvas(w, h)
     local kx = V.X(V.snap(V.T(mx), shift))
     r.ImGui_DrawList_AddLine(dl, kx, wy0, kx, wy1, C.accent, 1)
   end
+  -- Reduce points: the line that would stay, over the lane
+  local R = D.reduce
+  if R and R.keep and R.L.env and R.n < #R.list then
+    local mode, pts = r.GetEnvelopeScalingMode(R.L.env), {}
+    for j, p in ipairs(R.list) do
+      if R.keep[j] then pts[#pts + 1], pts[#pts + 2] = V.X(E.from_take(R.L, p.t)), E.y(R.L, p.v, mode) end
+    end
+    if #pts == 2 then          -- one point left: the flat line it leaves over the stretch
+      local x0, x1 = V.X(E.from_take(R.L, R.list[1].t)), V.X(E.from_take(R.L, R.list[#R.list].t))
+      r.ImGui_DrawList_AddLine(dl, x0, pts[2], x1, pts[2], C.accent, 2)
+    end
+    if #pts >= 4 then r.ImGui_DrawList_AddPolyline(dl, r.new_array(pts), C.accent, 0, 2) end
+  end
+  -- the box being dragged round points
+  if M.kind == "box" and M.moved and M.bx then
+    local bx0, bx1 = math.min(M.x0, M.bx), math.max(M.x0, M.bx)
+    local by0, by1 = math.min(M.y0, M.by), math.max(M.y0, M.by)
+    r.ImGui_DrawList_AddRectFilled(dl, bx0, by0, bx1, by1, C.sel)
+    r.ImGui_DrawList_AddRect(dl, bx0, by0, bx1, by1, C.accent)
+  end
   V.overview(dl, x, oy0, w, OVER_H)
   r.ImGui_DrawList_PopClipRect(dl)
 
   local hh = hov and not M.kind and M.hit(mx, my, ry1, oy0)
   -- the value of the point under the mouse or being dragged, in a label beside it
-  local lab = M.kind == "pt" and M.L and { L = M.L, i = M.idx } or (hh and hh.kind == "pt" and { L = hh.L, i = hh.idx })
+  local lab = ((M.kind == "pt" or M.kind == "pts" or M.kind == "draw") and M.L and M.idx) and { L = M.L, i = M.idx }
+    or (hh and hh.kind == "pt" and { L = hh.L, i = hh.idx })
   if lab and lab.L and lab.L.env then D.point_label(dl, lab.L, lab.i, x, w) end
   -- a part about to move (or moving): drawn thick, its two values shown
   local sg = M.kind == "seg" and M.L and { L = M.L, i = M.idx } or (hh and hh.kind == "seg" and { L = hh.L, i = hh.idx })
   if sg and sg.L.env then
     local a, b
     for _, p in ipairs(V.env_pts or {}) do
-      if p.L.env == sg.L.env and p.i == sg.i then a = p end
-      if p.L.env == sg.L.env and p.i == sg.i + 1 then b = p end
+      if E.same(p.L, sg.L) and p.i == sg.i then a = p end
+      if E.same(p.L, sg.L) and p.i == sg.i + 1 then b = p end
     end
-    if a and b then r.ImGui_DrawList_AddLine(dl, a.x, a.y, b.x, b.y, C.env, 4) end
+    if a and b then r.ImGui_DrawList_AddLine(dl, a.x, a.y, b.x, b.y, sg.L.kind.col or C.env, 4) end
     if M.kind == "seg" then
       D.point_label(dl, sg.L, sg.i, x, w)
       D.point_label(dl, sg.L, sg.i + 1, x, w)
@@ -2127,7 +3505,8 @@ function D.canvas(w, h)
     if D.TIPS[hh.kind] and hh.kind ~= "pt" then r.ImGui_SetTooltip(ctx, D.TIPS[hh.kind]) end
     local cursor
     if hh.kind == "fin" or hh.kind == "fout" or hh.kind == "sm" or hh.kind == "onset" or hh.kind == "edge_l"
-      or hh.kind == "edge_r" or hh.kind == "tsel" then cursor = r.ImGui_MouseCursor_ResizeEW()
+      or hh.kind == "edge_r" or hh.kind == "tsel" or hh.kind == "ai_l" or hh.kind == "ai_r" then cursor = r.ImGui_MouseCursor_ResizeEW()
+    elseif hh.kind == "ai_bar" then cursor = r.ImGui_MouseCursor_ResizeAll()
     elseif hh.kind == "gain" or hh.kind == "split" then cursor = r.ImGui_MouseCursor_ResizeNS()
     elseif (hh.kind == "line" and alt) or hh.kind == "seg" then cursor = r.ImGui_MouseCursor_ResizeNS()
     elseif hh.kind == "pt" or hh.kind == "line" then cursor = r.ImGui_MouseCursor_Hand()
@@ -2139,8 +3518,9 @@ end
 
 -- the tools, upright at the right of the canvas (as Bitwig)
 D.TOOLS = {
-  { "pointer", "Pointer: select and move events; drag an edge to trim, Alt+drag to slip the audio" }, { "time", "Time selection" },
-  { "draw", "Draw: volume envelope points" }, { "erase", "Erase: envelope points and stretch markers" },
+  { "pointer", "Pointer: select and move events and points; in a lane drag a box round points, double-click adds one; "
+    .. "drag an edge to trim, Alt+drag to slip the audio" }, { "time", "Time selection (it selects the points in it)" },
+  { "draw", "Draw: click for a point, drag to draw a line of points" }, { "erase", "Erase: envelope points and stretch markers" },
   { "knife", "Knife: split an event" }, false,
   { "stretch", "Stretch: add stretch markers; drag a transient (dashed line) to stretch from it" }, false,
 }
@@ -2181,9 +3561,11 @@ function D.lane_foot(strip)
   for _, L in ipairs(strip and V.lanes or {}) do
     if L.y0 - wy > cy + 2 and L.y0 + 30 < wy + wh - 24 then
       r.ImGui_PushFont(ctx, font_bold, 12)
+      r.ImGui_DrawList_PushClipRect(dl, x, L.y0, x + cw - 40, L.y1, true)     -- a plug-in's name can be long
       r.ImGui_DrawList_AddText(dl, x + 2, L.y0 + 3, C.text, L.kind.name)
+      r.ImGui_DrawList_PopClipRect(dl)
       r.ImGui_PopFont(ctx)
-      r.ImGui_DrawList_AddText(dl, x + 2, L.y0 + 17, C.dim, "Take")
+      r.ImGui_DrawList_AddText(dl, x + 2, L.y0 + 17, L.kind.col or C.dim, L.kind.sub or "Take")
       for _, tk in ipairs(L.ticks or {}) do
         local tw = r.ImGui_CalcTextSize(ctx, tk.text)
         r.ImGui_DrawList_AddText(dl, x + cw - tw - 2, H.clamp(tk.y - 7, L.y0 + 1, L.y1 - 14), C.dim, tk.text)
@@ -2193,9 +3575,10 @@ function D.lane_foot(strip)
     end
   end
   r.ImGui_SetCursorPosY(ctx, math.max(cy + 4, wh - 24))
-  if U.icon("lane", ICON.lane, S.lane, 26, 20, "Lanes under the clip (right-click: Volume, Pan, Pitch)") then
+  if U.icon("lane", ICON.lane, S.lane, 26, 20, "Lanes under the clip (right-click: choose them; an orange dot: automation that is not shown)") then
     S.lane = not S.lane; save()
   end
+  D.lane_dot()
   if r.ImGui_IsItemClicked(ctx, 1) then D.open_lanes = true end
 end
 
@@ -2228,9 +3611,10 @@ function D.left()
   -- the lane key at the right of the name row (the column is too full for a foot)
   local cw = r.ImGui_GetContentRegionAvail(ctx)
   r.ImGui_SetCursorScreenPos(ctx, x + cw - 26, y)
-  if U.icon("lane", ICON.lane, S.lane, 26, 18, "Lanes under the clip (right-click: Volume, Pan, Pitch)") then
+  if U.icon("lane", ICON.lane, S.lane, 26, 18, "Lanes under the clip (right-click: choose them; an orange dot: automation that is not shown)") then
     S.lane = not S.lane; save()
   end
+  D.lane_dot()
   if r.ImGui_IsItemClicked(ctx, 1) then D.open_lanes = true end
   r.ImGui_SetCursorScreenPos(ctx, x + 20, y + 1)
   r.ImGui_PushClipRect(ctx, x + 20, y, x + cw - 30, y + 20, true)
@@ -2246,6 +3630,7 @@ function D.left()
     if moved then r.SetMediaItemTakeInfo_Value(take, "D_VOL", t <= 0 and 0 or 10 ^ (r.SLIDER2DB(t * 1000) / 20)) end
     if done then H.undo("clip gain") end
   end)
+  if not K.midi then
   U.row("Pitch", function()
     local p = r.GetMediaItemTakeInfo_Value(take, "D_PITCH")
     local t, moved, done = U.vbox("pitch", (p + 24) / 48, string.format("%+.2f st", p), { default = 0.5,
@@ -2257,6 +3642,7 @@ function D.left()
     end
     if done then H.undo("clip pitch") end
   end)
+  end
   U.row("Rate", function()
     local LO, SPAN = 0.25, math.log(16)
     local t, moved, done = U.vbox("rate", math.log(K.rate / LO) / SPAN, string.format("%.3fx", K.rate), {
@@ -2270,7 +3656,8 @@ function D.left()
     end
     if done then H.undo("clip rate") end
   end)
-  -- the stretch algorithm and its variant (as the inspector's Stretch / Mode)
+  -- the stretch algorithm and its variant (as the inspector's Stretch / Mode); not for MIDI
+  if not K.midi then
   local pm = math.floor(r.GetMediaItemTakeInfo_Value(take, "I_PITCHMODE"))
   local shifter, sub = pm >= 0 and (pm >> 16) or -1, pm >= 0 and (pm & 0xFFFF) or 0
   U.row("Stretch", function(w)
@@ -2292,6 +3679,7 @@ function D.left()
         end
       end)
     end)
+  end
   end
   local fmax = math.max(0.001, math.min(K.len, 10))
   for _, f in ipairs({ { "Fade in", "fin", "D_FADEINLEN" }, { "Fade out", "fout", "D_FADEOUTLEN" } }) do
@@ -2323,11 +3711,17 @@ function D.left()
   if U.key("mute", "Mute", K.mute, half, ROW_H, "Mute the event") then
     r.SetMediaItemInfo_Value(item, "B_MUTE", K.mute and 0 or 1); H.undo("clip mute")
   end
+  if K.midi then
+    if U.key("medit", "MIDI editor", false, half * 2 + 2, ROW_H, "Open the event in REAPER's MIDI editor (or double-click it)") then
+      H.run(CMD.midi_editor)
+    end
+  else
   if U.key("ppitch", "Keep pitch", pp, half, ROW_H, "Keep the pitch when the rate changes") then
     r.SetMediaItemTakeInfo_Value(take, "B_PPITCH", pp and 0 or 1); H.undo("preserve pitch")
   end
   r.ImGui_SameLine(ctx, 0, 2)
   if U.key("lrev", "Reverse", K.reversed, half, ROW_H, "Reverse the event") then H.run(CMD.reverse) end
+  end
   U.sep()
 
   r.ImGui_PushFont(ctx, font_bold, 11)
@@ -2340,6 +3734,9 @@ function D.left()
     U.text_col(C.dim, file:match("([^\\/]+)$") or file)
     if r.ImGui_IsItemHovered(ctx) and file ~= "" then r.ImGui_SetTooltip(ctx, file) end
     U.text_col(C.dim, string.format("%.1f kHz, %d ch", r.GetMediaSourceSampleRate(s) / 1000, r.GetMediaSourceNumChannels(s)))
+  elseif K.midi then
+    local _, nn = r.MIDI_CountEvts(take)
+    U.text_col(C.dim, "MIDI, " .. nn .. (nn == 1 and " note" or " notes"))
   end
   U.text_col(C.dim, "Pos " .. r.format_timestr_pos(K.pos, "", 2) .. "   Len " .. r.format_timestr_len(K.len, "", K.pos, 2))
 end
@@ -2353,8 +3750,10 @@ function D.keys()
   if S.take and not ctrl and r.ImGui_IsKeyPressed(ctx, r.ImGui_Key_S(), false) then
     H.run(H.time_sel() and CMD.split_sel or CMD.split_cur)
   end
-  if S.take and (r.ImGui_IsKeyPressed(ctx, r.ImGui_Key_Delete(), false)
-    or r.ImGui_IsKeyPressed(ctx, r.ImGui_Key_Backspace(), false)) then H.run(CMD.remove) end
+  if (S.take or S.pfocus) and (r.ImGui_IsKeyPressed(ctx, r.ImGui_Key_Delete(), false)
+    or r.ImGui_IsKeyPressed(ctx, r.ImGui_Key_Backspace(), false)) then
+    if S.pfocus then E.delete_selected() else H.run(CMD.remove) end
+  end
   if S.take and ctrl and r.ImGui_IsKeyPressed(ctx, r.ImGui_Key_D(), false) then H.run(CMD.duplicate) end
   if ctrl and r.ImGui_IsKeyPressed(ctx, r.ImGui_Key_Z(), false) then
     r.Main_OnCommand(shift and CMD.redo or CMD.undo, 0)
@@ -2384,9 +3783,80 @@ for i = #STYLE, 1, -1 do
   if not STYLE[i][1] then table.remove(STYLE, i) end
 end
 
+-- an automation item selected in the arrange (the selected envelope's first selected item,
+-- with the envelopes the last thing clicked): "" when none. A change of this, or of the selected
+-- audio item, tells which of the two was chosen last. The editor's own changes are taken in at
+-- the end of each frame, so they never switch it.
+function K.ai_sig()
+  if r.GetCursorContext2(true) ~= 2 then return "" end
+  local env = r.GetSelectedEnvelope(0)
+  if not env or not r.Envelope_GetParentTrack(env) then return "" end
+  for a = 0, r.CountAutomationItems(env) - 1 do
+    if r.GetSetAutomationItemInfo(env, a, "D_UISEL", 0, false) ~= 0 then return tostring(env) .. "#" .. a, env, a end
+  end
+  return ""
+end
+function K.item_sig() return tostring(r.GetSelectedMediaItem(0, 0)) end
+function K.remember() K.isig, K.asig = K.item_sig(), (K.ai_sig()) end
+-- show automation item ai of env: its track, with the audio event under or near it (REAPER's
+-- selection stays as it is), its envelope's lane on and the view on the item
+function K.enter_ai(env, ai)
+  local tr = r.Envelope_GetParentTrack(env)
+  if not tr then return end
+  local p = r.GetSetAutomationItemInfo(env, ai, "D_POSITION", 0, false)
+  local l = r.GetSetAutomationItemInfo(env, ai, "D_LENGTH", 0, false)
+  S.ai = { env = env, tr = tr, a = p, b = p + l }
+  local best, bd = nil, math.max(l, 1)     -- near: no further away than its length (or a second)
+  for i = 0, r.CountTrackMediaItems(tr) - 1 do
+    local it = r.GetTrackMediaItem(tr, i)
+    local tk = r.GetActiveTake(it)
+    if tk then
+      local ip = r.GetMediaItemInfo_Value(it, "D_POSITION")
+      local d = math.max(0, ip - (p + l), p - (ip + r.GetMediaItemInfo_Value(it, "D_LENGTH")))
+      if d < bd or (d == 0 and it == S.item) or (not best and d <= bd) then best, bd = it, d end
+    end
+  end
+  S.item, S.take = best, best and r.GetActiveTake(best)
+  S.group, S.group_item = {}, nil
+  S.lane = true
+  local g = E.guid(env)
+  for _, t in ipairs(E.track_list()) do
+    if t.guid == g and not E.track_on(t) then E.track_toggle(t) end
+  end
+  save()
+  S.jump = { p, p + l }
+end
+
+-- the column without audio: the track, the envelope, the lane key
+function D.auto_left()
+  local tr, env = H.track(), S.ai.env
+  local dl = r.ImGui_GetWindowDrawList(ctx)
+  local x, y = r.ImGui_GetCursorScreenPos(ctx)
+  local cw = r.ImGui_GetContentRegionAvail(ctx)
+  r.ImGui_DrawList_AddRectFilled(dl, x + 2, y + 3, x + 14, y + 15,
+    H.shade(H.native_rgb(r.GetTrackColor(tr)) or 0x8A8A8A, 0))
+  r.ImGui_SetCursorScreenPos(ctx, x + 20, y + 1)
+  r.ImGui_PushClipRect(ctx, x + 20, y, x + cw, y + 20, true)
+  r.ImGui_PushFont(ctx, font_bold, 12)
+  r.ImGui_Text(ctx, (select(2, r.GetTrackName(tr))))
+  r.ImGui_PopFont(ctx)
+  r.ImGui_PopClipRect(ctx)
+  r.ImGui_SetCursorScreenPos(ctx, x, y + 22)
+  U.text_col(C.dim, "AUTOMATION")
+  local ok, name = false, ""
+  if r.ValidatePtr2(0, env, "TrackEnvelope*") then ok, name = r.GetEnvelopeName(env) end
+  r.ImGui_PushClipRect(ctx, x, y, x + cw, y + 400, true)
+  U.text_col(C.text, ok and name or "")
+  r.ImGui_PopClipRect(ctx)
+  U.text_col(C.dim, "No audio here")
+  D.lane_foot(true)
+end
+
 local function frame()
   local has = K.pick()
-  if has then
+  local audio = has and S.item ~= nil
+  if not audio then S.group, S.group_item = {}, nil end
+  if audio then
     K.read()
     if #S.group == 0 or S.group_item ~= S.item then S.group = K.group_cached(); S.group_item = S.item end
     D.fresh_active()
@@ -2394,25 +3864,29 @@ local function frame()
     K.reversed = src and r.ValidatePtr(src, "PCM_source*") and select(4, r.PCM_Source_GetSectionInfo(src)) == true
   end
   local title = "AUDIO CLIP"
-  if has then
+  if has and not audio then
+    local tr = H.track()
+    local _, tname = r.GetTrackName(tr)
+    local _, ename = r.GetEnvelopeName(S.ai.env)
+    title = "AUTOMATION  -  " .. ename
+      .. "   (" .. math.floor(r.GetMediaTrackInfo_Value(tr, "IP_TRACKNUMBER")) .. ": " .. tname .. ")"
+  elseif has then
     local tr = r.GetMediaItem_Track(S.item)
     local _, tname = r.GetTrackName(tr)
     local first = S.group[1] or K
-    title = "AUDIO CLIP  -  " .. (first.name ~= "" and first.name or "Clip")
+    title = (K.midi and "MIDI CLIP  -  " or "AUDIO CLIP  -  ") .. (first.name ~= "" and first.name or "Clip")
       .. "   (" .. math.floor(r.GetMediaTrackInfo_Value(tr, "IP_TRACKNUMBER")) .. ": " .. tname .. ")"
   end
   U.head(title)
   if not has then
-    local item = r.GetSelectedMediaItem(0, 0)
-    local take = item and r.GetActiveTake(item)
-    D.empty(take and r.TakeIsMIDI(take) and "A MIDI clip: open it in the MIDI editor" or "No audio clip selected")
+    D.empty("No clip selected")
     return
   end
   local narrow = H.inspector_open()
   local left_w = narrow and 112 or 206
   local nowin = r.ImGui_WindowFlags_NoScrollbar() | r.ImGui_WindowFlags_NoScrollWithMouse()
   if r.ImGui_BeginChild(ctx, "##left", left_w, 0, 0, nowin) then
-    if narrow then D.strip() else D.left() end
+    if not audio then D.auto_left() elseif narrow then D.strip() else D.left() end
     r.ImGui_EndChild(ctx)
   end
   r.ImGui_SameLine(ctx, 0, 0)
@@ -2452,6 +3926,7 @@ local function loop()
   if visible then
     frame()
     D.keys()
+    K.remember()                       -- the editor's own selection changes switch nothing
     r.ImGui_End(ctx)
   end
   if S.close then open = false end
