@@ -2210,20 +2210,39 @@ HELP.CHAPTERS = {
   { "Clip Edit", {
     { "p", "The theme's own audio editor, like Bitwig's. It follows the selected audio clip; dock it at the "
       .. "bottom. Open it with the audio editor icon or the E key (Bitwig shortcuts)." },
+    { "i", "MIDI clips", "Shown too, their notes as blocks. Double-click one (or the MIDI editor key) to edit "
+      .. "the notes in REAPER's MIDI editor. Moving, trimming, splitting, fades, gain and the lanes work as "
+      .. "for audio; stretch markers, transients, reverse and pitch are audio only. A clip made straight "
+      .. "from a .mid file shows no notes: REAPER's scripts cannot read those." },
     { "i", "Clip | Track", "Clip: the clips on that track that touch each other, each one an event. "
       .. "Track: all clips of the track." },
     { "h", "Tools (keys at the right)" },
-    { "i", "Pointer", "Select and move events. Drag an event's edge to trim it; Alt+drag slips the audio inside." },
-    { "i", "Time selection", "Drag a time selection. Drag either of its edges to move that edge." },
-    { "i", "Draw", "Add volume envelope points." },
+    { "i", "Pointer", "Select and move events. Drag an event's edge to trim it; Alt+drag slips the audio inside. "
+      .. "In a lane: click a point to select it (Shift adds, Ctrl toggles), drag a box round points, "
+      .. "double-click for a new point. Dragging a selected point moves all selected points of that lane." },
+    { "i", "Time selection", "Drag a time selection. Drag either of its edges to move that edge. "
+      .. "It also selects the envelope points inside it." },
+    { "i", "Draw", "Click for an envelope point; drag to draw a line of points (it replaces the points it passes)." },
     { "i", "Erase", "Remove points and stretch markers." },
     { "i", "Knife", "Split an event." },
     { "i", "Stretch", "Add stretch markers. Dashed lines are transients: drag one to make it a marker." },
     { "h", "In the event" },
     { "i", "Fades", "Drag the white squares. Right-click one for the next shape." },
     { "i", "Gain", "Drag the dB box in the event's header. Double-click: 0 dB." },
-    { "i", "Lanes", "Volume, pan and pitch under the waveform. Right-click a lane to choose. "
+    { "i", "Lanes", "The take's volume, pan, pitch, mute and take FX parameters under the waveform, and envelopes "
+      .. "of the track (teal; plug-in parameters too). Right-click a lane to choose; Take FX parameter and "
+      .. "Plug-in parameter pick any parameter of a plug-in (with a search field) and make its envelope. A take "
+      .. "lane moves with its clip, a track envelope stays where it is. The menu shows each envelope's points "
+      .. "and automation items (grey: no automation); Show all with automation and Hide all switch them at "
+      .. "once. An orange dot on the lane key: automation that is not shown. Automation items have a bar along the top: drag it to move the item, "
+      .. "its ends to trim, double-click to select the item's points; their points edit like any other. "
+      .. "Right-click: loop the item, or a new item from the time selection; a looping item has a notch "
+      .. "where it starts again. Pooled items change together. "
       .. "Hover or drag a point to see its value." },
+    { "i", "Automation item", "Select one in the arrange and Clip Edit shows its track: its envelope's lane on, "
+      .. "the view on the item. Audio under or near it shows above as usual; with none there, the lanes fill "
+      .. "the editor. REAPER's item selection stays as it is. Whichever you select last, an audio item or an "
+      .. "automation item, is shown. With Follow off Clip Edit keeps what it shows." },
     { "h", "Right-click menu" },
     { "p", "Trim to time selection, reverse, normalize, slice at transients, stretch markers on transients, "
       .. "transient sensitivity, quantize events or stretch markers (strength 25-100%, only inside a time "
@@ -2235,7 +2254,11 @@ HELP.CHAPTERS = {
     { "k", "Shift", "No snap, fine steps." },
     { "k", "Alt- or right-click", "Delete a point or marker." },
     { "k", "Space / S / Ctrl+Z", "Play / split / undo, while the panel has focus." },
-    { "k", "Delete / Ctrl+D", "Delete / duplicate the selected events." },
+    { "k", "Delete / Ctrl+D", "Delete / duplicate the selected events. After working on points, Delete removes the selected points." },
+    { "k", "Right-click a lane", "Select all points, delete selected points, point shape, Reduce points (drag the bar left for fewer points; the line that stays is shown; it works on "
+      .. "the selected points, else the time selection, else the whole lane or item); REAPER's own actions in "
+      .. "Points, Automation item and Envelope (copy / paste, move, split, glue, duplicate, bypass, the track's "
+      .. "automation mode; SWS ones when SWS is installed); lanes to show." },
     { "p", "The grid button (1/16 and so on) sets the project grid; Snap is in its menu. The overview at the bottom scrolls." },
   } },
   { "Clip Launcher", {
