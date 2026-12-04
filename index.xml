@@ -367,7 +367,7 @@
 
  <category name="TK Theme">
     <reapack name="TK_Theme_Dark" type="script" desc="TK Theme">
-    <version name="0.9.99.8" author="TouristKiller" time="2026-12-02T22:28:29Z">
+    <version name="0.9.99.9" author="TouristKiller" time="2026-12-04T15:16:41Z">
      <source main="main" file="TK_Theme_Settings.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme/TK_Theme_Settings.lua</source>
      <source main="main" file="TK_Theme_Metronome.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme/TK_Theme_Metronome.lua</source>
      <source main="main" file="TK_Theme_Metronome_Watch.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme/TK_Theme_Metronome_Watch.lua</source>
@@ -805,12 +805,20 @@
      <source type="data" file="toolbar_icons/TK_Wood_Bar_Walnut_Tall_Plate.png">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme/toolbar_icons/TK_Wood_Bar_Walnut_Tall_Plate.png</source>
      <source type="data" file="toolbar_icons/TK_Zoom.png">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme/toolbar_icons/TK_Zoom.png</source>
      <changelog><![CDATA[
-+ Added: TK Theme Icons, a package of its own in this repository: REAPER's own toolbar icons, all of them, drawn for both looks in every accent colour. Install it from Toolbar icons on the Look page, or in ReaPack; the settings window puts the icons in and they follow the accent and the look. Without it the theme keeps the hundred or so it already had, in blue under every accent.
-+ Changed: Apply and Save colours are in a bar at the bottom of the settings window, on every page, grey while there is nothing to apply. Apply does all that waits on the Look and Materials pages with one reload and saves your colours first; Discard drops what waits. Requested by res, reported by eddieC.
-+ Changed: accent packs no longer hold the toolbar icons, which makes every update some 12 MB smaller.
-+ Changed: clearer names on other buttons: Set height, Put on the plate, Save (dark mode).
-+ Fixed: closing the settings window lost materials not applied and colours not saved without asking.
-+ Fixed: the item volume knob had its bright ring at 0 dB; now it is faint at 0 dB and ringed when the volume is changed.
++ Fixed: choices could go back to the look's own, or to an older choice, after an update, a look switch or another choice: the Ice display's transport buttons after every update, the track LCDs switched off in Light and then Dark, Boxes on glass, the Basic mixer's list slots, Light's meter under dark glass, Reversed items coming back after Classic was chosen again. The settings window now checks the whole theme against your choices when it opens and after every change, and puts right only what differs. Opening after an update is quicker too.
++ Fixed: with a metal on Materials > Hardware > Keys, changing Keys put the keys' own R over a Lamp or Glass record arm. Reported by res.
++ Fixed: with a metal on Hardware > Keys, the mixer's FX, bypass, IO, monitor and envelope keys lost their track LCD colour when Keys changed. A theme already hit is put right when the settings window opens.
++ Fixed: Hardware keys and the Cap record arm chosen in one look stayed as they were in the other look after a switch (blue metal keys where black Hardware was chosen).
++ Fixed: the blinking text cursor in the settings window could not be seen in Light. Reported by res.
++ Fixed: colours of the MIDI editor (ruler, background, time selection, keys) changed only after the editor was redrawn; now they show at once while you change them. Reported by res.
++ Fixed: the master on a plate, low and narrow: the level ran out of its window and MASTER lost a letter; what doesn't fit now leaves whole.
++ Changed: the mixer's R, M and S, and the Lamp and Glass record arm, are drawn at the size they are shown in wide strips and on the master (Hardware, Metal, Round and Backlit keys): as sharp as the FX and IO keys beside them. With Hardware keys on, R, M and S lose the extra shadow under them, so all keys sit alike on the plate. Reported by res.
++ Changed: with Hardware keys on, the master's mono (MO) and menu (i) keys are hardware keys too, in the Keys metal, and the glass window that held them is gone: two rows of three at the top, or one row of six on a wide master; six under each other in the column beside the fader and in the side column.
++ Changed: on the Look page Darkness waits for Apply like accent, display and track LCDs, so a whole look is put together with one reload. A small clock marks a choice that waits; the page and the Guide say what waits and what acts at once. Requested by res.
++ Added: the search finds colours too, from Basic and Advanced, with their swatch and Reset. Requested by res.
++ Added: Materials > Hardware greys out Keys, Fader caps and Knobs, with the reason, while nothing chosen takes a metal; a metal picked before comes back when it does. Requested by res.
++ Added: fonts, blend modes and the VU meter colours set in REAPER's own theme editor are kept over updates, as colours are since 0.9.99.7. This starts once the settings window has been opened in this version.
++ Changed: Screw strips says that the master loses its strips too, as it always did.
 ]]></changelog>
     </version>
     </reapack>

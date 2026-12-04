@@ -2234,13 +2234,30 @@ Forge.HW = {
         { "mcp_keys", { "mcp_mute_off_ol", "mcp_mute_on", "mcp_solo_off_ol", "mcp_solo_on", "mcp_recarm_off_ol", "mcp_recarm_on_ol",
             "mcp_recarm_norec_ol", "mcp_recarm_auto_ol", "mcp_recarm_auto_on_ol", "mcp_recarm_auto_norec_ol" }, "chosen", { metal = true } },
         -- the mixer's FX, IO, phase and monitor as Hardware keys (0.9.98), in Metal
-        { "mcp_side", { "mcp_fx_norm", "mcp_fx_empty", "mcp_fx_dis", "mcp_phase_norm_ol", "mcp_phase_inv", "mcp_monitor_off", "mcp_monitor_on", "mcp_monitor_auto", "mcp_io_ol", "mcp_io_dis_ol", "mcp_io_r_ol", "mcp_io_r_dis_ol", "mcp_io_s_ol", "mcp_io_s_dis_ol", "mcp_io_s_r_ol", "mcp_io_s_r_dis_ol", "track_fxon_v_ol", "track_fxoff_v_ol", "track_fxempty_v_ol", "mcp_env_ol", "mcp_env_read_ol", "mcp_env_touch_ol", "mcp_env_latch_ol", "mcp_env_write_ol", "mcp_env_preview_ol" }, "chosen", { metal = true } } } },
+        { "mcp_side", { "mcp_fx_norm", "mcp_fx_empty", "mcp_fx_dis", "mcp_phase_norm_ol", "mcp_phase_inv", "mcp_monitor_off", "mcp_monitor_on", "mcp_monitor_auto", "mcp_io_ol", "mcp_io_dis_ol", "mcp_io_r_ol", "mcp_io_r_dis_ol", "mcp_io_s_ol", "mcp_io_s_dis_ol", "mcp_io_s_r_ol", "mcp_io_s_r_dis_ol", "track_fxon_v_ol", "track_fxoff_v_ol", "track_fxempty_v_ol", "mcp_env_ol", "mcp_env_read_ol", "mcp_env_touch_ol", "mcp_env_latch_ol", "mcp_env_write_ol", "mcp_env_preview_ol", "mcp_stereo_ol", "mcp_mono_ol", "mixer_menu_ol" }, "chosen", { metal = true } } } },
     { key = "hw_brackets", label = "Brackets", theme = {
         { "tcpRackRailS", "tcpRackRailB" }, { "tcpRackEndS", "tcpRackEndB" }, { "tcpRackHeadS", "tcpRackHeadB" },
         { "mcpRackRailS", "mcpRackRailB" }, { "mcpRackEndS", "mcpRackEndB" }, { "mcpRackStartS", "mcpRackStartB" } } },
     -- (the plates' own screws are drawn in the plate and stay steel: 0.9.98 says so on the page)
     { key = "hw_screws", label = "Transport screws", hint = "The screws beside the transport. The plates' own screws are part of the plate and stay steel.", theme = { { "transScrew1" }, { "transScrew2" }, { "transScrew3" }, { "transScrew4" } } },
 }
+
+-- why a hardware group has nothing to colour with the variants chosen now, or nil when it has.
+-- A plate that becomes Material on the next Apply counts: its hardware comes along
+function Forge.hw_nothing(G)
+    if not G.parts then return nil end
+    for _, p in ipairs(G.parts) do
+        local v = E.parts.chosen[p[1]] or E.parts.default[p[1]] or ""
+        local kv = p.knob and (E.parts.chosen[p.knob] or E.parts.default[p.knob]) or "classic"
+        -- (not the mixer's pan and width handles: a plate always gives them the hardware ones, but
+        -- shows pan and width as knobs)
+        if p[1] ~= "mcp_pan" and p[4][v] and (kv == "classic" or kv == "machined") then return nil end
+    end
+    if G.key ~= "hw_keys" and (ui.picked.tcp or ui.picked.mcp) then return nil end
+    if G.key == "hw_keys" then return "Keys is not Metal on the Track panel or the Mixer page" end
+    if G.key == "hw_caps" then return "the fader caps chosen are not metal (Console, Chrome, Round top, Studio)" end
+    return "the knobs chosen are not metal (Classic or Machined, with Style Material)"
+end
 
 -- a material hardware can have: a metal
 function Forge.is_metal(m)
@@ -2341,6 +2358,49 @@ end
 -- the hardware's images as they should be: { [entry] = png or false }. A group's key file
 -- holds what decided it and one image with its checksum: a part written over it since (a
 -- Style, an accent) shows as another checksum, and the group is drawn again
+-- the record arm chosen over a Keys part (Lamp, Glass, ...): its R isn't the keys' to draw. Nil
+-- with Cap, the keys' own R. The metal's colouring put the keys' R over the chosen one, and
+-- again when Keys left Metal (res, 2026-12-03)
+local function own_arm(part)
+    local arm = E.parts.KEYS_RECARM and E.parts.KEYS_RECARM[part]
+    if not arm then return nil end
+    local v = E.parts.chosen[arm] or E.parts.default[arm]
+    if v and v ~= E.parts.HW_OWN[arm] then return v end
+end
+local function arm_kept(part, img)
+    return img:find("recarm", 1, true) ~= nil and own_arm(part) ~= nil
+end
+
+-- the images a hardware group's metal is drawn over, with what is chosen now; and one checksum
+-- over all of them as the theme has them (a look at one of them missed the others, 2026-12-04)
+local function hw_names(root, G)
+    local names = {}
+    local function chosen(part) return E.parts.chosen[part] or E.parts.default[part] or "" end
+    for _, p in ipairs(G.parts or {}) do
+        if p[4][chosen(p[1])] then
+            for _, img in ipairs(p[2]) do
+                if not arm_kept(p[1], img) then
+                    for _, sc in ipairs(Forge.SCALES) do names[#names + 1] = root .. "/" .. sc[1] .. img .. ".png" end
+                end
+            end
+        end
+    end
+    for _, set in ipairs(G.theme or {}) do
+        for _, img in ipairs(set) do
+            for _, sc in ipairs(Forge.SCALES) do names[#names + 1] = root .. "/" .. sc[1] .. img .. ".png" end
+        end
+    end
+    return names
+end
+local function hw_sum(zip, root, G, files)
+    local out = {}
+    for i, n in ipairs(hw_names(root, G)) do
+        local data = files and files[n]
+        out[i] = string.format("%x", data and E.Zip.crc_data(data) or now_crc(zip, n) or 0)
+    end
+    return E.Zip.crc32(concat(out, ","))
+end
+
 -- a hardware group as it stands: its metal (or nil), what its images must be drawn for, what
 -- the theme's key says they were, and whether they still are (one image per part with its
 -- checksum: each must still be ours)
@@ -2353,7 +2413,12 @@ local function hw_state(zip, root, G)
     if m then
         local fin = Forge.finish(m.finish)
         local srcs = {}
-        for _, p in ipairs(G.parts or {}) do srcs[#srcs + 1] = p[1] .. "=" .. chosen(p[1]) .. (p.knob and ("+" .. chosen(p.knob)) or "") end
+        for _, p in ipairs(G.parts or {}) do
+            -- (the record arm counts only where the keys are metal, and only when it isn't Cap: so
+            -- nothing already drawn is drawn again for it)
+            local arm = p[4][chosen(p[1])] and own_arm(p[1])
+            srcs[#srcs + 1] = p[1] .. "=" .. chosen(p[1]) .. (p.knob and ("+" .. chosen(p.knob)) or "") .. (arm and ("+arm " .. arm) or "")
+        end
         desc = string.format("hw %d|%s|%s|%.2f|%.2f|%s|%s", Forge.VERSION, G.key, m.finish, plate_gloss(fin, m), m.contrast,
             chosen("accent"), concat(srcs, ","))
     end
@@ -2361,10 +2426,41 @@ local function hw_state(zip, root, G)
     if stored and desc and stored:sub(1, #desc + 1) == desc .. "|" then
         valid = true
         for sname, scrc in stored:sub(#desc + 2):gmatch("([^;@]+)@(%x+)") do
-            if sname ~= "-" and now_crc(zip, sname) ~= tonumber(scrc, 16) then valid = false end
+            if sname ~= "-" and sname ~= "*" and now_crc(zip, sname) ~= tonumber(scrc, 16) then valid = false end
         end
+        if valid and tonumber(stored:match(";%*@(%x+)$") or "", 16) ~= hw_sum(zip, root, G) then valid = false end
     end
     return m, desc, stored, valid
+end
+
+-- the theme's images a metal has recoloured and still are as drawn (parts.settle leaves those)
+function Forge.hw_mine(zip)
+    local mine = {}
+    if not (E and E.parts.chosen and E.parts.read) then return mine end
+    Forge.load()
+    local root = E.Zip.root(zip)
+    for _, G in ipairs(Forge.HW) do
+        local m, _, _, valid = hw_state(zip, root, G)
+        if m and valid then
+            for _, n in ipairs(hw_names(root, G)) do mine[n] = true end
+        end
+    end
+    return mine
+end
+
+-- the metals drawn where they must be, in a theme that need not be the loaded one; no reload
+function Forge.hw_into(zip)
+    Forge.load()
+    local root = E and E.Zip.root(zip)
+    local files = root and Forge.hw_files(zip, root) or {}
+    if next(files) then E.Zip.replace(zip, files) return true end
+    return false
+end
+
+-- whether a hardware group has a metal (applied, not only picked)
+function Forge.hw_metal(key)
+    Forge.load()
+    return Forge.is_metal(Forge.get(Forge.applied, Forge.applied.use[key]))
 end
 
 -- for the settings window's check at opening (parts.in_zip): a part whose images the
@@ -2415,7 +2511,7 @@ function Forge.hw_files(zip, root)
             for _, p in ipairs(G.parts or {}) do
                 local on = p[4][chosen(p[1])]
                 for _, img in ipairs(p[2]) do
-                    for _, sc in ipairs(Forge.SCALES) do
+                    for _, sc in ipairs(arm_kept(p[1], img) and {} or Forge.SCALES) do
                         local file = sc[1] .. img .. ".png"
                         local kv = p.knob and chosen(p.knob) or ""
                         if on and kv ~= "" and kv ~= "classic" then
@@ -2425,8 +2521,10 @@ function Forge.hw_files(zip, root)
                         elseif on then
                             local data = E.parts.read(zip, nil, p[1], p[3] == "chosen" and chosen(p[1]) or p[3], file)
                             if data then put(root .. "/" .. file, data) end
-                        elseif stored then
-                            -- not hardware now: the part's own images back
+                        elseif stored and chosen(p[1]) ~= "off" then
+                            -- not hardware now: the part's own images back (not of one that is off:
+                            -- the mixer's side keys are the glass's or the track LCDs' then, which
+                            -- parts.write saw to; the look's own went over them, 2026-12-03)
                             local data = E.parts.read(zip, nil, p[1], chosen(p[1]), file)
                             if data then files[root .. "/" .. file] = data end
                         end
@@ -2452,12 +2550,12 @@ function Forge.hw_files(zip, root)
                 end
                 sample()
             end
-            files[keyname] = desc .. "|" .. (#samples > 0 and concat(samples, ";") or "-@0")
+            files[keyname] = desc .. "|" .. (#samples > 0 and concat(samples, ";") or "-@0") .. string.format(";*@%08x", hw_sum(zip, root, G, files))
         elseif not m and stored then
             -- back to as it comes
             for _, p in ipairs(G.parts or {}) do
                 for _, img in ipairs(p[2]) do
-                    for _, sc in ipairs(Forge.SCALES) do
+                    for _, sc in ipairs((arm_kept(p[1], img) or chosen(p[1]) == "off") and {} or Forge.SCALES) do
                         local file = sc[1] .. img .. ".png"
                         local data = E.parts.read(zip, nil, p[1], chosen(p[1]), file)
                         if data then files[root .. "/" .. file] = data end
@@ -3020,7 +3118,11 @@ function Forge.draw()
         for _, G in ipairs(Forge.HW) do
             local id = d.use[G.key]
             local m, shown = Forge.get(d, id)
+            local off = Forge.hw_nothing(G)
             E.row_label(G.label)
+            -- grey where the shapes chosen have no metal to colour (res, 2026-12-03); a metal set
+            -- earlier stays, for when one that has it is chosen
+            if off then r.ImGui_BeginDisabled(ctx, true) end
             local img = m and Forge.thumb(m)
             if img then
                 r.ImGui_Image(ctx, img, 60, 14)
@@ -3039,17 +3141,11 @@ function Forge.draw()
                 end
                 r.ImGui_EndCombo(ctx)
             end
+            if off then r.ImGui_EndDisabled(ctx) end
             if G.hint and r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, G.hint) end
-            -- where the shape chosen isn't hardware, there is nothing to colour
-            if id and G.parts then
-                local any = false
-                for _, p in ipairs(G.parts) do if p[4][chosen(p[1])] then any = true end end
-                if not any then
-                    r.ImGui_SameLine(ctx)
-                    soft((G.key == "hw_knobs" and "shows with Style Material (its hardware knobs)")
-                        or (G.key == "hw_keys" and "shows with Keys: Metal")
-                        or "shows with the Hardware fader handle", E.UI.dim)
-                end
+            if off then
+                r.ImGui_SameLine(ctx)
+                soft(off, E.UI.dim)
             end
             if G.key == "hw_knobs" then
                 r.ImGui_SameLine(ctx, 0, 12)

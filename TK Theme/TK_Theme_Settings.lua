@@ -200,6 +200,8 @@ local function push_theme()
         FrameBg = UI.glass, FrameBgHovered = mix(UI.glass, UI.ink, 0.08), FrameBgActive = mix(UI.glass, UI.ink, 0.14),
         TitleBg = UI.panel, TitleBgActive = UI.panel, TitleBgCollapsed = UI.panel,
         Text = UI.text, TextDisabled = UI.soft,
+        -- the blinking cursor in a text field: white by default, lost on Light's fields (res, 2026-12-03)
+        InputTextCursor = UI.text,
         Button = UI.raised, ButtonHovered = mix(UI.raised, UI.ink, 0.15), ButtonActive = mix(UI.raised, UI.accent, 0.4),
         SliderGrab = UI.ink, SliderGrabActive = UI.accent,
         Header = UI.raised, HeaderHovered = mix(UI.raised, UI.ink, 0.1), HeaderActive = mix(UI.raised, UI.accent, 0.3),
@@ -562,7 +564,7 @@ local PAGES = {
             Off(function() return not global_value("tkTcpPlate") end, { kind = "plate_material", plate = "tcp", label = "Material" }),
             Off(function() return not global_value("tkTcpPlate") end, (function()
                 local item = T("Screw strips", "tkTcpNoEars", nil,
-                    "The strips with the screws at the plate's left and right. Off: the plate without them, and the room they took goes to the controls and windows. Not the master.", true)
+                    "The strips with the screws at the plate's left and right. Off: the plate without them, and the room they took goes to the controls and windows. The master too.", true)
                 item.after = function() patina.forge.ensure() end
                 return item
             end)()),
@@ -726,7 +728,7 @@ local PAGES = {
             Off(function() return not global_value("tkMcpPlate") end, { kind = "plate_material", plate = "mcp", label = "Material" }),
             Off(function() return not global_value("tkMcpPlate") end, (function()
                 local item = T("Screw strips", "tkMcpNoEars", nil,
-                    "The strips with the screws at the top and bottom of each strip's plate. Off: the plate without them, and the room they took goes to the controls. Not the master.", true)
+                    "The strips with the screws at the top and bottom of each strip's plate. Off: the plate without them, and the room they took goes to the controls. The master too.", true)
                 item.after = function() patina.forge.ensure() end
                 return item
             end)()),
@@ -1214,7 +1216,9 @@ local parts = { file = r.GetResourcePath() .. "/Data/TK Theme/parts.txt", chosen
         -- the mixer's FX, IO, phase and monitor as hardware keys (Hardware keys, 0.9.98): off (the
         -- look's own), the hardware's own for each plate (own_silver, own_black), or a Keys style.
         -- Not chosen by hand: it follows the switch, the plate and Keys (parts.side_want)
-        mcp_side = { "mcp_fx_norm", "mcp_fx_empty", "mcp_fx_dis", "mcp_phase_norm_ol", "mcp_phase_inv", "mcp_monitor_off", "mcp_monitor_on", "mcp_monitor_auto", "mcp_io_ol", "mcp_io_dis_ol", "mcp_io_r_ol", "mcp_io_r_dis_ol", "mcp_io_s_ol", "mcp_io_s_dis_ol", "mcp_io_s_r_ol", "mcp_io_s_r_dis_ol", "track_fxon_v_ol", "track_fxoff_v_ol", "track_fxempty_v_ol", "mcp_env_ol", "mcp_env_read_ol", "mcp_env_touch_ol", "mcp_env_latch_ol", "mcp_env_write_ol", "mcp_env_preview_ol" },
+        mcp_side = { "mcp_fx_norm", "mcp_fx_empty", "mcp_fx_dis", "mcp_phase_norm_ol", "mcp_phase_inv", "mcp_monitor_off", "mcp_monitor_on", "mcp_monitor_auto", "mcp_io_ol", "mcp_io_dis_ol", "mcp_io_r_ol", "mcp_io_r_dis_ol", "mcp_io_s_ol", "mcp_io_s_dis_ol", "mcp_io_s_r_ol", "mcp_io_s_r_dis_ol", "track_fxon_v_ol", "track_fxoff_v_ol", "track_fxempty_v_ol", "mcp_env_ol", "mcp_env_read_ol", "mcp_env_touch_ol", "mcp_env_latch_ol", "mcp_env_write_ol", "mcp_env_preview_ol",
+            -- the master's mono and menu (2026-12-03)
+            "mcp_stereo_ol", "mcp_mono_ol", "mixer_menu_ol", "mixer_menu" },
         -- the fly on one track's plate (0.9.98): eight turns of it, v0..v7
         fly = { "tcpFly" },
         -- the track panel's fader on a plate (0.9.99): the mixer's cap, lying. Not chosen by hand:
@@ -1691,6 +1695,23 @@ function parts.known(zip, part)
     return known
 end
 
+-- every value any part's colour lines can have in this look (Light's meter under dark glass too)
+function parts.known_all(zip)
+    local id = (zip:match("([^\\/]+)%.ReaperThemeZip$") or "") .. "|*"
+    if parts.known_cache[id] then return parts.known_cache[id] end
+    local known = {}
+    local function learn(part)
+        for key, values in pairs(parts.known(zip, part)) do
+            known[key] = known[key] or {}
+            for v in pairs(values) do known[key][v] = true end
+        end
+    end
+    for part in pairs(parts.default) do learn(part) end
+    learn("dg_meter")
+    parts.known_cache[id] = known
+    return known
+end
+
 -- A part can also need lines in the theme's colour file: keys.txt beside its images.
 -- Returns whether that file already has them, and the text it should hold. With
 -- parts.keep_own, a colour you set yourself (one no choice of this part has) stays.
@@ -1767,7 +1788,7 @@ function parts.write_accent(variant, zip, root)
     if not pack then return nil, "this colour is missing" end
     local files = {}
     for name, data in pairs(pack) do
-        if name ~= "keys.txt" and name:sub(1, 6) ~= "parts/" then
+        if name ~= "keys.txt" and name:sub(1, 6) ~= "parts/" and name:sub(1, 6) ~= "icons/" then
             files[root .. "/" .. name] = name == "rtconfig.txt" and parts.layout_fix(data) or data
         end
     end
@@ -1793,6 +1814,32 @@ function parts.write_accent(variant, zip, root)
     return true
 end
 
+-- the layout as the glass, the track LCDs, the display and Items want it
+function parts.layout_text(zip, pack, display, dir, accent)
+    local on, mode = parts.lcd_on()
+    local base = pack["rtconfig.txt"] or ""
+    if parts.glass_dark(zip) then base = parts.glass_layout(base, pack, zip, accent) end
+    if on then
+        -- the layout's lines for the track LCDs: numbered from 0, as the light glass's
+        local fix = display[dir .. "lines_" .. mode .. ".txt"]
+        if fix then
+            local out = {}
+            for line in (base .. "\n"):gmatch("(.-)\n") do out[#out + 1] = line end
+            for idx, line in fix:gmatch("(%d+)\t([^\n]*)") do
+                local at = tonumber(idx) + 1
+                if out[at] then out[at] = line .. (out[at]:sub(-1) == "\r" and "\r" or "") end
+            end
+            out[#out] = nil
+            base = table.concat(out, "\n") .. "\n"
+        end
+    end
+    local layout = "\n" .. base
+    for name, line in (display["lines.txt"] or ""):gmatch("([^\t\n]+)\t([^\n]*)") do
+        layout = layout:gsub("\n[ \t]*set " .. name:gsub("%p", "%%%0") .. "[ \t][^\r\n]*", function() return "\n" .. line end, 1)
+    end
+    return parts.layout_fix(layout:sub(2), parts.items_now)
+end
+
 -- Standard is the look in the chosen accent colour, so the accent's own images go over it.
 -- The layout comes from the accent's pack, as it's the only copy Lua can read.
 function parts.write_display(variant, zip, root, accent)
@@ -1801,7 +1848,7 @@ function parts.write_display(variant, zip, root, accent)
     if not display or not pack then return nil, "this display is missing" end
     local files = {}
     for name, data in pairs(display) do
-        if name:find("%.png$") and name ~= "preview.png" and name:sub(1, 7) ~= "tracks/" then
+        if name:find("%.png$") and name ~= "preview.png" and name:sub(1, 7) ~= "tracks/" and name:sub(1, 6) ~= "icons/" then
             files[root .. "/" .. name] = variant == "standard" and pack[name] or data
         end
     end
@@ -1834,6 +1881,10 @@ function parts.write_display(variant, zip, root, accent)
         -- (never what the light_glass part holds: that one decides those, light or dark)
         local glass = {}
         for _, n in ipairs(parts.files("light_glass", zip, accent)) do glass[n] = true end
+        -- (nor the mixer's hardware keys, the master's menu among them, while those are on)
+        if (parts.chosen.mcp_side or parts.default.mcp_side) ~= "off" then
+            for _, n in ipairs(parts.files("mcp_side", zip, accent)) do glass[n] = true end
+        end
         for name, data in pairs(std) do
             if name:sub(1, #own) == own and name:sub(#own + 1, #own + 3) ~= "hw/" and not glass[name:sub(#own + 1)] then
                 local rel = name:sub(#own + 1)
@@ -1866,27 +1917,7 @@ function parts.write_display(variant, zip, root, accent)
             end
         end
     end
-    local base = pack["rtconfig.txt"] or ""
-    if parts.glass_dark(zip) then base = parts.glass_layout(base, pack, zip, accent) end
-    if on then
-        -- the layout's lines for the track LCDs: numbered from 0, as the light glass's
-        local fix = display[dir .. "lines_" .. mode .. ".txt"]
-        if fix then
-            local out = {}
-            for line in (base .. "\n"):gmatch("(.-)\n") do out[#out + 1] = line end
-            for idx, line in fix:gmatch("(%d+)\t([^\n]*)") do
-                local at = tonumber(idx) + 1
-                if out[at] then out[at] = line .. (out[at]:sub(-1) == "\r" and "\r" or "") end
-            end
-            out[#out] = nil
-            base = table.concat(out, "\n") .. "\n"
-        end
-    end
-    local layout = "\n" .. base
-    for name, line in (display["lines.txt"] or ""):gmatch("([^\t\n]+)\t([^\n]*)") do
-        layout = layout:gsub("\n[ \t]*set " .. name:gsub("%p", "%%%0") .. "[ \t][^\r\n]*", function() return "\n" .. line end, 1)
-    end
-    if pack["rtconfig.txt"] then files[root .. "/rtconfig.txt"] = parts.layout_fix(layout:sub(2), parts.items_now) end
+    if pack["rtconfig.txt"] then files[root .. "/rtconfig.txt"] = parts.layout_text(zip, pack, display, dir, accent) end
     local ok, err = Zip.replace(zip, files)
     if not ok then return nil, err end
     -- Basic's buttons go over the glass's own that came back
@@ -1933,7 +1964,7 @@ end
 
 -- the variant a Basic image comes from: with "mixer" or "tcp", on for that panel's, off for
 -- the other's
-function parts.basic_from(name, variant)
+function parts.basic_from(name, variant, zip)
     local v = variant
     if variant == "mixer" or variant == "tcp" then
         -- (the mixer has no bypass image of its own: REAPER draws the track panel's standing one)
@@ -1945,7 +1976,7 @@ function parts.basic_from(name, variant)
     -- Light under dark glass: the meter's well as Dark's Basic has it (0.9.97; only Light's
     -- packs have on_dg)
     if v == "on" and (name:match("meter_bg_[hv]%.png$") or name:match("tcpGlass%a*Meter%.png$"))
-        and parts.glass_dark(parts.zip_path()) then
+        and parts.glass_dark(zip or parts.zip_path()) then
         v = "on_dg"
     end
     return v
@@ -2046,7 +2077,7 @@ function parts.write(part, variant, zip, accent)
     local arm = parts.KEYS_RECARM[part]
     local keep_r = arm and (parts.chosen[arm] or parts.default[arm]) ~= parts.HW_OWN[arm]
     for _, name in ipairs(parts.files(part, zip, accent)) do
-        local from = part == "basic" and parts.basic_from(name, variant) or variant
+        local from = part == "basic" and parts.basic_from(name, variant, zip) or variant
         if not (keep_r and name:find("recarm", 1, true)) and not (part == "basic" and parts.in_glass and from == "off" and (variant == "mixer" or variant == "tcp")) then
             local data = parts.read(zip, accent, part, from, name)
             if not data then return nil, "the images of this choice are missing" end
@@ -2087,7 +2118,7 @@ function parts.write(part, variant, zip, accent)
         if ok then
             local again = {}
             for _, name in ipairs(parts.files("basic", zip, accent)) do
-                local v = parts.basic_from(name, variant)
+                local v = parts.basic_from(name, variant, zip)
                 if v ~= "off" then
                     local data = parts.read(zip, accent, "basic", v, name)
                     if data then again[root .. "/" .. name] = data end
@@ -2168,6 +2199,150 @@ function parts.write(part, variant, zip, accent)
     return Zip.save(loose, text)
 end
 
+-- What the theme should hold with the choices made, worked out in one fixed order: every image a
+-- part can touch, its layout and its colour lines. Whatever differs is put right. The parts'
+-- own writing takes care of what a choice changes; this, after it, at opening and at a look
+-- switch, of all the rest, so nothing hangs on the order in which things were chosen (2026-12-04:
+-- up to then each part was judged by one image of it, with an exception per case)
+function parts.expected(zip)
+    local F, pack = {}, parts.pack(zip)
+    local function now(part) return parts.chosen[part] or parts.default[part] end
+    local display = pack and parts.display_pack(zip, now("display"))
+    local std = pack and parts.display_pack(zip, "standard")
+    if not (display and std) then return nil end
+    local theme = zip:match("([^\\/]+)%.ReaperThemeZip$") or ""
+    local dir, light = "tracks/" .. theme .. "/", parts.is_light(zip)
+    local on, mode = parts.lcd_on()
+    local full, basic, b_want = on and mode == "full", now("basic"), nil
+    local function put(part, variant, only)
+        for _, name in ipairs(parts.files(part, zip)) do
+            if not only or only(name) then
+                local data = parts.read(zip, nil, part, variant or now(part), name)
+                if data then F[name] = data end
+            end
+        end
+    end
+    -- the accent's own, the toolbar icons, the look's own where Basic and the glass change it
+    for name, data in pairs(pack) do
+        if name ~= "keys.txt" and name ~= "rtconfig.txt" and name:sub(1, 6) ~= "parts/" and name:sub(1, 6) ~= "icons/" then F[name] = data end
+    end
+    for name, data in pairs(parts.icons(zip) or {}) do F[name] = data end
+    put("basic", "off")
+    local own = dir .. "own/"
+    for name, data in pairs(std) do
+        if name:sub(1, #own) == own then
+            local rel = name:sub(#own + 1)
+            if rel:sub(1, 3) ~= "hw/" then F[rel] = pack[rel] or data end
+        end
+    end
+    -- what shares nothing with another part
+    for _, part in ipairs({ "midi_keys", "toolbar_blank", "scrollbar", "icon_bg", "fly", "trans_knob", "mcp_volthumb", "mcp_pan", "tcp_thumb" }) do put(part) end
+    put("tcp_lists", "boxes")
+    -- the panels' hardware where it is not a plate's, with the display's keys for Standard's
+    for _, hw in ipairs({ "tcp_hw", "mcp_hw" }) do
+        local v = now(hw)
+        put(hw, (v == "silver" or v == "black") and "standard" or v)
+    end
+    if light then put("light_glass", parts.glass_dark(zip) and "dark" or "light") end
+    -- the display, and the track LCDs
+    for name, data in pairs(display) do
+        if name:find("%.png$") and name ~= "preview.png" and name:sub(1, 7) ~= "tracks/" and name:sub(1, 6) ~= "icons/" then
+            F[name] = now("display") == "standard" and pack[name] or data
+        end
+    end
+    if on then
+        for _, rel in ipairs((parts.lcd_files(zip, display, mode))) do F[rel] = display[dir .. rel] or F[rel] end
+    end
+    local from, hwdir = full and display or std, full and dir .. "hw/" or dir .. "own/hw/"
+    for name, data in pairs(from) do
+        if name:sub(1, #hwdir) == hwdir then
+            local rel = name:sub(#hwdir + 1)
+            if now(rel:match("^[%d/]*mcp_") and "mcp_hw" or "tcp_hw") == "standard" then F[rel] = data end
+        end
+    end
+    for _, part in ipairs({ "meter", "meter_lying", "display_light", "mcp_extmixbg" }) do put(part) end
+    -- Basic, on its own panels
+    if basic ~= "off" then
+        for _, name in ipairs(parts.files("basic", zip)) do
+            local v = parts.basic_from(name, basic, zip)
+            local data = v ~= "off" and parts.read(zip, nil, "basic", v, name)
+            if data then F[name] = data end
+        end
+    end
+    if now("tcp_lists") == "plain" then put("tcp_lists") end
+    if basic ~= "off" and now("mcp_extmixbg") == "plain" then put("mcp_extmixbg") end
+    -- the plates' hardware, with the keys, the record arm and the knobs over it
+    for _, hw in ipairs({ "tcp_hw", "mcp_hw" }) do
+        local v = now(hw)
+        if v == "silver" or v == "black" then
+            put(hw)
+            for _, rp in ipairs(parts.HW_OVER) do
+                if parts.RECARM_HW[rp] == hw and now(rp) ~= parts.HW_OWN[rp] then put(rp) end
+            end
+        end
+    end
+    if now("mcp_side") ~= "off" then put("mcp_side") end
+    if now("tcp_volcap") ~= "off" then put("tcp_volcap") end
+    F["rtconfig.txt"] = parts.layout_text(zip, pack, display, dir)
+    -- the colour lines, of what was chosen
+    local K, order = {}, {}
+    local function lines(text)
+        for key, value in (text or ""):gmatch("([%w_]+)=(%-?%w+)") do K[key] = value end
+    end
+    if parts.chosen.accent then lines(pack["keys.txt"]) end
+    for _, part in ipairs({ "items", "send_tint", "toolbar_text", "ruler_font", "time_font", "midi_keys", "shade" }) do
+        if parts.chosen[part] then lines(parts.read(zip, nil, part, parts.chosen[part], "keys.txt")) end
+    end
+    -- (the glass's, once it, the accent or the display was chosen: the list text is the look's own up to then)
+    if light and (parts.chosen.light_glass or parts.chosen.accent or parts.chosen.display) then lines(parts.read(zip, nil, "light_glass", parts.glass_dark(zip) and "dark" or "light", "keys.txt")) end
+    lines(parts.read(zip, nil, "meter", now("meter"), "keys.txt"))
+    if parts.chosen.display then lines(display["keys.txt"]) end
+    return F, K
+end
+
+-- puts right what differs from that. Colours you set yourself stay. Inside a batch. Returns
+-- whether the colour file was written (the images are the batch's to tell)
+function parts.settle(zip)
+    local root = Zip.root(zip)
+    local F, K = nil, nil
+    if root then F, K = parts.expected(zip) end
+    if not F then return false end
+    local mine = patina and patina.forge and patina.forge.hw_mine and patina.forge.hw_mine(zip) or {}
+    local files, n = {}, 0
+    for rel, data in pairs(F) do
+        local name = root .. "/" .. rel
+        if not mine[name] and Zip.crc_of(zip, name) ~= Zip.crc_data(data) then
+            files[name] = data
+            n = n + 1
+            if n <= 8 and state.log then state.log("settle: " .. rel) end
+        end
+    end
+    -- the accent pack's button icons are the window's, never the theme's: older versions put them in
+    for name in pairs(Zip.crc_map(zip)) do
+        if name:sub(#root + 2, #root + 7) == "icons/" then files[name] = false end
+    end
+    if next(files) then Zip.replace(zip, files) end
+    if state.icons then state.icons.ensure(zip) end
+    local loose = zip:gsub("Zip$", "")
+    local text = read_all(loose)
+    if not text then return false end
+    local changed
+    for key, old in text:gmatch("[\r\n]([%w_]+)=(%-?%w+)") do
+        if K[key] and K[key] ~= old then changed = true break end
+    end
+    if not changed then return false end
+    local known = parts.known_all(zip)
+    changed = false
+    text = text:gsub("([\r\n])([%w_]+)=(%-?%w+)", function(nl, key, old)
+        local want = K[key]
+        if not want or want == old or not (known[key] and known[key][old]) then return nil end
+        changed = true
+        if state.log then state.log("settle: " .. key) end
+        return nl .. key .. "=" .. want
+    end)
+    return changed and Zip.save(loose, text) and true or false
+end
+
 function parts.accent_in_zip(variant, zip, root)
     local pack = parts.pack(zip, variant)
     if not pack then return true end
@@ -2210,7 +2385,23 @@ function parts.in_zip(part, variant, zip)
     if part == "light_glass" and parts.is_light(zip) and parts.lcd_on() then
         return (parts.keys(parts.read(zip, nil, "light_glass", "dark", "keys.txt"), zip, part))
     end
-    if part == "mcp_side" and variant == "off" then return true end
+    if part == "mcp_side" and variant == "off" then
+        -- off: the glass's or the track LCDs' own keys. Up to 0.9.99.8 a metal on Hardware > Keys
+        -- put the look's own over them: exactly that is out of place, nothing else is judged
+        local root, b = Zip.root(zip), parts.chosen.basic or parts.default.basic
+        if not root or (b ~= "off" and b ~= "tcp") then return true end
+        local file = "mcp_fx_empty.png"
+        local look_own, want = parts.read(zip, nil, "mcp_side", "off", file), nil
+        if state.lcd_full() then
+            local _, _, shown = parts.lcd_on()
+            local display = parts.display_pack(zip, shown)
+            want = display and display["tracks/" .. (zip:match("([^\\/]+)%.ReaperThemeZip$") or "") .. "/" .. file]
+        elseif parts.glass_dark(zip) then
+            want = parts.read(zip, nil, "light_glass", "dark", file)
+        end
+        if not want or not look_own or want == look_own then return true end
+        return Zip.crc_of(zip, root .. "/" .. file) ~= Zip.crc32(look_own)
+    end
     -- the track panel's Boxes under the track LCDs or Light's dark glass: those bring their own
     -- slots (parts.write puts them back). Compared with the look's own boxes it was never in
     -- place, and white boxes went over the LCD's at every opening (res's code, 2026-11-23)
@@ -2219,7 +2410,29 @@ function parts.in_zip(part, variant, zip)
     if part == "track_lcd" and not parts.lcd_on() then return true end
     if parts.RECARM_HW[part] then
         local hw = parts.chosen[parts.RECARM_HW[part]] or parts.default[parts.RECARM_HW[part]]
-        if variant == parts.HW_OWN[part] or (hw ~= "silver" and hw ~= "black") then return true end
+        if hw ~= "silver" and hw ~= "black" then return true end
+        -- Keys: Hardware and Record arm: Cap are the hardware's own images (Cap: the R of the keys
+        -- chosen). Always called in place, a look that still had other keys kept them at a switch:
+        -- Keys changed to Hardware in Light stayed Metal in Dark (the user, 2026-12-03)
+        if variant == parts.HW_OWN[part] then
+            local keys = part:find("keys", 1, true) ~= nil
+            if not keys and not part:find("recarm", 1, true) then return true end
+            local zroot, pre = Zip.root(zip), part:sub(1, 3) == "tcp" and "track" or "mcp"
+            local file = pre .. (keys and "_mute_off_ol.png" or "_recarm_on_ol.png")
+            local from, fv = parts.RECARM_HW[part], hw
+            if not keys then
+                local kp = part:sub(1, 3) .. "_keys"
+                local kv = parts.chosen[kp] or parts.default[kp]
+                if kv ~= parts.HW_OWN[kp] then from, fv = kp, kv end
+                -- keys in a metal bring their R in it: the metal's own check sees to that
+                if fv == "metal" and patina and patina.forge.hw_metal and patina.forge.hw_metal("hw_keys") then return true end
+            end
+            local data = zroot and parts.read(zip, nil, from, fv, file)
+            if not data then return true end
+            local now = Zip.crc_of(zip, zroot .. "/" .. file) == Zip.crc32(data)
+            if not now and state.log then state.log("in_zip " .. part .. "=" .. variant .. ": " .. file .. " is another's") end
+            return now
+        end
     end
     local root = Zip.root(zip)
     if part == "accent" then return not root or parts.accent_in_zip(variant, zip, root) end
@@ -2262,7 +2475,7 @@ function parts.in_zip(part, variant, zip)
             end
         end
         for _, name in ipairs(parts.files(part, zip)) do
-            local from = part == "basic" and parts.basic_from(name, variant) or variant
+            local from = part == "basic" and parts.basic_from(name, variant, zip) or variant
             local key = "parts/" .. part .. "/" .. from .. "/" .. name
             -- (one panel Basic under dark glass or track LCDs: the other panel's images are
             -- the glass's or the display's, not Basic's off; see parts.write)
@@ -2274,6 +2487,13 @@ function parts.in_zip(part, variant, zip)
             end
         end
         return true
+    end
+    -- the mixer's side keys with the master's mono and menu among them (2026-12-03): a theme from
+    -- before has those two in glass still, and neither the first file nor the metal's own check
+    -- sees them. The menu's empty base image tells: no metal is drawn over it
+    if part == "mcp_side" then
+        local menu = parts.read(zip, nil, part, variant, "mixer_menu.png")
+        if root and menu and Zip.crc_of(zip, root .. "/mixer_menu.png") ~= Zip.crc32(menu) then return false end
     end
     -- recoloured in a metal (Materials page, Hardware) and still as drawn: that is in place
     if patina and patina.forge.hw_owns(zip, part) then return (parts.keys(parts.read(zip, nil, part, variant, "keys.txt"), zip, part)) end
@@ -2370,8 +2590,11 @@ function parts.together(fn)
     parts.reload = function() again = true end
     local ok, res, err = pcall(Zip.batch, parts.zip_path(), function()
         local a, b = fn()
-        -- parts written over the hardware's metal (a Style, an accent): drawn again
-        if patina and patina.forge and patina.forge.hw_ensure then patina.forge.hw_ensure() end
+        -- parts written over the hardware's metal (a Style, an accent): drawn again; and what
+        -- the metal's leaving put back, seen to (the forge doesn't know the track LCDs' keys)
+        if patina and patina.forge and patina.forge.hw_ensure and patina.forge.hw_ensure() then
+            parts.settle(parts.zip_path())
+        end
         return a, b
     end)
     parts.reload = real
@@ -2440,9 +2663,12 @@ function parts.choose_many(choices, forced)
     for part, variant in pairs(parts.chosen) do before[part] = variant end
     local ok, err = Zip.batch(zip, function()
         made = parts.write_choices(choices, zip)
+        if made > 0 then parts.settle(zip) end
         -- parts written over the hardware's metal (an accent the display brought along, say):
-        -- drawn again, as parts.together does
-        if made > 0 and patina and patina.forge and patina.forge.hw_ensure then patina.forge.hw_ensure() end
+        -- drawn again, as parts.together does, and settled again after it
+        if made > 0 and patina and patina.forge and patina.forge.hw_ensure and patina.forge.hw_ensure() then
+            parts.settle(zip)
+        end
         return true
     end)
     if not ok then
@@ -2472,39 +2698,9 @@ function parts.restore()
         local wrote = false
         parts.keep_own = true
         local ok = Zip.batch(zip, function()
-            for part, variant in pairs(parts.chosen) do
-                if part ~= "basic" and not parts.in_zip(part, variant, zip) then
-                    state.log("restore: " .. part .. "=" .. tostring(variant) .. " not in place, written again")
-                    if parts.write(part, variant, zip) then wrote = true end
-                end
-            end
-            local basic = parts.chosen.basic
-            if basic and not parts.in_zip("basic", basic, zip) then
-                state.log("restore: basic=" .. basic .. " not in place, written again")
-                if parts.write("basic", basic, zip) then wrote = true end
-            end
-            -- what goes over the others, checked again last: the loop's order is anyone's, and a
-            -- display, the glass or Basic written after these took their images (the checks see
-            -- what this batch wrote, see Zip.crc_of)
-            local last = {}
-            for _, rp in ipairs(parts.HW_OVER) do last[#last + 1] = rp end
-            last[#last + 1] = "mcp_side"
-            last[#last + 1] = "tcp_volcap"
-            -- Light's glass also when never chosen: with the track LCDs on its colour lines (the
-            -- list text in the accent) are there whatever Light glass says
-            if parts.is_light(zip) and parts.lcd_on() and not parts.chosen.light_glass then last[#last + 1] = "light_glass" end
-            for _, rp in ipairs(last) do
-                local rv = parts.chosen[rp] or (rp == "light_glass" and parts.default.light_glass or nil)
-                if rv and not parts.in_zip(rp, rv, zip) then
-                    state.log("restore: " .. rp .. "=" .. rv .. " not in place, written again")
-                    if parts.write(rp, rv, zip) then wrote = true end
-                end
-            end
-            -- the toolbar icons in the accent, installed since or lost in an update
-            if parts.write_icons(zip) then
-                wrote = true
-                state.log("restore: the toolbar icons written again")
-            end
+            wrote = parts.settle(zip)
+            if patina and patina.forge and patina.forge.hw_into and patina.forge.hw_into(zip) then parts.settle(zip) end
+            if Zip.changed(zip) then wrote = true end
             return true
         end)
         parts.keep_own = nil
@@ -2994,6 +3190,15 @@ local HANDLES = { { "cap", "Cap" }, { "classic", "Classic" }, { "classic_accent"
 
 -- a row of picture buttons; returns the key of the one clicked, if it wasn't on already
 -- (image_of: the variant whose picture a key shows, when that is another one)
+-- on a choice picked but not applied yet: a small clock in its corner
+function parts.wait_badge(x2, y1)
+    local dl = r.ImGui_GetWindowDrawList(ctx)
+    local cx, cy = x2 - 7, y1 + 7
+    r.ImGui_DrawList_AddCircleFilled(dl, cx, cy, 8, rgba(UI.warn))
+    r.ImGui_DrawList_AddLine(dl, cx, cy, cx, cy - 5, rgba(UI.base), 1.5)
+    r.ImGui_DrawList_AddLine(dl, cx, cy, cx + 4, cy, rgba(UI.base), 1.5)
+end
+
 function parts.buttons(id, part, choices, current, image_of)
     local picked
     local left = r.ImGui_GetCursorPosX(ctx)
@@ -3028,6 +3233,12 @@ function parts.buttons(id, part, choices, current, image_of)
         end
         if active then r.ImGui_PopStyleColor(ctx) end
         local width = r.ImGui_GetItemRectSize(ctx)
+        if active and parts.pending and parts.pending[part] == key then
+            local bx2 = r.ImGui_GetItemRectMax(ctx)
+            local _, by1 = r.ImGui_GetItemRectMin(ctx)
+            parts.wait_badge(bx2, by1)
+            if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Picked: waits for Apply, at the bottom of the window.") end
+        end
         if not parts.text_buttons[part] then
             r.ImGui_SetCursorPosX(ctx, x + (width - r.ImGui_CalcTextSize(ctx, name)) / 2)
             r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), rgba(active and UI.ink or UI.text))
@@ -4009,6 +4220,13 @@ local function repaint_after_colour()
     r.TrackList_AdjustWindows(false)
     r.ThemeLayout_RefreshAll()
     r.DockWindowRefresh()
+    -- an open MIDI editor has the new colours but isn't drawn again by any of these (res,
+    -- 2026-12-03; measured in a test REAPER). Its active row set to what it is draws the notes,
+    -- ruler and piano keys again, and changes or moves nothing
+    local editor = r.MIDIEditor_GetActive and r.MIDIEditor_GetActive()
+    if editor then
+        r.MIDIEditor_SetSetting_int(editor, "active_note_row", r.MIDIEditor_GetSetting_int(editor, "active_note_row"))
+    end
 end
 
 -- Save colours in the bar at the bottom, and back to the theme file's on the Colours page
@@ -4060,12 +4278,27 @@ local function my_colours_file()
     return r.GetResourcePath() .. "/Data/TK Theme/my_colours" .. (entry and entry.name ~= "Dark" and "_" .. entry.name or "") .. ".txt"
 end
 
+-- a value one of the choices gives this colour (Reversed items, say): the choice's, not yours.
+-- Kept as yours, it came back at every opening after Classic was chosen again
+function parts.part_colour(key, native)
+    local zip = parts.zip_path()
+    local known = zip and parts.known_all(zip)[key]
+    if not known then return false end
+    for v in pairs(known) do
+        local n = tonumber(v)
+        if n and file_to_native(n & 0xFFFFFF) == native then return true end
+    end
+    return false
+end
+
 remember_colours = function()
     local lines = {}
     colour_keys(function(key)
         local factory = factory_colour(key)
         local current = r.GetThemeColor(key, 0) & 0xFFFFFF
-        if factory and factory ~= current then lines[#lines + 1] = key .. "=" .. current end
+        if factory and factory ~= current and not parts.part_colour(key, current) then
+            lines[#lines + 1] = key .. "=" .. current
+        end
     end)
     if #lines == 0 then
         os.remove(my_colours_file())
@@ -4083,7 +4316,7 @@ local function restore_my_colours()
     for key, value in text:gmatch("([%w_]+)=(%d+)") do
         local mine, factory = tonumber(value), factory_colour(key)
         local current = r.GetThemeColor(key, 0) & 0xFFFFFF
-        if factory and current == factory and mine ~= current then
+        if factory and current == factory and mine ~= current and not parts.part_colour(key, mine) then
             r.SetThemeColor(key, mine, 1)
             changed_colours[key] = mine
             restored = true
@@ -4093,6 +4326,100 @@ local function restore_my_colours()
         repaint_after_colour()
         state.msg = "Your saved colours were restored after the update."
     end
+end
+
+-- What REAPER's own theme editor saves beside the colours of these lists: the fonts, the blend
+-- modes and the meters' colours (a forum question, 2026-12-03). Lines of the colour file, kept
+-- as they are there. What the parts write there is theirs: of that only the fonts and the meter
+-- colours count, with a value none of the choices has
+parts.MORE_PART = { lb_font = "toolbar_text", tl_font = "ruler_font", trans_font = "time_font" }
+function parts.more_file(zip)
+    local theme = zip:match("([^\\/]+)%.ReaperThemeZip$") or ""
+    return r.GetResourcePath() .. "/Data/TK Theme/my_colours_more" .. (theme:find("Light", 1, true) and "_Light" or "") .. ".txt", theme
+end
+-- a font as its 28 bytes and its face's name: what stands after the name's end is whatever was in memory
+function parts.more_value(value)
+    if #value < 120 or value:find("[^%x]") then return value end
+    local face = value:sub(57, 120):gsub("(%x%x)", function(h) return string.char(tonumber(h, 16)) end)
+    return (value:sub(1, 56) .. "|" .. face:match("^%Z*")):upper()
+end
+function parts.more_stamp()
+    local f = io.open(here .. "TK_Theme_Settings.lua", "rb")
+    local size = f and f:seek("end") or 0
+    if f then f:close() end
+    return tostring(size)
+end
+-- the colour file exactly as it comes: an update replaced it and nothing was written since
+function parts.more_fresh(zip)
+    local _, theme = parts.more_file(zip)
+    local own, text = read_all(here .. "dist/" .. theme .. ".factory.ReaperTheme"), read_all((zip:gsub("Zip$", "")))
+    return own ~= nil and text ~= nil and own:gsub("\r", "") == text:gsub("\r", "")
+end
+-- the lines that count: the theme's own value of each, and the values its choices write there
+function parts.more_base(zip)
+    local _, theme = parts.more_file(zip)
+    local own, listed, written = {}, {}, {}
+    colour_keys(function(key) listed[key] = true end)
+    local function add(text)
+        for key, value in (text or ""):gmatch("([%w_]+)=(%-?%w+)") do
+            written[key] = written[key] or {}
+            written[key][parts.more_value(value)] = true
+        end
+    end
+    for name, data in pairs(parts.pack(zip) or {}) do
+        if name:match("keys%.txt$") then add(data) end
+    end
+    for part, default in pairs(parts.default) do add(parts.read(zip, nil, part, parts.chosen[part] or default, "keys.txt")) end
+    local display = parts.display_pack(zip, parts.chosen.display or parts.default.display)
+    add(display and display["keys.txt"])
+    add(parts.ruler_font_keys("inter", zip))
+    add(parts.ruler_font_keys("arial", zip))
+    add("trans_font=" .. parts.TIME_FONT_LCD)
+    for key, value in (read_all(here .. "dist/" .. theme .. ".factory.ReaperTheme") or ""):gmatch("[\r\n]([%w_]+)=([%-%w]+)") do
+        if key ~= "ui_img" and not listed[key] and (not written[key] or parts.MORE_PART[key] or key:sub(1, 6) == "col_vu") then
+            own[key] = value
+        end
+    end
+    return own, written
+end
+function parts.more_remember(zip)
+    local own, written = parts.more_base(zip)
+    local text, lines = read_all((zip:gsub("Zip$", ""))), {}
+    if not text or not next(own) then return end
+    for key, value in text:gmatch("[\r\n]([%w_]+)=([%-%w]+)") do
+        local v = parts.more_value(value)
+        if own[key] and v ~= parts.more_value(own[key]) and not (written[key] and written[key][v]) then
+            lines[#lines + 1] = key .. "=" .. value
+        end
+    end
+    local path = parts.more_file(zip)
+    if #lines == 0 then os.remove(path) return end
+    r.RecursiveCreateDirectory(r.GetResourcePath() .. "/Data/TK Theme", 0)
+    write_all(path, "stamp=" .. parts.more_stamp() .. "\n" .. table.concat(lines, "\n") .. "\n")
+end
+-- after an update only: the colour file as it comes, or a newer window, and every line noted is
+-- the theme's own again (one changed back by hand is meant). Returns whether it wrote any
+function parts.more_restore(zip, fresh)
+    local notes = read_all((parts.more_file(zip)))
+    local loose = zip:gsub("Zip$", "")
+    local text = notes and read_all(loose)
+    if not text or not fresh and notes:match("^stamp=(%w+)") == parts.more_stamp() then return false end
+    local own, written = parts.more_base(zip)
+    local now = {}
+    for key, value in text:gmatch("[\r\n]([%w_]+)=([%-%w]+)") do now[key] = parts.more_value(value) end
+    local put = {}
+    for key, value in notes:gmatch("[\r\n]([%w_]+)=([%-%w]+)") do
+        if own[key] and now[key] and now[key] ~= parts.more_value(value) then
+            if now[key] ~= parts.more_value(own[key]) and not (written[key] and written[key][now[key]]) then return false end
+            put[#put + 1] = { key, value }
+        end
+    end
+    if #put == 0 then return false end
+    for _, p in ipairs(put) do
+        text = text:gsub("([\r\n]" .. p[1] .. "=)[%-%w]+", function(head) return head .. p[2] end, 1)
+        state.log("your own " .. p[1] .. " put back after an update")
+    end
+    return Zip.save(loose, text) and true or false
 end
 
 local function set_colour(entry, native)
@@ -4110,6 +4437,115 @@ local function reset_colours()
     repaint_after_colour()
 end
 
+-- one row of the Advanced list: the swatch, REAPER's name for it, and Reset where it differs
+function state.draw_colour_key(key, label, factory, changed)
+    local flags = r.ImGui_ColorEditFlags_NoInputs() | r.ImGui_ColorEditFlags_NoLabel()
+    r.ImGui_PushID(ctx, key)
+    local rgb = theme_rgb(key, 0)
+    local cc, value = r.ImGui_ColorEdit3(ctx, "##colour", rgb, flags)
+    if cc then
+        set_colour({ key, { key } }, rgb_to_native(value))
+        repaint_after_colour()
+    end
+    r.ImGui_SameLine(ctx)
+    r.ImGui_AlignTextToFramePadding(ctx)
+    r.ImGui_Text(ctx, label)
+    if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, key) end
+    if changed then
+        r.ImGui_SameLine(ctx)
+        if r.ImGui_SmallButton(ctx, "Reset") then
+            set_colour({ key, { key } }, factory)
+            repaint_after_colour()
+        end
+    end
+    r.ImGui_PopID(ctx)
+end
+
+-- one row of the Basic tab: its name, the swatch, and Reset where it differs
+function state.draw_colour_entry(entry, id)
+    r.ImGui_PushID(ctx, id)
+    row_label(entry[1])
+    local rgb = theme_rgb(entry[2][1], 0)
+    local flags = r.ImGui_ColorEditFlags_NoInputs() | r.ImGui_ColorEditFlags_NoLabel()
+    local changed, value = r.ImGui_ColorEdit3(ctx, "##colour", rgb, flags)
+    if changed then
+        set_colour(entry, rgb_to_native(value))
+        repaint_after_colour()
+    end
+    local factory = factory_colour(entry[2][1])
+    if factory and factory ~= rgb_to_native(rgb) then
+        r.ImGui_SameLine(ctx)
+        if r.ImGui_SmallButton(ctx, "Reset") then
+            set_colour(entry, factory)
+            repaint_after_colour()
+        end
+    end
+    r.ImGui_PopID(ctx)
+end
+
+-- The colours a search finds (TK_Theme_Search.lua; res, 2026-12-03): the Basic tab's by their
+-- name, group and key, then the Advanced list's, without the keys Basic already shows
+state.FOUND_MAX = 40
+function state.find_colours(words, hits)
+    local function text(...)
+        local t = table.concat({ ... }, " "):lower()
+        return t .. " " .. t:gsub("color", "colour")
+    end
+    local basic, adv, seen = {}, {}, {}
+    for gi, group in ipairs(COLOUR_GROUPS) do
+        for ii, entry in ipairs(group[2]) do
+            if hits(text(group[1], entry[1], table.concat(entry[2], " ")), words) then
+                basic[#basic + 1] = { entry, gi .. "_" .. ii, group[1] }
+                for _, key in ipairs(entry[2]) do seen[key] = true end
+            end
+        end
+    end
+    for _, group in ipairs(state.colour_list) do
+        for _, entry in ipairs(group[2]) do
+            if not seen[entry[1]] and hits(text(group[1], entry[2], entry[1]), words) then
+                seen[entry[1]] = true
+                adv[#adv + 1] = { entry[1], entry[2], group[1] }
+            end
+        end
+    end
+    return basic, adv
+end
+
+function state.draw_found_colours(words, hits)
+    local basic, adv = state.find_colours(words, hits)
+    local function open_page()
+        r.ImGui_Dummy(ctx, 0, 2)
+        if r.ImGui_SmallButton(ctx, "Go to Colours") then
+            for i, pg in ipairs(PAGES) do if pg.title == "Colours" then state.page = i end end
+            state.search.clear()
+        end
+    end
+    if #basic > 0 then
+        if begin_card("Colours  >  Basic", "search_colours") then
+            for _, b in ipairs(basic) do state.draw_colour_entry(b[1], "found" .. b[2]) end
+            open_page()
+            r.ImGui_EndChild(ctx)
+        end
+        r.ImGui_Dummy(ctx, 0, 2)
+    end
+    if #adv > 0 then
+        if begin_card("Colours  >  Advanced", "search_colours_adv") then
+            for i = 1, math.min(#adv, state.FOUND_MAX) do
+                local key, label, group = adv[i][1], adv[i][2], adv[i][3]
+                local factory = factory_colour(key)
+                state.draw_colour_key(key, group .. ": " .. label, factory, factory and factory ~= r.GetThemeColor(key, 0) & 0xFFFFFF)
+            end
+            if #adv > state.FOUND_MAX then
+                hint_text((#adv - state.FOUND_MAX) .. " more: add a word, or see the Colours page, Advanced.")
+            end
+            open_page()
+            r.ImGui_EndChild(ctx)
+        end
+        r.ImGui_Dummy(ctx, 0, 2)
+    end
+    return #basic + #adv
+end
+
 -- Advanced: the whole list, in groups that open on a click; a search opens the groups it
 -- finds something in. The swatch goes first, as REAPER's names are long
 function state.draw_colours_advanced()
@@ -4121,7 +4557,6 @@ function state.draw_colours_advanced()
     if och then state.colour_only = only end
     r.ImGui_Dummy(ctx, 0, 2)
     local find = (state.colour_find or ""):lower()
-    local flags = r.ImGui_ColorEditFlags_NoInputs() | r.ImGui_ColorEditFlags_NoLabel()
     local shown = 0
     for gi, group in ipairs(state.colour_list) do
         local rows = {}
@@ -4138,25 +4573,7 @@ function state.draw_colours_advanced()
             if r.ImGui_CollapsingHeader(ctx, group[1] .. "  (" .. #rows .. ")###cadv" .. gi) then
                 for _, row in ipairs(rows) do
                     local key, label, factory, changed = row[1], row[2], row[3], row[4]
-                    r.ImGui_PushID(ctx, key)
-                    local rgb = theme_rgb(key, 0)
-                    local cc, value = r.ImGui_ColorEdit3(ctx, "##colour", rgb, flags)
-                    if cc then
-                        set_colour({ key, { key } }, rgb_to_native(value))
-                        repaint_after_colour()
-                    end
-                    r.ImGui_SameLine(ctx)
-                    r.ImGui_AlignTextToFramePadding(ctx)
-                    r.ImGui_Text(ctx, label)
-                    if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, key) end
-                    if changed then
-                        r.ImGui_SameLine(ctx)
-                        if r.ImGui_SmallButton(ctx, "Reset") then
-                            set_colour({ key, { key } }, factory)
-                            repaint_after_colour()
-                        end
-                    end
-                    r.ImGui_PopID(ctx)
+                    state.draw_colour_key(key, label, factory, changed)
                 end
                 r.ImGui_Dummy(ctx, 0, 4)
             end
@@ -4192,24 +4609,7 @@ local function draw_colours()
     for gi, group in ipairs(advanced and {} or COLOUR_GROUPS) do
         if begin_card(group[1], "c" .. gi) then
             for ii, entry in ipairs(group[2]) do
-                r.ImGui_PushID(ctx, gi .. "_" .. ii)
-                row_label(entry[1])
-                local rgb = theme_rgb(entry[2][1], 0)
-                local flags = r.ImGui_ColorEditFlags_NoInputs() | r.ImGui_ColorEditFlags_NoLabel()
-                local changed, value = r.ImGui_ColorEdit3(ctx, "##colour", rgb, flags)
-                if changed then
-                    set_colour(entry, rgb_to_native(value))
-                    repaint_after_colour()
-                end
-                local factory = factory_colour(entry[2][1])
-                if factory and factory ~= rgb_to_native(rgb) then
-                    r.ImGui_SameLine(ctx)
-                    if r.ImGui_SmallButton(ctx, "Reset") then
-                        set_colour(entry, factory)
-                        repaint_after_colour()
-                    end
-                end
-                r.ImGui_PopID(ctx)
+                state.draw_colour_entry(entry, gi .. "_" .. ii)
             end
             r.ImGui_EndChild(ctx)
         end
@@ -4601,6 +5001,7 @@ local function factory_reset()
     if factory and write_all(path, factory) then
         changed_colours = {}
         os.remove(my_colours_file())
+        os.remove((parts.more_file(parts.zip_path())))
         r.OpenColorThemeFile(path)
     else
         notes[#notes + 1] = "The theme's colour file couldn't be reset."
@@ -5067,18 +5468,15 @@ function look.switch(entry, forced, choices, own_colours)
         local factory = read_all(here .. "dist/" .. entry.theme .. ".factory.ReaperTheme")
         if factory then write_all(loose, factory) end
     end
+    local fresh = parts.more_fresh(zip)
     local coming = {}
     for _, choice in ipairs(choices or {}) do coming[choice[1]] = true end
     local before, made = {}, 0
     for part, variant in pairs(parts.chosen) do before[part] = variant end
     local ok, err = Zip.batch(zip, function()
-        parts.keep_own = true
-        for part, variant in pairs(before) do
-            if not coming[part] and not parts.in_zip(part, variant, zip) then parts.write(part, variant, zip) end
-        end
-        parts.keep_own = nil
         made = parts.write_choices(choices or {}, zip)
-        parts.write_icons(zip)
+        parts.settle(zip)
+        if patina and patina.forge and patina.forge.hw_into and patina.forge.hw_into(zip) then parts.settle(zip) end
         return true
     end)
     parts.keep_own = nil
@@ -5089,6 +5487,9 @@ function look.switch(entry, forced, choices, own_colours)
     end
     if made > 0 then parts.save() end
     look.apply_icons(entry)
+    -- this look's own fonts and blend modes, after an update; then as they are now
+    parts.more_restore(zip, fresh)
+    parts.more_remember(zip)
 
     local on_look, values, processing, layouts = look.current(), {}, {}, {}
     if on_look then
@@ -5498,11 +5899,12 @@ state.draw_timefont = function(item, id)
     hint_text("LCD: TK LCD (from DSEG14), as on a hardware display. Only the big time; the selection and BPM keep the theme's font. The font has no square brackets, which REAPER puts around the play state. Reloads the theme.")
 end
 
--- Accent colour, display and track LCDs are picked first and applied together: one rebuild,
+-- Accent colour, display, track LCDs and darkness (all the Look page's choices but the look
+-- itself; darkness since 2026-12-03) are picked first and applied together: one rebuild,
 -- however many of them change. What Apply will bring shows at once, the accent or display that
 -- goes along with the track LCDs too (parts.couple)
 parts.pending = {}
-parts.PENDING = { "accent", "display", "track_lcd" }
+parts.PENDING = { "accent", "display", "track_lcd", "shade" }
 function parts.shown(part)
     return parts.pending[part] or parts.chosen[part] or parts.default[part]
 end
@@ -5510,7 +5912,7 @@ end
 function parts.stage(part, variant)
     local p = parts.pending
     p[part] = variant
-    if parts.shown("track_lcd") ~= "own" then
+    if part ~= "shade" and parts.shown("track_lcd") ~= "own" then
         if part == "accent" then
             p.display = parts.ACCENT_LCD[variant] or p.display
         else
@@ -5552,7 +5954,7 @@ end
 -- what waits for Apply on the Look page, by name ("accent Red", ...), or nil when nothing does
 function parts.pending_names()
     local p = parts.pending
-    if not (p.accent or p.display or p.track_lcd) then return nil end
+    if not (p.accent or p.display or p.track_lcd or p.shade) then return nil end
     local function label(list, key)
         for _, c in ipairs(list) do if c[1] == key then return c[2] end end
         return key
@@ -5561,6 +5963,7 @@ function parts.pending_names()
     if p.accent then names[#names + 1] = "accent " .. label(ACCENTS, p.accent) end
     if p.display then names[#names + 1] = "display " .. label(DISPLAYS, p.display) end
     if p.track_lcd then names[#names + 1] = "track LCDs " .. label(parts.variants.track_lcd, p.track_lcd) end
+    if p.shade then names[#names + 1] = "darkness " .. label(parts.variants.shade, p.shade) end
     return names
 end
 
@@ -5687,6 +6090,7 @@ local function draw_display()
 end
 
 local SHADES = { { "standard", "Standard" }, { "black", "Black" } }
+parts.variants.shade = SHADES      -- its name in the bar (parts.pending_names)
 
 -- Light by day, Dark by night: the watcher switches when the schedule turns
 local function draw_auto()
@@ -5733,10 +6137,11 @@ end
 local function draw_shade()
     r.ImGui_Dummy(ctx, 0, 2)
     if not begin_card("Darkness", "lks") then return end
-    local picked = parts.buttons("shade", "shade", SHADES, parts.chosen.shade or parts.default.shade)
-    if picked and look.keep_mood(parts.choose, "shade", picked) then state.msg = "Darkness changed." end
+    local picked = parts.buttons("shade", "shade", SHADES, parts.shown("shade"))
+    if picked then parts.stage("shade", picked) end
     r.ImGui_Dummy(ctx, 0, 2)
-    hint_text("Black takes the arrange, lanes, lists, mixer and MIDI editor close to black. Reloads the theme.")
+    hint_text("Black takes the arrange, lanes, lists, mixer and MIDI editor close to black.")
+    parts.draw_apply("shade")
     r.ImGui_EndChild(ctx)
 end
 
@@ -5757,12 +6162,16 @@ local function draw_accents(current)
             local x, y = r.ImGui_GetItemRectMin(ctx)
             local x2, y2 = r.ImGui_GetItemRectMax(ctx)
             r.ImGui_DrawList_AddRect(r.ImGui_GetWindowDrawList(ctx), x - 2, y - 2, x2 + 2, y2 + 2, rgba(UI.ink), 3, 0, 2)
+            if parts.pending.accent == accent[1] then
+                parts.wait_badge(x2, y)
+                if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Picked: waits for Apply, at the bottom of the window.") end
+            end
         elseif clicked then
             parts.stage("accent", accent[1])
         end
     end
     r.ImGui_Dummy(ctx, 0, 2)
-    hint_text("The colour of what's on: selections, FX, highlights, meters. Mute, solo, record and play keep theirs. Apply, at the bottom of the window, rebuilds the theme.")
+    hint_text("The colour of what's on: selections, FX, highlights, meters. Mute, solo, record and play keep theirs.")
     parts.draw_apply("accent")
     r.ImGui_EndChild(ctx)
 end
@@ -5808,6 +6217,7 @@ end
 
 local function draw_look()
     hint_text("A look sets the theme's colours and images. Your settings and choices below go along.")
+    hint_text("A look loads at once. Accent, display, track LCDs and darkness are put together first: press Apply, at the bottom of the window, and the theme is rebuilt once for all of them.")
     r.ImGui_Dummy(ctx, 0, 2)
     local current = look.current()
     if begin_card("Look", "lk") then
@@ -5874,8 +6284,8 @@ end
 
 local GUIDE = {
     { "Look", {
-        "What takes a rebuild of the theme (the accent colour, the display, the track LCDs, everything on the Materials page) waits until you press Apply, in the bar at the bottom of the window, on every page. The bar says what waits; Apply lights up with how many, and does them in one go. Discard drops them. Save colours, beside it, keeps the colours you changed on the Colours page; Apply saves them too.",
-        "A small round arrow after a setting's name means that choosing it reloads the theme, so the screen may blink. Point at the arrow to read it. If items don't change straight away after choosing Classic or Reversed, restart REAPER.",
+        "What you put together waits for Apply, what you set acts at once. On the Look page (accent colour, display, track LCDs, darkness) and the Materials page you pick first, and the theme is rebuilt once when you press Apply, in the bar at the bottom of the window. A small clock on a button means: picked, not applied yet. On all other pages a choice acts at once, also one that reloads the theme. The bar is there on every page and says what waits; Apply lights up with how many, and does them in one go. Discard drops them. Save colours, beside it, keeps the colours you changed on the Colours page; Apply saves them too.",
+        "A small round arrow after a setting's name means that choosing it reloads the theme at once, which takes some seconds. Point at the arrow to read it. If items don't change straight away after choosing Classic or Reversed, restart REAPER.",
         "The Look page chooses Dark or Light. A look changes colours and images only: your layout settings go along. Colours you changed are kept per look, and a preset remembers which look it was saved with. When a look uses your own colours, this page says so and can take it back to the look's own.",
         "A transport plate, on the Transport page, puts brushed metal, with screws and a maker's plate, behind the whole transport, which gets a little taller. It goes with any look and display skin.",
         "A display skin gives the transport's glass and what's on it one colour of its own, in every look. The accent colour doesn't reach it.",
@@ -5992,6 +6402,7 @@ state.search.bind({ r = r, ctx = ctx, PAGES = PAGES, draw_setting = draw_setting
     hint_text = hint_text, state = state, UI = UI, rgba = rgba, mix = mix,
     -- the bar at the bottom: what waits, applying or dropping it, your own colours, and
     -- whether a rebuild is under way
+    find_colours = function(words, hits) return state.draw_found_colours(words, hits) end,
     waiting = function() return parts.waiting() end, apply = function() parts.apply_all() end,
     drop = function() parts.drop_waiting() end, busy = function() return #busy.queue > 0 or busy.running end,
     colours = function() return parts.colours_unsaved() end, save_colours = function() parts.save_colours() end,
@@ -6150,9 +6561,12 @@ local function startup_checks()
     end
     -- after an update: your parts, your name on the plate, your wear and your metals back, in one
     -- write and ONE reload (each did its own: two reloads, some 30 s, the user 2026-11-22)
+    local fresh = look.current() and parts.more_fresh(parts.zip_path())
     parts.together(function()
         parts.restore()
         state.log("parts.restore done")
+        -- the fonts and blend modes from REAPER's own theme editor, after the parts' own lines
+        if look.current() and parts.more_restore(parts.zip_path(), fresh) then parts.reload() end
         -- your own name on the plate and your wear, when the theme lost them (an update, the other look)
         plate_name.ensure()
         state.log("plate_name.ensure done")
@@ -6226,6 +6640,7 @@ local function startup_checks()
     -- Save noted them, so colours saved in REAPER's own colour editor were gone after an
     -- update (res, 2026-12-01)
     if look.current() and not parts.colours_unsaved() then remember_colours() end
+    if look.current() then parts.more_remember(parts.zip_path()) end
     -- tracks still on layouts of another theme: a notice with one click
     state.check_layouts()
     if handle_is_dot() then sync_track_handles(true) end
@@ -6392,6 +6807,8 @@ local function loop()
     if open then
         r.defer(loop)
     else
+        -- (a choice made meanwhile, such as Toolbar text, can have taken a font's place)
+        if look.current() and not loading then parts.more_remember(parts.zip_path()) end
         r.DeleteExtState(SCRIPT, "open", false)
     end
 end

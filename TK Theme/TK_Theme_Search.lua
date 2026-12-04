@@ -1,7 +1,7 @@
 -- TK Theme: searching the settings window (Ctrl+F). Every setting on the pages with cards is
 -- found by its name, its hint, its choices, its card and its page; the ones found are drawn
--- in the results, grouped by card, to be set right there. Pages of their own kind (Look,
--- Colours, ...) are found by their name. Loaded by TK_Theme_Settings.lua (Search.bind).
+-- in the results, grouped by card, to be set right there. The colours are found too.
+-- Pages of their own kind (Look, Colours, ...) are found by their name. Loaded by TK_Theme_Settings.lua (Search.bind).
 
 local Search = { text = "" }
 
@@ -258,7 +258,7 @@ function Search.footer()
         colours and "Keeps the colours you changed. No rebuild." or "No colours changed since the last save.")
     local apply = button(3, (list and #list > 1 and "Apply " .. #list or "Apply") .. "###tk_apply", list and not busy, true,
         list and ("Rebuilds the theme once for:\n  " .. table.concat(list, "\n  ") .. (colours and "\nYour colours are saved first." or ""))
-            or "Nothing to apply. What rebuilds the theme (accent, display, track LCDs, materials) waits here.")
+            or "Nothing to apply. What you pick on the Look page (accent, display, track LCDs, darkness) and the Materials page waits here.")
     if drop then E.drop() end
     if save then E.save_colours() end
     if apply then E.apply() end
@@ -318,6 +318,8 @@ function Search.draw()
             r.ImGui_Dummy(ctx, 0, 2)
         end
     end
+    -- the colours, Basic and Advanced: their page isn't made of the cards above
+    if #words > 0 then found = found + E.find_colours(words, hits) end
     if found == 0 then
         E.hint_text('Nothing found for "' .. Search.text .. '". Try another word, or fewer.')
     end
