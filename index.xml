@@ -839,7 +839,7 @@
 
  <category name="TK Theme Bit">
     <reapack name="TK_Theme_Bit" type="script" desc="TK Theme Bit">
-    <version name="0.9.4.2" author="TouristKiller" time="2026-12-03T11:39:59Z">
+    <version name="0.9.5" author="TouristKiller" time="2026-12-04T01:45:44Z">
      <source main="main" file="TK_Theme_Bit_Settings.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Settings.lua</source>
      <source main="main" file="TK_Theme_Bit_File_Menu.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_File_Menu.lua</source>
      <source main="main" file="TK_Theme_Bit_Add_Menu.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Add_Menu.lua</source>
@@ -867,13 +867,16 @@
      <source type="theme" file="TK Theme Bit.ReaperThemeZip">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK%20Theme%20Bit.ReaperThemeZip</source>
      <source type="theme" file="TK Theme Bit.ReaperTheme">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK%20Theme%20Bit.ReaperTheme</source>
      <changelog><![CDATA[
-+ Changed: polarity belongs to the source, as in Bitwig: uni / bi in the list of routes now switches the modulator, macro or plug-in output, with all of its routes. Requested by Alain
-+ Changed: Macro-4 and Macro-8 have a +/- sign beside each knob for that macro alone (a bipolar knob's arc starts in the middle), instead of one key at the top. Requested by Alain
-+ Changed: the key that inverts a route is now called inv
-+ Changed: in the mixer the names of FX use the strip's full width (a second column only when there is room)
-+ Fixed: the sends in the mixer did not follow the scale (half size on Retina and at 200 %)
-+ Fixed: in a low mixer the sends covered the phase, -10 and envelope keys
-+ Fixed: device names in the Devices panel looked pixelated on a Retina Mac
++ New: Bit browser: Presets shows a plug-in's presets without loading it (your own, and the programs REAPER knows of it); pick one and it goes on with the plug-in
++ New: Bit browser: Preview loads an instrument (or a preset of one) on a hidden track and plays a chord; Live does that for each one you stay on
++ New: Bit browser: A-Z or Most used (at the right of the search)
++ New: Bit browser: write your collections as folders of REAPER's own FX browser (Bit Favorites, Bit Red, ...). Your own folders stay as they are, a backup is kept, REAPER shows them after a restart
++ New: Bit Step Seq: a direction per row (forward, backward, back and forth, random) and humanize per row (HU, under MIX)
++ New: Bit Step Seq: REC: play the steps in, from a keyboard or the Drum Machine's pads, on the grid or with your timing (right-click REC)
++ New: Bit Step Seq: Swing and the rows' Levels are real parameters: modulate and automate them
++ New: the list of routes has those to other tracks too, with everything the others have: target knob, amount, inv, bypass and a remap curve
++ Changed: Bit Compressor: its boxes keep their height in a tall panel
++ Changed: Bit Step Seq saves in a new format: projects from before take their swing and levels over by themselves, but a project saved with 0.9.5 does not open right in an older version
 ]]></changelog>
     </version>
     </reapack>
