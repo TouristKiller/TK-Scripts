@@ -29,6 +29,12 @@ function Zip.crc32(s)
     return c ~ 0xFFFFFFFF
 end
 
+-- the checksum of a file's contents: known already for what came from a pack (its zip has it)
+local data_crcs = {}
+function Zip.crc_data(data)
+    return data_crcs[data] or Zip.crc32(data)
+end
+
 local function read_raw(path)
     local f = io.open(path, "rb")
     if not f then return nil end
@@ -127,7 +133,7 @@ local function pending_crc(path, name)
     if data == false then return false end
     local c = pending.crcs[name]
     if not c then
-        c = Zip.crc32(data)
+        c = data_crcs[data] or Zip.crc32(data)
         pending.crcs[name] = c
     end
     return c
@@ -151,6 +157,7 @@ function Zip.read_stored(path)
         if e.method ~= 0 then return nil end
         files[e.name] = read_data(s, e)
         crcs[e.name] = e.crc
+        data_crcs[files[e.name]] = e.crc
     end
     stored_crcs[files] = crcs
     return files
@@ -277,7 +284,7 @@ local function replace_now(path, files)
     local todo = {}
     for name, data in pairs(files) do todo[name] = data end
     local function fresh(e, data)
-        e.method, e.flags, e.crc, e.csize, e.usize = 0, e.flags & ~8, Zip.crc32(data), #data, #data
+        e.method, e.flags, e.crc, e.csize, e.usize = 0, e.flags & ~8, data_crcs[data] or Zip.crc32(data), #data, #data
         e.data = data
     end
     local kept = {}
@@ -336,6 +343,20 @@ function Zip.replace(path, files)
     return replace_now(path, files)
 end
 
+-- whether a batch running now changes anything in the zip
+function Zip.changed(path)
+    if not (pending and pending.path == path) then return false end
+    local has = index_of(path).crcs
+    for name, data in pairs(pending.files) do
+        if data == false then
+            if has[name] then return true end
+        elseif has[name] ~= pending_crc(path, name) then
+            return true
+        end
+    end
+    return false
+end
+
 -- what a batch running now will write for this entry: its contents, false (taken out) or nil
 function Zip.pending_file(path, name)
     if pending and pending.path == path then return pending.files[name] end
@@ -348,9 +369,18 @@ function Zip.batch(path, fn, ...)
     return Zip.hold(function(...)
         pending = { path = path, files = {}, crcs = {} }
         local res = table.pack(pcall(fn, ...))
-        local files = pending.files
+        -- only what differs from what the zip holds: the same file again is no change
+        local files, has = {}, index_of(path).crcs
+        for name, data in pairs(pending.files) do
+            if data == false then
+                if has[name] then files[name] = false end
+            elseif has[name] ~= pending_crc(path, name) then
+                files[name] = data
+            end
+        end
         pending = nil
         if not res[1] then error(res[2], 0) end
+        Zip.wrote = next(files) ~= nil
         if next(files) then
             local ok, err = replace_now(path, files)
             if not ok then return nil, err end
