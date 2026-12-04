@@ -27,6 +27,13 @@ return {
       .. "pad: it goes exactly there (the place lights up)." },
     { "i", "Replace...", "Right-click a device > Replace...: the browser opens at its place; what you pick goes there "
       .. "and the old device goes (its modulation too)." },
+    { "i", "Presets", "The Presets key (right) shows a plug-in's presets without loading it: your own and the programs "
+      .. "REAPER knows of it. Pick one and it goes on with the plug-in. Esc, or Back to the list, returns." },
+    { "i", "Preview / Live", "For instruments: Preview loads it on a hidden track and plays a chord; Live does that for every "
+      .. "instrument or preset you stay on. The hidden track goes when the browser closes." },
+    { "i", "A-Z / Most used", "At the right of the search: by name, or what you pick most on top." },
+    { "i", "Write to REAPER's folders", "At Collection: your collections as folders of REAPER's own FX browser (Bit Favorites, "
+      .. "Bit Red, ...). Your own folders stay as they are and a backup of the file is kept. Restart REAPER to see them." },
     { "i", "Right", "What the chosen one is: type, category, vendor, file kind, where it is, the folders it is in, its "
       .. "collections and, when TK FX Browser made one, its screenshot. Rescan reads REAPER's lists again (after installing "
       .. "plug-ins)." },
@@ -154,12 +161,18 @@ return {
       .. "A dark line in the step shows where it falls; while TIME is lit every step shows its line. For a laid-back snare "
       .. "on one beat only, where Timing % moves the whole row." },
     { "i", "MIX", "The rows' end shows one of two sets, to keep the device narrow: unlit, shift / Flip / dice and "
-      .. "Euclid; lit, each row's Level, Timing % and swing (SW)." },
-    { "i", "Level", "The row's velocity, times this (drag up / down)." },
+      .. "Euclid; lit, each row's Level, Timing %, swing (SW) and humanize (HU)." },
+    { "i", "Arrow", "The row's direction, at the end of the unlit set: forward, backward, back and forth or random "
+      .. "(right-click: back). Conditions still count the rounds." },
+    { "i", "REC", "While it plays, the notes you play go into the steps of their row (the nearest step, with their "
+      .. "velocity), over what is there. The track must be record armed with monitoring on; the > keys of the Drum "
+      .. "Machine's pads record too. A note without a row gets one (up to 16). Right-click: on the grid, or with your timing." },
+    { "i", "HU", "Humanize: each step a little early or late (up to 20 ms at 100 %) and louder or softer." },
+    { "i", "Level", "The row's velocity, times this (drag up / down). A real parameter: route a modulator to it, automate it." },
     { "i", "Timing %", "The whole row a bit later (+) or earlier (-), up to half a step: a laid-back snare, a pushed hat." },
     { "i", "SW", "The row's own swing: G follows the header's SWING; drag up for its own amount (a swung hat over a "
       .. "straight kick). Right-click: back to G." },
-    { "i", "SWING", "Every second step later (0 to 75 %), for all rows that follow it (G)." },
+    { "i", "SWING", "Every second step later (0 to 75 %), for all rows that follow it (G). A real parameter: route a modulator to it, automate it." },
     { "i", "FILL", "Hold it down: the steps with the FILL condition play, those with not FILL rest. Shift-click keeps it "
       .. "on until you click again. The device's Fill parameter does the same, so a MIDI controller's button can be learned "
       .. "to it." },
@@ -277,7 +290,7 @@ return {
       .. "outputs, or back to an ordinary plug-in." },
     { "i", "Number of routes", "An option (right-click a tile > Show the number of routes on the tiles): a small round "
       .. "key with how many parameters the modulator moves. Click it for the list: drag a knob for the base value (dim blue: the range the modulator sweeps, with where it starts and ends in text), drag an amount, click a name to select "
-      .. "that device, uni / bi is the source's polarity: up from the base or around it (all routes of that modulator, macro or plug-in output), inv inverts the route, on / off bypasses it (it keeps its amount), x removes it. curve opens its remap: a curve between the modulator and the parameter (drag points and lines, double-click for one more or less, or a ready shape; Remove remap makes it straight again). It adds a small hidden FX (TK Bit Remap) after the modulator." },
+      .. "that device, uni / bi is the source's polarity: up from the base or around it (all routes of that modulator, macro or plug-in output), inv inverts the route, on / off bypasses it (it keeps its amount), x removes it. curve opens its remap: a curve between the modulator and the parameter (drag points and lines, double-click for one more or less, or a ready shape; Remove remap makes it straight again). Routes to other tracks (Globals) are in the list too, with the track's name; a click on the name goes there. It adds a small hidden FX (TK Bit Remap) after the modulator." },
     { "h", "Routing" },
     { "k", "Click the arrow", "Routing is on (the header says so)." },
     { "k", "Click a parameter", "A knob, a row in the list, a layer's volume, a container's Mix: it gets this "
