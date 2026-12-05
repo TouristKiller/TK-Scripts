@@ -847,7 +847,7 @@
 
  <category name="TK Theme Bit">
     <reapack name="TK_Theme_Bit" type="script" desc="TK Theme Bit">
-    <version name="0.9.7" author="TouristKiller" time="2026-12-05T02:44:02Z">
+    <version name="0.9.8" author="TouristKiller" time="2026-12-05T17:06:00Z">
      <source main="main" file="TK_Theme_Bit_Settings.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Settings.lua</source>
      <source main="main" file="TK_Theme_Bit_File_Menu.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_File_Menu.lua</source>
      <source main="main" file="TK_Theme_Bit_Add_Menu.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Add_Menu.lua</source>
@@ -864,24 +864,28 @@
      <source main="main" file="TK_Theme_Bit_Editor.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Editor.lua</source>
      <source main="main" file="TK_Theme_Bit_Devices_Panel.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Devices_Panel.lua</source>
      <source main="main" file="TK_Theme_Bit_Launcher.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Launcher.lua</source>
+     <source main="main" file="TK_Theme_Bit_Key_Popup.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Key_Popup.lua</source>
      <source main="main" file="TK_Theme_Bit_Browser.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Browser.lua</source>
      <source file="TK_Theme_Bit_Menu.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Menu.lua</source>
      <source file="TK_Theme_Bit_View.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_View.lua</source>
      <source file="TK_Theme_Bit_Keys.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Keys.lua</source>
      <source file="TK_Theme_Bit_Devices_Help.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Devices_Help.lua</source>
+     <source file="TK_Theme_Bit_Key.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Key.lua</source>
      <source file="fonts/Lato-Regular.ttf">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/fonts/Lato-Regular.ttf</source>
      <source file="fonts/Lato-Semibold.ttf">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/fonts/Lato-Semibold.ttf</source>
      <source file="fonts/OFL.txt">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/fonts/OFL.txt</source>
      <source type="theme" file="TK Theme Bit.ReaperThemeZip">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK%20Theme%20Bit.ReaperThemeZip</source>
      <source type="theme" file="TK Theme Bit.ReaperTheme">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK%20Theme%20Bit.ReaperTheme</source>
      <changelog><![CDATA[
-+ New: Bit Step Seq: melodic steps. PITCH (in the header) lets the wheel set a step's pitch, in semitones from the row's note (Shift: an octave)
-+ New: Random modulator as Bitwig's: Feedback (values of 16 steps ago come back; all the way they repeat), Trigger (Free, Gate, Sync), its own panel; and a Type of Vital's: Sample & Hold, Perlin, Sine, Lorenz. Requested by Alain
-+ New: Sample and Hold modulator (Bitwig's): holds its Input at each step, with Smoothing and Restart Mode
-+ New: Math, Select-4 and Mix modulators (Bitwig's), everything on the tile: Math combines A and B (MUL, ADD, SUB, MIN, MAX, QUA), Select-4 moves one position over four outputs, Mix fades from A to B. Requested by Alain
-+ New: the clock of Random and Sample and Hold as Bitwig's: Hz, kHz, Bar, notes (also dotted and triplet), the pitch of the current note, or Hold; in note values the rate scales it
-+ New: every modulator is also a page in its device's Remote Controls (as Bitwig's), not only the LFO
-+ Changed: values on a modulator's tile: a click selects the tile, a drag changes the value, and the tooltip shows it while dragging
++ New: Bit Key: one key and scale for the whole project, kept in the project. Snap moves a note outside the key to the nearest note of the key, White keys plays the key from its root, Block drops notes outside it. Per track in its input FX, so what you play and what you record are both in the key. Set it with the KEY icon in the transport display or the Inspector's Key row
++ New: Bit Step Seq and Bit Arpeggiator: KEY makes a step's pitch count notes of the project's key instead of semitones, so a melody stays in the key when the key changes
++ New: a browser for modulators, as Bitwig's: the modulators' + opens it, with groups, a description of each and your modulator presets (right-click the +: the short menu). Requested by Alain
++ New: Segments modulator, Bitwig's: draw points and curves, loop start and end, One shot / Hold / Loop / Ping pong, triggered by notes, free or in sync, ready-made shapes on right-click. Requested by Alain
++ New: FX chain preview in the browser: hear the track through a chain before you add it; a chain with an instrument plays the track's MIDI. Live plays every chain you select. Requested by Alain
++ New: the browser's info block lists the devices of an FX chain, with a plug-in you do not have marked
++ New: Save as FX chain: from the Inspector's Devices section, a device's right-click (the device with its modulators) or Save all devices. Modulators and their links come back when the chain is loaded
++ New: Delete in the browser: right-click an FX chain, a track template or one of your own presets. Deleted (the bin at the bottom of the tiles) shows what you deleted: Restore puts it back, Delete or Empty the bin removes it for good
++ Fixed: closing the Devices panel while a preview plays no longer hangs REAPER
 ]]></changelog>
     </version>
     </reapack>

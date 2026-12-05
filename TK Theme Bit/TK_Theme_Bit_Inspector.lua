@@ -473,7 +473,7 @@ end
 -- the parts each context can hide, in the order they are drawn
 U.PARTS = {
   track = { { "colour", "Name and colour" }, { "mix", "Volume, pan and keys" }, { "io", "Input and output" },
-            { "sends", "Sends" }, { "comment", "Comment" }, { "devices", "Devices" } },
+            { "key", "Key (Bit Key)" }, { "sends", "Sends" }, { "comment", "Comment" }, { "devices", "Devices" } },
   audio = { { "colour", "Name and colour" }, { "signature", "Signature" }, { "time", "Position and length" },
             { "loop", "Looping" }, { "fades", "Fades" }, { "state", "Muted and locked" },
             { "event", "Audio event" } },
@@ -731,6 +731,69 @@ function U.menu()
 end
 U.load()
 
+---------------------------------------------------------------- Bit Key
+-- The project's key (TK_Theme_Bit_Key.lua, shared with TK Bit Devices): a box with the key that
+-- opens a popup (root, scale, mode), and per track an On key: TK Bit Key in the track's input
+-- FX, so what you play and record stays in the key.
+do
+  local file = (debug.getinfo(1, "S").source:match("^@?(.*[\\/])") or "") .. "TK_Theme_Bit_Key.lua"
+  if r.file_exists(file) then
+    local ok, k = pcall(dofile, file)
+    if ok and type(k) == "table" then U.KEY = k end
+  end
+end
+U.KEY_KEEP = r.ImGui_SelectableFlags_NoAutoClosePopups and r.ImGui_SelectableFlags_NoAutoClosePopups()
+  or (r.ImGui_SelectableFlags_DontClosePopups and r.ImGui_SelectableFlags_DontClosePopups()) or 0
+function U.key_set(root, si, mode)
+  U.KEY.set(0, root, si, mode)
+  r.MarkProjectDirty(0)
+end
+function U.key_row(tr, w)
+  local K = U.KEY
+  local root, si, mode = K.get(0)
+  local off = si == K.CHROMATIC
+  local lab = K.label(root, si)
+  if not off and mode ~= "snap" then lab = lab .. (mode == "white" and ", white keys" or ", block") end
+  local bw = math.max(1, w - 46)
+  if key("bitkey", U.fit(lab, bw - 8), false, bw, ROW_H) then r.ImGui_OpenPopup(ctx, "##bitkey") end
+  if r.ImGui_IsItemHovered(ctx) then
+    r.ImGui_SetTooltip(ctx, "The project's key, for every track with Key on. Click to change it.")
+  end
+  r.ImGui_SameLine(ctx, 0, 2)
+  local on = K.is_on(tr)
+  if key("bitkeyon", on and "On" or "Off", on, 44, ROW_H) then
+    if on then K.bypass(tr, true) else K.add(tr) end
+    undo(on and "key off" or "key on")
+  end
+  if r.ImGui_IsItemHovered(ctx) then
+    r.ImGui_SetTooltip(ctx, "Keep this track's notes in the key: TK Bit Key in its input FX,\n"
+      .. "so what you play and what you record are both in the key.")
+  end
+  if r.ImGui_BeginPopup(ctx, "##bitkey") then
+    text_col(C.dim, "Project key")
+    for i = 0, 11 do
+      if i % 6 > 0 then r.ImGui_SameLine(ctx, 0, 1) end
+      if key("kr" .. i, K.NOTES[i + 1], not off and root == i, 36, ROW_H) then
+        U.key_set(i, off and 0 or si, mode)
+      end
+    end
+    r.ImGui_Dummy(ctx, 0, 2)
+    for i, sc in ipairs(K.SCALES) do
+      local name = i - 1 == K.CHROMATIC and "Off (chromatic)" or sc.name
+      if r.ImGui_Selectable(ctx, name, si == i - 1, U.KEY_KEEP) then U.key_set(root, i - 1, mode) end
+    end
+    r.ImGui_Dummy(ctx, 0, 2)
+    local p = segmented("kmode", K.MODE_NAMES, K.mode_index(mode) + 1, 221)
+    if p then U.key_set(root, si, K.MODES[p]) end
+    if r.ImGui_IsItemHovered(ctx) then
+      r.ImGui_SetTooltip(ctx, "Snap: a wrong note moves to the nearest note of the key.\n"
+        .. "White keys: the white keys play the key from its root; black keys are silent.\n"
+        .. "Block: notes outside the key are not played.")
+    end
+    r.ImGui_EndPopup(ctx)
+  end
+end
+
 -- the colour block: a chip in the current colour with the name beside it, then the
 -- palette. Returns the colour picked (0xRRGGBB, or false for none) or nil.
 -- the chip's dark glyph for the kind of selection: a note (note clip), a little wave
@@ -855,6 +918,112 @@ local function input_combo(tr, w)
   end)
 end
 
+-- Save as FX chain: the track's whole chain as REAPER's own FX chain file (FXChains/<folder>/<name>.RfxChain).
+-- The modulation goes with it: REAPER keeps the parameter links in the chain. The Bit browser is told,
+-- so the chain is there without a Rescan
+local chain_saved                             -- { text, at }: what the last save said, for a moment
+local function chain_body(tr)
+  local _, chunk = r.GetTrackStateChunk(tr, "", false)
+  local inside, depth, out = false, 0, nil
+  for line in (chunk or ""):gmatch("[^\r\n]+") do
+    local t = line:match("^%s*(.-)%s*$")
+    if not inside then
+      if t == "<FXCHAIN" or t:match("^<FXCHAIN%s") then inside, depth, out = true, 1, {} end   -- (not FXCHAIN_REC)
+    else
+      if t:sub(1, 1) == "<" then depth = depth + 1 elseif t == ">" then depth = depth - 1 end
+      if depth == 0 then break end
+      out[#out + 1] = line
+    end
+  end
+  if not out then return nil end
+  for k, line in ipairs(out) do
+    if line:match("^%s*BYPASS") then return table.concat(out, "\n", k) .. "\n" end
+  end
+end
+-- the Bit data a chain file does not hold (in the track, by GUID), beside it as <name>.RfxChain.tkbit:
+-- the same format the Devices panel writes and its browser reads back (see M.meta_collect there)
+local function meta_enc(v) return (v:gsub("%%", "%%25"):gsub("\t", "%%09"):gsub("\r", "%%0D"):gsub("\n", "%%0A")) end
+local function chain_meta(tr)
+  local map, n = {}, r.TrackFX_GetCount(tr)
+  local function cnt(a) local ok, v = r.TrackFX_GetNamedConfigParm(tr, a, "container_count"); return ok and tonumber(v) or nil end
+  local function walk(a, path)
+    for c = 0, (cnt(a) or 0) - 1 do
+      local ok, v = r.TrackFX_GetNamedConfigParm(tr, a, "container_item." .. c)
+      local b = ok and tonumber(v)
+      if b then
+        local g, pth = r.TrackFX_GetFXGUID(tr, b), path .. "." .. c
+        if g then map[g] = pth end
+        if cnt(b) then walk(b, pth) end
+      end
+    end
+  end
+  for i = 0, n - 1 do
+    local g = r.TrackFX_GetFXGUID(tr, i)
+    if g then map[g] = tostring(i) end
+    if cnt(i) then walk(i, tostring(i)) end
+  end
+  local function sub(v)
+    for g, pth in pairs(map) do
+      v = v:gsub((g:gsub("%p", "%%%0")), "@B:" .. pth .. "@")
+      v = v:gsub((g:gsub("[{}]", ""):gsub("%p", "%%%0")), "@S:" .. pth .. "@")
+    end
+    return v
+  end
+  local out = {}
+  local _, chunk = r.GetTrackStateChunk(tr, "", false)
+  local ext = (chunk or ""):match("\n%s*<EXT\r?\n(.-)\r?\n%s*>")
+  for line in (ext or ""):gmatch("[^\r\n]+") do
+    local k = line:match("^%s*(TKBIT_%S+)")
+    if k then
+      local sk = sub(k)
+      if sk ~= k then
+        local _, v = r.GetSetMediaTrackInfo_String(tr, "P_EXT:" .. k, "", false)
+        out[#out + 1] = "E\t" .. meta_enc(sk) .. "\t" .. meta_enc(sub(v))
+      end
+    end
+  end
+  for i = 0, n - 1 do
+    for p = 0, r.TrackFX_GetNumParams(tr, i) - 1 do
+      local ok, a = r.TrackFX_GetNamedConfigParm(tr, i, "param." .. p .. ".plink.active")
+      if ok and tonumber(a) and tonumber(a) ~= 0 then
+        local ok2, e = r.TrackFX_GetNamedConfigParm(tr, i, "param." .. p .. ".plink.effect")
+        e = ok2 and tonumber(e) or -1
+        if e >= 0 and e < n then out[#out + 1] = ("L\t%d\t%d\t%d"):format(i, p, e) end
+      end
+    end
+  end
+  return table.concat(out, "\n") .. "\n"
+end
+local function save_chain(tr)
+  if not r.ValidatePtr(tr, "MediaTrack*") then return end
+  if r.TrackFX_GetCount(tr) == 0 then r.ShowMessageBox("This track has no devices to save.", "Save as FX chain", 0); return end
+  local _, tn = r.GetTrackName(tr)
+  tn = tn:gsub("|", " ")
+  local last = r.GetExtState("TK Bit Inspector", "chain_folder")
+  local ok, vals = r.GetUserInputs("Save as FX chain", 2, "Name:,Folder in FXChains (optional):,extrawidth=200,separator=|", tn .. "|" .. last)
+  if not ok then return end
+  local name, folder = vals:match("^(.-)|(.*)$")
+  name = (name or vals):gsub("^%s+", ""):gsub("%s+$", ""):gsub('[\\/:%*%?"<>|]', "_")
+  if name == "" then return end
+  folder = (folder or ""):gsub("\\", "/"):gsub('[:%*%?"<>|]', "_"):gsub("%.%.", "_"):gsub("/+", "/"):gsub("^[/%s]+", ""):gsub("[/%s]+$", "")
+  local dir = r.GetResourcePath() .. "/FXChains" .. (folder ~= "" and ("/" .. folder) or "")
+  local path = dir .. "/" .. name .. ".RfxChain"
+  if r.file_exists(path) and r.ShowMessageBox("An FX chain called \"" .. name .. "\" exists" .. (folder ~= "" and (" in " .. folder) or "")
+    .. ". Replace it?", "Save as FX chain", 4) ~= 6 then return end
+  local body = chain_body(tr)
+  if not body then r.ShowMessageBox("Could not read the track's FX chain.", "Save as FX chain", 0); return end
+  r.RecursiveCreateDirectory(dir, 0)
+  local f = io.open(path, "wb")
+  if not f then r.ShowMessageBox("Could not write\n" .. path, "Save as FX chain", 0); return end
+  f:write(body)
+  f:close()
+  local mf = io.open(path .. ".tkbit", "wb")         -- (the modulators' devices and the links, for the Bit browser)
+  if mf then mf:write(chain_meta(tr)); mf:close() end
+  r.SetExtState("TK Bit Inspector", "chain_folder", folder, true)
+  r.SetExtState("TK Bit Devices", "chains_changed", tostring(r.time_precise()), false)
+  chain_saved = { text = "Saved: " .. (folder ~= "" and (folder .. "/") or "") .. name, at = r.time_precise() }
+end
+
 local function draw_track(tr)
   local master = tr == r.GetMasterTrack(0)
   local _, name = r.GetSetMediaTrackInfo_String(tr, "P_NAME", "", false)
@@ -936,6 +1105,11 @@ local function draw_track(tr)
       local p = segmented("out", { out_name, "None" }, main and 1 or 2)
       if p then r.SetMediaTrackInfo_Value(tr, "B_MAINSEND", p == 1 and 1 or 0); undo("output") end
     end)
+  end
+  if not master and U.KEY and U.on("key") then
+    if not U.on("io") and U.any then sep() end
+    U.any = true
+    row("Key", function(w) U.key_row(tr, w) end)
   end
 
   local sends = r.GetTrackNumSends(tr, 0)
@@ -1019,8 +1193,22 @@ local function draw_track(tr)
   if move then fxmove.move(tr, move[1], move[2]) end
   if n == 0 then label("No devices") end
   r.ImGui_Dummy(ctx, 0, 2)
-  if button("fxchain", "FX chain") then
+  local avail = r.ImGui_GetContentRegionAvail(ctx)
+  local bw = (avail - 4) / 2
+  local side = bw >= r.ImGui_CalcTextSize(ctx, "Save as FX chain...") + 16   -- (narrow: one under the other)
+  if not side then bw = avail end
+  if button("fxchain", "FX chain", bw) then
     r.TrackFX_Show(tr, 0, 1)
+  end
+  if side then r.ImGui_SameLine(ctx, 0, 4) end
+  if button("fxsave", "Save as FX chain...", bw) then
+    r.defer(function() save_chain(tr) end)        -- (the dialog outside this frame)
+  end
+  if r.ImGui_IsItemHovered(ctx) then
+    r.ImGui_SetTooltip(ctx, "The track's devices as an FX chain (FXChains folder),\nwith their modulation. It shows in the Bit browser at FX Chains.")
+  end
+  if chain_saved then
+    if r.time_precise() - chain_saved.at < 4 then label(chain_saved.text) else chain_saved = nil end
   end
 end
 
@@ -2138,6 +2326,7 @@ local function loop()
   end
   follow_selection()
   U.pick_poll()
+  if U.KEY then U.KEY.watch() end
   r.ImGui_PushFont(ctx, font, 13)
   for _, c in ipairs(STYLE) do r.ImGui_PushStyleColor(ctx, c[1](), c[2]) end
   r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_WindowPadding(), 3, 3)

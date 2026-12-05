@@ -31,12 +31,24 @@ return {
       .. "REAPER knows of it. Pick one and it goes on with the plug-in. Esc, or Back to the list, returns." },
     { "i", "Preview / Live", "For instruments: Preview loads it on a hidden track and plays a chord; Live does that for every "
       .. "instrument or preset you stay on. The hidden track goes when the browser closes." },
+    { "i", "FX chain preview", "For FX chains: play your project (or the track's input) and click Preview: the track's sound "
+      .. "goes through that chain on a hidden track, and its own way out is off meanwhile. A chain with an instrument "
+      .. "gets the track's MIDI notes instead (as the items play them), so put notes on the track. Live switches chains as you "
+      .. "select them. Stop preview, picking something or closing the browser puts everything back. The hidden track "
+      .. "goes to the master, so a folder's own FX above the track are not heard during the preview." },
     { "i", "A-Z / Most used", "At the right of the search: by name, or what you pick most on top." },
     { "i", "Write to REAPER's folders", "At Collection: your collections as folders of REAPER's own FX browser (Bit Favorites, "
       .. "Bit Red, ...). Your own folders stay as they are and a backup of the file is kept. Restart REAPER to see them." },
     { "i", "Right", "What the chosen one is: type, category, vendor, file kind, where it is, the folders it is in, its "
       .. "collections and, when TK FX Browser made one, its screenshot. Rescan reads REAPER's lists again (after installing "
       .. "plug-ins)." },
+    { "i", "Delete", "Right-click a row: Delete... An FX chain (with its Bit data) or a track template goes to the bin; "
+      .. "one of your own presets leaves its plug-in's preset file (a copy of that file goes to the bin). Factory "
+      .. "presets cannot be deleted." },
+    { "i", "Deleted (the bin)", "The bin at the bottom of the tiles on the left; a dot on it when something is in it. "
+      .. "The list shows what is in it. Restore (or OK, double-click, Enter) puts the chosen one back where it came "
+      .. "from; Delete... removes it for good; Empty the bin removes all. Right-click a row for the same. A preset "
+      .. "file's copy can only be deleted." },
     { "i", "Collections", "The star (Favorites) and six coloured dots: click them on the right to put the chosen one in "
       .. "or take it out; the Collection filter shows one. In the list its dots show after the name." },
     { "h", "The row" },
@@ -57,6 +69,12 @@ return {
       .. "delete, which panes to show, the plug-in window. After a cut or copy, every + (also inside containers) "
       .. "has Paste at the top: it goes exactly there. A pasted container keeps its kind and remote pages." },
     { "k", "Ctrl+G", "Group the selected device into a new Chain (while the panel has the keys)." },
+    { "k", "Ctrl+Z / Ctrl+Shift+Z", "REAPER's undo and redo, while the panel has the keys (typing in a field keeps its own)." },
+    { "i", "Offline", "A device that is offline (the Inspector's Active: Off, or REAPER's own) shows its strip and an "
+      .. "Activate key; with the whole track off, Activate brings all of its devices back." },
+    { "i", "Save as FX chain", "Right-click a device > Save as FX chain...: the device (or a whole container) with its "
+      .. "modulators, as an FX chain in REAPER's FXChains folder (a subfolder if you like). Save all devices as FX chain... "
+      .. "(the same menu) and the Inspector's Save as FX chain... at DEVICES save the whole track. Both show at once in the Bit browser at FX Chains." },
     { "i", "Parameters", "Every parameter in a list, with a knob above it for the one you touched last. Type in "
       .. "the search field to filter. The magnifier's menu: only automated and modulated ones, modulated ones "
       .. "on top, recent searches." },
@@ -71,6 +89,8 @@ return {
       .. "(Osc, Filter, Envelope, ...), fill the next 8, clear or delete. Double-click it to rename." },
     { "i", "Learn", "Click an empty slot (the blue mark), then move a parameter in the plug-in window or click "
       .. "one in the list. The next empty slot waits; Esc stops." },
+    { "i", "Modulator pages", "As in Bitwig, each modulator of the device is a page too (MODULATOR PAGES in the page "
+      .. "menu, or right-click a tile > Its remote controls page): its knobs for a controller, without opening it." },
   } },
   { "Bit EQ", {
     { "p", "Bit's own EQ, in the style of Bitwig's EQ+: 8 bands and a live spectrum, drawn in the device. Add "
@@ -149,7 +169,7 @@ return {
     { "i", "Rate", "Click: 1/32, 1/16, 1/8, 1/4, 1/2, bar, 1/16T, 1/8T in turn; right-click goes back." },
     { "i", "Length", "Drag up / down, 1 to 64 steps. Rows of different lengths run against each other." },
     { "k", "Click a step", "On / off; drag along the row to switch more." },
-    { "k", "Wheel on a step", "What the header's VEL / CHANCE / RATCH / COND / GATE / TIME key says: the velocity (a higher fill plays "
+    { "k", "Wheel on a step", "What the header's VEL / CHANCE / RATCH / COND / GATE / TIME / PITCH key says: the velocity (a higher fill plays "
       .. "louder; Shift: fine), the chance (a dark inner square: it plays only sometimes, bigger = rarer) or the ratchet (2 to 4 "
       .. "quick hits, shown as dividers) or the condition (a white corner): always, A:B = the A-th of every B rounds "
       .. "(1:2 every other round, 4:4 every fourth, from the song's start), first round only, or not the first (counted "
@@ -164,6 +184,8 @@ return {
       .. "Euclid; lit, each row's Level, Timing %, swing (SW) and humanize (HU)." },
     { "i", "PITCH", "Melodic steps: with PITCH lit the wheel on a step sets its pitch, in semitones from the row's note "
       .. "(Shift: an octave), shown in the step. A step with a pitch has a small mark at its top. Shift, Flip, copy and > MIDI take it along." },
+    { "i", "KEY", "After MIX. Lit: a step's PITCH counts tones of the project's key (Bit Key) instead of semitones, so a "
+      .. "melody stays in the key when the key changes. A step at 0 keeps the row's note (drums stay as they are)." },
     { "i", "Arrow", "The row's direction, at the end of the unlit set: forward, backward, back and forth or random "
       .. "(right-click: back). Conditions still count the rounds." },
     { "i", "REC", "While it plays, the notes you play go into the steps of their row (the nearest step, with their "
@@ -222,6 +244,8 @@ return {
     { "i", "R", "Retrigger: every new note starts the steps from the first. Off: the steps follow the song's grid." },
     { "i", "Note key", "Lit: the notes keep the velocity you played. Off: all at full velocity." },
     { "i", "Rate", "1/1 to 1/64; the three note keys after it: straight, dotted, triplet. The next key: shuffle (every second step later)." },
+    { "i", "KEY", "Follow key: lit, a step's pitch counts tones of the project's key (Bit Key) instead of semitones: +2 is two "
+      .. "tones of the scale up. A step at 0 keeps the note you hold." },
     { "i", "steps", "How long the row is, 1 to 16 steps; the steps after it are dim." },
     { "k", "The keyboard lane", "Each step's pitch offset: drag up / down (along for more), double-click = 0. ±24 semitones." },
     { "k", "Step Skip", "Click a cross: that step rests (red). Drag along for more." },
@@ -274,52 +298,83 @@ return {
       .. "between them: the gain reduction in light blue from the top, the levels in grey from the bottom." },
   } },
   { "Modulators", {
-    { "p", "As in Bitwig, modulators belong to a device: the arrow icon in its strip shows its modulators pane. "
-      .. "Each one is a small effect (TK Bit ...) that REAPER links to the parameters it moves." },
-    { "i", "+", "Adds one: LFO, Steps, Random, Sample and Hold, Envelope Follower, ADSR, MIDI, Keytrack+, Macro, Macro-4, Macro-8, Button, "
-      .. "Buttons. The pane grows a column when it is full." },
-    { "i", "Tile", "Shows its curve or value. Click it for its editor or page, right-click for its menu." },
+    { "p", "As in Bitwig, modulators belong to a device: the arrow icon in its strip shows its modulators pane "
+      .. "(the track strip's arrow: the track's own). Each one is a small effect (TK Bit ...) that REAPER links to the "
+      .. "parameters it moves." },
+    { "i", "+", "A click opens the browser for modulators: Modulators (ours, by group: LFO, Envelope, Interface, "
+      .. "Modifier, Note, Sequence, Audio, and your presets), Plug-ins (any plug-in as a modulator) and Recent, with search, "
+      .. "filters, collections and Most used as in the device browser. The new one is selected. Right-click the + for the "
+      .. "quick menu. The pane grows a column when it is full." },
+    { "i", "Tile", "Shows its curve or value. Click it: it is selected and its editor unfolds at the right (another's "
+      .. "folds away). Right-click: its menu. Math, Select-4 and Mix have everything on the tile: a click selects it, a "
+      .. "drag changes a value (its value shows while you drag)." },
     { "i", "Presets", "Right-click a tile > Save as preset...: the modulator as set (its kind and all its settings) under "
       .. "a name. Saved presets show at the bottom of the modulators' + menu; click one to add it, right-click it to "
-      .. "rename or delete it. Its routes are not saved (they belong to a project). A plug-in as modulator is saved with its whole state and its outputs." },
+      .. "rename or delete it. Its routes are not saved (they belong to a project). A plug-in as modulator is saved with "
+      .. "its whole state and its outputs." },
     { "i", "Plug-in as modulator", "Any plug-in can be a modulator: an LFO or generator of another maker, or a JSFX of "
-      .. "your own. Modulators' + > Plug-in as modulator... picks one from the list; or right-click a plug-in already in "
-      .. "the row > Use as modulator (it goes with the track's own modulators, under the track strip's arrow). Then tick "
-      .. "which of its parameters move (Add the last touched: move a knob in its window first): each becomes an output "
-      .. "row on its tile with its own routing arrow. Its Wet goes to 0, so it changes no sound (bypassed, its parameters "
-      .. "would stand still). Click its name for its knobs: the plug-in's remote control "
-      .. "pages (New page and learn, or Auto pages), with its window key at the top right; right-click: its window, its "
-      .. "outputs, or back to an ordinary plug-in." },
-    { "i", "Number of routes", "An option (right-click a tile > Show the number of routes on the tiles): a small round "
-      .. "key with how many parameters the modulator moves. Click it for the list: drag a knob for the base value (dim blue: the range the modulator sweeps, with where it starts and ends in text), drag an amount, click a name to select "
-      .. "that device, uni / bi is the source's polarity: up from the base or around it (all routes of that modulator, macro or plug-in output), inv inverts the route, on / off bypasses it (it keeps its amount), x removes it. curve opens its remap: a curve between the modulator and the parameter (drag points and lines, double-click for one more or less, or a ready shape; Remove remap makes it straight again). Routes to other tracks (Globals) are in the list too, with the track's name; a click on the name goes there. It adds a small hidden FX (TK Bit Remap) after the modulator." },
+      .. "your own. Modulators' + > Plug-in as modulator... picks one; or right-click a plug-in in the row > Use as "
+      .. "modulator. Tick which of its parameters move (Add the last touched: move a knob in its window first): each "
+      .. "becomes an output with its own routing arrow. Its Wet goes to 0, so it changes no sound. Click its name for its "
+      .. "remote control pages and its window key; right-click: its outputs, or back to an ordinary plug-in." },
     { "h", "Routing" },
     { "k", "Click the arrow", "Routing is on (the header says so)." },
-    { "k", "Click a parameter", "A knob, a row in the list, a layer's volume, a container's Mix: it gets this "
-      .. "modulator." },
+    { "k", "Click a parameter", "A knob, a row in the list, a layer's volume, a container's Mix, a knob of another "
+      .. "modulator: it gets this modulator." },
     { "k", "Drag after the click", "The amount, up or down (also below zero). A modulated parameter turns blue "
       .. "and shows its range." },
     { "k", "Esc", "Routing off." },
     { "i", "Other tracks", "Keep routing on, select another track and click a parameter there: the modulation "
       .. "goes across (through a hidden Global effect on both tracks)." },
-    { "i", "Modulating a modulator", "Route to a knob of another modulator's page, as to any parameter." },
+    { "i", "Loops", "A route that would go round in a loop through other modulators is refused (a note in the header)." },
+    { "h", "The list of routes" },
+    { "p", "An option: right-click a tile > Show the number of routes on the tiles. The round key with the number "
+      .. "opens the list of everything the modulator moves, on this track and on others (with the track's name)." },
+    { "i", "Knob", "The target's base value: drag it. Dim blue: the range the modulator sweeps; the text gives where it "
+      .. "starts and ends." },
+    { "i", "Amount", "Drag it (Shift: fine), double-click to type." },
+    { "i", "Name", "Click: select that device, or go to that track." },
+    { "i", "inv", "Invert the route: what went up goes down." },
+    { "i", "uni / bi", "The source's polarity, as in Bitwig: up from the base, or around it. It switches the modulator "
+      .. "(a macro of Macro-4 / Macro-8, an output of a plug-in) with all of its routes." },
+    { "i", "on / off", "Bypass the route; it keeps its amount." },
+    { "i", "curve", "Its remap: a curve between the modulator and the parameter. Drag the points and the lines, "
+      .. "double-click for a point more or less, or take a shape (Linear, Exp, Log, S, Triangle, Steps, Invert). The "
+      .. "dot shows where the modulator is. Remove remap makes it straight again. It adds a small hidden FX (TK Bit "
+      .. "Remap) after the modulator." },
+    { "i", "x", "Remove the route." },
     { "h", "The kinds" },
     { "i", "LFO", "Shape, rate (free or synced), phase, curve, amount, bipolar." },
     { "i", "Steps", "16 steps, synced to the project." },
-    { "i", "Random", "A new value per step. Type: Sample & Hold (with Smooth's glide), Perlin (smooth noise), Sine (a half sine "
-      .. "from value to value) or Lorenz (a chaotic swirl). Feedback brings values of 16 steps ago back: all the way, the 16 steps "
-      .. "repeat. Trigger (the three dots): Free, Gate (a new value on each note) or Sync (from the start when the song starts)." },
-    { "i", "Sample and Hold", "Takes its Input at each step and holds it (route another modulator to Input); Smoothing glides "
-      .. "there. Restart: Free, Gate, Sync." },
-    { "i", "Math", "On the tile: A and B (route modulators to them) as one: MUL, ADD, SUB, MIN, MAX, or QUA (A in steps of B)." },
-    { "i", "Select-4", "On the tile: one Position fader over four outputs, each with its arrow (the selection goes up with the fader: 0 % the bottom output ... 300 % the top one; "
-      .. "in between two share it)." },
-    { "i", "Mix", "On the tile: A (red) to B (blue) by Mix (the orange mark at the top). Drag them, or route modulators to them." },
+    { "i", "Random", "Bitwig's: the rate (its value, the knob and the clock), Smooth (from steps to a glide), FB "
+      .. "(Feedback: values of 16 steps ago come back; all the way, the 16 steps repeat), Amount and \u{00B1}, Trigger "
+      .. "(Free, Gate: a new value on each note, Sync: from the start when the song starts). Type, at the bottom right, "
+      .. "is Vital's: Sample & Hold, Perlin (smooth noise), Sine (a half sine from value to value) or Lorenz (a chaotic "
+      .. "swirl)." },
+    { "i", "Sample and Hold", "Bitwig's: takes its Input at each step and holds it (route another modulator to Input); "
+      .. "Smoothing glides there; the rate with its clock; Restart Mode Free, Gate or Sync." },
+    { "i", "Clock", "Random and Sample and Hold, as Bitwig's: Hz, kHz, Bar, notes (also dotted and triplet), the pitch of "
+      .. "the current note, or Hold. In Hz the knob is the rate; in note values it scales it (2.00: twice as fast)." },
+    { "i", "Math", "On the tile: A and B (route modulators to them) as one: MUL, ADD, SUB, MIN, MAX, or QUA (A in "
+      .. "steps of B)." },
+    { "i", "Select-4", "On the tile: one Position fader over four outputs, each with its arrow. The selection goes up "
+      .. "with the fader: 0 % the bottom output ... 300 % the top one; in between two share it." },
+    { "i", "Mix", "On the tile: from A (red) to B (blue) by Mix, the fader at the top (drag it left / right); A and B "
+      .. "fade with it. Drag A and B up / down, or route modulators to all three." },
     { "i", "Envelope Follower", "Follows the level of the track (or its sidechain on inputs 3 / 4)." },
+    { "i", "Segments", "Bitwig's: a shape you draw. Drag a point, drag a line to bend it, double-click for a point more "
+      .. "or less (up to 16), drag the blue loop's edges (they snap to a point; Shift: free), right-click for ready "
+      .. "shapes, Invert, Reverse, No loop. The keys below: One shot (once through), Hold (waits at the loop's end while "
+      .. "the note is held), Loop (repeats the loop while held), Ping pong (back and forth in the loop while held), and "
+      .. "\u{00B1}. The rate: the whole shape in Hz, or in note values (Bar: one bar). The slash: Smooth, with its lag "
+      .. "time. Trigger: Note (per note; ... > Single trigger: only the first of held notes), Free (it runs, as an LFO) "
+      .. "or Sync (from the start when the song starts)." },
     { "i", "ADSR  MIDI  Keytrack+", "Follow the notes: an envelope per note, a controller / bend / aftertouch / "
       .. "velocity, or the key through a curve of your own (Keytrack+ opens its own window). They sit at the "
       .. "start of the chain, where the notes come in." },
-    { "i", "Macro  Macro-4  Macro-8", "One knob, or four or eight with their own names, to drive many parameters at once. Their knobs can be modulated themselves: route another modulator to a Macro's tile or to a knob of Macro-4 or Macro-8. The \u{00B1} beside a knob of Macro-4 or Macro-8: that macro's polarity (bipolar: its arc starts in the middle)." },
+    { "i", "Macro  Macro-4  Macro-8", "One knob, or four or eight with their own names, to drive many parameters at "
+      .. "once. Their knobs can be modulated themselves. The \u{00B1} beside a knob of Macro-4 or Macro-8: that macro's "
+      .. "polarity (bipolar: its arc starts in the middle)." },
     { "i", "Button  Buttons", "On / off keys as sources (Buttons: A and B)." },
   } },
   { "Containers", {
