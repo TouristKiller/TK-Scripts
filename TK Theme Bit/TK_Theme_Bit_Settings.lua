@@ -2206,6 +2206,14 @@ HELP.CHAPTERS = {
     { "k", "Layout", "List (a key across the panel each), Compact (small keys as wide as their names, "
       .. "side by side) or Grid (equal columns). Compact and Grid leave out prefixes such as \"Track: \"; "
       .. "rename an action for a shorter key. Each kind of selection keeps its own layout." },
+    { "h", "Key (Bit Key)" },
+    { "p", "One key for the whole project, kept in the project. The Key row under Input / Output "
+      .. "shows it; click it to pick the root, the scale and how notes are kept in it." },
+    { "k", "Snap", "A note outside the key moves to the nearest note of the key." },
+    { "k", "White keys", "The white keys play the key from its root; the black keys are silent." },
+    { "k", "Block", "Notes outside the key are not played." },
+    { "k", "On / Off", "Per track: puts TK Bit Key in the track's input FX, so what you play and what "
+      .. "you record are both in the key. Off (chromatic) as the scale lets everything through." },
   } },
   { "Clip Edit", {
     { "p", "The theme's own audio editor, like Bitwig's. It follows the selected audio clip; dock it at the "
