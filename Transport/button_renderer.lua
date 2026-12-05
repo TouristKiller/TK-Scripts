@@ -1,6 +1,56 @@
 local r = reaper
 local SECTIONS = 0
 local resource_path = r.GetResourcePath()
+-- Decor elements (2.3.0): ready-made decorative buttons, drawn by decor.lua
+local decor_ok, Decor = pcall(require, 'decor')
+if not decor_ok then Decor = nil end
+
+-- Follow TK Theme for custom buttons (added in 2.3.0). While Follow TK Theme is on (Settings >
+-- Base style) and a TK Theme is loaded, each button draws by its own choice in Properties >
+-- Colours > TK Theme: Tinted (the default: its own colours drawn toward the theme, so the hue
+-- stays recognisable), Theme (the theme's colours) or Own. Colours are only read through BC;
+-- nothing is written to the button, so presets and the editor keep the button's own colours.
+local THEME = nil -- the palette while following, set by RenderButtons
+local function tmix(a, b, t) -- 0xRRGGBB
+    local function m(sh)
+        local x, y = (a >> sh) & 0xFF, (b >> sh) & 0xFF
+        return math.floor(x + (y - x) * t + 0.5)
+    end
+    return (m(16) << 16) | (m(8) << 8) | m(0)
+end
+-- unset, these fall back to another colour of the button, so they stay unset
+local KEEP_NIL = { toggle_on_color = true, toggle_off_color = true, text_color_on = true,
+    text_color_off = true, text_color_hover = true, text_color_active = true }
+-- tinted: the button's own colour drawn toward the theme; text always takes the theme's.
+-- Image tints (icons, only drawn when the button has image tinting on) are tinted too
+local TINTED = { color = true, hover_color = true, active_color = true, toggle_on_color = true,
+    toggle_off_color = true, border_color = true, image_tint_normal = true, image_tint_hover = true,
+    image_tint_pressed = true, image_tint_on = true, image_tint_off = true }
+local function theme_rgb(p, key)
+    if key == "color" or key == "toggle_off_color" then return p.raised
+    elseif key == "hover_color" then return tmix(p.raised, p.ink, 0.15)
+    elseif key == "active_color" then return tmix(p.raised, p.accent, 0.4)
+    elseif key == "toggle_on_color" then return tmix(p.raised, p.accent, 0.5)
+    elseif key == "border_color" then return tmix(p.raised, p.soft, 0.6)
+    elseif key == "text_color" or key == "text_color_off" then return p.text
+    elseif key == "image_tint_normal" or key == "image_tint_off" then return p.text
+    elseif key == "image_tint_hover" then return p.ink
+    elseif key == "image_tint_pressed" or key == "image_tint_on" then return p.accent
+    end
+    return p.ink -- text_color_on / _hover / _active
+end
+local function BC(button, key)
+    local own = button[key]
+    local p = THEME
+    if not p or button.theme_colours == "own" then return own end
+    if own == nil and KEEP_NIL[key] then return nil end
+    local rgb = theme_rgb(p, key)
+    if button.theme_colours ~= "theme" and own ~= nil and TINTED[key] then
+        rgb = tmix(rgb, (own >> 8) & 0xFFFFFF, 0.45)
+    end
+    -- the button's own alpha stays: see-through stays see-through
+    return (rgb << 8) | ((own or 0xFF) & 0xFF)
+end
 
 -- Right-click menu entries may have an empty or duplicate name; ImGui needs a
 -- non-empty, unique ID, so the visible text gets a hidden ##id suffix.
@@ -31,36 +81,36 @@ local function GetImageTintColor(button, is_hovered, is_active, toggle_state)
     local result
     if toggle_state ~= nil and button.show_toggle_state then
         if toggle_state == 1 then
-            result = button.image_tint_on or 0x00FF00FF
+            result = BC(button, "image_tint_on") or 0x00FF00FF
         else
-            result = button.image_tint_off or 0xFFFFFFFF
+            result = BC(button, "image_tint_off") or 0xFFFFFFFF
         end
     elseif is_active then
-        result = button.image_tint_pressed or 0xAAAAAAFF
+        result = BC(button, "image_tint_pressed") or 0xAAAAAAFF
     elseif is_hovered then
-        result = button.image_tint_hover or 0xDDDDDDFF
+        result = BC(button, "image_tint_hover") or 0xDDDDDDFF
     else
-        result = button.image_tint_normal or 0xFFFFFFFF
+        result = BC(button, "image_tint_normal") or 0xFFFFFFFF
     end
     
     return result
 end
 
 local function GetTextColor(button, is_hovered, is_active, toggle_state)
-    local base_color = button.text_color or 0xFFFFFFFF
+    local base_color = BC(button, "text_color") or 0xFFFFFFFF
     
     if toggle_state ~= nil and button.show_toggle_state then
         if toggle_state == 1 then
-            return button.text_color_on or base_color
+            return BC(button, "text_color_on") or base_color
         else
-            return button.text_color_off or base_color
+            return BC(button, "text_color_off") or base_color
         end
     end
     
     if is_active then
-        return button.text_color_active or base_color
+        return BC(button, "text_color_active") or base_color
     elseif is_hovered then
-        return button.text_color_hover or base_color
+        return BC(button, "text_color_hover") or base_color
     end
     
     return base_color
@@ -219,6 +269,8 @@ local function DrawShape(dl, shape_type, x1, y1, x2, y2, fill_col, border_col, b
 end
 
 local ButtonRenderer = {}
+ButtonRenderer.Decor = Decor
+ButtonRenderer.ThemeColour = BC -- for previews: a colour as the transport draws it
 
 -- What a click on a group toggle does (Radio, Toggle, Cycle, Show / hide)
 function ButtonRenderer.ClickGroupToggle(button, buttons, save)
@@ -494,12 +546,77 @@ local ExecuteMenuItem, BuildMenuTree, SortedKeys, RenderMenuTree
 
 -- Decorative buttons that opted in to sit behind the transport elements
 function ButtonRenderer.IsBackgroundButton(button)
+    if button.decor then return button.draw_behind ~= false end
     return button.image_only and button.draw_behind or false
+end
+
+-- Edit mode for a decor element: the orange mark and dragging, as for an image-only button
+local function decor_edit(ctx, i, button, custom_buttons, settings, scale_w, scale_h, snap, grid_px)
+    local min_x, min_y = r.ImGui_GetItemRectMin(ctx)
+    local max_x, max_y = r.ImGui_GetItemRectMax(ctx)
+    local dl = r.ImGui_GetWindowDrawList(ctx)
+    r.ImGui_DrawList_AddRect(dl, min_x, min_y, max_x, max_y, 0xFF8800AA)
+    r.ImGui_DrawList_AddRectFilled(dl, min_x, min_y, max_x, max_y, 0xFF880022)
+    local mx, my = r.ImGui_GetMousePos(ctx)
+    local inside = (mx >= min_x and mx <= max_x and my >= min_y and my <= max_y)
+    if r.ImGui_IsMouseClicked(ctx, 0) and inside and not ButtonRenderer.drag_active_index then
+        ButtonRenderer.drag_active_index = i
+        ButtonRenderer.last_mx, ButtonRenderer.last_my = mx, my
+        ButtonRenderer.drag_moved = false
+    end
+    if ButtonRenderer.drag_active_index == i and r.ImGui_IsMouseDown(ctx, 0) then
+        local ww, wh = r.ImGui_GetWindowSize(ctx)
+        local dx = mx - (ButtonRenderer.last_mx or mx)
+        local dy = my - (ButtonRenderer.last_my or my)
+        if snap then
+            local snap_mode_local = settings and settings.edit_snap_mode or "step"
+            if snap_mode_local == "step" then
+                dx = round_to_grid(dx, grid_px) - round_to_grid(0, grid_px)
+                dy = round_to_grid(dy, grid_px) - round_to_grid(0, grid_px)
+            elseif snap_mode_local == "magnetic" then
+                local wx, wy = r.ImGui_GetWindowPos(ctx)
+                local elem_x, elem_y = min_x - wx, min_y - wy
+                dx = math.floor((elem_x + dx + grid_px / 2) / grid_px) * grid_px - elem_x
+                dy = math.floor((elem_y + dy + grid_px / 2) / grid_px) * grid_px - elem_y
+            end
+        end
+        if dx ~= 0 or dy ~= 0 then
+            local sw, sh = (scale_w ~= 0 and scale_w or 1), (scale_h ~= 0 and scale_h or 1)
+            local dx_ref, dy_ref = dx / sw, dy / sh
+            local clamp_w, clamp_h = ww / sw, wh / sh
+            local list = { button }
+            if button.group and button.group ~= "" then
+                list = {}
+                for _, b in ipairs(custom_buttons.buttons) do
+                    if b.group == button.group then list[#list + 1] = b end
+                end
+            end
+            for _, b in ipairs(list) do
+                if b.position_px == nil and b.position ~= nil then b.position_px = math.floor(b.position * clamp_w) end
+                if b.position_y_px == nil and b.position_y ~= nil then b.position_y_px = math.floor((b.position_y or 0.15) * clamp_h) end
+                b.position_px = math.max(0, math.min(clamp_w, (b.position_px or 0) + dx_ref))
+                b.position_y_px = math.max(-100, math.min(clamp_h, (b.position_y_px or math.floor(0.15 * clamp_h)) + dy_ref))
+                b.position = b.position_px / clamp_w
+                b.position_y = b.position_y_px / clamp_h
+            end
+            ButtonRenderer.last_mx, ButtonRenderer.last_my = mx, my
+            ButtonRenderer.drag_moved = true
+        end
+    end
+    if ButtonRenderer.drag_active_index == i and r.ImGui_IsMouseReleased(ctx, 0) then
+        ButtonRenderer.drag_active_index = nil
+        ButtonRenderer.last_mx, ButtonRenderer.last_my = nil, nil
+        if ButtonRenderer.drag_moved then
+            if custom_buttons and custom_buttons.SaveCurrentButtons then custom_buttons.SaveCurrentButtons() end
+            ButtonRenderer.drag_moved = false
+        end
+    end
 end
 
 -- layer "background" draws only background buttons; any other value draws the rest
 function ButtonRenderer.RenderButtons(ctx, custom_buttons, settings, layer)
     r.ImGui_SetScrollY(ctx, 0)
+    THEME = settings and settings.follow_tk_theme and TransportThemePalette and TransportThemePalette() or nil
     local background_pass = (layer == "background")
 
     local edit_mode = settings and settings.edit_mode
@@ -702,27 +819,27 @@ function ButtonRenderer.RenderButtons(ctx, custom_buttons, settings, layer)
             -- If toggle state is ON and toggle colors are defined, use toggle colors
             local btn_color, btn_hover_color, btn_active_color
             
-            if toggle_state == 1 and button.toggle_on_color then
+            if toggle_state == 1 and BC(button, "toggle_on_color") then
                 -- Toggle is ON - use toggle_on_color
-                btn_color = ApplyButtonTransparency(button.toggle_on_color, settings, button)
-                btn_hover_color = ApplyButtonTransparency(button.toggle_on_color, settings, button)
-                btn_active_color = ApplyButtonTransparency(button.toggle_on_color, settings, button)
-            elseif toggle_state == 0 and button.toggle_off_color then
+                btn_color = ApplyButtonTransparency(BC(button, "toggle_on_color"), settings, button)
+                btn_hover_color = ApplyButtonTransparency(BC(button, "toggle_on_color"), settings, button)
+                btn_active_color = ApplyButtonTransparency(BC(button, "toggle_on_color"), settings, button)
+            elseif toggle_state == 0 and BC(button, "toggle_off_color") then
                 -- Toggle is OFF - use toggle_off_color
-                btn_color = ApplyButtonTransparency(button.toggle_off_color, settings, button)
-                btn_hover_color = ApplyButtonTransparency(button.toggle_off_color, settings, button)
-                btn_active_color = ApplyButtonTransparency(button.toggle_off_color, settings, button)
+                btn_color = ApplyButtonTransparency(BC(button, "toggle_off_color"), settings, button)
+                btn_hover_color = ApplyButtonTransparency(BC(button, "toggle_off_color"), settings, button)
+                btn_active_color = ApplyButtonTransparency(BC(button, "toggle_off_color"), settings, button)
             else
                 -- No toggle state or no toggle colors defined - use normal colors
-                btn_color = ApplyButtonTransparency(button.color, settings, button)
-                btn_hover_color = ApplyButtonTransparency(button.hover_color, settings, button)
-                btn_active_color = ApplyButtonTransparency(button.active_color, settings, button)
+                btn_color = ApplyButtonTransparency(BC(button, "color"), settings, button)
+                btn_hover_color = ApplyButtonTransparency(BC(button, "hover_color"), settings, button)
+                btn_active_color = ApplyButtonTransparency(BC(button, "active_color"), settings, button)
             end
             
             r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), btn_color)
             r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), btn_hover_color)
             r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), btn_active_color)
-            r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), button.text_color)
+            r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), BC(button, "text_color"))
             
             local style_var_count = 0
             if button.rounding then
@@ -754,6 +871,30 @@ function ButtonRenderer.RenderButtons(ctx, custom_buttons, settings, layer)
             end
             if draw_h and draw_h > 0 then
                 draw_h = math.max(1, math.floor(draw_h * image_scale))
+            end
+
+            -- a decor element: drawn by decor.lua, no click, no colours of a button
+            if button.decor and Decor and Decor.Kind(button.decor) then
+                local kind_w, kind_h = Decor.DefaultSize(button.decor)
+                local dw = (draw_w and draw_w > 0) and draw_w or math.max(1, math.floor(kind_w * image_scale))
+                local dh = (draw_h and draw_h > 0) and draw_h or math.max(1, math.floor(kind_h * image_scale))
+                local win_x, win_y = r.ImGui_GetWindowPos(ctx)
+                local cur_x, cur_y = r.ImGui_GetCursorPos(ctx)
+                local dx1, dy1 = win_x + cur_x, win_y + cur_y
+                local pal = (button.decor_theme ~= false) and THEME or nil
+                Decor.Draw(ctx, r.ImGui_GetWindowDrawList(ctx), dx1, dy1, dx1 + dw, dy1 + dh, button, pal)
+                r.ImGui_Dummy(ctx, dw, dh)
+                if edit_mode then
+                    decor_edit(ctx, i, button, custom_buttons, settings, scale_w, scale_h, snap, grid_px)
+                end
+                r.ImGui_PopStyleColor(ctx, 4)
+                if style_var_count > 0 then
+                    r.ImGui_PopStyleVar(ctx, style_var_count)
+                end
+                if font_pushed then
+                    r.ImGui_PopFont(ctx)
+                end
+                goto continue_button_loop
             end
 
             if button.use_image and button.image_path then
@@ -806,16 +947,16 @@ function ButtonRenderer.RenderButtons(ctx, custom_buttons, settings, layer)
                     if has_image then
                         local tint_col = 0xFFFFFFFF
                         if button.use_image_tinting then
-                            tint_col = button.image_tint_normal or 0xFFFFFFFF
+                            tint_col = BC(button, "image_tint_normal") or 0xFFFFFFFF
                         end
                         r.ImGui_DrawList_AddImageRounded(dl, button.image, img_x1, img_y1, img_x2, img_y2, 0, 0, 1, 1, tint_col, rounding)
                     else
-                        local fill_col = button.color or 0x444444FF
+                        local fill_col = BC(button, "color") or 0x444444FF
                         r.ImGui_DrawList_AddRectFilled(dl, img_x1, img_y1, img_x2, img_y2, fill_col, rounding)
                     end
                     
                     if button.show_border ~= false then
-                        local col = button.border_color or 0xFFFFFFFF
+                        local col = BC(button, "border_color") or 0xFFFFFFFF
                         local thickness = button.border_thickness or 1.0
                         r.ImGui_DrawList_AddRect(dl, img_x1, img_y1, img_x2, img_y2, col, rounding, nil, thickness)
                     end
@@ -854,7 +995,7 @@ function ButtonRenderer.RenderButtons(ctx, custom_buttons, settings, layer)
                             text_y = img_y1 + (display_h - text_h) * 0.5
                         end
                         
-                        DrawTextWithVertical(dl, ctx, text_x, text_y, button.text_color or 0xFFFFFFFF, display_text, vertical, text_w, text_h)
+                        DrawTextWithVertical(dl, ctx, text_x, text_y, BC(button, "text_color") or 0xFFFFFFFF, display_text, vertical, text_w, text_h)
                     end
                     
                     r.ImGui_Dummy(ctx, display_w, display_h)
@@ -975,16 +1116,16 @@ function ButtonRenderer.RenderButtons(ctx, custom_buttons, settings, layer)
                         local btn_color, btn_hover_color, btn_active_color
                         if button.show_toggle_state and toggle_state ~= nil then
                             if toggle_state == 1 then
-                                btn_color = ApplyButtonTransparency(button.toggle_on_color or 0x00FF00FF, settings, button)
+                                btn_color = ApplyButtonTransparency(BC(button, "toggle_on_color") or 0x00FF00FF, settings, button)
                             else
-                                btn_color = ApplyButtonTransparency(button.toggle_off_color or button.color, settings, button)
+                                btn_color = ApplyButtonTransparency(BC(button, "toggle_off_color") or BC(button, "color"), settings, button)
                             end
                             btn_hover_color = btn_color
                             btn_active_color = btn_color
                         else
-                            btn_color = ApplyButtonTransparency(button.color, settings, button)
-                            btn_hover_color = ApplyButtonTransparency(button.hover_color, settings, button)
-                            btn_active_color = ApplyButtonTransparency(button.active_color, settings, button)
+                            btn_color = ApplyButtonTransparency(BC(button, "color"), settings, button)
+                            btn_hover_color = ApplyButtonTransparency(BC(button, "hover_color"), settings, button)
+                            btn_active_color = ApplyButtonTransparency(BC(button, "active_color"), settings, button)
                         end
                         
                         if text_pos == "left" or text_pos == "right" then
@@ -995,7 +1136,7 @@ function ButtonRenderer.RenderButtons(ctx, custom_buttons, settings, layer)
                             r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), btn_color)
                             r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), btn_hover_color)
                             r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), btn_active_color)
-                            r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), button.text_color)
+                            r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), BC(button, "text_color"))
                             
                             local cursorX, cursorY = r.ImGui_GetCursorPos(ctx)
                             local clicked = r.ImGui_Button(ctx, "##btn" .. i, total_width, display_h)
@@ -1034,7 +1175,7 @@ function ButtonRenderer.RenderButtons(ctx, custom_buttons, settings, layer)
                                     local separator_x = win_x + cursorX + text_w + 6
                                     local separator_y1 = win_y + cursorY + 2
                                     local separator_y2 = win_y + cursorY + display_h - 2
-                                    local sep_color = button.border_color or 0xFFFFFFFF
+                                    local sep_color = BC(button, "border_color") or 0xFFFFFFFF
                                     local thickness = button.border_thickness or 1.0
                                     r.ImGui_DrawList_AddLine(dl, separator_x, separator_y1, separator_x, separator_y2, sep_color, thickness)
                                 end
@@ -1059,7 +1200,7 @@ function ButtonRenderer.RenderButtons(ctx, custom_buttons, settings, layer)
                                     local separator_y1 = win_y + cursorY + 2
                                     local separator_y2 = win_y + cursorY + display_h - 2
                                     local dl = r.ImGui_GetWindowDrawList(ctx)
-                                    local sep_color = button.border_color or 0xFFFFFFFF
+                                    local sep_color = BC(button, "border_color") or 0xFFFFFFFF
                                     local thickness = button.border_thickness or 1.0
                                     r.ImGui_DrawList_AddLine(dl, separator_x, separator_y1, separator_x, separator_y2, sep_color, thickness)
                                 end
@@ -1073,7 +1214,7 @@ function ButtonRenderer.RenderButtons(ctx, custom_buttons, settings, layer)
                             
                             if button.show_border ~= false then
                                 local dl = r.ImGui_GetWindowDrawList(ctx)
-                                local col = button.border_color or 0xFFFFFFFF
+                                local col = BC(button, "border_color") or 0xFFFFFFFF
                                 local thickness = button.border_thickness or 1.0
                                 r.ImGui_DrawList_AddRect(dl, button_min_x, button_min_y, button_max_x, button_max_y, col, button.rounding or 0, nil, thickness)
                             end
@@ -1085,7 +1226,7 @@ function ButtonRenderer.RenderButtons(ctx, custom_buttons, settings, layer)
                             r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), btn_color)
                             r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), btn_hover_color)
                             r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), btn_active_color)
-                            r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), button.text_color)
+                            r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), BC(button, "text_color"))
                             
                             local cursorX, cursorY = r.ImGui_GetCursorPos(ctx)
                             local clicked = r.ImGui_Button(ctx, "##btn" .. i, total_width, total_height)
@@ -1136,7 +1277,7 @@ function ButtonRenderer.RenderButtons(ctx, custom_buttons, settings, layer)
                             
                             if button.show_border ~= false then
                                 local dl = r.ImGui_GetWindowDrawList(ctx)
-                                local col = button.border_color or 0xFFFFFFFF
+                                local col = BC(button, "border_color") or 0xFFFFFFFF
                                 local thickness = button.border_thickness or 1.0
                                 r.ImGui_DrawList_AddRect(dl, button_min_x, button_min_y, button_max_x, button_max_y, col, button.rounding or 0, nil, thickness)
                             end
@@ -1201,7 +1342,7 @@ function ButtonRenderer.RenderButtons(ctx, custom_buttons, settings, layer)
                             
                             if button.show_border ~= false then
                                 local dl = r.ImGui_GetWindowDrawList(ctx)
-                                local col = button.border_color or 0xFFFFFFFF
+                                local col = BC(button, "border_color") or 0xFFFFFFFF
                                 local thickness = button.border_thickness or 1.0
                                 r.ImGui_DrawList_AddRect(dl, button_min_x, button_min_y, button_max_x, button_max_y, col, button.rounding or 0, nil, thickness)
                             end
@@ -1243,16 +1384,16 @@ function ButtonRenderer.RenderButtons(ctx, custom_buttons, settings, layer)
                         local btn_color, btn_hover_color, btn_active_color
                         if button.show_toggle_state and toggle_state ~= nil then
                             if toggle_state == 1 then
-                                btn_color = ApplyButtonTransparency(button.toggle_on_color or 0x00FF00FF, settings, button)
+                                btn_color = ApplyButtonTransparency(BC(button, "toggle_on_color") or 0x00FF00FF, settings, button)
                             else
-                                btn_color = ApplyButtonTransparency(button.toggle_off_color or button.color, settings, button)
+                                btn_color = ApplyButtonTransparency(BC(button, "toggle_off_color") or BC(button, "color"), settings, button)
                             end
                             btn_hover_color = btn_color
                             btn_active_color = btn_color
                         else
-                            btn_color = ApplyButtonTransparency(button.color, settings, button)
-                            btn_hover_color = ApplyButtonTransparency(button.hover_color, settings, button)
-                            btn_active_color = ApplyButtonTransparency(button.active_color, settings, button)
+                            btn_color = ApplyButtonTransparency(BC(button, "color"), settings, button)
+                            btn_hover_color = ApplyButtonTransparency(BC(button, "hover_color"), settings, button)
+                            btn_active_color = ApplyButtonTransparency(BC(button, "active_color"), settings, button)
                         end
                         
                         r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), btn_color)
@@ -1287,7 +1428,7 @@ function ButtonRenderer.RenderButtons(ctx, custom_buttons, settings, layer)
                         
                         if button.show_border ~= false then
                             local dl = r.ImGui_GetWindowDrawList(ctx)
-                            local col = button.border_color or 0xFFFFFFFF
+                            local col = BC(button, "border_color") or 0xFFFFFFFF
                             local thickness = button.border_thickness or 1.0
                             r.ImGui_DrawList_AddRect(dl, button_min_x, button_min_y, button_max_x, button_max_y, col, button.rounding or 0, nil, thickness)
                         end
@@ -1368,13 +1509,13 @@ function ButtonRenderer.RenderButtons(ctx, custom_buttons, settings, layer)
                         local tint_col = 0xFFFFFFFF
                         
                         if button.use_image_tinting then
-                            tint_col = button.image_tint_normal or 0xFFFFFFFF
+                            tint_col = BC(button, "image_tint_normal") or 0xFFFFFFFF
                         end
                         
                         r.ImGui_DrawList_AddImage(dl, button.icon, img_x1, img_y1, img_x2, img_y2, uv_x, 0, uv_x + uv_w, 1, tint_col)
                         
                         if button.show_border ~= false then
-                            local col = button.border_color or 0xFFFFFFFF
+                            local col = BC(button, "border_color") or 0xFFFFFFFF
                             local thickness = button.border_thickness or 1.0
                             r.ImGui_DrawList_AddRect(dl, img_x1, img_y1, img_x2, img_y2, col, rounding, nil, thickness)
                         end
@@ -1413,7 +1554,7 @@ function ButtonRenderer.RenderButtons(ctx, custom_buttons, settings, layer)
                                 text_y = img_y1 + (icon_size - text_h) * 0.5
                             end
                             
-                            DrawTextWithVertical(dl, ctx, text_x, text_y, button.text_color or 0xFFFFFFFF, display_text, vertical, text_w, text_h)
+                            DrawTextWithVertical(dl, ctx, text_x, text_y, BC(button, "text_color") or 0xFFFFFFFF, display_text, vertical, text_w, text_h)
                         end
                         
                         r.ImGui_Dummy(ctx, icon_size, icon_size)
@@ -1568,7 +1709,7 @@ function ButtonRenderer.RenderButtons(ctx, custom_buttons, settings, layer)
                             text_y = button_min_y + (total_height - text_h) * 0.5
                             if button.show_border ~= false then
                                 local sep_x = icon_x + icon_size + 6
-                                r.ImGui_DrawList_AddLine(dl, sep_x, button_min_y + 2, sep_x, button_max_y - 2, button.border_color or 0xFFFFFFFF, button.border_thickness or 1.0)
+                                r.ImGui_DrawList_AddLine(dl, sep_x, button_min_y + 2, sep_x, button_max_y - 2, BC(button, "border_color") or 0xFFFFFFFF, button.border_thickness or 1.0)
                             end
                         elseif text_pos == "left" then
                             local separator_width = (button.show_border ~= false) and 12 or 4
@@ -1578,7 +1719,7 @@ function ButtonRenderer.RenderButtons(ctx, custom_buttons, settings, layer)
                             icon_y = button_min_y + (total_height - icon_size) * 0.5
                             if button.show_border ~= false then
                                 local sep_x = text_x + text_w + 6
-                                r.ImGui_DrawList_AddLine(dl, sep_x, button_min_y + 2, sep_x, button_max_y - 2, button.border_color or 0xFFFFFFFF, button.border_thickness or 1.0)
+                                r.ImGui_DrawList_AddLine(dl, sep_x, button_min_y + 2, sep_x, button_max_y - 2, BC(button, "border_color") or 0xFFFFFFFF, button.border_thickness or 1.0)
                             end
                         elseif text_pos == "top" then
                             text_x = button_min_x + (total_width - text_w) * 0.5
@@ -1652,7 +1793,7 @@ function ButtonRenderer.RenderButtons(ctx, custom_buttons, settings, layer)
                         end
                         
                         if button.show_border ~= false then
-                            local col = button.border_color or 0xFFFFFFFF
+                            local col = BC(button, "border_color") or 0xFFFFFFFF
                             local thickness = button.border_thickness or 1.0
                             r.ImGui_DrawList_AddRect(dl, button_min_x, button_min_y, button_max_x, button_max_y, col, button.rounding or 0, nil, thickness)
                         end
@@ -1661,16 +1802,16 @@ function ButtonRenderer.RenderButtons(ctx, custom_buttons, settings, layer)
                         local btn_color, btn_hover_color, btn_active_color
                         if button.show_toggle_state and toggle_state ~= nil then
                             if toggle_state == 1 then
-                                btn_color = ApplyButtonTransparency(button.toggle_on_color or 0x00FF00FF, settings, button)
+                                btn_color = ApplyButtonTransparency(BC(button, "toggle_on_color") or 0x00FF00FF, settings, button)
                             else
-                                btn_color = ApplyButtonTransparency(button.toggle_off_color or button.color, settings, button)
+                                btn_color = ApplyButtonTransparency(BC(button, "toggle_off_color") or BC(button, "color"), settings, button)
                             end
                             btn_hover_color = btn_color
                             btn_active_color = btn_color
                         else
-                            btn_color = ApplyButtonTransparency(button.color, settings, button)
-                            btn_hover_color = ApplyButtonTransparency(button.hover_color, settings, button)
-                            btn_active_color = ApplyButtonTransparency(button.active_color, settings, button)
+                            btn_color = ApplyButtonTransparency(BC(button, "color"), settings, button)
+                            btn_hover_color = ApplyButtonTransparency(BC(button, "hover_color"), settings, button)
+                            btn_active_color = ApplyButtonTransparency(BC(button, "active_color"), settings, button)
                         end
                         
                         r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), btn_color)
@@ -1770,7 +1911,7 @@ function ButtonRenderer.RenderButtons(ctx, custom_buttons, settings, layer)
                             local min_x, min_y = r.ImGui_GetItemRectMin(ctx)
                             local max_x, max_y = r.ImGui_GetItemRectMax(ctx)
                             local dl = r.ImGui_GetWindowDrawList(ctx)
-                            local col = button.border_color or 0xFFFFFFFF
+                            local col = BC(button, "border_color") or 0xFFFFFFFF
                             local thickness = button.border_thickness or 1.0
                             r.ImGui_DrawList_AddRect(dl, min_x, min_y, max_x, max_y, col, button.rounding or 0, nil, thickness)
                         end
@@ -1816,7 +1957,7 @@ function ButtonRenderer.RenderButtons(ctx, custom_buttons, settings, layer)
                         local min_x, min_y = r.ImGui_GetItemRectMin(ctx)
                         local max_x, max_y = r.ImGui_GetItemRectMax(ctx)
                         local dl = r.ImGui_GetWindowDrawList(ctx)
-                        local col = button.border_color or 0xFFFFFFFF
+                        local col = BC(button, "border_color") or 0xFFFFFFFF
                         local thickness = button.border_thickness or 1.0
                         r.ImGui_DrawList_AddRect(dl, min_x, min_y, max_x, max_y, col, button.rounding or 0, nil, thickness)
                     end
@@ -1835,8 +1976,8 @@ function ButtonRenderer.RenderButtons(ctx, custom_buttons, settings, layer)
                     
                     local dl = r.ImGui_GetWindowDrawList(ctx)
                     local rounding = button.rounding or 0
-                    local fill_col = button.color or 0x444444FF
-                    local border_col = button.border_color or 0xFFFFFFFF
+                    local fill_col = BC(button, "color") or 0x444444FF
+                    local border_col = BC(button, "border_color") or 0xFFFFFFFF
                     local border_thickness = button.border_thickness or 1.0
                     local show_shape_border = button.show_shape_border ~= false
                     
@@ -1941,7 +2082,7 @@ function ButtonRenderer.RenderButtons(ctx, custom_buttons, settings, layer)
                             text_y = shape_y1 + (display_h - text_h) * 0.5
                         end
                         
-                        DrawTextWithVertical(dl, ctx, text_x, text_y, button.text_color or 0xFFFFFFFF, display_text, vertical, text_w, text_h)
+                        DrawTextWithVertical(dl, ctx, text_x, text_y, BC(button, "text_color") or 0xFFFFFFFF, display_text, vertical, text_w, text_h)
                     end
                     
                     r.ImGui_Dummy(ctx, display_w, display_h)
@@ -2038,15 +2179,15 @@ function ButtonRenderer.RenderButtons(ctx, custom_buttons, settings, layer)
                     local btn_w = draw_w or 60
                     local btn_h = draw_h or 32
                     
-                    local btn_color = ApplyButtonTransparency(button.color, settings, button)
-                    local btn_hover_color = ApplyButtonTransparency(button.hover_color, settings, button)
-                    local btn_active_color = ApplyButtonTransparency(button.active_color, settings, button)
+                    local btn_color = ApplyButtonTransparency(BC(button, "color"), settings, button)
+                    local btn_hover_color = ApplyButtonTransparency(BC(button, "hover_color"), settings, button)
+                    local btn_active_color = ApplyButtonTransparency(BC(button, "active_color"), settings, button)
                     
                     if button.show_toggle_state and toggle_state ~= nil then
                         if toggle_state == 1 then
-                            btn_color = ApplyButtonTransparency(button.toggle_on_color or 0x00FF00FF, settings, button)
+                            btn_color = ApplyButtonTransparency(BC(button, "toggle_on_color") or 0x00FF00FF, settings, button)
                         else
-                            btn_color = ApplyButtonTransparency(button.toggle_off_color or button.color, settings, button)
+                            btn_color = ApplyButtonTransparency(BC(button, "toggle_off_color") or BC(button, "color"), settings, button)
                         end
                     end
                     
@@ -2068,7 +2209,7 @@ function ButtonRenderer.RenderButtons(ctx, custom_buttons, settings, layer)
                     else
                         shape_col = is_active and (btn_active_color) or (is_hovered and (btn_hover_color) or (btn_color))
                     end
-                    local border_col = button.border_color or 0xFFFFFFFF
+                    local border_col = BC(button, "border_color") or 0xFFFFFFFF
                     local border_thickness = button.border_thickness or 1.0
                     local rounding = button.rounding or 0
                     local shape_type = button.shape_type or "rectangle"
@@ -2130,9 +2271,9 @@ function ButtonRenderer.RenderButtons(ctx, custom_buttons, settings, layer)
                     if button.show_toggle_state and toggle_state ~= nil then
                         local btn_color
                         if toggle_state == 1 then
-                            btn_color = ApplyButtonTransparency(button.toggle_on_color or 0x00FF00FF, settings, button)
+                            btn_color = ApplyButtonTransparency(BC(button, "toggle_on_color") or 0x00FF00FF, settings, button)
                         else
-                            btn_color = ApplyButtonTransparency(button.toggle_off_color or button.color, settings, button)
+                            btn_color = ApplyButtonTransparency(BC(button, "toggle_off_color") or BC(button, "color"), settings, button)
                         end
                         
                         r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), btn_color)
@@ -2199,9 +2340,9 @@ function ButtonRenderer.RenderButtons(ctx, custom_buttons, settings, layer)
                     if button.show_toggle_state and toggle_state ~= nil then
                         local btn_color
                         if toggle_state == 1 then
-                            btn_color = ApplyButtonTransparency(button.toggle_on_color or 0x00FF00FF, settings, button)
+                            btn_color = ApplyButtonTransparency(BC(button, "toggle_on_color") or 0x00FF00FF, settings, button)
                         else
-                            btn_color = ApplyButtonTransparency(button.toggle_off_color or button.color, settings, button)
+                            btn_color = ApplyButtonTransparency(BC(button, "toggle_off_color") or BC(button, "color"), settings, button)
                         end
                         
                         r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), btn_color)
@@ -2281,7 +2422,7 @@ function ButtonRenderer.RenderButtons(ctx, custom_buttons, settings, layer)
                     local min_x, min_y = r.ImGui_GetItemRectMin(ctx)
                     local max_x, max_y = r.ImGui_GetItemRectMax(ctx)
                     local dl = r.ImGui_GetWindowDrawList(ctx)
-                    local col = button.border_color or 0xFFFFFFFF
+                    local col = BC(button, "border_color") or 0xFFFFFFFF
                     local thickness = button.border_thickness or 1.0
                     r.ImGui_DrawList_AddRect(dl, min_x, min_y, max_x, max_y, col, button.rounding or 0, nil, thickness)
                 end

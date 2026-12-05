@@ -1,8 +1,18 @@
 ﻿-- @description TK_TRANSPORT
 -- @author TouristKiller
--- @version 2.2.0
+-- @version 2.3.0
 -- @changelog
 --[[
+    v2.3.0:
+    + Added: Follow TK Theme (Settings > Base style): the transport is drawn in the colours of the loaded TK Theme, accent included - the window, the transport buttons and the components. Your own colours are kept and come back as soon as you switch it off, and presets and tabs always save your own colours. It is off by default
+    + Added: Custom buttons choose how they follow TK Theme, in Properties > Colours: Tinted (their own colours drawn toward the theme, the default), Theme or Own. The Base style page sets all buttons at once, and the choice is part of Copy style
+    + Added: Marker & region bar (Time and position): the region you are in, its last marker, time left, a progress bar and the next region, with arrows and a list to jump. A jump happens immediately or at the end of the current region, so a song is never cut off halfway. Compact (one line) or Stage layout with a large name for live use
+    + Added: Six widgets in a new Widgets group, each with a Compact and a Stage layout and its own font and colours: Recording (armed tracks, take time, disk time left, metronome), Countdown (to the end of the time selection, region, next marker or project, in the alert colour during the last seconds), Track (selected or last touched track with M S R buttons, meter, volume and FX count), Project & audio (sample rate, buffer, latency, length, unsaved changes), Musical position (bar.beat, tempo, time signature, beat lights) and Undo (last action and redo, with buttons)
+    + Added: Displays, a new group of three live screens: a VU meter (master or selected track, one or two needles, 0 VU at -18 dBFS or a reference of your own, peak lamp), an LED strip (the beat, the transport state with PLAY REC LOOP CLICK, or a level meter) and an LCD (time, bars and beats, tempo, time signature, region, selected track or your own text, as an LCD, LED or glass screen)
+    + Added: Decor in the Buttons tab (+ Decor under the button list): ready-made elements to build a transport with - LCD, LED and glass screens, plates, inset wells, brushed metal, wood, screws, grooves and label tape. They are custom buttons of their own kind, sharp at any size and never clickable, placed behind everything or among the buttons, and they follow TK Theme (wood and tape keep their own look)
+    + Changed: The Z-order page lists the region bar, the widgets and the displays
+    + Changed: Nothing changes for existing setups: every new part is off until you switch it on, and presets and button files stay as they were
+
     v2.2.0:
     + Changed: The graphic transport buttons are redrawn. All twelve styles now draw the same symbols on one shared grid, so the seven buttons have one size and line up; Rewind and Forward show go-to-start and go-to-end symbols (what they do), Loop shows a repeat symbol, and Gaming is hand-drawn pixel art. Presets keep the style they had
     + Added: Three image sets under Graphic style: Console (dark rubber keys with LEDs and a red record dome), Tape deck (aluminium piano keys that drop when pressed - while recording, Record and Play are both down) and Sticker (die-cut vinyl). They show pressed and lit keys by themselves and keep their own colours
@@ -358,7 +368,7 @@ do
 end
 
 
-local script_version = "2.2.0"
+local script_version = "2.3.0"
 do
     local info = debug.getinfo(1, 'S')
     if info and info.source then
@@ -1156,6 +1166,44 @@ local default_settings = {
  matrix_ticker_grid_size = 2,              
  matrix_ticker_show_bezel = true,           
 
+ -- Marker & region bar (2.3.0); the other region_bar_* keys use inline defaults
+ show_region_bar = false,
+
+ -- Follow TK Theme (2.3.0): off by default
+ follow_tk_theme = false,
+ region_bar_x = 0.05,
+ region_bar_y = 0.60,
+
+ -- Widgets (2.3.0); the other w_* keys use inline defaults
+ show_w_record = false,
+ w_record_x = 0.02,
+ w_record_y = 0.05,
+ show_w_countdown = false,
+ w_countdown_x = 0.18,
+ w_countdown_y = 0.05,
+ show_w_track = false,
+ w_track_x = 0.34,
+ w_track_y = 0.05,
+ show_w_project = false,
+ w_project_x = 0.50,
+ w_project_y = 0.05,
+ show_w_musical = false,
+ w_musical_x = 0.66,
+ w_musical_y = 0.05,
+ show_w_undo = false,
+ w_undo_x = 0.82,
+ w_undo_y = 0.05,
+ -- Displays (2.3.0)
+ show_d_vu = false,
+ d_vu_x = 0.02,
+ d_vu_y = 0.40,
+ show_d_leds = false,
+ d_leds_x = 0.30,
+ d_leds_y = 0.40,
+ show_d_lcd = false,
+ d_lcd_x = 0.55,
+ d_lcd_y = 0.40,
+
  -- Quick FX Zoeker settings
  show_quick_fx = false,
  quick_fx_x = 0.30,
@@ -1243,6 +1291,16 @@ local default_settings = {
  z_order_window_set_picker = 29,
  z_order_h_lines = 30,
  z_order_v_lines = 31,
+ z_order_region_bar = 32,
+ z_order_w_record = 33,
+ z_order_w_countdown = 34,
+ z_order_w_track = 35,
+ z_order_w_project = 36,
+ z_order_w_musical = 37,
+ z_order_w_undo = 38,
+ z_order_d_vu = 39,
+ z_order_d_leds = 40,
+ z_order_d_lcd = 41,
  z_order_custom_buttons = 50,
 
 }
@@ -1294,6 +1352,16 @@ local Layout = {
  { name = "cursorpos", showFlag = "show_cursorpos", keyx = "cursorpos_x", keyy = "cursorpos_y" },
  { name = "localtime", showFlag = "show_local_time", keyx = "local_time_x", keyy = "local_time_y" },
  { name = "battery_status", showFlag = "show_battery_status", keyx = "battery_x", keyy = "battery_y" },
+ { name = "region_bar", showFlag = "show_region_bar", keyx = "region_bar_x", keyy = "region_bar_y" },
+ { name = "w_record", showFlag = "show_w_record", keyx = "w_record_x", keyy = "w_record_y" },
+ { name = "w_countdown", showFlag = "show_w_countdown", keyx = "w_countdown_x", keyy = "w_countdown_y" },
+ { name = "w_track", showFlag = "show_w_track", keyx = "w_track_x", keyy = "w_track_y" },
+ { name = "w_project", showFlag = "show_w_project", keyx = "w_project_x", keyy = "w_project_y" },
+ { name = "w_musical", showFlag = "show_w_musical", keyx = "w_musical_x", keyy = "w_musical_y" },
+ { name = "w_undo", showFlag = "show_w_undo", keyx = "w_undo_x", keyy = "w_undo_y" },
+ { name = "d_vu", showFlag = "show_d_vu", keyx = "d_vu_x", keyy = "d_vu_y" },
+ { name = "d_leds", showFlag = "show_d_leds", keyx = "d_leds_x", keyy = "d_leds_y" },
+ { name = "d_lcd", showFlag = "show_d_lcd", keyx = "d_lcd_x", keyy = "d_lcd_y" },
  { name = "tempo", showFlag = "show_tempo", keyx = "tempo_x", keyy = "tempo_y" },
  { name = "playrate", showFlag = "show_playrate", keyx = "playrate_x", keyy = "playrate_y" },
  { name = "timesig", showFlag = "show_timesig_button", keyx = "timesig_x", keyy = "timesig_y" },
@@ -1624,6 +1692,13 @@ local SETTINGS_FONT_ELEMENTS = {
  { "taptempo", "Tap tempo" },
  { "env", "Envelope" },
  { "battery", "Battery", size = 14 },
+ { "region_bar", "Marker & region bar", size = 13 },
+ { "w_record", "Recording widget", size = 13 },
+ { "w_countdown", "Countdown widget", size = 13 },
+ { "w_track", "Track widget", size = 13 },
+ { "w_project", "Project & audio widget", size = 13 },
+ { "w_musical", "Musical position widget", size = 13 },
+ { "w_undo", "Undo widget", size = 13 },
  { "master_volume", "Master volume", max = 72 },
  { "monitor_volume", "Monitor volume", max = 72 },
  { "window_set_picker", "Window sets", font = "Arial", size = 12, max = 24 },
@@ -1838,6 +1913,16 @@ local transport_components = {
  { id = "time_signature", name = "Time Signature", visibility_key = "show_timesig_button" },
  { id = "time_selection", name = "Time Selection", visibility_key = "show_timesel" },
  { id = "time_display", name = "Time Display", visibility_key = "show_local_time" },
+ { id = "region_bar", name = "Marker & Region Bar", visibility_key = "show_region_bar" },
+ { id = "w_record", name = "Recording", visibility_key = "show_w_record" },
+ { id = "w_countdown", name = "Countdown", visibility_key = "show_w_countdown" },
+ { id = "w_track", name = "Track", visibility_key = "show_w_track" },
+ { id = "w_project", name = "Project & Audio", visibility_key = "show_w_project" },
+ { id = "w_musical", name = "Musical Position", visibility_key = "show_w_musical" },
+ { id = "w_undo", name = "Undo", visibility_key = "show_w_undo" },
+ { id = "d_vu", name = "VU meter", visibility_key = "show_d_vu" },
+ { id = "d_leds", name = "LED strip", visibility_key = "show_d_leds" },
+ { id = "d_lcd", name = "LCD", visibility_key = "show_d_lcd" },
  { id = "battery_status", name = "Battery Status", visibility_key = "show_battery_status" },
  { id = "cursor_position", name = "Cursor Position", visibility_key = "show_cursorpos" },
  { id = "wave_scrubber", name = "Wave Scrubber", visibility_key = "show_waveform_scrubber" },
@@ -1857,7 +1942,7 @@ local transport_components = {
 -- A component that is not placed in a group still shows, under "Other".
 local SETTINGS_NAV_LAYOUT = {
  { head = "GENERAL", items = {
-  { id = "base_style", label = "Base style", keywords = "look window rounding border popup font colour color background" },
+  { id = "base_style", label = "Base style", keywords = "look window rounding border popup font colour color background tk theme follow palette accent" },
   { id = "scaling", label = "Window", keywords = "scaling size zoom dpi scale lock always on top snap reference" },
   { id = "fonts", label = "Fonts", keywords = "font size style text typeface all elements" },
  }},
@@ -1866,7 +1951,9 @@ local SETTINGS_NAV_LAYOUT = {
   { id = "z_order", label = "Z-order (layers)", keywords = "layer order front behind" },
  }},
  { head = "PLAYBACK", ids = { "transport_buttons", "tempo_bpm", "time_signature", "taptempo", "playrate", "visual_metronome", "shuttle_wheel", "wave_scrubber" } },
- { head = "TIME AND POSITION", ids = { "time_display", "cursor_position", "time_selection" } },
+ { head = "TIME AND POSITION", ids = { "time_display", "cursor_position", "time_selection", "region_bar" } },
+ { head = "WIDGETS", ids = { "w_record", "w_countdown", "w_track", "w_project", "w_musical", "w_undo" } },
+ { head = "DISPLAYS", ids = { "d_vu", "d_leds", "d_lcd" } },
  { head = "MIXING", ids = { "master_volume", "monitor_volume", "envelope", "quick_fx" } },
  { head = "TOOLS", ids = { "color_picker", "window_set_picker", "matrix_ticker", "battery_status" } },
  { head = "DECORATION", ids = { "h_line", "v_line" } },
@@ -1891,6 +1978,16 @@ local SETTINGS_NAV_KEYWORDS = {
  window_set_picker = "screensets window sets layouts",
  matrix_ticker = "text ticker led",
  battery_status = "battery power laptop",
+ region_bar = "markers regions song setlist live jump next previous queue",
+ w_record = "widget record armed disk space metronome click take time",
+ w_countdown = "widget countdown time left remaining end selection region marker warn",
+ w_track = "widget selected track name mute solo arm meter volume fx",
+ w_project = "widget project name unsaved sample rate buffer latency device length",
+ w_musical = "widget bars beats position tempo signature beat lights",
+ w_undo = "widget undo redo history last action",
+ d_vu = "display vu meter needle level master track peak lamp analog",
+ d_leds = "display led strip lamps beat metronome transport play record loop level meter",
+ d_lcd = "display lcd led screen glass time bars beats tempo signature region track text digits",
  h_line = "horizontal line separator",
  v_line = "vertical line separator",
 }
@@ -1967,6 +2064,12 @@ function ShowComponentSettings(ctx, main_window_width, main_window_height)
  ShowTimeDisplaySettings(ctx, main_window_width, main_window_height)
  elseif component_id == "battery_status" then
  ShowBatteryStatusSettings(ctx, main_window_width, main_window_height)
+ elseif component_id == "region_bar" then
+ ShowRegionBarSettings(ctx, main_window_width, main_window_height)
+ elseif type(component_id) == "string" and component_id:sub(1, 2) == "w_" then
+ ShowTKWidgetSettings(component_id, ctx, main_window_width, main_window_height)
+ elseif type(component_id) == "string" and component_id:sub(1, 2) == "d_" then
+ ShowTKDisplaySettings(component_id, ctx, main_window_width, main_window_height)
  elseif component_id == "cursor_position" then
  ShowCursorPositionSettings(ctx, main_window_width, main_window_height)
  elseif component_id == "wave_scrubber" then
@@ -3388,6 +3491,16 @@ function ShowZOrderSettings(ctx, main_window_width, main_window_height)
   { key = "z_order_cursorpos", name = "Cursor Position", default = 14 },
   { key = "z_order_localtime", name = "Local Time", default = 15 },
   { key = "z_order_battery_status", name = "Battery Status", default = 16 },
+  { key = "z_order_region_bar", name = "Marker & Region Bar", default = 32 },
+  { key = "z_order_w_record", name = "Recording widget", default = 33 },
+  { key = "z_order_w_countdown", name = "Countdown widget", default = 34 },
+  { key = "z_order_w_track", name = "Track widget", default = 35 },
+  { key = "z_order_w_project", name = "Project & Audio widget", default = 36 },
+  { key = "z_order_w_musical", name = "Musical Position widget", default = 37 },
+  { key = "z_order_w_undo", name = "Undo widget", default = 38 },
+  { key = "z_order_d_vu", name = "VU meter display", default = 39 },
+  { key = "z_order_d_leds", name = "LED strip display", default = 40 },
+  { key = "z_order_d_lcd", name = "LCD display", default = 41 },
   { key = "z_order_tempo", name = "Tempo (BPM)", default = 17 },
   { key = "z_order_playrate", name = "Playrate", default = 18 },
   { key = "z_order_timesig", name = "Time Signature", default = 19 },
@@ -3852,6 +3965,8 @@ function RebuildSectionFonts()
  font_popup = new_font_popup
  font_taptempo = new_font_taptempo
  font_tab = new_font_tab
+ if RegionBarRebuildFont then RegionBarRebuildFont() end
+ if TKWidgetsRebuildFont then TKWidgetsRebuildFont() end
 end
 
 function UpdateCustomImages()
@@ -4123,6 +4238,164 @@ function LoadWindowSetScreenshot(slot_number)
 end
 
 
+-- Follow TK Theme (added in 2.3.0): while the transport window is drawn, the colours of the
+-- window, tabs, text, transport buttons and components are swapped for colours made from TK Theme's
+-- palette (Settings > Base style). They are put back before Settings is drawn, before anything
+-- is saved or loaded and at the end of every frame, so a preset never holds a theme colour and
+-- switching it off brings the user's own colours straight back. Phase 2 (the same release) adds
+-- the components. Custom buttons follow their own choice in button_renderer.lua (BC). Image sets
+-- keep their own colours. Everything sits in this do-block: the main chunk is close to Lua's
+-- local limit.
+do
+ local NIL = {} -- stands for "the key was not set"
+ local real, applied = {}, false
+
+ local function mix(a, b, t) -- 0xRRGGBB
+  local function m(s)
+   local x, y = (a >> s) & 0xFF, (b >> s) & 0xFF
+   return math.floor(x + (y - x) * t + 0.5)
+  end
+  return (m(16) << 16) | (m(8) << 8) | m(0)
+ end
+ local function rgba(rgb) return (rgb << 8) | 0xFF end
+
+ -- key -> 0xRRGGBBAA for the current palette and the current button setup
+ local function build(p)
+  local m = {}
+  local danger = p.danger or 0xFF3B6B
+  local hover, press = mix(p.raised, p.ink, 0.15), mix(p.raised, p.accent, 0.4)
+  local edge = mix(p.raised, p.soft, 0.6)
+  -- window and general ImGui colours
+  m.background = rgba(p.panel)
+  m.border = rgba(p.raised)
+  m.text_normal = rgba(p.text)
+  m.frame_bg, m.frame_bg_hovered, m.frame_bg_active = rgba(p.glass), rgba(mix(p.glass, p.ink, 0.08)), rgba(mix(p.glass, p.ink, 0.14))
+  m.slider_grab, m.slider_grab_active, m.check_mark = rgba(p.soft), rgba(p.accent), rgba(p.accent)
+  m.button_normal, m.button_hovered, m.button_active = rgba(p.raised), rgba(hover), rgba(press)
+  m.gradient_color_top, m.gradient_color_middle, m.gradient_color_bottom = rgba(mix(p.panel, p.raised, 0.5)), rgba(p.panel), rgba(p.base)
+  -- tabs
+  m.tab_bar_color, m.tab_color = rgba(p.base), rgba(p.base)
+  m.tab_hover_color, m.tab_active_color = rgba(mix(p.raised, p.ink, 0.1)), rgba(p.raised)
+  m.tab_text_color, m.tab_text_hover_color, m.tab_text_active_color = rgba(p.soft), rgba(p.text), rgba(p.ink)
+  m.tab_border_color = rgba(edge)
+  -- transport buttons, for each mode. Drawn symbols without a background take the
+  -- button colours as their own colour; text buttons and symbols on a background
+  -- take them as the background, with the symbol or text in the text colour
+  local graphic = settings.use_graphic_buttons
+  for _, s in ipairs({ "_text", "_graphic", "_custom" }) do
+   local on_bg = not graphic or settings["transport_show_button_bg" .. s]
+   if on_bg then
+    m["transport_button_normal" .. s], m["transport_button_hover" .. s], m["transport_button_active" .. s] = rgba(p.raised), rgba(hover), rgba(press)
+    m["play_active" .. s], m["loop_active" .. s] = rgba(mix(p.raised, p.accent, 0.5)), rgba(mix(p.raised, p.accent, 0.5))
+    m["pause_active" .. s], m["record_active" .. s] = rgba(mix(p.raised, p.warn, 0.5)), rgba(mix(p.raised, danger, 0.6))
+   else
+    m["transport_button_normal" .. s], m["transport_button_hover" .. s], m["transport_button_active" .. s] = rgba(p.text), rgba(p.ink), rgba(p.accent)
+    m["play_active" .. s], m["loop_active" .. s] = rgba(p.accent), rgba(p.accent)
+    m["pause_active" .. s], m["record_active" .. s] = rgba(p.warn), rgba(danger)
+   end
+   m["transport_icon_color" .. s] = rgba(p.text)
+   m["transport_bg_color" .. s], m["transport_bg_hover" .. s], m["transport_bg_active" .. s] = rgba(p.raised), rgba(hover), rgba(press)
+   m["transport_bg_border_color" .. s], m["transport_border_color" .. s] = rgba(edge), rgba(edge)
+  end
+  -- only where the user set them: unset they fall back to colours that already follow,
+  -- and an unset window border means "no border"
+  if settings.transport_background ~= nil then m.transport_background = rgba(p.panel) end
+  if settings.transport_border ~= nil then m.transport_border = rgba(edge) end
+  if settings.transport_popup_bg ~= nil then m.transport_popup_bg = rgba(p.base) end
+  if settings.transport_popup_text ~= nil then m.transport_popup_text = rgba(p.text) end
+  if settings.transport_popup_hover ~= nil then m.transport_popup_hover = rgba(mix(p.base, p.ink, 0.12)) end
+  return m
+ end
+
+ -- the palette when following is on and TK Theme is loaded, else nil
+ function TransportThemePalette()
+  if not settings.follow_tk_theme then return nil end
+  return SettingsUI.transport_palette and SettingsUI.transport_palette() or nil
+ end
+
+ -- phase 2: the components. key -> 0xRRGGBB; the user's own alpha is kept, so a see-through
+ -- colour stays see-through. Left alone: image sets, the colour picker's swatches, the
+ -- project's region colours, the drawn lines and the editing aids (grid, guides)
+ local UNSET_ALPHA = { local_time_bg_color = 0x00 } -- drawn see-through while unset
+ local function build_components(p)
+  local m = {}
+  local danger = p.danger or 0xFF3B6B
+  local hover, press = mix(p.raised, p.ink, 0.15), mix(p.raised, p.accent, 0.4)
+  local edge, grid = mix(p.raised, p.soft, 0.6), mix(p.glass, p.dim, 0.55)
+  -- the button-like components: background, hover, pressed, text and border
+  local function button(bg, bg_hover, bg_active, prefix)
+   m[bg], m[bg_hover], m[bg_active] = p.raised, hover, press
+   m[prefix .. "_text_color"], m[prefix .. "_text_color_hover"], m[prefix .. "_text_color_active"] = p.text, p.ink, p.ink
+   m[prefix .. "_border_color"] = edge
+  end
+  for _, c in ipairs({ "tempo", "timesig", "env", "cursorpos", "taptempo" }) do
+   button(c .. "_button_color", c .. "_button_color_hover", c .. "_button_color_active", c)
+  end
+  button("timesel_color", "timesel_button_color_hover", "timesel_button_color_active", "timesel")
+  button("window_set_picker_button_color", "window_set_picker_button_hover_color", "window_set_picker_button_active_color", "window_set_picker")
+  m.env_override_active_color = p.accent
+  m.high_accuracy_color, m.medium_accuracy_color, m.low_accuracy_color = p.accent, p.warn, danger
+  -- sliders: the track is a field, the grab quiet until it is held
+  for _, c in ipairs({ "master_volume", "monitor_volume" }) do
+   m[c .. "_slider_bg"], m[c .. "_grab"], m[c .. "_grab_active"] = p.glass, p.soft, p.accent
+   m[c .. "_text_color"], m[c .. "_border_color"] = p.text, edge
+  end
+  m.playrate_slider_color, m.playrate_handle_color = p.glass, p.soft
+  m.playrate_text_color, m.playrate_border_color = p.text, edge
+  m.shuttle_wheel_color, m.shuttle_wheel_active_color, m.shuttle_wheel_border_color = p.raised, p.accent, edge
+  m.waveform_scrubber_bg_color, m.waveform_scrubber_wave_color = p.glass, p.soft
+  m.waveform_scrubber_playhead_color, m.waveform_scrubber_border_color, m.waveform_scrubber_grid_color = p.accent, edge, grid
+  m.matrix_ticker_bg_color, m.matrix_ticker_border_color = p.glass, edge
+  m.matrix_ticker_grid_color, m.matrix_ticker_text_color = grid, p.accent
+  m.quick_fx_bg_color, m.quick_fx_text_color, m.quick_fx_border_color = p.glass, p.text, edge
+  m.quick_fx_result_bg_color, m.quick_fx_result_highlight_color = p.base, mix(p.base, p.accent, 0.35)
+  m.visual_metronome_color_beat, m.visual_metronome_color_offbeat = p.accent, p.soft
+  m.visual_metronome_color_ring, m.visual_metronome_color_off = edge, p.raised
+  m.local_time_color, m.local_time_bg_color = p.text, p.raised
+  m.time_alarm_set_color, m.time_alarm_flash_color = p.warn, danger
+  m.battery_color_high, m.battery_color_medium, m.battery_color_low, m.battery_color_charging = p.accent, p.warn, danger, p.ink
+  m.region_bar_bg_color, m.region_bar_text_color, m.region_bar_dim_color = p.base, p.text, p.soft
+  m.region_bar_accent_color, m.region_bar_button_color = p.accent, p.raised
+  for _, id in ipairs({ "w_record", "w_countdown", "w_track", "w_project", "w_musical", "w_undo" }) do
+   m[id .. "_bg_color"], m[id .. "_text_color"], m[id .. "_dim_color"] = p.base, p.text, p.soft
+   m[id .. "_accent_color"], m[id .. "_alert_color"], m[id .. "_button_color"] = p.accent, danger, p.raised
+  end
+  m.color_picker_bg_color, m.color_picker_border_color = p.base, edge
+  return m
+ end
+
+ local function swap(k, v)
+  local cur = settings[k]
+  real[k] = cur == nil and NIL or cur
+  settings[k] = v
+ end
+
+ function TransportThemeApply()
+  if applied then return end
+  local p = TransportThemePalette()
+  if not p then return end
+  for k, v in pairs(build(p)) do swap(k, v) end
+  for k, rgb in pairs(build_components(p)) do
+   local cur = settings[k]
+   local alpha = (math.type(cur) == "integer" and cur & 0xFF) or UNSET_ALPHA[k] or 0xFF
+   swap(k, (rgb << 8) | alpha)
+  end
+  applied = true
+ end
+
+ -- puts the user's own colours back; true when they had been swapped
+ function TransportThemeRestore()
+  if not applied then return false end
+  for k, v in pairs(real) do
+   if v == NIL then settings[k] = nil else settings[k] = v end
+   real[k] = nil
+  end
+  applied = false
+  return true
+ end
+end
+
+
 function SaveSettings()
  if not preset_name or preset_name == "" then
  preset_name = "Default"
@@ -4165,6 +4438,7 @@ else
 end
 
 function ResetSettings()
+ TransportThemeRestore()
  for k, v in pairs(default_settings) do
  settings[k] = v
  end
@@ -4183,6 +4457,7 @@ function CreatePresetsFolder()
 end
 
 function SavePreset(name)
+ local themed = TransportThemeRestore() -- a preset holds the user's own colours only
  local preset_data = {}
  for k, v in pairs(settings) do
  local is_tab_setting = k:find("^tab_") or k:find("^tabs_") or k == "show_tabs" or k == "active_tab" or k == "tabs"
@@ -4202,10 +4477,12 @@ function SavePreset(name)
  r.ShowMessageBox("Transport preset '" .. tostring(name) .. "' could not be saved.\n\n" .. tostring(err), "TK Transport", 0)
  end
  r.EnumerateFiles(preset_path, -1) -- refresh REAPER's cached folder listing
+ if themed then TransportThemeApply() end
  return ok
 end
 
 function LoadPreset(name)
+ TransportThemeRestore()
  local file = io.open(preset_path .. name .. '.json', 'r')
  if file then
  local content = file:read('*all')
@@ -4910,6 +5187,7 @@ local function GetNextTabId()
 end
 
 local function SaveTabsToExtState()
+    local themed = TransportThemeRestore() -- the tab colours stored are the user's own
     local tabs_data = {
         tabs = settings.tabs or {},
         active_tab = settings.active_tab or 1,
@@ -4935,9 +5213,11 @@ local function SaveTabsToExtState()
     }
     local tabs_json = json.encode(tabs_data)
     r.SetExtState("TK_TRANSPORT", "tabs_config" .. (instance_suffix or ""), tabs_json, true)
+    if themed then TransportThemeApply() end
 end
 
 local function LoadTabsFromExtState()
+    TransportThemeRestore()
     local tabs_json = r.GetExtState("TK_TRANSPORT", "tabs_config" .. (instance_suffix or ""))
     if tabs_json and tabs_json ~= "" then
         local success, tabs_data = pcall(json.decode, tabs_json)
@@ -4974,6 +5254,7 @@ local function LoadTabsFromExtState()
 end
 
 local function SwitchToTab(tab_id)
+    TransportThemeRestore() -- it keeps the tab colours it reads here
     local tabs = settings.tabs or {}
     local target_tab = nil
     for _, tab in ipairs(tabs) do
@@ -5379,6 +5660,45 @@ function ShowBaseStyleSettings(ctx, main_window_width, main_window_height)
  local rv
  local flags = r.ImGui_ColorEditFlags_NoInputs()
  SettingsUI.page_title(ctx, "Base style", "The transport window itself")
+
+ if SettingsUI.begin_card(ctx, "TK Theme", "base_tk_theme") then
+  if SettingsCheckRow("Follow TK Theme", "follow_tk_theme", settings.follow_tk_theme or false,
+   "Draw the transport in the colours of the loaded TK Theme, accent included. Your own colours are kept and come back when you switch this off", false) then
+   MarkTransportPresetChanged()
+  end
+  if settings.follow_tk_theme then
+   if TransportThemePalette() then
+    SettingsUI.hint(ctx, "Following TK Theme: the window, tabs, text, transport buttons and every component take its colours, so the colours set on those pages are not used now (see-through stays see-through). Image sets, the colour picker's swatches, region colours and the drawn lines keep their own; custom buttons follow their own choice below.")
+   else
+    SettingsUI.hint(ctx, "No TK Theme is loaded: the transport uses your own colours until one is.")
+   end
+   -- custom buttons: each has its own choice (Properties > Colours > TK Theme); nil = Tinted
+   local count = { 0, 0, 0 }
+   for _, b in ipairs(CustomButtons.buttons or {}) do
+    local i = b.theme_colours == "theme" and 2 or (b.theme_colours == "own" and 3 or 1)
+    count[i] = count[i] + 1
+   end
+   SettingsUI.row(ctx, "Custom buttons", "Tinted: each button's own colours drawn toward the theme, so it stays recognisable\nTheme: the theme's colours\nOwn: the button's own colours\nEach button can also be set on its own: Buttons tab > Properties > Colours > TK Theme")
+   SettingsUI.text(ctx, "text", string.format("%d tinted, %d theme, %d own", count[1], count[2], count[3]))
+   r.ImGui_SetCursorPosX(ctx, SettingsUI.LABEL_W)
+   local labels, values = { "All tinted", "All theme", "All own" }, { false, "theme", "own" }
+   for i = 1, 3 do
+    if i > 1 then r.ImGui_SameLine(ctx) end
+    if r.ImGui_Button(ctx, labels[i] .. "##tk_theme_all" .. i) then
+     local total = count[1] + count[2] + count[3]
+     local answer = r.ShowMessageBox(string.format(
+      "Set all %d custom buttons of the loaded button preset to %s?\n\nTheir own colours are not changed. Use Resave or Save all to keep it in the button preset.",
+      total, ({ "Tinted", "Theme", "Own" })[i]), "TK Transport", 4)
+     if answer == 6 then
+      for _, b in ipairs(CustomButtons.buttons or {}) do b.theme_colours = values[i] or nil end
+      CustomButtons.SaveCurrentButtons()
+      if ButtonEditor.MarkUnsavedChanges then ButtonEditor.MarkUnsavedChanges() end
+     end
+    end
+   end
+  end
+  SettingsUI.end_card(ctx)
+ end
 
  if SettingsUI.begin_card(ctx, "Window", "base_window") then
   SettingsUI.row(ctx, "Rounding", nil, { { "transport_window_rounding" } })
@@ -6226,6 +6546,7 @@ function ShowButtonsTab(ctx, main_window_width, main_window_height)
   r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), SettingsUI.col(is_selected and "ink" or "text"))
   if r.ImGui_Selectable(ctx, "   " .. (button.name or ("Button " .. i)) .. "##btn_" .. i, is_selected) then
    selected_button_component = "button_" .. i
+   if ButtonRenderer.Decor then ButtonRenderer.Decor.gallery_open = false end
   end
   r.ImGui_PopStyleColor(ctx, 2)
   if is_selected then
@@ -6257,7 +6578,7 @@ function ShowButtonsTab(ctx, main_window_width, main_window_height)
   if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Create new group with button") end
   r.ImGui_Dummy(ctx, 0, 2)
 
-  local bottom_h = r.ImGui_GetFrameHeightWithSpacing(ctx) * 2 + 4
+  local bottom_h = r.ImGui_GetFrameHeightWithSpacing(ctx) * (ButtonRenderer.Decor and 3 or 2) + 4
   if r.ImGui_BeginChild(ctx, "ButtonGroups", 0, -bottom_h) then
    if CustomButtons and CustomButtons.buttons then
     local grouped_buttons = {}
@@ -6372,8 +6693,17 @@ function ShowButtonsTab(ctx, main_window_width, main_window_height)
    r.ImGui_EndChild(ctx)
   end
 
+  local Decor = ButtonRenderer.Decor
+  if Decor then
+   if r.ImGui_Button(ctx, "+ Decor##decor_gallery", -1, 0) then
+    Decor.gallery_open = not Decor.gallery_open
+    show_button_import_inline = false
+   end
+   if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Add a ready-made element: LCD, plate, screws, LEDs and more") end
+  end
   if r.ImGui_Button(ctx, "Import", -1, 0) then
    show_button_import_inline = not show_button_import_inline
+   if Decor then Decor.gallery_open = false end
   end
   if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Import buttons from other presets") end
   local tooltip_label = settings.show_custom_button_tooltip and "Tooltips: on" or "Tooltips: off"
@@ -6389,8 +6719,22 @@ function ShowButtonsTab(ctx, main_window_width, main_window_height)
  -- ------------------------------------------------------------ editor (right)
  if SettingsUI.begin_area(ctx, "##buttons_editor", 0, 0, 14, 10) then
   local states = ButtonEditor.cb_section_states
-  if show_button_import_inline then
+  local Decor = ButtonRenderer.Decor
+  local gallery = Decor and Decor.gallery_open and not show_button_import_inline
+  if gallery then
+   SettingsUI.page_title(ctx, "Add decor", "Click an element to add it; drag it into place in Edit mode")
+  elseif show_button_import_inline then
    SettingsUI.page_title(ctx, "Import buttons", "From other button presets")
+  elseif selected_button_component:match("^button_") and CustomButtons and CustomButtons.buttons
+   and CustomButtons.buttons[tonumber(selected_button_component:sub(8))]
+   and CustomButtons.buttons[tonumber(selected_button_component:sub(8))].decor and Decor then
+   -- a decor element has properties only
+   local button = CustomButtons.buttons[tonumber(selected_button_component:sub(8))]
+   states.actions_open, states.toggle_open = false, false
+   r.ImGui_AlignTextToFramePadding(ctx)
+   SettingsUI.text(ctx, "ink", button.name or "Decor")
+   r.ImGui_SameLine(ctx)
+   SettingsUI.text(ctx, "dim", "  decor")
   elseif selected_button_component:match("^button_") then
    local button_index = tonumber(selected_button_component:sub(8))
    if CustomButtons and CustomButtons.buttons and CustomButtons.buttons[button_index] then
@@ -6424,13 +6768,24 @@ function ShowButtonsTab(ctx, main_window_width, main_window_height)
   end
   r.ImGui_Dummy(ctx, 0, 2)
 
-  local show_group_bar = not show_button_import_inline
+  local show_group_bar = not show_button_import_inline and not gallery
    and selected_button_component:match("^button_")
    and CustomButtons and CustomButtons.buttons
    and CustomButtons.buttons[tonumber(selected_button_component:sub(8))] ~= nil
   local group_bar_h = show_group_bar and ButtonEditor.GroupBarHeight(ctx) or 0
   if r.ImGui_BeginChild(ctx, "ButtonSettings", 0, -group_bar_h) then
-   if show_button_import_inline then
+   if gallery then
+    Decor.Gallery(ctx, SettingsUI, function(kind)
+     if CustomButtons and CustomButtons.CreateNewButton then
+      local new_button = Decor.Apply(CustomButtons.CreateNewButton(), kind)
+      table.insert(CustomButtons.buttons, new_button)
+      selected_button_component = "button_" .. #CustomButtons.buttons
+      CustomButtons.SaveCurrentButtons()
+      ButtonEditor.MarkUnsavedChanges()
+     end
+     Decor.gallery_open = false
+    end)
+   elseif show_button_import_inline then
     ButtonEditor.ShowImportInline(ctx, CustomButtons)
    elseif selected_button_component:match("^button_") then
     local button_index = tonumber(selected_button_component:sub(8))
@@ -10636,6 +10991,1430 @@ local function ShowBatteryStatus(main_window_width, main_window_height)
  StoreElementRect("battery_status")
 end
 
+-- Displays (added in 2.3.0): the live screens. A VU meter, an LED strip and an LCD
+-- that show something real: the level of the master or the selected track, the
+-- beat, the transport state, the time, the tempo or a region name. They are drawn
+-- by decor.lua (ButtonRenderer.Decor), so they look like the decor of the Buttons
+-- tab (which stays purely decorative), and follow TK Theme like the decor does.
+-- Keys per display <id>: show_<id>, <id>_x/_y, z_order_<id>, <id>_width, _height,
+-- _style, _bezel, _theme, plus d_vu_source/_meters/_ref/_peak,
+-- d_leds_mode/_downbeat/_labels/_source/_count, d_lcd_look/_source/_text/_upper/
+-- _ghost/_gloss.
+-- Everything sits inside one function, so its locals do not count against the
+-- main chunk's limit of 200.
+do
+ local function displays_setup()
+  local D = { vu = { pos = { 0, 0 }, peak_until = { 0, 0 } }, leds = {} }
+  local DEFS = {
+   d_vu = { name = "VU meter", kind = "vu", w = 230, h = 70, x = 0.02 },
+   d_leds = { name = "LED strip", kind = "ledstrip", w = 240, h = 24, x = 0.30 },
+   d_lcd = { name = "LCD", kind = "lcd", w = 180, h = 48, x = 0.55 },
+  }
+  local LCD_KINDS = { "lcd", "led", "glass" }
+  local function decor() return ButtonRenderer and ButtonRenderer.Decor or nil end
+  local function rgba(rgb) return ((rgb & 0xFFFFFF) << 8) | 0xFF end
+
+  -- the TK Theme palette while following, unless this display keeps its own colours
+  local function pal_for(id)
+   if settings[id .. "_theme"] == false then return nil end
+   return TransportThemePalette and TransportThemePalette() or nil
+  end
+  local function play_pos()
+   -- playing, recording or paused: where the play head is; stopped: the edit cursor
+   local st = r.GetPlayState()
+   if st & 3 ~= 0 then return r.GetPlayPosition(), st & 1 == 1 end
+   return r.GetCursorPosition(), false
+  end
+  -- master, or the selected track (the master when none is selected)
+  local function source_track(key)
+   if (settings[key] or 0) == 1 then
+    local tr = r.GetSelectedTrack(0, 0)
+    if tr then return tr end
+   end
+   return r.GetMasterTrack(0)
+  end
+  local function peak(tr, ch)
+   local a = tr and tonumber(r.Track_GetPeakInfo(tr, ch)) or 0
+   if a ~= a or a < 0 or a == math.huge then return 0 end
+   return a
+  end
+  local function amp_db(a)
+   if a <= 0 then return -150 end
+   return 20 * math.log(a, 10)
+  end
+  -- seconds since the last frame of this display (0 at the first, at most 0.25)
+  local function dt_of(st, now)
+   local dt = st.t and now - st.t or 0
+   st.t = now
+   if dt < 0 then return 0 end
+   return math.min(0.25, dt)
+  end
+  local function lamp_colours(pal)
+   local green = pal and pal.accent and rgba(pal.accent) or 0x4CD964FF
+   local amber = pal and pal.warn and rgba(pal.warn) or 0xFFB84DFF
+   local red = pal and pal.danger and rgba(pal.danger) or 0xE24B4AFF
+   return green, amber, red
+  end
+  local function base(id, kind)
+   return { decor = kind, decor_style = settings[id .. "_style"] or 1, decor_bezel = settings[id .. "_bezel"],
+     decor_theme = settings[id .. "_theme"] }
+  end
+
+  ---------------------------------------------------------------- the displays
+  local DRAW = {}
+
+  -- VU: a needle that moves like a real VU (about 300 ms to settle), 0 VU at the
+  -- reference level, a peak lamp that holds for 1.5 s
+  DRAW.d_vu = function(Decor, dl, x, y, w, h, now, pal)
+   local st = D.vu
+   local dt = dt_of(st, now)
+   local tr = source_track("d_vu_source")
+   local ref = settings.d_vu_ref or -18
+   local k = 1 - math.exp(-dt / 0.065)
+   for ch = 1, 2 do
+    local a = peak(tr, ch - 1)
+    local target = Decor.VUPos(amp_db(a) - ref)
+    st.pos[ch] = st.pos[ch] + (target - st.pos[ch]) * k
+    if a >= 0.944 then st.peak_until[ch] = now + 1.5 end -- -0.5 dBFS
+    if st.peak_until[ch] > now + 1.5 then st.peak_until[ch] = 0 end -- the clock went back
+   end
+   local lamp = settings.d_vu_peak ~= false
+   local b = base("d_vu", "vu")
+   if (settings.d_vu_meters or 1) == 1 then
+    local gap = math.max(2, math.floor(w * 0.03))
+    local half = (w - gap) / 2
+    for ch = 1, 2 do
+     b.vu_value, b.vu_label = st.pos[ch], ch == 1 and "L" or "R"
+     if lamp then b.vu_peak = now < st.peak_until[ch] else b.vu_peak = nil end
+     local x1 = x + (ch - 1) * (half + gap)
+     Decor.Draw(ctx, dl, x1, y, x1 + half, y + h, b, pal)
+    end
+   else
+    b.vu_value, b.vu_label = math.max(st.pos[1], st.pos[2]), "VU"
+    if lamp then b.vu_peak = now < math.max(st.peak_until[1], st.peak_until[2]) else b.vu_peak = nil end
+    Decor.Draw(ctx, dl, x, y, x + w, y + h, b, pal)
+   end
+  end
+
+  -- LED strip: the beat, the transport state or a level meter
+  DRAW.d_leds = function(Decor, dl, x, y, w, h, now, pal)
+   local green, amber, red = lamp_colours(pal)
+   local b = base("d_leds", "ledstrip")
+   b.decor_bezel = settings.d_leds_backing == false and 0 or 1
+   b.led_lit, b.led_cols = {}, {}
+   if pal and pal.text then b.led_text, b.led_dim = rgba(pal.text), rgba(pal.soft or pal.text) end
+   local mode = settings.d_leds_mode or 0
+   if mode == 1 then
+    local st = r.GetPlayState()
+    local blink = (now % 1) < 0.5
+    b.decor_count = 4
+    b.led_lit = { st & 1 == 1 or (st & 2 == 2 and blink), st & 4 == 4, r.GetSetRepeat(-1) == 1,
+      r.GetToggleCommandState(40364) == 1 }
+    b.led_cols = { green, red, amber }
+    if settings.d_leds_labels ~= false then b.led_labels = { "PLAY", "REC", "LOOP", "CLICK" } end
+   elseif mode == 2 then
+    local st = D.leds
+    local dt = dt_of(st, now)
+    local tr = source_track("d_leds_source")
+    local db = amp_db(math.max(peak(tr, 0), peak(tr, 1)))
+    st.db = math.max(db, (st.db or -150) - 30 * dt) -- falls back 30 dB a second
+    local n = math.max(2, math.min(32, math.floor(settings.d_leds_count or 12)))
+    b.decor_count = n
+    for i = 1, n do
+     local lo = -48 + 48 * (i - 1) / n
+     b.led_lit[i] = st.db > lo
+     b.led_cols[i] = lo >= -6 and red or (lo >= -18 and amber or green)
+    end
+   else
+    local pos, playing = play_pos()
+    local beats, _, cml = r.TimeMap2_timeToBeats(0, pos)
+    local n = math.max(1, math.min(16, math.floor((tonumber(cml) or 4) + 0.5)))
+    local cur = math.floor(tonumber(beats) or 0) + 1
+    b.decor_count = n
+    for i = 1, n do b.led_lit[i] = playing and i == cur end
+    if settings.d_leds_downbeat ~= false then b.led_cols[1] = amber end
+   end
+   Decor.Draw(ctx, dl, x, y, x + w, y + h, b, pal)
+  end
+
+  -- LCD: time, bars and beats, tempo, signature, region, track or your own text
+  local LCD_SOURCES = "Time\0Bars and beats\0Tempo\0Time signature\0Region\0Selected track\0Text\0"
+  local function lcd_text()
+   local src = settings.d_lcd_source or 0
+   if src == 6 then return settings.d_lcd_text or "" end
+   local pos = play_pos()
+   local s
+   if src == 1 then s = r.format_timestr_pos(pos, "", 2)
+   elseif src == 2 then
+    local _, _, tempo = r.TimeMap_GetTimeSigAtTime(0, pos)
+    s = string.format("%.1f", tonumber(tempo) or 0)
+   elseif src == 3 then
+    local num, den = r.TimeMap_GetTimeSigAtTime(0, pos)
+    s = math.floor(tonumber(num) or 4) .. "/" .. math.floor(tonumber(den) or 4)
+   elseif src == 4 then
+    local _, rgn = r.GetLastMarkerAndCurRegion(0, pos)
+    if rgn and rgn >= 0 then
+     local _, _, _, _, name = r.EnumProjectMarkers3(0, rgn)
+     s = name
+    end
+   elseif src == 5 then
+    local tr = r.GetSelectedTrack(0, 0)
+    if tr then local _, name = r.GetTrackName(tr); s = name end
+   else s = r.format_timestr_pos(pos, "", 0) end
+   s = type(s) == "string" and s or ""
+   if settings.d_lcd_upper then s = s:upper() end
+   return s
+  end
+  DRAW.d_lcd = function(Decor, dl, x, y, w, h, now, pal)
+   local b = base("d_lcd", LCD_KINDS[(settings.d_lcd_look or 0) + 1] or "lcd")
+   b.decor_text, b.decor_ghost, b.decor_gloss = lcd_text(), settings.d_lcd_ghost, settings.d_lcd_gloss
+   Decor.Draw(ctx, dl, x, y, x + w, y + h, b, pal)
+  end
+
+  function ShowTKDisplay(id, main_window_width, main_window_height)
+   local d = DEFS[id]
+   local Decor = decor()
+   if not d or not Decor or not settings["show_" .. id] then return end
+   local kx, ky = id .. "_x", id .. "_y"
+   r.ImGui_SameLine(ctx)
+   r.ImGui_SetCursorPosX(ctx, settings[kx .. "_px"] and ScalePosX(settings[kx .. "_px"], main_window_width, settings) or ((settings[kx] or d.x) * main_window_width))
+   r.ImGui_SetCursorPosY(ctx, settings[ky .. "_px"] and ScalePosY(settings[ky .. "_px"], main_window_height, settings) or ((settings[ky] or 0.40) * main_window_height))
+   local w = math.max(8, math.floor(settings[id .. "_width"] or d.w))
+   local h = math.max(6, math.floor(settings[id .. "_height"] or d.h))
+   local x, y = r.ImGui_GetCursorScreenPos(ctx)
+   DRAW[id](Decor, r.ImGui_GetWindowDrawList(ctx), x, y, w, h, r.time_precise(), pal_for(id))
+   r.ImGui_Dummy(ctx, w, h)
+   StoreElementRect(id)
+  end
+
+  ---------------------------------------------------------------- settings
+  local function segmented(ctx, label, key, labels, default, tip)
+   SettingsUI.row(ctx, label, tip, { { key, default } })
+   local picked = SettingsUI.segmented(ctx, key, labels, (settings[key] or default) + 1)
+   if picked then settings[key] = picked - 1 end
+  end
+  local function check(label, key, tip)
+   SettingsUI.row(ctx, label, tip, { { key, true } })
+   local rv, v = r.ImGui_Checkbox(ctx, "##" .. key, settings[key] ~= false)
+   if rv then settings[key] = v end
+  end
+  local OPTIONS = {
+   d_vu = function(ctx)
+    segmented(ctx, "Listens to", "d_vu_source", { "Master", "Selected track" }, 0, "With no track selected it listens to the master.")
+    segmented(ctx, "Meters", "d_vu_meters", { "One", "Two (L and R)" }, 1)
+    SettingsUI.row(ctx, "0 VU at", nil, { { "d_vu_ref", -18 } })
+    local rv, v = r.ImGui_SliderInt(ctx, "##d_vu_ref", settings.d_vu_ref or -18, -24, -6, "%d dBFS")
+    if rv then settings.d_vu_ref = v end
+    SettingsUI.hint(ctx, "-18 dBFS is the usual reference for recording and mixing; -14 or -12 suits louder material.")
+    check("Peak lamp", "d_vu_peak", "Lights for 1.5 s when the level reaches -0.5 dBFS")
+   end,
+   d_leds = function(ctx)
+    SettingsUI.row(ctx, "Shows", nil, { { "d_leds_mode", 0 } })
+    local rv, mode = r.ImGui_Combo(ctx, "##d_leds_mode", settings.d_leds_mode or 0, "Beat\0Transport\0Level meter\0")
+    if rv then settings.d_leds_mode = mode end
+    mode = settings.d_leds_mode or 0
+    if mode == 0 then
+     SettingsUI.hint(ctx, "One LED per beat of the bar; the beat lights while playing.")
+     check("Accent the first beat", "d_leds_downbeat")
+    elseif mode == 1 then
+     SettingsUI.hint(ctx, "Play (blinks while paused), Record, Loop and Metronome.")
+     check("Labels", "d_leds_labels", "PLAY REC LOOP CLICK next to the LEDs (on a wide enough strip)")
+    else
+     segmented(ctx, "Listens to", "d_leds_source", { "Master", "Selected track" }, 0, "With no track selected it listens to the master.")
+     SettingsUI.row(ctx, "LEDs", nil, { { "d_leds_count", 12 } })
+     local rvc, n = r.ImGui_SliderInt(ctx, "##d_leds_count", settings.d_leds_count or 12, 4, 32)
+     if rvc then settings.d_leds_count = n end
+     SettingsUI.hint(ctx, "-48 to 0 dBFS: green, amber from -18, red from -6.")
+    end
+    check("Backing", "d_leds_backing", "The dark strip behind the LEDs")
+   end,
+   d_lcd = function(ctx)
+    SettingsUI.row(ctx, "Look", nil, { { "d_lcd_look", 0 } })
+    local picked = SettingsUI.segmented(ctx, "d_lcd_look", { "LCD", "LED", "Glass" }, (settings.d_lcd_look or 0) + 1)
+    if picked and picked - 1 ~= (settings.d_lcd_look or 0) then settings.d_lcd_look = picked - 1; settings.d_lcd_style = 1 end
+    SettingsUI.row(ctx, "Shows", nil, { { "d_lcd_source", 0 } })
+    local rv, src = r.ImGui_Combo(ctx, "##d_lcd_source", settings.d_lcd_source or 0, LCD_SOURCES)
+    if rv then settings.d_lcd_source = src end
+    if (settings.d_lcd_source or 0) == 6 then
+     SettingsUI.row(ctx, "Text", nil, { { "d_lcd_text", "" } })
+     local rvt, txt = r.ImGui_InputText(ctx, "##d_lcd_text", settings.d_lcd_text or "")
+     if rvt then settings.d_lcd_text = txt end
+    end
+    SettingsUI.row(ctx, "Capitals", nil, { { "d_lcd_upper", false } })
+    local rvu, up = r.ImGui_Checkbox(ctx, "##d_lcd_upper", settings.d_lcd_upper == true)
+    if rvu then settings.d_lcd_upper = up end
+    if (settings.d_lcd_look or 0) ~= 2 then check("Unlit segments", "d_lcd_ghost", "The faint 8s behind the digits, as on a real display") end
+    check("Gloss", "d_lcd_gloss")
+   end,
+  }
+
+  function ShowTKDisplaySettings(id, ctx, main_window_width, main_window_height)
+   local d = DEFS[id]
+   if not d then return end
+   SettingsShowSwitch("show_" .. id, settings["show_" .. id] or false)
+   if not settings["show_" .. id] then return end
+   local Decor = decor()
+
+   SettingsPositionCard(id .. "_x", id .. "_y", main_window_width, main_window_height)
+
+   if SettingsUI.begin_card(ctx, d.name, id .. "_card") then
+    OPTIONS[id](ctx)
+    local kind = id == "d_lcd" and (LCD_KINDS[(settings.d_lcd_look or 0) + 1] or "lcd") or d.kind
+    local k = Decor and Decor.Kind(kind)
+    if k then
+     SettingsUI.row(ctx, "Style", nil, { { id .. "_style", 1 } })
+     local picked = SettingsUI.segmented(ctx, id .. "_style", k.styles, math.max(1, math.min(#k.styles, settings[id .. "_style"] or 1)))
+     if picked then settings[id .. "_style"] = picked end
+    end
+    if kind ~= "glass" and kind ~= "ledstrip" then
+     SettingsUI.row(ctx, "Frame", nil, { { id .. "_bezel", 2 } })
+     local picked = SettingsUI.segmented(ctx, id .. "_bezel", { "None", "Thin", "Bezel" }, math.max(0, math.min(2, settings[id .. "_bezel"] or 2)) + 1)
+     if picked then settings[id .. "_bezel"] = picked - 1 end
+    end
+    SettingsUI.end_card(ctx)
+   end
+
+   if SettingsUI.begin_card(ctx, "Size", id .. "_size") then
+    SettingsUI.row(ctx, "Width", nil, { { id .. "_width", d.w } })
+    local rv, v = r.ImGui_SliderInt(ctx, "##" .. id .. "_width", settings[id .. "_width"] or d.w, 20, 1600, "%d px")
+    if rv then settings[id .. "_width"] = v end
+    SettingsUI.row(ctx, "Height", nil, { { id .. "_height", d.h } })
+    rv, v = r.ImGui_SliderInt(ctx, "##" .. id .. "_height", settings[id .. "_height"] or d.h, 8, 400, "%d px")
+    if rv then settings[id .. "_height"] = v end
+    SettingsUI.end_card(ctx)
+   end
+
+   if SettingsUI.begin_card(ctx, "Colours", id .. "_colours") then
+    check("Follow TK Theme", id .. "_theme", "Use the TK Theme colours while Follow TK Theme is on (General > Base style)")
+    SettingsUI.hint(ctx, "Otherwise the colours come from the Style above.")
+    SettingsUI.end_card(ctx)
+   end
+   if not Decor then SettingsUI.hint(ctx, "decor.lua is missing from the Transport folder, so the display cannot be drawn.") end
+  end
+ end
+ displays_setup()
+end
+
+-- Widgets (added in 2.3.0): six small cards in the style of the Marker & region
+-- bar, drawn by one shared card renderer: Recording, Countdown, Track, Project &
+-- audio, Musical position and Undo. Each has a Compact (one line) and a Stage
+-- layout, its own font and colours, and follows TK Theme like the other parts.
+-- Keys per widget <id>: show_<id>, <id>_x/_y, z_order_<id>, <id>_layout, _width,
+-- _value_size, _rounding, <id>_font_*, the colours <id>_bg/_text/_dim/_accent/
+-- _alert/_button_color and the widget's own <id>_show_* switches.
+-- Everything sits inside one function, so its locals do not count against the
+-- main chunk's limit of 200.
+do
+ local function widgets_setup()
+  local W = { fonts = {}, poll = {}, cache_key = nil, regions = {}, markers = {}, rec_start = nil, font = nil }
+
+  local DEFS = {
+   { id = "w_record", name = "Recording", width = 300, x = 0.02,
+     show = { { "w_record_show_click", "Metronome button" },
+              { "w_record_show_disk", "Disk time", "An estimate: the free space on the recording drive for the armed channels at the current sample rate" } } },
+   { id = "w_countdown", name = "Countdown", width = 280, x = 0.18,
+     show = { { "w_countdown_show_name", "Name of what it counts to" }, { "w_countdown_show_progress", "Progress bar" } } },
+   { id = "w_track", name = "Track", width = 320, x = 0.34,
+     show = { { "w_track_show_buttons", "M S R buttons" }, { "w_track_show_meter", "Meter" }, { "w_track_show_info", "Volume and FX count" } } },
+   { id = "w_project", name = "Project & audio", width = 340, x = 0.50,
+     show = { { "w_project_show_device", "Audio device", "Sample rate, buffer size and output latency" }, { "w_project_show_length", "Length and tracks" }, { "w_project_show_progress", "Progress bar" } } },
+   { id = "w_musical", name = "Musical position", width = 260, x = 0.66,
+     show = { { "w_musical_show_tempo", "Tempo and signature" }, { "w_musical_show_lights", "Beat lights" }, { "w_musical_show_bars", "Bar count", "Bar 12 of 64" } } },
+   { id = "w_undo", name = "Undo", width = 300, x = 0.82,
+     show = { { "w_undo_show_redo", "Redo line" }, { "w_undo_show_arrows", "Undo and redo buttons" } } },
+  }
+  local BY_ID = {}
+  for _, d in ipairs(DEFS) do BY_ID[d.id] = d end
+
+  local function on(key) return settings[key] ~= false end
+  local function clamp(v) return math.max(0, math.min(1, v)) end
+
+  local function colours(id)
+   return {
+    bg = settings[id .. "_bg_color"] or 0x1E1E1EFF,
+    txt = settings[id .. "_text_color"] or 0xDDDDDDFF,
+    dim = settings[id .. "_dim_color"] or 0x999999FF,
+    accent = settings[id .. "_accent_color"] or 0x4A8FE0FF,
+    alert = settings[id .. "_alert_color"] or 0xE04848FF,
+    btn = settings[id .. "_button_color"] or 0x2C2C2CFF,
+   }
+  end
+
+  -- a value read at most every `secs` seconds (disk space, audio device)
+  local function every(name, secs, now, fn)
+   local p = W.poll[name]
+   if not p or now - p.t >= secs or now < p.t then
+    p = { t = now, v = table.pack(fn()) }
+    W.poll[name] = p
+   end
+   return table.unpack(p.v, 1, p.v.n)
+  end
+
+  local function fmt_dur(t)
+   t = math.max(0, math.floor(t))
+   if t >= 3600 then return string.format("%d:%02d:%02d", t // 3600, t % 3600 // 60, t % 60) end
+   return string.format("%d:%02d", t // 60, t % 60)
+  end
+  -- a countdown: tenths in the last ten seconds, otherwise rounded up
+  local function fmt_left(t)
+   t = math.max(0, t)
+   if t < 10 then return string.format("%.1f", math.floor(t * 10) / 10) end
+   return fmt_dur(math.ceil(t))
+  end
+
+  local function play_pos()
+   if r.GetPlayState() & 1 == 1 then return r.GetPlayPosition(), true end
+   return r.GetCursorPosition(), false
+  end
+
+  local function colour_of(native)
+   if not native or native == 0 then return nil end
+   local cr, cg, cb = r.ColorFromNative(native & 0xFFFFFF)
+   -- dark colours are lifted so they stay visible on a dark card
+   local lum = (0.299 * cr + 0.587 * cg + 0.114 * cb) / 255
+   if lum < 0.38 then
+    local t = (0.38 - lum) / 0.38 * 0.6
+    cr, cg, cb = cr + (255 - cr) * t, cg + (255 - cg) * t, cb + (255 - cb) * t
+   end
+   return (math.floor(cr) << 24) | (math.floor(cg) << 16) | (math.floor(cb) << 8) | 0xFF
+  end
+
+  -- regions and markers for the countdown, read again only when the project changes
+  local function refresh_markers()
+   local key = tostring(r.EnumProjects(-1)) .. ":" .. r.GetProjectStateChangeCount(0)
+   if key == W.cache_key then return end
+   W.cache_key = key
+   local regions, markers = {}, {}
+   local i = 0
+   while true do
+    local ok, isrgn, pos, rgnend, name, num = r.EnumProjectMarkers3(0, i)
+    if not ok or ok == 0 then break end
+    local e = { pos = pos, finish = rgnend, name = name or "", num = num }
+    if isrgn then regions[#regions + 1] = e else markers[#markers + 1] = e end
+    i = i + 1
+   end
+   table.sort(regions, function(a, b) return a.pos < b.pos end)
+   table.sort(markers, function(a, b) return a.pos < b.pos end)
+   W.regions, W.markers = regions, markers
+  end
+
+  ---------------------------------------------------------------- drawing
+  function TKWidgetsRebuildFont()
+   for id, f in pairs(W.fonts) do
+    pcall(r.ImGui_Detach, ctx, f)
+    W.fonts[id] = nil
+   end
+  end
+  local function font(id)
+   local f = W.fonts[id]
+   if not f then
+    f = r.ImGui_CreateFont(settings[id .. "_font_name"] or settings.current_font or "Arial", GetFontFlags(settings[id .. "_font_style"]))
+    r.ImGui_Attach(ctx, f)
+    W.fonts[id] = f
+   end
+   return f
+  end
+  local function text_w(str, size)
+   r.ImGui_PushFont(ctx, W.font, size)
+   local w, h = r.ImGui_CalcTextSize(ctx, str)
+   r.ImGui_PopFont(ctx)
+   return w, h
+  end
+  local function text(dl, x, y, col, str, size)
+   r.ImGui_PushFont(ctx, W.font, size)
+   r.ImGui_DrawList_AddText(dl, x, y, col, str)
+   r.ImGui_PopFont(ctx)
+  end
+  -- text cut off with an ellipsis when it does not fit in max_w
+  local function fit(str, size, max_w)
+   if max_w <= 0 or str == "" then return "" end
+   if text_w(str, size) <= max_w then return str end
+   local s = str
+   while #s > 0 and text_w(s .. "…", size) > max_w do
+    s = s:sub(1, -2)
+    while #s > 0 and (s:byte(-1) & 0xC0) == 0x80 do s = s:sub(1, -2) end -- keep UTF-8 whole
+   end
+   return s .. "…"
+  end
+  local function lighter(c)
+   local function up(v) return math.min(255, v + 22) end
+   return (up(c >> 24 & 0xFF) << 24) | (up(c >> 16 & 0xFF) << 16) | (up(c >> 8 & 0xFF) << 8) | (c & 0xFF)
+  end
+
+  -- b = { id, label or icon ("undo"/"redo"), on, on_col, enabled, run, tip }
+  local function button_w(b, size, h)
+   if b.icon then return h end
+   local tw = text_w(b.label, size)
+   return math.max(h, math.floor(tw + size * 0.9))
+  end
+  local function draw_button(dl, b, x, y, w, h, c, size, allow)
+   r.ImGui_SetCursorScreenPos(ctx, x, y)
+   local clicked = r.ImGui_InvisibleButton(ctx, b.id, math.max(1, w), math.max(1, h))
+   local hov = r.ImGui_IsItemHovered(ctx)
+   local enabled = b.enabled ~= false
+   local bg = b.on and (b.on_col or c.accent) or c.btn
+   if hov and allow and enabled then bg = lighter(bg) end
+   r.ImGui_DrawList_AddRectFilled(dl, x, y, x + w, y + h, bg, math.min(w, h) * 0.2)
+   local fg = b.on and 0x141414FF or (enabled and c.txt or c.dim)
+   if b.icon then
+    local cx, cy, s = x + w / 2, y + h / 2, math.min(w, h) * 0.22
+    if b.icon == "undo" then
+     r.ImGui_DrawList_AddTriangleFilled(dl, cx + s * 0.6, cy - s, cx + s * 0.6, cy + s, cx - s * 0.7, cy, fg)
+    else
+     r.ImGui_DrawList_AddTriangleFilled(dl, cx - s * 0.6, cy - s, cx - s * 0.6, cy + s, cx + s * 0.7, cy, fg)
+    end
+   else
+    local tw, th = text_w(b.label, size)
+    text(dl, x + (w - tw) / 2, y + (h - th) / 2, fg, b.label, size)
+   end
+   if hov and allow and b.tip then r.ImGui_SetTooltip(ctx, b.tip) end
+   if clicked and allow and enabled and b.run then b.run() end
+  end
+
+  -- beat lights: the current beat lit, the first beat in the accent colour
+  local function draw_lights(dl, x, cy, d, step, lights, c)
+   for k = 1, lights.n do
+    local col = c.btn
+    if k == lights.cur then col = k == 1 and c.accent or c.txt end
+    r.ImGui_DrawList_AddCircleFilled(dl, x + (k - 0.5) * step, cy, d / 2, col)
+   end
+  end
+
+  -- m = { tag, value, value_col, sub, right, strip, dot, progress, progress_col, lights, buttons }
+  local function draw_card(d, m, c, main_w, main_h)
+   local id = d.id
+   local kx, ky = id .. "_x", id .. "_y"
+   r.ImGui_SameLine(ctx)
+   r.ImGui_SetCursorPosX(ctx, settings[kx .. "_px"] and ScalePosX(settings[kx .. "_px"], main_w, settings) or ((settings[kx] or d.x) * main_w))
+   r.ImGui_SetCursorPosY(ctx, settings[ky .. "_px"] and ScalePosY(settings[ky .. "_px"], main_h, settings) or ((settings[ky] or 0.05) * main_h))
+
+   local dl = r.ImGui_GetWindowDrawList(ctx)
+   local size = settings[id .. "_font_size"] or 13
+   local stage = (settings[id .. "_layout"] or 0) == 1
+   local width = math.max(60, settings[id .. "_width"] or d.width)
+   local rounding = settings[id .. "_rounding"] or 6
+   local allow = not settings.edit_mode
+   local strip = m.strip or c.accent
+   local buttons = m.buttons or {}
+   local _, line_h = text_w("Ag", size)
+   local sx, sy = r.ImGui_GetCursorScreenPos(ctx)
+
+   r.ImGui_BeginGroup(ctx)
+   if not stage then
+    -- Compact: [strip] TAG value (dot)   lights  sub-or-right [buttons]
+    local pad = math.floor(size * 0.45)
+    local h = math.floor(line_h + pad * 2)
+    r.ImGui_DrawList_AddRectFilled(dl, sx, sy, sx + width, sy + h, c.bg, rounding)
+    local x, right = sx + pad, sx + width - pad
+    local sq = line_h * 0.6
+    r.ImGui_DrawList_AddRectFilled(dl, x, sy + (h - sq) / 2, x + sq, sy + (h + sq) / 2, strip, 2)
+    x = x + sq + pad
+    local bh = h - pad * 2 + 4
+    local by = sy + (h - bh) / 2
+    local drew = false
+    for k = #buttons, 1, -1 do
+     local b = buttons[k]
+     local bw = button_w(b, size, bh)
+     if right - bw < x + line_h * 2 then break end -- no room: the left-most buttons go first
+     right = right - bw
+     draw_button(dl, b, right, by, bw, bh, c, size, allow)
+     right = right - 4
+     drew = true
+    end
+    if drew then right = right - pad + 4 end
+    local ty = sy + (h - line_h) / 2
+    local rt = m.sub or m.right
+    if rt and rt ~= "" then
+     local shown = fit(rt, size, (right - x) * 0.45)
+     if shown ~= "" then
+      local rw = text_w(shown, size)
+      text(dl, right - rw, ty, c.dim, shown, size)
+      right = right - rw - pad * 2
+     end
+    end
+    if m.lights then
+     local ld = math.max(3, line_h * 0.42)
+     local step = ld * 1.7
+     local lw = m.lights.n * step
+     if lw < (right - x) * 0.4 then
+      draw_lights(dl, right - lw, sy + h / 2, ld, step, m.lights, c)
+      right = right - lw - pad
+     end
+    end
+    if m.tag and m.tag ~= "" then
+     local shown = fit(m.tag, size, (right - x) * 0.4)
+     if shown ~= "" then
+      text(dl, x, ty, c.dim, shown, size)
+      x = x + text_w(shown, size) + pad
+     end
+    end
+    local dot_w = m.dot and math.floor(line_h * 0.6) or 0
+    local shown = fit(m.value or "", size, right - x - dot_w)
+    text(dl, x, ty, m.value_col or c.txt, shown, size)
+    if m.dot and shown ~= "" then
+     r.ImGui_DrawList_AddCircleFilled(dl, x + text_w(shown, size) + dot_w * 0.6, sy + h / 2, math.max(2, line_h * 0.15), m.dot)
+    end
+    if m.progress then
+     local px1, px2 = sx + rounding * 0.5 + 2, sx + width - rounding * 0.5 - 2
+     if px2 > px1 then
+      r.ImGui_DrawList_AddRectFilled(dl, px1, sy + h - 2, px1 + (px2 - px1) * clamp(m.progress), sy + h, m.progress_col or strip)
+     end
+    end
+    r.ImGui_SetCursorScreenPos(ctx, sx, sy)
+    r.ImGui_Dummy(ctx, width, h)
+   else
+    -- Stage: colour strip; TAG and right text; the value large with the buttons
+    -- beside it; a progress bar or beat lights; the sub line
+    local big = settings[id .. "_value_size"] or 28
+    local _, big_h = text_w("Ag", big)
+    local pad = math.floor(size * 0.8)
+    local strip_w = math.max(4, size * 0.45)
+    local light_d = math.max(4, math.floor(size * 0.6))
+    local bar_h = m.lights and light_d + 8 or (m.progress and 10 or 4)
+    local has_sub = m.sub ~= nil and m.sub ~= ""
+    local h = math.floor(pad + line_h + 2 + big_h + bar_h + (has_sub and line_h + 2 or 0) + pad)
+    r.ImGui_DrawList_AddRectFilled(dl, sx, sy, sx + width, sy + h, c.bg, rounding)
+    r.ImGui_DrawList_AddRectFilled(dl, sx, sy, sx + strip_w, sy + h, strip, rounding, r.ImGui_DrawFlags_RoundCornersLeft())
+    local x = sx + strip_w + pad
+    local right = sx + width - pad
+    if #buttons > 0 then
+     local bh = math.max(8, math.floor(math.min(big_h, line_h * 1.7)))
+     local widths, total = {}, -4
+     for k, b in ipairs(buttons) do widths[k] = button_w(b, size, bh); total = total + widths[k] + 4 end
+     local bx = right - total
+     if bx > x + line_h * 2 then
+      local by = sy + pad + line_h + 2 + (big_h - bh) / 2
+      for k, b in ipairs(buttons) do
+       draw_button(dl, b, bx, by, widths[k], bh, c, size, allow)
+       bx = bx + widths[k] + 4
+      end
+      right = right - total - pad
+     end
+    end
+    local y = sy + pad
+    local rw = 0
+    if m.right and m.right ~= "" then
+     local shown = fit(m.right, size, (right - x) * 0.5)
+     rw = text_w(shown, size)
+     text(dl, right - rw, y, c.dim, shown, size)
+     rw = rw + pad
+    end
+    if m.tag and m.tag ~= "" then text(dl, x, y, c.dim, fit(m.tag, size, right - x - rw), size) end
+    y = y + line_h + 2
+    local dot_w = m.dot and math.floor(big_h * 0.45) or 0
+    local shown = fit(m.value or "", big, right - x - dot_w)
+    text(dl, x, y, m.value_col or c.txt, shown, big)
+    if m.dot and shown ~= "" then
+     r.ImGui_DrawList_AddCircleFilled(dl, x + text_w(shown, big) + dot_w * 0.6, y + big_h / 2, math.max(3, big_h * 0.1), m.dot)
+    end
+    y = y + big_h
+    local full_right = sx + width - pad
+    if m.lights then
+     local step = math.min(light_d * 2, (full_right - x) / m.lights.n)
+     draw_lights(dl, x, y + 4 + light_d / 2, math.min(light_d, step * 0.8), step, m.lights, c)
+     y = y + bar_h
+    elseif m.progress then
+     y = y + 4
+     r.ImGui_DrawList_AddRectFilled(dl, x, y, full_right, y + 4, 0xFFFFFF1A, 2)
+     r.ImGui_DrawList_AddRectFilled(dl, x, y, x + (full_right - x) * clamp(m.progress), y + 4, m.progress_col or strip, 2)
+     y = y + 6
+    else
+     y = y + bar_h
+    end
+    if has_sub then
+     text(dl, x, y + 2, c.dim, fit(m.sub, size, full_right - x), size)
+    end
+    r.ImGui_SetCursorScreenPos(ctx, sx, sy)
+    r.ImGui_Dummy(ctx, width, h)
+   end
+   r.ImGui_EndGroup(ctx)
+   StoreElementRect(id)
+  end
+
+  ---------------------------------------------------------------- the widgets
+  local MODELS = {}
+
+  -- Recording: armed tracks, record time, disk time left, metronome
+  local function track_channels(tr)
+   local inp = math.floor(r.GetMediaTrackInfo_Value(tr, "I_RECINPUT"))
+   if inp < 0 or inp & 4096 ~= 0 then return 0 end -- no input, or MIDI
+   if inp & 2048 ~= 0 then return math.floor(r.GetMediaTrackInfo_Value(tr, "I_NCHAN")) end
+   if inp & 1024 ~= 0 then return 2 end
+   return 1
+  end
+  local function device_srate(now)
+   return every("srate", 1, now, function()
+    local _, s = r.GetAudioDeviceInfo("SRATE")
+    local v = tonumber(s)
+    return v and v > 0 and v or nil
+   end)
+  end
+  function MODELS.w_record(c, now)
+   local recording = r.GetPlayState() & 4 == 4
+   if recording then W.rec_start = W.rec_start or now else W.rec_start = nil end
+   local armed, ch = every("rec_armed", 0.25, now, function()
+    local n, chans = 0, 0
+    for i = 0, r.CountTracks(0) - 1 do
+     local tr = r.GetTrack(0, i)
+     if tr and r.GetMediaTrackInfo_Value(tr, "I_RECARM") == 1 then
+      n = n + 1
+      chans = chans + track_channels(tr)
+     end
+    end
+    return n, chans
+   end)
+   local m = { buttons = {} }
+   if recording then
+    m.tag, m.value, m.value_col = "RECORDING", fmt_dur(now - W.rec_start), c.alert
+    m.strip = (math.floor(now * 2) % 2 == 0) and c.alert or c.btn
+   else
+    m.tag = armed > 0 and "ARMED" or "RECORD"
+    m.value = armed == 0 and "No tracks armed" or (armed == 1 and "1 track armed" or (armed .. " tracks armed"))
+    m.value_col = armed == 0 and c.dim or c.txt
+    m.strip = armed > 0 and c.alert or c.dim
+   end
+   local sub = {}
+   if armed > 0 then sub[#sub + 1] = ch == 0 and "MIDI" or (ch .. " ch") end
+   if on("w_record_show_disk") and ch > 0 then
+    local mb = every("rec_disk", 2, now, function()
+     return r.GetFreeDiskSpaceForRecordPath and r.GetFreeDiskSpaceForRecordPath(0, 0) or nil
+    end)
+    local sr = device_srate(now) or 48000
+    local bps = ({ 2, 3, 4 })[(settings.w_record_bits or 1) + 1] or 3
+    if mb and mb > 0 then
+     local secs = mb * 1048576 / (ch * sr * bps)
+     local s
+     if secs >= 360000 then s = "100+ h"
+     elseif secs >= 3600 then s = string.format("%d h %02d min", math.floor(secs / 3600), math.floor(secs % 3600 / 60))
+     else s = string.format("%d min", math.floor(secs / 60)) end
+     sub[#sub + 1] = "≈ " .. s .. " on disk"
+    end
+   end
+   if #sub > 0 then m.sub = table.concat(sub, " · ") end
+   if on("w_record_show_click") then
+    m.buttons[1] = { id = "##w_record_click", label = "Click", on = r.GetToggleCommandState(40364) == 1,
+     tip = "Metronome on/off", run = function() r.Main_OnCommand(40364, 0) end }
+   end
+   return m
+  end
+
+  -- Countdown: time left to the end of the selection, region, next marker or project
+  local CD_TAGS = { "COUNTDOWN", "TIME SELECTION", "REGION", "NEXT MARKER", "PROJECT END" }
+  local CD_NONE = { "Nothing to count", "No time selection", "Not in a region", "No marker ahead", "Empty project" }
+  function MODELS.w_countdown(c, now)
+   local pos, playing = play_pos()
+   local mode = settings.w_countdown_mode or 0
+   local function sel()
+    local s, e = r.GetSet_LoopTimeRange2(0, false, false, 0, 0, false)
+    if e > s and pos < e then return { tag = "TO END OF SELECTION", name = "Time selection", start = s, finish = e } end
+   end
+   local function rgn()
+    refresh_markers()
+    for _, e in ipairs(W.regions) do
+     if pos >= e.pos and pos < e.finish then
+      return { tag = "TO END OF REGION", name = e.name ~= "" and e.name or ("Region " .. e.num), start = e.pos, finish = e.finish }
+     end
+    end
+   end
+   local function mk()
+    refresh_markers()
+    local prev = 0
+    for _, e in ipairs(W.markers) do
+     if e.pos > pos + 0.0005 then
+      return { tag = "TO NEXT MARKER", name = e.name ~= "" and e.name or ("Marker " .. e.num), start = math.min(prev, pos), finish = e.pos }
+     end
+     prev = e.pos
+    end
+   end
+   local function proj()
+    local len = r.GetProjectLength(0)
+    if len > 0 and pos < len then return { tag = "TO END OF PROJECT", name = "End of project", start = 0, finish = len } end
+   end
+   local t
+   if mode == 1 then t = sel() elseif mode == 2 then t = rgn() elseif mode == 3 then t = mk() elseif mode == 4 then t = proj()
+   else t = sel() or rgn() or proj() end
+   local m = { buttons = {} }
+   if not t then
+    m.tag, m.value = CD_TAGS[mode + 1] or CD_TAGS[1], CD_NONE[mode + 1] or CD_NONE[1]
+    m.value_col, m.strip = c.dim, c.dim
+    return m
+   end
+   local left = math.max(0, t.finish - pos)
+   local hot = playing and left <= (settings.w_countdown_warn or 10)
+   m.tag = t.tag
+   m.value = "-" .. fmt_left(left)
+   m.value_col = hot and c.alert or c.txt
+   m.strip = hot and ((math.floor(now * 4) % 2 == 0) and c.alert or c.btn) or c.accent
+   if on("w_countdown_show_name") then m.sub = t.name end
+   if on("w_countdown_show_progress") then
+    m.progress = clamp((pos - t.start) / math.max(0.001, t.finish - t.start))
+    m.progress_col = hot and c.alert or c.accent
+   end
+   return m
+  end
+
+  -- Track: the selected (or last touched) track with M S R and a meter
+  function MODELS.w_track(c, now)
+   local sel, last = r.GetSelectedTrack(0, 0), r.GetLastTouchedTrack()
+   local tr
+   if (settings.w_track_source or 0) == 1 then tr = last or sel else tr = sel or last end
+   if tr and r.ValidatePtr2 and not r.ValidatePtr2(0, tr, "MediaTrack*") then tr = nil end
+   local m = { buttons = {} }
+   if not tr then
+    m.tag, m.value, m.value_col, m.strip = "TRACK", "No track selected", c.dim, c.dim
+    return m
+   end
+   local num = math.floor(r.GetMediaTrackInfo_Value(tr, "IP_TRACKNUMBER"))
+   local master = num == -1
+   local _, name = r.GetTrackName(tr)
+   m.tag = master and "MASTER" or ("TRACK " .. num)
+   m.value = master and "Master" or ((name and name ~= "") and name or ("Track " .. num))
+   local own = settings.w_track_use_colour ~= false and colour_of(r.GetTrackColor(tr)) or nil
+   m.strip = own or c.accent
+   if on("w_track_show_info") then
+    local vol = r.GetMediaTrackInfo_Value(tr, "D_VOL")
+    local db = vol > 0 and 20 * math.log(vol, 10) or -math.huge
+    local vs = db <= -150 and "-inf" or string.format("%.1f", db)
+    if db > 0.05 then vs = "+" .. vs end
+    m.sub = vs .. " dB · " .. math.floor(r.TrackFX_GetCount(tr)) .. " FX"
+   end
+   if on("w_track_show_meter") then
+    local pk = math.max(r.Track_GetPeakInfo(tr, 0) or 0, r.Track_GetPeakInfo(tr, 1) or 0)
+    local pdb = pk > 0 and 20 * math.log(pk, 10) or -150
+    m.progress = clamp((pdb + 60) / 60)
+    m.progress_col = pk >= 1 and c.alert or (own or c.accent)
+   end
+   if on("w_track_show_buttons") then
+    local mute = r.GetMediaTrackInfo_Value(tr, "B_MUTE") == 1
+    m.buttons[#m.buttons + 1] = { id = "##w_track_m", label = "M", on = mute, on_col = 0xD9823BFF, tip = "Mute",
+     run = function() r.SetMediaTrackInfo_Value(tr, "B_MUTE", mute and 0 or 1) end }
+    if not master then
+     local solo = r.GetMediaTrackInfo_Value(tr, "I_SOLO") > 0
+     local arm = r.GetMediaTrackInfo_Value(tr, "I_RECARM") == 1
+     m.buttons[#m.buttons + 1] = { id = "##w_track_s", label = "S", on = solo, on_col = 0xE8C23AFF, tip = "Solo",
+      run = function() r.SetMediaTrackInfo_Value(tr, "I_SOLO", solo and 0 or 2) end }
+     m.buttons[#m.buttons + 1] = { id = "##w_track_r", label = "R", on = arm, on_col = c.alert, tip = "Record arm",
+      run = function() r.SetMediaTrackInfo_Value(tr, "I_RECARM", arm and 0 or 1) end }
+    end
+   end
+   return m
+  end
+
+  -- Project & audio: name, unsaved dot, device, latency, length, tracks
+  function MODELS.w_project(c, now)
+   local name = r.GetProjectName(0, "") or ""
+   name = name:gsub("%.[Rr][Pp][Pp]$", "")
+   local m = { buttons = {}, tag = "PROJECT", strip = c.accent }
+   m.value = name ~= "" and name or "Unsaved project"
+   if r.IsProjectDirty(0) > 0 then m.dot = c.alert end
+   if on("w_project_show_device") then
+    local running, bs, outlat = every("device", 1, now, function()
+     local _, b = r.GetAudioDeviceInfo("BSIZE")
+     local _, out = r.GetInputOutputLatency()
+     return r.Audio_IsRunning() == 1, tonumber(b), out
+    end)
+    local sr = device_srate(now)
+    if not running then
+     m.sub, m.strip = "Audio device closed", c.alert
+    else
+     local parts = {}
+     if sr then parts[#parts + 1] = string.format("%g kHz", sr / 1000) end
+     if bs then parts[#parts + 1] = math.floor(bs) .. " smp" end
+     if sr and outlat then parts[#parts + 1] = string.format("%.1f ms", outlat / sr * 1000) end
+     m.sub = table.concat(parts, " · ")
+    end
+   end
+   local len = r.GetProjectLength(0)
+   if on("w_project_show_length") then
+    local n = r.CountTracks(0)
+    m.right = n .. (n == 1 and " track · " or " tracks · ") .. fmt_dur(len)
+   end
+   if on("w_project_show_progress") then
+    m.progress = len > 0 and clamp(play_pos() / len) or 0
+   end
+   return m
+  end
+
+  -- Musical position: bar.beat.hundredths, tempo, signature, beat lights
+  function MODELS.w_musical(c, now)
+   local pos = play_pos()
+   local beats, measures, cml = r.TimeMap2_timeToBeats(0, pos)
+   local whole = math.floor(beats)
+   local bar, beat = math.floor(measures) + 1, whole + 1
+   local m = { buttons = {}, tag = "POSITION", strip = c.accent }
+   m.value = string.format("%d.%d.%02d", bar, beat, math.max(0, math.min(99, math.floor((beats - whole) * 100))))
+   if on("w_musical_show_tempo") then
+    local num, den, tempo = r.TimeMap_GetTimeSigAtTime(0, pos)
+    local ts = tempo % 1 == 0 and string.format("%d", math.floor(tempo)) or string.format("%.2f", tempo)
+    m.sub = ts .. " BPM · " .. math.floor(num) .. "/" .. math.floor(den)
+   end
+   if on("w_musical_show_bars") then
+    local _, last = r.TimeMap2_timeToBeats(0, r.GetProjectLength(0))
+    m.right = "Bar " .. bar .. " of " .. math.max(1, math.floor(last) + 1)
+   end
+   if on("w_musical_show_lights") then
+    local n = math.max(1, math.min(16, math.floor((cml or 4) + 0.5)))
+    m.lights = { n = n, cur = math.max(1, math.min(n, beat)) }
+   end
+   return m
+  end
+
+  -- Undo: the last action, the redo, and buttons for both
+  function MODELS.w_undo(c, now)
+   local last, redo = r.Undo_CanUndo2(0), r.Undo_CanRedo2(0)
+   if last == "" then last = nil end
+   if redo == "" then redo = nil end
+   local m = { buttons = {}, tag = "UNDO", strip = c.accent }
+   m.value, m.value_col = last or "Nothing to undo", last and c.txt or c.dim
+   if on("w_undo_show_redo") then m.sub = redo and ("Redo: " .. redo) or "Nothing to redo" end
+   if on("w_undo_show_arrows") then
+    m.buttons[1] = { id = "##w_undo_undo", icon = "undo", enabled = last ~= nil, tip = last and ("Undo " .. last) or "Nothing to undo",
+     run = function() r.Undo_DoUndo2(0) end }
+    m.buttons[2] = { id = "##w_undo_redo", icon = "redo", enabled = redo ~= nil, tip = redo and ("Redo " .. redo) or "Nothing to redo",
+     run = function() r.Undo_DoRedo2(0) end }
+   end
+   return m
+  end
+
+  function ShowTKWidget(id, main_window_width, main_window_height)
+   local d = BY_ID[id]
+   if not d or not settings["show_" .. id] then return end
+   local c = colours(id)
+   W.font = font(id)
+   local m = MODELS[id](c, r.time_precise())
+   draw_card(d, m, c, main_window_width, main_window_height)
+  end
+
+  ---------------------------------------------------------------- settings
+  local EXTRA = {
+   w_record = function(ctx)
+    SettingsUI.row(ctx, "Disk time for", nil, { { "w_record_bits", 1 } })
+    local picked = SettingsUI.segmented(ctx, "w_record_bits", { "16-bit", "24-bit", "32-bit" }, (settings.w_record_bits or 1) + 1)
+    if picked then settings.w_record_bits = picked - 1 end
+    SettingsUI.hint(ctx, "Pick the bit depth you record at (Project settings > Media) so the disk time is right.")
+   end,
+   w_countdown = function(ctx)
+    local rv
+    SettingsUI.row(ctx, "Count to", nil, { { "w_countdown_mode", 0 } })
+    local mode = settings.w_countdown_mode or 0
+    rv, mode = r.ImGui_Combo(ctx, "##w_countdown_mode", mode, "Auto\0End of time selection\0End of region\0Next marker\0End of project\0")
+    if rv then settings.w_countdown_mode = mode end
+    SettingsUI.hint(ctx, "Auto counts to the end of the time selection, else of the region you are in, else of the project.")
+    SettingsUI.row(ctx, "Warn at", nil, { { "w_countdown_warn", 10 } })
+    rv, settings.w_countdown_warn = r.ImGui_SliderInt(ctx, "##w_countdown_warn", settings.w_countdown_warn or 10, 0, 120, "%d s")
+    SettingsUI.hint(ctx, "While playing, the last seconds show in the alert colour and the strip blinks.")
+   end,
+   w_track = function(ctx)
+    SettingsUI.row(ctx, "Show", nil, { { "w_track_source", 0 } })
+    local picked = SettingsUI.segmented(ctx, "w_track_source", { "Selected track", "Last touched" }, (settings.w_track_source or 0) + 1)
+    if picked then settings.w_track_source = picked - 1 end
+    SettingsUI.hint(ctx, "When there is none, the other one is shown.")
+   end,
+  }
+  local ALERT_TIP = {
+   w_record = "Alert: while recording and for armed tracks",
+   w_countdown = "Alert: the last seconds while playing",
+   w_track = "Alert: record arm and a clipping meter",
+   w_project = "Alert: unsaved changes and a closed audio device",
+  }
+
+  function ShowTKWidgetSettings(id, ctx, main_window_width, main_window_height)
+   local d = BY_ID[id]
+   if not d then return end
+   SettingsShowSwitch("show_" .. id, settings["show_" .. id] or false)
+   if not settings["show_" .. id] then return end
+   local rv
+
+   SettingsPositionCard(id .. "_x", id .. "_y", main_window_width, main_window_height)
+
+   if SettingsUI.begin_card(ctx, "Layout", id .. "_layout_card") then
+    SettingsUI.row(ctx, "Layout", nil, { { id .. "_layout", 0 } })
+    local picked = SettingsUI.segmented(ctx, id .. "_layout", { "Compact", "Stage" }, (settings[id .. "_layout"] or 0) + 1)
+    if picked then settings[id .. "_layout"] = picked - 1 end
+    SettingsUI.hint(ctx, "Compact is one line that fits next to the transport buttons. Stage shows the main value large.")
+    SettingsUI.row(ctx, "Width", nil, { { id .. "_width", d.width } })
+    rv, settings[id .. "_width"] = r.ImGui_SliderInt(ctx, "##" .. id .. "_width", settings[id .. "_width"] or d.width, 120, 1600, "%d px")
+    if (settings[id .. "_layout"] or 0) == 1 then
+     SettingsUI.row(ctx, "Value size", nil, { { id .. "_value_size", 28 } })
+     rv, settings[id .. "_value_size"] = r.ImGui_SliderInt(ctx, "##" .. id .. "_value_size", settings[id .. "_value_size"] or 28, 14, 120, "%d px")
+    end
+    SettingsUI.row(ctx, "Rounding", nil, { { id .. "_rounding", 6 } })
+    rv, settings[id .. "_rounding"] = r.ImGui_SliderInt(ctx, "##" .. id .. "_rounding", settings[id .. "_rounding"] or 6, 0, 20, "%d px")
+    SettingsUI.end_card(ctx)
+   end
+
+   if SettingsUI.begin_card(ctx, "Show", id .. "_show") then
+    if EXTRA[id] then EXTRA[id](ctx) end
+    for _, s in ipairs(d.show) do SettingsCheckRow(s[2], s[1], settings[s[1]] ~= false, s[3], true) end
+    SettingsUI.end_card(ctx)
+   end
+
+   SettingsFontCard(id, { default_size = 13 })
+
+   if SettingsUI.begin_card(ctx, "Colours", id .. "_colours") then
+    if id == "w_track" then
+     SettingsCheckRow("Track colour", "w_track_use_colour", settings.w_track_use_colour ~= false, "Use the track's own colour for the strip and the meter", true)
+    end
+    SettingsColorRow("Background", { { id .. "_bg_color", 0x1E1E1EFF } })
+    SettingsColorRow("Text", { { id .. "_text_color", 0xDDDDDDFF, "Main" }, { id .. "_dim_color", 0x999999FF, "Dim" } })
+    SettingsColorRow("Accent", { { id .. "_accent_color", 0x4A8FE0FF, "Accent" }, { id .. "_alert_color", 0xE04848FF, "Alert" } }, ALERT_TIP[id])
+    SettingsColorRow("Buttons", { { id .. "_button_color", 0x2C2C2CFF } })
+    SettingsUI.end_card(ctx)
+   end
+  end
+ end
+ widgets_setup()
+end
+
+-- Marker & region bar (added in 2.3.0): the region the play position (or the
+-- edit cursor when stopped) is in, its marker, time left, progress and the next
+-- region, with arrows and a list to jump. Two layouts: Compact (one line) and
+-- Stage (big name for live use). "At end of region" queues a region jump with
+-- REAPER's GoToRegion, so a song is never cut off halfway.
+-- Everything sits in this do-block: the main chunk is close to Lua's local limit.
+do
+ local RB = { font = nil, cache_key = nil, regions = {}, markers = {}, queued = nil }
+
+ local function colour_of(native)
+  if not native or native == 0 then return nil end
+  local cr, cg, cb = r.ColorFromNative(native & 0xFFFFFF)
+  -- dark region colours are lifted so the name stays readable on a dark bar
+  local lum = (0.299 * cr + 0.587 * cg + 0.114 * cb) / 255
+  if lum < 0.38 then
+   local t = (0.38 - lum) / 0.38 * 0.6
+   cr, cg, cb = cr + (255 - cr) * t, cg + (255 - cg) * t, cb + (255 - cb) * t
+  end
+  return (math.floor(cr) << 24) | (math.floor(cg) << 16) | (math.floor(cb) << 8) | 0xFF
+ end
+
+ -- the project's regions and markers, sorted by position; read again only
+ -- when the project changes
+ local function refresh()
+  local proj = r.EnumProjects(-1)
+  local key = tostring(proj) .. ":" .. r.GetProjectStateChangeCount(0)
+  if key == RB.cache_key then return end
+  RB.cache_key = key
+  local regions, markers = {}, {}
+  local i = 0
+  while true do
+   local ok, isrgn, pos, rgnend, name, num, colour = r.EnumProjectMarkers3(0, i)
+   if not ok or ok == 0 then break end
+   local e = { ei = i, pos = pos, finish = rgnend, name = name or "", num = num, colour = colour_of(colour) }
+   if isrgn then regions[#regions + 1] = e else markers[#markers + 1] = e end
+   i = i + 1
+  end
+  table.sort(regions, function(a, b) return a.pos < b.pos end)
+  table.sort(markers, function(a, b) return a.pos < b.pos end)
+  for k, e in ipairs(regions) do e.order = k end
+  for k, e in ipairs(markers) do e.order = k end
+  RB.regions, RB.markers = regions, markers
+ end
+
+ local function play_pos()
+  if r.GetPlayState() & 1 == 1 then return r.GetPlayPosition(), true end
+  return r.GetCursorPosition(), false
+ end
+
+ local function current(pos)
+  local cur_rgn, cur_mk, next_rgn
+  for _, e in ipairs(RB.regions) do
+   if pos >= e.pos and pos < e.finish then cur_rgn = e end
+   if not next_rgn and e.pos > pos + 0.0005 then next_rgn = e end
+  end
+  for _, e in ipairs(RB.markers) do
+   if e.pos <= pos + 0.0005 then cur_mk = e else break end
+  end
+  return cur_rgn, cur_mk, next_rgn
+ end
+
+ local function fmt_left(sec)
+  sec = math.max(0, sec)
+  local h, m, s = math.floor(sec / 3600), math.floor(sec % 3600 / 60), math.floor(sec % 60)
+  if h > 0 then return string.format("%d:%02d:%02d", h, m, s) end
+  return string.format("%d:%02d", m, s)
+ end
+
+ -- jump to a region or marker; a region waits for the end of the current one
+ -- when "At end of region" is chosen and REAPER is playing
+ local function jump(e, is_region)
+  local playing = r.GetPlayState() & 1 == 1
+  if is_region and playing and (settings.region_bar_jump or 0) == 1 then
+   r.GoToRegion(0, e.order, true)
+   RB.queued = e
+  else
+   r.SetEditCurPos(e.pos, true, true)
+   RB.queued = nil
+  end
+ end
+
+ local function step(dir, pos, playing)
+  local nav = settings.region_bar_nav or 0
+  local targets = {}
+  if nav ~= 1 then for _, e in ipairs(RB.regions) do targets[#targets + 1] = { e = e, rgn = true } end end
+  if nav ~= 0 then for _, e in ipairs(RB.markers) do targets[#targets + 1] = { e = e, rgn = false } end end
+  table.sort(targets, function(a, b) return a.e.pos < b.e.pos end)
+  local pick
+  if dir > 0 then
+   for _, t in ipairs(targets) do
+    if t.e.pos > pos + 0.001 then pick = t; break end
+   end
+  else
+   -- while playing, a click shortly after a start goes to the one before
+   local margin = playing and 1.0 or 0.001
+   for _, t in ipairs(targets) do
+    if t.e.pos < pos - margin then pick = t end
+   end
+  end
+  if pick then jump(pick.e, pick.rgn) end
+ end
+
+ function RegionBarRebuildFont()
+  if RB.font then pcall(r.ImGui_Detach, ctx, RB.font) end
+  RB.font = nil
+ end
+ local function font()
+  if not RB.font then
+   RB.font = r.ImGui_CreateFont(settings.region_bar_font_name or settings.current_font or "Arial", GetFontFlags(settings.region_bar_font_style))
+   r.ImGui_Attach(ctx, RB.font)
+  end
+  return RB.font
+ end
+
+ local function text_w(str, size)
+  r.ImGui_PushFont(ctx, font(), size)
+  local w, h = r.ImGui_CalcTextSize(ctx, str)
+  r.ImGui_PopFont(ctx)
+  return w, h
+ end
+ local function text(dl, x, y, col, str, size)
+  r.ImGui_PushFont(ctx, font(), size)
+  r.ImGui_DrawList_AddText(dl, x, y, col, str)
+  r.ImGui_PopFont(ctx)
+ end
+ -- text cut off with an ellipsis when it does not fit in max_w
+ local function fit(str, size, max_w)
+  if max_w <= 0 then return "" end
+  if text_w(str, size) <= max_w then return str end
+  local s = str
+  while #s > 0 and text_w(s .. "…", size) > max_w do
+   s = s:sub(1, -2)
+   while #s > 0 and (s:byte(-1) & 0xC0) == 0x80 do s = s:sub(1, -2) end -- keep UTF-8 whole
+  end
+  return s .. "…"
+ end
+
+ -- a small square button drawn with the draw list; kind: "prev", "next", "list"
+ local function icon_button(dl, id, x, y, w, h, kind, col_bg, col_fg, allow)
+  r.ImGui_SetCursorScreenPos(ctx, x, y)
+  local clicked = r.ImGui_InvisibleButton(ctx, id, w, h)
+  local hov = r.ImGui_IsItemHovered(ctx)
+  local bg = col_bg
+  if hov and allow then -- a little lighter under the mouse
+   local function up(c) return math.min(255, c + 22) end
+   bg = (up(bg >> 24 & 0xFF) << 24) | (up(bg >> 16 & 0xFF) << 16) | (up(bg >> 8 & 0xFF) << 8) | (bg & 0xFF)
+  end
+  r.ImGui_DrawList_AddRectFilled(dl, x, y, x + w, y + h, bg, math.min(w, h) * 0.2)
+  local cx, cy, s = x + w / 2, y + h / 2, math.min(w, h) * 0.22
+  if kind == "prev" then
+   r.ImGui_DrawList_AddTriangleFilled(dl, cx + s * 0.6, cy - s, cx + s * 0.6, cy + s, cx - s * 0.7, cy, col_fg)
+  elseif kind == "next" then
+   r.ImGui_DrawList_AddTriangleFilled(dl, cx - s * 0.6, cy - s, cx - s * 0.6, cy + s, cx + s * 0.7, cy, col_fg)
+  else
+   local t = math.max(1, s * 0.28)
+   for k = -1, 1 do
+    r.ImGui_DrawList_AddRectFilled(dl, cx - s, cy + k * s * 0.75 - t / 2, cx + s, cy + k * s * 0.75 + t / 2, col_fg)
+   end
+  end
+  return clicked and allow, hov
+ end
+
+ local function open_list() r.ImGui_OpenPopup(ctx, "##region_bar_list") end
+
+ local function draw_list_popup(pos)
+  if not r.ImGui_BeginPopup(ctx, "##region_bar_list") then return end
+  local nav = settings.region_bar_nav or 0
+  local rows = {}
+  if nav ~= 1 then for _, e in ipairs(RB.regions) do rows[#rows + 1] = { e = e, rgn = true } end end
+  if nav ~= 0 then for _, e in ipairs(RB.markers) do rows[#rows + 1] = { e = e, rgn = false } end end
+  table.sort(rows, function(a, b) return a.e.pos < b.e.pos end)
+  local cur_rgn, cur_mk = current(pos)
+  if #rows == 0 then
+   r.ImGui_TextDisabled(ctx, nav == 1 and "No markers in this project" or "No regions in this project")
+  end
+  local dl = r.ImGui_GetWindowDrawList(ctx)
+  local size = settings.region_bar_font_size or 13
+  r.ImGui_PushFont(ctx, font(), size)
+  local line_h = r.ImGui_GetTextLineHeight(ctx)
+  local num_w = r.ImGui_CalcTextSize(ctx, "000")
+  local time_w = r.ImGui_CalcTextSize(ctx, "00:00:00.000")
+  local name_w = 180
+  for _, row in ipairs(rows) do
+   local nw = r.ImGui_CalcTextSize(ctx, row.e.name ~= "" and row.e.name or "(unnamed)")
+   if nw > name_w then name_w = math.min(nw, 420) end
+  end
+  local max_rows = 18
+  local child_h = math.min(#rows, max_rows) * (line_h + 4) + 4
+  if #rows > 0 and r.ImGui_BeginChild(ctx, "##region_bar_rows", 14 + num_w + name_w + time_w * 2 + 50, child_h) then
+   for k, row in ipairs(rows) do
+    local e = row.e
+    local is_cur = (row.rgn and e == cur_rgn) or (not row.rgn and e == cur_mk)
+    local sx, sy = r.ImGui_GetCursorScreenPos(ctx)
+    if r.ImGui_Selectable(ctx, "##rb_row" .. k, is_cur, 0, 0, line_h + 2) then
+     jump(e, row.rgn)
+     r.ImGui_CloseCurrentPopup(ctx)
+    end
+    local x = sx + 4
+    local sw = line_h * 0.55
+    local col = e.colour or (settings.region_bar_accent_color or 0x4A8FE0FF)
+    if row.rgn then
+     r.ImGui_DrawList_AddRectFilled(dl, x, sy + (line_h + 2 - sw) / 2, x + sw, sy + (line_h + 2 + sw) / 2, col, 2)
+    else
+     local cy = sy + (line_h + 2) / 2
+     r.ImGui_DrawList_AddTriangleFilled(dl, x, cy - sw / 2, x + sw, cy - sw / 2, x + sw / 2, cy + sw / 2, col)
+    end
+    x = x + sw + 8
+    local dim = settings.region_bar_dim_color or 0x999999FF
+    local txt = settings.region_bar_text_color or 0xDDDDDDFF
+    r.ImGui_DrawList_AddText(dl, x, sy + 1, dim, tostring(e.num))
+    x = x + num_w + 8
+    local label = e.name ~= "" and e.name or "(unnamed)"
+    if RB.queued and RB.queued.num == e.num and RB.queued.pos == e.pos then label = label .. "  (queued)" end
+    r.ImGui_DrawList_AddText(dl, x, sy + 1, txt, fit(label, size, name_w))
+    x = x + name_w + 12
+    r.ImGui_DrawList_AddText(dl, x, sy + 1, dim, r.format_timestr_pos(e.pos, "", -1))
+    if row.rgn then
+     x = x + time_w + 8
+     r.ImGui_DrawList_AddText(dl, x, sy + 1, dim, fmt_left(e.finish - e.pos))
+    end
+   end
+   r.ImGui_EndChild(ctx)
+  end
+  r.ImGui_PopFont(ctx)
+  r.ImGui_EndPopup(ctx)
+ end
+
+ function ShowRegionBar(main_window_width, main_window_height)
+  if not settings.show_region_bar then return end
+  refresh()
+  local pos, playing = play_pos()
+  if RB.queued then
+   -- the queued jump happened, playback stopped, or the region is gone
+   if not playing or (pos >= RB.queued.pos and pos < RB.queued.finish) then RB.queued = nil end
+  end
+  local cur_rgn, cur_mk, next_rgn = current(pos)
+  if RB.queued then next_rgn = RB.queued end
+  local allow = not settings.edit_mode
+
+  r.ImGui_SameLine(ctx)
+  r.ImGui_SetCursorPosX(ctx, settings.region_bar_x_px and ScalePosX(settings.region_bar_x_px, main_window_width, settings) or ((settings.region_bar_x or 0.05) * main_window_width))
+  r.ImGui_SetCursorPosY(ctx, settings.region_bar_y_px and ScalePosY(settings.region_bar_y_px, main_window_height, settings) or ((settings.region_bar_y or 0.60) * main_window_height))
+
+  local dl = r.ImGui_GetWindowDrawList(ctx)
+  local size = settings.region_bar_font_size or 13
+  local stage = (settings.region_bar_layout or 0) == 1
+  local width = settings.region_bar_width or 380
+  local bg = settings.region_bar_bg_color or 0x1E1E1EFF
+  local txt = settings.region_bar_text_color or 0xDDDDDDFF
+  local dim = settings.region_bar_dim_color or 0x999999FF
+  local btn = settings.region_bar_button_color or 0x2C2C2CFF
+  local accent = settings.region_bar_accent_color or 0x4A8FE0FF
+  local rgn_col = (settings.region_bar_use_region_colour ~= false and cur_rgn and cur_rgn.colour) or accent
+  local rounding = settings.region_bar_rounding or 6
+  local show = function(key) return settings[key] ~= false end
+  local _, line_h = text_w("Ag", size)
+  local n_regions = #RB.regions
+
+  local name = cur_rgn and (cur_rgn.name ~= "" and cur_rgn.name or ("Region " .. cur_rgn.num))
+   or (n_regions == 0 and "No regions" or "No region")
+  local left = cur_rgn and fmt_left(cur_rgn.finish - pos) or ""
+  local prog = cur_rgn and math.max(0, math.min(1, (pos - cur_rgn.pos) / math.max(0.001, cur_rgn.finish - cur_rgn.pos))) or 0
+  local number = cur_rgn and (cur_rgn.order .. "/" .. n_regions) or ("–/" .. n_regions)
+  local marker = cur_mk and (cur_mk.name ~= "" and cur_mk.name or ("Marker " .. cur_mk.num)) or ""
+
+  local sx, sy = r.ImGui_GetCursorScreenPos(ctx)
+  r.ImGui_BeginGroup(ctx)
+  if not stage then
+   -- Compact: [<] [colour] 3/7 Name  > marker   0:42 left [>] [list]
+   local pad = math.floor(size * 0.45)
+   local h = math.floor(line_h + pad * 2)
+   r.ImGui_DrawList_AddRectFilled(dl, sx, sy, sx + width, sy + h, bg, rounding)
+   local x, right = sx + pad, sx + width - pad
+   local bw = h - pad * 2 + 4
+   local by = sy + (h - bw) / 2
+   if show("region_bar_show_arrows") then
+    if icon_button(dl, "##rb_prev", x, by, bw, bw, "prev", btn, txt, allow) then step(-1, pos, playing) end
+    x = x + bw + pad
+   end
+   if show("region_bar_show_list_button") then
+    right = right - bw
+    if icon_button(dl, "##rb_list", right, by, bw, bw, "list", btn, txt, allow) then open_list() end
+    right = right - 4
+   end
+   if show("region_bar_show_arrows") then
+    right = right - bw
+    if icon_button(dl, "##rb_next", right, by, bw, bw, "next", btn, txt, allow) then step(1, pos, playing) end
+    right = right - pad
+   end
+   local ty = sy + (h - line_h) / 2
+   local sq = line_h * 0.6
+   r.ImGui_DrawList_AddRectFilled(dl, x, sy + (h - sq) / 2, x + sq, sy + (h + sq) / 2, rgn_col, 2)
+   x = x + sq + pad
+   if show("region_bar_show_time_left") and left ~= "" then
+    local lw = text_w(left, size)
+    text(dl, right - lw, ty, dim, left, size)
+    right = right - lw - pad * 2
+   end
+   local name_x = x
+   if show("region_bar_show_number") then
+    text(dl, x, ty, dim, number, size)
+    x = x + text_w(number, size) + pad
+   end
+   local mk_w = (show("region_bar_show_marker") and marker ~= "") and math.min(text_w("› " .. marker, size), (right - x) * 0.4) or 0
+   local shown = fit(name, size, right - x - mk_w - pad)
+   text(dl, x, ty, txt, shown, size)
+   local name_end = x + text_w(shown, size)
+   if mk_w > 0 then
+    text(dl, name_end + pad, ty, dim, fit("› " .. marker, size, right - name_end - pad), size)
+   end
+   -- the name opens the list as well
+   r.ImGui_SetCursorScreenPos(ctx, name_x, sy)
+   if r.ImGui_InvisibleButton(ctx, "##rb_name", math.max(1, right - name_x), h) and allow then open_list() end
+   if show("region_bar_show_progress") and cur_rgn then
+    local px1, px2 = sx + rounding * 0.5 + 2, sx + width - rounding * 0.5 - 2
+    r.ImGui_DrawList_AddRectFilled(dl, px1, sy + h - 2, px1 + (px2 - px1) * prog, sy + h, rgn_col)
+   end
+   r.ImGui_SetCursorScreenPos(ctx, sx, sy)
+   r.ImGui_Dummy(ctx, width, h)
+  else
+   -- Stage: colour strip, "Region 3 of 7", big name and time left, progress,
+   -- marker and next region; arrows on the right
+   local big = settings.region_bar_name_size or 32
+   local _, big_h = text_w("Ag", big)
+   local pad = math.floor(size * 0.8)
+   local small_h = line_h
+   local has_bottom = show("region_bar_show_marker") or show("region_bar_show_next")
+   local h = math.floor(pad + small_h + 2 + big_h + (show("region_bar_show_progress") and 10 or 4) + (has_bottom and small_h + 4 or 0) + pad)
+   r.ImGui_DrawList_AddRectFilled(dl, sx, sy, sx + width, sy + h, bg, rounding)
+   r.ImGui_DrawList_AddRectFilled(dl, sx, sy, sx + math.max(4, size * 0.45), sy + h, rgn_col, rounding, r.ImGui_DrawFlags_RoundCornersLeft())
+   local x = sx + math.max(4, size * 0.45) + pad
+   local right = sx + width - pad
+   if show("region_bar_show_arrows") then
+    local bw = math.max(8, math.floor(math.min((h - pad * 2 - 6) / 2, big_h)))
+    local bx = right - bw
+    local by = sy + h / 2 - bw - 3
+    if icon_button(dl, "##rb_prev", bx, by, bw, bw, "prev", btn, txt, allow) then step(-1, pos, playing) end
+    if icon_button(dl, "##rb_next", bx, by + bw + 6, bw, bw, "next", btn, txt, allow) then step(1, pos, playing) end
+    right = bx - pad
+   end
+   local y = sy + pad
+   if show("region_bar_show_number") then
+    text(dl, x, y, dim, cur_rgn and ("Region " .. cur_rgn.order .. " of " .. n_regions) or (n_regions .. " regions"), size)
+   end
+   if RB.queued then
+    local q = "Queued: " .. (RB.queued.name ~= "" and RB.queued.name or ("Region " .. RB.queued.num))
+    q = fit(q, size, (right - x) * 0.6)
+    text(dl, right - text_w(q, size), y, 0xE8C23AFF, q, size)
+   end
+   y = y + small_h + 2
+   local time_w = 0
+   if show("region_bar_show_time_left") and left ~= "" then
+    local tsize = math.floor(big * 0.8)
+    local tw, th = text_w(left, tsize)
+    text(dl, right - tw, y + (big_h - th), txt, left, tsize)
+    time_w = tw + pad
+   end
+   local shown = fit(name, big, right - x - time_w)
+   text(dl, x, y, cur_rgn and rgn_col or dim, shown, big)
+   r.ImGui_SetCursorScreenPos(ctx, x, y)
+   if r.ImGui_InvisibleButton(ctx, "##rb_name", math.max(1, text_w(shown, big)), big_h) and allow then open_list() end
+   y = y + big_h
+   if show("region_bar_show_progress") then
+    y = y + 4
+    r.ImGui_DrawList_AddRectFilled(dl, x, y, right, y + 4, 0xFFFFFF1A, 2)
+    r.ImGui_DrawList_AddRectFilled(dl, x, y, x + (right - x) * prog, y + 4, rgn_col, 2)
+    y = y + 6
+   else
+    y = y + 4
+   end
+   if has_bottom then
+    y = y + 2
+    local nx_text = ""
+    if show("region_bar_show_next") then
+     nx_text = next_rgn and ((RB.queued and "Then: " or "Next: ") .. (next_rgn.name ~= "" and next_rgn.name or ("Region " .. next_rgn.num))) or "End of project"
+     nx_text = fit(nx_text, size, (right - x) * 0.5)
+     text(dl, right - text_w(nx_text, size), y, dim, nx_text, size)
+    end
+    if show("region_bar_show_marker") and marker ~= "" then
+     text(dl, x, y, dim, fit("Marker: " .. marker, size, right - x - text_w(nx_text, size) - pad), size)
+    end
+   end
+   r.ImGui_SetCursorScreenPos(ctx, sx, sy)
+   r.ImGui_Dummy(ctx, width, h)
+  end
+  r.ImGui_EndGroup(ctx)
+  StoreElementRect("region_bar")
+  draw_list_popup(pos)
+ end
+
+ function ShowRegionBarSettings(ctx, main_window_width, main_window_height)
+  SettingsShowSwitch("show_region_bar", settings.show_region_bar or false)
+  if not settings.show_region_bar then return end
+  local rv
+
+  SettingsPositionCard("region_bar_x", "region_bar_y", main_window_width, main_window_height)
+
+  if SettingsUI.begin_card(ctx, "Layout", "region_bar_layout_card") then
+   SettingsUI.row(ctx, "Layout", nil, { { "region_bar_layout", 0 } })
+   local picked = SettingsUI.segmented(ctx, "region_bar_layout", { "Compact", "Stage" }, (settings.region_bar_layout or 0) + 1)
+   if picked then settings.region_bar_layout = picked - 1 end
+   SettingsUI.hint(ctx, "Compact is one line that fits next to the transport buttons. Stage shows the region's name large, for live use.")
+   SettingsUI.row(ctx, "Width", nil, { { "region_bar_width", 380 } })
+   rv, settings.region_bar_width = r.ImGui_SliderInt(ctx, "##region_bar_width", settings.region_bar_width or 380, 160, 1600, "%d px")
+   if (settings.region_bar_layout or 0) == 1 then
+    SettingsUI.row(ctx, "Name size", nil, { { "region_bar_name_size", 32 } })
+    rv, settings.region_bar_name_size = r.ImGui_SliderInt(ctx, "##region_bar_name_size", settings.region_bar_name_size or 32, 14, 120, "%d px")
+   end
+   SettingsUI.row(ctx, "Rounding", nil, { { "region_bar_rounding", 6 } })
+   rv, settings.region_bar_rounding = r.ImGui_SliderInt(ctx, "##region_bar_rounding", settings.region_bar_rounding or 6, 0, 20, "%d px")
+   SettingsUI.end_card(ctx)
+  end
+
+  if SettingsUI.begin_card(ctx, "Show", "region_bar_show") then
+   SettingsCheckRow("Region number", "region_bar_show_number", settings.region_bar_show_number ~= false, nil, true)
+   SettingsCheckRow("Last marker", "region_bar_show_marker", settings.region_bar_show_marker ~= false, nil, true)
+   SettingsCheckRow("Time left", "region_bar_show_time_left", settings.region_bar_show_time_left ~= false, nil, true)
+   SettingsCheckRow("Progress bar", "region_bar_show_progress", settings.region_bar_show_progress ~= false, nil, true)
+   SettingsCheckRow("Next region", "region_bar_show_next", settings.region_bar_show_next ~= false, "Stage layout", true)
+   SettingsCheckRow("Arrows", "region_bar_show_arrows", settings.region_bar_show_arrows ~= false, nil, true)
+   SettingsCheckRow("List button", "region_bar_show_list_button", settings.region_bar_show_list_button ~= false, "Compact layout. A click on the name opens the list too", true)
+   SettingsUI.end_card(ctx)
+  end
+
+  if SettingsUI.begin_card(ctx, "Jumping", "region_bar_jumping") then
+   SettingsUI.row(ctx, "Arrows go to", nil, { { "region_bar_nav", 0 } })
+   local picked = SettingsUI.segmented(ctx, "region_bar_nav", { "Regions", "Markers", "Both" }, (settings.region_bar_nav or 0) + 1)
+   if picked then settings.region_bar_nav = picked - 1 end
+   SettingsUI.hint(ctx, "The list shows the same: regions, markers or both.")
+   SettingsUI.row(ctx, "Jump to a region", nil, { { "region_bar_jump", 0 } })
+   picked = SettingsUI.segmented(ctx, "region_bar_jump", { "Immediately", "At end of region" }, (settings.region_bar_jump or 0) + 1)
+   if picked then settings.region_bar_jump = picked - 1 end
+   SettingsUI.hint(ctx, "At end of region: while playing, a jump to another region waits until the current region has finished, so a song is never cut off halfway. Markers and jumps while stopped always go straight away.")
+   SettingsUI.end_card(ctx)
+  end
+
+  SettingsFontCard("region_bar", { default_size = 13 })
+
+  if SettingsUI.begin_card(ctx, "Colours", "region_bar_colours") then
+   SettingsCheckRow("Region colours", "region_bar_use_region_colour", settings.region_bar_use_region_colour ~= false, "Use each region's own colour for its strip, name and progress bar", true)
+   SettingsColorRow("Background", { { "region_bar_bg_color", 0x1E1E1EFF } })
+   SettingsColorRow("Text", { { "region_bar_text_color", 0xDDDDDDFF, "Main" }, { "region_bar_dim_color", 0x999999FF, "Dim" } })
+   SettingsColorRow("Accent", { { "region_bar_accent_color", 0x4A8FE0FF } }, "For regions without a colour of their own")
+   SettingsColorRow("Buttons", { { "region_bar_button_color", 0x2C2C2CFF } })
+   SettingsUI.end_card(ctx)
+  end
+ end
+end
+
 local function ShowLocalTime(main_window_width, main_window_height)
  if not settings.show_local_time then return end
  local t = os.time()
@@ -11122,6 +12901,7 @@ function Main()
   r.ImGui_PushFont(ctx, font, settings.font_size)
   font_pushed = true
 
+  TransportThemeApply()
   SetTransportStyle()
   styles_pushed = true
  
@@ -11322,6 +13102,16 @@ function Main()
   { z_order = settings.z_order_v_lines or 31, render = function() RenderVLines(main_window_width, main_window_height) end },
   { z_order = settings.z_order_localtime or 15, render = function() ShowLocalTime(main_window_width, main_window_height) end },
   { z_order = settings.z_order_battery_status or 16, render = function() ShowBatteryStatus(main_window_width, main_window_height) end },
+  { z_order = settings.z_order_region_bar or 32, render = function() ShowRegionBar(main_window_width, main_window_height) end },
+  { z_order = settings.z_order_w_record or 33, render = function() ShowTKWidget("w_record", main_window_width, main_window_height) end },
+  { z_order = settings.z_order_w_countdown or 34, render = function() ShowTKWidget("w_countdown", main_window_width, main_window_height) end },
+  { z_order = settings.z_order_w_track or 35, render = function() ShowTKWidget("w_track", main_window_width, main_window_height) end },
+  { z_order = settings.z_order_w_project or 36, render = function() ShowTKWidget("w_project", main_window_width, main_window_height) end },
+  { z_order = settings.z_order_w_musical or 37, render = function() ShowTKWidget("w_musical", main_window_width, main_window_height) end },
+  { z_order = settings.z_order_w_undo or 38, render = function() ShowTKWidget("w_undo", main_window_width, main_window_height) end },
+  { z_order = settings.z_order_d_vu or 39, render = function() ShowTKDisplay("d_vu", main_window_width, main_window_height) end },
+  { z_order = settings.z_order_d_leds or 40, render = function() ShowTKDisplay("d_leds", main_window_width, main_window_height) end },
+  { z_order = settings.z_order_d_lcd or 41, render = function() ShowTKDisplay("d_lcd", main_window_width, main_window_height) end },
  }
 
  table.sort(render_elements, function(a, b) return a.z_order < b.z_order end)
@@ -11333,6 +13123,7 @@ function Main()
  RenderEditModeOverlays(main_window_width, main_window_height)
  RenderAlignmentGuides()
  
+ TransportThemeRestore() -- Settings and the editors work on the user's own colours
  ShowSettings(main_window_width, main_window_height)
  
  if CustomButtons then
@@ -11340,6 +13131,7 @@ function Main()
      ButtonEditor.HandleStyleSettingsWindow(ctx)
      ButtonEditor.RenderActionFinder(ctx, CustomButtons)
  end
+ TransportThemeApply() -- the right-click menu and the window border
 
  if r.ImGui_IsWindowHovered(ctx, r.ImGui_HoveredFlags_AllowWhenBlockedByActiveItem())
  and r.ImGui_IsMouseClicked(ctx, 1)
@@ -11487,6 +13279,7 @@ function Main()
   r.ImGui_PopStyleColor(ctx, 13)
  end
  
+ TransportThemeRestore()
  local should_continue = open
  
  if should_continue then
