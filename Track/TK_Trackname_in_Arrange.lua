@@ -1,8 +1,11 @@
 -- @description TK_Trackname_in_Arrange
 -- @author TouristKiller
--- @version 2.3.1
+-- @version 2.3.2
 -- @changelog
 --[[
+v2.3.2:
++ Fixed: Item overlay: the name background could still cover one of REAPER's item buttons. The buttons start further into the item than 2.3.1 assumed, and items REAPER resamples (a file at another sample rate than the project) get an extra properties button; both are taken into account now
+
 v2.3.1:
 + Fixed: Item overlay: the name background hid REAPER's item buttons (lock, mute, FX, notes, volume knob ...). It now starts after them; "Keep item buttons" switches this off. Reported by Rugerus
 + Added: Item overlay: "Labels inside items" in Name background, a switch for REAPER's own label placement. With the labels inside the items, REAPER's buttons and name sit on the item's own color

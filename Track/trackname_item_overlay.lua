@@ -31,7 +31,10 @@ local ABOVE_MIN, ABOVE_MAX = 9, 30
 -- REAPER's item buttons (lock, mute, FX ...) sit at the start of its label, one per
 -- 15 px (the button images are 14 px in every theme looked at); measured in REAPER 7.86
 local BUTTON_W = 15
-local BUTTONS_AT_ABOVE, BUTTONS_AT_INSIDE = 1, 5
+-- the first button starts 12 px into the item with the label above it, 13 px inside it
+-- (measured again 2026-12-05 in Default 7 and TK Theme Dark); REAPER's name follows
+-- 2 px after the last button, so a background from here leaves a 2 px gap
+local BUTTONS_AT_ABOVE, BUTTONS_AT_INSIDE = 12, 13
 
 -- default settings, added to default_settings of the main script
 IO.defaults = {
@@ -299,7 +302,14 @@ local function count_buttons(bits, item, take)
         if (fx and on(4)) or (not fx and on(8)) then n = n + 1 end           -- take FX
         local env = r.CountTakeEnvelopes(take) > 0
         if (env and not on(262144)) or (not env and on(524288)) then n = n + 1 end -- envelopes
-        if on(2048) or (on(2097152) and r.GetMediaItemTakeInfo_Value(take, "D_VOL") < 0) then n = n + 1 end -- properties
+        -- properties: for all items, for phase-inverted ones, and (green "i") for
+        -- items REAPER resamples, unless 4096 hides that one
+        local props = on(2048) or (on(2097152) and r.GetMediaItemTakeInfo_Value(take, "D_VOL") < 0)
+        if not props and not on(4096) and src and F.srate then
+            local rate = r.GetMediaSourceSampleRate(src)
+            props = rate > 0 and math.abs(rate - F.srate) > 0.5
+        end
+        if props then n = n + 1 end
     else
         if on(8) then n = n + 1 end
         if on(524288) then n = n + 1 end
@@ -397,13 +407,21 @@ function IO.begin_frame(S, env)
     else
         last_labels = nil
     end
-    local icons, icons_min = nil, 0
+    local icons, icons_min, srate = nil, 0, nil
     if strip and S.item_overlay_name_bg_buttons then
         local _, v = r.get_config_var_string("itemicons")
         icons = math.floor(tonumber(v) or 0)
         _, v = r.get_config_var_string("itemicons_minheight")
         icons_min = tonumber(v) or 0
-        if icons ~= last_icons then last_icons, dirty = icons, true end
+        -- the rate REAPER plays at: resampled items get a button of their own
+        if r.GetSetProjectInfo(0, "PROJECT_SRATE_USE", 0, false) > 0 then
+            srate = r.GetSetProjectInfo(0, "PROJECT_SRATE", 0, false)
+        else
+            local ok, dev = r.GetAudioDeviceInfo("SRATE")
+            srate = ok and tonumber(dev) or nil
+        end
+        local key = icons .. ":" .. tostring(srate)
+        if key ~= last_icons then last_icons, dirty = key, true end
     else
         last_icons = nil
     end
@@ -454,7 +472,7 @@ function IO.begin_frame(S, env)
         strip_alpha = math.floor(S.item_overlay_name_bg_alpha * 255 + 0.5),
         label_place = label_place,
         labels_above = label_place and labels & 8 ~= 0,
-        icons = icons, icons_min = icons_min,
+        icons = icons, icons_min = icons_min, srate = srate,
         tinted = {},
     }
 end
@@ -528,7 +546,7 @@ local function draw_strip(L, e, cx1, cx2, y1, y2, top, bottom, colours)
     if n and n > 0 and L.label_h == 0 and e.h < F.icons_min then n = 0 end
     if n and n > 0 then
         -- leave REAPER's buttons free: the background starts after them
-        cx1 = cx1 + (L.label_h > 0 and BUTTONS_AT_ABOVE or BUTTONS_AT_INSIDE) + n * BUTTON_W + 1
+        cx1 = cx1 + (L.label_h > 0 and BUTTONS_AT_ABOVE or BUTTONS_AT_INSIDE) + n * BUTTON_W
         if cx2 - cx1 < 4 then return end
     end
     if F.item_strip then
