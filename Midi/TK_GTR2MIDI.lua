@@ -1,8 +1,11 @@
 -- @description TK GTR2MIDI
 -- @author TouristKiller
--- @version 1.0.0
+-- @version 1.0.1
 -- @changelog
 --[[ 
+1.0.1
++   Fixed: chord names are now written as Cue text events instead of plain Text events. ReaTab Hero (X-Raym) shows cues above the tab, as chord names; a plain Text event was glued to the name of the note under it. The MIDI editor shows them in the text events lane as before.
+
 1.0.0
 +   New look: the whole window is redrawn in a modern "Studio" style, with one title bar for the Chord, Sequence and Progression modes, cards for the chord and the sequence, and a newly drawn fretboard. The script ships its own fonts (Barlow Semi Condensed and JetBrains Mono, both under the SIL Open Font Licence) in the GTR2MIDI_Fonts folder, so it looks the same on every system.
 +   New: Progression mode. Build a chord progression as slots, each drawn as a chord-box diagram; the chord card and the neck edit the selected slot. Every slot has its own length (1/4 to 4 bars). Drag a slot to move it; right-click it to duplicate, insert an empty slot, clear or remove. Play and Repeat show which slot sounds, and Insert writes the whole progression as one MIDI item, with the chord names as the take name.
@@ -3069,7 +3072,7 @@ function UI.OutputBar(x, y, W)
         UI.text("small", px, scy - UI.lh("small") / 2, C.line, "|")
         px = px + s(10)
         local nc, nn, nw = UI.check("##prog_names", px, scy - s(8), "Chord names", UI.prog_names,
-            "Write each chord name as a text event in the MIDI item (MIDI editor: text events lane)")
+            "Write each chord name as a Cue text event in the MIDI item\n(MIDI editor: text events lane; ReaTab Hero shows it above the tab)")
         if nc then
             UI.prog_names = nn
             r.SetExtState("TK_GTR2MIDI", "prog_names", tostring(nn), true)
@@ -3319,7 +3322,9 @@ function UI.InsertProgression()
                 end
                 local info = UI.SlotInfo(sl)
                 names[#names + 1] = (info.name_root or "?") .. (info.name_rest or "")
-                if UI.prog_names then r.MIDI_InsertTextSysexEvt(take, false, false, pos, 1, names[#names]) end
+                -- type 7 = Cue: ReaTab Hero shows cues above the tab, while a plain Text event (type 1)
+                -- would be glued to the name of the note under it
+                if UI.prog_names then r.MIDI_InsertTextSysexEvt(take, false, false, pos, 7, names[#names]) end
             elseif #frets > 0 then
                 skipped = skipped + 1
             else
