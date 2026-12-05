@@ -128,6 +128,19 @@ function SUI.refresh()
     for k, v in pairs(OWN) do SUI.c[k] = pal and pal[k] or chosen[k] or v end
 end
 
+-- The TK Theme palette for the transport bar itself ("Follow TK Theme" on the Base
+-- style page; separate from the Settings window's own preference). nil while no
+-- TK Theme is loaded. Looks again once a second or when TK Theme reports a new
+-- revision, so it is cheap enough to call every frame.
+function SUI.transport_palette()
+    local now = r.time_precise()
+    local rev = r.GetExtState("TK Theme Palette", "rev")
+    if SUI.tp_check and now - SUI.tp_check < 1.0 and rev == SUI.tp_rev then return SUI.tp_pal end
+    SUI.tp_check, SUI.tp_rev = now, rev
+    SUI.tp_pal = tk_theme_active() and read_palette() or nil
+    return SUI.tp_pal
+end
+
 -- Small colour strip of a look (for the menu)
 function SUI.draw_swatches(ctx, colours, x, y, size)
     local dl = r.ImGui_GetWindowDrawList(ctx)

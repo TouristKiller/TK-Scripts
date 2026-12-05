@@ -4,6 +4,8 @@ local script_path = debug.getinfo(1, 'S').source:match([[^@?(.*[\/])[^\/-]-$]])
 local button_presets_path = script_path .. "tk_transport_buttons/presets/"
 local IconBrowser = require('icon_browser')
 local SettingsUI = require('settings_ui')
+local decor_ok, Decor = pcall(require, 'decor')
+if not decor_ok then Decor = nil end
 local ButtonEditor = {}
 local new_preset_name = ""
 local new_group_name = ""
@@ -264,6 +266,7 @@ local style_clipboard = {
         color_text = true,
         color_border = true,
         invisible_bg = true,
+        theme_colours = true,
         toggle_colors = true,
         font = true,
         font_size = true,
@@ -694,6 +697,7 @@ local STYLE_COPY_GROUPS = {
         { "color_hover", "Hover" },
         { "color_active", "Active" },
         { "invisible_bg", "Background (follow / solid / see-through)" },
+        { "theme_colours", "TK Theme (tinted / theme / own)" },
         { "toggle_colors", "Toggle ON/OFF Colors" },
     }},
     { label = "Button Text", items = {
@@ -712,7 +716,7 @@ local STYLE_COPY_COLUMNS = { { 1, 2, 3 }, { 4, 5 } }
 
 local STYLE_COPY_PRESETS = {
     { label = "Colors only", keys = { "color_base", "color_hover", "color_active", "color_text",
-        "color_border", "toggle_colors", "image_tinting", "invisible_bg" } },
+        "color_border", "toggle_colors", "image_tinting", "invisible_bg", "theme_colours" } },
     { label = "Layout only", keys = { "width", "height", "text_position", "vertical_text", "shape" } },
 }
 
@@ -851,6 +855,7 @@ local function CopyButtonStyle(button)
              "image_tint_on", "image_tint_off")
     end
     if settings.invisible_bg then take("invisible_bg") end
+    if settings.theme_colours then take("theme_colours") end
     if settings.show_text then take("show_text_with_icon") end
     if settings.vertical_text then take("vertical_text") end
     if settings.text_position then take("text_position") end
@@ -1393,7 +1398,15 @@ function ButtonEditor.ShowEditorInline(ctx, custom_buttons, settings, opts)
         end
 
         -- ---------------------------------------------------------- general
-        if SUI.begin_card(ctx, "Button", "be_general") then
+        -- a decor element (2.3.0) has a Decor card instead, and only Position and size besides
+        if button.decor and Decor then
+            local deleted = Decor.EditorCard(ctx, SUI, button, save_now, function()
+                table.remove(custom_buttons.buttons, custom_buttons.current_edit)
+                custom_buttons.current_edit = nil
+                save_now()
+            end)
+            if deleted then return end
+        elseif SUI.begin_card(ctx, "Button", "be_general") then
             SUI.row(ctx, "Visible")
             rv, button.visible = r.ImGui_Checkbox(ctx, "##be_visible", button.visible)
             if rv then save_now() end
@@ -1471,8 +1484,8 @@ function ButtonEditor.ShowEditorInline(ctx, custom_buttons, settings, opts)
             if canvas_height <= 0 then canvas_height = 1 end
 
             -- Regular buttons stay at 400 px max; decorative ones may span the whole transport
-            local max_btn_w = button.image_only and math.max(400, canvas_width) or 400
-            local max_btn_h = button.image_only and math.max(400, canvas_height) or 400
+            local max_btn_w = (button.image_only or button.decor) and math.max(400, canvas_width) or 400
+            local max_btn_h = (button.image_only or button.decor) and math.max(400, canvas_height) or 400
 
             local sanitized_width = clamp(to_int(button.width, 60), 12, max_btn_w)
             if sanitized_width ~= button.width then
@@ -1650,6 +1663,7 @@ function ButtonEditor.ShowEditorInline(ctx, custom_buttons, settings, opts)
             end
         end
 
+        if not (button.decor and Decor) then
         button.border_color = button.border_color or 0xFFFFFFFF
 
         -- ---------------------------------------------------------- image and shape
@@ -1806,6 +1820,18 @@ function ButtonEditor.ShowEditorInline(ctx, custom_buttons, settings, opts)
                     SUI.hint(ctx, settings.use_transparent_buttons and "Base style is set to see-through, so this button is too."
                         or "Base style is set to solid, so this button is too.")
                 end
+            end
+            -- theme_colours: nil = Tinted, "theme", "own"; used only while Follow TK Theme is on.
+            -- Only written when chosen; the colours below stay the button's own either way.
+            local tc = button.theme_colours == "theme" and 2 or (button.theme_colours == "own" and 3 or 1)
+            SUI.row(ctx, "TK Theme", "Only while Follow TK Theme is on (Settings > Base style):\nTinted: this button's own colours drawn toward the theme, so it stays recognisable\nTheme: the theme's colours\nOwn: exactly the colours below\nWith image tinting on, the icon tint follows too")
+            local tp = SUI.segmented(ctx, "be_theme", { "Tinted", "Theme", "Own" }, tc)
+            if tp and tp ~= tc then
+                button.theme_colours = (tp == 2 and "theme") or (tp == 3 and "own") or nil
+                changed = true
+            end
+            if not settings.follow_tk_theme then
+                SUI.hint(ctx, "Follow TK Theme is off, so this button uses the colours below.")
             end
             if toggle_colors_active then
                 SUI.row(ctx, "Button")
@@ -2124,6 +2150,7 @@ function ButtonEditor.ShowEditorInline(ctx, custom_buttons, settings, opts)
             end
             SUI.end_card(ctx)
         end
+        end -- not a decor element
     end
 
         if opts and opts.render_global_offset then

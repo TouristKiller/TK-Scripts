@@ -1972,13 +1972,14 @@ v0.2.52
 
 <category name="Transport">
     <reapack name="TK_TRANSPORT.lua" type="script" desc="TK_TRANSPORT">
-        <version name="2.2.0" author="TouristKiller" time="2026-12-01T01:45:00Z">
+        <version name="2.3.0" author="TouristKiller" time="2026-12-06T00:45:00Z">
             <source main="main">https://github.com/TouristKiller/TK-Scripts/raw/master/Transport/TK_TRANSPORT.lua</source>
             <source file="json.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Transport/json.lua</source>
             <source file="button_editor.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Transport/button_editor.lua</source>
             <source file="button_renderer.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Transport/button_renderer.lua</source>
             <source file="custom_buttons.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Transport/custom_buttons.lua</source>
             <source file="settings_ui.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Transport/settings_ui.lua</source>
+            <source file="decor.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Transport/decor.lua</source>
             <source file="icon_browser.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Transport/icon_browser.lua</source>
             <source file="toolbar_images.zip">https://github.com/TouristKiller/TK-Scripts/raw/master/Transport/toolbar_images.zip</source>
             <source file="transport_sets/console/rewind.png">https://github.com/TouristKiller/TK-Scripts/raw/master/Transport/transport_sets/console/rewind.png</source>
@@ -2003,20 +2004,15 @@ v0.2.52
             <source file="transport_sets/sticker/loop.png">https://github.com/TouristKiller/TK-Scripts/raw/master/Transport/transport_sets/sticker/loop.png</source>
             <source file="transport_sets/sticker/forward.png">https://github.com/TouristKiller/TK-Scripts/raw/master/Transport/transport_sets/sticker/forward.png</source>
             <changelog><![CDATA[
-    v2.2.0:
-    + Changed: The graphic transport buttons are redrawn. All twelve styles now draw the same symbols on one shared grid, so the seven buttons have one size and line up; Rewind and Forward show go-to-start and go-to-end symbols (what they do), Loop shows a repeat symbol, and Gaming is hand-drawn pixel art. Presets keep the style they had
-    + Added: Three image sets under Graphic style: Console (dark rubber keys with LEDs and a red record dome), Tape deck (aluminium piano keys that drop when pressed - while recording, Record and Play are both down) and Sticker (die-cut vinyl). They show pressed and lit keys by themselves and keep their own colours
-    + Changed: Button size now goes up to 6.0 and Spacing down to 0, so the transport buttons can be much larger and can touch
-    + Added: Fit window height (Size card, Graphic and Custom mode): switch it off to keep the button size when the window is lower than the buttons. It is on by default, which is how it always worked
-    + Added: Save all, at the right of the tab row, saves the loaded transport preset and button preset in one go; a dot on the Transport and Buttons tabs shows unsaved changes, and closing the Settings window with unsaved changes asks Save / Don't save / Cancel. When things are saved has not changed
-    + Added: Group toggles have a fourth mode, Show / hide: while on it hides only the groups you tick and leaves everything else alone. Radio, Toggle and Cycle work as before (while on, they show only the ticked groups and hide everything else, ungrouped buttons too)
-    + Changed: A button's background is now a clear three-way choice in Properties > Colours: Follow Base style, Solid or See-through. The old checkbox hid the Follow state and set it to a fixed value just by opening the button. The Base style page has a Button backgrounds card that says what See-through affects, counts the custom buttons per choice and can let them all follow again
-    + Added: Fonts page under General, with every transport font on one page
-    + Changed: The page list has a General and an Editing group (Alignment guides, Z-order); Show all / Hide all sits in the list header; card titles name the mode they belong to; cards that save straight away say so; a dot after the preset name shows unsaved changes
-    + Fixed: Renaming a group now carries it along in every group toggle (ticked groups and cycle views); new groups show unticked in the Toggle view instead of being filled in on opening
-    + Fixed: The Time signature visibility dot switched a setting the transport does not read, so it did nothing
-    + Fixed: Time selection Hover and Active colours edited settings the transport does not use; they now change the button
-    + Removed: Unused old code (the old images page, the old Instance Manager window and other leftovers), about 380 lines
+    v2.3.0:
+    + Added: Follow TK Theme (Settings > Base style): the transport is drawn in the colours of the loaded TK Theme, accent included - the window, the transport buttons and the components. Your own colours are kept and come back as soon as you switch it off, and presets and tabs always save your own colours. It is off by default
+    + Added: Custom buttons choose how they follow TK Theme, in Properties > Colours: Tinted (their own colours drawn toward the theme, the default), Theme or Own. The Base style page sets all buttons at once, and the choice is part of Copy style
+    + Added: Marker & region bar (Time and position): the region you are in, its last marker, time left, a progress bar and the next region, with arrows and a list to jump. A jump happens immediately or at the end of the current region, so a song is never cut off halfway. Compact (one line) or Stage layout with a large name for live use
+    + Added: Six widgets in a new Widgets group, each with a Compact and a Stage layout and its own font and colours: Recording (armed tracks, take time, disk time left, metronome), Countdown (to the end of the time selection, region, next marker or project, in the alert colour during the last seconds), Track (selected or last touched track with M S R buttons, meter, volume and FX count), Project & audio (sample rate, buffer, latency, length, unsaved changes), Musical position (bar.beat, tempo, time signature, beat lights) and Undo (last action and redo, with buttons)
+    + Added: Displays, a new group of three live screens: a VU meter (master or selected track, one or two needles, 0 VU at -18 dBFS or a reference of your own, peak lamp), an LED strip (the beat, the transport state with PLAY REC LOOP CLICK, or a level meter) and an LCD (time, bars and beats, tempo, time signature, region, selected track or your own text, as an LCD, LED or glass screen)
+    + Added: Decor in the Buttons tab (+ Decor under the button list): ready-made elements to build a transport with - LCD, LED and glass screens, plates, inset wells, brushed metal, wood, screws, grooves and label tape. They are custom buttons of their own kind, sharp at any size and never clickable, placed behind everything or among the buttons, and they follow TK Theme (wood and tape keep their own look)
+    + Changed: The Z-order page lists the region bar, the widgets and the displays
+    + Changed: Nothing changes for existing setups: every new part is off until you switch it on, and presets and button files stay as they were
 ]]></changelog>
         </version>
     </reapack>
