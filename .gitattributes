@@ -25,3 +25,5 @@
 *.zip  binary
 *.dll  binary
 *.ReaperThemeZip binary
+*.ttf  binary
+*.otf  binary
