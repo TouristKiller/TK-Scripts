@@ -1,8 +1,29 @@
 -- @description TK GTR2MIDI
 -- @author TouristKiller
--- @version 0.4.1
+-- @version 1.0.0
 -- @changelog
 --[[ 
+1.0.0
++   New look: the whole window is redrawn in a modern "Studio" style, with one title bar for the Chord, Sequence and Progression modes, cards for the chord and the sequence, and a newly drawn fretboard. The script ships its own fonts (Barlow Semi Condensed and JetBrains Mono, both under the SIL Open Font Licence) in the GTR2MIDI_Fonts folder, so it looks the same on every system.
++   New: Progression mode. Build a chord progression as slots, each drawn as a chord-box diagram; the chord card and the neck edit the selected slot. Every slot has its own length (1/4 to 4 bars). Drag a slot to move it; right-click it to duplicate, insert an empty slot, clear or remove. Play and Repeat show which slot sounds, and Insert writes the whole progression as one MIDI item, with the chord names as the take name.
++   New: Key and modes. Choose a key in major, minor, Dorian, Phrygian, Lydian, Mixolydian, Locrian, harmonic minor or melodic minor. The key's chords appear as buttons with roman numerals (click adds one, Shift+click replaces the selected slot, 7ths turns them into 7th chords), and every slot shows its numeral. Changing the key can move the chords along to the new key.
++   New: Key hints. Chords and notes outside the key turn orange, the root and type buttons show what fits the key, and the key's notes show as small dots on the neck. In Chord and Sequence mode the key is optional (No key by default), so nothing changes unless you want it.
++   New: 15 ready-made progressions (Pop, Fifties, Canon, 12-bar blues, Andalusian, Dorian vamp and more). A preset keeps your tonic and only sets the scale, so Pop in C minor becomes Pop in C major.
++   New: Note names follow the key: flats in flat keys (Eb - Bb - Cm - Ab), sharps in sharp keys. Without a key the names stay as before.
++   New: Smooth voicings picks for every chord the voicing closest to the one before, so the hand moves as little as possible.
++   New: Strum rhythm "Every": one strum per slot, or a strum every bar, 1/2, 1/4 or 1/8 (1/8 alternates down and up strokes, the up strokes a little softer).
++   New: Chord names can be written as text events in the MIDI item, so they show in the MIDI editor.
++   New: Saved progressions and saved sequences (riffs). They are kept in GTR2MIDI_Progressions.txt and GTR2MIDI_Sequences.txt next to the script; these files are your own and an update never touches them.
++   New: Undo and Redo buttons in the title bar, with a separate history for each mode.
++   New: Live preview. Notes sound while you edit, through the selected track, with their own velocity and an optional strum (down or up, strum time in ms). Play, Repeat and Stop buttons for chords, sequences and progressions.
++   New: Rests in sequences (the token R, or the Rest button), and the playing step lights up during playback.
++   New: The current sequence and its note length are kept after closing the script, until you clear them.
++   Chord engine: the voicings are now tuned against the grips chord charts teach (the open form where one exists, otherwise a small form or an E- or A-shape barre). Power chords have their own scoring, with the root on the bass strings.
++   Chord library: fixed wrong voicings (Bm, D, E, F, Caug, GMaj7, F9 and several EMaj7 variants), removed a duplicate E7 line that renamed the standard E7, and removed stray test text.
++   Chords clicked on the neck now get a real name from their notes instead of "(?)".
++   Changed: with per-string MIDI channels, Chord mode now counts from the highest string (high E = channel 1), the same as Sequence mode and most guitar-MIDI setups. This reverses the channel order for existing Chord mode users.
++   Changed: the sequence neck shows the high string on top; the grey colour and rounding sliders are replaced by an accent colour with opacity; the chord-card transpose follows the Semi/Whole setting; changing the string count regenerates the voicings; Insert says so when no track is selected.
+
 0.4.1
 +   Bugfix: Adding strings no longer repeats the same note (E). New strings now descend in fourths (5 semitones).
 +   Bugfix: Tuning presets are no longer overwritten when changing string count.
@@ -98,6 +119,7 @@ local ChordEngine = require("TK_GTR2MIDI_ChordEngine")
 -- Input state
 local input_sequence            = ""
 local input_chord               = ""
+local quick_chord_input         = ""
 local selected_duration         = "4"
 local selected_string           = 1
 
@@ -140,6 +162,7 @@ local is_mirror_mode            = false
 local last_window_width_normal  = nil
 local last_window_width_xl      = nil
 local pending_instant_resize    = false
+local UI, Neck                  -- Studio UI tables, filled further down
 
 -- Theme settings (persisted)
 local function read_num(key, default)
@@ -200,6 +223,23 @@ local tunings                   = {
     ["Open D (DADF#AD)"]        = {62,57,54,50,45,38},
     ["DADGAD"]                  = {62,57,55,50,45,38}
 }
+
+local builtin_tuning_order      = {"Standard (EADGBE)", "Drop D (DADGBE)", "Open G (DGDGBD)", "Open D (DADF#AD)", "DADGAD"}
+
+-- Tuning names in a fixed order: built-in presets first, then custom tunings A-Z
+-- (pairs() gave a different, random order in the dropdown)
+local function GetTuningNames()
+    local names, seen, custom = {}, {}, {}
+    for _, n in ipairs(builtin_tuning_order) do
+        if tunings[n] then names[#names + 1] = n; seen[n] = true end
+    end
+    for n in pairs(tunings) do
+        if not seen[n] then custom[#custom + 1] = n end
+    end
+    table.sort(custom, function(a, b) return a:lower() < b:lower() end)
+    for _, n in ipairs(custom) do names[#names + 1] = n end
+    return names
+end
 
 local selected_tuning           = "Standard (EADGBE)"
 base_notes                      = tunings[selected_tuning]
@@ -267,6 +307,312 @@ local function setNumStrings(n)
 end
 
 setNumStrings(num_strings)
+
+------------------------------------------------------------------------
+-- Live preview + strum
+-- Notes go to the selected track through REAPER's virtual MIDI keyboard queue
+-- (StuffMIDIMessage). A track only hears that queue when it is armed, monitored and takes
+-- MIDI input; when it does not, it is set up that way for the preview and put back afterwards.
+-- One table instead of many locals: the main chunk is a big file (see the Lua local limit).
+local Preview = {
+    enabled  = r.GetExtState("TK_GTR2MIDI", "preview_enabled") ~= "false",
+    velocity = tonumber(r.GetExtState("TK_GTR2MIDI", "note_velocity")) or 100,
+    strum    = r.GetExtState("TK_GTR2MIDI", "strum_mode"),          -- "Off", "Down", "Up"
+    strum_ms = tonumber(r.GetExtState("TK_GTR2MIDI", "strum_ms")) or 15,
+    events   = {},     -- { t, status, pitch, vel } waiting to be sent, sorted by t
+    sounding = {},     -- [ch * 128 + pitch] = true for notes that got a note-on
+    saved    = nil,    -- { track, arm, input, mon } to put back after the preview
+    restore_at = 0,
+    loop     = r.GetExtState("TK_GTR2MIDI", "preview_loop") == "true", -- Repeat switch
+    looping  = false,  -- a Play is repeating right now
+    loop_at  = 0,      -- when the next round starts
+    loop_fn  = nil,    -- plays one round again (set by the UI)
+}
+if Preview.strum ~= "Down" and Preview.strum ~= "Up" then Preview.strum = "Off" end
+
+local VKB_ALL_CHANNELS = 4096 + (62 << 5) -- I_RECINPUT: MIDI, device 62 = virtual keyboard, all channels
+
+-- Make sure the selected track hears the virtual keyboard. Returns the track and how long to
+-- wait before the first note (a freshly armed track needs a moment), or nil when no track.
+function Preview.PrepareTrack()
+    local track = r.GetSelectedTrack(0, 0)
+    if not track then return nil end
+    if r.GetPlayState() & 4 == 4 then return track, 0 end -- recording: never touch arm/input
+    local saved = Preview.saved
+    if saved and saved.track ~= track then Preview.RestoreTrack() ; saved = nil end
+    if saved then return track, 0 end
+    local arm   = r.GetMediaTrackInfo_Value(track, "I_RECARM")
+    local input = math.floor(r.GetMediaTrackInfo_Value(track, "I_RECINPUT"))
+    local mon   = r.GetMediaTrackInfo_Value(track, "I_RECMON")
+    local is_midi = input >= 0 and (input & 4096) ~= 0
+    local device  = (input >> 5) & 127
+    local hears_vkb = is_midi and (device == 62 or device == 63) and (input & 31) == 0
+    if arm == 1 and mon > 0 and hears_vkb then return track, 0 end
+    Preview.saved = { track = track, arm = arm, input = input, mon = mon }
+    r.SetMediaTrackInfo_Value(track, "I_RECINPUT", VKB_ALL_CHANNELS)
+    r.SetMediaTrackInfo_Value(track, "I_RECMON", 1)
+    r.SetMediaTrackInfo_Value(track, "I_RECARM", 1)
+    return track, 0.08
+end
+
+function Preview.RestoreTrack()
+    local saved = Preview.saved
+    Preview.saved = nil
+    if not saved or not r.ValidatePtr(saved.track, "MediaTrack*") then return end
+    r.SetMediaTrackInfo_Value(saved.track, "I_RECARM", saved.arm)
+    r.SetMediaTrackInfo_Value(saved.track, "I_RECINPUT", saved.input)
+    r.SetMediaTrackInfo_Value(saved.track, "I_RECMON", saved.mon)
+end
+
+-- Note-offs for everything sounding, drop what is still queued
+function Preview.Silence()
+    for key in pairs(Preview.sounding) do
+        r.StuffMIDIMessage(0, 0x80 + (key // 128), key % 128, 0)
+    end
+    Preview.sounding = {}
+    Preview.events = {}
+    Preview.tl, Preview.prev_tl = nil, nil
+end
+
+-- notes = { {pitch=, ch=}, ... } lowest string first; strum = "Off"/"Down"/"Up"; spacing in s.
+-- explicit = a Play button: plays even when automatic preview is switched off.
+-- start_at = next round of Repeat: queued behind what is still playing, at that exact time.
+function Preview.Play(notes, strum, hold, spacing, explicit, start_at)
+    local any = false
+    for _, n in ipairs(notes) do if not n.rest then any = true break end end
+    if not (Preview.enabled or explicit) or not any then return end
+    if not start_at then Preview.Silence() end
+    local track, delay = Preview.PrepareTrack()
+    if not track then return end
+    local now = start_at or (r.time_precise() + delay)
+    Preview.started = now
+    -- a sequence in time: remember when each step plays, for the moving highlight
+    if spacing then
+        local map, starts = {}, {}
+        for i, n in ipairs(notes) do map[i], starts[i] = n.step or i, (i - 1) * spacing end
+        Preview.prev_tl = start_at and Preview.tl or nil
+        Preview.tl = { start = now, starts = starts, total = #notes * spacing, map = map }
+    end
+    local order = {}
+    for i = 1, #notes do order[i] = notes[i] end
+    if strum == "Up" then
+        for i = 1, #order // 2 do order[i], order[#order + 1 - i] = order[#order + 1 - i], order[i] end
+    end
+    local step = (strum == "Off") and 0 or (Preview.strum_ms / 1000)
+    local last_off = now
+    for i, n in ipairs(order) do
+        local on = now + (spacing and (i - 1) * spacing or (i - 1) * step)
+        local off = spacing and (on + spacing * 0.95) or (now + hold)
+        if off <= on then off = on + 0.05 end
+        if not n.rest then
+            Preview.events[#Preview.events + 1] = { t = on,  status = 0x90 + n.ch, pitch = n.pitch, vel = Preview.velocity }
+            Preview.events[#Preview.events + 1] = { t = off, status = 0x80 + n.ch, pitch = n.pitch, vel = 0 }
+        end
+        if off > last_off then last_off = off end
+    end
+    table.sort(Preview.events, function(a, b) return a.t < b.t end)
+    Preview.restore_at = last_off + 0.4 -- let the release ring before the track is put back
+end
+
+-- Called every frame: send what is due, put the track back once everything has finished
+function Preview.Update()
+    local now = r.time_precise()
+    local ev = Preview.events
+    local sent = 0
+    for i = 1, #ev do
+        if ev[i].t > now then break end
+        local e = ev[i]
+        local ch = e.status & 15
+        if e.status & 0xF0 == 0x90 then
+            Preview.sounding[ch * 128 + e.pitch] = true
+        else
+            Preview.sounding[ch * 128 + e.pitch] = nil
+        end
+        r.StuffMIDIMessage(0, e.status, e.pitch, e.vel)
+        sent = i
+    end
+    if sent > 0 then
+        for _ = 1, sent do table.remove(ev, 1) end
+    end
+    -- queue the next round a little early so it starts on time, not on the next frame
+    if Preview.looping and now >= Preview.loop_at - 0.15 then
+        if Preview.loop and Preview.loop_fn then Preview.loop_fn(Preview.loop_at) else Preview.looping = false end
+    end
+    if Preview.saved and #ev == 0 and now >= Preview.restore_at and not Preview.looping then
+        Preview.RestoreTrack()
+    end
+end
+
+-- Step (or progression slot) playing right now, and how far into it (0-1), or nil
+function Preview.CurrentStep()
+    local now = r.time_precise()
+    for _, tl in ipairs({ Preview.tl or false, Preview.prev_tl or false }) do
+        if tl and now >= tl.start and now < tl.start + tl.total then
+            local rel = now - tl.start
+            for k = #tl.starts, 1, -1 do
+                if rel >= tl.starts[k] then
+                    local nxt = tl.starts[k + 1] or tl.total
+                    return tl.map[k], (rel - tl.starts[k]) / math.max(1e-6, nxt - tl.starts[k])
+                end
+            end
+        end
+    end
+    return nil
+end
+
+-- A progression: list = { {notes=, dur= seconds, step=, hits=}, ... }, each chord strummed and
+-- held for its length (an empty notes list is a rest). hits = { {at=, len= seconds, up=, vel=} }
+-- strums it again inside the slot (Every). Returns the total length in seconds.
+function Preview.PlayChords(list, explicit, start_at)
+    local any = false
+    for _, ch in ipairs(list) do if #ch.notes > 0 then any = true break end end
+    if not (Preview.enabled or explicit) or not any then return end
+    if not start_at then Preview.Silence() end
+    local track, delay = Preview.PrepareTrack()
+    if not track then return end
+    local now = start_at or (r.time_precise() + delay)
+    Preview.started = now
+    local t, starts, map, last_off = 0, {}, {}, now
+    local step = (Preview.strum == "Off") and 0 or (Preview.strum_ms / 1000)
+    for k, ch in ipairs(list) do
+        starts[k], map[k] = t, ch.step or k
+        for _, hit in ipairs(ch.hits or { { at = 0, len = ch.dur, up = Preview.strum == "Up", vel = 1 } }) do
+            local order = {}
+            for i = 1, #ch.notes do order[i] = ch.notes[i] end
+            if hit.up then
+                for i = 1, #order // 2 do order[i], order[#order + 1 - i] = order[#order + 1 - i], order[i] end
+            end
+            local t0 = now + t + hit.at
+            local off = t0 + hit.len * 0.95
+            local vel = math.max(1, math.min(127, math.floor(Preview.velocity * (hit.vel or 1) + 0.5)))
+            for i, n in ipairs(order) do
+                local on = math.min(t0 + (i - 1) * step, off - 0.02)
+                Preview.events[#Preview.events + 1] = { t = on,  status = 0x90 + n.ch, pitch = n.pitch, vel = vel }
+                Preview.events[#Preview.events + 1] = { t = off, status = 0x80 + n.ch, pitch = n.pitch, vel = 0 }
+            end
+            if off > last_off then last_off = off end
+        end
+        t = t + ch.dur
+    end
+    table.sort(Preview.events, function(a, b) return a.t < b.t end)
+    Preview.prev_tl = start_at and Preview.tl or nil
+    Preview.tl = { start = now, starts = starts, total = t, map = map, prog = true }
+    Preview.restore_at = last_off + 0.4
+    return t
+end
+
+function Preview.Stop()
+    Preview.looping = false
+    Preview.Silence()
+    Preview.RestoreTrack()
+end
+
+-- MIDI channel for a string (1 = highest string), as Insert uses it
+local function StringChannel(string_idx)
+    return per_string_channels and (string_idx - 1) or 0
+end
+
+-- Chord grip ("X 3 2 0 1 0", lowest string first) -> notes for Preview.Play
+function Preview.ChordNotes(chord)
+    local notes, i = {}, 0
+    for fret in (chord or ""):gmatch("%S+") do
+        i = i + 1
+        if fret ~= "X" and tonumber(fret) and i <= num_strings then
+            local string_idx = (num_strings + 1) - i
+            notes[#notes + 1] = { pitch = base_notes[string_idx] + tonumber(fret), ch = StringChannel(string_idx) }
+        end
+    end
+    return notes
+end
+
+function Preview.Chord(chord, explicit)
+    Preview.Play(Preview.ChordNotes(chord), Preview.strum, 1.4, nil, explicit)
+end
+
+-- A rest in a sequence: "R" (one step of silence)
+local function IsRest(tok) return tok ~= nil and tok:match("^%s*[Rr]%s*$") ~= nil end
+
+-- Sequence "1:0-6:3-R-3:2" (string:fret, string 1 = highest, R = rest) or legacy "0-3-5" on the
+-- selected string. Rests come back as { rest = true } so the timing keeps its gaps.
+function Preview.SequenceNotes(seq)
+    local notes, step = {}, 0
+    for tok in (seq or ""):gmatch("([^-]+)") do
+        step = step + 1 -- position in the step list, so playback can point at the right chip
+        if IsRest(tok) then notes[#notes + 1] = { rest = true, step = step } end
+        local s, f = tok:match("^%s*(%d+)%s*:%s*(%-?%d+)%s*$")
+        if s then
+            s, f = tonumber(s), tonumber(f)
+        else
+            s, f = selected_string, tonumber(tok)
+        end
+        if s and f and s >= 1 and s <= num_strings and f >= 0 and f <= 24 and base_notes[s] then
+            notes[#notes + 1] = { pitch = base_notes[s] + f, ch = StringChannel(s), step = step }
+        end
+    end
+    return notes
+end
+
+-- Plays a sequence in time: one note per selected duration at the current tempo
+function Preview.Sequence(seq, explicit, start_at)
+    local bpm = r.Master_GetTempo()
+    if not bpm or bpm <= 0 then bpm = 120 end
+    local qn = 4 / (tonumber(selected_duration) or 4)
+    Preview.Play(Preview.SequenceNotes(seq), "Off", 0, qn * 60 / bpm, explicit, start_at)
+end
+
+-- After a fretboard click: play the note that was just added
+function Preview.AfterClick(is_chord, before)
+    if is_chord then
+        local old, new = {}, {}
+        for t in (before or ""):gmatch("%S+") do old[#old + 1] = t end
+        for t in (input_chord or ""):gmatch("%S+") do new[#new + 1] = t end
+        for i = 1, #new do
+            if new[i] ~= old[i] and new[i] ~= "X" and tonumber(new[i]) then
+                local string_idx = (num_strings + 1) - i
+                Preview.Play({ { pitch = base_notes[string_idx] + tonumber(new[i]), ch = StringChannel(string_idx) } }, "Off", 0.8)
+                return
+            end
+        end
+    else
+        local old_n, new_n = 0, 0
+        for _ in (before or ""):gmatch("([^-]+)") do old_n = old_n + 1 end
+        for _ in (input_sequence or ""):gmatch("([^-]+)") do new_n = new_n + 1 end
+        if new_n > old_n then -- the step just added: the selected one (it may sit mid-riff)
+            local tok = (UI.Steps()[UI.seq_sel or new_n] or {}).tok
+            Preview.Play(Preview.SequenceNotes(tok), "Off", 0.8)
+        end
+    end
+end
+
+r.atexit(function() Preview.Stop() end)
+
+-- Generator: load one generated voicing into the chord input (grip + fingers)
+local function ApplyGeneratedVoicing(idx)
+    local v = gen_voicings[idx]
+    if not v then return false end
+    gen_selected_idx = idx
+    input_chord = v.grip
+    local f_arr = {}
+    for f in (v.fingers or ""):gmatch("%S+") do f_arr[#f_arr + 1] = tonumber(f) end
+    chord_fingers[input_chord] = f_arr
+    Preview.Chord(input_chord) -- hear each variation while browsing
+    return true
+end
+
+-- Generator: solve root/type for the current tuning and select the best match.
+-- Every place that changes root, type, tuning or complexity goes through here.
+local function RegenerateVoicings()
+    local tuning_notes = {}
+    for k = 1, num_strings do tuning_notes[k] = base_notes[(num_strings + 1) - k] end
+    gen_voicings = ChordEngine.Solve(gen_root_note, gen_chord_type_idx, tuning_notes, 4, gen_max_results, gen_complexity)
+    gen_selected_idx = 1
+    local best = 1
+    for i, v in ipairs(gen_voicings) do
+        if v.best then best = i break end
+    end
+    if not ApplyGeneratedVoicing(best) then input_chord = "" end
+    return #gen_voicings > 0
+end
 ------------------------------------------------------------------------
 local function GetCurrentTimeSig()
     local timepos = r.GetCursorPosition()
@@ -274,8 +620,10 @@ local function GetCurrentTimeSig()
     return timesig_num, timesig_denom
 end
 
-local function GTR2MIDI_esc_key() 
-    if ImGui.IsKeyPressed(ctx, ImGui.Key_Escape) then
+local function GTR2MIDI_esc_key()
+    -- Escape while typing in a field only leaves the field; it does not close the window
+    if ImGui.IsKeyPressed(ctx, ImGui.Key_Escape) and not ImGui.IsAnyItemActive(ctx)
+        and not ImGui.IsPopupOpen(ctx, "", ImGui.PopupFlags_AnyPopupId | ImGui.PopupFlags_AnyPopupLevel) then
         return true
     end
     return false
@@ -343,11 +691,23 @@ function DetermineChordName(chord_shape)
         -- Check if the current shape matches one of the generated variations
         for _, v in ipairs(gen_voicings) do
             if v.grip == chord_shape then
-                local root = note_names_sharp[gen_root_note + 1]
+                local root = UI.PcName(gen_root_note)
                 local type_obj = ChordEngine.Formulas[gen_chord_type_idx]
                 return root .. " " .. type_obj.name
             end
         end
+    end
+
+    -- 3. Name the notes themselves (any grip clicked on the neck)
+    if UI and UI.Identify then
+        local notes, string_num = {}, 1
+        for fret in chord_shape:gmatch("%S+") do
+            local n = tonumber(fret) and GetMidiNote(string_num, fret)
+            if n then notes[#notes + 1] = n end
+            string_num = string_num + 1
+        end
+        local root, type_idx = UI.Identify(notes)
+        if root then return UI.PcName(root) .. " " .. ChordEngine.Formulas[type_idx].name end
     end
 
     return "(?)"
@@ -414,8 +774,10 @@ end
 function TransposeSequence(interval, direction)
     local new_seq = {}
     for tok in (input_sequence or ""):gmatch("([^-]+)") do
-        local s, f = tok:match("^(%d+)%s*:%s*(%-?%d+)$")
-        if s then
+        local s, f = tok:match("^%s*(%d+)%s*:%s*(%-?%d+)%s*$")
+        if IsRest(tok) then
+            table.insert(new_seq, "R")
+        elseif s then
             s = tonumber(s); f = tonumber(f)
             local base_note = base_notes[s]
             local current_note = base_note + f
@@ -474,13 +836,18 @@ end
 
 local custom_tunings = LoadCustomTunings()
 
+-- Characters Windows does not allow in a file name become "_"
+function SafeFileName(name)
+    return (tostring(name or ""):gsub('[\\/:%*%?"<>|]', "_"))
+end
+
 function DeleteCustomTuning(tuning_name)
     if custom_tunings[tuning_name] then
         custom_tunings[tuning_name] = nil
         tunings[tuning_name] = nil
         SaveCustomTunings(custom_tunings)
 
-        local voicing_filename = "ChordVoicings_" .. tuning_name .. ".txt"
+        local voicing_filename = "ChordVoicings_" .. SafeFileName(tuning_name) .. ".txt"
         os.remove(script_path .. separator .. voicing_filename)
 
         if selected_tuning == tuning_name then
@@ -491,20 +858,9 @@ function DeleteCustomTuning(tuning_name)
 end
 
 function ShowCustomTuningWindow()
-    ImGui.PushFont(ctx, font)
-    local C = GetThemeColors()
-    ImGui.PushStyleVar(ctx, ImGui.StyleVar_Alpha, clamp01(ui_window_alpha))
-    ImGui.PushStyleColor(ctx, ImGui.Col_WindowBg, C.window_bg)
-    ImGui.PushStyleColor(ctx, ImGui.Col_Button, C.button)
-    ImGui.PushStyleColor(ctx, ImGui.Col_ButtonHovered, C.button_hovered)
-    ImGui.PushStyleColor(ctx, ImGui.Col_ButtonActive, C.button_active)
-    ImGui.PushStyleColor(ctx, ImGui.Col_FrameBg, C.frame_bg)
-    ImGui.PushStyleColor(ctx, ImGui.Col_FrameBgHovered, C.frame_bg_hovered)
-    ImGui.PushStyleColor(ctx, ImGui.Col_FrameBgActive, C.frame_bg_active)
-    ImGui.PushStyleColor(ctx, ImGui.Col_Text, C.text)
-    ImGui.PushStyleColor(ctx, ImGui.Col_PopupBg, C.popup_bg)
-    ImGui.PushStyleVar(ctx, ImGui.StyleVar_WindowRounding, ui_window_rounding)
-    ImGui.PushStyleVar(ctx, ImGui.StyleVar_FrameRounding, ui_button_rounding)
+    -- Colours come from the Studio theme the main window has pushed
+    ImGui.PushFont(ctx, UI.f("body").font)
+    ImGui.PushStyleVar(ctx, ImGui.StyleVar_WindowPadding, UI.s(16), UI.s(14))
 
     local flags = ImGui.WindowFlags_AlwaysAutoResize | ImGui.WindowFlags_NoScrollbar
     if not custom_tuning_initialized then
@@ -527,7 +883,7 @@ function ShowCustomTuningWindow()
         ImGui.PopItemWidth(ctx)
 
         ImGui.Separator(ctx)
-        ImGui.Text(ctx, "Strings (low ➜ high):")
+        ImGui.TextColored(ctx, UI.C.dim, "Strings (1 = highest):")
 
         -- Per-string editors
         local col_min_x, _ = ImGui.GetWindowContentRegionMin(ctx)
@@ -536,9 +892,10 @@ function ShowCustomTuningWindow()
         for i=1, num_strings do
             local idx = i
             local label = string.format("String %d", idx)
+            ImGui.AlignTextToFramePadding(ctx)
             ImGui.Text(ctx, label)
-            ImGui.SameLine(ctx)
-            ImGui.PushItemWidth(ctx, 70)
+            ImGui.SameLine(ctx, UI.s(70))
+            ImGui.PushItemWidth(ctx, UI.s(96))
             local val = tonumber(custom_notes[idx]) or 40
             local changed, new_val = ImGui.InputInt(ctx, "##ct_note_"..idx, val, 1, 12)
             if changed then
@@ -553,8 +910,9 @@ function ShowCustomTuningWindow()
 
         ImGui.Separator(ctx)
         if ImGui.Button(ctx, "Save", 80, 0) then
-            local name = (custom_tuning_name or ""):gsub("^%s+", ""):gsub("%s+$", "")
-            if name == "" then name = os.date("Custom %Y-%m-%d %H:%M:%S") end
+            -- "|" separates name and notes in CustomTunings.txt, so it cannot be part of a name
+            local name = (custom_tuning_name or ""):gsub("|", ""):gsub("^%s+", ""):gsub("%s+$", "")
+            if name == "" then name = os.date("Custom %Y-%m-%d %H.%M.%S") end
             local arr = {}
             for i=1, num_strings do arr[i] = tonumber(custom_notes[i]) or 40 end
             tunings[name] = {table.unpack(arr)}
@@ -564,23 +922,10 @@ function ShowCustomTuningWindow()
             base_notes = {table.unpack(arr)}
             
             if use_chord_generator then
-                 local tuning_notes = {}
-                 for k=1, num_strings do tuning_notes[k] = base_notes[(num_strings + 1) - k] end
-                 gen_voicings = ChordEngine.Solve(gen_root_note, gen_chord_type_idx, tuning_notes, 4, gen_max_results, gen_complexity)
-                 gen_selected_idx = 1
-                 if #gen_voicings > 0 then 
-                    input_chord = gen_voicings[1].grip 
-                    -- Parse fingers string into table
-                    local f_str = gen_voicings[1].fingers
-                    local f_arr = {}
-                    for f in f_str:gmatch("%S+") do table.insert(f_arr, tonumber(f)) end
-                    chord_fingers[input_chord] = f_arr
-                 else 
-                    input_chord = "" 
-                 end
+                RegenerateVoicings()
             end
 
-            local voicing_filename = "ChordVoicings_" .. name .. ".txt"
+            local voicing_filename = "ChordVoicings_" .. SafeFileName(name) .. ".txt"
             local path = script_path .. separator .. voicing_filename
             local f = io.open(path, "r")
             if not f then
@@ -599,11 +944,11 @@ function ShowCustomTuningWindow()
         end
         ImGui.SameLine(ctx)
         if ImGui.Button(ctx, "Delete", 80, 0) then
-            if selected_tuning ~= "Standard (EADGBE)" and 
-               selected_tuning ~= "Drop D (DADGBE)" and
-               selected_tuning ~= "Open G (DGDGBD)" and
-               selected_tuning ~= "Open D (DADF#AD)" and
-               selected_tuning ~= "DADGAD" then
+            local is_builtin = false
+            for _, n in ipairs(builtin_tuning_order) do
+                if n == selected_tuning then is_builtin = true end
+            end
+            if not is_builtin then
                 DeleteCustomTuning(selected_tuning)
             end
             show_custom_tuning_window = false
@@ -616,23 +961,27 @@ function ShowCustomTuningWindow()
         end
     end
     ImGui.End(ctx)
-    ImGui.PopStyleVar(ctx, 3)
-    ImGui.PopStyleColor(ctx, 9)
+    ImGui.PopStyleVar(ctx, 1)
     ImGui.PopFont(ctx)
+end
+
+-- Ticks per quarter note of a take. Follows REAPER's MIDI preference instead of assuming 960.
+function GetTakePPQ(take)
+    local ppq = r.MIDI_GetPPQPosFromProjQN(take, 1) - r.MIDI_GetPPQPosFromProjQN(take, 0)
+    if not ppq or ppq <= 0 then ppq = 960 end
+    return ppq
 end
 
 function CreateMIDIItem(insert_type)
     local track = r.GetSelectedTrack(0,0)
     if not track then return end
-    
+
     local existing_item, existing_take = GetSelectedMIDIItem()
     local cursor_pos = r.GetCursorPosition()
-    local ppq = 960
     local dur_val = tonumber(selected_duration) or 4
     -- Length of a single note in quarter-notes (QN). E.g. 4 -> 1.0 QN, 8 -> 0.5 QN
     local qn_per_note = 4 / dur_val
-    local note_length = ppq * qn_per_note  -- PPQ length per note
-    
+
     if existing_item and insert_in_existing then
         -- Move cursor by the musical length using tempo map
         local cursor_qn = r.TimeMap2_timeToQN(0, cursor_pos)
@@ -641,10 +990,12 @@ function CreateMIDIItem(insert_type)
             local note_count = 0
             for _ in input_sequence:gmatch("([^-]+)") do note_count = note_count + 1 end
             qn_total = qn_per_note * note_count
+        elseif insert_type == "progression" then
+            qn_total = UI.prog_qn or qn_per_note
         end
         local item_end = r.TimeMap2_QNToTime(0, cursor_qn + qn_total)
         r.SetEditCurPos(item_end, true, true)
-        return existing_item, existing_take, note_length
+        return existing_item, existing_take, GetTakePPQ(existing_take) * qn_per_note
     end
 
     local note_count = 0
@@ -656,6 +1007,8 @@ function CreateMIDIItem(insert_type)
     local qn_total
     if insert_type == "sequence" then
         qn_total = qn_per_note * note_count
+    elseif insert_type == "progression" then
+        qn_total = UI.prog_qn or qn_per_note
     else
         qn_total = qn_per_note
     end
@@ -666,7 +1019,7 @@ function CreateMIDIItem(insert_type)
     local take = r.GetActiveTake(item)
     r.SetEditCurPos(item_end, true, true)
 
-    return item, take, note_length
+    return item, take, GetTakePPQ(take) * qn_per_note
 end
 
 function GetSelectedMIDIItem()
@@ -681,11 +1034,9 @@ function GetSelectedMIDIItem()
 end
 
 function DetermineFingerPositions(chord_shape)
-    for voicing, chord_name in pairs(voicings) do
-        if voicing == chord_shape then
-            return chord_fingers[chord_name]
-        end
-    end
+    -- chord_fingers is keyed by the grip itself (as in the voicing file), not by chord name
+    local known = chord_fingers[chord_shape]
+    if known then return known end
     local fingers = {}
     local fret_finger_map = {}
     local lowest_playing_fret = 99 
@@ -700,7 +1051,9 @@ function DetermineFingerPositions(chord_shape)
     i = 1
     for fret in chord_shape:gmatch("%S+") do
         if fret == "X" or fret == "0" then
-            table.insert(fingers, nil)
+            -- 0 = no finger; keeps one entry per string, like the voicing file
+            -- (inserting nil added nothing and shifted every finger to the wrong string)
+            table.insert(fingers, 0)
         else
             local fret_num = tonumber(fret)
             if not fret_finger_map[fret_num] then
@@ -715,58 +1068,40 @@ function DetermineFingerPositions(chord_shape)
     return fingers
 end
 
-function DrawFingerLegend(ctx, startX, startY)
-    local draw_list = ImGui.GetWindowDrawList(ctx)
-    local spacing = is_xl_mode and 34 or 25
-    local circle_size = is_xl_mode and 10 or 8 -- circles already sized ok
-    local labels = {
-        "- Index finger",
-        "- Middle finger", 
-        "- Ring finger",
-        "- Pinky"
-    }
-
-    local line_h = ImGui.GetTextLineHeight(ctx)
-    local header_gap = is_xl_mode and (line_h + 16) or (line_h + 12)
-    local base_offset = is_xl_mode and 10 or 8
-    local baseY = startY + base_offset
-        do
-            local C = GetThemeColors()
-            ImGui.DrawList_AddText(draw_list, startX, baseY - header_gap, C.text, "Finger positions:")
-        end
-    
-    for i, label in ipairs(labels) do
-        local y = baseY + (i-1) * spacing
-        local circle_x = startX + circle_size
-        local circle_y = y
-        ImGui.DrawList_AddCircleFilled(draw_list, circle_x, circle_y, circle_size, finger_colors[i])
-        ImGui.DrawList_AddCircle(draw_list, circle_x, circle_y, circle_size, 0xFFFFFFFF)
-        local num_w = ImGui.CalcTextSize(ctx, tostring(i))
-        local num_x = circle_x - (num_w/2)
-        local num_y = circle_y - (line_h/2)
-    ImGui.DrawList_AddText(draw_list, num_x, num_y, 0x000000FF, tostring(i))
-
-        local label_x = startX + (circle_size * 2) + (is_xl_mode and 12 or 10)
-        local label_y = y - (line_h/2)
-        do
-            local C = GetThemeColors()
-            ImGui.DrawList_AddText(draw_list, label_x, label_y, C.text, label)
+function InsertChord(take, frets, note_length, start_ppq, up, velocity)
+    local ppq_pos = start_ppq or 0
+    if up == nil then up = (Preview.strum == "Up") end
+    velocity = velocity or Preview.velocity
+    -- Strum: each next string starts strum_ms later (Down = lowest string first, Up = highest
+    -- first); every note still ends together, like a real strum
+    local sounding = {}
+    for string_num, fret in ipairs(frets) do
+        if fret ~= "X" and tonumber(fret) then sounding[#sounding + 1] = string_num end
+    end
+    if up then
+        for i = 1, #sounding // 2 do
+            sounding[i], sounding[#sounding + 1 - i] = sounding[#sounding + 1 - i], sounding[i]
         end
     end
-end
-
-function InsertChord(take, frets, note_length, start_ppq)
-    local ppq_pos = start_ppq or 0
-    for string_num, fret in ipairs(frets) do
-        if fret ~= "X" then
-            local note = base_notes[(num_strings + 1) - string_num] + tonumber(fret)
-            local midi_channel = per_string_channels and (string_num-1) or 0
-            r.MIDI_InsertNote(take, false, false, ppq_pos, ppq_pos + note_length, midi_channel, note, 100, false)
+    local start_time = r.MIDI_GetProjTimeFromPPQPos(take, ppq_pos)
+    local end_ppq = ppq_pos + note_length
+    for k, string_num in ipairs(sounding) do
+        local fret = frets[string_num]
+        -- frets[1] is the lowest string; channels count from the highest string
+        -- (channel 1 = high E), the same as Sequence mode and guitar MIDI convention
+        local string_idx = (num_strings + 1) - string_num
+        local note = base_notes[string_idx] + tonumber(fret)
+        local midi_channel = per_string_channels and (string_idx - 1) or 0
+        local on_ppq = ppq_pos
+        if Preview.strum ~= "Off" and k > 1 then
+            on_ppq = math.floor(r.MIDI_GetPPQPosFromProjTime(take, start_time + (k - 1) * Preview.strum_ms / 1000) + 0.5)
+            if on_ppq > end_ppq - 1 then on_ppq = end_ppq - 1 end
         end
+        r.MIDI_InsertNote(take, false, false, on_ppq, end_ppq, midi_channel, note, velocity, false)
     end
     local chord_shape = table.concat(frets, " ")
     local chord_name = DetermineChordName(chord_shape)
-    local fingers = chord_fingers[chord_name] or DetermineFingerPositions(chord_shape)
+    local fingers = chord_fingers[chord_shape] or DetermineFingerPositions(chord_shape)
     local finger_text = ""
     if fingers then
         finger_text = " [Fingers: " .. table.concat(fingers, "-") .. "]"
@@ -780,14 +1115,16 @@ function InsertSequence(take, notes, note_length, start_ppq)
     local position = start_ppq or 0
     r.GetSetMediaItemTakeInfo_String(take, "P_NAME", notes, true)
     for tok in (notes or ""):gmatch("([^-]+)") do
-        local s, f = tok:match("^(%d+)%s*:%s*(%-?%d+)$")
-        if s then
+        local s, f = tok:match("^%s*(%d+)%s*:%s*(%-?%d+)%s*$")
+        if IsRest(tok) then
+            position = position + note_length
+        elseif s then
             s = tonumber(s); f = tonumber(f)
             if s and f and s >= 1 and s <= num_strings and f >= 0 and f <= 24 then
                 local base = base_notes[s]
                 local midi_note = base + f
                 local midi_channel = per_string_channels and (s - 1) or 0
-                r.MIDI_InsertNote(take, false, false, position, position + note_length, midi_channel, midi_note, 100, false)
+                r.MIDI_InsertNote(take, false, false, position, position + note_length, midi_channel, midi_note, Preview.velocity, false)
                 position = position + note_length
             end
         else
@@ -796,7 +1133,7 @@ function InsertSequence(take, notes, note_length, start_ppq)
                 local base = base_notes[selected_string]
                 local midi_note = base + f2
                 local midi_channel = per_string_channels and (selected_string - 1) or 0
-                r.MIDI_InsertNote(take, false, false, position, position + note_length, midi_channel, midi_note, 100, false)
+                r.MIDI_InsertNote(take, false, false, position, position + note_length, midi_channel, midi_note, Preview.velocity, false)
                 position = position + note_length
             end
         end
@@ -830,479 +1167,6 @@ end
 function FilterChordInput(input)
     local filtered = input:gsub("[^X0-9%s]", "")
     return filtered
-end
-
-local function IsMouseOverCircle(mouse_x, mouse_y, circle_x, circle_y, radius)
-    local hit_radius = radius * 2  
-    local distance = math.sqrt((mouse_x - circle_x)^2 + (mouse_y - circle_y)^2)
-    return distance <= hit_radius
-end
-
-function GetFretForString(chord, string_num, is_left_handed)
-    local frets = {}
-    for fret in chord:gmatch("%S+") do
-        table.insert(frets, fret)
-    end
-    
-    if is_left_handed then
-    return frets[(num_strings + 1) - string_num]  
-    else
-        return frets[string_num]    
-    end
-end
-
-
-function HandleFretboardClick(ctx,startX,startY,width,height,isChord,rightClick)
-    local mouseX,mouseY=ImGui.GetMousePos(ctx)
-    local winX,winY=ImGui.GetWindowPos(ctx)
-    local num_frets=12
-    local string_spacing, fret_spacing
-    
-    local spacing_den = math.max(1, num_strings-1)
-    if isChord and chord_board_horizontal then
-        string_spacing = height/spacing_den
-        fret_spacing = width/num_frets
-    else
-        string_spacing = isChord and width/spacing_den or height/spacing_den
-        fret_spacing = isChord and height/num_frets or width/num_frets
-    end
-    
-    mouseX=mouseX-(winX+startX)
-    mouseY=mouseY-(winY+startY)
-
-    local circle_size = is_xl_mode and 9 or 6
-    local hit_radius = circle_size * 2
-
-    if isChord then
-        if chord_board_horizontal then
-        for string_num=0,num_strings-1 do
-                local actual_string
-                if is_left_handed then
-                    actual_string = string_num
-                else
-            actual_string = (num_strings - 1) - string_num
-                end
-                
-                local circle_y=string_num*string_spacing
-                local circle_x
-                
-                if is_mirror_mode then
-                    circle_x = width
-                else
-                    circle_x = 0
-                end
-                
-                local distance=math.sqrt((mouseX-circle_x)^2+(mouseY-circle_y)^2)
-                if distance<=hit_radius then
-                    local frets={}
-                    for i=1,num_strings do frets[i] = "X" end
-                    local i=1
-                    for existing_fret in input_chord:gmatch("%S+") do
-                        frets[i]=existing_fret
-                        i=i+1
-                    end
-                    
-                    if rightClick then
-                        frets[actual_string+1] = "X"
-                    else
-                        if frets[actual_string+1] == "0" then
-                            frets[actual_string+1] = "X"
-                        else
-                            frets[actual_string+1] = "0"
-                        end
-                    end
-                    input_chord=table.concat(frets," ")
-                    return true
-                end
-        
-                for fret=1,num_frets do
-                    local fret_position
-                    if is_mirror_mode then
-                        fret_position = width - (fret*fret_spacing) + (fret_spacing/2)
-                    else
-                        fret_position = (fret*fret_spacing) - (fret_spacing/2)
-                    end
-                    
-                    distance=math.sqrt((mouseX-fret_position)^2+(mouseY-circle_y)^2)
-                    if distance<=hit_radius then
-                        if is_mirror_mode then
-                            local mirror_fret = math.floor((width - mouseX) / fret_spacing) + 1
-                            if mirror_fret >= 1 and mirror_fret <= num_frets then
-                                HandleChordSelection(actual_string, mirror_fret, rightClick)
-                            end
-                        else
-                            HandleChordSelection(actual_string, fret, rightClick)
-                        end
-                        return true
-                    end
-                end
-            end
-        else
-            for string_num=0,num_strings-1 do
-                local actual_string = is_left_handed and ((num_strings - 1) - string_num) or string_num
-                local circle_x=string_num*string_spacing
-                
-                local circle_y=0
-                local distance=math.sqrt((mouseX-circle_x)^2+(mouseY-circle_y)^2)
-                if distance<=hit_radius then
-                    local frets={}
-                    for i=1,num_strings do frets[i] = "X" end
-                    local i=1
-                    for existing_fret in input_chord:gmatch("%S+") do
-                        frets[i]=existing_fret
-                        i=i+1
-                    end
-                    
-                    if rightClick then
-                        frets[actual_string+1] = "X"
-                    else
-                        if frets[actual_string+1] == "0" then
-                            frets[actual_string+1] = "X"
-                        else
-                            frets[actual_string+1] = "0"
-                        end
-                    end
-                    input_chord=table.concat(frets," ")
-                    return true
-                end
-        
-                for fret=1,num_frets do
-                    circle_y=(fret*fret_spacing)-(fret_spacing/2)
-                    distance=math.sqrt((mouseX-circle_x)^2+(mouseY-circle_y)^2)
-                    if distance<=hit_radius then
-                        HandleChordSelection(actual_string, fret, rightClick)
-                        return true
-                    end
-                end
-            end
-        end
-    else
-        for string_num=0,num_strings-1 do
-            local actual_string = is_left_handed and string_num or (num_strings - 1 - string_num)
-            local circle_y=string_num*string_spacing
-            local circle_x = is_mirror_mode and width or 0
-            
-            local distance=math.sqrt((mouseX-circle_x)^2+(mouseY-circle_y)^2)
-            if distance<=hit_radius then
-                local s = actual_string + 1
-                if rightClick then
-                    local out, removed = {}, false
-                    for tok in (input_sequence or ""):gmatch("([^-]+)") do
-                        local ts, tf = tok:match("^(%d+)%s*:%s*(%-?%d+)$")
-                        if ts then
-                            if not removed and tonumber(ts)==s and tonumber(tf)==0 then
-                                removed = true
-                            else
-                                table.insert(out, tok)
-                            end
-                        else
-                            if not removed and tonumber(tok)==0 and s==selected_string then
-                                removed = true
-                            else
-                                table.insert(out, tok)
-                            end
-                        end
-                    end
-                    input_sequence = table.concat(out, "-")
-                else
-                    local token = tostring(s) .. ":0"
-                    if input_sequence=="" then input_sequence=token else input_sequence=input_sequence.."-"..token end
-                end
-                selected_string=s
-                return true
-            end
-            
-            for fret=1,num_frets do
-                local fret_position
-                if is_mirror_mode then
-                    fret_position = width - (fret*fret_spacing) + (fret_spacing/2)
-                else
-                    fret_position = (fret*fret_spacing) - (fret_spacing/2)
-                end
-                
-                distance=math.sqrt((mouseX-fret_position)^2+(mouseY-circle_y)^2)
-                if distance<=hit_radius then
-                    local s = actual_string + 1
-                    local f = is_mirror_mode and (math.floor((width - mouseX) / fret_spacing) + 1) or fret
-                    if rightClick then
-                        local out, removed = {}, false
-                        for tok in (input_sequence or ""):gmatch("([^-]+)") do
-                            local ts, tf = tok:match("^(%d+)%s*:%s*(%-?%d+)$")
-                            if ts then
-                                if not removed and tonumber(ts)==s and tonumber(tf)==f then
-                                    removed = true
-                                else
-                                    table.insert(out, tok)
-                                end
-                            else
-                                if not removed and tonumber(tok)==f and s==selected_string then
-                                    removed = true
-                                else
-                                    table.insert(out, tok)
-                                end
-                            end
-                        end
-                        input_sequence = table.concat(out, "-")
-                    else
-                        local token = tostring(s) .. ":" .. tostring(f)
-                        if input_sequence=="" then input_sequence=token else input_sequence=input_sequence.."-"..token end
-                    end
-                    selected_string=s
-                    return true
-                end
-            end
-        end
-    end
-    return false
-end
-
-
-function DrawWoodBg(draw_list, x1, y1, x2, y2, vertical_grain)
-    ImGui.DrawList_AddRectFilled(draw_list, x1, y1, x2, y2, 0x3D2518FF)
-    local step = is_xl_mode and 8 or 6
-    if vertical_grain then
-        for offset = step, math.floor(x2 - x1) - 1, step do
-            local gx = x1 + offset
-            local alpha = ((offset % (step * 3)) == 0) and 0x00000012 or 0x00000008
-            ImGui.DrawList_AddLine(draw_list, gx, y1 + 1, gx, y2 - 1, alpha, 1.0)
-        end
-    else
-        for offset = step, math.floor(y2 - y1) - 1, step do
-            local gy = y1 + offset
-            local alpha = ((offset % (step * 3)) == 0) and 0x00000012 or 0x00000008
-            ImGui.DrawList_AddLine(draw_list, x1 + 1, gy, x2 - 1, gy, alpha, 1.0)
-        end
-    end
-    ImGui.DrawList_AddRect(draw_list, x1, y1, x2, y2, 0x1A0E08FF, 4.0)
-end
-
-function GetStringColor(thickness)
-    local t = math.min(thickness / 3.0, 1.0)
-    local ri = math.floor(0xC8 + t * 0x27)
-    local gi = math.floor(0xC8 + t * 0x08)
-    local bi = math.floor(0xC8 - t * 0x48)
-    return (ri << 24) | (gi << 16) | (bi << 8) | 0xFF
-end
-
-function DrawNoteDot(draw_list, x, y, radius, color, finger_num)
-    local r_val = (color >> 24) & 0xFF
-    local g_val = (color >> 16) & 0xFF
-    local b_val = (color >>  8) & 0xFF
-    local glow = (r_val << 24) | (g_val << 16) | (b_val << 8) | 0x30
-    local lite = (math.min(255, r_val + 50) << 24) | (math.min(255, g_val + 50) << 16) | (math.min(255, b_val + 50) << 8) | 0x60
-
-    ImGui.DrawList_AddCircleFilled(draw_list, x + 1, y + 1, radius + 1, 0x00000050)
-    ImGui.DrawList_AddCircleFilled(draw_list, x, y, radius + 3, glow)
-    ImGui.DrawList_AddCircleFilled(draw_list, x, y, radius, color)
-    ImGui.DrawList_AddCircleFilled(draw_list, x - radius * 0.25, y - radius * 0.25, radius * 0.55, lite)
-    ImGui.DrawList_AddCircle(draw_list, x, y, radius, 0xFFFFFF90)
-
-    if finger_num then
-        local text_offset = is_xl_mode and 4 or 3
-        ImGui.DrawList_AddText(draw_list, x - text_offset, y - text_offset * 2, 0x000000FF, tostring(finger_num))
-    end
-end
-
-function DrawOpenDot(draw_list, x, y, radius)
-    ImGui.DrawList_AddCircleFilled(draw_list, x, y, radius, 0xFFFFFFFF)
-    ImGui.DrawList_AddCircleFilled(draw_list, x - radius * 0.2, y - radius * 0.2, radius * 0.45, 0xFFFFFF40)
-    ImGui.DrawList_AddCircle(draw_list, x, y, radius, 0x000000FF)
-end
-
-function DrawMutedX(draw_list, x, y, half)
-    ImGui.DrawList_AddLine(draw_list, x - half, y - half, x + half, y + half, 0x00000060, 2.5)
-    ImGui.DrawList_AddLine(draw_list, x - half, y - half, x + half, y + half, 0xFF6666FF, 1.5)
-    ImGui.DrawList_AddLine(draw_list, x - half, y + half, x + half, y - half, 0x00000060, 2.5)
-    ImGui.DrawList_AddLine(draw_list, x - half, y + half, x + half, y - half, 0xFF6666FF, 1.5)
-end
-
-function DrawSeqDot(draw_list, x, y, radius)
-    ImGui.DrawList_AddCircleFilled(draw_list, x + 1, y + 1, radius + 1, 0x00000050)
-    ImGui.DrawList_AddCircleFilled(draw_list, x, y, radius + 2, 0xFF000030)
-    ImGui.DrawList_AddCircleFilled(draw_list, x, y, radius, 0xFF0000FF)
-    ImGui.DrawList_AddCircleFilled(draw_list, x - radius * 0.25, y - radius * 0.25, radius * 0.5, 0xFF666640)
-    ImGui.DrawList_AddCircle(draw_list, x, y, radius, 0xFFFFFF90)
-end
-
-
-function DrawFretMarkers(draw_list, startX, startY, spacing, orientation, fret_len, strings_dim, is_mirror)
-    local fret_markers = {3,5,7,9,12}
-    local marker_radius = is_xl_mode and 5 or 4
-    local marker_color = 0xE8DDD0D0
-    local double_off = (is_xl_mode and 7 or 6)
-
-    if orientation == "vertical" then
-        local center_x = startX + (strings_dim / 2)
-        for _, fret in ipairs(fret_markers) do
-            local y = startY + (fret * spacing) - (spacing / 2)
-            if fret == 12 then
-                ImGui.DrawList_AddCircleFilled(draw_list, center_x - double_off, y, marker_radius + 2, 0xFFFFFF10)
-                ImGui.DrawList_AddCircleFilled(draw_list, center_x - double_off, y, marker_radius, marker_color)
-                ImGui.DrawList_AddCircleFilled(draw_list, center_x + double_off, y, marker_radius + 2, 0xFFFFFF10)
-                ImGui.DrawList_AddCircleFilled(draw_list, center_x + double_off, y, marker_radius, marker_color)
-            else
-                ImGui.DrawList_AddCircleFilled(draw_list, center_x, y, marker_radius + 2, 0xFFFFFF10)
-                ImGui.DrawList_AddCircleFilled(draw_list, center_x, y, marker_radius, marker_color)
-            end
-        end
-    else
-        local center_y = startY + (strings_dim / 2)
-        for _, fret in ipairs(fret_markers) do
-            local x
-            if is_mirror then
-                x = startX + fret_len - (fret * spacing) + (spacing / 2)
-            else
-                x = startX + (fret * spacing) - (spacing / 2)
-            end
-            if fret == 12 then
-                ImGui.DrawList_AddCircleFilled(draw_list, x, center_y - double_off, marker_radius + 2, 0xFFFFFF10)
-                ImGui.DrawList_AddCircleFilled(draw_list, x, center_y - double_off, marker_radius, marker_color)
-                ImGui.DrawList_AddCircleFilled(draw_list, x, center_y + double_off, marker_radius + 2, 0xFFFFFF10)
-                ImGui.DrawList_AddCircleFilled(draw_list, x, center_y + double_off, marker_radius, marker_color)
-            else
-                ImGui.DrawList_AddCircleFilled(draw_list, x, center_y, marker_radius + 2, 0xFFFFFF10)
-                ImGui.DrawList_AddCircleFilled(draw_list, x, center_y, marker_radius, marker_color)
-            end
-        end
-    end
-end
-
-
-function DrawFretboard(ctx,startX,startY,width,height)
-    local draw_list = ImGui.GetWindowDrawList(ctx)
-    local mouse_x, mouse_y = ImGui.GetMousePos(ctx)
-    local win_x, win_y = ImGui.GetWindowPos(ctx)
-    
-    mouse_x = mouse_x - win_x
-    mouse_y = mouse_y - win_y
-    
-    startX = win_x + startX
-    startY = win_y + startY
-    local num_frets = 12
-    local string_spacing = height/math.max(1, num_strings-1)
-    local fret_spacing = width/num_frets
-
-    do
-        local pad_x = is_xl_mode and 8 or 6
-        local pad_y = is_xl_mode and 10 or 8
-        DrawWoodBg(draw_list, startX - pad_x, startY - pad_y, startX + width + pad_x, startY + height + pad_y, false)
-    end
-    
-    DrawFretMarkers(draw_list, startX, startY, fret_spacing, "horizontal", width, height, is_mirror_mode)
- 
-    for i=0,num_strings-1 do
-        local string_thickness = string_thicknesses[i+1]
-        local y
-        if is_left_handed then
-            y = startY + (i * string_spacing)
-        else
-            y = startY + ((num_strings - 1 - i) * string_spacing)
-        end
-        ImGui.DrawList_AddLine(draw_list,startX,y,startX+width,y,GetStringColor(string_thickness),string_thickness)
-        local note_name = GetNoteName(base_notes[i+1])
-        do
-            local C = GetThemeColors()
-            ImGui.DrawList_AddText(draw_list,startX-25,y-6,C.text,note_name)
-        end
-    end
-
-    
-    for i=0,num_frets do
-        local x
-        if is_mirror_mode then
-            x = startX + width - (i*fret_spacing)
-        else
-            x = startX + (i*fret_spacing)
-        end
-        
-        if i == 0 then
-            local nut_w = is_xl_mode and 5 or 4
-            ImGui.DrawList_AddRectFilled(draw_list, x - nut_w, startY - 1, x + 2, startY + height + 1, 0xE8DCC8FF)
-            ImGui.DrawList_AddLine(draw_list, x + 2, startY - 1, x + 2, startY + height + 1, 0xF5EDE0FF, 1.0)
-            ImGui.DrawList_AddLine(draw_list, x - nut_w, startY - 1, x - nut_w, startY + height + 1, 0xC0B4A0FF, 1.0)
-            do local C = GetThemeColors(); ImGui.DrawList_AddText(draw_list,x-3,startY+height+10,C.text,"0") end
-        else
-            local prev_x = is_mirror_mode and (x + fret_spacing) or (x - fret_spacing)
-            ImGui.DrawList_AddRectFilled(draw_list, prev_x, startY, x, startY+height, 0x00000020)
-            ImGui.DrawList_AddLine(draw_list, x, startY, x, startY+height, 0xC0C0C0FF, 1.5)
-            local text_x
-            if is_mirror_mode then
-                text_x = x + (fret_spacing/2) - 3
-            else
-                text_x = x - (fret_spacing/2) - 3
-            end
-            do local C = GetThemeColors(); ImGui.DrawList_AddText(draw_list,text_x,startY+height+10,C.text,tostring(i)) end
-        end
-    end
-    
-    local circle_radius = is_xl_mode and 9 or 6
-
-    for string_num=0,num_strings-1 do
-        local circle_y = startY+(string_num*string_spacing)
-        local circle_x = startX
-        
-        local adjusted_mouse_x = mouse_x + win_x
-        local adjusted_mouse_y = mouse_y + win_y
-
-        if IsMouseOverCircle(adjusted_mouse_x, adjusted_mouse_y, circle_x, circle_y, circle_radius) then
-            ImGui.DrawList_AddCircleFilled(draw_list, circle_x, circle_y, circle_radius + 2, 0xFFFFFF10)
-            ImGui.DrawList_AddCircleFilled(draw_list, circle_x, circle_y, circle_radius, 0xFFFFFF28)
-        end
-        ImGui.DrawList_AddCircle(draw_list, circle_x, circle_y, circle_radius, 0x60606050)
-        
-        for fret=1,num_frets do
-            circle_x = startX+(fret*fret_spacing)-(fret_spacing/2)
-            if IsMouseOverCircle(adjusted_mouse_x, adjusted_mouse_y, circle_x, circle_y, circle_radius) then
-                ImGui.DrawList_AddCircleFilled(draw_list, circle_x, circle_y, circle_radius + 2, 0xFFFFFF10)
-                ImGui.DrawList_AddCircleFilled(draw_list, circle_x, circle_y, circle_radius, 0xFFFFFF28)
-            end
-            ImGui.DrawList_AddCircle(draw_list, circle_x, circle_y, circle_radius, 0x60606050)
-        end
-    end
-    
-
-    if ImGui.IsMouseClicked(ctx,0) then
-        HandleFretboardClick(ctx,startX-win_x,startY-win_y,width,height,false,false)
-    elseif ImGui.IsMouseClicked(ctx,1) then
-        HandleFretboardClick(ctx,startX-win_x,startY-win_y,width,height,false,true)
-    end
-
-    for tok in (input_sequence or ""):gmatch("([^-]+)") do
-        local s, f = tok:match("^(%d+)%s*:%s*(%-?%d+)$")
-        local use_s, fret_num
-        if s then
-            use_s = tonumber(s)
-            fret_num = tonumber(f)
-        else
-            use_s = selected_string
-            fret_num = tonumber(tok)
-        end
-        if use_s and fret_num then
-            local note_x
-            if is_mirror_mode then
-                if fret_num == 0 then
-                    note_x = startX + width
-                else
-                    note_x = startX + width - (fret_num*fret_spacing) + (fret_spacing/2)
-                end
-            else
-                if fret_num == 0 then
-                    note_x = startX
-                else
-                    note_x = startX + (fret_num*fret_spacing) - (fret_spacing/2)
-                end
-            end
-            local idx = use_s - 1
-            local note_y
-            if is_left_handed then
-                note_y = startY + (idx*string_spacing)
-            else
-                note_y = startY + ((num_strings - 1 - idx)*string_spacing)
-            end
-            ImGui.DrawList_AddCircleFilled(draw_list, note_x, note_y, circle_radius + 1, 0xFF0000FF)
-            DrawSeqDot(draw_list, note_x, note_y, circle_radius + 1)
-        end
-    end
 end
 
 function IsBarre(chord_shape)
@@ -1341,1330 +1205,3356 @@ function IsBarre(chord_shape)
     return false
 end
 
-function DrawChordboard(ctx,startX,startY,width,height)
-    local draw_list = ImGui.GetWindowDrawList(ctx)
-    local mouse_x, mouse_y = ImGui.GetMousePos(ctx)
-    local win_x, win_y = ImGui.GetWindowPos(ctx)
-    mouse_x = mouse_x - win_x
-    mouse_y = mouse_y - win_y
-    
-    if chord_board_horizontal then
-        startX = win_x + startX + 20
-    else
-        startX = win_x + startX + 15
-    end
-    startY = win_y+startY
-    local num_frets = 12
+------------------------------------------------------------------------
+-- STUDIO UI (1.0 make-over)
+-- Everything the window draws lives in two tables, UI and Neck, so the main chunk stays far
+-- below Lua's 200-local limit. All drawing is DrawList lines/rects/circles plus three shipped
+-- fonts (GTR2MIDI_Fonts): Barlow Semi Condensed for the interface, JetBrains Mono for grips.
+-- Text is ASCII + Latin-1 only: the default ImGui glyph range has no arrows, stars or dashes,
+-- those are drawn as icons.
+------------------------------------------------------------------------
+UI = {
+    accents      = { 0xF0A43AFF, 0xE5484DFF, 0x3FB7C9FF, 0x9B8CF2FF },
+    accent_names = { "Amber", "Red", "Teal", "Violet" },
+    accent_idx   = tonumber(r.GetExtState("TK_GTR2MIDI", "ui_accent")) or 1,
+    S = 1, alpha = 1, fonts = { {}, {} }, cache = {}, cache_n = 0,
+    font_dir = script_path .. separator .. "GTR2MIDI_Fonts" .. separator,
+    C = {
+        bg        = 0x161719FF, bar      = 0x131416FF, card     = 0x1D1F22FF,
+        line      = 0x2A2C30FF, line2    = 0x24262AFF, field    = 0x121315FF,
+        pill      = 0x202226FF, pill_bd  = 0x2E3135FF, pill_hov = 0x4A4D52FF,
+        seg_on    = 0x2B2D31FF, hover    = 0x2A2C30FF, popup_hi = 0x34373CFF,
+        white     = 0xFFFFFFFF, text     = 0xEBE7DFFF, text2    = 0xD9D6CFFF,
+        dim       = 0x9A9CA1FF, faint    = 0x8A8D92FF, icon     = 0xB9BBBFFF,
+        on_accent = 0x1A1306FF, logo     = 0xE5484DFF,
+        green     = 0x8FD4A8FF, green_bg = 0x18241CFF, green_bd = 0x2C4A37FF,
+        err       = 0xFF6B5EFF, warn     = 0xE0904AFF,
+        pearl     = 0xE8E2D6FF, nut      = 0xECE4D0FF, fret     = 0xC9C3B8FF,
+        plain     = 0xDADCDEFF, wound    = 0xC7A46CFF, mute     = 0xE0604CFF,
+    },
+    -- chips shown for the most used chord types; the rest sit behind "More"
+    quick_types  = { "Maj", "m", "7", "M7", "m7", "sus4", "add9", "dim", "aug" },
+    pretty_type  = { Maj = "", M7 = "maj7", M9 = "maj9" },
+    intervals    = { [0] = "R", "b9", "9", "m3", "3", "4", "b5", "5", "#5", "6", "b7", "7" },
+    durations    = { { "1", "1" }, { "2", "1/2" }, { "4", "1/4" }, { "8", "1/8" }, { "16", "1/16" } },
+}
+if not UI.accents[UI.accent_idx] then UI.accent_idx = 1 end
+Neck = { frets = 12 }
 
-    if chord_board_horizontal then
-        local temp = width
-        width = height * 2.5
-        height = temp
-        string_spacing = height/math.max(1, num_strings-1)
-        fret_spacing = width/num_frets
+-- Neither mode saved yet (fresh install): open in Chord mode
+if not show_sequence then show_chord = true end
+UI.prog_mode = (r.GetExtState("TK_GTR2MIDI", "show_prog") == "true")
+if UI.prog_mode then show_chord, show_sequence = true, false end
+-- New finger colours: they also differ in lightness, so they stay apart for colour-blind eyes
+finger_colors[1], finger_colors[2], finger_colors[3], finger_colors[4] = 0xD6304AFF, 0x1F9A64FF, 0x2B78C9FF, 0xE08A1EFF
 
-        do
-            local pad_x = is_xl_mode and 8 or 6
-            local pad_y = is_xl_mode and 10 or 8
-            DrawWoodBg(draw_list, startX - pad_x, startY - pad_y, startX + width + pad_x, startY + height + pad_y, false)
-        end
-    else
-        string_spacing = width/math.max(1, num_strings-1)
-        height = height * 2.5
-        fret_spacing = height/num_frets
-
-        do
-            local pad_x = is_xl_mode and 8 or 6
-            local pad_y = is_xl_mode and 10 or 8
-            DrawWoodBg(draw_list, startX - pad_x, startY - pad_y, startX + width + pad_x, startY + height + pad_y, true)
-        end
-    end
-    
-    if chord_board_horizontal then
-        DrawFretMarkers(draw_list, startX, startY, fret_spacing, "horizontal", width, height, is_mirror_mode)
-    else
-        DrawFretMarkers(draw_list, startX, startY, fret_spacing, "vertical", height, width, false)
-    end
-
-    for i=0,num_strings-1 do
-        local string_thickness = string_thicknesses[i+1]
-        
-        if chord_board_horizontal then
-            local y
-            if is_left_handed then
-                y = startY + (i * string_spacing)
-            else
-                y = startY + ((num_strings - 1 - i) * string_spacing)
-            end
-            ImGui.DrawList_AddLine(draw_list, startX, y, startX+width, y, GetStringColor(string_thickness), string_thickness)
-            local note_name = GetNoteName(base_notes[num_strings-i])
-            do local C = GetThemeColors(); ImGui.DrawList_AddText(draw_list, startX-25, y-6, C.text, note_name) end
-        else  
-            local x
-            if is_left_handed then
-                x = startX + ((num_strings - 1 - i) * string_spacing)
-            else
-                x = startX + (i * string_spacing)
-            end
-            
-            local text_y_offset = is_xl_mode and -30 or -20
-            ImGui.DrawList_AddLine(draw_list, x, startY, x, startY+height, GetStringColor(string_thickness), string_thickness)
-            local note_name = GetNoteName(base_notes[num_strings-i])
-            do local C = GetThemeColors(); ImGui.DrawList_AddText(draw_list, x-5, startY + text_y_offset, C.text, note_name) end
+do -- fonts: one set per scale (normal / XL); a missing file falls back to the system sans
+    local defs = {
+        body  = { "BarlowSemiCondensed-Medium.ttf",   14 }, bodyB = { "BarlowSemiCondensed-SemiBold.ttf", 14 },
+        small = { "BarlowSemiCondensed-Medium.ttf",   12 }, cap   = { "BarlowSemiCondensed-SemiBold.ttf", 11 },
+        big   = { "BarlowSemiCondensed-SemiBold.ttf", 50 }, mid   = { "BarlowSemiCondensed-Medium.ttf",   24 },
+        logo  = { "BarlowSemiCondensed-Bold.ttf",     16 }, dot   = { "BarlowSemiCondensed-Bold.ttf",     12 },
+        btn   = { "BarlowSemiCondensed-Bold.ttf",     14 },
+        mono  = { "JetBrainsMono-Medium.ttf",         13 }, monoS = { "JetBrainsMono-Medium.ttf",         11 },
+    }
+    for set, scale in ipairs({ 1, 1.25 }) do
+        for key, d in pairs(defs) do
+            local size = math.floor(d[2] * scale + 0.5)
+            local path = UI.font_dir .. d[1]
+            local f = r.file_exists(path) and ImGui.CreateFont(path, size) or ImGui.CreateFont('sans-serif', size)
+            ImGui.Attach(ctx, f)
+            UI.fonts[set][key] = { font = f, size = size, file = r.file_exists(path) and d[1] or nil }
         end
     end
+end
 
-    for i=0,num_frets do
-        if chord_board_horizontal then
-            local x
-            if is_mirror_mode then
-                x = startX + width - (i*fret_spacing)
-            else
-                x = startX+(i*fret_spacing)
-            end
-            local fret_number_y_offset = is_xl_mode and 12 or 10
-            
-            if i == 0 then
-                local nut_w = is_xl_mode and 5 or 4
-                ImGui.DrawList_AddRectFilled(draw_list, x - nut_w, startY - 1, x + 2, startY + height + 1, 0xE8DCC8FF)
-                ImGui.DrawList_AddLine(draw_list, x + 2, startY - 1, x + 2, startY + height + 1, 0xF5EDE0FF, 1.0)
-                ImGui.DrawList_AddLine(draw_list, x - nut_w, startY - 1, x - nut_w, startY + height + 1, 0xC0B4A0FF, 1.0)
-                do local C = GetThemeColors(); ImGui.DrawList_AddText(draw_list,x-3,startY+height+fret_number_y_offset,C.text,"0") end
-            else
-                local prev_x
-                if is_mirror_mode then
-                    prev_x = x + fret_spacing
-                else
-                    prev_x = x - fret_spacing
-                end
-                local shade_col = 0x00000020
-                if prev_x and ((is_mirror_mode and prev_x >= x) or (not is_mirror_mode and prev_x <= x)) then
-                    ImGui.DrawList_AddRectFilled(draw_list, prev_x, startY, x, startY+height, shade_col)
-                end
-                ImGui.DrawList_AddLine(draw_list, x, startY, x, startY+height, 0xC0C0C0FF, 1.5)
-                local text_x
-                if is_mirror_mode then
-                    text_x = x + (fret_spacing/2) - 3
-                else
-                    text_x = x - (fret_spacing/2) - 3
-                end
-                do local C = GetThemeColors(); ImGui.DrawList_AddText(draw_list,text_x,startY+height+fret_number_y_offset,C.text,tostring(i)) end
-            end
+function UI.f(key) return UI.fonts[is_xl_mode and 2 or 1][key] end
+function UI.s(v) return math.floor(v * UI.S + 0.5) end
+-- Where the capitals sit, as a share of the line height (hhea ascent - descent):
+-- mid = middle of the capitals from the top of the line, asc = the baseline.
+UI.font_metrics = {
+    Barlow = { mid = (1000 - 350) / 1200, asc = 1000 / 1200 },
+    Jet    = { mid = (1020 - 365) / 1320, asc = 1020 / 1320 },
+    other  = { mid = 0.5, asc = 0.8 },
+}
+function UI.fm(key)
+    local file = UI.f(key).file or ""
+    return (file:find("^Barlow") and UI.font_metrics.Barlow) or (file:find("^JetBrains") and UI.font_metrics.Jet)
+        or UI.font_metrics.other
+end
+-- Real line height of a font, measured once. ReaImGui 0.9 reads a font size as the line
+-- height, 0.10 as the em size (lines ~20% taller), so nothing may assume either.
+function UI.LH(key)
+    local f = UI.f(key)
+    if not f.LH then
+        ImGui.PushFont(ctx, f.font)
+        local _, h = ImGui.CalcTextSize(ctx, "A")
+        ImGui.PopFont(ctx)
+        f.LH = (h and h > 0) and h or f.size
+    end
+    return f.LH
+end
+-- "Optical" height: text drawn at  centre - lh / 2  has its capitals in the middle
+function UI.lh(key) return 2 * UI.fm(key).mid * UI.LH(key) end
+-- Top of the line for text whose baseline must land on y
+function UI.top_for_baseline(key, y) return y - UI.fm(key).asc * UI.LH(key) end
+
+-- Colour helpers. DrawList colours do not get the style alpha, so the window transparency
+-- setting is applied by hand to everything drawn here.
+function UI.a(c)
+    if UI.alpha >= 0.999 then return c end
+    return (c & 0xFFFFFF00) | math.floor((c & 0xFF) * UI.alpha)
+end
+function UI.mix(c1, c2, t) -- t = 0 gives c1, 1 gives c2
+    local function ch(c, sh) return (c >> sh) & 0xFF end
+    local out = 0
+    for _, sh in ipairs({ 24, 16, 8 }) do
+        out = out | (math.floor(ch(c1, sh) + (ch(c2, sh) - ch(c1, sh)) * t + 0.5) << sh)
+    end
+    return out | 0xFF
+end
+
+-- Drawing helpers on UI.dl (the current window's draw list)
+function UI.rect(x1, y1, x2, y2, c, rnd) ImGui.DrawList_AddRectFilled(UI.dl, x1, y1, x2, y2, UI.a(c), rnd or 0) end
+function UI.frame(x1, y1, x2, y2, c, rnd, th) ImGui.DrawList_AddRect(UI.dl, x1, y1, x2, y2, UI.a(c), rnd or 0, 0, th or 1) end
+function UI.line(x1, y1, x2, y2, c, th) ImGui.DrawList_AddLine(UI.dl, x1, y1, x2, y2, UI.a(c), th or 1) end
+function UI.circle(x, y, rad, c) ImGui.DrawList_AddCircleFilled(UI.dl, x, y, rad, UI.a(c)) end
+function UI.ring(x, y, rad, c, th) ImGui.DrawList_AddCircle(UI.dl, x, y, rad, UI.a(c), 0, th or 1) end
+function UI.tri(x1, y1, x2, y2, x3, y3, c) ImGui.DrawList_AddTriangleFilled(UI.dl, x1, y1, x2, y2, x3, y3, UI.a(c)) end
+function UI.text(key, x, y, c, s)
+    local f = UI.f(key)
+    ImGui.DrawList_AddTextEx(UI.dl, f.font, f.size, x, y, UI.a(c), s)
+end
+function UI.tw(key, s) -- text width in a given font, cached
+    local k = (is_xl_mode and "X" or "") .. key .. "\1" .. s
+    local w = UI.cache[k]
+    if not w then
+        ImGui.PushFont(ctx, UI.f(key).font)
+        w = ImGui.CalcTextSize(ctx, s)
+        ImGui.PopFont(ctx)
+        if UI.cache_n > 3000 then UI.cache, UI.cache_n = {}, 0 end
+        UI.cache[k], UI.cache_n = w, UI.cache_n + 1
+    end
+    return w
+end
+-- Letter-spaced capitals for the small section labels
+function UI.cap(x, y, s, c)
+    local sp = 1.2 * UI.S
+    for ch in s:gmatch(".") do
+        UI.text("cap", x, y, c or UI.C.dim, ch)
+        x = x + UI.tw("cap", ch) + sp
+    end
+    return x
+end
+function UI.spaced(key, x, y, s, c, sp)
+    for ch in s:gmatch(".") do
+        UI.text(key, x, y, c, ch)
+        x = x + UI.tw(key, ch) + sp
+    end
+    return x
+end
+
+-- Icons, drawn in a 24x24 box (the same paths as the mock-up)
+function UI.icon(name, x, y, sz, c)
+    local k = sz / 24
+    local th = math.max(1.2, 2 * k)
+    local function L(a, b, c2, d) UI.line(x + a * k, y + b * k, x + c2 * k, y + d * k, c, th) end
+    if name == "close" then L(6, 6, 18, 18); L(18, 6, 6, 18)
+    elseif name == "pin" then
+        L(8, 3, 16, 3); L(9, 3, 9, 10); L(15, 3, 15, 10); L(9, 10, 5, 15); L(15, 10, 19, 15); L(5, 15, 19, 15); L(12, 15, 12, 22)
+    elseif name == "lock" then
+        UI.frame(x + 4 * k, y + 11 * k, x + 20 * k, y + 21 * k, c, 2 * k, th)
+        ImGui.DrawList_PathArcTo(UI.dl, x + 12 * k, y + 8 * k, 4.5 * k, math.pi, 2 * math.pi, 12)
+        ImGui.DrawList_PathStroke(UI.dl, UI.a(c), 0, th)
+        L(7.5, 8, 7.5, 11); L(16.5, 8, 16.5, 11)
+    elseif name == "sliders" then
+        L(3, 6, 13, 6); L(17, 6, 21, 6); UI.ring(x + 15 * k, y + 6 * k, 2 * k, c, th)
+        L(3, 12, 7, 12); L(11, 12, 21, 12); UI.ring(x + 9 * k, y + 12 * k, 2 * k, c, th)
+        L(3, 18, 15, 18); L(19, 18, 21, 18); UI.ring(x + 17 * k, y + 18 * k, 2 * k, c, th)
+    elseif name == "pencil" then
+        L(16.5, 3.5, 20.5, 7.5); L(16.5, 3.5, 5, 15); L(20.5, 7.5, 9, 19); L(5, 15, 4, 20); L(4, 20, 9, 19); L(13, 21, 21, 21)
+    elseif name == "search" then UI.ring(x + 11 * k, y + 11 * k, 6.5 * k, c, th); L(16, 16, 20.5, 20.5)
+    elseif name == "left" then L(15, 6, 9, 12); L(9, 12, 15, 18)
+    elseif name == "right" then L(9, 6, 15, 12); L(15, 12, 9, 18)
+    elseif name == "caret" then L(6, 9, 12, 15); L(12, 15, 18, 9)
+    elseif name == "minus" then L(6, 12, 18, 12)
+    elseif name == "plus" then L(6, 12, 18, 12); L(12, 6, 12, 18)
+    elseif name == "rest" then -- crotchet rest
+        L(10, 3, 15, 9); L(15, 9, 11, 13); L(11, 13, 16, 18); L(16, 18, 12, 17); L(12, 17, 13, 21)
+    elseif name == "stop" then UI.rect(x + 6 * k, y + 6 * k, x + 18 * k, y + 18 * k, c, 1.5 * k)
+    elseif name == "undo" or name == "redo" then
+        local function X(v) return (name == "redo") and (24 - v) or v end
+        L(X(9), 5, X(4), 10); L(X(4), 10, X(9), 15); L(X(4), 10, X(14), 10)
+        local px_, py_ = 14, 10
+        for i = 1, 6 do -- the curve back, as a half circle
+            local an = -math.pi / 2 + i * math.pi / 6
+            local nx, ny = 14 + 5 * math.cos(an), 15 + 5 * math.sin(an)
+            L(X(px_), py_, X(nx), ny)
+            px_, py_ = nx, ny
+        end
+        L(X(14), 20, X(8), 20)
+    elseif name == "scale" then
+        for _, p in ipairs({ { 5, 7 }, { 12, 7 }, { 19, 7 }, { 8.5, 13 }, { 15.5, 13 }, { 5, 19 }, { 12, 19 }, { 19, 19 } }) do
+            UI.circle(x + p[1] * k, y + p[2] * k, 1.7 * k + 0.4, c)
+        end
+    elseif name == "loop" then
+        L(4, 13, 4, 10); L(4, 10, 7, 7); L(7, 7, 19, 7); L(16, 4, 19, 7); L(19, 7, 16, 10)
+        L(20, 11, 20, 14); L(20, 14, 17, 17); L(17, 17, 5, 17); L(8, 14, 5, 17); L(5, 17, 8, 20)
+    elseif name == "play" then UI.tri(x + 7 * k, y + 4 * k, x + 20 * k, y + 12 * k, x + 7 * k, y + 20 * k, c)
+    elseif name == "insert" then L(12, 3, 12, 15); L(7, 10, 12, 15); L(12, 15, 17, 10); L(4, 21, 20, 21)
+    elseif name == "down" then L(12, 4, 12, 20); L(6, 14, 12, 20); L(12, 20, 18, 14)
+    elseif name == "up" then L(12, 20, 12, 4); L(6, 10, 12, 4); L(12, 4, 18, 10)
+    elseif name == "neckH" then UI.frame(x + 2 * k, y + 7 * k, x + 22 * k, y + 17 * k, c, 1.5 * k, th); L(8, 7, 8, 17); L(14, 7, 14, 17)
+    elseif name == "neckV" then UI.frame(x + 7 * k, y + 2 * k, x + 17 * k, y + 22 * k, c, 1.5 * k, th); L(7, 8, 17, 8); L(7, 14, 17, 14)
+    elseif name == "lefty" then L(12, 3, 12, 21); L(8, 7, 12, 3); L(12, 3, 16, 7); L(8, 17, 12, 21); L(12, 21, 16, 17)
+    elseif name == "mirror" then L(3, 12, 21, 12); L(7, 8, 3, 12); L(3, 12, 7, 16); L(17, 8, 21, 12); L(21, 12, 17, 16)
+    elseif name == "star" then
+        local cx, cy = x + 12 * k, y + 12.5 * k
+        local pts = {}
+        for i = 0, 9 do
+            local rad = (i % 2 == 0) and 10 * k or 4.2 * k
+            local ang = -math.pi / 2 + i * math.pi / 5
+            pts[#pts + 1] = { cx + rad * math.cos(ang), cy + rad * math.sin(ang) }
+        end
+        for i = 1, 10 do
+            local p, q = pts[i], pts[i % 10 + 1]
+            UI.tri(cx, cy, p[1], p[2], q[1], q[2], c)
+        end
+    elseif name == "XL" then
+        local w = UI.tw("cap", "XL")
+        UI.text("cap", x + (sz - w) / 2, y + (sz - UI.lh("cap")) / 2, c, "XL")
+    end
+end
+
+-- Widgets. All take screen coordinates; an invisible button catches the mouse.
+function UI.hit(id, x, y, w, h, flags)
+    ImGui.SetCursorScreenPos(ctx, x, y)
+    local clicked = ImGui.InvisibleButton(ctx, id, math.max(1, w), math.max(1, h), flags or 0)
+    return clicked, ImGui.IsItemHovered(ctx), ImGui.IsItemActive(ctx)
+end
+function UI.tip(s)
+    if s and ImGui.IsItemHovered(ctx) then ImGui.SetTooltip(ctx, s) end
+end
+function UI.centered(key, x, y, w, h, c, s)
+    UI.text(key, x + (w - UI.tw(key, s)) / 2, y + (h - UI.lh(key)) / 2, c, s)
+end
+
+-- style: nil = plain pill, "on" = chosen (accent outline), "fill" = accent button, "ghost" = outline only
+function UI.pill(id, x, y, w, h, label, style, key, tip)
+    local C = UI.C
+    local clicked, hov, act = UI.hit(id, x, y, w, h)
+    local bg, bd, fg = C.pill, C.pill_bd, C.text2
+    if style == "fill" then
+        bg, bd, fg = (act and UI.accent_act) or (hov and UI.accent_hov) or UI.accent, UI.accent, C.on_accent
+    elseif style == "on" then
+        bg, bd, fg = UI.accent_soft, UI.accent, UI.accent
+    elseif hov then
+        bd, fg = C.pill_hov, C.white
+    end
+    if style == "dim" and not hov then fg = C.dim end
+    local rnd = UI.s(5)
+    UI.rect(x, y, x + w, y + h, bg, rnd)
+    UI.frame(x + 0.5, y + 0.5, x + w - 0.5, y + h - 0.5, bd, rnd)
+    if label and label ~= "" then UI.centered(key or "body", x, y, w, h, fg, label) end
+    UI.tip(tip)
+    return clicked, hov
+end
+
+-- items: { {label=, icon=, w=, tip=} }; accent = selected part filled with the accent colour
+function UI.seg(id, x, y, h, items, sel, key, accent)
+    local C = UI.C
+    local total = 2
+    for _, it in ipairs(items) do total = total + it.w end
+    UI.rect(x, y, x + total, y + h, accent and C.field or C.pill, UI.s(6))
+    UI.frame(x + 0.5, y + 0.5, x + total - 0.5, y + h - 0.5, accent and C.line or C.pill_bd, UI.s(6))
+    local cx, picked = x + 1, nil
+    for i, it in ipairs(items) do
+        local clicked, hov = UI.hit(id .. i, cx, y + 1, it.w, h - 2)
+        if clicked and i ~= sel then picked = i end
+        local on = (i == sel)
+        if on then UI.rect(cx + (accent and 1 or 0), y + (accent and 2 or 1), cx + it.w - (accent and 1 or 0), y + h - (accent and 2 or 1), accent and UI.accent or C.seg_on, UI.s(5)) end
+        local fg = on and (accent and C.on_accent or C.white) or (hov and C.white or C.dim)
+        if it.icon then
+            local isz = math.floor((h - 2) * 0.6)
+            UI.icon(it.icon, cx + (it.w - isz) / 2, y + (h - isz) / 2, isz, fg)
         else
-            local y = startY+(i*fret_spacing)
-            if i == 0 then
-                local nut_h = is_xl_mode and 5 or 4
-                ImGui.DrawList_AddRectFilled(draw_list, startX - 1, y - nut_h, startX + width + 1, y + 2, 0xE8DCC8FF)
-                ImGui.DrawList_AddLine(draw_list, startX - 1, y + 2, startX + width + 1, y + 2, 0xF5EDE0FF, 1.0)
-                ImGui.DrawList_AddLine(draw_list, startX - 1, y - nut_h, startX + width + 1, y - nut_h, 0xC0B4A0FF, 1.0)
-                do local C = GetThemeColors(); ImGui.DrawList_AddText(draw_list,startX-20,y-8,C.text,"0") end
-            else
-                local prev_y = y - fret_spacing
-                ImGui.DrawList_AddRectFilled(draw_list, startX, prev_y, startX + width, y, 0x00000020)
-                ImGui.DrawList_AddLine(draw_list, startX, y, startX+width, y, 0xC0C0C0FF, 1.5)
-                do local C = GetThemeColors(); ImGui.DrawList_AddText(draw_list,startX-20,y-8,C.text,tostring(i)) end
+            UI.centered(on and accent and "bodyB" or (key or "body"), cx, y, it.w, h, fg, it.label)
+        end
+        UI.tip(it.tip)
+        cx = cx + it.w
+    end
+    return picked, total
+end
+
+function UI.iconbtn(id, x, y, sz, icon, on, tip, col)
+    local C = UI.C
+    local clicked, hov = UI.hit(id, x, y, sz, sz)
+    if on then UI.rect(x, y, x + sz, y + sz, C.seg_on, UI.s(5))
+    elseif hov then UI.rect(x, y, x + sz, y + sz, C.hover, UI.s(5)) end
+    local isz = math.floor(sz * 0.6)
+    UI.icon(icon, x + (sz - isz) / 2, y + (sz - isz) / 2, isz, col or ((on or hov) and C.white or C.icon))
+    UI.tip(tip)
+    return clicked
+end
+
+function UI.check(id, x, y, label, value, tip)
+    local C = UI.C
+    local bx = UI.s(12)
+    local w = bx + UI.s(6) + UI.tw("small", label)
+    local clicked, hov = UI.hit(id, x, y, w, bx + UI.s(4))
+    local by = y + UI.s(2)
+    if value then
+        UI.rect(x, by, x + bx, by + bx, UI.accent, UI.s(3))
+        UI.line(x + bx * 0.22, by + bx * 0.52, x + bx * 0.42, by + bx * 0.72, C.on_accent, UI.s(2))
+        UI.line(x + bx * 0.42, by + bx * 0.72, x + bx * 0.80, by + bx * 0.28, C.on_accent, UI.s(2))
+    else
+        UI.frame(x + 0.5, by + 0.5, x + bx - 0.5, by + bx - 0.5, hov and C.pill_hov or 0x6F7277FF, UI.s(3), 1.5)
+    end
+    UI.text("small", x + bx + UI.s(6), y + (bx + UI.s(4) - UI.lh("small")) / 2, hov and C.white or C.faint, label)
+    UI.tip(tip)
+    if clicked then return true, not value end
+    return false, value, w
+end
+
+-- A text field drawn by ImGui itself, in our colours
+function UI.input(id, x, y, w, h, value, hint, key, pad_left)
+    local C = UI.C
+    local f = UI.f(key or "body")
+    ImGui.SetCursorScreenPos(ctx, x, y)
+    ImGui.PushFont(ctx, f.font)
+    ImGui.PushStyleVar(ctx, ImGui.StyleVar_FramePadding, pad_left or UI.s(8), math.max(0, (h - UI.LH(key or "body")) / 2))
+    ImGui.PushStyleVar(ctx, ImGui.StyleVar_FrameRounding, UI.s(5))
+    ImGui.PushStyleVar(ctx, ImGui.StyleVar_FrameBorderSize, 1)
+    ImGui.PushStyleColor(ctx, ImGui.Col_FrameBg, C.field)
+    ImGui.PushStyleColor(ctx, ImGui.Col_FrameBgHovered, C.field)
+    ImGui.PushStyleColor(ctx, ImGui.Col_FrameBgActive, C.field)
+    ImGui.PushStyleColor(ctx, ImGui.Col_Border, C.line)
+    ImGui.SetNextItemWidth(ctx, w)
+    local changed, nv = ImGui.InputTextWithHint(ctx, id, hint or "", value or "")
+    local active = ImGui.IsItemActive(ctx)
+    ImGui.PopStyleColor(ctx, 4)
+    ImGui.PopStyleVar(ctx, 3)
+    ImGui.PopFont(ctx)
+    if active then UI.frame(x + 0.5, y + 0.5, x + w - 0.5, y + h - 0.5, UI.accent, UI.s(5)) end
+    return changed, nv
+end
+
+-- Button that opens a popup; draw_fn(x, y, w, h, hovered) paints its face
+function UI.dropbtn(id, x, y, w, h, draw_fn, tip)
+    local C = UI.C
+    local clicked, hov = UI.hit(id, x, y, w, h)
+    UI.rect(x, y, x + w, y + h, C.pill, UI.s(5))
+    UI.frame(x + 0.5, y + 0.5, x + w - 0.5, y + h - 0.5, hov and C.pill_hov or C.pill_bd, UI.s(5))
+    draw_fn(x, y, w, h, hov)
+    local isz = UI.s(12)
+    UI.icon("caret", x + w - isz - UI.s(7), y + (h - isz) / 2, isz, C.dim)
+    UI.tip(tip)
+    return clicked
+end
+
+-- Value you drag sideways or scroll; returns the new value when it changed
+function UI.dragval(id, x, y, w, h, value, lo, hi, fmt, tip, speed)
+    local C = UI.C
+    local _, hov, act = UI.hit(id, x, y, w, h)
+    local nv = value
+    if act then
+        local dx = ImGui.GetMouseDelta(ctx)
+        UI.drag_acc = (UI.drag_acc or 0) + dx * (speed or 0.25)
+        local step = (UI.drag_acc > 0) and math.floor(UI.drag_acc) or math.ceil(UI.drag_acc)
+        if step ~= 0 then nv = nv + step; UI.drag_acc = UI.drag_acc - step end
+    elseif hov then
+        local wheel = ImGui.GetMouseWheel(ctx)
+        if wheel ~= 0 then nv = nv + (wheel > 0 and 1 or -1) end
+    end
+    if hov or act then ImGui.SetMouseCursor(ctx, ImGui.MouseCursor_ResizeEW) end
+    nv = math.max(lo, math.min(hi, nv))
+    UI.rect(x, y, x + w, y + h, (hov or act) and C.seg_on or C.pill, UI.s(5))
+    UI.frame(x + 0.5, y + 0.5, x + w - 0.5, y + h - 0.5, act and UI.accent or C.pill_bd, UI.s(5))
+    UI.centered("monoS", x, y, w, h, C.text2, string.format(fmt, nv))
+    UI.tip(tip)
+    if nv ~= value then return nv end
+end
+
+-- Thin slider bar (velocity); returns the new value when it changed
+function UI.minislider(id, x, y, w, value, lo, hi, tip)
+    local C = UI.C
+    local h = UI.s(14)
+    local _, hov, act = UI.hit(id, x, y, w, h)
+    local nv = value
+    if act then
+        local mx = ImGui.GetMousePos(ctx)
+        nv = math.floor(lo + (hi - lo) * math.max(0, math.min(1, (mx - x) / w)) + 0.5)
+    elseif hov then
+        local wheel = ImGui.GetMouseWheel(ctx)
+        if wheel ~= 0 then nv = math.max(lo, math.min(hi, nv + (wheel > 0 and 1 or -1))) end
+    end
+    local by = y + h / 2 - UI.s(2)
+    UI.rect(x, by, x + w, by + UI.s(4), C.line, UI.s(2))
+    local fx = x + w * (nv - lo) / (hi - lo)
+    UI.rect(x, by, fx, by + UI.s(4), (hov or act) and UI.accent or C.faint, UI.s(2))
+    if hov or act then UI.circle(fx, by + UI.s(2), UI.s(5), C.white) end
+    UI.tip(tip)
+    if nv ~= value then return nv end
+end
+
+-- Push/pop the theme colours for everything ImGui draws itself (combos, popups, sliders...)
+function UI.PushTheme()
+    local C = UI.C
+    local cols = {
+        { ImGui.Col_WindowBg, C.bg }, { ImGui.Col_PopupBg, C.card }, { ImGui.Col_Border, C.line },
+        { ImGui.Col_Text, C.text }, { ImGui.Col_TextDisabled, C.faint },
+        { ImGui.Col_FrameBg, C.pill }, { ImGui.Col_FrameBgHovered, C.seg_on }, { ImGui.Col_FrameBgActive, C.seg_on },
+        { ImGui.Col_Button, C.pill }, { ImGui.Col_ButtonHovered, C.seg_on }, { ImGui.Col_ButtonActive, C.line },
+        { ImGui.Col_Header, C.seg_on }, { ImGui.Col_HeaderHovered, C.popup_hi }, { ImGui.Col_HeaderActive, C.popup_hi },
+        { ImGui.Col_CheckMark, UI.accent }, { ImGui.Col_SliderGrab, UI.accent }, { ImGui.Col_SliderGrabActive, UI.accent_hov },
+        { ImGui.Col_Separator, C.line }, { ImGui.Col_TitleBg, C.bar }, { ImGui.Col_TitleBgActive, C.bar }, { ImGui.Col_TitleBgCollapsed, C.bar }, { ImGui.Col_TextSelectedBg, (UI.accent & 0xFFFFFF00) | 0x66 },
+    }
+    for _, p in ipairs(cols) do ImGui.PushStyleColor(ctx, p[1], p[2]) end
+    ImGui.PushStyleVar(ctx, ImGui.StyleVar_Alpha, UI.alpha)
+    ImGui.PushStyleVar(ctx, ImGui.StyleVar_WindowRounding, UI.s(10))
+    ImGui.PushStyleVar(ctx, ImGui.StyleVar_FrameRounding, UI.s(5))
+    ImGui.PushStyleVar(ctx, ImGui.StyleVar_PopupRounding, UI.s(6))
+    ImGui.PushStyleVar(ctx, ImGui.StyleVar_GrabRounding, UI.s(4))
+    ImGui.PushStyleVar(ctx, ImGui.StyleVar_WindowBorderSize, 1)
+    ImGui.PushStyleVar(ctx, ImGui.StyleVar_PopupBorderSize, 1)
+    ImGui.PushStyleVar(ctx, ImGui.StyleVar_FramePadding, UI.s(8), UI.s(4))
+    ImGui.PushStyleVar(ctx, ImGui.StyleVar_ItemSpacing, UI.s(8), UI.s(6))
+    UI.theme_n = #cols
+end
+function UI.PopTheme()
+    ImGui.PopStyleVar(ctx, 9)
+    ImGui.PopStyleColor(ctx, UI.theme_n)
+end
+
+------------------------------------------------------------------------
+-- Chord facts for the read-out
+------------------------------------------------------------------------
+-- The chord as an array, lowest string first, always num_strings long
+function UI.Frets()
+    local frets = {}
+    for f in (input_chord or ""):gmatch("%S+") do frets[#frets + 1] = f end
+    for i = #frets + 1, num_strings do frets[i] = "X" end
+    while #frets > num_strings do table.remove(frets) end
+    return frets
+end
+
+-- Name a set of notes: every note must belong to the chord, the root must sound; a missing
+-- fifth is cheap, any other missing note is not; root in the bass wins ties.
+function UI.Identify(notes)
+    if #notes < 2 then return nil end
+    local set = {}
+    for _, n in ipairs(notes) do set[n % 12] = true end
+    local bass = notes[1] % 12
+    local best, best_root, best_type
+    for ti, fo in ipairs(ChordEngine.Formulas) do
+        for root = 0, 11 do
+            if set[root] then
+                local fset, ok = {}, true
+                for _, iv in ipairs(fo.intervals) do fset[(root + iv) % 12] = true end
+                for pc in pairs(set) do if not fset[pc] then ok = false break end end
+                if ok then
+                    local cost = (root == bass) and 0 or 5
+                    for pc in pairs(fset) do
+                        if not set[pc] then cost = cost + (((pc - root) % 12 == 7) and 10 or 30) end
+                    end
+                    cost = cost + ti * 0.01
+                    if not best or cost < best then best, best_root, best_type = cost, root, ti end
+                end
+            end
+        end
+    end
+    if best and best < 25 then return best_root, best_type end
+end
+
+function UI.TypeLabel(type_idx)
+    local short = ChordEngine.Formulas[type_idx].short
+    local p = UI.pretty_type[short]
+    if p then return p end
+    return short
+end
+
+-- Root + rest of the name, the notes and their intervals; cached until the chord changes
+function UI.ChordInfo()
+    local key = table.concat({ input_chord or "", tostring(use_chord_generator), gen_root_note, gen_chord_type_idx,
+        #gen_voicings, table.concat(base_notes, ","), UI.KeyOn() and (UI.prog.key_root .. ":" .. UI.prog.key_mode) or "-" }, "|")
+    if UI.ci_key == key then return UI.ci end
+    local frets = UI.Frets()
+    local notes = {}
+    for c = 1, num_strings do
+        local f = tonumber(frets[c])
+        if f and base_notes[num_strings + 1 - c] then notes[#notes + 1] = base_notes[num_strings + 1 - c] + f end
+    end
+    local info = { notes = notes }
+    if use_chord_generator then
+        for _, v in ipairs(gen_voicings) do
+            if v.grip == input_chord then info.root, info.type = gen_root_note, gen_chord_type_idx break end
+        end
+    end
+    local lib = voicings[input_chord]
+    if not info.root then info.root, info.type = UI.Identify(notes) end
+    if lib and not (use_chord_generator and info.type) then
+        -- library name as written in the file ("Em", "Mi m (Var2)", "EMaj7 V3")
+        local root = lib:match("^([A-G][#b]?)")
+        if not root then
+            for _, sol in ipairs({ "Sol", "Do", "Re", "Mi", "Fa", "La", "Si" }) do
+                if lib:sub(1, #sol) == sol then root = lib:sub(1, #sol) .. (lib:sub(#sol + 1, #sol + 1):match("[#b]") or "") break end
+            end
+        end
+        info.name_root = root or lib
+        info.name_rest = root and lib:sub(#root + 1):gsub("^%s+", "") or ""
+    elseif info.root then
+        info.name_root = UI.PcName(info.root)
+        info.name_rest = UI.TypeLabel(info.type)
+    end
+    -- notes bass to top, each pitch class once, with its interval to the root
+    info.parts = {}
+    local seen = {}
+    for _, n in ipairs(notes) do
+        local pc = n % 12
+        if not seen[pc] then
+            seen[pc] = true
+            info.parts[#info.parts + 1] = { pc = pc, name = UI.ChordNoteName(pc, info.root), iv = info.root and UI.intervals[(pc - info.root) % 12] or nil }
+        end
+    end
+    UI.ci_key, UI.ci = key, info
+    return info
+end
+
+function UI.GripDesc()
+    local mn, mx, opens = 99, 0, 0
+    for _, f in ipairs(UI.Frets()) do
+        local n = tonumber(f)
+        if n == 0 then opens = opens + 1 elseif n then mn = math.min(mn, n); mx = math.max(mx, n) end
+    end
+    if mx == 0 then return opens > 0 and "Open strings" or "Click the neck to build a chord" end
+    if IsBarre(input_chord) then return string.format("Barre at fret %d", mn) end
+    if opens > 0 and mx <= 4 then return string.format("Open position, frets 0-%d", mx) end
+    if mn == mx then return "Fret " .. mn end
+    return string.format("Frets %d-%d", mn, mx)
+end
+
+------------------------------------------------------------------------
+-- Actions (the same work the old buttons did)
+------------------------------------------------------------------------
+function UI.SetStatus(msg, col)
+    status_message = msg
+    status_color = col or UI.C.err
+    status_timer = r.time_precise() + 3.0
+end
+
+------------------------------------------------------------------------
+-- Saved sequences: GTR2MIDI_Sequences.txt next to the script (not part of the ReaPack
+-- package, so updates leave it alone). One per line: name TAB sequence TAB step length TAB tuning
+------------------------------------------------------------------------
+UI.seq_file = script_path .. separator .. "GTR2MIDI_Sequences.txt"
+function UI.LoadSeqs()
+    UI.seqs = {}
+    local f = io.open(UI.seq_file, "r")
+    if not f then return end
+    for line in f:lines() do
+        local name, seq, dur, tun = line:match("^([^\t]+)\t([^\t]*)\t?([^\t]*)\t?([^\t]*)")
+        if name and seq and seq ~= "" then
+            UI.seqs[#UI.seqs + 1] = { name = name, seq = seq, dur = dur ~= "" and dur or nil, tuning = tun ~= "" and tun or nil }
+        end
+    end
+    f:close()
+end
+function UI.WriteSeqs()
+    local f = io.open(UI.seq_file, "w")
+    if not f then UI.SetStatus("Could not write " .. UI.seq_file) return false end
+    for _, e in ipairs(UI.seqs) do
+        f:write(e.name, "\t", e.seq, "\t", e.dur or "", "\t", e.tuning or "", "\n")
+    end
+    f:close()
+    return true
+end
+function UI.FindSeq(name)
+    for i, e in ipairs(UI.seqs) do if e.name:lower() == name:lower() then return i end end
+end
+-- Save the current sequence under a name (same name = overwrite), sorted by name
+function UI.StoreSeq(name)
+    name = (name or ""):gsub("[\t\r\n]", " "):match("^%s*(.-)%s*$")
+    if name == "" or (input_sequence or "") == "" then return false end
+    local e = { name = name, seq = input_sequence, dur = selected_duration, tuning = selected_tuning }
+    local i = UI.FindSeq(name)
+    if i then UI.seqs[i] = e else UI.seqs[#UI.seqs + 1] = e end
+    table.sort(UI.seqs, function(a, b) return a.name:lower() < b.name:lower() end)
+    if UI.WriteSeqs() then
+        UI.seq_name = name
+        UI.SetStatus("Saved \"" .. name .. "\"", UI.C.green)
+    end
+    return true
+end
+function UI.RecallSeq(i)
+    local e = UI.seqs[i]
+    if not e then return end
+    if Preview.looping then Preview.Stop() end
+    input_sequence, UI.seq_sel, UI.seq_name = e.seq, nil, e.name
+    if e.dur then selected_duration = e.dur end
+    local note = (e.tuning and e.tuning ~= selected_tuning) and (" - saved in " .. e.tuning .. " tuning") or ""
+    UI.SetStatus("Loaded \"" .. e.name .. "\"" .. note, note ~= "" and UI.C.warn or UI.C.green)
+end
+function UI.DeleteSeq(i)
+    local e = table.remove(UI.seqs, i)
+    if e and UI.WriteSeqs() then UI.SetStatus("Deleted \"" .. e.name .. "\"", UI.C.dim) end
+end
+UI.LoadSeqs()
+
+function UI.Transpose(dir)
+    quick_chord_input = ""
+    local steps = transpose_modes[selected_transpose_mode] or 1
+    input_sequence = TransposeSequence(steps, dir)
+    input_chord = TransposeChord(steps, dir)
+    if show_chord then Preview.Chord(input_chord) else Preview.Sequence(input_sequence) end
+end
+
+-- mode = "chord", "seq" or "prog" (Progression is Chord mode plus the slot row)
+function UI.SetMode(mode)
+    if Preview.looping then Preview.Stop() end
+    local was_prog = UI.prog_mode
+    show_chord, show_sequence = (mode ~= "seq"), (mode == "seq")
+    UI.prog_mode = (mode == "prog")
+    r.SetExtState("TK_GTR2MIDI", "show_chord", tostring(show_chord), true)
+    r.SetExtState("TK_GTR2MIDI", "show_sequence", tostring(show_sequence), true)
+    r.SetExtState("TK_GTR2MIDI", "show_prog", tostring(UI.prog_mode), true)
+    if UI.prog_mode and not was_prog then
+        local P = UI.prog
+        if P.sel and P.slots[P.sel] then UI.SelectSlot(P.sel, true) else P.sel = nil end
+        P.last_seen = input_chord
+    end
+end
+
+-- Play button: once, or round after round while Repeat is on. Each round reads the chord or
+-- sequence again, so changes are heard on the next round.
+function UI.PlayCurrent(start_at)
+    local bpm = r.Master_GetTempo()
+    if not bpm or bpm <= 0 then bpm = 120 end
+    local note_s = (4 / (tonumber(selected_duration) or 4)) * 60 / bpm
+    local period
+    Preview.started = nil
+    if UI.prog_mode then
+        period = Preview.PlayChords(UI.ProgChords(), true, start_at)
+    elseif show_chord then
+        if Preview.loop then
+            period = math.max(note_s, 0.25)
+            Preview.Play(Preview.ChordNotes(input_chord), Preview.strum, period * 0.92, nil, true, start_at)
+        else
+            Preview.Chord(input_chord, true)
+        end
+    else
+        Preview.Sequence(input_sequence, true, start_at)
+        period = #Preview.SequenceNotes(input_sequence) * note_s
+    end
+    if Preview.loop and period and period > 0 and Preview.started then
+        Preview.looping, Preview.loop_at, Preview.loop_fn = true, Preview.started + period, UI.PlayCurrent
+    else
+        Preview.looping = false
+    end
+end
+
+function UI.PickTuning(tuning_name)
+    selected_tuning = tuning_name
+    local src = tunings[tuning_name] or {}
+    local arr = {}
+    for i = 1, math.min(#src, num_strings) do arr[i] = src[i] end
+    for i = #arr + 1, num_strings do arr[i] = (arr[i - 1] or 40) - 5 end
+    base_notes = arr
+    if use_chord_generator then RegenerateVoicings() end
+end
+
+function UI.SetSource(engine)
+    if engine == use_chord_generator then return end
+    use_chord_generator = engine
+    r.SetExtState("TK_GTR2MIDI", "use_chord_generator", tostring(engine), true)
+    if engine and #gen_voicings == 0 then RegenerateVoicings() end
+end
+
+-- Find box: engine = parse "F#m7" into root + type and solve; library = look the name up
+function UI.Find(text)
+    quick_chord_input = text
+    status_message = ""
+    if not text or text == "" then return end
+    if use_chord_generator then
+        local root_str, type_str = text:match("^%s*([A-Ga-g][#b]?)(.*)$")
+        if not root_str then UI.SetStatus("Invalid root") return end
+        root_str = root_str:sub(1, 1):upper() .. root_str:sub(2)
+        local note_map = { C = 0, ["C#"] = 1, Db = 1, D = 2, ["D#"] = 3, Eb = 3, E = 4, F = 5, ["F#"] = 6, Gb = 6,
+                           G = 7, ["G#"] = 8, Ab = 8, A = 9, ["A#"] = 10, Bb = 10, B = 11 }
+        local root_idx = note_map[root_str]
+        local target = type_str:gsub("%s+", "")
+        if target == "" then target = "Maj" end
+        local type_idx
+        for i, fo in ipairs(ChordEngine.Formulas) do
+            if fo.short == target then type_idx = i break end
+        end
+        if not type_idx then
+            local t = target:lower()
+            local alias = { m = 2, min = 2, ["-"] = 2, maj = 1, M = 1, maj7 = 5, maj9 = 16 }
+            type_idx = alias[target] or alias[t]
+            if not type_idx then
+                for i, fo in ipairs(ChordEngine.Formulas) do
+                    if fo.short:lower() == t or fo.name:lower() == t then type_idx = i break end
+                end
+            end
+        end
+        if root_idx and type_idx then
+            gen_root_note, gen_chord_type_idx = root_idx, type_idx
+            if not RegenerateVoicings() then UI.SetStatus("No voicings found") end
+        else
+            UI.SetStatus("Unknown chord type")
+        end
+    else
+        local want = normalizeChordName(text)
+        for voicing, chord in pairs(voicings) do
+            if normalizeChordName(chord) == want then
+                input_chord = voicing
+                Preview.Chord(input_chord)
+                return
+            end
+        end
+        UI.SetStatus("Chord not found")
+    end
+end
+
+function UI.InsertChord()
+    local frets = {}
+    for fret in input_chord:gmatch("%S+") do frets[#frets + 1] = fret end
+    if #frets ~= num_strings then
+        UI.SetStatus(string.format("Chord has %d positions, tuning has %d strings", #frets, num_strings))
+        return
+    end
+    if not r.GetSelectedTrack(0, 0) then UI.SetStatus("Select a track first") return end
+    -- One undo step for item + notes + cursor move
+    r.Undo_BeginBlock()
+    r.PreventUIRefresh(1)
+    local cursor_pos = r.GetCursorPosition()
+    local _, take, note_length = CreateMIDIItem("chord")
+    if take then
+        if insert_in_existing then
+            local ppq_pos = r.MIDI_GetPPQPosFromProjTime(take, cursor_pos)
+            InsertChord(take, frets, note_length, ppq_pos)
+            r.SetEditCurPos(r.MIDI_GetProjTimeFromPPQPos(take, ppq_pos + note_length), true, true)
+        else
+            InsertChord(take, frets, note_length, 0)
+            r.SetEditCurPos(r.MIDI_GetProjTimeFromPPQPos(take, note_length), true, true)
+        end
+    end
+    r.PreventUIRefresh(-1)
+    r.UpdateArrange()
+    r.Undo_EndBlock("TK GTR2MIDI: Insert chord", -1)
+end
+
+function UI.InsertSequence()
+    if not r.GetSelectedTrack(0, 0) then UI.SetStatus("Select a track first") return end
+    r.Undo_BeginBlock()
+    r.PreventUIRefresh(1)
+    local cursor_pos = r.GetCursorPosition()
+    local _, take, note_length = CreateMIDIItem("sequence")
+    if take then
+        local note_count = 0
+        for _ in input_sequence:gmatch("([^-]+)") do note_count = note_count + 1 end
+        local ppq_pos = insert_in_existing and r.MIDI_GetPPQPosFromProjTime(take, cursor_pos) or 0
+        InsertSequence(take, input_sequence, note_length, ppq_pos)
+        r.SetEditCurPos(r.MIDI_GetProjTimeFromPPQPos(take, ppq_pos + note_length * note_count), true, true)
+    end
+    r.PreventUIRefresh(-1)
+    r.UpdateArrange()
+    r.Undo_EndBlock("TK GTR2MIDI: Insert sequence", -1)
+end
+
+-- Sequence steps as a list: { tok=, s=, f= } (legacy fret-only tokens use the selected string)
+function UI.Steps()
+    local steps = {}
+    for tok in (input_sequence or ""):gmatch("([^-]+)") do
+        local s, f = tok:match("^%s*(%d+)%s*:%s*(%-?%d+)%s*$")
+        if IsRest(tok) then
+            steps[#steps + 1] = { tok = "R", rest = true }
+        else
+            if s then s, f = tonumber(s), tonumber(f) else s, f = selected_string, tonumber(tok) end
+            steps[#steps + 1] = { tok = tok, s = s, f = f }
+        end
+    end
+    return steps
+end
+function UI.SetSteps(steps)
+    local out = {}
+    for _, st in ipairs(steps) do out[#out + 1] = st.tok end
+    input_sequence = table.concat(out, "-")
+end
+
+------------------------------------------------------------------------
+-- The neck: one geometry for drawing and clicking, horizontal or vertical,
+-- left-handed (strings flipped) and mirrored (frets run right to left).
+-- c = string in chord order (1 = lowest), f = fret (0 = open).
+------------------------------------------------------------------------
+function Neck.Geometry(x, y, w, vertical)
+    local s = UI.s
+    local n = num_strings
+    local G = { vertical = vertical, n = n, lefty = is_left_handed, dir = 1, open = s(26), nut = s(5) }
+    G.gap = vertical and s(30) or s(26)
+    local FE = Neck.frets + 0.45
+    G.k = 1 / (1 - 2 ^ (-FE / 12))
+    if vertical then
+        G.names = s(18)                  -- row with string names above the open zone
+        G.numw  = s(24)                  -- column with fret numbers left of the board
+        G.len   = s(340)
+        G.w     = G.numw + n * G.gap + s(4)
+        G.h     = G.names + G.open + G.nut + G.len + s(4)
+        G.x, G.y = x + math.max(0, (w - G.w) / 2), y
+        G.cr0   = G.x + G.numw
+        G.ax    = G.y + G.names + G.open + G.nut
+    else
+        local names = s(18)
+        G.w, G.h = w, s(4) + n * G.gap + s(22)
+        G.x, G.y = x, y
+        G.cr0 = y + s(4)
+        G.len = w - names - G.open - G.nut - s(4)
+        if is_mirror_mode then
+            G.dir = -1
+            G.ax = x + w - names - G.open - G.nut
+            G.names_x = x + w - names
+        else
+            G.ax = x + names + G.open + G.nut
+            G.names_x = x
+        end
+        G.names = names
+    end
+    return G
+end
+
+function Neck.P(G, f) -- distance of fret wire f from the nut (real guitar spacing)
+    return G.len * (1 - 2 ^ (-f / 12)) * G.k
+end
+
+function Neck.Slot(G, c) -- 0-based row/column of string c
+    if G.vertical then return G.lefty and (G.n - c) or (c - 1) end
+    return G.lefty and (c - 1) or (G.n - c)
+end
+
+function Neck.At(G, c, f) -- screen position of string c, fret f
+    local across = G.cr0 + (Neck.Slot(G, c) + 0.5) * G.gap
+    local along
+    if f == 0 then along = G.ax - G.dir * (G.nut + G.open / 2)
+    else along = G.ax + G.dir * (Neck.P(G, f - 1) + Neck.P(G, f)) / 2 end
+    if G.vertical then return across, along end
+    return along, across
+end
+
+function Neck.Hit(G, mx, my)
+    local along, across = mx, my
+    if G.vertical then along, across = my, mx end
+    local k = math.floor((across - G.cr0) / G.gap)
+    if k < 0 or k >= G.n then return nil end
+    local c
+    if G.vertical then c = G.lefty and (G.n - k) or (k + 1)
+    else c = G.lefty and (k + 1) or (G.n - k) end
+    local d = (along - G.ax) * G.dir
+    if d < 0 then
+        if d >= -(G.open + G.nut) then return c, 0 end
+        return nil
+    end
+    for f = 1, Neck.frets do
+        if d <= Neck.P(G, f) then return c, f end
+    end
+    return nil
+end
+
+function Neck.Dot(x, y, R, fill, txt_col, label, root, ring)
+    local s = UI.s
+    if root then
+        UI.rect(x - R + 1, y - R + 2, x + R + 1, y + R + 2, 0x00000070, R * 0.45)
+        UI.rect(x - R, y - R, x + R, y + R, fill, R * 0.45)
+        UI.frame(x - R, y - R, x + R, y + R, 0xFFFFFFFF, R * 0.45, s(2))
+    else
+        UI.circle(x + 1, y + 2, R, 0x00000070)
+        UI.circle(x, y, R, fill)
+        UI.ring(x, y, R, ring or 0xFFFFFF59, ring and s(2) or 1)
+    end
+    if label and label ~= "" then UI.centered("dot", x - R, y - R, 2 * R, 2 * R, txt_col, label) end
+end
+
+function Neck.Draw(G, mode)
+    local s, C = UI.s, UI.C
+    local n = G.n
+    local board_a1 = G.ax
+    local board_a2 = G.ax + G.dir * G.len
+    local a_lo, a_hi = math.min(board_a1, board_a2), math.max(board_a1, board_a2)
+    local c_lo, c_hi = G.cr0, G.cr0 + n * G.gap
+    local function R(al1, cr1, al2, cr2) -- along/across rect to screen rect
+        if G.vertical then return cr1, al1, cr2, al2 end
+        return al1, cr1, al2, cr2
+    end
+    local function Lalong(al, cr1, cr2, col, th) -- line across the board at 'al'
+        if G.vertical then UI.line(cr1, al, cr2, al, col, th) else UI.line(al, cr1, al, cr2, col, th) end
+    end
+    -- wood with a soft fall-off across the strings and a faint grain along the neck
+    do
+        local x1, y1, x2, y2 = R(a_lo, c_lo, a_hi, c_hi)
+        local top, bot = UI.a(0x432A1CFF), UI.a(0x331F15FF)
+        if G.vertical then
+            ImGui.DrawList_AddRectFilledMultiColor(UI.dl, x1, y1, x2, y2, top, bot, bot, top)
+        else
+            ImGui.DrawList_AddRectFilledMultiColor(UI.dl, x1, y1, x2, y2, top, top, bot, bot)
+        end
+        local step = s(6)
+        for o = step, (c_hi - c_lo) - 1, step do
+            local cr = c_lo + o
+            local col = ((o // step) % 3 == 0) and 0x00000014 or 0x0000000A
+            if G.vertical then UI.line(cr, a_lo + 1, cr, a_hi - 1, col) else UI.line(a_lo + 1, cr, a_hi - 1, cr, col) end
+        end
+        UI.frame(x1, y1, x2, y2, 0x00000090, 0, 1)
+    end
+    -- inlays
+    local mid = (c_lo + c_hi) / 2
+    for _, f in ipairs({ 3, 5, 7, 9, 12 }) do
+        if f <= Neck.frets then
+            local al = G.ax + G.dir * (Neck.P(G, f - 1) + Neck.P(G, f)) / 2
+            local list = (f == 12) and { mid - G.gap, mid + G.gap } or { mid }
+            for _, cr in ipairs(list) do
+                local px, py = al, cr
+                if G.vertical then px, py = cr, al end
+                UI.circle(px, py, s(5), 0xE6DFD2C8)
+            end
+        end
+    end
+    -- fret wires
+    for f = 1, Neck.frets do
+        local al = G.ax + G.dir * Neck.P(G, f)
+        Lalong(al + G.dir, c_lo, c_hi, 0x00000066, s(1))
+        Lalong(al, c_lo, c_hi, C.fret, s(2))
+    end
+    -- nut
+    do
+        local x1, y1, x2, y2 = R(math.min(G.ax, G.ax - G.dir * G.nut), c_lo - s(2), math.max(G.ax, G.ax - G.dir * G.nut), c_hi + s(2))
+        UI.rect(x1, y1, x2, y2, C.nut, s(1))
+    end
+    -- strings, names
+    local open_from = G.ax - G.dir * (G.nut + G.open)
+    for c = 1, n do
+        local th = (string_thicknesses[c] or 1.5) * 0.85 * UI.S + 0.4
+        local col = (th >= 1.9 * UI.S) and C.wound or C.plain
+        local cr = G.cr0 + (Neck.Slot(G, c) + 0.5) * G.gap
+        local e = board_a2
+        if G.vertical then
+            UI.line(cr + 1, open_from, cr + 1, e, 0x00000080, th)
+            UI.line(cr, open_from, cr, e, col, th)
+            local name = GetNoteName(base_notes[n + 1 - c] or 40)
+            UI.centered("monoS", cr - G.gap / 2, G.y, G.gap, G.names, C.faint, name)
+        else
+            UI.line(open_from, cr + 1, e, cr + 1, 0x00000080, th)
+            UI.line(open_from, cr, e, cr, col, th)
+            local name = GetNoteName(base_notes[n + 1 - c] or 40)
+            UI.centered("monoS", G.names_x, cr - G.gap / 2, G.names, G.gap, C.faint, name)
+        end
+    end
+    -- fret numbers
+    for f = 0, Neck.frets do
+        local mark = (f == 3 or f == 5 or f == 7 or f == 9 or f == 12)
+        local col = mark and C.pearl or 0x6F7277FF
+        local x, y = Neck.At(G, 1, f)
+        if G.vertical then
+            UI.centered("monoS", G.x, y - G.gap / 2, G.numw, G.gap, col, tostring(f))
+        else
+            UI.centered("monoS", x - s(12), c_hi + s(3), s(24), s(18), col, tostring(f))
+        end
+    end
+
+    -- mouse: one invisible button over the whole neck
+    ImGui.SetCursorScreenPos(ctx, G.x, G.y)
+    ImGui.InvisibleButton(ctx, "##neck", math.max(1, G.w), math.max(1, G.h),
+        ImGui.ButtonFlags_MouseButtonLeft | ImGui.ButtonFlags_MouseButtonRight)
+    local hov = ImGui.IsItemHovered(ctx)
+    local hc, hf
+    if hov then
+        local mx, my = ImGui.GetMousePos(ctx)
+        hc, hf = Neck.Hit(G, mx, my)
+        if hc then
+            ImGui.SetMouseCursor(ctx, ImGui.MouseCursor_Hand)
+            local left, right = ImGui.IsItemClicked(ctx, 0), ImGui.IsItemClicked(ctx, 1)
+            if left or right then
+                if mode == "chord" then
+                    local before = input_chord
+                    Neck.ChordClick(hc, hf, right)
+                    if left then Preview.AfterClick(true, before) end
+                else
+                    local before = input_sequence
+                    Neck.SeqClick(hc, hf, right)
+                    if left then Preview.AfterClick(false, before) end
+                end
             end
         end
     end
 
-    local circle_radius = is_xl_mode and 9 or 6
-    for string_num=0,num_strings-1 do
-        for fret=0,num_frets do
-            if chord_board_horizontal then
-                local y
-                if is_left_handed then
-                    y = startY + (string_num * string_spacing)
-                else
-                    y = startY + ((num_strings - 1 - string_num) * string_spacing)
-                end
-                
-                local x
-                if is_mirror_mode then
-                    x = startX + width - (fret*fret_spacing)
-                    if fret > 0 then
-                        x = x + (fret_spacing/2)
-                    end
-                else
-                    x = startX + (fret*fret_spacing)
-                    if fret > 0 then
-                        x = x - (fret_spacing/2)
+    local R0 = s(11)
+    local occupied = {}
+    -- the key's notes as small dots under everything else (the tonic in the accent colour)
+    if UI.KeyOn() and UI.neck_scale then
+        local set, tonic = UI.ScaleSet(), UI.prog.key_root
+        for c = 1, n do
+            local base = base_notes[n + 1 - c]
+            if base then
+                for f = 0, Neck.frets do
+                    local pc = (base + f) % 12
+                    if set[pc] then
+                        local x, y = Neck.At(G, c, f)
+                        if pc == tonic then UI.circle(x, y, R0 * 0.36, (UI.accent & 0xFFFFFF00) | 0xC0)
+                        else UI.circle(x, y, R0 * 0.3, 0xFFFFFF48) end
                     end
                 end
-                
-                local adjusted_mouse_x = mouse_x + win_x
-                local adjusted_mouse_y = mouse_y + win_y
-                if IsMouseOverCircle(adjusted_mouse_x, adjusted_mouse_y, x, y, circle_radius) then
-                    ImGui.DrawList_AddCircleFilled(draw_list, x, y, circle_radius + 2, 0xFFFFFF10)
-                    ImGui.DrawList_AddCircleFilled(draw_list, x, y, circle_radius, 0xFFFFFF28)
-                end
-                
-                ImGui.DrawList_AddCircle(draw_list, x, y, circle_radius, 0x60606050)
-            else
-                local x
-                if is_left_handed then
-                    x = startX + ((num_strings - 1 - string_num) * string_spacing)
-                else
-                    x = startX + (string_num * string_spacing)
-                end
-                local y = startY+(fret*fret_spacing)
-                if fret > 0 then
-                    y = y-(fret_spacing/2)
-                end
-
-                local adjusted_mouse_x = mouse_x + win_x
-                local adjusted_mouse_y = mouse_y + win_y
-                if IsMouseOverCircle(adjusted_mouse_x, adjusted_mouse_y, x, y, circle_radius) then
-                    ImGui.DrawList_AddCircleFilled(draw_list, x, y, circle_radius + 2, 0xFFFFFF10)
-                    ImGui.DrawList_AddCircleFilled(draw_list, x, y, circle_radius, 0xFFFFFF28)
-                end
-                
-                ImGui.DrawList_AddCircle(draw_list, x, y, circle_radius, 0x60606050)
             end
         end
     end
-
-    if ImGui.IsMouseClicked(ctx,0) then
-        HandleFretboardClick(ctx,startX-win_x,startY-win_y,width,height,true,false)
-    elseif ImGui.IsMouseClicked(ctx,1) then
-        HandleFretboardClick(ctx,startX-win_x,startY-win_y,width,height,true,true)
-    end
-    
-    local chord_shape = input_chord
-    local chord_name = DetermineChordName(chord_shape)
-    local fingers = chord_fingers[chord_shape]
-    local finger_idx = 1
-
-    for string_num = 1, num_strings do
-        local display_string_num = is_left_handed and (num_strings - string_num + 1) or string_num
-
-        if string_num == 1 and IsBarre(chord_shape) then
-            local barre_fret = nil
-            local start_string = nil
-            local end_string = nil
-            local fret_positions = {}
-            
-            for fret in chord_shape:gmatch("%S+") do
-                table.insert(fret_positions, fret)
-            end
-            
-            for i, finger in ipairs(fingers) do
-                if finger == 1 then
-                    local fret = tonumber(fret_positions[i])
-                    if fret then
-                        barre_fret = fret
-                        if not start_string then
-                            start_string = i
-                        end
-                        end_string = i
-                    end
+    if mode == "chord" then
+        local frets = UI.Frets()
+        local info = UI.ChordInfo()
+        local fingers = chord_fingers[input_chord]
+        -- barre: finger 1 on one fret over several strings
+        if fingers and IsBarre(input_chord) then
+            local bf, c1, c2
+            for c = 1, n do
+                if fingers[c] == 1 and tonumber(frets[c]) and tonumber(frets[c]) > 0 then
+                    bf = tonumber(frets[c]); c1 = c1 or c; c2 = c
                 end
             end
-            
-            if barre_fret and start_string and end_string then
-                local barre_color = finger_colors[1]
-                local circle_size = is_xl_mode and 9 or 6
-                
-                if chord_board_horizontal then
-                    local start_y, end_y
-                    if is_left_handed then
-                        start_y = startY + ((num_strings - end_string) * string_spacing)
-                        end_y = startY + ((num_strings - start_string) * string_spacing)
-                    else
-                        start_y = startY + ((num_strings-start_string) * string_spacing)
-                        end_y = startY + ((num_strings-end_string) * string_spacing)
-                    end
-                    
-                    local x
-                    if is_mirror_mode then
-                        x = startX + width - (barre_fret * fret_spacing) + (fret_spacing/2)
-                    else
-                        x = startX + (barre_fret * fret_spacing) - (fret_spacing/2)
-                    end
-                    
-                    ImGui.DrawList_AddRectFilled(
-                        draw_list,
-                        x - circle_size * 0.8, start_y,
-                        x + circle_size * 0.8, end_y,
-                        barre_color
-                    )
-                    
-                    ImGui.DrawList_AddRect(
-                        draw_list,
-                        x - circle_size * 0.8, start_y,
-                        x + circle_size * 0.8, end_y,
-                        0xFFFFFFFF,
-                        0.0,
-                        0,
-                        1.0
-                    )
+            if bf and c1 ~= c2 then
+                local xa, ya = Neck.At(G, c1, bf)
+                local xb, yb = Neck.At(G, c2, bf)
+                local bw = R0 * 0.75
+                if G.vertical then
+                    UI.rect(math.min(xa, xb), ya - bw, math.max(xa, xb), ya + bw, (finger_colors[1] & 0xFFFFFF00) | 0xD0, bw)
                 else
-                    local start_x, end_x
-                    if is_left_handed then
-                        start_x = startX + (num_strings - end_string) * string_spacing
-                        end_x = startX + (num_strings - start_string) * string_spacing
-                    else
-                        start_x = startX + (start_string-1) * string_spacing
-                        end_x = startX + (end_string-1) * string_spacing
-                    end
-                    local y = startY + (barre_fret*fret_spacing) - (fret_spacing/2)
-                    
-                    ImGui.DrawList_AddRectFilled(
-                        draw_list,
-                        start_x, y - circle_size * 0.8,
-                        end_x, y + circle_size * 0.8,
-                        barre_color
-                    )
-                    
-                    ImGui.DrawList_AddRect(
-                        draw_list,
-                        start_x, y - circle_size * 0.8,
-                        end_x, y + circle_size * 0.8,
-                        0xFFFFFFFF,
-                        0.0,
-                        0,
-                        1.0
-                    )
+                    UI.rect(xa - bw, math.min(ya, yb), xa + bw, math.max(ya, yb), (finger_colors[1] & 0xFFFFFF00) | 0xD0, bw)
                 end
-            end    
+            end
         end
-
-        local fret = GetFretForString(input_chord, display_string_num, is_left_handed)
-        if fret then
-            local x, y
-            if chord_board_horizontal then
-                if is_left_handed then
-                    y = startY + ((string_num-1) * string_spacing)
+        for c = 1, n do
+            local fv = frets[c]
+            local note = base_notes[n + 1 - c]
+            local x, y = Neck.At(G, c, 0)
+            if fv == "X" or not tonumber(fv) then
+                local h = R0 * 0.45
+                UI.line(x - h, y - h, x + h, y + h, C.mute, s(2))
+                UI.line(x - h, y + h, x + h, y - h, C.mute, s(2))
+            else
+                local f = tonumber(fv)
+                local pc = (note + f) % 12
+                local is_root = info.root ~= nil and pc == info.root
+                x, y = Neck.At(G, c, f)
+                occupied[c .. ":" .. f] = true
+                if f == 0 then
+                    local rr = R0 * 0.62
+                    if is_root then UI.frame(x - rr, y - rr, x + rr, y + rr, 0xEFE9DCFF, s(3), s(2))
+                    else UI.ring(x, y, rr, 0xEFE9DCFF, s(2)) end
                 else
-                    y = startY + (((num_strings) - string_num) * string_spacing)
-                end
-                x = startX
-                if is_mirror_mode then
-                    x = startX + width  
-                end
-            else
-                if is_left_handed then
-                    x = startX + (num_strings - string_num) * string_spacing
-                else
-                    x = startX + (string_num-1) * string_spacing
-                end
-                y = startY
-            end
-            
-
-            if fret == "X" then
-                local size = is_xl_mode and 6 or 4
-                DrawMutedX(draw_list, x, y, size)
-                finger_idx = finger_idx + 1
-            elseif fret == "0" then
-                local circle_size = is_xl_mode and 9 or 6
-                DrawOpenDot(draw_list, x, y, circle_size)
-                finger_idx = finger_idx + 1
-            else
-                local fret_num = tonumber(fret)
-                if fret_num then
-                    if chord_board_horizontal then
-                        x = startX + (fret_num * fret_spacing) - (fret_spacing/2)
-                        if is_mirror_mode then
-                            x = startX + width - (x - startX)  -- Spiegelt de x-positie rond het midden
-                        end
+                    local fing = fingers and fingers[c]
+                    if fing and finger_colors[fing] then
+                        Neck.Dot(x, y, R0, finger_colors[fing], fing == 4 and C.on_accent or C.white, tostring(fing), is_root)
                     else
-                        y = startY + (fret_num * fret_spacing) - (fret_spacing/2)
+                        Neck.Dot(x, y, R0, C.pearl, C.on_accent, UI.PcName(pc), is_root)
                     end
-                
-                
-                    
-                    local circle_size = is_xl_mode and 9 or 6
-                    if fingers then
-                        local finger = fingers[finger_idx]
-                        local color = finger_colors[finger] or 0xFFFFFFFF
-                        DrawNoteDot(draw_list, x, y, circle_size, color, finger)
-                    else
-                        DrawNoteDot(draw_list, x, y, circle_size, 0xFF0000FF, nil)
-                    end
-                    finger_idx = finger_idx + 1
                 end
-            end    
-        end
-    end
-
-    if chord_board_horizontal then
-        local bottom_y = startY + height + 60
-        local content_min_x, _ = ImGui.GetWindowContentRegionMin(ctx)
-        local left_abs_x = win_x + content_min_x
-    DrawFingerLegend(ctx, left_abs_x + 5, bottom_y)
-        
-        do
-            local info_x = startX + 185
-            local info_y = bottom_y    
-            local box_padding = 10
-            local box_width = 140
-            local box_height = 60
-            local is_barre = IsBarre(chord_shape)
-            local chord_type = is_barre and "Barre Chord" or "Chord"
-            local x1 = info_x - box_padding
-            local y1 = info_y - box_padding
-            local x2 = info_x + box_width
-            local y2 = info_y + box_height
-            local rnd = 6.0
-
-            ImGui.DrawList_AddRectFilled(draw_list, x1, y1, x2, y2, 0x0D0D12FF, rnd)
-            ImGui.DrawList_AddRectFilled(draw_list, x1 + 1, y1 + 1, x2 - 1, y2 - 1, 0x111118FF, rnd)
-            ImGui.DrawList_AddLine(draw_list, x1 + rnd, y1, x2 - rnd, y1, 0x00000060, 1.0)
-            ImGui.DrawList_AddLine(draw_list, x1 + rnd, y2, x2 - rnd, y2, 0xFFFFFF18, 1.0)
-            ImGui.DrawList_AddRect(draw_list, x1, y1, x2, y2, 0x2A2A35FF, rnd)
-
-            if status_message ~= "" then
-                local line_height = 15
-                local current_y = info_y
-                for line in status_message:gmatch("[^\r\n]+") do
-                    ImGui.DrawList_AddText(draw_list, info_x, current_y, status_color, line)
-                    current_y = current_y + line_height
-                end
-            else
-                ImGui.DrawList_AddText(draw_list, info_x, info_y, 0x6688AAFF, chord_type)
-                local name_col = (chord_name and chord_name ~= "(?)") and 0xE0E8F0FF or 0x555566FF
-                ImGui.DrawList_AddText(draw_list, info_x, info_y + 20, name_col, chord_name or "---")
             end
         end
     else
-        local bottom_y = startY + height + 60
-        DrawFingerLegend(ctx, startX + 5, bottom_y)
-
-        do
-            local info_x = startX + (is_xl_mode and 235 or 215)
-            local info_y = bottom_y
-            local box_padding = 10
-            local box_width = is_xl_mode and 160 or 140
-            local box_height = is_xl_mode and 60 or 55
-            local is_barre = IsBarre(chord_shape)
-            local chord_type = is_barre and "Barre Chord" or "Chord"
-            local x1 = info_x - box_padding
-            local y1 = info_y - box_padding
-            local x2 = info_x + box_width
-            local y2 = info_y + box_height
-            local rnd = 6.0
-
-            ImGui.DrawList_AddRectFilled(draw_list, x1, y1, x2, y2, 0x0D0D12FF, rnd)
-            ImGui.DrawList_AddRectFilled(draw_list, x1 + 1, y1 + 1, x2 - 1, y2 - 1, 0x111118FF, rnd)
-            ImGui.DrawList_AddLine(draw_list, x1 + rnd, y1, x2 - rnd, y1, 0x00000060, 1.0)
-            ImGui.DrawList_AddLine(draw_list, x1 + rnd, y2, x2 - rnd, y2, 0xFFFFFF18, 1.0)
-            ImGui.DrawList_AddRect(draw_list, x1, y1, x2, y2, 0x2A2A35FF, rnd)
-
-            if status_message ~= "" then
-                local line_height = 15
-                local current_y = info_y
-                for line in status_message:gmatch("[^\r\n]+") do
-                    ImGui.DrawList_AddText(draw_list, info_x, current_y, status_color, line)
-                    current_y = current_y + line_height
+        local steps = UI.Steps()
+        local playing = Preview.CurrentStep()
+        for i, st in ipairs(steps) do
+            if st.s and st.f and st.s >= 1 and st.s <= n and st.f >= 0 and st.f <= Neck.frets then
+                local c = n + 1 - st.s
+                local x, y = Neck.At(G, c, st.f)
+                occupied[c .. ":" .. st.f] = true
+                local sel = (i == UI.seq_sel)
+                if i == playing then -- sounding now: a glow around the dot
+                    UI.circle(x, y, R0 + s(7), (UI.accent & 0xFFFFFF00) | 0x40)
+                    UI.circle(x, y, R0 + s(4), (UI.accent & 0xFFFFFF00) | 0x70)
                 end
+                if st.f == 0 then
+                    UI.circle(x, y, R0, C.bg)
+                    UI.ring(x, y, R0 - 1, UI.accent, s(2))
+                    if sel then UI.ring(x, y, R0 + s(2), C.white, s(2)) end
+                    UI.centered("dot", x - R0, y - R0, 2 * R0, 2 * R0, UI.accent, tostring(i))
+                else
+                    Neck.Dot(x, y, R0, UI.accent, C.on_accent, tostring(i), false, sel and C.white or nil)
+                end
+            end
+        end
+    end
+    -- hover ghost with the note you would get
+    if hc and not occupied[hc .. ":" .. hf] then
+        local x, y = Neck.At(G, hc, hf)
+        local note = (base_notes[n + 1 - hc] or 40) + hf
+        UI.circle(x, y, R0, 0xFFFFFF1C)
+        UI.ring(x, y, R0, 0xFFFFFF70, 1)
+        UI.centered("dot", x - R0, y - R0, 2 * R0, 2 * R0, 0xFFFFFFC0, UI.PcName(note))
+    end
+end
+
+function Neck.ChordClick(c, f, right)
+    local frets = UI.Frets()
+    if right then
+        frets[c] = "X"
+    elseif f == 0 then
+        frets[c] = (frets[c] == "0") and "X" or "0"
+    else
+        frets[c] = (frets[c] == tostring(f)) and "X" or tostring(f)
+    end
+    input_chord = table.concat(frets, " ")
+    status_message = ""
+end
+
+function Neck.SeqClick(c, f, right)
+    local s = num_strings + 1 - c
+    local steps = UI.Steps()
+    if right then
+        for i, st in ipairs(steps) do
+            if st.s == s and st.f == f then
+                table.remove(steps, i)
+                if UI.seq_sel and UI.seq_sel >= i then UI.seq_sel = math.max(1, UI.seq_sel - 1) end
+                break
+            end
+        end
+    else
+        -- after the selected step (editing the middle of a riff), else at the end
+        local at = (UI.seq_sel and UI.seq_sel < #steps) and UI.seq_sel + 1 or #steps + 1
+        table.insert(steps, at, { tok = s .. ":" .. f })
+        UI.seq_sel = at
+    end
+    UI.SetSteps(steps)
+    selected_string = s
+end
+
+------------------------------------------------------------------------
+-- Window sections
+------------------------------------------------------------------------
+function UI.Card(x1, y1, x2, y2)
+    UI.rect(x1, y1, x2, y2, UI.C.card, UI.s(8))
+    UI.frame(x1 + 0.5, y1 + 0.5, x2 - 0.5, y2 - 0.5, UI.C.line, UI.s(8))
+end
+
+function UI.TitleBar(x, y, W)
+    local s, C = UI.s, UI.C
+    local h = s(42)
+    UI.line(x, y + h - 0.5, x + W, y + h - 0.5, C.line2)
+    local ty = y + (h - UI.lh("logo")) / 2
+    UI.text("logo", x + s(14), ty, C.logo, "TK")
+    local lx = UI.spaced("logo", x + s(14) + UI.tw("logo", "TK") + s(6), ty, "GTR2MIDI", C.text, 2 * UI.S)
+    -- undo / redo for the mode on screen
+    local ub = s(26)
+    local ux, uy = lx + s(14), y + (h - ub) / 2
+    local can_u, can_r = UI.HistCan(-1), UI.HistCan(1)
+    if UI.iconbtn("##undo", ux, uy, ub, "undo", false, can_u and "Undo" or "Nothing to undo", (not can_u) and C.pill_bd or nil) and can_u then
+        UI.HistGo(-1)
+    end
+    if UI.iconbtn("##redo", ux + ub + s(2), uy, ub, "redo", false, can_r and "Redo" or "Nothing to redo", (not can_r) and C.pill_bd or nil) and can_r then
+        UI.HistGo(1)
+    end
+    -- mode switch in the middle
+    local items = { { label = "Chord", w = s(70), tip = "Build chords and insert them" },
+                    { label = "Sequence", w = s(84), tip = "Click notes one by one and insert them as a line" },
+                    { label = "Progression", w = s(96), tip = "A row of chords, one per bar (or longer, or shorter)" } }
+    local segw = s(70) + s(84) + s(96) + 2
+    local cur = (UI.prog_mode and 3) or (show_chord and 1) or 2
+    local pick = UI.seg("##mode", x + (W - segw) / 2, y + (h - s(28)) / 2, s(28), items, cur, "body", true)
+    if pick then UI.SetMode(({ "chord", "seq", "prog" })[pick]) end
+    -- window buttons, right to left
+    local ib = s(26)
+    local by = y + (h - ib) / 2
+    local rx = x + W - s(10) - ib
+    local keep = true
+    if UI.iconbtn("##close", rx, by, ib, "close", false, "Close (Esc)") then keep = false end
+    UI.line(rx - s(5), y + s(12), rx - s(5), y + h - s(12), C.pill_bd)
+    rx = rx - s(10) - ib
+    if UI.iconbtn("##settings", rx, by, ib, "sliders", show_settings_window, "Settings") then
+        show_settings_window = not show_settings_window
+        if show_settings_window then
+            settings_next_pos = { x = rx - s(300), y = y + h + s(4) }
+        end
+    end
+    rx = rx - s(2) - ib
+    if UI.iconbtn("##nomove", rx, by, ib, "lock", is_nomove, is_nomove and "Window is locked in place" or "Lock window position",
+        is_nomove and UI.accent or nil) then is_nomove = not is_nomove end
+    rx = rx - s(2) - ib
+    if UI.iconbtn("##pin", rx, by, ib, "pin", is_pinned, is_pinned and "Stays on top" or "Keep on top",
+        is_pinned and UI.accent or nil) then is_pinned = not is_pinned end
+    return y + h, keep
+end
+
+function UI.TuningLabel()
+    local name = selected_tuning:match("^(.-)%s*%(") or selected_tuning
+    local t = {}
+    for i = num_strings, 1, -1 do t[#t + 1] = GetNoteName(base_notes[i] or 40) end
+    return name, table.concat(t, " ")
+end
+
+function UI.InstrumentBar(x, y, W)
+    local s, C = UI.s, UI.C
+    local h = s(40)
+    UI.rect(x + 1, y, x + W - 1, y + h, C.bar)
+    UI.line(x, y + h - 0.5, x + W, y + h - 0.5, C.line2)
+    local cy = y + h / 2
+    local capy = cy - UI.lh("cap") / 2
+    local px = x + s(14)
+    px = UI.cap(px, capy, "TUNING") + s(8)
+    local tw = s(220)
+    local name, notes = UI.TuningLabel()
+    if UI.dropbtn("##tuning", px, cy - s(12), tw, s(24), function(bx, by, bw, bh, hov)
+        UI.text("body", bx + s(9), by + (bh - UI.lh("body")) / 2, hov and C.white or C.text2, name)
+        local nx = bx + s(9) + UI.tw("body", name) + s(8)
+        if nx + UI.tw("monoS", notes) < bx + bw - s(24) then
+            UI.text("monoS", nx, by + (bh - UI.lh("monoS")) / 2, C.dim, notes)
+        end
+    end, "Tuning") then ImGui.OpenPopup(ctx, "##tuning_popup") end
+    px = px + tw + s(4)
+    if UI.iconbtn("##customtun", px, cy - s(13), s(26), "pencil", show_custom_tuning_window, "Custom tunings: make, edit or delete your own") then
+        show_custom_tuning_window = true
+    end
+    px = px + s(26) + s(16)
+    px = UI.cap(px, capy, "STRINGS") + s(8)
+    -- stepper
+    local sh = s(24)
+    UI.rect(px, cy - sh / 2, px + s(66), cy + sh / 2, C.pill, s(5))
+    UI.frame(px + 0.5, cy - sh / 2 + 0.5, px + s(66) - 0.5, cy + sh / 2 - 0.5, C.pill_bd, s(5))
+    local new_n
+    if UI.iconbtn("##strings_dn", px + 1, cy - s(11), s(22), "minus", false, "Fewer strings") then new_n = num_strings - 1 end
+    UI.centered("mono", px + s(22), cy - sh / 2, s(22), sh, C.text, tostring(num_strings))
+    if UI.iconbtn("##strings_up", px + s(43), cy - s(11), s(22), "plus", false, "More strings (up to 16)") then new_n = num_strings + 1 end
+    if new_n and new_n >= 1 and new_n <= 16 then
+        setNumStrings(new_n)
+        status_message = ""
+        if use_chord_generator and show_chord then RegenerateVoicings() end
+    end
+    -- source switch (chord mode)
+    if show_chord then
+        local items = { { label = "Engine", w = s(64), tip = "Chord engine: finds every playable voicing for any tuning" },
+                        { label = "Library", w = s(64), tip = "Chord library: the voicings in ChordVoicings*.txt" } }
+        local total = s(128) + 2
+        local sx = x + W - s(14) - total
+        UI.cap(sx - UI.capw("SOURCE") - s(8), capy, "SOURCE")
+        local pick = UI.seg("##source", sx, cy - s(12), s(24), items, use_chord_generator and 1 or 2, "body")
+        if pick then UI.SetSource(pick == 1) end
+    end
+    -- tuning popup
+    if ImGui.BeginPopup(ctx, "##tuning_popup") then
+        for _, tname in ipairs(GetTuningNames()) do
+            if ImGui.Selectable(ctx, tname, selected_tuning == tname) then UI.PickTuning(tname) end
+        end
+        ImGui.Separator(ctx)
+        if ImGui.Selectable(ctx, "Custom tunings...", false) then show_custom_tuning_window = true end
+        ImGui.EndPopup(ctx)
+    end
+    return y + h
+end
+
+function UI.capw(str)
+    local w = 0
+    for ch in str:gmatch(".") do w = w + UI.tw("cap", ch) + 1.2 * UI.S end
+    return w
+end
+
+function UI.ChordPanel(x, y, w)
+    local s, C = UI.s, UI.C
+    local h = s(156)
+    local lw = s(232)
+    local gap = s(12)
+    -- left card: the read-out
+    UI.Card(x, y, x + lw, y + h)
+    local ix, iy = x + s(14), y + s(12)
+    local cap_end = UI.cap(ix, iy, UI.prog_mode and (UI.prog.sel and ("SLOT " .. UI.prog.sel) or "NEXT SLOT") or "CHORD")
+    local info = UI.ChordInfo()
+    if not UI.prog_mode then
+        local kbw = s(104)
+        UI.KeyButton("##ckey", x + lw - s(10) - kbw, iy - s(5), kbw, s(22))
+        UI.KeyMenu("##ckey", x + lw - s(10) - kbw, iy + s(19))
+    end
+    if UI.KeyOn() and info.root and info.type and input_chord ~= "" then
+        local deg = UI.Roman(info.root, info.type)
+        if deg then
+            UI.text("small", cap_end + s(8), iy + UI.lh("cap") / 2 - UI.lh("small") / 2, UI.accent,
+                UI.prog_mode and (deg .. " of " .. UI.KeyName()) or deg)
+        end
+    end
+    local base = y + s(76) -- baseline of the big name
+    if info.name_root then
+        local root, rest = info.name_root, info.name_rest or ""
+        local bk, mk = "big", "mid"
+        if UI.tw("big", root) + UI.tw("mid", rest) > lw - s(28) then bk = "mid" end
+        if UI.tw(bk, root) + UI.tw("mid", rest) > lw - s(28) then bk, mk = "mid", "body" end
+        UI.text(bk, ix - s(1), UI.top_for_baseline(bk, base), C.text, root)
+        UI.text(mk, ix + UI.tw(bk, root) + s(2), UI.top_for_baseline(mk, base), UI.accent, rest)
+    else
+        UI.text("big", ix - s(1), UI.top_for_baseline("big", base), C.line, "-")
+        UI.text("small", ix + s(26), UI.top_for_baseline("small", base - s(8)), C.faint, #info.notes > 0 and "No chord name for these notes" or "Nothing chosen yet")
+    end
+    -- notes with their intervals (in Progression mode: notes outside the key in orange)
+    local py = y + s(104) -- baseline of the notes row
+    local px = ix
+    local scale = (UI.KeyOn() and #info.parts > 0) and UI.ScaleSet() or nil
+    local stop_at = x + lw - s(30)
+    if scale then
+        local out = 0
+        for _, p in ipairs(info.parts) do
+            if p.pc and not scale[p.pc] then out = out + 1 end
+        end
+        local fit_label = (out == 0) and "in key" or "outside the key"
+        local flw = UI.tw("small", fit_label)
+        UI.text("small", x + lw - s(14) - flw, UI.top_for_baseline("small", py), (out == 0) and C.green or C.warn, fit_label)
+        stop_at = x + lw - s(14) - flw - s(16)
+    end
+    for _, p in ipairs(info.parts) do
+        local ink = C.text2
+        if scale then
+            if p.pc and not scale[p.pc] then ink = C.warn end
+        end
+        UI.text("mono", px, UI.top_for_baseline("mono", py), ink, p.name)
+        px = px + UI.tw("mono", p.name) + s(1)
+        if p.iv then
+            UI.text("monoS", px, UI.top_for_baseline("monoS", py + s(3)), C.faint, p.iv)
+            px = px + UI.tw("monoS", p.iv)
+        end
+        px = px + s(9)
+        if px > stop_at then break end
+    end
+    -- grip field + clear + transpose
+    local fy = y + h - s(12) - s(26)
+    local bw = s(24)
+    local fw = lw - s(28) - 3 * (bw + s(4))
+    -- long grips (two-digit frets, 7+ strings) switch to the small mono font so they still fit
+    local fkey = (UI.tw("mono", input_chord or "") > fw - s(14)) and "monoS" or "mono"
+    local changed, nv = UI.input("##chord", ix, fy, fw, s(26), input_chord, "X 3 2 0 1 0", fkey, s(7))
+    if changed then input_chord = FilterChordInput(nv); status_message = "" end
+    local bx = ix + fw + s(4)
+    if UI.pill("##clearchord", bx, fy + 1, bw, s(24), "", nil, nil, "Clear the chord") then input_chord = ""; status_message = "" end
+    UI.icon("close", bx + s(5), fy + s(6), s(14), C.icon)
+    bx = bx + bw + s(4)
+    if UI.pill("##tr_down", bx, fy + 1, bw, s(24), "", nil, nil, "Transpose down (" .. selected_transpose_mode:lower() .. " tone)") then UI.Transpose(-1) end
+    UI.icon("minus", bx + s(5), fy + s(6), s(14), C.icon)
+    bx = bx + bw + s(4)
+    if UI.pill("##tr_up", bx, fy + 1, bw, s(24), "", nil, nil, "Transpose up (" .. selected_transpose_mode:lower() .. " tone)") then UI.Transpose(1) end
+    UI.icon("plus", bx + s(5), fy + s(6), s(14), C.icon)
+
+    -- right card: find + pick
+    local rx = x + lw + gap
+    local rw = w - lw - gap
+    UI.Card(rx, y, rx + rw, y + h)
+    local cx, cw = rx + s(12), rw - s(24)
+    local row = y + s(10)
+    local fchanged, fq = UI.input("##quickchord", cx, row, cw, s(26), quick_chord_input,
+        use_chord_generator and "Find a chord - Am7, F#m7, Dsus4 ..." or "Find a chord in the library - Em, G7 ...", "body", s(28))
+    UI.icon("search", cx + s(8), row + s(6), s(14), C.dim)
+    if fchanged then UI.Find(fq) end
+    row = row + s(26) + s(8)
+    if use_chord_generator then
+        -- 12 roots
+        local pw = (cw - 11 * s(3)) / 12
+        local scale = UI.KeyOn() and UI.ScaleSet() or nil
+        for i, nname in ipairs(note_names_sharp) do
+            local on = (gen_root_note == i - 1)
+            local style = on and "fill" or ((scale and not scale[i - 1]) and "dim" or nil)
+            local shown = UI.PcName(i - 1)
+            local tip = scale and (shown .. (scale[i - 1] and " is in " or " is not in ") .. UI.KeyName()) or nil
+            if UI.pill("##root_" .. nname, cx + (i - 1) * (pw + s(3)), row, pw, s(24), shown, style, on and "btn" or "body", tip) and (not on or input_chord == "") then
+                gen_root_note = i - 1
+                quick_chord_input = ""
+                RegenerateVoicings()
+            end
+        end
+        row = row + s(24) + s(8)
+        -- chord types
+        local tx = cx
+        local in_quick = false
+        for _, short in ipairs(UI.quick_types) do
+            local idx
+            for i, fo in ipairs(ChordEngine.Formulas) do if fo.short == short then idx = i break end end
+            if idx then
+                local label = UI.TypeLabel(idx)
+                if label == "" then label = "maj" end
+                local tw = UI.tw("body", label) + s(16)
+                local on = (gen_chord_type_idx == idx)
+                if on then in_quick = true end
+                local outside = UI.KeyOn() and UI.OutsideKey(gen_root_note, idx) or nil
+                local fits = outside and #outside == 0
+                local ttip = ChordEngine.Formulas[idx].name
+                if outside then
+                    ttip = ttip .. "\n" .. UI.PcName(gen_root_note) .. (label == "maj" and "" or label)
+                        .. (fits and (" fits " .. UI.KeyName()) or (": " .. table.concat(outside, ", ") .. " not in " .. UI.KeyName()))
+                end
+                if UI.pill("##type_" .. short, tx, row, tw, s(24), label, on and "on" or nil, on and "bodyB" or "body", ttip) and (not on or input_chord == "") then
+                    gen_chord_type_idx = idx
+                    quick_chord_input = ""
+                    RegenerateVoicings()
+                end
+                if fits then UI.circle(tx + tw / 2, row + s(24) - s(4), s(1.6), UI.accent) end
+                tx = tx + tw + s(3)
+            end
+        end
+        local more = in_quick and "More" or UI.TypeLabel(gen_chord_type_idx)
+        local mw = UI.tw("body", more) + s(30)
+        if UI.pill("##type_more", tx, row, mw, s(24), "", (not in_quick) and "on" or nil, nil, "All chord types") then
+            ImGui.OpenPopup(ctx, "##types_popup")
+        end
+        local mcol = in_quick and C.dim or UI.accent
+        UI.text(in_quick and "body" or "bodyB", tx + s(8), row + (s(24) - UI.lh("body")) / 2, mcol, more)
+        UI.icon("caret", tx + mw - s(18), row + s(6), s(12), mcol)
+        if ImGui.BeginPopup(ctx, "##types_popup") then
+            for i, fo in ipairs(ChordEngine.Formulas) do
+                local label = UI.TypeLabel(i)
+                local outside = UI.KeyOn() and UI.OutsideKey(gen_root_note, i) or nil
+                local mark = (outside and #outside == 0) and "   - in key" or ""
+                if ImGui.Selectable(ctx, (label == "" and "maj" or label) .. "   " .. fo.name .. mark .. "##typepick" .. i, gen_chord_type_idx == i) then
+                    gen_chord_type_idx = i
+                    quick_chord_input = ""
+                    RegenerateVoicings()
+                end
+            end
+            ImGui.EndPopup(ctx)
+        end
+        -- voicing browser
+        local vy = y + h - s(10) - s(26)
+        local vcy = vy + s(13)
+        local vx = UI.cap(cx, vcy - UI.lh("cap") / 2, "VOICING") + s(6)
+        local total = #gen_voicings
+        if UI.iconbtn("##var_prev", vx, vy, s(26), "left", false, "Previous voicing") and total > 0 then
+            local idx = gen_selected_idx - 1
+            if idx < 1 then idx = total end
+            ApplyGeneratedVoicing(idx)
+        end
+        vx = vx + s(26)
+        local label = total > 0 and (gen_selected_idx >= 1 and string.format("%d / %d", gen_selected_idx, total) or string.format("- / %d", total)) or "none"
+        local lw2 = s(58)
+        local clicked, hov = UI.hit("##var_list", vx, vy, lw2, s(26))
+        if hov then UI.rect(vx, vy, vx + lw2, vy + s(26), C.hover, s(5)) end
+        UI.centered("mono", vx, vy, lw2, s(26), hov and C.white or C.text, label)
+        UI.tip("Show all voicings")
+        if clicked and total > 0 then ImGui.OpenPopup(ctx, "##var_popup") end
+        vx = vx + lw2
+        if UI.iconbtn("##var_next", vx, vy, s(26), "right", false, "Next voicing") and total > 0 then
+            local idx = gen_selected_idx + 1
+            if idx > total then idx = 1 end
+            ApplyGeneratedVoicing(idx)
+        end
+        vx = vx + s(26) + s(8)
+        UI.text("small", vx, vcy - UI.lh("small") / 2, C.dim, UI.GripDesc())
+        -- best
+        local best_idx
+        for i, v in ipairs(gen_voicings) do if v.best then best_idx = i break end end
+        if best_idx then
+            local is_best = (best_idx == gen_selected_idx)
+            local bl = is_best and "Best fit" or "Best"
+            local bw2 = UI.tw("small", bl) + s(30)
+            local bx2 = cx + cw - bw2
+            local bc, bhov = UI.hit("##var_best", bx2, vy + s(1), bw2, s(24))
+            UI.rect(bx2, vy + s(1), bx2 + bw2, vy + s(25), is_best and C.green_bg or C.pill, s(5))
+            UI.frame(bx2 + 0.5, vy + s(1.5), bx2 + bw2 - 0.5, vy + s(24.5), is_best and C.green_bd or (bhov and C.pill_hov or C.pill_bd), s(5))
+            local col = is_best and C.green or (bhov and C.white or C.dim)
+            UI.icon("star", bx2 + s(7), vy + s(7), s(12), col)
+            UI.text("small", bx2 + s(22), vcy - UI.lh("small") / 2, col, bl)
+            UI.tip(is_best and "This is the voicing the engine rates best" or "Jump to the voicing the engine rates best")
+            if bc and not is_best then ApplyGeneratedVoicing(best_idx) end
+        end
+        if ImGui.BeginPopup(ctx, "##var_popup") then
+            for i, v in ipairs(gen_voicings) do
+                local text = string.format("%2d   %s%s", i, v.grip, v.best and "   (best)" or "")
+                if v.best then ImGui.PushStyleColor(ctx, ImGui.Col_Text, C.green) end
+                if ImGui.Selectable(ctx, text .. "##v" .. i, gen_selected_idx == i) then ApplyGeneratedVoicing(i) end
+                if v.best then ImGui.PopStyleColor(ctx) end
+            end
+            ImGui.EndPopup(ctx)
+        end
+    else
+        -- library: file + matching chords
+        local lcy = row + s(12)
+        local lx = UI.cap(cx, lcy - UI.lh("cap") / 2, "FILE") + s(8)
+        local fname = (selected_voicing_file ~= "" and selected_voicing_file) or "none"
+        if UI.dropbtn("##libfile", lx, row, s(230), s(24), function(bx, by, bw, bh, hov)
+            UI.text("body", bx + s(9), by + (bh - UI.lh("body")) / 2, hov and C.white or C.text2, fname)
+        end, "Voicing file") then ImGui.OpenPopup(ctx, "##libfile_popup") end
+        if ImGui.BeginPopup(ctx, "##libfile_popup") then
+            for _, filename in ipairs(GetAvailableVoicingFiles()) do
+                if ImGui.Selectable(ctx, filename, selected_voicing_file == filename) then
+                    selected_voicing_file = filename
+                    voicings, chord_fingers = {}, {}
+                    UI.lib_names = nil
+                    LoadVoicings()
+                    r.SetExtState("TK_GTR2MIDI", "selected_voicing_file", selected_voicing_file, true)
+                end
+            end
+            ImGui.EndPopup(ctx)
+        end
+        row = row + s(24) + s(8)
+        -- chips of library chords whose name starts with what is typed
+        if not UI.lib_names then
+            UI.lib_names = {}
+            for voicing, cname in pairs(voicings) do UI.lib_names[#UI.lib_names + 1] = { name = cname, grip = voicing } end
+            table.sort(UI.lib_names, function(a, b) return a.name < b.name end)
+        end
+        local want = normalizeChordName(quick_chord_input or "")
+        local tx, ty = cx, row
+        local shown = 0
+        for _, it in ipairs(UI.lib_names) do
+            if want == "" or normalizeChordName(it.name):sub(1, #want) == want then
+                local tw = UI.tw("body", it.name) + s(16)
+                if tx + tw > cx + cw then tx = cx; ty = ty + s(27) end
+                if ty + s(24) > y + h - s(10) then break end
+                local on = (input_chord == it.grip)
+                if UI.pill("##lib_" .. it.grip, tx, ty, tw, s(24), it.name, on and "on" or nil, on and "bodyB" or "body", it.grip) and not on then
+                    input_chord = it.grip
+                    status_message = ""
+                    Preview.Chord(input_chord)
+                end
+                tx = tx + tw + s(3)
+                shown = shown + 1
+            end
+        end
+        if shown == 0 then UI.text("small", cx, row + s(4), C.faint, "No chords in this file match what you typed") end
+    end
+    return y + h
+end
+
+function UI.SeqPanel(x, y, w)
+    local s, C = UI.s, UI.C
+    local steps = UI.Steps()
+    local cw = w - s(24)
+    local chip_w, chip_h, chip_gap = s(56), s(52), s(4)
+    local per_row = math.max(1, math.floor((cw + chip_gap) / (chip_w + chip_gap)))
+    local rows = math.max(1, math.ceil(#steps / per_row))
+    local h = s(10) + s(26) + s(9) + rows * chip_h + (rows - 1) * chip_gap + s(9) + s(24) + s(10)
+    UI.Card(x, y, x + w, y + h)
+    local cx = x + s(12)
+    local row = y + s(10)
+    local cy = row + s(13)
+    local px = UI.cap(cx, cy - UI.lh("cap") / 2, "SEQUENCE") + s(8)
+    -- right side first so the field can take what is left
+    local rx = x + w - s(12)
+    rx = rx - s(24)
+    if UI.pill("##seq_up", rx, row + 1, s(24), s(24), "", nil, nil, "Transpose up") then UI.Transpose(1) end
+    UI.icon("plus", rx + s(5), row + s(6), s(14), C.icon)
+    rx = rx - s(4) - s(24)
+    if UI.pill("##seq_dn", rx, row + 1, s(24), s(24), "", nil, nil, "Transpose down") then UI.Transpose(-1) end
+    UI.icon("minus", rx + s(5), row + s(6), s(14), C.icon)
+    local items = { { label = "Semi", w = s(44), tip = "Transpose by a semitone" }, { label = "Whole", w = s(48), tip = "Transpose by a whole tone" } }
+    rx = rx - s(6) - (s(92) + 2)
+    local pick = UI.seg("##tmode", rx, row + 1, s(24), items, selected_transpose_mode == "Semi" and 1 or 2, "body")
+    if pick then selected_transpose_mode = (pick == 1) and "Semi" or "Whole" end
+    local tcap = UI.capw("TRANSPOSE")
+    rx = rx - s(8) - tcap
+    UI.cap(rx, cy - UI.lh("cap") / 2, "TRANSPOSE")
+    local rw = UI.tw("body", "Rest") + s(30)
+    local fw = rx - s(16) - px - s(28) - rw - s(4)
+    local skey = (UI.tw("mono", input_sequence or "") > fw - s(16)) and "monoS" or "mono" -- long riffs: smaller
+    local changed, nv = UI.input("##sequence", px, row, fw, s(26), input_sequence, "string:fret, R = rest - e.g. 6:3-5:2-R-4:0", skey)
+    if changed then input_sequence = nv; UI.seq_sel = nil end
+    if UI.pill("##clearseq", px + fw + s(4), row + 1, s(24), s(24), "", nil, nil, "Clear the sequence") then
+        input_sequence = ""; UI.seq_sel = nil; UI.seq_name = nil
+    end
+    UI.icon("close", px + fw + s(9), row + s(6), s(14), C.icon)
+    local rbx = px + fw + s(4) + s(24) + s(4)
+    if UI.pill("##rest", rbx, row + 1, rw, s(24), "", nil, nil,
+        "Add a rest (one step of silence) - after the selected step, or at the end") then
+        local at = (UI.seq_sel and UI.seq_sel < #steps) and UI.seq_sel + 1 or #steps + 1
+        table.insert(steps, at, { tok = "R", rest = true })
+        UI.SetSteps(steps)
+        UI.seq_sel = at
+    end
+    UI.icon("rest", rbx + s(6), row + s(5), s(16), C.icon)
+    UI.text("body", rbx + s(24), row + 1 + s(12) - UI.lh("body") / 2, C.text2, "Rest")
+    -- step chips
+    local top = row + s(26) + s(9)
+    if #steps == 0 then
+        local x1, y1 = cx, top
+        UI.frame(x1 + 0.5, y1 + 0.5, x1 + cw - 0.5, y1 + chip_h - 0.5, C.pill_bd, s(6))
+        UI.centered("small", x1, y1, cw, chip_h, C.faint, "Click the neck to add notes")
+    end
+    local move_from, move_to
+    local playing = Preview.CurrentStep()
+    for i, st in ipairs(steps) do
+        local col = (i - 1) % per_row
+        local rw = (i - 1) // per_row
+        local x1 = cx + col * (chip_w + chip_gap)
+        local y1 = top + rw * (chip_h + chip_gap)
+        local clicked, hov = UI.hit("##step" .. i, x1, y1, chip_w, chip_h, ImGui.ButtonFlags_MouseButtonLeft | ImGui.ButtonFlags_MouseButtonRight)
+        if ImGui.BeginDragDropSource(ctx) then
+            ImGui.SetDragDropPayload(ctx, "GTR2MIDI_STEP", tostring(i))
+            ImGui.Text(ctx, "Step " .. i .. "  " .. st.tok)
+            ImGui.EndDragDropSource(ctx)
+        end
+        if ImGui.BeginDragDropTarget(ctx) then
+            local ok, payload = ImGui.AcceptDragDropPayload(ctx, "GTR2MIDI_STEP")
+            if ok then move_from, move_to = tonumber(payload), i end
+            ImGui.EndDragDropTarget(ctx)
+        end
+        if ImGui.IsItemClicked(ctx, 1) then
+            table.remove(steps, i)
+            UI.SetSteps(steps)
+            UI.seq_sel = nil
+            break
+        end
+        if clicked then
+            UI.seq_sel = i
+            Preview.Play(Preview.SequenceNotes(st.tok), "Off", 0.8, nil, true)
+        end
+        local sel = (i == UI.seq_sel)
+        if i == playing then -- sounding now: the chip lights up in the accent colour
+            UI.rect(x1, y1, x1 + chip_w, y1 + chip_h, UI.accent, s(6))
+            UI.centered("small", x1, y1 + s(3), chip_w, s(13), C.on_accent, tostring(i))
+            if st.rest then
+                UI.icon("rest", x1 + (chip_w - s(16)) / 2, y1 + s(17), s(16), C.on_accent)
+                UI.centered("small", x1, y1 + s(34), chip_w, s(14), C.on_accent, "rest")
             else
-                ImGui.DrawList_AddText(draw_list, info_x, info_y, 0x6688AAFF, chord_type)
-                local name_col = (chord_name and chord_name ~= "(?)") and 0xE0E8F0FF or 0x555566FF
-                ImGui.DrawList_AddText(draw_list, info_x, info_y + 20, name_col, chord_name or "---")
+                UI.centered("mono", x1, y1 + s(17), chip_w, s(16), C.on_accent, st.tok)
+                local note = (st.s and st.f and base_notes[st.s]) and UI.PcName(base_notes[st.s] + st.f) or "?"
+                UI.centered("small", x1, y1 + s(34), chip_w, s(14), C.on_accent, note)
+            end
+        elseif st.rest then -- a rest: sunk into the card, no note
+            UI.rect(x1, y1, x1 + chip_w, y1 + chip_h, sel and UI.accent_soft or C.field, s(6))
+            UI.frame(x1 + 0.5, y1 + 0.5, x1 + chip_w - 0.5, y1 + chip_h - 0.5, sel and UI.accent or (hov and C.pill_hov or C.line), s(6))
+            UI.centered("small", x1, y1 + s(3), chip_w, s(13), C.faint, tostring(i))
+            UI.icon("rest", x1 + (chip_w - s(16)) / 2, y1 + s(17), s(16), sel and UI.accent or C.dim)
+            UI.centered("small", x1, y1 + s(34), chip_w, s(14), C.faint, "rest")
+        else
+        UI.rect(x1, y1, x1 + chip_w, y1 + chip_h, sel and UI.accent_soft or C.pill, s(6))
+        UI.frame(x1 + 0.5, y1 + 0.5, x1 + chip_w - 0.5, y1 + chip_h - 0.5, sel and UI.accent or (hov and C.pill_hov or C.pill_bd), s(6))
+        UI.centered("small", x1, y1 + s(3), chip_w, s(13), C.faint, tostring(i))
+        UI.centered("mono", x1, y1 + s(17), chip_w, s(16), sel and UI.accent or C.text, st.tok)
+        local note = (st.s and st.f and base_notes[st.s]) and UI.PcName(base_notes[st.s] + st.f) or "?"
+        local nink = C.icon
+        if UI.KeyOn() and st.s and st.f and base_notes[st.s] and not UI.ScaleSet()[(base_notes[st.s] + st.f) % 12] then nink = C.warn end
+        UI.centered("small", x1, y1 + s(34), chip_w, s(14), nink, note)
+        end
+        UI.tip("Click: select and hear it  -  drag: move  -  right-click: remove")
+    end
+    if move_from and move_to and move_from ~= move_to and steps[move_from] then
+        local st = table.remove(steps, move_from)
+        table.insert(steps, move_to, st)
+        UI.SetSteps(steps)
+        UI.seq_sel = move_to
+    end
+    -- bottom row: hint on the left, saved sequences on the right
+    local by = y + h - s(10) - s(24)
+    local bcy = by + s(12)
+    local right = x + w - s(12)
+    local sw = UI.tw("body", "Save") + s(20)
+    local sx = right - sw
+    if UI.pill("##seq_save", sx, by, sw, s(24), "Save", #steps > 0 and nil or "dim", "body",
+        "Save this sequence under a name (with its step length)") and #steps > 0 then
+        UI.save_name = UI.seq_name or ("Riff " .. (#UI.seqs + 1))
+        UI.save_focus = true
+        ImGui.OpenPopup(ctx, "##seq_save_popup")
+    end
+    local lw = s(150)
+    local lx = sx - s(4) - lw
+    local label = (#UI.seqs == 0) and "No saved riffs" or (UI.seq_name or ("Saved riffs (" .. #UI.seqs .. ")"))
+    if UI.dropbtn("##seq_list", lx, by, lw, s(24), function(bx, bby, bw, bh, hov)
+        local t = label
+        while #t > 1 and UI.tw("body", t) > bw - s(30) do t = t:sub(1, -2) end
+        if t ~= label then t = t .. "..." end
+        UI.text("body", bx + s(9), bby + (bh - UI.lh("body")) / 2, (#UI.seqs == 0) and C.faint or (hov and C.white or C.text2), t)
+    end, "Saved sequences: click one to load it") then
+        UI.del_pending = nil
+        ImGui.OpenPopup(ctx, "##seq_list_popup")
+    end
+    local kx = UI.cap(cx, bcy - UI.lh("cap") / 2, "KEY") + s(8)
+    local kbw = s(104)
+    UI.KeyButton("##skey", kx, by, kbw, s(24))
+    local hx = kx + kbw + s(12)
+    local hint = "Click the neck to add a step  -  right-click a step to remove it"
+    if hx + UI.tw("small", hint) > lx - s(10) then hint = "Right-click a step to remove it" end
+    if hx + UI.tw("small", hint) <= lx - s(10) then UI.text("small", hx, bcy - UI.lh("small") / 2, C.faint, hint) end
+
+    UI.KeyMenu("##skey", kx, by + s(26))
+    -- list of saved sequences
+    ImGui.SetNextWindowPos(ctx, lx, by + s(26))
+    if ImGui.BeginPopup(ctx, "##seq_list_popup") then
+        if #UI.seqs == 0 then
+            ImGui.TextDisabled(ctx, "Nothing saved yet - use Save")
+        end
+        local del
+        for i, e in ipairs(UI.seqs) do
+            if ImGui.Selectable(ctx, e.name .. " ##seqpick" .. i, e.name == UI.seq_name, 0, s(170), 0) then UI.RecallSeq(i) end
+            ImGui.SameLine(ctx, s(186))
+            local n = 0
+            for _ in e.seq:gmatch("[^-]+") do n = n + 1 end
+            local d = e.dur and (e.dur == "1" and "1" or ("1/" .. e.dur)) or ""
+            ImGui.TextDisabled(ctx, string.format("%d steps  %s%s", n, d, (e.tuning and e.tuning ~= selected_tuning) and ("  " .. e.tuning) or ""))
+            ImGui.SameLine(ctx, s(330))
+            if UI.del_pending == i then
+                if ImGui.SmallButton(ctx, "Delete?##seqdel" .. i) then del = i end
+            elseif ImGui.SmallButton(ctx, " x ##seqdel" .. i) then
+                UI.del_pending = i
+            end
+        end
+        if del then UI.DeleteSeq(del); UI.del_pending = nil end
+        ImGui.EndPopup(ctx)
+    end
+    -- name for Save
+    if ImGui.BeginPopup(ctx, "##seq_save_popup") then
+        ImGui.Text(ctx, "Save sequence as")
+        if UI.save_focus then ImGui.SetKeyboardFocusHere(ctx); UI.save_focus = false end
+        ImGui.SetNextItemWidth(ctx, s(220))
+        local entered
+        entered, UI.save_name = ImGui.InputText(ctx, "##seq_save_name", UI.save_name or "", ImGui.InputTextFlags_EnterReturnsTrue)
+        local exists = UI.FindSeq((UI.save_name or ""):match("^%s*(.-)%s*$")) ~= nil
+        if exists then ImGui.TextColored(ctx, C.warn, "A riff with this name exists: it will be replaced") end
+        if ImGui.Button(ctx, exists and "Replace" or "Save", s(100), 0) or entered then
+            if UI.StoreSeq(UI.save_name) then ImGui.CloseCurrentPopup(ctx) end
+        end
+        ImGui.SameLine(ctx)
+        if ImGui.Button(ctx, "Cancel", s(100), 0) then ImGui.CloseCurrentPopup(ctx) end
+        ImGui.EndPopup(ctx)
+    end
+    return y + h
+end
+
+function UI.NeckPanel(x, y, w)
+    local s, C = UI.s, UI.C
+    local vertical = show_chord and not chord_board_horizontal
+    local G = Neck.Geometry(x + s(10), y + s(8) + s(24) + s(4), w - s(20), vertical)
+    local h = s(8) + s(24) + s(4) + G.h + s(6)
+    UI.Card(x, y, x + w, y + h)
+    -- legend
+    local lx, ly = x + s(12), y + s(8)
+    local lcy = ly + s(12)
+    local function legend(draw, label)
+        draw(lx + s(5), lcy)
+        UI.text("small", lx + s(14), lcy - UI.lh("small") / 2, C.text2, label)
+        lx = lx + s(14) + UI.tw("small", label) + s(14)
+    end
+    if show_chord then
+        local names = { "Index", "Middle", "Ring", "Pinky" }
+        for i = 1, 4 do legend(function(px, py) UI.circle(px, py, s(5), finger_colors[i]) end, i .. " " .. names[i]) end
+        legend(function(px, py) UI.frame(px - s(5), py - s(5), px + s(5), py + s(5), C.white, s(2), 1.5) end, "Root")
+    else
+        legend(function(px, py) UI.circle(px, py, s(5), UI.accent) end, "Step order")
+        legend(function(px, py) UI.ring(px, py, s(4), UI.accent, 2) end, "Open string")
+        legend(function(px, py) UI.circle(px, py, s(5), UI.accent); UI.ring(px, py, s(6), C.white, 1.5) end, "Selected step")
+    end
+    if UI.KeyOn() and UI.neck_scale then
+        legend(function(px, py) UI.circle(px - s(3), py, s(2.2), 0xFFFFFF90); UI.circle(px + s(3), py, s(2.6), UI.accent) end,
+            "In " .. UI.PcName(UI.prog.key_root, UI.prog.key_root) .. " " .. UI.Mode().name:lower())
+    end
+    -- view buttons
+    local ib = s(24)
+    local views = {
+        { id = "##v_xl", icon = "XL", on = is_xl_mode, tip = "Larger window and neck",
+          fn = function() is_xl_mode = not is_xl_mode; r.SetExtState("TK_GTR2MIDI", "is_xl_mode", tostring(is_xl_mode), true); UI.cache, UI.cache_n = {}, 0 end },
+        { id = "##v_mirror", icon = "mirror", on = is_mirror_mode, tip = "Mirror: frets run from right to left",
+          fn = function() is_mirror_mode = not is_mirror_mode; r.SetExtState("TK_GTR2MIDI", "is_mirror_mode", tostring(is_mirror_mode), true) end },
+        { id = "##v_lefty", icon = "lefty", on = is_left_handed, tip = "Left-handed: flip the string order",
+          fn = function() is_left_handed = not is_left_handed; r.SetExtState("TK_GTR2MIDI", "is_left_handed", tostring(is_left_handed), true) end },
+    }
+    if UI.KeyOn() then
+        views[#views + 1] = { id = "##v_scale", icon = "scale", on = UI.neck_scale, tip = "Show the notes of the key on the neck",
+            fn = function() UI.neck_scale = not UI.neck_scale; r.SetExtState("TK_GTR2MIDI", "neck_scale", tostring(UI.neck_scale), true) end }
+    end
+    if show_chord then
+        views[#views + 1] = { id = "##v_vert", icon = "neckV", on = not chord_board_horizontal, tip = "Vertical neck (chord chart view)",
+            fn = function() chord_board_horizontal = false; r.SetExtState("TK_GTR2MIDI", "chord_board_horizontal", "false", true) end }
+        views[#views + 1] = { id = "##v_horz", icon = "neckH", on = chord_board_horizontal, tip = "Horizontal neck",
+            fn = function() chord_board_horizontal = true; r.SetExtState("TK_GTR2MIDI", "chord_board_horizontal", "true", true) end }
+    end
+    local gw = #views * ib + 2
+    local gx = x + w - s(10) - gw
+    UI.rect(gx, ly, gx + gw, ly + ib, C.field, s(6))
+    UI.frame(gx + 0.5, ly + 0.5, gx + gw - 0.5, ly + ib - 0.5, C.line, s(6))
+    for i, v in ipairs(views) do
+        local bx = gx + 1 + (#views - i) * ib
+        if UI.iconbtn(v.id, bx, ly + 1, ib - 2, v.icon, v.on, v.tip) then v.fn() end
+    end
+    Neck.Draw(G, show_chord and "chord" or "seq")
+    return y + h
+end
+
+function UI.OutputBar(x, y, W)
+    local s, C = UI.s, UI.C
+    local h1, h2 = s(54), s(24)
+    UI.rect(x + 1, y, x + W - 1, y + h1 + h2, C.bar)
+    UI.line(x, y + 0.5, x + W, y + 0.5, C.line2)
+    local cy = y + h1 / 2
+    local capy = cy - UI.lh("cap") / 2
+    local px = x + s(14)
+    -- length
+    local tw
+    if not UI.prog_mode then -- (a progression sets its lengths per slot, in its own panel)
+        px = UI.cap(px, capy, show_chord and "LENGTH" or "STEP") + s(8)
+        local items, sel = {}, 3
+        for i, d in ipairs(UI.durations) do
+            items[i] = { label = d[2], w = (d[2] == "1/16") and s(36) or s(32), tip = "Note length " .. d[2] }
+            if d[1] == selected_duration then sel = i end
+        end
+        local pick
+        pick, tw = UI.seg("##len", px, cy - s(12), s(24), items, sel, "monoS")
+        if pick then selected_duration = UI.durations[pick][1] end
+    end
+    if tw then px = px + tw + s(16) end
+    if show_chord then
+        px = UI.cap(px, capy, "STRUM") + s(8)
+        local strum_items = { { label = "Off", w = s(32), tip = "All strings at once" },
+                              { icon = "down", w = s(28), tip = "Strum down: lowest string first" },
+                              { icon = "up", w = s(28), tip = "Strum up: highest string first" } }
+        local cur = (Preview.strum == "Down" and 2) or (Preview.strum == "Up" and 3) or 1
+        local sp, stw = UI.seg("##strum", px, cy - s(12), s(24), strum_items, cur, "body")
+        if sp then
+            Preview.strum = ({ "Off", "Down", "Up" })[sp]
+            r.SetExtState("TK_GTR2MIDI", "strum_mode", Preview.strum, true)
+        end
+        px = px + stw + s(6)
+        local nv = UI.dragval("##strum_ms", px, cy - s(12), s(52), s(24), Preview.strum_ms, 1, 60, "%d ms",
+            "Strum time per string - drag sideways or scroll", 0.2)
+        if nv then
+            Preview.strum_ms = nv
+            r.SetExtState("TK_GTR2MIDI", "strum_ms", tostring(nv), true)
+        end
+        if UI.prog_mode then
+            px = UI.cap(px + s(52) + s(16), capy, "EVERY") + s(8)
+            local items = {}
+            for i, o in ipairs(UI.prog_every_opts) do items[i] = { label = o.label, w = (i == 1) and s(40) or s(32), tip = o.tip } end
+            local ep = UI.seg("##every", px, cy - s(12), s(24), items, UI.prog_every, "body")
+            if ep then
+                UI.prog_every = ep
+                r.SetExtState("TK_GTR2MIDI", "prog_every", tostring(ep), true)
+            end
+        end
+    else
+        local list = UI.Steps()
+        local steps, rests = #list, 0
+        for _, st in ipairs(list) do if st.rest then rests = rests + 1 end end
+        local num, denom = GetCurrentTimeSig()
+        local qn = steps * 4 / (tonumber(selected_duration) or 4)
+        local bars = qn / (num * 4 / denom)
+        local txt = string.format("%d step%s%s  -  %s bar%s", steps, steps == 1 and "" or "s",
+            rests > 0 and string.format(" (%d rest%s)", rests, rests == 1 and "" or "s") or "",
+            (bars == math.floor(bars)) and string.format("%d", bars) or string.format("%.2f", bars), bars == 1 and "" or "s")
+        UI.text("small", px, cy - UI.lh("small") / 2, C.dim, txt)
+    end
+    -- insert + play
+    local label = (UI.prog_mode and "Insert") or (show_chord and "Insert chord") or "Insert sequence"
+    local iw = UI.tw("btn", label) + s(42)
+    local ix = x + W - s(14) - iw
+    if UI.pill("##insert", ix, cy - s(15), iw, s(30), "", "fill", nil,
+        ((UI.prog_mode and "Insert the progression") or (show_chord and "Insert the chord") or "Insert the sequence") .. " at the edit cursor on the selected track") then
+        if UI.prog_mode then UI.InsertProgression() elseif show_chord then UI.InsertChord() else UI.InsertSequence() end
+    end
+    UI.icon("insert", ix + s(12), cy - s(7), s(14), C.on_accent)
+    UI.text("btn", ix + s(32), cy - UI.lh("btn") / 2, C.on_accent, label)
+    local pw = UI.tw("body", "Play") + s(36)
+    local plx = ix - s(8) - pw
+    local playing = Preview.looping
+    if UI.pill("##play", plx, cy - s(15), pw, s(30), "", playing and "on" or nil, nil,
+        Preview.loop and "Play it over and over on the selected track, until Stop" or "Hear it on the selected track") then
+        UI.PlayCurrent()
+    end
+    local pc = playing and UI.accent or C.text
+    UI.icon("play", plx + s(11), cy - s(6), s(12), pc)
+    UI.text("body", plx + s(28), cy - UI.lh("body") / 2, pc, "Play")
+    local sq = s(30)
+    local stx = plx - s(6) - sq
+    if UI.pill("##stop", stx, cy - s(15), sq, sq, "", nil, nil, "Stop playing") then Preview.Stop() end
+    UI.icon("stop", stx + s(8), cy - s(7), s(14), C.text)
+    local rpx = stx - s(6) - sq
+    if UI.pill("##repeat", rpx, cy - s(15), sq, sq, "", Preview.loop and "on" or nil, nil,
+        Preview.loop and "Repeat is on: Play keeps going until Stop" or "Repeat: Play keeps going until Stop") then
+        Preview.loop = not Preview.loop
+        r.SetExtState("TK_GTR2MIDI", "preview_loop", tostring(Preview.loop), true)
+    end
+    UI.icon("loop", rpx + s(7), cy - s(8), s(16), Preview.loop and UI.accent or C.text)
+
+    -- status line
+    local sy = y + h1
+    local scy = sy + h2 / 2 - s(2)
+    px = x + s(14)
+    local changed, nv, cw = UI.check("##into", px, scy - s(8), "Into selected item", insert_in_existing,
+        "Add the notes to the selected MIDI item instead of making a new one")
+    if changed then insert_in_existing = nv end
+    px = px + (cw or (UI.s(18) + UI.tw("small", "Into selected item"))) + s(10)
+    if UI.prog_mode then
+        UI.text("small", px, scy - UI.lh("small") / 2, C.line, "|")
+        px = px + s(10)
+        local nc, nn, nw = UI.check("##prog_names", px, scy - s(8), "Chord names", UI.prog_names,
+            "Write each chord name as a text event in the MIDI item (MIDI editor: text events lane)")
+        if nc then
+            UI.prog_names = nn
+            r.SetExtState("TK_GTR2MIDI", "prog_names", tostring(nn), true)
+        end
+        px = px + (nw or (UI.s(18) + UI.tw("small", "Chord names"))) + s(10)
+    end
+    UI.text("small", px, scy - UI.lh("small") / 2, C.line, "|")
+    px = px + s(10)
+    UI.text("small", px, scy - UI.lh("small") / 2, C.faint, "Velocity")
+    px = px + UI.tw("small", "Velocity") + s(6)
+    local vel = UI.minislider("##vel", px, scy - s(7), s(56), Preview.velocity, 1, 127, "Velocity for Play and Insert")
+    if vel then
+        Preview.velocity = vel
+        r.SetExtState("TK_GTR2MIDI", "note_velocity", tostring(vel), true)
+    end
+    px = px + s(62)
+    UI.text("monoS", px, scy - UI.lh("monoS") / 2, C.text2, tostring(Preview.velocity))
+    px = px + s(30)
+    UI.text("small", px, scy - UI.lh("small") / 2, C.line, "|")
+    px = px + s(10)
+    local ch_label = per_string_channels and string.format("Channel per string, 1-%d", num_strings) or "All on channel 1"
+    local chw = UI.tw("small", ch_label)
+    local chc, chh = UI.hit("##chmode", px, scy - s(8), chw, s(16))
+    UI.text("small", px, scy - UI.lh("small") / 2, chh and C.white or C.faint, ch_label)
+    UI.tip("Click to switch: one MIDI channel per string (1 = highest string) or everything on channel 1")
+    if chc then
+        per_string_channels = not per_string_channels
+        r.SetExtState("TK_GTR2MIDI", "per_string_channels", tostring(per_string_channels), true)
+    end
+    -- right: message, or the track we play on
+    local msg, mcol
+    if status_message ~= "" then
+        msg, mcol = status_message:gsub("\n", " "), status_color
+    else
+        local tr = r.GetSelectedTrack(0, 0)
+        if tr then
+            local _, tname = r.GetTrackName(tr)
+            msg, mcol = "Track: " .. (tname or ""), C.faint
+        else
+            msg, mcol = "No track selected", C.warn
+        end
+    end
+    local mw = UI.tw("small", msg)
+    local mx = math.max(px + chw + s(16), x + W - s(14) - mw)
+    UI.text("small", mx, scy - UI.lh("small") / 2, mcol, msg)
+    return y + h1 + h2
+end
+
+------------------------------------------------------------------------
+-- Progression mode: a row of slots, each one chord for a length in bars. The chord card and
+-- the neck edit the selected slot (UI.ProgSync writes it back every frame).
+-- GTR2MIDI_Progressions.txt keeps saved ones (not in the ReaPack package, like the riffs).
+------------------------------------------------------------------------
+UI.prog = { slots = {}, sel = nil, name = nil, new_len = 1, last_seen = nil, enc = nil }
+UI.prog_lens = { 0.25, 0.5, 1, 2, 4 }
+UI.prog_file = script_path .. separator .. "GTR2MIDI_Progressions.txt"
+
+function UI.ProgLenLabel(len)
+    if len == 0.25 then return "1/4" elseif len == 0.5 then return "1/2" elseif len == 1 then return "1 bar" end
+    return string.format("%g bars", len)
+end
+function UI.FingerStr(arr)
+    if type(arr) ~= "table" then return nil end
+    local t = {}
+    for i, v in ipairs(arr) do t[i] = tostring(v) end
+    return table.concat(t, " ")
+end
+function UI.FingerArr(str)
+    local t = {}
+    for v in (str or ""):gmatch("%d+") do t[#t + 1] = tonumber(v) end
+    return #t > 0 and t or nil
+end
+-- slot = grip | fingers | length in bars | engine root | engine type ; slots joined by ";"
+function UI.ProgEncode(slots)
+    local out = {}
+    for i, sl in ipairs(slots) do
+        out[i] = table.concat({ sl.grip or "", sl.fingers or "", tostring(sl.len or 1), tostring(sl.gr or ""), tostring(sl.gt or "") }, "|")
+    end
+    return table.concat(out, ";")
+end
+function UI.ProgDecode(str)
+    local slots = {}
+    for part in (str or ""):gmatch("[^;]+") do
+        local g, f, l, gr, gt = part:match("^([^|]*)|([^|]*)|([^|]*)|([^|]*)|([^|]*)$")
+        if g then
+            slots[#slots + 1] = { grip = g, fingers = (f ~= "") and f or nil, len = tonumber(l) or 1, gr = tonumber(gr), gt = tonumber(gt) }
+        end
+    end
+    return slots
+end
+UI.prog.slots = UI.ProgDecode(r.GetExtState("TK_GTR2MIDI", "prog_current"))
+if r.GetExtState("TK_GTR2MIDI", "prog_name") ~= "" then UI.prog.name = r.GetExtState("TK_GTR2MIDI", "prog_name") end
+
+-- The sequence (with the name of the riff it came from) and the note length stay over a
+-- restart, until you clear or change them yourself
+do
+    local sq = r.GetExtState("TK_GTR2MIDI", "seq_current")
+    if sq ~= "" then input_sequence = sq end
+    local nm = r.GetExtState("TK_GTR2MIDI", "seq_name")
+    if nm ~= "" then UI.seq_name = nm end
+    local d = r.GetExtState("TK_GTR2MIDI", "note_length")
+    for _, dd in ipairs(UI.durations) do if dd[1] == d then selected_duration = d end end
+end
+function UI.SaveSession()
+    if ImGui.IsAnyItemActive(ctx) then return end -- typing or dragging: save when done
+    local now = table.concat({ input_sequence or "", UI.seq_name or "", selected_duration or "" }, "\n")
+    if now == UI.saved_session then return end
+    UI.saved_session = now
+    r.SetExtState("TK_GTR2MIDI", "seq_current", input_sequence or "", true)
+    r.SetExtState("TK_GTR2MIDI", "seq_name", UI.seq_name or "", true)
+    r.SetExtState("TK_GTR2MIDI", "note_length", selected_duration or "4", true)
+end
+
+-- Name, root and frets of a slot; cached until its chord or the tuning changes
+function UI.SlotInfo(sl)
+    local key = (sl.grip or "") .. "|" .. tostring(sl.gr) .. "|" .. tostring(sl.gt) .. "|" .. num_strings .. "|" .. table.concat(base_notes, ",")
+        .. "|" .. UI.prog.key_root .. ":" .. UI.prog.key_mode
+    if sl.ikey == key then return sl.info end
+    local frets, notes = {}, {}
+    for f in (sl.grip or ""):gmatch("%S+") do frets[#frets + 1] = f end
+    for c = 1, math.min(#frets, num_strings) do
+        local f, base = tonumber(frets[c]), base_notes[num_strings + 1 - c]
+        if f and base then notes[#notes + 1] = base + f end
+    end
+    local root, typ = sl.gr, sl.gt
+    if not (root and typ and ChordEngine.Formulas[typ]) then root, typ = UI.Identify(notes) end
+    local info = { frets = frets, root = root, type = typ }
+    if root and typ then
+        info.name_root, info.name_rest = UI.PcName(root), UI.TypeLabel(typ)
+    elseif voicings[sl.grip or ""] then
+        info.name_root, info.name_rest = voicings[sl.grip], ""
+    elseif #notes > 0 then
+        info.name_root, info.name_rest = "?", ""
+    end
+    sl.ikey, sl.info = key, info
+    return info
+end
+
+-- Select a slot: its chord goes into the chord card, the engine is set to its root + type
+function UI.SelectSlot(i, quiet)
+    local P = UI.prog
+    local sl = P.slots[i]
+    if not sl then P.sel = nil return end
+    P.sel = i
+    input_chord = sl.grip or ""
+    quick_chord_input, status_message = "", ""
+    local fa = UI.FingerArr(sl.fingers)
+    if fa and input_chord ~= "" then chord_fingers[input_chord] = fa end
+    if use_chord_generator and input_chord ~= "" then
+        local info = UI.SlotInfo(sl)
+        if info.root and info.type then
+            gen_root_note, gen_chord_type_idx = info.root, info.type
+            local tuning_notes = {}
+            for k = 1, num_strings do tuning_notes[k] = base_notes[(num_strings + 1) - k] end
+            gen_voicings = ChordEngine.Solve(gen_root_note, gen_chord_type_idx, tuning_notes, 4, gen_max_results, gen_complexity)
+            gen_selected_idx = 0
+            for k, v in ipairs(gen_voicings) do if v.grip == input_chord then gen_selected_idx = k break end end
+        end
+    end
+    P.last_seen = input_chord
+    if not quiet and input_chord ~= "" then Preview.Chord(input_chord) end
+end
+
+-- Every frame in Progression mode: what the chord card / neck made goes into the selected
+-- slot; a chord picked with no slot selected becomes a new slot at the end.
+function UI.ProgSync()
+    local P = UI.prog
+    if P.last_seen == nil then P.last_seen = input_chord end
+    local sl = P.sel and P.slots[P.sel]
+    if not sl and input_chord ~= "" and input_chord ~= P.last_seen then
+        sl = { grip = "", len = P.new_len }
+        P.slots[#P.slots + 1] = sl
+        P.sel = #P.slots
+    end
+    if sl then
+        if sl.grip ~= input_chord then
+            sl.grip = input_chord
+            local v = gen_voicings[gen_selected_idx]
+            if use_chord_generator and v and v.grip == input_chord then sl.gr, sl.gt = gen_root_note, gen_chord_type_idx
+            else sl.gr, sl.gt = nil, nil end
+        end
+        sl.fingers = (input_chord ~= "") and UI.FingerStr(chord_fingers[input_chord]) or nil
+    end
+    P.last_seen = input_chord
+    local enc = UI.ProgEncode(P.slots)
+    if enc ~= P.enc then
+        P.enc = enc
+        r.SetExtState("TK_GTR2MIDI", "prog_current", enc, true)
+        r.SetExtState("TK_GTR2MIDI", "prog_name", P.name or "", true)
+    end
+end
+
+function UI.ProgBars()
+    local bars, chords = 0, 0
+    for _, sl in ipairs(UI.prog.slots) do
+        bars = bars + (sl.len or 1)
+        if (sl.grip or "") ~= "" then chords = chords + 1 end
+    end
+    return bars, chords
+end
+
+-- The slots as chords in time for Preview.PlayChords (an empty slot is a rest)
+function UI.ProgChords()
+    local num, denom = GetCurrentTimeSig()
+    local bpm = r.Master_GetTempo()
+    if not bpm or bpm <= 0 then bpm = 120 end
+    local list = {}
+    local qn_bar, spq = num * 4 / denom, 60 / bpm
+    for i, sl in ipairs(UI.prog.slots) do
+        local notes = ((sl.grip or "") ~= "") and Preview.ChordNotes(sl.grip) or {}
+        local hits = UI.ProgHits((sl.len or 1) * qn_bar, qn_bar)
+        for _, hit in ipairs(hits) do hit.at, hit.len = hit.at * spq, hit.len * spq end
+        list[i] = { notes = notes, dur = (sl.len or 1) * qn_bar * spq, step = i, hits = hits }
+    end
+    return list
+end
+
+function UI.InsertProgression()
+    local P = UI.prog
+    local bars, chords = UI.ProgBars()
+    if chords == 0 then UI.SetStatus("The progression has no chords yet") return end
+    if not r.GetSelectedTrack(0, 0) then UI.SetStatus("Select a track first") return end
+    local num, denom = GetCurrentTimeSig()
+    local qn_bar = num * 4 / denom
+    UI.prog_qn = bars * qn_bar
+    r.Undo_BeginBlock()
+    r.PreventUIRefresh(1)
+    local cursor_pos = r.GetCursorPosition()
+    local _, take = CreateMIDIItem("progression")
+    local skipped = 0
+    if take then
+        local ppq_qn = GetTakePPQ(take)
+        local pos = insert_in_existing and r.MIDI_GetPPQPosFromProjTime(take, cursor_pos) or 0
+        local names = {}
+        for _, sl in ipairs(P.slots) do
+            local len_ppq = math.floor((sl.len or 1) * qn_bar * ppq_qn + 0.5)
+            local frets = {}
+            for f in (sl.grip or ""):gmatch("%S+") do frets[#frets + 1] = f end
+            if #frets == num_strings then
+                local fa = UI.FingerArr(sl.fingers)
+                if fa then chord_fingers[sl.grip] = fa end
+                for _, hit in ipairs(UI.ProgHits((sl.len or 1) * qn_bar, qn_bar)) do
+                    local at = pos + math.floor(hit.at * ppq_qn + 0.5)
+                    local hl = math.floor((hit.at + hit.len) * ppq_qn + 0.5) - math.floor(hit.at * ppq_qn + 0.5)
+                    InsertChord(take, frets, math.min(hl, pos + len_ppq - at), at, hit.up,
+                        math.max(1, math.min(127, math.floor(Preview.velocity * hit.vel + 0.5))))
+                end
+                local info = UI.SlotInfo(sl)
+                names[#names + 1] = (info.name_root or "?") .. (info.name_rest or "")
+                if UI.prog_names then r.MIDI_InsertTextSysexEvt(take, false, false, pos, 1, names[#names]) end
+            elseif #frets > 0 then
+                skipped = skipped + 1
+            else
+                names[#names + 1] = "-"
+            end
+            pos = pos + len_ppq
+        end
+        if UI.prog_names then r.MIDI_Sort(take) end
+        r.GetSetMediaItemTakeInfo_String(take, "P_NAME", (P.name and (P.name .. ": ") or "") .. table.concat(names, " - "), true)
+        r.SetEditCurPos(r.MIDI_GetProjTimeFromPPQPos(take, pos), true, true)
+    end
+    r.PreventUIRefresh(-1)
+    r.UpdateArrange()
+    r.Undo_EndBlock("TK GTR2MIDI: Insert progression", -1)
+    if skipped > 0 then UI.SetStatus(string.format("%d chord%s skipped: not %d strings", skipped, skipped == 1 and "" or "s", num_strings)) end
+end
+
+-- Saved progressions: name TAB slots TAB tuning TAB key ("9|minor")
+function UI.LoadProgs()
+    UI.progs = {}
+    local f = io.open(UI.prog_file, "r")
+    if not f then return end
+    for line in f:lines() do
+        local name, data, tun, key = line:match("^([^\t]+)\t([^\t]*)\t?([^\t]*)\t?([^\t]*)")
+        if name and data and data ~= "" then
+            local e = { name = name, data = data, tuning = (tun ~= "") and tun or nil }
+            local kr, km = (key or ""):match("^(%d+)|(%a+)$")
+            if kr then e.key, e.key_root, e.key_mode = key, math.floor(tonumber(kr)) % 12, km end
+            UI.progs[#UI.progs + 1] = e
+        end
+    end
+    f:close()
+end
+function UI.WriteProgs()
+    local f = io.open(UI.prog_file, "w")
+    if not f then UI.SetStatus("Could not write " .. UI.prog_file) return false end
+    for _, e in ipairs(UI.progs) do f:write(e.name, "\t", e.data, "\t", e.tuning or "", "\t", e.key or "", "\n") end
+    f:close()
+    return true
+end
+function UI.FindProg(name)
+    for i, e in ipairs(UI.progs) do if e.name:lower() == name:lower() then return i end end
+end
+function UI.StoreProg(name)
+    name = (name or ""):gsub("[\t\r\n]", " "):match("^%s*(.-)%s*$")
+    if name == "" or #UI.prog.slots == 0 then return false end
+    local P = UI.prog
+    local e = { name = name, data = UI.ProgEncode(P.slots), tuning = selected_tuning,
+                key = P.key_root .. "|" .. P.key_mode, key_root = P.key_root, key_mode = P.key_mode }
+    local i = UI.FindProg(name)
+    if i then UI.progs[i] = e else UI.progs[#UI.progs + 1] = e end
+    table.sort(UI.progs, function(a, b) return a.name:lower() < b.name:lower() end)
+    if UI.WriteProgs() then
+        UI.prog.name = name
+        UI.prog.enc = nil -- write the name to ExtState too
+        UI.SetStatus("Saved \"" .. name .. "\"", UI.C.green)
+    end
+    return true
+end
+function UI.RecallProg(i)
+    local e = UI.progs[i]
+    if not e then return end
+    if Preview.looping then Preview.Stop() end
+    local P = UI.prog
+    P.slots, P.name, P.enc = UI.ProgDecode(e.data), e.name, nil
+    if e.key then P.key_root, P.key_mode = e.key_root, UI.Mode(e.key_mode).id; UI.SaveKey() end
+    if #P.slots > 0 then UI.SelectSlot(1, true) else P.sel = nil end
+    local note = (e.tuning and e.tuning ~= selected_tuning) and (" - saved in " .. e.tuning .. " tuning") or ""
+    UI.SetStatus("Loaded \"" .. e.name .. "\"" .. note, note ~= "" and UI.C.warn or UI.C.green)
+end
+function UI.DeleteProg(i)
+    local e = table.remove(UI.progs, i)
+    if e and UI.WriteProgs() then UI.SetStatus("Deleted \"" .. e.name .. "\"", UI.C.dim) end
+end
+UI.LoadProgs()
+
+------------------------------------------------------------------------
+-- Progression, phase 2 and 3: a key with roman numerals, the key's own chords as buttons,
+-- ready-made progressions, smooth voicings, a strum rhythm ("Every") and chord names as text
+-- events in the MIDI item.
+------------------------------------------------------------------------
+-- Scales a key can have. steps = the seven notes; parent = how far the tonic sits above the
+-- major scale with the same notes (C Dorian has the notes of B-flat major: parent 2).
+UI.modes = {
+    { id = "major",      name = "Major",       full = "major",          parent = 0,  steps = { 0, 2, 4, 5, 7, 9, 11 }, desc = "Ionian: the everyday major scale" },
+    { id = "dorian",     name = "Dorian",      full = "Dorian",         parent = 2,  steps = { 0, 2, 3, 5, 7, 9, 10 }, desc = "minor with a major 6th: soul, funk, Santana" },
+    { id = "phrygian",   name = "Phrygian",    full = "Phrygian",       parent = 4,  steps = { 0, 1, 3, 5, 7, 8, 10 }, desc = "minor with a b2: Spanish, flamenco, metal" },
+    { id = "lydian",     name = "Lydian",      full = "Lydian",         parent = 5,  steps = { 0, 2, 4, 6, 7, 9, 11 }, desc = "major with a #4: dreamy, film music" },
+    { id = "mixolydian", name = "Mixolydian",  full = "Mixolydian",     parent = 7,  steps = { 0, 2, 4, 5, 7, 9, 10 }, desc = "major with a b7: rock, blues, folk" },
+    { id = "minor",      name = "Minor",       full = "minor",          parent = 9,  steps = { 0, 2, 3, 5, 7, 8, 10 }, desc = "Aeolian: the natural minor scale (+ the borrowed V)", borrow_v = true },
+    { id = "locrian",    name = "Locrian",     full = "Locrian",        parent = 11, steps = { 0, 1, 3, 5, 6, 8, 10 }, desc = "b2 and b5: dark and unstable" },
+    { id = "harmonic",   name = "Harm. minor", full = "harmonic minor", parent = 9,  steps = { 0, 2, 3, 5, 7, 8, 11 }, desc = "minor with a major 7th: classical, gypsy" },
+    { id = "melodic",    name = "Mel. minor",  full = "melodic minor",  parent = 9,  steps = { 0, 2, 3, 5, 7, 9, 11 }, desc = "minor with a major 6th and 7th: jazz" },
+}
+function UI.Mode(id)
+    id = id or UI.prog.key_mode
+    for _, m in ipairs(UI.modes) do if m.id == id then return m end end
+    return UI.modes[1]
+end
+do
+    local kr, km = r.GetExtState("TK_GTR2MIDI", "prog_key"):match("^(%d+)|(%a+)$")
+    UI.prog.key_root = math.floor(tonumber(kr) or 0) % 12
+    UI.prog.key_mode = UI.Mode(km).id
+end
+UI.prog_follow   = r.GetExtState("TK_GTR2MIDI", "prog_follow") ~= "false"   -- chords move along with the key
+UI.key_hints     = r.GetExtState("TK_GTR2MIDI", "key_hints") == "true"      -- the key also in Chord / Sequence
+UI.neck_scale    = r.GetExtState("TK_GTR2MIDI", "neck_scale") ~= "false"    -- the key's notes on the neck
+-- Is there a key to show? Progression always has one; Chord and Sequence only when chosen
+function UI.KeyOn() return UI.prog_mode or UI.key_hints end
+UI.prog_sevenths = r.GetExtState("TK_GTR2MIDI", "prog_sevenths") == "true"  -- the key's chords as 7th chords
+UI.prog_names    = r.GetExtState("TK_GTR2MIDI", "prog_names") ~= "false"    -- chord names as text events
+UI.prog_every_opts = {
+    { label = "Once", tip = "One strum per slot, held for its length" },
+    { label = "bar",  qn = "bar", tip = "Strum again every bar" },
+    { label = "1/2",  qn = 2,     tip = "Strum again every half note" },
+    { label = "1/4",  qn = 1,     tip = "Strum again every beat" },
+    { label = "1/8",  qn = 0.5,   tip = "Strum every eighth note, down and up" },
+}
+UI.prog_every = math.floor(tonumber(r.GetExtState("TK_GTR2MIDI", "prog_every")) or 1)
+if not UI.prog_every_opts[UI.prog_every] then UI.prog_every = 1 end
+
+function UI.SaveKey()
+    r.SetExtState("TK_GTR2MIDI", "prog_key", UI.prog.key_root .. "|" .. UI.prog.key_mode, true)
+end
+function UI.KeyName(root, mode_id)
+    if root == nil then root = UI.prog.key_root end
+    return UI.PcName(root, root, mode_id) .. " " .. UI.Mode(mode_id).full
+end
+-- Note names in a key. A key whose major scale is F, Bb, Eb, Ab or Db is written with flats
+-- (Eb major, C minor, G Dorian), the others with sharps. A note outside the key follows its
+-- degree: bVII in C major is Bb, #IV is F#. Without a key (Chord / Sequence with No key): sharps.
+-- Six sharps or six flats is a tie: a black-key tonic then keeps its flat name (Eb minor, not
+-- D# minor), except F# major and B Lydian
+UI.flat_names = { "C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B" }
+UI.pc_names = {}
+function UI.KeyFlats(root, mode_id)
+    local parent = (root - UI.Mode(mode_id).parent) % 12
+    if parent == 6 then return root % 12 ~= 6 and root % 12 ~= 11 end
+    return parent == 5 or parent == 10 or parent == 3 or parent == 8 or parent == 1
+end
+function UI.PcName(pc, root, mode_id)
+    if root == nil then
+        if not UI.KeyOn() then return note_names_sharp[pc % 12 + 1] end
+        root, mode_id = UI.prog.key_root, UI.prog.key_mode
+    end
+    root = root % 12
+    local m = UI.Mode(mode_id)
+    local ck = root .. "|" .. m.id
+    local names = UI.pc_names[ck]
+    if not names then
+        names = {}
+        local flats, inkey = UI.KeyFlats(root, m.id), {}
+        for _, st in ipairs(m.steps) do inkey[(root + st) % 12] = true end
+        for p = 0, 11 do
+            local fl = flats
+            if not inkey[p] then
+                local dg = UI.deg_chromatic[(p - root) % 12]
+                if dg:sub(1, 1) == "b" then fl = true elseif dg:sub(1, 1) == "#" then fl = false end
+            end
+            names[p] = (fl and UI.flat_names or note_names_sharp)[p + 1]
+        end
+        UI.pc_names[ck] = names
+    end
+    return names[pc % 12]
+end
+-- A chord note spelled from its root: the 3rd of E is G#, the 3rd of Ab is C (nil when that
+-- would need a double sharp or flat, or give Fb, Cb, E# or B#)
+UI.iv_degree = { [0] = 1, 2, 2, 3, 3, 4, 5, 5, 5, 6, 7, 7 }
+function UI.SpellFrom(root_name, iv)
+    local letters, nat = "CDEFGAB", { 0, 2, 4, 5, 7, 9, 11 }
+    local li = letters:find(root_name:sub(1, 1), 1, true)
+    if not li then return nil end
+    local rpc = nat[li] + ((root_name:sub(2, 2) == "#") and 1 or ((root_name:sub(2, 2) == "b") and -1 or 0))
+    local tl = (li - 1 + UI.iv_degree[iv % 12] - 1) % 7 + 1
+    local d = ((rpc + iv) - nat[tl]) % 12
+    local nm
+    if d == 0 then nm = letters:sub(tl, tl) elseif d == 1 then nm = letters:sub(tl, tl) .. "#"
+    elseif d == 11 then nm = letters:sub(tl, tl) .. "b" end
+    if nm == "Fb" or nm == "Cb" or nm == "E#" or nm == "B#" then return nil end -- reads as a typo
+    return nm
+end
+-- Name of a chord note: the key's spelling when it is in the key, else spelled from the root
+function UI.ChordNoteName(pc, root)
+    pc = pc % 12
+    if root and UI.KeyOn() and not UI.ScaleSet()[pc] then
+        return UI.SpellFrom(UI.PcName(root), (pc - root) % 12) or UI.PcName(pc)
+    end
+    return UI.PcName(pc)
+end
+function UI.TypeIdx(short)
+    for i, fo in ipairs(ChordEngine.Formulas) do if fo.short == short then return i end end
+end
+function UI.GripArr(grip)
+    local t = {}
+    for f in (grip or ""):gmatch("%S+") do t[#t + 1] = f end
+    return t
+end
+
+-- Roman numeral of a chord in the key, counted against the major scale on the same tonic, as
+-- modal music is written (Mixolydian I ... bVII, Dorian i ... bVII, minor i ... bVI bVII).
+-- A root in the scale is named after its own degree (Lydian #IV, Locrian bV); others get the
+-- usual b / # name. Lower case when the chord has a minor third and no major one.
+UI.roman = { "I", "II", "III", "IV", "V", "VI", "VII" }
+UI.major_steps = { 0, 2, 4, 5, 7, 9, 11 }
+UI.deg_chromatic = { [0] = "I", "bII", "II", "bIII", "III", "IV", "#IV", "V", "bVI", "VI", "bVII", "VII" }
+UI.roman_suffix = { Maj = "", m = "", ["5"] = "5", ["7"] = "7", M7 = "maj7", m7 = "7", sus4 = "sus4", sus2 = "sus2",
+    add9 = "add9", dim = "\u{B0}", aug = "+", ["6"] = "6", m6 = "6", ["9"] = "9", m9 = "9", M9 = "maj9", ["11"] = "11", ["13"] = "13" }
+function UI.RomanIv(iv, typ, mode_id)
+    local fo = typ and ChordEngine.Formulas[typ]
+    if not fo then return nil end
+    iv = iv % 12
+    local deg = UI.deg_chromatic[iv]
+    for d, st in ipairs(UI.Mode(mode_id).steps) do
+        if st == iv then
+            local acc = st - UI.major_steps[d]
+            deg = ((acc < 0) and "b" or (acc > 0) and "#" or "") .. UI.roman[d]
+            break
+        end
+    end
+    local maj3, min3 = false, false
+    for _, i in ipairs(fo.intervals) do
+        if i % 12 == 4 then maj3 = true elseif i % 12 == 3 then min3 = true end
+    end
+    if min3 and not maj3 then deg = deg:lower() end
+    return deg .. (UI.roman_suffix[fo.short] or fo.short)
+end
+function UI.Roman(root, typ)
+    if not root then return nil end
+    return UI.RomanIv(root - UI.prog.key_root, typ)
+end
+
+-- The chords of the key: a triad (or 7th chord) on every note of the scale, stacked in thirds
+-- from the scale's own notes. Natural minor also offers the major V that minor songs borrow.
+-- A 7th chord the engine has no formula for (m7b5, mMaj7) stays a triad.
+function UI.KeyChords()
+    local m = UI.Mode()
+    local st = m.steps
+    local list = {}
+    local function push(iv, short, at)
+        local typ = UI.TypeIdx(short)
+        if typ then table.insert(list, at or (#list + 1), { root = (UI.prog.key_root + iv) % 12, type = typ }) end
+    end
+    for d = 1, 7 do
+        local function up(k) return (st[(d - 1 + k) % 7 + 1] - st[d]) % 12 end
+        local t3, t5, t7 = up(2), up(4), up(6)
+        local tri = (t3 == 4 and t5 == 7 and "Maj") or (t3 == 3 and t5 == 7 and "m") or (t3 == 3 and t5 == 6 and "dim")
+            or (t3 == 4 and t5 == 8 and "aug") or nil
+        local short = tri
+        if tri and UI.prog_sevenths then
+            local sev = ({ Maj = { [11] = "M7", [10] = "7" }, m = { [10] = "m7" } })[tri]
+            short = (sev and sev[t7]) or tri
+        end
+        if short then push(st[d], short) end
+    end
+    if m.borrow_v then push(7, UI.prog_sevenths and "7" or "Maj", 6) end
+    return list
+end
+
+-- The key's notes as a set of pitch classes
+function UI.ScaleSet()
+    local P = UI.prog
+    local k = P.key_root .. "|" .. P.key_mode
+    if UI.scale_key ~= k then
+        UI.scale_key, UI.scale_set = k, {}
+        for _, st in ipairs(UI.Mode().steps) do UI.scale_set[(P.key_root + st) % 12] = true end
+    end
+    return UI.scale_set
+end
+-- Notes of a chord (root + type) outside the key, as names; empty when it fits
+function UI.OutsideKey(root, typ)
+    local fo = root and typ and ChordEngine.Formulas[typ]
+    if not fo then return nil end
+    local set, out, seen = UI.ScaleSet(), {}, {}
+    for _, iv in ipairs(fo.intervals) do
+        local pc = (root + iv) % 12
+        if not set[pc] and not seen[pc] then seen[pc] = true; out[#out + 1] = UI.ChordNoteName(pc, root) end
+    end
+    return out
+end
+
+-- Voicings of a chord in the current tuning
+function UI.Solve(root, typ)
+    local tn = {}
+    for k = 1, num_strings do tn[k] = base_notes[(num_strings + 1) - k] end
+    return ChordEngine.Solve(root, typ, tn, 4, gen_max_results, gen_complexity)
+end
+-- How far the hand travels from grip a to grip b; a little extra for high positions
+function UI.GripMove(a, b)
+    local fa, fb = UI.GripArr(a), UI.GripArr(b)
+    local cost, sum, cnt = 0, 0, 0
+    for c = 1, num_strings do
+        local x, y = tonumber(fa[c]), tonumber(fb[c])
+        if x and y then cost = cost + math.abs(x - y) elseif x or y then cost = cost + 2 end
+        if y and y > 0 then sum, cnt = sum + y, cnt + 1 end
+    end
+    return cost + 0.15 * (cnt > 0 and sum / cnt or 0)
+end
+-- The engine's best fit, or after another chord the voicing the hand reaches most easily
+-- (an awkward grip still costs: the engine's own score counts along)
+function UI.PickVoicing(list, prev_grip)
+    if #list == 0 then return nil end
+    if not prev_grip or prev_grip == "" then
+        for _, v in ipairs(list) do if v.best then return v end end
+        return list[1]
+    end
+    local best, bc
+    for _, v in ipairs(list) do
+        local c = UI.GripMove(prev_grip, v.grip) + 0.08 * (v.score or 0)
+        if not bc or c < bc then best, bc = v, c end
+    end
+    return best
+end
+function UI.FillSlot(sl, root, typ, prev_grip)
+    local v = typ and UI.PickVoicing(UI.Solve(root, typ), prev_grip)
+    if not v then return false end
+    sl.grip, sl.fingers, sl.gr, sl.gt = v.grip, v.fingers, root, typ
+    return true
+end
+function UI.PrevGrip(i)
+    for k = i - 1, 1, -1 do
+        local g = UI.prog.slots[k] and UI.prog.slots[k].grip
+        if g and g ~= "" then return g end
+    end
+end
+
+-- A chord of the key clicked: it fills the selected slot when that one is empty (or with
+-- Shift, replaces it), otherwise it goes in as a new slot after the selected one
+function UI.AddKeyChord(root, typ, replace)
+    local P = UI.prog
+    local sl = P.sel and P.slots[P.sel]
+    local i
+    if sl and (replace or (sl.grip or "") == "") then
+        i = P.sel
+    else
+        i = (sl and P.sel or #P.slots) + 1
+        table.insert(P.slots, i, { grip = "", len = P.new_len })
+    end
+    if not UI.FillSlot(P.slots[i], root, typ, UI.PrevGrip(i)) then
+        UI.SetStatus("No playable voicing for this chord in this tuning")
+    end
+    UI.SelectSlot(i)
+end
+
+-- Ready-made progressions: { semitones above the key, chord type, bars }
+UI.prog_presets = {
+    { name = "Pop",             desc = "I - V - vi - IV",          c = { { 0, "Maj" }, { 7, "Maj" }, { 9, "m" }, { 5, "Maj" } } },
+    { name = "Fifties",         desc = "I - vi - IV - V",          c = { { 0, "Maj" }, { 9, "m" }, { 5, "Maj" }, { 7, "Maj" } } },
+    { name = "Sad pop",         desc = "vi - IV - I - V",          c = { { 9, "m" }, { 5, "Maj" }, { 0, "Maj" }, { 7, "Maj" } } },
+    { name = "Canon",           desc = "I V vi iii IV I IV V",
+      c = { { 0, "Maj" }, { 7, "Maj" }, { 9, "m" }, { 4, "m" }, { 5, "Maj" }, { 0, "Maj" }, { 5, "Maj" }, { 7, "Maj" } } },
+    { name = "Rock",            desc = "I - bVII - IV - I",        c = { { 0, "Maj" }, { 10, "Maj" }, { 5, "Maj" }, { 0, "Maj" } } },
+    { name = "Jazz turnaround", desc = "ii7 - V7 - Imaj7",         c = { { 2, "m7" }, { 7, "7" }, { 0, "M7", 2 } } },
+    { name = "Royal road",      desc = "IVmaj7 - V7 - iii7 - vi",  c = { { 5, "M7" }, { 7, "7" }, { 4, "m7" }, { 9, "m" } } },
+    { name = "12-bar blues",    desc = "I7 x4, IV7 x2, I7 x2, V7 IV7 I7 V7",
+      c = { { 0, "7" }, { 0, "7" }, { 0, "7" }, { 0, "7" }, { 5, "7" }, { 5, "7" }, { 0, "7" }, { 0, "7" },
+            { 7, "7" }, { 5, "7" }, { 0, "7" }, { 7, "7" } } },
+    { name = "Andalusian",      desc = "i - bVII - bVI - V",   mode = "minor", c = { { 0, "m" }, { 10, "Maj" }, { 8, "Maj" }, { 7, "Maj" } } },
+    { name = "Minor pop",       desc = "i - bVI - bIII - bVII", mode = "minor", c = { { 0, "m" }, { 8, "Maj" }, { 3, "Maj" }, { 10, "Maj" } } },
+    { name = "Harmonic minor",  desc = "i - iv - V7 - i",      mode = "harmonic", c = { { 0, "m" }, { 5, "m" }, { 7, "7" }, { 0, "m" } } },
+    { name = "Dorian vamp",     desc = "i7 - IV  (x2)",         mode = "dorian", c = { { 0, "m7" }, { 5, "Maj" }, { 0, "m7" }, { 5, "Maj" } } },
+    { name = "Phrygian",        desc = "i - bII - bvii - i",    mode = "phrygian", c = { { 0, "m" }, { 1, "Maj" }, { 10, "m" }, { 0, "m" } } },
+    { name = "Lydian",          desc = "I - II  (x2)",          mode = "lydian", c = { { 0, "Maj" }, { 2, "Maj" }, { 0, "Maj" }, { 2, "Maj" } } },
+    { name = "Mixolydian",      desc = "I - bVII - IV - I",     mode = "mixolydian", c = { { 0, "Maj" }, { 10, "Maj" }, { 5, "Maj" }, { 0, "Maj" } } },
+}
+-- Tonic for a preset: always the key's own tonic. The preset only sets the scale, so Pop in
+-- C minor becomes Pop in C major, and Andalusian in G major becomes G minor
+function UI.PresetKey(pr)
+    return UI.prog.key_root
+end
+function UI.PresetNames(pr)
+    local root, seen, out = UI.PresetKey(pr), {}, {}
+    for _, c in ipairs(pr.c) do
+        local typ = UI.TypeIdx(c[2])
+        local nm = UI.PcName(root + c[1], root, pr.mode or "major") .. (typ and UI.TypeLabel(typ) or "")
+        if not seen[nm] then seen[nm], out[#out + 1] = true, nm end
+    end
+    return table.concat(out, " ")
+end
+function UI.ApplyPreset(pr)
+    local P = UI.prog
+    if Preview.looping then Preview.Stop() end
+    local root = UI.PresetKey(pr)
+    P.key_root, P.key_mode = root, UI.Mode(pr.mode or "major").id
+    UI.SaveKey()
+    P.slots, P.name, P.enc = {}, nil, nil
+    local prev, missing = nil, 0
+    for i, c in ipairs(pr.c) do
+        local sl = { grip = "", len = c[3] or 1 }
+        P.slots[i] = sl
+        if UI.FillSlot(sl, (root + c[1]) % 12, UI.TypeIdx(c[2]), prev) then prev = sl.grip else missing = missing + 1 end
+    end
+    UI.SelectSlot(1, true)
+    if missing > 0 then UI.SetStatus(string.format("%d chord%s without a playable voicing", missing, missing == 1 and "" or "s"), UI.C.warn)
+    else UI.SetStatus(pr.name .. " in " .. UI.KeyName(), UI.C.green) end
+end
+
+-- Same chords, less hand movement: every chord after the first gets the voicing closest to
+-- the one before it. Chords the script cannot name stay as they are.
+function UI.SmoothVoicings()
+    local P = UI.prog
+    local prev, changed = nil, 0
+    for _, sl in ipairs(P.slots) do
+        if (sl.grip or "") ~= "" then
+            local info = UI.SlotInfo(sl)
+            local root, typ = sl.gr or info.root, sl.gt or info.type
+            if prev and root and typ then
+                local old = sl.grip
+                UI.FillSlot(sl, root, typ, prev)
+                if sl.grip ~= old then changed = changed + 1 end
+            end
+            prev = sl.grip
+        end
+    end
+    if P.sel and P.slots[P.sel] then UI.SelectSlot(P.sel, true) end
+    if changed == 0 then UI.SetStatus("Already smooth: nothing changed", UI.C.dim)
+    else UI.SetStatus(string.format("Smooth voicings: %d chord%s changed", changed, changed == 1 and "" or "s"), UI.C.green) end
+end
+
+-- New key. With "move the chords" on, every chord goes along: the engine picks voicings
+-- again (smoothly); a grip of your own is shifted fret by fret.
+function UI.SetKey(root)
+    local P = UI.prog
+    local d = (root - P.key_root) % 12
+    local move = UI.prog_follow and d ~= 0 and #P.slots > 0
+    P.key_root = root
+    UI.SaveKey()
+    if not move then return end
+    if Preview.looping then Preview.Stop() end
+    local prev, skipped = nil, 0
+    local tries = (d > 6) and { d - 12, d } or { d, d - 12 }
+    for _, sl in ipairs(P.slots) do
+        if (sl.grip or "") ~= "" then
+            if sl.gr and sl.gt then
+                if not UI.FillSlot(sl, (sl.gr + d) % 12, sl.gt, prev) then skipped = skipped + 1 end
+            else
+                local fr, done = UI.GripArr(sl.grip), false
+                for _, dd in ipairs(tries) do
+                    local out, fits = {}, true
+                    for c, f in ipairs(fr) do
+                        local n = tonumber(f)
+                        if n then
+                            n = n + dd
+                            if n < 0 or n > 24 then fits = false break end
+                            out[c] = tostring(n)
+                        else
+                            out[c] = f
+                        end
+                    end
+                    if fits then sl.grip, sl.fingers, done = table.concat(out, " "), nil, true break end
+                end
+                if not done then skipped = skipped + 1 end
+            end
+            prev = sl.grip
+        end
+    end
+    if P.sel and P.slots[P.sel] then UI.SelectSlot(P.sel, true) end
+    if skipped > 0 then UI.SetStatus(string.format("%d chord%s could not move to %s", skipped, skipped == 1 and "" or "s", UI.KeyName()), UI.C.warn)
+    else UI.SetStatus("Moved to " .. UI.KeyName(), UI.C.green) end
+end
+
+------------------------------------------------------------------------
+-- Undo / redo. Each mode keeps its own history: Chord = the grip (+ fingers, engine root and
+-- type), Sequence = the steps, Progression = the slots with their key. A change is written down
+-- at the end of the frame, once nothing is being typed or dragged, so a word typed in a field
+-- is one step. Buttons only: a Ctrl+Z would also reach REAPER and undo its last action too.
+------------------------------------------------------------------------
+UI.hist = { chord = { list = {}, pos = 0 }, seq = { list = {}, pos = 0 }, prog = { list = {}, pos = 0 } }
+UI.hist_max = 100
+function UI.HistMode() return (UI.prog_mode and "prog") or (show_chord and "chord") or "seq" end
+function UI.HistState(m)
+    if m == "prog" then
+        local P = UI.prog
+        local st = { prog = UI.ProgEncode(P.slots), kr = P.key_root, km = P.key_mode, name = P.name, sel = P.sel }
+        st.sig = table.concat({ st.prog, st.kr, st.km, st.name or "" }, "|")
+        return st
+    elseif m == "chord" then
+        local st = { grip = input_chord or "", fingers = UI.FingerStr(chord_fingers[input_chord or ""]) or "" }
+        if use_chord_generator then st.gr, st.gt = gen_root_note, gen_chord_type_idx end
+        st.sig = table.concat({ st.grip, st.fingers, tostring(st.gr), tostring(st.gt) }, "|")
+        return st
+    end
+    local st = { seq = input_sequence or "" }
+    st.sig = st.seq
+    return st
+end
+-- End of every frame: write the state down when it changed
+function UI.HistTrack()
+    local m = UI.HistMode()
+    local H = UI.hist[m]
+    local st = UI.HistState(m)
+    if H.pos == 0 then H.list, H.pos = { st }, 1 return end
+    if st.sig == H.list[H.pos].sig then return end
+    if ImGui.IsAnyItemActive(ctx) then return end -- still typing / dragging: wait
+    for i = #H.list, H.pos + 1, -1 do H.list[i] = nil end -- a new change drops what Redo had
+    H.list[#H.list + 1] = st
+    if #H.list > UI.hist_max then table.remove(H.list, 1) end
+    H.pos = #H.list
+end
+function UI.HistCan(d)
+    local H = UI.hist[UI.HistMode()]
+    local np = H.pos + d
+    return np >= 1 and np <= #H.list
+end
+function UI.HistApply(m, st)
+    if Preview.looping then Preview.Stop() end
+    if m == "prog" then
+        local P = UI.prog
+        P.slots, P.key_root, P.key_mode, P.name, P.enc = UI.ProgDecode(st.prog), st.kr, st.km, st.name, nil
+        UI.SaveKey()
+        local sel = st.sel and math.min(st.sel, #P.slots) or nil
+        if sel and sel >= 1 then UI.SelectSlot(sel, true) else P.sel = nil; P.last_seen = input_chord end
+    elseif m == "chord" then
+        input_chord, quick_chord_input = st.grip, ""
+        local fa = UI.FingerArr(st.fingers)
+        if fa and st.grip ~= "" then chord_fingers[st.grip] = fa end
+        if use_chord_generator and st.gr and st.gt then
+            gen_root_note, gen_chord_type_idx = st.gr, st.gt
+            gen_voicings = UI.Solve(st.gr, st.gt)
+            gen_selected_idx = 0
+            for k, v in ipairs(gen_voicings) do if v.grip == st.grip then gen_selected_idx = k break end end
+        end
+    else
+        input_sequence, UI.seq_sel = st.seq, nil
+    end
+end
+function UI.HistGo(d)
+    UI.HistTrack() -- a change not written down yet (a field still active) counts first
+    local m = UI.HistMode()
+    local H = UI.hist[m]
+    local np = H.pos + d
+    if np < 1 or np > #H.list then return end
+    H.pos = np
+    UI.HistApply(m, H.list[np])
+    UI.SetStatus(d < 0 and "Undo" or "Redo", UI.C.dim)
+end
+
+-- The key button of Chord and Sequence mode, and its menu: off, a tonic, a mode
+function UI.KeyButton(id, x, y, w, h)
+    local C = UI.C
+    local label = UI.key_hints and (UI.PcName(UI.prog.key_root, UI.prog.key_root) .. " " .. UI.Mode().name) or "No key"
+    if UI.dropbtn(id, x, y, w, h, function(bx, by, bw, bh, hov)
+        UI.text("small", bx + UI.s(8), by + (bh - UI.lh("small")) / 2, UI.key_hints and (hov and C.white or C.text2) or C.faint, label)
+    end, "Key: shows which notes and chords belong to it (the same key as in Progression)") then
+        ImGui.OpenPopup(ctx, id .. "_popup")
+    end
+end
+function UI.KeyMenu(id, x, y)
+    local s = UI.s
+    ImGui.SetNextWindowPos(ctx, x, y)
+    if not ImGui.BeginPopup(ctx, id .. "_popup") then return end
+    if ImGui.Selectable(ctx, "No key##hkeyoff", not UI.key_hints) then
+        UI.key_hints = false
+        r.SetExtState("TK_GTR2MIDI", "key_hints", "false", true)
+    end
+    ImGui.Separator(ctx)
+    for k = 0, 11 do
+        if k % 6 ~= 0 then ImGui.SameLine(ctx) end
+        if ImGui.Selectable(ctx, UI.PcName(k, k) .. " ##hkey" .. k, UI.key_hints and k == UI.prog.key_root, 0, s(26), 0) then
+            UI.prog.key_root, UI.key_hints = k, true
+            UI.SaveKey()
+            r.SetExtState("TK_GTR2MIDI", "key_hints", "true", true)
+        end
+    end
+    ImGui.Separator(ctx)
+    for i, m in ipairs(UI.modes) do
+        if i == 8 then ImGui.Separator(ctx) end
+        if ImGui.Selectable(ctx, m.name .. "##hmode" .. i, UI.key_hints and m.id == UI.prog.key_mode, 0, s(90), 0) then
+            UI.prog.key_mode, UI.key_hints = m.id, true
+            UI.SaveKey()
+            r.SetExtState("TK_GTR2MIDI", "key_hints", "true", true)
+        end
+        ImGui.SameLine(ctx, s(104))
+        ImGui.TextDisabled(ctx, m.desc)
+    end
+    ImGui.EndPopup(ctx)
+end
+
+-- When the chord of a slot sounds: { at = quarter notes from the slot start, len, up, vel }.
+-- 1/8 goes down on the beat and up in between (softer), like a strumming hand.
+function UI.ProgHits(len_qn, qn_bar)
+    local opt = UI.prog_every_opts[UI.prog_every] or UI.prog_every_opts[1]
+    local step = (opt.qn == "bar") and qn_bar or opt.qn
+    local first_up = (Preview.strum == "Up")
+    if not step or step >= len_qn - 1e-9 then return { { at = 0, len = len_qn, up = first_up, vel = 1 } } end
+    local hits, t, k = {}, 0, 0
+    while t < len_qn - 1e-9 do
+        local up, vel = first_up, 1
+        if step == 0.5 and k % 2 == 1 then up, vel = not first_up, 0.85 end
+        hits[#hits + 1] = { at = t, len = math.min(step, len_qn - t), up = up, vel = vel }
+        t, k = t + step, k + 1
+    end
+    return hits
+end
+
+-- Dashed outline (ImGui has none): short segments along each edge
+function UI.dashed(x1, y1, x2, y2, c)
+    local d, g = UI.s(4), UI.s(3)
+    local function run(ax, ay, bx, by)
+        local len = math.sqrt((bx - ax) ^ 2 + (by - ay) ^ 2)
+        local t = 0
+        while t < len do
+            local t2 = math.min(len, t + d)
+            UI.line(ax + (bx - ax) * t / len, ay + (by - ay) * t / len, ax + (bx - ax) * t2 / len, ay + (by - ay) * t2 / len, c, 1.5)
+            t = t2 + g
+        end
+    end
+    run(x1, y1, x2, y1); run(x2, y1, x2, y2); run(x2, y2, x1, y2); run(x1, y2, x1, y1)
+end
+
+-- A chord chart in a box: nut on top, lowest string left (flipped when left-handed)
+function UI.ChordBox(x, y, w, h, sl)
+    local s, C = UI.s, UI.C
+    local info = UI.SlotInfo(sl)
+    local frets = info.frets
+    local n = num_strings
+    local fing = UI.FingerArr(sl.fingers)
+    local hi, lo = 0, 99
+    for c = 1, n do
+        local f = tonumber(frets[c])
+        if f and f > 0 then hi = math.max(hi, f); lo = math.min(lo, f) end
+    end
+    local start = (hi <= 4) and 1 or lo
+    local rows = math.max(4, hi - start + 1) -- a wide grip gets extra rows
+    local gx0, gx1 = x + s(7), x + w - s(17) -- room on the right for the "5fr" label
+    local gy0, gy1 = y + s(13), y + h - s(2)
+    local rh = (gy1 - gy0) / rows
+    local spc = (gx1 - gx0) / math.max(1, n - 1)
+    local function sx(c) return gx0 + (is_left_handed and (n - c) or (c - 1)) * spc end
+    for rw = 0, rows do
+        local yy = gy0 + rw * rh
+        if rw == 0 and start == 1 then UI.rect(gx0 - 1, yy - s(3), gx1 + 1, yy + 0.5, C.nut, 1)
+        else UI.line(gx0, yy, gx1, yy, 0x3F4247FF, 1) end
+    end
+    for c = 1, n do
+        local th = 1.6 - 0.8 * (c - 1) / math.max(1, n - 1)
+        UI.line(sx(c), gy0, sx(c), gy1, (c <= n / 2) and 0xA88A5CFF or 0x9FA2A7FF, th)
+    end
+    if start > 1 then UI.text("cap", gx1 + s(3), gy0 + rh / 2 - UI.lh("cap") / 2, C.text2, start .. "fr") end
+    local R = math.min(spc * 0.46, rh * 0.36)
+    -- barre: finger 1 on two or more strings at one fret
+    local bf, b1, b2
+    if fing then
+        for c = 1, n do
+            local f = tonumber(frets[c])
+            if fing[c] == 1 and f and f > 0 then
+                if not bf then bf, b1, b2 = f, c, c elseif f == bf then b2 = c end
+            end
+        end
+    end
+    local barre = bf and b2 ~= b1
+    if barre then
+        local yy = gy0 + (bf - start + 0.5) * rh
+        local xa, xb = math.min(sx(b1), sx(b2)), math.max(sx(b1), sx(b2))
+        UI.rect(xa - R, yy - R, xb + R, yy + R, finger_colors[1], R)
+    end
+    for c = 1, n do
+        local fr = frets[c]
+        local xx = sx(c)
+        if not fr or fr == "X" or fr == "x" then
+            local m = math.min(s(3), spc * 0.28)
+            UI.line(xx - m, gy0 - s(10) - m, xx + m, gy0 - s(10) + m, C.mute, 1.5)
+            UI.line(xx + m, gy0 - s(10) - m, xx - m, gy0 - s(10) + m, C.mute, 1.5)
+        else
+            local f = tonumber(fr) or 0
+            local pc = (base_notes[n + 1 - c] or 40) + f
+            local is_root = info.root and (pc % 12 == info.root)
+            if f == 0 then
+                UI.ring(xx, gy0 - s(10), math.min(s(3), spc * 0.3), is_root and C.nut or C.icon, is_root and 1.6 or 1.2)
+            else
+                local yy = gy0 + (f - start + 0.5) * rh
+                local col = (fing and finger_colors[fing[c]]) or C.pearl
+                if is_root then
+                    UI.rect(xx - R, yy - R, xx + R, yy + R, col, s(2))
+                    UI.frame(xx - R, yy - R, xx + R, yy + R, C.white, s(2), 1.2)
+                elseif not (barre and f == bf and fing and fing[c] == 1) then
+                    UI.circle(xx, yy, R, col)
+                end
             end
         end
     end
 end
 
+function UI.ProgPanel(x, y, w)
+    local s, C = UI.s, UI.C
+    local P = UI.prog
+    local cw = w - s(24)
+    local gap = s(6)
+    local per_row = 8
+    local sw = math.floor((cw - (per_row - 1) * gap) / per_row)
+    local sh = s(116)
+    local chh = s(38) -- the row with the key's chords
+    local rows = math.ceil((#P.slots + 1) / per_row)
+    local h = s(10) + s(24) + s(8) + chh + s(8) + rows * sh + (rows - 1) * gap + s(8) + s(24) + s(10)
+    UI.Card(x, y, x + w, y + h)
+    -- clicks above the slots change the slot list: they run once everything is drawn
+    local later = {}
+    local cx = x + s(12)
+    local row = y + s(10)
+    local cy = row + s(12)
+    local px = UI.cap(cx, cy - UI.lh("cap") / 2, "PROGRESSION") + s(10)
+    -- saved progressions + Save + New
+    local lw = s(150)
+    local label = (#UI.progs == 0) and "Nothing saved yet" or (P.name or ("Saved (" .. #UI.progs .. ")"))
+    if UI.dropbtn("##prog_list", px, row, lw, s(24), function(bx, by, bw, bh, hov)
+        local t = label
+        if UI.tw("body", t) > bw - s(30) then
+            while #t > 1 and UI.tw("body", t .. "...") > bw - s(30) do t = t:sub(1, -2) end
+            t = t .. "..."
+        end
+        UI.text("body", bx + s(9), by + (bh - UI.lh("body")) / 2, (#UI.progs == 0) and C.faint or (hov and C.white or C.text2), t)
+    end, "Saved progressions: click one to load it") then
+        UI.del_pending = nil
+        ImGui.OpenPopup(ctx, "##prog_list_popup")
+    end
+    local list_x = px
+    px = px + lw + s(4)
+    local svw = UI.tw("body", "Save") + s(20)
+    if UI.pill("##prog_save", px, row, svw, s(24), "Save", #P.slots > 0 and nil or "dim", "body", "Save this progression under a name")
+        and #P.slots > 0 then
+        UI.save_name = P.name or ("Progression " .. (#UI.progs + 1))
+        UI.save_focus = true
+        ImGui.OpenPopup(ctx, "##prog_save_popup")
+    end
+    px = px + svw + s(4)
+    local nww = UI.tw("body", "New") + s(20)
+    if UI.pill("##prog_new", px, row, nww, s(24), "New", #P.slots > 0 and nil or "dim", "body", "Start an empty progression") then
+        later[#later + 1] = function()
+            if Preview.looping then Preview.Stop() end
+            P.slots, P.sel, P.name, P.enc = {}, nil, nil, nil
+            P.last_seen = input_chord
+        end
+    end
+    -- right side: key, major / minor, presets
+    local rx = x + w - s(12)
+    local prw = UI.tw("body", "Presets") + s(34)
+    rx = rx - prw
+    if UI.dropbtn("##presets", rx, row, prw, s(24), function(bx, by, bw, bh, hov)
+        UI.text("body", bx + s(9), by + (bh - UI.lh("body")) / 2, hov and C.white or C.text2, "Presets")
+    end, "Ready-made progressions in this key") then
+        ImGui.OpenPopup(ctx, "##preset_popup")
+    end
+    local preset_r = rx + prw
+    local mw = s(100)
+    rx = rx - s(6) - mw
+    if UI.dropbtn("##kmode", rx, row, mw, s(24), function(bx, by, bw, bh, hov)
+        UI.text("body", bx + s(9), by + (bh - UI.lh("body")) / 2, hov and C.white or C.text2, UI.Mode().name)
+    end, "Scale of the key: major, minor or one of the other modes") then
+        ImGui.OpenPopup(ctx, "##mode_popup")
+    end
+    local mode_x = rx
+    local kw = s(52)
+    rx = rx - s(6) - kw
+    if UI.dropbtn("##key", rx, row, kw, s(24), function(bx, by, bw, bh, hov)
+        UI.text("bodyB", bx + s(9), by + (bh - UI.lh("bodyB")) / 2, hov and C.white or C.text, UI.PcName(P.key_root, P.key_root))
+    end, "Key: names the chords as I, ii, V ... and sets the chords offered below") then
+        ImGui.OpenPopup(ctx, "##key_popup")
+    end
+    local key_x = rx
+    UI.cap(rx - s(8) - UI.capw("KEY"), cy - UI.lh("cap") / 2, "KEY")
 
+    -- the key's chords
+    local r2 = row + s(24) + s(8)
+    local chw = s(52)
+    local used = {}
+    for _, sl in ipairs(P.slots) do
+        if (sl.grip or "") ~= "" then
+            local inf = UI.SlotInfo(sl)
+            if inf.root and inf.type then used[inf.root * 100 + inf.type] = true end
+        end
+    end
+    local cur = P.sel and P.slots[P.sel]
+    local cur_inf = cur and (cur.grip or "") ~= "" and UI.SlotInfo(cur) or nil
+    local shift = ((ImGui.GetKeyMods(ctx) or 0) & ImGui.Mod_Shift) ~= 0
+    local kcs = UI.KeyChords()
+    for i, kc in ipairs(kcs) do
+        local bx = cx + (i - 1) * (chw + s(4))
+        local clicked, hov = UI.hit("##deg" .. i, bx, r2, chw, chh)
+        local on = cur_inf and cur_inf.root == kc.root and cur_inf.type == kc.type
+        UI.rect(bx, r2, bx + chw, r2 + chh, on and UI.accent_soft or C.pill, s(6))
+        UI.frame(bx + 0.5, r2 + 0.5, bx + chw - 0.5, r2 + chh - 0.5, on and UI.accent or (hov and C.pill_hov or C.pill_bd), s(6))
+        local nm = UI.PcName(kc.root) .. UI.TypeLabel(kc.type)
+        UI.centered("small", bx, r2 + s(2), chw, s(15), hov and C.text2 or C.dim, UI.Roman(kc.root, kc.type) or "")
+        UI.centered("bodyB", bx, r2 + s(16), chw, s(17), on and UI.accent or (hov and C.white or C.text), nm)
+        if used[kc.root * 100 + kc.type] then UI.circle(bx + chw / 2, r2 + chh - s(4), s(2), UI.accent) end
+        UI.tip(nm .. " in " .. UI.KeyName() .. "\nClick: new slot after the selected one (or fill an empty one)\nShift+click: replace the selected slot")
+        if clicked then
+            local root, typ = kc.root, kc.type
+            later[#later + 1] = function() UI.AddKeyChord(root, typ, shift) end
+        end
+    end
+    local s7x = cx + #kcs * (chw + s(4)) + s(4)
+    if UI.pill("##key7ths", s7x, r2 + (chh - s(24)) / 2, s(40), s(24), "7ths", UI.prog_sevenths and "on" or nil, "body",
+        "Offer the key's chords as seventh chords") then
+        UI.prog_sevenths = not UI.prog_sevenths
+        r.SetExtState("TK_GTR2MIDI", "prog_sevenths", tostring(UI.prog_sevenths), true)
+    end
+    local smw = UI.tw("body", "Smooth voicings") + s(24)
+    local smx, smy = x + w - s(12) - smw, r2 + (chh - s(30)) / 2
+    local can_smooth = #P.slots > 1
+    local smc, smh = UI.hit("##smooth", smx, smy, smw, s(30))
+    UI.rect(smx, smy, smx + smw, smy + s(30), C.green_bg, s(6))
+    UI.frame(smx + 0.5, smy + 0.5, smx + smw - 0.5, smy + s(30) - 0.5, (smh and can_smooth) and C.green or C.green_bd, s(6))
+    UI.centered("body", smx, smy, smw, s(30), can_smooth and ((smh and C.white) or C.green) or C.faint, "Smooth voicings")
+    UI.tip("Same chords, less hand movement: each chord gets the voicing closest to the one before it (the first stays)")
+    if smc and can_smooth then later[#later + 1] = UI.SmoothVoicings end
+
+    -- slots
+    local top = r2 + chh + s(8)
+    local count = #P.slots + 1 -- the last one is the "+" slot
+    local playing, frac = Preview.CurrentStep()
+    if not Preview.tl or not Preview.tl.prog then playing = nil end
+    local move_from, move_to
+    for i = 1, count do
+        local col = (i - 1) % per_row
+        local rw = (i - 1) // per_row
+        local x1 = cx + col * (sw + gap)
+        local y1 = top + rw * (sh + gap)
+        if i == count then
+            local clicked, hov = UI.hit("##slot_add", x1, y1, sw, sh)
+            UI.dashed(x1 + 1, y1 + 1, x1 + sw - 1, y1 + sh - 1, hov and C.pill_hov or 0x3A3D42FF)
+            UI.icon("plus", x1 + (sw - s(18)) / 2, y1 + sh / 2 - s(16), s(18), hov and C.white or C.faint)
+            UI.centered("small", x1, y1 + sh / 2 + s(4), sw, s(16), hov and C.white or C.faint, "Add chord")
+            UI.tip("Add an empty slot and pick its chord below (or click one of the key's chords)")
+            if clicked then
+                P.slots[#P.slots + 1] = { grip = "", len = P.new_len }
+                UI.SelectSlot(#P.slots, true)
+            end
+        else
+            local sl = P.slots[i]
+            local clicked, hov = UI.hit("##slot" .. i, x1, y1, sw, sh, ImGui.ButtonFlags_MouseButtonLeft | ImGui.ButtonFlags_MouseButtonRight)
+            if ImGui.BeginDragDropSource(ctx) then
+                ImGui.SetDragDropPayload(ctx, "GTR2MIDI_SLOT", tostring(i))
+                local inf = UI.SlotInfo(sl)
+                ImGui.Text(ctx, "Slot " .. i .. "  " .. (inf.name_root or "") .. (inf.name_rest or ""))
+                ImGui.EndDragDropSource(ctx)
+            end
+            if ImGui.BeginDragDropTarget(ctx) then
+                local ok, payload = ImGui.AcceptDragDropPayload(ctx, "GTR2MIDI_SLOT")
+                if ok then move_from, move_to = tonumber(payload), i end
+                ImGui.EndDragDropTarget(ctx)
+            end
+            if ImGui.IsItemClicked(ctx, 1) then
+                UI.menu_slot = i
+                ImGui.OpenPopup(ctx, "##slot_menu")
+            elseif clicked then
+                UI.SelectSlot(i)
+            end
+            local sel = (i == P.sel)
+            local empty = (sl.grip or "") == ""
+            local bg = sel and UI.accent_soft or (empty and C.field or C.pill)
+            local bd = (sel or i == playing) and UI.accent or (hov and C.pill_hov or (empty and C.line or C.pill_bd))
+            UI.rect(x1, y1, x1 + sw, y1 + sh, bg, s(7))
+            local hh = s(22)
+            local info = UI.SlotInfo(sl)
+            local ink = C.text
+            if i == playing then
+                ImGui.DrawList_AddRectFilled(UI.dl, x1, y1, x1 + sw, y1 + hh, UI.a(UI.accent), s(7), ImGui.DrawFlags_RoundCornersTop)
+                ink = C.on_accent
+            end
+            UI.frame(x1 + 0.5, y1 + 0.5, x1 + sw - 0.5, y1 + sh - 0.5, bd, s(7))
+            UI.text("monoS", x1 + s(6), y1 + hh / 2 - UI.lh("monoS") / 2, i == playing and C.on_accent or C.faint, tostring(i))
+            if empty then
+                UI.centered("small", x1, y1 + sh / 2 - s(10), sw, s(16), sel and UI.accent or C.faint, sel and "Pick a chord" or "Rest")
+            else
+                local nr, rest = info.name_root or "?", info.name_rest or ""
+                local tw1, tw2 = UI.tw("bodyB", nr), UI.tw("small", rest)
+                local nx = x1 + (sw - tw1 - tw2) / 2
+                local base = y1 + hh / 2 + UI.lh("bodyB") / 2
+                UI.text("bodyB", nx, UI.top_for_baseline("bodyB", base), ink, nr)
+                UI.text("small", nx + tw1, UI.top_for_baseline("small", base), i == playing and C.on_accent or UI.accent, rest)
+                UI.ChordBox(x1 + s(2), y1 + hh + s(4), sw - s(4), s(66), sl)
+                local num = UI.Roman(info.root, info.type)
+                if num then
+                    local outside = UI.OutsideKey(info.root, info.type)
+                    local ncol = (outside and #outside > 0) and C.warn or (sel and UI.accent or C.dim)
+                    UI.text("small", x1 + s(7), y1 + sh - s(11) - UI.lh("small") / 2, ncol, num)
+                end
+            end
+            UI.text("monoS", x1 + sw - s(7) - UI.tw("monoS", UI.ProgLenLabel(sl.len or 1)), y1 + sh - s(11) - UI.lh("monoS") / 2,
+                C.faint, UI.ProgLenLabel(sl.len or 1))
+            if i == playing then
+                local bx1, bx2, by = x1 + s(6), x1 + sw - s(6), y1 + sh - s(3)
+                UI.line(bx1, by, bx2, by, C.pill_bd, s(2))
+                UI.line(bx1, by, bx1 + (bx2 - bx1) * math.min(1, frac or 0), by, UI.accent, s(2))
+            end
+            local o = (not empty) and UI.OutsideKey(info.root, info.type) or nil
+            UI.tip(((o and #o > 0) and (table.concat(o, ", ") .. " not in " .. UI.KeyName() .. "\n") or "")
+                .. "Click: edit this chord below  -  drag: move  -  right-click: more")
+        end
+    end
+    if move_from and move_to and move_from ~= move_to and P.slots[move_from] then
+        local selobj = P.sel and P.slots[P.sel]
+        local sl = table.remove(P.slots, move_from)
+        table.insert(P.slots, move_to, sl)
+        if selobj then for k, v in ipairs(P.slots) do if v == selobj then P.sel = k break end end end
+    end
+
+    -- bottom row: length of the selected slot, and the totals
+    local by = y + h - s(10) - s(24)
+    local bcy = by + s(12)
+    local lx = UI.cap(cx, bcy - UI.lh("cap") / 2, "LENGTH") + s(8)
+    local cur_sl = P.sel and P.slots[P.sel]
+    local cur_len = cur_sl and cur_sl.len or P.new_len
+    local items, lsel = {}, 3
+    for i, l in ipairs(UI.prog_lens) do
+        local lb = (l == 0.25 and "1/4") or (l == 0.5 and "1/2") or string.format("%g", l)
+        items[i] = { label = lb, w = s(32), tip = (cur_sl and ("Length of slot " .. P.sel) or "Length of new slots") .. ": " .. UI.ProgLenLabel(l) }
+        if l == cur_len then lsel = i end
+    end
+    local pick, ltw = UI.seg("##plen", lx, by, s(24), items, lsel, "monoS")
+    if pick then
+        P.new_len = UI.prog_lens[pick]
+        if cur_sl then cur_sl.len = P.new_len end
+    end
+    UI.text("small", lx + ltw + s(8), bcy - UI.lh("small") / 2, C.faint, cur_sl and ("bars, slot " .. P.sel) or "bars, new slots")
+    local bars, chords = UI.ProgBars()
+    local num, denom = GetCurrentTimeSig()
+    local bpm = r.Master_GetTempo()
+    if not bpm or bpm <= 0 then bpm = 120 end
+    local secs = math.floor(bars * (num * 4 / denom) * 60 / bpm + 0.5)
+    local sum = string.format("%d chord%s  -  %g bar%s  -  %d:%02d", chords, chords == 1 and "" or "s", bars, bars == 1 and "" or "s", secs // 60, secs % 60)
+    UI.text("small", x + w - s(12) - UI.tw("small", sum), bcy - UI.lh("small") / 2, C.dim, sum)
+
+    -- right-click menu of a slot
+    if ImGui.BeginPopup(ctx, "##slot_menu") then
+        local i = UI.menu_slot
+        local sl = i and P.slots[i]
+        if sl then
+            if ImGui.MenuItem(ctx, "Duplicate") then
+                table.insert(P.slots, i + 1, { grip = sl.grip, fingers = sl.fingers, len = sl.len, gr = sl.gr, gt = sl.gt })
+                UI.SelectSlot(i + 1, true)
+            end
+            if ImGui.MenuItem(ctx, "Insert empty slot before") then
+                table.insert(P.slots, i, { grip = "", len = sl.len })
+                UI.SelectSlot(i, true)
+            end
+            if ImGui.BeginMenu(ctx, "Length") then
+                for _, l in ipairs(UI.prog_lens) do
+                    if ImGui.MenuItem(ctx, UI.ProgLenLabel(l), nil, sl.len == l) then sl.len = l; P.new_len = l end
+                end
+                ImGui.EndMenu(ctx)
+            end
+            ImGui.Separator(ctx)
+            if ImGui.MenuItem(ctx, "Clear chord") then
+                sl.grip, sl.fingers, sl.gr, sl.gt = "", nil, nil, nil
+                if P.sel == i then input_chord = ""; P.last_seen = "" end
+            end
+            if ImGui.MenuItem(ctx, "Remove slot") then
+                table.remove(P.slots, i)
+                if P.sel == i then P.sel = nil; P.last_seen = input_chord
+                elseif P.sel and P.sel > i then P.sel = P.sel - 1 end
+            end
+        end
+        ImGui.EndPopup(ctx)
+    end
+    -- key
+    ImGui.SetNextWindowPos(ctx, key_x, row + s(26))
+    if ImGui.BeginPopup(ctx, "##key_popup") then
+        for k = 0, 11 do
+            if k % 6 ~= 0 then ImGui.SameLine(ctx) end
+            if ImGui.Selectable(ctx, UI.PcName(k, k) .. " ##key" .. k, k == P.key_root, 0, s(26), 0) then
+                local kr = k
+                later[#later + 1] = function() UI.SetKey(kr) end
+            end
+        end
+        ImGui.Separator(ctx)
+        local ch, v = ImGui.Checkbox(ctx, "Move the chords to the new key##keyfollow", UI.prog_follow)
+        if ch then
+            UI.prog_follow = v
+            r.SetExtState("TK_GTR2MIDI", "prog_follow", tostring(v), true)
+        end
+        ImGui.EndPopup(ctx)
+    end
+    -- mode
+    ImGui.SetNextWindowPos(ctx, mode_x, row + s(26))
+    if ImGui.BeginPopup(ctx, "##mode_popup") then
+        for i, m in ipairs(UI.modes) do
+            if i == 8 then ImGui.Separator(ctx) end
+            if ImGui.Selectable(ctx, m.name .. "##mode" .. i, m.id == P.key_mode, 0, s(90), 0) then
+                local id = m.id
+                later[#later + 1] = function() P.key_mode = id; UI.SaveKey() end
+            end
+            ImGui.SameLine(ctx, s(104))
+            ImGui.TextDisabled(ctx, m.desc)
+        end
+        ImGui.EndPopup(ctx)
+    end
+    -- presets
+    ImGui.SetNextWindowPos(ctx, math.max(x, preset_r - s(500)), row + s(26))
+    if ImGui.BeginPopup(ctx, "##preset_popup") then
+        ImGui.TextDisabled(ctx, "Replaces the slots and the scale  -  the tonic stays " .. UI.PcName(P.key_root, P.key_root)
+            .. "  -  Undo (top left) brings them back")
+        ImGui.Separator(ctx)
+        for i, pr in ipairs(UI.prog_presets) do
+            if ImGui.Selectable(ctx, pr.name .. "##preset" .. i, false, 0, s(120), 0) then
+                later[#later + 1] = function() UI.ApplyPreset(pr) end
+            end
+            ImGui.SameLine(ctx, s(136))
+            ImGui.Text(ctx, pr.desc)
+            ImGui.SameLine(ctx, s(340))
+            ImGui.TextDisabled(ctx, UI.PresetNames(pr))
+        end
+        ImGui.EndPopup(ctx)
+    end
+    -- saved progressions list
+    ImGui.SetNextWindowPos(ctx, list_x, row + s(26))
+    if ImGui.BeginPopup(ctx, "##prog_list_popup") then
+        if #UI.progs == 0 then ImGui.TextDisabled(ctx, "Nothing saved yet - use Save") end
+        local del
+        for i, e in ipairs(UI.progs) do
+            if ImGui.Selectable(ctx, e.name .. " ##progpick" .. i, e.name == P.name, 0, s(170), 0) then UI.RecallProg(i) end
+            ImGui.SameLine(ctx, s(186))
+            local nslots = 0
+            for _ in e.data:gmatch("[^;]+") do nslots = nslots + 1 end
+            local extra = e.key and ("  " .. UI.KeyName(e.key_root, e.key_mode)) or ""
+            if e.tuning and e.tuning ~= selected_tuning then extra = extra .. "  " .. e.tuning end
+            ImGui.TextDisabled(ctx, string.format("%d slots%s", nslots, extra))
+            ImGui.SameLine(ctx, s(400))
+            if UI.del_pending == i then
+                if ImGui.SmallButton(ctx, "Delete?##progdel" .. i) then del = i end
+            elseif ImGui.SmallButton(ctx, " x ##progdel" .. i) then
+                UI.del_pending = i
+            end
+        end
+        if del then UI.DeleteProg(del); UI.del_pending = nil end
+        ImGui.EndPopup(ctx)
+    end
+    -- name for Save
+    if ImGui.BeginPopup(ctx, "##prog_save_popup") then
+        ImGui.Text(ctx, "Save progression as")
+        if UI.save_focus then ImGui.SetKeyboardFocusHere(ctx); UI.save_focus = false end
+        ImGui.SetNextItemWidth(ctx, s(220))
+        local entered
+        entered, UI.save_name = ImGui.InputText(ctx, "##prog_save_name", UI.save_name or "", ImGui.InputTextFlags_EnterReturnsTrue)
+        local exists = UI.FindProg((UI.save_name or ""):match("^%s*(.-)%s*$")) ~= nil
+        if exists then ImGui.TextColored(ctx, C.warn, "A progression with this name exists: it will be replaced") end
+        if ImGui.Button(ctx, exists and "Replace##prog" or "Save##prog", s(100), 0) or entered then
+            if UI.StoreProg(UI.save_name) then ImGui.CloseCurrentPopup(ctx) end
+        end
+        ImGui.SameLine(ctx)
+        if ImGui.Button(ctx, "Cancel##prog", s(100), 0) then ImGui.CloseCurrentPopup(ctx) end
+        ImGui.EndPopup(ctx)
+    end
+    for _, fn in ipairs(later) do fn() end
+    return y + h
+end
+
+function UI.DrawMain()
+    local s = UI.s
+    UI.dl = ImGui.GetWindowDrawList(ctx)
+    local wx, wy = ImGui.GetWindowPos(ctx)
+    local W = s(720)
+    local pad = s(14)
+    ImGui.SetCursorScreenPos(ctx, wx, wy)
+    ImGui.Dummy(ctx, W, 1)
+    if status_message ~= "" and r.time_precise() >= status_timer then status_message = "" end
+
+    local y, keep = UI.TitleBar(wx, wy, W)
+    y = UI.InstrumentBar(wx, y, W)
+    y = y + s(12)
+    if UI.prog_mode then
+        y = UI.ProgPanel(wx + pad, y, W - 2 * pad)
+        y = y + s(10)
+    end
+    if show_chord then y = UI.ChordPanel(wx + pad, y, W - 2 * pad)
+    else y = UI.SeqPanel(wx + pad, y, W - 2 * pad) end
+    y = y + s(10)
+    y = UI.NeckPanel(wx + pad, y, W - 2 * pad)
+    if UI.prog_mode then UI.ProgSync() end
+    UI.HistTrack()
+    UI.SaveSession()
+    y = y + s(12)
+    y = UI.OutputBar(wx, y, W)
+    ImGui.SetCursorScreenPos(ctx, wx, y - 1)
+    ImGui.Dummy(ctx, W, 1)
+    return keep
+end
+
+function UI.SectionLabel(text)
+    ImGui.Dummy(ctx, 0, UI.s(4))
+    ImGui.PushFont(ctx, UI.f("cap").font)
+    ImGui.PushStyleColor(ctx, ImGui.Col_Text, UI.C.dim)
+    ImGui.Text(ctx, text)
+    ImGui.PopStyleColor(ctx)
+    ImGui.PopFont(ctx)
+end
+
+-- A segmented control inside an ImGui-laid-out window
+function UI.SegRow(id, items, sel)
+    local x, y = ImGui.GetCursorScreenPos(ctx)
+    local pick, w = UI.seg(id, x, y, UI.s(26), items, sel, "body")
+    ImGui.SetCursorScreenPos(ctx, x, y)
+    ImGui.Dummy(ctx, w, UI.s(26))
+    return pick
+end
+
+function UI.DrawSettings()
+    local s, C = UI.s, UI.C
+    if settings_next_pos then
+        ImGui.SetNextWindowPos(ctx, settings_next_pos.x, settings_next_pos.y, ImGui.Cond_Always)
+        settings_next_pos = nil
+    end
+    ImGui.PushStyleVar(ctx, ImGui.StyleVar_WindowPadding, s(16), s(14))
+    local flags = ImGui.WindowFlags_AlwaysAutoResize | ImGui.WindowFlags_NoScrollbar | ImGui.WindowFlags_NoTitleBar
+    if is_pinned then flags = flags | ImGui.WindowFlags_TopMost end
+    local visible = ImGui.Begin(ctx, "GTR2MIDI Settings", true, flags)
+    ImGui.PopStyleVar(ctx)
+    if visible then
+        local main_dl = UI.dl
+        UI.dl = ImGui.GetWindowDrawList(ctx)
+        local W = s(300)
+        local x0, y0 = ImGui.GetCursorScreenPos(ctx)
+        UI.text("bodyB", x0, y0 + s(3), C.text, "Settings")
+        if UI.iconbtn("##set_close", x0 + W - s(24), y0, s(24), "close", false, "Close") then show_settings_window = false end
+        ImGui.SetCursorScreenPos(ctx, x0, y0)
+        ImGui.Dummy(ctx, W, s(26))
+
+        UI.SectionLabel("APPEARANCE")
+        local sx, sy = ImGui.GetCursorScreenPos(ctx)
+        for i, col in ipairs(UI.accents) do
+            local cx = sx + s(11) + (i - 1) * s(30)
+            local cl, hv = UI.hit("##acc" .. i, cx - s(11), sy, s(22), s(22))
+            UI.circle(cx, sy + s(11), s(9), col)
+            if i == UI.accent_idx then UI.ring(cx, sy + s(11), s(11), C.white, 1.5)
+            elseif hv then UI.ring(cx, sy + s(11), s(11), C.pill_hov, 1) end
+            UI.tip("Accent: " .. UI.accent_names[i])
+            if cl then
+                UI.accent_idx = i
+                r.SetExtState("TK_GTR2MIDI", "ui_accent", tostring(i), true)
+            end
+        end
+        UI.text("small", sx + s(130), sy + s(11) - UI.lh("small") / 2, C.faint, "Accent colour")
+        ImGui.SetCursorScreenPos(ctx, sx, sy)
+        ImGui.Dummy(ctx, W, s(24))
+        ImGui.SetNextItemWidth(ctx, s(200))
+        local changed
+        changed, ui_window_alpha = ImGui.SliderDouble(ctx, "Opacity", ui_window_alpha, 0.2, 1.0, "%.2f")
+        if changed then r.SetExtState("TK_GTR2MIDI", "ui_window_alpha", tostring(ui_window_alpha), true) end
+
+        UI.SectionLabel("PREVIEW & STRUM")
+        local pv_changed, pv_on = ImGui.Checkbox(ctx, "Play notes while editing", Preview.enabled)
+        if pv_changed then
+            Preview.enabled = pv_on
+            r.SetExtState("TK_GTR2MIDI", "preview_enabled", tostring(pv_on), true)
+            if not pv_on then Preview.Stop() end
+        end
+        UI.tip("Plays clicked notes and chosen chords on the selected track.\nIf that track is not armed for MIDI input, it is armed for the preview\nand put back afterwards. The Play button always works.")
+        ImGui.SetNextItemWidth(ctx, s(200))
+        local vel_changed, new_vel = ImGui.SliderInt(ctx, "Velocity", Preview.velocity, 1, 127)
+        if vel_changed then
+            Preview.velocity = new_vel
+            r.SetExtState("TK_GTR2MIDI", "note_velocity", tostring(new_vel), true)
+        end
+        local cur = (Preview.strum == "Down" and 2) or (Preview.strum == "Up" and 3) or 1
+        local sp = UI.SegRow("##set_strum", { { label = "No strum", w = s(80) }, { label = "Down", w = s(60), tip = "Lowest string first" },
+            { label = "Up", w = s(60), tip = "Highest string first" } }, cur)
+        if sp then
+            Preview.strum = ({ "Off", "Down", "Up" })[sp]
+            r.SetExtState("TK_GTR2MIDI", "strum_mode", Preview.strum, true)
+        end
+        ImGui.SetNextItemWidth(ctx, s(200))
+        local sm_changed, new_ms = ImGui.SliderInt(ctx, "Strum ms", Preview.strum_ms, 1, 60, "%d ms per string")
+        if sm_changed then
+            Preview.strum_ms = new_ms
+            r.SetExtState("TK_GTR2MIDI", "strum_ms", tostring(new_ms), true)
+        end
+
+        UI.SectionLabel("MIDI CHANNELS")
+        local cp = UI.SegRow("##set_ch", { { label = "One per string", w = s(110), tip = "Channel 1 = highest string" },
+            { label = "All on channel 1", w = s(120) } }, per_string_channels and 1 or 2)
+        if cp then
+            per_string_channels = (cp == 1)
+            r.SetExtState("TK_GTR2MIDI", "per_string_channels", tostring(per_string_channels), true)
+        end
+
+        UI.SectionLabel("CHORD ENGINE")
+        ImGui.SetNextItemWidth(ctx, s(200))
+        local g_changed, new_max = ImGui.SliderInt(ctx, "Max voicings", gen_max_results, 10, 100)
+        if g_changed then
+            gen_max_results = new_max
+            r.SetExtState("TK_GTR2MIDI", "gen_max_results", tostring(gen_max_results), true)
+        end
+        local xp = UI.SegRow("##set_cx", { { label = "Simple", w = s(70), tip = "Beginner-friendly grips" },
+            { label = "Rich", w = s(70), tip = "Fuller, more advanced grips" } }, gen_complexity == "Simple" and 1 or 2)
+        if xp then
+            gen_complexity = (xp == 1) and "Simple" or "Rich"
+            if use_chord_generator then RegenerateVoicings() end
+        end
+        ImGui.Dummy(ctx, 0, s(2))
+        UI.dl = main_dl
+    end
+    ImGui.End(ctx)
+end
 
 ------------------------------------------------------------------------
 function MainLoop()
-    local min_width = is_xl_mode and 455 or 340  
+    UI.S = is_xl_mode and 1.25 or 1
+    UI.alpha = clamp01(ui_window_alpha)
+    UI.accent = UI.accents[UI.accent_idx] or UI.accents[1]
+    UI.accent_soft = UI.mix(UI.accent, UI.C.card, 0.84)
+    UI.accent_hov = UI.mix(UI.accent, 0xFFFFFFFF, 0.15)
+    UI.accent_act = UI.mix(UI.accent, 0x000000FF, 0.15)
+    if not UI.started then
+        UI.started = true
+        -- Engine mode opens with a chord on the neck (silently: no preview at start-up)
+        if use_chord_generator and #gen_voicings == 0 and (input_chord or "") == "" then
+            local was = Preview.enabled
+            Preview.enabled = false
+            RegenerateVoicings()
+            Preview.enabled = was
+        end
+    end
 
-    local window_flags = 
-    ImGui.WindowFlags_NoTitleBar |
-    ImGui.WindowFlags_NoResize |
-    ImGui.WindowFlags_NoScrollbar |
-    ImGui.WindowFlags_AlwaysAutoResize
-    
-    if is_pinned then
-        window_flags = window_flags | ImGui.WindowFlags_TopMost
-    end
-    if is_nomove then
-        window_flags = window_flags | ImGui.WindowFlags_NoMove
-    end
+    local window_flags = ImGui.WindowFlags_NoTitleBar | ImGui.WindowFlags_NoResize | ImGui.WindowFlags_NoScrollbar
+        | ImGui.WindowFlags_AlwaysAutoResize | ImGui.WindowFlags_NoScrollWithMouse
+    if is_pinned then window_flags = window_flags | ImGui.WindowFlags_TopMost end
+    if is_nomove then window_flags = window_flags | ImGui.WindowFlags_NoMove end
 
-    ImGui.PushStyleVar(ctx, ImGui.StyleVar_WindowRounding, ui_window_rounding)
-    if pending_instant_resize then
-        ImGui.SetNextWindowSizeConstraints(ctx, min_width, 0, min_width, 2000)
-    else
-        ImGui.SetNextWindowSizeConstraints(ctx, min_width, 0, min_width + 1000, 2000)
-    end
-    local _Cwin = GetThemeColors()
-    ImGui.PushStyleVar(ctx, ImGui.StyleVar_Alpha, clamp01(ui_window_alpha))
-    ImGui.PushStyleColor(ctx, ImGui.Col_WindowBg, _Cwin.window_bg)
+    Preview.Update() -- send queued preview notes, put the track back when done
+    UI.PushTheme()
+    ImGui.PushStyleVar(ctx, ImGui.StyleVar_WindowPadding, 0, 0)
     local visible, open = ImGui.Begin(ctx, 'Guitar MIDI Input', true, window_flags)
-    pending_instant_resize = false
+    ImGui.PopStyleVar(ctx)
 
-    if GTR2MIDI_esc_key() then
-        open = false
-    end
+    if GTR2MIDI_esc_key() then open = false end
 
     if visible then
-        
-    ImGui.PushFont(ctx, font)
-    local C = GetThemeColors()
-    ImGui.PushStyleColor(ctx, ImGui.Col_Button, C.button)
-    ImGui.PushStyleColor(ctx, ImGui.Col_ButtonHovered, C.button_hovered)
-    ImGui.PushStyleColor(ctx, ImGui.Col_ButtonActive, C.button_active)
-    ImGui.PushStyleColor(ctx, ImGui.Col_FrameBg, C.frame_bg)
-    ImGui.PushStyleColor(ctx, ImGui.Col_FrameBgHovered, C.frame_bg_hovered)
-    ImGui.PushStyleColor(ctx, ImGui.Col_FrameBgActive, C.frame_bg_active)
-    ImGui.PushStyleColor(ctx, ImGui.Col_Text, C.text)
-    ImGui.PushStyleColor(ctx, ImGui.Col_PopupBg, C.popup_bg)
-        
-    ImGui.PushStyleVar(ctx, ImGui.StyleVar_FrameRounding, ui_button_rounding)
-        
-        local window_width = ImGui.GetWindowWidth(ctx)
-        -- VERWIJDERD: Automatische breedte detectie die het venster liet groeien maar niet krimpen
-        -- if is_xl_mode then
-        --     if (not last_window_width_xl) or window_width > last_window_width_xl then
-        --         last_window_width_xl = window_width
-        --     end
-        -- else
-        --     if (not last_window_width_normal) or window_width > last_window_width_normal then
-        --         last_window_width_normal = window_width
-        --     end
-        -- end
- 
-    ImGui.PushStyleColor(ctx, ImGui.Col_Text, 0xFF0000FF)
-        ImGui.SetCursorPosY(ctx, 8)
-        ImGui.Text(ctx, "TK")
-    ImGui.PopStyleColor(ctx)
-        ImGui.SameLine(ctx)
-        ImGui.Text(ctx, "GTR2MIDI")
-        ImGui.SameLine(ctx)
-        ImGui.Dummy(ctx, 5, 0)
-        
-       
-      
-        ImGui.SameLine(ctx)
-        ImGui.SetCursorPosY(ctx, 7)
-        ImGui.SetCursorPosX(ctx, window_width - 57)
-        ImGui.PushStyleColor(ctx, ImGui.Col_Button, is_nomove and 0xFFFF00FF or 0x808080FF)
-        ImGui.PushStyleColor(ctx, ImGui.Col_ButtonHovered, is_nomove and 0xFFFF33FF or 0x999999FF)
-        ImGui.PushStyleColor(ctx, ImGui.Col_ButtonActive, is_nomove and 0xFFCC00FF or 0x666666FF)
-        if ImGui.Button(ctx, "##nomove", 14, 14) then
-            is_nomove = not is_nomove
-        end
-        ImGui.PopStyleColor(ctx, 3)
-
-        ImGui.SameLine(ctx)
-        ImGui.SetCursorPosY(ctx, 7)
-        ImGui.SetCursorPosX(ctx, window_width - 40)
-        ImGui.PushStyleColor(ctx, ImGui.Col_Button, is_pinned and 0x00FF00FF or 0x808080FF)
-        ImGui.PushStyleColor(ctx, ImGui.Col_ButtonHovered, is_pinned and 0x00FF33FF or 0x999999FF)
-        ImGui.PushStyleColor(ctx, ImGui.Col_ButtonActive, is_pinned and 0x00CC00FF or 0x666666FF)
-        if ImGui.Button(ctx, "##pin", 14, 14) then
-            is_pinned = not is_pinned
-        end
-        ImGui.PopStyleColor(ctx, 3)
-
-        ImGui.SameLine(ctx)
-        ImGui.SetCursorPosY(ctx, 7)
-        ImGui.SetCursorPosX(ctx, window_width - 23)
-        ImGui.PushStyleColor(ctx, ImGui.Col_Button, 0xFF0000FF)
-        ImGui.PushStyleColor(ctx, ImGui.Col_ButtonHovered, 0xFF3333FF)
-        ImGui.PushStyleColor(ctx, ImGui.Col_ButtonActive, 0xCC0000FF)
-        if ImGui.Button(ctx, "##close", 14, 14) then
-            open = false
-        end
-        ImGui.PopStyleColor(ctx, 3)
-
-        ImGui.Separator(ctx)
-        local seq_changed, new_show_sequence = ImGui.Checkbox(ctx, "Sequence", show_sequence)
-        if seq_changed then
-            show_sequence = new_show_sequence
-            r.SetExtState("TK_GTR2MIDI", "show_sequence", tostring(show_sequence), true)
-            if new_show_sequence then
-                show_chord = false
-                r.SetExtState("TK_GTR2MIDI", "show_chord", "false", true)
-            end
-        end
-        
-        ImGui.SameLine(ctx)
-        local chord_changed, new_show_chord = ImGui.Checkbox(ctx, "Chord", show_chord)
-        if chord_changed then
-            show_chord = new_show_chord
-            r.SetExtState("TK_GTR2MIDI", "show_chord", tostring(show_chord), true)
-            if new_show_chord then
-                show_sequence = false
-                r.SetExtState("TK_GTR2MIDI", "show_sequence", "false", true)
-            end
-        end
-        
-    ImGui.SameLine(ctx)
-    local parts = {}
-        if chord_board_horizontal then table.insert(parts, "Horizontal") end
-        if is_left_handed then table.insert(parts, "Left") end
-        if is_mirror_mode then table.insert(parts, "Mirror") end
-        if is_xl_mode then table.insert(parts, "XL") end
-        local preview = (#parts > 0) and table.concat(parts, " | ") or "Default"
-    local content_min_x, _ = ImGui.GetWindowContentRegionMin(ctx)
-    local content_max_x, _ = ImGui.GetWindowContentRegionMax(ctx)
-    local view_combo_width = is_xl_mode and 180 or 140
-    local gear_width = is_xl_mode and 26 or 22
-    local gap = is_xl_mode and 6 or 4
-    ImGui.SetCursorPosX(ctx, content_max_x - view_combo_width - gear_width - gap)
-    ImGui.PushItemWidth(ctx, view_combo_width)
-    if ImGui.BeginCombo(ctx, "##view", preview) then
-            if show_chord then
-                local changed, new_horizontal = ImGui.Checkbox(ctx, "Horizontal", chord_board_horizontal)
-                if changed then
-                    chord_board_horizontal = new_horizontal
-                    r.SetExtState("TK_GTR2MIDI", "chord_board_horizontal", tostring(new_horizontal), true)
-                end
-            else
-                ImGui.PushStyleVar(ctx, ImGui.StyleVar_Alpha, 0.5)
-                ImGui.Checkbox(ctx, "Horizontal", chord_board_horizontal)
-                ImGui.PopStyleVar(ctx)
-            end
-
-            local left_changed, new_left_handed = ImGui.Checkbox(ctx, "Left Handed", is_left_handed)
-            if left_changed then
-                is_left_handed = new_left_handed
-                r.SetExtState("TK_GTR2MIDI", "is_left_handed", tostring(new_left_handed), true)
-            end
-
-            local mirror_changed, new_mirror_mode = ImGui.Checkbox(ctx, "Mirror", is_mirror_mode)
-            if mirror_changed then
-                is_mirror_mode = new_mirror_mode
-                r.SetExtState("TK_GTR2MIDI", "is_mirror_mode", tostring(new_mirror_mode), true)
-            end
-
-            local xl_changed, new_xl_mode = ImGui.Checkbox(ctx, "XL", is_xl_mode)
-            if xl_changed then
-                is_xl_mode = new_xl_mode
-                r.SetExtState("TK_GTR2MIDI", "is_xl_mode", tostring(is_xl_mode), true)
-                font = is_xl_mode and font_large or font_small
-                pending_instant_resize = true
-            end
-            ImGui.EndCombo(ctx)
-        
-        ImGui.PopItemWidth(ctx)
-        end
-
-    ImGui.SameLine(ctx)
-    ImGui.SetCursorPosX(ctx, content_max_x - gear_width)
-    ImGui.PushStyleColor(ctx, ImGui.Col_Button, 0x00000000)
-    ImGui.PushStyleColor(ctx, ImGui.Col_ButtonHovered, 0xFFFFFF20)
-    ImGui.PushStyleColor(ctx, ImGui.Col_ButtonActive, 0xFFFFFF30)
-    if ImGui.Button(ctx, is_xl_mode and "⚙" or "⚙", gear_width, 0) then
-        if show_settings_window then
-            show_settings_window = false
-        else
-            show_settings_window = true
-            local mx, my = ImGui.GetMousePos(ctx)
-            settings_next_pos = { x = mx, y = my + (is_xl_mode and 8 or 6) }
-        end
-    end
-    ImGui.PopStyleColor(ctx, 3)
-
-    local needed_px = is_xl_mode and 140 or 120
-    local avail_px = ImGui.GetWindowWidth(ctx) - ImGui.GetCursorPosX(ctx) - needed_px
-
-        ImGui.Separator(ctx)
-        local Scaling_XL = 1.3
-        local base_button_width = 30
-        local base_combo_width = 58
-        local base_tuning_width = 210 -- Increased from 190
-        local base_transpose_button = 18
-
-        -- Scale values based on XL mode
-        local button_width = is_xl_mode and (base_button_width * Scaling_XL) or base_button_width
-        local combo_width = is_xl_mode and (base_combo_width * Scaling_XL) or base_combo_width
-        local tuning_width = is_xl_mode and (base_tuning_width * Scaling_XL) or base_tuning_width
-        local transpose_button_size = is_xl_mode and (base_transpose_button * Scaling_XL) or base_transpose_button
-
-        if show_sequence or show_chord then
-            local content_min_x, _ = ImGui.GetWindowContentRegionMin(ctx)
-            local content_max_x, _ = ImGui.GetWindowContentRegionMax(ctx)
-            local inner_w = content_max_x - content_min_x
-            local gap = 6
-            local col_w = (inner_w - (2 * gap)) / 3
-            local col1_x = content_min_x
-            local col2_x = content_min_x + col_w + gap
-            local col3_x = content_min_x + (2 * (col_w + gap))
-            local row_y = ImGui.GetCursorPosY(ctx)
-
-            -- Column 1: Duration
-            local label1 = "Duration:"
-            ImGui.SetCursorPos(ctx, col1_x, row_y)
-            ImGui.Text(ctx, label1)
-            local label1_w = ImGui.CalcTextSize(ctx, label1)
-            local label_gap = 6
-            ImGui.SetCursorPos(ctx, col1_x + label1_w + label_gap, row_y)
-            ImGui.PushItemWidth(ctx, col_w - (label1_w + label_gap))
-            local preview_duration = (selected_duration == "1" and "1/1")
-                or (selected_duration == "2" and "1/2")
-                or (selected_duration == "4" and "1/4")
-                or (selected_duration == "8" and "1/8")
-                or (selected_duration == "16" and "1/16")
-                or "1/4"
-            if ImGui.BeginCombo(ctx, "##duration", preview_duration) then
-                local dur_opts = {
-                    {label = "1/1", val = "1"},
-                    {label = "1/2", val = "2"},
-                    {label = "1/4", val = "4"},
-                    {label = "1/8", val = "8"},
-                    {label = "1/16", val = "16"}
-                }
-                for _, opt in ipairs(dur_opts) do
-                    local selected = (selected_duration == opt.val)
-                    if ImGui.Selectable(ctx, opt.label, selected) then
-                        selected_duration = opt.val
-                    end
-                end
-                ImGui.EndCombo(ctx)
-            end
-            ImGui.PopItemWidth(ctx)
-
-            -- Column 2: Transpose (combo + +/- buttons)
-            local label2 = "Trans:"
-            ImGui.SetCursorPos(ctx, col2_x, row_y)
-            ImGui.Text(ctx, label2)
-            local label2_w = ImGui.CalcTextSize(ctx, label2)
-            local trans_combo_w = col_w - (label2_w + label_gap) - ((transpose_button_size * 2) + (gap * 2))
-            if trans_combo_w < 40 then trans_combo_w = 40 end
-            ImGui.SetCursorPos(ctx, col2_x + label2_w + label_gap, row_y)
-            ImGui.PushItemWidth(ctx, trans_combo_w)
-            if ImGui.BeginCombo(ctx, "##transpose", selected_transpose_mode) then
-                for mode, _ in pairs(transpose_modes) do
-                    if ImGui.Selectable(ctx, mode, selected_transpose_mode == mode) then
-                        selected_transpose_mode = mode
-                    end
-                end
-                ImGui.EndCombo(ctx)
-            end
-            ImGui.PopItemWidth(ctx)
-            local btn1_x = col2_x + label2_w + label_gap + trans_combo_w + gap
-            local btn_y = row_y
-            ImGui.SetCursorPos(ctx, btn1_x, btn_y)
-            if ImGui.Button(ctx, "-", transpose_button_size, transpose_button_size) then
-                quick_chord_input = ""
-                local steps = transpose_modes[selected_transpose_mode]
-                input_sequence = TransposeSequence(steps, -1)
-                input_chord = TransposeChord(steps, -1)
-            end
-            local btn2_x = btn1_x + transpose_button_size + gap
-            ImGui.SetCursorPos(ctx, btn2_x, btn_y)
-            if ImGui.Button(ctx, "+", transpose_button_size, transpose_button_size) then
-                quick_chord_input = ""
-                local steps = transpose_modes[selected_transpose_mode]
-                input_sequence = TransposeSequence(steps, 1)
-                input_chord = TransposeChord(steps, 1)
-            end
-
-            -- Column 3: Strings
-            local label3 = "Strings:"
-            ImGui.SetCursorPos(ctx, col3_x, row_y)
-            ImGui.Text(ctx, label3)
-            local label3_w = ImGui.CalcTextSize(ctx, label3)
-            ImGui.SetCursorPos(ctx, col3_x + label3_w + label_gap, row_y)
-            ImGui.PushItemWidth(ctx, col_w - (label3_w + label_gap))
-            local n_changed, new_n = ImGui.InputInt(ctx, "##num_strings", num_strings, 1, 2)
-            if n_changed then
-                setNumStrings(new_n)
-                status_message = ""
-            end
-            ImGui.PopItemWidth(ctx)
-
-            local row_advance = math.max(ImGui.GetTextLineHeight(ctx), ImGui.GetFrameHeight(ctx)) + 6
-            ImGui.SetCursorPosY(ctx, row_y + row_advance)
-
-            ImGui.Text(ctx, "Tuning:  ")
-            ImGui.SameLine(ctx)
-            ImGui.PushItemWidth(ctx, tuning_width)
-            if ImGui.BeginCombo(ctx, "##tuning", selected_tuning) then
-                for tuning_name, _ in pairs(tunings) do
-                    if ImGui.Selectable(ctx, tuning_name, selected_tuning == tuning_name) then
-                        selected_tuning = tuning_name
-                        local src = tunings[tuning_name] or {}
-                        local arr = {}
-                        for i=1, math.min(#src, num_strings) do arr[i] = src[i] end
-                        for i=#arr+1, num_strings do arr[i] = (arr[i-1] or 40) - 5 end
-                        base_notes = arr
-                        
-                        if use_chord_generator then
-                             local tuning_notes = {}
-                             for k=1, num_strings do tuning_notes[k] = base_notes[(num_strings + 1) - k] end
-                             gen_voicings = ChordEngine.Solve(gen_root_note, gen_chord_type_idx, tuning_notes, 4, gen_max_results, gen_complexity)
-                             gen_selected_idx = 1
-                             if #gen_voicings > 0 then input_chord = gen_voicings[1] else input_chord = "" end
-                        end
-                    end
-                end
-                ImGui.EndCombo(ctx)
-            end
-            
-            ImGui.SameLine(ctx)
-            if ImGui.Button(ctx, "Custom Tunings", tuning_width) then
-                show_custom_tuning_window = true
-            end
-            
-            ImGui.Text(ctx, "Source:  ")
-            ImGui.SameLine(ctx)
-            if ImGui.Button(ctx, use_chord_generator and "Generator (Engine)" or "Text File (Library)", tuning_width) then
-                use_chord_generator = not use_chord_generator
-                r.SetExtState("TK_GTR2MIDI", "use_chord_generator", tostring(use_chord_generator), true)
-                -- Reset/Init generator if switching to it
-                if use_chord_generator and #gen_voicings == 0 then
-                     local tuning_notes = {}
-                     for i=1, num_strings do tuning_notes[i] = base_notes[(num_strings + 1) - i] end
-                     gen_voicings = ChordEngine.Solve(gen_root_note, gen_chord_type_idx, tuning_notes, 4, gen_max_results, gen_complexity)
-                     if #gen_voicings > 0 then 
-                        input_chord = gen_voicings[1].grip 
-                        -- Parse fingers string into table
-                        local f_str = gen_voicings[1].fingers
-                        local f_arr = {}
-                        for f in f_str:gmatch("%S+") do table.insert(f_arr, tonumber(f)) end
-                        chord_fingers[input_chord] = f_arr
-                     end
-                end
-            end
-
-            if not use_chord_generator then
-                ImGui.Text(ctx, "Voicing: ")
-                ImGui.SameLine(ctx)
-                ImGui.PushItemWidth(ctx, tuning_width)
-                if ImGui.BeginCombo(ctx, "##voicings", selected_voicing_file) then
-                    local voicing_files = GetAvailableVoicingFiles()
-                    for _, filename in ipairs(voicing_files) do
-                        if ImGui.Selectable(ctx, filename, selected_voicing_file == filename) then
-                            selected_voicing_file = filename
-                            voicings = {}
-                            chord_fingers = {}
-                            LoadVoicings()
-                            r.SetExtState("TK_GTR2MIDI", "selected_voicing_file", selected_voicing_file, true)
-                        end
-                    end
-                    ImGui.EndCombo(ctx)
-                end
-                ImGui.PopItemWidth(ctx)
-            else
-                ImGui.Text(ctx, "Chord:   ")
-                ImGui.SameLine(ctx)
-                
-                -- Root
-                local root_w = is_xl_mode and 60 or 45
-                ImGui.PushItemWidth(ctx, root_w)
-                if ImGui.BeginCombo(ctx, "##gen_root", note_names_sharp[gen_root_note + 1]) then
-                    for i, name in ipairs(note_names_sharp) do
-                        if ImGui.Selectable(ctx, name, gen_root_note == (i-1)) then
-                            gen_root_note = i - 1
-                            local tuning_notes = {}
-                            for k=1, num_strings do tuning_notes[k] = base_notes[(num_strings + 1) - k] end
-                            gen_voicings = ChordEngine.Solve(gen_root_note, gen_chord_type_idx, tuning_notes, 4, gen_max_results, gen_complexity)
-                            gen_selected_idx = 1
-                            if #gen_voicings > 0 then 
-                                input_chord = gen_voicings[1].grip 
-                                -- Parse fingers string into table
-                                local f_str = gen_voicings[1].fingers
-                                local f_arr = {}
-                                for f in f_str:gmatch("%S+") do table.insert(f_arr, tonumber(f)) end
-                                chord_fingers[input_chord] = f_arr
-                            else 
-                                input_chord = "" 
-                            end
-                        end
-                    end
-                    ImGui.EndCombo(ctx)
-                end
-                ImGui.PopItemWidth(ctx)
-                
-                ImGui.SameLine(ctx)
-                
-                -- Type
-                local type_w = is_xl_mode and 80 or 60
-                ImGui.PushItemWidth(ctx, type_w)
-                local current_type = ChordEngine.Formulas[gen_chord_type_idx]
-                if ImGui.BeginCombo(ctx, "##gen_type", current_type.short) then
-                    for i, formula in ipairs(ChordEngine.Formulas) do
-                        if ImGui.Selectable(ctx, formula.short, gen_chord_type_idx == i) then
-                            gen_chord_type_idx = i
-                            local tuning_notes = {}
-                            for k=1, num_strings do tuning_notes[k] = base_notes[(num_strings + 1) - k] end
-                            gen_voicings = ChordEngine.Solve(gen_root_note, gen_chord_type_idx, tuning_notes, 4, gen_max_results, gen_complexity)
-                            gen_selected_idx = 1
-                            if #gen_voicings > 0 then 
-                                input_chord = gen_voicings[1].grip 
-                                -- Parse fingers string into table
-                                local f_str = gen_voicings[1].fingers
-                                local f_arr = {}
-                                for f in f_str:gmatch("%S+") do table.insert(f_arr, tonumber(f)) end
-                                chord_fingers[input_chord] = f_arr
-                            else 
-                                input_chord = "" 
-                            end
-                        end
-                    end
-                    ImGui.EndCombo(ctx)
-                end
-                ImGui.PopItemWidth(ctx)
-                
-                ImGui.SameLine(ctx)
-                
-                -- Variation
-                local btn_w = is_xl_mode and 24 or 20
-                local spacing = 4
-                local var_w = tuning_width - root_w - type_w - (is_xl_mode and 16 or 8) - (btn_w * 2) - (spacing * 2)
-                
-                ImGui.PushItemWidth(ctx, var_w)
-                local preview_var = (#gen_voicings > 0) and string.format("%d / %d", gen_selected_idx, #gen_voicings) or "None"
-                if ImGui.BeginCombo(ctx, "##gen_var", preview_var) then
-                    for i, voicing_obj in ipairs(gen_voicings) do
-                        local label = string.format("Var %d: %s", i, voicing_obj.grip)
-                        
-                        -- Highlight the first result (Best Match)
-                        if i == 1 then
-                            label = label .. " *"
-                            ImGui.PushStyleColor(ctx, ImGui.Col_Text, 0x66FF66FF) -- Light Green
-                        end
-
-                        if ImGui.Selectable(ctx, label, gen_selected_idx == i) then
-                            gen_selected_idx = i
-                            input_chord = voicing_obj.grip
-                            -- Parse fingers string into table
-                            local f_str = voicing_obj.fingers
-                            local f_arr = {}
-                            for f in f_str:gmatch("%S+") do table.insert(f_arr, tonumber(f)) end
-                            chord_fingers[input_chord] = f_arr
-                        end
-
-                        if i == 1 then
-                            ImGui.PopStyleColor(ctx)
-                        end
-                    end
-                    ImGui.EndCombo(ctx)
-                end
-                ImGui.PopItemWidth(ctx)
-
-                ImGui.SameLine(ctx)
-                if ImGui.Button(ctx, "-##prev_var", btn_w, 0) then
-                    if #gen_voicings > 0 then
-                        gen_selected_idx = gen_selected_idx - 1
-                        if gen_selected_idx < 1 then gen_selected_idx = #gen_voicings end
-                        
-                        local voicing_obj = gen_voicings[gen_selected_idx]
-                        input_chord = voicing_obj.grip
-                        local f_str = voicing_obj.fingers
-                        local f_arr = {}
-                        for f in f_str:gmatch("%S+") do table.insert(f_arr, tonumber(f)) end
-                        chord_fingers[input_chord] = f_arr
-                    end
-                end
-                
-                ImGui.SameLine(ctx)
-                if ImGui.Button(ctx, "+##next_var", btn_w, 0) then
-                    if #gen_voicings > 0 then
-                        gen_selected_idx = gen_selected_idx + 1
-                        if gen_selected_idx > #gen_voicings then gen_selected_idx = 1 end
-                        
-                        local voicing_obj = gen_voicings[gen_selected_idx]
-                        input_chord = voicing_obj.grip
-                        local f_str = voicing_obj.fingers
-                        local f_arr = {}
-                        for f in f_str:gmatch("%S+") do table.insert(f_arr, tonumber(f)) end
-                        chord_fingers[input_chord] = f_arr
-                    end
-                end
-            end
-
-            ImGui.SameLine(ctx)
-            ImGui.SetCursorPosX(ctx, ImGui.GetCursorPosX(ctx) + 2)
-            _, insert_in_existing = ImGui.Checkbox(ctx, "Insert in selected item", insert_in_existing)
-            ImGui.Spacing(ctx)
-            ImGui.Separator(ctx)
-            ImGui.Spacing(ctx)
-        end
-
-        if show_sequence then
-            ImGui.Text(ctx, "Sequence:")
-            ImGui.SameLine(ctx)
-            ImGui.PushItemWidth(ctx, 163) 
-            local _, new_sequence = ImGui.InputTextWithHint(ctx, "##sequence", "1:0-2:2-3:4", input_sequence)
-            input_sequence = new_sequence
-            ImGui.SameLine(ctx)
-            if ImGui.Button(ctx, "X##clearseq") then
-                input_sequence = ""
-            end
-            
-            ImGui.SameLine(ctx)
-            ImGui.PushStyleColor(ctx, ImGui.Col_Button, 0x0099DDFF)
-            ImGui.PushStyleColor(ctx, ImGui.Col_ButtonHovered, 0x00BBFFFF)
-            ImGui.PushStyleColor(ctx, ImGui.Col_ButtonActive, 0x0077AAFF)
-            if ImGui.Button(ctx, "Insert Sequence") then
-                local cursor_pos = r.GetCursorPosition()
-                    local item, take, note_length = CreateMIDIItem("sequence") 
-                
-                if take then
-                    if insert_in_existing then
-                        local ppq_pos = r.MIDI_GetPPQPosFromProjTime(take, cursor_pos)
-                        InsertSequence(take, input_sequence, note_length, ppq_pos)
-                        local note_count = 0
-                        for _ in input_sequence:gmatch("([^-]+)") do 
-                            note_count = note_count + 1 
-                        end
-                        local new_pos = r.MIDI_GetProjTimeFromPPQPos(take, ppq_pos + (note_length * note_count))
-                        r.SetEditCurPos(new_pos, true, true)
-                    else
-                        InsertSequence(take, input_sequence, note_length, 0)
-                        local note_count = 0
-                        for _ in input_sequence:gmatch("([^-]+)") do 
-                            note_count = note_count + 1 
-                        end
-                        local new_pos = r.MIDI_GetProjTimeFromPPQPos(take, (note_length * note_count))
-                        r.SetEditCurPos(new_pos, true, true)
-                    end
-                end
-            end 
-            ImGui.PopStyleColor(ctx, 3)
-            -- ImGui.SameLine(ctx) -- Removed to put help text on new line
-            ImGui.Text(ctx, "(s:f e.g., 1:0-2:2-3:4; legacy 0-3-5 also works)")
-            local desired_spacing = is_xl_mode and 28 or 20
-            local board_height = math.max(desired_spacing * (num_strings - 1), is_xl_mode and 120 or 100)
-
-            local content_min_x, _ = ImGui.GetWindowContentRegionMin(ctx)
-            local content_max_x, _ = ImGui.GetWindowContentRegionMax(ctx)
-            local content_width = (content_max_x - content_min_x)
-            local left_margin = 30
-            local right_margin = 10
-            local start_x_in_window = content_min_x + left_margin
-            local board_width = math.max(50, content_width - (left_margin + right_margin))
-
-            DrawFretboard(ctx, start_x_in_window, ImGui.GetCursorPosY(ctx)+10, board_width, board_height)
-            ImGui.Dummy(ctx, 0, board_height + (is_xl_mode and 30 or 20))
-            ImGui.Dummy(ctx, 0, is_xl_mode and 5 or 10)
-        end
-        if show_chord then    
-            ImGui.Spacing(ctx)
-            ImGui.Text(ctx, "Chord:")
-            ImGui.SameLine(ctx)
-            ImGui.PushItemWidth(ctx, 87)  
-            local changed, new_input = ImGui.InputTextWithHint(ctx, "##chord", "X 3 2 0 1 0", input_chord)
-            if changed then
-                input_chord = FilterChordInput(new_input)
-                status_message = ""
-            end
-            ImGui.SameLine(ctx)
-            if ImGui.Button(ctx, "X##clearchord") then
-                input_chord = ""
-                status_message = ""
-            end
-            
-            ImGui.SameLine(ctx)
-            ImGui.Text(ctx, "Find:")
-            ImGui.SameLine(ctx)
-            ImGui.PushItemWidth(ctx, 50) 
-            local q_changed, new_q = ImGui.InputTextWithHint(ctx, "##quickchord", "AMaj7", quick_chord_input or "")
-            if q_changed then
-                quick_chord_input = new_q
-                status_message = ""
-                
-                if quick_chord_input and quick_chord_input ~= "" then
-                    if use_chord_generator then
-                        -- ENGINE SEARCH LOGIC
-                        local root_str, type_str = quick_chord_input:match("^([A-G][#b]?)(.*)$")
-                        if root_str then
-                            -- 1. Parse Root Note
-                            local note_map = {
-                                ["C"]=0, ["C#"]=1, ["Db"]=1, ["D"]=2, ["D#"]=3, ["Eb"]=3, ["E"]=4, 
-                                ["F"]=5, ["F#"]=6, ["Gb"]=6, ["G"]=7, ["G#"]=8, ["Ab"]=8, ["A"]=9, ["A#"]=10, ["Bb"]=10, ["B"]=11
-                            }
-                            local root_idx = note_map[root_str]
-                            
-                            -- 2. Parse Chord Type
-                            local target_type = type_str:gsub("%s+", "") -- remove spaces
-                            if target_type == "" then target_type = "Maj" end
-                            
-                            local type_idx = nil
-                            
-                            -- 1. Try EXACT match first (Case Sensitive)
-                            for i, formula in ipairs(ChordEngine.Formulas) do
-                                if formula.short == target_type then
-                                    type_idx = i
-                                    break
-                                end
-                            end
-
-                            -- 2. If no exact match, try specific overrides or case-insensitive fallback
-                            if not type_idx then
-                                if target_type == "m" then type_idx = 2 -- Minor
-                                elseif target_type == "M" then type_idx = 1 -- Major
-                                elseif target_type == "7" then type_idx = 4 -- Dom 7
-                                else
-                                    -- Case-insensitive fallback
-                                    for i, formula in ipairs(ChordEngine.Formulas) do
-                                        if formula.short:lower() == target_type:lower() or formula.name:lower() == target_type:lower() then
-                                            type_idx = i
-                                            break
-                                        end
-                                    end
-                                end
-                            end
-                            
-                            -- Common aliases fallback
-                            if not type_idx then
-                                    local t_lower = target_type:lower()
-                                    if t_lower == "min" or t_lower == "-" then type_idx = 2 end -- Minor
-                                    if t_lower == "maj" then type_idx = 1 end -- Major
-                                end
-
-                            if root_idx and type_idx then
-                                -- Update UI State
-                                gen_root_note = root_idx
-                                gen_chord_type_idx = type_idx
-                                
-                                -- Trigger Engine Solve
-                                local tuning_notes = {}
-                                for k=1, num_strings do tuning_notes[k] = base_notes[(num_strings + 1) - k] end
-                                gen_voicings = ChordEngine.Solve(gen_root_note, gen_chord_type_idx, tuning_notes, 4, gen_max_results, gen_complexity)
-                                gen_selected_idx = 1
-                                
-                                if #gen_voicings > 0 then 
-                                    input_chord = gen_voicings[1].grip 
-                                    local f_str = gen_voicings[1].fingers
-                                    local f_arr = {}
-                                    for f in f_str:gmatch("%S+") do table.insert(f_arr, tonumber(f)) end
-                                    chord_fingers[input_chord] = f_arr
-                                else 
-                                    input_chord = "" 
-                                    status_message = "No voicings found"
-                                    status_color = 0xFF0000FF
-                                    status_timer = r.time_precise() + 3.0
-                                end
-                            else
-                                status_message = "Unknown type"
-                                status_color = 0xFF0000FF
-                                status_timer = r.time_precise() + 3.0
-                            end
-                        else
-                             status_message = "Invalid root"
-                             status_color = 0xFF0000FF
-                             status_timer = r.time_precise() + 3.0
-                        end
-                    else
-                        -- LIBRARY SEARCH LOGIC (Existing)
-                        local found = false
-                        local normalized_input = normalizeChordName(quick_chord_input)
-                        for voicing, chord in pairs(voicings) do
-                            if normalizeChordName(chord) == normalized_input then
-                                input_chord = voicing
-                                found = true
-                                status_message = ""
-                                break
-                            end
-                        end
-                        if not found then
-                            status_message = "Chord not found"
-                            status_color = 0xFF0000FF
-                            status_timer = r.time_precise() + 3.0
-                        end
-                    end
-                end
-            end
-            
-            ImGui.SameLine(ctx)
-            if ImGui.Button(ctx, "X##clearquick") then
-                quick_chord_input = ""
-                status_message = ""
-            end
-            
-            ImGui.SameLine(ctx)
-            ImGui.PushStyleColor(ctx, ImGui.Col_Button, 0x0099DDFF)        
-            ImGui.PushStyleColor(ctx, ImGui.Col_ButtonHovered, 0x00BBFFFF)
-            ImGui.PushStyleColor(ctx, ImGui.Col_ButtonActive, 0x0077AAFF)  
-            
-            if ImGui.Button(ctx, "Insert Chord") then
-                local frets = {}
-                for fret in input_chord:gmatch("%S+") do
-                    table.insert(frets, fret)
-                end
-                if #frets == num_strings then
-                    local cursor_pos = r.GetCursorPosition()
-                    local item, take, note_length = CreateMIDIItem("chord") 
-                    if take then
-                        if insert_in_existing then
-                            local ppq_pos = r.MIDI_GetPPQPosFromProjTime(take, cursor_pos)
-                            InsertChord(take, frets, note_length, ppq_pos)
-                            local new_pos = r.MIDI_GetProjTimeFromPPQPos(take, ppq_pos + note_length)
-                            r.SetEditCurPos(new_pos, true, true)
-                        else
-                            InsertChord(take, frets, note_length, 0)
-                            local new_pos = r.MIDI_GetProjTimeFromPPQPos(take, note_length)
-                            r.SetEditCurPos(new_pos, true, true)
-                        end
-                    end
-                else
-                    status_message = string.format("Error: Chord has\n%d positions, but\nsettings are %d strings.", #frets, num_strings)
-                    status_color = 0xFF0000FF
-                    status_timer = r.time_precise() + 3.0
-                end
-            end
-            ImGui.PopStyleColor(ctx, 3)
-            
-            if status_message ~= "" and r.time_precise() >= status_timer then
-                status_message = ""
-            end
-
-            local base_size = is_xl_mode and 180 or 120
-            local desired_spacing = is_xl_mode and 28 or 20
-            local strings_dim = math.max(desired_spacing * (num_strings - 1), is_xl_mode and 120 or 100)
-            local y_offset = (is_xl_mode and not chord_board_horizontal) and 30 or 20
-
-            local content_min_x, _ = ImGui.GetWindowContentRegionMin(ctx)
-            local content_max_x, _ = ImGui.GetWindowContentRegionMax(ctx)
-            local content_width = (content_max_x - content_min_x)
-            local left_margin = 10
-            local right_margin = 10
-            local internal_offset = chord_board_horizontal and 20 or 15
-            local avail_width = math.max(50, content_width - (left_margin + right_margin + internal_offset))
-            local start_x_in_window = content_min_x + left_margin
-
-            if chord_board_horizontal then
-                base_size = math.max(40, avail_width / 2.5)
-                DrawChordboard(ctx, start_x_in_window, ImGui.GetCursorPosY(ctx) + y_offset, strings_dim, base_size)
-                ImGui.Dummy(ctx, 0, strings_dim + (is_xl_mode and 220 or 200))
-            else
-                local base_for_n   = strings_dim                                    -- desired span for current N
-                local base_for_16  = math.max((is_xl_mode and 28 or 20) * 15, is_xl_mode and 120 or 100) -- desired span if N=16
-                local ramp_start   = 12
-                local progress     = 0
-                if num_strings >= ramp_start then
-                    progress = math.min(1, (num_strings - ramp_start) / (16 - ramp_start))
-                end
-                local extra        = math.max(0, avail_width - base_for_16)
-                local target_width = base_for_n + (extra * progress)
-                local v_width      = math.min(avail_width, target_width)
-                DrawChordboard(ctx, start_x_in_window, ImGui.GetCursorPosY(ctx) + y_offset, v_width, base_size)
-                local board_vertical_height = base_size * 2.5
-                ImGui.Dummy(ctx, 0, board_vertical_height + (is_xl_mode and 225 or 185))
-            end
-        end
-
-        if show_custom_tuning_window then
-            ShowCustomTuningWindow()
-        end
-
-        if show_settings_window then
-            ImGui.PushFont(ctx, font)
-            if settings_next_pos then
-                ImGui.SetNextWindowPos(ctx, settings_next_pos.x, settings_next_pos.y, ImGui.Cond_Always)
-                settings_next_pos = nil
-            end
-
-            local flags = ImGui.WindowFlags_AlwaysAutoResize | ImGui.WindowFlags_NoScrollbar | ImGui.WindowFlags_NoTitleBar
-            local s_visible, s_open = ImGui.Begin(ctx, "Settings", true, flags)
-            if s_visible then
-                ImGui.Text(ctx, "Settings")
-                ImGui.Separator(ctx)
-
-                ImGui.Text(ctx, "Colors (grayscale 0=black .. 1=white)")
-                ImGui.PushItemWidth(ctx, 260)
-                local changed
-                changed, ui_window_alpha = ImGui.SliderDouble(ctx, "Transparency", ui_window_alpha, 0.2, 1.0, "%.2f")
-                if changed then r.SetExtState("TK_GTR2MIDI","ui_window_alpha", tostring(ui_window_alpha), true) end
-                changed, ui_window_bg_gray = ImGui.SliderDouble(ctx, "Window Background", ui_window_bg_gray, 0.0, 1.0, "%.2f")
-                if changed then r.SetExtState("TK_GTR2MIDI","ui_window_bg_gray", tostring(ui_window_bg_gray), true) end
-                changed, ui_button_gray = ImGui.SliderDouble(ctx, "Button Color", ui_button_gray, 0.0, 1.0, "%.2f")
-                if changed then r.SetExtState("TK_GTR2MIDI","ui_button_gray", tostring(ui_button_gray), true) end
-                changed, ui_dropdown_gray = ImGui.SliderDouble(ctx, "Dropdown Color", ui_dropdown_gray, 0.0, 1.0, "%.2f")
-                if changed then r.SetExtState("TK_GTR2MIDI","ui_dropdown_gray", tostring(ui_dropdown_gray), true) end
-                changed, ui_input_gray = ImGui.SliderDouble(ctx, "Input Field Color", ui_input_gray, 0.0, 1.0, "%.2f")
-                if changed then r.SetExtState("TK_GTR2MIDI","ui_input_gray", tostring(ui_input_gray), true) end
-                changed, ui_text_gray = ImGui.SliderDouble(ctx, "Text Color", ui_text_gray, 0.0, 1.0, "%.2f")
-                if changed then r.SetExtState("TK_GTR2MIDI","ui_text_gray", tostring(ui_text_gray), true) end
-                ImGui.PopItemWidth(ctx)
-
-                ImGui.Separator(ctx)
-                ImGui.Text(ctx, "Rounding")
-                ImGui.PushItemWidth(ctx, 260)
-                changed, ui_window_rounding = ImGui.SliderDouble(ctx, "Window Rounding", ui_window_rounding, 0.0, 20.0, "%.1f")
-                if changed then r.SetExtState("TK_GTR2MIDI","ui_window_rounding", tostring(ui_window_rounding), true) end
-                changed, ui_button_rounding = ImGui.SliderDouble(ctx, "Button Rounding", ui_button_rounding, 0.0, 20.0, "%.1f")
-                if changed then r.SetExtState("TK_GTR2MIDI","ui_button_rounding", tostring(ui_button_rounding), true) end
-                ImGui.PopItemWidth(ctx)
-
-                ImGui.Text(ctx, "MIDI Channel Mode")
-                ImGui.PushItemWidth(ctx, 260)
-                local mode = per_string_channels and "Per string (channels 1..N)" or "Single channel (channel 1)"
-                if ImGui.BeginCombo(ctx, "##chan_mode", mode) then
-                    if ImGui.Selectable(ctx, "Per string (channels 1..N)", per_string_channels) then
-                        per_string_channels = true
-                        r.SetExtState("TK_GTR2MIDI","per_string_channels", tostring(per_string_channels), true)
-                    end
-                    if ImGui.Selectable(ctx, "Single channel (channel 1)", not per_string_channels) then
-                        per_string_channels = false
-                        r.SetExtState("TK_GTR2MIDI","per_string_channels", tostring(per_string_channels), true)
-                    end
-                    ImGui.EndCombo(ctx)
-                end
-                ImGui.PopItemWidth(ctx)
-
-                ImGui.Separator(ctx)
-                ImGui.Text(ctx, "Generator Settings")
-                ImGui.PushItemWidth(ctx, 260)
-                local g_changed, new_max = ImGui.SliderInt(ctx, "Max Variations", gen_max_results, 10, 100)
-                if g_changed then
-                    gen_max_results = new_max
-                    r.SetExtState("TK_GTR2MIDI", "gen_max_results", tostring(gen_max_results), true)
-                end
-                
-                if ImGui.BeginCombo(ctx, "Complexity Mode", gen_complexity) then
-                    if ImGui.Selectable(ctx, "Simple (Beginner)", gen_complexity == "Simple") then
-                        gen_complexity = "Simple"
-                        if use_chord_generator then
-                             local tuning_notes = {}
-                             for k=1, num_strings do tuning_notes[k] = base_notes[(num_strings + 1) - k] end
-                             gen_voicings = ChordEngine.Solve(gen_root_note, gen_chord_type_idx, tuning_notes, 4, gen_max_results, gen_complexity)
-                             gen_selected_idx = 1
-                             if #gen_voicings > 0 then 
-                                input_chord = gen_voicings[1].grip 
-                                local f_str = gen_voicings[1].fingers
-                                local f_arr = {}
-                                for f in f_str:gmatch("%S+") do table.insert(f_arr, tonumber(f)) end
-                                chord_fingers[input_chord] = f_arr
-                             end
-                        end
-                    end
-                    if ImGui.Selectable(ctx, "Rich (Advanced)", gen_complexity == "Rich") then
-                        gen_complexity = "Rich"
-                        if use_chord_generator then
-                             local tuning_notes = {}
-                             for k=1, num_strings do tuning_notes[k] = base_notes[(num_strings + 1) - k] end
-                             gen_voicings = ChordEngine.Solve(gen_root_note, gen_chord_type_idx, tuning_notes, 4, gen_max_results, gen_complexity)
-                             gen_selected_idx = 1
-                             if #gen_voicings > 0 then 
-                                input_chord = gen_voicings[1].grip 
-                                local f_str = gen_voicings[1].fingers
-                                local f_arr = {}
-                                for f in f_str:gmatch("%S+") do table.insert(f_arr, tonumber(f)) end
-                                chord_fingers[input_chord] = f_arr
-                             end
-                        end
-                    end
-                    ImGui.EndCombo(ctx)
-                end
-                ImGui.PopItemWidth(ctx)
-
-                ImGui.Separator(ctx)
-                if ImGui.Button(ctx, "Close", 80, 0) then
-                    show_settings_window = false
-                end
-            end
-            ImGui.End(ctx)
-            ImGui.PopFont(ctx)
-        end
-        
-        ImGui.PopStyleVar(ctx, 1)
-        ImGui.PopStyleColor(ctx, 8)
+        ImGui.PushFont(ctx, UI.f("body").font)
+        if UI.DrawMain() == false then open = false end
+        if show_custom_tuning_window then ShowCustomTuningWindow() end
+        if show_settings_window then UI.DrawSettings() end
         ImGui.PopFont(ctx)
     end
     ImGui.End(ctx)
-    -- Pop pre-Begin pushes (Alpha + WindowBg + WindowRounding)
-    ImGui.PopStyleColor(ctx, 1)
-    ImGui.PopStyleVar(ctx, 2)
+    UI.PopTheme()
     if open then r.defer(MainLoop) end
 end
 

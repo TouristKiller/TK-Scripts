@@ -71,7 +71,12 @@ local function guess_fingers(grip_table)
         end
     end
     
-    if #frets_only == 0 then return "0 0 0 0 0 0", false end 
+    if #frets_only == 0 then
+        -- One "0" per string (was a fixed six, wrong for 7+ string tunings)
+        local zeros = {}
+        for i = 1, #grip_table do zeros[i] = "0" end
+        return table.concat(zeros, " "), false
+    end
 
     -- Check for Barre
     local barre_fret = nil
@@ -79,70 +84,54 @@ local function guess_fingers(grip_table)
     for _, note in ipairs(frets_only) do
         if note.fret == min_fret then notes_on_min_fret = notes_on_min_fret + 1 end
     end
-    
-    -- Heuristic: If 2 or more notes are on the lowest fret, assume Barre with Finger 1
+
+    -- Heuristic: barre with finger 1 only when the grip needs it:
+    --  * four or more fretted notes with two or more on the lowest fret (F = 1 3 3 2 1 1,
+    --    small F = X X 3 2 1 1, Bm = X 2 4 4 3 2), or
+    --  * the lowest-fret notes lie side by side on the highest sounding strings (Dm7 = X X 0 2 1 1).
+    -- Open A (X 0 2 2 2 0) and D (X X 0 2 3 2) stay normal fingerings.
     if notes_on_min_fret >= 2 then
-        barre_fret = min_fret
+        local first_s, last_s, highest_sounding = nil, nil, 0
+        for s, f in ipairs(grip_table) do
+            if f >= 0 then highest_sounding = s end
+            if f == min_fret then first_s = first_s or s; last_s = s end
+        end
+        local side_by_side = (last_s - first_s + 1) == notes_on_min_fret
+        if #frets_only >= 4 or (side_by_side and last_s == highest_sounding) then
+            barre_fret = min_fret
+        end
     end
 
-    -- Finger availability tracking
-    local finger_assignments = {} 
-    local finger_used = { [1]=false, [2]=false, [3]=false, [4]=false }
+    local finger_assignments = {}
 
-    -- If Barre, Finger 1 is used
-    if barre_fret then finger_used[1] = true end
-
-    -- Sort notes: 
+    -- Sort notes:
     -- 1. Frets (Low to High)
     -- 2. Strings (Low Index/Low Pitch to High Index/High Pitch) -> Bass strings first!
-    table.sort(frets_only, function(a,b) 
+    table.sort(frets_only, function(a,b)
         if a.fret == b.fret then return a.string < b.string end -- Process Bass strings first (Low ID)
-        return a.fret < b.fret 
+        return a.fret < b.fret
     end)
 
+    -- Fingers go up with the fret (and with the string on the same fret), so they never cross.
+    -- Each note gets the finger its distance from the lowest fret asks for (1 fret up = next finger),
+    -- but never so high that the notes still to come run out of fingers. This gives the A-shape
+    -- barre (X 4 6 6 6 4) fingers 1 2 3 4 1 instead of a crossing 1 3 4 2 1.
+    local to_place = 0
+    for _, note in ipairs(frets_only) do
+        if not (barre_fret and note.fret == barre_fret) then to_place = to_place + 1 end
+    end
+    local next_free = barre_fret and 2 or 1
     for _, note in ipairs(frets_only) do
         if barre_fret and note.fret == barre_fret then
             finger_assignments[note.string] = 1
         else
-            -- Determine ideal finger based on gap from min_fret
-            -- Gap 0 (min_fret but not barre) -> Finger 1
-            -- Gap 1 -> Finger 2
-            -- Gap 2 -> Finger 3
-            -- Gap 3+ -> Finger 4
-            local gap = note.fret - min_fret
-            local target = 0
-            
-            if gap == 0 then target = 1
-            elseif gap == 1 then target = 2
-            elseif gap == 2 then target = 3
-            else target = 4 end
-
-            -- If target is 1 but used (e.g. barre), shift to 2
-            if target == 1 and finger_used[1] then target = 2 end
-
-            -- Try to assign target, or find nearest available neighbor
-            local assigned = nil
-            
-            -- Preference order based on target
-            local try_order = {}
-            if target == 1 then try_order = {1, 2, 3, 4}
-            elseif target == 2 then try_order = {2, 3, 4, 1}
-            elseif target == 3 then try_order = {3, 4, 2}
-            elseif target == 4 then try_order = {4, 3, 2}
-            end
-
-            for _, f_try in ipairs(try_order) do
-                if not finger_used[f_try] then
-                    assigned = f_try
-                    break
-                end
-            end
-            
-            -- Fallback if all preferred are taken (rare in standard chords)
-            if not assigned then assigned = 4 end
-
-            finger_assignments[note.string] = assigned
-            finger_used[assigned] = true
+            to_place = to_place - 1
+            local ideal = 1 + (note.fret - min_fret)
+            local finger = math.min(math.max(next_free, ideal), 4 - to_place)
+            if finger < next_free then finger = next_free end -- too many notes: is_playable rejects it
+            if finger > 4 then finger = 4 end
+            finger_assignments[note.string] = finger
+            next_free = finger + 1
         end
     end
 
@@ -171,24 +160,41 @@ function ChordEngine.Solve(root_note, formula_idx, current_tuning, max_fret_rang
         table.insert(required_notes, (root_note + interval) % 12)
     end
 
+    -- Notes the grip must contain. In chords of four or more notes the fifth may be left out
+    -- (standard guitar practice), and in 11 and 13 chords the 9th as well. Before this, only
+    -- the third and seventh were checked, so a plain C triad also passed as C6 or Cadd9.
+    local must_have = {}
+    for _, interval in ipairs(formula.intervals) do
+        local optional = (interval == 7 and #formula.intervals >= 4)
+                      or (interval == 14 and #formula.intervals >= 6)
+        if not optional then must_have[#must_have + 1] = (root_note + interval) % 12 end
+    end
+    -- Power chords may be two notes; everything else needs at least three sounding strings
+    local min_strings_played = (#formula.intervals <= 2) and 2 or 3
+
+    -- Muting is tried last so a capped search favours full grips over thin ones
     local string_options = {}
     for s = 1, #current_tuning do
         local open_pitch = current_tuning[s]
-        local valid_frets = {-1} 
+        local valid_frets = {}
         for fret = 0, 12 do -- Limit to 12 frets
             local pitch = open_pitch + fret
             if array_has_value(required_notes, pitch % 12) then
                 table.insert(valid_frets, fret)
             end
         end
+        table.insert(valid_frets, -1)
         string_options[s] = valid_frets
     end
 
     local results = {}
     local count = 0
-    local max_results = 200 
+    -- Safety net for very many strings only. With 6 strings the stretch pruning below keeps the
+    -- search small enough to see every grip; the old cap of 200 stopped before open G and Em.
+    local max_results = 20000
+    local deadline = os.clock() + 0.5
 
-    local function search(string_idx, current_grip)
+    local function search(string_idx, current_grip, fmin, fmax, has_bass)
         if count >= max_results then return end
 
         if string_idx > #current_tuning then
@@ -215,6 +221,7 @@ function ChordEngine.Solve(root_note, formula_idx, current_tuning, max_fret_rang
             end
 
             if not has_notes then return end
+            if num_strings_played < min_strings_played then return end
 
             -- Constraint 1: Root must be bass note
             if lowest_string_idx > 0 then
@@ -225,29 +232,10 @@ function ChordEngine.Solve(root_note, formula_idx, current_tuning, max_fret_rang
             -- Constraint 2: Playability (Stretch)
             if min_fret ~= 999 and (max_fret - min_fret) > max_fret_range then return end
 
-            -- Constraint 3: Essential Intervals
-            local has_third = false
-            if array_has_value(formula.intervals, 3) then -- Minor 3rd
-                if notes_present[(root_note + 3)%12] then has_third = true end
-            elseif array_has_value(formula.intervals, 4) then -- Major 3rd
-                if notes_present[(root_note + 4)%12] then has_third = true end
-            else
-                has_third = true 
+            -- Constraint 3: Essential Intervals (root, third, seventh and the chord's own colour note)
+            for _, pc in ipairs(must_have) do
+                if not notes_present[pc] then return end
             end
-            if not has_third then return end
-
-            local has_seventh = false
-            local requires_seventh = false
-            if array_has_value(formula.intervals, 10) then 
-                requires_seventh = true
-                if notes_present[(root_note + 10)%12] then has_seventh = true end
-            elseif array_has_value(formula.intervals, 11) then
-                requires_seventh = true
-                if notes_present[(root_note + 11)%12] then has_seventh = true end
-            end
-            if requires_seventh and not has_seventh then return end
-
-            if not notes_present[root_note] then return end 
 
             -- Constraint 4: Physical Playability Check
             if not is_playable(current_grip) then return end
@@ -297,57 +285,121 @@ function ChordEngine.Solve(root_note, formula_idx, current_tuning, max_fret_rang
 
             if crossing_violation then return end -- Reject this chord
 
+            -- Constraint 6: a barre presses every string it lies across, so no open string may
+            -- sit between its outer strings (rejects e.g. F as 1 0 3 2 1 1)
+            if is_barre then
+                local first_s, last_s
+                for s = 1, #current_tuning do
+                    if finger_map[s] == 1 and current_grip[s] == min_fret then
+                        first_s = first_s or s
+                        last_s = s
+                    end
+                end
+                if first_s then
+                    for s = first_s + 1, last_s - 1 do
+                        if current_grip[s] == 0 then return end
+                    end
+                end
+            end
+
             -- SCORING SYSTEM (Lower is better)
+            -- Built around how guitarists learn chords: an open chord where the key has one,
+            -- otherwise a movable shape (small four-string form or full barre). The reference
+            -- test (48 textbook chords) is what these weights are tuned against.
             local score = 0
-            
+            local n = #current_grip
+
             -- 1. Position Score (Higher frets = worse)
             local pos = (min_fret == 999) and 0 or min_fret
-            score = score + (pos * 2) -- Increased penalty for high positions
+            score = score + (pos * 3)
 
-            -- 2. Open Chord Bonus (Very good)
+            -- Mutes inside the grip and mutes above the highest sounding string
+            local highest_sounding = 0
+            for s = 1, n do if current_grip[s] >= 0 then highest_sounding = s end end
+            local muted_on_top = n - highest_sounding
+            local muted_inside_count = 0
+            local pending_mutes = 0
+            for s = lowest_string_idx, highest_sounding do
+                if current_grip[s] >= 0 then
+                    muted_inside_count = muted_inside_count + pending_mutes
+                    pending_mutes = 0
+                else
+                    pending_mutes = pending_mutes + 1
+                end
+            end
+
             local num_open = 0
             for _, f in ipairs(current_grip) do if f == 0 then num_open = num_open + 1 end end
 
-            if num_open > 0 then 
-                -- Penalty for open strings combined with high frets (awkward)
-                if min_fret ~= 999 and min_fret > 4 then
-                    score = score + 50 -- Heavy penalty
-                else
-                    score = score - 25 -- Increased Bonus for standard open chords (Was -15)
-                    score = score - (num_open * 5) -- Extra bonus per open string (Prefer more open strings)
+            local power_chord = #formula.intervals <= 2
+            if power_chord then
+                -- Power chords (root + fifth) are played low on the neck's bass strings, two or
+                -- three strings, the rest muted: C5 = X 3 5 5 X X, E5 = 0 2 2 X X X.
+                if num_open > 0 then
+                    if min_fret == 999 or min_fret <= 2 then
+                        score = score - 5 -- small: an open root low (E5, A5), not an extra string on top
+                    else
+                        score = score + 30 * num_open
+                    end
                 end
-            end
-
-            -- 3. Open Position Bonus (Frets <= 3) - "Campfire Chords"
-            if max_fret <= 3 then
-                score = score - 20 -- Significant bonus for staying in the first 3 frets
-            end
-
-            -- 4. Barre Bonus & String Count (Dependent on Complexity Mode)
-            if complexity_mode == "Rich" then
-                -- Rich Mode: Loves Barres and Full Chords
-                if is_barre then score = score - 25 end 
-                score = score - (num_strings_played * 8) -- Heavy bonus for more strings
+                score = score + (lowest_string_idx - 1) * 10 -- root on the lowest strings
+                score = score + (muted_inside_count * 25)
+                score = score - (num_strings_played * 2)
+                if num_strings_played > 3 then score = score + (num_strings_played - 3) * 8 end
             else
-                -- Simple Mode: Hates Barres, prefers easier grips
-                if is_barre then score = score + 10 end -- Penalty for barre!
-                score = score - (num_strings_played * 2) -- Small bonus for strings, but not enough to override difficulty
+                -- 2. Open chord: open strings, hand in the first frets (lowest fret 1-2, nothing above
+                -- fret 3), every string up to the top sounding, no gaps. C, D, E, G, A, Am, Dm, Em,
+                -- C7, D7, E7, G7, A7, B7 and friends. Open strings anywhere else sound odd and are
+                -- awkward to keep ringing (C#7 as X 4 3 4 0 4), so they cost points instead.
+                local open_chord = num_open > 0 and (min_fret == 999 or (min_fret <= 2 and max_fret <= 3))
+                    and muted_on_top == 0 and muted_inside_count == 0 and num_strings_played >= 4
+                if open_chord then
+                    score = score - 60 - 10 * num_open -- more ringing open strings = the familiar shape
+                elseif num_open > 0 then
+                    score = score + 30 * num_open
+                end
+
+                -- 3. A string that is muted has to be damped by a finger while strumming
+                score = score + (muted_on_top * 30) + (muted_inside_count * 25)
+
+                -- 4. Barre & string count (dependent on Complexity Mode)
+                if complexity_mode == "Rich" then
+                    -- Rich Mode: loves barres and full chords
+                    if is_barre then score = score - 25 end 
+                    score = score - (num_strings_played * 8)
+                else
+                    -- Simple Mode: a barre costs a little, so the small form wins where it exists,
+                    -- and the barre still wins over odd grips when there is no open form
+                    if is_barre then score = score + 4 end
+                    score = score - (num_strings_played * 2)
+                end
+                if num_strings_played < 4 then score = score + 20 end -- thin, sounds weak strummed
+
             end
 
-            -- 5. String Continuity (Punish "inside" mutes like X 3 X 5 X)
-            local gaps = 0
-            local in_chord = false
-            local muted_inside = false
-            for s=lowest_string_idx, #current_grip do
-                if current_grip[s] >= 0 then
-                    if muted_inside then gaps = gaps + 1 end
-                    in_chord = true
-                    muted_inside = false
-                else
-                    if in_chord then muted_inside = true end
+            -- A barre lies either from the bass-most fretted string (E- and A-shape barres) or
+            -- flat across the top strings (small F = X X 3 2 1 1, Dm7 = X X 0 2 1 1). A barre
+            -- in the middle with a higher note below it (Cm7 as X 3 1 3 1 3) is a contortion.
+            if is_barre then
+                local first_barre, last_barre, lowest_fretted
+                for s = 1, n do
+                    if current_grip[s] > 0 then lowest_fretted = lowest_fretted or s end
+                    if finger_map[s] == 1 and current_grip[s] == min_fret then
+                        first_barre = first_barre or s
+                        last_barre = s
+                    end
                 end
+                local from_bass = first_barre == lowest_fretted
+                local on_top = last_barre == highest_sounding
+                if not (from_bass or on_top) then score = score + 40 end
             end
-            score = score + (gaps * 10) 
+
+            -- 5. Stretch: up to two frets apart is a normal hand position; three or four frets
+            -- apart is hard work
+            if min_fret ~= 999 then
+                local span = max_fret - min_fret
+                if span >= 3 then score = score + (span - 2) * 15 end
+            end
 
             table.insert(results, {
                 grip = grip_str, 
@@ -360,20 +412,35 @@ function ChordEngine.Solve(root_note, formula_idx, current_tuning, max_fret_rang
             return
         end
 
+        if os.clock() > deadline then return end -- never freeze REAPER on huge string counts
+
         local options = string_options[string_idx]
         for _, fret in ipairs(options) do
-            current_grip[string_idx] = fret
-            search(string_idx + 1, current_grip)
-            if count >= max_results then return end
+            -- Prune as soon as the stretch is too wide, instead of checking only finished grips
+            local nmin, nmax = fmin, fmax
+            if fret > 0 then
+                if fret < nmin then nmin = fret end
+                if fret > nmax then nmax = fret end
+            end
+            -- The lowest sounding string must be the root: prune here instead of at the end
+            local bass_ok = has_bass or fret < 0
+                or ((current_tuning[string_idx] + fret) % 12) == root_note
+            if bass_ok and (nmax - nmin <= max_fret_range or nmin > nmax) then
+                current_grip[string_idx] = fret
+                search(string_idx + 1, current_grip, nmin, nmax, has_bass or fret >= 0)
+                if count >= max_results then return end
+            end
         end
     end
 
-    search(1, {})
+    search(1, {}, 999, -999, false)
 
     -- Sorting based on Score
     table.sort(results, function(a, b)
         return a.score < b.score
     end)
+    -- The best-scoring grip is marked, because the list below is re-sorted by position
+    if results[1] then results[1].best = true end
 
     -- Return only top N results, then sort those by Position (Min Fret)
     local top_results = {}

@@ -40,7 +40,7 @@ X 8 7 5 8 5|Fadd9|0 3 2 1 4 1
 3 2 0 0 0 3|G|2 1 0 0 0 3
 3 5 5 3 3 3|Gm|1 3 4 1 1 1
 3 2 0 0 0 1|G7|3 2 0 0 0 1
-X 2 0 0 0 3|GMaj7|0 2 0 0 0 3
+3 2 0 0 0 2|GMaj7|3 2 0 0 0 1
 3 5 3 3 3 3|Gm7|1 3 2 1 1 1
 3 5 5 5 3 3|Gsus4|1 2 3 4 1 1
 X 10 9 7 10 7|Gadd9|0 3 2 1 4 1
@@ -56,7 +56,7 @@ X 0 2 2 3 0|Asus4|0 0 1 2 4 0
 
 # B chords
 X 2 4 4 4 2|B|0 1 2 3 4 1
-X 2 4 4 2 1|Bm|0 1 3 4 2 1
+X 2 4 4 3 2|Bm|0 1 3 4 2 1
 X 2 1 2 0 2|B7|0 2 1 3 0 4
 X X 1 3 0 2|BMaj7|0 0 1 4 0 3
 X 0 0 2 0 2|Bm7|0 0 0 1 0 2
@@ -71,20 +71,20 @@ X X 5 5 5 8|C V3|0 0 1 1 1 4
 X X 10 12 13 12|C V5|0 0 1 2 4 3
 
 #D voicings
-X 5 4 3 3 2|D V2|0 4 3 1 2 1
+X 5 4 2 3 2|D V2|0 4 3 1 2 1
 X 5 7 7 7 5|D V3|0 1 2 3 4 1
 X X 7 7 7 10|D V4|0 0 1 1 1 4
 10 12 12 11 10 10|D V5|1 3 4 2 1 1
 
 #E voicings
 X X 2 4 5 4|E V2|0 0 1 2 4 3
-X 7 6 4 2 4|E V3|0 4 3 1 2 1
+X 7 6 4 5 4|E V3|0 4 3 1 2 1
 X 7 9 9 9 7|E V4|0 1 2 3 4 1
 X X 9 9 9 12|E V5|0 0 1 1 1 4
 
 #F voicings
 X X 3 2 1 1|F V2|0 0 4 3 1 2
-X X 3 5 6 3|F V3|0 0 1 2 4 3
+X X 3 5 6 5|F V3|0 0 1 2 4 3
 X 8 7 5 6 5|F V4|0 4 3 1 2 1
 X 8 10 10 10 8|F V5|0 1 2 3 4 1
 X X 10 10 10 13|F V6|0 0 1 1 1 4
@@ -119,7 +119,7 @@ X 5 4 5 5 7|D13|0 2 1 3 3 4
 X 7 X 7 7 5|E11|0 2 0 3 4 1
 0 X 0 1 2 X|E13|0 0 0 1 2 0
 
-1 X 1 0 1 1|F9|1 0 2 0 3 4
+1 3 1 2 1 3|F9|1 3 1 2 1 4
 X 8 X 8 8 6|F11|0 2 0 3 4 1
 1 X 1 2 3 X|F13|1 0 2 3 4 0
 
@@ -145,7 +145,7 @@ X 5 6 7 6 X|Ddim|0 1 2 4 3 0
 X 0 1 2 1 X|Adim|0 0 1 3 2 0
 X 2 3 4 3 X|Bdim|0 1 2 4 3 0
 
-X 3 4 3 4 X|Caug|0 1 3 2 4 0
+X 3 2 1 1 0|Caug|0 4 3 1 2 0
 X X 0 3 3 2|Daug|0 0 0 2 3 1
 0 3 2 1 1 0|Eaug|0 4 3 1 2 0
 X X 3 2 2 1|Faug|0 0 4 2 3 1
@@ -155,30 +155,29 @@ X 0 3 2 2 1|Aaug|0 0 4 2 3 1
 
 # E CHORD VARIATIONS (SID)
 #Open Position Variations:
-0 2 1 1 0 0|EMaj7 V2|0 3 1 2 0 0 – Variation with additional bass tone. En nog veel meer tatutatutautatuatuaut atuauta atuatua 
-0 2 4 1 0 0|EMaj7 V3|0 2 4 1 0 0 – Emaj7 with extended voicing.
+0 2 1 1 0 0|EMaj7 V2|0 3 1 2 0 0 – Variation with additional bass tone.
+0 2 4 1 0 0|Eadd9 V2|0 2 4 1 0 0 – Open Eadd9: the F# on the D string is the 9th.
 0 2 2 4 4 4|EMaj7 V16|0 1 1 2 3 4 – Emaj7 with extended voicing.
 #Barre Chords:
 X 7 6 8 9 0|EMaj7 V4|0 1 2 4 3 0 – Barre chord in the Amaj7 shape.
 12 X 13 13 12 X|EMaj7 V5|1 0 2 3 1 0 – Upper-neck barre chord variation.
 X 7 9 8 9 X|EMaj7 V6|0 1 3 2 4 0 – Jazzy voicing with root on the A string.
 #Triad Voicings:
-X X 1 4 4 4|EMaj7 V7|0 0 1 4 4 4 – Compact voicing on the higher strings.
+X X 2 4 4 4|EMaj7 V7|0 0 1 3 3 3 – Compact voicing on the higher strings.
 X 7 6 4 4 4|EMaj7 V8|0 3 2 1 1 1 – Lower triad voicing with a strong bass.
 X X 9 9 9 11|EMaj7 V9|0 0 1 1 1 3 – Spread voicing for a shimmering tone.
 #Spread Voicings:
 X 7 6 8 9 X|EMaj7 V10|0 1 2 3 4 0 – Spread barre voicing.
-12 11 9 9 0 0|EMaj7 V11|4 3 1 1 0 0 – Ringing open strings for added color.
-X X 13 13 12 11|EMaj7 V12|0 0 3 4 2 1 – Upper-neck compact voicing.
+12 11 9 8 0 0|EMaj7 V11|4 3 2 1 0 0 – Ringing open strings for added color.
+X X 14 13 12 11|EMaj7 V12|0 0 4 3 2 1 – Upper-neck compact voicing.
 #With Bass Variations:
 0 7 6 8 9 0|EMaj7 V13|0 2 1 3 4 0 – Emaj7 with extended bass.
 12 14 13 13 X X|EMaj7 V14|1 3 2 4 0 0 – Upper-neck barre with a strong bass.
 X 7 9 8 9 7|EMaj7 V15|0 1 3 2 4 1 – Root on A string with full voicing.
 
 #Open Position Variations:
-0 2 0 1 0 0|E7 V1|0 2 0 1 0 0 – Standard open E7.
 0 2 2 1 3 0|E7 V2|0 2 3 1 4 0 – E7 with an added D on the B string.
-0 2 0 1 3 0|E7 V3|0 2 0 1 4 0 – E7 with a G note on the B string.
+0 2 0 1 3 0|E7 V3|0 2 0 1 4 0 – E7 with the D doubled on the B string.
 #Barre Chords:
 12 14 12 13 12 12|E7 V4|1 3 1 2 1 1 – Barre chord in the E7 shape.
 X 7 9 7 9 7|E7 V5|0 1 3 1 4 1 – Root on A string with full voicing.
