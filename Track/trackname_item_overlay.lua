@@ -28,6 +28,10 @@ local LABEL_H = 16             -- height REAPER's own label needs inside an item
 -- REAPER puts the first lane of items 4 px below the top of the track, and about
 -- 15 px below it when the labels are drawn above the items (the label font decides)
 local ABOVE_MIN, ABOVE_MAX = 9, 30
+-- REAPER's item buttons (lock, mute, FX ...) sit at the start of its label, one per
+-- 15 px (the button images are 14 px in every theme looked at); measured in REAPER 7.86
+local BUTTON_W = 15
+local BUTTONS_AT_ABOVE, BUTTONS_AT_INSIDE = 1, 5
 
 -- default settings, added to default_settings of the main script
 IO.defaults = {
@@ -55,6 +59,7 @@ IO.defaults = {
     item_overlay_name_bg_sel     = 0.16,   -- item color: what the theme adds to selected items (TK Theme 0.16, Default 7 0.33)
     item_overlay_name_bg_alpha   = 1.0,
     item_overlay_name_bg_width   = 1,      -- 1=Whole item, 2=Name only
+    item_overlay_name_bg_buttons = true,   -- leave REAPER's item buttons visible
     item_filter_match            = 1,      -- 1=All filters, 2=Any filter
     item_filter_reverse          = false,
     item_filter_duration         = false,
@@ -89,7 +94,8 @@ IO.defaults = {
 
 -- settings that decide which items match and what is kept of them: a change means looking again
 local MATCH_KEYS = { "item_overlay_mode", "item_overlay_names", "item_overlay_color_mode",
-    "item_overlay_border_mode", "item_overlay_name_bg", "item_overlay_name_bg_mode" }
+    "item_overlay_border_mode", "item_overlay_name_bg", "item_overlay_name_bg_mode",
+    "item_overlay_name_bg_buttons" }
 for k in pairs(IO.defaults) do
     if k:match("^item_filter_") then MATCH_KEYS[#MATCH_KEYS + 1] = k end
 end
@@ -100,6 +106,7 @@ local last_count = nil    -- project state change count of this generation
 local last_match = {}     -- values of MATCH_KEYS of this generation
 local last_labels = nil   -- REAPER's item label setting of this generation
 local last_strip = nil    -- whether this generation has a name background
+local last_icons = nil    -- REAPER's item button setting of this generation
 local last_rescan = 0
 local last_project = nil
 local last_selected = 0
@@ -268,6 +275,39 @@ local function start_scan(L)
     end
 end
 
+-- How many buttons REAPER draws at the start of this item's label. bits: its
+-- "itemicons" setting (Preferences > Appearance > Media item buttons); which bit
+-- shows which button was measured one by one in REAPER 7.86
+local function count_buttons(bits, item, take)
+    local function on(bit) return bits & bit ~= 0 end
+    local n = 0
+    if on(16384) then n = n + 1 end                                          -- volume knob
+    local locked = r.GetMediaItemInfo_Value(item, "C_LOCK") % 2 == 1
+    if (locked and on(1)) or (not locked and on(2)) then n = n + 1 end       -- lock
+    local muted = r.GetMediaItemInfo_Value(item, "B_MUTE") ~= 0
+    if (muted and on(16)) or (not muted and on(32)) then n = n + 1 end       -- mute
+    local _, notes = r.GetSetMediaItemInfo_String(item, "P_NOTES", "", false)
+    local noted = notes ~= nil and notes ~= ""
+    if (noted and on(64)) or (not noted and on(128)) then n = n + 1 end      -- notes
+    if on(256) and r.GetMediaItemInfo_Value(item, "I_GROUPID") > 0 then n = n + 1 end -- group
+    local timebase = r.GetMediaItemInfo_Value(item, "C_BEATATTACHMODE") >= 0
+    if on(4194304) or (on(8388608) and timebase) then n = n + 1 end          -- timebase
+    if take then
+        local src = r.GetMediaItemTake_Source(take)
+        if src and r.GetMediaSourceType(src, "") == "MIDIPOOL" then n = n + 1 end -- pooled MIDI
+        local fx = r.TakeFX_GetCount(take) > 0
+        if (fx and on(4)) or (not fx and on(8)) then n = n + 1 end           -- take FX
+        local env = r.CountTakeEnvelopes(take) > 0
+        if (env and not on(262144)) or (not env and on(524288)) then n = n + 1 end -- envelopes
+        if on(2048) or (on(2097152) and r.GetMediaItemTakeInfo_Value(take, "D_VOL") < 0) then n = n + 1 end -- properties
+    else
+        if on(8) then n = n + 1 end
+        if on(524288) then n = n + 1 end
+        if on(2048) then n = n + 1 end
+    end
+    return n
+end
+
 -- Goes on with the scan of this track until the time of this frame is used up
 local function scan_track(L)
     local sc, S = L.scan, F.S
@@ -284,6 +324,7 @@ local function scan_track(L)
             e.key = e.pos   -- stays as it is while the item is dragged: the search relies on it
             if F.item_color then e.native = r.GetDisplayedMediaItemColor(item) end
             if F.names then e.name = take and r.GetTakeName(take) or "" end
+            if F.icons then e.buttons = count_buttons(F.icons, item, take) end
             out[#out + 1] = e
             local pos, len = e.pos, e.len
             if len > sc.maxlen then sc.maxlen = len end
@@ -356,6 +397,16 @@ function IO.begin_frame(S, env)
     else
         last_labels = nil
     end
+    local icons, icons_min = nil, 0
+    if strip and S.item_overlay_name_bg_buttons then
+        local _, v = r.get_config_var_string("itemicons")
+        icons = math.floor(tonumber(v) or 0)
+        _, v = r.get_config_var_string("itemicons_minheight")
+        icons_min = tonumber(v) or 0
+        if icons ~= last_icons then last_icons, dirty = icons, true end
+    else
+        last_icons = nil
+    end
     local held = r.JS_Mouse_GetState and r.JS_Mouse_GetState(1) ~= 0
     local live = held or dirty or selected ~= last_selected
     last_selected = selected
@@ -403,6 +454,7 @@ function IO.begin_frame(S, env)
         strip_alpha = math.floor(S.item_overlay_name_bg_alpha * 255 + 0.5),
         label_place = label_place,
         labels_above = label_place and labels & 8 ~= 0,
+        icons = icons, icons_min = icons_min,
         tinted = {},
     }
 end
@@ -471,6 +523,14 @@ local function draw_strip(L, e, cx1, cx2, y1, y2, top, bottom, colours)
     end
     local cy1, cy2 = math.max(sy, top), math.min(sy + sh, low, bottom)
     if cy2 - cy1 < 1 then return end
+    local n = e.buttons
+    -- inside the item REAPER leaves the buttons out of low items
+    if n and n > 0 and L.label_h == 0 and e.h < F.icons_min then n = 0 end
+    if n and n > 0 then
+        -- leave REAPER's buttons free: the background starts after them
+        cx1 = cx1 + (L.label_h > 0 and BUTTONS_AT_ABOVE or BUTTONS_AT_INSIDE) + n * BUTTON_W + 1
+        if cx2 - cx1 < 4 then return end
+    end
     if F.item_strip then
         local rgb = e.lit and L.theme_sel or L.theme_rgb
         if e.native and e.native ~= 0 then
