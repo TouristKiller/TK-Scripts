@@ -2248,27 +2248,9 @@ v0.2.52
 
   <category name="Midi">
     <reapack name="TK_GTR2MIDI.lua" type="script" desc="TK GTR2MIDI - With Chord Engine">
-    <version name="1.0.0" author="TouristKiller" time="2026-12-05T18:16:00Z">
-      <changelog><![CDATA[1.0.0
-+   New look: the whole window is redrawn in a modern "Studio" style, with one title bar for the Chord, Sequence and Progression modes, cards for the chord and the sequence, and a newly drawn fretboard. The script ships its own fonts (Barlow Semi Condensed and JetBrains Mono, both under the SIL Open Font Licence) in the GTR2MIDI_Fonts folder, so it looks the same on every system.
-+   New: Progression mode. Build a chord progression as slots, each drawn as a chord-box diagram; the chord card and the neck edit the selected slot. Every slot has its own length (1/4 to 4 bars). Drag a slot to move it; right-click it to duplicate, insert an empty slot, clear or remove. Play and Repeat show which slot sounds, and Insert writes the whole progression as one MIDI item, with the chord names as the take name.
-+   New: Key and modes. Choose a key in major, minor, Dorian, Phrygian, Lydian, Mixolydian, Locrian, harmonic minor or melodic minor. The key's chords appear as buttons with roman numerals (click adds one, Shift+click replaces the selected slot, 7ths turns them into 7th chords), and every slot shows its numeral. Changing the key can move the chords along to the new key.
-+   New: Key hints. Chords and notes outside the key turn orange, the root and type buttons show what fits the key, and the key's notes show as small dots on the neck. In Chord and Sequence mode the key is optional (No key by default), so nothing changes unless you want it.
-+   New: 15 ready-made progressions (Pop, Fifties, Canon, 12-bar blues, Andalusian, Dorian vamp and more). A preset keeps your tonic and only sets the scale, so Pop in C minor becomes Pop in C major.
-+   New: Note names follow the key: flats in flat keys (Eb - Bb - Cm - Ab), sharps in sharp keys. Without a key the names stay as before.
-+   New: Smooth voicings picks for every chord the voicing closest to the one before, so the hand moves as little as possible.
-+   New: Strum rhythm "Every": one strum per slot, or a strum every bar, 1/2, 1/4 or 1/8 (1/8 alternates down and up strokes, the up strokes a little softer).
-+   New: Chord names can be written as text events in the MIDI item, so they show in the MIDI editor.
-+   New: Saved progressions and saved sequences (riffs). They are kept in GTR2MIDI_Progressions.txt and GTR2MIDI_Sequences.txt next to the script; these files are your own and an update never touches them.
-+   New: Undo and Redo buttons in the title bar, with a separate history for each mode.
-+   New: Live preview. Notes sound while you edit, through the selected track, with their own velocity and an optional strum (down or up, strum time in ms). Play, Repeat and Stop buttons for chords, sequences and progressions.
-+   New: Rests in sequences (the token R, or the Rest button), and the playing step lights up during playback.
-+   New: The current sequence and its note length are kept after closing the script, until you clear them.
-+   Chord engine: the voicings are now tuned against the grips chord charts teach (the open form where one exists, otherwise a small form or an E- or A-shape barre). Power chords have their own scoring, with the root on the bass strings.
-+   Chord library: fixed wrong voicings (Bm, D, E, F, Caug, GMaj7, F9 and several EMaj7 variants), removed a duplicate E7 line that renamed the standard E7, and removed stray test text.
-+   Chords clicked on the neck now get a real name from their notes instead of "(?)".
-+   Changed: with per-string MIDI channels, Chord mode now counts from the highest string (high E = channel 1), the same as Sequence mode and most guitar-MIDI setups. This reverses the channel order for existing Chord mode users.
-+   Changed: the sequence neck shows the high string on top; the grey colour and rounding sliders are replaced by an accent colour with opacity; the chord-card transpose follows the Semi/Whole setting; changing the string count regenerates the voicings; Insert says so when no track is selected.]]></changelog>
+    <version name="1.0.1" author="TouristKiller" time="2026-12-05T19:06:00Z">
+      <changelog><![CDATA[1.0.1
++   Fixed: chord names are now written as Cue text events instead of plain Text events. ReaTab Hero (X-Raym) shows cues above the tab, as chord names; a plain Text event was glued to the name of the note under it. The MIDI editor shows them in the text events lane as before.]]></changelog>
     <source main="main">https://github.com/TouristKiller/TK-Scripts/raw/master/Midi/TK_GTR2MIDI.lua</source>
     <source file="TK_GTR2MIDI_ChordEngine.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Midi/TK_GTR2MIDI_ChordEngine.lua</source>
     <source file="ChordVoicings.txt">https://github.com/TouristKiller/TK-Scripts/raw/master/Midi/ChordVoicings.txt</source>
