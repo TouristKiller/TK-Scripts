@@ -162,6 +162,8 @@ return {
       .. "on one beat only, where Timing % moves the whole row." },
     { "i", "MIX", "The rows' end shows one of two sets, to keep the device narrow: unlit, shift / Flip / dice and "
       .. "Euclid; lit, each row's Level, Timing %, swing (SW) and humanize (HU)." },
+    { "i", "PITCH", "Melodic steps: with PITCH lit the wheel on a step sets its pitch, in semitones from the row's note "
+      .. "(Shift: an octave), shown in the step. A step with a pitch has a small mark at its top. Shift, Flip, copy and > MIDI take it along." },
     { "i", "Arrow", "The row's direction, at the end of the unlit set: forward, backward, back and forth or random "
       .. "(right-click: back). Conditions still count the rounds." },
     { "i", "REC", "While it plays, the notes you play go into the steps of their row (the nearest step, with their "
@@ -274,7 +276,7 @@ return {
   { "Modulators", {
     { "p", "As in Bitwig, modulators belong to a device: the arrow icon in its strip shows its modulators pane. "
       .. "Each one is a small effect (TK Bit ...) that REAPER links to the parameters it moves." },
-    { "i", "+", "Adds one: LFO, Steps, Random, Envelope Follower, ADSR, MIDI, Keytrack+, Macro, Macro-4, Macro-8, Button, "
+    { "i", "+", "Adds one: LFO, Steps, Random, Sample and Hold, Envelope Follower, ADSR, MIDI, Keytrack+, Macro, Macro-4, Macro-8, Button, "
       .. "Buttons. The pane grows a column when it is full." },
     { "i", "Tile", "Shows its curve or value. Click it for its editor or page, right-click for its menu." },
     { "i", "Presets", "Right-click a tile > Save as preset...: the modulator as set (its kind and all its settings) under "
@@ -304,7 +306,15 @@ return {
     { "h", "The kinds" },
     { "i", "LFO", "Shape, rate (free or synced), phase, curve, amount, bipolar." },
     { "i", "Steps", "16 steps, synced to the project." },
-    { "i", "Random", "A new value per step, with glide." },
+    { "i", "Random", "A new value per step. Type: Sample & Hold (with Smooth's glide), Perlin (smooth noise), Sine (a half sine "
+      .. "from value to value) or Lorenz (a chaotic swirl). Feedback brings values of 16 steps ago back: all the way, the 16 steps "
+      .. "repeat. Trigger (the three dots): Free, Gate (a new value on each note) or Sync (from the start when the song starts)." },
+    { "i", "Sample and Hold", "Takes its Input at each step and holds it (route another modulator to Input); Smoothing glides "
+      .. "there. Restart: Free, Gate, Sync." },
+    { "i", "Math", "On the tile: A and B (route modulators to them) as one: MUL, ADD, SUB, MIN, MAX, or QUA (A in steps of B)." },
+    { "i", "Select-4", "On the tile: one Position fader over four outputs, each with its arrow (the selection goes up with the fader: 0 % the bottom output ... 300 % the top one; "
+      .. "in between two share it)." },
+    { "i", "Mix", "On the tile: A (red) to B (blue) by Mix (the orange mark at the top). Drag them, or route modulators to them." },
     { "i", "Envelope Follower", "Follows the level of the track (or its sidechain on inputs 3 / 4)." },
     { "i", "ADSR  MIDI  Keytrack+", "Follow the notes: an envelope per note, a controller / bend / aftertouch / "
       .. "velocity, or the key through a curve of your own (Keytrack+ opens its own window). They sit at the "

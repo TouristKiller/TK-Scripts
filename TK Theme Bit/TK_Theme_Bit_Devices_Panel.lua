@@ -191,7 +191,10 @@ local RANDOM_SRC = [[
 desc:TK Bit Random
 //tags: modulation
 // Written by TK_Theme_Bit_Devices_Panel.lua (TK Theme Bit): random values for REAPER's
-// parameter linking, held (Smooth 0) or gliding. Audio passes through.
+// parameter linking. Type: Sample & Hold (held, or gliding by Smooth), Perlin (smooth noise),
+// Sine (a half sine from value to value) or Lorenz (the attractor's X). Feedback: how often a
+// value of 16 steps ago comes back (all the way: the 16 steps repeat). Trigger: Free, Gate (a
+// new value on each note) or Sync (from the start when the song starts). Audio passes through.
 slider1:out=0.5<0,1,0.0001>Output
 slider2:rate=2<0.02,20,0.01:log>Rate (Hz)
 slider3:sync=0<0,1,1{Free,Sync}>Mode
@@ -199,30 +202,81 @@ slider4:tbase=5<0,7,1{4/1,2/1,1/1,1/2,1/4,1/8,1/16,1/32}>Timebase
 slider5:smooth=0.5<0,1,0.01>Smooth
 slider6:amount=1<0,1,0.01>Amount
 slider7:bipolar=1<0,1,1{Off,On}>Bipolar
+slider8:feedback=0<0,1,0.01>Feedback
+slider9:trig=0<0,2,1{Free,Gate,Sync}>Trigger
+slider10:kind=0<0,3,1{Sample & Hold,Perlin,Sine,Lorenz}>Type
+slider11:clock=-1<-1,19,1{-,Hz,kHz,Bar,1/2,1/4,1/8,1/16,1/32,1/2 dotted,1/4 dotted,1/8 dotted,1/16 dotted,1/32 dotted,1/2 triplet,1/4 triplet,1/8 triplet,1/16 triplet,1/32 triplet,Pitch,Hold}>Clock
 options:no_meter
 
 @init
-ph = 0;
-held = rand(1);
-v = held;
-prev = held;
+BUF = 100;  i = 0;  loop(16, BUF[i] = rand(1);  i += 1);
+bi = 0;  ph = 0;  held = BUF[0];  v = held;  prev = held;  pv2 = rand(1);  nx2 = rand(1);
+lx = 0.1;  ly = 0;  lz = 0;  wasplay = 0;
+// the next step: from 16 steps ago when Feedback says so, else a new one
+function step() (
+  bi = (bi + 1) % 16;
+  rand(1) >= feedback ? BUF[bi] = rand(1);
+  prev = v;  held = BUF[bi];
+);
+function restart() ( ph = 0;  step(); );
+// the clock (Bitwig's): -1 = Mode / Timebase as before; 0 Hz, 1 kHz, 2 bar, 3-7 1/2-1/32, 8-12 dotted,
+// 13-17 triplets, 18 the pitch of the latest note, 19 hold. In note values the rate scales it
+function clockf() local(c, b) (
+  c = floor(clock + 0.5);
+  c < 0 ? ( csync = sync >= 0.5;  cbeats = 16 / (2 ^ tbase);  csync ? tempo / 60 / cbeats : rate; )
+  : c == 0 ? ( csync = 0;  rate; ) : c == 1 ? ( csync = 0;  rate * 1000; ) : c == 19 ? ( csync = 0;  0; )
+  : c == 18 ? ( csync = 0;  440 * 2 ^ ((lastn - 69) / 12) * rate; )
+  : (
+    b = c == 2 ? ts_num * 4 / max(ts_denom, 1) : c <= 7 ? 2 / 2 ^ (c - 3) : c <= 12 ? 3 / 2 ^ (c - 8) : 4 / 3 / 2 ^ (c - 13);
+    csync = 1;  cbeats = b / max(rate, 0.0001);
+    tempo / 60 / cbeats;
+  );
+);
 
 @block
+gate = 0;
+while (midirecv(o, m1, m2, m3)) (
+  (m1 & 0xF0) == 0x90 && m3 > 0 ? ( gate = 1;  lastn = m2; );
+  midisend(o, m1, m2, m3);
+);
+f = clockf();                                      // (steps a second)
+pl = play_state & 1;
+trig > 0.5 && trig < 1.5 && gate ? restart();
+trig > 1.5 && pl && !wasplay ? restart();
+wasplay = pl;
 lastph = ph;
-beats = 16 / (2 ^ tbase);
-sync >= 0.5 ? (
-  (play_state & 1) ? ( ph = beat_position / beats; ) : ( ph += tempo / 60 / beats * samplesblock / srate; );
+csync && trig < 0.5 ? (
+  pl ? ( ph = beat_position / cbeats; ) : ( ph += f * samplesblock / srate; );
 ) : (
-  ph += rate * samplesblock / srate;
+  ph += f * samplesblock / srate;
 );
 ph -= floor(ph);
-ph < lastph ? ( prev = v; held = rand(1); );
-smooth > 0.001 ? (
-  t = min(1, ph / smooth);
-  t = 0.5 - 0.5 * cos($pi * t);
-  v = prev + (held - prev) * t;
+ph < lastph ? step();
+// a second, faster row of values for Perlin's detail
+p2 = ph * 2;  p2 -= floor(p2);
+p2 < lp2 ? ( pv2 = nx2;  nx2 = rand(1); );
+lp2 = p2;
+kind < 0.5 ? (
+  smooth > 0.001 ? (
+    t = min(1, ph / smooth);
+    t = 0.5 - 0.5 * cos($pi * t);
+    v = prev + (held - prev) * t;
+  ) : ( v = held; );
+) : kind < 1.5 ? (
+  t = ph * ph * ph * (ph * (ph * 6 - 15) + 10);
+  t2 = p2 * p2 * p2 * (p2 * (p2 * 6 - 15) + 10);
+  v = 0.75 * (prev + (held - prev) * t) + 0.25 * (pv2 + (nx2 - pv2) * t2);
+) : kind < 2.5 ? (
+  v = prev + (held - prev) * (0.5 - 0.5 * cos($pi * ph));
 ) : (
-  v = held;
+  // Lorenz: sigma 10, rho 28, beta 8/3, in small steps; the faster the rate, the faster it runs
+  n = max(1, ceil(f * samplesblock / srate * 2 / 0.004));
+  dt = f * samplesblock / srate * 2 / n;
+  loop(n,
+    dx = 10 * (ly - lx);  dy = lx * (28 - lz) - ly;  dz = lx * ly - 8 / 3 * lz;
+    lx += dx * dt;  ly += dy * dt;  lz += dz * dt;
+  );
+  v = max(0, min(1, (lx + 20) / 40));
 );
 out = bipolar >= 0.5 ? 0.5 + (v - 0.5) * amount : v * amount;
 sliderchange(1);
@@ -270,6 +324,115 @@ lvl = max(-120, db);                // what it hears, for the panel's input mete
 sliderchange(1 + 128);
 ]]
 
+-- Sample and Hold (Bitwig's): takes its Input (route another modulator to it) at each step and holds
+-- it; Smoothing glides there over that share of the step. Restart: Free, Gate (on each note), Sync.
+local SH_SRC = [[
+desc:TK Bit Sample and Hold
+//tags: modulation
+// Written by TK_Theme_Bit_Devices_Panel.lua (TK Theme Bit): holds its Input at each step.
+slider1:out=0.5<0,1,0.0001>Output
+slider2:inp=0.5<0,1,0.0001>Input
+slider3:smooth=0<0,1,0.01>Smoothing
+slider4:rate=4<0.02,50,0.01:log>Rate (Hz)
+slider5:sync=1<0,1,1{Free,Sync}>Mode
+slider6:tbase=4<0,7,1{4/1,2/1,1/1,1/2,1/4,1/8,1/16,1/32}>Timebase
+slider7:restart=0<0,2,1{Free,Gate,Sync}>Restart
+slider8:amount=1<0,1,0.01>Amount
+slider9:bipolar=0<0,1,1{Off,On}>Bipolar
+slider10:clock=-1<-1,19,1{-,Hz,kHz,Bar,1/2,1/4,1/8,1/16,1/32,1/2 dotted,1/4 dotted,1/8 dotted,1/16 dotted,1/32 dotted,1/2 triplet,1/4 triplet,1/8 triplet,1/16 triplet,1/32 triplet,Pitch,Hold}>Clock
+options:no_meter
+
+@init
+ph = 0;  held = 0.5;  prev = 0.5;  v = 0.5;  wasplay = 0;
+function take() ( prev = v;  held = inp; );
+// the clock (Bitwig's): -1 = Mode / Timebase as before; 0 Hz, 1 kHz, 2 bar, 3-7 1/2-1/32, 8-12 dotted,
+// 13-17 triplets, 18 the pitch of the latest note, 19 hold. In note values the rate scales it
+function clockf() local(c, b) (
+  c = floor(clock + 0.5);
+  c < 0 ? ( csync = sync >= 0.5;  cbeats = 16 / (2 ^ tbase);  csync ? tempo / 60 / cbeats : rate; )
+  : c == 0 ? ( csync = 0;  rate; ) : c == 1 ? ( csync = 0;  rate * 1000; ) : c == 19 ? ( csync = 0;  0; )
+  : c == 18 ? ( csync = 0;  440 * 2 ^ ((lastn - 69) / 12) * rate; )
+  : (
+    b = c == 2 ? ts_num * 4 / max(ts_denom, 1) : c <= 7 ? 2 / 2 ^ (c - 3) : c <= 12 ? 3 / 2 ^ (c - 8) : 4 / 3 / 2 ^ (c - 13);
+    csync = 1;  cbeats = b / max(rate, 0.0001);
+    tempo / 60 / cbeats;
+  );
+);
+
+@block
+gate = 0;
+while (midirecv(o, m1, m2, m3)) (
+  (m1 & 0xF0) == 0x90 && m3 > 0 ? ( gate = 1;  lastn = m2; );
+  midisend(o, m1, m2, m3);
+);
+f = clockf();
+pl = play_state & 1;
+restart > 0.5 && restart < 1.5 && gate ? ( ph = 0;  take(); );
+restart > 1.5 && pl && !wasplay ? ( ph = 0;  take(); );
+wasplay = pl;
+lastph = ph;
+csync && restart < 0.5 && pl ? ( ph = beat_position / cbeats; ) : ( ph += f * samplesblock / srate; );
+ph -= floor(ph);
+ph < lastph ? take();
+smooth > 0.001 ? (
+  t = min(1, ph / smooth);
+  v = prev + (held - prev) * (0.5 - 0.5 * cos($pi * t));
+) : ( v = held; );
+out = bipolar >= 0.5 ? 0.5 + (v - 0.5) * amount : v * amount;
+sliderchange(1);
+]]
+-- Math (Bitwig's): A and B (route modulators to them) as one: A x B, A + B, A - B, the lower, the
+-- higher, or A quantized in steps of B
+local MATH_SRC = [[
+desc:TK Bit Math
+//tags: modulation
+// Written by TK_Theme_Bit_Devices_Panel.lua (TK Theme Bit): two values as one.
+slider1:out=0<0,1,0.0001>Output
+slider2:a=0.5<0,1,0.0001>A
+slider3:b=0.5<0,1,0.0001>B
+slider4:op=0<0,5,1{MUL,ADD,SUB,MIN,MAX,QUA}>Operation
+slider5:bipolar=0<0,1,1{Off,On}>Bipolar
+options:no_meter
+
+@block
+out = op < 0.5 ? a * b : op < 1.5 ? min(1, a + b) : op < 2.5 ? max(0, a - b) : op < 3.5 ? min(a, b) : op < 4.5 ? max(a, b)
+  : ( b > 0.001 ? min(1, floor(a / b + 0.5) * b) : a );
+sliderchange(1);
+]]
+-- Select-4 (Bitwig's): one Position fades over four outputs (0 %: output 1, 100 %: output 2, ...
+-- 300 %: output 4; in between two of them share it)
+local SEL4_SRC = [[
+desc:TK Bit Select-4
+//tags: modulation
+// Written by TK_Theme_Bit_Devices_Panel.lua (TK Theme Bit): one position over four outputs.
+slider1:o1=1<0,1,0.0001>Output 1
+slider2:o2=0<0,1,0.0001>Output 2
+slider3:o3=0<0,1,0.0001>Output 3
+slider4:o4=0<0,1,0.0001>Output 4
+slider5:pos=0<0,3,0.001>Position
+slider6:bipolar=0<0,1,1{Off,On}>Bipolar
+options:no_meter
+
+@block
+o1 = max(0, 1 - abs(pos));  o2 = max(0, 1 - abs(pos - 1));  o3 = max(0, 1 - abs(pos - 2));  o4 = max(0, 1 - abs(pos - 3));
+sliderchange(15);
+]]
+-- Mix (Bitwig's): a crossfade from A to B (route modulators to all three)
+local MIX_SRC = [[
+desc:TK Bit Mix
+//tags: modulation
+// Written by TK_Theme_Bit_Devices_Panel.lua (TK Theme Bit): from A to B by Mix.
+slider1:out=0<0,1,0.0001>Output
+slider2:a=0<0,1,0.0001>A
+slider3:b=1<0,1,0.0001>B
+slider4:mix=0.5<0,1,0.0001>Mix
+slider5:bipolar=0<0,1,1{Off,On}>Bipolar
+options:no_meter
+
+@block
+out = a + (b - a) * mix;
+sliderchange(1);
+]]
 local MACRO_SRC = [[
 desc:TK Bit Macro
 //tags: modulation
@@ -1100,7 +1263,8 @@ on >= 0.5 ? (
 -- (a step's word: condition + 16 * gate + 256 * microtiming. Condition 0 always, 1-9 A:B, 10 first
 -- round, 11 not the first, 12 FILL, 13 not FILL; gate 0 = half a step, 1-10 = 10-100 %, 11-13 = 2-4
 -- steps; microtiming -48..48 = 96ths of a step: packed into the one word, so the layout, the saves and
--- gmem stay as they were); row setting + 7: its own swing + 1 (0 = the global one); [5] a pattern to copy to
+-- gmem stay as they were; + 65536 * the step's pitch, -48..48 semitones on the row's note: the
+-- melodic steps); row setting + 7: its own swing + 1 (0 = the global one); [5] a pattern to copy to
 -- (10 + p) or clear (20 + p), [148..155] two rows each (the odd one times 65536): direction (0
 -- forward, 1 backward, 2 back and forth, 3 random) + 8 * humanize (0..100), [139] the chain's length and [140..147] its patterns. Patterns
 -- A-D keep their steps at 5000 + p * 4096. gmem[base] version, [+1] answer, [+2] FILL held in the
@@ -1218,9 +1382,11 @@ function recnote(n, v, tt, md) local(q, rr, f, p, sl, sw, ph, kk, kb, g, gb2, dd
     : dn == 3 ? ( s = min(len - 1, floor(hash(kk, rr, 1) * len)); );
     mi = md > 1.5 ? max(-48, min(48, floor((ph - gb2) * 96 + 0.5))) : 0;
     w = mem[3232 + rr * 64 + s];
-    w -= floor(w / 256) * 256;                       // (its condition and gate stay)
+    pp = floor((w + 32768) / 65536);                  // (its pitch, condition and gate stay)
+    w -= pp * 65536;
+    w -= floor(w / 256) * 256;
     mem[160 + rr * 64 + s] = v;
-    mem[3232 + rr * 64 + s] = w + 256 * mi;
+    mem[3232 + rr * 64 + s] = w + 256 * mi + 65536 * pp;
     tb = (kk + mem[p + 6] + mi / 96 + ((kk & 1) ? sw * 0.5 : 0)) * sl;
     hm > 0 ? tb += (hash(kk, rr, 2) - 0.5) * 2 * hm * 0.02 * tempo / 60;
     mark(rr, tb);
@@ -1352,6 +1518,8 @@ playing && bps > 0 ? (
       : dirn == 3 ? ( s = min(len - 1, floor(hash(kk, r, 1) * len)); );
       // the step's word: condition, gate, microtiming
       cwd = mem[3232 + r * 64 + s];
+      pit = floor((cwd + 32768) / 65536);              // (the step's pitch: the rest of the word as before)
+      cwd -= pit * 65536;
       mi = floor(cwd / 256);
       crm = cwd - mi * 256;
       gi = floor(crm / 16);
@@ -1396,9 +1564,10 @@ playing && bps > 0 ? (
           nl = hits > 1 ? hl * min(gl, 0.95) : hl * gl;
           j = 0;
           loop(hits,
-            cut(note, t0 + j * hl);
-            push(t0 + j * hl, 0x90, note, vel);
-            push(t0 + j * hl + max(1, nl), 0x80, note, 0);
+            pn = max(0, min(127, note + pit));
+            cut(pn, t0 + j * hl);
+            push(t0 + j * hl, 0x90, pn, vel);
+            push(t0 + j * hl + max(1, nl), 0x80, pn, 0);
             j += 1;
           );
         );
@@ -2469,10 +2638,15 @@ gmin = min(gmin, g);
 
 -- the modulators: what the "+" offers, how they are found back in the chain (desc)
 local MODS = {
-  order = { "lfo", "steps", "random", "follower", "adsr", "midi", "keytrack", "macro", "macro4", "macro8", "button", "buttons" },
+  order = { "lfo", "steps", "random", "sh", "follower", "adsr", "midi", "keytrack", "macro", "macro4", "macro8", "sel4", "mix", "math",
+    "button", "buttons" },
   lfo = { label = "LFO", menu = "LFO", desc = "TK Bit LFO", file = "TK Bit LFO.jsfx", src = LFO_SRC },
   steps = { label = "Steps", menu = "Steps", desc = "TK Bit Steps", file = "TK Bit Steps.jsfx", src = STEPS_SRC },
-  random = { label = "Random", menu = "Random", desc = "TK Bit Random", file = "TK Bit Random.jsfx", src = RANDOM_SRC },
+  random = { label = "Random", menu = "Random", desc = "TK Bit Random", file = "TK Bit Random.jsfx", src = RANDOM_SRC, first = true },
+  sh = { label = "S&H", menu = "Sample and Hold", desc = "TK Bit Sample and Hold", file = "TK Bit Sample and Hold.jsfx", src = SH_SRC, first = true },
+  math = { label = "Math", menu = "Math", desc = "TK Bit Math", file = "TK Bit Math.jsfx", src = MATH_SRC },
+  sel4 = { label = "Select-4", menu = "Select-4", desc = "TK Bit Select-4", file = "TK Bit Select-4.jsfx", src = SEL4_SRC },
+  mix = { label = "Mix", menu = "Mix", desc = "TK Bit Mix", file = "TK Bit Mix.jsfx", src = MIX_SRC },
   follower = { label = "Follower", menu = "Envelope Follower", desc = "TK Bit Follower", file = "TK Bit Follower.jsfx", src = FOLLOWER_SRC },
   macro = { label = "Macro", menu = "Macro", desc = "TK Bit Macro", file = "TK Bit Macro.jsfx", src = MACRO_SRC },
   layermix = { label = "Layer", menu = "Layer", desc = "TK Bit Layer", file = "TK Bit Layer.jsfx", src = LAYER_SRC },
@@ -4230,7 +4404,7 @@ end
 function M.bip_key(g, out) return "P_EXT:TKBIT_BIP_" .. (g:gsub("[{}]", "")) .. "_" .. ("%d"):format(out) end
 function M.bip_multi(tr, li)
   local k = F.mod_kind(tr, li)
-  return k == "macro4" or k == "macro8" or k == "ext"
+  return k == "macro4" or k == "macro8" or k == "ext" or k == "sel4"
 end
 function M.bipolar(tr, li, out)
   if out and M.bip_multi(tr, li) then
@@ -4611,7 +4785,8 @@ function RC.entries(tr, i, guid)
     local li = F.index(tr, lg)
     local mk = li and F.mod_kind(tr, li) or "lfo"
     count[mk] = (count[mk] or 0) + 1
-    if mk == "lfo" then list[#list + 1] = { kind = "m", lg = lg, name = MODS[mk].label .. " " .. count[mk] } end
+    -- (every modulator with a page, as Bitwig lists them among the device's pages)
+    if M.PAGES[mk] and mk ~= "macro4" and mk ~= "macro8" then list[#list + 1] = { kind = "m", lg = lg, name = MODS[mk].label .. " " .. count[mk] } end
   end
   return pl, list
 end
@@ -4712,9 +4887,13 @@ local PAGES = {
     { "wave", "Shape", "Waveform" }, { "bip" }, { "knob", "Curve", "Curve" }, { "knob", "Amount", "Amount" } },
   steps = { { "knob", "Steps", "Steps" }, { "choose", "Timebase", "Timebase", TBASE },
     { "knob", "Smooth", "Smooth" }, { "bip" } },
-  random = { { "knob", "Rate (Hz)", "Rate" }, { "choose", "Mode", "Mode", { "Free", "Sync" } },
-    { "choose", "Timebase", "Timebase", TBASE }, { "knob", "Smooth", "Smooth" },
-    { "bip" }, { "knob", "Amount", "Amount" } },
+  random = { { "knob", "Rate (Hz)", "Rate" }, { "clock" }, { "knob", "Smooth", "Smooth" }, { "knob", "Feedback", "FB" },
+    { "choose", "Trigger", "Mode", { "Free", "Gate", "Sync" } }, { "bip" }, { "knob", "Amount", "Amount" } },
+  sh = { { "knob", "Input", "Input" }, { "knob", "Smoothing", "Smoothing" }, { "knob", "Rate (Hz)", "Rate" }, { "clock" },
+    { "choose", "Restart", "Restart", { "Free", "Gate", "Sync" } }, { "bip" }, { "knob", "Amount", "Amount" } },
+  math = { { "choose", "Operation", "Operation", { "MUL", "ADD", "SUB", "MIN", "MAX", "QUA" } }, { "knob", "A", "A" }, { "knob", "B", "B" }, { "bip" } },
+  sel4 = { { "knob", "Position", "Position" }, { "bip" } },
+  mix = { { "knob", "A", "A" }, { "knob", "B", "B" }, { "knob", "Mix", "Mix" }, { "bip" } },
   follower = { { "knob", "Rise (ms)", "Rise" }, { "knob", "Fall (ms)", "Fall" },
     { "knob", "Gain (dB)", "Gain" }, { "choose", "Input", "Input", { "Main", "Sidechain 3/4" } },
     { "bip" }, { "knob", "Amount", "Amount" } },
@@ -4731,6 +4910,7 @@ local PAGES = {
   button = { { "toggle", "Button", "Button" }, { "choose", "Mode", "Mode", { "Toggle", "Momentary" } },
     { "knob", "Smooth", "Smooth" }, { "bip" }, { "knob", "Amount", "Amount" } },
 }
+M.PAGES = PAGES                    -- (for the remote controls' list of pages, above)
 
 -- a modulator page: its controls 4 x 2 in Bitwig's order; Steps gets its step editor below
 function D.modpage(tr, lg, x, y, w, dl)
@@ -4754,6 +4934,14 @@ function D.modpage(tr, lg, x, y, w, dl)
         end
         local tw = r.ImGui_CalcTextSize(ctx, "Bipolar")
         r.ImGui_DrawList_AddText(dl, cx + (SLOT - tw) / 2, cy + 39, C.label, "Bipolar")
+      else
+        r.ImGui_DrawList_AddText(dl, cx + 10, cy + 14, C.dim, "(old)")
+      end
+    elseif it[1] == "clock" then
+      if M.clock(tr, li) then
+        D.clock_box(tr, li, "##mclk" .. k, cx + 4, cy + 9, SLOT - 8, 20, dl)
+        local tw = r.ImGui_CalcTextSize(ctx, "Timebase")
+        r.ImGui_DrawList_AddText(dl, cx + (SLOT - tw) / 2, cy + 39, C.label, "Timebase")
       else
         r.ImGui_DrawList_AddText(dl, cx + 10, cy + 14, C.dim, "(old)")
       end
@@ -5481,7 +5669,7 @@ local EXTRA = {
     { "knob", "Amount", "Amount" }, { "bip" } },
   buttons = { { "choose", "Mode", "Mode", { "Toggle", "Momentary" } }, { "bip" } },
 }
-local EXW = { adsr = 4 * SLOT + 18, midi = 196, macro4 = 78, macro8 = 152, ext = RPW }   -- the editor's width (else 4 x SLOT)
+local EXW = { random = 140, sh = 140, adsr = 4 * SLOT + 18, midi = 196, macro4 = 78, macro8 = 152, ext = RPW }   -- the editor's width (else 4 x SLOT)
 
 -- extra settings as plain controls (in a popup)
 function D.extra_items(tr, li, lg, list)
@@ -5512,6 +5700,196 @@ end
 
 -- the unfolded editor of modulator lg: its name on top ("..." = the extra settings), then its
 -- own layout (ADSR, MIDI, Macro-4) or its controls as on a remote page
+-- Random's editor, as Bitwig's: the rate (its value, the knob, the timebase), Smooth (steps to a glide),
+-- Feedback (new values to the 16 before, held), Amount and Bipolar, Trigger; Type where Bitwig has POLY
+-- the clock (Bitwig's list): its name in the menu, and short in the box
+D.CLOCK = { { "Hz", "Hertz" }, { "kHz", "Kilohertz" }, { "Bar", "Bar" }, { "1/2", "Half note" }, { "1/4", "Quarter note" },
+  { "1/8", "8th note" }, { "1/16", "16th note" }, { "1/32", "32nd note" }, { "1/2.", "Dotted half note" },
+  { "1/4.", "Dotted quarter note" }, { "1/8.", "Dotted 8th note" }, { "1/16.", "Dotted 16th note" }, { "1/32.", "Dotted 32nd note" },
+  { "1/2T", "Triplet half note" }, { "1/4T", "Triplet quarter note" }, { "1/8T", "Triplet 8th note" }, { "1/16T", "Triplet 16th note" },
+  { "1/32T", "Triplet 32nd note" }, { "Pitch", "Pitch (of current note)" }, { "Hold", "Hold (rate of zero)" } }
+-- the clock of modulator li (0..19); one from before (Mode / Timebase) is set over once
+function M.clock(tr, li)
+  local pc = F.param_index_c(tr, li, "Clock")
+  if not pc then return nil end
+  local c = math.floor(r.TrackFX_GetParam(tr, li, pc) + 0.5)
+  if c >= 0 then return c, pc end
+  local pm, pt, pr = F.param_index_c(tr, li, "Mode"), F.param_index_c(tr, li, "Timebase"), F.param_index_c(tr, li, "Rate (Hz)")
+  local synced = pm and r.TrackFX_GetParam(tr, li, pm) >= 0.5
+  if synced and pt and pr then                      -- (4/1 and 2/1: a bar, slower)
+    local tb = math.floor(r.TrackFX_GetParam(tr, li, pt) + 0.5)
+    c = tb <= 2 and 2 or tb
+    r.TrackFX_SetParam(tr, li, pr, tb == 0 and 0.25 or tb == 1 and 0.5 or 1)
+  else c = 0 end
+  r.TrackFX_SetParam(tr, li, pc, c)
+  return c, pc
+end
+-- a clock box (the value there, and a menu of Bitwig's list)
+function D.clock_box(tr, li, id, x, y, w, h, dl)
+  local c, pc = M.clock(tr, li)
+  if not c then return end
+  local hit, hov = D.nhit(id, x, y, w, h, "Clock: " .. D.CLOCK[c + 1][2] .. "\nThe knob scales it (in Hz: the rate itself)")
+  r.ImGui_DrawList_AddRectFilled(dl, x, y, x + w, y + h, hov and 0x3A3A3AFF or 0x2C2C2CFF, 2)
+  r.ImGui_DrawList_AddTextEx(dl, font_bold, 10, x + 4, y + (h - 11) / 2, 0xC8C8C8FF, D.CLOCK[c + 1][1])
+  r.ImGui_DrawList_AddTriangleFilled(dl, x + w - 8, y + h / 2 - 1, x + w - 3, y + h / 2 - 1, x + w - 5.5, y + h / 2 + 2, C.dim)
+  if hit then r.ImGui_OpenPopup(ctx, id .. "m") end
+  if r.ImGui_BeginPopup(ctx, id .. "m") then
+    for k, e in ipairs(D.CLOCK) do
+      if r.ImGui_MenuItem(ctx, e[2], nil, k - 1 == c) then M.nset(tr, li, pc, k - 1, "clock") end
+    end
+    r.ImGui_EndPopup(ctx)
+  end
+end
+-- the rate's value as the box shows it
+function M.rate_txt(tr, li, prate)
+  local v = r.TrackFX_GetParam(tr, li, prate)
+  local c = M.clock(tr, li) or 0
+  if c == 19 then return "-" end
+  if v >= 10 then return ("%.1f"):format(v) end
+  return ("%.2f"):format(v)
+end
+function D.random_editor(tr, li, lg, x, y, w, h, dl)
+  local function pidx(n) return F.param_index_c(tr, li, n) end
+  local prate, pmode, ptb, psm, pfb, pam, pbip, ptrig, ptype = pidx("Rate (Hz)"), pidx("Mode"), pidx("Timebase"), pidx("Smooth"),
+    pidx("Feedback"), pidx("Amount"), pidx("Bipolar"), pidx("Trigger"), pidx("Type")
+  if not (prate and pfb and ptrig and ptype) then
+    r.ImGui_DrawList_AddTextEx(dl, font, 11, x + 6, y + 10, C.dim, "An older Random:")
+    r.ImGui_DrawList_AddTextEx(dl, font, 11, x + 6, y + 24, C.dim, "reopen the project.")
+    return
+  end
+  local cx = x + w / 2
+  local rowh = math.max(30, math.min(40, (h - 22) / 4))
+  local rad = math.max(9, math.min(12, rowh / 2 - 5))
+  local function knob(p, id, ky, tip, orange)
+    local v, base, modded, hv = D.tval(tr, li, lg, p, id, cx - rad - 3, ky - rad - 3, 2 * rad + 6, 2 * rad + 6, tip)
+    U.knob(dl, cx, ky, rad, base, v, modded, hv, D.span(modded, tr, li, p, base))
+  end
+  local ink, dim = 0xC8C8C8FF, 0x5A5A5AFF
+  -- row 1: the rate's value, the knob, the timebase (Hz, or a note value: synced)
+  local y1 = y + 4 + rowh / 2
+  local vt = M.rate_txt(tr, li, prate)
+  r.ImGui_DrawList_AddRectFilled(dl, x + 4, y1 - 8, x + 34, y1 + 8, 0x1A1A1AFF, 2)
+  r.ImGui_DrawList_AddTriangleFilled(dl, x + 4, y1 - 8, x + 9, y1 - 8, x + 4, y1 - 3, C.accent)
+  local vtw = r.ImGui_CalcTextSize(ctx, vt) * 10 / 11
+  r.ImGui_DrawList_AddTextEx(dl, font_bold, 10, x + 19 - vtw / 2, y1 - 6, C.accent, vt)
+  knob(prate, "##rrate", y1, "Rate " .. vt .. " (in Hz: the rate; in note values: how much faster or slower)", true)
+  D.clock_box(tr, li, "##rtb", x + w - 40, y1 - 8, 36, 16, dl)
+  -- the icons beside the knobs (dim at the side the knob is away from)
+  local function steps(ix, iy, col)
+    local pts = { 0, 4, 3, 4, 3, -4, 7, -4, 7, 2, 11, 2, 11, -2, 14, -2 }
+    for k = 1, #pts - 2, 2 do r.ImGui_DrawList_AddLine(dl, ix + pts[k], iy + pts[k + 1], ix + pts[k + 2], iy + pts[k + 3], col, 1.3) end
+  end
+  local function wave(ix, iy, col)
+    for k = 0, 13 do
+      local a, b = k / 14, (k + 1) / 14
+      r.ImGui_DrawList_AddLine(dl, ix + a * 14, iy - math.sin(a * 6.28 * 1.5) * 3.5, ix + b * 14, iy - math.sin(b * 6.28 * 1.5) * 3.5, col, 1.3)
+    end
+  end
+  local function pulses(ix, iy, col)
+    for k = 0, 3 do
+      local px = ix + k * 3.5
+      r.ImGui_DrawList_AddLine(dl, px, iy + 4, px, iy - 4, col, 1.2)
+      r.ImGui_DrawList_AddLine(dl, px, iy - 4, px + 1.8, iy - 4, col, 1.2)
+      r.ImGui_DrawList_AddLine(dl, px + 1.8, iy - 4, px + 1.8, iy + 4, col, 1.2)
+    end
+  end
+  local function held(ix, iy, col)
+    local pts = { 0, 2, 5, 2, 5, -3, 9, -3, 9, 1, 14, 1 }
+    for k = 1, #pts - 2, 2 do r.ImGui_DrawList_AddLine(dl, ix + pts[k], iy + pts[k + 1], ix + pts[k + 2], iy + pts[k + 3], col, 1.3) end
+  end
+  local y2, y3, y4 = y1 + rowh, y1 + 2 * rowh, y1 + 3 * rowh
+  local sm, fb = r.TrackFX_GetParam(tr, li, psm), r.TrackFX_GetParam(tr, li, pfb)
+  -- (as Bitwig's: the icons light up gradually, the one at the knob's side the brighter)
+  local function lit(t) return U.mixc(dim, ink, H.clamp(t, 0, 1)) end
+  steps(x + 8, y2, lit(1 - sm))
+  wave(x + w - 22, y2, lit(sm))
+  knob(psm, "##rsm", y2, ("Smooth %d %%: from steps to a glide"):format(math.floor(sm * 100 + 0.5)))
+  pulses(x + 8, y3, lit(1 - fb))
+  held(x + w - 22, y3, lit(fb))
+  knob(pfb, "##rfb", y3, ("Feedback %d %%: how often a value of 16 steps ago comes back (all the way: they repeat)"):format(math.floor(fb * 100 + 0.5)))
+  r.ImGui_DrawList_AddLine(dl, x + 14, y4 - 6, x + 14, y4 + 6, ink, 1.3)
+  r.ImGui_DrawList_AddTriangleFilled(dl, x + 11, y4 - 4, x + 17, y4 - 4, x + 14, y4 - 8, ink)
+  r.ImGui_DrawList_AddTriangleFilled(dl, x + 11, y4 + 4, x + 17, y4 + 4, x + 14, y4 + 8, ink)
+  knob(pam, "##ram", y4, ("Amount %d %%"):format(math.floor(r.TrackFX_GetParam(tr, li, pam) * 100 + 0.5)))
+  local bip = M.bipolar(tr, li)
+  r.ImGui_SetCursorScreenPos(ctx, x + w - 38, y4 - 8)
+  if U.key("rbip" .. lg, "\u{00B1}", bip, 34, 16, bip and "Bipolar: around the value" or "Unipolar: up from the value") then M.set_bipolar(tr, lg, not bip) end
+  -- the bottom: Trigger, and our Type (where Bitwig shows POLY)
+  local yb = y + h - 14
+  r.ImGui_DrawList_AddTextEx(dl, font, 11, x + 4, yb - 6, C.label, "Trigger")
+  local function drop(id, p, items, dx, dw, tip, desc)
+    local cur = math.floor(r.TrackFX_GetParam(tr, li, p) + 0.5)
+    local h2, hv = D.nhit(id, dx, yb - 8, dw, 16, tip)
+    r.ImGui_DrawList_AddRectFilled(dl, dx, yb - 8, dx + dw, yb + 8, hv and 0x3A3A3AFF or 0x2C2C2CFF, 2)
+    r.ImGui_DrawList_AddTextEx(dl, font_bold, 10, dx + 4, yb - 6, ink, items[cur + 1] or "?")
+    r.ImGui_DrawList_AddTriangleFilled(dl, dx + dw - 9, yb - 1, dx + dw - 4, yb - 1, dx + dw - 6.5, yb + 2, C.dim)
+    if h2 then r.ImGui_OpenPopup(ctx, id .. "m") end
+    if r.ImGui_BeginPopup(ctx, id .. "m") then
+      for k, t in ipairs(items) do
+        if r.ImGui_MenuItem(ctx, (desc and desc[k]) or t, nil, k - 1 == cur) then M.nset(tr, li, p, k - 1, "random " .. tip:match("^%a+"):lower()) end
+      end
+      r.ImGui_EndPopup(ctx)
+    end
+  end
+  drop("##rtrig", ptrig, { "Free", "Gate", "Sync" }, x + 46, 42, "Trigger: Free, Gate (a new value on each note) or Sync (from the start when the song starts)")
+  drop("##rtype", ptype, { "S&H", "Perlin", "Sine", "Lorenz" }, x + w - 46, 42, "Type: Sample & Hold, Perlin (smooth noise), Sine (a half sine from value to value) or Lorenz (a chaotic swirl)",
+    { "Sample & Hold", "Perlin", "Sine interpolate", "Lorenz" })
+  if r.ImGui_BeginPopup(ctx, "##tvmenu") then
+    local m = S.tvm
+    if m and m.lg == lg then M.menu_items(tr, lg, m.p, m.modded) end
+    r.ImGui_EndPopup(ctx)
+  end
+end
+-- Sample and Hold's editor, as Bitwig's: Input and Smoothing (light knobs), the rate (its value, the
+-- knob, the timebase with a note), Restart Mode as three keys
+function D.sh_editor(tr, li, lg, x, y, w, h, dl)
+  local function pidx(n) return F.param_index_c(tr, li, n) end
+  local pin, psm, prate, pmode, ptb, prs = pidx("Input"), pidx("Smoothing"), pidx("Rate (Hz)"), pidx("Mode"), pidx("Timebase"), pidx("Restart")
+  if not (pin and psm and prate and pmode and ptb and prs) then return end
+  local ink = 0xC8C8C8FF
+  local function knob(p, id, cx, cy, rad, tip, sty)
+    local v, base, modded, hv = D.tval(tr, li, lg, p, id, cx - rad - 3, cy - rad - 3, 2 * rad + 6, 2 * rad + 6, tip)
+    local lo, hi = D.span(modded, tr, li, p, base)
+    U.knob(dl, cx, cy, rad, base, v, modded, hv, lo, hi, sty)
+  end
+  local function label(t, cx, ly, col)
+    local tw = r.ImGui_CalcTextSize(ctx, t) * 11 / 12
+    r.ImGui_DrawList_AddTextEx(dl, font_bold, 11, cx - tw / 2, ly, col or C.label, t)
+  end
+  -- Input and Smoothing
+  local k1 = y + 4 + 14
+  local ix, sx = x + w * 0.28, x + w * 0.72
+  knob(pin, "##shin", ix, k1, 13, ("Input %d %% (route a modulator to it: it is taken at each step)"):format(math.floor(r.TrackFX_GetParam(tr, li, pin) * 100 + 0.5)), { light = true })
+  label("Input", ix, k1 + 17)
+  knob(psm, "##shsm", sx, k1, 13, ("Smoothing %d %%: a glide to the new value"):format(math.floor(r.TrackFX_GetParam(tr, li, psm) * 100 + 0.5)), { light = true })
+  label("Smoothing", sx, k1 + 17)
+  -- the rate: its value, the knob, the timebase (Hz, or a note value: synced)
+  local k2 = y + math.max(78, h * 0.58)
+  label("POLY", x + w / 2, k2 - 30, 0x5A5A5AFF)
+  local vt = M.rate_txt(tr, li, prate)
+  local vtw = r.ImGui_CalcTextSize(ctx, vt) * 11 / 12
+  r.ImGui_DrawList_AddTextEx(dl, font_bold, 11, x + 26 - vtw / 2, k2 - 6, C.accent, vt)
+  knob(prate, "##shrate", x + w / 2, k2, 12, "Rate " .. vt .. " (in Hz: the rate; in note values: how much faster or slower)")
+  D.clock_box(tr, li, "##shtb", x + w - 42, k2 - 9, 38, 18, dl)
+  -- Restart Mode: three keys, the one in use orange
+  local ry = y + h - 20
+  label("Restart Mode", x + w / 2, ry - 16, ink)
+  local cur = math.floor(r.TrackFX_GetParam(tr, li, prs) + 0.5)
+  local kw = (w - 12) / 3
+  r.ImGui_DrawList_AddRectFilled(dl, x + 6, ry, x + w - 6, ry + 17, 0x0C0C0CFF, 2)
+  for k, t in ipairs({ "Free", "Gate", "Sync" }) do
+    local kx = x + 6 + (k - 1) * kw
+    local hit, hv = D.nhit("##shrs" .. k, kx, ry, kw, 17, ({ "Free: its own clock", "Gate: from the start on each note", "Sync: from the start when the song starts" })[k])
+    local tw = r.ImGui_CalcTextSize(ctx, t) * 11 / 12
+    r.ImGui_DrawList_AddTextEx(dl, font_bold, 11, kx + (kw - tw) / 2, ry + 2, cur == k - 1 and C.accent or (hv and C.text or 0x9A9A9AFF), t)
+    if hit then M.nset(tr, li, prs, k - 1, "sample and hold restart") end
+  end
+  if r.ImGui_BeginPopup(ctx, "##tvmenu") then
+    local m = S.tvm
+    if m and m.lg == lg then M.menu_items(tr, lg, m.p, m.modded) end
+    r.ImGui_EndPopup(ctx)
+  end
+end
 function D.mexp(tr, li, lg, kind, x, y, w, h, dl)
   r.ImGui_PushID(ctx, "mexp" .. lg)
   local title = kind == "ext" and H.fit(F.name(tr, li), w - 84) or MODS[kind].label
@@ -5550,6 +5928,10 @@ function D.mexp(tr, li, lg, kind, x, y, w, h, dl)
       local ow = S.lfo_owner[lg]
       S.guid = ow ~= "TRACK" and ow or nil
     end
+  elseif kind == "random" then
+    D.random_editor(tr, li, lg, x, by, w, h - 20, dl)
+  elseif kind == "sh" then
+    D.sh_editor(tr, li, lg, x, by, w, h - 20, dl)
   elseif kind == "adsr" then
     D.adsr_editor(tr, li, x, by, w, h - 20, dl)
   elseif kind == "midi" then
@@ -6233,6 +6615,171 @@ end
 
 -- the tiles that are their own control (as Bitwig's): Macro-4 (four routing arrows, its knobs in
 -- the editor), Button (one key), Buttons (A and B, each its own routing)
+-- a value on a tile: drag up / down (Shift: fine); another modulator being routed: to it. Returns the
+-- value now, its base, whether it is modulated and hovered
+function D.tval(tr, li, lg, p, id, x, y, w, h, tip, horiz, onclick)
+  -- (horiz: dragged left / right; a drag of about its own size covers the range, at least 60 px.
+  -- A click that does not move is onclick (on a tile: select it), not a change)
+  r.ImGui_SetCursorScreenPos(ctx, x, y)
+  r.ImGui_InvisibleButton(ctx, id, math.max(1, w), math.max(1, h))
+  local hov, act = r.ImGui_IsItemHovered(ctx), r.ImGui_IsItemActive(ctx)
+  local v = r.TrackFX_GetParamNormalized(tr, li, p)
+  local modded = (S.mods[lg] or {})[p]
+  local base = modded and (F.base_get(tr, li, p) or v) or v
+  if r.ImGui_IsItemActivated(ctx) then
+    S.tvd = { id = id, routed = D.route_hit(tr, li, p) and S.route ~= lg, moved = false, acc = 0, v = base }
+  end
+  local d = S.tvd
+  if act and d and d.id == id then
+    local dx, dy = r.ImGui_GetMouseDelta(ctx)
+    local mv = horiz and dx or -dy
+    if mv ~= 0 then
+      d.acc = d.acc + math.abs(mv)
+      if d.acc > 3 then                             -- (past 3 px it is a drag)
+        d.moved = true
+        if d.routed then
+          base, v = D.drag(tr, li, p, base, v, modded, tip:match("^[^\n:]+"))   -- (the route's amount)
+        else
+          local fine = H.mods() and 0.1 or 1
+          local span = (not horiz and w == h) and 160 or math.max(60, horiz and w or h)   -- (a knob: as every knob)
+          d.v = H.clamp(d.v + mv / span * fine, 0, 1)
+          if modded then F.base_set(tr, li, p, d.v) else r.TrackFX_SetParamNormalized(tr, li, p, d.v) end
+          base = d.v
+          if not modded then v = d.v end
+          S.drag = tip:match("^[^\n:]+")
+        end
+      end
+    end
+  end
+  if r.ImGui_IsItemDeactivated(ctx) then
+    if S.drag then r.Undo_OnStateChangeEx2(0, "Devices: " .. S.drag, 2, -1) end
+    if d and d.id == id and not d.moved and not d.routed and onclick then onclick() end
+    S.drag, S.tvd = nil, nil
+  end
+  if r.ImGui_IsItemClicked(ctx, 1) then S.tvm = { lg = lg, p = p, modded = modded }; r.ImGui_OpenPopup(ctx, "##tvmenu") end
+  if act and d and d.moved then r.ImGui_SetTooltip(ctx, (tip:match("^[^\n]+")))   -- (its value while it is dragged)
+  elseif hov and not act then r.ImGui_SetTooltip(ctx, tip .. (modded and "\n(modulated)" or "") .. (horiz and "\nDrag left / right" or "\nDrag up / down") .. ". Right-click: modulation") end
+  return v, base, modded, hov or act
+end
+-- Math, Select-4 and Mix: everything on the tile (as Bitwig's; no editor)
+D.MATH_OPS = { { "MUL", "Multiply (A*B)" }, { "ADD", "Add (A+B)" }, { "SUB", "Subtract (A-B)" }, { "MIN", "Minimum of A and B" },
+  { "MAX", "Maximum of A and B" }, { "QUA", "Quantize A, with step size B" } }
+D.NOEDIT = { math = true, sel4 = true, mix = true }  -- (everything on the tile: selected, no editor)
+function D.tile_mod2(tr, li, lg, kind, x, y, w, th, dl, owner, on, shown)
+  if shown then r.ImGui_DrawList_AddRectFilled(dl, x, y, x + w, y + th, C.tile_on) end
+  local nrt = #M.routes_all(tr, lg)
+  local badge = S.rbadge and nrt > 0
+  if badge then D.route_badge(tr, lg, x + w - 10, y + th - 10, nrt, dl) end
+  local function pidx(n) return F.param_index_c(tr, li, n) end
+  local function sel() S.mexp[owner] = lg; S.guid = owner end   -- (a click without a drag: select it)
+  local lit = on and C.text or C.dim
+  if kind == "math" then
+    local po = pidx("Operation")
+    local op = po and math.floor(r.TrackFX_GetParam(tr, li, po) + 0.5) or 0
+    local oh, ohov = D.nhit("##mop", x + 6, y + 3, w - 12, 15, "Operation: " .. D.MATH_OPS[op + 1][2] .. "\nClick: another")
+    local t = D.MATH_OPS[op + 1][1]
+    local tw = r.ImGui_CalcTextSize(ctx, t)
+    r.ImGui_DrawList_AddTextEx(dl, font_bold, 11, x + (w - tw) / 2 - 4, y + 4, ohov and C.text or lit, t)
+    r.ImGui_DrawList_AddTriangleFilled(dl, x + (w + tw) / 2, y + 9, x + (w + tw) / 2 + 6, y + 9, x + (w + tw) / 2 + 3, y + 12, C.dim)
+    if oh then r.ImGui_OpenPopup(ctx, "##mopm") end
+    if r.ImGui_BeginPopup(ctx, "##mopm") then
+      for k, o in ipairs(D.MATH_OPS) do
+        if r.ImGui_MenuItem(ctx, o[1] .. "  " .. o[2], nil, op == k - 1) and po then M.nset(tr, li, po, k - 1, "math operation") end
+      end
+      r.ImGui_EndPopup(ctx)
+    end
+    local rad = math.max(7, math.min(10, (th - 40) / 2))
+    for k, n in ipairs({ "A", "B" }) do
+      local p = pidx(n)
+      if p then
+        local cx, cy = x + w * (k == 1 and 0.3 or 0.7), y + 20 + rad + 2
+        local v, base, modded, hv = D.tval(tr, li, lg, p, "##mv" .. n, cx - rad - 2, cy - rad - 2, 2 * rad + 4, 2 * rad + 4, n .. (" %d %%"):format(math.floor(r.TrackFX_GetParam(tr, li, p) * 100 + 0.5)), nil, sel)
+        U.knob(dl, cx, cy, rad, base, v, modded, hv, D.span(modded, tr, li, p, base))
+      end
+    end
+  elseif kind == "sel4" then
+    local pp = pidx("Position")
+    local fx0, fy0, fx1, fy1 = x + 8, y + 6, x + 26, y + th - 6
+    if pp then
+      local v, base, modded = D.tval(tr, li, lg, pp, "##s4pos", fx0, fy0, fx1 - fx0, fy1 - fy0,
+        ("Position: %d %%"):format(math.floor(r.TrackFX_GetParam(tr, li, pp) * 100 + 0.5)) .. "\n(0 %: the bottom output ... 300 %: the top one)", nil, sel)
+      r.ImGui_DrawList_AddRectFilled(dl, fx0, fy0, fx1, fy1, 0x0C0C0CFF, 2)
+      local ty = fy1 - (fy1 - fy0) * v
+      r.ImGui_DrawList_AddRectFilled(dl, fx0, ty, fx1, fy1, on and 0x7A3A12FF or 0x3A3A3AFF, 2)
+      r.ImGui_DrawList_AddRectFilled(dl, fx0, ty - 1, fx1, ty + 2, on and C.accent or C.dim)
+      if modded then
+        local by = fy1 - (fy1 - fy0) * base
+        r.ImGui_DrawList_AddLine(dl, fx1 + 2, by, fx1 + 2, ty, C.mod, 2)
+      end
+    end
+    local rowh = (th - 8) / 4
+    for k = 1, 4 do
+      local p = pidx("Output " .. k)
+      if p then
+        local cy = y + 4 + (4 - k + 0.5) * rowh      -- (output 1 at the bottom: the selection goes up with the fader, as Bitwig's)
+        local ov = r.TrackFX_GetParam(tr, li, p)
+        r.ImGui_DrawList_AddCircleFilled(dl, x + w - 34, cy, 3, U.mixc(0x303030FF, on and 0xF2C94CFF or 0x9A9A9AFF, ov), 10)
+        D.route_btn("##s4r" .. k, lg, p, x + w - 18, cy, dl, "Route output " .. k .. ": click, then a parameter, and drag", tr, "Select-4 " .. k, rowh)
+      end
+    end
+  else                                              -- Mix (Bitwig's): A and B fade with the mix, the mix a fader across; A and B as two blocks at their height
+    local pa, pb, pm = pidx("A"), pidx("B"), pidx("Mix")
+    local mv = pm and r.TrackFX_GetParamNormalized(tr, li, pm) or 0.5
+    local function fade(col, t) return on and U.mixc(0x2A2A2AFF, col, 0.25 + 0.75 * t) or C.dim end
+    local fx0, fx1 = x + 17, x + w - 17
+    if pm then
+      local v, base, modded = D.tval(tr, li, lg, pm, "##mxm", fx0 - 4, y + 2, fx1 - fx0 + 8, 15,
+        ("Mix: %.1f %% (A to B)"):format(r.TrackFX_GetParam(tr, li, pm) * 100), true, sel)
+      mv = v
+      r.ImGui_DrawList_AddRectFilled(dl, fx0, y + 4, fx1, y + 14, 0x0C0C0CFF, 1)
+      local mx = fx0 + (fx1 - fx0) * v
+      r.ImGui_DrawList_AddRectFilled(dl, fx0, y + 4, mx, y + 14, on and 0x7A3A12FF or 0x3A3A3AFF, 1)
+      r.ImGui_DrawList_AddRectFilled(dl, mx - 1.5, y + 3, mx + 1.5, y + 15, on and C.accent or C.dim)
+      if modded then
+        local bx = fx0 + (fx1 - fx0) * base
+        r.ImGui_DrawList_AddLine(dl, bx, y + 16, mx, y + 16, C.mod, 2)
+      end
+    end
+    r.ImGui_DrawList_AddTextEx(dl, font_bold, 11, x + 5, y + 3, fade(0xE0402FFF, 1 - mv), "A")
+    r.ImGui_DrawList_AddTextEx(dl, font_bold, 11, x + w - 13, y + 3, fade(0x3A8FE8FF, mv), "B")
+    local bw = (w - 18) / 2
+    local by0, by1 = y + 20, y + th - 20
+    for k, pp in ipairs({ pa, pb }) do
+      if pp then
+        local bx = x + 6 + (k - 1) * (bw + 6)
+        local v, base, modded = D.tval(tr, li, lg, pp, "##mxv" .. k, bx, by0, bw, by1 - by0, (k == 1 and "A" or "B") .. (" %d %%"):format(math.floor(r.TrackFX_GetParam(tr, li, pp) * 100 + 0.5)), nil, sel)
+        local col = fade(k == 1 and 0xC8302AFF or 0x2A6CC8FF, k == 1 and 1 - mv or mv)
+        local yy = by1 - 6 - (by1 - by0 - 6) * v
+        r.ImGui_DrawList_AddRectFilled(dl, bx, yy, bx + bw, yy + 6, col, 1)
+        if modded then
+          local yb = by1 - 6 - (by1 - by0 - 6) * base
+          r.ImGui_DrawList_AddLine(dl, bx + bw / 2, yb + 3, bx + bw / 2, yy + 3, C.mod, 2)
+        end
+      end
+    end
+  end
+  if kind ~= "sel4" then
+    local po = F.param_index_cached(tr, li)
+    D.route_btn("##m2r", lg, po, x + w / 2, y + th - 9, dl, "Routing: click, then a parameter, and drag", tr, MODS[kind].label)
+  end
+  -- the rest of the tile: right-click for its menu
+  r.ImGui_SetCursorScreenPos(ctx, x, y)
+  if r.ImGui_InvisibleButton(ctx, "##tile", math.max(1, w), math.max(1, th)) then
+    S.mexp[owner] = lg                                -- (selected; another's editor folds away)
+    S.guid = owner
+  end
+  if r.ImGui_IsItemClicked(ctx, 1) then r.ImGui_OpenPopup(ctx, "##tilemenu") end
+  if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, MODS[kind].menu .. "\nClick: select it. Drag its values. Right-click: more") end
+  if r.ImGui_BeginPopup(ctx, "##tvmenu") then
+    local m = S.tvm
+    if m and m.lg == lg then M.menu_items(tr, lg, m.p, m.modded) end
+    r.ImGui_EndPopup(ctx)
+  end
+  D.tile_menu(tr, li, lg, kind, on, 0, function()
+    S.mexp[owner] = S.mexp[owner] ~= lg and lg or nil
+    S.guid = owner
+  end, owner)
+end
 function D.tile_controls(tr, li, lg, kind, x, y, w, th, dl, owner, on, routing, shown)
   local function open_page()
     S.mexp[owner] = S.mexp[owner] ~= lg and lg or nil
@@ -6363,6 +6910,7 @@ function D.tile(tr, lg, x, y, w, th, dl, owner)
   local routing = S.route == lg
   local shown = S.mexp[owner] == lg
   local vp = kind == "macro" and F.param_index_c(tr, li, "Value")
+  if kind == "math" or kind == "sel4" or kind == "mix" then return D.tile_mod2(tr, li, lg, kind, x, y, w, th, dl, owner, on, shown) end
   if kind == "macro4" or kind == "macro8" or kind == "button" or kind == "buttons" then
     return D.tile_controls(tr, li, lg, kind, x, y, w, th, dl, owner, on, routing, shown)
   end
@@ -6445,6 +6993,20 @@ function D.tile(tr, lg, x, y, w, th, dl, owner)
     local vb = vm and F.base_get(tr, li, vp) or mv
     local rad = math.max(8, math.min(cw, ch) / 2 - 4)
     U.knob(dl, cx0 + cw / 2, cy0 + ch / 2, rad, vb, mv, vm, hov, D.span(vm, tr, li, vp, vb))
+  elseif kind == "sh" then                    -- Bitwig's: the output a yellow line with an arrow at its end
+    local ly = cy0 + (1 - v) * ch
+    local lc = on and 0xE8C547FF or C.dim
+    r.ImGui_DrawList_AddLine(dl, cx0, ly, cx0 + cw - 2, ly, lc, 1.5)
+    r.ImGui_DrawList_AddLine(dl, cx0 + cw - 6, ly - 4, cx0 + cw - 1, ly, lc, 1.5)
+    r.ImGui_DrawList_AddLine(dl, cx0 + cw - 6, ly + 4, cx0 + cw - 1, ly, lc, 1.5)
+  elseif kind == "random" then                -- Bitwig's: a dice, the output a yellow line across
+    local ly = cy0 + (1 - v) * ch
+    r.ImGui_DrawList_AddLine(dl, cx0, ly, cx0 + cw, ly, on and 0xE8C547FF or C.dim, 1.5)
+    local ds, dcx, dcy = math.min(18, ch * 0.7), cx0 + cw / 2, cy0 + ch / 2
+    r.ImGui_DrawList_AddRectFilled(dl, dcx - ds / 2, dcy - ds / 2, dcx + ds / 2, dcy + ds / 2, 0x9A9A9AFF, 3)
+    for _, pp in ipairs({ { -0.25, -0.25 }, { 0.25, -0.25 }, { 0, 0 }, { -0.25, 0.25 }, { 0.25, 0.25 } }) do
+      r.ImGui_DrawList_AddCircleFilled(dl, dcx + pp[1] * ds, dcy + pp[2] * ds, math.max(1, ds * 0.07), 0x1A1A1AFF, 6)
+    end
   else                                        -- Random, Follower, MIDI: the last ~2 s of output
     if kind == "midi" then
       local tp, cc = F.param_index_c(tr, li, "Type"), F.param_index_c(tr, li, "CC")
@@ -6460,7 +7022,7 @@ function D.tile(tr, lg, x, y, w, th, dl, owner)
     end
     r.ImGui_DrawList_PathStroke(dl, col, 0, 1.6)
   end
-  if kind ~= "macro" then                     -- the output, a thin meter at the left
+  if kind ~= "macro" and kind ~= "random" and kind ~= "sh" then                     -- the output, a thin meter at the left
     r.ImGui_DrawList_AddRectFilled(dl, x + 2, cy0, x + 4, cy0 + ch, C.k_track)
     r.ImGui_DrawList_AddRectFilled(dl, x + 2, cy0 + (1 - v) * ch, x + 4, cy0 + ch, C.mod)
   end
@@ -6788,7 +7350,7 @@ function D.tile_menu(tr, li, lg, kind, on, shape, open_page, owner)
     elseif r.ImGui_MenuItem(ctx, kind == "ext" and "Its knobs" or "Its editor", nil, S.mexp[owner] == lg) then
       open_page()
     end
-    if kind == "lfo" and owner ~= "TRACK" and r.ImGui_MenuItem(ctx, "Its remote controls page") then
+    if M.PAGES[kind] and kind ~= "macro4" and kind ~= "macro8" and owner ~= "TRACK" and r.ImGui_MenuItem(ctx, "Its remote controls page") then
       S.vr[owner], S.rcmod[owner] = true, lg
     end
     if r.ImGui_MenuItem(ctx, "Active", nil, on) then r.TrackFX_SetEnabled(tr, li, not on) end
@@ -6915,6 +7477,7 @@ function D.modpanes_w(tr, owner)
   local exli = ex and F.index(tr, ex)
   if ex and not exli then S.mexp[owner], ex = nil, nil end
   local exkind = ex and not r.TrackFX_GetOffline(tr, exli) and F.mod_kind(tr, exli)
+  if D.NOEDIT[exkind] then exkind = nil end         -- (selected, nothing to unfold)
   return MPW * M.mod_cols(owner) + (exkind and (EXW[exkind] or 4 * SLOT + 16) or 0)
 end
 function D.modpanes(tr, owner, bx, y, h, dl)
@@ -6926,6 +7489,7 @@ function D.modpanes(tr, owner, bx, y, h, dl)
   local ex = S.mexp[owner]
   local exli = ex and F.index(tr, ex)
   local exkind = exli and not r.TrackFX_GetOffline(tr, exli) and F.mod_kind(tr, exli)
+  if D.NOEDIT[exkind] then exkind = nil end
   if exkind then                              -- the unfolded modulator editor, right of the tiles
     local exw = EXW[exkind] or 4 * SLOT + 16
     D.pane(dl, bx + w + 1, y + 3, bx + w + exw - 2, y + h - 3)
@@ -8656,13 +9220,16 @@ function M.steps_read(slot)
     local row = { note = math.floor(r.gmem_read(p) + 0.5), rate = math.floor(r.gmem_read(p + 1) + 0.5),
       len = math.max(1, math.floor(r.gmem_read(p + 2) + 0.5)), mute = r.gmem_read(p + 3) >= 0.5,
       solo = r.gmem_read(p + 4) >= 0.5, level = r.gmem_read(p + 5), off = r.gmem_read(p + 6) or 0,
-      sw = r.gmem_read(p + 7) or 0, dir = 0, hum = 0, steps = {}, skip = {}, rat = {}, cond = {}, gate = {}, micro = {} }
+      sw = r.gmem_read(p + 7) or 0, dir = 0, hum = 0, steps = {}, skip = {}, rat = {}, cond = {}, gate = {}, micro = {}, pitch = {} }
     for s = 0, ST_MAX - 1 do
       row.steps[s] = r.gmem_read(v0 + 160 + k * 64 + s) or 0
       row.skip[s] = r.gmem_read(v0 + 1184 + k * 64 + s) or 0
       row.rat[s] = math.floor((r.gmem_read(v0 + 2208 + k * 64 + s) or 0) + 0.5)
       -- (one word: condition + 16 * gate + 256 * microtiming, see STEPSEQ_SRC)
       local wd = math.floor((r.gmem_read(v0 + 3232 + k * 64 + s) or 0) + 0.5)
+      local pt = (wd + 32768) // 65536
+      wd = wd - pt * 65536
+      row.pitch[s] = pt
       local mi = wd // 256
       local rest = wd - mi * 256
       row.gate[s] = rest // 16
@@ -8701,12 +9268,12 @@ function M.steps_write(slot, d, undo, req, op)
     r.gmem_write(p, row.note); r.gmem_write(p + 1, row.rate); r.gmem_write(p + 2, row.len)
     r.gmem_write(p + 3, row.mute and 1 or 0); r.gmem_write(p + 4, row.solo and 1 or 0); r.gmem_write(p + 5, row.level)
     r.gmem_write(p + 6, row.off or 0); r.gmem_write(p + 7, row.sw or 0)
-    local gt, mc = row.gate or {}, row.micro or {}
+    local gt, mc, ptc = row.gate or {}, row.micro or {}, row.pitch or {}
     for s = 0, ST_MAX - 1 do
       r.gmem_write(v0 + 160 + (k - 1) * 64 + s, row.steps[s] or 0)
       r.gmem_write(v0 + 1184 + (k - 1) * 64 + s, row.skip[s] or 0)
       r.gmem_write(v0 + 2208 + (k - 1) * 64 + s, row.rat[s] or 0)
-      r.gmem_write(v0 + 3232 + (k - 1) * 64 + s, (row.cond[s] or 0) + 16 * (gt[s] or 0) + 256 * (mc[s] or 0))
+      r.gmem_write(v0 + 3232 + (k - 1) * 64 + s, (row.cond[s] or 0) + 16 * (gt[s] or 0) + 256 * (mc[s] or 0) + 65536 * (ptc[s] or 0))
     end
   end
   local ver = (r.gmem_read(b) or 0) + 1
@@ -8738,10 +9305,10 @@ function M.steps_undo_poll()
 end
 local function st_row(note)
   local steps, skip, rat = {}, {}, {}
-  local cond, gate, micro = {}, {}, {}
-  for s = 0, ST_MAX - 1 do steps[s], skip[s], rat[s], cond[s], gate[s], micro[s] = 0, 0, 0, 0, 0, 0 end
+  local cond, gate, micro, pitch = {}, {}, {}, {}
+  for s = 0, ST_MAX - 1 do steps[s], skip[s], rat[s], cond[s], gate[s], micro[s], pitch[s] = 0, 0, 0, 0, 0, 0, 0 end
   return { note = note, rate = 1, len = 16, mute = false, solo = false, level = 1, off = 0, sw = 0, dir = 0, hum = 0, steps = steps, skip = skip,
-    rat = rat, cond = cond, gate = gate, micro = micro }
+    rat = rat, cond = cond, gate = gate, micro = micro, pitch = pitch }
 end
 -- which step a row plays at its count k (as the JSFX): 0 forward, 1 backward, 2 back and forth, 3 random
 M.ST_DIR = { [0] = "forward", "backward", "back and forth", "random" }
@@ -8756,7 +9323,7 @@ function M.st_at(row, k)
   return k % len
 end
 -- a step's lanes (shift, flip, copy and clear move them all)
-M.ST_LANES = { "steps", "skip", "rat", "cond", "gate", "micro" }
+M.ST_LANES = { "steps", "skip", "rat", "cond", "gate", "micro", "pitch" }
 -- a gate (0 = half a step, 1-10 = 10-100 %, 11-13 = 2-4 steps) in steps
 function M.st_glen(g)
   if g <= 0 then return 0.5 elseif g <= 10 then return g / 10 end
@@ -8883,7 +9450,7 @@ function M.steps_render(tr, i, d)
               local a = q0 + tb + j * sl / hits
               local p0 = r.MIDI_GetPPQPosFromProjQN(take, a)
               local p1 = r.MIDI_GetPPQPosFromProjQN(take, a + nl)
-              r.MIDI_InsertNote(take, false, false, p0, p1, 0, row.note, vel, true)
+              r.MIDI_InsertNote(take, false, false, p0, p1, 0, H.clamp(row.note + ((row.pitch or {})[s] or 0), 0, 127), vel, true)
               nn = nn + 1
             end
           end
@@ -8907,7 +9474,7 @@ function M.steps_w(tr, i, g)
   S.stw = S.stw or {}
   local cs = S.stw[g] or 16
   -- (the rows' end: EDIT or MIX, one at a time, so the device stays narrow; the header needs ~610)
-  return math.max(156 + n * (cs + 2) + 218, 662)
+  return math.max(156 + n * (cs + 2) + 218, 704)
 end
 function D.steps_body(tr, i, guid, x, y, w, h, dl)
   if not S.st_inst then S.st_inst = true; M.install("stepseq") end   -- (the JSFX file as this panel has it)
@@ -8944,10 +9511,6 @@ function D.steps_body(tr, i, guid, x, y, w, h, dl)
   if haspar then
     d.swing = r.TrackFX_GetParam(tr, i, 34) / 100
     for q, rw in ipairs(d.rows) do rw.level = r.TrackFX_GetParam(tr, i, 34 + q) / 100 end
-  end
-  if not r.TrackFX_GetEnabled(tr, i) then      -- (switched off, as "> MIDI" leaves it: say so)
-    r.ImGui_DrawList_AddTextEx(dl, font_bold, 11, x + w - 250, y + 4, C.value,
-      "OFF: nothing plays - switch it on (power key)")
   end
   local rowh = H.clamp(math.floor((h - 28) / math.max(n, 6)), 12, 22)
   local cs = rowh - 4
@@ -9013,7 +9576,8 @@ function D.steps_body(tr, i, guid, x, y, w, h, dl)
     { "ratch", "RATCH", 40, "The wheel on a step sets its ratchet: 1 to 4 quick hits in the step" },
     { "cond", "COND", 36, "The wheel on a step sets its condition: always, A:B (the A-th of every B rounds),\nfirst round only, not the first, FILL (only while FILL is held) or not FILL (a corner mark)" },
     { "gate", "GATE", 34, "The wheel on a step sets its gate: how long the note lasts,\n10 to 100 % of the step, or tied over 2 to 4 steps (the steps show it while GATE is lit)" },
-    { "time", "TIME", 32, "The wheel on a step sets its microtiming: that one step a little earlier or later,\nup to half a step (Shift: fine). A line in the step shows where it falls" } }
+    { "time", "TIME", 32, "The wheel on a step sets its microtiming: that one step a little earlier or later,\nup to half a step (Shift: fine). A line in the step shows where it falls" },
+    { "pitch", "PITCH", 40, "The wheel on a step sets its pitch: semitones up or down from the row's note (Shift: an octave)\nmelodic rows: a bass line, an arp. A step with a pitch has a mark at its top" } }
   for _, md in ipairs(MODES) do
     if key("##stmode" .. md[1], md[2], mode == md[1], hx, hy, md[3], 14, md[4]) then S.stmode[guid] = md[1]; mode = md[1] end
     hx = hx + md[3] + 2
@@ -9217,6 +9781,10 @@ function D.steps_body(tr, i, guid, x, y, w, h, dl)
           local p = g == 0 and 5 or g
           p = H.clamp(p + (up and 1 or -1), 1, 13)
           row.gate[under] = p == 5 and 0 or p
+        elseif mode == "pitch" then
+          row.pitch[under] = H.clamp((row.pitch[under] or 0) + (up and 1 or -1) * (H.mods() and 12 or 1), -48, 48)
+          local nn = row.note + row.pitch[under]   -- (stay in MIDI's range)
+          if nn < 0 or nn > 127 then row.pitch[under] = H.clamp(nn, 0, 127) - row.note end
         elseif mode == "time" then
           local fine = H.mods()
           row.micro[under] = H.clamp((row.micro[under] or 0) + (up and 1 or -1) * (fine and 1 or 4), -48, 48)
@@ -9226,7 +9794,7 @@ function D.steps_body(tr, i, guid, x, y, w, h, dl)
           row.steps[under] = H.clamp(v0 + (up and 1 or -1) * (fine and 2 or 16), 1, 127)
         end
         M.steps_write(slot, d, mode == "chance" and "chance" or mode == "ratch" and "ratchet" or mode == "cond" and "condition"
-          or mode == "gate" and "gate" or mode == "time" and "microtiming" or "velocity")
+          or mode == "gate" and "gate" or mode == "time" and "microtiming" or mode == "pitch" and "pitch" or "velocity")
         if r.ImGui_SetItemKeyOwner and r.ImGui_Key_MouseWheelY then r.ImGui_SetItemKeyOwner(ctx, r.ImGui_Key_MouseWheelY()) end
       end
       local v = row.steps[under]
@@ -9237,7 +9805,8 @@ function D.steps_body(tr, i, guid, x, y, w, h, dl)
           1 + (row.rat[under] or 0), (row.rat[under] or 0) > 0 and "s" or "", ST_COND[row.cond[under] or 0] or "always",
           M.st_gname(row.gate[under] or 0), mcu == 0 and "on the grid" or ("%+d %% of a step"):format(math.floor(mcu * 100 / 96 + (mcu > 0 and 0.5 or -0.5)))) or "",
         mode == "chance" and "chance" or mode == "ratch" and "ratchet" or mode == "cond" and "condition"
-          or mode == "gate" and "gate" or mode == "time" and "microtiming (Shift: fine)" or "velocity"))
+          or mode == "gate" and "gate" or mode == "time" and "microtiming (Shift: fine)" or mode == "pitch" and "pitch (Shift: an octave)" or "velocity")
+        .. (((row.pitch or {})[under] or 0) ~= 0 and ("\nplays %s (%+d)"):format(H.note(H.clamp(row.note + row.pitch[under], 0, 127)), row.pitch[under]) or ""))
     end
     for s = 0, row.len - 1 do
       local px = cx0 + s * cw
@@ -9268,6 +9837,17 @@ function D.steps_body(tr, i, guid, x, y, w, h, dl)
         if cdn > 0 then                          -- (a condition: a corner mark, yellow for FILL / not FILL)
           r.ImGui_DrawList_AddTriangleFilled(dl, px + cs - 6, cy0, px + cs, cy0, px + cs, cy0 + 6,
             here and 0x161616FF or (cdn >= 12 and 0xE8C547FF or 0xFFFFFFE0))
+        end
+        local pt = (row.pitch or {})[s] or 0
+        if mode == "pitch" and cs >= 12 then    -- (PITCH lit: the semitones in the step)
+          local t = pt == 0 and "0" or ("%+d"):format(pt)
+          local tw = r.ImGui_CalcTextSize(ctx, t) * 9 / 11
+          r.ImGui_DrawList_AddRectFilled(dl, px + 1, cy0 + cs / 2 - 5, px + cs - 1, cy0 + cs / 2 + 5, 0x101010C0, 2)
+          r.ImGui_DrawList_AddTextEx(dl, font_bold, 9, px + (cs - tw) / 2, cy0 + cs / 2 - 5.5, pt == 0 and 0x9A9A9AFF or 0xFFFFFFFF, t)
+        elseif pt ~= 0 then                      -- (a pitch: a mark at the top, up or down)
+          local mx2 = px + cs / 2
+          if pt > 0 then r.ImGui_DrawList_AddTriangleFilled(dl, mx2 - 3, cy0 + 4, mx2 + 3, cy0 + 4, mx2, cy0 + 1, 0x161616FF)
+          else r.ImGui_DrawList_AddTriangleFilled(dl, mx2 - 3, cy0 + 1, mx2 + 3, cy0 + 1, mx2, cy0 + 4, 0x161616FF) end
         end
         local mc = row.micro[s] or 0
         if mc ~= 0 or mode == "time" then        -- (microtiming: where the step falls; full height while TIME is lit)
@@ -9347,7 +9927,7 @@ function D.steps_body(tr, i, guid, x, y, w, h, dl)
     if dhit then
       for s = 0, row.len - 1 do
         row.steps[s] = math.random() < 0.33 and math.random(60, 127) or 0
-        row.skip[s], row.rat[s], row.cond[s], row.gate[s], row.micro[s] = 0, 0, 0, 0, 0
+        row.skip[s], row.rat[s], row.cond[s], row.gate[s], row.micro[s], row.pitch[s] = 0, 0, 0, 0, 0, 0
       end
       changed("dice")
     end
@@ -9441,6 +10021,14 @@ function D.steps_body(tr, i, guid, x, y, w, h, dl)
       end
     end
     r.ImGui_EndPopup(ctx)
+  end
+  if not r.TrackFX_GetEnabled(tr, i) then      -- (switched off, as "> MIDI" leaves it: say so, over the rows)
+    local t = "OFF: nothing plays - switch it on (power key)"
+    local tw = r.ImGui_CalcTextSize(ctx, t)
+    local ox, oy = x + 156, y + h - 22
+    r.ImGui_DrawList_AddRectFilled(dl, ox - 4, oy - 2, ox + tw + 6, oy + 15, 0x141414F0, 3)
+    r.ImGui_DrawList_AddRect(dl, ox - 4, oy - 2, ox + tw + 6, oy + 15, C.value, 3, 0, 1)
+    r.ImGui_DrawList_AddTextEx(dl, font_bold, 11, ox, oy, C.value, t)
   end
 end
 
