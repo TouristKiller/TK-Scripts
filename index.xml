@@ -2371,12 +2371,11 @@ v0.2.52
 
 <category name="Track">
     <reapack name="TK_Trackname_in_Arrange.lua" type="script" desc="TK_Trackname_in_Arrange">
-        <version name="2.3.0" author="TouristKiller" time="2026-12-03T15:15:44Z">
+        <version name="2.3.1" author="TouristKiller" time="2026-12-05T19:55:59Z">
             <changelog><![CDATA[
-            v2.3.0:
-            + Added: Item overlay: a solid background behind the item names (off by default), in the track color, the item color or a color of your choice, made darker or lighter with a tint (the item color is by default exactly that of the item), with its own opacity and as wide as the item or the name. It covers REAPER's own item label, also when labels are drawn above the items, and the name on it turns black or white by itself
-            + Added: Item overlay: the border can go around the item only, or around the item and the label above it
-            + Unchanged: existing settings and presets look exactly as before
+            v2.3.1:
+            + Fixed: Item overlay: the name background hid REAPER's item buttons (lock, mute, FX, notes, volume knob ...). It now starts after them; "Keep item buttons" switches this off. Reported by Rugerus
+            + Added: Item overlay: "Labels inside items" in Name background, a switch for REAPER's own label placement. With the labels inside the items, REAPER's buttons and name sit on the item's own color
 ]]></changelog>
             <source main="main">https://github.com/TouristKiller/TK-Scripts/raw/master/Track/TK_Trackname_in_Arrange.lua</source>
             <source main="main" file="TK_Trackname_Overlay_Toggle.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Track/TK_Trackname_Overlay_Toggle.lua</source>

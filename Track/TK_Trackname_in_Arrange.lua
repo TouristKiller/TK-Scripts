@@ -1,8 +1,12 @@
 -- @description TK_Trackname_in_Arrange
 -- @author TouristKiller
--- @version 2.3.0
+-- @version 2.3.1
 -- @changelog
 --[[
+v2.3.1:
++ Fixed: Item overlay: the name background hid REAPER's item buttons (lock, mute, FX, notes, volume knob ...). It now starts after them; "Keep item buttons" switches this off. Reported by Rugerus
++ Added: Item overlay: "Labels inside items" in Name background, a switch for REAPER's own label placement. With the labels inside the items, REAPER's buttons and name sit on the item's own color
+
 v2.3.0:
 + Added: Item overlay: a solid background behind the item names (off by default), in the track color, the item color or a color of your choice, made darker or lighter with a tint (the item color is by default exactly that of the item), with its own opacity and as wide as the item or the name. It covers REAPER's own item label, also when labels are drawn above the items, and the name on it turns black or white by itself
 + Added: Item overlay: the border can go around the item only, or around the item and the label above it
@@ -3344,6 +3348,15 @@ function ShowSettingsPage()
             SettingsSliderRow("Background opacity", "item_overlay_name_bg_alpha", 0.0, 1.0, false, "%.2f")
             S.row(ctx, "Background width", "Name only looks best with REAPER's own item labels hidden", "item_overlay_name_bg_width")
             SettingsCombo("ItemOverlayNameBgWidth", "item_overlay_name_bg_width", { "Whole item", "Name only" }, nil, "Whole item")
+            SettingsToggleRow("Keep item buttons", "item_overlay_name_bg_buttons", "Leave REAPER's item buttons (lock, mute, FX, notes ...) visible: the background starts after them")
+            -- REAPER's own setting, not ours: shown here because with the labels inside the
+            -- items REAPER draws its buttons and name on the item's own color
+            S.row(ctx, "Labels inside items", "REAPER's own setting (View: Toggle displaying labels above/within media items). Inside the items, REAPER's buttons and name sit on the item's own color")
+            local _, label_bits = r.get_config_var_string("labelitems2")
+            local inside = (math.floor(tonumber(label_bits) or 0) & 8) == 0
+            if r.ImGui_Checkbox(ctx, "##labels_inside_items", inside) then
+                r.Main_OnCommand(40258, 0) -- View: Toggle displaying labels above/within media items
+            end
             S.row(ctx, "Name color on it", nil, "item_overlay_text_mode")
             SettingsCombo("ItemOverlayTextMode", "item_overlay_text_mode", { "Name color", "Black or white" }, nil, "Black or white")
             r.ImGui_EndDisabled(ctx)
