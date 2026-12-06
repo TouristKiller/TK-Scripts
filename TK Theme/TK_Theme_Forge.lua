@@ -281,7 +281,9 @@ function Forge.decode(png)
     -- undo the filters, in place; each row has its filter byte in front
     local stride, bpp = W * 4, 4
     local rows = {}
+    local pause = Forge.pause
     for y = 0, H - 1 do
+        if pause and y % 8 == 0 then pause() end
         local at = y * (stride + 1) + 1          -- the filter byte
         local ft = o[at]
         if ft == 1 then
@@ -431,7 +433,10 @@ function Forge.png_packed(W, H, rgba, crc32)
     -- the rows, each a filter byte (1) and its differences, as numbers; adler-32 on the way
     local d, n = {}, 0
     local stride = W * 4
+    -- (Settings gives the window a frame now and then in a long rebuild: Forge.pause)
+    local pause = Forge.pause
     for y = 0, H - 1 do
+        if pause and y % 8 == 0 then pause() end
         local row = { byte(rgba, y * stride + 1, (y + 1) * stride) }
         n = n + 1
         d[n] = 1
@@ -447,8 +452,9 @@ function Forge.png_packed(W, H, rgba, crc32)
     local tok, tn = {}, 0
     local lfreq = {}
     for s = 0, 285 do lfreq[s] = 0 end
-    local i = 1
+    local i, next_pause = 1, 131072
     while i <= n do
+        if pause and i > next_pause then pause() next_pause = i + 131072 end
         local c = d[i]
         tn = tn + 1
         tok[tn] = c
@@ -530,6 +536,7 @@ function Forge.png_packed(W, H, rgba, crc32)
     end
     -- the data, the bit writer written out: this loop runs once per byte of the image
     for q = 1, tn do
+        if pause and q % 131072 == 0 then pause() end
         local v = tok[q]
         local code, bits
         if v >= 0 then
@@ -1315,6 +1322,7 @@ Forge.shrink_rgba = shrink_rgba
 function Forge.plate_images(kind, o, bases, crc32)
     local K, fin, files = Forge.KINDS[kind], Forge.finish(o.finish), {}
     for _, sc in ipairs(Forge.SCALES) do
+        if Forge.pause then Forge.pause("Making the plates in " .. fin.name) end
         local W, H, px = bases(K.plate .. Forge.source(fin), sc[1])
         if not W then return nil, "no " .. K.plate .. Forge.source(fin) .. " in the theme" end
         local lut = Forge.lut(fin, Forge.median(W, H, px), plate_gloss(fin, o), o.contrast)
@@ -2205,6 +2213,46 @@ function Forge.from_code(materials)
     rust_param()
 end
 
+-- a ready-made look's materials (Presets page, TK_Theme_Looks.lua): each kept as a saved
+-- material "<finish> (<look>)" and put on its plate, which becomes Material on the plate it is
+-- made from. What the look names none of has none: a plate Silver or Black as it comes (its
+-- Style already set by the look), rails Walnut, the hardware as it comes. Run inside E.together,
+-- after the look's parameters, before Forge.ensure
+function Forge.from_look(materials, label)
+    if not E then return end
+    Forge.load()
+    local lib = Forge.applied
+    local function keep(m)
+        local own = new_base(Forge.finish(m.finish).name)
+        for _, k in ipairs(FIELDS) do
+            if k ~= "finish" and m[k] ~= nil then own[k] = m[k] end
+        end
+        local name = own.finish .. " (" .. label .. ")"
+        if not lib.saved[name] then lib.order[#lib.order + 1] = name end
+        lib.saved[name] = own
+        return "saved:" .. name
+    end
+    for _, p in ipairs(PLATES) do
+        local kind = p[1]
+        if materials[kind] then
+            put_on(kind, keep(materials[kind]))
+        else
+            lib.use[kind] = nil
+            E.set_param(MAT_PARAM[kind], 0, true)
+            E.set_param(PLAIN_PARAM[kind], 0, true)
+            if kind ~= "trans" then E.set_param(PLAIN_PARAM[kind] .. "Screws", 0, true) end
+        end
+    end
+    lib.use.rails = materials.rails and keep(materials.rails) or nil
+    for _, G in ipairs(Forge.HW) do
+        lib.use[G.key] = materials[G.key] and keep(materials[G.key]) or nil
+    end
+    save()
+    Forge.draft = copy_lib(lib)
+    ui.picked = {}
+    rust_param()
+end
+
 -- ---------------------------------------------------------------- hardware
 -- Knobs, fader caps, folder brackets and screws in a metal of your own (Materials page,
 -- Hardware). Their shape is the part you chose; the Forge recolours the theme's own Silver
@@ -2219,13 +2267,17 @@ Forge.HW = {
         { "tcp_hw", { "tcp_vol_knob_stack", "tcp_pan_knob_stack", "tcp_wid_knob_stack", "tcp_fxparm_knob_stack", "envcp_knob_stack" }, "silver", { silver = true, black = true }, knob = "tcp_knob" },
         { "mcp_hw", { "mcp_vol_knob_stack", "mcp_pan_knob_stack", "mcp_wid_knob_stack" }, "silver", { silver = true, black = true }, knob = "mcp_knob" },
         -- the transport's rate knob (0.9.98), from its own style; Chicken head keeps its ivory
-        { "trans_knob", { "transRateKnob" }, "chosen", { classic = true, machined = true } } } },
+        { "trans_knob", { "transRateKnob" }, "chosen", { classic = true, machined = true } },
+        -- the small wet knob of REAPER's FX windows, Machined with the hardware caps (2026-12-05)
+        { "gen_knob", { "gen_knob_bg_small" }, "chosen", { machined = true } } } },
     { key = "hw_caps", label = "Fader caps", parts = {
         -- the metal caps, each recoloured from itself (Long throw, Colour cap and Wide grip keep theirs)
         { "mcp_volthumb", { "mcp_volthumb" }, "chosen", { hw = true, hw_chrome = true, hw_round = true, hw_studio = true } },
         { "mcp_pan", { "mcp_panthumb", "mcp_widththumb" }, "hw", { hw = true } },
         -- the track panel's lying fader cap (0.9.99), the metal ones as the mixer's
-        { "tcp_volcap", { "tcp_volthumb" }, "chosen", { hw = true, hw_chrome = true, hw_round = true, hw_studio = true } } } },
+        { "tcp_volcap", { "tcp_volthumb" }, "chosen", { hw = true, hw_chrome = true, hw_round = true, hw_studio = true } },
+        -- the handles in REAPER's own windows (2026-12-05), when they are metal caps
+        { "gen_thumb", { "gen_volthumb_horz", "gen_panthumb_horz", "gen_volthumb_vert" }, "chosen", { hw = true, hw_chrome = true, hw_round = true, hw_studio = true } } } },
     -- the plate's R / M / S in the Metal style (0.9.98); their LEDs keep their colours
     { key = "hw_keys", label = "Keys", parts = {
         { "tcp_keys", { "track_mute_off_ol", "track_mute_on", "track_solo_off_ol", "track_solo_on", "track_recarm_off_ol", "track_recarm_on_ol",
@@ -2502,6 +2554,7 @@ function Forge.hw_files(zip, root)
                 first = nil
             end
             local function put(name, data)
+                if Forge.pause then Forge.pause("Recolouring the " .. G.label:lower() .. " in " .. fin.name) end
                 local W, H, px = Forge.decode(data)
                 if not W then return end
                 local png = Forge.png_packed(W, H, Forge.hw_recolour(W, H, px, fin, m, G.cap), E.Zip.crc32)
@@ -2583,6 +2636,9 @@ end
 -- after parts were written (parts.together): the hardware drawn again where they went over it
 function Forge.hw_ensure()
     if not E or not E.look.current() then return false end
+    -- (held while a ready-made look writes its parts and then its metals: Forge.ensure draws them
+    -- once at its end; before, they were drawn up to four times over, in the old metal first)
+    if Forge.hw_held then return false end
     Forge.load()
     local zip = E.parts.zip_path()
     local root = E.Zip.root(zip)

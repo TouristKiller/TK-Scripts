@@ -318,6 +318,38 @@ local function deferred(fn)
     end
 end
 
+-- A long rebuild (a ready-made look or a roll of the dice: minutes with metals) runs as a
+-- coroutine (busy.co, see the loop). Between slices of about a fifth of a second it gives
+-- REAPER and the window a frame, so "Rebuilding theme..." shows what it does and that it still
+-- works, and REAPER doesn't look hung. busy.pause(what) is such a point: only where the work is
+-- whole (never inside a zip write that isn't finished, or between PreventUIRefresh's two
+-- calls). now: give the frame at once, so what comes (a reload: seconds without frames) shows
+-- first. Outside the coroutine (the opening, tests, day and night) it only notes what
+function busy.pause(what, now)
+    if what then busy.what = what end
+    local co = busy.co
+    if co and not busy.finishing and coroutine.running() == co and (now or r.time_precise() - busy.slice > 0.2) then
+        coroutine.yield()
+    end
+end
+
+function busy.step()
+    busy.slice = r.time_precise()
+    local ok, err = coroutine.resume(busy.co)
+    if not ok then      -- (the jobs catch their own errors: this would be the runner's)
+        state.msg = "Something went wrong while rebuilding the theme: " .. tostring(err)
+        r.ShowConsoleMsg("TK Theme: " .. tostring(err) .. "\n")
+    end
+    if coroutine.status(busy.co) == "dead" then busy.co, busy.running, busy.what = nil, false, nil end
+end
+
+-- the script stops (closed by REAPER, run again) while a rebuild waits between two slices:
+-- the rest runs now, in one go, so the theme is never left half written
+function busy.finish_now()
+    busy.finishing = true
+    while busy.co do busy.step() end
+end
+
 local function set_param(name, value, persist)
     local p = P[name]
     if not p then return end
@@ -547,6 +579,11 @@ local PAGES = {
               hint = "REAPER's scrollbars in the arrange, mixer and other windows. Auto: this look's own; Light or Dark: either look's; Grey: a neutral grey for both looks. A dragged scrollbar shows in your accent colour." },
             { kind = "part", part = "ruler_font", label = "Ruler and markers", choices = { { "inter", "Inter" }, { "arial", "Arial" } },
               hint = "The font of the ruler and the marker and region labels. Inter is the one REAPER ships with, as Default 7 uses. Arial: for when the ruler or the markers show wrong characters, which a copy of Inter you installed yourself can cause." },
+        } },
+        -- (res's wish, 2026-12-05) the handles REAPER draws from the theme in its own windows
+        { "REAPER's windows", {
+            { kind = "genthumb", label = "Slider handles",
+              hint = "The handles of the sliders in REAPER's own windows: FX windows (JSFX and plug-ins without a look of their own, ReaEQ), Item properties and the routing window. Same as track panel: its slider handle, or its fader cap when it has a plate. The metal caps (Console, Chrome, Round top, Studio) take the metal chosen under Hardware on the Materials page (Fader caps). With a hardware cap the FX windows' small wet knob is a machined knob too (Knobs on the Materials page colours it)." },
         } },
     } },
     { title = "Track panel", tabs = {
@@ -1187,8 +1224,9 @@ end
 -- the theme's zip and the theme reloaded. parts.txt keeps the choice, so it can come
 -- back when an update has replaced the zip.
 local Zip = dofile(here .. "TK_Theme_Zip.lua")
+Zip.pause = busy.pause      -- (a frame now and then in a long rebuild)
 local parts = { file = r.GetResourcePath() .. "/Data/TK Theme/parts.txt", chosen = {}, images = {},
-    default = { basic = "off", midi_keys = "accent", items = "classic", tcp_hw = "standard", mcp_hw = "standard", mcp_volthumb = "cap", meter = "segment", meter_lying = "same", display_light = "off", light_glass = "light", tcp_thumb = "dot", mcp_pan = "dot", accent = "blue", display = "standard", mcp_extmixbg = "grid", tcp_lists = "boxes", toolbar_blank = "plain", toolbar_text = "normal", send_tint = "off", shade = "standard", tcp_recarm = "cap", mcp_recarm = "cap", tcp_knob = "classic", mcp_knob = "classic", trans_knob = "classic", tcp_keys = "own", mcp_keys = "own", mcp_side = "off", fly = "v0", tcp_volcap = "off", track_lcd = "own", time_font = "standard", ruler_font = "inter", icon_bg = "own", scrollbar = "own" },
+    default = { basic = "off", midi_keys = "accent", items = "classic", tcp_hw = "standard", mcp_hw = "standard", mcp_volthumb = "cap", meter = "segment", meter_lying = "same", display_light = "off", light_glass = "light", tcp_thumb = "dot", mcp_pan = "dot", accent = "blue", display = "standard", mcp_extmixbg = "grid", tcp_lists = "boxes", toolbar_blank = "plain", toolbar_text = "normal", send_tint = "off", shade = "standard", tcp_recarm = "cap", mcp_recarm = "cap", tcp_knob = "classic", mcp_knob = "classic", trans_knob = "classic", tcp_keys = "own", mcp_keys = "own", mcp_side = "off", fly = "v0", tcp_volcap = "off", track_lcd = "own", time_font = "standard", ruler_font = "inter", icon_bg = "own", scrollbar = "own", gen_thumb = "dot", gen_knob = "own" },
     images_of = { tcp_thumb = { "tcp_volthumb", "tcp_panthumb", "tcp_widththumb", "envcp_fader" }, mcp_pan = { "mcp_panthumb", "mcp_widththumb" },
         -- the track panel's list slots (Lists: Boxes or Plain; its FX slots its own since 0.9.97)
         tcp_lists = { "tcp_fxlist_norm", "tcp_fxlist_byp", "tcp_fxlist_off", "tcp_fxlist_empty", "tcp_sendlist_norm",
@@ -1224,6 +1262,11 @@ local parts = { file = r.GetResourcePath() .. "/Data/TK Theme/parts.txt", chosen
         -- the track panel's fader on a plate (0.9.99): the mixer's cap, lying. Not chosen by hand:
         -- it follows the plate and the mixer's cap (parts.volcap_want); off is the slider handle's
         tcp_volcap = { "tcp_volthumb" },
+        -- the slider handles in REAPER's own windows (2026-12-05): FX windows, Item properties,
+        -- routing. Not chosen by hand: it follows tkGenThumb (parts.gen_want)
+        gen_thumb = { "gen_volthumb_horz", "gen_panthumb_horz", "gen_volthumb_vert" },
+        -- and their small knob (wet): the ring, or Machined with the hardware caps (it follows them)
+        gen_knob = { "gen_knob_bg_small" },
         -- the track panel's knobs and R / M / S: the theme's own, or hardware for the plate (the first differs per variant)
         mcp_hw = { "mcp_vol_knob_stack", "mcp_pan_knob_stack", "mcp_wid_knob_stack", "mcp_mute_off_ol", "mcp_mute_on",
             "mcp_solo_off_ol", "mcp_solo_on", "mcp_recarm_off_ol", "mcp_recarm_on_ol", "mcp_recarm_norec_ol",
@@ -1412,6 +1455,7 @@ end
 -- the Hardware keys switch (Mixer page): the side keys written as they should be now
 function state.side_sync() parts.choose("mcp_side", parts.side_want()) end
 function state.volcap_sync() parts.choose("tcp_volcap", parts.volcap_want()) end
+function state.gen_sync() parts.choose("gen_thumb", parts.gen_want()) end
 
 -- the parts that follow switches (theme parameters), not chosen by hand: Basic's images, the
 -- Basic R / M / S, the mixer's side keys and the track panel's lying fader cap. Each that
@@ -1435,6 +1479,10 @@ function parts.switch_choices()
     if (parts.chosen.mcp_side or parts.default.mcp_side) ~= sw then list[#list + 1] = { "mcp_side", sw } end
     local cw = parts.volcap_want()
     if (parts.chosen.tcp_volcap or parts.default.tcp_volcap) ~= cw then list[#list + 1] = { "tcp_volcap", cw } end
+    local gw = parts.gen_want(cw)
+    if (parts.chosen.gen_thumb or parts.default.gen_thumb) ~= gw then list[#list + 1] = { "gen_thumb", gw } end
+    local kw = parts.gen_knob_want(gw)
+    if (parts.chosen.gen_knob or parts.default.gen_knob) ~= kw then list[#list + 1] = { "gen_knob", kw } end
     return list
 end
 
@@ -1455,6 +1503,28 @@ function parts.volcap_mixer()
     return cap:sub(1, 2) == "hw" and cap or "hw"
 end
 state.TCP_CAP_NAMES = { "Console", "Long throw", "Chrome", "Colour cap", "Round top", "Wide grip", "Studio", "Vintage", "Knurled", "Glow" }
+
+-- the slider handles in REAPER's own windows (General page; global tkGenThumb): 0 Same as track
+-- panel, then the track panel's handle shapes and the mixer's hardware caps, in this order
+state.GEN_THUMBS = { "dot", "ring", "bar", "cap", "classic", "classic_accent", "hw", "hw_long", "hw_chrome", "hw_colour",
+    "hw_round", "hw_wide", "hw_studio", "hw_vintage", "hw_knurled", "hw_glow" }
+state.GEN_THUMB_NAMES = { "Dot", "Ring", "Bar", "Cap", "Classic", "Accent", "Console", "Long throw", "Chrome", "Colour cap",
+    "Round top", "Wide grip", "Studio", "Vintage", "Knurled", "Glow" }
+function parts.gen_want(cap)
+    local own = P.tkGenThumb and state.GEN_THUMBS[math.floor(P.tkGenThumb.value)]
+    return own or parts.gen_follow(cap)
+end
+-- the windows' small knob: Machined with a hardware cap as the handle, else the theme's ring
+function parts.gen_knob_want(handle)
+    handle = handle or parts.gen_want()
+    return handle:sub(1, 2) == "hw" and "machined" or "own"
+end
+-- Same as track panel: its fader cap on a plate, else its slider handle
+function parts.gen_follow(cap)
+    cap = cap or parts.volcap_want()
+    if cap ~= "off" then return cap end
+    return parts.chosen.tcp_thumb or parts.default.tcp_thumb
+end
 
 -- what the side keys should be: off unless Hardware keys has a style and the mixer has a
 -- plate (Silver or Black); Hardware is the hardware's own for that plate
@@ -1987,6 +2057,12 @@ function parts.write(part, variant, zip, accent)
     local root = Zip.root(zip)
     if not root then return nil, "the loaded theme has no zip" end
     if part == "accent" then return parts.write_accent(variant, zip, root) end
+    -- the track panel's lying cap off: the slider handle's own images, which it has none of. (This
+    -- came after the files were read, so "off" was never reached: the cap stayed chosen, and a
+    -- metal leaving the caps drew it on a panel without a plate. Found 2026-12-05)
+    if part == "tcp_volcap" and variant == "off" then
+        return parts.write("tcp_thumb", parts.chosen.tcp_thumb or parts.default.tcp_thumb, zip, accent)
+    end
     if part == "display" or part == "track_lcd" then
         if part == "display" then parts.display_now = variant else parts.lcd_now = variant end
         local ok, err
@@ -2141,9 +2217,6 @@ function parts.write(part, variant, zip, accent)
         local ok, err = parts.write_display(parts.chosen.display or parts.default.display, zip, root, accent)
         if not ok then return nil, err end
     end
-    if part == "tcp_volcap" and variant == "off" then
-        return parts.write("tcp_thumb", parts.chosen.tcp_thumb or parts.default.tcp_thumb, zip, accent)
-    end
     -- Boxes chosen under the track LCDs or the dark glass: their slots back over the look's own
     if part == "tcp_lists" and variant ~= "plain" and (parts.glass_dark(zip) or parts.lcd_on()) then
         parts.lists_now = variant
@@ -2236,7 +2309,7 @@ function parts.expected(zip)
         end
     end
     -- what shares nothing with another part
-    for _, part in ipairs({ "midi_keys", "toolbar_blank", "scrollbar", "icon_bg", "fly", "trans_knob", "mcp_volthumb", "mcp_pan", "tcp_thumb" }) do put(part) end
+    for _, part in ipairs({ "midi_keys", "toolbar_blank", "scrollbar", "icon_bg", "fly", "trans_knob", "mcp_volthumb", "mcp_pan", "tcp_thumb", "gen_thumb", "gen_knob" }) do put(part) end
     put("tcp_lists", "boxes")
     -- the panels' hardware where it is not a plate's, with the display's keys for Standard's
     for _, hw in ipairs({ "tcp_hw", "mcp_hw" }) do
@@ -2557,6 +2630,8 @@ end
 -- 2026-11-15 (tests/TK_Theme_Reload_Probe2.lua), at half the time of the old way. The old
 -- way, a full copy loaded first as a stand-in, stays: "standin" in Data/TK Theme/dev.txt
 function parts.reload()
+    -- (a frame first, so the notice says so: a load is seconds without frames)
+    busy.pause("Reloading the theme: REAPER holds still for a moment", true)
     state.log("RELOAD, asked by:" .. (debug.traceback("", 2):gsub("\n%s*", " | "):sub(1, 400)))
     local current = parts.loaded_theme()
     r.PreventUIRefresh(1)
@@ -2633,6 +2708,22 @@ function parts.write_choices(choices, zip)
         local cap_now = parts.chosen.tcp_volcap or parts.default.tcp_volcap
         if cw ~= cap_now or (cw ~= "off" and not parts.in_zip("tcp_volcap", cw, zip)) then
             if parts.write("tcp_volcap", cw, zip) then parts.chosen.tcp_volcap = cw made = made + 1 end
+        end
+    end
+    -- the handles in REAPER's own windows follow the track panel's (or their own choice)
+    local gen_given = false
+    for _, choice in ipairs(choices) do if choice[1] == "gen_thumb" then gen_given = true end end
+    if not gen_given and look.current() then
+        local gw = parts.gen_want()
+        if gw ~= (parts.chosen.gen_thumb or parts.default.gen_thumb) or not parts.in_zip("gen_thumb", gw, zip) then
+            if parts.write("gen_thumb", gw, zip) then parts.chosen.gen_thumb = gw made = made + 1 end
+        end
+    end
+    -- and their small knob, after the handle (also when the handle itself was the choice)
+    if look.current() then
+        local kw = parts.gen_knob_want(parts.chosen.gen_thumb or parts.default.gen_thumb)
+        if kw ~= (parts.chosen.gen_knob or parts.default.gen_knob) or not parts.in_zip("gen_knob", kw, zip) then
+            if parts.write("gen_knob", kw, zip) then parts.chosen.gen_knob = kw made = made + 1 end
         end
     end
     -- the transport icons go back over the buttons a display, the look or an accent wrote
@@ -2815,6 +2906,7 @@ patina = { lib = dofile(here .. "TK_Theme_Patina.lua"), file = r.GetResourcePath
 -- TK Material Forge (proof of concept, the Materials page): your own finish on the plates.
 -- Its page is Materials, after Transport; see TK_Theme_Forge.lua
 patina.forge = dofile(here .. "TK_Theme_Forge.lua")
+patina.forge.pause = busy.pause
 
 -- The plates' Style: Standard, Basic or Material, Material being Silver, Black or a material
 -- of your own (the Materials page). What each means is spelled out here, not taken from where
@@ -3162,11 +3254,18 @@ function look.materials_from_saved(text, label)
         patina.forge.from_saved(text, label)
         patina.forge.ensure()
         patina.ensure()
+        -- the switches come back after the parts were written (presets, undo), and some pick
+        -- other images: the lying lamps Short, Unlit segments. Put right here, in this write and
+        -- reload, as the next opening's settle would (it did, with a reload of its own: 2026-12-06)
+        if look.current() then
+            local zip = parts.zip_path()
+            if parts.settle(zip) or Zip.changed(zip) then parts.reload() end
+        end
     end)
 end
 
--- with_mood: the colour setting goes along to another look (Red Devil, Blue Angel); a
--- preset or undo brings its own colours
+-- with_mood: the colour setting goes along to another look (no caller asks for it since the
+-- ready-made looks set their own); a preset, code, ready-made look or undo brings its own colours
 function look.apply_saved(text, with_mood)
     local theme = text:match("[\r\n]look=([^\r\n]*)") or look.list[1].theme     -- older ones were all Dark
     local target
@@ -3648,7 +3747,7 @@ end
 local function draw_setting(item, id)
     state.mark_item = state.changed(item) and item or nil
     state.row_y = select(2, r.ImGui_GetCursorScreenPos(ctx))
-    reload_mark = item.kind == "part" or item.kind == "tcpcap" or item.kind == "meter" or item.kind == "handle" or item.kind == "plate" or (item.kind == "choice" and item.part ~= nil)
+    reload_mark = item.kind == "part" or item.kind == "tcpcap" or item.kind == "genthumb" or item.kind == "meter" or item.kind == "handle" or item.kind == "plate" or (item.kind == "choice" and item.part ~= nil)
     if item.kind == "layout" then
         draw_layout_choice(item, id)
     elseif item.kind == "tracks" then
@@ -3794,6 +3893,23 @@ local function draw_setting(item, id)
             set_param("tkTcpCap", v, true)
             r.ThemeLayout_RefreshAll()
             state.volcap_sync()
+        end
+    elseif item.kind == "genthumb" then
+        -- the handles in REAPER's own windows (global tkGenThumb): Same as track panel, then the
+        -- sixteen; Same as track panel shows what that is now
+        if not look.current() or not P.tkGenThumb then return end
+        row_label(item.label)
+        local choices = { { "same", "Same as track panel" } }
+        for i, key in ipairs(state.GEN_THUMBS) do choices[#choices + 1] = { key, state.GEN_THUMB_NAMES[i] } end
+        local now = state.GEN_THUMBS[math.floor(P.tkGenThumb.value)] or "same"
+        local picked = parts.buttons(id, "gen_thumb", choices, now,
+            function(key) return key == "same" and parts.gen_follow() or key end)
+        if picked then
+            local v = 0
+            for i, key in ipairs(state.GEN_THUMBS) do if key == picked then v = i end end
+            set_param("tkGenThumb", v, true)
+            r.ThemeLayout_RefreshAll()
+            state.gen_sync()
         end
     elseif item.kind == "button" then
         draw_button_row(item, id)
@@ -4926,6 +5042,7 @@ local function undo_reset()
     local s = read_all(undo_dir .. "/settings.txt")
     if not s then return false end
     local values = {}
+    patina.forge.hw_held = true         -- (the metal drawn once, at the end: see load_preset)
     look.apply_saved(s)
     clear_buttons_and_lists()
     for line in s:gmatch("[^\r\n]+") do
@@ -4967,6 +5084,7 @@ local function undo_reset()
     end
     clear_undo()
     load_params()
+    patina.forge.hw_held = nil
     look.materials_from_saved(s, "undo")
     load_dark()
     refresh_palette()
@@ -5082,6 +5200,9 @@ local function load_preset(name, with_dark)
         return
     end
     local params, colours, values = {}, {}, {}
+    -- the hardware's metal drawn once, by materials_from_saved at the end, for the parts and
+    -- metals the preset ends with (see ready.apply); the busy runner lets go after a job too
+    patina.forge.hw_held = true
     look.apply_saved(s)
     clear_buttons_and_lists()
     reset_processing()      -- what the preset holds comes right back
@@ -5143,6 +5264,7 @@ local function load_preset(name, with_dark)
         local follow = parts.switch_choices()
         if #follow > 0 then parts.choose_many(follow, true) end
     end
+    patina.forge.hw_held = nil
     look.materials_from_saved(s, name)
     load_dark()
     refresh_palette()
@@ -5211,6 +5333,7 @@ local function apply_code(code)
     -- everything that writes the theme (the parts, your name, the wear, the materials) in one
     -- write and one reload: each on its own reloaded it, up to four times
     local notes = {}
+    patina.forge.hw_held = true         -- (the metal drawn once, at the end: see ready.apply)
     parts.together(function()
         look.apply_saved(table.concat(lines, "\n") .. "\n")
         parts.forget_factory()          -- the look may be the other one now
@@ -5259,8 +5382,10 @@ local function apply_code(code)
         patina.forge.from_code(data.materials)
         plate_name.ensure()
         patina.ensure()
+        patina.forge.hw_held = nil
         patina.forge.ensure()
     end)
+    patina.forge.hw_held = nil
     if unknown > 0 then
         notes[#notes + 1] = unknown .. (unknown == 1 and " setting is" or " settings are") .. " from a newer TK Theme and left out."
     end
@@ -5302,70 +5427,686 @@ local function draw_undo_card()
     end
 end
 
-local SIGNATURES = {
-    { name = "Red Devil", id = "prd", plate = 1, logo = 1,
-      saved = "\nlook=TK Theme Dark\npart:accent=red\npart:display=red\npart:shade=black"
-          .. "\npart:mcp_volthumb=classic_accent\npart:tcp_thumb=classic_accent\npart:mcp_pan=classic_accent\n",
-      hint = "The Dark look in red and near black: red accent colour, red display, Black darkness, the black transport plate with the Red Devil on it, plain rims without track colour, track names in red and classic handles with a red line. Everything else stays as it is, each can be changed back on its own, and Undo brings back what you had." },
-    { name = "Blue Angel", id = "pba", plate = 2, logo = 2,
-      saved = "\nlook=TK Theme Dark\npart:accent=blue\npart:display=blue\npart:shade=standard"
-          .. "\npart:mcp_volthumb=classic_accent\npart:tcp_thumb=classic_accent\npart:mcp_pan=classic_accent\n",
-      hint = "The Dark look in blue: blue accent colour, blue display, Standard darkness, the silver transport plate with the Blue Angel on it, plain rims without track colour, track names in blue and classic handles with a blue line. Everything else stays as it is, each can be changed back on its own, and Undo brings back what you had." },
-    { name = "Black Metal", id = "pbm", plate = 1, logo = 3, params = { tkTcpPlate = 2, tkMcpPlate = 2, tkWood = 1, tkMcpWood = 1, tkRailRight = 1, tkTcpBasic = 0, tkMcpBasic = 0 },
-      saved = "\nlook=TK Theme Dark\npart:accent=red\npart:display=red\npart:shade=black"
-          .. "\npart:basic=off\npart:tcp_hw=black\npart:mcp_hw=black\npart:mcp_volthumb=hw\npart:mcp_pan=hw\n",
-      hint = "The Dark look as a black rack: black plates on the track panels, the master and the mixer, walnut rails on both sides, red accent colour, red display, Black darkness, and the black transport plate with the Black Metal guitar on it; plain rims without track colour and track names in red. Everything else stays as it is, each can be changed back on its own, and Undo brings back what you had." },
-    { name = "Quicksilver", id = "pqs", plate = 2, logo = 4, params = { tkTcpPlate = 1, tkMcpPlate = 1, tkWood = 2, tkMcpWood = 2, tkRailRight = 1, tkTcpBasic = 0, tkMcpBasic = 0 },
-      saved = "\nlook=TK Theme Dark\npart:accent=blue\npart:display=blue\npart:shade=standard"
-          .. "\npart:basic=off\npart:tcp_hw=silver\npart:mcp_hw=silver\npart:mcp_volthumb=hw\npart:mcp_pan=hw\n",
-      hint = "The Dark look as a silver rack: silver plates on the track panels, the master and the mixer, teak rails on both sides, blue accent colour, blue display, Standard darkness, and the silver transport plate with the Quicksilver drop on it; plain rims without track colour and track names in blue. Everything else stays as it is, each can be changed back on its own, and Undo brings back what you had." },
-    { name = "Basic Dark", id = "pbd", plate = 0, logo = 0, depth = 30, name_accent = 0, mood = "Neutral", fader_dot = true,
-      params = { tkTcpPlate = 0, tkMcpPlate = 0, tkTcpBasic = 1, tkMcpBasic = 1, tkWood = 0, tkMcpWood = 0, tkNumStyle = 0, tkMcpNumStyle = 0, tkTcpLayBtn = 1, tkMcpLayBtn = 1 },
-      saved = "\nlook=TK Theme Dark\npart:accent=graphite\npart:display=standard\npart:shade=black\npart:meter=segment"
-          .. "\npart:tcp_thumb=dot\npart:mcp_pan=dot\npart:tcp_hw=basic\npart:mcp_hw=basic\npart:basic=on\n",
-      hint = "The Dark look flat and quiet, as in most DAWs: Basic track panels and mixer, graphite accent, Neutral colours, Black darkness, a light track colour tint, dot handles and the layout keys." },
-    { name = "Basic Light", id = "pbl", plate = 0, logo = 0, depth = 30, name_accent = 0, mood = "Neutral", fader_dot = true,
-      params = { tkTcpPlate = 0, tkMcpPlate = 0, tkTcpBasic = 1, tkMcpBasic = 1, tkWood = 0, tkMcpWood = 0, tkNumStyle = 0, tkMcpNumStyle = 0, tkTcpLayBtn = 1, tkMcpLayBtn = 1 },
-      saved = "\nlook=TK Theme Light\npart:accent=graphite\npart:display=standard\npart:meter=segment"
-          .. "\npart:tcp_thumb=dot\npart:mcp_pan=dot\npart:tcp_hw=basic\npart:mcp_hw=basic\npart:basic=on\n",
-      hint = "The Light look flat and quiet, as in most DAWs: Basic track panels and mixer, graphite accent, Neutral colours, a light track colour tint, dot handles and the layout keys." },
-}
+-- ---------------------------------------------------------------- ready-made looks
 
-local function apply_signature(sig)
+-- The looks in TK_Theme_Looks.lua, each in full: the gallery on the Presets page and the quick
+-- start at the first opening. Apply sets what makes the look and leaves what is yours (sizes,
+-- widths, what shows where, the transport buttons' actions; and these parts, KEEP).
+local ready = { list = dofile(here .. "TK_Theme_Looks.lua"), tile_w = 0 }
+ready.KEEP = { toolbar_text = true, ruler_font = true, items = true, midi_keys = true, fly = true,
+    mcp_side = true, tcp_volcap = true, gen_thumb = true, gen_knob = true }      -- (the last four follow the switches)
+-- the style switches a look sets: what it doesn't name goes to its default
+ready.PARAMS = { "tkTransPlate", "tkPlateLogo", "tkRateKnob", "tkTransScrews", "tkTcpPlate", "tkMcpPlate", "tkTcpNoEars",
+    "tkMcpNoEars", "tkEnvNoEars", "tkWood", "tkMcpWood", "tkRailRight", "tkTcpBasic", "tkMcpBasic", "tkMcHwKeys",
+    "tkMcFadThin", "tkTcpCap", "tkSelLed", "tkSelLit", "tkPlMeterIn", "tkPlMeterShort", "tkMeterNoUnlit", "tkLcdDim",
+    "tkNumStyle", "tkMcpNumStyle", "tkTcpLayBtn", "tkMcpLayBtn", "tkMasterScrews", "tkEnvBg", "customColorDepthParam",
+    "tkNameAccent", "colorTrackLabels", "tkLineVolTrk", "tkLinePanTrk", "tkPatina", "tkGraffiti", "tkGrafColours",
+    "tkGrafSticker", "tkGrafStkCol", "tkGenThumb" }
+
+-- the switches that tell the layout what the parts are (the lying lamps, the lamp record arm,
+-- Round keys, the icon column); also at every opening (startup_checks)
+function ready.sync_switches()
+    local function chosen(part) return parts.chosen[part] or parts.default[part] end
+    local function put(name, want)
+        if P[name] and math.floor(P[name].value) ~= want then set_param(name, want, true) end
+    end
+    put("tkPlLamps", chosen("meter_lying") == "lamps" and 1 or 0)
+    for rp, lp in pairs({ tcp_recarm = "tkTcpRecLamp", mcp_recarm = "tkMcpRecLamp", tcp_keys = "tkTcpKeysRound", mcp_keys = "tkMcpKeysRound" }) do
+        put(lp, chosen(rp) == (rp:find("keys", 1, true) and "round" or "lamp") and 1 or 0)
+    end
+    put("tkIconBg", parts.ICON_BG_PARAM[chosen("icon_bg")] or 0)
+end
+
+function ready.picture(L)
+    return parts.picture(here .. "dist/gallery/" .. L.id .. ".png")
+end
+
+-- whether L is what shows now: applied last, and its look, parts and switches still as it set them
+function ready.is_on(L)
+    if r.GetExtState(SCRIPT, "ready_look") ~= L.id then return false end
+    local entry = look.current()
+    if not entry or entry.theme ~= L.look then return false end
+    for part, v in pairs(L.parts) do
+        if (parts.chosen[part] or parts.default[part]) ~= v then return false end
+    end
+    for _, n in ipairs(ready.PARAMS) do
+        local p = P[n]
+        if p and math.floor(p.value) ~= (L.params[n] or math.floor(p.def)) then return false end
+    end
+    return true
+end
+
+-- like a theme code (apply_code): everything that writes the theme in one write and one reload
+function ready.apply(L)
+    if not look.current() then
+        state.msg = "Load TK Theme Dark or Light first (Options > Themes)."
+        return
+    end
     if not save_undo() then
         state.msg = "Nothing changed: couldn't save the current settings for undo."
         return
     end
-    if handle_is_dot() then set_handle(false) end      -- the mixer's handle by layout, else the cap won't show
-    look.keep_mood(look.apply_saved, sig.saved, true)
-    set_param("tkTransPlate", sig.plate, true)
-    set_param("tkPlateLogo", sig.logo, true)
-    for name, value in pairs(sig.params or {}) do set_param(name, value, true) end
-    set_param("customColorDepthParam", sig.depth or 0, true)     -- plain rims, unless the preset says
-    set_param("tkNameAccent", sig.name_accent or 1, true)
-    if sig.fader_dot then set_handle(true) end
-    -- a colour setting of its own (keep_mood above put back the one that was on)
-    local entry, mood = look.current(), sig.mood and look.mood_named(sig.mood)
+    local lines = { "", "look=" .. L.look }
+    for part, def in pairs(parts.default) do
+        if not ready.KEEP[part] then lines[#lines + 1] = "part:" .. part .. "=" .. (L.parts[part] or def) end
+    end
+    local notes = {}
+    if handle_is_dot() then set_handle(false) end      -- the mixer's handle by layout, else a cap won't show
+    -- the hardware's metal is drawn once, by Forge.ensure at the end, for the parts and metals
+    -- this look ends with: drawn after each step it was drawn up to four times (in the old metal
+    -- first), a minute and a half of a look's four minutes
+    patina.forge.hw_held = true
+    parts.together(function()
+        busy.pause("Writing the look's parts")
+        look.apply_saved(table.concat(lines, "\n") .. "\n")
+        parts.forget_factory()          -- the look may be the other one now
+        reset_processing()
+        for _, n in ipairs(ready.PARAMS) do
+            local p = P[n]
+            if p then
+                local v = L.params[n] or math.floor(p.def)
+                set_param(n, math.max(math.floor(p.min), math.min(math.floor(p.max), v)), true)
+            end
+        end
+        ready.sync_switches()
+        look.own_colours()
+        r.ThemeLayout_RefreshAll()
+        -- every colour as the look comes; the colour setting goes over them below
+        changed_colours = {}
+        colour_keys(function(key)
+            local native = factory_colour(key)
+            if native then
+                r.SetThemeColor(key, native, 1)
+                changed_colours[key] = native
+            end
+        end)
+        if not save_colours() then notes[#notes + 1] = "Its colours are shown, but couldn't be saved to the theme file." end
+        load_params()
+        -- the parts that follow the switches just set (Basic, the side keys, the lying cap)
+        if P.tkTcpBasic then
+            local follow = parts.switch_choices()
+            if #follow > 0 then parts.choose_many(follow, true) end
+        end
+        busy.pause("Choosing the materials")
+        patina.forge.from_look(L.materials or {}, L.mat_label or L.name)
+        patina.ensure()
+        patina.forge.hw_held = nil
+        patina.forge.ensure()
+    end)
+    patina.forge.hw_held = nil          -- (also when the write failed)
+    -- once more after the write: inside it the chosen parts aren't noted yet, so the lying fader
+    -- cap of a look with plates stayed with one without (found by the gallery's own test)
+    load_params()
+    if P.tkTcpBasic then
+        local follow = parts.switch_choices()
+        if #follow > 0 then parts.choose_many(follow, true) end
+    end
+    -- and what the next opening would put right, now: a metal leaving the knobs (Copper rack to
+    -- Black Metal) put the plate's own knobs back over Chicken head, which the Forge still held
+    -- as its own during the write (found by the gallery's own test)
+    do
+        busy.pause("Checking the result")
+        local zip, wrote = parts.zip_path(), false
+        Zip.batch(zip, function()
+            wrote = parts.settle(zip)
+            if patina.forge.hw_into and patina.forge.hw_into(zip) then parts.settle(zip) end
+            if Zip.changed(zip) then wrote = true end
+            return true
+        end)
+        if wrote then parts.reload() end
+    end
+    if L.handle == "dot" then set_handle(true) end
+    local entry, mood = look.current(), look.mood_named(L.mood or "Standard")
     if entry and mood then look.apply_mood(entry, mood) end
+    r.SetExtState(SCRIPT, "ready_look", L.id, true)
+    load_params()
+    refresh_palette()
+    repaint_after_colour()
     r.ThemeLayout_RefreshAll()
-    state.msg = sig.name .. " is on. Undo brings back what you had."
+    state.msg = L.name .. " is on. Undo, on this page, brings back what you had. " .. table.concat(notes, " ")
+end
+
+-- one look: its picture, name, line and (big) an Apply button; returns whether it was clicked
+-- (small: the quick start, where a click picks it). on: the look that shows now, or the one picked
+function ready.tile(L, w, big, on)
+    local dl = r.ImGui_GetWindowDrawList(ctx)
+    local x, y = r.ImGui_GetCursorScreenPos(ctx)
+    local image = ready.picture(L)
+    local iw, ih = 1476, 853
+    if image then iw, ih = r.ImGui_Image_GetSize(image) end
+    local pad = 6
+    local th = math.floor((w - pad * 2) * ih / iw)
+    local line_h = r.ImGui_GetTextLineHeight(ctx)
+    local h = pad + th + 6 + line_h + (big and (4 + line_h * 2 + 8 + r.ImGui_GetFrameHeight(ctx)) or 0) + pad
+    -- (between the card and the buttons, so an Apply button on it shows as one)
+    r.ImGui_DrawList_AddRectFilled(dl, x, y, x + w, y + h, rgba(mix(UI.glass, UI.raised, 0.4)), 6)
+    r.ImGui_DrawList_AddRect(dl, x, y, x + w, y + h, rgba(on and UI.accent or mix(UI.raised, UI.ink, 0.12)), 6, 0, on and 2 or 1)
+    r.ImGui_PushID(ctx, L.id)
+    r.ImGui_SetCursorScreenPos(ctx, x + pad, y + pad)
+    local clicked = false
+    if image then
+        if big then
+            r.ImGui_Image(ctx, image, w - pad * 2, th)
+        else
+            clicked = r.ImGui_InvisibleButton(ctx, "##pick", w, h)
+            r.ImGui_DrawList_AddImage(dl, image, x + pad, y + pad, x + w - pad, y + pad + th)
+            if r.ImGui_IsItemHovered(ctx) and not on then
+                r.ImGui_DrawList_AddRect(dl, x, y, x + w, y + h, rgba(mix(UI.raised, UI.accent, 0.5)), 6, 0, 1)
+            end
+        end
+    else
+        r.ImGui_DrawList_AddRectFilled(dl, x + pad, y + pad, x + w - pad, y + pad + th, rgba(UI.base), 4)
+        if not big then clicked = r.ImGui_InvisibleButton(ctx, "##pick", w, h) end
+    end
+    r.ImGui_DrawList_AddText(dl, x + pad + 4, y + pad + th + 6, rgba(UI.ink), L.name)
+    if on and big then
+        local nw = r.ImGui_CalcTextSize(ctx, "now")
+        r.ImGui_DrawList_AddText(dl, x + w - pad - 4 - nw, y + pad + th + 6, rgba(UI.accent), "now")
+    end
+    if big then
+        r.ImGui_SetCursorScreenPos(ctx, x + pad + 4, y + pad + th + 6 + line_h + 4)
+        r.ImGui_PushTextWrapPos(ctx, r.ImGui_GetCursorPosX(ctx) + w - pad * 2 - 8)
+        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), rgba(UI.soft))
+        r.ImGui_Text(ctx, L.line)
+        r.ImGui_PopStyleColor(ctx)
+        r.ImGui_PopTextWrapPos(ctx)
+        r.ImGui_SetCursorScreenPos(ctx, x + pad + 4, y + h - pad - r.ImGui_GetFrameHeight(ctx))
+        clicked = confirm_button("ready_" .. L.id, "Apply", "Click again to apply")
+        if r.ImGui_IsItemHovered(ctx) then
+            r.ImGui_SetTooltip(ctx, L.hint .. "\n\nYour sizes, widths and what shows where stay as they are; your own colours go. Undo brings back what you had.\n\nThis takes a minute or two, longer with metals; REAPER waits meanwhile.")
+        end
+    end
+    r.ImGui_PopID(ctx)
+    r.ImGui_SetCursorScreenPos(ctx, x, y)
+    r.ImGui_Dummy(ctx, w, h)
+    return clicked
+end
+
+-- tiles in as many columns as fit (at least min_w wide each); fn(L, w) draws one
+function ready.grid(min_w, gap, fn)
+    local avail = r.ImGui_GetContentRegionAvail(ctx)
+    local cols = math.max(1, math.min(#ready.list, math.floor((avail + gap) / (min_w + gap))))
+    -- (never below 60: a narrow dock gave items no width, which stops the script)
+    local w = math.max(60, math.floor((avail - gap * (cols - 1)) / cols))
+    local left = r.ImGui_GetCursorPosX(ctx)
+    for i, L in ipairs(ready.list) do
+        if (i - 1) % cols ~= 0 then
+            r.ImGui_SameLine(ctx, 0, gap)
+        elseif i > 1 then
+            r.ImGui_Dummy(ctx, 0, gap - 7)
+            r.ImGui_SetCursorPosX(ctx, left)
+        end
+        fn(L, w)
+    end
+end
+
+-- The quick start: the first time the window opens with one of the looks loaded, in place of
+-- the page. Pick a look and use it, or keep what you have; either way it doesn't come back
+function ready.quick_done()
+    state.quick = false
+    r.SetExtState(SCRIPT, "quick_start", "1", true)
+end
+
+function ready.draw_quick()
+    r.ImGui_PushTextWrapPos(ctx, 0)
+    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), rgba(UI.text))
+    r.ImGui_Text(ctx, "Pick a look to start from. Each sets the whole look at once: parts, plates, materials and colours. Everything can be changed afterwards on the pages on the left, and you'll find these looks again on the Presets page.")
+    r.ImGui_PopStyleColor(ctx)
+    r.ImGui_PopTextWrapPos(ctx)
+    r.ImGui_Dummy(ctx, 0, 4)
+    ready.grid(150, 10, function(L, w)
+        if ready.tile(L, w, false, state.quick_pick == L) then state.quick_pick = L end
+        if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, L.line) end
+    end)
+    r.ImGui_Dummy(ctx, 0, 6)
+    local L = state.quick_pick
+    hint_text(L and (L.name .. ": " .. L.hint) or "Click a picture to pick a look.")
+    r.ImGui_Dummy(ctx, 0, 4)
+    if L then
+        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), rgba(mix(UI.raised, UI.accent, 0.55)))
+        local use = r.ImGui_Button(ctx, "Use " .. L.name)
+        r.ImGui_PopStyleColor(ctx)
+        if use then
+            ready.quick_done()
+            ready.apply(L)
+        end
+        r.ImGui_SameLine(ctx)
+    end
+    if r.ImGui_Button(ctx, "Keep as it is") then
+        ready.quick_done()
+        state.msg = "The looks are on the Presets page, whenever you like."
+    end
+    r.ImGui_SameLine(ctx)
+    if r.ImGui_Button(ctx, "Where things are: the Guide") then
+        ready.quick_done()
+        for i, page in ipairs(PAGES) do
+            if page.draw == "guide" then state.page = i end
+        end
+    end
+    r.ImGui_Dummy(ctx, 0, 6)
+    hint_text("Tip: choices on the Look page wait for Apply at the bottom; the other pages act at once. Undo, on the Presets page, brings back what you had before a look.")
+end
+
+-- ---------------------------------------------------------------- the dice
+
+-- Surprise me (Presets page): a look put together at random from the theme's own parts, in the
+-- form of the ready-made looks, so ready.apply puts it on and Undo takes it off again. A roll
+-- writes nothing: it shows at once, from the parts' own preview pictures; only Try it writes the
+-- theme (one reload, as a ready-made look). It stays in the look that's on (Dark or Light). A
+-- group clicked is kept at the next roll. Only what the ready-made looks show to work: with the
+-- track LCDs on the accent and the display go together, Light's track LCDs only under its dark
+-- glass, Light's plates Silver
+local dice = { kept = {}, make = {},
+    GROUPS = { { "colours", "Colours" }, { "panels", "Panels" }, { "hardware", "Hardware" }, { "meters", "Meters" } },
+    MOODS = { "Standard", "Standard", "Warm", "Cool", "Neutral" },
+    PAIR = { red = "red", blue = "blue", orange = "amber", violet = "violet", green = "green", graphite = "ice" },
+    METALS = { "Gunmetal", "Titanium", "Copper", "Brass", "Bronze", "Anodized", "Anodized red", "Anodized black" },
+    HW_METALS = { "Gunmetal", "Titanium", "Copper", "Brass", "Bronze", "Anodized", "Anodized red" },
+    NOUNS = { plates = { "Rack", "Console", "Desk", "Deck", "Bench", "Station" }, standard = { "Studio", "Room", "Session", "Booth" },
+              basic = { "Sketch", "Draft", "Page", "Paper" } },
+    NAMES = { chicken = "Chicken head", own = "Hardware", glass_white = "Glass white", glass_red = "Glass red",
+              classic_accent = "Accent", hw = "Console", hw_long = "Long throw", hw_chrome = "Chrome", hw_colour = "Colour cap",
+              hw_round = "Round top", hw_wide = "Wide grip", hw_studio = "Studio", hw_vintage = "Vintage", hw_knurled = "Knurled",
+              hw_glow = "Glow", led = "LED" },
+    -- the pips of each face on a 3 x 3 grid, row by row
+    PIPS = { { 5 }, { 3, 7 }, { 3, 5, 7 }, { 1, 3, 7, 9 }, { 1, 3, 5, 7, 9 }, { 1, 3, 4, 6, 7, 9 } } }
+
+function dice.pick(t) return t[math.random(1, #t)] end
+function dice.chance(p) return math.random() < p end
+function dice.word(v)
+    if dice.NAMES[v] then return dice.NAMES[v] end
+    local w = v:gsub("_", " ")
+    return w:sub(1, 1):upper() .. w:sub(2)
+end
+
+function dice.accent(id)
+    for _, a in ipairs(parts.variants.accent) do
+        if a[1] == id then return a end
+    end
+    return parts.variants.accent[1]
+end
+
+-- each group made whole, for both looks; dice.look takes what its look and panels use
+function dice.make.colours()
+    local accent = dice.pick(parts.variants.accent)[1]
+    local lcd = dice.pick({ "own", "own", "display", "full" })
+    return { accent = accent, lcd = lcd, mood = dice.pick(dice.MOODS),
+        display = lcd ~= "own" and dice.PAIR[accent] or dice.pick({ "standard", "standard", "ice", "amber", "green", "red", "blue", "violet" }),
+        font = dice.pick({ "standard", "lcd" }), light = dice.pick({ "off", "off", "soft" }),
+        shade = dice.pick({ "standard", "black" }), scrollbar = dice.pick({ "own", "dark" }),
+        names = dice.chance(0.6) and 1 or 0, dim = dice.chance(0.4) and 1 or 0 }
+end
+
+function dice.make.panels(dark)
+    local g = { style = dice.pick({ "plates", "plates", "plates", "standard", "basic" }), glass = dice.pick({ "light", "dark" }),
+        plate = dark and dice.pick({ 1, 2 }) or 1, wood = dice.pick({ 0, 1, 2 }), right = dice.chance(0.5) and 1 or 0,
+        ears = dice.chance(0.3) and 1 or 0, logo = dice.pick({ 0, 0, 1, 2, 3, 4 }), screws = dice.chance(0.5) and 1 or 0,
+        sel = dice.pick({ "tkSelLed", "tkSelLit" }), wear = dice.chance(0.15) and 1 or 0,
+        metal = dark and dice.chance(0.35) and dice.pick(dice.METALS) or nil,
+        -- the transport plate: 1 Black, 2 Silver (the track plates count the other way round)
+        trans = dark and dice.pick({ 0, 1, 2 }) or dice.pick({ 0, 2 }) }
+    -- a rack has its transport, in its own colour
+    if g.style == "plates" then g.trans = g.plate == 2 and 1 or 2 end
+    return g
+end
+
+function dice.make.hardware()
+    return { knob = dice.pick({ "classic", "chicken", "machined" }), keys = dice.pick({ "own", "metal", "round", "backlit" }),
+        arm = dice.pick({ "cap", "lamp", "glass_white", "glass_red" }), cap = dice.pick(state.TCP_CAPS),
+        side = dice.pick({ 0, 0, 1, 2, 3, 4 }), metal = dice.chance(0.4) and dice.pick(dice.HW_METALS) or nil,
+        handle = dice.pick({ "cap", "cap", "dot" }), fader = dice.pick({ "cap", "classic", "classic_accent", "slim", "ring" }),
+        thumb = dice.pick(SLIDER_HANDLES)[1], pan = dice.pick(SLIDER_HANDLES)[1] }
+end
+
+function dice.make.meters()
+    return { meter = dice.pick(METERS)[1], lying = dice.pick({ "same", "lamps" }), inside = dice.chance(0.6) and 1 or 0,
+        short = dice.pick({ 0, 1 }) }
+end
+
+-- the roll as a ready-made look (the fields of TK_Theme_Looks.lua)
+function dice.look(roll)
+    local c, pn, h, m = roll.colours, roll.panels, roll.hardware, roll.meters
+    local dark = roll.theme ~= "TK Theme Light"
+    local p, q, mat = {}, {}, {}
+    local lcd = (dark or pn.glass == "dark") and c.lcd or "own"
+    p.accent, p.display, p.track_lcd, p.meter = c.accent, c.display, lcd, m.meter
+    p.time_font = lcd ~= "own" and "lcd" or c.font
+    q.tkNameAccent, q.tkLcdDim = c.names, lcd ~= "own" and c.dim or 0
+    if dark then
+        p.shade, p.scrollbar = c.shade, c.scrollbar
+        if lcd ~= "own" then p.display_light = c.light end
+    else
+        p.light_glass = pn.glass
+    end
+    q.tkTransPlate = pn.trans
+    if pn.trans > 0 then q.tkPlateLogo, q.tkRateKnob, p.trans_knob = pn.logo, 1, h.knob end
+    local function metal(finish)
+        return finish and { finish = finish, gloss = 0.5, contrast = 0.5, corrosion = 0 } or nil
+    end
+    q.customColorDepthParam = 0
+    if pn.style == "plates" then
+        local hw = pn.plate == 2 and "black" or "silver"
+        p.basic, p.tcp_hw, p.mcp_hw = "off", hw, hw
+        q.tkTcpPlate, q.tkMcpPlate = pn.plate, pn.plate
+        q.tkWood, q.tkMcpWood, q.tkRailRight = pn.wood, pn.wood, pn.wood > 0 and pn.right or 0
+        q.tkTcpNoEars, q.tkMcpNoEars, q.tkTransScrews, q.tkMasterScrews = pn.ears, pn.ears, pn.screws, pn.screws
+        q[pn.sel] = 1
+        q.tkPatina = dark and pn.wear or 0
+        p.tcp_recarm, p.mcp_recarm, p.tcp_keys, p.mcp_keys = h.arm, h.arm, h.keys, h.keys
+        p.tcp_knob, p.mcp_knob = h.knob, h.knob
+        p.mcp_volthumb, p.mcp_pan, q.tkMcHwKeys = h.cap, "hw", h.side
+        p.meter_lying, q.tkPlMeterIn, q.tkPlMeterShort = m.lying, m.inside, m.short
+        local plate = metal(pn.metal)
+        if plate then
+            mat.tcp, mat.mcp = plate, plate
+            if pn.trans > 0 then mat.trans = plate end
+        end
+        local hwm = dark and metal(h.metal) or nil      -- (Light: as it comes, like Light glass)
+        if hwm then
+            for _, k in ipairs({ "hw_knobs", "hw_caps", "hw_keys", "hw_screws", "hw_brackets" }) do mat[k] = hwm end
+        end
+    else
+        if pn.style == "basic" then
+            p.basic, p.tcp_hw, p.mcp_hw = "on", "basic", "basic"
+            q.tkTcpBasic, q.tkMcpBasic, q.tkTcpLayBtn, q.tkMcpLayBtn, q.tkNumStyle, q.tkMcpNumStyle = 1, 1, 1, 1, 0, 0
+            q.customColorDepthParam = 30
+        else
+            p.mcp_volthumb = h.fader
+        end
+        p.tcp_thumb, p.mcp_pan = h.thumb, h.pan
+    end
+    local dot = pn.style == "basic" or (pn.style == "standard" and h.handle == "dot")
+    return { id = "dice", look = roll.theme, mood = c.mood, handle = dot and "dot" or "cap",
+        parts = p, params = q, materials = mat,
+        -- its metals saved under one name, not a new one at every roll
+        mat_label = "Surprise" }
+end
+
+function dice.name(roll)
+    local pn = roll.panels
+    local first = dice.accent(roll.colours.accent)[2]
+    if pn.style == "plates" then
+        if pn.metal then
+            first = pn.metal:match("^(%S+)")
+        elseif pn.wood > 0 and dice.chance(0.5) then
+            first = pn.wood == 1 and "Walnut" or "Teak"
+        end
+    end
+    return first .. " " .. dice.pick(dice.NOUNS[pn.style])
+end
+
+function dice.line(roll)
+    local pn, h, L = roll.panels, roll.hardware, roll.L
+    local out = {}
+    if pn.style == "plates" then
+        out[1] = (pn.metal or (pn.plate == 2 and "Black" or "Silver")) .. " plates" .. ({ "", ", walnut rails", ", teak rails" })[pn.wood + 1]
+        if L.materials.hw_knobs then out[#out + 1] = h.metal:lower() .. " hardware" end
+    else
+        out[1] = pn.style == "basic" and "Basic panels" or "No plates"
+        if pn.trans > 0 then out[#out + 1] = (pn.trans == 1 and "black" or "silver") .. " transport plate" end
+    end
+    out[#out + 1] = dice.accent(L.parts.accent)[2]:lower() .. " accent"
+    if L.mood ~= "Standard" then out[#out + 1] = L.mood:lower() .. " colours" end
+    if L.parts.track_lcd ~= "own" then out[#out + 1] = "track LCDs" end
+    if L.parts.light_glass == "dark" then out[#out + 1] = "dark glass" end
+    local mw = dice.word(L.parts.meter)
+    out[#out + 1] = (mw == mw:upper() and mw or mw:lower()) .. " meter"
+    return table.concat(out, ", ")
+end
+
+function dice.roll()
+    local entry = look.current()
+    if not entry then
+        state.msg = "Load TK Theme Dark or Light first (Options > Themes)."
+        return
+    end
+    local dark = entry.theme ~= "TK Theme Light"
+    local old = dice.now and dice.now.theme == entry.theme and dice.now or nil
+    local roll = { theme = entry.theme }
+    for _, g in ipairs(dice.GROUPS) do
+        local key = g[1]
+        roll[key] = old and dice.kept[key] and old[key] or dice.make[key](dark)
+    end
+    roll.name = (old and dice.kept.panels and dice.kept.colours) and old.name or dice.name(roll)
+    roll.L = dice.look(roll)
+    roll.L.name = roll.name
+    roll.line = dice.line(roll)
+    dice.now = roll
+    dice.face = math.random(1, 6)
+    dice.spin = r.time_precise() + 0.45
+    state.confirm = nil
+end
+
+function dice.try()
+    local roll = dice.now
+    if not roll then return end
+    local before = state.msg
+    ready.apply(roll.L)
+    if state.msg ~= before and (state.msg or ""):sub(1, #roll.name) == roll.name then
+        state.msg = state.msg:gsub("%s+$", "") .. " Share, below, gives its code."
+    end
+end
+
+-- what a group shows: a preview picture of a part, a finish, a colour or a word, each with its name
+function dice.items(roll, key)
+    local L, pn, h, m = roll.L, roll.panels, roll.hardware, roll.meters
+    local p, out = L.parts, {}
+    local function add(t) out[#out + 1] = t end
+    if key == "colours" then
+        local a = dice.accent(p.accent)
+        add({ rgb = roll.theme == "TK Theme Light" and a[4] or a[3], label = a[2] })
+        add({ part = "display", v = p.display, label = dice.word(p.display) .. (p.track_lcd ~= "own" and " LCDs" or "") })
+    elseif key == "panels" then
+        if pn.style == "plates" then
+            if pn.metal then
+                add({ finish = pn.metal, label = pn.metal })
+            else
+                add({ part = "tcp_hw", v = pn.plate == 2 and "black" or "silver", label = pn.plate == 2 and "Black" or "Silver" })
+            end
+            if pn.wood > 0 then add({ finish = pn.wood == 1 and "Walnut" or "Teak", label = pn.wood == 1 and "Walnut" or "Teak" }) end
+        else
+            add({ part = "tcp_hw", v = pn.style, label = pn.style == "basic" and "Basic" or "No plates" })
+        end
+        if pn.trans > 0 then add({ finish = L.materials.trans and pn.metal or (pn.trans == 1 and "Black" or "Silver"), label = "Transport" }) end
+        if p.light_glass == "dark" then add({ rgb = 0x1C1F24, label = "Dark glass" }) end
+    elseif key == "hardware" then
+        if pn.style == "plates" then
+            add({ part = "tcp_knob", v = h.knob, label = dice.word(h.knob) })
+            add({ part = "tcp_keys", v = h.keys, label = dice.word(h.keys) })
+            add({ part = "tcp_recarm", v = h.arm, label = dice.word(h.arm) })
+            add({ part = "mcp_volthumb", v = h.cap, label = dice.word(h.cap) })
+            if L.materials.hw_knobs then add({ finish = h.metal, label = h.metal }) end
+        else
+            add({ part = "tcp_thumb", v = p.tcp_thumb, label = "Track" })
+            add({ part = "mcp_volthumb", v = L.handle == "dot" and "dot" or p.mcp_volthumb, label = "Fader" })
+            add({ part = "mcp_pan", v = p.mcp_pan, label = "Pan" })
+            if pn.trans > 0 then add({ part = "trans_knob", v = h.knob, label = "Rate" }) end
+        end
+    else
+        add({ part = "meter", v = m.meter, label = dice.word(m.meter) })
+        if pn.style == "plates" and m.inside == 1 then
+            if m.lying == "lamps" then
+                add({ part = "meter", v = "lamps", label = "Lamps" })
+            else
+                add({ text = m.short == 1 and "Short" or "Long", label = "Lying" })
+            end
+        end
+    end
+    return out
+end
+
+-- one item th high at x, y with its name under it; measure only (draw false) gives its width
+function dice.item(dl, x, y, th, it, draw)
+    local image = it.part and parts.image(it.part, it.v)
+    local pw, ph = th * 1.2, th
+    if image then
+        local iw, ih = r.ImGui_Image_GetSize(image)
+        local s = math.min(th / ih, th * 1.8 / iw)
+        pw, ph = iw * s, ih * s
+    elseif it.text then
+        pw = r.ImGui_CalcTextSize(ctx, it.text) + 12
+    end
+    local lw = r.ImGui_CalcTextSize(ctx, it.label)
+    local w = math.max(pw, lw)
+    if not draw then return w end
+    local px, py = x + (w - pw) / 2, y + (th - ph) / 2
+    if image then
+        r.ImGui_DrawList_AddImage(dl, image, px, py, px + pw, py + ph)
+    elseif it.finish then
+        -- its ramp, dark at the bottom left to light at the top right: reads as the metal or wood
+        local ramp = patina.forge.finish(it.finish).ramp
+        local function c(k) return rgba((ramp[k][1] << 16) | (ramp[k][2] << 8) | ramp[k][3]) end
+        r.ImGui_DrawList_AddRectFilledMultiColor(dl, px, py, px + pw, py + ph, c(2), c(3), c(2), c(1))
+        r.ImGui_DrawList_AddRect(dl, px, py, px + pw, py + ph, rgba(mix(UI.raised, UI.ink, 0.2)), 0, 0, 1)
+    elseif it.rgb then
+        r.ImGui_DrawList_AddRectFilled(dl, px, py, px + pw, py + ph, rgba(it.rgb), 5)
+        r.ImGui_DrawList_AddRect(dl, px, py, px + pw, py + ph, rgba(mix(UI.raised, UI.ink, 0.2)), 5, 0, 1)
+    else
+        r.ImGui_DrawList_AddRectFilled(dl, px, py, px + pw, py + ph, rgba(UI.raised), 5)
+        if it.text then
+            local tw, tht = r.ImGui_CalcTextSize(ctx, it.text)
+            r.ImGui_DrawList_AddText(dl, px + (pw - tw) / 2, py + (ph - tht) / 2, rgba(UI.ink), it.text)
+        end
+    end
+    r.ImGui_DrawList_AddText(dl, x + (w - lw) / 2, y + th + 3, rgba(UI.soft), it.label)
+    return w
+end
+
+-- a group's box, as wide as what it shows (its width: dice.group_w); a click keeps it at the
+-- next roll, or lets it go again
+function dice.group_w(roll, g, th)
+    local w = r.ImGui_CalcTextSize(ctx, g[2] .. "   kept")
+    local items = 0
+    for i, it in ipairs(dice.items(roll, g[1])) do
+        items = items + (i > 1 and 10 or 0) + dice.item(nil, 0, 0, th, it, false)
+    end
+    return math.ceil(math.max(w, items)) + 16
+end
+
+function dice.group(roll, g, x, y, w, h, th, spinning)
+    local dl = r.ImGui_GetWindowDrawList(ctx)
+    local key, kept = g[1], dice.kept[g[1]]
+    r.ImGui_SetCursorScreenPos(ctx, x, y)
+    if r.ImGui_InvisibleButton(ctx, "##dice_" .. key, w, h) then dice.kept[key] = not kept or nil end
+    local hover = r.ImGui_IsItemHovered(ctx)
+    if hover then
+        r.ImGui_SetTooltip(ctx, kept and "Kept at the next roll. Click to roll it again." or "Click to keep these at the next roll.")
+    end
+    r.ImGui_DrawList_AddRectFilled(dl, x, y, x + w, y + h, rgba(mix(UI.glass, UI.raised, 0.4)), 6)
+    local edge = kept and UI.accent or (hover and mix(UI.raised, UI.accent, 0.5) or mix(UI.raised, UI.ink, 0.12))
+    r.ImGui_DrawList_AddRect(dl, x, y, x + w, y + h, rgba(edge), 6, 0, kept and 2 or 1)
+    local line_h = r.ImGui_GetTextLineHeight(ctx)
+    r.ImGui_DrawList_AddText(dl, x + 8, y + 6, rgba(UI.ink), g[2])
+    if kept then
+        local kw = r.ImGui_CalcTextSize(ctx, "kept")
+        r.ImGui_DrawList_AddText(dl, x + w - 8 - kw, y + 6, rgba(UI.accent), "kept")
+    end
+    if spinning and not kept then return end
+    local ix, iy = x + 8, y + 6 + line_h + 5
+    for _, it in ipairs(dice.items(roll, key)) do
+        local iw = dice.item(dl, ix, iy, th, it, false)
+        if ix + iw > x + w - 8 then break end      -- what doesn't fit stays out (a narrow window)
+        dice.item(dl, ix, iy, th, it, true)
+        ix = ix + iw + 10
+    end
+end
+
+function dice.die(dl, x, y, size, face)
+    r.ImGui_DrawList_AddRectFilled(dl, x + 2, y + 3, x + size + 2, y + size + 3, rgba(0x000000, 70), size * 0.2)
+    r.ImGui_DrawList_AddRectFilled(dl, x, y, x + size, y + size, rgba(0xF4F1EA), size * 0.2)
+    r.ImGui_DrawList_AddRect(dl, x, y, x + size, y + size, rgba(0xB9B4A8), size * 0.2, 0, 1)
+    local pip = face == 1 and 0xD8262E or 0x22252A
+    for _, n in ipairs(dice.PIPS[face]) do
+        local col, row = (n - 1) % 3, (n - 1) // 3
+        r.ImGui_DrawList_AddCircleFilled(dl, x + size * (0.25 + col * 0.25), y + size * (0.25 + row * 0.25), size * (face == 1 and 0.11 or 0.085), rgba(pip))
+    end
+end
+
+function dice.draw()
+    if not begin_card("Surprise me", "dice") then
+        r.ImGui_Dummy(ctx, 0, 2)
+        return
+    end
+    local entry = look.current()
+    if dice.now and (not entry or dice.now.theme ~= entry.theme) then dice.now = nil end
+    local roll = dice.now
+    local dl = r.ImGui_GetWindowDrawList(ctx)
+    local now = r.time_precise()
+    local spinning = dice.spin and now < dice.spin
+    local size = 46
+    local x, y = r.ImGui_GetCursorScreenPos(ctx)
+    if r.ImGui_InvisibleButton(ctx, "##die", size, size + 4) then dice.roll() end
+    if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Roll") end
+    local hop = spinning and math.abs(math.sin((dice.spin - now) * 21)) * 5 or 0
+    dice.die(dl, x, y + 4 - hop, size, spinning and (math.floor(now * 14) % 6 + 1) or (dice.face or 5))
+    r.ImGui_SameLine(ctx, 0, 14)
+    r.ImGui_BeginGroup(ctx)
+    r.ImGui_PushTextWrapPos(ctx, 0)
+    if roll and not spinning then
+        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), rgba(UI.ink))
+        r.ImGui_Text(ctx, roll.name)
+        r.ImGui_PopStyleColor(ctx)
+        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), rgba(UI.soft))
+        r.ImGui_Text(ctx, roll.line)
+        r.ImGui_PopStyleColor(ctx)
+    else
+        r.ImGui_Text(ctx, roll and "..." or "A look at random, from the theme's own parts.")
+        r.ImGui_Text(ctx, "")
+    end
+    r.ImGui_PopTextWrapPos(ctx)
+    if not entry then r.ImGui_BeginDisabled(ctx) end
+    if r.ImGui_Button(ctx, roll and "Roll again" or "Roll the dice") then dice.roll() end
+    if not entry then r.ImGui_EndDisabled(ctx) end
+    if roll then
+        r.ImGui_SameLine(ctx)
+        if spinning then r.ImGui_BeginDisabled(ctx) end
+        if confirm_button("dice_try", "Try it", "Click again to put it on") then dice.try() end
+        if spinning then r.ImGui_EndDisabled(ctx) end
+        if r.ImGui_IsItemHovered(ctx) then
+            r.ImGui_SetTooltip(ctx, "Puts it on as a ready-made look. Your sizes, widths and what shows where stay as they are; your own colours go. Undo brings back what you had.\n\nThis takes a minute or two, longer with metals; REAPER waits meanwhile.")
+        end
+    end
+    r.ImGui_EndGroup(ctx)
+    if roll then
+        r.ImGui_Dummy(ctx, 0, 4)
+        -- the groups side by side, each as wide as it needs, on as many rows as it takes
+        -- (never below 60 wide: a narrow dock gave items no width, which stops the script)
+        local avail = math.max(60, r.ImGui_GetContentRegionAvail(ctx))
+        local gap, th, line_h = 10, 40, r.ImGui_GetTextLineHeight(ctx)
+        local gh = 6 + line_h + 5 + th + 3 + line_h + 7
+        local x0, y0 = r.ImGui_GetCursorScreenPos(ctx)
+        local gx, gy = 0, 0
+        for _, g in ipairs(dice.GROUPS) do
+            local gw = math.max(60, math.min(avail, dice.group_w(roll, g, th)))
+            if gx > 0 and gx + gw > avail then gx, gy = 0, gy + gh + gap end
+            dice.group(roll, g, x0 + gx, y0 + gy, gw, gh, th, spinning)
+            gx = gx + gw + gap
+        end
+        r.ImGui_SetCursorScreenPos(ctx, x0, y0)
+        r.ImGui_Dummy(ctx, avail, gy + gh)
+    end
+    r.ImGui_Dummy(ctx, 0, 2)
+    hint_text("Roll as often as you like: nothing changes until Try it, which puts it on as a ready-made look (a minute or two). Click a group to keep it at the next roll. Undo, on this page, brings back what you had; Share gives the code of what's on.")
+    r.ImGui_EndChild(ctx)
+    r.ImGui_Dummy(ctx, 0, 2)
 end
 
 local function draw_signatures()
-    for _, sig in ipairs(SIGNATURES) do
-        if begin_card(sig.name, sig.id) then
-            hint_text(sig.hint)
-            r.ImGui_SetCursorPosX(ctx, LABEL_W)
-            if r.ImGui_Button(ctx, "Apply " .. sig.name) then apply_signature(sig) end
-            r.ImGui_EndChild(ctx)
-        end
+    if begin_card("Ready-made looks", "ready") then
+        hint_text("Each sets the whole look: parts, plates, materials, hardware and colours. Your sizes, widths and what shows where stay as they are. Undo brings back what you had.")
         r.ImGui_Dummy(ctx, 0, 2)
+        ready.grid(150, 10, function(L, w)
+            if ready.tile(L, w, true, ready.is_on(L)) then ready.apply(L) end
+        end)
+        r.ImGui_EndChild(ctx)
     end
+    r.ImGui_Dummy(ctx, 0, 2)
 end
 
 local function draw_presets()
     hint_text("A preset holds every setting, colour, the colour processing, chosen actions, the look, the meter type and the fader handle. Track heights belong to a project, and the metronome light at startup and the menu bar stay as they are.")
     r.ImGui_Dummy(ctx, 0, 2)
+    dice.draw()
     draw_signatures()
     draw_share()
     r.ImGui_Dummy(ctx, 0, 2)
@@ -6341,6 +7082,7 @@ local GUIDE = {
         "ReaPack also installs a set of TK_ icons for toolbars and menus you make yourself, in Data/toolbar_icons in REAPER's resource folder. Right-click a toolbar, choose Customize toolbar, select a button and click Icon. A button that toggles has an _off and an _on file: choose _off.",
     } },
     { "Presets", {
+        "The ready-made looks at the top of the Presets page (also offered the first time this window opens) each set a whole look in one go: Dark or Light, the accent and display, the plates and their materials, the hardware's metals, keys, knobs, fader caps, the meter and the colours. Sizes, widths, what shows where and your transport buttons stay as they are; colours you changed yourself go. Undo, on the same page, brings back what you had.",
         "The Presets page saves all your settings and colours under a name, to go back to or to share as a file. Loading one can be undone on that same page.",
     } },
     { "Going back", {
@@ -6448,7 +7190,8 @@ local function draw_nav()
             local selected = state.page == i
             r.ImGui_PushID(ctx, i)
             r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), rgba(selected and UI.ink or UI.text))
-            if r.ImGui_Selectable(ctx, page.title, selected, 0, 0, 22) and (not selected or state.search.active()) then
+            if r.ImGui_Selectable(ctx, page.title, selected, 0, 0, 22) and (not selected or state.search.active() or state.quick) then
+                if state.quick then ready.quick_done() end      -- a page picked: keep as it is
                 state.page = i
                 state.confirm, state.msg = nil, nil
                 state.search.clear()
@@ -6470,7 +7213,7 @@ end
 -- the dark mode colours are applied, and nothing else tells a new user that
 local function draw_welcome()
     if not state.welcome then return end
-    if begin_card("Welcome to TK Theme", "welcome") then
+    if begin_card("REAPER's dark mode colours", "welcome") then
         r.ImGui_TextWrapped(ctx, "For lists, menus and borders to match the theme, REAPER's dark mode needs the theme's colours. These apply to this REAPER, and show after a restart.")
         r.ImGui_Dummy(ctx, 0, 2)
         if r.ImGui_Button(ctx, "Apply the theme's colours") then
@@ -6501,7 +7244,7 @@ local function draw_content()
     local searching = state.search.active()
     r.ImGui_PushFont(ctx, font, 20)
     r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), rgba(UI.ink))
-    r.ImGui_Text(ctx, searching and "Search" or page.title)
+    r.ImGui_Text(ctx, searching and "Search" or (state.quick and "Welcome to TK Theme") or page.title)
     r.ImGui_PopStyleColor(ctx)
     r.ImGui_PopFont(ctx)
     dark.draw_bit_bar()
@@ -6535,8 +7278,12 @@ local function draw_content()
         r.ImGui_EndChild(ctx)
         return
     end
+    -- the quick start, once: only with one of the looks loaded, which it needs
+    if state.quick == nil then state.quick = look.current() ~= nil and r.GetExtState(SCRIPT, "quick_start") == "" end
     if searching then
         state.search.draw()
+    elseif state.quick then
+        ready.draw_quick()
     else
         draw_welcome()
         if page.draw then
@@ -6605,21 +7352,9 @@ local function startup_checks()
     -- (only when the colours are still exactly what it gave: refresh_mood checks)
     if look.current() then look.refresh_mood(look.current()) end
     state.log("refresh_mood done")
-    -- whether the lying meter is the lamps (see draw_meter)
-    if P.tkPlLamps then
-        local lamps = (parts.chosen.meter_lying or parts.default.meter_lying) == "lamps" and 1 or 0
-        if math.floor(P.tkPlLamps.value) ~= lamps then set_param("tkPlLamps", lamps, true) end
-    end
-    -- whether the record arm is the lamp (its round shadow), as with the lamps above
-    for rp, lp in pairs({ tcp_recarm = "tkTcpRecLamp", mcp_recarm = "tkMcpRecLamp", tcp_keys = "tkTcpKeysRound", mcp_keys = "tkMcpKeysRound" }) do
-        local want = (parts.chosen[rp] or parts.default[rp]) == (rp:find("keys", 1, true) and "round" or "lamp") and 1 or 0
-        if P[lp] and math.floor(P[lp].value) ~= want then set_param(lp, want, true) end
-    end
-    -- and the icon column's colour, for the envelope lanes' field under it
-    do
-        local want = parts.ICON_BG_PARAM[parts.chosen.icon_bg or parts.default.icon_bg] or 0
-        if P.tkIconBg and math.floor(P.tkIconBg.value) ~= want then set_param("tkIconBg", want, true) end
-    end
+    -- the switches that tell the layout what the parts are: the lying lamps (see draw_meter), the
+    -- record arm's lamp (its round shadow), Round keys, the icon column's colour (envelope lanes)
+    ready.sync_switches()
     -- Basic's buttons and lists follow its switches, also when those were set before the
     -- images came (or by hand in REAPER's own theme adjuster)
     if look.current() and P.tkTcpBasic then
@@ -6687,14 +7422,38 @@ local function draw_rebuilding()
         r.ImGui_Text(ctx, "Rebuilding theme...")
         r.ImGui_PopStyleColor(ctx)
         r.ImGui_PopFont(ctx)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), rgba(UI.soft))
-        r.ImGui_Text(ctx, "One moment: the theme is written and reloaded.")
-        r.ImGui_PopStyleColor(ctx)
+        busy.body(360)
         r.ImGui_End(ctx)
     end
     r.ImGui_PopStyleVar(ctx, 3)
     r.ImGui_PopStyleColor(ctx, 2)
     return visible
+end
+
+-- under "Rebuilding theme...": what it does now and for how long, and a bar that moves while it
+-- works (it stands still only during a reload, a few seconds without frames)
+function busy.body(w)
+    local now = r.time_precise()
+    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), rgba(UI.soft))
+    r.ImGui_Text(ctx, busy.what or "One moment: the theme is written and reloaded.")
+    r.ImGui_PopStyleColor(ctx)
+    if not busy.co then
+        r.ImGui_Dummy(ctx, w, 0)        -- (as wide as it will be: no jump when it starts)
+        return
+    end
+    r.ImGui_Dummy(ctx, 0, 2)
+    local dl = r.ImGui_GetWindowDrawList(ctx)
+    local x, y = r.ImGui_GetCursorScreenPos(ctx)
+    local secs = math.floor(now - busy.t0)
+    local clock = string.format("%d:%02d", secs // 60, secs % 60)
+    local cw = r.ImGui_CalcTextSize(ctx, clock)
+    local bw = w - cw - 12
+    r.ImGui_DrawList_AddRectFilled(dl, x, y + 5, x + bw, y + 11, rgba(mix(UI.raised, UI.ink, 0.12)), 3)
+    local pos = (now * 0.55) % 1.35 - 0.35
+    local a, b = x + bw * math.max(0, pos), x + bw * math.min(1, pos + 0.35)
+    if b > a then r.ImGui_DrawList_AddRectFilled(dl, a, y + 5, b, y + 11, rgba(UI.accent), 3) end
+    r.ImGui_DrawList_AddText(dl, x + bw + 12, y, rgba(UI.soft), clock)
+    r.ImGui_Dummy(ctx, w, 16)
 end
 
 -- the same notice as a bar at the top of the settings window (see state.busy_inside)
@@ -6703,8 +7462,18 @@ state.draw_busy_bar = function()
     local x, y = r.ImGui_GetCursorScreenPos(ctx)
     local w = r.ImGui_GetContentRegionAvail(ctx)
     local text = "Rebuilding theme...   One moment: the theme is written and reloaded."
+    if busy.co then
+        local secs = math.floor(r.time_precise() - busy.t0)
+        text = string.format("Rebuilding theme...   %s   %d:%02d", busy.what or "", secs // 60, secs % 60)
+    end
     local tw = r.ImGui_CalcTextSize(ctx, text)
     r.ImGui_DrawList_AddRectFilled(dl, x, y, x + w, y + 30, rgba(UI.accent), 6)
+    if busy.co then
+        -- (a lighter block moving along it: it still works)
+        local pos = (r.time_precise() * 0.55) % 1.35 - 0.35
+        local a, b = x + w * math.max(0, pos), x + w * math.min(1, pos + 0.35)
+        if b > a then r.ImGui_DrawList_AddRectFilled(dl, a, y + 26, b, y + 30, 0xFFFFFF90, 2) end
+    end
     r.ImGui_DrawList_AddText(dl, x + (w - tw) / 2, y + 7, 0xFFFFFFFF, text)
     r.ImGui_Dummy(ctx, w, 34)
 end
@@ -6725,23 +7494,32 @@ local function loop()
     -- a change that waited until "Rebuilding theme..." was on screen (twice, or half a second
     -- in a hidden dock tab): now it runs, with that still showing
     busy.frames = busy.frames + 1
-    if #busy.queue > 0 and (busy.shown >= 2 or busy.frames > 30) then
+    if busy.co then
+        busy.step()
+    elseif #busy.queue > 0 and (busy.shown >= 2 or busy.frames > 30) then
         local queue = busy.queue
         busy.queue = {}
         busy.running = true
         state.log(#queue .. " waiting job(s) run")
-        for _, job in ipairs(queue) do
-            local ok, err = pcall(job)
-            if not ok then
-                state.msg = "Something went wrong while rebuilding the theme: " .. tostring(err)
-                r.ShowConsoleMsg("TK Theme: " .. tostring(err) .. "\n")
+        busy.t0, busy.what = r.time_precise(), nil
+        busy.co = coroutine.create(function()
+            for _, job in ipairs(queue) do
+                local ok, err = pcall(job)
+                patina.forge.hw_held = nil      -- (a job that stopped half way lets go of the metal)
+                if not ok then
+                    state.msg = "Something went wrong while rebuilding the theme: " .. tostring(err)
+                    r.ShowConsoleMsg("TK Theme: " .. tostring(err) .. "\n")
+                end
             end
-        end
-        busy.running = false
+        end)
+        busy.step()
     end
-    poll_action_picker()
+    -- (while a rebuild waits between slices nothing else may start: the pages aren't drawn and
+    -- what the loop does by itself waits too)
+    local working = busy.co ~= nil
+    if not working then poll_action_picker() end
     -- dark glass in Light goes with a plate: with none left, the glass goes back to light (once)
-    if frame % 30 == 0 then
+    if frame % 30 == 0 and not working then
         local cur = look.current()
         local plated = global_value("tkTcpPlate") or global_value("tkMcpPlate")
         if plated then state.glass_back_tried = nil end
@@ -6750,12 +7528,12 @@ local function loop()
             parts.choose("light_glass", "light")
         end
     end
-    if frame % 60 == 0 and not r.ImGui_IsAnyItemActive(ctx) then
+    if frame % 60 == 0 and not working and not r.ImGui_IsAnyItemActive(ctx) then
         load_params()     -- the panel's own buttons change these too
         refresh_palette()
     end
     -- another project tab or a project opened while the window is open: its layouts checked
-    if frame % 30 == 0 and not state.checking and r.EnumProjects(-1) ~= state.layout_proj then state.check_layouts() end
+    if frame % 30 == 0 and not working and not state.checking and r.EnumProjects(-1) ~= state.layout_proj then state.check_layouts() end
     local colours, vars = push_theme()
     r.ImGui_PushFont(ctx, font, 15)
     r.ImGui_SetNextWindowSize(ctx, 780, 640, r.ImGui_Cond_FirstUseEver())
@@ -6772,6 +7550,21 @@ local function loop()
         if loading then
             draw_loading()
             state.loading_shown = (state.loading_shown or 0) + 1
+        elseif working then
+            -- only the notice: the pages read what the rebuild is changing
+            if state.busy_inside then
+                state.draw_busy_bar()
+            else
+                r.ImGui_Dummy(ctx, 0, 40)
+                r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), rgba(UI.soft))
+                local text = "Rebuilding theme..."
+                r.ImGui_SetCursorPosX(ctx, (r.ImGui_GetWindowWidth(ctx) - r.ImGui_CalcTextSize(ctx, text)) / 2)
+                r.ImGui_Text(ctx, text)
+                r.ImGui_PopStyleColor(ctx)
+            end
+            local wx, wy = r.ImGui_GetWindowPos(ctx)
+            local ww, wh = r.ImGui_GetWindowSize(ctx)
+            busy.at = { wx + ww / 2, wy + wh / 2 }
         else
             busy.ui = true
             if #busy.queue > 0 and state.busy_inside then
@@ -6791,12 +7584,14 @@ local function loop()
         end
         r.ImGui_End(ctx)
     end
-    if #busy.queue > 0 and not state.busy_inside and draw_rebuilding() then busy.shown = busy.shown + 1 end
+    if (#busy.queue > 0 or working) and not state.busy_inside and draw_rebuilding() then busy.shown = busy.shown + 1 end
     r.ImGui_PopFont(ctx)
     r.ImGui_PopStyleVar(ctx, vars)
     r.ImGui_PopStyleColor(ctx, colours)
     if state.close then open = false end
     state.close = nil
+    -- (closing waits for a rebuild under way: the rest of it would never run)
+    if not open and busy.co then open, state.close_after = true, true end
     -- something not applied: ask before closing (parts.draw_close_ask);
     -- after its answer the window closes once a rebuild it started has run
     if not open and not state.close_after and visible and not loading
@@ -6826,7 +7621,8 @@ patina.forge.ensure = deferred(patina.forge.ensure)
 patina.forge.apply = deferred(patina.forge.apply)
 load_preset = deferred(load_preset)
 apply_code = deferred(apply_code)
-apply_signature = deferred(apply_signature)
+ready.apply = deferred(ready.apply)
+dice.try = deferred(dice.try)       -- (its message after the look's own, once that has run)
 factory_reset = deferred(factory_reset)
 undo_reset = deferred(undo_reset)
 
@@ -6886,4 +7682,6 @@ end
 state.checking = true
 state.restart = r.GetExtState(SCRIPT, "restart") == "1"
 state.welcome = IS_WINDOWS and not dark.saved and r.GetExtState(SCRIPT, "welcomed") == ""
+-- (a rebuild under way when the script stops: its rest, now; see busy.finish_now)
+r.atexit(function() if busy.co then busy.finish_now() end end)
 r.defer(loop)
