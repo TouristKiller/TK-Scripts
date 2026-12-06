@@ -20,11 +20,14 @@ function Zip.crc32(s)
     -- the bytes taken 4096 at a time: one call into string.byte per block, not per byte
     local c, n, byte = 0xFFFFFFFF, #s, string.byte
     local t = crc_table
+    local pause = Zip.pause
     for i = 1, n, 4096 do
         local b = { byte(s, i, i + 4095 < n and i + 4095 or n) }
         for j = 1, #b do
             c = t[(c ~ b[j]) & 0xFF] ~ (c >> 8)
         end
+        -- (Settings: a frame for the window now and then in a long rebuild; see busy.pause)
+        if pause and i % 262144 == 1 then pause() end
     end
     return c ~ 0xFFFFFFFF
 end
