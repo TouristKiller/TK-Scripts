@@ -91,6 +91,7 @@ end
 local S = {
   tool = ext("tool", "pointer"),
   scope = ext("scope", "clip"),           -- "clip" (the touching items) or "track" (all)
+  ltab = ext("ltab", "general"),          -- the left column's tab: "general", "warp" or "fx"
   snap = ext("snap", "1") ~= "0",
   show_env = ext("show_env", "1") ~= "0",
   show_sm = ext("show_sm", "1") ~= "0",
@@ -109,6 +110,7 @@ local S = {
 local function save()
   r.SetExtState(EXT, "tool", S.tool, true)
   r.SetExtState(EXT, "scope", S.scope, true)
+  r.SetExtState(EXT, "ltab", S.ltab, true)
   r.SetExtState(EXT, "snap", S.snap and "1" or "0", true)
   r.SetExtState(EXT, "show_env", S.show_env and "1" or "0", true)
   r.SetExtState(EXT, "show_sm", S.show_sm and "1" or "0", true)
@@ -285,7 +287,7 @@ end
 -- a value box: black, the value in orange; drag up / right (Shift: fine), double-click to
 -- type, right-click for the default. Returns the new t (0..1), moved, done.
 function U.vbox(id, t, text, opts)
-  local w = r.ImGui_GetContentRegionAvail(ctx)
+  local w = opts.w or r.ImGui_GetContentRegionAvail(ctx)
   local x, y = r.ImGui_GetCursorScreenPos(ctx)
   local dl = r.ImGui_GetWindowDrawList(ctx)
   local new, moved, done = t, false, false
@@ -396,14 +398,109 @@ function H.submodes(m)
   return H.sub_list[m]
 end
 -- set the selected events' (else this one's) stretch mode
-function H.set_pitchmode(v)
+function H.set_pitchmode(v, noundo)
   local n = r.CountSelectedMediaItems(0)
   if n == 0 then r.SetMediaItemTakeInfo_Value(S.take, "I_PITCHMODE", v) end
   for i = 0, n - 1 do
     local tk = r.GetActiveTake(r.GetSelectedMediaItem(0, i))
     if tk and not r.TakeIsMIDI(tk) then r.SetMediaItemTakeInfo_Value(tk, "I_PITCHMODE", v) end
   end
-  H.undo("stretch mode")
+  if noundo then r.UpdateArrange() else H.undo("stretch mode") end
+end
+
+-- the variants as settings: TK_Theme_Bit_Stretch.lua (shared with the Inspector); without it the old list
+do
+  local file = (debug.getinfo(1, "S").source:match("^@?(.*[\\/])") or "") .. "TK_Theme_Bit_Stretch.lua"
+  local ok, P = pcall(dofile, file)
+  if ok and type(P) == "table" then H.pm_model, H.pm_pick, H.pm_num = P.model, P.pick, P.num end
+end
+-- the model of an algorithm, built once (Rubber Band's 3888 names take a moment)
+function H.pm_get(shifter)
+  H.pm_cache = H.pm_cache or {}
+  if not H.pm_model then return nil end
+  if not H.pm_cache[shifter] then H.pm_cache[shifter] = H.pm_model(H.submodes(shifter)) end
+  return H.pm_cache[shifter]
+end
+-- the variant's settings as rows (as the ReaStretch script): numbers as a slider that steps through
+-- the values, a few short words as keys, longer lists as a box; the on/off flags as keys, two a row
+function H.pm_rows(model, shifter, sub)
+  local cur = model.tup[sub + 1]
+  local function set(fname, v, noundo)
+    local nsub = H.pm_pick(model, sub, fname, v)
+    if nsub ~= sub or not noundo then H.set_pitchmode((shifter << 16) | nsub, noundo) end
+    sub, cur = nsub, model.tup[nsub + 1]
+  end
+  H.pm_raw = H.pm_raw or {}
+  local flags = {}
+  for _, fd in ipairs(model.fields) do
+    if fd.kind == "flag" then flags[#flags + 1] = fd
+    else
+      U.row(fd.short, function(w)
+        local now = cur[fd.name]
+        if fd.num then
+          -- a slider: drag steps through all the values (the other settings follow where they must)
+          local list = fd.vals
+          local n, idx = #list, 1
+          for i, v in ipairs(list) do if v == now then idx = i end end
+          local id = "pm" .. shifter .. fd.name
+          local t0 = H.pm_raw[id] or (n > 1 and (idx - 1) / (n - 1) or 0)
+          local di
+          -- the default: REAPER's first variant (its own default)
+          local dv = model.tup[1][fd.name]
+          for i, v in ipairs(list) do if v == dv then di = i end end
+          local t, moved, done = U.vbox(id, t0, now, {
+            default = di and (n > 1 and (di - 1) / (n - 1) or 0),
+            parse = function(s)
+              local x = H.num(s)
+              if not x then return nil end
+              local bi, bd = 1, math.huge
+              for i, v in ipairs(list) do
+                local d = math.abs((H.pm_num(v) or 0) - x)
+                if d < bd then bi, bd = i, d end
+              end
+              return n > 1 and (bi - 1) / (n - 1) or 0
+            end })
+          if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, fd.label .. ": drag, double-click to type, right-click for the default") end
+          if moved then
+            H.pm_raw[id] = t
+            local ni = math.floor(t * (n - 1) + 0.5) + 1
+            if list[ni] ~= now then set(fd.name, list[ni], true) end
+          end
+          if done then H.pm_raw[id] = nil; H.undo("stretch mode") end
+        else
+          -- keys when every word fits, else a box with the list
+          local nv, fits = #fd.vals, true
+          local kw = (w - 2 * (nv - 1)) / nv
+          for _, v in ipairs(fd.vals) do if r.ImGui_CalcTextSize(ctx, v) > kw - 6 then fits = false end end
+          if fits and nv <= 4 then
+            for i, v in ipairs(fd.vals) do
+              if i > 1 then r.ImGui_SameLine(ctx, 0, 2) end
+              if U.key("pm" .. fd.name .. i, v, v == now, kw, ROW_H, fd.label .. ": " .. v) and v ~= now then set(fd.name, v) end
+            end
+          else
+            U.combo("pm" .. fd.name, now, w, function()
+              for i, v in ipairs(fd.vals) do
+                if r.ImGui_Selectable(ctx, v .. "##pmv" .. i, v == now) and v ~= now then set(fd.name, v) end
+              end
+            end)
+          end
+        end
+      end)
+    end
+  end
+  for i = 1, #flags, 2 do
+    U.row(i == 1 and "Options" or "", function(w)
+      local half = (w - 2) / 2
+      for j = i, math.min(i + 1, #flags) do
+        local fd = flags[j]
+        if j > i then r.ImGui_SameLine(ctx, 0, 2) end
+        local on = cur[fd.name] == "On"
+        if U.key("pmf" .. fd.name, fd.short, on, half, ROW_H, fd.label .. (on and ": on" or ": off")) then
+          set(fd.name, on and "Off" or "On")
+        end
+      end
+    end)
+  end
 end
 
 -- Bitwig's tool keys: only the icon, grey; orange when on, a soft square under the mouse
@@ -979,6 +1076,12 @@ function E.take_env(k)
   if not S.take then return nil end
   if k:sub(1, 3) == "fx:" then return E.fx_env(S.take, k, false) end
   return r.GetTakeEnvelopeByName(S.take, E.KINDS[k].env)
+end
+-- is lane L's envelope bypassed (the track's, else the selected event's take envelope)?
+function E.bypassed(L)
+  local env = L.env or (L.events and L.events[S.item] and L.events[S.item].env)
+  local st = env and r.ValidatePtr2(0, env, "TrackEnvelope*") and E.stat(env)
+  return st and st.bypass or false
 end
 -- an envelope's points, automation items and bypass; "active": it holds automation (more than
 -- one point, or an item). Asked again when the project changes.
@@ -2435,6 +2538,7 @@ function M.press(h, mx, my, alt, shift, right, double)
     for a = 0, r.CountAutomationItems(sb.env) - 1 do
       r.GetSetAutomationItemInfo(sb.env, a, "D_UISEL", a == sb.ai and 1 or 0, true)
     end
+    S.pfocus = false                     -- Delete: this automation item now, not old points
     H.tick = H.tick + 1
     local function info(key) return r.GetSetAutomationItemInfo(sb.env, sb.ai, key, 0, false) end
     M.kind, M.L = k, sb
@@ -3235,7 +3339,11 @@ function D.canvas(w, h)
         end
         S.pfocus = true
       end
-      if r.ImGui_MenuItem(ctx, "Delete selected points", "Del", false, any) then E.delete_selected() end
+      if r.ImGui_MenuItem(ctx, "Delete selected points", any and "Del" or nil, false, any) then E.delete_selected() end
+      -- the automation item under the mouse: its Delete right here, not only in its submenu
+      if (ml.ai or -1) >= 0 and r.ImGui_MenuItem(ctx, "Delete automation item", not any and "Del" or nil) then
+        D.native(ml, 42086)
+      end
       if r.ImGui_BeginMenu(ctx, "Point shape", any) then
         for n, name in ipairs(E.SHAPES) do
           if r.ImGui_MenuItem(ctx, name) then E.shape_selected(n - 1) end
@@ -3407,7 +3515,8 @@ function D.canvas(w, h)
           r.ImGui_DrawList_AddLine(dl, math.max(V.X(ev.pos), x), yz, math.min(V.X(ev.pos + ev.len), x + w), yz, C.dim, 1)
         end
       end
-      if named then
+      L.bypass = E.bypassed(L)
+      if named and not L.bypass then
         r.ImGui_DrawList_AddText(dl, x + 4, L.y0 + 2, L.kind.col or C.dim, L.kind.name .. (trk and "  (Track)" or ""))
       end
       L.ticks = E.ticks(L)
@@ -3423,6 +3532,15 @@ function D.canvas(w, h)
         if ev.item ~= S.item then V.env(dl, L.events[ev.item], false) end
       end
       if L.events[S.item] then V.env(dl, L.events[S.item], true) end
+      -- bypassed: the lane greyed out, BYPASS in the middle (REAPER ignores it, and its actions too)
+      if L.bypass then
+        r.ImGui_DrawList_AddRectFilled(dl, x, L.y0 + 1, x + w, L.y1, 0x262626B0)
+        local tw, th = r.ImGui_CalcTextSize(ctx, "BYPASS")
+        local bx, by = x + (w - tw) / 2, L.y0 + (L.y1 - L.y0 - th) / 2
+        r.ImGui_DrawList_AddRectFilled(dl, bx - 8, by - 3, bx + tw + 8, by + th + 3, 0x1A1A1AE0, 3)
+        r.ImGui_DrawList_AddText(dl, bx, by, C.dim, "BYPASS")
+        if named then r.ImGui_DrawList_AddText(dl, x + 4, L.y0 + 2, C.dim, L.kind.name .. (trk and "  (Track)" or "") .. "  BYPASS") end
+      end
     end
     if audio then r.ImGui_DrawList_AddRectFilled(dl, x, ly0 - 2, x + w, ly0 + 1, C.split) end
   end
@@ -3566,6 +3684,7 @@ function D.lane_foot(strip)
       r.ImGui_DrawList_PopClipRect(dl)
       r.ImGui_PopFont(ctx)
       r.ImGui_DrawList_AddText(dl, x + 2, L.y0 + 17, L.kind.col or C.dim, L.kind.sub or "Take")
+      if L.bypass and L.y1 - L.y0 >= 46 then r.ImGui_DrawList_AddText(dl, x + 2, L.y0 + 31, C.dim, "BYPASS") end
       for _, tk in ipairs(L.ticks or {}) do
         local tw = r.ImGui_CalcTextSize(ctx, tk.text)
         r.ImGui_DrawList_AddText(dl, x + cw - tw - 2, H.clamp(tk.y - 7, L.y0 + 1, L.y1 - 14), C.dim, tk.text)
@@ -3622,123 +3741,290 @@ function D.left()
   r.ImGui_PopClipRect(ctx)
   U.sep()
 
-  U.row("Gain", function()
-    local a = math.abs(K.vol)
-    local t0 = a < 0.0000001 and 0 or r.DB2SLIDER(20 * math.log(a, 10)) / 1000
-    local t, moved, done = U.vbox("gain", t0, H.amp_db(a), { default = r.DB2SLIDER(0) / 1000,
-      parse = function(s) local v = H.num(s); return v and r.DB2SLIDER(v) / 1000 end })
-    if moved then r.SetMediaItemTakeInfo_Value(take, "D_VOL", t <= 0 and 0 or 10 ^ (r.SLIDER2DB(t * 1000) / 20)) end
-    if done then H.undo("clip gain") end
-  end)
-  if not K.midi then
-  U.row("Pitch", function()
-    local p = r.GetMediaItemTakeInfo_Value(take, "D_PITCH")
-    local t, moved, done = U.vbox("pitch", (p + 24) / 48, string.format("%+.2f st", p), { default = 0.5,
-      parse = function(s) local v = H.num(s); return v and (v + 24) / 48 end })
-    if moved then
-      local st = t * 48 - 24
-      if not H.mods() and not done then st = math.floor(st + 0.5) end
-      r.SetMediaItemTakeInfo_Value(take, "D_PITCH", st)
-    end
-    if done then H.undo("clip pitch") end
-  end)
-  end
-  U.row("Rate", function()
-    local LO, SPAN = 0.25, math.log(16)
-    local t, moved, done = U.vbox("rate", math.log(K.rate / LO) / SPAN, string.format("%.3fx", K.rate), {
-      default = math.log(1 / LO) / SPAN,
-      parse = function(s) local v = H.num(s); return v and v > 0 and math.log(v / LO) / SPAN end })
-    if moved then
-      -- as REAPER: the source's span stays, the item gets shorter / longer
-      local nr = LO * math.exp(t * SPAN)
-      r.SetMediaItemTakeInfo_Value(take, "D_PLAYRATE", nr)
-      r.SetMediaItemInfo_Value(item, "D_LENGTH", K.len * K.rate / nr)
-    end
-    if done then H.undo("clip rate") end
-  end)
-  -- the stretch algorithm and its variant (as the inspector's Stretch / Mode); not for MIDI
-  if not K.midi then
-  local pm = math.floor(r.GetMediaItemTakeInfo_Value(take, "I_PITCHMODE"))
-  local shifter, sub = pm >= 0 and (pm >> 16) or -1, pm >= 0 and (pm & 0xFFFF) or 0
-  U.row("Stretch", function(w)
-    local cur = "Project default"
-    for _, sh in ipairs(H.shifters()) do if sh[1] == shifter then cur = sh[2] end end
-    U.combo("pmode", cur, w, function()
-      if r.ImGui_Selectable(ctx, "Project default", shifter < 0) then H.set_pitchmode(-1) end
-      for _, sh in ipairs(H.shifters()) do
-        if r.ImGui_Selectable(ctx, sh[2] .. "##pm" .. sh[1], sh[1] == shifter) then H.set_pitchmode(sh[1] << 16) end
-      end
+  -- the tabs (Alain): General | Warp | FX, so the column stays short
+  local tab = S.ltab
+  local pick = U.tabs("ltab", { { "general", "General", "Gain, fades, loop, mute, reverse, the source" },
+    { "warp", "Warp", "Pitch, rate (x2, /2) and time-stretch" },
+    { "fx", "FX" .. (r.TakeFX_GetCount(take) > 0 and (" " .. r.TakeFX_GetCount(take)) or ""), "The event's take FX" } },
+    tab, cw, ROW_H + 2)
+  if pick and pick ~= tab then S.ltab = pick; save(); tab = pick end
+  r.ImGui_Dummy(ctx, 0, 2)
+  if tab == "general" then
+    U.row("Gain", function()
+      local a = math.abs(K.vol)
+      local t0 = a < 0.0000001 and 0 or r.DB2SLIDER(20 * math.log(a, 10)) / 1000
+      local t, moved, done = U.vbox("gain", t0, H.amp_db(a), { default = r.DB2SLIDER(0) / 1000,
+        parse = function(s) local v = H.num(s); return v and r.DB2SLIDER(v) / 1000 end })
+      if moved then r.SetMediaItemTakeInfo_Value(take, "D_VOL", t <= 0 and 0 or 10 ^ (r.SLIDER2DB(t * 1000) / 20)) end
+      if done then H.undo("clip gain") end
     end)
-  end)
-  local subs = shifter >= 0 and H.submodes(shifter) or {}
-  if #subs > 1 then
-    U.row("Mode", function(w)
-      U.combo("psub", subs[sub + 1] or "?", w, function()
-        for i, name in ipairs(subs) do
-          if r.ImGui_Selectable(ctx, name .. "##ps" .. i, i - 1 == sub) then H.set_pitchmode((shifter << 16) | (i - 1)) end
+    local fmax = math.max(0.001, math.min(K.len, 10))
+    for _, f in ipairs({ { "Fade in", "fin", "D_FADEINLEN" }, { "Fade out", "fout", "D_FADEOUTLEN" } }) do
+      U.row(f[1], function()
+        local v = K[f[2]]
+        local text = v < 1 and string.format("%.0f ms", v * 1000) or string.format("%.2f s", v)
+        local t, moved, done = U.vbox(f[2], math.min(1, v / fmax), text, { default = 0,
+          parse = function(s)
+            local n = H.num(s)
+            if not n then return nil end
+            return ((s:lower():find("ms") or not s:lower():find("s")) and n / 1000 or n) / fmax
+          end })
+        if moved then
+          r.SetMediaItemInfo_Value(item, f[3] .. "_AUTO", 0)
+          r.SetMediaItemInfo_Value(item, f[3], t * fmax)
+        end
+        if done then H.undo(f[1]:lower()) end
+      end)
+    end
+    U.sep()
+    local half = (r.ImGui_GetContentRegionAvail(ctx) - 2) / 2
+    local loop = r.GetMediaItemInfo_Value(item, "B_LOOPSRC") ~= 0
+    if U.key("loop", "Loop", loop, half, ROW_H, "Loop the source") then
+      r.SetMediaItemInfo_Value(item, "B_LOOPSRC", loop and 0 or 1); H.undo("clip loop")
+    end
+    r.ImGui_SameLine(ctx, 0, 2)
+    if U.key("mute", "Mute", K.mute, half, ROW_H, "Mute the event") then
+      r.SetMediaItemInfo_Value(item, "B_MUTE", K.mute and 0 or 1); H.undo("clip mute")
+    end
+    if K.midi then
+      if U.key("medit", "MIDI editor", false, half * 2 + 2, ROW_H, "Open the event in REAPER's MIDI editor (or double-click it)") then
+        H.run(CMD.midi_editor)
+      end
+    elseif U.key("lrev", "Reverse", K.reversed, half * 2 + 2, ROW_H, "Reverse the event") then
+      H.run(CMD.reverse)
+    end
+    U.sep()
+    r.ImGui_PushFont(ctx, font_bold, 11)
+    U.text_col(C.dim, "SOURCE")
+    r.ImGui_PopFont(ctx)
+    if K.src then
+      local s = K.src
+      while r.GetMediaSourceParent(s) do s = r.GetMediaSourceParent(s) end
+      local file = r.GetMediaSourceFileName(s, "")
+      U.text_col(C.dim, file:match("([^\\/]+)$") or file)
+      if r.ImGui_IsItemHovered(ctx) and file ~= "" then r.ImGui_SetTooltip(ctx, file) end
+      U.text_col(C.dim, string.format("%.1f kHz, %d ch", r.GetMediaSourceSampleRate(s) / 1000, r.GetMediaSourceNumChannels(s)))
+    elseif K.midi then
+      local _, nn = r.MIDI_CountEvts(take)
+      U.text_col(C.dim, "MIDI, " .. nn .. (nn == 1 and " note" or " notes"))
+    end
+    U.text_col(C.dim, "Pos " .. r.format_timestr_pos(K.pos, "", 2) .. "   Len " .. r.format_timestr_len(K.len, "", K.pos, 2))
+  elseif tab == "warp" then
+    if not K.midi then
+    U.row("Pitch", function()
+      local p = r.GetMediaItemTakeInfo_Value(take, "D_PITCH")
+      local t, moved, done = U.vbox("pitch", (p + 24) / 48, string.format("%+.2f st", p), { default = 0.5,
+        parse = function(s) local v = H.num(s); return v and (v + 24) / 48 end })
+      if moved then
+        local st = t * 48 - 24
+        if not H.mods() and not done then st = math.floor(st + 0.5) end
+        r.SetMediaItemTakeInfo_Value(take, "D_PITCH", st)
+      end
+      if done then H.undo("clip pitch") end
+    end)
+    end
+    U.row("Rate", function()
+      local LO, SPAN = 0.25, math.log(16)
+      local t, moved, done = U.vbox("rate", math.log(K.rate / LO) / SPAN, string.format("%.3fx", K.rate), {
+        default = math.log(1 / LO) / SPAN,
+        parse = function(s) local v = H.num(s); return v and v > 0 and math.log(v / LO) / SPAN end })
+      if moved then
+        -- as REAPER: the source's span stays, the item gets shorter / longer
+        local nr = LO * math.exp(t * SPAN)
+        r.SetMediaItemTakeInfo_Value(take, "D_PLAYRATE", nr)
+        r.SetMediaItemInfo_Value(item, "D_LENGTH", K.len * K.rate / nr)
+      end
+      if done then H.undo("clip rate") end
+    end)
+    -- x2 / /2: twice or half the rate (the item half or twice as long); Keep pitch decides
+    -- whether the pitch follows
+    local half = (r.ImGui_GetContentRegionAvail(ctx) - 2) / 2
+    for _, f in ipairs({ { "half", "/2", 0.5, "Half the rate: twice as long" }, { "dbl", "x2", 2, "Twice the rate: half as long" } }) do
+      if f[1] == "dbl" then r.ImGui_SameLine(ctx, 0, 2) end
+      if U.key("rate" .. f[1], f[2], false, half, ROW_H, f[4] .. (K.midi and "" or " (Keep pitch: the pitch stays)")) then
+        local nr = H.clamp(K.rate * f[3], 0.01, 100)
+        r.SetMediaItemTakeInfo_Value(take, "D_PLAYRATE", nr)
+        r.SetMediaItemInfo_Value(item, "D_LENGTH", K.len * K.rate / nr)
+        H.undo(f[3] > 1 and "clip rate x2" or "clip rate /2")
+      end
+    end
+    if not K.midi then
+      local pp = r.GetMediaItemTakeInfo_Value(take, "B_PPITCH") ~= 0
+      if U.key("ppitch", "Keep pitch", pp, half * 2 + 2, ROW_H, "Keep the pitch when the rate changes") then
+        r.SetMediaItemTakeInfo_Value(take, "B_PPITCH", pp and 0 or 1); H.undo("preserve pitch")
+      end
+      U.sep()
+    end
+    -- the stretch algorithm and its variant (as the inspector's Stretch / Mode); not for MIDI
+    if not K.midi then
+    local pm = math.floor(r.GetMediaItemTakeInfo_Value(take, "I_PITCHMODE"))
+    local shifter, sub = pm >= 0 and (pm >> 16) or -1, pm >= 0 and (pm & 0xFFFF) or 0
+    U.row("Stretch", function(w)
+      local cur = "Project default"
+      for _, sh in ipairs(H.shifters()) do if sh[1] == shifter then cur = sh[2] end end
+      U.combo("pmode", cur, w, function()
+        if r.ImGui_Selectable(ctx, "Project default", shifter < 0) then H.set_pitchmode(-1) end
+        for _, sh in ipairs(H.shifters()) do
+          if r.ImGui_Selectable(ctx, sh[2] .. "##pm" .. sh[1], sh[1] == shifter) then H.set_pitchmode(sh[1] << 16) end
         end
       end)
     end)
-  end
-  end
-  local fmax = math.max(0.001, math.min(K.len, 10))
-  for _, f in ipairs({ { "Fade in", "fin", "D_FADEINLEN" }, { "Fade out", "fout", "D_FADEOUTLEN" } }) do
-    U.row(f[1], function()
-      local v = K[f[2]]
-      local text = v < 1 and string.format("%.0f ms", v * 1000) or string.format("%.2f s", v)
-      local t, moved, done = U.vbox(f[2], math.min(1, v / fmax), text, { default = 0,
-        parse = function(s)
-          local n = H.num(s)
-          if not n then return nil end
-          return ((s:lower():find("ms") or not s:lower():find("s")) and n / 1000 or n) / fmax
-        end })
-      if moved then
-        r.SetMediaItemInfo_Value(item, f[3] .. "_AUTO", 0)
-        r.SetMediaItemInfo_Value(item, f[3], t * fmax)
-      end
-      if done then H.undo(f[1]:lower()) end
-    end)
-  end
-  U.sep()
-
-  local half = (r.ImGui_GetContentRegionAvail(ctx) - 2) / 2
-  local loop = r.GetMediaItemInfo_Value(item, "B_LOOPSRC") ~= 0
-  local pp = r.GetMediaItemTakeInfo_Value(take, "B_PPITCH") ~= 0
-  if U.key("loop", "Loop", loop, half, ROW_H, "Loop the source") then
-    r.SetMediaItemInfo_Value(item, "B_LOOPSRC", loop and 0 or 1); H.undo("clip loop")
-  end
-  r.ImGui_SameLine(ctx, 0, 2)
-  if U.key("mute", "Mute", K.mute, half, ROW_H, "Mute the event") then
-    r.SetMediaItemInfo_Value(item, "B_MUTE", K.mute and 0 or 1); H.undo("clip mute")
-  end
-  if K.midi then
-    if U.key("medit", "MIDI editor", false, half * 2 + 2, ROW_H, "Open the event in REAPER's MIDI editor (or double-click it)") then
-      H.run(CMD.midi_editor)
+    local subs = shifter >= 0 and H.submodes(shifter) or {}
+    local pmo = #subs > 1 and H.pm_get(shifter)
+    if pmo and #pmo.fields > 0 then
+      H.pm_rows(pmo, shifter, math.min(sub, #subs - 1))
+    elseif #subs > 1 then
+      U.row("Mode", function(w)
+        U.combo("psub", subs[sub + 1] or "?", w, function()
+          for i, name in ipairs(subs) do
+            if r.ImGui_Selectable(ctx, name .. "##ps" .. i, i - 1 == sub) then H.set_pitchmode((shifter << 16) | (i - 1)) end
+          end
+        end)
+      end)
+    end
     end
   else
-  if U.key("ppitch", "Keep pitch", pp, half, ROW_H, "Keep the pitch when the rate changes") then
-    r.SetMediaItemTakeInfo_Value(take, "B_PPITCH", pp and 0 or 1); H.undo("preserve pitch")
+    D.fx_list(take)
   end
-  r.ImGui_SameLine(ctx, 0, 2)
-  if U.key("lrev", "Reverse", K.reversed, half, ROW_H, "Reverse the event") then H.run(CMD.reverse) end
-  end
-  U.sep()
+end
 
+-- the event's take FX (Alain, as the Ableton-style script): one row per plug-in. The power key
+-- switches it on / off, a click on the name opens / closes its window, drag the name to move it,
+-- the box is its wet (mix), x deletes it; right-click: offline, duplicate. "+" opens REAPER's take
+-- FX chain (with REAPER's Add FX browser when the chain is empty). The list scrolls when long.
+function D.fx_short(take, i)
+  local _, n = r.TakeFX_GetFXName(take, i, "")
+  n = n:gsub("^%u+%d?i?:%s*", ""):gsub("%s*%([^%)]*%)%s*$", "")
+  return n
+end
+function D.fx_list(take)
+  local n = r.TakeFX_GetCount(take)
+  local w = r.ImGui_GetContentRegionAvail(ctx)
+  local x0 = r.ImGui_GetCursorPosX(ctx)
   r.ImGui_PushFont(ctx, font_bold, 11)
-  U.text_col(C.dim, "SOURCE")
+  r.ImGui_AlignTextToFramePadding(ctx)
+  U.text_col(C.dim, n > 0 and ("FX  (" .. n .. ")") or "FX")
   r.ImGui_PopFont(ctx)
-  if K.src then
-    local s = K.src
-    while r.GetMediaSourceParent(s) do s = r.GetMediaSourceParent(s) end
-    local file = r.GetMediaSourceFileName(s, "")
-    U.text_col(C.dim, file:match("([^\\/]+)$") or file)
-    if r.ImGui_IsItemHovered(ctx) and file ~= "" then r.ImGui_SetTooltip(ctx, file) end
-    U.text_col(C.dim, string.format("%.1f kHz, %d ch", r.GetMediaSourceSampleRate(s) / 1000, r.GetMediaSourceNumChannels(s)))
-  elseif K.midi then
-    local _, nn = r.MIDI_CountEvts(take)
-    U.text_col(C.dim, "MIDI, " .. nn .. (nn == 1 and " note" or " notes"))
+  r.ImGui_SameLine(ctx, x0 + w - 40)
+  if U.key("fxchain", "Chain", false, 40, ROW_H - 2, "Open the event's FX chain (REAPER's window: add, sort, presets)") then
+    r.TakeFX_Show(take, 0, 1)
   end
-  U.text_col(C.dim, "Pos " .. r.format_timestr_pos(K.pos, "", 2) .. "   Len " .. r.format_timestr_len(K.len, "", K.pos, 2))
+  if n == 0 then
+    U.text_col(C.dim, "No FX on this event")
+    if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Chain: add FX to this event (item FX)") end
+    U.sep()
+    return
+  end
+  -- the list: as many rows as fit above the source lines, the rest scrolls
+  local rowh = ROW_H + 2
+  local _, ah = r.ImGui_GetContentRegionAvail(ctx)
+  local h = math.max(rowh, math.min(n * rowh, ah - 30))
+  if r.ImGui_BeginChild(ctx, "##fxlist", w, h, 0) then
+    local cw = r.ImGui_GetContentRegionAvail(ctx)
+    local dl = r.ImGui_GetWindowDrawList(ctx)
+    local act, openm
+    for i = 0, n - 1 do
+      r.ImGui_PushID(ctx, "fx" .. i)
+      local on = r.TakeFX_GetEnabled(take, i)
+      local off = r.TakeFX_GetOffline(take, i)
+      -- power
+      if U.key("pw", function(d, cx, cy, ink)
+          r.ImGui_DrawList_AddCircle(d, cx, cy + 1, 4.5, ink, 0, 1.5)
+          r.ImGui_DrawList_AddLine(d, cx, cy - 5, cx, cy, ink, 1.5)
+        end, on and not off, 18, ROW_H, on and "On: click to bypass" or "Bypassed: click to switch on") then
+        act = { "enable", i, not on }
+      end
+      -- name: click opens its window, drag moves it
+      r.ImGui_SameLine(ctx, 0, 2)
+      local wetw, xw = 40, 16
+      local nw = math.max(20, cw - 18 - 2 - wetw - 2 - xw - 2)
+      local x, y = r.ImGui_GetCursorScreenPos(ctx)
+      local hit = r.ImGui_InvisibleButton(ctx, "##name", nw, ROW_H)
+      local hov = r.ImGui_IsItemHovered(ctx)
+      local float = r.TakeFX_GetFloatingWindow(take, i)
+      r.ImGui_DrawList_AddRectFilled(dl, x, y, x + nw, y + ROW_H, hov and C.hover or C.field, 2)
+      if float then r.ImGui_DrawList_AddRectFilled(dl, x, y + ROW_H - 2, x + nw, y + ROW_H, C.accent) end
+      r.ImGui_DrawList_PushClipRect(dl, x, y, x + nw - 3, y + ROW_H, true)
+      local _, th = r.ImGui_CalcTextSize(ctx, "A")
+      r.ImGui_DrawList_AddText(dl, x + 5, y + (ROW_H - th) / 2, (on and not off) and C.text or C.dim,
+        D.fx_short(take, i) .. (off and "  (offline)" or ""))
+      r.ImGui_DrawList_PopClipRect(dl)
+      if hov and not D.fx_drag then r.ImGui_SetTooltip(ctx, "Click: open / close its window. Drag: move it. Right-click: more") end
+      if r.ImGui_BeginDragDropSource(ctx) then
+        D.fx_drag = i
+        r.ImGui_SetDragDropPayload(ctx, "TKCE_FX", tostring(i))
+        r.ImGui_Text(ctx, D.fx_short(take, i))
+        r.ImGui_EndDragDropSource(ctx)
+      end
+      if r.ImGui_BeginDragDropTarget(ctx) then
+        local ok, p = r.ImGui_AcceptDragDropPayload(ctx, "TKCE_FX")
+        if ok and tonumber(p) and tonumber(p) ~= i then act = { "move", tonumber(p), i } end
+        r.ImGui_EndDragDropTarget(ctx)
+      end
+      if hit and not D.fx_drag then act = { "float", i, float } end
+      if r.ImGui_IsItemClicked(ctx, 1) then D.fx_menu, openm = i, true end
+      -- wet
+      r.ImGui_SameLine(ctx, 0, 2)
+      local wp = r.TakeFX_GetParamFromIdent(take, i, ":wet")
+      if wp and wp >= 0 then
+        local wv = r.TakeFX_GetParam(take, i, wp)
+        local t, moved, done = U.vbox("fxwet" .. i, wv, string.format("%d%%", math.floor(wv * 100 + 0.5)), { w = wetw,
+          default = 1, parse = function(s) local v = H.num(s); return v and v / 100 end })
+        if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Wet (mix): drag, double-click to type, right-click: 100%") end
+        if moved then r.TakeFX_SetParam(take, i, wp, t) end
+        if done then H.undo("take FX wet") end
+      else
+        r.ImGui_Dummy(ctx, wetw, ROW_H)
+      end
+      -- delete
+      r.ImGui_SameLine(ctx, 0, 2)
+      if U.key("del", "x", false, xw, ROW_H, "Delete this FX") then act = { "delete", i } end
+      r.ImGui_PopID(ctx)
+    end
+    if openm then r.ImGui_OpenPopup(ctx, "##fxm") end
+    if r.ImGui_BeginPopup(ctx, "##fxm") then
+      local i = D.fx_menu
+      if i and i < n then
+        local off = r.TakeFX_GetOffline(take, i)
+        if r.ImGui_MenuItem(ctx, "Open in the chain") then r.TakeFX_Show(take, i, 1) end
+        if r.ImGui_MenuItem(ctx, "Offline", nil, off) then act = { "offline", i, not off } end
+        if r.ImGui_MenuItem(ctx, "Duplicate") then act = { "dup", i } end
+        if r.ImGui_MenuItem(ctx, "Delete") then act = { "delete", i } end
+      end
+      r.ImGui_EndPopup(ctx)
+    end
+    r.ImGui_EndChild(ctx)
+    if act then D.fx_do(take, act) end
+  end
+  -- after the release frame, so a drag that ends on its own row does not count as a click
+  if not r.ImGui_IsMouseDown(ctx, 0) and not r.ImGui_IsMouseReleased(ctx, 0) then D.fx_drag = nil end
+  U.sep()
+end
+function D.fx_do(take, a)
+  local k, i = a[1], a[2]
+  if k == "float" then
+    r.TakeFX_Show(take, i, a[3] and 2 or 3)
+    return
+  end
+  if k == "enable" then r.TakeFX_SetEnabled(take, i, a[3]); H.undo(a[3] and "take FX on" or "take FX bypass")
+  elseif k == "offline" then r.TakeFX_SetOffline(take, i, a[3]); H.undo("take FX offline")
+  elseif k == "delete" then r.TakeFX_Delete(take, i); H.undo("delete take FX")
+  elseif k == "dup" then r.TakeFX_CopyToTake(take, i, take, i + 1, false); H.undo("duplicate take FX")
+  elseif k == "move" then r.TakeFX_CopyToTake(take, i, take, a[3], true); H.undo("move take FX")
+  end
+  H.tick = H.tick + 1
+end
+
+-- the automation item selected in the editor: a lane was clicked last (REAPER's cursor context is
+-- its envelope) and an item of that envelope is selected
+function D.sel_ai()
+  if r.GetCursorContext2(true) ~= 2 then return nil end
+  local env = r.GetSelectedEnvelope(0)
+  if not env then return nil end
+  for a = 0, r.CountAutomationItems(env) - 1 do
+    if r.GetSetAutomationItemInfo(env, a, "D_UISEL", 0, false) ~= 0 then return env, a end
+  end
+  return nil
 end
 
 -- keys REAPER would get if the panel did not have the focus
@@ -3750,9 +4036,12 @@ function D.keys()
   if S.take and not ctrl and r.ImGui_IsKeyPressed(ctx, r.ImGui_Key_S(), false) then
     H.run(H.time_sel() and CMD.split_sel or CMD.split_cur)
   end
-  if (S.take or S.pfocus) and (r.ImGui_IsKeyPressed(ctx, r.ImGui_Key_Delete(), false)
-    or r.ImGui_IsKeyPressed(ctx, r.ImGui_Key_Backspace(), false)) then
-    if S.pfocus then E.delete_selected() else H.run(CMD.remove) end
+  if r.ImGui_IsKeyPressed(ctx, r.ImGui_Key_Delete(), false) or r.ImGui_IsKeyPressed(ctx, r.ImGui_Key_Backspace(), false) then
+    -- selected points first, then a selected automation item (a lane was clicked last), then the event
+    local aenv, ai = D.sel_ai()
+    if S.pfocus then E.delete_selected()
+    elseif aenv then D.native({ env = aenv, ai = ai, track = true }, 42086)
+    elseif S.take then H.run(CMD.remove) end
   end
   if S.take and ctrl and r.ImGui_IsKeyPressed(ctx, r.ImGui_Key_D(), false) then H.run(CMD.duplicate) end
   if ctrl and r.ImGui_IsKeyPressed(ctx, r.ImGui_Key_Z(), false) then

@@ -476,10 +476,10 @@ U.PARTS = {
             { "key", "Key (Bit Key)" }, { "sends", "Sends" }, { "comment", "Comment" }, { "devices", "Devices" } },
   audio = { { "colour", "Name and colour" }, { "signature", "Signature" }, { "time", "Position and length" },
             { "loop", "Looping" }, { "fades", "Fades" }, { "state", "Muted and locked" },
-            { "event", "Audio event" } },
+            { "fx", "Item FX" }, { "event", "Audio event" } },
   midi  = { { "colour", "Name and colour" }, { "signature", "Signature" }, { "time", "Position and length" },
             { "loop", "Looping" }, { "fades", "Fades" }, { "state", "Muted, locked, editor" },
-            { "notes", "Notes" }, { "expr", "Expressions" } },
+            { "fx", "Item FX" }, { "notes", "Notes" }, { "expr", "Expressions" } },
   env   = { { "value", "Name and value" }, { "settings", "Lane settings" }, { "ai", "Automation items" },
             { "points", "Points" } },
   range = {},              -- its header is where the menu opens: always shown
@@ -1287,6 +1287,105 @@ end
 
 -- Bitwig's ARRANGER CLIP: Signature | Position, Length, Offset | Looping, Start, Length |
 -- Fades | Muted (and REAPER's Locked)
+-- ITEM FX (as Clip Edit's FX list): one row per take FX. The power key switches it on / off, a
+-- click on the name opens / closes its window, drag the name to move it, the box is its wet
+-- (mix), x deletes it; right-click: chain, offline, duplicate, delete. "Add / chain" opens
+-- REAPER's take FX chain (with its Add FX browser when the chain is empty).
+function U.fx_short(take, i)
+  local _, n = r.TakeFX_GetFXName(take, i, "")
+  n = n:gsub("^%u+%d?i?:%s*", ""):gsub("%s*%([^%)]*%)%s*$", "")
+  return n
+end
+function U.draw_fx(take)
+  local n = r.TakeFX_GetCount(take)
+  head(n > 0 and ("ITEM FX (" .. n .. ")") or "ITEM FX")
+  local w = r.ImGui_GetContentRegionAvail(ctx)
+  local dl = r.ImGui_GetWindowDrawList(ctx)
+  local act, openm
+  local wetw, xw = 40, 16
+  for i = 0, n - 1 do
+    r.ImGui_PushID(ctx, "ifx" .. i)
+    local on = r.TakeFX_GetEnabled(take, i)
+    local off = r.TakeFX_GetOffline(take, i)
+    if key("pw", function(d, cx, cy, ink)
+        r.ImGui_DrawList_AddCircle(d, cx, cy + 1, 4.5, ink, 0, 1.5)
+        r.ImGui_DrawList_AddLine(d, cx, cy - 5, cx, cy, ink, 1.5)
+      end, on and not off, 18, ROW_H) then act = { "enable", i, not on } end
+    if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, on and "On: click to bypass" or "Bypassed: click to switch on") end
+    r.ImGui_SameLine(ctx, 0, 2)
+    local nw = math.max(20, w - 18 - 2 - wetw - 2 - xw - 2)
+    local x, y = r.ImGui_GetCursorScreenPos(ctx)
+    local hit = r.ImGui_InvisibleButton(ctx, "##name", nw, ROW_H)
+    local hov = r.ImGui_IsItemHovered(ctx)
+    local float = r.TakeFX_GetFloatingWindow(take, i)
+    r.ImGui_DrawList_AddRectFilled(dl, x, y, x + nw, y + ROW_H, hov and C.seg or C.field, 2)
+    if float then r.ImGui_DrawList_AddRectFilled(dl, x, y + ROW_H - 2, x + nw, y + ROW_H, C.accent) end
+    r.ImGui_DrawList_PushClipRect(dl, x, y, x + nw - 3, y + ROW_H, true)
+    local _, th = r.ImGui_CalcTextSize(ctx, "A")
+    r.ImGui_DrawList_AddText(dl, x + 5, y + (ROW_H - th) / 2, (on and not off) and C.text or C.dim,
+      U.fx_short(take, i) .. (off and "  (offline)" or ""))
+    r.ImGui_DrawList_PopClipRect(dl)
+    if hov and not U.fx_drag then r.ImGui_SetTooltip(ctx, "Click: open / close its window. Drag: move it. Right-click: more") end
+    if r.ImGui_BeginDragDropSource(ctx) then
+      U.fx_drag = i
+      r.ImGui_SetDragDropPayload(ctx, "TKIN_FX", tostring(i))
+      r.ImGui_Text(ctx, U.fx_short(take, i))
+      r.ImGui_EndDragDropSource(ctx)
+    end
+    if r.ImGui_BeginDragDropTarget(ctx) then
+      local ok, p = r.ImGui_AcceptDragDropPayload(ctx, "TKIN_FX")
+      if ok and tonumber(p) and tonumber(p) ~= i then act = { "move", tonumber(p), i } end
+      r.ImGui_EndDragDropTarget(ctx)
+    end
+    if hit and not U.fx_drag then act = { "float", i, float } end
+    if r.ImGui_IsItemClicked(ctx, 1) then U.fx_menu, openm = i, true end
+    r.ImGui_SameLine(ctx, 0, 2)
+    local wp = r.TakeFX_GetParamFromIdent(take, i, ":wet")
+    if wp and wp >= 0 then
+      local wv = r.TakeFX_GetParam(take, i, wp)
+      local t, moved, done = vbox("ifxwet" .. i, wv, string.format("%d%%", math.floor(wv * 100 + 0.5)), { w = wetw,
+        default = 1,
+        parse = function(s) local v = tonumber((s or ""):match("[%-%+]?%d*%.?%d+")); return v and v / 100 end })
+      if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Wet (mix): drag, double-click to type, right-click: 100%") end
+      if moved then r.TakeFX_SetParam(take, i, wp, t) end
+      if done then undo("take FX wet") end
+    else
+      r.ImGui_Dummy(ctx, wetw, ROW_H)
+    end
+    r.ImGui_SameLine(ctx, 0, 2)
+    if key("del", "x", false, xw, ROW_H) then act = { "delete", i } end
+    if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Delete this FX") end
+    r.ImGui_PopID(ctx)
+  end
+  if n == 0 then label("No FX on this clip") end
+  if key("ifxchain", n == 0 and "Add FX..." or "FX chain...", false, w, ROW_H) then r.TakeFX_Show(take, 0, 1) end
+  if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Open the clip's FX chain (REAPER's window: add, sort, presets)") end
+  if openm then r.ImGui_OpenPopup(ctx, "##ifxm") end
+  if r.ImGui_BeginPopup(ctx, "##ifxm") then
+    local i = U.fx_menu
+    if i and i < n then
+      local off = r.TakeFX_GetOffline(take, i)
+      if r.ImGui_MenuItem(ctx, "Open in the chain") then r.TakeFX_Show(take, i, 1) end
+      if r.ImGui_MenuItem(ctx, "Offline", nil, off) then act = { "offline", i, not off } end
+      if r.ImGui_MenuItem(ctx, "Duplicate") then act = { "dup", i } end
+      if r.ImGui_MenuItem(ctx, "Delete") then act = { "delete", i } end
+    end
+    r.ImGui_EndPopup(ctx)
+  end
+  if act then
+    local k, i = act[1], act[2]
+    if k == "float" then r.TakeFX_Show(take, i, act[3] and 2 or 3)
+    elseif k == "enable" then r.TakeFX_SetEnabled(take, i, act[3]); undo(act[3] and "take FX on" or "take FX bypass")
+    elseif k == "offline" then r.TakeFX_SetOffline(take, i, act[3]); undo("take FX offline")
+    elseif k == "delete" then r.TakeFX_Delete(take, i); undo("delete take FX")
+    elseif k == "dup" then r.TakeFX_CopyToTake(take, i, take, i + 1, false); undo("duplicate take FX")
+    elseif k == "move" then r.TakeFX_CopyToTake(take, i, take, act[3], true); undo("move take FX")
+    end
+  end
+  -- after the release frame, so a drag that ends on its own row does not count as a click
+  if not r.ImGui_IsMouseDown(ctx, 0) and not r.ImGui_IsMouseReleased(ctx, 0) then U.fx_drag = nil end
+end
+
 local function draw_clip(item)
   local take = r.GetActiveTake(item)
   local count = r.CountSelectedMediaItems(0)
@@ -1446,6 +1545,100 @@ local function submodes(m)
 end
 local TIMEBASES = { { -1, "Project default" }, { 0, "Time" }, { 1, "Beats" }, { 2, "Beats (position only)" } }
 
+-- the variants as settings (TK_Theme_Bit_Stretch.lua, shared with Clip Edit): numbers as a slider
+-- that steps through the values, a few short words as keys, longer lists as a box, the on/off
+-- flags as keys two a row; without the file the old list
+do
+  local file = (debug.getinfo(1, "S").source:match("^@?(.*[\\/])") or "") .. "TK_Theme_Bit_Stretch.lua"
+  local ok, P = pcall(dofile, file)
+  if ok and type(P) == "table" then U.PM = P end
+  U.pm_cache, U.pm_raw = {}, {}
+end
+function U.pm_get(shifter)
+  if not U.PM then return nil end
+  if not U.pm_cache[shifter] then U.pm_cache[shifter] = U.PM.model(submodes(shifter)) end
+  return U.pm_cache[shifter]
+end
+function U.pm_rows(model, shifter, sub)
+  local P = U.PM
+  local cur = model.tup[sub + 1] or model.tup[1]
+  local function set(fname, v, noundo)
+    local nsub = P.pick(model, sub, fname, v)
+    if nsub ~= sub or not noundo then
+      for_items(function(_, tk) if tk and not r.TakeIsMIDI(tk) then r.SetMediaItemTakeInfo_Value(tk, "I_PITCHMODE", (shifter << 16) | nsub) end end)
+      if not noundo then undo("stretch mode") end
+    end
+    sub, cur = nsub, model.tup[nsub + 1]
+  end
+  local flags = {}
+  for _, fd in ipairs(model.fields) do
+    if fd.kind == "flag" then flags[#flags + 1] = fd
+    else
+      row(fd.short, function(w)
+        local now = cur[fd.name]
+        if fd.num then
+          local list = fd.vals
+          local n, idx, di = #list, 1, nil
+          for i, v in ipairs(list) do
+            if v == now then idx = i end
+            if v == model.tup[1][fd.name] then di = i end     -- the default: REAPER's first variant
+          end
+          local id = "pm" .. shifter .. fd.name
+          local t0 = U.pm_raw[id] or (n > 1 and (idx - 1) / (n - 1) or 0)
+          local t, moved, done = vbox(id, t0, now, {
+            default = di and (n > 1 and (di - 1) / (n - 1) or 0),
+            parse = function(s)
+              local x = tonumber((s or ""):match("[%-%+]?%d*%.?%d+"))
+              if not x then return nil end
+              local bi, bd = 1, math.huge
+              for i, v in ipairs(list) do
+                local d = math.abs((P.num(v) or 0) - x)
+                if d < bd then bi, bd = i, d end
+              end
+              return n > 1 and (bi - 1) / (n - 1) or 0
+            end })
+          if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, fd.label .. ": drag, double-click to type, right-click for the default") end
+          if moved then
+            U.pm_raw[id] = t
+            local ni = math.floor(t * (n - 1) + 0.5) + 1
+            if list[ni] ~= now then set(fd.name, list[ni], true) end
+          end
+          if done then U.pm_raw[id] = nil; undo("stretch mode") end
+        else
+          local nv, fits = #fd.vals, true
+          local kw = (w - 2 * (nv - 1)) / nv
+          for _, v in ipairs(fd.vals) do if r.ImGui_CalcTextSize(ctx, v) > kw - 6 then fits = false end end
+          if fits and nv <= 4 then
+            for i, v in ipairs(fd.vals) do
+              if i > 1 then r.ImGui_SameLine(ctx, 0, 2) end
+              if key("pm" .. fd.name .. i, v, v == now, kw, ROW_H) and v ~= now then set(fd.name, v) end
+              if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, fd.label .. ": " .. v) end
+            end
+          else
+            combo_box("pm" .. fd.name, now, w, function()
+              for i, v in ipairs(fd.vals) do
+                if r.ImGui_Selectable(ctx, v .. "##pmv" .. i, v == now) and v ~= now then set(fd.name, v) end
+              end
+            end)
+          end
+        end
+      end)
+    end
+  end
+  for i = 1, #flags, 2 do
+    row(i == 1 and "Options" or "", function(w)
+      local half = (w - 2) / 2
+      for j = i, math.min(i + 1, #flags) do
+        local fd = flags[j]
+        if j > i then r.ImGui_SameLine(ctx, 0, 2) end
+        local on = cur[fd.name] == "On"
+        if key("pmf" .. fd.name, fd.short, on, half, ROW_H) then set(fd.name, on and "Off" or "On") end
+        if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, fd.label .. (on and ": on" or ": off")) end
+      end
+    end)
+  end
+end
+
 local function draw_audio_event(item, take)
   head("AUDIO EVENT")
   local pm = math.floor(r.GetMediaItemTakeInfo_Value(take, "I_PITCHMODE"))
@@ -1467,7 +1660,10 @@ local function draw_audio_event(item, take)
   end)
   if shifter >= 0 then
     local subs = submodes(shifter)
-    if #subs > 1 then
+    local pmo = #subs > 1 and U.pm_get(shifter)
+    if pmo and #pmo.fields > 0 then
+      U.pm_rows(pmo, shifter, math.min(sub, #subs - 1))
+    elseif #subs > 1 then
       row("Mode", function(w)
         combo_box("psub", subs[sub + 1] or "?", w, function()
           for i, name in ipairs(subs) do
@@ -2360,6 +2556,7 @@ local function loop()
       local range_only = (mode == "clip" and not item) or (mode == "track" and not tr)
       local ais = env and U.on("ai") and E.items(env)
       if ais and #ais > 0 then block("##ai", function() draw_ai(env, ais) end) end
+      if take and U.on("fx") then block("##itemfx", function() U.draw_fx(take) end) end
       if #U.actions[U.ctx_key] > 0 or (U.pick and U.pick.key == U.ctx_key) then
         block("##actions", U.draw_actions)
       end
