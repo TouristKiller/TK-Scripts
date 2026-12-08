@@ -2214,15 +2214,21 @@ v0.2.52
         </version>
     </reapack>
     <reapack name="TK_MEDIA_BROWSER(SA).lua" type="script" desc="TK MEDIA BROWSER">
-        <version name="1.4.1" author="TouristKiller" time="2026-11-30T16:41:00Z">
+        <version name="1.4.2" author="TouristKiller" time="2026-12-08T23:00:00Z">
         <source main="main">https://github.com/TouristKiller/TK-Scripts/raw/master/Media/TK_MEDIA_BROWSER(SA).lua</source>
         <source file="json_tkmb.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Media/json_tkmb.lua</source>
         <source file="tk_filename_categorizer.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Media/tk_filename_categorizer.lua</source>
         <source file="TKMBSETTINGS.png">https://github.com/TouristKiller/TK-Scripts/raw/master/Media/TKMBSETTINGS.png</source>
         <changelog><![CDATA[
-            v1.4.1:
-            + Fixed: dragging a sample to a TK Theme Bit sampler or Drum Machine pad put it in the arrange instead when the drag crossed the arrange on the way. A TK script that has a drop target under the mouse can now claim the drop, and the browser then leaves it to that script.
-            + Fixed: crossing one of REAPER's own windows (Actions, Region Manager, a floating Mixer) or a TK script's window on the way no longer turns the drag into a Windows drag halfway, which made a docked TK window behind it miss the file. Plugin windows and other programs still get the Windows drag.
+            v1.4.2:
+            + Fixed: in Tree view the arrow keys played the first transient of the file you had just left before the new one. Two things moved the selection at once - the browser's own arrow keys and ImGui's keyboard navigation - and for one frame the old file won it back. ImGui's keyboard navigation is now off, so the arrows no longer wander over the folder pane and the buttons either, and its blue focus frame no longer runs out of step with the selected row. Tree view got its own navigation instead: the arrows move over the folders and files you can see, never into a closed folder, and the tree scrolls along. Left closes a folder or goes to the folder above, Right opens a folder or goes into it, Enter opens and closes it. A file you clicked also no longer takes the selection back from Next or auto progress. Reported on the forum
+            + Fixed: browsing a collection with the arrow keys carried on past its last file into the rest of the source folder, and from there into the next folder. The arrows walked the whole location while the list showed only the files in the chosen collections. Reported on the forum
+            + Fixed: the oscilloscope stayed empty in a project without tracks. It read the audio through a temporary item on the project's first track; it now uses the waveform envelope the browser already caches for the Wave column and Normalize, so it no longer touches the project at all. Reported on the forum
+            + Fixed: switching between Tree, Flat, Grouped and Compact view lost your place in a large list. The list now scrolls to the file you were on, and Tree view opens the folders down to it. Reported on the forum
+            + Changed: the selected folder, view tab and Auto category are drawn in the same accent shade as a selected file, with black or white text, whichever reads. The full-strength accent with white text they had was hard to read on light hues such as green and yellow. Reported on the forum
+            + New: Collapse all folders, with the button next to the view button, Shift+Left, or the right-click menu of a folder. In Tree view it closes every open folder, deeper ones included; in Grouped view it folds all folder headers of the location. Requested on the forum
+            + New: in Tree view a file that is in a collection shows a dot after its name, one per collection group in that group's colour, so favourites stand out inside a folder without filtering. Hover the row for the collection names. Requested on the forum
+            + New: the Collections row filters Tree view too. Only the files in the chosen collections are shown, and only the folders that hold them, each with the number of matching files - known straight from the collections, so a folder that was never opened is shown or hidden correctly as well. It used to filter only Flat, Grouped and Compact view
 ]]></changelog>
         </version>
     </reapack>
