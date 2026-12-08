@@ -1,8 +1,12 @@
 -- @description TK_Trackname_in_Arrange
 -- @author TouristKiller
--- @version 2.4.0
+-- @version 2.4.1
 -- @changelog
 --[[
+v2.4.1:
++ Fixed: Settings did not open while the overlay was hidden (O/X button or the Overlay Toggle action). The Settings window and the icon browser now open either way. Reported by Klangfarben
++ Fixed: a Settings window remembered on a screen that is no longer there (e.g. an unplugged second monitor) now opens over the arrange again
+
 v2.4.0:
 + Added: Colors: "Track shade" card. Give the tracks you select a darker or lighter highlight than the others, without changing their track color, and optionally an opacity of their own (drawn solid in gradient mode, like Darker parent). The shade is kept in the track itself, so it goes along with the project and with track templates; presets and Reset leave it alone. A list shows every shaded track with its own Reset button. Requested by Klangfarben
 + Added: Item overlay: "Name color from" in Item names. The item name can now be drawn in a tint of the item's own color (lighter or darker with "Name tint"); items without a color of their own use the theme's item color. Requested by Rutgerus
@@ -3573,7 +3577,9 @@ function ShowSettingsWindow()
 
     local window_x = LEFT + (RIGHT - LEFT - SettingsUI.DEFAULT_W) / 2
     local window_y = TOP + (BOT - TOP - SettingsUI.DEFAULT_H) / 2
-    r.ImGui_SetNextWindowPos(ctx, window_x, window_y, r.ImGui_Cond_FirstUseEver())
+    r.ImGui_SetNextWindowPos(ctx, window_x, window_y,
+        SettingsUI.recenter and r.ImGui_Cond_Always() or r.ImGui_Cond_FirstUseEver())
+    SettingsUI.recenter = nil
 
     SettingsUI.refresh()
     local sui_cols, sui_vars = SettingsUI.push(ctx)
@@ -3585,6 +3591,27 @@ function ShowSettingsWindow()
         -- the frame is drawn edge to edge; pages, popups and child windows get normal padding
         r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_WindowPadding(), 8, 8)
         SettingsUI.remember_size(ctx)
+
+        -- a position remembered on a screen that is gone (a second monitor unplugged)
+        -- would open the window where nobody sees it: then it moves to the arrange
+        if r.ImGui_IsWindowAppearing(ctx) and r.my_getViewport and r.ImGui_PointConvertNative then
+            local wx, wy = r.ImGui_GetWindowPos(ctx)
+            local ww, wh = r.ImGui_GetWindowSize(ctx)
+            local ax, ay = r.ImGui_PointConvertNative(ctx, wx, wy, true)
+            local bx, by = r.ImGui_PointConvertNative(ctx, wx + ww, wy + wh, true)
+            local l, t = math.min(ax, bx), math.min(ay, by)
+            local rr, b = math.max(ax, bx), math.max(ay, by)
+            local ml, mt, mr, mb = r.my_getViewport(l, t, rr, b, l, t, rr, b, false)
+            if ml and mt and mr and mb then
+                local vl, vt = math.min(ml, mr), math.min(mt, mb)
+                local vr, vb = math.max(ml, mr), math.max(mt, mb)
+                local over_w = math.min(rr, vr) - math.max(l, vl)
+                local over_h = math.min(b, vb) - math.max(t, vt)
+                if vr > vl and vb > vt and (over_w < 80 or over_h < 40) then
+                    SettingsUI.recenter = true
+                end
+            end
+        end
 
         if r.ImGui_IsWindowFocused(ctx, r.ImGui_FocusedFlags_RootAndChildWindows())
             and (r.ImGui_GetKeyMods(ctx) & r.ImGui_Mod_Ctrl()) ~= 0
@@ -5027,6 +5054,31 @@ end
 --[[profiler.attachToWorld()
 profiler.run()
 profiler.start()]]--
+
+-- The Settings window and the icon browser; drawn whether the overlay is shown or hidden
+-- (before 2.4.1 a hidden overlay also kept Settings from opening)
+function ShowSettingsAndIconBrowser()
+    if settings_visible then
+        ShowSettingsWindow()
+    end
+
+    -- Track Icon Browser
+    if track_icon_browser.show_window then
+        track_icon_browser.Show(ctx)
+
+        if track_icon_browser.selected_icon then
+            local sel_track_count = r.CountSelectedTracks(0)
+            if sel_track_count > 0 then
+                for i = 0, sel_track_count - 1 do
+                    local track = r.GetSelectedTrack(0, i)
+                    track_icon_manager.SetTrackIcon(track, track_icon_browser.selected_icon, settings.use_tcp_icons)
+                end
+            end
+            track_icon_browser.selected_icon = nil
+        end
+    end
+end
+
 function loop()
     if r.GetExtState("TK_TRACKNAMES", "reload_settings") == "1" then
         LoadSettings()
@@ -5142,7 +5194,9 @@ function loop()
                             r.ImGui_WindowFlags_NoFocusOnAppearing()
         local _, hidden_open = r.ImGui_Begin(ctx, 'TK Tracknames (Hidden)', true, hidden_flags)
         r.ImGui_End(ctx)
-        
+
+        ShowSettingsAndIconBrowser()
+
         if hidden_open then
             r.defer(loop)
         else
@@ -5953,25 +6007,7 @@ function loop()
     r.ImGui_PopStyleColor(ctx, 2)
     r.ImGui_PopFont(ctx)
 
-    if settings_visible then
-        ShowSettingsWindow()
-    end
-
-    -- Track Icon Browser
-    if track_icon_browser.show_window then
-        track_icon_browser.Show(ctx)
-        
-        if track_icon_browser.selected_icon then
-            local sel_track_count = r.CountSelectedTracks(0)
-            if sel_track_count > 0 then
-                for i = 0, sel_track_count - 1 do
-                    local track = r.GetSelectedTrack(0, i)
-                    track_icon_manager.SetTrackIcon(track, track_icon_browser.selected_icon, settings.use_tcp_icons)
-                end
-            end
-            track_icon_browser.selected_icon = nil
-        end
-    end
+    ShowSettingsAndIconBrowser()
 
     if needs_font_update then
         settings_tab_restore = settings_tab
