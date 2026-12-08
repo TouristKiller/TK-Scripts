@@ -1987,7 +1987,7 @@ v0.2.52
 
 <category name="Transport">
     <reapack name="TK_TRANSPORT.lua" type="script" desc="TK_TRANSPORT">
-        <version name="2.3.0" author="TouristKiller" time="2026-12-06T00:45:00Z">
+        <version name="2.3.1" author="TouristKiller" time="2026-12-08T14:23:00Z">
             <source main="main">https://github.com/TouristKiller/TK-Scripts/raw/master/Transport/TK_TRANSPORT.lua</source>
             <source file="json.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Transport/json.lua</source>
             <source file="button_editor.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Transport/button_editor.lua</source>
@@ -2019,15 +2019,11 @@ v0.2.52
             <source file="transport_sets/sticker/loop.png">https://github.com/TouristKiller/TK-Scripts/raw/master/Transport/transport_sets/sticker/loop.png</source>
             <source file="transport_sets/sticker/forward.png">https://github.com/TouristKiller/TK-Scripts/raw/master/Transport/transport_sets/sticker/forward.png</source>
             <changelog><![CDATA[
-    v2.3.0:
-    + Added: Follow TK Theme (Settings > Base style): the transport is drawn in the colours of the loaded TK Theme, accent included - the window, the transport buttons and the components. Your own colours are kept and come back as soon as you switch it off, and presets and tabs always save your own colours. It is off by default
-    + Added: Custom buttons choose how they follow TK Theme, in Properties > Colours: Tinted (their own colours drawn toward the theme, the default), Theme or Own. The Base style page sets all buttons at once, and the choice is part of Copy style
-    + Added: Marker & region bar (Time and position): the region you are in, its last marker, time left, a progress bar and the next region, with arrows and a list to jump. A jump happens immediately or at the end of the current region, so a song is never cut off halfway. Compact (one line) or Stage layout with a large name for live use
-    + Added: Six widgets in a new Widgets group, each with a Compact and a Stage layout and its own font and colours: Recording (armed tracks, take time, disk time left, metronome), Countdown (to the end of the time selection, region, next marker or project, in the alert colour during the last seconds), Track (selected or last touched track with M S R buttons, meter, volume and FX count), Project & audio (sample rate, buffer, latency, length, unsaved changes), Musical position (bar.beat, tempo, time signature, beat lights) and Undo (last action and redo, with buttons)
-    + Added: Displays, a new group of three live screens: a VU meter (master or selected track, one or two needles, 0 VU at -18 dBFS or a reference of your own, peak lamp), an LED strip (the beat, the transport state with PLAY REC LOOP CLICK, or a level meter) and an LCD (time, bars and beats, tempo, time signature, region, selected track or your own text, as an LCD, LED or glass screen)
-    + Added: Decor in the Buttons tab (+ Decor under the button list): ready-made elements to build a transport with - LCD, LED and glass screens, plates, inset wells, brushed metal, wood, screws, grooves and label tape. They are custom buttons of their own kind, sharp at any size and never clickable, placed behind everything or among the buttons, and they follow TK Theme (wood and tape keep their own look)
-    + Changed: The Z-order page lists the region bar, the widgets and the displays
-    + Changed: Nothing changes for existing setups: every new part is off until you switch it on, and presets and button files stay as they were
+            v2.3.1:
+            + Fixed: Quick FX: the results list could open behind the TK Transport window. It now stays on top of the transport, also when the transport is always on top and you click in it while the list is open (Windows, with js_ReaScriptAPI). Reported by Rutgerus
+            + Changed: Quick FX: the results open while you type, without pressing Enter first, and follow your typing faster. The search field keeps the keyboard; pick a result with the arrow keys and press Enter to add it
+            + Fixed: Quick FX: the results list is placed above the search field when there is more room there (a transport at the bottom of the screen), is made shorter when neither side has room, and stays inside REAPER's window, also on a second monitor
+            + Added: Font and Bold for the text on the screens: the LCD display, the VU meter label, the LED strip labels and the decor screens and label tape (Buttons tab), so they can match the rest of your transport. Courier New bold stays the default, so existing setups look the same. Requested by Rutgerus
 ]]></changelog>
         </version>
     </reapack>

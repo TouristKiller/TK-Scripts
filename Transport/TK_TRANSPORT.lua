@@ -1,8 +1,14 @@
 ﻿-- @description TK_TRANSPORT
 -- @author TouristKiller
--- @version 2.3.0
+-- @version 2.3.1
 -- @changelog
 --[[
+    v2.3.1:
+    + Fixed: Quick FX: the results list could open behind the TK Transport window. It now stays on top of the transport, also when the transport is always on top and you click in it while the list is open (Windows, with js_ReaScriptAPI). Reported by Rutgerus
+    + Changed: Quick FX: the results open while you type, without pressing Enter first, and follow your typing faster. The search field keeps the keyboard; pick a result with the arrow keys and press Enter to add it
+    + Fixed: Quick FX: the results list is placed above the search field when there is more room there (a transport at the bottom of the screen), is made shorter when neither side has room, and stays inside REAPER's window, also on a second monitor
+    + Added: Font and Bold for the text on the screens: the LCD display, the VU meter label, the LED strip labels and the decor screens and label tape (Buttons tab), so they can match the rest of your transport. Courier New bold stays the default, so existing setups look the same. Requested by Rutgerus
+
     v2.3.0:
     + Added: Follow TK Theme (Settings > Base style): the transport is drawn in the colours of the loaded TK Theme, accent included - the window, the transport buttons and the components. Your own colours are kept and come back as soon as you switch it off, and presets and tabs always save your own colours. It is off by default
     + Added: Custom buttons choose how they follow TK Theme, in Properties > Colours: Tinted (their own colours drawn toward the theme, the default), Theme or Own. The Base style page sets all buttons at once, and the choice is part of Copy style
@@ -368,7 +374,7 @@ do
 end
 
 
-local script_version = "2.3.0"
+local script_version = "2.3.1"
 do
     local info = debug.getinfo(1, 'S')
     if info and info.source then
@@ -501,8 +507,11 @@ local quick_fx = {
  fx_list_path = r.GetResourcePath() .. "/Scripts/Sexan_Scripts/FX/FX_LIST.txt",
  font = nil,  -- Cache voor font object
  last_text_change_time = 0,  -- Timestamp voor debounce
- debounce_delay = 0.3  -- Vertraging in seconden (300ms)
+ debounce_delay = 0.15,  -- seconds of quiet typing before the list is searched again (was 0.3 before 2.3.1)
+ res_hwnd = nil, main_hwnd = nil, res_find_t = nil,  -- QuickFXKeepAbove (2.3.1)
 }
+-- the results window's own title, so QuickFXKeepAbove can find it (unique per instance)
+quick_fx.res_title = "TK Quick FX " .. (tostring(quick_fx):match("%x+$") or "1")
 
 local visual_metronome = {
  enabled = false,
@@ -9651,6 +9660,60 @@ local function AddFXToSelectedTrack(fx_name)
  return false
 end
 
+-- keeps the Quick FX results above the transport window (2.3.1, Rutgerus). Both are
+-- TopMost by default, and among TopMost windows the last one brought forward wins: a
+-- click on the transport put the list behind it. Measured in REAPER 7.86 / ReaImGui
+-- 0.10.0.5: raising the list itself (SetZOrder TOPMOST) took the keyboard away from the
+-- search field, placing the transport right below the list (INSERTAFTER) did not.
+-- Windows + js_ReaScriptAPI only; floating transport only (a docked one is not TopMost).
+-- qf = the quick_fx table, (fx, fy) = a point in the search field (ImGui coordinates).
+function QuickFXKeepAbove(qf, fx, fy)
+ if not (r.JS_Window_SetZOrder and r.JS_Window_Find and r.JS_Window_FromPoint and r.JS_Window_IsWindow) then return end
+ if not r.GetOS():match("^Win") then return end
+ local now = r.time_precise()
+ if not (qf.res_hwnd and r.JS_Window_IsWindow(qf.res_hwnd)) then
+  qf.res_hwnd = nil
+  -- finding a window by title takes a few ms: at most twice a second
+  if qf.res_find_t and now - qf.res_find_t < 0.5 and now >= qf.res_find_t then return end
+  qf.res_find_t = now
+  qf.res_hwnd = r.JS_Window_Find(qf.res_title, true)
+  if not qf.res_hwnd then return end
+ end
+ if not (qf.main_hwnd and r.JS_Window_IsWindow(qf.main_hwnd)) then
+  qf.main_hwnd = nil
+  if r.ImGui_PointConvertNative then fx, fy = r.ImGui_PointConvertNative(ctx, fx, fy, true) end
+  local h = r.JS_Window_FromPoint(math.floor(fx), math.floor(fy))
+  if not h or h == qf.res_hwnd or r.JS_Window_GetClassName(h) ~= "reaper_imgui_context" then return end
+  qf.main_hwnd = h
+ end
+ r.JS_Window_SetZOrder(qf.main_hwnd, "INSERTAFTER", qf.res_hwnd)
+end
+
+-- where the Quick FX results go (2.3.1): below the search field, or above it when
+-- there is more room there; inside REAPER's main window (vx, vy, vw, vh, screen
+-- coordinates) when the field is in it, and shortened when neither side has room.
+-- Returns x, y, h.
+function QuickFXResultRect(fx1, fy1, fx2, fy2, w, h, vx, vy, vw, vh)
+ local gap = 2
+ if not (fx1 + 1 >= vx and fx1 < vx + vw and fy1 >= vy and fy2 <= vy + vh) then
+  return fx1, fy2 + gap, h -- the transport floats outside REAPER's window: just below the field
+ end
+ local below = vy + vh - (fy2 + gap)
+ local above = (fy1 - gap) - vy
+ local y
+ if h <= below then
+  y = fy2 + gap
+ elseif h <= above then
+  y = fy1 - gap - h
+ elseif below >= above then
+  h = math.max(100, below); y = fy2 + gap
+ else
+  h = math.max(100, above); y = fy1 - gap - h
+ end
+ local x = math.max(vx, math.min(fx1, vx + vw - w))
+ return x, y, h
+end
+
 function ShowQuickFX(main_window_width, main_window_height)
  if not settings.show_quick_fx then return end
  
@@ -9692,6 +9755,9 @@ function ShowQuickFX(main_window_width, main_window_height)
  if rv then
  quick_fx.search_text = new_text
  quick_fx.last_text_change_time = r.time_precise()
+ -- 2.3.1 (Rutgerus): the results open while you type, no Enter needed
+ quick_fx.result_window_open = new_text ~= ""
+ if new_text == "" then quick_fx.results, quick_fx.last_search, quick_fx.selected_index = {}, "", -1 end
  end
  
  local search_field_x, search_field_y = r.ImGui_GetItemRectMin(ctx)
@@ -9719,7 +9785,17 @@ function ShowQuickFX(main_window_width, main_window_height)
  end
  
  if r.ImGui_IsItemFocused(ctx) and r.ImGui_IsKeyPressed(ctx, r.ImGui_Key_Enter()) then
- if quick_fx.search_text ~= "" then
+ -- the field keeps the keyboard now that the list opens while typing: with a
+ -- result picked (arrow keys), Enter adds it, as Enter in the list does
+ local sel = quick_fx.result_window_open and quick_fx.results[quick_fx.selected_index]
+ if sel then
+ if AddFXToSelectedTrack(sel.name) then
+ quick_fx.result_window_open = false
+ quick_fx.search_text = ""
+ else
+ r.ShowMessageBox("Could not add FX. Make sure a track is selected.", "Quick FX", 0)
+ end
+ elseif quick_fx.search_text ~= "" then
  quick_fx.results = SearchFX(quick_fx.search_text)
  quick_fx.last_search = quick_fx.search_text
  quick_fx.result_window_open = true
@@ -9749,22 +9825,15 @@ function ShowQuickFX(main_window_width, main_window_height)
  local result_height = settings.quick_fx_result_height or math.min(#quick_fx.results * 25 + 60, 400)
  
  local viewport = r.ImGui_GetMainViewport(ctx)
+ local display_x, display_y = r.ImGui_Viewport_GetPos(viewport)
  local display_w, display_h = r.ImGui_Viewport_GetSize(viewport)
  
  result_width = math.min(result_width, display_w * 0.8)
  result_height = math.min(result_height, math.min(display_h * 0.8, 900))
  
- local space_below = display_h - search_field_max_y
  local result_y
- 
- if space_below < result_height then
-  result_y = math.max(10, search_field_y - result_height - 2)
- else
-  result_y = search_field_max_y + 2
- end
- 
- result_x = math.max(0, math.min(result_x, display_w - result_width))
- result_y = math.max(0, math.min(result_y, display_h - result_height))
+ result_x, result_y, result_height = QuickFXResultRect(search_field_x, search_field_y, search_field_max_x, search_field_max_y,
+  result_width, result_height, display_x, display_y, display_w, display_h)
  
  r.ImGui_SetNextWindowPos(ctx, result_x, result_y, r.ImGui_Cond_Always())
  r.ImGui_SetNextWindowSize(ctx, result_width, result_height, r.ImGui_Cond_Always())
@@ -9775,10 +9844,18 @@ function ShowQuickFX(main_window_width, main_window_height)
  r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_WindowRounding(), 8.0)
  
  local window_flags = r.ImGui_WindowFlags_NoTitleBar() | 
-                      r.ImGui_WindowFlags_NoMove()
+                      r.ImGui_WindowFlags_NoMove() |
+                      r.ImGui_WindowFlags_NoFocusOnAppearing()  -- typing goes on in the search field
+ -- 2.3.1 (Rutgerus): on top of the transport window when that is on top (the default),
+ -- else the list opened behind it
+ if settings.window_topmost ~= false then window_flags = window_flags | r.ImGui_WindowFlags_TopMost() end
  
- local result_visible, result_open = r.ImGui_Begin(ctx, "##QuickFXResults", true, window_flags)
+ -- the field's middle, in the transport window (QuickFXKeepAbove finds that window there)
+ local field_mx, field_my = (search_field_x + search_field_max_x) / 2, (search_field_y + search_field_max_y) / 2
+ local keep_above = settings.window_topmost ~= false and not r.ImGui_IsWindowDocked(ctx)
+ local result_visible, result_open = r.ImGui_Begin(ctx, quick_fx.res_title .. "###QuickFXResults", true, window_flags)
  if result_visible then
+ if keep_above then QuickFXKeepAbove(quick_fx, field_mx, field_my) end
  local current_width, current_height = r.ImGui_GetWindowSize(ctx)
  if current_width ~= result_width or current_height ~= result_height then
  settings.quick_fx_result_width = current_width
@@ -10999,7 +11076,7 @@ end
 -- Keys per display <id>: show_<id>, <id>_x/_y, z_order_<id>, <id>_width, _height,
 -- _style, _bezel, _theme, plus d_vu_source/_meters/_ref/_peak,
 -- d_leds_mode/_downbeat/_labels/_source/_count, d_lcd_look/_source/_text/_upper/
--- _ghost/_gloss.
+-- _ghost/_gloss; 2.3.1: <id>_font (nil = Courier New) and <id>_font_bold (nil = bold).
 -- Everything sits inside one function, so its locals do not count against the
 -- main chunk's limit of 200.
 do
@@ -11011,7 +11088,18 @@ do
    d_lcd = { name = "LCD", kind = "lcd", w = 180, h = 48, x = 0.55 },
   }
   local LCD_KINDS = { "lcd", "led", "glass" }
-  local function decor() return ButtonRenderer and ButtonRenderer.Decor or nil end
+  local function decor()
+   local Decor = ButtonRenderer and ButtonRenderer.Decor or nil
+   if Decor and not Decor.font_combo then
+    -- the font list of the other components (with Sys for the system fonts), for
+    -- the Font row of the displays and the decor elements (2.3.1)
+    Decor.font_combo = function(c, label, current, on_pick)
+     DrawFontComboWithSystemFonts(c, label, current, settings.use_system_fonts, on_pick,
+      function(v) settings.use_system_fonts = v end)
+    end
+   end
+   return Decor
+  end
   local function rgba(rgb) return ((rgb & 0xFFFFFF) << 8) | 0xFF end
 
   -- the TK Theme palette while following, unless this display keeps its own colours
@@ -11057,7 +11145,7 @@ do
   end
   local function base(id, kind)
    return { decor = kind, decor_style = settings[id .. "_style"] or 1, decor_bezel = settings[id .. "_bezel"],
-     decor_theme = settings[id .. "_theme"] }
+     decor_theme = settings[id .. "_theme"], decor_font = settings[id .. "_font"], decor_font_bold = settings[id .. "_font_bold"] }
   end
 
   ---------------------------------------------------------------- the displays
@@ -11266,6 +11354,13 @@ do
      local picked = SettingsUI.segmented(ctx, id .. "_style", k.styles, math.max(1, math.min(#k.styles, settings[id .. "_style"] or 1)))
      if picked then settings[id .. "_style"] = picked end
     end
+    -- 2.3.1 (Rutgerus): the font of the text, to match the rest of the transport
+    local has_text = id ~= "d_leds" or ((settings.d_leds_mode or 0) == 1 and settings.d_leds_labels ~= false)
+    if Decor and Decor.FontRows and has_text then
+     Decor.FontRows(ctx, SettingsUI, id, settings[id .. "_font"], settings[id .. "_font_bold"], function(name, bold)
+      settings[id .. "_font"], settings[id .. "_font_bold"] = name, bold
+     end, { id .. "_font", id .. "_font_bold" })
+    end
     if kind ~= "glass" and kind ~= "ledstrip" then
      SettingsUI.row(ctx, "Frame", nil, { { id .. "_bezel", 2 } })
      local picked = SettingsUI.segmented(ctx, id .. "_bezel", { "None", "Thin", "Bezel" }, math.max(0, math.min(2, settings[id .. "_bezel"] or 2)) + 1)
@@ -11291,6 +11386,7 @@ do
    end
    if not Decor then SettingsUI.hint(ctx, "decor.lua is missing from the Transport folder, so the display cannot be drawn.") end
   end
+  decor() -- hands decor.lua the font list now, for the decor elements in the button editor too
  end
  displays_setup()
 end
