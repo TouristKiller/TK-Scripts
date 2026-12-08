@@ -456,6 +456,8 @@ Data.scaleSystems = {
 
 -- Load user custom scales from .reascale files
 loadUserReascales(Data.scaleSystems)
+-- "Rescan Reascales" in the faces calls it again
+Data.loadUserReascales = loadUserReascales
 
 Data.scales = {}
 for _, system in ipairs(Data.scaleSystems) do
