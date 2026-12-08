@@ -2278,35 +2278,48 @@ v0.2.52
 
 
     <reapack name="TK_ChordGun.lua" type="script" desc="TK ChordGun - Enhanced chord generator with scale filter/remap and chord recognition">
-      <version name="2.5.9" author="TouristKiller (based on pandabot ChordGun)" time="2026-08-19T14:35:16Z">
+      <version name="3.0.0" author="TouristKiller (based on pandabot ChordGun)" time="2026-12-08T10:51:00Z">
         <changelog><![CDATA[
-        v2.5.9
+        v3.0.0
 
-        [Progression / Timing]
-        + New "Tight Timing" option (Right-Click the PLAY button): progression playback moves out of the defer loop into a JSFX that emits the notes from the audio thread, on the exact sample. The old path picked the start of a chord with roughly 33 ms of slack and then went through StuffMIDIMessage, which waits for the next audio block on top of that - at 120 BPM that is over 6% of a beat, which is what made the progression feel loose against the grid.
-        + Strum and arpeggio no longer stall REAPER. They used to busy-wait on the main thread between notes (five notes at 80 ms froze the UI for 320 ms, which threw the timing of the following chord off as well). They are now onsets the engine schedules against, so they cost nothing and land exactly.
-        + Playback no longer needs a record-armed track: the engine sits at the top of the normal track FX chain instead of the Input FX chain. Notes played this way are heard but not recorded - use INSERT to write the progression into an item.
-        + Starting mid-bar or scrubbing the transport now lands on the chord that belongs at that position instead of restarting the progression.
-        + PLAY shows the playback mode in its colour: blue for Sync Play, green for Tight Timing, teal for both, and orange when Tight Timing is on but the engine is not actually running (no track selected, FX bypassed or missing).
-        + The engine is written into REAPER/Effects on demand and version-locked to the script, so it can never lag behind the data the script writes. With the option off, or no track selected, playback falls back to the previous timing rather than going silent.
+        [New window - ReaImGui]
+        + TK ChordGun now runs in its own ReaImGui window (ReaImGui 0.10 or newer, from ReaPack). Every function of the old window is there, the look is new. Your toolbar buttons and shortcuts for TK_ChordGun.lua open the new window.
+        + The old gfx window lives on as "TK ChordGun Classic" (TK_ChordGun_Classic.lua, a separate action in the same package). It gets bug fixes only. Only one of the two can be open at a time, because both would play every chord and MIDI trigger twice; opening one offers to close the other.
+        + The new window keeps its own settings (theme, accent colour, font, ghost notes), so switching between the two faces does not change Classic.
+        + New default theme "Studio" with a choice of accent colours; the six earlier themes are still there. The fonts (Barlow Semi Condensed and JetBrains Mono, SIL Open Font Licence) ship in the Fonts folder.
+        + Own title bar instead of the OS frame, with Lock (window position), Pin (always on top), Circle of Fifths, Help and a gear menu. The gear menu holds the settings that used to be buttons along the bottom: tooltips, ghost notes, dock, theme, accent, monospace font, font size, fixed aspect ratio and window size.
+        + Circle of Fifths and Help open as their own windows next to ChordGun.
+        + The chord grid uses the full width of the window (7 to 10 columns), with chord cards instead of flat buttons.
+        + The scroll arrows sit next to the chord grid now, with a bar between them that shows which rows are in view. Drag the bar, click above or below it for a page, or use the mouse wheel.
+        + The chord display shows the name of the chord you last chose (dimmed, with its notes underneath) while nothing sounds, and the chord that sounds while you play.
+        + Undo and Redo for the slots and the key, up to 100 steps.
+        + Key down / Key up transpose the key and every chord in the slots together by a semitone, so the progression keeps its degrees.
+        + Import: reads the chords of the selected MIDI item into the slots, with their inversions, octave and lengths. Played chords do not have to be exactly together (notes up to a 16th apart count as one chord), held bass notes and melody notes are handled. Import shows in its tooltip what it found or why there is nothing to import.
+        + The next empty slot shows a hint (drag a chord here, or Alt+Click one).
+        + Ghost notes on the piano: the chord under the mouse on a chord button, and while the slots play, the chord of the next slot, show as faint keys - you see where your hands go next. Can be switched off in the gear menu.
+        + Clearer labels: "Vel: Editor" (follow the MIDI editor's velocity), the inversion by name (Root, 1st, 2nd ...), "Filter: Off / On / Remap", "All chords", and "Style:" before the chord style. Text that does not fit a button at a larger font size is drawn a little smaller instead of running over its edge.
+        + One filter button instead of two: Filter: On and Remap add the TK Scale Filter JSFX to the selected track's Input FX when it is missing (no more question box), Off removes it again - except while MIDI Trigger is on, which needs the same JSFX. When the filter is on but the selected track has no TK Scale Filter, the button is struck through; a click puts the filter on that track. Right-click picks a mode straight away.
+        + MIDI Trigger is a button in the second row; the second row and the buttons under the slots are arranged anew.
 
-        [Progression / Chord Length]
-        + New default length for new chords (Right-Click the beats column of the [+] slot panel): 0.5 / 1 / 2 / 4 / 8 beats. Previously every new chord was one beat, so working in bars meant stepping the value up in every single slot by hand. The setting is stored globally, so it survives project and script restarts. Requested by a user who wanted whole-bar or two-bar chords.
-        + Same menu: "Use This Slot's Length As Default" and "Apply Default Length To All Slots".
-        + Chord map templates use the default length as well. Saved presets keep the lengths stored in the file.
+        [Progression / Tight Timing]
+        + Bug fix - with Sync on, playback started somewhere in the middle of the progression instead of at the first slot: the engine lined the cycle up with the start of the project. It now starts at slot 1, on the beat where you press play. A tempo change during playback no longer makes the next chords fire early. The engine on your track (version 1) is replaced by the new one automatically the first time you play. Applies to Classic as well.
 
-        [MIDI / Stuck Notes]
-        + Bug fix - notes could be left sounding with no note-off ever following, which a retrospective recording then stretches to the end of the item. stopNotesFromPlaying was driven by the list of the last chord played, so a second chord starting while a first was still sounding orphaned any note that appeared only in the earlier one. It now releases everything that is actually sounding. Reachable through overlapping MIDI triggers and through Hold Mode. Reported by Deodan.
-        + Bug fix - closing the ChordGun window while a chord was sounding left those notes hanging permanently, with no key or button able to rescue them. The window now kills all playing notes on the way out.
+        [Scales]
+        + Bug fix - "Rescan Reascales" (right-click the scale system) stopped ChordGun with an error. Applies to Classic as well.
 
-        [MIDI Trigger]
-        + Bug fix - the "Assign MIDI Trigger" overlay sent you to the top bar to switch the connector icon on. That icon is not in the top bar: it sits in the small column at the right of the chord display, between the dice and the pin. The overlay now says where it actually is. Reported by Deodan.
-
-        [Menus]
-        + The Dice right-click menu holds randomize settings only (Progression Length, Always Start on Tonic, Use Selected Chord Types). Playback settings live on PLAY, chord length on the [+] panel. Tooltips now name what a menu contains instead of saying "Settings".
+        [Under the hood]
+        + The music logic moved into TK_ChordGun_Core.lua, shared by both windows, so a fix there reaches both.
 ]]></changelog>
 
         <source main="main midi_editor" file="TK_ChordGun/TK_ChordGun.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Midi/TK_ChordGun/TK_ChordGun.lua</source>
+        <source main="main midi_editor" file="TK_ChordGun/TK_ChordGun_Classic.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Midi/TK_ChordGun/TK_ChordGun_Classic.lua</source>
+        <source file="TK_ChordGun/TK_ChordGun_Core.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Midi/TK_ChordGun/TK_ChordGun_Core.lua</source>
+        <source file="TK_ChordGun/Fonts/BarlowSemiCondensed-Bold.ttf">https://github.com/TouristKiller/TK-Scripts/raw/master/Midi/TK_ChordGun/Fonts/BarlowSemiCondensed-Bold.ttf</source>
+        <source file="TK_ChordGun/Fonts/BarlowSemiCondensed-Medium.ttf">https://github.com/TouristKiller/TK-Scripts/raw/master/Midi/TK_ChordGun/Fonts/BarlowSemiCondensed-Medium.ttf</source>
+        <source file="TK_ChordGun/Fonts/BarlowSemiCondensed-SemiBold.ttf">https://github.com/TouristKiller/TK-Scripts/raw/master/Midi/TK_ChordGun/Fonts/BarlowSemiCondensed-SemiBold.ttf</source>
+        <source file="TK_ChordGun/Fonts/JetBrainsMono-Medium.ttf">https://github.com/TouristKiller/TK-Scripts/raw/master/Midi/TK_ChordGun/Fonts/JetBrainsMono-Medium.ttf</source>
+        <source file="TK_ChordGun/Fonts/OFL-Barlow.txt">https://github.com/TouristKiller/TK-Scripts/raw/master/Midi/TK_ChordGun/Fonts/OFL-Barlow.txt</source>
+        <source file="TK_ChordGun/Fonts/OFL-JetBrainsMono.txt">https://github.com/TouristKiller/TK-Scripts/raw/master/Midi/TK_ChordGun/Fonts/OFL-JetBrainsMono.txt</source>
         <source file="TK_ChordGun/TK_ChordGun_Help.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Midi/TK_ChordGun/TK_ChordGun_Help.lua</source>
         <source file="TK_ChordGun/TK_ChordGun_Data.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Midi/TK_ChordGun/TK_ChordGun_Data.lua</source>
         <source file="TK_ChordGun/TK_ChordGun_Seq_Engine.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Midi/TK_ChordGun/TK_ChordGun_Seq_Engine.lua</source>

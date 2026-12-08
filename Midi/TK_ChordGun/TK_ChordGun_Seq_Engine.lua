@@ -14,7 +14,7 @@
 --
 local M = {}
 
-M.version = 1
+M.version = 2
 M.filename = "TK_ChordGun_Sequencer.jsfx"
 M.add_name = "TK_ChordGun_Sequencer"
 M.gmem_name = "TK_ChordGun_Filter"
@@ -60,7 +60,7 @@ M.source = [==[desc:TK ChordGun Sequencer
 //author: TouristKiller
 //tags: MIDI sequencer generator chords
 // Sample-accurate progression player for TK ChordGun.
-// TK_CG_ENGINE_VERSION:1
+// TK_CG_ENGINE_VERSION:2
 //
 // Belongs in the normal track FX chain, ABOVE the instrument -- its MIDI
 // reaches the instrument by flowing down the chain. In the Input FX chain it
@@ -81,7 +81,7 @@ G_AUD_TOKEN=172; G_AUD_N=173; G_AUD_GATE=174; G_AUD_NOTE=176; G_AUD_VEL=188;
 SLOT_BASE=256; SLOT_STRIDE=64;
 S_BEATS=0; S_REPEATS=1; S_NNOTES=2; S_NOTE=4; S_VEL=16; S_ONSET=28; S_GATE=40;
 MAXSLOTS=16; MAXNOTES=12;
-ENGINE_VERSION=1;
+ENGINE_VERSION=2;
 
 // Two queues. Scheduled note-ons wait in the first until their sample lands in
 // the current block; emitting one moves a note-off into the second. A queue
@@ -99,7 +99,7 @@ loop(QN,
 
 cur_time=0; ev_time=0; cur_slot=0; cur_rep=0;
 prev_active=0; prev_restart=-1; prev_panic=-1; prev_aud_token=-1;
-last_block_end=-1;
+last_block_end=-1; last_beat_end=-1; prev_spb=0;
 
 @slider
 owner_id=slider1|0;
@@ -138,6 +138,18 @@ sync==1 ? (
   t0 = active ? cur_time : 0;
 );
 t1 = t0 + blockdur;
+
+// Following the transport, times are beats x seconds-per-beat. When the
+// tempo changes, everything already planned was worked out at the old
+// tempo: scale it to the new one, so the next chord still lands on its
+// beat instead of early or late.
+(sync==1 && prev_spb>0 && abs(spb-prev_spb)>0.0000001) ? (
+  tr=spb/prev_spb;
+  ev_time*=tr;
+  q=0;
+  loop(QN, pon_time[q]*=tr; poff_time[q]*=tr; q+=1;);
+);
+prev_spb=spb;
 
 // A panic clears both queues and shuts the channel up. Also the way back from
 // a stuck note, so it kills whatever is sounding rather than only what we know
@@ -196,16 +208,26 @@ resync=0;
 (active && !prev_active) ? resync=1;
 (restart != prev_restart) ? resync=1;
 // A transport jump lands somewhere else entirely; anything more than a few
-// blocks away is a relocate, not drift.
-(sync==1 && active && prev_active && abs(t0-last_block_end) > (blockdur*4+0.02)) ? resync=1;
+// blocks away is a relocate, not drift. Measured in beats: in seconds a
+// tempo change would look like a jump and restart the progression.
+(sync==1 && active && prev_active && abs(beat_position-last_beat_end) > (blockdur*4+0.02)/spb) ? resync=1;
 
 active ? (
   resync ? (
     q=0;
     loop(QN, pon_used[q]=0; q+=1;);
-    // Walk the cycle to find which slot and repeat t0 falls inside, so that
-    // starting mid-bar (or scrubbing the transport) lands on the right chord
-    // instead of restarting the progression.
+    // Following the transport (version 2): every start, and every jump of
+    // the transport (a loop wrap, a click in the ruler), begins the
+    // progression at slot 1, on the beat at or before the play position, so
+    // the chord changes stay on the beat grid. Version 1 lined the cycle up
+    // with the project start instead, so a start that was not a multiple of
+    // the progression length began halfway through it.
+    sync==1 ? (
+      ev_time=floor(t0/spb+0.000001)*spb;
+      cur_slot=0; cur_rep=0;
+    ) : (
+    // Free-running: walk the cycle to find which slot and repeat t0 falls
+    // inside.
     ncyc=floor(t0/cycle_dur);
     pos=t0-ncyc*cycle_dur;
     acc=0; cs=0; cr=0; found=0;
@@ -224,6 +246,7 @@ active ? (
     );
     found ? (ev_time=ncyc*cycle_dur+acc;) : (ev_time=ncyc*cycle_dur+cycle_dur; cs=0; cr=0;);
     cur_slot=cs; cur_rep=cr;
+    );
   );
 
   // Queue every slot that starts inside this block. The guard is a runaway
@@ -268,6 +291,7 @@ active ? (
 
   sync==0 ? cur_time=t1;
   last_block_end=t1;
+  last_beat_end=beat_position+blockdur/spb;
 ) : (
   prev_active ? (
     q=0;
