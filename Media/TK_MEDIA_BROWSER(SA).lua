@@ -1,8 +1,18 @@
 ﻿-- @description TK MEDIA BROWSER
 -- @author TouristKiller
--- @version 1.4.1
+-- @version 1.4.2
 -- @changelog:
 --[[
+v1.4.2:
++ Fixed: in Tree view the arrow keys played the first transient of the file you had just left before the new one. Two things moved the selection at once - the browser's own arrow keys and ImGui's keyboard navigation - and for one frame the old file won it back. ImGui's keyboard navigation is now off, so the arrows no longer wander over the folder pane and the buttons either, and its blue focus frame no longer runs out of step with the selected row. Tree view got its own navigation instead: the arrows move over the folders and files you can see, never into a closed folder, and the tree scrolls along. Left closes a folder or goes to the folder above, Right opens a folder or goes into it, Enter opens and closes it. A file you clicked also no longer takes the selection back from Next or auto progress. Reported on the forum
++ Fixed: browsing a collection with the arrow keys carried on past its last file into the rest of the source folder, and from there into the next folder. The arrows walked the whole location while the list showed only the files in the chosen collections. Reported on the forum
++ Fixed: the oscilloscope stayed empty in a project without tracks. It read the audio through a temporary item on the project's first track; it now uses the waveform envelope the browser already caches for the Wave column and Normalize, so it no longer touches the project at all. Reported on the forum
++ Fixed: switching between Tree, Flat, Grouped and Compact view lost your place in a large list. The list now scrolls to the file you were on, and Tree view opens the folders down to it. Reported on the forum
++ Changed: the selected folder, view tab and Auto category are drawn in the same accent shade as a selected file, with black or white text, whichever reads. The full-strength accent with white text they had was hard to read on light hues such as green and yellow. Reported on the forum
++ New: Collapse all folders, with the button next to the view button, Shift+Left, or the right-click menu of a folder. In Tree view it closes every open folder, deeper ones included; in Grouped view it folds all folder headers of the location. Requested on the forum
++ New: in Tree view a file that is in a collection shows a dot after its name, one per collection group in that group's colour, so favourites stand out inside a folder without filtering. Hover the row for the collection names. Requested on the forum
++ New: the Collections row filters Tree view too. Only the files in the chosen collections are shown, and only the folders that hold them, each with the number of matching files - known straight from the collections, so a folder that was never opened is shown or hidden correctly as well. It used to filter only Flat, Grouped and Compact view
+
 v1.4.1:
 + Fixed: dragging a sample to a TK Theme Bit sampler or Drum Machine pad put it in the arrange instead when the drag crossed the arrange on the way. A TK script that has a drop target under the mouse can now claim the drop, and the browser then leaves it to that script.
 + Fixed: crossing one of REAPER's own windows (Actions, Region Manager, a floating Mixer) or a TK script's window on the way no longer turns the drag into a Windows drag halfway, which made a docked TK window behind it miss the file. Plugin windows and other programs still get the Windows drag.
@@ -1230,6 +1240,21 @@ function tkmb_shape.filter(files)
 end
 
 local ctx = r.ImGui_CreateContext('TK Media Browser')
+
+-- The arrow keys walk the file list through handle_keyboard_navigation alone.
+-- With ImGui's keyboard navigation on as well, two cursors moved at once: in Tree
+-- view the file you had just left won the selection back for a frame and its first
+-- transient played, the arrows also wandered over the folder pane and the buttons,
+-- and ImGui's blue focus frame ran out of step with the selected row. Whether keys
+-- reach REAPER is decided separately (SetNextFrameWantCaptureKeyboard at the end of
+-- loop), so switching this off does not hand the arrows or Space to REAPER.
+function tkmb_no_keyboard_nav(context)
+    if not (r.ImGui_GetConfigVar and r.ImGui_SetConfigVar and r.ImGui_ConfigVar_Flags
+        and r.ImGui_ConfigFlags_NavEnableKeyboard) then return end
+    local flags = math.floor(r.ImGui_GetConfigVar(context, r.ImGui_ConfigVar_Flags()) or 0)
+    r.ImGui_SetConfigVar(context, r.ImGui_ConfigVar_Flags(), flags & ~r.ImGui_ConfigFlags_NavEnableKeyboard())
+end
+tkmb_no_keyboard_nav(ctx)
 
 local font_size = 13
 local medium_font_size = 11  
@@ -11368,10 +11393,141 @@ function tkmb_tags.filter(files)
     return kept
 end
 
+-- The Collections filter in Tree view. The flat lists are narrowed in tkmb_tags.filter;
+-- the tree draws from the folders on disk instead, so it asks per file (matches) and
+-- per folder (tree_counts). The counts come from the collections themselves - every
+-- path that passes the filter counts for each folder above it - so a folder is known
+-- to hold a match without reading anything from disk, opened or not.
+function tkmb_tags.tree_active()
+    return ui_settings.show_tag_strip and ui.current_view_mode ~= "collections" and tkmb_tags.active_n > 0
+end
+
+function tkmb_tags.matches(set)
+    if not set then return false end
+    for active_key in pairs(tkmb_tags.active) do
+        if not set[active_key] then return false end
+    end
+    return true
+end
+
+-- Matching files per folder (tkmb_treesearch.norm spelling), with the search term
+-- applied the way the tree applies it: to the file name.
+function tkmb_tags.tree_counts(search_lower)
+    tkmb_tags.build()
+    local key = tkmb_tags.version .. "\0" .. tkmb_tags.active_sig .. "\0" .. (search_lower or "")
+        .. "\0" .. tostring(ui_settings.filter_audio) .. tostring(ui_settings.filter_midi)
+        .. tostring(ui_settings.filter_video) .. tostring(ui_settings.filter_image)
+    if tkmb_tags.tree_counts_key == key and tkmb_tags.tree_counts_cache then return tkmb_tags.tree_counts_cache end
+    local counts = {}
+    for stored, set in pairs(tkmb_tags.by_path) do
+        if tkmb_tags.matches(set) then
+            local name = stored:match("([^/\\]+)$") or stored
+            local name_ok = is_file_visible(name)
+            if name_ok and search_lower and search_lower ~= "" then
+                name_ok = string.find(name:lower(), search_lower, 1, true) ~= nil
+            end
+            if name_ok then
+                local dir = tkmb_treesearch.norm(stored):match("^(.*)/[^/]*$")
+                while dir and dir ~= "" do
+                    counts[dir] = (counts[dir] or 0) + 1
+                    dir = dir:match("^(.*)/[^/]*$")
+                end
+            end
+        end
+    end
+    tkmb_tags.tree_counts_key, tkmb_tags.tree_counts_cache = key, counts
+    return counts
+end
+
+-- The collections a file is in, found by its path. A collection stores the path the
+-- file had where it was added, and the tree builds its own from the folder names, so
+-- the same file can arrive spelled differently (case, \ or /, a doubled separator).
+-- The exact path is tried first; the spelling-proof lookup is only built once there
+-- is a collection at all, and remembers every path it has normalised.
+function tkmb_tags.set_for(path)
+    tkmb_tags.build()
+    if not path or path == "" then return nil end
+    local set = tkmb_tags.by_path[path]
+    if set or next(tkmb_tags.by_path) == nil then return set end
+    if tkmb_tags.norm_built ~= tkmb_tags.version or not tkmb_tags.norm_index then
+        local index = {}
+        for stored, stored_set in pairs(tkmb_tags.by_path) do
+            index[tkmb_tags.norm(stored)] = stored_set
+        end
+        tkmb_tags.norm_index, tkmb_tags.norm_built = index, tkmb_tags.version
+    end
+    local cache = tkmb_tags.norm_cache
+    if not cache or tkmb_tags.norm_cache_n > 50000 then
+        cache = {}
+        tkmb_tags.norm_cache, tkmb_tags.norm_cache_n = cache, 0
+    end
+    local key = cache[path]
+    if not key then
+        key = tkmb_tags.norm(path)
+        cache[path] = key
+        tkmb_tags.norm_cache_n = tkmb_tags.norm_cache_n + 1
+    end
+    return tkmb_tags.norm_index[key]
+end
+
+function tkmb_tags.norm(path)
+    return (path:lower():gsub("\\", "/"):gsub("/+", "/"))
+end
+
+-- One dot per collection group a file is in, in the group's own colour, for the tree.
+-- Kept per set: the sets are rebuilt whenever a collection changes, so a stale entry
+-- can never be found again.
+tkmb_tags.dot_cache = setmetatable({}, { __mode = "k" })
+
+function tkmb_tags.dots_for(path)
+    local set = tkmb_tags.set_for(path)
+    if not set then return nil end
+    local dots = tkmb_tags.dot_cache[set]
+    if dots then return dots end
+    dots = {}
+    local seen = {}
+    for _, node in ipairs(tkmb_tags.nodes) do
+        if set[node.key] and not seen[node.group] then
+            seen[node.group] = true
+            local color = get_collections_group_color(node.group) or hsv_to_color(ui_settings.accent_hue, 0.75, 0.70, 1.0)
+            dots[#dots + 1] = math.floor(color) | 0xFF
+        end
+    end
+    tkmb_tags.dot_cache[set] = dots
+    return dots
+end
+
+-- Draws the dots after the name of the item just drawn, and names the collections
+-- when the row is hovered. Returns true when the file is in a collection.
+function tkmb_tags.draw_dots(path, label)
+    local dots = tkmb_tags.dots_for(path)
+    if not dots or #dots == 0 then return false end
+    local min_x, min_y = r.ImGui_GetItemRectMin(ctx)
+    local _, max_y = r.ImGui_GetItemRectMax(ctx)
+    local text_w = r.ImGui_CalcTextSize(ctx, label)
+    local radius = 3.5
+    local step = radius * 2 + 3
+    local x = min_x + text_w + 8 + radius
+    local y = (min_y + max_y) * 0.5
+    local dl = r.ImGui_GetWindowDrawList(ctx)
+    local shown = math.min(#dots, 6)
+    for index = 1, shown do
+        r.ImGui_DrawList_AddCircleFilled(dl, x, y, radius, dots[index])
+        x = x + step
+    end
+    if #dots > shown then
+        r.ImGui_DrawList_AddText(dl, x - radius, y - r.ImGui_GetTextLineHeight(ctx) * 0.5,
+            0xFFFFFFB0, "+" .. (#dots - shown))
+    end
+    if r.ImGui_IsItemHovered(ctx, r.ImGui_HoveredFlags_DelayNormal()) then
+        r.ImGui_SetTooltip(ctx, "Collections: " .. tkmb_tags.names_for(path))
+    end
+    return true
+end
+
 -- The most specific tags of one file, for the row tooltip.
 function tkmb_tags.names_for(path)
-    tkmb_tags.build()
-    local set = tkmb_tags.by_path[path]
+    local set = tkmb_tags.set_for(path)
     if not set then return "" end
     local out = {}
     for _, node in ipairs(tkmb_tags.nodes) do
@@ -11453,6 +11609,17 @@ function tkmb_tags.ink(color)
     local red, green, blue = (color >> 24) & 0xFF, (color >> 16) & 0xFF, (color >> 8) & 0xFF
     local luminance = (0.299 * red + 0.587 * green + 0.114 * blue) / 255
     return luminance > 0.55 and 0x141414FF or 0xF2F2F2FF
+end
+
+-- The selected folder button and view tab, drawn like a selected file in the tree:
+-- the accent laid over the window background at the list's strength, with black or
+-- white text, whichever reads. They used the full-strength accent with white text,
+-- which looked different from the file list and was hard to read on light hues such
+-- as green or yellow. Reported on the forum. Returns fill, hover, pressed, text.
+function tkmb_tags.selected_colors()
+    local accent = hsv_to_color(ui_settings.accent_hue, 1.0, 1.0)
+    local fill = tkmb_tags.mix(accent, 0.62)
+    return fill, tkmb_tags.mix(accent, 0.72), tkmb_tags.mix(accent, 0.5), tkmb_tags.ink(fill)
 end
 
 -- A button in the accent colour, the way the other action buttons are drawn.
@@ -11545,7 +11712,7 @@ function tkmb_tags.draw_strip()
         if tkmb_tags.accent_button("clear##tagstrip_clear", true) then tkmb_tags.clear_filter() end
         if not counts then
             r.ImGui_SameLine(ctx)
-            r.ImGui_TextDisabled(ctx, "(filters Flat, Grouped and Compact view)")
+            r.ImGui_TextDisabled(ctx, "(tree: only the folders that hold them)")
         end
     else
         r.ImGui_TextDisabled(ctx, #nodes > 0 and "Collections" or "Collections - none yet: make one with +")
@@ -11640,17 +11807,22 @@ function draw_file_list()
                     end
                     return count
                 end
-                local function display_tree(items, path)
+                local function display_tree(items, path, parent_row)
                     local search_lower = search_filter.search_term ~= "" and string.lower(search_filter.search_term) or ""
                     -- Match counts per folder come from the location's file cache in
                     -- one pass per term. Only without a cache does the tree still read
                     -- every folder from disk to count them, the way it used to.
                     local tree_counts = search_lower ~= "" and tkmb_treesearch.counts_for(file_location.current_location, search_lower) or nil
+                    -- With collections chosen in the Collections row, only their files
+                    -- and the folders that hold them (see tkmb_tags.tree_counts).
+                    local tag_counts = tkmb_tags.tree_active() and tkmb_tags.tree_counts(search_lower) or nil
                     for _, item in ipairs(items) do
                         local icon = item.is_dir and FOLDER_ICON or FILE_ICON
                         if item.is_dir then
                             local match_count
-                            if tree_counts then
+                            if tag_counts then
+                                match_count = tag_counts[tkmb_treesearch.norm(item.path or (path .. sep .. item.name))] or 0
+                            elseif tree_counts then
                                 match_count = tree_counts[tkmb_treesearch.norm(item.path or (path .. sep .. item.name))] or 0
                             else
                                 if search_lower ~= "" and not item.children_loaded and item.path then
@@ -11662,10 +11834,14 @@ function draw_file_list()
                             if match_count > 0 then
                                 local folder_path = item.path or (path .. sep .. item.name)
                                 local label = icon .. " " .. item.name
-                                if search_lower ~= "" then
+                                if search_lower ~= "" or tag_counts then
                                     label = label .. "  (" .. match_count .. ")"
                                 end
-                                label = label .. "###tk_tree_" .. folder_path
+                                -- Collapse all (tkmb_tree.collapse_all) bumps tree_gen: new ids
+                                -- start closed, deeper folders included. Generation 0 keeps
+                                -- the id it always had, so an update opens nothing it closed.
+                                local tree_gen = ui.tree_gen or 0
+                                label = label .. (tree_gen > 0 and ("###tk_tree_" .. tree_gen .. "_") or "###tk_tree_") .. folder_path
                                 if ui.reveal_tree_file then
                                     local target = ui.reveal_tree_file:lower():gsub("\\", "/")
                                     local folder = folder_path:lower():gsub("\\", "/"):gsub("/+$", "")
@@ -11673,9 +11849,28 @@ function draw_file_list()
                                         r.ImGui_SetNextItemOpen(ctx, true, r.ImGui_Cond_Always())
                                     end
                                 end
-                                local tree_open = r.ImGui_TreeNode(ctx, label)
+                                -- Left / Right / Enter from tkmb_tree.handle.
+                                if ui.tree_set_open and ui.tree_set_open.path == folder_path then
+                                    r.ImGui_SetNextItemOpen(ctx, ui.tree_set_open.open, r.ImGui_Cond_Always())
+                                    ui.tree_set_open = nil
+                                end
+                                local is_cursor = tkmb_tree.cursor_dir() == folder_path
+                                local tree_open = r.ImGui_TreeNode(ctx, label, is_cursor and r.ImGui_TreeNodeFlags_Selected() or r.ImGui_TreeNodeFlags_None())
+                                local folder_row = #ui.tree_rows_fill + 1
+                                ui.tree_rows_fill[folder_row] = { path = folder_path, is_dir = true, open = tree_open, parent = parent_row }
+                                if r.ImGui_IsItemClicked(ctx, 0) then
+                                    tkmb_tree.select_dir(folder_path, true)
+                                end
+                                if ui.tree_scroll_path == folder_path then
+                                    if r.ImGui_SetScrollHereY then r.ImGui_SetScrollHereY(ctx, 0.5) end
+                                    ui.tree_scroll_path = nil
+                                end
                                 if r.ImGui_BeginPopupContextItem(ctx, "tree_folder_context_" .. folder_path) then
                                     render_lufs_folder_context_menu(folder_path)
+                                    if r.ImGui_MenuItem(ctx, "Collapse all folders", "Shift+Left") then
+                                        tkmb_tree.collapse_all()
+                                    end
+                                    r.ImGui_Separator(ctx)
                                     if r.ImGui_MenuItem(ctx, "Add this folder to Folders list") then
                                         if not table.contains(file_location.locations, folder_path) then
                                             table.insert(file_location.locations, folder_path)
@@ -11683,14 +11878,6 @@ function draw_file_list()
                                         end
                                     end
                                     r.ImGui_EndPopup(ctx)
-                                end
-                                
-                                if r.ImGui_IsItemFocused(ctx) then
-                                    if playback.auto_play and (playback.playing_preview or playback.is_midi_playback or playback.is_video_playback) then
-                                        stop_playback()
-                                    end
-                                    playback.selected_file = ""
-                                    ui.selected_index = 0
                                 end
                                 
                                 if ui_settings.show_folder_add_buttons then
@@ -11730,7 +11917,7 @@ function draw_file_list()
                                         item.items = read_directory_recursive(sub_path, true)
                                         item.children_loaded = true
                                     end
-                                    display_tree(item.items, path .. sep .. item.name)
+                                    display_tree(item.items, path .. sep .. item.name, folder_row)
                                     r.ImGui_TreePop(ctx)
                                 end
                             end
@@ -11742,10 +11929,19 @@ function draw_file_list()
                             end
                             if show_file and search_lower ~= "" then
                                 local name_lower = string.lower(item.name)
-                                show_file = string.find(name_lower, search_lower) ~= nil
+                                -- Plain find: a search with ( or [ in it used to be read as
+                                -- a pattern here, unlike everywhere else.
+                                show_file = string.find(name_lower, search_lower, 1, true) ~= nil
+                            end
+                            if show_file and tag_counts then
+                                show_file = tkmb_tags.matches(tkmb_tags.set_for(file_path))
                             end
                             if show_file then
-                                local did_push_text = (item.name == playback.selected_file)
+                                ui.tree_rows_fill[#ui.tree_rows_fill + 1] = { path = file_path, name = item.name, is_dir = false, parent = parent_row }
+                                -- With the cursor on a folder that folder is the one shown selected.
+                                local tree_cursor_dir = tkmb_tree.cursor_dir()
+                                local is_current_file = item.name == playback.selected_file and not tree_cursor_dir
+                                local did_push_text = is_current_file
                                 if did_push_text then
                                     r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), 0xFFFFFFFF)
                                 end
@@ -11753,7 +11949,10 @@ function draw_file_list()
                                 local tree_ctrl = r.ImGui_IsKeyDown(ctx, r.ImGui_Mod_Ctrl())
                                 local tree_shift = r.ImGui_IsKeyDown(ctx, r.ImGui_Mod_Shift())
                                 local tree_alt = r.ImGui_IsKeyDown(ctx, r.ImGui_Mod_Alt())
-                                local tree_clicked = r.ImGui_Selectable(ctx, icon .. " " .. item.name .. "##" .. file_path, item.name == playback.selected_file or is_file_selected(file_path))
+                                local tree_clicked = r.ImGui_Selectable(ctx, icon .. " " .. item.name .. "##" .. file_path, is_current_file or is_file_selected(file_path))
+                                -- A dot per collection the file is in, so favourites stand
+                                -- out inside a folder. Requested on the forum.
+                                tkmb_tags.draw_dots(file_path, icon .. " " .. item.name)
                                 if tree_clicked and tree_alt and not tree_ctrl and not tree_shift then
                                     tkmb_sel.alt_insert(file_path)
                                     tree_clicked = false
@@ -11768,6 +11967,7 @@ function draw_file_list()
                                     tkmb_sel.insert(file_path)
                                 end
                                 if tree_clicked then
+                                    ui.tree_cursor_dir = nil
                                     if not playback.auto_play and playback.current_playing_file ~= file_path then
                                         if playback.playing_preview or playback.is_midi_playback or playback.is_video_playback then
                                             stop_playback()
@@ -11806,8 +12006,26 @@ function draw_file_list()
                                     end
                                     ui.reveal_tree_file = nil
                                 end
-                                
-                                if r.ImGui_IsItemFocused(ctx) and playback.selected_file ~= item.name then
+                                -- The arrow keys moved the selection: keep that file in the
+                                -- middle of the tree, as the flat list does.
+                                if ui.scroll_selected_file and file_path == playback.current_playing_file then
+                                    if r.ImGui_SetScrollHereY then
+                                        r.ImGui_SetScrollHereY(ctx, 0.5)
+                                    end
+                                    ui.scroll_selected_file = false
+                                end
+
+                                -- A clicked file keeps ImGui's focus after the click. This acts
+                                -- only at the moment the focus arrives, not on every frame it
+                                -- stays: done per frame, the clicked file took the selection
+                                -- back from anything that moved it on - the arrow keys, Next,
+                                -- auto progress - and played its own first transient again.
+                                local tree_focus_arrived = false
+                                if r.ImGui_IsItemFocused(ctx) then
+                                    tree_focus_arrived = ui.tree_focus_path ~= file_path
+                                    ui.tree_focus_path = file_path
+                                end
+                                if tree_focus_arrived then
                                     playback.selected_file = item.name
                                     playback.current_playing_file = file_path
                                     
@@ -12660,7 +12878,17 @@ function draw_file_list()
                     r.ImGui_PushStyleColor(ctx, r.ImGui_Col_HeaderHovered(), accent_hover_color)
                     r.ImGui_PushStyleColor(ctx, r.ImGui_Col_HeaderActive(), accent_active_color)
                     
+                    ui.tree_rows_fill = {}
                     display_tree(file_location.current_files, file_location.current_location)
+                    -- A file to reveal that never gets drawn - filtered out by the search
+                    -- or the Collections row - would keep forcing its folders open. The
+                    -- whole path opens within a frame, so a few frames is plenty.
+                    if ui.reveal_tree_file then
+                        ui.reveal_tree_tries = (ui.reveal_tree_tries or 0) + 1
+                        if ui.reveal_tree_tries > 10 then ui.reveal_tree_file = nil end
+                    end
+                    if not ui.reveal_tree_file then ui.reveal_tree_tries = 0 end
+                    ui.tree_rows, ui.tree_rows_frame = ui.tree_rows_fill, r.ImGui_GetFrameCount(ctx)
                     
                     r.ImGui_PopStyleColor(ctx, 3)  
                 end
@@ -12794,6 +13022,159 @@ function draw_rename_folder_popup()
     end
 end
 
+-- Keyboard navigation in Tree view, done here rather than by ImGui (whose keyboard
+-- navigation is off, see tkmb_no_keyboard_nav). The rows are what display_tree drew
+-- last frame - folders and files, in order, with the row of their parent folder -
+-- so the arrows only ever reach what is on screen. The cursor sits on the current
+-- file, or on a folder: a folder cursor lasts until another file is picked.
+--   Up / Down, Page Up / Down, Home / End   move over folders and files
+--   Left    close the folder, or go to the folder above
+--   Right   open the folder, or go to its first row
+--   Enter   open / close the folder (on a file: play / pause, as before)
+tkmb_tree = {}
+
+function tkmb_tree.cursor_dir()
+    if ui.tree_cursor_dir and ui.tree_cursor_file == playback.current_playing_file then
+        return ui.tree_cursor_dir
+    end
+    return nil
+end
+
+function tkmb_tree.select_dir(path, from_click)
+    if playback.auto_play and (playback.playing_preview or playback.is_midi_playback or playback.is_video_playback) then
+        stop_playback()
+    end
+    ui.tree_cursor_dir = path
+    ui.tree_cursor_file = playback.current_playing_file
+    if not from_click then ui.tree_scroll_path = path end
+end
+
+-- Closes every open folder at once: the tree in Tree view, the folder headers in
+-- Grouped view. Requested on the forum.
+function tkmb_tree.collapse_all()
+    if file_location.flat_view then
+        if ui_settings.group_by_folder and not ui_settings.compact_view and ui.folder_expanded then
+            local prefix = (file_location.current_location or "") .. "|"
+            for id in pairs(ui.folder_expanded) do
+                if id:sub(1, #prefix) == prefix then ui.folder_expanded[id] = nil end
+            end
+            tkmb_group.version = tkmb_group.version + 1
+            save_options()
+        end
+        return
+    end
+    ui.tree_gen = (ui.tree_gen or 0) + 1
+    ui.tree_set_open = nil
+    ui.reveal_tree_file = nil
+end
+
+-- Whether Collapse all has anything to act on in the current view.
+function tkmb_tree.can_collapse()
+    if file_location.current_location == "" then return false end
+    if file_location.flat_view then
+        return ui_settings.group_by_folder and not ui_settings.compact_view
+    end
+    return ui.current_view_mode ~= "collections" and ui.current_view_mode ~= "auto"
+end
+
+function tkmb_tree.select_file(path, name)
+    ui.tree_cursor_dir = nil
+    for i, file in ipairs(ui.visible_files) do
+        if (file.full_path or file.path) == path then
+            ui.selected_index = i
+            break
+        end
+    end
+    playback.selected_file = name
+    waveform.selection_active = false
+    waveform.is_dragging = false
+    waveform.selection_start = 0
+    waveform.selection_end = 0
+    waveform.monitor_sel_start = 0
+    waveform.monitor_sel_end = 0
+    waveform.normalized_sel_start = 0
+    waveform.normalized_sel_end = 0
+    waveform.monitor_file_path = ""
+    waveform.play_cursor_position = 0
+    if not playback.auto_play and playback.current_playing_file ~= path then
+        if playback.playing_preview or playback.is_midi_playback or playback.is_video_playback then
+            stop_playback()
+        end
+    end
+    playback.current_playing_file = path
+    if playback.auto_play then
+        play_media(path)
+    end
+    request_scroll_selected_file()
+end
+
+-- True when the key was dealt with here.
+function tkmb_tree.handle(up, down, page_up, page_down, home, end_key, left, right, enter)
+    if not (up or down or page_up or page_down or home or end_key or left or right or enter) then return false end
+    local rows = ui.tree_rows
+    if not rows or #rows == 0 or r.ImGui_GetFrameCount(ctx) - (ui.tree_rows_frame or -10) > 2 then return false end
+    -- Random play picks among the files, which the file list code already does.
+    if down and playback.random_play then return false end
+
+    local dir = tkmb_tree.cursor_dir()
+    local current
+    for i = 1, #rows do
+        local row = rows[i]
+        if (dir and row.is_dir and row.path == dir) or (not dir and not row.is_dir and row.path == playback.current_playing_file) then
+            current = i
+            break
+        end
+    end
+
+    local target
+    if up then
+        target = current and math.max(1, current - 1) or 1
+    elseif down then
+        target = current and math.min(#rows, current + 1) or 1
+    elseif page_up then
+        target = current and math.max(1, current - 10) or 1
+    elseif page_down then
+        target = math.min(#rows, (current or 0) + 10)
+    elseif home then
+        target = 1
+    elseif end_key then
+        target = #rows
+    elseif not current then
+        return left or right
+    else
+        local row = rows[current]
+        if left then
+            if row.is_dir and row.open then
+                ui.tree_set_open = { path = row.path, open = false }
+                return true
+            end
+            target = row.parent
+        elseif right then
+            if not row.is_dir then return true end
+            if not row.open then
+                ui.tree_set_open = { path = row.path, open = true }
+                return true
+            end
+            local next_row = rows[current + 1]
+            if next_row and next_row.parent == current then target = current + 1 end
+        elseif enter then
+            if not row.is_dir then return false end
+            ui.tree_set_open = { path = row.path, open = not row.open }
+            return true
+        end
+    end
+
+    if target and target ~= current then
+        local row = rows[target]
+        if row.is_dir then
+            tkmb_tree.select_dir(row.path)
+        else
+            tkmb_tree.select_file(row.path, row.name)
+        end
+    end
+    return true
+end
+
 function handle_keyboard_navigation()
     local is_any_item_active = r.ImGui_IsAnyItemActive(ctx)
     local is_any_popup_open = r.ImGui_IsPopupOpen(ctx, '', r.ImGui_PopupFlags_AnyPopupId())
@@ -12827,6 +13208,18 @@ function handle_keyboard_navigation()
                 play_media(file_path)
             end
         end
+        return true
+    end
+    local tree_view = file_location.current_location ~= "" and not file_location.flat_view
+        and not (ui_settings.flatten_search_results and search_filter.search_term ~= ""
+            and ui.current_view_mode ~= "collections" and ui.current_view_mode ~= "auto")
+    local key_left = r.ImGui_IsKeyPressed(ctx, r.ImGui_Key_LeftArrow())
+    if key_left and r.ImGui_IsKeyDown(ctx, r.ImGui_Mod_Shift()) and tkmb_tree.can_collapse() then
+        tkmb_tree.collapse_all()
+        return true
+    end
+    if tree_view and tkmb_tree.handle(key_up, key_down, key_page_up, key_page_down, key_home, key_end,
+            key_left, r.ImGui_IsKeyPressed(ctx, r.ImGui_Key_RightArrow()), key_enter) then
         return true
     end
     if #ui.visible_files > 0 then
@@ -13355,9 +13748,7 @@ function tkmb_ui.draw_view_tabs(pane_width)
     local button_color = r.ImGui_ColorConvertDouble4ToU32(ui_settings.button_brightness, ui_settings.button_brightness, ui_settings.button_brightness, 1.0)
     r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), button_color)
 
-    local accent_color = hsv_to_color(ui_settings.accent_hue, 1.0, 1.0)
-    local accent_hover_color = hsv_to_color(ui_settings.accent_hue, 0.8, 1.0)  
-    local accent_active_color = hsv_to_color(ui_settings.accent_hue, 1.0, 0.8)  
+    local accent_color, accent_hover_color, accent_active_color, accent_text_color = tkmb_tags.selected_colors()
     r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), accent_hover_color)
     r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), accent_active_color)
 
@@ -13366,7 +13757,8 @@ function tkmb_ui.draw_view_tabs(pane_width)
 
     if ui.current_view_mode == "folders" then
         r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), accent_color)
-        ui_settings.pushed_color = 1
+        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), accent_text_color)
+        ui_settings.pushed_color = 2
     end
     if r.ImGui_Button(ctx, "Folders", header_button_width, LEFT_HEADER_H) then
         if ui.current_view_mode == "auto" then
@@ -13393,7 +13785,7 @@ function tkmb_ui.draw_view_tabs(pane_width)
         save_options()
     end
     if ui_settings.pushed_color > 0 then
-        r.ImGui_PopStyleColor(ctx, 1)
+        r.ImGui_PopStyleColor(ctx, ui_settings.pushed_color)
         ui_settings.pushed_color = 0
     end
 
@@ -13401,7 +13793,8 @@ function tkmb_ui.draw_view_tabs(pane_width)
 
     if ui.current_view_mode == "collections" then
         r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), accent_color)
-        ui_settings.pushed_color = 1
+        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), accent_text_color)
+        ui_settings.pushed_color = 2
     end
     if r.ImGui_Button(ctx, "Collections", header_button_width, LEFT_HEADER_H) then
         if ui.current_view_mode == "folders" and file_location.current_location ~= "" then
@@ -13436,13 +13829,14 @@ function tkmb_ui.draw_view_tabs(pane_width)
         save_options()
     end
     if ui_settings.pushed_color > 0 then
-        r.ImGui_PopStyleColor(ctx, 1)
+        r.ImGui_PopStyleColor(ctx, ui_settings.pushed_color)
         ui_settings.pushed_color = 0
     end
 
     if ui.current_view_mode == "auto" then
         r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), accent_color)
-        ui_settings.pushed_color = 1
+        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), accent_text_color)
+        ui_settings.pushed_color = 2
     end
     if r.ImGui_Button(ctx, "Auto", header_button_width, LEFT_HEADER_H) then
         if ui.current_view_mode == "folders" and file_location.current_location ~= "" then
@@ -13490,7 +13884,7 @@ function tkmb_ui.draw_view_tabs(pane_width)
         save_options()
     end
     if ui_settings.pushed_color > 0 then
-        r.ImGui_PopStyleColor(ctx, 1)
+        r.ImGui_PopStyleColor(ctx, ui_settings.pushed_color)
         ui_settings.pushed_color = 0
     end
 
@@ -13498,7 +13892,8 @@ function tkmb_ui.draw_view_tabs(pane_width)
 
     if ui.current_view_mode == "searches" then
         r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), accent_color)
-        ui_settings.pushed_color = 1
+        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), accent_text_color)
+        ui_settings.pushed_color = 2
     end
     if r.ImGui_Button(ctx, "Searches", header_button_width, LEFT_HEADER_H) then
         if ui.current_view_mode == "folders" and file_location.current_location ~= "" then
@@ -13518,7 +13913,7 @@ function tkmb_ui.draw_view_tabs(pane_width)
         save_options()
     end
     if ui_settings.pushed_color > 0 then
-        r.ImGui_PopStyleColor(ctx, 1)
+        r.ImGui_PopStyleColor(ctx, ui_settings.pushed_color)
         ui_settings.pushed_color = 0
     end
 
@@ -13535,9 +13930,7 @@ function tkmb_ui.draw_nav_pane()
         local unselected_button_color = r.ImGui_ColorConvertDouble4ToU32(ui_settings.button_brightness, ui_settings.button_brightness, ui_settings.button_brightness, 1.0)
         local folder_button_color = ui_settings.folder_pane_match_results and r.ImGui_ColorConvertDouble4ToU32(ui_settings.window_bg_brightness, ui_settings.window_bg_brightness, ui_settings.window_bg_brightness, 1.0) or unselected_button_color
         local button_text_color = r.ImGui_ColorConvertDouble4ToU32(ui_settings.button_text_brightness, ui_settings.button_text_brightness, ui_settings.button_text_brightness, 1.0)
-        local accent_color = hsv_to_color(ui_settings.accent_hue, 1.0, 1.0)
-        local accent_hover_color = hsv_to_color(ui_settings.accent_hue, 0.8, 1.0)
-        local accent_active_color = hsv_to_color(ui_settings.accent_hue, 1.0, 0.8)
+        local accent_color, accent_hover_color, accent_active_color, accent_text_color = tkmb_tags.selected_colors()
 
         r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), accent_hover_color)
         r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), accent_active_color)
@@ -13612,9 +14005,11 @@ function tkmb_ui.draw_nav_pane()
                     grid_col = (grid_col + 1) % grid_cols
                 else
                     r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_ButtonTextAlign(), ui_settings.folder_pane_left_align and 0.0 or 0.5, 0.5)
+                    if is_selected then r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), accent_text_color) end
                     if r.ImGui_Button(ctx, folder_name, total_width, ui_settings.button_height) then
                         tkmb_ui.select_location(i, location)
                     end
+                    if is_selected then r.ImGui_PopStyleColor(ctx, 1) end
                     r.ImGui_PopStyleVar(ctx, 1)
                 end
                 if r.ImGui_BeginDragDropSource(ctx, 0) then
@@ -13843,9 +14238,7 @@ function tkmb_ui.draw_nav_pane()
 
         local unselected_button_color = r.ImGui_ColorConvertDouble4ToU32(ui_settings.button_brightness, ui_settings.button_brightness, ui_settings.button_brightness, 1.0)
         local button_text_color = r.ImGui_ColorConvertDouble4ToU32(ui_settings.button_text_brightness, ui_settings.button_text_brightness, ui_settings.button_text_brightness, 1.0)
-        local accent_color = hsv_to_color(ui_settings.accent_hue, 1.0, 1.0)
-        local accent_hover_color = hsv_to_color(ui_settings.accent_hue, 0.8, 1.0)
-        local accent_active_color = hsv_to_color(ui_settings.accent_hue, 1.0, 0.8)
+        local accent_color, accent_hover_color, accent_active_color, accent_text_color = tkmb_tags.selected_colors()
 
         r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), accent_hover_color)
         r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), accent_active_color)
@@ -14295,22 +14688,22 @@ function tkmb_ui.draw_nav_pane()
 
         local unselected_button_color = r.ImGui_ColorConvertDouble4ToU32(ui_settings.button_brightness, ui_settings.button_brightness, ui_settings.button_brightness, 1.0)
         local button_text_color = r.ImGui_ColorConvertDouble4ToU32(ui_settings.button_text_brightness, ui_settings.button_text_brightness, ui_settings.button_text_brightness, 1.0)
-        local accent_color = hsv_to_color(ui_settings.accent_hue, 1.0, 1.0)
-        local accent_hover_color = hsv_to_color(ui_settings.accent_hue, 0.8, 1.0)
-        local accent_active_color = hsv_to_color(ui_settings.accent_hue, 1.0, 0.8)
+        local accent_color, accent_hover_color, accent_active_color, accent_text_color = tkmb_tags.selected_colors()
 
         r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), accent_hover_color)
         r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), accent_active_color)
         r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), button_text_color)
 
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), (ui.auto_selected_category == "All") and accent_color or unselected_button_color)
+        local all_selected = (ui.auto_selected_category == "All")
+        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), all_selected and accent_color or unselected_button_color)
+        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), all_selected and accent_text_color or button_text_color)
         if r.ImGui_Button(ctx, "All", total_width, 0) then
             ui.auto_selected_category = "All"
             clear_sort_cache()
             cached_cat_filter = {}
             cached_cat_filter_key = ""
         end
-        r.ImGui_PopStyleColor(ctx, 1)
+        r.ImGui_PopStyleColor(ctx, 2)
 
         r.ImGui_Spacing(ctx)
 
@@ -14369,6 +14762,7 @@ function tkmb_ui.draw_nav_pane()
                 local btn_color = is_selected and accent_color or unselected_button_color
 
                 r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), btn_color)
+                r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), is_selected and accent_text_color or button_text_color)
 
                 local dl = r.ImGui_GetWindowDrawList(ctx)
                 local cx, cy = r.ImGui_GetCursorScreenPos(ctx)
@@ -14383,7 +14777,7 @@ function tkmb_ui.draw_nav_pane()
 
                 r.ImGui_DrawList_AddCircleFilled(dl, cx + 8, cy + 10, 4, cat_col)
 
-                r.ImGui_PopStyleColor(ctx, 1)
+                r.ImGui_PopStyleColor(ctx, 2)
             end
         end
 
@@ -14393,6 +14787,7 @@ function tkmb_ui.draw_nav_pane()
             r.ImGui_Separator(ctx)
             local is_selected = (ui.auto_selected_category == "other")
             r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), is_selected and accent_color or unselected_button_color)
+            r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), is_selected and accent_text_color or button_text_color)
             local label = "Other  (" .. other_count .. ")"
             if r.ImGui_Button(ctx, label, total_width, 0) then
                 ui.auto_selected_category = "other"
@@ -14400,7 +14795,7 @@ function tkmb_ui.draw_nav_pane()
                 cached_cat_filter = {}
                 cached_cat_filter_key = ""
             end
-            r.ImGui_PopStyleColor(ctx, 1)
+            r.ImGui_PopStyleColor(ctx, 2)
         end
 
         r.ImGui_PopStyleColor(ctx, 3)
@@ -14413,9 +14808,7 @@ function tkmb_ui.draw_nav_pane()
 
         local unselected_button_color = r.ImGui_ColorConvertDouble4ToU32(ui_settings.button_brightness, ui_settings.button_brightness, ui_settings.button_brightness, 1.0)
         local button_text_color = r.ImGui_ColorConvertDouble4ToU32(ui_settings.button_text_brightness, ui_settings.button_text_brightness, ui_settings.button_text_brightness, 1.0)
-        local accent_color = hsv_to_color(ui_settings.accent_hue, 1.0, 1.0)
-        local accent_hover_color = hsv_to_color(ui_settings.accent_hue, 0.8, 1.0)
-        local accent_active_color = hsv_to_color(ui_settings.accent_hue, 1.0, 0.8)
+        local accent_color, accent_hover_color, accent_active_color, accent_text_color = tkmb_tags.selected_colors()
 
         r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), accent_hover_color)
         r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), accent_active_color)
@@ -15487,65 +15880,46 @@ function tkmb_ui.draw_oscilloscope(fixed_height, no_separator)
 
                 if playback.playing_preview and not playback.is_paused and not is_video_or_gif then
                     if playback.current_playing_file ~= "" then
-                        local pixels = math.floor(width)
-                        local osc_file_changed = waveform.oscilloscope_cache_file ~= playback.current_playing_file
-                        local osc_cache_empty = #waveform.oscilloscope_cache == 0
-                        local osc_width_diff = #waveform.oscilloscope_cache ~= pixels
-                        local osc_needs_rebuild = osc_file_changed or osc_cache_empty or (osc_width_diff and waveform_width_stable(pixels))
+                        -- Built from the waveform envelope the browser caches anyway
+                        -- (tkmb_peaks), the one the Wave column and Normalize read. It
+                        -- used to put a temporary item on the project's first track to
+                        -- read the audio, so in a project without tracks the scope stayed
+                        -- empty, and every new file meant an item added to and removed
+                        -- from somebody's track. Reported on the forum.
+                        local osc_path = playback.current_playing_file
+                        local osc_needs_rebuild = waveform.oscilloscope_cache_file ~= osc_path or #waveform.oscilloscope_cache == 0
                         if osc_needs_rebuild then
                             waveform.oscilloscope_cache = {}
-                            waveform.oscilloscope_cache_file = playback.current_playing_file
-                            local source = r.PCM_Source_CreateFromFile(playback.current_playing_file)
-                            if source then
-                                local length = r.GetMediaSourceLength(source)
-                                if length and length > 0 then
-                                    local samplerate = 44100
-                                    local numch = r.GetMediaSourceNumChannels(source) or 2
-                                    local temp_track = r.GetTrack(0, 0)
-                                    if temp_track then
-                                        local num_items_before = r.CountTrackMediaItems(temp_track)
-                                        local temp_item = r.AddMediaItemToTrack(temp_track)
-                                        if temp_item then
-                                            local take = r.AddTakeToMediaItem(temp_item)
-                                            if take then
-                                                r.SetMediaItemTake_Source(take, source)
-                                                r.SetMediaItemLength(temp_item, length, false)
-                                                r.UpdateItemInProject(temp_item)
-                                                local accessor = r.CreateTakeAudioAccessor(take)
-                                                if accessor then
-                                                    for i = 0, pixels - 1 do
-                                                        local start_time = (i / pixels) * length
-                                                        local samples_to_read = math.max(100, math.floor((length / pixels) * samplerate))
-                                                        local buffer = r.new_array(samples_to_read * numch)
-                                                        local ok = r.GetAudioAccessorSamples(accessor, samplerate, numch, start_time, samples_to_read, buffer)
-                                                        local peak = 0
-                                                        if ok > 0 then
-                                                            for j = 1, ok * numch do
-                                                                local v = buffer[j] or 0
-                                                                if math.abs(v) > peak then peak = v end
-                                                            end
-                                                        end
-                                                        waveform.oscilloscope_cache[i + 1] = peak
-                                                        buffer.clear()
-                                                    end
-                                                    r.DestroyAudioAccessor(accessor)
-                                                end
-                                                r.DeleteTrackMediaItem(temp_track, temp_item)
-                                            end
-                                        end
-                                    end
+                            waveform.oscilloscope_cache_file = osc_path
+                            waveform.oscilloscope_length = 0
+                            local data = tkmb_peaks.data[osc_path]
+                            if not data and not tkmb_peaks.job then
+                                -- Disk cache or REAPER's peaks straight away; a file
+                                -- without peaks starts a build that the pump finishes over
+                                -- the next frames, and this picks it up from memory then.
+                                local failed_at = tkmb_peaks.failed[osc_path]
+                                if not failed_at or (tkmb_peaks.now() - failed_at) >= tkmb_peaks.RETRY_SECONDS then
+                                    tkmb_peaks.load(osc_path, true)
+                                    data = tkmb_peaks.data[osc_path]
                                 end
+                            end
+                            if data and data.count > 0 then
+                                data.used = tkmb_peaks.now()
+                                local cache = waveform.oscilloscope_cache
+                                for index = 1, data.count do
+                                    -- One signed value per column: whichever side of
+                                    -- the envelope reaches further from zero.
+                                    local low, high = data.mins[index] or 0, data.maxs[index] or 0
+                                    cache[index] = (high >= -low) and high or low
+                                end
+                                waveform.oscilloscope_length = data.length or 0
                             end
                         end
                         local accent_color = hsv_to_color(ui_settings.accent_hue, 1.0, 1.0)
 
                         if #waveform.oscilloscope_cache > 0 and playback.playing_preview then
                             local retval, pos = r.CF_Preview_GetValue(playback.playing_preview, "D_POSITION")
-                            local source = r.PCM_Source_CreateFromFile(playback.current_playing_file)
-                            local file_length = 0
-                            if source then
-                                file_length = r.GetMediaSourceLength(source) or 0
-                            end
+                            local file_length = waveform.oscilloscope_length or 0
                             local preview_active = (retval and pos ~= nil) and true or false
                             if preview_active and file_length > 0 and not playback.loop_play and pos >= file_length - 0.02 then
                                 preview_active = false
@@ -16532,6 +16906,9 @@ function tkmb_ui.draw_topbar()
             local tree_available = ui.current_view_mode ~= "collections" and ui.current_view_mode ~= "auto"
             local button_width = ui_settings.button_height or 20
             local view_buttons_width = button_width + spacing
+            -- Collapse all sits next to the view button in Tree and Grouped view.
+            local show_collapse = tkmb_tree.can_collapse()
+            if show_collapse then view_buttons_width = view_buttons_width + button_width + spacing end
             do
                 local accent_color = hsv_to_color(ui_settings.accent_hue, 1.0, 1.0)
                 local text_col = r.ImGui_ColorConvertDouble4ToU32(ui_settings.button_text_brightness, ui_settings.button_text_brightness, ui_settings.button_text_brightness, 1.0)
@@ -16572,12 +16949,22 @@ function tkmb_ui.draw_topbar()
                         if file_location.current_location ~= "" then
                             file_location.current_files = read_directory_recursive(file_location.current_location, false)
                         end
+                        -- The tree comes back folded up, so open the way down to the
+                        -- file you were on and scroll to it, as Show in Tree does.
+                        local current = playback.current_playing_file or ""
+                        local root = file_location.current_location:lower():gsub("\\", "/"):gsub("/+$", "")
+                        if current ~= "" and root ~= "" and current:lower():gsub("\\", "/"):sub(1, #root + 1) == root .. "/" then
+                            ui.reveal_tree_file = current
+                        end
                     else
                         -- Compact back to Flat: no tree to fall back to here.
                         ui_settings.compact_view = false
                         ui_settings.group_by_folder = false
                         file_location.flat_view = true
                     end
+                    -- Keep the file you were on in view. Without this a large list
+                    -- opened at the top in the new view and you had to scroll back.
+                    request_scroll_selected_file()
                     save_options()
                 end
                 r.ImGui_PopStyleColor(ctx, 2)
@@ -16599,6 +16986,33 @@ function tkmb_ui.draw_topbar()
                 end
 
                 r.ImGui_SameLine(ctx, 0, spacing)
+
+                if show_collapse then
+                    local plain = r.ImGui_ColorConvertDouble4ToU32(ui_settings.button_brightness, ui_settings.button_brightness, ui_settings.button_brightness, 1.0)
+                    r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_FrameRounding(), 3)
+                    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), plain)
+                    if r.ImGui_Button(ctx, "##tkmb_collapse_all", button_width, 0) then
+                        tkmb_tree.collapse_all()
+                    end
+                    r.ImGui_PopStyleColor(ctx, 1)
+                    r.ImGui_PopStyleVar(ctx, 1)
+                    -- Two chevrons pointing up: everything folds away.
+                    local x1, y1 = r.ImGui_GetItemRectMin(ctx)
+                    local x2, y2 = r.ImGui_GetItemRectMax(ctx)
+                    local dl = r.ImGui_GetWindowDrawList(ctx)
+                    local cx, cy = (x1 + x2) * 0.5, (y1 + y2) * 0.5
+                    local half = math.max(3, (x2 - x1) * 0.22)
+                    local rise = half * 0.6
+                    for _, oy in ipairs({ -rise * 0.9, rise * 0.9 }) do
+                        local yb = cy + oy + rise * 0.5
+                        r.ImGui_DrawList_AddLine(dl, cx - half, yb, cx, yb - rise, text_col, 1.5)
+                        r.ImGui_DrawList_AddLine(dl, cx, yb - rise, cx + half, yb, text_col, 1.5)
+                    end
+                    if r.ImGui_IsItemHovered(ctx) then
+                        r.ImGui_SetTooltip(ctx, "Collapse all folders (Shift+Left)")
+                    end
+                    r.ImGui_SameLine(ctx, 0, spacing)
+                end
             end
 
             local dropdown_button_width = 20
@@ -17986,11 +18400,12 @@ function tkmb_ui.draw_shortcuts_page()
     r.ImGui_Text(ctx, "COLLECTIONS ROW (ABOVE THE FILE LIST)")
     r.ImGui_PopStyleColor(ctx, 1)
     r.ImGui_Spacing(ctx)
-    r.ImGui_BulletText(ctx, "Click              Show only files in this collection (click again: all)")
+    r.ImGui_BulletText(ctx, "Click              Show only files in this collection (click again: all), also in Tree View")
     r.ImGui_BulletText(ctx, "Ctrl+Click         Combine collections (files must be in all of them)")
     r.ImGui_BulletText(ctx, "Right-Click        Add / remove the selected files")
     r.ImGui_BulletText(ctx, "+ Button           New collection, with the selected files in it")
     r.ImGui_BulletText(ctx, "Arrow              Fold the row away")
+    r.ImGui_BulletText(ctx, "Dots in Tree View  The collections a file is in, one per group (hover: names)")
     r.ImGui_Spacing(ctx)
     r.ImGui_Spacing(ctx)
 
@@ -18028,8 +18443,9 @@ function tkmb_ui.draw_shortcuts_page()
     r.ImGui_BulletText(ctx, "Home/End           First/Last File")
     r.ImGui_BulletText(ctx, "Right-Click        Context Menu")
     r.ImGui_BulletText(ctx, "Enter              Open/Close Folder (Tree View)")
-    r.ImGui_BulletText(ctx, "Left Arrow         Close Tree Node")
-    r.ImGui_BulletText(ctx, "Right Arrow        Open Tree Node")
+    r.ImGui_BulletText(ctx, "Left Arrow         Close Folder / Go To Parent (Tree View)")
+    r.ImGui_BulletText(ctx, "Right Arrow        Open Folder / Go Into It (Tree View)")
+    r.ImGui_BulletText(ctx, "Shift+Left Arrow   Collapse All Folders (Tree / Grouped View, or the button)")
     r.ImGui_Spacing(ctx)
     r.ImGui_Spacing(ctx)
 
@@ -19305,6 +19721,8 @@ function tkmb_ui.draw_folder_tile(i, location, folder_name, is_selected, tw, th,
         -- band would only be an empty stripe.
         local label = tkmb_ui.truncate(folder_name, tw - 8)
         local lw, lh = r.ImGui_CalcTextSize(ctx, label)
+        -- A selected tile is filled with the accent, so its name takes the contrast colour.
+        if is_selected then text_col = select(4, tkmb_tags.selected_colors()) end
         r.ImGui_DrawList_AddText(dl, x + (tw - lw) * 0.5, y + (th - lh) * 0.5, text_col, label)
     end
 
@@ -19635,6 +20053,7 @@ function loop()
     tkmb_sel.frame()
     if not r.ImGui_ValidatePtr(ctx, 'ImGui_Context*') then
         ctx = r.ImGui_CreateContext('TK Media Browser')
+        tkmb_no_keyboard_nav(ctx)
         normal_font = r.ImGui_CreateFont('sans-serif', font_size)
         r.ImGui_Attach(ctx, normal_font)
     end
@@ -19661,6 +20080,10 @@ function loop()
             local files_to_use = tkmb_display.list(search_filter.sorted_files, search_filter.filtered_files)
             if #files_to_use == 0 then files_to_use = search_filter.cached_flat_files end
             files_to_use = tkmb_shape.filter(files_to_use)
+            -- The Collections filter too, as the table does. Without it the arrow
+            -- keys walked the whole location while the table showed one collection,
+            -- so past its last file they carried on through the source folder.
+            files_to_use = tkmb_tags.filter(files_to_use)
             -- The copy is only made again when the list itself changed. Making it
             -- every frame cost about 19 ms on a 15,000 file location, which on its
             -- own kept the browser under 60 frames a second.
@@ -19681,6 +20104,29 @@ function loop()
                 tkmb_search.vis_key, tkmb_search.vis_list = vis_key, vis
             end
             ui.visible_files = tkmb_search.vis_list
+        elseif not (ui_settings.flatten_search_results and search_filter.search_term ~= ""
+                and ui.current_view_mode ~= "collections" and ui.current_view_mode ~= "auto")
+            and tkmb_sel.last_tree and #tkmb_sel.last_tree > 0 then
+            -- Tree view: the files the tree drew last frame, in the order it drew
+            -- them. Built from the folder data instead, the list also held the files
+            -- of folders that had been opened once and closed again, so the arrow
+            -- keys walked into folders you could not see.
+            local rows = tkmb_sel.last_tree
+            local tree_key = #rows .. "\0" .. rows[1] .. "\0" .. rows[#rows] .. "\0" .. rows[math.ceil(#rows / 2)]
+            if ui.tree_vis_key ~= tree_key or not ui.tree_vis_list then
+                local vis = {}
+                for i = 1, #rows do
+                    local file_path = rows[i]
+                    vis[i] = {
+                        name = file_path:match("([^/\\]+)$") or file_path,
+                        path = file_path,
+                        full_path = file_path,
+                        parent_folder = file_path:match("([^/\\]+)[/\\]+[^/\\]+$") or ""
+                    }
+                end
+                ui.tree_vis_key, ui.tree_vis_list = tree_key, vis
+            end
+            ui.visible_files = ui.tree_vis_list
         else
             ui.visible_files = build_visible_files_list(file_location.current_files, file_location.current_location)
             if search_filter.sorted_files and #search_filter.sorted_files > 0 then
