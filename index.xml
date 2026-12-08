@@ -2278,37 +2278,23 @@ v0.2.52
 
 
     <reapack name="TK_ChordGun.lua" type="script" desc="TK ChordGun - Enhanced chord generator with scale filter/remap and chord recognition">
-      <version name="3.0.0" author="TouristKiller (based on pandabot ChordGun)" time="2026-12-08T10:51:00Z">
+      <version name="3.1.0" author="TouristKiller (based on pandabot ChordGun)" time="2026-12-08T13:48:00Z">
         <changelog><![CDATA[
-        v3.0.0
+        v3.1.0
 
-        [New window - ReaImGui]
-        + TK ChordGun now runs in its own ReaImGui window (ReaImGui 0.10 or newer, from ReaPack). Every function of the old window is there, the look is new. Your toolbar buttons and shortcuts for TK_ChordGun.lua open the new window.
-        + The old gfx window lives on as "TK ChordGun Classic" (TK_ChordGun_Classic.lua, a separate action in the same package). It gets bug fixes only. Only one of the two can be open at a time, because both would play every chord and MIDI trigger twice; opening one offers to close the other.
-        + The new window keeps its own settings (theme, accent colour, font, ghost notes), so switching between the two faces does not change Classic.
-        + New default theme "Studio" with a choice of accent colours; the six earlier themes are still there. The fonts (Barlow Semi Condensed and JetBrains Mono, SIL Open Font Licence) ship in the Fonts folder.
-        + Own title bar instead of the OS frame, with Lock (window position), Pin (always on top), Circle of Fifths, Help and a gear menu. The gear menu holds the settings that used to be buttons along the bottom: tooltips, ghost notes, dock, theme, accent, monospace font, font size, fixed aspect ratio and window size.
-        + Circle of Fifths and Help open as their own windows next to ChordGun.
-        + The chord grid uses the full width of the window (7 to 10 columns), with chord cards instead of flat buttons.
-        + The scroll arrows sit next to the chord grid now, with a bar between them that shows which rows are in view. Drag the bar, click above or below it for a page, or use the mouse wheel.
-        + The chord display shows the name of the chord you last chose (dimmed, with its notes underneath) while nothing sounds, and the chord that sounds while you play.
-        + Undo and Redo for the slots and the key, up to 100 steps.
-        + Key down / Key up transpose the key and every chord in the slots together by a semitone, so the progression keeps its degrees.
-        + Import: reads the chords of the selected MIDI item into the slots, with their inversions, octave and lengths. Played chords do not have to be exactly together (notes up to a 16th apart count as one chord), held bass notes and melody notes are handled. Import shows in its tooltip what it found or why there is nothing to import.
-        + The next empty slot shows a hint (drag a chord here, or Alt+Click one).
-        + Ghost notes on the piano: the chord under the mouse on a chord button, and while the slots play, the chord of the next slot, show as faint keys - you see where your hands go next. Can be switched off in the gear menu.
-        + Clearer labels: "Vel: Editor" (follow the MIDI editor's velocity), the inversion by name (Root, 1st, 2nd ...), "Filter: Off / On / Remap", "All chords", and "Style:" before the chord style. Text that does not fit a button at a larger font size is drawn a little smaller instead of running over its edge.
-        + One filter button instead of two: Filter: On and Remap add the TK Scale Filter JSFX to the selected track's Input FX when it is missing (no more question box), Off removes it again - except while MIDI Trigger is on, which needs the same JSFX. When the filter is on but the selected track has no TK Scale Filter, the button is struck through; a click puts the filter on that track. Right-click picks a mode straight away.
-        + MIDI Trigger is a button in the second row; the second row and the buttons under the slots are arranged anew.
+        [Rhythm]
+        + New Rhythm card beside the chord display: the progression plays in a rhythm instead of holding each chord for its whole slot. It works for Play and for Insert alike, so what you hear is what Insert writes. Requested by Steve.
+        + Twelve rhythms: Full (as before); steady ones - Half, Quarters, 8ths, 16ths, Triplets; off the beat - Off-beat, Charleston, Tresillo; bass and chord - Bass + off, Oom-pah, Waltz. Click the card for the next rhythm, right-click to pick one from the list. The card draws the pattern, and its tooltip explains each rhythm.
+        + The pattern repeats over each slot and stops at the slot's end; a slot shorter than its pattern plays in full. The bass rhythms play the Bass button's note (with Bass off, the root an octave down) and leave it out of the chord. Strum, Arp, velocity and Tight Timing work inside the rhythm.
+        + With a rhythm and without Tight Timing, the notes play from a timed list, so Strum and Arp do not hold up the window while they play.
+        + Rhythm is in the TK ChordGun window only; Classic always plays Full.
+
+        [Window]
+        + The window responds faster: values that were read and worked out again for every button on every frame (stored chords, colours, font choice, sizes) are now kept until they change. Moving the window by its title bar follows the mouse in the same frame instead of one frame behind. Classic gains from the stored chords part too.
+        + The trigger preset name in the chord display is cut short with ".." instead of running into the track name.
 
         [Progression / Tight Timing]
-        + Bug fix - with Sync on, playback started somewhere in the middle of the progression instead of at the first slot: the engine lined the cycle up with the start of the project. It now starts at slot 1, on the beat where you press play. A tempo change during playback no longer makes the next chords fire early. The engine on your track (version 1) is replaced by the new one automatically the first time you play. Applies to Classic as well.
-
-        [Scales]
-        + Bug fix - "Rescan Reascales" (right-click the scale system) stopped ChordGun with an error. Applies to Classic as well.
-
-        [Under the hood]
-        + The music logic moved into TK_ChordGun_Core.lua, shared by both windows, so a fix there reaches both.
+        + The Tight Timing engine is now version 4: up to 48 notes a slot (was 12), which the rhythms need. The engine on your track is replaced automatically the first time you play. Each engine now shows its version as a parameter, so ChordGun recognises an old copy on the track itself; before, an old copy could stay and play the pattern on every fourth chord only. If REAPER keeps running the old engine anyway, ChordGun says so in the ReaScript console and plays without Tight Timing until you restart REAPER. Applies to Classic as well.
 ]]></changelog>
 
         <source main="main midi_editor" file="TK_ChordGun/TK_ChordGun.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Midi/TK_ChordGun/TK_ChordGun.lua</source>

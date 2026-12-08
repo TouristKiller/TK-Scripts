@@ -1119,9 +1119,27 @@ local function setTableValue(key, value)
   reaper.SetProjExtState(Context.activeProjectIndex, Context.sectionName, key, table.concat(normalized, ","))
 end
 
-local function getTableValue(key, defaultValue)
+-- getTableValue's cache: per key the stored text it last parsed and the
+-- table that came out. Every chord button asks for the selected chord types
+-- several times a frame; parsing the same text again each time was a third
+-- of a frame. A hit needs the same text and the same lengths (the scale's
+-- note count and the default's size decide how long the table is).
+cgTableCache = {}
+
+-- readOnly: the caller only reads the result (the getters by index below),
+-- so a cache hit may hand out the cached table itself, without a copy
+local function getTableValue(key, defaultValue, readOnly)
 
   local valueExists, value = reaper.GetProjExtState(Context.activeProjectIndex, Context.sectionName, key)
+  local nScale = type(scaleNotes) == "table" and #scaleNotes or 0
+  local nDef = type(defaultValue) == "table" and #defaultValue or 0
+  local hit = cgTableCache[key]
+  if valueExists ~= 0 and hit and hit.raw == value and hit.nScale == nScale and hit.nDef == nDef then
+    if readOnly then return hit.result end
+    local out = {}
+    for i = 1, #hit.result do out[i] = hit.result[i] end
+    return out -- a copy: callers may change what they get
+  end
 
   local function copyArray(source)
     local out = {}
@@ -1190,6 +1208,10 @@ local function getTableValue(key, defaultValue)
   local normalized = normalizeTable(key, parsed, fallback)
   if table.concat(parsed, ",") ~= table.concat(normalized, ",") then
     setTableValue(key, normalized)
+  else
+    local keep = {}
+    for i = 1, #normalized do keep[i] = normalized[i] end
+    cgTableCache[key] = { raw = value, nScale = nScale, nDef = nDef, result = keep }
   end
   return normalized
 end
@@ -1343,7 +1365,7 @@ end
 
 function getSelectedChordType(index)
 
-  local temp = getTableValue(ConfigKeys.selectedChordTypes, defaultSelectedChordTypes)
+  local temp = getTableValue(ConfigKeys.selectedChordTypes, defaultSelectedChordTypes, true)
   if index < 1 or index > #temp then
     return 1
   end
@@ -1370,7 +1392,7 @@ function getScaleNoteNames()
 end
 
 function getScaleNoteName(index)
-  local temp = getTableValue(ConfigKeys.scaleNoteNames, defaultScaleNoteNames)
+  local temp = getTableValue(ConfigKeys.scaleNoteNames, defaultScaleNoteNames, true)
   if index < 1 or index > #temp then
     return defaultScaleNoteNames[((index - 1) % #defaultScaleNoteNames) + 1]
   end
@@ -1397,7 +1419,7 @@ function getScaleDegreeHeaders()
 end
 
 function getScaleDegreeHeader(index)
-  local temp = getTableValue(ConfigKeys.scaleDegreeHeaders, defaultScaleDegreeHeaders)
+  local temp = getTableValue(ConfigKeys.scaleDegreeHeaders, defaultScaleDegreeHeaders, true)
   if index < 1 or index > #temp then
     return ""
   end
@@ -1425,7 +1447,7 @@ end
 
 function getChordInversionState(index)
 
-  local temp = getTableValue(ConfigKeys.chordInversionStates, defaultInversionStates)
+  local temp = getTableValue(ConfigKeys.chordInversionStates, defaultInversionStates, true)
   local value = temp[index]
   if value == nil then
     return 0
@@ -3359,26 +3381,263 @@ function seqEnsureEngine()
 end
 
 -- A JSFX already loaded on the track keeps running its old code when the
--- file on disk is rewritten (ensure_installed). The engine reports its
--- version in gmem; an older one is taken off the track and added again, so
--- it loads the current file. VER is cleared so the next check waits for the
--- new instance to report, instead of seeing the old number again. Once per
--- run: an old engine left on another track keeps writing its number, and
--- must not make this one be replaced again and again.
+-- file on disk is rewritten (ensure_installed). Each instance (version 4 on)
+-- shows its version as a parameter, "Engine Version"; an instance
+-- without it, or with another number, is taken off the track and added again,
+-- so it loads the current file. The shared gmem number (VER) could not tell
+-- one instance from another: an old engine with the wrong slot layout kept
+-- playing every fourth slot. Tried once per track per run; when REAPER still
+-- runs the old code after that, the engine is marked stale and the
+-- progression plays without Tight Timing (seqStart refuses) until a restart.
+seqEngineSwapTried = {}
+seqEngineStale = false
+
+function seqEngineInstanceVersion(track, fx)
+  if not reaper.TrackFX_GetNumParams or not reaper.TrackFX_GetParamName or not reaper.TrackFX_GetParam then
+    return SeqEngine.version -- cannot tell: trust it, as before
+  end
+  local count = reaper.TrackFX_GetNumParams(track, fx) or 0
+  for p = 0, count - 1 do
+    local _, name = reaper.TrackFX_GetParamName(track, fx, p, "")
+    if name and name:find("Engine Version", 1, true) then
+      return math.floor((reaper.TrackFX_GetParam(track, fx, p) or 0) + 0.5)
+    end
+  end
+  return 0
+end
+
 function seqReplaceStaleEngine(track)
-  if seqStaleEngineReplaced then return end
   if not SeqEngine or not seqTrackIsValid(track) or not reaper.TrackFX_Delete then return end
-  if not seqGmemAttach() or not reaper.gmem_read then return end
-  local G = SeqEngine.GMEM
-  local ver = reaper.gmem_read(G.VER) or 0
-  if ver <= 0 or ver >= SeqEngine.version then return end
   local fx = seqFindEngineFx(track)
   if fx < 0 then return end
+  if seqEngineInstanceVersion(track, fx) == SeqEngine.version then
+    seqEngineStale = false
+    return
+  end
+  local key = tostring(track)
+  if seqEngineSwapTried[key] then
+    seqEngineStale = true
+    return
+  end
+  seqEngineSwapTried[key] = true
   SeqEngine.ensure_installed()
-  seqStaleEngineReplaced = true
   reaper.TrackFX_Delete(track, fx)
-  reaper.gmem_write(G.VER, 0)
-  seqAddEngineToTrack(track)
+  if seqGmemAttach() then reaper.gmem_write(SeqEngine.GMEM.VER, 0) end
+  fx = seqAddEngineToTrack(track)
+  seqEngineStale = fx < 0 or seqEngineInstanceVersion(track, fx) ~= SeqEngine.version
+  if seqEngineStale and not seqEngineStaleTold then
+    seqEngineStaleTold = true
+    reaper.ShowConsoleMsg("TK ChordGun: the Tight Timing engine on this track is an older version, "
+      .. "and REAPER did not load the new one. Restart REAPER to load it; until then the "
+      .. "progression plays without Tight Timing.\n")
+  end
+end
+
+--[[ Rhythm: how the progression plays its chords, for Play and Insert.
+  "full" is as always: the chord sounds for the whole slot. Every other
+  rhythm is a short pattern (unit beats long) of hits, repeated from the
+  slot's start and cut off at its end:
+    { at, len, "chord" | "bass" }  in beats from the pattern's start
+  A "bass" hit plays the Bass button's note (with Bass off, the root an
+  octave down); the chord hits of such a pattern then leave that bass out.
+  A slot shorter than its pattern plays in full. Gates stay a little under
+  the next hit of the same notes, so a note-off and its next note-on never
+  fall together. Classic has no button for it and stays on "full". ]]
+progressionRhythm = "full"
+CG_RHYTHM_PATTERNS = {
+  half       = { unit = 2,     hits = { { 0, 1.9, "chord" } } },
+  quarters   = { unit = 1,     hits = { { 0, 0.9, "chord" } } },
+  eighths    = { unit = 0.5,   hits = { { 0, 0.45, "chord" } } },
+  sixteenths = { unit = 0.25,  hits = { { 0, 0.22, "chord" } } },
+  triplets   = { unit = 1 / 3, hits = { { 0, 0.3, "chord" } } },
+  offbeat    = { unit = 1,     hits = { { 0.5, 0.5, "chord" } } },
+  charleston = { unit = 2,     hits = { { 0, 1.4, "chord" }, { 1.5, 0.45, "chord" } } },
+  tresillo   = { unit = 2,     hits = { { 0, 0.7, "chord" }, { 0.75, 0.7, "chord" }, { 1.5, 0.45, "chord" } } },
+  bassoff    = { unit = 1,     hits = { { 0, 0.5, "bass" }, { 0.5, 0.5, "chord" } } },
+  oompah     = { unit = 2,     hits = { { 0, 1, "bass" }, { 1, 1, "chord" } } },
+  waltz      = { unit = 3,     hits = { { 0, 1, "bass" }, { 1, 0.9, "chord" }, { 2, 1, "chord" } } },
+}
+for _, pattern in pairs(CG_RHYTHM_PATTERNS) do
+  for _, hit in ipairs(pattern.hits) do
+    if hit[3] == "bass" then pattern.hasBass = true end
+  end
+end
+-- the order of the card's click-through and of its menu (0 = separator)
+CG_RHYTHMS = { "full", "half", "quarters", "eighths", "sixteenths", "triplets",
+               "offbeat", "charleston", "tresillo", "bassoff", "oompah", "waltz" }
+CG_RHYTHM_GROUPS = { "full", "half", "quarters", "eighths", "sixteenths", "triplets", 0,
+                     "offbeat", "charleston", "tresillo", 0, "bassoff", "oompah", "waltz" }
+
+function cgRhythmPattern()
+  return CG_RHYTHM_PATTERNS[progressionRhythm]
+end
+
+function cgRhythmApplies(beats)
+  local pattern = cgRhythmPattern()
+  return pattern ~= nil and beats >= pattern.unit - 1e-6
+end
+
+-- A slot's chord for the rhythm: all its notes (as they play without a
+-- rhythm), the notes without the Bass button's bass, and the bass alone.
+function cgRhythmNotes(root, chordData, octave, inversion)
+  local all = applyArpPattern(getChordNotesArray(root, chordData, octave, inversion))
+  local pattern = cgRhythmPattern()
+  if not pattern or not pattern.hasBass then return all, all, {} end
+  local b1, b2 = voicingState.bass1, voicingState.bass2
+  voicingState.bass1, voicingState.bass2 = false, false
+  local upper = applyArpPattern(getChordNotesArray(root, chordData, octave, inversion))
+  voicingState.bass1, voicingState.bass2 = b1, b2
+  local bass
+  if b2 then bass = root + ((octave - 1) * 12) - 1 else bass = root + (octave * 12) - 1 end
+  return all, upper, { bass }
+end
+
+-- The hits of one pattern (with a rhythm) or of the whole slot (without):
+-- { at, len, notes, bass } in beats, and the length they fill (unit or beats).
+function cgRhythmHits(all, upper, bass, beats)
+  if not cgRhythmApplies(beats) then return { { at = 0, len = beats, notes = all } }, beats end
+  local pattern = cgRhythmPattern()
+  local hits = {}
+  for i, h in ipairs(pattern.hits) do
+    local isBass = h[3] == "bass"
+    local notes = isBass and bass or (pattern.hasBass and upper or all)
+    hits[i] = { at = h[1], len = h[2], notes = notes, bass = isBass or nil }
+  end
+  return hits, pattern.unit
+end
+
+-- How many whole patterns fill a slot, or nil when it ends inside one.
+function cgRhythmUnits(beats, unit)
+  local units = math.floor(beats / unit + 0.5)
+  if math.abs(units * unit - beats) < 1e-6 then return units end
+  return nil
+end
+
+-- Every note of one repeat of a slot, in beats from its start:
+-- { on, off, note, k, n, bass }. spread = strum/arp step in beats. The
+-- pattern repeats over the slot; a hit past the slot's end is dropped, one
+-- running past it is cut short.
+function cgRhythmNoteList(all, upper, bass, beats, spread)
+  local hits, unit = cgRhythmHits(all, upper, bass, beats)
+  local units = (unit == beats) and 1 or math.ceil(beats / unit - 1e-6)
+  local list = {}
+  for u = 0, units - 1 do
+    for _, hit in ipairs(hits) do
+      local start = u * unit + hit.at
+      if start < beats - 1e-6 then
+        local off = math.min(start + hit.len, beats)
+        for k, note in ipairs(hit.notes) do
+          local on = start
+          if not hit.bass then on = on + (spread or 0) * (k - 1) end
+          if on >= off then on = off - 0.001 end
+          list[#list + 1] = { on = on, off = off, note = note, k = k, n = #hit.notes, bass = hit.bass }
+        end
+      end
+    end
+  end
+  return list, unit
+end
+
+-- Without Tight Timing the defer loop plays the rhythm from a list of
+-- note-ons and note-offs per repeat (cgRD), fired as their time passes; no
+-- busy-waiting for strum or arp.
+cgRD = nil
+
+function cgRhythmDeferLoad(index, t0)
+  currentProgressionIndex = index
+  local rd = { index = index, t0 = t0, rep = 0, repeats = 1, dur = 1, events = {}, ei = 1 }
+  cgRD = rd
+  local slot = chordProgression[index]
+  if not slot then
+    setNotesThatArePlaying({})
+    return
+  end
+  rd.dur = slot.beats or 1
+  rd.repeats = slot.repeats or 1
+  local chordData, root = resolveSlotChord(slot)
+  if not chordData or not root then return end
+
+  currentlyPlayingChord = { rootNote = root, chordCode = chordData.code }
+  if slot.scaleNoteIndex and slot.scaleNoteIndex <= #scaleNotes then
+    setSelectedScaleNote(slot.scaleNoteIndex)
+    if slot.chordTypeIndex then setSelectedChordType(slot.scaleNoteIndex, slot.chordTypeIndex) end
+  end
+  local all, upper, bass = cgRhythmNotes(root, chordData, slot.octave or getOctave(), slot.inversion)
+  setNotesThatArePlaying(all)
+  updateChordText(root, chordData, all)
+
+  currentSlotVelocityOverride = slot.velocity
+  local vel = getCurrentVelocity()
+  currentSlotVelocityOverride = nil
+  local bpm = reaper.Master_GetTempo()
+  if not bpm or bpm <= 0 then bpm = 120 end
+  local spread = 0
+  if strumEnabled then spread = getStrumDelaySeconds() / (60 / bpm)
+  elseif arpEnabled then spread = (arpSpeedMs / 1000.0) / (60 / bpm) end
+
+  local list = cgRhythmNoteList(all, upper, bass, rd.dur, spread)
+  for _, e in ipairs(list) do
+    local v = vel
+    if strumEnabled and not e.bass then v = getStrumVelocity(vel, e.k, e.n) end
+    rd.events[#rd.events + 1] = { t = e.on, note = e.note, vel = v }
+    rd.events[#rd.events + 1] = { t = e.off, note = e.note, off = true }
+  end
+  -- by time; at the same time a note-off goes before a note-on
+  table.sort(rd.events, function(a, b)
+    if a.t ~= b.t then return a.t < b.t end
+    return (a.off and 1 or 0) > (b.off and 1 or 0)
+  end)
+end
+
+function cgRhythmDeferUpdate()
+  if not cgRD then
+    cgRhythmDeferLoad(currentProgressionIndex >= 1 and currentProgressionIndex or 1, reaper.time_precise())
+  end
+  local now = reaper.time_precise()
+  local bpm = reaper.Master_GetTempo()
+  if not bpm or bpm <= 0 then bpm = 120 end
+  local spb = 60 / bpm
+  for _ = 1, 64 do
+    local rd = cgRD
+    while rd.ei <= #rd.events and rd.t0 + rd.events[rd.ei].t * spb <= now do
+      local e = rd.events[rd.ei]
+      if e.off then stopNoteFromPlaying(e.note) else playMidiNote(e.note, e.vel) end
+      rd.ei = rd.ei + 1
+    end
+    local endT = rd.t0 + rd.dur * spb
+    if now < endT then return end
+    for i = rd.ei, #rd.events do
+      if rd.events[i].off then stopNoteFromPlaying(rd.events[i].note) end
+    end
+    rd.rep = rd.rep + 1
+    if rd.rep < rd.repeats then
+      rd.t0, rd.ei = endT, 1
+    else
+      local nextIndex = rd.index + 1
+      if nextIndex > (progressionLength or 8) then nextIndex = 1 end
+      cgRhythmDeferLoad(nextIndex, endT)
+    end
+  end
+end
+
+-- Change the rhythm; while the defer loop plays, the slot that sounds starts
+-- again in the new rhythm (the engine picks it up from its next write).
+function cgSetRhythm(mode)
+  if mode == progressionRhythm then return end
+  progressionRhythm = mode
+  if progressionPlaying and not seqPlaybackActive then
+    stopNotesFromPlaying()
+    local idx = currentProgressionIndex >= 1 and currentProgressionIndex or 1
+    if mode == "full" then
+      cgRD = nil
+      currentProgressionRepeat = 0
+      progressionLastBeatTime = reaper.time_precise()
+      playProgressionChord(idx)
+    else
+      cgRhythmDeferLoad(idx, reaper.time_precise())
+      cgRhythmDeferUpdate()
+    end
+  end
 end
 
 function seqNoteChannel()
@@ -3417,8 +3676,7 @@ function seqWriteProgression()
 
       local chordData, root = resolveSlotChord(slot)
       if chordData and root then
-        local notes = getChordNotesArray(root, chordData, slot.octave or getOctave(), slot.inversion)
-        notes = applyArpPattern(notes)
+        local notes, upper, bass = cgRhythmNotes(root, chordData, slot.octave or getOctave(), slot.inversion)
 
         currentSlotVelocityOverride = slot.velocity
         local baseVelocity = getCurrentVelocity()
@@ -3433,26 +3691,34 @@ function seqWriteProgression()
           spreadInBeats = getArpDelaySeconds() / secondsPerBeat
         end
 
-        noteCount = math.min(#notes, G.MAX_NOTES)
+        -- Without a rhythm: one hit, every note releasing together at the
+        -- slot end (as the old code held them until the next chord). With a
+        -- rhythm the slot is written as one pattern repeated (beats / unit)
+        -- x repeats times, so a pattern's hits fit in the slot's 12 notes.
+        -- A slot that ends inside a pattern is written whole, cut at 12.
+        local list, unit = cgRhythmNoteList(notes, upper, bass, beats, spreadInBeats)
+        local units = (unit ~= beats) and cgRhythmUnits(beats, unit) or nil
+        if units then
+          repeats = repeats * units
+          beats = unit
+        end
+        noteCount = 0
+        for _, e in ipairs(list) do
+          if noteCount < G.MAX_NOTES and e.on < beats then
+            local gate = e.off - e.on
+            if gate <= 0 then gate = 0.001 end
 
-        for k = 1, noteCount do
-          local onset = spreadInBeats * (k - 1)
-          if onset >= beats then onset = beats - 0.001 end
+            local velocity = baseVelocity
+            if strumEnabled and not e.bass then
+              velocity = getStrumVelocity(baseVelocity, e.k, math.min(e.n, G.MAX_NOTES))
+            end
 
-          -- Every note of the slot releases together at the slot end, which is
-          -- what the old code did by holding them until the next chord.
-          local gate = beats - onset
-          if gate <= 0 then gate = 0.001 end
-
-          local velocity = baseVelocity
-          if strumEnabled then
-            velocity = getStrumVelocity(baseVelocity, k, noteCount)
+            reaper.gmem_write(base + G.S_NOTE + noteCount, e.note)
+            reaper.gmem_write(base + G.S_VEL + noteCount, velocity)
+            reaper.gmem_write(base + G.S_ONSET + noteCount, e.on)
+            reaper.gmem_write(base + G.S_GATE + noteCount, gate)
+            noteCount = noteCount + 1
           end
-
-          reaper.gmem_write(base + G.S_NOTE + (k - 1), notes[k])
-          reaper.gmem_write(base + G.S_VEL + (k - 1), velocity)
-          reaper.gmem_write(base + G.S_ONSET + (k - 1), onset)
-          reaper.gmem_write(base + G.S_GATE + (k - 1), gate)
         end
 
         currentSlotVelocityOverride = savedOverride
@@ -3482,6 +3748,7 @@ function seqPanic()
 end
 
 function seqStart()
+  if seqEngineStale then return false end -- old code on the track: see seqReplaceStaleEngine
   if not seqWriteProgression() then return false end
 
   local G = SeqEngine.GMEM
@@ -3973,6 +4240,29 @@ function insertProgressionToMIDI()
       local velocity = getCurrentVelocity()
       currentSlotVelocityOverride = nil
 
+      if cgRhythmApplies(beats) then
+        -- the rhythm's pattern over the slot (cgRhythmNoteList); strum and
+        -- arp spread inside each chord hit
+        local _, upper, bass = cgRhythmNotes(root, chordData, octave, inversionOverride)
+        local spreadPPQ = 0
+        if strumEnabled then spreadPPQ = getStrumOffsetPPQ(oneBeatInPPQ)
+        elseif arpEnabled then spreadPPQ = getArpOffsetPPQ() end
+        local list = cgRhythmNoteList(notes, upper, bass, beats, spreadPPQ / oneBeatInPPQ)
+        for repeatIndex = 1, repeats do
+          for _, e in ipairs(list) do
+            local noteStartPPQ = currentPPQ + e.on * oneBeatInPPQ
+            local noteEndPPQ = currentPPQ + e.off * oneBeatInPPQ
+            local noteVel = velocity
+            if strumEnabled and not e.bass and e.n > 1 then
+              noteVel = getStrumVelocity(velocity, e.k, e.n)
+            end
+            if reaper.MIDI_InsertNote(take, false, false, noteStartPPQ, noteEndPPQ, channel, e.note, noteVel, true) then
+              totalNotesInserted = totalNotesInserted + 1
+            end
+          end
+          currentPPQ = currentPPQ + oneBeatInPPQ * beats
+        end
+      else
       for repeatIndex = 1, repeats do
 
         local noteDurationPPQ = oneBeatInPPQ * beats
@@ -4006,12 +4296,13 @@ function insertProgressionToMIDI()
 
         currentPPQ = currentPPQ + noteDurationPPQ
       end
+      end
     else
 
       currentPPQ = currentPPQ + oneBeatInPPQ
     end
   end
-  
+
   reaper.MIDI_Sort(take)
   reaper.Undo_EndBlock("Insert Chord Progression", -1)
   
@@ -4481,12 +4772,18 @@ function startProgressionPlayback()
   end
 
   seqPlaybackActive = false
+  if progressionRhythm ~= "full" then
+    cgRhythmDeferLoad(1, reaper.time_precise())
+    cgRhythmDeferUpdate() -- what starts on the first beat plays now
+    return
+  end
   playProgressionChord(1)
 end
 
 function stopProgressionPlayback()
   progressionPlaying = false
   currentProgressionIndex = 0
+  cgRD = nil
 
   if seqPlaybackActive then
     seqStop()
@@ -4513,7 +4810,12 @@ function updateProgressionPlayback()
     end
   end
   if not hasChords then return end
-  
+
+  if progressionRhythm ~= "full" then
+    cgRhythmDeferUpdate()
+    return
+  end
+
   local currentTime = reaper.time_precise()
   local bpm = reaper.Master_GetTempo()
   
