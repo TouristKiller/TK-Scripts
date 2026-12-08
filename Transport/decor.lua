@@ -46,14 +46,22 @@ local function role(pal, key, fallback)
 end
 
 ---------------------------------------------------------------- text
+-- the font of the text on an element: b.decor_font (nil = Courier New) in bold
+-- unless b.decor_font_bold is false (added in 2.3.1; before that always Courier New bold)
+Decor.DEFAULT_FONT = "Courier New"
 local fonts = {}
-local function mono(ctx)
-  local f = fonts[ctx]
+local function mono(ctx, b)
+  local name = b and type(b.decor_font) == "string" and b.decor_font ~= "" and b.decor_font or Decor.DEFAULT_FONT
+  local bold = not (b and b.decor_font_bold == false)
+  local per_ctx = fonts[ctx]
+  if not per_ctx then per_ctx = {}; fonts[ctx] = per_ctx end
+  local key = name .. (bold and "|b" or "|r")
+  local f = per_ctx[key]
   if not f then
-    local flags = r.ImGui_FontFlags_Bold and r.ImGui_FontFlags_Bold() or 0
-    f = r.ImGui_CreateFont("Courier New", flags)
+    local flags = bold and r.ImGui_FontFlags_Bold and r.ImGui_FontFlags_Bold() or 0
+    f = r.ImGui_CreateFont(name, flags)
     r.ImGui_Attach(ctx, f)
-    fonts[ctx] = f
+    per_ctx[key] = f
   end
   return f
 end
@@ -114,7 +122,7 @@ local function screen(ctx, dl, x1, y1, x2, y2, b, face, ink, opts)
   -- the face sits a little deeper than the frame
   r.ImGui_DrawList_AddLine(dl, sx1 + srnd, sy1 + 0.5, sx2 - srnd, sy1 + 0.5, alpha(0x000000FF, 0x66), 1)
   local str = b.decor_text or ""
-  local font = str ~= "" and mono(ctx) or nil
+  local font = str ~= "" and mono(ctx, b) or nil
   local size = font and fit_size(ctx, font, opts.ghost_text and ghost_of(str) or str, (sx2 - sx1) * 0.88, (sy2 - sy1) * 0.72)
   if size then
     local cx, cy = (sx1 + sx2) / 2, (sy1 + sy2) / 2
@@ -178,7 +186,7 @@ local KINDS = {
       r.ImGui_DrawList_AddLine(dl, x1 + rnd, y1 + 1, x2 - rnd, y1 + 1, alpha(0xFFFFFFFF, 0x30), 1)
       local str = b.decor_text or ""
       if str ~= "" then
-        local font = mono(ctx)
+        local font = mono(ctx, b)
         local size = fit_size(ctx, font, str, w * 0.88, h * 0.6)
         if size then text_at(ctx, dl, font, size, str, (x1 + x2) / 2, (y1 + y2) / 2, role(pal, "text", shade(fill, 0.7))) end
       end
@@ -221,7 +229,7 @@ local KINDS = {
       local na = a1 + (a2 - a1) * v
       r.ImGui_DrawList_AddLine(dl, cx, cy, cx + math.cos(na) * rad * 1.08, cy + math.sin(na) * rad * 1.08, ink, math.max(1, th * 0.9))
       r.ImGui_DrawList_AddCircleFilled(dl, cx, cy, math.max(2, rad * 0.07), ink)
-      local font = mono(ctx)
+      local font = mono(ctx, b)
       local label = b.vu_label or "VU"
       local vs = label ~= "" and fit_size(ctx, font, label, rad * 0.8, rad * 0.26)
       if vs then text_at(ctx, dl, font, vs, label, cx, cy - rad * 0.42, ink) end
@@ -347,7 +355,7 @@ local KINDS = {
       local lit = math.max(0, math.min(n, math.floor(b.decor_lit or 1)))
       local step = len / n
       local labels = along_x and type(b.led_labels) == "table" and b.led_labels or nil
-      local font = labels and mono(ctx) or nil
+      local font = labels and mono(ctx, b) or nil
       local rad = math.max(1, math.min(across * 0.3, step * 0.32))
       if labels then rad = math.max(1, math.min(across * 0.26, step * 0.14)) end
       for k = 1, n do
@@ -402,7 +410,7 @@ local KINDS = {
       r.ImGui_DrawList_AddRectFilled(dl, x1, y1, x2, y2, lk[1], 2)
       r.ImGui_DrawList_AddLine(dl, x1 + 2, y1 + 0.5, x2 - 2, y1 + 0.5, shade(lk[1], 0.25), 1)
       local str = b.decor_text or ""
-      local font = str ~= "" and mono(ctx) or nil
+      local font = str ~= "" and mono(ctx, b) or nil
       local size = font and fit_size(ctx, font, str, (x2 - x1) * 0.9, (y2 - y1) * 0.72)
       if size then
         local cx, cy = (x1 + x2) / 2, (y1 + y2) / 2
@@ -453,6 +461,37 @@ function Decor.Apply(button, id)
 end
 
 ---------------------------------------------------------------- editor
+-- Font and Bold rows (2.3.1). name nil = Courier New, bold nil = bold.
+-- on_change(name, bold) gets nil back for the defaults, so nothing new is saved
+-- until something is chosen. Decor.font_combo(ctx, id, current, on_pick) is set by
+-- TK_TRANSPORT.lua (its font list, with the system fonts); without it a short list.
+local FALLBACK_FONTS = { "Courier New", "Consolas", "Arial", "Verdana", "Tahoma", "Segoe UI", "Impact" }
+-- keys (optional): { font_key, bold_key } for the changed dots of the Settings window
+function Decor.FontRows(ctx, SUI, id, name, bold, on_change, keys)
+  local cur = type(name) == "string" and name ~= "" and name or Decor.DEFAULT_FONT
+  local function pick(new)
+    if new == Decor.DEFAULT_FONT then new = nil end
+    on_change(new, bold)
+  end
+  local w = SUI.row(ctx, "Font", "Courier New is the classic display look", keys and { { keys[1], Decor.DEFAULT_FONT } } or nil)
+  if Decor.font_combo then
+    if type(w) == "number" then r.ImGui_SetNextItemWidth(ctx, math.max(80, w - 52)) end -- room for Sys
+    Decor.font_combo(ctx, "##" .. id .. "_font", cur, pick)
+  elseif r.ImGui_BeginCombo(ctx, "##" .. id .. "_font", cur) then
+    for _, f in ipairs(FALLBACK_FONTS) do
+      if r.ImGui_Selectable(ctx, f .. "##" .. id .. "_font_" .. f, f == cur) then pick(f) end
+    end
+    r.ImGui_EndCombo(ctx)
+  end
+  SUI.row(ctx, "Bold", nil, keys and { { keys[2], true } } or nil)
+  local rv, v = r.ImGui_Checkbox(ctx, "##" .. id .. "_font_bold", bold ~= false)
+  if rv then
+    local nb -- nil = bold (the default), false = regular
+    if not v then nb = false end
+    on_change(name, nb)
+  end
+end
+
 -- the Decor card of the button editor. SUI = SettingsUI, save() saves the buttons.
 -- Returns true when the button was deleted.
 function Decor.EditorCard(ctx, SUI, button, save, delete)
@@ -495,6 +534,12 @@ function Decor.EditorCard(ctx, SUI, button, save, delete)
     SUI.row(ctx, "Text", k.uses.ghost and "Digits look best on an LCD or LED display: 12:34, 120.0" or nil)
     local rvt, txt = r.ImGui_InputText(ctx, "##decor_text", button.decor_text or "")
     if rvt then button.decor_text = txt; save() end
+  end
+  if k.uses.text then
+    Decor.FontRows(ctx, SUI, "decor", button.decor_font, button.decor_font_bold, function(name, bold)
+      button.decor_font, button.decor_font_bold = name, bold
+      save()
+    end)
   end
   if k.uses.ghost then
     SUI.row(ctx, "Unlit segments", "The faint 8s behind the text, as on a real display")
