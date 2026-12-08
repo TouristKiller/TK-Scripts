@@ -1,8 +1,14 @@
 -- @description TK_Trackname_in_Arrange
 -- @author TouristKiller
--- @version 2.3.2
+-- @version 2.4.0
 -- @changelog
 --[[
+v2.4.0:
++ Added: Colors: "Track shade" card. Give the tracks you select a darker or lighter highlight than the others, without changing their track color, and optionally an opacity of their own (drawn solid in gradient mode, like Darker parent). The shade is kept in the track itself, so it goes along with the project and with track templates; presets and Reset leave it alone. A list shows every shaded track with its own Reset button. Requested by Klangfarben
++ Added: Item overlay: "Name color from" in Item names. The item name can now be drawn in a tint of the item's own color (lighter or darker with "Name tint"); items without a color of their own use the theme's item color. Requested by Rutgerus
++ Fixed: Item overlay: with fixed item lanes and comping on but no comp made yet, the name background landed inside the item instead of in the label room above it. Reported by Rutgerus
++ Unchanged: existing settings and presets look exactly as before
+
 v2.3.2:
 + Fixed: Item overlay: the name background could still cover one of REAPER's item buttons. The buttons start further into the item than 2.3.1 assumed, and items REAPER resamples (a file at another sample rate than the project) get an extra properties button; both are taken into account now
 
@@ -2139,6 +2145,11 @@ function ShowSettingsPage()
             S.end_card(ctx)
         end
 
+        if S.begin_card(ctx, "Track shade", "col_track_shade") then
+            TrackShade.card(ctx, S)
+            S.end_card(ctx)
+        end
+
         if S.begin_card(ctx, "Master track", "col_master") then
             S.row(ctx, "Own color", "Give the master track a colour of its own",
                 { "use_custom_master_color", "master_track_color" })
@@ -3323,7 +3334,13 @@ function ShowSettingsPage()
             SettingsToggleRow("Show item names", "item_overlay_names", "Name of the active take, where it fits")
             r.ImGui_BeginDisabled(ctx, not settings.item_overlay_names)
             SettingsSliderRow("Name size", "item_overlay_text_size", 8, 24, true, "%d px")
-            SettingsColorRow("Name color", "item_overlay_text_color")
+            S.row(ctx, "Name color from", "Item color: every name in its own item's color, made lighter or darker with Name tint", "item_overlay_text_source")
+            SettingsCombo("ItemOverlayTextSource", "item_overlay_text_source", { "Fixed color", "Item color" }, nil, "Fixed color")
+            if settings.item_overlay_text_source == 2 then
+                SettingsSliderRow("Name tint", "item_overlay_text_item_tint", -1.0, 1.0, false, "%.2f", "Below 0 darker, above 0 lighter than the item color")
+            else
+                SettingsColorRow("Name color", "item_overlay_text_color")
+            end
             SettingsSliderRow("Name opacity", "item_overlay_text_opacity", 0.0, 1.0, false, "%.2f")
             r.ImGui_EndDisabled(ctx)
             S.end_card(ctx)
@@ -3360,8 +3377,10 @@ function ShowSettingsPage()
             if r.ImGui_Checkbox(ctx, "##labels_inside_items", inside) then
                 r.Main_OnCommand(40258, 0) -- View: Toggle displaying labels above/within media items
             end
-            S.row(ctx, "Name color on it", nil, "item_overlay_text_mode")
+            r.ImGui_BeginDisabled(ctx, settings.item_overlay_text_source == 2)
+            S.row(ctx, "Name color on it", settings.item_overlay_text_source == 2 and "The names take the item color (Item names > Name color from)" or nil, "item_overlay_text_mode")
             SettingsCombo("ItemOverlayTextMode", "item_overlay_text_mode", { "Name color", "Black or white" }, nil, "Black or white")
+            r.ImGui_EndDisabled(ctx)
             r.ImGui_EndDisabled(ctx)
             r.ImGui_EndDisabled(ctx)
             S.end_card(ctx)
@@ -4372,6 +4391,16 @@ function RenderGradientOverlay(draw_list, track, track_y, track_height, color, w
     local window_draw_list = r.ImGui_GetWindowDrawList(ctx)
     
     pinned_height = pinned_height or 0
+    -- drawn solid instead of as a gradient: darker parents, and tracks with an opacity of their own
+    local own_shade = TrackShade.get(track)
+    local solid
+    if own_shade then
+        solid = own_shade.alpha ~= nil
+    else
+        solid = is_parent and settings.darker_parent_tracks and
+            (not r.GetParentTrack(track) or settings.nested_parents_darker) and
+            not (settings.exclude_hide_color and IsTrackExcluded(track))
+    end
     
     if pinned_height > 0 and track_y < pinned_height then
         if track_y + track_height <= pinned_height then
@@ -4380,9 +4409,7 @@ function RenderGradientOverlay(draw_list, track, track_y, track_height, color, w
         local actual_y = window_y + pinned_height
         local actual_height = track_height - (pinned_height - track_y)
         
-        if is_parent and settings.darker_parent_tracks and 
-           (not r.GetParentTrack(track) or settings.nested_parents_darker) and
-           not (settings.exclude_hide_color and IsTrackExcluded(track)) then
+        if solid then
             r.ImGui_DrawList_AddRectFilled(
                 window_draw_list,
                 LEFT,
@@ -4402,9 +4429,7 @@ function RenderGradientOverlay(draw_list, track, track_y, track_height, color, w
             )
         end
     else
-        if is_parent and settings.darker_parent_tracks and 
-           (not r.GetParentTrack(track) or settings.nested_parents_darker) and
-           not (settings.exclude_hide_color and IsTrackExcluded(track)) then
+        if solid then
             r.ImGui_DrawList_AddRectFilled(
                 window_draw_list,
                 LEFT,
@@ -4744,6 +4769,144 @@ function GetDarkerColor(color)
         (g_val * settings.parent_darkness)//1,
         (b_val * settings.parent_darkness)//1
     )
+end
+
+-- Track shade (added in 2.4.0): a track of your choice drawn darker or lighter, and
+-- with its own opacity if you like, without changing its color. Asked for on the forum
+-- by Klangfarben: delivery stem folders more prominent than the mix stem folders.
+-- Stored in the track itself (P_EXT), so it goes along with projects and track
+-- templates: "<shade> <opacity>", shade -1 (black) .. 1 (white), opacity 0..1 or "-"
+-- for the normal intensity. One global table, so no locals are added to the main chunk.
+TrackShade = { cache = {}, tints = {}, state = nil, checked = 0 }
+do
+    local KEY = "P_EXT:TK_TRACKNAMES_SHADE"
+    local TS = TrackShade
+
+    -- the cache is read again after any project change, and every 2 s for other scripts
+    local function fresh()
+        local now = r.time_precise()
+        local state = tostring(r.EnumProjects(-1)) .. ":" .. r.GetProjectStateChangeCount(0)
+        if state ~= TS.state or now - TS.checked > 2 or now < TS.checked then
+            TS.state, TS.checked, TS.cache = state, now, {}
+        end
+    end
+
+    function TS.parse(str)
+        if type(str) ~= "string" or str == "" then return nil end
+        local a, o = str:match("^%s*(%S+)%s*(%S*)")
+        local amount = tonumber(a)
+        if not amount or amount ~= amount then return nil end
+        amount = math.max(-1, math.min(1, amount))
+        local alpha = tonumber(o)
+        if alpha and alpha == alpha then alpha = math.max(0, math.min(1, alpha)) else alpha = nil end
+        if amount == 0 and not alpha then return nil end
+        return { amount = amount, alpha = alpha }
+    end
+
+    function TS.format(amount, alpha)
+        amount = math.max(-1, math.min(1, tonumber(amount) or 0))
+        if math.abs(amount) < 0.005 then amount = 0 end
+        if amount == 0 and not alpha then return "" end
+        return string.format("%.2f %s", amount, alpha and string.format("%.2f", math.max(0, math.min(1, alpha))) or "-")
+    end
+
+    -- { amount, alpha } of this track, or nil when it has no shade of its own
+    function TS.get(track)
+        fresh()
+        local v = TS.cache[track]
+        if v == nil then
+            local ok, str = r.GetSetMediaTrackInfo_String(track, KEY, "", false)
+            v = ok and TS.parse(str) or false
+            TS.cache[track] = v
+        end
+        return v or nil
+    end
+
+    function TS.set(track, amount, alpha)
+        r.GetSetMediaTrackInfo_String(track, KEY, TS.format(amount, alpha), true)
+        TS.cache[track] = nil
+    end
+
+    -- a native color moved toward black (amount < 0) or white (amount > 0)
+    function TS.tint(native, amount)
+        local k = native .. "_" .. amount
+        local c = TS.tints[k]
+        if not c then
+            local cr, cg, cb = r.ColorFromNative(native)
+            local to, by = amount < 0 and 0 or 255, math.abs(amount)
+            local function mix(v) return math.floor(v + (to - v) * by + 0.5) end
+            c = r.ColorToNative(mix(cr), mix(cg), mix(cb))
+            TS.tints[k] = c
+        end
+        return c
+    end
+
+    local function undo_point()
+        r.Undo_OnStateChangeEx("TK Trackname: track shade", 1, -1)
+    end
+
+    -- the card on the Colors page: works on the tracks selected in REAPER
+    function TS.card(ctx, S)
+        S.hint(ctx, "Darker or lighter than the other tracks, without changing the track color. For the tracks you select in REAPER; kept in the track itself, so it goes along with projects and track templates.")
+        local n = r.CountSelectedTracks(0)
+        if n == 0 then
+            S.hint(ctx, "Select one or more tracks in REAPER to give them a shade of their own.")
+        else
+            local first = r.GetSelectedTrack(0, 0)
+            local cur = TS.get(first) or { amount = 0 }
+            local function each(fn)
+                for i = 0, n - 1 do
+                    local tr = r.GetSelectedTrack(0, i)
+                    if tr then fn(tr, TS.get(tr) or { amount = 0 }) end
+                end
+            end
+            S.row(ctx, "Shade", (n > 1 and ("For the " .. n .. " selected tracks. ") or "") .. "Below 0 darker, above 0 lighter")
+            local changed, v = r.ImGui_SliderDouble(ctx, "##track_shade_amount", cur.amount, -1.0, 1.0, "%.2f")
+            if changed then each(function(tr, own) TS.set(tr, v, own.alpha) end) end
+            if r.ImGui_IsItemDeactivatedAfterEdit(ctx) then undo_point() end
+            S.row(ctx, "Own opacity", "Off: the same intensity as the other tracks. With a gradient, a track with its own opacity is drawn solid, like Darker parent does")
+            local on = cur.alpha ~= nil
+            if r.ImGui_Checkbox(ctx, "##track_shade_own_alpha", on) then
+                local alpha = not on and math.max(0.3, settings.overlay_alpha) or nil
+                each(function(tr, own) TS.set(tr, own.amount, alpha) end)
+                undo_point()
+            end
+            r.ImGui_SameLine(ctx, 0, 10)
+            r.ImGui_BeginDisabled(ctx, not on)
+            r.ImGui_SetNextItemWidth(ctx, -1)
+            local changed_a, a = r.ImGui_SliderDouble(ctx, "##track_shade_alpha", cur.alpha or settings.overlay_alpha, 0.0, 1.0, "%.2f")
+            if changed_a and on then each(function(tr, own) TS.set(tr, own.amount, a) end) end
+            if r.ImGui_IsItemDeactivatedAfterEdit(ctx) then undo_point() end
+            r.ImGui_EndDisabled(ctx)
+            S.row(ctx, "Back to normal")
+            if r.ImGui_Button(ctx, "Reset selected##track_shade_reset") then
+                each(function(tr) TS.set(tr, 0, nil) end)
+                undo_point()
+            end
+        end
+        -- every track with a shade of its own, with a button to take it away
+        local count = r.CountTracks(0)
+        local listed = 0
+        for i = 0, count - 1 do
+            local tr = r.GetTrack(0, i)
+            local own = tr and TS.get(tr)
+            if own then
+                if listed == 0 then S.hint(ctx, "Tracks with a shade of their own:") end
+                listed = listed + 1
+                local _, name = r.GetTrackName(tr)
+                S.row(ctx, (i + 1) .. "  " .. name)
+                local what = own.amount < 0 and string.format("darker %.2f", -own.amount)
+                    or (own.amount > 0 and string.format("lighter %.2f", own.amount) or "own color")
+                if own.alpha then what = what .. string.format(", opacity %.2f", own.alpha) end
+                r.ImGui_Text(ctx, what)
+                r.ImGui_SameLine(ctx, 0, 10)
+                if r.ImGui_SmallButton(ctx, "Reset##track_shade_x" .. i) then
+                    TS.set(tr, 0, nil)
+                    undo_point()
+                end
+            end
+        end
+    end
 end
 
 function IsToplevelOrClosedFolder(track)
@@ -5346,8 +5509,12 @@ function loop()
                                 if track_y < (BOT - TOP) - scroll_size or (track_y + total_height) > 0 then
                                     local blended_color = BlendColor(track, track_color, settings.blend_mode)
                                     local color
+                                    local own_shade = TrackShade.get(track)
                                     
-                                    if is_parent and settings.darker_parent_tracks and 
+                                    if own_shade then
+                                    -- a shade of its own (Track shade) goes before Darker parent
+                                    color = GetCachedColor(TrackShade.tint(blended_color, own_shade.amount), own_shade.alpha or settings.overlay_alpha)
+                                    elseif is_parent and settings.darker_parent_tracks and 
                                     (not r.GetParentTrack(track) or settings.nested_parents_darker) and
                                     not (settings.exclude_hide_color and IsTrackExcluded(track)) then
                                     local darker_color = GetDarkerColor(blended_color)

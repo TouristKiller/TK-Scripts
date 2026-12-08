@@ -2395,10 +2395,13 @@ v0.2.52
 
 <category name="Track">
     <reapack name="TK_Trackname_in_Arrange.lua" type="script" desc="TK_Trackname_in_Arrange">
-        <version name="2.3.2" author="TouristKiller" time="2026-12-05T22:43:04Z">
+        <version name="2.4.0" author="TouristKiller" time="2026-12-08T13:15:00Z">
             <changelog><![CDATA[
-            v2.3.2:
-            + Fixed: Item overlay: the name background could still cover one of REAPER's item buttons. The buttons start further into the item than 2.3.1 assumed, and items REAPER resamples (a file at another sample rate than the project) get an extra properties button; both are taken into account now
+            v2.4.0:
+            + Added: Colors: "Track shade" card. Give the tracks you select a darker or lighter highlight than the others, without changing their track color, and optionally an opacity of their own (drawn solid in gradient mode, like Darker parent). The shade is kept in the track itself, so it goes along with the project and with track templates; presets and Reset leave it alone. A list shows every shaded track with its own Reset button. Requested by Klangfarben
+            + Added: Item overlay: "Name color from" in Item names. The item name can now be drawn in a tint of the item's own color (lighter or darker with "Name tint"); items without a color of their own use the theme's item color. Requested by Rutgerus
+            + Fixed: Item overlay: with fixed item lanes and comping on but no comp made yet, the name background landed inside the item instead of in the label room above it. Reported by Rutgerus
+            + Unchanged: existing settings and presets look exactly as before
 ]]></changelog>
             <source main="main">https://github.com/TouristKiller/TK-Scripts/raw/master/Track/TK_Trackname_in_Arrange.lua</source>
             <source main="main" file="TK_Trackname_Overlay_Toggle.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Track/TK_Trackname_Overlay_Toggle.lua</source>
