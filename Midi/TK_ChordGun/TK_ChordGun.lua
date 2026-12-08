@@ -1,37 +1,23 @@
 -- @description TK ChordGun - Enhanced chord generator with scale filter/remap and chord recognition
 -- @author TouristKiller (based on pandabot ChordGun)
--- @version 3.0.0
+-- @version 3.1.0
 -- @changelog
 --[[
-3.0.0
+3.1.0
 
-[New window - ReaImGui]
-+ TK ChordGun now runs in its own ReaImGui window (ReaImGui 0.10 or newer, from ReaPack). Every function of the old window is there, the look is new. Your toolbar buttons and shortcuts for TK_ChordGun.lua open the new window.
-+ The old gfx window lives on as "TK ChordGun Classic" (TK_ChordGun_Classic.lua, a separate action in the same package). It gets bug fixes only. Only one of the two can be open at a time, because both would play every chord and MIDI trigger twice; opening one offers to close the other.
-+ The new window keeps its own settings (theme, accent colour, font, ghost notes), so switching between the two faces does not change Classic.
-+ New default theme "Studio" with a choice of accent colours; the six earlier themes are still there. The fonts (Barlow Semi Condensed and JetBrains Mono, SIL Open Font Licence) ship in the Fonts folder.
-+ Own title bar instead of the OS frame, with Lock (window position), Pin (always on top), Circle of Fifths, Help and a gear menu. The gear menu holds the settings that used to be buttons along the bottom: tooltips, ghost notes, dock, theme, accent, monospace font, font size, fixed aspect ratio and window size.
-+ Circle of Fifths and Help open as their own windows next to ChordGun.
-+ The chord grid uses the full width of the window (7 to 10 columns), with chord cards instead of flat buttons.
-+ The scroll arrows sit next to the chord grid now, with a bar between them that shows which rows are in view. Drag the bar, click above or below it for a page, or use the mouse wheel.
-+ The chord display shows the name of the chord you last chose (dimmed, with its notes underneath) while nothing sounds, and the chord that sounds while you play.
-+ Undo and Redo for the slots and the key, up to 100 steps.
-+ Key down / Key up transpose the key and every chord in the slots together by a semitone, so the progression keeps its degrees.
-+ Import: reads the chords of the selected MIDI item into the slots, with their inversions, octave and lengths. Played chords do not have to be exactly together (notes up to a 16th apart count as one chord), held bass notes and melody notes are handled. Import shows in its tooltip what it found or why there is nothing to import.
-+ The next empty slot shows a hint (drag a chord here, or Alt+Click one).
-+ Ghost notes on the piano: the chord under the mouse on a chord button, and while the slots play, the chord of the next slot, show as faint keys - you see where your hands go next. Can be switched off in the gear menu.
-+ Clearer labels: "Vel: Editor" (follow the MIDI editor's velocity), the inversion by name (Root, 1st, 2nd ...), "Filter: Off / On / Remap", "All chords", and "Style:" before the chord style. Text that does not fit a button at a larger font size is drawn a little smaller instead of running over its edge.
-+ One filter button instead of two: Filter: On and Remap add the TK Scale Filter JSFX to the selected track's Input FX when it is missing (no more question box), Off removes it again - except while MIDI Trigger is on, which needs the same JSFX. When the filter is on but the selected track has no TK Scale Filter, the button is struck through; a click puts the filter on that track. Right-click picks a mode straight away.
-+ MIDI Trigger is a button in the second row; the second row and the buttons under the slots are arranged anew.
+[Rhythm]
++ New Rhythm card beside the chord display: the progression plays in a rhythm instead of holding each chord for its whole slot. It works for Play and for Insert alike, so what you hear is what Insert writes. Requested by Steve.
++ Twelve rhythms: Full (as before); steady ones - Half, Quarters, 8ths, 16ths, Triplets; off the beat - Off-beat, Charleston, Tresillo; bass and chord - Bass + off, Oom-pah, Waltz. Click the card for the next rhythm, right-click to pick one from the list. The card draws the pattern, and its tooltip explains each rhythm.
++ The pattern repeats over each slot and stops at the slot's end; a slot shorter than its pattern plays in full. The bass rhythms play the Bass button's note (with Bass off, the root an octave down) and leave it out of the chord. Strum, Arp, velocity and Tight Timing work inside the rhythm.
++ With a rhythm and without Tight Timing, the notes play from a timed list, so Strum and Arp do not hold up the window while they play.
++ Rhythm is in the TK ChordGun window only; Classic always plays Full.
+
+[Window]
++ The window responds faster: values that were read and worked out again for every button on every frame (stored chords, colours, font choice, sizes) are now kept until they change. Moving the window by its title bar follows the mouse in the same frame instead of one frame behind. Classic gains from the stored chords part too.
++ The trigger preset name in the chord display is cut short with ".." instead of running into the track name.
 
 [Progression / Tight Timing]
-+ Bug fix - with Sync on, playback started somewhere in the middle of the progression instead of at the first slot: the engine lined the cycle up with the start of the project. It now starts at slot 1, on the beat where you press play. A tempo change during playback no longer makes the next chords fire early. The engine on your track (version 1) is replaced by the new one automatically the first time you play. Applies to Classic as well.
-
-[Scales]
-+ Bug fix - "Rescan Reascales" (right-click the scale system) stopped ChordGun with an error. Applies to Classic as well.
-
-[Under the hood]
-+ The music logic moved into TK_ChordGun_Core.lua, shared by both windows, so a fix there reaches both.
++ The Tight Timing engine is now version 4: up to 48 notes a slot (was 12), which the rhythms need. The engine on your track is replaced automatically the first time you play. Each engine now shows its version as a parameter, so ChordGun recognises an old copy on the track itself; before, an old copy could stay and play the pattern on every fourth chord only. If REAPER keeps running the old engine anyway, ChordGun says so in the ReaScript console and plays without Tight Timing until you restart REAPER. Applies to Classic as well.
 
 Older versions: see the header of TK_ChordGun_Classic.lua.
 ]]
@@ -249,6 +235,7 @@ function cgWin.beginFrame()
     ImGui.SetNextWindowSize(ctx, cgWin.wantSize.w, cgWin.wantSize.h)
     cgWin.wantSize = nil
   end
+  cgUI.dragNow(ctx, cgWin)
   if cgWin.movePos then -- dragged by its title bar
     ImGui.SetNextWindowPos(ctx, cgWin.movePos.x, cgWin.movePos.y)
     cgWin.movePos = nil
@@ -565,9 +552,8 @@ function sx(value)
 	if gfx.w == 0 then
 		return value * 2.0
 	end
-	local dynamicWidth = getDynamicBaseWidth()
-	local scaleX = gfx.w / dynamicWidth
-  return math.floor((value * scaleX) + 0.5)
+	if gfx.w ~= cgSxW then cgSxW, cgSxF = gfx.w, gfx.w / getDynamicBaseWidth() end
+  return math.floor((value * cgSxF) + 0.5)
 end
 
 
@@ -575,8 +561,8 @@ function sy(value)
 	if gfx.h == 0 then
 		return value * 2.0
 	end
-	local scaleY = gfx.h / baseHeight
-  return math.floor((value * scaleY) + 0.5)
+	if gfx.h ~= cgSyH then cgSyH, cgSyF = gfx.h, gfx.h / baseHeight end
+  return math.floor((value * cgSyF) + 0.5)
 end
 
 
@@ -587,15 +573,18 @@ end
 function cgChordRowHeight() return sy(38) - math.max(1, sy(1)) end
 function cgSlotHeight() return sy(50) + maxVisibleRows * (sy(38) - cgChordRowHeight()) end
 
+-- s/sx/sy run thousands of times a frame: the factor is worked out again
+-- only when the window size changes (cgScaleW/H)
 function s(value)
 	if gfx.w == 0 or gfx.h == 0 then
 		return value * 2.0
 	end
-	local dynamicWidth = getDynamicBaseWidth()
-	local scaleX = gfx.w / dynamicWidth
-	local scaleY = gfx.h / baseHeight
-	local scale = (scaleX + scaleY) / 2
-  return math.floor((value * scale) + 0.5)
+	if gfx.w ~= cgScaleW or gfx.h ~= cgScaleH then
+		cgScaleW, cgScaleH = gfx.w, gfx.h
+		cgScaleX, cgScaleY = gfx.w / getDynamicBaseWidth(), gfx.h / baseHeight
+		cgScaleXY = (cgScaleX + cgScaleY) / 2
+	end
+  return math.floor((value * cgScaleXY) + 0.5)
 end
 
 
@@ -1527,12 +1516,17 @@ cgStudio = { accent = tonumber(reaper.GetExtState("TK_ChordGun_ImGui", "accent")
 if not CG_ACCENTS[cgStudio.accent] then cgStudio.accent = 1 end
 
 -- "RRGGBB" a..b, t = 0 gives a
+-- (kept per a, b, t: pills and piano keys mix their colours every frame)
+cgMixCache = {}
 local function cgMixHex(a, b, t)
+  local ck = a .. b .. t
+  if cgMixCache[ck] then return cgMixCache[ck] end
   local out = ""
   for i = 1, 5, 2 do
     local x, y = tonumber(a:sub(i, i + 1), 16), tonumber(b:sub(i, i + 1), 16)
     out = out .. string.format("%02X", math.floor(x + (y - x) * t + 0.5))
   end
+  cgMixCache[ck] = out
   return out
 end
 
@@ -2522,12 +2516,23 @@ end
 cgUI = { fonts = {}, attachedTo = {} }
 
 -- "RRGGBB" (theme and custom colours) -> ImGui 0xRRGGBBAA
+-- (opaque colours are kept per hex: every card and pill asks every frame)
+cgColorCache = {}
 function cgUI.color(hex, alpha)
-  return ((tonumber(hex, 16) or 0) << 8) | (math.floor((alpha or 1) * 255 + 0.5) & 0xFF)
+  if alpha == nil or alpha == 1 then
+    local v = cgColorCache[hex]
+    if not v then
+      v = ((tonumber(hex, 16) or 0) << 8) | 0xFF
+      cgColorCache[hex] = v
+    end
+    return v
+  end
+  return ((tonumber(hex, 16) or 0) << 8) | (math.floor(alpha * 255 + 0.5) & 0xFF)
 end
 
+function cgUI.c255(v) return math.floor(math.max(0, math.min(1, v)) * 255 + 0.5) end
 function cgUI.rgb(r, g, b, a)
-  local function c(v) return math.floor(math.max(0, math.min(1, v)) * 255 + 0.5) end
+  local c = cgUI.c255
   return (c(r) << 24) | (c(g) << 16) | (c(b) << 8) | c(a or 1)
 end
 
@@ -2536,9 +2541,12 @@ function cgUI.themeColor(key, alpha) return cgUI.color(getThemeColor(key), alpha
 -- the default face, size and flags (Classic's applyDefaultFont)
 -- The ImGui face's Font button has its own setting (off = Barlow, the
 -- default; on = JetBrains Mono), so Classic's monospace choice is untouched.
-function cgUI.useMono() return reaper.GetExtState("TK_ChordGun_ImGui", "useMonospaceFont") == "1" end
+-- read once and kept (defaultFont asks for it for every text drawn)
+cgUI.mono = reaper.GetExtState("TK_ChordGun_ImGui", "useMonospaceFont") == "1"
+function cgUI.useMono() return cgUI.mono end
 function cgUI.toggleMono()
-  reaper.SetExtState("TK_ChordGun_ImGui", "useMonospaceFont", cgUI.useMono() and "0" or "1", true)
+  cgUI.mono = not cgUI.mono
+  reaper.SetExtState("TK_ChordGun_ImGui", "useMonospaceFont", cgUI.mono and "1" or "0", true)
 end
 
 function cgUI.defaultFont()
@@ -3192,6 +3200,16 @@ function cgUI.titleBar(ctx, win, title, brand, buttons)
   return closed, h
 end
 
+-- Before Begin: while a title-bar drag is on, the window goes where the
+-- mouse is now. The bar itself only sees the mouse after Begin, so its
+-- place came one frame late (the window trailed the mouse when moved).
+function cgUI.dragNow(ctx, win)
+  if win.dragOff and ImGui.IsMouseDown(ctx, ImGui.MouseButton_Left) then
+    local mx, my = ImGui.GetMousePos(ctx)
+    win.movePos = { x = mx - win.dragOff[1], y = my - win.dragOff[2] }
+  end
+end
+
 -- Where a side window (Help, Circle of Fifths) was left: saved native
 -- position under section/imguiX, imguiY, kept on a screen (a monitor may be
 -- gone since). nil = never saved: the caller centres the window.
@@ -3225,6 +3243,7 @@ function cgUI.placeSideWindow(ctx, win)
 		ImGui.SetNextWindowPos(ctx, cx, cy, ImGui.Cond_Always, 0.5, 0.5)
 		win.centre = false
 	end
+	cgUI.dragNow(ctx, win)
 	if win.movePos then -- dragged by its title bar
 		ImGui.SetNextWindowPos(ctx, win.movePos.x, win.movePos.y)
 		win.movePos = nil
@@ -6310,7 +6329,9 @@ function Interface:addProgressionControls(xMargin, yMargin, xPadding, yPadding, 
   local col2X = col3X - buttonSpacing - buttonWidth
   local col1X = col2X - buttonSpacing - buttonWidth
   
-  local chordDisplayX = insertInlineX + buttonWidth + buttonSpacing
+  -- the Rhythm card sits between Insert/Melody and the display
+  local rhythmCardX = insertInlineX + buttonWidth + buttonSpacing
+  local chordDisplayX = rhythmCardX + buttonWidth + buttonSpacing
   local chordDisplayHeight = (buttonHeight * 2) + s(1)
   -- make-over: a big dice beside the display, as high as the display
   local bigDiceSize = chordDisplayHeight
@@ -6411,8 +6432,21 @@ function Interface:addProgressionControls(xMargin, yMargin, xPadding, yPadding, 
         cgUI.drawText(ctx, dl, bx + x + trackX, by + y + pad2y, d.trackInfo, textCol, "Arial", small)
       end
       if d.preset then
-        local pw = cgUI.textSize(ctx, d.preset, "Arial", small)
-        cgUI.drawText(ctx, dl, bx + x + w - pw - diceOffset, by + y + pad2y, d.preset, textCol, "Arial", small)
+        -- the display is narrower since the Rhythm card: the preset name is
+        -- cut ("..") where it would run into the track name
+        local room = w - diceOffset - trackX - s(8)
+        if d.trackInfo then room = room - cgUI.textSize(ctx, d.trackInfo, "Arial", small) end
+        local name = d.preset
+        local pw = cgUI.textSize(ctx, name, "Arial", small)
+        while pw > room and #name > 1 do
+          name = d.preset:sub(1, #name - 1)
+          pw = cgUI.textSize(ctx, name .. "..", "Arial", small)
+          if pw <= room then name = name .. ".." break end
+        end
+        pw = cgUI.textSize(ctx, name, "Arial", small)
+        if pw <= room then
+          cgUI.drawText(ctx, dl, bx + x + w - pw - diceOffset, by + y + pad2y, name, textCol, "Arial", small)
+        end
       end
 
       if d.chord then
@@ -6864,6 +6898,7 @@ function Interface:addProgressionControls(xMargin, yMargin, xPadding, yPadding, 
     function() return "Transpose down a semitone: the key and every chord in the slots" end)
   cgAddIconPill(self, "up", "Key", col3X, buttonYposRow2, buttonWidth, buttonHeight, function() cgTranspose(1) end, nil,
     function() return "Transpose up a semitone: the key and every chord in the slots" end)
+  cgAddRhythmCard(self, rhythmCardX, buttonYpos, buttonWidth, chordDisplayHeight)
   cgAddIconPill(self, "import", "Import", col1X, buttonYpos, buttonWidth, chordDisplayHeight, cgImportSelectedItem,
     function() return cgImportState().count > 0 end,
     function()
@@ -7583,6 +7618,141 @@ function cgOpenSettingsMenu()
   cgOpenMenu(table.concat(items, "|"), function(selection)
     if actions[selection] then actions[selection]() end
   end)
+end
+
+-- Rhythm (Core: progressionRhythm): its own setting in the ImGui face; Classic
+-- has no button and stays on "full"
+CG_RHYTHM_NAMES = {
+  full = "Full", half = "Half", quarters = "Quarters", eighths = "8ths",
+  sixteenths = "16ths", triplets = "Triplets", offbeat = "Off-beat",
+  charleston = "Charleston", tresillo = "Tresillo", bassoff = "Bass + off",
+  oompah = "Oom-pah", waltz = "Waltz",
+}
+CG_RHYTHM_INFO = {
+  full = "each chord sounds for its whole slot",
+  half = "the chord every two beats",
+  quarters = "the chord on every beat",
+  eighths = "the chord twice a beat",
+  sixteenths = "the chord four times a beat",
+  triplets = "the chord three times a beat",
+  offbeat = "each beat a rest, then the chord on the \"and\"",
+  charleston = "on 1, then on the \"and\" of 2",
+  tresillo = "3 + 3 + 2 eighths over two beats",
+  bassoff = "the bass on the beat, the chord on the \"and\"",
+  oompah = "the bass on 1, the chord on 2",
+  waltz = "the bass on 1, the chord on 2 and 3",
+}
+do
+  local saved = reaper.GetExtState("TK_ChordGun_ImGui", "rhythm")
+  if CG_RHYTHM_NAMES[saved] and (saved == "full" or CG_RHYTHM_PATTERNS[saved]) then
+    progressionRhythm = saved
+  end
+end
+
+function cgChooseRhythm(mode)
+  cgSetRhythm(mode)
+  reaper.SetExtState("TK_ChordGun_ImGui", "rhythm", mode, true)
+  guiShouldBeUpdated = true
+end
+
+-- grouped: steady, off the beat, bass + chord
+function cgRhythmMenu()
+  local items = {}
+  for _, mode in ipairs(CG_RHYTHM_GROUPS) do
+    if mode == 0 then
+      items[#items + 1] = ""
+    else
+      items[#items + 1] = (progressionRhythm == mode and "!" or "") .. CG_RHYTHM_NAMES[mode]
+    end
+  end
+  gfx.x, gfx.y = gfx.mouse_x, gfx.mouse_y
+  cgOpenMenu(table.concat(items, "|"), function(selection)
+    if CG_RHYTHMS[selection] then cgChooseRhythm(CG_RHYTHMS[selection]) end
+  end)
+end
+
+function cgRhythmTooltip()
+  local lines = { "Rhythm of the progression, for Play and Insert:" }
+  for _, mode in ipairs(CG_RHYTHM_GROUPS) do
+    if mode ~= 0 then
+      lines[#lines + 1] = (progressionRhythm == mode and "> " or "   ") ..
+        CG_RHYTHM_NAMES[mode] .. ": " .. CG_RHYTHM_INFO[mode]
+    end
+  end
+  lines[#lines + 1] = "Bass: the Bass button's note; with Bass off, the root an octave down."
+  lines[#lines + 1] = "A slot shorter than the pattern plays in full."
+  lines[#lines + 1] = "Click: next rhythm | Right-Click: choose"
+  return table.concat(lines, "\n")
+end
+
+-- A card as high as the chord display (as Import): "Rhythm", the rhythm's
+-- name, and its pattern drawn as blocks over a few beats (chord hits full
+-- height, bass hits low). Click: the next rhythm; right-click: pick one.
+function cgAddRhythmCard(iface, x, y, w, h)
+  iface:addSimpleButton("Rhythm", x, y, w, h, function()
+    local nextMode = CG_RHYTHMS[1]
+    for i, mode in ipairs(CG_RHYTHMS) do
+      if mode == progressionRhythm then nextMode = CG_RHYTHMS[i % #CG_RHYTHMS + 1] end
+    end
+    cgChooseRhythm(nextMode)
+  end, cgRhythmMenu, cgRhythmTooltip, true)
+  local btn = iface.elements[#iface.elements]
+  btn.draw = function(self, ctx, dl, bx, by, hovered, held)
+    local on = progressionRhythm ~= "full"
+    local col = cgUI.pill(ctx, dl, bx, by, self.width, self.height, hovered, held, on, "bottom")
+    local name = CG_RHYTHM_NAMES[progressionRhythm] or "Full"
+    local face, size, flags = cgUI.defaultFont()
+    local small = math.max(8, size - 3)
+    local roomW = self.width - s(8)
+    -- both lines shrink together until the wider one fits (8 px at least)
+    local lw, lh = cgUI.textSize(ctx, "Rhythm", face, small, flags)
+    local nw, nh = cgUI.textSize(ctx, name, face, size, flags)
+    while size > 8 and math.max(lw, nw) > roomW do
+      size, small = size - 1, math.max(8, small - 1)
+      lw, lh = cgUI.textSize(ctx, "Rhythm", face, small, flags)
+      nw, nh = cgUI.textSize(ctx, name, face, size, flags)
+    end
+    local gap = math.max(2, math.floor(nh * 0.25))
+    local barH = math.max(4, math.floor(nh * 0.45))
+    local total = lh + gap + nh + gap + barH
+    local ty = math.floor(by + (self.height - total) / 2)
+    local dim = on and col or cgUI.themeColor("textNormal", 0.65)
+    cgUI.drawText(ctx, dl, bx + (self.width - lw) / 2, ty, "Rhythm", dim, face, small, flags)
+    cgUI.drawText(ctx, dl, bx + (self.width - nw) / 2, ty + lh + gap, name, col, face, size, flags)
+    -- the pattern over span beats: one beat for the fast ones, two beats,
+    -- or a whole pattern when it is longer (Waltz: three)
+    local pattern = CG_RHYTHM_PATTERNS[progressionRhythm]
+    local span = 2
+    if pattern then
+      if pattern.unit < 1 then span = 1 elseif pattern.unit > 2 then span = pattern.unit end
+    end
+    local py = ty + lh + gap + nh + gap
+    local pw = math.min(roomW, math.floor(nh * 3.2))
+    local px = math.floor(bx + (self.width - pw) / 2)
+    local perBeat = pw / span
+    local r = math.max(1, math.floor(barH / 3))
+    local faint = cgUI.themeColor("textNormal", 0.18)
+    for beat = 0, span - 1 do
+      local x0 = px + beat * perBeat
+      ImGui.DrawList_AddRectFilled(dl, x0 + 1, py, x0 + perBeat - 1, py + barH, pattern and faint or col, r)
+    end
+    if not pattern then return end
+    local lowH = math.max(2, math.floor(barH / 2))
+    local u = 0
+    while u * pattern.unit < span - 1e-6 do
+      for _, hit in ipairs(pattern.hits) do
+        local at = u * pattern.unit + hit[1]
+        if at < span - 1e-6 then
+          local x1 = px + at * perBeat + 1
+          local x2 = px + math.min(at + hit[2], span) * perBeat - 1
+          if x2 < x1 + 1 then x2 = x1 + 1 end
+          local top = (hit[3] == "bass") and (py + barH - lowH) or py
+          ImGui.DrawList_AddRectFilled(dl, x1, top, x2, py + barH, col, r)
+        end
+      end
+      u = u + 1
+    end
+  end
 end
 
 -- make-over: a pill with a line icon before its text (Undo, Redo, Key);

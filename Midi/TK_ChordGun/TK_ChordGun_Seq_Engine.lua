@@ -14,7 +14,11 @@
 --
 local M = {}
 
-M.version = 2
+-- 3: 48 notes a slot (was 12) and a 256-entry note queue, for the Rhythm
+--    patterns: a slot that ends inside a pattern is written whole.
+-- 4: the version as a parameter of each instance (slider2), so Lua can
+--    tell an old engine on the track from the shared gmem number.
+M.version = 4
 M.filename = "TK_ChordGun_Sequencer.jsfx"
 M.add_name = "TK_ChordGun_Sequencer"
 M.gmem_name = "TK_ChordGun_Filter"
@@ -42,25 +46,25 @@ M.GMEM = {
   AUD_VEL    = 188,  -- 188..199
 
   SLOT_BASE   = 256,
-  SLOT_STRIDE = 64,
+  SLOT_STRIDE = 256,
   MAX_SLOTS   = 16,
-  MAX_NOTES   = 12,
+  MAX_NOTES   = 48,
 
   -- Offsets within a slot block.
   S_BEATS   = 0,   -- length of one pass through this slot, in beats
   S_REPEATS = 1,
   S_NNOTES  = 2,
-  S_NOTE    = 4,   -- +4 .. +15
-  S_VEL     = 16,  -- +16 .. +27
-  S_ONSET   = 28,  -- +28 .. +39, offset from the slot start in beats
-  S_GATE    = 40,  -- +40 .. +51, note length in beats
+  S_NOTE    = 4,   -- +4 .. +51
+  S_VEL     = 52,  -- +52 .. +99
+  S_ONSET   = 100, -- +100 .. +147, offset from the slot start in beats
+  S_GATE    = 148, -- +148 .. +195, note length in beats
 }
 
 M.source = [==[desc:TK ChordGun Sequencer
 //author: TouristKiller
 //tags: MIDI sequencer generator chords
 // Sample-accurate progression player for TK ChordGun.
-// TK_CG_ENGINE_VERSION:2
+// TK_CG_ENGINE_VERSION:4
 //
 // Belongs in the normal track FX chain, ABOVE the instrument -- its MIDI
 // reaches the instrument by flowing down the chain. In the Input FX chain it
@@ -72,24 +76,26 @@ M.source = [==[desc:TK ChordGun Sequencer
 // strum, arpeggios and velocity curves stay in the Lua code that already
 // implements them. All this does is put those notes on the right sample.
 slider1:0<0,100000000,1>OwnerID
+slider2:4<0,1000,1>Engine Version (set by ChordGun)
 options:gmem=TK_ChordGun_Filter
 
 @init
 G_RUN=160; G_SYNC=161; G_TEMPO=162; G_NSLOTS=163; G_RESTART=164; G_ACTIVE=165;
 G_ALIVE=166; G_CHAN=167; G_CURSTEP=168; G_CURREP=169; G_PANIC=170; G_VER=171;
 G_AUD_TOKEN=172; G_AUD_N=173; G_AUD_GATE=174; G_AUD_NOTE=176; G_AUD_VEL=188;
-SLOT_BASE=256; SLOT_STRIDE=64;
-S_BEATS=0; S_REPEATS=1; S_NNOTES=2; S_NOTE=4; S_VEL=16; S_ONSET=28; S_GATE=40;
-MAXSLOTS=16; MAXNOTES=12;
-ENGINE_VERSION=2;
+SLOT_BASE=256; SLOT_STRIDE=256;
+S_BEATS=0; S_REPEATS=1; S_NNOTES=2; S_NOTE=4; S_VEL=52; S_ONSET=100; S_GATE=148;
+MAXSLOTS=16; MAXNOTES=48;
+ENGINE_VERSION=4;
+slider2=ENGINE_VERSION;
 
 // Two queues. Scheduled note-ons wait in the first until their sample lands in
 // the current block; emitting one moves a note-off into the second. A queue
 // rather than a single "currently playing chord" because a strummed or
 // arpeggiated slot spreads its notes over time and can straddle a block edge.
-QN=64;
-pon_time=0; pon_note=64; pon_vel=128; pon_gate=192; pon_used=256;
-poff_time=320; poff_note=384; poff_ch=448; poff_used=512;
+QN=256;
+pon_time=0; pon_note=256; pon_vel=512; pon_gate=768; pon_used=1024;
+poff_time=1280; poff_note=1536; poff_ch=1792; poff_used=2048;
 
 i=0;
 loop(QN,
@@ -107,6 +113,7 @@ owner_id=slider1|0;
 @block
 gmem[G_ALIVE]=gmem[G_ALIVE]+1;
 gmem[G_VER]=ENGINE_VERSION;
+slider2=ENGINE_VERSION;
 
 // Everything upstream passes through untouched -- items, input, other FX.
 mrecv_ofs=0;
