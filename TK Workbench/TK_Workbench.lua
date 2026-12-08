@@ -1,10 +1,11 @@
 -- @description TK Workbench
 -- @author TouristKiller
--- @version 1.0.10
+-- @version 1.0.11
 -- @changelog:
--- v1.0.10
---   + Plugin Browser: "Add as virtual instrument to new track" no longer puts the new track's input monitoring on Auto (tape style). It is now On by default, and a new "Instrument track monitoring" choice in the Plugin Browser settings (On / Auto (tape style) / Off) lets you pick another one.
---   + Plugin Browser: Dropping plugins on empty arrange or track panel space below the last track now creates a new track for them, so a track no longer has to be inserted first. When an instrument is among them, the new track is set up as an instrument track: named after the instrument, all MIDI inputs, and the monitoring chosen above. The exact check needs the js_ReaScriptAPI extension; without it, the space right below the last track counts.
+-- v1.0.11
+--   + Idea Vault: The preview player now works like REAPER's Media Explorer. It shows the waveform, which you click or drag to jump to any point. It has Volume, Pitch and Rate sliders (double-click resets a slider; the mouse wheel nudges it, with Shift for fine steps). Tempo plays the preview at the project tempo. Keep pitch off gives tape speed, where faster also sounds higher. Loop repeats the preview. Volume and Keep pitch are remembered. The player is laid out compactly and fits narrow docked panels. Requested on the forum.
+--   + Idea Vault: A MIDI idea's preview now starts at the first note and ends after the last one, instead of including the empty bars before the notes. You no longer have to drag the MIDI to the start of the project before saving an idea. A time selection can still shorten the preview, but it no longer adds silence around the notes. Requested on the forum.
+--   + Idea Vault: Fixed the check that warns when a preview was rendered silent; it never ran. TK Idea Preview Check had the same bug and now reports again.
 
 local r = reaper
 
