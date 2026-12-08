@@ -17,8 +17,8 @@ return {
       .. "Devices), Plug-ins (others' only), FX Chains, Track Templates (their tracks, after the selected one) and Recent "
       .. "(the last 40 picked). The kind shows big at the top of the second column." },
     { "i", "Location / File Kind / Category / Creator / Folder / Collection", "Filters: click a row, then a value "
-      .. "below (with its count; categories: several at once); right-click a row clears it. Categories and creators are "
-      .. "REAPER's own (its FX browser's tags), folders are yours from REAPER's FX browser, smart folders included. At FX Chains and Track Templates, Folder is your folders on disk, with their subfolders." },
+      .. "below (with its count). A click picks that one only, as in a file explorer; Ctrl+click adds or removes one, so categories can be several at once; right-click a row clears it. Categories and creators are "
+      .. "REAPER's own (its FX browser's tags), folders are yours from REAPER's FX browser, smart folders included. For plug-ins, Folder has two keys on top: REAPER (your folders from its FX browser) and Disk (the plug-ins' folders on disk as they are installed: VST, VST3, CLAP, REAPER's own and JS; read once, Rescan reads them again). At FX Chains and Track Templates, Folder is your folders on disk, with their subfolders (Disk too): the arrow before a folder (or a double-click on its name) opens or closes it, Shift does its subfolders too; at first only the top folders show." },
     { "k", "Search", "Type words: every one must match (name and creator). Up / Down choose, Enter or double-click adds, Esc closes." },
     { "i", "On its own", "The action TK Bit Browser opens the browser without the Devices panel (and without the "
       .. "theme): what you pick goes on the selected track, after the FX shown in its open FX window, else at the end. It "
@@ -36,6 +36,12 @@ return {
       .. "gets the track's MIDI notes instead (as the items play them), so put notes on the track. Live switches chains as you "
       .. "select them. Stop preview, picking something or closing the browser puts everything back. The hidden track "
       .. "goes to the master, so a folder's own FX above the track are not heard during the preview." },
+    { "i", "Track template preview", "The line above the keys says what Preview plays for the template you select. "
+      .. "With items (audio or MIDI): its own items, looped, through its own FX and instruments: its tracks go on hidden "
+      .. "tracks and play soloed; the loop, cursor and solos come back when you stop. With an instrument but no items: a "
+      .. "chord on it. With effects only: the key says Preview on track, and your selected track plays through its FX "
+      .. "(press play), as an FX chain does. Without items or FX there is nothing to hear. Sends between its tracks are "
+      .. "left out of the preview." },
     { "i", "A-Z / Most used", "At the right of the search: by name, or what you pick most on top." },
     { "i", "Write to REAPER's folders", "At Collection: your collections as folders of REAPER's own FX browser (Bit Favorites, "
       .. "Bit Red, ...). Your own folders stay as they are and a backup of the file is kept. Restart REAPER to see them." },
@@ -254,6 +260,72 @@ return {
     { "p", "While it plays, the step playing is lighter. The arpeggiator runs on the song's beat while playing and on its own clock "
       .. "when stopped, so you can play it live too." },
   } },
+  { "Bit Multi-note", {
+    { "p", "Bitwig's Multi-note: + > Bit Multi-note, before an instrument. Every note you play becomes up to eight notes, one per "
+      .. "unit: a whole chord from one key. Every box is a real parameter: drag it, route a modulator to it, learn it." },
+    { "i", "Unit (1-8)", "Click a number to switch that unit on or off. The units lit play; they light up brighter while you hold notes." },
+    { "i", "Pitch", "Each unit's distance from the note you play, in semitones (-48 to +48). The note itself sounds only if a unit "
+      .. "is on at +0 (unit 1 is, at first). Two units on the same pitch sound it once." },
+    { "i", "Velocity", "Added to the velocity you played, per unit (-127 to +127)." },
+    { "i", "Chance", "How often a unit plays: at 50 % about every second note. Decided when you press the key." },
+    { "i", "Learn Chord", "Click it, then play a chord: when you let go its notes become the units, counted from its lowest note "
+      .. "(D F A gives 0, +3, +7), and the other units go off. While it learns, what you play passes as it is. Click again to cancel." },
+    { "i", "LIVE", "Lit: switching a unit or changing its pitch also changes the notes you are holding (and a modulator on Pitch "
+      .. "moves them while they sound). Off: only the next notes take a change." },
+    { "i", "KEY", "Follow key: lit, a unit's pitch counts tones of the project's key (Bit Key) instead of semitones: +2 is two tones "
+      .. "of the scale up, so the chord stays in the key. Learn Chord switches it off (it learns semitones)." },
+    { "i", "Spread", "Every note's velocity changes at random by up to this much." },
+    { "p", "The keyboard at the bottom shows what the last note you played (C4 at first) becomes: blue the note played, orange "
+      .. "the notes sent." },
+  } },
+  { "Bit Strum", {
+    { "p", "Bitwig's Strum: + > Bit Strum, before an instrument. Play a chord and its notes come one after the other, like a "
+      .. "strum on a guitar. Every box is a real parameter: drag it, route a modulator to it, learn it." },
+    { "i", "Speed", "Sec: the rate is the time between two notes in milliseconds. Tempo: the rate is a note length (1/4 to 1/128) "
+      .. "at the project's tempo. The box after it is Time: 0.25x to 4x on that rate, so you can set any speed in between "
+      .. "(1/16 at 1.50x, say) and modulate it. Smaller is faster." },
+    { "i", "Stride", "How many notes start together: 2 strums in pairs." },
+    { "i", "Grace", "The notes that start within this time of the first count as one chord (your fingers never hit the keys at "
+      .. "exactly the same time). The strum starts when it is over, so it adds that much delay." },
+    { "i", "Steps", "A pattern of 1 to 8 strums; every new chord takes the next one. Click a step to switch it between Up (the "
+      .. "lowest note first), Down (the highest first) and Rest: Steps 2 with Up and Down strums up and down like a guitar. "
+      .. "Without Loop a Rest step is passed over, so every chord still sounds. The step used last has an orange edge." },
+    { "i", "Loop", "Not in Bitwig's Strum. While you hold a chord it strums again and again, one step every Loop rate (1/2 to "
+      .. "1/16, triplets too), and the steps make a strumming pattern: Down, Rest, Down, Up... A Rest strikes nothing, so the "
+      .. "chord rings on. While the project plays the strums fall on its beat and the steps follow the bar (the first strum "
+      .. "comes at once); stopped, they count from your first strum. Change the chord and the next strum plays the new one; "
+      .. "let go (or stop the project) and it stops." },
+    { "p", "A note you let go before its turn still plays, briefly (with Loop it does not). Note-offs of the notes sounding "
+      .. "pass as you let go." },
+  } },
+  { "Bit Note Latch", {
+    { "p", "Bitwig's Note Latch: + > Bit Note Latch, before an instrument (or before Strum or the Arpeggiator, so they keep "
+      .. "playing hands-free). The notes you play ring on after you let go. Every box is a real parameter: drag it, route a "
+      .. "modulator to it, learn it." },
+    { "i", "Mode", "Simple: a chord rings on until you play a new one (a key pressed while others are still down joins the "
+      .. "chord). Toggle: a press starts a note and the next press of that key ends it, so you build a chord a key at a time. "
+      .. "Velocity: a press at or over the threshold latches the note; a softer press ends a latched note, or plays as usual "
+      .. "on a key that is not latched." },
+    { "i", "Threshold", "Velocity mode only: how hard a press must be to latch (1 to 127)." },
+    { "i", "MONO", "Lit: one note at a time; a new note ends the one latched." },
+    { "i", "STOP", "Lit: stopping the project ends the notes latched (so notes from items never hang). Off: they ring on." },
+    { "i", "Latch", "Not in Bitwig's Note Latch. Switch it off and notes play as you play them (the latched ones end); on again "
+      .. "and they latch. Route a modulator or a button to it to latch only part of the time." },
+    { "i", "Release", "Ends all the notes latched now." },
+    { "p", "The keyboard at the bottom lights the notes ringing latched. MIDI all-notes-off ends them too." },
+  } },
+  { "Bit Note Length", {
+    { "p", "Bitwig's Note Length: + > Bit Note Length, before an instrument (or after Note Latch, Strum or the Arpeggiator). "
+      .. "Every note gets the same length, however long you hold the key. Every box is a real parameter: drag it, route a "
+      .. "modulator to it, learn it." },
+    { "i", "Length", "Sec: the length in milliseconds (1 to 5000). Tempo: a note value at the project's tempo, 1/1 to 1/64, "
+      .. "dotted (.) and triplets (T) too. The box after it is Time: 0.25x to 4x on that length, for anything in between." },
+    { "i", "Velocity", "Played: as you play it. Fixed: every note gets the velocity in the box after it." },
+    { "i", "Trigger", "Press: the note starts when you press the key. Release: it starts when you let go, at the velocity "
+      .. "you pressed with." },
+    { "p", "A key struck again while its note still sounds starts anew. The bar at the bottom shows a bar of quarter notes "
+      .. "played through it at the project's tempo, with the length in milliseconds." },
+  } },
   { "Bit Compressor", {
     { "p", "After Bitwig's Compressor+: + > Bit Compressor. Every knob is a real parameter: drag it, route a modulator to it, learn it." },
     { "i", "Input", "The level going in (the left pane), with its meter; the blue marks are the threshold." },
@@ -303,7 +375,8 @@ return {
       .. "parameters it moves." },
     { "i", "+", "A click opens the browser for modulators: Modulators (ours, by group: LFO, Envelope, Interface, "
       .. "Modifier, Note, Sequence, Audio, and your presets), Plug-ins (any plug-in as a modulator) and Recent, with search, "
-      .. "filters, collections and Most used as in the device browser. The new one is selected. Right-click the + for the "
+      .. "filters, collections and Most used as in the device browser. Its Folder filter is a tree: Modulators (per group) "
+      .. "and Presets, a folder per modulator kind (plug-in presets under Plug-ins). The new one is selected. Right-click the + for the "
       .. "quick menu. The pane grows a column when it is full." },
     { "i", "Tile", "Shows its curve or value. Click it: it is selected and its editor unfolds at the right (another's "
       .. "folds away). Right-click: its menu. Math, Select-4 and Mix have everything on the tile: a click selects it, a "
@@ -311,7 +384,10 @@ return {
     { "i", "Presets", "Right-click a tile > Save as preset...: the modulator as set (its kind and all its settings) under "
       .. "a name. Saved presets show at the bottom of the modulators' + menu; click one to add it, right-click it to "
       .. "rename or delete it. Its routes are not saved (they belong to a project). A plug-in as modulator is saved with "
-      .. "its whole state and its outputs." },
+      .. "its whole state and its outputs. In the modulator browser, right-click a preset > Rename... (its "
+      .. "collections and Recent place go with it) or Delete.... A modulator added from a preset carries the preset's "
+      .. "name. With presets of its kind, its editor shows < > beside the name: the previous / next preset, and a "
+      .. "click on the name lists them. The modulator stays, so its routes stay too." },
     { "i", "Plug-in as modulator", "Any plug-in can be a modulator: an LFO or generator of another maker, or a JSFX of "
       .. "your own. Modulators' + > Plug-in as modulator... picks one; or right-click a plug-in in the row > Use as "
       .. "modulator. Tick which of its parameters move (Add the last touched: move a knob in its window first): each "
@@ -341,7 +417,8 @@ return {
     { "i", "curve", "Its remap: a curve between the modulator and the parameter. Drag the points and the lines, "
       .. "double-click for a point more or less, or take a shape (Linear, Exp, Log, S, Triangle, Steps, Invert). The "
       .. "dot shows where the modulator is. Remove remap makes it straight again. It adds a small hidden FX (TK Bit "
-      .. "Remap) after the modulator." },
+      .. "Remap) after the modulator. Curves...: your saved curves (with at most 8 points; the ones saved in Segments "
+      .. "too) and Save, Rename, Delete." },
     { "i", "x", "Remove the route." },
     { "h", "The kinds" },
     { "i", "LFO", "Shape, rate (free or synced), phase, curve, amount, bipolar." },
@@ -369,6 +446,10 @@ return {
       .. "\u{00B1}. The rate: the whole shape in Hz, or in note values (Bar: one bar). The slash: Smooth, with its lag "
       .. "time. Trigger: Note (per note; ... > Single trigger: only the first of held notes), Free (it runs, as an LFO) "
       .. "or Sync (from the start when the song starts)." },
+    { "i", "Segments curves", "The row under the shape: < > take the previous / next curve, a click on the name "
+      .. "lists them (the ready shapes, then your own) and Save stores the shape with its loop under a name. Your curves "
+      .. "are one file every curve editor shares (Data/TK Theme Bit/curves.json): Remap's Curves... lists the ones "
+      .. "with at most 8 points. Custom: the shape is none of them." },
     { "i", "ADSR  MIDI  Keytrack+", "Follow the notes: an envelope per note, a controller / bend / aftertouch / "
       .. "velocity, or the key through a curve of your own (Keytrack+ opens its own window). They sit at the "
       .. "start of the chain, where the notes come in." },
@@ -388,7 +469,10 @@ return {
     { "i", "FX Layer", "Layers side by side, all hearing the input; their sum goes on. A row per layer: name, "
       .. "S and M, an orange volume fader and a meter. Click a row: its chain shows after the box. Double-click: "
       .. "rename. Right-click: volume, pan, rename, delete. The + under the list adds a layer. Wet Gain and Mix "
-      .. "at the right." },
+      .. "at the right. The small box before S is the layer's input: 1/2 normally. Pick 3/4, 5/6 ... to give a "
+      .. "multi-out instrument before the FX Layer (a drum machine with a drum on each output) one layer per output: "
+      .. "the track and the FX Layer get enough channels by themselves. Set the instrument's outputs to those "
+      .. "channels too. (Only for an FX Layer right on the track.)" },
     { "i", "Chain", "Devices in series in one box, with Wet Gain and Mix. The CHAIN key shows or hides them. "
       .. "Group into Chain (device menu) puts a device in a new one." },
     { "i", "Mid-Side Split", "Two chains: Mid and Side. Click a key to see that chain; each has a volume and S." },

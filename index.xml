@@ -852,7 +852,7 @@
 
  <category name="TK Theme Bit">
     <reapack name="TK_Theme_Bit" type="script" desc="TK Theme Bit">
-    <version name="0.9.8" author="TouristKiller" time="2026-12-05T17:06:00Z">
+    <version name="0.9.9" author="TouristKiller" time="2026-12-08T02:01:29Z">
      <source main="main" file="TK_Theme_Bit_Settings.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Settings.lua</source>
      <source main="main" file="TK_Theme_Bit_File_Menu.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_File_Menu.lua</source>
      <source main="main" file="TK_Theme_Bit_Add_Menu.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Add_Menu.lua</source>
@@ -876,21 +876,31 @@
      <source file="TK_Theme_Bit_Keys.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Keys.lua</source>
      <source file="TK_Theme_Bit_Devices_Help.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Devices_Help.lua</source>
      <source file="TK_Theme_Bit_Key.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Key.lua</source>
+     <source file="TK_Theme_Bit_Stretch.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Stretch.lua</source>
      <source file="fonts/Lato-Regular.ttf">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/fonts/Lato-Regular.ttf</source>
      <source file="fonts/Lato-Semibold.ttf">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/fonts/Lato-Semibold.ttf</source>
      <source file="fonts/OFL.txt">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/fonts/OFL.txt</source>
      <source type="theme" file="TK Theme Bit.ReaperThemeZip">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK%20Theme%20Bit.ReaperThemeZip</source>
      <source type="theme" file="TK Theme Bit.ReaperTheme">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK%20Theme%20Bit.ReaperTheme</source>
      <changelog><![CDATA[
-+ New: Bit Key: one key and scale for the whole project, kept in the project. Snap moves a note outside the key to the nearest note of the key, White keys plays the key from its root, Block drops notes outside it. Per track in its input FX, so what you play and what you record are both in the key. Set it with the KEY icon in the transport display or the Inspector's Key row
-+ New: Bit Step Seq and Bit Arpeggiator: KEY makes a step's pitch count notes of the project's key instead of semitones, so a melody stays in the key when the key changes
-+ New: a browser for modulators, as Bitwig's: the modulators' + opens it, with groups, a description of each and your modulator presets (right-click the +: the short menu). Requested by Alain
-+ New: Segments modulator, Bitwig's: draw points and curves, loop start and end, One shot / Hold / Loop / Ping pong, triggered by notes, free or in sync, ready-made shapes on right-click. Requested by Alain
-+ New: FX chain preview in the browser: hear the track through a chain before you add it; a chain with an instrument plays the track's MIDI. Live plays every chain you select. Requested by Alain
-+ New: the browser's info block lists the devices of an FX chain, with a plug-in you do not have marked
-+ New: Save as FX chain: from the Inspector's Devices section, a device's right-click (the device with its modulators) or Save all devices. Modulators and their links come back when the chain is loaded
-+ New: Delete in the browser: right-click an FX chain, a track template or one of your own presets. Deleted (the bin at the bottom of the tiles) shows what you deleted: Restore puts it back, Delete or Empty the bin removes it for good
-+ Fixed: closing the Devices panel while a preview plays no longer hangs REAPER
++ New: Bit Multi-note (Note FX, Bitwig's): up to eight extra notes per key, each with its own pitch, velocity and chance, Spread, Follow key and Learn Chord from what you play
++ New: Bit Strum (Note FX, Bitwig's): a chord's notes one after the other, in ms or note values, up / down per step, with Time and a grace period. Beyond Bitwig: up to 8 steps, Rest steps and Loop, which keeps strumming held chords on the project's grid
++ New: Bit Note Latch (Note FX, Bitwig's): keeps notes sounding after you let go, as Simple, Toggle or Velocity, with Mono, a Latch switch you can modulate, Release, and Stop that ends latched notes when the transport stops
++ New: Bit Note Length (Note FX, Bitwig's): every note gets a set length, in ms or note values, with Time, a fixed velocity and trigger on press or release
++ New: FX Layer input pairs: every layer has an input box (1/2 .. 31/32), so each output of a multi-out instrument such as a drum plug-in can go through its own layer without Channel Mapper or pins
++ Browser: a folder click selects only that folder, Ctrl+click adds one, in the Bit Browser and the Modulator Browser. Requested by Alain
++ Browser: folders and subfolders fold open and shut (Shift: with their subfolders); the browser remembers it. Requested by Alain
++ Browser: plug-ins by their folders on disk (the Disk key in the Folder tab), as REAPER's VST folders; Rescan reads them again. Requested by Alain
++ Browser: Track Template preview: a line above the keys says what Preview plays: the template's own items, a chord through its instrument, or your track through its effects. Requested by Alain
++ Modulator presets: Rename in the browser's right-click menu. Requested by Alain
++ Modulator presets: the Folder tab shows the modulators per group and your presets per kind of modulator (plug-ins apart). Requested by Alain
++ Modulator presets: pick one from the modulator itself: a click on its name lists the presets of its kind, the arrows beside it step through them, starting with the modulator's own settings. A placed modulator shows its preset's name, and its routes follow the preset's Bipolar. Requested by Alain
++ New: curve presets for Segments and Remap, in one file every curve editor shares: a row under the Segments shape (arrows, a list of the ready shapes and your own, Save, Rename, Delete) and Curves... in Remap. Requested by Alain
++ Clip Edit: time-stretch settings as separate sliders, keys and lists per algorithm instead of one long list; right-click a slider for its default. Also in the Inspector. Requested by Alain
++ Clip Edit: the take's FX: on/off, float, drag to reorder, wet, Offline / Duplicate / Delete, and Chain to add. Also in the Inspector as ITEM FX. Requested by Alain
++ Clip Edit: tabs in the left column: General (gain, fades, loop, mute, reverse), Warp (pitch, rate, /2 and x2, stretch) and FX. Requested by Alain
++ Clip Edit: a bypassed envelope lane is greyed out with BYPASS on it, so it no longer looks broken
++ Clip Edit: Delete automation item in the lane menu, and the Delete key deletes a selected automation item instead of the audio item
 ]]></changelog>
     </version>
     </reapack>
