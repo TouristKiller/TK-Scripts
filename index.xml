@@ -2032,23 +2032,54 @@ v0.2.52
 
 <category name="Mixer">
     <reapack name="TK_Mixer.lua" type="script" desc="TK Mixer">
-        <version name="1.4.2" author="TouristKiller" time="2026-08-08T16:50:00Z">
+        <version name="1.5.0" author="TouristKiller" time="2026-12-08T23:41:00Z">
             <source main="main">https://github.com/TouristKiller/TK-Scripts/raw/master/Mixer/TK_Mixer.lua</source>
             <source main="main" file="TK_Mixer Instance 2.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Mixer/TK_Mixer%20Instance%202.lua</source>
             <source main="main" file="TK_Mixer Instance 3.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Mixer/TK_Mixer%20Instance%203.lua</source>
             <source main="main" file="TK_Mixer Instance 4.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Mixer/TK_Mixer%20Instance%204.lua</source>
             <source file="json.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Mixer/json.lua</source>
             <source file="icon_browser.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Mixer/icon_browser.lua</source>
+            <source file="mixer_settings_ui.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Mixer/mixer_settings_ui.lua</source>
             <source type="effect" file="TK_ChannelStrip.jsfx">https://github.com/TouristKiller/TK-Scripts/raw/master/Mixer/TK_ChannelStrip.jsfx</source>
             <source type="effect" file="TK_Trim.jsfx">https://github.com/TouristKiller/TK-Scripts/raw/master/Mixer/TK_Trim.jsfx</source>
             <source type="effect" file="TK_VU_Meter.jsfx">https://github.com/TouristKiller/TK-Scripts/raw/master/Mixer/TK_VU_Meter.jsfx</source>
             <source file="Images/knob01.png">https://github.com/TouristKiller/TK-Scripts/raw/master/Mixer/Images/knob01.png</source>
             <changelog><![CDATA[
-            v1.4.2
-            + Instances: added three additional TK Mixer actions, allowing up to four independent mixers to run simultaneously
-            + Instance state: each mixer keeps its own tracks, hidden state, snapshots, pinned parameters, layout, docking and window position
-            + Window: press Escape to close the focused TK Mixer
-            + Action: running the same mixer action again reliably closes that instance
+            v1.5.0
+            + Settings: new Settings window in the style of TK Theme (as in TK Trackname and TK Transport): page list on the left, settings grouped in cards
+            + Settings: 16 pages in 5 groups (Mixer, Channels, Channel Strip, Routing, Organize); Strip is split into Strip, Compressor, Limiter and EQ
+            + Settings: search field (Ctrl+F) that lists the matching settings per page and jumps to them
+            + Settings: a dot marks every setting that differs from the default (click it to reset that setting); "Reset page" resets a whole page
+            + Settings: window menu with looks (or follow the TK Theme colours) and a resizable window that remembers its size
+            + Settings: footer shows which project the settings belong to, whether there are unsaved changes, and the Save button
+            + Settings: the Save button explains that settings are stored per project and loaded automatically when the mixer opens
+            + Fixed: changes to sliders and colors in Settings were not always saved (they now always mark the project settings as changed)
+            + Fixed: Escape in the Settings window closed the whole mixer; it now clears the search or closes only the Settings window
+            + Looks Preset: clearer tooltips (presets are shared by all projects) and a hint when no presets exist yet
+            + Sidebar: new look in the colours of the Settings window, with clear section titles and open/close headers
+            + Sidebar: three tabs - Track, Show and Presets; Looks Preset, Project Snapshot and the project settings (with Save) now live on the Presets tab
+            + Sidebar: Looks Preset and Project Snapshot use one list plus Update and Save as... (right-click a name in the list to delete it)
+            + Sidebar: Show tab grouped into Channel, Modules and Mixer, with full names and tooltips instead of abbreviations
+            + Sidebar: Track tab shows the selected track first (input, output, input FX, record mode), then the tracks in the mixer and the cue bus
+            + Sidebar: input/output/record mode lists get more room and show the full name on hover
+            + Sidebar: the coloured dots at the top are now icon buttons (hide/pin sidebar, Settings, dock/undock, close); the gear lights up while Settings is open
+            + Sidebar: Presets tab explains itself in tooltips (hover a section title or its (?)); project settings have one Save changes / Saved button
+            + Mixer: right-click menus, dropdown lists and tooltips in the mixer window now use the same colours as the sidebar and Settings
+            + Sidebar: the collapsed sidebar strip uses the palette colours (same width as before)
+            + ReaPack: package description, link and file list in the script header
+            + Mixer: new screen for an empty mixer, with Add selected / Add all / New track (double-click still makes a track)
+            + Mixer: notices (for example a missing FX browser) now appear at the bottom of the mixer instead of a REAPER message box
+            + Tooltips: one style everywhere - first what it is, then one line per action (Click:, Right-click:, Alt+Click: ...)
+            + Colours: new option "Use the Settings look" (Settings > Window & font): the channel strips take their greys from the look of the Settings window or the loaded TK Theme, and the accent colour for selection, master and folders; meter, mute/solo and track colours stay as they are. Your own colours are kept and come back when the option is off
+            + Strip style (Settings > Window & font): Classic (unchanged, the default) or the new Modern. Modern, part 1: a thin groove filled below the cap in the track colour, a slim flat cap, the dB value as plain text with the peak beside it, thin segmented meters with a peak-hold line and a quiet scale. Its meter colours (Low, Mid, Clip, Peak hold) and the Mid level are set on the Meters page. Modern, part 2: the strip header - a dark track number bar with a stripe in the track colour, flat R/M/S buttons (rec red, mute orange, solo accent), pan/width/volume as a thin line with a round handle, the icon row without boxes, and the Analog VU as a flat dial. Modern, part 3: the modules (Trim, EQ, Comp, Limiter) in the colours of the Settings look - no header bands, a small title with a hairline, flat ring knobs, a cross / tilde / dot instead of the coloured squares, a flat Ratio and Bell button, quiet curve views. Your own module colours are kept for Classic. Modern, part 4: the track name in a dark bar with the track colour as a stripe below (MASTER the same, at the top too), a soft tinted icon section, and selection shown as a stronger tint with a thin accent outline on the number and name bars
+            + Modules: scrolling the module area now reaches every module (with EQ + Comp or EQ + Limiter the scroll jumped back and the lower module stayed out of reach). The fader also leaves room for the EQ curve view
+            + Fader: the knob of a strip whose fader is hidden (meter at full width) no longer shows the knob of the strip before it
+            + Module knobs (EQ, Comp, Limiter, Trim), Classic and Modern: hold Shift for fine steps when you drag, double-click to go back to the default, and turn them with Ctrl + mouse wheel (EQ gain and Trim in 0.5 dB steps, Ctrl + Shift for fine steps). A plain wheel always scrolls, also over a knob, so scrolling never turns a knob by accident. Settings > Channel strip > Mouse wheel on knobs: With Ctrl (the default), Always (a plain wheel turns the knob under the mouse, but not while you are scrolling) or Off. Turning a knob never scrolls the mixer or the scrollable module area. Comp and Limiter show the value with its unit (dB, ms, us, %) in place of the name while you point at or turn a knob. The Ratio button also steps with the wheel
+            + Scrollable modules: a bar under the module area of each track. Drag it to resize that track's modules, Ctrl+drag to resize all tracks (this also sets Module height in Settings), double-click to give a track the common height back. Each track's own height is saved
+            + Strip button row, Classic and Modern: new crisp icons drawn on whole pixels with one stroke width - Ø for phase, headphones for monitor, in/out arrows for routing, an automation line with points for envelopes, and a power symbol for track FX on/off (orange when bypassed)
+            + Module size (Settings > Channel strip): Large (new, the default) or Compact (the layout of before). Large EQ: per band big Freq and Gain knobs with their value below, a small Q knob with its value at the top right, and Bell/Shelf as a button; HPF and LPF get an on/off pill above a big knob (right-click on the knob still switches it). Freq and Q turn on a log scale, so the low end of a band gets as much travel as the top. Colour per band (EQ page, on by default): each band's name, a stripe, its knobs and its point on the EQ curve in its own colour (LF red, LMF orange, HMF green, HF blue, all adjustable). Large Comp and Limiter: bigger knobs with the value (with its unit) and the name below each, Ratio as a bigger "4:1" button, and the GR meter as a thicker bar with the dB value above it and a 20 / 10 / 0 scale below. Large Trim: a bigger knob with the value large beside it. The value and name under a knob are part of its click area, and a thin ring shows the knob under the mouse. In a narrow strip a value leaves off its unit (or gets smaller) so the two columns never run into each other. With Scrollable modules a hint tells the height that shows the whole Large EQ
+            + Settings with strip style Modern: settings that only Classic uses are hidden, so every setting you see does something - fader styles and backgrounds, knob style, the module colours of Trim, Comp, Limiter and EQ (band backgrounds, module and curve colours), the track name colour options, the selection colours and the control, icon and R/M/S colours. The pages say so in a hint, and everything comes back with Classic. Your Classic values are kept
+            + Needs the new file mixer_settings_ui.lua next to TK_Mixer.lua
 ]]></changelog>
         </version>
     </reapack>

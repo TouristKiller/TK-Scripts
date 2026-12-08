@@ -1,7 +1,70 @@
 -- @description TK_Mixer
 -- @author TouristKiller
--- @version 1.4.2
+-- @version 1.5.0
+-- @links
+--   GitHub https://github.com/TouristKiller/TK-Scripts
+-- @about
+--   # TK Mixer
+--
+--   A mixer window for REAPER, built with ReaImGui.
+--
+--   - Channel strips with fader, peak and VU meters, pan and width, record/mute/solo
+--   - Built-in modules: EQ, compressor (TK 1175), limiter and trim / gain staging
+--   - FX slots, sends and receives with cables between the strips, hardware outputs
+--   - Dividers, folders, pinned tracks, a cue bus and an Instrument Rack panel
+--   - Looks Presets (shared by all projects) and Project Snapshots (tracks and faders per project)
+--   - Settings window in the TK Theme style, with search
+--   - Up to four independent mixers (TK Mixer Instance 2-4)
+--
+--   Requires ReaImGui and SWS. The Instrument Rack panel needs TK Workbench.
+-- @provides
+--   [main] TK_Mixer Instance 2.lua
+--   [main] TK_Mixer Instance 3.lua
+--   [main] TK_Mixer Instance 4.lua
+--   [nomain] json.lua
+--   [nomain] icon_browser.lua
+--   [nomain] mixer_settings_ui.lua
+--   [effect] TK_ChannelStrip.jsfx
+--   [effect] TK_Trim.jsfx
+--   [effect] TK_VU_Meter.jsfx
+--   Images/knob01.png
 --[[
+v1.5.0
+    + Settings: new Settings window in the style of TK Theme (as in TK Trackname and TK Transport): page list on the left, settings grouped in cards
+    + Settings: 16 pages in 5 groups (Mixer, Channels, Channel Strip, Routing, Organize); Strip is split into Strip, Compressor, Limiter and EQ
+    + Settings: search field (Ctrl+F) that lists the matching settings per page and jumps to them
+    + Settings: a dot marks every setting that differs from the default (click it to reset that setting); "Reset page" resets a whole page
+    + Settings: window menu with looks (or follow the TK Theme colours) and a resizable window that remembers its size
+    + Settings: footer shows which project the settings belong to, whether there are unsaved changes, and the Save button
+    + Settings: the Save button explains that settings are stored per project and loaded automatically when the mixer opens
+    + Fixed: changes to sliders and colors in Settings were not always saved (they now always mark the project settings as changed)
+    + Fixed: Escape in the Settings window closed the whole mixer; it now clears the search or closes only the Settings window
+    + Looks Preset: clearer tooltips (presets are shared by all projects) and a hint when no presets exist yet
+    + Sidebar: new look in the colours of the Settings window, with clear section titles and open/close headers
+    + Sidebar: three tabs - Track, Show and Presets; Looks Preset, Project Snapshot and the project settings (with Save) now live on the Presets tab
+    + Sidebar: Looks Preset and Project Snapshot use one list plus Update and Save as... (right-click a name in the list to delete it)
+    + Sidebar: Show tab grouped into Channel, Modules and Mixer, with full names and tooltips instead of abbreviations
+    + Sidebar: Track tab shows the selected track first (input, output, input FX, record mode), then the tracks in the mixer and the cue bus
+    + Sidebar: input/output/record mode lists get more room and show the full name on hover
+    + Sidebar: the coloured dots at the top are now icon buttons (hide/pin sidebar, Settings, dock/undock, close); the gear lights up while Settings is open
+    + Sidebar: Presets tab explains itself in tooltips (hover a section title or its (?)); project settings have one Save changes / Saved button
+    + Mixer: right-click menus, dropdown lists and tooltips in the mixer window now use the same colours as the sidebar and Settings
+    + Sidebar: the collapsed sidebar strip uses the palette colours (same width as before)
+    + ReaPack: package description, link and file list in the script header
+    + Mixer: new screen for an empty mixer, with Add selected / Add all / New track (double-click still makes a track)
+    + Mixer: notices (for example a missing FX browser) now appear at the bottom of the mixer instead of a REAPER message box
+    + Tooltips: one style everywhere - first what it is, then one line per action (Click:, Right-click:, Alt+Click: ...)
+    + Colours: new option "Use the Settings look" (Settings > Window & font): the channel strips take their greys from the look of the Settings window or the loaded TK Theme, and the accent colour for selection, master and folders; meter, mute/solo and track colours stay as they are. Your own colours are kept and come back when the option is off
+    + Strip style (Settings > Window & font): Classic (unchanged, the default) or the new Modern. Modern, part 1: a thin groove filled below the cap in the track colour, a slim flat cap, the dB value as plain text with the peak beside it, thin segmented meters with a peak-hold line and a quiet scale. Its meter colours (Low, Mid, Clip, Peak hold) and the Mid level are set on the Meters page. Modern, part 2: the strip header - a dark track number bar with a stripe in the track colour, flat R/M/S buttons (rec red, mute orange, solo accent), pan/width/volume as a thin line with a round handle, the icon row without boxes, and the Analog VU as a flat dial. Modern, part 3: the modules (Trim, EQ, Comp, Limiter) in the colours of the Settings look - no header bands, a small title with a hairline, flat ring knobs, a cross / tilde / dot instead of the coloured squares, a flat Ratio and Bell button, quiet curve views. Your own module colours are kept for Classic. Modern, part 4: the track name in a dark bar with the track colour as a stripe below (MASTER the same, at the top too), a soft tinted icon section, and selection shown as a stronger tint with a thin accent outline on the number and name bars
+    + Modules: scrolling the module area now reaches every module (with EQ + Comp or EQ + Limiter the scroll jumped back and the lower module stayed out of reach). The fader also leaves room for the EQ curve view
+    + Fader: the knob of a strip whose fader is hidden (meter at full width) no longer shows the knob of the strip before it
+    + Module knobs (EQ, Comp, Limiter, Trim), Classic and Modern: hold Shift for fine steps when you drag, double-click to go back to the default, and turn them with Ctrl + mouse wheel (EQ gain and Trim in 0.5 dB steps, Ctrl + Shift for fine steps). A plain wheel always scrolls, also over a knob, so scrolling never turns a knob by accident. Settings > Channel strip > Mouse wheel on knobs: With Ctrl (the default), Always (a plain wheel turns the knob under the mouse, but not while you are scrolling) or Off. Turning a knob never scrolls the mixer or the scrollable module area. Comp and Limiter show the value with its unit (dB, ms, us, %) in place of the name while you point at or turn a knob. The Ratio button also steps with the wheel
+    + Scrollable modules: a bar under the module area of each track. Drag it to resize that track's modules, Ctrl+drag to resize all tracks (this also sets Module height in Settings), double-click to give a track the common height back. Each track's own height is saved
+    + Strip button row, Classic and Modern: new crisp icons drawn on whole pixels with one stroke width - Ø for phase, headphones for monitor, in/out arrows for routing, an automation line with points for envelopes, and a power symbol for track FX on/off (orange when bypassed)
+    + Module size (Settings > Channel strip): Large (new, the default) or Compact (the layout of before). Large EQ: per band big Freq and Gain knobs with their value below, a small Q knob with its value at the top right, and Bell/Shelf as a button; HPF and LPF get an on/off pill above a big knob (right-click on the knob still switches it). Freq and Q turn on a log scale, so the low end of a band gets as much travel as the top. Colour per band (EQ page, on by default): each band's name, a stripe, its knobs and its point on the EQ curve in its own colour (LF red, LMF orange, HMF green, HF blue, all adjustable). Large Comp and Limiter: bigger knobs with the value (with its unit) and the name below each, Ratio as a bigger "4:1" button, and the GR meter as a thicker bar with the dB value above it and a 20 / 10 / 0 scale below. Large Trim: a bigger knob with the value large beside it. The value and name under a knob are part of its click area, and a thin ring shows the knob under the mouse. In a narrow strip a value leaves off its unit (or gets smaller) so the two columns never run into each other. With Scrollable modules a hint tells the height that shows the whole Large EQ
+    + Settings with strip style Modern: settings that only Classic uses are hidden, so every setting you see does something - fader styles and backgrounds, knob style, the module colours of Trim, Comp, Limiter and EQ (band backgrounds, module and curve colours), the track name colour options, the selection colours and the control, icon and R/M/S colours. The pages say so in a hint, and everything comes back with Classic. Your Classic values are kept
+    + Needs the new file mixer_settings_ui.lua next to TK_Mixer.lua
+
 v1.4.2
     + Instances: added three additional TK Mixer actions, allowing up to four independent mixers to run simultaneously
     + Instance state: each mixer keeps its own tracks, hidden state, snapshots, pinned parameters, layout, docking and window position
@@ -373,6 +436,16 @@ local settings = {
  simple_mixer_font = 1,
  simple_mixer_font_size = 12,
  simple_mixer_window_bg_color = 0x1E1E1EFF,
+ simple_mixer_follow_palette = false,
+ simple_mixer_strip_style = "classic",
+ simple_mixer_module_size = "large",
+ simple_mixer_knob_wheel = "ctrl",
+ simple_mixer_trim_knob_track_color = 0x555555FF,
+ simple_mixer_modern_meter_low_color = 0x3FBF6FFF,
+ simple_mixer_modern_meter_mid_color = 0xE3C53AFF,
+ simple_mixer_modern_meter_clip_color = 0xE05A4FFF,
+ simple_mixer_modern_meter_hold_color = 0xFFFFFFFF,
+ simple_mixer_modern_meter_mid_db = -9,
  simple_mixer_border_color = 0x444444FF,
  simple_mixer_button_font = 1,
  simple_mixer_button_font_size = 14,
@@ -513,6 +586,7 @@ local settings = {
  simple_mixer_vu_needle_color = 0xDDDDDDFF,
  simple_mixer_modules_scroll_enabled = false,
  simple_mixer_modules_scroll_height = 120,
+ simple_mixer_modules_track_heights = {},
  simple_mixer_show_compressor = false,
  simple_mixer_comp_height = 140,
  simple_mixer_comp_bg_color = 0x2A2A3AFF,
@@ -570,6 +644,11 @@ local settings = {
  simple_mixer_eq_lmf_bg = 0xFFAA4418,
  simple_mixer_eq_hmf_bg = 0x66FF6618,
  simple_mixer_eq_hf_bg = 0x6666FF18,
+ simple_mixer_eq_band_colors = true,
+ simple_mixer_eq_lf_color = 0xE0605AFF,
+ simple_mixer_eq_lmf_color = 0xE89A3AFF,
+ simple_mixer_eq_hmf_color = 0x5CC870FF,
+ simple_mixer_eq_hf_color = 0x6A8CF0FF,
  simple_mixer_eq_curve_view_tracks = {},
  simple_mixer_eq_curve_color = 0x66DDEEC0,
  simple_mixer_eq_curve_bg_color = 0x0D1A1AFF,
@@ -681,6 +760,8 @@ local function WriteMixerSettingsToDisk()
   local data = {}
   for k, v in pairs(settings) do
    if k:find("^simple_mixer_") then
+    -- own colours, not the palette ones shown while the mixer is drawn
+    if MixerSettingForSave then v = MixerSettingForSave(k, v) end
     data[k] = v
    end
   end
@@ -857,6 +938,7 @@ local function SaveMixerPreset(name)
   if type(k) == "string" and k:find("^simple_mixer_") and not SETTINGS_PRESET_BLACKLIST[k] then
    local t = type(v)
    if t == "string" or t == "number" or t == "boolean" then
+    if MixerSettingForSave then v = MixerSettingForSave(k, v) end
     saved_settings[k] = v
    end
   end
@@ -1525,6 +1607,7 @@ end
 local function DrawStyledKnob(ctx, draw_list, center_x, center_y, radius, norm_val, knob_color, is_bipolar, style, track_color)
  style = style or settings.simple_mixer_knob_style or 0
  track_color = track_color or 0x555555FF
+ if MixerModern() then return MixerModernKnob(draw_list, center_x, center_y, radius, norm_val, knob_color, is_bipolar, track_color) end
  local start_angle = math.pi * 0.75
  local end_angle = math.pi * 2.25
  local center_angle = math.pi * 1.5
@@ -1726,22 +1809,258 @@ local function DrawStyledKnob(ctx, draw_list, center_x, center_y, radius, norm_v
  end
 end
 
-local function DrawCompKnob(ctx, draw_list, x, y, radius, value, label, track, fx_index, param_idx)
+-- The mouse wheel over a module knob or button (Settings > Channel strip >
+-- Mouse wheel on knobs): "ctrl" (default) turns a knob only with Ctrl held,
+-- so a plain wheel always scrolls; "always" turns it with a plain wheel;
+-- "off" never. With "always" a knob only takes the wheel when the wheel was
+-- still a moment before: while you scroll the mixer or the modules, a knob
+-- that slides under the mouse does not turn. A knob that takes the wheel
+-- keeps it from the mixer and the modules scroll.
+function MixerKnobWheel(ctx)
+ local mode = settings.simple_mixer_knob_wheel or "ctrl"
+ if mode == "off" then return 0 end
+ if mode == "ctrl" then
+  if not r.ImGui_IsKeyDown(ctx, r.ImGui_Mod_Ctrl()) then return 0 end
+ elseif r.time_precise() < (mixer_state.knob_wheel_block or 0) then
+  return 0
+ end
+ if r.ImGui_SetItemKeyOwner then
+  r.ImGui_SetItemKeyOwner(ctx, r.ImGui_Key_MouseWheelY())
+  r.ImGui_SetItemKeyOwner(ctx, r.ImGui_Key_MouseWheelX())
+ end
+ mixer_state.fx_section_hovered = true
+ local wheel, wheel_h = r.ImGui_GetMouseWheel(ctx)
+ wheel = tonumber(wheel) or 0
+ -- Shift + wheel can come in as the sideways wheel (macOS)
+ if wheel == 0 then wheel = tonumber(wheel_h) or 0 end
+ if wheel ~= 0 then mixer_state.knob_took_wheel = true end
+ return wheel
+end
+
+-- The scrollable module area scrolls itself (its child has
+-- NoScrollWithMouse, so ImGui does not scroll it before a knob can take the
+-- wheel). Called inside that child, after its knobs: a wheel turn a knob took
+-- does not also scroll the modules.
+-- Height of one track's scrollable module area: its own (dragged with the
+-- bar under the modules) or the Module height from Settings
+MIXER_MODULES_HANDLE = 8
+
+function MixerModulesHeightFor(guid)
+ local own = settings.simple_mixer_modules_track_heights
+ return (own and guid and own[guid]) or settings.simple_mixer_modules_scroll_height or 120
+end
+
+-- The bar under the scrollable module area. Drag: this track's height.
+-- Ctrl + drag: all tracks (it becomes the Module height in Settings).
+-- Double-click: this track back to the common height.
+function MixerModulesHandle(ctx, track, guid, width)
+ settings.simple_mixer_modules_track_heights = settings.simple_mixer_modules_track_heights or {}
+ local own = settings.simple_mixer_modules_track_heights
+ local x, y = r.ImGui_GetCursorScreenPos(ctx)
+ r.ImGui_InvisibleButton(ctx, "##modhandle_" .. tostring(guid), width, MIXER_MODULES_HANDLE)
+ local hov, act = r.ImGui_IsItemHovered(ctx), r.ImGui_IsItemActive(ctx)
+ local col = GetChannelTrackColor(track, 1.0, false, 0) or MixerTone(0x888888FF)
+ col = (col & 0xFFFFFF00) | ((hov or act) and 0xFF or 0x99)
+ local ly = y + MIXER_MODULES_HANDLE / 2
+ r.ImGui_DrawList_AddLine(r.ImGui_GetWindowDrawList(ctx), x + 4, ly, x + width - 4, ly, col, (hov or act) and 3 or 2)
+ local function clamp(h) return math.floor(math.max(40, math.min(800, h)) + 0.5) end
+ if r.ImGui_IsItemActivated(ctx) then
+  mixer_state.modules_sync_resize = r.ImGui_IsKeyDown(ctx, r.ImGui_Mod_Ctrl())
+  if mixer_state.modules_sync_resize then
+   -- all tracks start from this track's height
+   settings.simple_mixer_modules_scroll_height = clamp(MixerModulesHeightFor(guid))
+   for k in pairs(own) do own[k] = nil end
+  end
+ end
+ if act and r.ImGui_IsMouseDragging(ctx, 0, 2) then
+  local _, dy = r.ImGui_GetMouseDelta(ctx)
+  if dy and dy ~= 0 then
+   if mixer_state.modules_sync_resize then
+    settings.simple_mixer_modules_scroll_height = clamp((settings.simple_mixer_modules_scroll_height or 120) + dy)
+   else
+    own[guid] = clamp(MixerModulesHeightFor(guid) + dy)
+   end
+   mixer_state.modules_resized = true
+  end
+ end
+ if r.ImGui_IsItemDeactivated(ctx) then
+  if mixer_state.modules_resized or mixer_state.modules_sync_resize then SaveMixerSettings() end
+  mixer_state.modules_sync_resize, mixer_state.modules_resized = false, false
+ end
+ if hov and own[guid] and r.ImGui_IsMouseDoubleClicked(ctx, 0) then
+  own[guid] = nil
+  SaveMixerSettings()
+ end
+ if hov or act then
+  r.ImGui_SetMouseCursor(ctx, r.ImGui_MouseCursor_ResizeNS())
+ end
+ if hov and not act then
+  r.ImGui_SetTooltip(ctx, "Modules\nDrag: resize this track\nCtrl+Drag: resize all tracks" .. (own[guid] and "\nDouble-click: back to the common height" or ""))
+ end
+end
+
+function MixerModulesWheel(ctx)
+ if mixer_state.knob_took_wheel then return end
+ if not r.ImGui_IsWindowHovered(ctx, r.ImGui_HoveredFlags_None()) then return end
+ local wheel = tonumber((r.ImGui_GetMouseWheel(ctx))) or 0
+ if wheel == 0 then return end
+ local step = math.min(5 * r.ImGui_GetFontSize(ctx), r.ImGui_GetWindowHeight(ctx) * 0.67)
+ r.ImGui_SetScrollY(ctx, r.ImGui_GetScrollY(ctx) - wheel * step)
+end
+
+-- Once a frame, before anything is drawn: a wheel turn last frame that no
+-- knob took was a scroll, so the knobs leave the wheel alone for a moment
+function MixerKnobWheelFrame(ctx)
+ if (mixer_state.knob_last_wheel or 0) ~= 0 and not mixer_state.knob_took_wheel then
+  mixer_state.knob_wheel_block = r.time_precise() + 0.35
+ end
+ local wheel, wheel_h = r.ImGui_GetMouseWheel(ctx)
+ wheel = tonumber(wheel) or 0
+ if wheel == 0 then wheel = tonumber(wheel_h) or 0 end
+ mixer_state.knob_last_wheel = wheel
+ mixer_state.knob_took_wheel = false
+end
+
+-- Shared mouse handling for the module knobs, in the 0..1 range of the knob:
+-- drag up/down, the mouse wheel, Shift for fine steps, and a double-click back
+-- to the default. Returns the new value when it changed (nil if not), hovered,
+-- active.
+function MixerKnobInput(ctx, id, x, y, w, h, norm, default_norm, wheel_step)
+ r.ImGui_SetCursorScreenPos(ctx, x, y)
+ r.ImGui_InvisibleButton(ctx, id, w, h)
+ local hov = r.ImGui_IsItemHovered(ctx)
+ local act = r.ImGui_IsItemActive(ctx)
+ local fine = r.ImGui_IsKeyDown(ctx, r.ImGui_Mod_Shift())
+ local new
+ if hov and default_norm and r.ImGui_IsMouseDoubleClicked(ctx, 0) then
+  new = default_norm
+ elseif act then
+  local _, dy = r.ImGui_GetMouseDragDelta(ctx, 0, 0.0)
+  if dy and dy ~= 0 then
+   new = norm - dy * (fine and 0.001 or 0.005)
+   r.ImGui_ResetMouseDragDelta(ctx, 0)
+  end
+ elseif hov then
+  local wheel = MixerKnobWheel(ctx)
+  if wheel ~= 0 then
+   new = norm + wheel * (wheel_step or 0.02) * (fine and 0.2 or 1)
+  end
+ end
+ if new then
+  new = math.max(0, math.min(1, new))
+  if math.abs(new - norm) < 1e-9 then new = nil end
+ end
+ return new, hov, act
+end
+
+-- The text under a module knob: its name, or its value while you point at it
+-- or turn it
+function MixerKnobLabel(ctx, draw_list, x, y, text, col, hot)
+ local size = 8
+ local w = r.ImGui_CalcTextSize(ctx, text) * (size / r.ImGui_GetFontSize(ctx))
+ r.ImGui_DrawList_AddTextEx(draw_list, nil, size, x - w / 2, y, hot and (MixerModern() and MixerModernColors().text or 0xFFFFFFFF) or col, text)
+end
+
+-- Large module size: the knob radius, and the gap between knob rows
+MIXER_BIG_KNOB, MIXER_BIG_ROW = 11, 44
+
+-- Large module size: the value under a knob (bright while you point at it or
+-- turn it) and its name below that, smaller and quieter
+-- Large module size: a thin ring around the knob under the mouse, so you see
+-- which knob a drag or Ctrl + wheel will turn
+function MixerKnobHoverRing(dl, x, y, radius, hot)
+ if not hot then return end
+ local col = MixerModern() and ((MixerModernColors().soft & 0xFFFFFF00) | 0x90) or 0xFFFFFF60
+ r.ImGui_DrawList_AddCircle(dl, x, y, radius + 2.5, col, 24, 1)
+end
+
+-- In a narrow strip (max_w) the unit is left off ("-18.0 dB" -> "-18.0"),
+-- and if that is still too wide the text gets smaller.
+function MixerKnobValueName(ctx, dl, x, y, value_text, name, text_color, hot, show_name, max_w)
+ local k = 1 / r.ImGui_GetFontSize(ctx)
+ local function put(size, col, text, ty)
+  local w = r.ImGui_CalcTextSize(ctx, text) * size * k
+  if max_w and w > max_w then
+   local short = text:match("^(%S+) %a+$") or text:match("^(.-)%%$")
+   if short then text = short; w = r.ImGui_CalcTextSize(ctx, text) * size * k end
+   if w > max_w and w > 0 then size = math.max(6.5, size * max_w / w); w = r.ImGui_CalcTextSize(ctx, text) * size * k end
+  end
+  r.ImGui_DrawList_AddTextEx(dl, nil, size, x - w / 2, ty, col, text)
+ end
+ put(9, hot and (MixerModern() and MixerModernColors().text or 0xFFFFFFFF) or text_color, value_text, y)
+ if show_name then put(7.5, (text_color & 0xFFFFFF00) | 0x90, name, y + 10) end
+end
+
+-- Large module size: gain reduction as a bar that grows from the right, with
+-- "GR" and the dB value above it and a 20 / 10 / 0 scale below. 26 px tall.
+function MixerBigGRMeter(ctx, dl, x, y, w, gr_norm, bar_col, bg_col, text_color)
+ local db = (gr_norm or 0) * 20
+ local quiet = (text_color & 0xFFFFFF00) | 0x90
+ local function put(size, col, text, tx, ty, align)
+  local tw = r.ImGui_CalcTextSize(ctx, text) * (size / r.ImGui_GetFontSize(ctx))
+  if align == "r" then tx = tx - tw elseif align == "c" then tx = tx - tw / 2 end
+  r.ImGui_DrawList_AddTextEx(dl, nil, size, tx, ty, col, text)
+ end
+ put(8, quiet, "GR", x, y)
+ put(8, db >= 0.1 and bar_col or quiet, db >= 0.1 and string.format("-%.1f", db) or "0.0", x + w, y, "r")
+ local by = y + 10
+ r.ImGui_DrawList_AddRectFilled(dl, x, by, x + w, by + 6, bg_col, 2)
+ local gw = math.min(1, gr_norm or 0) * w
+ if gw > 1 then
+  r.ImGui_DrawList_AddRectFilled(dl, x + w - gw, by, x + w, by + 6, bar_col, 2)
+ end
+ put(7, quiet, "20", x, by + 8)
+ put(7, quiet, "10", x + w / 2, by + 8, "c")
+ put(7, quiet, "0", x + w, by + 8, "r")
+end
+
+-- Values as the knobs show them
+function MixerCompValueText(track, fx_index, param_idx)
+ local v = r.TrackFX_GetParam(track, fx_index, STRIP_OFFSET.COMP + param_idx) or 0
+ if param_idx == 0 then return string.format("%.1f dB", v) end
+ if param_idx == 2 then return string.format("%+.1f dB", v) end
+ if param_idx == 3 then
+  if v >= 1000 then return string.format("%.1f ms", v / 1000) end
+  return string.format("%.0f us", v)
+ end
+ if param_idx == 4 then return string.format("%.0f ms", v) end
+ if param_idx == 5 then return string.format("%.0f%%", v) end
+ return string.format("%.1f", v)
+end
+
+function MixerLimValueText(track, fx_index, param_idx)
+ local v = r.TrackFX_GetParam(track, fx_index, STRIP_OFFSET.LIM + param_idx) or 0
+ if param_idx == 0 then return string.format("%.1f dB", v) end
+ if param_idx == 1 or param_idx == 2 then return string.format("%.0f us", v) end
+ if param_idx == 3 then return string.format("%.1f ms", v) end
+ if param_idx == 4 then return string.format("%.0f ms", v) end
+ if param_idx == 5 then return string.format("%.2f dB", v) end
+ return string.format("%.1f", v)
+end
+
+-- Defaults in the knob's 0..1 range (the same as Reset)
+MIXER_COMP_KNOB_DEFAULT = { [0] = 1.0, [2] = 0.5, [3] = 0.0, [4] = (250 - 20) / 980, [5] = 1.0 }
+MIXER_LIM_KNOB_DEFAULT = { [0] = 17 / 19.9, [1] = 0.2, [2] = 0.1, [3] = 0.0, [4] = 0.25, [5] = 5.9 / 6 }
+
+local function DrawCompKnob(ctx, draw_list, x, y, radius, value, label, track, fx_index, param_idx, col_w)
  local knob_color = settings.simple_mixer_comp_knob_color or 0xCCCCCCFF
  local track_color = settings.simple_mixer_comp_knob_track_color or 0x555555FF
  local text_color = settings.simple_mixer_comp_text_color or 0xAAAAAAFF
  DrawStyledKnob(ctx, draw_list, x, y, radius, value, knob_color, false, settings.simple_mixer_knob_style, track_color)
- if settings.simple_mixer_comp_show_labels then
-  local font_size = 8
-  local text_w = r.ImGui_CalcTextSize(ctx, label)
-  local scaled_text_w = text_w * (font_size / r.ImGui_GetFontSize(ctx))
-  r.ImGui_DrawList_AddTextEx(draw_list, nil, font_size, x - scaled_text_w / 2, y + radius - 1, text_color, label)
- end
  local inv_btn_id = "##knob_" .. label .. "_" .. tostring(track)
- r.ImGui_SetCursorScreenPos(ctx, x - radius, y - radius)
- r.ImGui_InvisibleButton(ctx, inv_btn_id, radius * 2, radius * 2)
- local is_hovered = r.ImGui_IsItemHovered(ctx)
- local is_active = r.ImGui_IsItemActive(ctx)
+ -- Large: the value and name below the knob belong to its click area
+ local large = MixerModuleLarge()
+ local new_value, is_hovered, is_active = MixerKnobInput(ctx, inv_btn_id, x - radius - (large and 6 or 0), y - radius, radius * 2 + (large and 12 or 0), radius * 2 + (large and 20 or 0), value, MIXER_COMP_KNOB_DEFAULT[param_idx])
+ if new_value and fx_index >= 0 then
+  SetCompressorParam(track, fx_index, param_idx, new_value)
+ end
+ local hot = (is_hovered or is_active) and fx_index >= 0
+ if large then
+  MixerKnobHoverRing(draw_list, x, y, radius, hot)
+  MixerKnobValueName(ctx, draw_list, x, y + radius + 2, fx_index >= 0 and MixerCompValueText(track, fx_index, param_idx) or "", label, text_color, hot, settings.simple_mixer_comp_show_labels, col_w)
+ elseif settings.simple_mixer_comp_show_labels then
+  MixerKnobLabel(ctx, draw_list, x, y + radius - 1, hot and MixerCompValueText(track, fx_index, param_idx) or label, text_color, hot)
+ end
  if r.ImGui_IsItemClicked(ctx, 1) and fx_index >= 0 then
   r.ImGui_OpenPopup(ctx, "comp_knob_menu_" .. label .. "_" .. tostring(track))
  end
@@ -1798,20 +2117,8 @@ local function DrawCompKnob(ctx, draw_list, x, y, radius, value, label, track, f
   end
   r.ImGui_EndPopup(ctx)
  end
- if is_active then
-  local _, delta_y = r.ImGui_GetMouseDragDelta(ctx, 0, 0.0)
-  if math.abs(delta_y) > 0 then
-   local new_value = math.max(0, math.min(1, value - delta_y * 0.005))
-   SetCompressorParam(track, fx_index, param_idx, new_value)
-   r.ImGui_ResetMouseDragDelta(ctx, 0)
-  end
- end
- if (is_hovered or is_active) and fx_index >= 0 then
-  local real_param_idx = STRIP_OFFSET.COMP + param_idx
-  local _, param_name = r.TrackFX_GetParamName(track, fx_index, real_param_idx)
-  local param_val = r.TrackFX_GetParam(track, fx_index, real_param_idx)
-  local _, formatted = r.TrackFX_GetFormattedParamValue(track, fx_index, real_param_idx)
-  r.ImGui_SetTooltip(ctx, string.format("%s: %s", param_name or label, formatted or string.format("%.0f%%", param_val * 100)))
+ if hot and not large and not settings.simple_mixer_comp_show_labels then
+  r.ImGui_SetTooltip(ctx, label .. ": " .. MixerCompValueText(track, fx_index, param_idx))
  end
  return is_hovered
 end
@@ -1821,9 +2128,13 @@ local function DrawRatioKnob(ctx, draw_list, x, y, radius, value, track, fx_inde
  local btn_height = radius * 1.6
  local btn_x = x - btn_width / 2
  local btn_y = y - btn_height / 2
+ if MixerModern() then
+  r.ImGui_DrawList_AddRectFilled(draw_list, btn_x, btn_y, btn_x + btn_width, btn_y + btn_height, MixerModernColors().raised, 3)
+ else
  r.ImGui_DrawList_AddRectFilled(draw_list, btn_x + 2, btn_y + 2, btn_x + btn_width + 2, btn_y + btn_height + 2, 0x00000088, 3)
  r.ImGui_DrawList_AddRectFilled(draw_list, btn_x, btn_y, btn_x + btn_width, btn_y + btn_height, 0xEEEEEEFF, 3)
  r.ImGui_DrawList_AddRect(draw_list, btn_x, btn_y, btn_x + btn_width, btn_y + btn_height, 0x000000FF, 3, 0, 1)
+ end
  local ratio_names = {"BC4", "BC8", "BC12", "BC20", "BCAll", "4", "8", "12", "20", "All"}
  local ratio_steps = {0.0, 0.111, 0.222, 0.333, 0.444, 0.556, 0.667, 0.778, 0.889, 1.0}
  local current_idx = 1
@@ -1837,17 +2148,29 @@ local function DrawRatioKnob(ctx, draw_list, x, y, radius, value, track, fx_inde
  end
  local display_text = ratio_names[current_idx] or "4"
  local font_size = 9
+ -- Large: "4:1" in a bigger font, "Ratio" on the line of the knob names
+ local large = MixerModuleLarge()
+ if large then
+  font_size = 10
+  if tonumber(display_text) then display_text = display_text .. ":1" end
+ end
  local text_w = r.ImGui_CalcTextSize(ctx, display_text)
  local scaled_text_w = text_w * (font_size / r.ImGui_GetFontSize(ctx))
  local text_x = x - scaled_text_w / 2
  local text_y = btn_y + (btn_height - font_size) / 2
- r.ImGui_DrawList_AddTextEx(draw_list, nil, font_size, text_x, text_y, 0x000000FF, display_text)
+ r.ImGui_DrawList_AddTextEx(draw_list, nil, font_size, text_x, text_y, MixerModern() and MixerModernColors().ink or 0x000000FF, display_text)
  local label = "Ratio"
  local label_font_size = 8
  local label_w = r.ImGui_CalcTextSize(ctx, label)
  local scaled_label_w = label_w * (label_font_size / r.ImGui_GetFontSize(ctx))
  local text_color = settings.simple_mixer_comp_text_color or 0xAAAAAAFF
+ if large then
+  if settings.simple_mixer_comp_show_labels then
+   MixerKnobValueName(ctx, draw_list, x, y + radius + 2, "", label, text_color, false, true)
+  end
+ else
  r.ImGui_DrawList_AddTextEx(draw_list, nil, label_font_size, x - scaled_label_w / 2, btn_y + btn_height + 1, text_color, label)
+ end
  r.ImGui_SetCursorScreenPos(ctx, btn_x, btn_y)
  r.ImGui_InvisibleButton(ctx, "##ratio_btn_" .. tostring(track), btn_width, btn_height)
  local is_hovered = r.ImGui_IsItemHovered(ctx)
@@ -1862,8 +2185,19 @@ local function DrawRatioKnob(ctx, draw_list, x, y, radius, value, track, fx_inde
   if prev_idx < 1 then prev_idx = #ratio_steps end
   SetCompressorParam(track, fx_index, param_idx, ratio_steps[prev_idx])
  end
+ if is_hovered and fx_index >= 0 then
+  local wheel = MixerKnobWheel(ctx)
+  if wheel ~= 0 then
+   local to_idx = math.max(1, math.min(#ratio_steps, current_idx + (wheel > 0 and 1 or -1)))
+   if to_idx ~= current_idx then
+    SetCompressorParam(track, fx_index, param_idx, ratio_steps[to_idx])
+   end
+  end
+ end
  if is_hovered then
-  r.ImGui_SetTooltip(ctx, "Click to cycle ratio | Right-click reverse")
+  local wheel_mode = settings.simple_mixer_knob_wheel or "ctrl"
+  r.ImGui_SetTooltip(ctx, "Ratio\nClick: next ratio\nRight-click: previous ratio" ..
+   (wheel_mode == "ctrl" and "\nCtrl + wheel: step through" or (wheel_mode == "always" and "\nWheel: step through" or "")))
  end
  return is_hovered
 end
@@ -1876,7 +2210,7 @@ local function DrawGRMeter(ctx, draw_list, x, y, width, height, gr_value)
  if gr_width > 1 then
   r.ImGui_DrawList_AddRectFilled(draw_list, x + width - gr_width, y + 1, x + width, y + height - 1, gr_color, 1)
  end
- r.ImGui_DrawList_AddRect(draw_list, x, y, x + width, y + height, 0x555555FF, 2, 0, 1)
+ r.ImGui_DrawList_AddRect(draw_list, x, y, x + width, y + height, MixerTone(0x555555FF), 2, 0, 1)
 end
 
 local function DrawDynamicsCurve(ctx, draw_list, x, y, width, height, opts)
@@ -1963,11 +2297,14 @@ local function DrawCompressorModule(ctx, draw_list, x, y, width, height, track_g
  local header_height = 14
  local knob_radius = 8
  local row_height = 32
+ local large = MixerModuleLarge()
+ if large then
+  comp_height = MixerModuleHeight("comp", track_guid)
+  knob_radius, row_height = MIXER_BIG_KNOB, MIXER_BIG_ROW
+ end
  r.ImGui_DrawList_AddRectFilled(draw_list, x, y, x + width, y + comp_height, bg_color, 3)
  r.ImGui_DrawList_AddRectFilled(draw_list, x, y, x + width, y + header_height, header_color, 3, r.ImGui_DrawFlags_RoundCornersTop())
- local header_text = "COMP"
- local header_w = r.ImGui_CalcTextSize(ctx, header_text)
- r.ImGui_DrawList_AddText(draw_list, x + (width - header_w) / 2, y, 0xFFFFFFFF, header_text)
+ MixerModuleTitle(ctx, draw_list, x, y, width, header_height, "COMP")
  if has_comp then
   r.ImGui_SetCursorScreenPos(ctx, x + 12, y)
   if r.ImGui_InvisibleButton(ctx, "##comp_header_" .. track_guid, width - 36, header_height) then
@@ -1990,7 +2327,7 @@ local function DrawCompressorModule(ctx, draw_list, x, y, width, height, track_g
   local bypass_btn_y = y + 2
   local is_enabled = params and params.enabled
   local btn_color = is_enabled and active_color or bypass_color
-  r.ImGui_DrawList_AddRectFilled(draw_list, bypass_btn_x, bypass_btn_y, bypass_btn_x + bypass_btn_size, bypass_btn_y + bypass_btn_size, btn_color, 2)
+  MixerModuleBtn(ctx, draw_list, bypass_btn_x, bypass_btn_y, bypass_btn_size, "power", btn_color)
   r.ImGui_SetCursorScreenPos(ctx, bypass_btn_x, bypass_btn_y)
   if r.ImGui_InvisibleButton(ctx, "##comp_bypass_" .. track_guid, bypass_btn_size, bypass_btn_size) then
    r.TrackFX_SetParamNormalized(track, fx_index, STRIP_OFFSET.COMP_BYPASS, is_enabled and 0 or 1)
@@ -1998,7 +2335,7 @@ local function DrawCompressorModule(ctx, draw_list, x, y, width, height, track_g
   end
   local remove_btn_x = x + 2
   local remove_btn_y = y + 2
-  r.ImGui_DrawList_AddRectFilled(draw_list, remove_btn_x, remove_btn_y, remove_btn_x + bypass_btn_size, remove_btn_y + bypass_btn_size, 0x333333FF, 2)
+  MixerModuleBtn(ctx, draw_list, remove_btn_x, remove_btn_y, bypass_btn_size, "remove", MixerTone(0x333333FF))
   r.ImGui_SetCursorScreenPos(ctx, remove_btn_x, remove_btn_y)
   if r.ImGui_InvisibleButton(ctx, "##comp_remove_" .. track_guid, bypass_btn_size, bypass_btn_size) then
    r.TrackFX_Delete(track, fx_index)
@@ -2007,9 +2344,11 @@ local function DrawCompressorModule(ctx, draw_list, x, y, width, height, track_g
   local curve_btn_x = x + width - bypass_btn_size * 2 - 4
   local curve_btn_y = y + 2
   local curve_btn_col = show_curve and 0x4488FFFF or 0x444444FF
-  r.ImGui_DrawList_AddRectFilled(draw_list, curve_btn_x, curve_btn_y, curve_btn_x + bypass_btn_size, curve_btn_y + bypass_btn_size, curve_btn_col, 2)
+  MixerModuleBtn(ctx, draw_list, curve_btn_x, curve_btn_y, bypass_btn_size, "curve", curve_btn_col, show_curve)
+  if not MixerModern() then
   local cv_w = r.ImGui_CalcTextSize(ctx, "~")
   r.ImGui_DrawList_AddTextEx(draw_list, nil, 7, curve_btn_x + (bypass_btn_size - cv_w * (7 / r.ImGui_GetFontSize(ctx))) * 0.5, curve_btn_y + 1, 0xFFFFFFFF, "~")
+  end
   r.ImGui_SetCursorScreenPos(ctx, curve_btn_x, curve_btn_y)
   if r.ImGui_InvisibleButton(ctx, "##comp_curve_toggle_" .. track_guid, bypass_btn_size, bypass_btn_size) then
    settings.simple_mixer_comp_curve_view_tracks[track_guid] = not show_curve
@@ -2030,13 +2369,13 @@ local function DrawCompressorModule(ctx, draw_list, x, y, width, height, track_g
   if r.ImGui_InvisibleButton(ctx, "##add_comp_" .. track_guid, width, comp_height - header_height) then
    InsertCompressorFX(track, track_guid)
   end
-  r.ImGui_DrawList_AddRect(draw_list, x, y, x + width, y + comp_height, 0x444444FF, 3, 0, 1)
+  r.ImGui_DrawList_AddRect(draw_list, x, y, x + width, y + comp_height, MixerModuleBorder(), 3, 0, 1)
   r.ImGui_SetCursorScreenPos(ctx, x, y)
   return comp_height
  end
- local left_x = x + width * 0.25
- local right_x = x + width * 0.75
- local row1_y = content_y + knob_radius
+ local left_x = x + width * (large and 0.28 or 0.25)
+ local right_x = x + width * (large and 0.72 or 0.75)
+ local row1_y = content_y + knob_radius + (large and 2 or 0)
  if show_curve then
   local thresh_db = (params.threshold or 0) * 60 - 60
   local ratio_real = 1 + (params.ratio or 0) * 9
@@ -2052,23 +2391,51 @@ local function DrawCompressorModule(ctx, draw_list, x, y, width, height, track_g
    makeup_db = makeup_db,
   })
  end
- DrawCompKnob(ctx, draw_list, left_x, row1_y, knob_radius, params.threshold, "Thres", track, fx_index, 0)
+ DrawCompKnob(ctx, draw_list, left_x, row1_y, knob_radius, params.threshold, "Thres", track, fx_index, 0, width * 0.44 - 2)
  DrawRatioKnob(ctx, draw_list, right_x, row1_y, knob_radius, params.ratio, track, fx_index, 1)
  local row2_y = row1_y + row_height
- DrawCompKnob(ctx, draw_list, left_x, row2_y, knob_radius, params.attack, "Attack", track, fx_index, 3)
- DrawCompKnob(ctx, draw_list, right_x, row2_y, knob_radius, params.release, "Release", track, fx_index, 4)
+ DrawCompKnob(ctx, draw_list, left_x, row2_y, knob_radius, params.attack, "Attack", track, fx_index, 3, width * 0.44 - 2)
+ DrawCompKnob(ctx, draw_list, right_x, row2_y, knob_radius, params.release, "Release", track, fx_index, 4, width * 0.44 - 2)
  local row3_y = row2_y + row_height
- DrawCompKnob(ctx, draw_list, left_x, row3_y, knob_radius, params.gain, "Gain", track, fx_index, 2)
- DrawCompKnob(ctx, draw_list, right_x, row3_y, knob_radius, params.mix, "Mix", track, fx_index, 5)
- if settings.simple_mixer_comp_show_gr_meter then
+ DrawCompKnob(ctx, draw_list, left_x, row3_y, knob_radius, params.gain, "Gain", track, fx_index, 2, width * 0.44 - 2)
+ DrawCompKnob(ctx, draw_list, right_x, row3_y, knob_radius, params.mix, "Mix", track, fx_index, 5, width * 0.44 - 2)
+ if large and settings.simple_mixer_comp_show_gr_meter then
+  MixerBigGRMeter(ctx, draw_list, x + 5, row3_y + knob_radius + 23, width - 10, params.gr or 0,
+   settings.simple_mixer_comp_gr_color or 0xFF6644FF, settings.simple_mixer_comp_gr_bg_color or 0x333333FF, text_color)
+ elseif settings.simple_mixer_comp_show_gr_meter then
   local gr_y = row3_y + knob_radius + 11
   local gr_height = 5
   local gr_margin = 3
   DrawGRMeter(ctx, draw_list, x + gr_margin, gr_y, width - gr_margin * 2, gr_height, params.gr or 0)
  end
- r.ImGui_DrawList_AddRect(draw_list, x, y, x + width, y + comp_height, 0x444444FF, 3, 0, 1)
+ r.ImGui_DrawList_AddRect(draw_list, x, y, x + width, y + comp_height, MixerModuleBorder(), 3, 0, 1)
  r.ImGui_SetCursorScreenPos(ctx, x, y)
  return comp_height
+end
+
+-- The height a module draws at (EQ, Comp, Limiter), also when it is not
+-- drawn: a module scrolled out of view keeps its place with this height, so
+-- the scroll range stays the same (a smaller stand-in made the scroll jump
+-- back and the lower modules unreachable)
+function MixerModuleHeight(kind, guid)
+ local views = settings["simple_mixer_" .. kind .. "_curve_view_tracks"]
+ local curve = views and views[guid] == true
+ if kind == "eq" then
+  -- Large: EQ.LARGE_ROW and EQ.LARGE_FILTER (50, 52)
+  if MixerModuleLarge() then
+   return 14 + 4 + (curve and (45 + 4) or 0) + 50 * 4 + 52 + 4
+  end
+  return 14 + 4 + (curve and (45 + 4) or 0) + 32 * 4 + 34 + 4
+ end
+ if kind == "trim" then
+  return MixerModuleLarge() and 42 or 38
+ end
+ local extra = curve and ((settings["simple_mixer_" .. kind .. "_curve_height"] or 50) + 4) or 0
+ -- Large Comp / Limiter: three rows of MIXER_BIG_ROW, the GR meter below
+ if MixerModuleLarge() then
+  return (settings["simple_mixer_" .. kind .. "_show_gr_meter"] and 181 or 152) + extra
+ end
+ return 120 + extra
 end
 
 local Limiter = {
@@ -2121,20 +2488,23 @@ function Limiter.SetParam(track, fx_index, param_idx, value)
  InvalidateFXParamCache(track, fx_index, STRIP_OFFSET.LIM + param_idx)
 end
 
-function Limiter.DrawKnob(ctx, draw_list, x, y, radius, value, label, track, fx_index, param_idx)
+function Limiter.DrawKnob(ctx, draw_list, x, y, radius, value, label, track, fx_index, param_idx, col_w)
  local knob_color = settings.simple_mixer_lim_knob_color or 0xCCCCCCFF
  local track_color = settings.simple_mixer_lim_knob_track_color or 0x555555FF
  local text_color = settings.simple_mixer_lim_text_color or 0xAAAAAAFF
  DrawStyledKnob(ctx, draw_list, x, y, radius, value, knob_color, false, settings.simple_mixer_knob_style, track_color)
- if settings.simple_mixer_lim_show_labels then
-  local text_w = r.ImGui_CalcTextSize(ctx, label)
-  local scaled_text_w = text_w * (8 / r.ImGui_GetFontSize(ctx))
-  r.ImGui_DrawList_AddTextEx(draw_list, nil, 8, x - scaled_text_w / 2, y + radius - 1, text_color, label)
+ local large = MixerModuleLarge()
+ local new_value, is_hovered, is_active = MixerKnobInput(ctx, "##limknob_" .. label .. "_" .. tostring(track), x - radius - (large and 6 or 0), y - radius, radius * 2 + (large and 12 or 0), radius * 2 + (large and 20 or 0), value, MIXER_LIM_KNOB_DEFAULT[param_idx])
+ if new_value and fx_index >= 0 then
+  Limiter.SetParam(track, fx_index, param_idx, new_value)
  end
- r.ImGui_SetCursorScreenPos(ctx, x - radius, y - radius)
- r.ImGui_InvisibleButton(ctx, "##limknob_" .. label .. "_" .. tostring(track), radius * 2, radius * 2)
- local is_hovered = r.ImGui_IsItemHovered(ctx)
- local is_active = r.ImGui_IsItemActive(ctx)
+ local hot = (is_hovered or is_active) and fx_index >= 0
+ if large then
+  MixerKnobHoverRing(draw_list, x, y, radius, hot)
+  MixerKnobValueName(ctx, draw_list, x, y + radius + 2, fx_index >= 0 and MixerLimValueText(track, fx_index, param_idx) or "", label, text_color, hot, settings.simple_mixer_lim_show_labels, col_w)
+ elseif settings.simple_mixer_lim_show_labels then
+  MixerKnobLabel(ctx, draw_list, x, y + radius - 1, hot and MixerLimValueText(track, fx_index, param_idx) or label, text_color, hot)
+ end
  if r.ImGui_IsItemClicked(ctx, 1) and fx_index >= 0 then
   r.ImGui_OpenPopup(ctx, "lim_knob_menu_" .. label .. "_" .. tostring(track))
  end
@@ -2202,18 +2572,8 @@ function Limiter.DrawKnob(ctx, draw_list, x, y, radius, value, label, track, fx_
   end
   r.ImGui_EndPopup(ctx)
  end
- if is_active then
-  local _, dy = r.ImGui_GetMouseDragDelta(ctx, 0)
-  if math.abs(dy) > 0 then
-   Limiter.SetParam(track, fx_index, param_idx, math.max(0, math.min(1, value - dy * 0.005)))
-   r.ImGui_ResetMouseDragDelta(ctx, 0)
-  end
- end
- if (is_hovered or is_active) and fx_index >= 0 then
-  local real_param_idx = STRIP_OFFSET.LIM + param_idx
-  local _, param_name = r.TrackFX_GetParamName(track, fx_index, real_param_idx)
-  local _, formatted = r.TrackFX_GetFormattedParamValue(track, fx_index, real_param_idx)
-  r.ImGui_SetTooltip(ctx, string.format("%s: %s", param_name or label, formatted or ""))
+ if hot and not large and not settings.simple_mixer_lim_show_labels then
+  r.ImGui_SetTooltip(ctx, label .. ": " .. MixerLimValueText(track, fx_index, param_idx))
  end
  return is_hovered
 end
@@ -2226,7 +2586,7 @@ function Limiter.DrawGRMeter(ctx, draw_list, x, y, width, height, gr_value)
  if gr_width > 1 then
   r.ImGui_DrawList_AddRectFilled(draw_list, x + width - gr_width, y + 1, x + width, y + height - 1, gr_color, 1)
  end
- r.ImGui_DrawList_AddRect(draw_list, x, y, x + width, y + height, 0x555555FF, 2, 0, 1)
+ r.ImGui_DrawList_AddRect(draw_list, x, y, x + width, y + height, MixerTone(0x555555FF), 2, 0, 1)
 end
 
 function Limiter.DrawModule(ctx, draw_list, x, y, width, height, track_guid, track)
@@ -2245,10 +2605,14 @@ function Limiter.DrawModule(ctx, draw_list, x, y, width, height, track_guid, tra
  local curve_h = show_curve and (settings.simple_mixer_lim_curve_height or 50) or 0
  local curve_extra = show_curve and (curve_h + 4) or 0
  local lim_height, header_height, knob_radius, row_height = 120 + curve_extra, 14, 8, 32
+ local large = MixerModuleLarge()
+ if large then
+  lim_height = MixerModuleHeight("lim", track_guid)
+  knob_radius, row_height = MIXER_BIG_KNOB, MIXER_BIG_ROW
+ end
  r.ImGui_DrawList_AddRectFilled(draw_list, x, y, x + width, y + lim_height, bg_color, 3)
  r.ImGui_DrawList_AddRectFilled(draw_list, x, y, x + width, y + header_height, header_color, 3, r.ImGui_DrawFlags_RoundCornersTop())
- local header_w = r.ImGui_CalcTextSize(ctx, "LIMIT")
- r.ImGui_DrawList_AddText(draw_list, x + (width - header_w) / 2, y, 0xFFFFFFFF, "LIMIT")
+ MixerModuleTitle(ctx, draw_list, x, y, width, header_height, "LIMIT")
  if has_lim then
   r.ImGui_SetCursorScreenPos(ctx, x + 12, y)
   if r.ImGui_InvisibleButton(ctx, "##lim_header_" .. track_guid, width - 36, header_height) then
@@ -2268,7 +2632,7 @@ function Limiter.DrawModule(ctx, draw_list, x, y, width, height, track_guid, tra
  if has_lim then
   local btn_size, btn_x, btn_y = 8, x + width - 10, y + 2
   local btn_color = (params and params.enabled) and (settings.simple_mixer_lim_active_color or 0x00AA44FF) or (settings.simple_mixer_lim_bypass_color or 0x666600FF)
-  r.ImGui_DrawList_AddRectFilled(draw_list, btn_x, btn_y, btn_x + btn_size, btn_y + btn_size, btn_color, 2)
+  MixerModuleBtn(ctx, draw_list, btn_x, btn_y, btn_size, "power", btn_color)
   r.ImGui_SetCursorScreenPos(ctx, btn_x, btn_y)
   if r.ImGui_InvisibleButton(ctx, "##lim_bypass_" .. track_guid, btn_size, btn_size) then
    local is_enabled = params and params.enabled
@@ -2277,7 +2641,7 @@ function Limiter.DrawModule(ctx, draw_list, x, y, width, height, track_guid, tra
   end
   local remove_btn_x = x + 2
   local remove_btn_y = y + 2
-  r.ImGui_DrawList_AddRectFilled(draw_list, remove_btn_x, remove_btn_y, remove_btn_x + btn_size, remove_btn_y + btn_size, 0x333333FF, 2)
+  MixerModuleBtn(ctx, draw_list, remove_btn_x, remove_btn_y, btn_size, "remove", MixerTone(0x333333FF))
   r.ImGui_SetCursorScreenPos(ctx, remove_btn_x, remove_btn_y)
   if r.ImGui_InvisibleButton(ctx, "##lim_remove_" .. track_guid, btn_size, btn_size) then
    r.TrackFX_Delete(track, fx_index)
@@ -2286,9 +2650,11 @@ function Limiter.DrawModule(ctx, draw_list, x, y, width, height, track_guid, tra
   local curve_btn_x = x + width - btn_size * 2 - 4
   local curve_btn_y = y + 2
   local curve_btn_col = show_curve and 0x4488FFFF or 0x444444FF
-  r.ImGui_DrawList_AddRectFilled(draw_list, curve_btn_x, curve_btn_y, curve_btn_x + btn_size, curve_btn_y + btn_size, curve_btn_col, 2)
+  MixerModuleBtn(ctx, draw_list, curve_btn_x, curve_btn_y, btn_size, "curve", curve_btn_col, show_curve)
+  if not MixerModern() then
   local cv_w = r.ImGui_CalcTextSize(ctx, "~")
   r.ImGui_DrawList_AddTextEx(draw_list, nil, 7, curve_btn_x + (btn_size - cv_w * (7 / r.ImGui_GetFontSize(ctx))) * 0.5, curve_btn_y + 1, 0xFFFFFFFF, "~")
+  end
   r.ImGui_SetCursorScreenPos(ctx, curve_btn_x, curve_btn_y)
   if r.ImGui_InvisibleButton(ctx, "##lim_curve_toggle_" .. track_guid, btn_size, btn_size) then
    settings.simple_mixer_lim_curve_view_tracks[track_guid] = not show_curve
@@ -2305,12 +2671,12 @@ function Limiter.DrawModule(ctx, draw_list, x, y, width, height, track_guid, tra
   if r.ImGui_InvisibleButton(ctx, "##add_lim_" .. track_guid, width, lim_height - header_height) then
    Limiter.InsertFX(track, track_guid)
   end
-  r.ImGui_DrawList_AddRect(draw_list, x, y, x + width, y + lim_height, 0x444444FF, 3, 0, 1)
+  r.ImGui_DrawList_AddRect(draw_list, x, y, x + width, y + lim_height, MixerModuleBorder(), 3, 0, 1)
   r.ImGui_SetCursorScreenPos(ctx, x, y)
   return lim_height
  end
- local left_x, right_x = x + width * 0.25, x + width * 0.75
- local row1_y = y + header_height + 2 + curve_extra + knob_radius
+ local left_x, right_x = x + width * (large and 0.28 or 0.25), x + width * (large and 0.72 or 0.75)
+ local row1_y = y + header_height + 2 + curve_extra + knob_radius + (large and 2 or 0)
  if show_curve then
   local thresh_db = (params.threshold or 0) * 19.9 - 20
   local ceiling_db = (params.limit or 0) * 6 - 6
@@ -2325,18 +2691,21 @@ function Limiter.DrawModule(ctx, draw_list, x, y, width, height, track_guid, tra
    is_limiter = true,
   })
  end
- Limiter.DrawKnob(ctx, draw_list, left_x, row1_y, knob_radius, params.threshold, "Thres", track, fx_index, 0)
- Limiter.DrawKnob(ctx, draw_list, right_x, row1_y, knob_radius, params.limit, "Limit", track, fx_index, 5)
+ Limiter.DrawKnob(ctx, draw_list, left_x, row1_y, knob_radius, params.threshold, "Thres", track, fx_index, 0, width * 0.44 - 2)
+ Limiter.DrawKnob(ctx, draw_list, right_x, row1_y, knob_radius, params.limit, "Limit", track, fx_index, 5, width * 0.44 - 2)
  local row2_y = row1_y + row_height
- Limiter.DrawKnob(ctx, draw_list, left_x, row2_y, knob_radius, params.attack, "Attack", track, fx_index, 2)
- Limiter.DrawKnob(ctx, draw_list, right_x, row2_y, knob_radius, params.release, "Release", track, fx_index, 4)
+ Limiter.DrawKnob(ctx, draw_list, left_x, row2_y, knob_radius, params.attack, "Attack", track, fx_index, 2, width * 0.44 - 2)
+ Limiter.DrawKnob(ctx, draw_list, right_x, row2_y, knob_radius, params.release, "Release", track, fx_index, 4, width * 0.44 - 2)
  local row3_y = row2_y + row_height
- Limiter.DrawKnob(ctx, draw_list, left_x, row3_y, knob_radius, params.hold, "Hold", track, fx_index, 3)
- Limiter.DrawKnob(ctx, draw_list, right_x, row3_y, knob_radius, params.lookahead, "Look", track, fx_index, 1)
- if settings.simple_mixer_lim_show_gr_meter then
+ Limiter.DrawKnob(ctx, draw_list, left_x, row3_y, knob_radius, params.hold, "Hold", track, fx_index, 3, width * 0.44 - 2)
+ Limiter.DrawKnob(ctx, draw_list, right_x, row3_y, knob_radius, params.lookahead, "Look", track, fx_index, 1, width * 0.44 - 2)
+ if large and settings.simple_mixer_lim_show_gr_meter then
+  MixerBigGRMeter(ctx, draw_list, x + 5, row3_y + knob_radius + 23, width - 10, params.gr or 0,
+   settings.simple_mixer_lim_gr_color or 0xFF4466FF, settings.simple_mixer_lim_gr_bg_color or 0x333333FF, text_color)
+ elseif settings.simple_mixer_lim_show_gr_meter then
   Limiter.DrawGRMeter(ctx, draw_list, x + 3, row3_y + knob_radius + 11, width - 6, 5, params.gr or 0)
  end
- r.ImGui_DrawList_AddRect(draw_list, x, y, x + width, y + lim_height, 0x444444FF, 3, 0, 1)
+ r.ImGui_DrawList_AddRect(draw_list, x, y, x + width, y + lim_height, MixerModuleBorder(), 3, 0, 1)
  r.ImGui_SetCursorScreenPos(ctx, x, y)
  return lim_height
 end
@@ -2388,24 +2757,15 @@ function Trim.DrawKnob(ctx, draw_list, x, y, radius, value_db, track, fx_index, 
  local text_color = settings.simple_mixer_trim_text_color or 0xAAAAAAFF
  local norm = (value_db + 24) / 48
  DrawStyledKnob(ctx, draw_list, x, y, radius, norm, knob_color, true, settings.simple_mixer_knob_style, track_color)
- r.ImGui_SetCursorScreenPos(ctx, x - radius, y - radius)
- r.ImGui_InvisibleButton(ctx, "##trim_knob_" .. tostring(track), radius * 2, radius * 2)
- local is_hovered = r.ImGui_IsItemHovered(ctx)
- local is_active = r.ImGui_IsItemActive(ctx)
- if is_active then
-  local _, dy = r.ImGui_GetMouseDragDelta(ctx, 0)
-  if math.abs(dy) > 0 then
-   local sensitivity = 0.3
-   local new_db = value_db - dy * sensitivity
-   new_db = math.max(-24, math.min(24, new_db))
-   Trim.SetValue(track, fx_index, new_db)
-   r.ImGui_ResetMouseDragDelta(ctx, 0)
-  end
+ -- 0.5 dB a wheel step, 0.1 dB with Shift
+ local new_norm, is_hovered, is_active = MixerKnobInput(ctx, "##trim_knob_" .. tostring(track), x - radius, y - radius, radius * 2, radius * 2, norm, 0.5, 1 / 96)
+ if new_norm then
+  Trim.SetValue(track, fx_index, new_norm * 48 - 24)
  end
  if r.ImGui_IsItemClicked(ctx, 1) then
   Trim.SetValue(track, fx_index, 0)
  end
- if is_hovered or is_active then
+ if (is_hovered or is_active) and not MixerModuleLarge() then
   r.ImGui_SetTooltip(ctx, string.format("Trim: %.1f dB", value_db))
  end
  return is_hovered, is_active
@@ -2424,11 +2784,11 @@ function Trim.DrawModule(ctx, draw_list, x, y, width, track_guid, track)
  local text_color = settings.simple_mixer_trim_text_color or 0xAAAAAAFF
  local active_color = settings.simple_mixer_trim_active_color or 0x88AA00FF
  local trim_height, header_height, knob_radius = 38, 12, 8
+ local large = MixerModuleLarge()
+ if large then trim_height, knob_radius = MixerModuleHeight("trim"), MIXER_BIG_KNOB end
  r.ImGui_DrawList_AddRectFilled(draw_list, x, y, x + width, y + trim_height, bg_color, 3)
  r.ImGui_DrawList_AddRectFilled(draw_list, x, y, x + width, y + header_height, header_color, 3, r.ImGui_DrawFlags_RoundCornersTop())
- local header_text = "TRIM"
- local header_w = r.ImGui_CalcTextSize(ctx, header_text)
- r.ImGui_DrawList_AddText(draw_list, x + (width - header_w) / 2, y, 0xFFFFFFFF, header_text)
+ MixerModuleTitle(ctx, draw_list, x, y, width, header_height, "TRIM")
  if has_trim then
   r.ImGui_SetCursorScreenPos(ctx, x + 12, y)
   if r.ImGui_InvisibleButton(ctx, "##trim_header_" .. track_guid, width - 24, header_height) then
@@ -2445,15 +2805,15 @@ function Trim.DrawModule(ctx, draw_list, x, y, width, track_guid, track)
    r.ImGui_EndPopup(ctx)
   end
   local btn_size, btn_x, btn_y = 7, x + width - 9, y + 2
-  local btn_color = is_enabled and active_color or 0x666600FF
-  r.ImGui_DrawList_AddRectFilled(draw_list, btn_x, btn_y, btn_x + btn_size, btn_y + btn_size, btn_color, 2)
+  local btn_color = is_enabled and active_color or (MixerModern() and MixerModernColors().dim or 0x666600FF)
+  MixerModuleBtn(ctx, draw_list, btn_x, btn_y, btn_size, "power", btn_color)
   r.ImGui_SetCursorScreenPos(ctx, btn_x, btn_y)
   if r.ImGui_InvisibleButton(ctx, "##trim_bypass_" .. track_guid, btn_size, btn_size) then
    r.TrackFX_SetEnabled(track, fx_index, not is_enabled)
   end
   local remove_btn_x = x + 2
   local remove_btn_y = y + 2
-  r.ImGui_DrawList_AddRectFilled(draw_list, remove_btn_x, remove_btn_y, remove_btn_x + btn_size, remove_btn_y + btn_size, 0x333333FF, 2)
+  MixerModuleBtn(ctx, draw_list, remove_btn_x, remove_btn_y, btn_size, "remove", MixerTone(0x333333FF))
   r.ImGui_SetCursorScreenPos(ctx, remove_btn_x, remove_btn_y)
   if r.ImGui_InvisibleButton(ctx, "##trim_remove_" .. track_guid, btn_size, btn_size) then
    r.TrackFX_Delete(track, fx_index)
@@ -2468,18 +2828,37 @@ function Trim.DrawModule(ctx, draw_list, x, y, width, track_guid, track)
   if r.ImGui_InvisibleButton(ctx, "##add_trim_" .. track_guid, width, trim_height - header_height) then
    Trim.InsertFX(track, track_guid)
   end
-  r.ImGui_DrawList_AddRect(draw_list, x, y, x + width, y + trim_height, 0x444444FF, 3, 0, 1)
+  r.ImGui_DrawList_AddRect(draw_list, x, y, x + width, y + trim_height, MixerModuleBorder(), 3, 0, 1)
   r.ImGui_SetCursorScreenPos(ctx, x, y)
   return trim_height
  end
  local trim_db = Trim.GetValue(track, fx_index)
  local knob_y = y + header_height + knob_radius + 4
  local knob_x = x + width / 2
+ if large then
+  -- the knob on the left, the value large on the right with "dB" below it
+  knob_x, knob_y = x + width * 0.3, y + header_height + 3 + knob_radius
+  local hov, act = Trim.DrawKnob(ctx, draw_list, knob_x, knob_y, knob_radius, trim_db, track, fx_index, track_guid)
+  MixerKnobHoverRing(draw_list, knob_x, knob_y, knob_radius, hov or act)
+  local vx = (knob_x + knob_radius + 4 + x + width - 4) / 2
+  local val = math.abs(trim_db) < 0.05 and "0.0" or string.format("%+.1f", trim_db)
+  local hot_col = MixerModern() and MixerModernColors().text or 0xFFFFFFFF
+  local k = 1 / r.ImGui_GetFontSize(ctx)
+  -- smaller in a narrow strip, so the value stays clear of the knob
+  local area = x + width - 4 - (knob_x + knob_radius + 4)
+  local vw = r.ImGui_CalcTextSize(ctx, val) * k
+  local size = math.max(7, math.min(11, area / math.max(1, vw)))
+  r.ImGui_DrawList_AddTextEx(draw_list, nil, size, vx - vw * size / 2, knob_y - 3 - size * 0.55, (hov or act) and hot_col or text_color, val)
+  r.ImGui_DrawList_AddTextEx(draw_list, nil, 7.5, vx - r.ImGui_CalcTextSize(ctx, "dB") * 7.5 * k / 2, knob_y + 3, (text_color & 0xFFFFFF00) | 0x90, "dB")
+  r.ImGui_DrawList_AddRect(draw_list, x, y, x + width, y + trim_height, MixerModuleBorder(), 3, 0, 1)
+  r.ImGui_SetCursorScreenPos(ctx, x, y)
+  return trim_height
+ end
  Trim.DrawKnob(ctx, draw_list, knob_x, knob_y, knob_radius, trim_db, track, fx_index, track_guid)
  local db_text = string.format("%.1f", trim_db)
  local db_w = r.ImGui_CalcTextSize(ctx, db_text)
  r.ImGui_DrawList_AddTextEx(draw_list, nil, 8, x + width - db_w - 3, y + header_height + 4, text_color, db_text)
- r.ImGui_DrawList_AddRect(draw_list, x, y, x + width, y + trim_height, 0x444444FF, 3, 0, 1)
+ r.ImGui_DrawList_AddRect(draw_list, x, y, x + width, y + trim_height, MixerModuleBorder(), 3, 0, 1)
  r.ImGui_SetCursorScreenPos(ctx, x, y)
  return trim_height
 end
@@ -2521,24 +2900,22 @@ function EQ.Reset(track, fx_index)
  r.TrackFX_SetParam(track, fx_index, STRIP_OFFSET.EQ + 18, 0.7)
 end
 
+-- Defaults per EQ parameter (offset from STRIP_OFFSET.EQ), as in EQ.Reset
+EQ.KNOB_DEFAULT = { [0] = 80, [2] = 200, [3] = 0, [4] = 1, [5] = 800, [6] = 0, [7] = 1,
+ [8] = 3000, [9] = 0, [10] = 1, [11] = 8000, [12] = 0, [13] = 1, [14] = 12000 }
+
 function EQ.DrawKnob(ctx, draw_list, x, y, radius, value, min_val, max_val, is_bipolar, knob_color, id_suffix, track, fx_index, param_idx)
  local norm_val = (value - min_val) / (max_val - min_val)
  local track_color = settings.simple_mixer_eq_knob_track_color or 0x555555FF
  DrawStyledKnob(ctx, draw_list, x, y, radius, norm_val, knob_color, is_bipolar, settings.simple_mixer_knob_style, track_color)
- r.ImGui_SetCursorScreenPos(ctx, x - radius, y - radius)
- r.ImGui_InvisibleButton(ctx, "##eq_" .. id_suffix .. "_" .. tostring(track), radius * 2, radius * 2)
- local is_hovered = r.ImGui_IsItemHovered(ctx)
- local is_active = r.ImGui_IsItemActive(ctx)
- if is_active then
-  local _, dy = r.ImGui_GetMouseDragDelta(ctx, 0)
-  if math.abs(dy) > 0 then
-   local range = max_val - min_val
-   local new_val = math.max(min_val, math.min(max_val, value - dy * range * 0.005))
-   local new_norm = (new_val - min_val) / (max_val - min_val)
-   r.TrackFX_SetParamNormalized(track, fx_index, param_idx, new_norm)
-   InvalidateFXParamCache(track, fx_index, param_idx)
-   r.ImGui_ResetMouseDragDelta(ctx, 0)
-  end
+ local def = EQ.KNOB_DEFAULT[param_idx - STRIP_OFFSET.EQ]
+ local def_norm = def and (def - min_val) / (max_val - min_val) or nil
+ -- gain: 0.5 dB a wheel step (0.1 dB with Shift)
+ local wheel_step = is_bipolar and 0.5 / (max_val - min_val) or nil
+ local new_norm, is_hovered, is_active = MixerKnobInput(ctx, "##eq_" .. id_suffix .. "_" .. tostring(track), x - radius, y - radius, radius * 2, radius * 2, math.max(0, math.min(1, norm_val)), def_norm, wheel_step)
+ if new_norm and fx_index >= 0 then
+  r.TrackFX_SetParamNormalized(track, fx_index, param_idx, new_norm)
+  InvalidateFXParamCache(track, fx_index, param_idx)
  end
  local is_rclicked = r.ImGui_IsItemClicked(ctx, 1)
  return is_hovered, is_active, is_rclicked
@@ -2573,6 +2950,13 @@ function EQ.DrawBandRow(ctx, draw_list, x, y, width, row_height, track, fx_index
   local btn_y = y + 2
   local btn_bg_color = is_bell and 0xAAAAAAFF or 0xFFFFFFFF
   local btn_text_color = 0x000000FF
+  if MixerModern() then
+   local m = MixerModernColors()
+   btn_bg_color = is_bell and m.raised or m.base
+   btn_text_color = is_bell and m.ink or m.dim
+   r.ImGui_DrawList_AddCircleFilled(draw_list, led_x, led_y, led_size - 0.5, is_bell and (settings.simple_mixer_modern_meter_low_color or 0x3FBF6FFF) or m.raised, 12)
+   r.ImGui_DrawList_AddRectFilled(draw_list, btn_x, btn_y, btn_x + btn_width, btn_y + btn_height, btn_bg_color, 2)
+  else
   if is_bell then
    r.ImGui_DrawList_AddCircleFilled(draw_list, led_x, led_y, led_size, 0x00FF00FF, 12)
    r.ImGui_DrawList_AddCircle(draw_list, led_x, led_y, led_size, 0x00AA0088, 12, 1)
@@ -2582,6 +2966,7 @@ function EQ.DrawBandRow(ctx, draw_list, x, y, width, row_height, track, fx_index
   r.ImGui_DrawList_AddRectFilled(draw_list, btn_x + 1, btn_y + 1, btn_x + btn_width + 1, btn_y + btn_height + 1, 0x00000044, 2)
   r.ImGui_DrawList_AddRectFilled(draw_list, btn_x, btn_y, btn_x + btn_width, btn_y + btn_height, btn_bg_color, 2)
   r.ImGui_DrawList_AddRect(draw_list, btn_x, btn_y, btn_x + btn_width, btn_y + btn_height, 0x00000088, 2, 0, 1)
+  end
   local display_text = "Bell"
   local font_size = 7
   local text_w = r.ImGui_CalcTextSize(ctx, display_text)
@@ -2595,7 +2980,7 @@ function EQ.DrawBandRow(ctx, draw_list, x, y, width, row_height, track, fx_index
    r.TrackFX_SetParam(track, fx_index, type_param, is_bell and 0 or 1)
   end
   if r.ImGui_IsItemHovered(ctx) then
-   r.ImGui_SetTooltip(ctx, is_bell and "Bell (click for Shelf)" or "Shelf (click for Bell)")
+   r.ImGui_SetTooltip(ctx, is_bell and "Bell\nClick: switch to shelf" or "Shelf\nClick: switch to bell")
   end
   if r.ImGui_IsItemClicked(ctx, 1) then
    local shelf_q = r.TrackFX_GetParam(track, fx_index, STRIP_OFFSET.EQ + 18)
@@ -2631,7 +3016,7 @@ function EQ.DrawBandRow(ctx, draw_list, x, y, width, row_height, track, fx_index
   q_hov, q_act = EQ.DrawKnob(ctx, draw_list, q_x, knob_y, knob_radius, q_val, q_min, q_max, false, knob_color, label .. "_q", track, fx_index, q_param)
  end
  if show_divider then
-  r.ImGui_DrawList_AddLine(draw_list, x + 4, y + row_height - 1, x + width - 4, y + row_height - 1, 0x333333FF, 1)
+  r.ImGui_DrawList_AddLine(draw_list, x + 4, y + row_height - 1, x + width - 4, y + row_height - 1, MixerTone(0x333333FF), 1)
  end
  if freq_hov or freq_act then
   r.ImGui_SetTooltip(ctx, string.format("%s Freq: %.0f Hz", label, freq_val))
@@ -2677,6 +3062,206 @@ function EQ.DrawFilterRow(ctx, draw_list, x, y, width, row_height, track, fx_ind
   r.ImGui_SetTooltip(ctx, string.format("HPF: %.0f Hz%s", hpf_freq, hpf_on > 0.5 and "" or " (OFF)"))
  elseif lpf_hov or lpf_act then
   r.ImGui_SetTooltip(ctx, string.format("LPF: %.0f Hz%s", lpf_freq, lpf_on > 0.5 and "" or " (OFF)"))
+ end
+end
+
+-- ── Large EQ (Settings > Channel strip > Module size: Large) ──────────────
+-- Per band: the name in the band colour, Bell/Shelf as a button, a small Q
+-- knob, and big Freq and Gain knobs with their value below. Freq and Q turn
+-- on a log scale, so the low end of a band gets as much travel as the top.
+EQ.BAND_COLOR_DEFAULT = { hf = 0x6A8CF0FF, hmf = 0x5CC870FF, lmf = 0xE89A3AFF, lf = 0xE0605AFF }
+-- keep in step with MixerModuleHeight
+EQ.LARGE_ROW, EQ.LARGE_FILTER, EQ.LARGE_KNOB = 50, 52, 11
+
+function MixerModuleLarge()
+ return settings.simple_mixer_module_size ~= "compact"
+end
+
+function EQ.BandColor(key)
+ if settings.simple_mixer_eq_band_colors == false then return nil end
+ return settings["simple_mixer_eq_" .. key .. "_color"] or EQ.BAND_COLOR_DEFAULT[key]
+end
+
+function EQ.KnobNorm(v, lo, hi, is_log)
+ v = math.max(lo, math.min(hi, v or lo))
+ if is_log then return (math.log(v) - math.log(lo)) / (math.log(hi) - math.log(lo)) end
+ return (v - lo) / (hi - lo)
+end
+
+function EQ.KnobValue(n, lo, hi, is_log)
+ if is_log then return math.exp(math.log(lo) + n * (math.log(hi) - math.log(lo))) end
+ return lo + n * (hi - lo)
+end
+
+function EQ.FreqText(v)
+ if v >= 9950 then return string.format("%.0fk", v / 1000) end
+ if v >= 1000 then return string.format("%.1fk", v / 1000) end
+ return string.format("%.0f", v)
+end
+
+function EQ.GainText(v)
+ if math.abs(v) < 0.05 then return "0.0" end
+ return string.format("%+.1f", v)
+end
+
+-- text at a small size; align "c" (centre on x), "r" (end at x) or left
+function EQ.Text(ctx, dl, x, y, size, col, text, align)
+ local w = r.ImGui_CalcTextSize(ctx, text) * (size / r.ImGui_GetFontSize(ctx))
+ if align == "c" then x = x - w / 2 elseif align == "r" then x = x - w end
+ r.ImGui_DrawList_AddTextEx(dl, nil, size, x, y, col, text)
+ return w
+end
+
+-- the value under a knob: bright while you point at it, quiet at rest when
+-- it does nothing (gain 0, filter off)
+function EQ.ValueColor(text_color, hot, quiet)
+ if hot then return MixerModern() and MixerModernColors().text or 0xFFFFFFFF end
+ if quiet then return (text_color & 0xFFFFFF00) | 0x70 end
+ return text_color
+end
+
+-- A big knob for EQ parameter STRIP_OFFSET.EQ + off, with its value below.
+-- The click area includes the value. Returns the value, hovered, active and
+-- right-clicked.
+function EQ.DrawBigKnob(ctx, dl, cx, cy, rad, track, fx_index, off, lo, hi, is_log, bipolar, col, id, text_color, fmt, quiet)
+ local p = STRIP_OFFSET.EQ + off
+ local v = GetTrackFXParamCached(track, fx_index, p) or lo
+ local n = EQ.KnobNorm(v, lo, hi, is_log)
+ DrawStyledKnob(ctx, dl, cx, cy, rad, n, col, bipolar, settings.simple_mixer_knob_style, settings.simple_mixer_eq_knob_track_color or 0x555555FF)
+ local def = EQ.KNOB_DEFAULT[off]
+ local new_n, hov, act = MixerKnobInput(ctx, id, cx - rad, cy - rad, rad * 2, rad * 2 + 11, n,
+  def and EQ.KnobNorm(def, lo, hi, is_log) or nil, bipolar and 0.5 / (hi - lo) or nil)
+ local rclick = r.ImGui_IsItemClicked(ctx, 1)
+ if new_n and fx_index >= 0 then
+  v = EQ.KnobValue(new_n, lo, hi, is_log)
+  r.TrackFX_SetParam(track, fx_index, p, v)
+  InvalidateFXParamCache(track, fx_index, p)
+ end
+ MixerKnobHoverRing(dl, cx, cy, rad, hov or act)
+ if quiet == nil then quiet = bipolar and math.abs(v) < 0.05 end
+ EQ.Text(ctx, dl, cx, cy + rad + 2, 9, EQ.ValueColor(text_color, hov or act, quiet), fmt(v), "c")
+ return v, hov, act, rclick
+end
+
+-- The small Q knob at the right end of a band's top line, with "Q 1.0"
+-- before it when there is room (from min_x)
+function EQ.DrawSmallQ(ctx, dl, min_x, right_x, y, track, fx_index, off, label, col, text_color)
+ local p = STRIP_OFFSET.EQ + off
+ local lo, hi = 0.3, 3
+ local v = GetTrackFXParamCached(track, fx_index, p) or 1
+ local n = EQ.KnobNorm(v, lo, hi, true)
+ local rad = 5
+ local cx, cy = right_x - rad - 1, y + 6.5
+ -- the image and vintage styles do not draw at this size
+ local style = settings.simple_mixer_knob_style or 0
+ if style == 2 or style == 5 then style = 4 end
+ DrawStyledKnob(ctx, dl, cx, cy, rad, n, col, false, style, settings.simple_mixer_eq_knob_track_color or 0x555555FF)
+ local txt = string.format("Q %.1f", v)
+ local tw = r.ImGui_CalcTextSize(ctx, txt) * (8 / r.ImGui_GetFontSize(ctx))
+ local tx = cx - rad - 3 - tw
+ local show = tx >= min_x
+ local hx = show and tx or (cx - rad - 2)
+ local new_n, hov, act = MixerKnobInput(ctx, "##eqq_" .. label .. "_" .. tostring(track), hx, y, right_x - hx, 13, n, EQ.KnobNorm(1, lo, hi, true))
+ if new_n and fx_index >= 0 then
+  v = EQ.KnobValue(new_n, lo, hi, true)
+  r.TrackFX_SetParam(track, fx_index, p, v)
+  InvalidateFXParamCache(track, fx_index, p)
+  txt = string.format("Q %.1f", v)
+ end
+ MixerKnobHoverRing(dl, cx, cy, rad, hov or act)
+ if show then
+  r.ImGui_DrawList_AddTextEx(dl, nil, 8, tx, y + 2.5, EQ.ValueColor(text_color, hov or act), txt)
+ elseif hov or act then
+  r.ImGui_SetTooltip(ctx, string.format("%s Q: %.2f", label, v))
+ end
+end
+
+-- One band, large: off_f is the offset of its Freq (Gain and Q follow)
+function EQ.DrawBandRowLarge(ctx, dl, x, y, w, h, track, fx_index, off_f, lo, hi, label, key, bg, type_off, divider)
+ local text_color = settings.simple_mixer_eq_text_color or 0xAAAAAAFF
+ local band_col = EQ.BandColor(key)
+ local knob_col = band_col or settings.simple_mixer_eq_knob_color or 0xCCCCCCFF
+ if bg and (bg & 0xFF) > 0 then
+  r.ImGui_DrawList_AddRectFilled(dl, x + 2, y + 1, x + w - 2, y + h - 1, bg, 2)
+ end
+ if band_col then
+  r.ImGui_DrawList_AddRectFilled(dl, x + 2, y + 3, x + 4, y + h - 3, band_col, 1)
+ end
+ local lx = x + 7
+ local left_end = lx
+ if settings.simple_mixer_eq_show_labels ~= false then
+  left_end = lx + EQ.Text(ctx, dl, lx, y + 2, 9, band_col or text_color, label)
+ end
+ local is_bell = true
+ if type_off then
+  is_bell = (GetTrackFXParamCached(track, fx_index, STRIP_OFFSET.EQ + type_off) or 0) > 0.5
+  local m = MixerModern() and MixerModernColors()
+  -- narrower in a narrow strip, so it stays clear of the Q knob
+  local bw, bh = w < 70 and 22 or 25, 11
+  local bx, by = left_end + 4, y + 2
+  r.ImGui_DrawList_AddRectFilled(dl, bx, by, bx + bw, by + bh, m and m.raised or MixerTone(0x3A3A3AFF), 3)
+  EQ.Text(ctx, dl, bx + bw / 2, by + 1.5, 8, m and m.ink or 0xDDDDDDFF, is_bell and "Bell" or "Shelf", "c")
+  r.ImGui_SetCursorScreenPos(ctx, bx, by)
+  if r.ImGui_InvisibleButton(ctx, "##eqtype_" .. label .. "_" .. tostring(track), bw, bh) then
+   r.TrackFX_SetParam(track, fx_index, STRIP_OFFSET.EQ + type_off, is_bell and 0 or 1)
+   InvalidateFXParamCache(track, fx_index, STRIP_OFFSET.EQ + type_off)
+  end
+  if r.ImGui_IsItemHovered(ctx) then
+   r.ImGui_SetTooltip(ctx, is_bell and "Bell\nClick: switch to shelf" or "Shelf\nClick: switch to bell\nRight-click: shelf Q (LF and HF)")
+  end
+  if r.ImGui_IsItemClicked(ctx, 1) then
+   local shelf_q = r.TrackFX_GetParam(track, fx_index, STRIP_OFFSET.EQ + 18)
+   if shelf_q < 0.3 then shelf_q = 0.7 end
+   mixer_state.shelf_q_popup = { track = track, fx_index = fx_index, shelf_q = shelf_q, needs_open = true }
+  end
+  left_end = bx + bw
+ end
+ if is_bell then
+  EQ.DrawSmallQ(ctx, dl, left_end + 4, x + w - 3, y + 1, track, fx_index, off_f + 2, label, knob_col, text_color)
+ end
+ local rad = EQ.LARGE_KNOB
+ local cy = y + 15 + rad
+ EQ.DrawBigKnob(ctx, dl, x + w * 0.28, cy, rad, track, fx_index, off_f, lo, hi, true, false, knob_col,
+  "##eqf_" .. label .. "_" .. tostring(track), text_color, EQ.FreqText)
+ EQ.DrawBigKnob(ctx, dl, x + w * 0.72, cy, rad, track, fx_index, off_f + 1, -12, 12, false, true, knob_col,
+  "##eqg_" .. label .. "_" .. tostring(track), text_color, EQ.GainText)
+ if divider then
+  r.ImGui_DrawList_AddLine(dl, x + 4, y + h - 0.5, x + w - 4, y + h - 0.5, MixerModuleBorder(), 1)
+ end
+end
+
+-- HPF and LPF, large: a pill to switch each on and off, a big knob below
+EQ.FILTERS = {
+ { "HPF", 0, 1, 20, 500, 0.28 },
+ { "LPF", 14, 15, 4000, 20000, 0.72 },
+}
+
+function EQ.DrawFilterRowLarge(ctx, dl, x, y, w, h, track, fx_index)
+ local text_color = settings.simple_mixer_eq_text_color or 0xAAAAAAFF
+ local knob_col = settings.simple_mixer_eq_knob_color or 0xCCCCCCFF
+ local m = MixerModern() and MixerModernColors()
+ local off_col = m and m.dim or 0x555555FF
+ local pill_on = m and m.accent or (settings.simple_mixer_eq_active_color or 0x00AA88FF)
+ local rad = EQ.LARGE_KNOB
+ for _, f in ipairs(EQ.FILTERS) do
+  local name, off_f, off_on, lo, hi = f[1], f[2], f[3], f[4], f[5]
+  local on = (GetTrackFXParamCached(track, fx_index, STRIP_OFFSET.EQ + off_on) or 0) > 0.5
+  local cx = x + w * f[6]
+  local pw, ph = math.min(30, w * 0.4), 11
+  local px, py = cx - pw / 2, y + 3
+  r.ImGui_DrawList_AddRectFilled(dl, px, py, px + pw, py + ph, on and pill_on or (m and m.raised or MixerTone(0x3A3A3AFF)), ph / 2)
+  EQ.Text(ctx, dl, cx, py + 1.5, 8, on and 0xFFFFFFFF or off_col, name, "c")
+  r.ImGui_SetCursorScreenPos(ctx, px, py)
+  local toggle = r.ImGui_InvisibleButton(ctx, "##eqpill_" .. name .. "_" .. tostring(track), pw, ph)
+  if r.ImGui_IsItemHovered(ctx) then
+   r.ImGui_SetTooltip(ctx, name .. (on and " on\nClick: switch off" or " off\nClick: switch on"))
+  end
+  local _, _, _, rclick = EQ.DrawBigKnob(ctx, dl, cx, py + ph + 4 + rad, rad, track, fx_index, off_f, lo, hi, true, false,
+   on and knob_col or off_col, "##eqfilt_" .. name .. "_" .. tostring(track), text_color, EQ.FreqText, not on)
+  if (toggle or rclick) and fx_index >= 0 then
+   r.TrackFX_SetParamNormalized(track, fx_index, STRIP_OFFSET.EQ + off_on, on and 0 or 1)
+   InvalidateFXParamCache(track, fx_index, STRIP_OFFSET.EQ + off_on)
+  end
  end
 end
 
@@ -2798,10 +3383,10 @@ function EQ.DrawCurve(ctx, draw_list, x, y, width, height, track, fx_index)
  if not EQ._bands_buf then
   EQ._bands_buf = {
    { label = "HPF", dot_col = 0xFF6644FF, freq_idx = STRIP_OFFSET.EQ + 0,  freq_min = 20,   freq_max = 500,   gain_idx = nil },
-   { label = "LF",  dot_col = 0xFFFFFFCC, freq_idx = STRIP_OFFSET.EQ + 2,  freq_min = 40,   freq_max = 600,   gain_idx = STRIP_OFFSET.EQ + 3 },
-   { label = "LMF", dot_col = 0xFFFFFFCC, freq_idx = STRIP_OFFSET.EQ + 5,  freq_min = 200,  freq_max = 2000,  gain_idx = STRIP_OFFSET.EQ + 6 },
-   { label = "HMF", dot_col = 0xFFFFFFCC, freq_idx = STRIP_OFFSET.EQ + 8,  freq_min = 1000, freq_max = 8000,  gain_idx = STRIP_OFFSET.EQ + 9 },
-   { label = "HF",  dot_col = 0xFFFFFFCC, freq_idx = STRIP_OFFSET.EQ + 11, freq_min = 2000, freq_max = 16000, gain_idx = STRIP_OFFSET.EQ + 12 },
+   { label = "LF",  dot_col = EQ.BandColor("lf") or 0xFFFFFFCC, freq_idx = STRIP_OFFSET.EQ + 2,  freq_min = 40,   freq_max = 600,   gain_idx = STRIP_OFFSET.EQ + 3 },
+   { label = "LMF", dot_col = EQ.BandColor("lmf") or 0xFFFFFFCC, freq_idx = STRIP_OFFSET.EQ + 5,  freq_min = 200,  freq_max = 2000,  gain_idx = STRIP_OFFSET.EQ + 6 },
+   { label = "HMF", dot_col = EQ.BandColor("hmf") or 0xFFFFFFCC, freq_idx = STRIP_OFFSET.EQ + 8,  freq_min = 1000, freq_max = 8000,  gain_idx = STRIP_OFFSET.EQ + 9 },
+   { label = "HF",  dot_col = EQ.BandColor("hf") or 0xFFFFFFCC, freq_idx = STRIP_OFFSET.EQ + 11, freq_min = 2000, freq_max = 16000, gain_idx = STRIP_OFFSET.EQ + 12 },
    { label = "LPF", dot_col = 0x44AAFFFF, freq_idx = STRIP_OFFSET.EQ + 14, freq_min = 4000, freq_max = 20000, gain_idx = nil },
   }
  end
@@ -2880,14 +3465,15 @@ function EQ.DrawModule(ctx, draw_list, x, y, width, height, track_guid, track)
  local header_color = settings.simple_mixer_eq_header_color or 0x3A5A5AFF
  local text_color = settings.simple_mixer_eq_text_color or 0xAAAAAAFF
  local header_height, row_height, filter_row_height = 14, 32, 34
+ local large = MixerModuleLarge()
+ if large then row_height, filter_row_height = EQ.LARGE_ROW, EQ.LARGE_FILTER end
  local curve_height = 45
  settings.simple_mixer_eq_curve_view_tracks = settings.simple_mixer_eq_curve_view_tracks or {}
  local show_curve = settings.simple_mixer_eq_curve_view_tracks[track_guid] == true
  local eq_height = header_height + 4 + (show_curve and curve_height + 4 or 0) + (row_height * 4) + filter_row_height + 4
  r.ImGui_DrawList_AddRectFilled(draw_list, x, y, x + width, y + eq_height, bg_color, 3)
  r.ImGui_DrawList_AddRectFilled(draw_list, x, y, x + width, y + header_height, header_color, 3, r.ImGui_DrawFlags_RoundCornersTop())
- local header_w = r.ImGui_CalcTextSize(ctx, "EQ")
- r.ImGui_DrawList_AddText(draw_list, x + (width - header_w) / 2, y, 0xFFFFFFFF, "EQ")
+ MixerModuleTitle(ctx, draw_list, x, y, width, header_height, "EQ")
  if has_eq then
   r.ImGui_SetCursorScreenPos(ctx, x + 12, y)
   if r.ImGui_InvisibleButton(ctx, "##eq_header_" .. track_guid, width - 34, header_height) then
@@ -2907,16 +3493,18 @@ function EQ.DrawModule(ctx, draw_list, x, y, width, height, track_guid, track)
   local plugin_enabled = GetTrackFXEnabledCached(track, fx_index)
   local is_enabled = plugin_enabled and GetTrackFXParamCached(track, fx_index, STRIP_OFFSET.EQ_BYPASS) == 1
   local btn_color = is_enabled and (settings.simple_mixer_eq_active_color or 0x00AA88FF) or (settings.simple_mixer_eq_bypass_color or 0x666600FF)
-  r.ImGui_DrawList_AddRectFilled(draw_list, x + width - 10, y + 2, x + width - 2, y + 10, btn_color, 2)
+  MixerModuleBtn(ctx, draw_list, x + width - 10, y + 2, 8, "power", btn_color)
   r.ImGui_SetCursorScreenPos(ctx, x + width - 10, y + 2)
   if r.ImGui_InvisibleButton(ctx, "##eq_bypass_" .. track_guid, btn_size, btn_size) then
    r.TrackFX_SetParamNormalized(track, fx_index, STRIP_OFFSET.EQ_BYPASS, is_enabled and 0 or 1)
    InvalidateFXParamCache(track, fx_index, STRIP_OFFSET.EQ_BYPASS)
   end
   local curve_btn_col = show_curve and 0x4488FFFF or 0x444444FF
-  r.ImGui_DrawList_AddRectFilled(draw_list, x + width - 21, y + 2, x + width - 13, y + 10, curve_btn_col, 2)
+  MixerModuleBtn(ctx, draw_list, x + width - 21, y + 2, 8, "curve", curve_btn_col, show_curve)
+  if not MixerModern() then
   local tilde_w = r.ImGui_CalcTextSize(ctx, "~")
   r.ImGui_DrawList_AddTextEx(draw_list, nil, 7, x + width - 21 + (8 - tilde_w * (7 / r.ImGui_GetFontSize(ctx))) * 0.5, y + 1, 0xFFFFFFFF, "~")
+  end
   r.ImGui_SetCursorScreenPos(ctx, x + width - 21, y + 2)
   if r.ImGui_InvisibleButton(ctx, "##eq_curve_toggle_" .. track_guid, btn_size, btn_size) then
     settings.simple_mixer_eq_curve_view_tracks[track_guid] = not show_curve
@@ -2925,7 +3513,7 @@ function EQ.DrawModule(ctx, draw_list, x, y, width, height, track_guid, track)
   if r.ImGui_IsItemHovered(ctx) then
    r.ImGui_SetTooltip(ctx, show_curve and "Hide EQ curve" or "Show EQ curve")
   end
-  r.ImGui_DrawList_AddRectFilled(draw_list, x + 2, y + 2, x + 10, y + 10, 0x333333FF, 2)
+  MixerModuleBtn(ctx, draw_list, x + 2, y + 2, 8, "remove", MixerTone(0x333333FF))
   r.ImGui_SetCursorScreenPos(ctx, x + 2, y + 2)
   if r.ImGui_InvisibleButton(ctx, "##eq_remove_" .. track_guid, btn_size, btn_size) then
    r.TrackFX_Delete(track, fx_index)
@@ -2939,7 +3527,7 @@ function EQ.DrawModule(ctx, draw_list, x, y, width, height, track_guid, track)
   if r.ImGui_InvisibleButton(ctx, "##add_eq_" .. track_guid, width, eq_height - header_height) then
    EQ.InsertFX(track, track_guid)
   end
-  r.ImGui_DrawList_AddRect(draw_list, x, y, x + width, y + eq_height, 0x444444FF, 3, 0, 1)
+  r.ImGui_DrawList_AddRect(draw_list, x, y, x + width, y + eq_height, MixerModuleBorder(), 3, 0, 1)
   r.ImGui_SetCursorScreenPos(ctx, x, y)
   return eq_height
  end
@@ -2950,18 +3538,30 @@ function EQ.DrawModule(ctx, draw_list, x, y, width, height, track_guid, track)
  local content_y = y + header_height + 4
  if show_curve then
   EQ.DrawCurve(ctx, draw_list, x + 2, content_y, width - 4, curve_height, track, fx_index)
-  r.ImGui_DrawList_AddRect(draw_list, x + 2, content_y, x + width - 2, content_y + curve_height, 0x333333FF, 2, 0, 1)
+  r.ImGui_DrawList_AddRect(draw_list, x + 2, content_y, x + width - 2, content_y + curve_height, MixerTone(0x333333FF), 2, 0, 1)
   content_y = content_y + curve_height + 4
  end
  local row_start = content_y
+ if large then
+  EQ.DrawBandRowLarge(ctx, draw_list, x, row_start, width, row_height, track, fx_index, 11, 2000, 16000, "HF", "hf", hf_bg, 17, true)
+  EQ.DrawBandRowLarge(ctx, draw_list, x, row_start + row_height, width, row_height, track, fx_index, 8, 1000, 8000, "HMF", "hmf", hmf_bg, nil, true)
+  EQ.DrawBandRowLarge(ctx, draw_list, x, row_start + row_height * 2, width, row_height, track, fx_index, 5, 200, 2000, "LMF", "lmf", lmf_bg, nil, true)
+  EQ.DrawBandRowLarge(ctx, draw_list, x, row_start + row_height * 3, width, row_height, track, fx_index, 2, 40, 600, "LF", "lf", lf_bg, 16, false)
+  local filter_y = row_start + row_height * 4
+  r.ImGui_DrawList_AddLine(draw_list, x + 4, filter_y, x + width - 4, filter_y, MixerModuleBorder(), 1)
+  EQ.DrawFilterRowLarge(ctx, draw_list, x, filter_y + 2, width, filter_row_height, track, fx_index)
+  r.ImGui_DrawList_AddRect(draw_list, x, y, x + width, y + eq_height, MixerModuleBorder(), 3, 0, 1)
+  r.ImGui_SetCursorScreenPos(ctx, x, y)
+  return eq_height
+ end
  EQ.DrawBandRow(ctx, draw_list, x, row_start, width, row_height, track, fx_index, STRIP_OFFSET.EQ + 11, STRIP_OFFSET.EQ + 12, STRIP_OFFSET.EQ + 13, "HF", hf_bg, 2000, 16000, true, STRIP_OFFSET.EQ + 17)
  EQ.DrawBandRow(ctx, draw_list, x, row_start + row_height, width, row_height, track, fx_index, STRIP_OFFSET.EQ + 8, STRIP_OFFSET.EQ + 9, STRIP_OFFSET.EQ + 10, "HMF", hmf_bg, 1000, 8000, true, nil)
  EQ.DrawBandRow(ctx, draw_list, x, row_start + row_height * 2, width, row_height, track, fx_index, STRIP_OFFSET.EQ + 5, STRIP_OFFSET.EQ + 6, STRIP_OFFSET.EQ + 7, "LMF", lmf_bg, 200, 2000, true, nil)
  EQ.DrawBandRow(ctx, draw_list, x, row_start + row_height * 3, width, row_height, track, fx_index, STRIP_OFFSET.EQ + 2, STRIP_OFFSET.EQ + 3, STRIP_OFFSET.EQ + 4, "LF", lf_bg, 40, 600, false, STRIP_OFFSET.EQ + 16)
  local filter_y = row_start + row_height * 4
- r.ImGui_DrawList_AddLine(draw_list, x + 4, filter_y, x + width - 4, filter_y, 0x444444FF, 1)
+ r.ImGui_DrawList_AddLine(draw_list, x + 4, filter_y, x + width - 4, filter_y, MixerTone(0x444444FF), 1)
  EQ.DrawFilterRow(ctx, draw_list, x, filter_y + 2, width, filter_row_height, track, fx_index)
- r.ImGui_DrawList_AddRect(draw_list, x, y, x + width, y + eq_height, 0x444444FF, 3, 0, 1)
+ r.ImGui_DrawList_AddRect(draw_list, x, y, x + width, y + eq_height, MixerModuleBorder(), 3, 0, 1)
  r.ImGui_SetCursorScreenPos(ctx, x, y)
  return eq_height
 end
@@ -3041,10 +3641,11 @@ local InputSelector = {
   local type_names, type_values = {"No Input", "Mono", "Stereo", "MIDI"}, {"none", "mono", "stereo", "midi"}
   local current_type_idx = 0
   for i, v in ipairs(type_values) do if v == current_type then current_type_idx = i - 1 break end end
-  r.ImGui_Text(ctx, "Type:")
-  r.ImGui_SameLine(ctx, 60)
+  r.ImGui_Text(ctx, "Type")
+  r.ImGui_SameLine(ctx, 40)
   r.ImGui_SetNextItemWidth(ctx, -1)
   local type_changed, new_type_idx = r.ImGui_Combo(ctx, "##InputType", current_type_idx, table.concat(type_names, "\0") .. "\0")
+  if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Input type: " .. (type_names[current_type_idx + 1] or "")) end
   if type_changed then 
    local new_type = type_values[new_type_idx + 1]
    if new_type == "mono" or new_type == "stereo" then
@@ -3054,8 +3655,8 @@ local InputSelector = {
    end
   end
   if current_type == "mono" then
-   r.ImGui_Text(ctx, "Ch:")
-   r.ImGui_SameLine(ctx, 60)
+   r.ImGui_Text(ctx, "Ch")
+   r.ImGui_SameLine(ctx, 40)
    r.ImGui_SetNextItemWidth(ctx, -1)
    local channel_names, channel_values = {}, {}
    for _, inp in ipairs(audio_inputs) do 
@@ -3066,10 +3667,11 @@ local InputSelector = {
    local current_idx = 0
    for i, ch in ipairs(channel_values) do if ch == current_channel then current_idx = i - 1 break end end
    local channel_changed, new_idx = r.ImGui_Combo(ctx, "##MonoChannel", current_idx, table.concat(channel_names, "\0") .. "\0")
+   if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Input: " .. (channel_names[current_idx + 1] or "")) end
    if channel_changed then self.SetInput(track, "mono", channel_values[new_idx + 1], 0) end
   elseif current_type == "stereo" then
-   r.ImGui_Text(ctx, "Ch:")
-   r.ImGui_SameLine(ctx, 60)
+   r.ImGui_Text(ctx, "Ch")
+   r.ImGui_SameLine(ctx, 40)
    r.ImGui_SetNextItemWidth(ctx, -1)
    local stereo_pairs, stereo_values = {}, {}
    for i = 1, #audio_inputs, 2 do
@@ -3082,10 +3684,11 @@ local InputSelector = {
    local current_idx = 0
    for i, ch in ipairs(stereo_values) do if ch == current_channel then current_idx = i - 1 break end end
    local pair_changed, new_idx = r.ImGui_Combo(ctx, "##StereoPair", current_idx, table.concat(stereo_pairs, "\0") .. "\0")
+   if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Input: " .. (stereo_pairs[current_idx + 1] or "")) end
    if pair_changed then self.SetInput(track, "stereo", stereo_values[new_idx + 1], 0) end
   elseif current_type == "midi" then
-   r.ImGui_Text(ctx, "Dev:")
-   r.ImGui_SameLine(ctx, 60)
+   r.ImGui_Text(ctx, "Dev")
+   r.ImGui_SameLine(ctx, 40)
    r.ImGui_SetNextItemWidth(ctx, -1)
    local midi_devices, device_ids = {"All"}, {63}
    local num_midi = r.GetNumMIDIInputs()
@@ -3104,9 +3707,10 @@ local InputSelector = {
     end 
    end
    local device_changed, new_device_idx = r.ImGui_Combo(ctx, "##MIDIDevice", current_device_idx, table.concat(midi_devices, "\0") .. "\0")
+   if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "MIDI device: " .. (midi_devices[current_device_idx + 1] or "")) end
    if device_changed then self.SetInput(track, "midi", current_channel, device_ids[new_device_idx + 1] or 63) end
-   r.ImGui_Text(ctx, "Ch:")
-   r.ImGui_SameLine(ctx, 60)
+   r.ImGui_Text(ctx, "Ch")
+   r.ImGui_SameLine(ctx, 40)
    r.ImGui_SetNextItemWidth(ctx, -1)
    local midi_channels = {"All"}
    for i = 1, 16 do table.insert(midi_channels, tostring(i)) end
@@ -3153,8 +3757,8 @@ local OutputSelector = {
   if master_changed then
    self.SetOutput(track, new_master, channel_offset)
   end
-  r.ImGui_Text(ctx, "HW Out:")
-  r.ImGui_SameLine(ctx, 60)
+  r.ImGui_Text(ctx, "Out")
+  r.ImGui_SameLine(ctx, 40)
   r.ImGui_SetNextItemWidth(ctx, -1)
   local output_names, output_values = {}, {}
   table.insert(output_names, "None")
@@ -3172,12 +3776,13 @@ local OutputSelector = {
    end
   end
   local hw_changed, new_hw_idx = r.ImGui_Combo(ctx, "##HWOutput", current_hw_idx, table.concat(output_names, "\0") .. "\0")
+  if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Hardware output: " .. (output_names[current_hw_idx + 1] or "")) end
   if hw_changed then
    for s = r.GetTrackNumSends(track, 1) - 1, 0, -1 do
     r.RemoveTrackSend(track, 1, s)
    end
    local new_channel = output_values[new_hw_idx + 1]
-   if new_channel >= 0 then
+   if new_channel and new_channel >= 0 then
     local send_idx = r.CreateTrackSend(track, nil)
     r.SetTrackSendInfo_Value(track, 1, 0, "I_DSTCHAN", new_channel)
    end
@@ -3237,10 +3842,12 @@ local RecordModeSelector = {
   local current_mode = self.GetRecordMode(track)
   local current_name = self:GetModeName(current_mode, track)
   r.ImGui_Indent(ctx, 5)
-  r.ImGui_Text(ctx, "Mode:")
-  r.ImGui_SameLine(ctx, 50)
+  r.ImGui_Text(ctx, "Mode")
+  r.ImGui_SameLine(ctx, 40)
   r.ImGui_SetNextItemWidth(ctx, -1)
-  if r.ImGui_BeginCombo(ctx, "##RecMode", current_name) then
+  local rec_open = r.ImGui_BeginCombo(ctx, "##RecMode", current_name)
+  if not rec_open and r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Record mode: " .. current_name) end
+  if rec_open then
    for _, m in ipairs(self.modes) do
     local is_selected = (current_mode == m.value)
     if r.ImGui_Selectable(ctx, m.name, is_selected) then self.SetRecordMode(track, m.value) end
@@ -3355,6 +3962,13 @@ local function GetPeakDB(track, track_guid)
  return GetPostFaderPeakDB(track)
 end
 
+-- What a fresh install has, before this project's settings are loaded
+-- (changed dots and "Reset page" in the Settings window compare with it)
+MIXER_SETTINGS_DEFAULTS = {}
+for k, v in pairs(settings) do
+ local t = type(v)
+ if t ~= "table" and t ~= "function" then MIXER_SETTINGS_DEFAULTS[k] = v end
+end
 LoadMixerSettings()
 LoadPinnedParams()
 settings.simple_mixer_window_open = true
@@ -3840,7 +4454,7 @@ local function DrawVUMeter(ctx, draw_list, x, y, width, height, track_guid, trac
             data.max_peak = 0
         end
         local pk_hov = r.ImGui_IsItemHovered(ctx)
-        if pk_hov then r.ImGui_SetTooltip(ctx, "Reset peak hold") end
+        if pk_hov then r.ImGui_SetTooltip(ctx, "Peak hold\nClick: reset") end
         local pk_bg = pk_hov and 0x223340FF or 0x152028FF
         r.ImGui_DrawList_AddRectFilled(draw_list, btn_x_p, btn_y_p, btn_x_p + btn_w, btn_y_p + btn_h, pk_bg, 2)
         r.ImGui_DrawList_AddRect(draw_list, btn_x_p, btn_y_p, btn_x_p + btn_w, btn_y_p + btn_h, label_col, 2, 0, 1)
@@ -3850,6 +4464,8 @@ local function DrawVUMeter(ctx, draw_list, x, y, width, height, track_guid, trac
 
         r.ImGui_DrawList_AddRect(draw_list, x, y, x + width, y + vu_height, 0x223040FF, 4, 0, 1)
 
+    elseif vu_style == 0 and MixerModern() then
+        MixerModernVU(ctx, draw_list, x, y, width, vu_height, data, is_clipping)
     else
         local needle_color = 0xFFFFFFFF
         
@@ -4019,7 +4635,7 @@ local function DrawVUMeter(ctx, draw_list, x, y, width, height, track_guid, trac
         if hovered then
             local names = {"Analog", "Analog Light", "LED Bars", "Digital", "Digit"}
             local cur = settings.simple_mixer_vu_style or 0
-            r.ImGui_SetTooltip(ctx, "VU style: " .. (names[cur + 1] or "?") .. "\nClick to cycle")
+            r.ImGui_SetTooltip(ctx, "VU style: " .. (names[cur + 1] or "?") .. "\nClick: next style")
         end
         local icon_color = hovered and 0xFFFFFFFF or 0x888888FF
         local cx = btn_x + btn_size * 0.5
@@ -4190,6 +4806,7 @@ local function DrawMeter(ctx, draw_list, x, y, width, height, track_guid, fader_
   data = { nch = 2, peaks = {0,0}, decay = {0,0}, hold = {0,0}, hold_time = {0,0}, max_peak = 0,
    peak_L = 0, peak_R = 0, peak_L_decay = 0, peak_R_decay = 0, peak_L_hold = 0, peak_R_hold = 0 }
  end
+ if MixerModern() then return MixerModernMeter(ctx, draw_list, x, y, width, height, data, fader_margin) end
  local nch = data.nch or 2
  local meter_bg = settings.simple_mixer_meter_bg_color or 0x1A1A1AFF
  r.ImGui_DrawList_AddRectFilled(draw_list, x, y, x + width, y + height, meter_bg)
@@ -4618,9 +5235,9 @@ local function DrawFaderBackground(ctx, draw_list, x, y, width, height, rounding
   r.ImGui_DrawList_AddRectFilled(draw_list, x, y, x + width, y + height, base_color, rounding)
   local db_marks = {12, 6, 3, 0, -3, -6, -9, -12, -18, -24, -30, -40, -50, -60}
   local major_marks = {12, 0, -12, -24, -60}
-  local text_color = 0xAAAAAAFF
-  local tick_color = 0x666666FF
-  local major_tick_color = 0x888888FF
+  local text_color = MixerTone(0xAAAAAAFF)
+  local tick_color = MixerTone(0x666666FF)
+  local major_tick_color = MixerTone(0x888888FF)
   if track_color_rgb then
    local tr, tg, tb = track_color_rgb[1], track_color_rgb[2], track_color_rgb[3]
    text_color = r.ImGui_ColorConvertDouble4ToU32(tr * 0.6 + 0.4, tg * 0.6 + 0.4, tb * 0.6 + 0.4, 0.9)
@@ -4808,28 +5425,6 @@ local function SetDividerName(track_guid, name)
  cfg.mode = "custom"
  cfg.text = name
  SetDividerConfig(track_guid, cfg)
-end
-
-local function DrawSectionHeader(ctx, label, setting_key, sidebar_width)
- if settings[setting_key] == nil then settings[setting_key] = true end
- local is_open = settings[setting_key]
- local arrow = is_open and "▼ " or "▶ "
- local header_color = 0x3A3A3AFF
- local header_hover_color = 0x4A4A4AFF
- local text_color = 0xCCCCCCFF
- r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), header_color)
- r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), header_hover_color)
- r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), header_hover_color)
- r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), text_color)
- r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_ButtonTextAlign(), 0.0, 0.5)
- if r.ImGui_Button(ctx, arrow .. label, sidebar_width - 16, 20) then
-  settings[setting_key] = not is_open
-  is_open = settings[setting_key]
-  SaveMixerSettings()
- end
- r.ImGui_PopStyleVar(ctx, 1)
- r.ImGui_PopStyleColor(ctx, 4)
- return is_open
 end
 
 local _cue_tracks_cache = nil
@@ -5376,126 +5971,1380 @@ local function DrawMixerSidebarParams(mixer_ctx, sidebar_width)
  end
 end
 
-function DrawMixerSidebarShow(mixer_ctx, sidebar_width)
-  if r.ImGui_BeginTable(mixer_ctx, "ShowToggles", 2) then
-   local changed, rv = false, false
-   r.ImGui_TableNextRow(mixer_ctx)
-   r.ImGui_TableNextColumn(mixer_ctx)
-   rv, settings.simple_mixer_show_rms = r.ImGui_Checkbox(mixer_ctx, "RMS##QT", settings.simple_mixer_show_rms ~= false)
-   if rv then changed = true end
-   r.ImGui_TableNextColumn(mixer_ctx)
-   rv, settings.simple_mixer_show_pan = r.ImGui_Checkbox(mixer_ctx, "Pan##QT", settings.simple_mixer_show_pan ~= false)
-   if rv then changed = true end
-   r.ImGui_TableNextRow(mixer_ctx)
-   r.ImGui_TableNextColumn(mixer_ctx)
-   rv, settings.simple_mixer_show_width = r.ImGui_Checkbox(mixer_ctx, "Wdth##QT", settings.simple_mixer_show_width or false)
-   if rv then changed = true end
-   r.ImGui_TableNextColumn(mixer_ctx)
-   rv, settings.simple_mixer_show_track_buttons = r.ImGui_Checkbox(mixer_ctx, "Btns##QT", settings.simple_mixer_show_track_buttons or false)
-   if rv then changed = true end
-   r.ImGui_TableNextRow(mixer_ctx)
-   r.ImGui_TableNextColumn(mixer_ctx)
-   rv, settings.simple_mixer_show_volume = r.ImGui_Checkbox(mixer_ctx, "Vol##QT", settings.simple_mixer_show_volume or false)
-   if rv then changed = true end
-   r.ImGui_TableNextColumn(mixer_ctx)
-   rv, settings.simple_mixer_show_meters = r.ImGui_Checkbox(mixer_ctx, "Mtrs##QT", settings.simple_mixer_show_meters ~= false)
-   if rv then changed = true end
-   r.ImGui_TableNextColumn(mixer_ctx)
-   rv, settings.simple_mixer_show_vu_meter = r.ImGui_Checkbox(mixer_ctx, "VU##QT", settings.simple_mixer_show_vu_meter or false)
-   if rv then changed = true end
-    r.ImGui_TableNextRow(mixer_ctx)
-    r.ImGui_TableNextColumn(mixer_ctx)
-    rv, settings.simple_mixer_show_fx_slots = r.ImGui_Checkbox(mixer_ctx, "FX##QT", settings.simple_mixer_show_fx_slots or false)
-    if rv then changed = true end
-    r.ImGui_TableNextRow(mixer_ctx)
-    r.ImGui_TableNextColumn(mixer_ctx)
-    rv, settings.simple_mixer_show_fps = r.ImGui_Checkbox(mixer_ctx, "FPS##QT", settings.simple_mixer_show_fps or false)
-    if rv then changed = true end
-    if r.ImGui_IsItemHovered(mixer_ctx) then
-     r.ImGui_SetTooltip(mixer_ctx, "Toon FPS counter en max frame time (linksboven in REAPER)")
+-- ---------------------------------------------------------------------------
+-- Sidebar (1.5.0): same visual language as the Settings window - section
+-- titles in small capitals with a chevron when they fold, real actions as
+-- buttons, colours from the Settings window palette (always a dark one).
+-- Three tabs: Track (selected track, tracks in the mixer, cue bus),
+-- Show (what the channels show) and Presets (Looks Preset, Project
+-- Snapshot and where this project's settings are stored).
+-- ---------------------------------------------------------------------------
+
+-- Dark palette for the sidebar: the Settings window's look (or the TK Theme
+-- palette it follows), or Graphite when that look is a light one
+function MixerSidebarColors()
+ local S = MixerSettingsUI
+ S.refresh()
+ local c = S.c
+ local p = c.panel or 0
+ local lum = (0.299 * ((p >> 16) & 255) + 0.587 * ((p >> 8) & 255) + 0.114 * (p & 255)) / 255
+ if lum > 0.5 then return S.THEMES[1].c end
+ return c
+end
+
+function SidebarCol(rgb, alpha)
+ return ((rgb or 0xFF00FF) << 8) | (alpha or 0xFF)
+end
+
+-- Section title in small capitals with a hairline after it. With a tip, a
+-- small (?) sits at the end of the line and hovering the title explains it.
+function DrawSidebarTitle(ctx, label, tip)
+ local c = MixerSidebarColors()
+ local w = math.max(1, (r.ImGui_GetContentRegionAvail(ctx)))
+ local h = r.ImGui_GetTextLineHeight(ctx) + 4
+ local x, y = r.ImGui_GetCursorScreenPos(ctx)
+ r.ImGui_Dummy(ctx, w, h)
+ local hovered = tip and r.ImGui_IsItemHovered(ctx)
+ if hovered then r.ImGui_SetTooltip(ctx, tip) end
+ local dl = r.ImGui_GetWindowDrawList(ctx)
+ local text = label:upper()
+ r.ImGui_DrawList_AddText(dl, x, y + 2, SidebarCol(hovered and c.ink or c.soft), text)
+ local tw = r.ImGui_CalcTextSize(ctx, text)
+ local line_end = x + w
+ if tip then
+  local rad = math.floor(h / 2) - 1
+  local qx, qy = x + w - rad - 1, y + h / 2
+  local qc = SidebarCol(hovered and c.accent or c.dim)
+  r.ImGui_DrawList_AddCircle(dl, qx, qy, rad, qc, 12, 1)
+  local qw, qh = r.ImGui_CalcTextSize(ctx, "?")
+  r.ImGui_DrawList_AddText(dl, qx - qw / 2, qy - qh / 2, qc, "?")
+  line_end = qx - rad - 4
+ end
+ if x + tw + 10 < line_end then
+  r.ImGui_DrawList_AddLine(dl, x + tw + 6, y + h / 2, line_end, y + h / 2, SidebarCol(c.raised), 1)
+ end
+end
+
+-- Small icons for the sidebar's top row, drawn by hand like the Settings
+-- window's icons (the mixer font may not have these glyphs)
+function DrawSidebarIcon(dl, kind, cx, cy, col, on)
+ local line = r.ImGui_DrawList_AddLine
+ if kind == "hide" then
+  for _, dx in ipairs({ -2, 2 }) do
+   line(dl, cx + dx + 2, cy - 4, cx + dx - 2, cy, col, 1.5)
+   line(dl, cx + dx - 2, cy, cx + dx + 2, cy + 4, col, 1.5)
+  end
+ elseif kind == "pin" then
+  if on then r.ImGui_DrawList_AddCircleFilled(dl, cx, cy - 2, 3.5, col, 12)
+  else r.ImGui_DrawList_AddCircle(dl, cx, cy - 2, 3.5, col, 12, 1.4) end
+  line(dl, cx, cy + 1.5, cx, cy + 6, col, 1.5)
+ elseif kind == "gear" then
+  for i = 0, 7 do
+   local a = i * math.pi / 4
+   line(dl, cx + math.cos(a) * 3.5, cy + math.sin(a) * 3.5, cx + math.cos(a) * 6, cy + math.sin(a) * 6, col, 2)
+  end
+  r.ImGui_DrawList_AddCircle(dl, cx, cy, 3.6, col, 12, 1.6)
+ elseif kind == "dock" then
+  r.ImGui_DrawList_AddRect(dl, cx - 6, cy - 5, cx + 6, cy + 5, col, 1, 0, 1.3)
+  r.ImGui_DrawList_AddRectFilled(dl, cx - 6, cy + 1, cx + 6, cy + 5, col, 1)
+ elseif kind == "undock" then
+  r.ImGui_DrawList_AddRect(dl, cx - 6, cy - 2, cx + 3, cy + 5, col, 1, 0, 1.3)
+  r.ImGui_DrawList_AddRectFilled(dl, cx - 3, cy - 5, cx + 6, cy + 2, col, 1)
+ elseif kind == "close" then
+  local s = 4.5
+  line(dl, cx - s, cy - s, cx + s, cy + s, col, 1.6)
+  line(dl, cx - s, cy + s, cx + s, cy - s, col, 1.6)
+ end
+end
+
+-- Quiet explanation text, wrapped to the sidebar width
+function DrawSidebarHint(ctx, text)
+ local c = MixerSidebarColors()
+ r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), SidebarCol(c.dim))
+ r.ImGui_PushTextWrapPos(ctx, 0)
+ r.ImGui_TextWrapped(ctx, text)
+ r.ImGui_PopTextWrapPos(ctx)
+ r.ImGui_PopStyleColor(ctx)
+end
+
+-- Folding section title: chevron, small capitals, hairline. Click folds it.
+function DrawSectionHeader(ctx, label, setting_key, sidebar_width)
+ if settings[setting_key] == nil then settings[setting_key] = true end
+ local is_open = settings[setting_key]
+ local c = MixerSidebarColors()
+ local w = math.max(1, (r.ImGui_GetContentRegionAvail(ctx)))
+ local h = r.ImGui_GetTextLineHeight(ctx) + 6
+ local x, y = r.ImGui_GetCursorScreenPos(ctx)
+ if r.ImGui_InvisibleButton(ctx, "##sectionheader_" .. setting_key, w, h) then
+  settings[setting_key] = not is_open
+  is_open = settings[setting_key]
+  SaveMixerSettings()
+ end
+ local hovered = r.ImGui_IsItemHovered(ctx)
+ local dl = r.ImGui_GetWindowDrawList(ctx)
+ if hovered then
+  r.ImGui_DrawList_AddRectFilled(dl, x, y, x + w, y + h, SidebarCol(c.raised, 0x80), 3)
+ end
+ local tc = SidebarCol(hovered and c.ink or c.soft)
+ local cx, cy = x + 6, y + h / 2
+ if is_open then
+  r.ImGui_DrawList_AddTriangleFilled(dl, cx - 3.5, cy - 2, cx + 3.5, cy - 2, cx, cy + 2.5, tc)
+ else
+  r.ImGui_DrawList_AddTriangleFilled(dl, cx - 2, cy - 3.5, cx - 2, cy + 3.5, cx + 2.5, cy, tc)
+ end
+ local text = label:upper()
+ r.ImGui_DrawList_AddText(dl, x + 14, y + 3, tc, text)
+ local tw = r.ImGui_CalcTextSize(ctx, text)
+ if x + 14 + tw + 8 < x + w then
+  r.ImGui_DrawList_AddLine(dl, x + 14 + tw + 6, cy, x + w, cy, SidebarCol(c.raised), 1)
+ end
+ return is_open
+end
+
+-- Popups, menus, dropdown lists and tooltips of the mixer window in the
+-- sidebar palette. The mixer has many popups (right-click menus on strips,
+-- sends, FX slots, dividers...); instead of styling each one, this script's
+-- popup calls push the palette while mixer_state.popup_palette is on. That
+-- flag is on only while the mixer window is drawn; the Settings window and
+-- the Instrument Rack (its own module and theme) are not touched.
+do
+ local function pal() return MixerSidebarColors(), MixerSettingsUI.mix end
+
+ -- read when the popup window begins: background, border, padding, rounding
+ local function push_window(ctx)
+  local p = pal()
+  r.ImGui_PushStyleColor(ctx, r.ImGui_Col_PopupBg(), SidebarCol(p.base))
+  r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Border(), SidebarCol(p.raised))
+  r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_WindowPadding(), 8, 6)
+  r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_PopupRounding(), 5)
+  r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_PopupBorderSize(), 1)
+  return 2, 3
+ end
+
+ -- used by what is drawn inside the popup
+ local function push_content(ctx)
+  local p, mix = pal()
+  local cols = {
+   { r.ImGui_Col_Text(), p.text }, { r.ImGui_Col_TextDisabled(), p.soft },
+   { r.ImGui_Col_Header(), mix(p.base, p.accent, 0.35) }, { r.ImGui_Col_HeaderHovered(), mix(p.base, p.accent, 0.45) },
+   { r.ImGui_Col_HeaderActive(), mix(p.base, p.accent, 0.6) },
+   { r.ImGui_Col_Separator(), p.raised },
+   { r.ImGui_Col_FrameBg(), p.glass }, { r.ImGui_Col_FrameBgHovered(), mix(p.glass, p.ink, 0.08) },
+   { r.ImGui_Col_FrameBgActive(), mix(p.glass, p.ink, 0.14) },
+   { r.ImGui_Col_Button(), p.raised }, { r.ImGui_Col_ButtonHovered(), mix(p.raised, p.ink, 0.15) },
+   { r.ImGui_Col_ButtonActive(), mix(p.raised, p.accent, 0.4) },
+   { r.ImGui_Col_CheckMark(), p.accent }, { r.ImGui_Col_SliderGrab(), p.accent },
+   { r.ImGui_Col_SliderGrabActive(), mix(p.accent, p.ink, 0.25) },
+   { r.ImGui_Col_TextSelectedBg(), mix(p.panel, p.accent, 0.45) },
+  }
+  for _, c in ipairs(cols) do r.ImGui_PushStyleColor(ctx, c[1], SidebarCol(c[2])) end
+  r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_FrameRounding(), 4)
+  r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_GrabRounding(), 4)
+  return #cols, 2
+ end
+
+ -- one entry per open popup: { window colours, window vars, content colours,
+ -- content vars }. ImGui wants what was pushed inside the popup popped before
+ -- its End, and what was pushed before its Begin popped after its End.
+ local stack = {}
+
+ local function wrap_begin(name, end_name)
+  local orig_begin, orig_end = reaper[name], reaper[end_name]
+  if not orig_begin or not orig_end then return end
+  r[name] = function(ctx, ...)
+   local wc, wv = 0, 0
+   if mixer_state.popup_palette then wc, wv = push_window(ctx) end
+   local res = table.pack(orig_begin(ctx, ...))
+   if res[1] then
+    local cc, cv = 0, 0
+    if wc > 0 then cc, cv = push_content(ctx) end
+    stack[#stack + 1] = { wc, wv, cc, cv }
+   else
+    if wc > 0 then r.ImGui_PopStyleColor(ctx, wc) end
+    if wv > 0 then r.ImGui_PopStyleVar(ctx, wv) end
+   end
+   return table.unpack(res, 1, res.n)
+  end
+  if rawget(r, end_name) == nil then
+   r[end_name] = function(ctx)
+    local e = table.remove(stack) or { 0, 0, 0, 0 }
+    if e[3] > 0 then r.ImGui_PopStyleColor(ctx, e[3]) end
+    if e[4] > 0 then r.ImGui_PopStyleVar(ctx, e[4]) end
+    orig_end(ctx)
+    if e[1] > 0 then r.ImGui_PopStyleColor(ctx, e[1]) end
+    if e[2] > 0 then r.ImGui_PopStyleVar(ctx, e[2]) end
+   end
+  end
+ end
+ for _, name in ipairs({ "ImGui_BeginPopup", "ImGui_BeginPopupContextItem", "ImGui_BeginPopupContextWindow",
+  "ImGui_BeginPopupContextVoid", "ImGui_BeginPopupModal" }) do
+  wrap_begin(name, "ImGui_EndPopup")
+ end
+ wrap_begin("ImGui_BeginCombo", "ImGui_EndCombo")
+
+ local orig_tip = reaper.ImGui_SetTooltip
+ if orig_tip then
+  r.ImGui_SetTooltip = function(ctx, text)
+   if not mixer_state.popup_palette then return orig_tip(ctx, text) end
+   local p = pal()
+   local nc, nv = push_window(ctx)
+   r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), SidebarCol(p.text))
+   orig_tip(ctx, text)
+   r.ImGui_PopStyleColor(ctx, nc + 1)
+   r.ImGui_PopStyleVar(ctx, nv)
+  end
+ end
+end
+
+-- ---------------------------------------------------------------- Mixer colours from the palette
+-- Option "Use the Settings look" (simple_mixer_follow_palette): the channel
+-- strips take their greys from the palette of the Settings window (or the
+-- loaded TK Theme). Each grey moves to the palette colour at the same
+-- brightness, so the strips keep their contrast but get the palette's tint;
+-- real colours (meters, mute/solo, track colours, curves) stay as they are,
+-- and the selection, master fader and folder borders use the accent colour.
+-- The user's own colours are never changed: while the mixer windows are
+-- drawn, the colour settings hold palette colours; before Settings is drawn
+-- (and in everything that writes settings to disk) the own colours are back.
+
+do
+MIXER_PALETTE_ACCENT_KEYS = {
+ simple_mixer_selection_color = true,
+ simple_mixer_master_fader_color = true,
+ simple_mixer_folder_border_color = true,
+}
+
+function MixerIsColorKey(k, v)
+ if math.type(v) ~= "integer" or type(k) ~= "string" or not k:find("^simple_mixer_") then return false end
+ if k:find("custom") then return false end -- divider colours the user picked on purpose
+ if k:find("_color$") then return true end
+ local suffix = k:match("_color_(%a+)$")
+ return suffix == "open" or suffix == "closed" or suffix == "clip" or suffix == "high"
+  or suffix == "mid" or suffix == "normal" or suffix == "above" or suffix == "below"
+end
+
+-- the palette as a ladder of greys, darkest first, from black
+local function palette_stops(p)
+ local function lum(c) return (((c >> 16) & 255) + ((c >> 8) & 255) + (c & 255)) / 3 end
+ local stops = {}
+ for _, role in ipairs({ "base", "panel", "glass", "raised", "dim", "soft", "text", "ink" }) do
+  if p[role] then stops[#stops + 1] = { lum(p[role]), p[role] } end
+ end
+ table.sort(stops, function(a, b) return a[1] < b[1] end)
+ table.insert(stops, 1, { 0, 0x000000 })
+ return stops
+end
+
+local function tone_of(col, stops)
+ local r8, g8, b8, a = (col >> 24) & 255, (col >> 16) & 255, (col >> 8) & 255, col & 255
+ if math.max(r8, g8, b8) - math.min(r8, g8, b8) > 14 then return col end -- a real colour
+ local L = (r8 + g8 + b8) / 3
+ local last = stops[#stops]
+ if L >= last[1] then return (last[2] << 8) | a end
+ for i = 2, #stops do
+  local s0, s1 = stops[i - 1], stops[i]
+  if L <= s1[1] then
+   local span = s1[1] - s0[1]
+   local t = span > 0 and (L - s0[1]) / span or 1
+   return (MixerSettingsUI.mix(s0[2], s1[2], t) << 8) | a
+  end
+ end
+ return col
+end
+
+-- The palette grey for a grey colour (RRGGBBAA); other colours unchanged.
+-- Without the option it returns the colour as it is.
+function MixerTone(col)
+ if not mixer_state.palette_on then return col end
+ local cache = mixer_state.tone_cache
+ local v = cache[col]
+ if v == nil then
+  v = tone_of(col, mixer_state.tone_stops)
+  cache[col] = v
+ end
+ return v
+end
+
+-- The accent colour with the alpha of col; without the option, col.
+function MixerAccent(col)
+ if not mixer_state.palette_on then return col end
+ return SidebarCol(mixer_state.tone_pal.accent, col & 0xFF)
+end
+
+function MixerPaletteApply()
+ mixer_state.modern_pal = MixerModern() and MixerModernBuild() or nil
+ mixer_state.palette_on = settings.simple_mixer_follow_palette == true
+ local backup, applied = {}, {}
+ if mixer_state.palette_on then
+ local p = MixerSidebarColors()
+ local sig = string.format("%x %x %x %x %x %x %x %x %x", p.base or 0, p.panel or 0, p.glass or 0, p.raised or 0,
+  p.dim or 0, p.soft or 0, p.text or 0, p.ink or 0, p.accent or 0)
+ if mixer_state.tone_sig ~= sig then
+  mixer_state.tone_sig = sig
+  mixer_state.tone_stops = palette_stops(p)
+  mixer_state.tone_cache = {}
+ end
+ mixer_state.tone_pal = p
+ for k, v in pairs(settings) do
+  if MixerIsColorKey(k, v) then
+   local nv = MIXER_PALETTE_ACCENT_KEYS[k] and SidebarCol(p.accent, v & 0xFF) or MixerTone(v)
+   if nv ~= v then
+    backup[k], applied[k] = v, nv
+    settings[k] = nv
+   end
+  end
+ end
+ end
+ -- Modern: the module colours (Trim, EQ, Comp, Limiter) from the Modern
+ -- palette, the same way: own values kept and back after the frame
+ if mixer_state.modern_pal then
+  for k, nv in pairs(MixerModernModuleColors(mixer_state.modern_pal)) do
+   local v = settings[k]
+   if v ~= nil and v ~= nv then
+    if backup[k] == nil then backup[k] = v end
+    applied[k] = nv
+    settings[k] = nv
+   end
+  end
+ end
+ mixer_state.palette_backup, mixer_state.palette_applied = backup, applied
+end
+
+-- Own colours back. A colour that was changed while the mixer was drawn
+-- (a Looks Preset loaded, another project) keeps its new value.
+function MixerPaletteRestore()
+ local backup, applied = mixer_state.palette_backup, mixer_state.palette_applied
+ if backup then
+  for k, v in pairs(backup) do
+   if settings[k] == applied[k] then settings[k] = v end
+  end
+ end
+ mixer_state.palette_backup, mixer_state.palette_applied = nil, nil
+ mixer_state.palette_on = false
+end
+
+-- What to write to disk for a setting: the own colour, not the palette one
+function MixerSettingForSave(k, v)
+ local backup, applied = mixer_state.palette_backup, mixer_state.palette_applied
+ if backup and backup[k] ~= nil and applied[k] == v then return backup[k] end
+ return v
+end
+end
+
+-- ── Modern strip style ────────────────────────────────────────────────────
+-- An opt-in look next to Classic (Settings > Window & font > Strip style):
+-- a thin groove with a flat cap, the dB value as plain text, thin segmented
+-- meters and a quiet scale. Its greys come from the Settings look (a dark
+-- one), so it fits whichever look is chosen.
+
+do
+local TICKS = { 0, -6, -12, -24, -48 }
+local TICK_LABEL = { [0] = "0", [-6] = "6", [-12] = "12", [-24] = "24", [-48] = "48" }
+
+function MixerModern()
+ return settings.simple_mixer_strip_style == "modern"
+end
+
+function MixerModernBuild()
+ local p = MixerSidebarColors()
+ local C = SidebarCol
+ return {
+  groove = C(p.base or 0x161616),
+  cap = C(p.text or 0xD6D6D6),
+  cap_hot = C(p.ink or 0xFFFFFF),
+  cap_line = C(p.base or 0x161616),
+  accent = C(p.accent or 0x2D7FE6),
+  fill = C(p.soft or 0x9A9A9A, 0x70),
+  ink = C(p.ink or 0xFFFFFF),
+  soft = C(p.soft or 0x9A9A9A),
+  dim = C(p.dim or 0x6E6E6E),
+  danger = C(p.danger or 0xE04848),
+  warn = C(p.warn or 0xE89A3A),
+  text = C(p.text or 0xD6D6D6),
+  track = C(p.base or 0x161616),
+  raised = C(p.raised or 0x2D2D2D),
+  glass = C(p.glass or 0x262626),
+  base = C(p.base or 0x161616),
+ }
+end
+
+-- A dark bar tinted with a colour (track colour, master colour) and a thin
+-- stripe in that colour, on top or at the bottom. Without a colour the
+-- stripe is grey, or the accent when selected. Selected: a stronger tint
+-- and a thin accent outline.
+function MixerModernBar(dl, x, y, w, h, col, selected, bottom)
+ local m = MixerModernColors()
+ r.ImGui_DrawList_AddRectFilled(dl, x, y, x + w, y + h, m.raised, 3)
+ if col then
+  r.ImGui_DrawList_AddRectFilled(dl, x, y, x + w, y + h, (col & 0xFFFFFF00) | (selected and 0x90 or 0x40), 3)
+ elseif selected then
+  r.ImGui_DrawList_AddRectFilled(dl, x, y, x + w, y + h, (m.accent & 0xFFFFFF00) | 0x55, 3)
+ end
+ local stripe = col and ((col & 0xFFFFFF00) | 0xFF) or (selected and m.accent or m.dim)
+ if bottom then
+  local flag = r.ImGui_DrawFlags_RoundCornersBottom and r.ImGui_DrawFlags_RoundCornersBottom() or 0
+  r.ImGui_DrawList_AddRectFilled(dl, x, y + h - 2, x + w, y + h, stripe, 3, flag)
+ else
+  local flag = r.ImGui_DrawFlags_RoundCornersTop and r.ImGui_DrawFlags_RoundCornersTop() or 0
+  r.ImGui_DrawList_AddRectFilled(dl, x, y, x + w, y + 3, stripe, 3, flag)
+ end
+ if selected then
+  r.ImGui_DrawList_AddRect(dl, x + 0.5, y + 0.5, x + w - 0.5, y + h - 0.5, m.accent, 3, 0, 1)
+ end
+end
+
+-- Track number bar: the bar above with the track colour, stripe on top
+function MixerModernNumberBar(dl, x, y, w, h, track, selected)
+ MixerModernBar(dl, x, y, w, h, GetChannelTrackColor(track, 1.0, false, 0), selected, false)
+end
+
+-- R/M/S buttons: Classic pushes one colour; Modern a flat button that is
+-- quiet when off and filled when on. MixerRmsPop pops what was pushed.
+function MixerRmsPush(ctx, kind, on, classic_col)
+ if not MixerModern() then
+  r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), classic_col)
+  mixer_state.rms_pushed = 1
+  return
+ end
+ local m = MixerModernColors()
+ local fill, text
+ if on then
+  if kind == "rec" then fill, text = m.danger, m.ink
+  elseif kind == "mute" then fill, text = m.warn, m.base
+  else fill, text = m.accent, m.ink end
+ end
+ r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), fill or m.glass)
+ r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), fill and ((fill & 0xFFFFFF00) | 0xD8) or m.raised)
+ r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), fill and ((fill & 0xFFFFFF00) | 0xB8) or m.raised)
+ r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), text or m.soft)
+ r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Border(), 0x00000000)
+ mixer_state.rms_pushed = 5
+end
+
+function MixerRmsPop(ctx)
+ r.ImGui_PopStyleColor(ctx, mixer_state.rms_pushed or 1)
+ mixer_state.rms_pushed = nil
+end
+
+-- Pan / width / volume: a thin line, filled from `from` to the value, and a
+-- round handle; `unity` (0..1) adds a small mark (volume 0 dB)
+function MixerModernMiniSlider(dl, x, y, w, h, norm, from, hot, unity)
+ local m = MixerModernColors()
+ norm = math.max(0, math.min(1, norm))
+ local inset = 4
+ local x1, x2 = x + inset, x + w - inset
+ local cy = math.floor(y + h * 0.5) + 0.5
+ r.ImGui_DrawList_AddRectFilled(dl, x1, cy - 1.5, x2, cy + 1.5, m.base, 1.5)
+ local px = x1 + (x2 - x1) * norm
+ local fx = x1 + (x2 - x1) * from
+ if math.abs(px - fx) >= 1 then
+  r.ImGui_DrawList_AddRectFilled(dl, math.min(px, fx), cy - 1.5, math.max(px, fx), cy + 1.5, (m.accent & 0xFFFFFF00) | 0xC0, 1.5)
+ end
+ if from > 0 and from < 1 then
+  r.ImGui_DrawList_AddLine(dl, fx, cy - 3.5, fx, cy + 3.5, m.dim, 1)
+ end
+ if unity then
+  local ux = x1 + (x2 - x1) * unity
+  r.ImGui_DrawList_AddLine(dl, ux, cy - 3.5, ux, cy + 3.5, m.dim, 1)
+ end
+ local rad = math.min(4.5, h * 0.5)
+ r.ImGui_DrawList_AddCircleFilled(dl, px, cy + 1, rad, 0x00000055, 12)
+ r.ImGui_DrawList_AddCircleFilled(dl, px, cy, rad, hot and m.ink or m.cap, 12)
+end
+
+-- The icons of the strip's button row, Classic and Modern: one stroke width,
+-- centred on whole pixels, smooth arcs. kind: "phase" (Ø), "monitor"
+-- (headphones), "routing" (in/out arrows), "envelope" (an automation line
+-- with points), "power" (track FX on/off). The icon fits in a box of w x h.
+function MixerIcon(dl, kind, x, y, w, h, col)
+ local cx, cy = math.floor(x + w / 2 + 0.5), math.floor(y + h / 2 + 0.5)
+ local u = math.max(3, math.floor(math.min(w, h) * 0.34 + 0.5))
+ local t = u >= 6 and 1.6 or 1.4
+ local pi = math.pi
+ if kind == "phase" then
+  r.ImGui_DrawList_AddCircle(dl, cx, cy, u * 0.72, col, 24, t)
+  r.ImGui_DrawList_AddLine(dl, cx - u, cy + u, cx + u, cy - u, col, t)
+ elseif kind == "monitor" then
+  local ar = u * 0.82
+  local top = cy + u * 0.1
+  r.ImGui_DrawList_PathArcTo(dl, cx, top, ar, pi, pi * 2, 20)
+  r.ImGui_DrawList_PathStroke(dl, col, 0, t)
+  local cw, ch = math.max(2, u * 0.5), u * 0.85
+  r.ImGui_DrawList_AddRectFilled(dl, cx - ar - cw / 2, top - 0.5, cx - ar + cw / 2, top + ch, col, 1.2)
+  r.ImGui_DrawList_AddRectFilled(dl, cx + ar - cw / 2, top - 0.5, cx + ar + cw / 2, top + ch, col, 1.2)
+ elseif kind == "routing" then
+  local dy, hw = u * 0.45, u * 0.42
+  -- out: an arrow to the right on top; in: an arrow to the left below
+  r.ImGui_DrawList_AddLine(dl, cx - u, cy - dy, cx + u - hw, cy - dy, col, t)
+  r.ImGui_DrawList_AddTriangleFilled(dl, cx + u + 0.5, cy - dy, cx + u - hw, cy - dy - hw, cx + u - hw, cy - dy + hw, col)
+  r.ImGui_DrawList_AddLine(dl, cx - u + hw, cy + dy, cx + u, cy + dy, col, t)
+  r.ImGui_DrawList_AddTriangleFilled(dl, cx - u - 0.5, cy + dy, cx - u + hw, cy + dy - hw, cx - u + hw, cy + dy + hw, col)
+ elseif kind == "envelope" then
+  local px = { cx - u, cx - u * 0.35, cx + u * 0.3, cx + u }
+  local py = { cy + u * 0.6, cy - u * 0.5, cy + u * 0.3, cy - u * 0.65 }
+  for i = 1, 4 do r.ImGui_DrawList_PathLineTo(dl, px[i], py[i]) end
+  r.ImGui_DrawList_PathStroke(dl, col, 0, t)
+  for i = 2, 3 do r.ImGui_DrawList_AddCircleFilled(dl, px[i], py[i], t * 1.15, col, 10) end
+ elseif kind == "power" then
+  local pr = u * 0.8
+  r.ImGui_DrawList_PathArcTo(dl, cx, cy + u * 0.08, pr, -pi / 2 + 0.65, pi * 1.5 - 0.65, 22)
+  r.ImGui_DrawList_PathStroke(dl, col, 0, t)
+  r.ImGui_DrawList_AddLine(dl, cx, cy - u, cx, cy - u * 0.1, col, t)
+ end
+end
+
+-- Icon row (phase, monitor, routing, envelopes, FX): no boxes, a soft
+-- highlight on hover. Returns the number of colours pushed.
+function MixerModernIconRowPush(ctx)
+ local m = MixerModernColors()
+ r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), 0x00000000)
+ r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), m.raised)
+ r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), m.glass)
+ r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Border(), 0x00000000)
+ return 4
+end
+
+-- VU "Analog" in Modern: a flat dial - thin arc, red zone, a few numbers,
+-- a thin needle with a faint peak needle, no glow or bezel
+function MixerModernVU(ctx, dl, x, y, width, vu_height, data, is_clipping)
+ local m = MixerModernColors()
+ local clip_col = settings.simple_mixer_modern_meter_clip_color or 0xE05A4FFF
+ r.ImGui_DrawList_AddRectFilled(dl, x, y, x + width, y + vu_height, m.base, 4)
+ r.ImGui_DrawList_PushClipRect(dl, x, y, x + width, y + vu_height, true)
+ local cx = x + width / 2
+ local radius = math.min(width * 0.68, vu_height * 0.91)
+ local pivot_y = y + vu_height + radius * 0.15
+ local a0, a1 = math.pi * 0.68, math.pi * 0.32
+ local range = a0 - a1
+ local zero_t = VUDbToT(0)
+ local segs = 24
+ for i = 0, segs - 1 do
+  local t1, t2 = i / segs, (i + 1) / segs
+  local b1, b2 = a0 - t1 * range, a0 - t2 * range
+  local red = t1 >= zero_t - 1e-6
+  r.ImGui_DrawList_AddLine(dl, cx + math.cos(b1) * radius, pivot_y - math.sin(b1) * radius,
+   cx + math.cos(b2) * radius, pivot_y - math.sin(b2) * radius, red and clip_col or m.dim, red and 2 or 1)
+ end
+ local k = 7 / r.ImGui_GetFontSize(ctx)
+ for _, db in ipairs({ -20, -10, -5, -3, 0, 3 }) do
+  local a = a0 - VUDbToT(db) * range
+  local ca, sa = math.cos(a), math.sin(a)
+  local col = db >= 0 and clip_col or m.soft
+  r.ImGui_DrawList_AddLine(dl, cx + ca * radius * 0.92, pivot_y - sa * radius * 0.92, cx + ca * radius, pivot_y - sa * radius, col, 1)
+  local lbl = tostring(math.abs(db))
+  local tw, th = CalcTextSizeCached(lbl)
+  tw, th = tw * k, th * k
+  r.ImGui_DrawList_AddTextEx(dl, nil, 7, cx + ca * (radius + 5) - tw / 2, pivot_y - sa * (radius + 5) - th / 2, db >= 0 and clip_col or m.dim, lbl)
+ end
+ local len = radius * 0.88
+ local peak_vu = math.max(-20, math.min(3, data.smoothed_peak_vu or ((data.smoothed_peak_db or -60) + 18)))
+ local pa = a0 - VUDbToT(peak_vu) * range
+ r.ImGui_DrawList_AddLine(dl, cx, pivot_y, cx + math.cos(pa) * len, pivot_y - math.sin(pa) * len, (m.soft & 0xFFFFFF00) | 0x60, 1)
+ local vu = math.max(-20, math.min(3, data.smoothed_vu or ((data.smoothed_db or -60) + 18)))
+ local na = a0 - VUDbToT(vu) * range
+ r.ImGui_DrawList_AddLine(dl, cx, pivot_y, cx + math.cos(na) * len, pivot_y - math.sin(na) * len, m.ink, 1.25)
+ r.ImGui_DrawList_PopClipRect(dl)
+ r.ImGui_DrawList_AddCircleFilled(dl, cx, y + vu_height - 1, 3, m.soft, 12)
+ if is_clipping then
+  r.ImGui_DrawList_AddCircleFilled(dl, x + width - 6, y + vu_height - 6, 2.5, clip_col, 10)
+ end
+end
+
+-- ── Modules (Trim, EQ, Comp, Limiter) ──
+
+-- The module colours in Modern; MixerPaletteApply puts them in the settings
+-- for the frame (the own colours stay, also on disk)
+function MixerModernModuleColors(m)
+ local low = settings.simple_mixer_modern_meter_low_color or 0x3FBF6FFF
+ local clip = settings.simple_mixer_modern_meter_clip_color or 0xE05A4FFF
+ local t = {}
+ for _, mod in ipairs({ "comp", "lim", "trim", "eq" }) do
+  local p = "simple_mixer_" .. mod .. "_"
+  t[p .. "bg_color"] = m.glass
+  t[p .. "header_color"] = m.glass
+  t[p .. "text_color"] = m.soft
+  t[p .. "knob_color"] = m.accent
+  t[p .. "knob_track_color"] = m.base
+  t[p .. "active_color"] = low
+  t[p .. "bypass_color"] = m.dim
+ end
+ for _, mod in ipairs({ "comp", "lim", "eq" }) do
+  local p = "simple_mixer_" .. mod .. "_curve_"
+  t[p .. "bg_color"] = m.base
+  t[p .. "grid_color"] = (m.raised & 0xFFFFFF00) | 0xC0
+  t[p .. "color"] = m.accent
+ end
+ t.simple_mixer_comp_curve_ref_color = (m.dim & 0xFFFFFF00) | 0x80
+ t.simple_mixer_lim_curve_ref_color = (m.dim & 0xFFFFFF00) | 0x80
+ t.simple_mixer_comp_curve_threshold_color = m.warn
+ t.simple_mixer_lim_curve_ceiling_color = clip
+ t.simple_mixer_eq_curve_zero_color = m.dim
+ t.simple_mixer_comp_gr_bg_color = m.base
+ t.simple_mixer_lim_gr_bg_color = m.base
+ t.simple_mixer_comp_gr_color = m.warn
+ t.simple_mixer_lim_gr_color = clip
+ -- the EQ bands get no tint: the labels and dividers carry the rows
+ t.simple_mixer_eq_hf_bg = 0x00000000
+ t.simple_mixer_eq_hmf_bg = 0x00000000
+ t.simple_mixer_eq_lmf_bg = 0x00000000
+ t.simple_mixer_eq_lf_bg = 0x00000000
+ return t
+end
+
+function MixerModuleBorder()
+ if MixerModern() then return MixerModernColors().raised end
+ return MixerTone(0x444444FF)
+end
+
+-- Module title: Classic white text; Modern small soft text and a hairline
+function MixerModuleTitle(ctx, dl, x, y, w, h, text)
+ if not MixerModern() then
+  local tw = r.ImGui_CalcTextSize(ctx, text)
+  r.ImGui_DrawList_AddText(dl, x + (w - tw) / 2, y, 0xFFFFFFFF, text)
+  return
+ end
+ local m = MixerModernColors()
+ local k = 9 / r.ImGui_GetFontSize(ctx)
+ local tw, th = CalcTextSizeCached(text)
+ tw, th = tw * k, th * k
+ r.ImGui_DrawList_AddTextEx(dl, nil, 9, x + (w - tw) / 2, y + (h - th) / 2 + 1, m.soft, text)
+ r.ImGui_DrawList_AddLine(dl, x + 4, y + h + 0.5, x + w - 4, y + h + 0.5, m.raised, 1)
+end
+
+-- The small header buttons: remove (left), curve and power (right).
+-- Classic: coloured squares; Modern: a cross, a tilde and a dot.
+function MixerModuleBtn(ctx, dl, x, y, s, kind, col, on)
+ if not MixerModern() then
+  r.ImGui_DrawList_AddRectFilled(dl, x, y, x + s, y + s, col, 2)
+  return
+ end
+ local m = MixerModernColors()
+ local cx, cy = x + s * 0.5, y + s * 0.5
+ if kind == "remove" then
+  local d = s * 0.28
+  r.ImGui_DrawList_AddLine(dl, cx - d, cy - d, cx + d, cy + d, m.dim, 1.2)
+  r.ImGui_DrawList_AddLine(dl, cx - d, cy + d, cx + d, cy - d, m.dim, 1.2)
+ elseif kind == "curve" then
+  local k = 10 / r.ImGui_GetFontSize(ctx)
+  local tw, th = CalcTextSizeCached("~")
+  r.ImGui_DrawList_AddTextEx(dl, nil, 10, cx - tw * k * 0.5, cy - th * k * 0.5, on and m.accent or m.dim, "~")
+ else
+  r.ImGui_DrawList_AddCircleFilled(dl, cx, cy, s * 0.5 - 1, col, 12)
+ end
+end
+
+-- Knob in Modern: a thin ring with the value arc, a small dark cap and a
+-- pointer line
+function MixerModernKnob(dl, cx, cy, radius, norm, col, bipolar, track_col)
+ local m = MixerModernColors()
+ local a0, a1 = math.pi * 0.75, math.pi * 2.25
+ local mid = math.pi * 1.5
+ local va = a0 + math.max(0, math.min(1, norm)) * (a1 - a0)
+ local seg = radius < 8 and 14 or 20
+ local ring = radius - 1
+ r.ImGui_DrawList_PathArcTo(dl, cx, cy, ring, a0, a1, seg)
+ r.ImGui_DrawList_PathStroke(dl, track_col or m.base, 0, 2)
+ if bipolar then
+  if math.abs(norm - 0.5) > 0.005 then
+   r.ImGui_DrawList_PathArcTo(dl, cx, cy, ring, math.min(mid, va), math.max(mid, va), seg)
+   r.ImGui_DrawList_PathStroke(dl, col, 0, 2)
+  end
+ elseif norm > 0.005 then
+  r.ImGui_DrawList_PathArcTo(dl, cx, cy, ring, a0, va, seg)
+  r.ImGui_DrawList_PathStroke(dl, col, 0, 2)
+ end
+ local cap = radius * 0.62
+ r.ImGui_DrawList_AddCircleFilled(dl, cx, cy, cap, m.raised, seg)
+ r.ImGui_DrawList_AddLine(dl, cx + math.cos(va) * cap * 0.2, cy + math.sin(va) * cap * 0.2,
+  cx + math.cos(va) * cap, cy + math.sin(va) * cap, m.ink, 1.5)
+end
+
+-- the colours of this frame (built in MixerPaletteApply, or here)
+function MixerModernColors()
+ local m = mixer_state.modern_pal
+ if not m then
+  m = MixerModernBuild()
+  mixer_state.modern_pal = m
+ end
+ return m
+end
+
+-- colour of the groove below the cap: master, track colour, selection or soft
+function MixerModernFill(track, is_master, selected)
+ local m = MixerModernColors()
+ if is_master then
+  return ((settings.simple_mixer_master_fader_color or 0x4A90D9FF) & 0xFFFFFF00) | 0xD0
+ end
+ if settings.simple_mixer_use_track_color and track then
+  local native = r.GetTrackColor(track)
+  if native ~= 0 then
+   local r8, g8, b8 = r.ColorFromNative(native)
+   local k = math.max(0.1, math.min(1.0, settings.simple_mixer_track_color_intensity or 1.0))
+   return (r8 << 24) | (g8 << 16) | (b8 << 8) | math.floor(0xD0 * k)
+  end
+ end
+ if selected then return (m.accent & 0xFFFFFF00) | 0xC0 end
+ return m.fill
+end
+
+function MixerModernGroove(dl, cx, top, bottom, knob_y, fill)
+ local m = MixerModernColors()
+ local w = 3
+ local l = math.floor(cx) - 1
+ r.ImGui_DrawList_AddRectFilled(dl, l, top, l + w, bottom, m.groove, 1.5)
+ if knob_y < bottom then
+  r.ImGui_DrawList_AddRectFilled(dl, l, math.max(top, knob_y), l + w, bottom, fill, 1.5)
+ end
+ -- 0 dB: a short mark on both sides of the groove
+ local unity = bottom - (bottom - top) * (60 / 72)
+ r.ImGui_DrawList_AddLine(dl, l - 6, unity, l - 2, unity, m.dim, 1)
+ r.ImGui_DrawList_AddLine(dl, l + w + 2, unity, l + w + 6, unity, m.dim, 1)
+end
+
+function MixerModernCap(dl, x1, y1, x2, y2, hot, selected)
+ local m = MixerModernColors()
+ r.ImGui_DrawList_AddRectFilled(dl, x1, y1 + 2, x2, y2 + 2, 0x00000055, 3)
+ r.ImGui_DrawList_AddRectFilled(dl, x1, y1, x2, y2, hot and m.cap_hot or m.cap, 3)
+ local cy = math.floor((y1 + y2) * 0.5) + 0.5
+ local inset = (x2 - x1) * 0.22
+ r.ImGui_DrawList_AddLine(dl, x1 + inset, cy, x2 - inset, cy, selected and m.accent or m.cap_line, selected and 2 or 1)
+end
+
+-- the fader value as plain text in the top margin; returns its right edge
+function MixerModernValue(ctx, dl, x, y, w, margin, db, meters_beside)
+ local m = MixerModernColors()
+ local txt = db <= -59.95 and "-inf" or string.format("%.1f", db)
+ local size = 11
+ local k = size / r.ImGui_GetFontSize(ctx)
+ local tw, th = CalcTextSizeCached(txt)
+ tw, th = tw * k, th * k
+ local tx = meters_beside and (x + 3) or (x + (w - tw) * 0.5)
+ local ty = y + math.max(0, (math.max(margin, 14) - th) * 0.5)
+ r.ImGui_DrawList_AddTextEx(dl, nil, size, tx, ty, m.ink, txt)
+ return tx + tw
+end
+
+local function zone(dl, bx, bw, mbot, mh, norm, lo, hi, col)
+ if norm > lo then
+  r.ImGui_DrawList_AddRectFilled(dl, bx, mbot - mh * math.min(norm, hi), bx + bw, mbot - mh * lo, col)
+ end
+end
+
+-- Thin segmented meters with a peak-hold line, the peak in the top margin
+-- and a quiet scale on their left (in the room right of the fader cap)
+function MixerModernMeter(ctx, dl, x, y, width, height, data, fader_margin)
+ local m = MixerModernColors()
+ fader_margin = fader_margin or 0
+ local top_h = fader_margin > 0 and fader_margin or 14
+ local mtop, mbot = y + top_h, y + height - fader_margin
+ if mbot - mtop < 20 then mbot = y + height end
+ local mh = math.max(1, mbot - mtop)
+ local text_right = mixer_state.modern_text_right
+ local scale_room = mixer_state.modern_scale_room or 0
+ mixer_state.modern_text_right, mixer_state.modern_scale_room = nil, nil
+
+ -- peak readout, right-aligned, when it fits next to the fader value
+ local max_db = PeakToDb(data.max_peak or 0)
+ local clip = max_db >= 0
+ if max_db > -100 then
+  if data.m_peak_db ~= max_db then
+   data.m_peak_db = max_db
+   data.m_peak_txt = string.format("%.1f", max_db)
+   data.m_peak_short = string.format("%.0f", max_db)
+  end
+  local size = 9
+  local k = size / r.ImGui_GetFontSize(ctx)
+  local limit = (text_right or (x - 1000)) + 4
+  local txt = data.m_peak_txt
+  local tw, th = CalcTextSizeCached(txt)
+  tw, th = tw * k, th * k
+  if x + width - tw < limit then
+   txt = data.m_peak_short
+   tw = CalcTextSizeCached(txt) * k
+  end
+  if x + width - tw >= limit then
+   r.ImGui_DrawList_AddTextEx(dl, nil, size, x + width - tw, y + math.max(0, (top_h - th) * 0.5) + 1, clip and (settings.simple_mixer_modern_meter_clip_color or 0xE05A4FFF) or m.soft, txt)
+  end
+ end
+ local mx, my = r.ImGui_GetMousePos(ctx)
+ if mx >= x and mx <= x + width and my >= y and my <= y + height then
+  if r.ImGui_IsMouseClicked(ctx, 0) then data.max_peak = 0 end
+ end
+
+ -- bars
+ local n = data.nch or 2
+ local gap = width >= 10 and 2 or 1
+ while n > 1 and (width - gap * (n - 1)) / n < 2 do n = n - 1 end
+ local maxw = width > 30 and 6 or 4
+ local bw = math.max(1, math.min(maxw, math.floor((width - gap * (n - 1)) / n)))
+ local sx = x + math.floor((width - (bw * n + gap * (n - 1))) * 0.5)
+ local GREEN = settings.simple_mixer_modern_meter_low_color or 0x3FBF6FFF
+ local YELLOW = settings.simple_mixer_modern_meter_mid_color or 0xE3C53AFF
+ local RED = settings.simple_mixer_modern_meter_clip_color or 0xE05A4FFF
+ local HOLD = settings.simple_mixer_modern_meter_hold_color or 0xFFFFFFFF
+ if clip then
+  r.ImGui_DrawList_AddRectFilled(dl, sx, mtop - 4, sx + bw * n + gap * (n - 1), mtop - 2, RED, 1)
+ end
+ local yellow_n, red_n = DbToNormalized(settings.simple_mixer_modern_meter_mid_db or -9), DbToNormalized(0)
+ local smooth = settings.simple_mixer_meter_smooth
+ local segs = math.max(10, math.min(60, math.floor(mh / 4)))
+ local step = mh / segs
+ local sgap = math.min(settings.simple_mixer_meter_segment_gap or 1, math.floor(step) - 1)
+ if sgap < 0 then sgap = 0 end
+ for i = 1, n do
+  local bx = sx + (i - 1) * (bw + gap)
+  r.ImGui_DrawList_AddRectFilled(dl, bx, mtop, bx + bw, mbot, m.track, 1)
+  local norm = DbToNormalized(PeakToDb(data.decay[i] or 0))
+  if norm > 0.001 then
+   if smooth then
+    zone(dl, bx, bw, mbot, mh, norm, 0, yellow_n, GREEN)
+    zone(dl, bx, bw, mbot, mh, norm, yellow_n, red_n, YELLOW)
+    zone(dl, bx, bw, mbot, mh, norm, red_n, 1, RED)
+   else
+    for s = 0, math.floor(norm * segs) - 1 do
+     local s_bot = mbot - s * step
+     local mid = (s + 0.5) / segs
+     local col = mid >= red_n and RED or (mid >= yellow_n and YELLOW or GREEN)
+     r.ImGui_DrawList_AddRectFilled(dl, bx, s_bot - step + sgap, bx + bw, s_bot, col)
     end
-   r.ImGui_TableNextColumn(mixer_ctx)
-   rv, settings.simple_mixer_show_sendrecv = r.ImGui_Checkbox(mixer_ctx, "Sends##QT", settings.simple_mixer_show_sendrecv or false)
-   if rv then changed = true end
-    r.ImGui_TableNextRow(mixer_ctx)
-    r.ImGui_TableNextColumn(mixer_ctx)
-    rv, settings.simple_mixer_show_hscrollbar = r.ImGui_Checkbox(mixer_ctx, "HScroll##QT", settings.simple_mixer_show_hscrollbar or false)
-    if rv then changed = true end
-    if r.ImGui_IsItemHovered(mixer_ctx) then
-     r.ImGui_SetTooltip(mixer_ctx, "Toon horizontale scrollbar onderaan de mixerkanalen")
+   end
+  end
+  local hn = DbToNormalized(PeakToDb(data.hold[i] or 0))
+  if hn > 0.01 then
+   local hy = mbot - mh * hn
+   r.ImGui_DrawList_AddLine(dl, bx, hy, bx + bw, hy, HOLD, 1)
+  end
+ end
+
+ -- scale left of the bars: all numbers when the widest fits, else only
+ -- small ticks (never a mix of both)
+ if settings.simple_mixer_meter_show_ticks ~= false then
+  local size = math.max(9, settings.simple_mixer_meter_tick_size or 8)
+  local k = size / r.ImGui_GetFontSize(ctx)
+  local widest = CalcTextSizeCached("48") * k
+  -- room for the numbers: left of the bars inside a wide meter, plus the
+  -- room right of the fader cap
+  local numbers = scale_room + (sx - x) >= widest + 4
+  local col = (m.soft & 0xFFFFFF00) | 0xB0
+  local last_y = -1e9
+  for _, db in ipairs(TICKS) do
+   local ty = math.floor(mbot - mh * DbToNormalized(db)) + 0.5
+   if numbers then
+    local lbl = TICK_LABEL[db]
+    local tw, th = CalcTextSizeCached(lbl)
+    tw, th = tw * k, th * k
+    if ty - last_y >= th + 1 then -- a short meter: skip a number that would touch the one above
+     r.ImGui_DrawList_AddTextEx(dl, nil, size, sx - 3 - tw, math.floor(ty - th * 0.5), col, lbl)
+     last_y = ty
     end
-   r.ImGui_TableNextRow(mixer_ctx)
-   r.ImGui_TableNextColumn(mixer_ctx)
-   rv, settings.simple_mixer_show_master = r.ImGui_Checkbox(mixer_ctx, "Mstr##QT", settings.simple_mixer_show_master or false)
-   if rv then changed = true end
-   r.ImGui_TableNextColumn(mixer_ctx)
-   rv, settings.simple_mixer_show_track_icons = r.ImGui_Checkbox(mixer_ctx, "Icon##QT", settings.simple_mixer_show_track_icons ~= false)
-   if rv then changed = true end
-   r.ImGui_TableNextColumn(mixer_ctx)
-   rv, settings.simple_mixer_use_track_color = r.ImGui_Checkbox(mixer_ctx, "TClr##QT", settings.simple_mixer_use_track_color ~= false)
-   if rv then changed = true end
-   r.ImGui_TableNextRow(mixer_ctx)
-   r.ImGui_TableNextColumn(mixer_ctx)
-   rv, settings.simple_mixer_show_rack = r.ImGui_Checkbox(mixer_ctx, "Rack##QT", settings.simple_mixer_show_rack or false)
-   if rv then changed = true end
-   r.ImGui_TableNextColumn(mixer_ctx)
-   rv, settings.simple_mixer_show_pinned_first = r.ImGui_Checkbox(mixer_ctx, "Pin##QT", settings.simple_mixer_show_pinned_first or false)
-   if rv then changed = true end
-   r.ImGui_TableNextColumn(mixer_ctx)
-   local show_dividers = not settings.simple_mixer_hide_all_dividers
-   rv, show_dividers = r.ImGui_Checkbox(mixer_ctx, "Divdr##QT", show_dividers)
+   else
+    r.ImGui_DrawList_AddLine(dl, sx - 4, ty, sx - 1, ty, m.dim, 1)
+   end
+  end
+ end
+
+ if (settings.simple_mixer_meter_tap or "post") == "pre" and mbot + 10 <= y + height then
+  local k = 8 / r.ImGui_GetFontSize(ctx)
+  local tw = CalcTextSizeCached("PRE") * k
+  r.ImGui_DrawList_AddTextEx(dl, nil, 8, x + (width - tw) * 0.5, mbot + 3, m.soft, "PRE")
+ end
+ return data
+end
+end
+
+-- Two-column switch grid; items = { { caption, key, default, tip, on_change, get } }
+-- (get, when given, returns the switch state instead of settings[key])
+local function sidebar_toggle_grid(ctx, id, items)
+ local changed = false
+ if r.ImGui_BeginTable(ctx, id, 2) then
+  for i, it in ipairs(items) do
+   if i % 2 == 1 then r.ImGui_TableNextRow(ctx) end
+   r.ImGui_TableNextColumn(ctx)
+   local cur
+   if it[6] then cur = it[6]() else cur = settings[it[2]] end
+   if cur == nil then cur = it[3] end
+   local rv, v = r.ImGui_Checkbox(ctx, it[1] .. "##QT_" .. it[2], cur == true)
    if rv then
-    settings.simple_mixer_hide_all_dividers = not show_dividers
+    if it[5] then it[5](v) else settings[it[2]] = v end
     changed = true
    end
-   r.ImGui_TableNextRow(mixer_ctx)
-   r.ImGui_TableNextColumn(mixer_ctx)
-    rv, settings.simple_mixer_show_eq = r.ImGui_Checkbox(mixer_ctx, "EQ##QT", settings.simple_mixer_show_eq or false)
-    if rv then
-     if settings.simple_mixer_show_eq then
-      settings.simple_mixer_eq_auto_insert = false
-      settings.simple_mixer_comp_auto_insert = false
-      settings.simple_mixer_lim_auto_insert = false
-     end
-     changed = true
-    end
-   r.ImGui_TableNextColumn(mixer_ctx)
-   rv, settings.simple_mixer_show_compressor = r.ImGui_Checkbox(mixer_ctx, "Comp##QT", settings.simple_mixer_show_compressor or false)
-    if rv then
-     if settings.simple_mixer_show_compressor then
-      settings.simple_mixer_comp_auto_insert = false
-     end
-     changed = true
-    end
-   r.ImGui_TableNextRow(mixer_ctx)
-   r.ImGui_TableNextColumn(mixer_ctx)
-   rv, settings.simple_mixer_show_limiter = r.ImGui_Checkbox(mixer_ctx, "Lim##QT", settings.simple_mixer_show_limiter or false)
-    if rv then
-     if settings.simple_mixer_show_limiter then
-      settings.simple_mixer_lim_auto_insert = false
-     end
-     changed = true
-    end
-   r.ImGui_TableNextColumn(mixer_ctx)
-   rv, settings.simple_mixer_show_trim = r.ImGui_Checkbox(mixer_ctx, "Trim##QT", settings.simple_mixer_show_trim or false)
-   if rv then changed = true end
-   r.ImGui_TableNextColumn(mixer_ctx)
-   rv, settings.simple_mixer_show_cables = r.ImGui_Checkbox(mixer_ctx, "Cbl##QT", settings.simple_mixer_show_cables or false)
-   if rv then changed = true end
-   if r.ImGui_IsItemHovered(mixer_ctx) then r.ImGui_SetTooltip(mixer_ctx, "Show send/receive cables between strips") end
-   r.ImGui_TableNextColumn(mixer_ctx)
-   rv, settings.simple_mixer_cables_flow = r.ImGui_Checkbox(mixer_ctx, "Flow##QT", settings.simple_mixer_cables_flow or false)
-   if rv then changed = true end
-   if r.ImGui_IsItemHovered(mixer_ctx) then r.ImGui_SetTooltip(mixer_ctx, "Animated flow dot moving along cables") end
-   r.ImGui_EndTable(mixer_ctx)
-   if changed then SaveMixerSettings() end
+   if it[4] and r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, it[4]) end
   end
+  r.ImGui_EndTable(ctx)
+ end
+ return changed
 end
+
+-- ---------------------------------------------------------------- Show tab
+
+function DrawMixerSidebarShow(mixer_ctx, sidebar_width)
+ local changed = false
+
+ DrawSidebarTitle(mixer_ctx, "Channel")
+ changed = sidebar_toggle_grid(mixer_ctx, "ShowChannel", {
+  { "R/M/S", "simple_mixer_show_rms", true, "Record arm, mute and solo buttons" },
+  { "Pan", "simple_mixer_show_pan", true, "Pan slider" },
+  { "Width", "simple_mixer_show_width", false, "Width slider" },
+  { "Volume", "simple_mixer_show_volume", false, "Volume slider" },
+  { "Buttons", "simple_mixer_show_track_buttons", false, "Track buttons (FX, routing, ...)" },
+  { "Meters", "simple_mixer_show_meters", true, "Peak meters next to the faders" },
+  { "VU", "simple_mixer_show_vu_meter", false, "Analog-style VU meter" },
+  { "Icons", "simple_mixer_show_track_icons", true, "Track icons in the volume slider" },
+  { "Color", "simple_mixer_use_track_color", true, "Color the sliders with the track color" },
+ }) or changed
+
+ r.ImGui_Spacing(mixer_ctx)
+ DrawSidebarTitle(mixer_ctx, "Modules")
+ changed = sidebar_toggle_grid(mixer_ctx, "ShowModules", {
+  { "EQ", "simple_mixer_show_eq", false, "EQ module (ReaEQ)", function(v)
+   settings.simple_mixer_show_eq = v
+   if v then
+    settings.simple_mixer_eq_auto_insert = false
+    settings.simple_mixer_comp_auto_insert = false
+    settings.simple_mixer_lim_auto_insert = false
+   end
+  end },
+  { "Comp", "simple_mixer_show_compressor", false, "Compressor module (TK 1175)", function(v)
+   settings.simple_mixer_show_compressor = v
+   if v then settings.simple_mixer_comp_auto_insert = false end
+  end },
+  { "Limiter", "simple_mixer_show_limiter", false, "Limiter module (TK Limiter)", function(v)
+   settings.simple_mixer_show_limiter = v
+   if v then settings.simple_mixer_lim_auto_insert = false end
+  end },
+  { "Trim", "simple_mixer_show_trim", false, "Trim / gain staging module (TK Trim)" },
+  { "FX", "simple_mixer_show_fx_slots", false, "FX slots" },
+  { "Sends", "simple_mixer_show_sendrecv", false, "Sends / receives section" },
+ }) or changed
+
+ r.ImGui_Spacing(mixer_ctx)
+ DrawSidebarTitle(mixer_ctx, "Mixer")
+ changed = sidebar_toggle_grid(mixer_ctx, "ShowMixer", {
+  { "Master", "simple_mixer_show_master", false, "Master channel" },
+  { "Pinned", "simple_mixer_show_pinned_first", false, "Tracks pinned in REAPER first" },
+  { "Rack", "simple_mixer_show_rack", false, "Instrument Rack panel" },
+  { "Dividers", "simple_mixer_hide_all_dividers", true, "Divider tracks between channels", function(v)
+   settings.simple_mixer_hide_all_dividers = not v
+  end, function() return not settings.simple_mixer_hide_all_dividers end },
+  { "Cables", "simple_mixer_show_cables", false, "Send/receive cables between strips" },
+  { "Flow", "simple_mixer_cables_flow", false, "Animated flow dot moving along cables" },
+  { "Scrollbar", "simple_mixer_show_hscrollbar", false, "Horizontal scrollbar below the channels" },
+  { "FPS", "simple_mixer_show_fps", false, "FPS counter and max frame time (top left in REAPER)" },
+ }) or changed
+
+ if changed then SaveMixerSettings() end
+end
+
+-- ---------------------------------------------------------------- Presets tab
+
+-- "Save as..." popup: name field, Save / Cancel. Calls on_save(name).
+local function sidebar_save_as_popup(ctx, popup_id, state_key, existing, on_save)
+ if not r.ImGui_BeginPopup(ctx, popup_id) then return end
+ local c = MixerSidebarColors()
+ if r.ImGui_IsWindowAppearing(ctx) then r.ImGui_SetKeyboardFocusHere(ctx) end
+ r.ImGui_SetNextItemWidth(ctx, 180)
+ local _, name = r.ImGui_InputTextWithHint(ctx, "##" .. state_key, "Name", mixer_state[state_key] or "")
+ mixer_state[state_key] = name
+ local enter = (r.ImGui_IsItemActive(ctx) or r.ImGui_IsItemDeactivated(ctx))
+  and (r.ImGui_IsKeyPressed(ctx, r.ImGui_Key_Enter(), false) or r.ImGui_IsKeyPressed(ctx, r.ImGui_Key_KeypadEnter(), false))
+ local trimmed = (name or ""):match("^%s*(.-)%s*$")
+ if trimmed ~= "" and existing[trimmed] then
+  r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), SidebarCol(c.warn))
+  r.ImGui_Text(ctx, "Overwrites \"" .. trimmed .. "\"")
+  r.ImGui_PopStyleColor(ctx)
+ end
+ r.ImGui_BeginDisabled(ctx, trimmed == "")
+ local save = r.ImGui_Button(ctx, "Save##" .. state_key, 88, 0)
+ r.ImGui_EndDisabled(ctx)
+ r.ImGui_SameLine(ctx, 0, 4)
+ if r.ImGui_Button(ctx, "Cancel##" .. state_key, 88, 0) then
+  mixer_state[state_key] = ""
+  r.ImGui_CloseCurrentPopup(ctx)
+ end
+ if (save or enter) and trimmed ~= "" then
+  on_save(trimmed)
+  mixer_state[state_key] = ""
+  r.ImGui_CloseCurrentPopup(ctx)
+ end
+ r.ImGui_EndPopup(ctx)
+end
+
+-- Dropdown + Update / Save as..., used by Looks Preset and Project Snapshot.
+-- opts: id, names (sorted), current, empty_hint (tooltip of the empty list), load(name), save(name),
+-- delete(name), load_tip, update_tip, save_tip
+local function sidebar_preset_block(ctx, opts)
+ local w = math.max(1, (r.ImGui_GetContentRegionAvail(ctx)))
+ local current = opts.current
+ if current == "" then current = nil end
+ local existing = {}
+ for _, n in ipairs(opts.names) do existing[n] = true end
+ if current and not existing[current] then current = nil end
+
+ if #opts.names > 0 then
+  r.ImGui_SetNextItemWidth(ctx, w)
+  if r.ImGui_BeginCombo(ctx, "##" .. opts.id .. "_combo", current or "Choose...") then
+   for _, n in ipairs(opts.names) do
+    if r.ImGui_Selectable(ctx, n, current == n) then opts.load(n) end
+    if r.ImGui_BeginPopupContextItem(ctx, "##" .. opts.id .. "_ctx_" .. n) then
+     if r.ImGui_MenuItem(ctx, "Delete \"" .. n .. "\"") then opts.delete(n) end
+     r.ImGui_EndPopup(ctx)
+    end
+   end
+   r.ImGui_EndCombo(ctx)
+  end
+  if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, opts.load_tip .. "\nRight-click a name in the list to delete it.") end
+ else
+  r.ImGui_BeginDisabled(ctx, true)
+  r.ImGui_SetNextItemWidth(ctx, w)
+  if r.ImGui_BeginCombo(ctx, "##" .. opts.id .. "_combo_empty", "None yet") then r.ImGui_EndCombo(ctx) end
+  r.ImGui_EndDisabled(ctx)
+  if r.ImGui_IsItemHovered(ctx, r.ImGui_HoveredFlags_AllowWhenDisabled and r.ImGui_HoveredFlags_AllowWhenDisabled() or 0) then
+   r.ImGui_SetTooltip(ctx, opts.empty_hint)
+  end
+ end
+
+ local half = math.floor((w - 4) / 2)
+ r.ImGui_BeginDisabled(ctx, current == nil)
+ if r.ImGui_Button(ctx, "Update##" .. opts.id, half, 0) and current then opts.save(current) end
+ r.ImGui_EndDisabled(ctx)
+ if r.ImGui_IsItemHovered(ctx, r.ImGui_HoveredFlags_AllowWhenDisabled and r.ImGui_HoveredFlags_AllowWhenDisabled() or 0) then
+  r.ImGui_SetTooltip(ctx, current and (opts.update_tip .. "\n\"" .. current .. "\"") or "Choose one in the list first")
+ end
+ r.ImGui_SameLine(ctx, 0, 4)
+ if r.ImGui_Button(ctx, "Save as...##" .. opts.id, w - half - 4, 0) then
+  mixer_state[opts.id .. "_new_name"] = ""
+  r.ImGui_OpenPopup(ctx, "##" .. opts.id .. "_save_as")
+ end
+ if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, opts.save_tip) end
+ sidebar_save_as_popup(ctx, "##" .. opts.id .. "_save_as", opts.id .. "_new_name", existing, opts.save)
+end
+
+function DrawMixerSidebarPresets(mixer_ctx, sidebar_width)
+ local c = MixerSidebarColors()
+
+ -- Looks Preset: visual settings, for every project
+ DrawSidebarTitle(mixer_ctx, "Looks Preset", "How the mixer looks: colours, sizes, what it shows.\nShared by all projects.\nTracks and faders are not part of it (see Project Snapshot).")
+ local presets_dir = r.GetResourcePath() .. "/Scripts/TK Scripts/Mixer/tk_mixer_presets/"
+ local preset_files = {}
+ local idx = 0
+ repeat
+  local file = r.EnumerateFiles(presets_dir, idx)
+  if file then
+   if file:match("%.json$") then table.insert(preset_files, (file:gsub("%.json$", ""))) end
+   idx = idx + 1
+  end
+ until not file
+ table.sort(preset_files, function(a, b) return a:lower() < b:lower() end)
+ sidebar_preset_block(mixer_ctx, {
+  id = "looks",
+  names = preset_files,
+  current = settings.simple_mixer_current_preset,
+  empty_hint = "No Looks Presets yet.\nSave as... makes one from the current look.",
+  load = function(n) LoadMixerPreset(n) end,
+  save = function(n)
+   SaveMixerPreset(n)
+   settings.simple_mixer_current_preset = n
+  end,
+  delete = function(n)
+   os.remove(presets_dir .. n .. ".json")
+   if settings.simple_mixer_current_preset == n then settings.simple_mixer_current_preset = nil end
+  end,
+  load_tip = "Load a Looks Preset.\nPresets are shared by all projects; loading one\nreplaces the visual settings of this project.",
+  update_tip = "Overwrite this Looks Preset with the current\nvisual settings (no tracks/faders):",
+  save_tip = "Save the current visual settings as a new Looks Preset.\nTracks and fader positions are NOT included\n(use Project Snapshot for those).",
+ })
+
+ r.ImGui_Spacing(mixer_ctx)
+ r.ImGui_Spacing(mixer_ctx)
+
+ -- Project Snapshot: tracks, hidden state and faders, for this project
+ DrawSidebarTitle(mixer_ctx, "Project Snapshot", "Which tracks the mixer shows (and hides),\nand optionally their faders.\nStored in this project only.")
+ if GetProjectPathCached() == "" then
+  DrawSidebarHint(mixer_ctx, "Save the project first.")
+ else
+  local snapshots = GetProjectSnapshots()
+  local snap_names = {}
+  for snap_name in pairs(snapshots) do table.insert(snap_names, snap_name) end
+  table.sort(snap_names)
+  sidebar_preset_block(mixer_ctx, {
+   id = "snap",
+   names = snap_names,
+   current = settings.simple_mixer_current_snapshot,
+   empty_hint = "No snapshots in this project yet.\nSave as... makes one from the current tracks.",
+   load = function(n) LoadProjectSnapshot(n) end,
+   save = function(n)
+    SaveProjectSnapshot(n, settings.simple_mixer_snapshot_include_faders ~= false)
+    settings.simple_mixer_current_snapshot = n
+   end,
+   delete = function(n)
+    DeleteProjectSnapshot(n)
+    if settings.simple_mixer_current_snapshot == n then settings.simple_mixer_current_snapshot = "" end
+   end,
+   load_tip = "Load a snapshot: tracks, hidden state\nand (if saved) fader positions.",
+   update_tip = "Overwrite this snapshot with the current tracks:",
+   save_tip = "Save the current tracks, hidden state\nand (optionally) fader positions\nas a project snapshot.",
+  })
+  local rv_sf
+  rv_sf, settings.simple_mixer_snapshot_include_faders = r.ImGui_Checkbox(mixer_ctx, "Include faders", settings.simple_mixer_snapshot_include_faders ~= false)
+  if rv_sf then SaveMixerSettings() end
+  if r.ImGui_IsItemHovered(mixer_ctx) then
+   r.ImGui_SetTooltip(mixer_ctx, "Include volume, pan, mute & solo in snapshots")
+  end
+ end
+
+ r.ImGui_Spacing(mixer_ctx)
+ r.ImGui_Spacing(mixer_ctx)
+
+ -- Project settings: saved per project, loaded automatically
+ local settings_file = (GetMixerSettingsFilename():match("[^/\\]+$")) or ""
+ DrawSidebarTitle(mixer_ctx, "Project Settings", "All mixer settings of this project\n(" .. settings_file .. ").\nLoaded automatically when the mixer opens\nand saved when it closes.")
+ local dirty = mixer_settings_dirty == true
+ local mix = MixerSettingsUI.mix
+ if dirty then
+  r.ImGui_PushStyleColor(mixer_ctx, r.ImGui_Col_Button(), SidebarCol(mix(c.raised, c.accent, 0.55)))
+  r.ImGui_PushStyleColor(mixer_ctx, r.ImGui_Col_ButtonHovered(), SidebarCol(mix(c.raised, c.accent, 0.7)))
+  r.ImGui_PushStyleColor(mixer_ctx, r.ImGui_Col_Text(), SidebarCol(c.ink))
+ end
+ r.ImGui_BeginDisabled(mixer_ctx, not dirty)
+ if r.ImGui_Button(mixer_ctx, (dirty and "Save changes" or "Saved") .. "##sb_project_settings", math.max(1, (r.ImGui_GetContentRegionAvail(mixer_ctx))), 0) then
+  WriteMixerSettingsToDisk()
+ end
+ r.ImGui_EndDisabled(mixer_ctx)
+ if dirty then r.ImGui_PopStyleColor(mixer_ctx, 3) end
+ if r.ImGui_IsItemHovered(mixer_ctx, r.ImGui_HoveredFlags_AllowWhenDisabled and r.ImGui_HoveredFlags_AllowWhenDisabled() or 0) then
+  r.ImGui_SetTooltip(mixer_ctx, dirty and "Save the settings of this project now.\nThey are also saved when the mixer closes."
+   or "Nothing to save: the settings of this project are stored.")
+ end
+end
+
+-- ---------------------------------------------------------------- Track list actions
+-- Shared by the sidebar (Track tab) and the empty mixer. They change the
+-- list in place and save it.
+
+function MixerAddSelectedTracks(list)
+ local added = 0
+ local present = {}
+ for _, g in ipairs(list) do present[g] = true end
+ for i = 0, r.CountSelectedTracks(0) - 1 do
+  local guid = r.GetTrackGUID(r.GetSelectedTrack(0, i))
+  if not present[guid] then
+   table.insert(list, guid)
+   present[guid] = true
+   added = added + 1
+  end
+ end
+ if added > 0 then SaveProjectMixerTracks(list) end
+ return added
+end
+
+function MixerAddAllTracks(list)
+ local hidden = GetProjectMixerHiddenTracks()
+ local present = {}
+ for _, g in ipairs(list) do present[g] = true end
+ r.PreventUIRefresh(1)
+ for i = 0, r.CountTracks(0) - 1 do
+  local track = r.GetTrack(0, i)
+  local guid = r.GetTrackGUID(track)
+  r.SetMediaTrackInfo_Value(track, "B_SHOWINTCP", 1)
+  r.SetMediaTrackInfo_Value(track, "B_SHOWINMIXER", 1)
+  hidden[guid] = nil
+  if not present[guid] then
+   table.insert(list, guid)
+   present[guid] = true
+  end
+ end
+ r.PreventUIRefresh(-1)
+ SaveProjectMixerHiddenTracks(hidden)
+ SaveProjectMixerTracks(list)
+ r.TrackList_AdjustWindows(false)
+ r.UpdateArrange()
+end
+
+function MixerCreateTrack(list)
+ r.Undo_BeginBlock()
+ r.InsertTrackAtIndex(r.CountTracks(0), true)
+ local new_track = r.GetTrack(0, r.CountTracks(0) - 1)
+ if new_track then
+  table.insert(list, r.GetTrackGUID(new_track))
+  SaveProjectMixerTracks(list)
+ end
+ r.Undo_EndBlock("Insert new track for mixer", -1)
+end
+
+-- ---------------------------------------------------------------- Empty mixer
+
+-- What the mixer shows when it has no tracks: a card in the middle with the
+-- ways to fill it. Double-clicking the empty background still makes a track.
+function DrawEmptyMixer(ctx, list)
+ local p = MixerSidebarColors()
+ local mix = MixerSettingsUI.mix
+ local cw, ch = r.ImGui_GetContentRegionAvail(ctx)
+ local ox, oy = r.ImGui_GetCursorScreenPos(ctx)
+ local dl = r.ImGui_GetWindowDrawList(ctx)
+ local pad, gap = 18, 6
+ local card_w = math.min(300, cw - 20)
+ if card_w < 140 then card_w = math.max(1, cw) end
+ local inner_w = card_w - pad * 2
+ local line_h = r.ImGui_GetTextLineHeight(ctx)
+ local btn_h = r.ImGui_GetFrameHeight(ctx) + 6
+ local title = "No tracks in this mixer"
+ local sub = "Add tracks from the project, or make a new one."
+ local hint = "Or double-click anywhere here for a new track."
+ local base_size = settings.simple_mixer_font_size or 12
+ local title_font = font_simple_mixer and r.ImGui_PushFont and true or false
+ local title_h = title_font and math.floor(base_size * 1.35 + 0.5) or line_h
+ local _, sub_h = r.ImGui_CalcTextSize(ctx, sub, nil, nil, false, inner_w)
+ local _, hint_h = r.ImGui_CalcTextSize(ctx, hint, nil, nil, false, inner_w)
+ local card_h = pad + title_h + 4 + sub_h + 14 + btn_h + gap + btn_h + 12 + hint_h + pad
+ local x = ox + math.max(0, math.floor((cw - card_w) / 2))
+ local y = oy + math.max(0, math.floor((ch - card_h) / 2 - ch * 0.08))
+
+ r.ImGui_DrawList_AddRectFilled(dl, x, y, x + card_w, y + card_h, SidebarCol(p.panel), 8)
+ r.ImGui_DrawList_AddRect(dl, x, y, x + card_w, y + card_h, SidebarCol(p.raised), 8, 0, 1)
+
+ local cy = y + pad
+ r.ImGui_SetCursorScreenPos(ctx, x + pad, cy)
+ if title_font then r.ImGui_PushFont(ctx, font_simple_mixer, base_size * 1.35) end
+ r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), SidebarCol(p.ink))
+ r.ImGui_Text(ctx, title)
+ r.ImGui_PopStyleColor(ctx)
+ if title_font then r.ImGui_PopFont(ctx) end
+ cy = cy + title_h + 4
+
+ r.ImGui_SetCursorScreenPos(ctx, x + pad, cy)
+ r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), SidebarCol(p.dim))
+ r.ImGui_PushTextWrapPos(ctx, r.ImGui_GetCursorPosX(ctx) + inner_w)
+ r.ImGui_TextWrapped(ctx, sub)
+ r.ImGui_PopTextWrapPos(ctx)
+ r.ImGui_PopStyleColor(ctx)
+ cy = cy + sub_h + 14
+
+ local n_sel = r.CountSelectedTracks(0)
+ local n_all = r.CountTracks(0)
+ local allow_disabled = r.ImGui_HoveredFlags_AllowWhenDisabled and r.ImGui_HoveredFlags_AllowWhenDisabled() or 0
+ r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_FrameRounding(), 5)
+
+ -- main action, in the accent colour
+ r.ImGui_SetCursorScreenPos(ctx, x + pad, cy)
+ r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), SidebarCol(mix(p.raised, p.accent, 0.6)))
+ r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), SidebarCol(mix(p.raised, p.accent, 0.75)))
+ r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), SidebarCol(mix(p.raised, p.accent, 0.9)))
+ r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), SidebarCol(p.ink))
+ r.ImGui_BeginDisabled(ctx, n_sel == 0)
+ local sel_label = n_sel > 1 and ("Add " .. n_sel .. " selected tracks") or "Add selected track"
+ if r.ImGui_Button(ctx, sel_label .. "##empty_add_sel", inner_w, btn_h) then MixerAddSelectedTracks(list) end
+ r.ImGui_EndDisabled(ctx)
+ r.ImGui_PopStyleColor(ctx, 4)
+ if r.ImGui_IsItemHovered(ctx, allow_disabled) then
+  r.ImGui_SetTooltip(ctx, n_sel == 0 and "Select tracks in REAPER first" or "Add the selected tracks to this mixer")
+ end
+ cy = cy + btn_h + gap
+
+ -- the other two side by side
+ local half = math.floor((inner_w - gap) / 2)
+ r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), SidebarCol(p.raised))
+ r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), SidebarCol(mix(p.raised, p.ink, 0.15)))
+ r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), SidebarCol(mix(p.raised, p.accent, 0.4)))
+ r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), SidebarCol(p.text))
+ r.ImGui_SetCursorScreenPos(ctx, x + pad, cy)
+ r.ImGui_BeginDisabled(ctx, n_all == 0)
+ if r.ImGui_Button(ctx, "Add all tracks##empty_add_all", half, btn_h) then MixerAddAllTracks(list) end
+ r.ImGui_EndDisabled(ctx)
+ if r.ImGui_IsItemHovered(ctx, allow_disabled) then
+  r.ImGui_SetTooltip(ctx, n_all == 0 and "This project has no tracks yet" or "Add all tracks of the project to this mixer\n(and unhide them)")
+ end
+ r.ImGui_SetCursorScreenPos(ctx, x + pad + half + gap, cy)
+ if r.ImGui_Button(ctx, "New track##empty_new", inner_w - half - gap, btn_h) then MixerCreateTrack(list) end
+ if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Make a new track at the end of the project\nand add it to this mixer") end
+ r.ImGui_PopStyleColor(ctx, 4)
+ r.ImGui_PopStyleVar(ctx)
+ cy = cy + btn_h + 12
+
+ r.ImGui_SetCursorScreenPos(ctx, x + pad, cy)
+ r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), SidebarCol(p.soft))
+ r.ImGui_PushTextWrapPos(ctx, r.ImGui_GetCursorPosX(ctx) + inner_w)
+ r.ImGui_TextWrapped(ctx, hint)
+ r.ImGui_PopTextWrapPos(ctx)
+ r.ImGui_PopStyleColor(ctx)
+
+ if r.ImGui_IsWindowHovered(ctx) and not r.ImGui_IsAnyItemHovered(ctx)
+  and r.ImGui_IsMouseDoubleClicked(ctx, r.ImGui_MouseButton_Left()) then
+  MixerCreateTrack(list)
+ end
+end
+
+-- ---------------------------------------------------------------- Notices
+
+-- A short notice at the bottom of the mixer window instead of a REAPER
+-- message box. kind: "info" or "warn". detail (optional) shows on hover.
+function MixerNotify(text, kind, detail)
+ mixer_state.notice = { text = text, kind = kind or "info", detail = detail, t = r.time_precise() }
+end
+
+-- Drawn after the mixer window, as a small window of its own on top of it
+-- (like the FPS counter): child windows may not overlap the channel strips.
+function DrawMixerNotice(ctx)
+ local n = mixer_state.notice
+ local rect = mixer_state.mixer_rect
+ if not n or not rect then return end
+ local now = r.time_precise()
+ if n.hovered then n.t = now end
+ if now - n.t > (n.kind == "warn" and 12 or 6) then mixer_state.notice = nil return end
+
+ local p = MixerSidebarColors()
+ local mix = MixerSettingsUI.mix
+ local wx, wy, ww, wh = rect[1], rect[2], rect[3], rect[4]
+ local w = math.min(420, ww - 24)
+ if w < 160 then return end
+ local pad, close_w, stripe = 10, 18, 3
+ local text_w = w - pad * 2 - stripe - 8 - close_w - 6
+ local _, th = r.ImGui_CalcTextSize(ctx, n.text, nil, nil, false, text_w)
+ local h = math.max(th, close_w) + pad * 2
+ r.ImGui_SetNextWindowPos(ctx, wx + (ww - w) / 2, wy + wh - h - 14, r.ImGui_Cond_Always())
+ r.ImGui_SetNextWindowSize(ctx, w, h, r.ImGui_Cond_Always())
+ local flags = r.ImGui_WindowFlags_NoDecoration() | r.ImGui_WindowFlags_NoSavedSettings()
+  | r.ImGui_WindowFlags_NoFocusOnAppearing() | r.ImGui_WindowFlags_NoNav()
+ if r.ImGui_WindowFlags_NoDocking then flags = flags | r.ImGui_WindowFlags_NoDocking() end
+ if r.ImGui_WindowFlags_TopMost then flags = flags | r.ImGui_WindowFlags_TopMost() end
+ local accent = n.kind == "warn" and p.warn or p.accent
+ r.ImGui_PushStyleColor(ctx, r.ImGui_Col_WindowBg(), SidebarCol(p.base))
+ r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Border(), SidebarCol(mix(p.base, accent, 0.5)))
+ r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_WindowRounding(), 6)
+ r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_WindowBorderSize(), 1)
+ r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_WindowPadding(), 0, 0)
+ local visible = r.ImGui_Begin(ctx, "##tk_mixer_notice_" .. tostring(MIXER_INSTANCE.id), false, flags)
+ if visible then
+  local dl = r.ImGui_GetWindowDrawList(ctx)
+  local x0, y0 = r.ImGui_GetWindowPos(ctx)
+  r.ImGui_DrawList_AddRectFilled(dl, x0 + 1, y0 + 4, x0 + 1 + stripe, y0 + h - 4, SidebarCol(accent), 2)
+  r.ImGui_SetCursorPos(ctx, pad + stripe + 4, pad)
+  r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), SidebarCol(p.text))
+  r.ImGui_PushTextWrapPos(ctx, pad + stripe + 4 + text_w)
+  r.ImGui_TextWrapped(ctx, n.text)
+  r.ImGui_PopTextWrapPos(ctx)
+  r.ImGui_PopStyleColor(ctx)
+  n.hovered = r.ImGui_IsWindowHovered(ctx)
+  if n.detail and n.hovered and r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, n.detail) end
+  r.ImGui_SetCursorPos(ctx, w - pad - close_w, math.floor((h - close_w) / 2))
+  r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), 0)
+  r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), SidebarCol(p.raised))
+  r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), SidebarCol(mix(p.raised, p.accent, 0.4)))
+  local bx, by = r.ImGui_GetCursorScreenPos(ctx)
+  if r.ImGui_Button(ctx, "##notice_close", close_w, close_w) then mixer_state.notice = nil end
+  local close_hovered = r.ImGui_IsItemHovered(ctx)
+  r.ImGui_PopStyleColor(ctx, 3)
+  DrawSidebarIcon(dl, "close", bx + close_w / 2, by + close_w / 2, SidebarCol(close_hovered and p.ink or p.soft))
+  if close_hovered then r.ImGui_SetTooltip(ctx, "Close") end
+  r.ImGui_End(ctx)
+ end
+ r.ImGui_PopStyleVar(ctx, 3)
+ r.ImGui_PopStyleColor(ctx, 2)
+end
+
+-- ---------------------------------------------------------------- Track tab
 
 local function DrawMixerSidebar(mixer_ctx, sidebar_width, project_mixer_tracks)
  local sidebar_mode = settings.simple_mixer_sidebar_mode or "track"
- r.ImGui_Spacing(mixer_ctx)
- r.ImGui_Separator(mixer_ctx)
  r.ImGui_Spacing(mixer_ctx)
  if sidebar_mode == "params" then
   DrawMixerSidebarParams(mixer_ctx, sidebar_width)
@@ -5505,182 +7354,133 @@ local function DrawMixerSidebar(mixer_ctx, sidebar_width, project_mixer_tracks)
   DrawMixerSidebarShow(mixer_ctx, sidebar_width)
   return
  end
- if DrawSectionHeader(mixer_ctx, "Looks Preset", "simple_mixer_presets_open", sidebar_width) then
-  local preset_files = {}
-  local presets_dir = r.GetResourcePath() .. "/Scripts/TK Scripts/Mixer/tk_mixer_presets/"
-  local idx = 0
-  repeat
-   local file = r.EnumerateFiles(presets_dir, idx)
-   if file then
-    if file:match("%.json$") then
-     table.insert(preset_files, (file:gsub("%.json$", "")))
-    end
-    idx = idx + 1
-   end
-  until not file
-  if #preset_files > 0 then
-   r.ImGui_SetNextItemWidth(mixer_ctx, sidebar_width - 16)
-   if r.ImGui_BeginCombo(mixer_ctx, "##preset_combo", settings.simple_mixer_current_preset or "Select...") then
-    for _, preset_name in ipairs(preset_files) do
-     if r.ImGui_Selectable(mixer_ctx, preset_name, settings.simple_mixer_current_preset == preset_name) then
-      LoadMixerPreset(preset_name)
-     end
-    end
-    r.ImGui_EndCombo(mixer_ctx)
-   end
-  end
-  r.ImGui_Spacing(mixer_ctx)
-  r.ImGui_SetNextItemWidth(mixer_ctx, sidebar_width - 16)
-  local rv, new_name = r.ImGui_InputText(mixer_ctx, "##new_preset", settings.simple_mixer_new_preset_name or "")
-  if rv then settings.simple_mixer_new_preset_name = new_name end
-  local typed = settings.simple_mixer_new_preset_name or ""
-  local cur = settings.simple_mixer_current_preset or ""
-  local btn_label = "Save"
-  if typed == "" and cur ~= "" then btn_label = "Update" end
-  if r.ImGui_Button(mixer_ctx, btn_label .. "##looks", (sidebar_width - 20) / 2) then
-   local name = (typed ~= "") and typed or cur
-   if name and name ~= "" then
-    SaveMixerPreset(name)
-    settings.simple_mixer_current_preset = name
-    settings.simple_mixer_new_preset_name = ""
-   end
-  end
-  if r.ImGui_IsItemHovered(mixer_ctx) then
-   if btn_label == "Update" then
-    r.ImGui_SetTooltip(mixer_ctx, "Overwrite Looks Preset: " .. cur .. "\n(visual settings only, no tracks/faders)")
-   else
-    r.ImGui_SetTooltip(mixer_ctx, "Save visual settings as preset.\nTracks and fader positions are NOT included\n(use Project Snapshot for those).")
-   end
-  end
-  r.ImGui_SameLine(mixer_ctx, 0, 4)
-  if r.ImGui_Button(mixer_ctx, "Del##looks", (sidebar_width - 20) / 2) then
-   local name = settings.simple_mixer_current_preset
-   if name then
-    local preset_path = presets_dir .. name .. ".json"
-    os.remove(preset_path)
-    settings.simple_mixer_current_preset = nil
-   end
-  end
+ if sidebar_mode == "presets" then
+  DrawMixerSidebarPresets(mixer_ctx, sidebar_width)
+  return
  end
- r.ImGui_Spacing(mixer_ctx)
- if DrawSectionHeader(mixer_ctx, "Project Snapshot", "simple_mixer_snapshots_open", sidebar_width) then
-  local proj_path = GetProjectPathCached()
-  if proj_path == "" then
-   r.ImGui_TextWrapped(mixer_ctx, "Open or save a project to use Snapshots.")
+
+ -- the selected track first: that is what this tab is used for most
+ local num_sel = r.CountSelectedTracks(0)
+ local sel_track = num_sel == 1 and r.GetSelectedTrack(0, 0) or nil
+ if sel_track then
+  local track_num = math.floor(r.GetMediaTrackInfo_Value(sel_track, "IP_TRACKNUMBER"))
+  local _, sel_track_name = r.GetTrackName(sel_track)
+  local track_color = r.GetTrackColor(sel_track)
+  local cx, cy = r.ImGui_GetCursorScreenPos(mixer_ctx)
+  local draw_list = r.ImGui_GetWindowDrawList(mixer_ctx)
+  local text_h = r.ImGui_GetTextLineHeight(mixer_ctx)
+  local bar_w = math.max(1, (r.ImGui_GetContentRegionAvail(mixer_ctx)))
+  local name_label = track_num .. ": " .. sel_track_name
+  if track_color ~= 0 then
+   local rv, gv, bv = r.ColorFromNative(track_color)
+   local bg_col = r.ImGui_ColorConvertDouble4ToU32(rv/255, gv/255, bv/255, 0.35)
+   local left_col = r.ImGui_ColorConvertDouble4ToU32(rv/255, gv/255, bv/255, 1.0)
+   r.ImGui_DrawList_AddRectFilled(draw_list, cx, cy, cx + bar_w, cy + text_h + 6, bg_col, 3)
+   r.ImGui_DrawList_AddRectFilled(draw_list, cx, cy, cx + 3, cy + text_h + 6, left_col, 0)
   else
-   local snapshots = GetProjectSnapshots()
-   local snap_names = {}
-   for snap_name, _ in pairs(snapshots) do
-    table.insert(snap_names, snap_name)
+   local c = MixerSidebarColors()
+   r.ImGui_DrawList_AddRectFilled(draw_list, cx, cy, cx + bar_w, cy + text_h + 6, SidebarCol(c.raised), 3)
+   r.ImGui_DrawList_AddRectFilled(draw_list, cx, cy, cx + 3, cy + text_h + 6, SidebarCol(c.accent), 0)
+  end
+  r.ImGui_SetCursorScreenPos(mixer_ctx, cx + 8, cy + 3)
+  r.ImGui_Text(mixer_ctx, name_label)
+  r.ImGui_SetCursorScreenPos(mixer_ctx, cx, cy + text_h + 8)
+  r.ImGui_Spacing(mixer_ctx)
+  if DrawSectionHeader(mixer_ctx, "Input", "simple_mixer_input_open", sidebar_width) then
+   InputSelector:Draw(mixer_ctx, sel_track)
+  end
+  if DrawSectionHeader(mixer_ctx, "Output", "simple_mixer_output_open", sidebar_width) then
+   OutputSelector:Draw(mixer_ctx, sel_track)
+  end
+  if DrawSectionHeader(mixer_ctx, "Input FX", "simple_mixer_inputfx_open", sidebar_width) then
+   r.ImGui_Indent(mixer_ctx, 5)
+   local input_fx_count = r.TrackFX_GetRecCount(sel_track)
+   local all_infx_enabled = true
+   for i = 0, input_fx_count - 1 do
+    if not r.TrackFX_GetEnabled(sel_track, 0x1000000 + i) then
+     all_infx_enabled = false
+     break
+    end
    end
-   table.sort(snap_names)
-   if #snap_names > 0 then
-    r.ImGui_SetNextItemWidth(mixer_ctx, sidebar_width - 16)
-    if r.ImGui_BeginCombo(mixer_ctx, "##snap_combo", settings.simple_mixer_current_snapshot or "Select...") then
-     for _, sn in ipairs(snap_names) do
-      if r.ImGui_Selectable(mixer_ctx, sn, settings.simple_mixer_current_snapshot == sn) then
-       LoadProjectSnapshot(sn)
+   if input_fx_count == 0 then all_infx_enabled = false end
+   local rv_infx, new_infx = r.ImGui_Checkbox(mixer_ctx, "All enabled", all_infx_enabled)
+   if rv_infx then
+    for i = 0, input_fx_count - 1 do
+     r.TrackFX_SetEnabled(sel_track, 0x1000000 + i, new_infx)
+    end
+   end
+   if r.ImGui_IsItemHovered(mixer_ctx) then
+    r.ImGui_SetTooltip(mixer_ctx, "Enable/Bypass all Input FX at once")
+   end
+   r.ImGui_AlignTextToFramePadding(mixer_ctx)
+   r.ImGui_Text(mixer_ctx, input_fx_count == 1 and "1 FX" or (input_fx_count .. " FX"))
+   r.ImGui_SameLine(mixer_ctx)
+   if r.ImGui_Button(mixer_ctx, "Open chain##ShowInputFX") then
+    r.SetOnlyTrackSelected(sel_track)
+    r.Main_OnCommand(40844, 0)
+   end
+   if r.ImGui_IsItemHovered(mixer_ctx) then
+    r.ImGui_SetTooltip(mixer_ctx, "Open the Input FX chain (add FX there)")
+   end
+   if input_fx_count > 0 then
+    r.ImGui_Spacing(mixer_ctx)
+    local fx_w = math.max(1, (r.ImGui_GetContentRegionAvail(mixer_ctx)))
+    for i = 0, input_fx_count - 1 do
+     local _, fx_name = r.TrackFX_GetFXName(sel_track, 0x1000000 + i, "")
+     local short_name = fx_name:match("^[^%(]+") or fx_name
+     if #short_name > 15 then short_name = short_name:sub(1, 14) .. "..." end
+     local fx_enabled = r.TrackFX_GetEnabled(sel_track, 0x1000000 + i)
+     r.ImGui_PushID(mixer_ctx, "infx" .. i)
+     local btn_color = fx_enabled and 0x4A7A4AFF or 0x7A4A4AFF
+     r.ImGui_PushStyleColor(mixer_ctx, r.ImGui_Col_Button(), btn_color)
+     local alt_held = r.ImGui_IsKeyDown(mixer_ctx, r.ImGui_Mod_Alt())
+     if r.ImGui_Button(mixer_ctx, short_name, fx_w, 0) then
+      if alt_held then
+       r.TrackFX_Delete(sel_track, 0x1000000 + i)
+      else
+       r.TrackFX_SetOpen(sel_track, 0x1000000 + i, true)
       end
      end
-     r.ImGui_EndCombo(mixer_ctx)
+     r.ImGui_PopStyleColor(mixer_ctx, 1)
+     if r.ImGui_IsItemClicked(mixer_ctx, r.ImGui_MouseButton_Right()) then
+      r.TrackFX_SetEnabled(sel_track, 0x1000000 + i, not fx_enabled)
+     end
+     if r.ImGui_IsItemHovered(mixer_ctx) then
+      r.ImGui_SetTooltip(mixer_ctx, fx_name .. "\nClick: open\nAlt+Click: delete\nRight-click: bypass")
+     end
+     r.ImGui_PopID(mixer_ctx)
     end
    end
-   r.ImGui_Spacing(mixer_ctx)
-   r.ImGui_SetNextItemWidth(mixer_ctx, sidebar_width - 16)
-   local rv_sn, snap_typed = r.ImGui_InputText(mixer_ctx, "##new_snap", settings.simple_mixer_new_snapshot_name or "")
-   if rv_sn then settings.simple_mixer_new_snapshot_name = snap_typed end
-   local s_typed = settings.simple_mixer_new_snapshot_name or ""
-   local s_cur = settings.simple_mixer_current_snapshot or ""
-   local s_btn = "Save"
-   if s_typed == "" and s_cur ~= "" then s_btn = "Update" end
-   if r.ImGui_Button(mixer_ctx, s_btn .. "##snap", (sidebar_width - 20) / 2) then
-    local nm = (s_typed ~= "") and s_typed or s_cur
-    if nm and nm ~= "" then
-     SaveProjectSnapshot(nm, settings.simple_mixer_snapshot_include_faders ~= false)
-     settings.simple_mixer_current_snapshot = nm
-     settings.simple_mixer_new_snapshot_name = ""
-    end
-   end
-   if r.ImGui_IsItemHovered(mixer_ctx) then
-    if s_btn == "Update" then
-     r.ImGui_SetTooltip(mixer_ctx, "Overwrite snapshot: " .. s_cur)
-    else
-     r.ImGui_SetTooltip(mixer_ctx, "Save current tracks, hidden state\nand (optionally) fader positions\nas a project snapshot.")
-    end
-   end
-   r.ImGui_SameLine(mixer_ctx, 0, 4)
-   if r.ImGui_Button(mixer_ctx, "Del##snap", (sidebar_width - 20) / 2) then
-    local nm = settings.simple_mixer_current_snapshot
-    if nm and nm ~= "" then
-     DeleteProjectSnapshot(nm)
-     settings.simple_mixer_current_snapshot = ""
-    end
-   end
-   r.ImGui_Spacing(mixer_ctx)
-   local rv_sf
-   rv_sf, settings.simple_mixer_snapshot_include_faders = r.ImGui_Checkbox(mixer_ctx, "Save Faders", settings.simple_mixer_snapshot_include_faders ~= false)
-   if rv_sf then SaveMixerSettings() end
-   if r.ImGui_IsItemHovered(mixer_ctx) then
-    r.ImGui_SetTooltip(mixer_ctx, "Include volume, pan, mute & solo in snapshots")
-   end
+   r.ImGui_Unindent(mixer_ctx, 5)
   end
+  if DrawSectionHeader(mixer_ctx, "Record Mode", "simple_mixer_recmode_open", sidebar_width) then
+   RecordModeSelector:Draw(mixer_ctx, sel_track)
+  end
+ else
+  DrawSidebarTitle(mixer_ctx, "Selected track")
+  DrawSidebarHint(mixer_ctx, num_sel == 0 and "Select a track to set its input, output and record mode."
+   or "Select one track to set its input, output and record mode.")
  end
+
  r.ImGui_Spacing(mixer_ctx)
- r.ImGui_Separator(mixer_ctx)
  r.ImGui_Spacing(mixer_ctx)
- r.ImGui_Text(mixer_ctx, "Tracks")
- r.ImGui_Spacing(mixer_ctx)
+ DrawSidebarTitle(mixer_ctx, "Tracks in mixer")
  local btn_spacing = 4
- local btn_width = math.floor((sidebar_width - 16 - btn_spacing * 2) / 3)
- if r.ImGui_Button(mixer_ctx, "+##addsel", btn_width) then
-  local num_sel_tracks = r.CountSelectedTracks(0)
-  if num_sel_tracks > 0 then
-   for i = 0, num_sel_tracks - 1 do
-    local track = r.GetSelectedTrack(0, i)
-    local guid = r.GetTrackGUID(track)
-    local already_added = false
-    for _, existing_guid in ipairs(project_mixer_tracks) do
-     if existing_guid == guid then already_added = true break end
-    end
-    if not already_added then table.insert(project_mixer_tracks, guid) end
-   end
-   SaveProjectMixerTracks(project_mixer_tracks)
-  end
- end
- if r.ImGui_IsItemHovered(mixer_ctx) then r.ImGui_SetTooltip(mixer_ctx, "Add Selected Tracks") end
+ local avail_w = math.max(1, (r.ImGui_GetContentRegionAvail(mixer_ctx)))
+ local btn_width = math.floor((avail_w - btn_spacing * 2) / 3)
+ if r.ImGui_Button(mixer_ctx, "+ Sel##addsel", btn_width) then MixerAddSelectedTracks(project_mixer_tracks) end
+ if r.ImGui_IsItemHovered(mixer_ctx) then r.ImGui_SetTooltip(mixer_ctx, "Add the selected tracks to the mixer") end
  r.ImGui_SameLine(mixer_ctx, 0, btn_spacing)
- if r.ImGui_Button(mixer_ctx, "All##addall", btn_width) then
-    local hidden = GetProjectMixerHiddenTracks()
-  local num_tracks = r.CountTracks(0)
-    r.PreventUIRefresh(1)
-  for i = 0, num_tracks - 1 do
-   local track = r.GetTrack(0, i)
-   local guid = r.GetTrackGUID(track)
-     r.SetMediaTrackInfo_Value(track, "B_SHOWINTCP", 1)
-     r.SetMediaTrackInfo_Value(track, "B_SHOWINMIXER", 1)
-     hidden[guid] = nil
-   local already_added = false
-   for _, existing_guid in ipairs(project_mixer_tracks) do
-    if existing_guid == guid then already_added = true break end
-   end
-   if not already_added then table.insert(project_mixer_tracks, guid) end
-  end
-    r.PreventUIRefresh(-1)
-    SaveProjectMixerHiddenTracks(hidden)
-  SaveProjectMixerTracks(project_mixer_tracks)
-    r.TrackList_AdjustWindows(false)
-    r.UpdateArrange()
- end
- if r.ImGui_IsItemHovered(mixer_ctx) then r.ImGui_SetTooltip(mixer_ctx, "Add All Tracks") end
+ if r.ImGui_Button(mixer_ctx, "+ All##addall", btn_width) then MixerAddAllTracks(project_mixer_tracks) end
+ if r.ImGui_IsItemHovered(mixer_ctx) then r.ImGui_SetTooltip(mixer_ctx, "Add all tracks of the project to the mixer\n(and unhide them)") end
  r.ImGui_SameLine(mixer_ctx, 0, btn_spacing)
- if r.ImGui_Button(mixer_ctx, "Clr##clearall", btn_width) then
+ if r.ImGui_Button(mixer_ctx, "Clear##clearall", avail_w - (btn_width + btn_spacing) * 2) then
   project_mixer_tracks = {}
   SaveProjectMixerTracks(project_mixer_tracks)
  end
- if r.ImGui_IsItemHovered(mixer_ctx) then r.ImGui_SetTooltip(mixer_ctx, "Remove All Tracks from Mixer") end
- r.ImGui_Spacing(mixer_ctx)
+ if r.ImGui_IsItemHovered(mixer_ctx) then r.ImGui_SetTooltip(mixer_ctx, "Remove all tracks from the mixer\n(the tracks stay in the project)") end
  do
-  local rv_aa, new_aa = r.ImGui_Checkbox(mixer_ctx, "Auto-add new tracks##autoaddnew", settings.simple_mixer_auto_add_new_tracks or false)
+  local rv_aa, new_aa = r.ImGui_Checkbox(mixer_ctx, "Auto-add new##autoaddnew", settings.simple_mixer_auto_add_new_tracks or false)
   if rv_aa then
    settings.simple_mixer_auto_add_new_tracks = new_aa
    SaveMixerSettings()
@@ -5689,121 +7489,13 @@ local function DrawMixerSidebar(mixer_ctx, sidebar_width, project_mixer_tracks)
    r.ImGui_SetTooltip(mixer_ctx, "Automatically add tracks to the mixer when they are created in REAPER")
   end
  end
- local num_sel = r.CountSelectedTracks(0)
- if num_sel == 1 then
-  local sel_track = r.GetSelectedTrack(0, 0)
-  if sel_track then
-   r.ImGui_Spacing(mixer_ctx)
-   r.ImGui_Separator(mixer_ctx)
-   r.ImGui_Spacing(mixer_ctx)
-   local track_num = math.floor(r.GetMediaTrackInfo_Value(sel_track, "IP_TRACKNUMBER"))
-   local _, sel_track_name = r.GetTrackName(sel_track)
-   local track_color = r.GetTrackColor(sel_track)
-   local cx, cy = r.ImGui_GetCursorScreenPos(mixer_ctx)
-   local draw_list = r.ImGui_GetWindowDrawList(mixer_ctx)
-   local text_h = r.ImGui_GetTextLineHeight(mixer_ctx)
-   local name_label = track_num .. ": " .. sel_track_name
-   if track_color ~= 0 then
-    local rv, gv, bv = r.ColorFromNative(track_color)
-    local bg_col = r.ImGui_ColorConvertDouble4ToU32(rv/255, gv/255, bv/255, 0.35)
-    local left_col = r.ImGui_ColorConvertDouble4ToU32(rv/255, gv/255, bv/255, 1.0)
-    r.ImGui_DrawList_AddRectFilled(draw_list, cx, cy, cx + sidebar_width - 16, cy + text_h + 4, bg_col, 3)
-    r.ImGui_DrawList_AddRectFilled(draw_list, cx, cy, cx + 3, cy + text_h + 4, left_col, 0)
-   end
-   r.ImGui_SetCursorScreenPos(mixer_ctx, cx + 6, cy + 2)
-   r.ImGui_Text(mixer_ctx, name_label)
-   r.ImGui_SetCursorScreenPos(mixer_ctx, cx, cy + text_h + 6)
-   r.ImGui_Spacing(mixer_ctx)
-   if DrawSectionHeader(mixer_ctx, "Input", "simple_mixer_input_open", sidebar_width) then
-    InputSelector:Draw(mixer_ctx, sel_track)
-   end
-   r.ImGui_Spacing(mixer_ctx)
-   if DrawSectionHeader(mixer_ctx, "Output", "simple_mixer_output_open", sidebar_width) then
-    OutputSelector:Draw(mixer_ctx, sel_track)
-   end
-   r.ImGui_Spacing(mixer_ctx)
-   if DrawSectionHeader(mixer_ctx, "Input FX", "simple_mixer_inputfx_open", sidebar_width) then
-    r.ImGui_Indent(mixer_ctx, 5)
-    local input_fx_count = r.TrackFX_GetRecCount(sel_track)
-    local all_infx_enabled = true
-    for i = 0, input_fx_count - 1 do
-     if not r.TrackFX_GetEnabled(sel_track, 0x1000000 + i) then
-      all_infx_enabled = false
-      break
-     end
-    end
-    if input_fx_count == 0 then all_infx_enabled = false end
-    local rv_infx, new_infx = r.ImGui_Checkbox(mixer_ctx, "All InFX Enabled", all_infx_enabled)
-    if rv_infx then
-     for i = 0, input_fx_count - 1 do
-      r.TrackFX_SetEnabled(sel_track, 0x1000000 + i, new_infx)
-     end
-    end
-    if r.ImGui_IsItemHovered(mixer_ctx) then
-     r.ImGui_SetTooltip(mixer_ctx, "Enable/Bypass all Input FX at once")
-    end
-    r.ImGui_Text(mixer_ctx, "FX: " .. input_fx_count)
-    r.ImGui_SameLine(mixer_ctx)
-    if r.ImGui_SmallButton(mixer_ctx, "+##AddInputFX") then
-     r.SetOnlyTrackSelected(sel_track)
-     r.Main_OnCommand(40844, 0)
-    end
-    if r.ImGui_IsItemHovered(mixer_ctx) then
-     r.ImGui_SetTooltip(mixer_ctx, "Open Input FX Chain")
-    end
-    r.ImGui_SameLine(mixer_ctx)
-    if r.ImGui_SmallButton(mixer_ctx, "Show##ShowInputFX") then
-     r.SetOnlyTrackSelected(sel_track)
-     r.Main_OnCommand(40844, 0)
-    end
-    if r.ImGui_IsItemHovered(mixer_ctx) then
-     r.ImGui_SetTooltip(mixer_ctx, "Show Input FX Chain window")
-    end
-    if input_fx_count > 0 then
-     r.ImGui_Spacing(mixer_ctx)
-     for i = 0, input_fx_count - 1 do
-      local _, fx_name = r.TrackFX_GetFXName(sel_track, 0x1000000 + i, "")
-      local short_name = fx_name:match("^[^%(]+") or fx_name
-      if #short_name > 15 then short_name = short_name:sub(1, 14) .. "..." end
-      local fx_enabled = r.TrackFX_GetEnabled(sel_track, 0x1000000 + i)
-      r.ImGui_PushID(mixer_ctx, "infx" .. i)
-      local btn_color = fx_enabled and 0x4A7A4AFF or 0x7A4A4AFF
-      r.ImGui_PushStyleColor(mixer_ctx, r.ImGui_Col_Button(), btn_color)
-      local alt_held = r.ImGui_IsKeyDown(mixer_ctx, r.ImGui_Mod_Alt())
-      if r.ImGui_Button(mixer_ctx, short_name, sidebar_width - 30, 0) then
-       if alt_held then
-        r.TrackFX_Delete(sel_track, 0x1000000 + i)
-       else
-        r.TrackFX_SetOpen(sel_track, 0x1000000 + i, true)
-       end
-      end
-      r.ImGui_PopStyleColor(mixer_ctx, 1)
-      if r.ImGui_IsItemClicked(mixer_ctx, r.ImGui_MouseButton_Right()) then
-       r.TrackFX_SetEnabled(sel_track, 0x1000000 + i, not fx_enabled)
-      end
-      if r.ImGui_IsItemHovered(mixer_ctx) then
-       r.ImGui_SetTooltip(mixer_ctx, fx_name .. "\nClick: Open FX\nAlt+Click: Delete FX\nRight-click: Bypass")
-      end
-      r.ImGui_PopID(mixer_ctx)
-     end
-    end
-    r.ImGui_Unindent(mixer_ctx, 5)
-   end
-   r.ImGui_Spacing(mixer_ctx)
-   if DrawSectionHeader(mixer_ctx, "Record Mode", "simple_mixer_recmode_open", sidebar_width) then
-    RecordModeSelector:Draw(mixer_ctx, sel_track)
-   end
-  end
- end
 
  do
   local cue_tracks = CueBus.ScanTracks()
   if #cue_tracks > 0 then
    r.ImGui_Spacing(mixer_ctx)
-   r.ImGui_Separator(mixer_ctx)
    r.ImGui_Spacing(mixer_ctx)
-   r.ImGui_Text(mixer_ctx, "CUE Bus")
-   r.ImGui_Spacing(mixer_ctx)
+   DrawSidebarTitle(mixer_ctx, "Cue bus")
    local active_guid = mixer_state.cue_mode_guid or ""
    if r.ImGui_RadioButton(mixer_ctx, "Main##cue_main", active_guid == "") then
     mixer_state.cue_mode_guid = ""
@@ -5831,7 +7523,7 @@ local function DrawMixerSidebar(mixer_ctx, sidebar_width, project_mixer_tracks)
      local cue_t = r.BR_GetMediaTrackByGUID(0, ct.guid)
      if cue_t then
       r.ImGui_Spacing(mixer_ctx)
-      if r.ImGui_Button(mixer_ctx, "Copy Main->Cue", sidebar_width - 16) then
+      if r.ImGui_Button(mixer_ctx, "Copy main mix to cue", math.max(1, (r.ImGui_GetContentRegionAvail(mixer_ctx)))) then
        CueBus.CopyFromMain(cue_t, project_mixer_tracks)
       end
       if r.ImGui_IsItemHovered(mixer_ctx) then
@@ -5887,7 +7579,7 @@ local function DrawRoutingIndicator(ctx, draw_list, x, y, width, track, track_gu
  local title_w = base_title_w * title_scale
  local title_x = x + (width - title_w) / 2
  local title_y = y + 1
- r.ImGui_DrawList_AddTextEx(draw_list, nil, title_font_size, title_x, title_y, 0x666666FF, title_str)
+ r.ImGui_DrawList_AddTextEx(draw_list, nil, title_font_size, title_x, title_y, MixerTone(0x666666FF), title_str)
  local scale = font_size / r.ImGui_GetFontSize(ctx)
  local separator = " > "
  local sep_w = r.ImGui_CalcTextSize(ctx, separator) * scale
@@ -5917,7 +7609,7 @@ local function DrawRoutingIndicator(ctx, draw_list, x, y, width, track, track_gu
   r.ImGui_DrawList_AddTextEx(draw_list, nil, font_size, text_x, text_y, label_color, lbl)
   text_x = text_x + lbl_w
   if i < #labels then
-   r.ImGui_DrawList_AddTextEx(draw_list, nil, font_size, text_x, text_y, 0x666666FF, separator)
+   r.ImGui_DrawList_AddTextEx(draw_list, nil, font_size, text_x, text_y, MixerTone(0x666666FF), separator)
    text_x = text_x + sep_w
   end
  end
@@ -6228,30 +7920,25 @@ if (not is_master) then
  end
  local comp_module_height = 0
  if settings.simple_mixer_show_compressor then
-  comp_module_height = 120 + 4
-  if settings.simple_mixer_comp_curve_view_tracks and settings.simple_mixer_comp_curve_view_tracks[track_guid_for_fx] then
-   comp_module_height = comp_module_height + (settings.simple_mixer_comp_curve_height or 50) + 4
-  end
+  comp_module_height = MixerModuleHeight("comp", track_guid_for_fx) + 4
  end
  local lim_module_height = 0
  if settings.simple_mixer_show_limiter then
-  lim_module_height = 120 + 4
-  if settings.simple_mixer_lim_curve_view_tracks and settings.simple_mixer_lim_curve_view_tracks[track_guid_for_fx] then
-   lim_module_height = lim_module_height + (settings.simple_mixer_lim_curve_height or 50) + 4
-  end
+  lim_module_height = MixerModuleHeight("lim", track_guid_for_fx) + 4
  end
  local trim_module_height = 0
  if settings.simple_mixer_show_trim then
-  trim_module_height = 38 + 4
+  trim_module_height = MixerModuleHeight("trim") + 4
  end
  local eq_module_height = 0
  if settings.simple_mixer_show_eq then
-  eq_module_height = 184 + 4
+  eq_module_height = MixerModuleHeight("eq", track_guid_for_fx) + 4
  end
  if (settings.simple_mixer_modules_scroll_enabled or false) and (settings.simple_mixer_show_eq or settings.simple_mixer_show_compressor or settings.simple_mixer_show_limiter) then
   comp_module_height = 0
   lim_module_height = 0
-  eq_module_height = (settings.simple_mixer_modules_scroll_height or 120) + 4
+  -- the area, the bar under it, and the item spacing after each (4 px)
+  eq_module_height = MixerModulesHeightFor(track_guid_for_fx) + 4 + MIXER_MODULES_HANDLE + 4
  end
  local rms_height = 0
  if settings.simple_mixer_show_rms then
@@ -6323,18 +8010,22 @@ if (not is_master) then
   local track_number = math.floor(r.GetMediaTrackInfo_Value(track, "IP_TRACKNUMBER"))
   local track_number_str = tostring(track_number)
   local is_selected = r.IsTrackSelected(track)
-  local bg_color = 0x404040FF
+  local bg_color = MixerTone(0x404040FF)
   local track_color_bg = GetChannelTrackColor(track, 0.9, is_selected, 0.4)
   if track_color_bg then
    bg_color = track_color_bg
   elseif is_selected then
-   bg_color = 0x606060FF
+   bg_color = MixerTone(0x606060FF)
   end
   local draw_list = r.ImGui_GetWindowDrawList(ctx)
   local cx, cy = r.ImGui_GetCursorScreenPos(ctx)
   local num_height = 18
     local is_cue_track = track_name and track_name:sub(1, 4) == "CUE:"
+  if MixerModern() then
+   MixerModernNumberBar(draw_list, cx, cy, track_width, num_height, track, is_selected)
+  else
   r.ImGui_DrawList_AddRectFilled(draw_list, cx, cy, cx + track_width, cy + num_height, bg_color, 2)
+  end
     if is_cue_track then
    local cue_colors = settings.simple_mixer_cue_colors or {}
    local cue_col = (cue_colors[r.GetTrackGUID(track)] or settings.simple_mixer_cue_fader_color or 0xE06C75FF)
@@ -6356,7 +8047,8 @@ if (not is_master) then
   local text_w = r.ImGui_CalcTextSize(ctx, track_number_str)
   local text_x = cx + (track_width - text_w) / 2
   local text_y = cy + (num_height - r.ImGui_GetTextLineHeight(ctx)) / 2
-  local text_color = GetChannelTextColor(track)
+  local text_color = MixerModern() and MixerModernColors().ink or GetChannelTextColor(track)
+  if MixerModern() then text_y = text_y + 1 end -- below the stripe
   r.ImGui_DrawList_AddText(draw_list, text_x, text_y, text_color, track_number_str)
   if is_locked then
    local icon_size = num_height - 6
@@ -6460,11 +8152,11 @@ if (not is_master) then
   
   if settings.simple_mixer_show_eq or settings.simple_mixer_show_compressor or settings.simple_mixer_show_limiter then
    modules_scroll = settings.simple_mixer_modules_scroll_enabled or false
-   modules_h = settings.simple_mixer_modules_scroll_height or 120
+   modules_h = MixerModulesHeightFor(track_guid_for_fx)
    modules_use_child = modules_scroll
    modules_draw_list = draw_list
    if modules_use_child then
-    modules_use_child = r.ImGui_BeginChild(ctx, "ModulesScroll##" .. idx, track_width, modules_h, 0, r.ImGui_WindowFlags_NoScrollbar())
+    modules_use_child = r.ImGui_BeginChild(ctx, "ModulesScroll##" .. idx, track_width, modules_h, 0, r.ImGui_WindowFlags_NoScrollbar() | r.ImGui_WindowFlags_NoScrollWithMouse())
     if modules_use_child then
     modules_draw_list = r.ImGui_GetWindowDrawList(ctx)
          if r.ImGui_IsWindowHovered(ctx, r.ImGui_HoveredFlags_None()) then
@@ -6476,7 +8168,7 @@ if (not is_master) then
    if settings.simple_mixer_show_eq then
     local eq_cx, eq_cy = r.ImGui_GetCursorScreenPos(ctx)
     local track_guid = r.GetTrackGUID(track)
-    local eq_mh = 68
+    local eq_mh = MixerModuleHeight("eq", track_guid)
     local eq_h
     if r.ImGui_IsRectVisible and not r.ImGui_IsRectVisible(ctx, track_width, eq_mh) then
      eq_h = eq_mh
@@ -6491,7 +8183,7 @@ if (not is_master) then
    if settings.simple_mixer_show_compressor then
     local comp_cx, comp_cy = r.ImGui_GetCursorScreenPos(ctx)
     local track_guid = r.GetTrackGUID(track)
-    local comp_mh = settings.simple_mixer_comp_height or 90
+    local comp_mh = MixerModuleHeight("comp", track_guid)
     local comp_h
     if r.ImGui_IsRectVisible and not r.ImGui_IsRectVisible(ctx, track_width, comp_mh) then
      comp_h = comp_mh
@@ -6506,7 +8198,7 @@ if (not is_master) then
    if settings.simple_mixer_show_limiter then
     local lim_cx, lim_cy = r.ImGui_GetCursorScreenPos(ctx)
     local track_guid = r.GetTrackGUID(track)
-    local lim_mh = settings.simple_mixer_lim_height or 120
+    local lim_mh = MixerModuleHeight("lim", track_guid)
     local lim_h
     if r.ImGui_IsRectVisible and not r.ImGui_IsRectVisible(ctx, track_width, lim_mh) then
      lim_h = lim_mh
@@ -6519,7 +8211,9 @@ if (not is_master) then
    end
 
    if modules_use_child then
+    MixerModulesWheel(ctx)
     r.ImGui_EndChild(ctx)
+    MixerModulesHandle(ctx, track, track_guid_for_fx, track_width)
    end
   end
  else
@@ -6527,12 +8221,16 @@ if (not is_master) then
   local draw_list = r.ImGui_GetWindowDrawList(ctx)
   local cx, cy = r.ImGui_GetCursorScreenPos(ctx)
   local num_height = 18
+  if MixerModern() then
+   MixerModernBar(draw_list, cx, cy, track_width, num_height, master_col, false, false)
+  else
   r.ImGui_DrawList_AddRectFilled(draw_list, cx, cy, cx + track_width, cy + num_height, master_col, 2)
+  end
   local label_text = "MASTER"
   local label_w = r.ImGui_CalcTextSize(ctx, label_text)
   local text_x = cx + (track_width - label_w) / 2
-  local text_y = cy + (num_height - r.ImGui_GetTextLineHeight(ctx)) / 2
-  r.ImGui_DrawList_AddText(draw_list, text_x, text_y, 0xFFFFFFFF, label_text)
+  local text_y = cy + (num_height - r.ImGui_GetTextLineHeight(ctx)) / 2 + (MixerModern() and 1 or 0)
+  r.ImGui_DrawList_AddText(draw_list, text_x, text_y, MixerModern() and MixerModernColors().ink or 0xFFFFFFFF, label_text)
   r.ImGui_SetCursorScreenPos(ctx, cx, cy)
   r.ImGui_InvisibleButton(ctx, "##master_label", track_width, num_height)
   if r.ImGui_IsItemClicked(ctx, r.ImGui_MouseButton_Right()) then
@@ -6566,11 +8264,11 @@ if (not is_master) then
   
   if settings.simple_mixer_show_eq or settings.simple_mixer_show_compressor or settings.simple_mixer_show_limiter then
    modules_scroll = settings.simple_mixer_modules_scroll_enabled or false
-   modules_h = settings.simple_mixer_modules_scroll_height or 120
+   modules_h = MixerModulesHeightFor(track_guid_for_fx)
    modules_use_child = modules_scroll
    modules_draw_list = draw_list
    if modules_use_child then
-    modules_use_child = r.ImGui_BeginChild(ctx, "ModulesScroll##master", track_width, modules_h, 0, r.ImGui_WindowFlags_NoScrollbar())
+    modules_use_child = r.ImGui_BeginChild(ctx, "ModulesScroll##master", track_width, modules_h, 0, r.ImGui_WindowFlags_NoScrollbar() | r.ImGui_WindowFlags_NoScrollWithMouse())
     if modules_use_child then
     modules_draw_list = r.ImGui_GetWindowDrawList(ctx)
          if r.ImGui_IsWindowHovered(ctx, r.ImGui_HoveredFlags_None()) then
@@ -6581,7 +8279,7 @@ if (not is_master) then
 
    if settings.simple_mixer_show_eq then
     local eq_cx, eq_cy = r.ImGui_GetCursorScreenPos(ctx)
-    local eq_mh = 68
+    local eq_mh = MixerModuleHeight("eq", "master")
     local eq_h
     if r.ImGui_IsRectVisible and not r.ImGui_IsRectVisible(ctx, track_width, eq_mh) then
      eq_h = eq_mh
@@ -6595,7 +8293,7 @@ if (not is_master) then
 
    if settings.simple_mixer_show_compressor then
     local comp_cx, comp_cy = r.ImGui_GetCursorScreenPos(ctx)
-    local comp_mh = settings.simple_mixer_comp_height or 90
+    local comp_mh = MixerModuleHeight("comp", "master")
     local comp_h
     if r.ImGui_IsRectVisible and not r.ImGui_IsRectVisible(ctx, track_width, comp_mh) then
      comp_h = comp_mh
@@ -6609,7 +8307,7 @@ if (not is_master) then
 
    if settings.simple_mixer_show_limiter then
     local lim_cx, lim_cy = r.ImGui_GetCursorScreenPos(ctx)
-    local lim_mh = settings.simple_mixer_lim_height or 120
+    local lim_mh = MixerModuleHeight("lim", "master")
     local lim_h
     if r.ImGui_IsRectVisible and not r.ImGui_IsRectVisible(ctx, track_width, lim_mh) then
      lim_h = lim_mh
@@ -6622,7 +8320,9 @@ if (not is_master) then
    end
 
    if modules_use_child then
+    MixerModulesWheel(ctx)
     r.ImGui_EndChild(ctx)
+    MixerModulesHandle(ctx, track, track_guid_for_fx, track_width)
    end
   end
  end
@@ -6639,7 +8339,7 @@ if (not is_master) then
 
   local sr_divider_x, sr_divider_y = r.ImGui_GetCursorScreenPos(ctx)
   local sr_tr_color = r.GetTrackColor(track)
-  local sr_divider_color = 0x444444FF
+  local sr_divider_color = MixerTone(0x444444FF)
   sr_divider_color = GetChannelTrackColor(track, 1.0, false, 0) or sr_divider_color
   local sr_draw_list = r.ImGui_GetWindowDrawList(ctx)
   r.ImGui_DrawList_AddLine(sr_draw_list, sr_divider_x, sr_divider_y, sr_divider_x + track_width, sr_divider_y, sr_divider_color, 1)
@@ -6651,7 +8351,7 @@ if (not is_master) then
     local pr, pg, pb = r.ColorFromNative(sr_tr_color)
     patch_color = r.ImGui_ColorConvertDouble4ToU32(pr/255, pg/255, pb/255, 0.95)
    else
-    patch_color = 0x888888FF
+    patch_color = MixerTone(0x888888FF)
    end
    r.ImGui_DrawList_AddRectFilled(sr_draw_list, sr_divider_x, patch_y, sr_divider_x + track_width, patch_y + patch_h, patch_color, 2)
    r.ImGui_DrawList_AddRect(sr_draw_list, sr_divider_x, patch_y, sr_divider_x + track_width, patch_y + patch_h, 0x000000AA, 2, 0, 1)
@@ -6722,7 +8422,7 @@ if (not is_master) then
     r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), sendrecv_text_color)
     r.ImGui_Button(ctx, compact_label .. "##row", track_width, sendrecv_row_height)
     if r.ImGui_IsItemHovered(ctx) then
-     r.ImGui_SetTooltip(ctx, "Send to: " .. (dest_name ~= "" and dest_name or "(unnamed)") .. "\nMode: " .. mode_txt .. "\nLevel: " .. vol_to_db_text(send_vol) .. " dB\nState: " .. (send_mute and "Muted" or "Active") .. "\nRight-click for controls")
+     r.ImGui_SetTooltip(ctx, "Send to: " .. (dest_name ~= "" and dest_name or "(unnamed)") .. "\nMode: " .. mode_txt .. "\nLevel: " .. vol_to_db_text(send_vol) .. " dB\nState: " .. (send_mute and "Muted" or "Active") .. "\nRight-click: controls")
     end
     if r.ImGui_IsItemClicked(ctx, r.ImGui_MouseButton_Right()) then
      r.ImGui_OpenPopup(ctx, "SendMenu##" .. send_idx)
@@ -6796,7 +8496,7 @@ if (not is_master) then
      r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), sendrecv_text_color)
      r.ImGui_Button(ctx, compact_label .. "##rrow", track_width, sendrecv_row_height)
      if r.ImGui_IsItemHovered(ctx) then
-      r.ImGui_SetTooltip(ctx, "Receive from: " .. (src_name ~= "" and src_name or "(unnamed)") .. "\nLevel: " .. vol_to_db_text(recv_vol) .. " dB\nState: " .. (recv_mute and "Muted" or "Active") .. "\nRight-click for controls")
+      r.ImGui_SetTooltip(ctx, "Receive from: " .. (src_name ~= "" and src_name or "(unnamed)") .. "\nLevel: " .. vol_to_db_text(recv_vol) .. " dB\nState: " .. (recv_mute and "Muted" or "Active") .. "\nRight-click: controls")
      end
      if r.ImGui_IsItemClicked(ctx, r.ImGui_MouseButton_Right()) then
       r.ImGui_OpenPopup(ctx, "RecvMenu##" .. recv_idx)
@@ -6857,7 +8557,7 @@ if (not is_master) then
     r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), sendrecv_text_color)
     r.ImGui_Button(ctx, compact_label .. "##hwrow", track_width, sendrecv_row_height)
     if r.ImGui_IsItemHovered(ctx) then
-     r.ImGui_SetTooltip(ctx, "Hardware Output: " .. hw_name .. "\nChannel: " .. (dst_chan + 1) .. "\nLevel: " .. vol_to_db_text(hw_vol) .. " dB\nState: " .. (hw_mute and "Muted" or "Active") .. "\nRight-click for controls")
+     r.ImGui_SetTooltip(ctx, "Hardware Output: " .. hw_name .. "\nChannel: " .. (dst_chan + 1) .. "\nLevel: " .. vol_to_db_text(hw_vol) .. " dB\nState: " .. (hw_mute and "Muted" or "Active") .. "\nRight-click: controls")
     end
     if r.ImGui_IsItemClicked(ctx, r.ImGui_MouseButton_Right()) then
      r.ImGui_OpenPopup(ctx, "HwMenu##" .. hw_idx)
@@ -7031,7 +8731,7 @@ if (not is_master) then
   local draw_list = r.ImGui_GetWindowDrawList(ctx)
   local line_y = btn_y + handle_height / 2
 
-  local handle_color = 0x888888FF
+  local handle_color = MixerTone(0x888888FF)
     handle_color = GetChannelTrackColor(track, 1.0, false, 0) or handle_color
 
   local io_label_color = (handle_color & 0xFFFFFF00) | 0xBB
@@ -7083,7 +8783,7 @@ if (not is_master) then
     end
 
   if r.ImGui_IsItemHovered(ctx) then
-     r.ImGui_SetTooltip(ctx, "Click to collapse/expand Sends/Receives\nDrag to resize this track\nCtrl+Drag to sync all tracks")
+     r.ImGui_SetTooltip(ctx, "Sends / receives\nClick: fold or unfold\nDrag: resize this track\nCtrl+Drag: resize all tracks")
    r.ImGui_SetMouseCursor(ctx, r.ImGui_MouseCursor_ResizeNS())
   end
 
@@ -7100,26 +8800,26 @@ if (not is_master) then
   r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), rms_text_color)
   
   if is_master then
-   r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), is_muted and 0xFF6666FF or rms_off_color)
+   MixerRmsPush(ctx, "mute", is_muted, is_muted and 0xFF6666FF or rms_off_color)
    if r.ImGui_Button(ctx, "M##rms_top", track_width, 20) then
     r.SetMediaTrackInfo_Value(track, "B_MUTE", is_muted and 0 or 1)
    end
-   r.ImGui_PopStyleColor(ctx, 1)
+   MixerRmsPop(ctx)
   else
    local is_armed = r.GetMediaTrackInfo_Value(track, "I_RECARM") == 1
      local cue_mute = _is_cue_mode and CueBus.GetSendMute(track, _cue_track) or false
    local is_solo = r.GetMediaTrackInfo_Value(track, "I_SOLO") > 0
    local rms_btn_width = (track_width - 6) / 3
 
-   r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), is_armed and 0xFF0000FF or rms_off_color)
+   MixerRmsPush(ctx, "rec", is_armed, is_armed and 0xFF0000FF or rms_off_color)
    if r.ImGui_Button(ctx, "R##rms_top", rms_btn_width, 20) then
     r.SetMediaTrackInfo_Value(track, "I_RECARM", is_armed and 0 or 1)
    end
-   r.ImGui_PopStyleColor(ctx, 1)
+   MixerRmsPop(ctx)
 
    r.ImGui_SameLine(ctx, 0, 3)
 
-    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), ((_is_cue_mode and cue_mute) or (not _is_cue_mode and is_muted)) and 0xFF6666FF or rms_off_color)
+    MixerRmsPush(ctx, "mute", ((_is_cue_mode and cue_mute) or (not _is_cue_mode and is_muted)), ((_is_cue_mode and cue_mute) or (not _is_cue_mode and is_muted)) and 0xFF6666FF or rms_off_color)
    if r.ImGui_Button(ctx, "M##rms_top", rms_btn_width, 20) then
      if _is_cue_mode then
       CueBus.SetSendMute(track, _cue_track, not cue_mute)
@@ -7127,11 +8827,11 @@ if (not is_master) then
       r.SetMediaTrackInfo_Value(track, "B_MUTE", is_muted and 0 or 1)
      end
    end
-   r.ImGui_PopStyleColor(ctx, 1)
+   MixerRmsPop(ctx)
 
    r.ImGui_SameLine(ctx, 0, 3)
 
-   r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), is_solo and 0xFF8800FF or rms_off_color)
+   MixerRmsPush(ctx, "solo", is_solo, is_solo and 0xFF8800FF or rms_off_color)
    if r.ImGui_Button(ctx, "S##rms_top", rms_btn_width, 20) then
     if r.ImGui_IsKeyDown(ctx, r.ImGui_Mod_Shift()) then
      for i = 0, r.CountTracks(0) - 1 do
@@ -7146,9 +8846,9 @@ if (not is_master) then
     end
    end
    if r.ImGui_IsItemHovered(ctx) then
-    r.ImGui_SetTooltip(ctx, "Solo\nShift+Click: Exclusive Solo")
+    r.ImGui_SetTooltip(ctx, "Solo\nShift+Click: exclusive solo")
    end
-   r.ImGui_PopStyleColor(ctx, 1)
+   MixerRmsPop(ctx)
   end
   
   r.ImGui_PopStyleColor(ctx, 1)
@@ -7158,7 +8858,7 @@ if (not is_master) then
  local slider_grab_width = 6
  local control_bg_col = settings.simple_mixer_control_bg_color or 0x333333FF
  local slider_grab_col = settings.simple_mixer_slider_handle_color or 0x888888FF
- local slider_grab_active_col = 0xAAAAAAFF
+ local slider_grab_active_col = MixerTone(0xAAAAAAFF)
  
  if settings.simple_mixer_show_pan then
     local pan = _is_cue_mode and CueBus.GetSendPan(track, _cue_track) or r.GetMediaTrackInfo_Value(track, "D_PAN")
@@ -7190,11 +8890,15 @@ if (not is_master) then
   end
   
   local draw_list = r.ImGui_GetWindowDrawList(ctx)
+  if MixerModern() then
+   MixerModernMiniSlider(draw_list, x, y, track_width, pan_slider_height, (pan + 1) / 2, 0.5, is_active or is_hovered)
+  else
   r.ImGui_DrawList_AddRectFilled(draw_list, x, y, x + track_width, y + pan_slider_height, control_bg_col, 2)
   
   local grab_x = x + ((pan + 1) / 2) * (track_width - slider_grab_width)
   local grab_col = is_active and slider_grab_active_col or slider_grab_col
   r.ImGui_DrawList_AddRectFilled(draw_list, grab_x, y, grab_x + slider_grab_width, y + pan_slider_height, grab_col, 2)
+  end
 
   if is_hovered then
    local pan_text
@@ -7205,7 +8909,7 @@ if (not is_master) then
    else
     pan_text = string.format("%.0f%% R", pan * 100)
    end
-    r.ImGui_SetTooltip(ctx, (_is_cue_mode and "Cue Pan: " or "Pan: ") .. pan_text .. " (Right-click to reset)")
+    r.ImGui_SetTooltip(ctx, (_is_cue_mode and "Cue Pan: " or "Pan: ") .. pan_text .. "\nRight-click: reset")
   end
  end
 
@@ -7231,11 +8935,15 @@ if (not is_master) then
   end
   
   local draw_list = r.ImGui_GetWindowDrawList(ctx)
+  if MixerModern() then
+   MixerModernMiniSlider(draw_list, x, y, track_width, pan_slider_height, (width + 1) / 2, 0.5, is_active or is_hovered)
+  else
   r.ImGui_DrawList_AddRectFilled(draw_list, x, y, x + track_width, y + pan_slider_height, control_bg_col, 2)
   
   local grab_x = x + ((width + 1) / 2) * (track_width - slider_grab_width)
   local grab_col = is_active and slider_grab_active_col or slider_grab_col
   r.ImGui_DrawList_AddRectFilled(draw_list, grab_x, y, grab_x + slider_grab_width, y + pan_slider_height, grab_col, 2)
+  end
 
   if is_hovered then
    local width_pct = math.abs(width) * 100
@@ -7249,7 +8957,7 @@ if (not is_master) then
    else
     width_text = string.format("%.0f%%", width_pct)
    end
-   r.ImGui_SetTooltip(ctx, "Width: " .. width_text .. " (Right-click to reset)")
+   r.ImGui_SetTooltip(ctx, "Width: " .. width_text .. "\nRight-click: reset")
   end
  end
 
@@ -7301,15 +9009,19 @@ if (not is_master) then
   end
 
   local draw_list = r.ImGui_GetWindowDrawList(ctx)
+  if MixerModern() then
+   MixerModernMiniSlider(draw_list, x, y, track_width, pan_slider_height, _vol_db_to_norm(vol_db), 0, is_active or is_hovered, _vol_db_to_norm(0))
+  else
   r.ImGui_DrawList_AddRectFilled(draw_list, x, y, x + track_width, y + pan_slider_height, control_bg_col, 2)
 
   local zero_n = _vol_db_to_norm(0)
   local zero_x = x + zero_n * (track_width - slider_grab_width) + slider_grab_width * 0.5
-  r.ImGui_DrawList_AddLine(draw_list, zero_x, y, zero_x, y + pan_slider_height, 0x666666FF, 1)
+  r.ImGui_DrawList_AddLine(draw_list, zero_x, y, zero_x, y + pan_slider_height, MixerTone(0x666666FF), 1)
 
   local grab_x = x + _vol_db_to_norm(vol_db) * (track_width - slider_grab_width)
   local grab_col = is_active and slider_grab_active_col or slider_grab_col
   r.ImGui_DrawList_AddRectFilled(draw_list, grab_x, y, grab_x + slider_grab_width, y + pan_slider_height, grab_col, 2)
+  end
 
   if is_hovered then
    local db_text
@@ -7318,7 +9030,7 @@ if (not is_master) then
    else
     db_text = string.format("%+.1f dB", vol_db)
    end
-   r.ImGui_SetTooltip(ctx, (_is_cue_mode and "Cue Vol: " or "Vol: ") .. db_text .. " (Right-click to reset to 0 dB)")
+   r.ImGui_SetTooltip(ctx, (_is_cue_mode and "Cue Vol: " or "Vol: ") .. db_text .. "\nRight-click: reset to 0 dB")
   end
  end
 
@@ -7327,28 +9039,26 @@ if (not is_master) then
   local btn_width = (track_width - 8) / 5
   local is_phase_inverted = r.GetMediaTrackInfo_Value(track, "B_PHASE") == 1
   local icon_color = settings.simple_mixer_icon_color or 0xAAAAAAFF
-  
+  local row_pushed = 3
+  if MixerModern() then
+   icon_color = MixerModernColors().soft
+   row_pushed = MixerModernIconRowPush(ctx)
+  else
   r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), control_bg_col)
-  r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), 0x44444488)
-  r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), 0x66666688)
+  r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), MixerTone(0x44444488))
+  r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), MixerTone(0x66666688))
+  end
   
   local btn_x, btn_y = r.ImGui_GetCursorScreenPos(ctx)
   if r.ImGui_Button(ctx, "##phase", btn_width, btn_height) then
    r.SetMediaTrackInfo_Value(track, "B_PHASE", is_phase_inverted and 0 or 1)
   end
   if r.ImGui_IsItemHovered(ctx) then
-   r.ImGui_SetTooltip(ctx, "Toggle Phase (" .. (is_phase_inverted and "Inverted" or "Normal") .. ")")
+   r.ImGui_SetTooltip(ctx, "Phase: " .. (is_phase_inverted and "inverted" or "normal") .. "\nClick: invert")
   end
   
   local draw_list = r.ImGui_GetWindowDrawList(ctx)
-  local cx = btn_x + btn_width / 2
-  local cy = btn_y + btn_height / 2
-  local line_size = math.min(btn_width, btn_height) / 2 - 2
-  local radius = line_size * 0.65
-  local phase_color = is_phase_inverted and 0xFF6666FF or icon_color
-  r.ImGui_DrawList_AddCircle(draw_list, cx, cy, radius, phase_color, 12, 1.5)
-  local offset = line_size * 0.85
-  r.ImGui_DrawList_AddLine(draw_list, cx - offset, cy + offset, cx + offset, cy - offset, phase_color, 1.5)
+  MixerIcon(draw_list, "phase", btn_x, btn_y, btn_width, btn_height, is_phase_inverted and 0xFF6666FF or icon_color)
   
   r.ImGui_SameLine(ctx, 0, 2)
   local mon_mode = r.GetMediaTrackInfo_Value(track, "I_RECMON")
@@ -7359,7 +9069,7 @@ if (not is_master) then
   end
   local mon_names = {"Off", "On", "Auto"}
   if r.ImGui_IsItemHovered(ctx) then
-   r.ImGui_SetTooltip(ctx, "Monitor: " .. mon_names[mon_mode + 1] .. "\nClick to cycle | Right-click for options")
+   r.ImGui_SetTooltip(ctx, "Monitor: " .. mon_names[mon_mode + 1] .. "\nClick: next mode\nRight-click: options")
   end
   if r.ImGui_IsItemClicked(ctx, r.ImGui_MouseButton_Right()) then
    r.ImGui_OpenPopup(ctx, "MonitorMenu##" .. idx)
@@ -7387,18 +9097,13 @@ if (not is_master) then
    r.ImGui_EndPopup(ctx)
   end
   
-  local mon_cx = mon_btn_x + btn_width / 2
-  local mon_cy = mon_btn_y + btn_height / 2
-  local mon_size = math.min(btn_width, btn_height) / 2 - 2
   local mon_colors = {0x666666FF, 0x00FF00FF, 0xFFAA00FF}
+  if MixerModern() then
+   local mc = MixerModernColors()
+   mon_colors = { mc.dim, settings.simple_mixer_modern_meter_low_color or 0x3FBF6FFF, mc.warn }
+  end
   local mon_color = mon_colors[mon_mode + 1]
-  local ear_w = mon_size * 0.3
-  local ear_h = mon_size * 0.5
-  local band_w = mon_size * 0.65
-  local band_top = mon_cy - mon_size * 0.4
-  r.ImGui_DrawList_AddBezierQuadratic(draw_list, mon_cx - band_w, band_top + ear_h * 0.3, mon_cx, band_top - mon_size * 0.3, mon_cx + band_w, band_top + ear_h * 0.3, mon_color, 2, 12)
-  r.ImGui_DrawList_AddRectFilled(draw_list, mon_cx - band_w - ear_w/2, mon_cy - ear_h * 0.2, mon_cx - band_w + ear_w/2, mon_cy + ear_h * 0.8, mon_color, 2)
-  r.ImGui_DrawList_AddRectFilled(draw_list, mon_cx + band_w - ear_w/2, mon_cy - ear_h * 0.2, mon_cx + band_w + ear_w/2, mon_cy + ear_h * 0.8, mon_color, 2)
+  MixerIcon(draw_list, "monitor", mon_btn_x, mon_btn_y, btn_width, btn_height, mon_color)
   
   r.ImGui_SameLine(ctx, 0, 2)
   local route_btn_x, route_btn_y = r.ImGui_GetCursorScreenPos(ctx)
@@ -7407,17 +9112,9 @@ if (not is_master) then
    r.Main_OnCommand(40293, 0)
   end
   if r.ImGui_IsItemHovered(ctx) then
-   r.ImGui_SetTooltip(ctx, "Open Routing Window")
+   r.ImGui_SetTooltip(ctx, "Routing\nClick: open the routing window")
   end
-  local route_cx = route_btn_x + btn_width / 2
-  local route_cy = route_btn_y + btn_height / 2
-  local route_size = math.min(btn_width, btn_height) / 2 - 2
-  local route_color = icon_color
-  local arrow_len = route_size * 0.5
-  local arrow_head = route_size * 0.3
-  r.ImGui_DrawList_AddLine(draw_list, route_cx, route_cy - arrow_len, route_cx, route_cy + arrow_len, route_color, 1.5)
-  r.ImGui_DrawList_AddTriangleFilled(draw_list, route_cx, route_cy + arrow_len + arrow_head, route_cx - arrow_head * 0.7, route_cy + arrow_len - 1, route_cx + arrow_head * 0.7, route_cy + arrow_len - 1, route_color)
-  r.ImGui_DrawList_AddLine(draw_list, route_cx - arrow_len * 0.8, route_cy - arrow_len * 0.6, route_cx + arrow_len * 0.8, route_cy - arrow_len * 0.6, route_color, 1.5)
+  MixerIcon(draw_list, "routing", route_btn_x, route_btn_y, btn_width, btn_height, icon_color)
   
   r.ImGui_SameLine(ctx, 0, 2)
   local env_btn_x, env_btn_y = r.ImGui_GetCursorScreenPos(ctx)
@@ -7426,15 +9123,9 @@ if (not is_master) then
    r.Main_OnCommand(42678, 0)
   end
   if r.ImGui_IsItemHovered(ctx) then
-   r.ImGui_SetTooltip(ctx, "Show Envelope Window")
+   r.ImGui_SetTooltip(ctx, "Envelopes\nClick: open the envelope window")
   end
-  local env_cx = env_btn_x + btn_width / 2
-  local env_cy = env_btn_y + btn_height / 2
-  local env_size = math.min(btn_width, btn_height) / 2 - 2
-  local env_color = icon_color
-  local wave_amp = env_size * 0.7
-  local wave_width = env_size * 0.9
-  r.ImGui_DrawList_AddBezierCubic(draw_list, env_cx - wave_width, env_cy, env_cx - wave_width * 0.3, env_cy - wave_amp, env_cx + wave_width * 0.3, env_cy + wave_amp, env_cx + wave_width, env_cy, env_color, 1.5, 16)
+  MixerIcon(draw_list, "envelope", env_btn_x, env_btn_y, btn_width, btn_height, icon_color)
   
   r.ImGui_SameLine(ctx, 0, 2)
   local fx_enabled = r.GetMediaTrackInfo_Value(track, "I_FXEN") == 1
@@ -7443,19 +9134,11 @@ if (not is_master) then
    r.SetMediaTrackInfo_Value(track, "I_FXEN", fx_enabled and 0 or 1)
   end
   if r.ImGui_IsItemHovered(ctx) then
-   r.ImGui_SetTooltip(ctx, "FX " .. (fx_enabled and "Enabled" or "Bypassed") .. "\nClick to toggle all track FX")
+   r.ImGui_SetTooltip(ctx, "Track FX: " .. (fx_enabled and "on" or "bypassed") .. "\nClick: bypass or enable all track FX")
   end
-  fxbyp_cx = fxbyp_btn_x + btn_width / 2
-  fxbyp_cy = fxbyp_btn_y + btn_height / 2
-  fxbyp_size = math.min(btn_width, btn_height) / 2 - 2
-  fxbyp_color = fx_enabled and icon_color or 0xFFAA00FF
-  box_size = fxbyp_size * 0.7
-  r.ImGui_DrawList_AddRect(draw_list, fxbyp_cx - box_size, fxbyp_cy - box_size * 0.6, fxbyp_cx + box_size, fxbyp_cy + box_size * 0.6, fxbyp_color, 2, 0, 1.5)
-  fxbyp_knob_radius = box_size * 0.25
-  r.ImGui_DrawList_AddCircleFilled(draw_list, fxbyp_cx - box_size * 0.4, fxbyp_cy, fxbyp_knob_radius, fxbyp_color, 8)
-  r.ImGui_DrawList_AddCircleFilled(draw_list, fxbyp_cx + box_size * 0.4, fxbyp_cy, fxbyp_knob_radius, fxbyp_color, 8)
+  MixerIcon(draw_list, "power", fxbyp_btn_x, fxbyp_btn_y, btn_width, btn_height, fx_enabled and icon_color or 0xFFAA00FF)
   
-  r.ImGui_PopStyleColor(ctx, 3)
+  r.ImGui_PopStyleColor(ctx, row_pushed)
  end
 
  if settings.simple_mixer_show_fx_slots and not settings.simple_mixer_fx_section_collapsed then
@@ -7473,7 +9156,7 @@ if (not is_master) then
   fx_btn_width = track_width - (fx_show_bypass and fx_bypass_btn_width + 2 or 0) - fx_scrollbar_reserve
 
   local divider_x, divider_y = r.ImGui_GetCursorScreenPos(ctx)
-  local divider_color = 0x444444FF
+  local divider_color = MixerTone(0x444444FF)
   divider_color = GetChannelTrackColor(track, 1.0, false, 0) or divider_color
   local fx_draw_list = r.ImGui_GetWindowDrawList(ctx)
   r.ImGui_DrawList_AddLine(fx_draw_list, divider_x, divider_y, divider_x + track_width, divider_y, divider_color, 1)
@@ -7573,7 +9256,7 @@ if (not is_master) then
      local enabled_text = is_enabled and "Enabled" or "Bypassed"
      local offline_text = is_offline and ", Offline" or ""
      local is_open = r.TrackFX_GetOpen(track, slot)
-     r.ImGui_SetTooltip(ctx, fx_name .. "\n(" .. enabled_text .. offline_text .. (is_open and ", Open" or "") .. ")\nDrag to reorder | Click to toggle floating | Alt+Click to delete | Right-click for menu")
+     r.ImGui_SetTooltip(ctx, fx_name .. "\n(" .. enabled_text .. offline_text .. (is_open and ", Open" or "") .. ")\nClick: open or close the FX window\nDrag: reorder\nAlt+Click: delete\nRight-click: menu")
     end
     
     if r.ImGui_IsItemClicked(ctx, r.ImGui_MouseButton_Right()) then
@@ -7691,7 +9374,7 @@ if (not is_master) then
      HandleExternalPluginDrop(track, 0, true)
     end
     if r.ImGui_IsItemHovered(ctx) then
-     r.ImGui_SetTooltip(ctx, "Drop FX here to add\nDouble-click to open FX browser")
+     r.ImGui_SetTooltip(ctx, "Empty FX slot\nDrop an FX here to add it\nDouble-click: open the FX browser")
     end
     if r.ImGui_IsItemHovered(ctx) and r.ImGui_IsMouseDoubleClicked(ctx, r.ImGui_MouseButton_Left()) then
      OpenAddFXBrowserForRack(track)
@@ -7731,7 +9414,7 @@ if (not is_master) then
      HandleExternalPluginDrop(track, fx_slot_count, true)
     end
     if r.ImGui_IsItemHovered(ctx) then
-     r.ImGui_SetTooltip(ctx, "Drop FX here to add at end\nDouble-click to open FX browser")
+     r.ImGui_SetTooltip(ctx, "Empty FX slot\nDrop an FX here to add it at the end\nDouble-click: open the FX browser")
     end
     if r.ImGui_IsItemHovered(ctx) and r.ImGui_IsMouseDoubleClicked(ctx, r.ImGui_MouseButton_Left()) then
      OpenAddFXBrowserForRack(track)
@@ -7759,7 +9442,7 @@ if (not is_master) then
   local draw_list = r.ImGui_GetWindowDrawList(ctx)
   local line_y = btn_y + handle_height / 2
   
-  local handle_color = 0x888888FF
+  local handle_color = MixerTone(0x888888FF)
     handle_color = GetChannelTrackColor(track, 1.0, false, 0) or handle_color
   
   local fx_label_color = (handle_color & 0xFFFFFF00) | 0xBB
@@ -7814,7 +9497,7 @@ if (not is_master) then
   end
   
   if r.ImGui_IsItemHovered(ctx) then
-   r.ImGui_SetTooltip(ctx, "Click to collapse/expand FX section\nDrag to resize this track\nCtrl+Drag to sync all tracks")
+   r.ImGui_SetTooltip(ctx, "FX slots\nClick: fold or unfold\nDrag: resize this track\nCtrl+Drag: resize all tracks")
    r.ImGui_SetMouseCursor(ctx, r.ImGui_MouseCursor_ResizeNS())
   end
   
@@ -7941,7 +9624,7 @@ if (not is_master) then
  local fader_bg_style = settings.simple_mixer_fader_bg_style or 0
  local track_color_native = r.GetTrackColor(track)
  local track_has_color = track_color_native ~= 0
- local use_custom_fader_bg = fader_bg_style > 0
+ local use_custom_fader_bg = fader_bg_style > 0 and not MixerModern()
  if use_custom_fader_bg then
   local draw_list = r.ImGui_GetWindowDrawList(ctx)
   local rounding = settings.simple_mixer_channel_rounding or 0
@@ -7957,8 +9640,9 @@ if (not is_master) then
  r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), GetChannelTextColor(track))
  r.ImGui_PushItemWidth(ctx, slider_actual_width)
  
- local fader_style = settings.simple_mixer_fader_style or 0
- local custom_fader = fader_style > 0
+ local fader_style = MixerModern() and -1 or (settings.simple_mixer_fader_style or 0)
+ local custom_fader = fader_style ~= 0
+ knob_data = nil
  if fader_hidden then
   r.ImGui_Dummy(ctx, slider_actual_width, slider_height)
   r.ImGui_PopItemWidth(ctx)
@@ -7969,6 +9653,12 @@ if (not is_master) then
   r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_FramePadding(), 0, fader_margin)
   r.ImGui_PushStyleColor(ctx, r.ImGui_Col_SliderGrab(), 0x00000000)
   r.ImGui_PushStyleColor(ctx, r.ImGui_Col_SliderGrabActive(), 0x00000000)
+  if fader_style < 0 then
+   r.ImGui_PushStyleColor(ctx, r.ImGui_Col_FrameBg(), 0x00000000)
+   r.ImGui_PushStyleColor(ctx, r.ImGui_Col_FrameBgHovered(), 0x00000000)
+   r.ImGui_PushStyleColor(ctx, r.ImGui_Col_FrameBgActive(), 0x00000000)
+   r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_FrameBorderSize(), 0) -- no frame around the fader
+  end
  end
  
  local slider_format = custom_fader and "" or "%.1f"
@@ -8037,10 +9727,10 @@ if (not is_master) then
  end
  
  if custom_fader then
-  r.ImGui_PopStyleColor(ctx, 2)
-  r.ImGui_PopStyleVar(ctx, 2)
+  r.ImGui_PopStyleColor(ctx, fader_style < 0 and 5 or 2)
+  r.ImGui_PopStyleVar(ctx, fader_style < 0 and 3 or 2)
  end
- 
+
  r.ImGui_PopItemWidth(ctx)
  r.ImGui_PopStyleColor(ctx, 1)
  end
@@ -8052,7 +9742,16 @@ if (not is_master) then
   local groove_bottom = slider_start_y + slider_height - fader_margin
   local groove_left = center_x - track_line_width * 0.5
   local groove_right = center_x + track_line_width * 0.5
-  
+
+  local normalized = (volume_db + 60.0) / 72.0
+  normalized = math.max(0, math.min(1, normalized))
+  local fader_travel = slider_height - fader_margin * 2
+  local knob_y = slider_start_y + slider_height - fader_margin - fader_travel * normalized
+
+  if fader_style < 0 then
+   -- Modern: a thin groove, filled below the cap in the track colour
+   MixerModernGroove(draw_list, center_x, groove_top, groove_bottom, knob_y, MixerModernFill(track, is_master, is_track_selected))
+  else
   r.ImGui_DrawList_AddRectFilled(draw_list, groove_left, groove_top, groove_right, groove_bottom, 0x0A0A0AFF, 1)
   r.ImGui_DrawList_AddLine(draw_list, groove_left, groove_top, groove_left, groove_bottom, 0x000000FF, 1)
   r.ImGui_DrawList_AddLine(draw_list, groove_left, groove_top, groove_right, groove_top, 0x000000FF, 1)
@@ -8060,16 +9759,14 @@ if (not is_master) then
   r.ImGui_DrawList_AddLine(draw_list, groove_left, groove_bottom - 1, groove_right, groove_bottom - 1, 0x404040FF, 1)
   local inner_highlight = 0x1A1A1A88
   r.ImGui_DrawList_AddRectFilled(draw_list, groove_left + 1, groove_top + 1, groove_right - 1, groove_top + 4, inner_highlight, 0)
-  
-  local normalized = (volume_db + 60.0) / 72.0
-  normalized = math.max(0, math.min(1, normalized))
-  local fader_travel = slider_height - fader_margin * 2
-  local knob_y = slider_start_y + slider_height - fader_margin - fader_travel * normalized
+  end
+
   local handle_scale = settings.simple_mixer_fader_handle_scale or 1.0
   handle_scale = math.max(0.5, math.min(2.5, handle_scale))
   local knob_width = math.min(slider_actual_width * 0.55 * handle_scale, 24 * handle_scale)
   local knob_height = 20 * handle_scale
   if fader_style == 7 or fader_style == 8 then knob_height = 34 * handle_scale end
+  if fader_style < 0 then knob_height = 14 * handle_scale end
   local max_knob_height = math.max(4, slider_height - fader_margin * 2)
   if knob_height > max_knob_height then knob_height = max_knob_height end
   local knob_x = center_x - knob_width * 0.5
@@ -8085,7 +9782,9 @@ if (not is_master) then
    knob_bottom = knob_bottom,
    knob_right = knob_right,
    knob_width = knob_width,
-   knob_height = knob_height
+   knob_height = knob_height,
+   hovered = r.ImGui_IsItemHovered(ctx),
+   active = r.ImGui_IsItemActive(ctx),
   }
  end
 
@@ -8105,8 +9804,10 @@ if (not is_master) then
   local knob_right = knob_data.knob_right
   local knob_width = knob_data.knob_width
   local knob_height = knob_data.knob_height
-  
-  if fader_style == 1 then
+
+  if fader_style < 0 then
+   MixerModernCap(draw_list, knob_x, knob_top, knob_right, knob_bottom, knob_data.hovered or knob_data.active, is_track_selected)
+  elseif fader_style == 1 then
    local knob_color = 0x222222FF
    r.ImGui_DrawList_AddRectFilled(draw_list, knob_x, knob_top, knob_right, knob_bottom, knob_color, 2)
    local highlight_height = 4
@@ -8292,7 +9993,11 @@ if (not is_master) then
   end
  end
 
- if custom_fader then
+ if fader_style < 0 then
+  if not fader_hidden then
+   mixer_state.modern_text_right = MixerModernValue(ctx, r.ImGui_GetWindowDrawList(ctx), slider_start_x, slider_start_y, slider_actual_width, fader_margin, volume_db, show_meters)
+  end
+ elseif custom_fader then
   local draw_list = r.ImGui_GetWindowDrawList(ctx)
   local text_color = 0xCCCCCCFF
   local vol_text = string.format("%.1f", volume_db)
@@ -8309,6 +10014,12 @@ if (not is_master) then
   local meter_y = slider_start_y
   local meter_height = slider_height
   local meter_draw_width = fader_hidden and track_width or meter_width
+  if fader_style < 0 then
+   -- room left of the meter for the scale numbers: right of the cap
+   local cap_half = math.min(slider_actual_width * 0.55, 24) * math.max(0.5, math.min(2.5, settings.simple_mixer_fader_handle_scale or 1.0)) * 0.5
+   mixer_state.modern_scale_room = fader_hidden and 0 or (slider_actual_width * 0.5 - cap_half - 2)
+   if fader_hidden then mixer_state.modern_text_right = meter_x end
+  end
   local meter_data = DrawMeter(ctx, draw_list, meter_x, meter_y, meter_draw_width, meter_height, track_guid_for_fx, fader_margin)
   
   local peak_L_db = PeakToDb(meter_data.peak_L_decay)
@@ -8329,10 +10040,18 @@ if (not is_master) then
   if gain_indicator_color and settings.simple_mixer_show_gain_staging ~= false then
    local indicator_y = meter_y - 14
    local indicator_w = fader_hidden and track_width or (slider_actual_width + meter_width + 2)
+   if fader_style < 0 then
+    -- Modern: a small dot and the word in its colour, no filled bar
+    local text_w = CalcTextSizeCached(gain_status) * (9 / r.ImGui_GetFontSize(ctx))
+    local text_x = slider_start_x + (indicator_w - text_w + 7) / 2
+    r.ImGui_DrawList_AddCircleFilled(draw_list, text_x - 5, indicator_y + 6, 2.5, gain_indicator_color, 10)
+    r.ImGui_DrawList_AddTextEx(draw_list, nil, 9, text_x, indicator_y + 1, gain_indicator_color, gain_status)
+   else
    r.ImGui_DrawList_AddRectFilled(draw_list, slider_start_x, indicator_y, slider_start_x + indicator_w, indicator_y + 12, gain_indicator_color, 2)
    local text_w = r.ImGui_CalcTextSize(ctx, gain_status)
    local text_x = slider_start_x + (indicator_w - text_w) / 2
    r.ImGui_DrawList_AddText(draw_list, text_x, indicator_y, 0xFFFFFFFF, gain_status)
+   end
   end
   
   local mx, my = r.ImGui_GetMousePos(ctx)
@@ -8845,16 +10564,24 @@ if (not is_master) then
   local draw_list = r.ImGui_GetWindowDrawList(ctx)
   local icon_x, icon_y = r.ImGui_GetCursorScreenPos(ctx)
   
-  if settings.simple_mixer_track_icon_section_bg then
+  if settings.simple_mixer_track_icon_section_bg and MixerModern() then
+   -- Modern: a dark panel with a soft tint of the track colour
+   local m = MixerModernColors()
+   local col = GetChannelTrackColor(track, 1.0, false, 0) or (is_track_selected and m.accent)
+   r.ImGui_DrawList_AddRectFilled(draw_list, icon_x, icon_y, icon_x + track_width, icon_y + section_height, m.raised, 3)
+   if col then
+    r.ImGui_DrawList_AddRectFilled(draw_list, icon_x, icon_y, icon_x + track_width, icon_y + section_height, (col & 0xFFFFFF00) | (is_track_selected and 0x60 or 0x30), 3)
+   end
+  elseif settings.simple_mixer_track_icon_section_bg then
    local track_color = r.GetTrackColor(track)
    local btn_rounding = settings.simple_mixer_channel_rounding or 0
    local bg_color
    if track_color ~= 0 then
     bg_color = GetChannelTrackColor(track, 0.7, is_track_selected, 0.5)
    elseif is_track_selected then
-    bg_color = 0x4A90D9CC
+    bg_color = MixerAccent(0x4A90D9CC)
    else
-    bg_color = 0x333333AA
+    bg_color = MixerTone(0x333333AA)
    end
    r.ImGui_DrawList_AddRectFilled(draw_list, icon_x, icon_y, icon_x + track_width, icon_y + section_height, bg_color, btn_rounding)
   end
@@ -8875,26 +10602,26 @@ if (not is_master) then
   r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), rms_text_color)
   
   if is_master then
-   r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), is_muted and 0xFF6666FF or rms_off_color)
+   MixerRmsPush(ctx, "mute", is_muted, is_muted and 0xFF6666FF or rms_off_color)
    if r.ImGui_Button(ctx, "M##rms_btm", track_width, 20) then
     r.SetMediaTrackInfo_Value(track, "B_MUTE", is_muted and 0 or 1)
    end
-   r.ImGui_PopStyleColor(ctx, 1)
+   MixerRmsPop(ctx)
   else
    local is_armed = r.GetMediaTrackInfo_Value(track, "I_RECARM") == 1
      local cue_mute = _is_cue_mode and CueBus.GetSendMute(track, _cue_track) or false
    local is_solo = r.GetMediaTrackInfo_Value(track, "I_SOLO") > 0
    local rms_btn_width = (track_width - 6) / 3
 
-   r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), is_armed and 0xFF0000FF or rms_off_color)
+   MixerRmsPush(ctx, "rec", is_armed, is_armed and 0xFF0000FF or rms_off_color)
    if r.ImGui_Button(ctx, "R##rms_btm", rms_btn_width, 20) then
     r.SetMediaTrackInfo_Value(track, "I_RECARM", is_armed and 0 or 1)
    end
-   r.ImGui_PopStyleColor(ctx, 1)
+   MixerRmsPop(ctx)
 
    r.ImGui_SameLine(ctx, 0, 3)
 
-    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), ((_is_cue_mode and cue_mute) or (not _is_cue_mode and is_muted)) and 0xFF6666FF or rms_off_color)
+    MixerRmsPush(ctx, "mute", ((_is_cue_mode and cue_mute) or (not _is_cue_mode and is_muted)), ((_is_cue_mode and cue_mute) or (not _is_cue_mode and is_muted)) and 0xFF6666FF or rms_off_color)
    if r.ImGui_Button(ctx, "M##rms_btm", rms_btn_width, 20) then
      if _is_cue_mode then
       CueBus.SetSendMute(track, _cue_track, not cue_mute)
@@ -8902,11 +10629,11 @@ if (not is_master) then
       r.SetMediaTrackInfo_Value(track, "B_MUTE", is_muted and 0 or 1)
      end
    end
-   r.ImGui_PopStyleColor(ctx, 1)
+   MixerRmsPop(ctx)
 
    r.ImGui_SameLine(ctx, 0, 3)
 
-   r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), is_solo and 0xFF8800FF or rms_off_color)
+   MixerRmsPush(ctx, "solo", is_solo, is_solo and 0xFF8800FF or rms_off_color)
    if r.ImGui_Button(ctx, "S##rms_btm", rms_btn_width, 20) then
     if r.ImGui_IsKeyDown(ctx, r.ImGui_Mod_Shift()) then
      for i = 0, r.CountTracks(0) - 1 do
@@ -8921,9 +10648,9 @@ if (not is_master) then
     end
    end
    if r.ImGui_IsItemHovered(ctx) then
-    r.ImGui_SetTooltip(ctx, "Solo\nShift+Click: Exclusive Solo")
+    r.ImGui_SetTooltip(ctx, "Solo\nShift+Click: exclusive solo")
    end
-   r.ImGui_PopStyleColor(ctx, 1)
+   MixerRmsPop(ctx)
   end
   
   r.ImGui_PopStyleColor(ctx, 1)
@@ -8950,7 +10677,13 @@ if (not is_master) then
  end
 
  local name_bg_drawn = false
- if settings.simple_mixer_track_name_bg_use_color and not is_master then
+ if MixerModern() then
+  -- Modern: the name in a dark bar with the track colour as a stripe below
+  local cx, cy = r.ImGui_GetCursorScreenPos(ctx)
+  local col = is_master and (settings.simple_mixer_master_fader_color or 0x4A90D9FF) or GetChannelTrackColor(track, 1.0, false, 0)
+  MixerModernBar(r.ImGui_GetWindowDrawList(ctx), cx, cy, track_width, r.ImGui_GetTextLineHeight(ctx) + 2, col, is_track_selected and not is_master, true)
+  name_bg_drawn = true
+ elseif settings.simple_mixer_track_name_bg_use_color and not is_master then
   local track_color = r.GetTrackColor(track)
   local draw_list = r.ImGui_GetWindowDrawList(ctx)
   local cx, cy = r.ImGui_GetCursorScreenPos(ctx)
@@ -8959,14 +10692,14 @@ if (not is_master) then
   if track_color ~= 0 then
    bg_color = GetChannelTrackColor(track, 0.7, is_track_selected, 0.5)
   elseif is_track_selected then
-   bg_color = 0x4A90D9CC
+   bg_color = MixerAccent(0x4A90D9CC)
   else
-   bg_color = 0x333333AA
+   bg_color = MixerTone(0x333333AA)
   end
   r.ImGui_DrawList_AddRectFilled(draw_list, cx, cy, cx + track_width, cy + text_h + 2, bg_color, 2)
   name_bg_drawn = true
  elseif is_track_selected and not is_master then
-  local bg_color = 0x4A90D9CC
+  local bg_color = MixerAccent(0x4A90D9CC)
   local draw_list = r.ImGui_GetWindowDrawList(ctx)
   local cx, cy = r.ImGui_GetCursorScreenPos(ctx)
   local text_h = r.ImGui_GetTextLineHeight(ctx)
@@ -8976,7 +10709,11 @@ if (not is_master) then
 
  r.ImGui_PushItemWidth(ctx, track_width)
  local name_color_pushed = false
- if settings.simple_mixer_track_name_use_color and not is_master then
+ if MixerModern() then
+  local m = MixerModernColors()
+  r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), (is_track_selected or is_master) and m.ink or m.text)
+  name_color_pushed = true
+ elseif settings.simple_mixer_track_name_use_color and not is_master then
   local track_color = r.GetTrackColor(track)
   if track_color ~= 0 then
    local text_color = GetChannelTrackColor(track, 1.0, is_track_selected, 0.5)
@@ -9053,10 +10790,11 @@ if (not is_master) then
     local icon_x = start_x + total_text_w + icon_spacing
     local icon_y = cursor_y + (text_h - icon_size) / 2
     if is_mono then
-     r.ImGui_DrawList_AddCircleFilled(draw_list, icon_x + icon_size/2, icon_y + icon_size/2, icon_size/2, 0xFFCC00FF)
+     r.ImGui_DrawList_AddCircleFilled(draw_list, icon_x + icon_size/2, icon_y + icon_size/2, icon_size/2, MixerModern() and MixerModernColors().warn or 0xFFCC00FF)
     else
-     r.ImGui_DrawList_AddCircleFilled(draw_list, icon_x + 3, icon_y + icon_size/2, 3, 0x00AAFFFF)
-     r.ImGui_DrawList_AddCircleFilled(draw_list, icon_x + icon_size - 3, icon_y + icon_size/2, 3, 0x00AAFFFF)
+     local st_col = MixerModern() and MixerModernColors().soft or 0x00AAFFFF
+     r.ImGui_DrawList_AddCircleFilled(draw_list, icon_x + 3, icon_y + icon_size/2, 3, st_col)
+     r.ImGui_DrawList_AddCircleFilled(draw_list, icon_x + icon_size - 3, icon_y + icon_size/2, 3, st_col)
     end
     r.ImGui_SetCursorScreenPos(ctx, cursor_x, cursor_y)
     if r.ImGui_InvisibleButton(ctx, "##master_mono_btn", track_width, text_h) then
@@ -9076,9 +10814,9 @@ if (not is_master) then
   if r.ImGui_IsItemHovered(ctx) then
    if is_master then
     local is_mono = r.GetMediaTrackInfo_Value(track, "B_MONO") == 1
-    r.ImGui_SetTooltip(ctx, is_mono and "MASTER: MONO\nClick to toggle Stereo" or "MASTER: STEREO\nClick to toggle Mono")
+    r.ImGui_SetTooltip(ctx, is_mono and "Master: mono\nClick: switch to stereo" or "Master: stereo\nClick: switch to mono")
    else
-    r.ImGui_SetTooltip(ctx, track_name .. "\nClick to select | Double-click to rename")
+    r.ImGui_SetTooltip(ctx, track_name .. "\nClick: select\nDouble-click: rename")
    end
    if not is_master then
     if r.ImGui_IsMouseDoubleClicked(ctx, r.ImGui_MouseButton_Left()) then
@@ -9133,40 +10871,6 @@ if (not is_master) then
   end
  end
  return should_remove or false, should_delete or false, should_delete_selected or false
-end
-
-function DrawSectionHeader(ctx, label, setting_key, sidebar_width)
- if settings[setting_key] == nil then settings[setting_key] = true end
- local is_open = settings[setting_key]
- 
- local header_color = 0x3A3A3AFF
- local header_hover_color = 0x4A4A4AFF
- local header_active_color = 0x5A5A5AFF
- local text_color = 0xFFFFFFFF
- 
- r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), header_color)
- r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), header_hover_color)
- r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), header_active_color)
- 
- local btn_w = sidebar_width - 8
- local btn_h = 16
- 
- if r.ImGui_Button(ctx, "##sectionheader_" .. setting_key, btn_w, btn_h) then
-  settings[setting_key] = not is_open
-  is_open = settings[setting_key]
-  SaveMixerSettings()
- end
- 
- local btn_x, btn_y = r.ImGui_GetItemRectMin(ctx)
- local text_w = r.ImGui_CalcTextSize(ctx, label)
- local text_x = btn_x + (btn_w - text_w) / 2
- local text_y = btn_y + (btn_h - r.ImGui_GetTextLineHeight(ctx)) / 2
- local draw_list = r.ImGui_GetWindowDrawList(ctx)
- r.ImGui_DrawList_AddText(draw_list, text_x, text_y, text_color, label)
- 
- r.ImGui_PopStyleColor(ctx, 3)
- 
- return is_open
 end
 
 function MarkTransportPresetChanged() SaveMixerSettings() end
@@ -9336,1800 +11040,1356 @@ end
 local font_styles = { {name="Regular"}, {name="Bold"}, {name="Italic"}, {name="Bold Italic"} }
 local fonts = {"Arial","Verdana","Tahoma","Calibri","Consolas"}
 
+-- Look of the sidebar content: colours from the Settings window palette
+-- (always a dark one, see MixerSidebarColors), compact frames
 function PushSettingsTheme(c)
- r.ImGui_PushStyleVar(c, r.ImGui_StyleVar_WindowRounding(), 8)
- r.ImGui_PushStyleVar(c, r.ImGui_StyleVar_FrameRounding(), 4)
+ local p = MixerSidebarColors()
+ local mix = MixerSettingsUI.mix
+ local vars = {
+  { r.ImGui_StyleVar_FrameRounding(), 4 }, { r.ImGui_StyleVar_PopupRounding(), 4 },
+  { r.ImGui_StyleVar_GrabRounding(), 4 }, { r.ImGui_StyleVar_GrabMinSize(), 10 },
+  { r.ImGui_StyleVar_FrameBorderSize(), 0 }, { r.ImGui_StyleVar_WindowBorderSize(), 1 },
+ }
+ for _, v in ipairs(vars) do r.ImGui_PushStyleVar(c, v[1], v[2]) end
  r.ImGui_PushStyleVar(c, r.ImGui_StyleVar_FramePadding(), 4, 2)
- r.ImGui_PushStyleVar(c, r.ImGui_StyleVar_PopupRounding(), 4)
- r.ImGui_PushStyleVar(c, r.ImGui_StyleVar_GrabRounding(), 4)
- r.ImGui_PushStyleVar(c, r.ImGui_StyleVar_GrabMinSize(), 10)
- r.ImGui_PushStyleVar(c, r.ImGui_StyleVar_WindowBorderSize(), 1)
- r.ImGui_PushStyleVar(c, r.ImGui_StyleVar_FrameBorderSize(), 0)
-
- r.ImGui_PushStyleColor(c, r.ImGui_Col_WindowBg(), 0x1E1E1EFF)
- r.ImGui_PushStyleColor(c, r.ImGui_Col_FrameBg(), 0x2D2D2DFF)
- r.ImGui_PushStyleColor(c, r.ImGui_Col_FrameBgHovered(), 0x3D3D3DFF)
- r.ImGui_PushStyleColor(c, r.ImGui_Col_FrameBgActive(), 0x4D4D4DFF)
- r.ImGui_PushStyleColor(c, r.ImGui_Col_SliderGrab(), 0x0078D7FF)
- r.ImGui_PushStyleColor(c, r.ImGui_Col_SliderGrabActive(), 0x1E90FFFF)
- r.ImGui_PushStyleColor(c, r.ImGui_Col_CheckMark(), 0x0078D7FF)
- r.ImGui_PushStyleColor(c, r.ImGui_Col_Button(), 0x2D2D2DFF)
- r.ImGui_PushStyleColor(c, r.ImGui_Col_ButtonHovered(), 0x3D3D3DFF)
- r.ImGui_PushStyleColor(c, r.ImGui_Col_ButtonActive(), 0x4D4D4DFF)
- r.ImGui_PushStyleColor(c, r.ImGui_Col_Border(), 0x3C3C3CFF)
- r.ImGui_PushStyleColor(c, r.ImGui_Col_Text(), 0xFFFFFFFF)
- r.ImGui_PushStyleColor(c, r.ImGui_Col_PopupBg(), 0x1E1E1EFF)
+ local cols = {
+  { r.ImGui_Col_FrameBg(), p.glass }, { r.ImGui_Col_FrameBgHovered(), mix(p.glass, p.ink, 0.08) },
+  { r.ImGui_Col_FrameBgActive(), mix(p.glass, p.ink, 0.14) },
+  { r.ImGui_Col_SliderGrab(), p.accent }, { r.ImGui_Col_SliderGrabActive(), mix(p.accent, p.ink, 0.25) },
+  { r.ImGui_Col_CheckMark(), p.accent },
+  { r.ImGui_Col_Button(), p.raised }, { r.ImGui_Col_ButtonHovered(), mix(p.raised, p.ink, 0.15) },
+  { r.ImGui_Col_ButtonActive(), mix(p.raised, p.accent, 0.4) },
+  { r.ImGui_Col_Header(), p.raised }, { r.ImGui_Col_HeaderHovered(), mix(p.raised, p.ink, 0.1) },
+  { r.ImGui_Col_HeaderActive(), mix(p.raised, p.accent, 0.3) },
+  { r.ImGui_Col_Border(), p.raised }, { r.ImGui_Col_Separator(), p.raised },
+  { r.ImGui_Col_Text(), p.text }, { r.ImGui_Col_TextDisabled(), p.soft },
+  { r.ImGui_Col_PopupBg(), p.base }, { r.ImGui_Col_TextSelectedBg(), mix(p.panel, p.accent, 0.45) },
+ }
+ for _, col in ipairs(cols) do r.ImGui_PushStyleColor(c, col[1], SidebarCol(col[2])) end
+ mixer_state.sidebar_theme_counts = { #cols, #vars + 1 }
 end
 
 function PopSettingsTheme(c)
- r.ImGui_PopStyleColor(c, 13)
- r.ImGui_PopStyleVar(c, 8)
+ local n = mixer_state.sidebar_theme_counts or { 0, 0 }
+ if n[1] > 0 then r.ImGui_PopStyleColor(c, n[1]) end
+ if n[2] > 0 then r.ImGui_PopStyleVar(c, n[2]) end
+ mixer_state.sidebar_theme_counts = nil
 end
 
-function DrawSettingsHeader(c, title)
- local window_width = r.ImGui_GetWindowWidth(c)
- r.ImGui_PushStyleColor(c, r.ImGui_Col_Text(), 0xFF0000FF)
- r.ImGui_Text(c, "TK")
- r.ImGui_PopStyleColor(c)
- r.ImGui_SameLine(c)
- r.ImGui_Text(c, title)
- r.ImGui_SameLine(c)
- r.ImGui_PushStyleColor(c, r.ImGui_Col_Text(), 0x888888FF)
- r.ImGui_Text(c, "v" .. script_version)
- r.ImGui_PopStyleColor(c)
- if mixer_settings_dirty then
-  r.ImGui_SameLine(c)
-  r.ImGui_PushStyleColor(c, r.ImGui_Col_Text(), 0xFFAA00FF)
-  r.ImGui_Text(c, "*")
-  r.ImGui_PopStyleColor(c)
-  if r.ImGui_IsItemHovered(c) then
-   r.ImGui_SetTooltip(c, "Unsaved changes")
-  end
- end
- r.ImGui_SameLine(c)
- r.ImGui_SetCursorPosX(c, window_width - 70)
- r.ImGui_SetCursorPosY(c, 4)
- local save_btn_color = mixer_settings_dirty and 0x4A8A4AFF or 0x3A3A3AFF
- local save_btn_hover = mixer_settings_dirty and 0x5AAA5AFF or 0x4A4A4AFF
- r.ImGui_PushStyleColor(c, r.ImGui_Col_Button(), save_btn_color)
- r.ImGui_PushStyleColor(c, r.ImGui_Col_ButtonHovered(), save_btn_hover)
- r.ImGui_PushStyleColor(c, r.ImGui_Col_ButtonActive(), save_btn_hover)
- if r.ImGui_Button(c, "Save##settings_save", 40, 18) then
-  WriteMixerSettingsToDisk()
- end
- r.ImGui_PopStyleColor(c, 3)
- if r.ImGui_IsItemHovered(c) then
-  r.ImGui_SetTooltip(c, "Save mixer settings to disk")
- end
- r.ImGui_SameLine(c)
- r.ImGui_SetCursorPosX(c, window_width - 25)
- r.ImGui_SetCursorPosY(c, 6)
- r.ImGui_PushStyleColor(c, r.ImGui_Col_Button(), 0xFF0000FF)
- r.ImGui_PushStyleColor(c, r.ImGui_Col_ButtonHovered(), 0xFF3333FF)
- r.ImGui_PushStyleColor(c, r.ImGui_Col_ButtonActive(), 0xFF6666FF)
- local close_clicked = r.ImGui_Button(c, "##settings_close", 14, 14)
- r.ImGui_PopStyleColor(c, 3)
- return close_clicked
+-- ---------------------------------------------------------------------------
+-- Settings window. Look and frame come from mixer_settings_ui.lua (the same
+-- layout as TK Trackname and TK Transport): page list on the left, cards
+-- with rows on the right, search, changed dots and "Reset page", and a
+-- footer that shows where this project's settings are stored.
+-- Every control reads and writes the same settings keys, with the same side
+-- effects, as the tabbed window of 1.4.x did.
+-- ---------------------------------------------------------------------------
+
+MixerSettingsUI = dofile(script_path .. "mixer_settings_ui.lua")
+
+MIXER_SETTINGS_PAGES = {
+ { head = "MIXER", items = {
+  { id = 1,  label = "Layout",          keywords = "channel width master pinned scroll padding inline separate" },
+  { id = 10, label = "Track icons",     keywords = "icon tcp opacity" },
+  { id = 11, label = "Window & font",   keywords = "background border font text color size style system" },
+  { id = 12, label = "Instrument Rack", keywords = "rack instrument" },
+ } },
+ { head = "CHANNELS", items = {
+  { id = 3,  label = "Channels",        keywords = "track color name selection buttons rms pan width volume rounding" },
+  { id = 13, label = "Faders",          keywords = "fader style knob background gradient glow inset cyberpunk" },
+  { id = 2,  label = "Meters",          keywords = "meter peak ticks decay hold calibration tap gain staging" },
+ } },
+ { head = "CHANNEL STRIP", items = {
+  { id = 4,  label = "Strip",           keywords = "processing order routing knob style cleanup vu trim scroll modules" },
+  { id = 14, label = "Compressor",      keywords = "comp ssl 1175 gr" },
+  { id = 15, label = "Limiter",         keywords = "lim gr" },
+  { id = 16, label = "EQ",              keywords = "eq equalizer reaeq band curve" },
+ } },
+ { head = "ROUTING", items = {
+  { id = 5,  label = "FX slots",        keywords = "fx plugin slot browser bypass offline" },
+  { id = 6,  label = "Sends & cables",  keywords = "send receive cables" },
+  { id = 9,  label = "Cue bus",         keywords = "cue headphone monitor" },
+ } },
+ { head = "ORGANIZE", items = {
+  { id = 7,  label = "Dividers",        keywords = "divider spacer outline separator" },
+  { id = 8,  label = "Folders",         keywords = "folder group" },
+ } },
+}
+
+-- Names the mixer uses to open the window on a page (mixer_state.select_settings_tab)
+MIXER_SETTINGS_JUMP = {
+ mixer = 1, general = 1, layout = 1, master = 1,
+ icons = 10, window = 11, font = 11, rack = 12,
+ channels = 3, faders = 13, meters = 2,
+ strip = 4, compressor = 14, limiter = 15, eq = 16,
+ fxslots = 5, ["fx slots"] = 5, sends = 6, cables = 6, cue = 9, ["cue bus"] = 9,
+ dividers = 7, folders = 8,
+}
+
+-- ---------------------------------------------------------------- row helpers
+
+-- Value of a setting, or the default the controls show while it is unset
+function MixSettingValue(key, default)
+ local v = settings[key]
+ if v == nil then return default end
+ return v
 end
 
-function DrawSettingsWindow()
- if not settings.simple_mixer_settings_popup_open then return end
- r.ImGui_SetNextWindowSize(ctx, 620, 560)
- PushSettingsTheme(ctx)
- local settings_flags = r.ImGui_WindowFlags_NoTitleBar() | r.ImGui_WindowFlags_NoCollapse() | r.ImGui_WindowFlags_NoResize() | r.ImGui_WindowFlags_NoScrollbar() | r.ImGui_WindowFlags_NoScrollWithMouse()
- local visible, open = r.ImGui_Begin(ctx, "TK Mixer Settings" .. (MIXER_INSTANCE.name ~= "" and " - " .. MIXER_INSTANCE.name or "") .. MIXER_INSTANCE.window_suffix, true, settings_flags)
- if visible then
-  if not font_settings_ui then
-   font_settings_ui = r.ImGui_CreateFont('Arial', 0)
-   r.ImGui_Attach(ctx, font_settings_ui)
+local function mix_tip(tip)
+ if tip and r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, tip) end
+end
+
+-- Switch row. default is what an unset setting shows (as the old
+-- `~= false` / `or false` did). Returns true when clicked.
+function MixToggleRow(label, key, default, tip)
+ MixerSettingsUI.row(ctx, label, tip, { { key, default } })
+ local rv, v = r.ImGui_Checkbox(ctx, "##" .. key, MixSettingValue(key, default) == true)
+ settings[key] = v
+ mix_tip(tip)
+ return rv
+end
+
+-- Checkbox with its caption after it, for several switches on one row
+function MixInlineToggle(caption, key, default, first, tip)
+ if not first then r.ImGui_SameLine(ctx, 0, 14) end
+ local rv, v = r.ImGui_Checkbox(ctx, caption .. "##" .. key, MixSettingValue(key, default) == true)
+ settings[key] = v
+ mix_tip(tip)
+ return rv
+end
+
+-- Slider row; is_int picks SliderInt. Returns true when the value moved.
+function MixSliderRow(label, key, default, lo, hi, fmt, is_int, tip)
+ MixerSettingsUI.row(ctx, label, tip, { { key, default } })
+ local rv, v
+ if is_int then
+  rv, v = r.ImGui_SliderInt(ctx, "##" .. key, MixSettingValue(key, default), lo, hi, fmt)
+ else
+  rv, v = r.ImGui_SliderDouble(ctx, "##" .. key, MixSettingValue(key, default), lo, hi, fmt)
+ end
+ settings[key] = v
+ mix_tip(tip)
+ return rv
+end
+
+-- Color swatch row (RGBA)
+function MixColorRow(label, key, default, tip, extra_flags)
+ MixerSettingsUI.row(ctx, label, tip, { { key, default } })
+ local rv, v = r.ImGui_ColorEdit4(ctx, "##" .. key, MixSettingValue(key, default), r.ImGui_ColorEditFlags_NoInputs() | (extra_flags or 0))
+ settings[key] = v
+ mix_tip(tip)
+ return rv
+end
+
+-- Color swatch with its caption after it, for several colors on one row
+function MixInlineColor(caption, key, default, first, tip, extra_flags)
+ if not first then r.ImGui_SameLine(ctx, 0, 14) end
+ local rv, v = r.ImGui_ColorEdit4(ctx, caption .. "##" .. key, MixSettingValue(key, default), r.ImGui_ColorEditFlags_NoInputs() | (extra_flags or 0))
+ settings[key] = v
+ mix_tip(tip)
+ return rv
+end
+
+-- Combo over a list of names; values[i] is stored for names[i]
+function MixCombo(id, key, default, names, values)
+ local cur = MixSettingValue(key, default)
+ local preview = names[1]
+ for i, name in ipairs(names) do
+  if values[i] == cur then preview = name end
+ end
+ local picked = false
+ if r.ImGui_BeginCombo(ctx, "##" .. id, preview) then
+  for i, name in ipairs(names) do
+   local is_selected = values[i] == cur
+   if r.ImGui_Selectable(ctx, name, is_selected) then
+    settings[key] = values[i]
+    picked = true
+   end
+   if is_selected then r.ImGui_SetItemDefaultFocus(ctx) end
   end
-  r.ImGui_PushFont(ctx, font_settings_ui, 13)
-  if DrawSettingsHeader(ctx, "MIXER") then open = false end
-  r.ImGui_Spacing(ctx)
-  local rv
-  local main_window_width = settings.simple_mixer_window_width or 600
-  local main_window_height = settings.simple_mixer_window_height or 700
-  mixer_state.settings_top_tab = mixer_state.settings_top_tab or 1
-  if mixer_state.select_settings_tab then
-   local _jump = {
-    mixer = 1, general = 1, cables = 1, rack = 1, master = 1, font = 1, window = 1,
-    meters = 2, channels = 3, strip = 4, fxslots = 5, ["fx slots"] = 5,
-    sends = 6, dividers = 7, folders = 8, cue = 9, ["cue bus"] = 9,
-   }
-   local _t = _jump[tostring(mixer_state.select_settings_tab):lower()]
-   if _t then mixer_state.settings_top_tab = _t end
-   mixer_state.select_settings_tab = nil
+  r.ImGui_EndCombo(ctx)
+ end
+ return picked
+end
+
+local function index_values(n)
+ local t = {}
+ for i = 1, n do t[i] = i - 1 end
+ return t
+end
+
+-- Show switch of a channel strip module: no reset dot, because switching a
+-- module can remove its FX from the tracks (Auto-remove unused FX)
+local function module_show_row(label, key, tip, on_enable)
+ MixerSettingsUI.row(ctx, label, tip)
+ local rv
+ rv, settings[key] = r.ImGui_Checkbox(ctx, "##" .. key, settings[key] or false)
+ mix_tip(tip)
+ if rv then
+  if settings[key] and on_enable then on_enable() end
+  MarkTransportPresetChanged()
+  if settings.simple_mixer_auto_remove_unused_fx then CleanupUnusedChannelFX() end
+ end
+end
+
+local KNOB_TIP_INDICATOR = "Color of the value indicator (not for Vintage)"
+local KNOB_TIP_TRACK = "Knob background color (Classic/Minimal only)"
+
+-- ---------------------------------------------------------------- pages
+
+-- Body of the selected Settings page. Drawn inside the page area.
+function DrawMixerSettingsPage(page)
+ local S = MixerSettingsUI
+ local rv
+
+ if page == 1 then
+  -- ═════════════════════════════════════════════════════════════════════
+  -- LAYOUT - channel widths, master channel, scrolling
+  -- ═════════════════════════════════════════════════════════════════════
+  S.page_title(ctx, "Layout", "size and order of the channels")
+
+  if S.begin_card(ctx, "Channels", "lay_channels") then
+   MixSliderRow("Channel width", "simple_mixer_channel_width", 70, 60, 160, "%d px", true)
+   S.row(ctx, "Master width", "Width of the master channel, independent from the other channels", "simple_mixer_master_channel_width")
+   rv, settings.simple_mixer_master_channel_width = r.ImGui_SliderInt(ctx, "##MasterChannelW", settings.simple_mixer_master_channel_width or settings.simple_mixer_channel_width or 70, 60, 220, "%d px")
+   if MixSliderRow("Left padding", "simple_mixer_left_padding", 0, 0, 40, "%d px", true, "Space between the left edge of the mixer and the first channel") then
+    MarkTransportPresetChanged()
+   end
+   S.end_card(ctx)
   end
-  mixer_state.settings_search = mixer_state.settings_search or ""
-  r.ImGui_SetNextItemWidth(ctx, -1)
-  local _schg, _sv = r.ImGui_InputTextWithHint(ctx, "##settings_search", "Search settings (jumps to section)...", mixer_state.settings_search)
-  if _schg then
-   mixer_state.settings_search = _sv
-   local _q = tostring(_sv):lower()
-   if _q ~= "" then
-    local _map = {
-     {"meter",2},{"vu",2},{"peak",2},{"rms",2},
-     {"channel",3},{"fader",3},{"name",3},{"pan",3},{"color",3},
-     {"strip",4},{"eq",4},{"comp",4},{"limit",4},{"trim",4},{"gain",4},
-     {"fx",5},{"slot",5},{"plugin",5},
-     {"send",6},{"receive",6},{"recv",6},
-     {"divider",7},{"spacer",7},
-     {"folder",8},{"group",8},
-     {"cue",9},{"bus",9},
-     {"cable",1},{"rack",1},{"master",1},{"font",1},{"window",1},{"mixer",1},{"icon",1},
-    }
-    for _, _e in ipairs(_map) do
-     if _q:find(_e[1], 1, true) then mixer_state.settings_top_tab = _e[2]; break end
-    end
-   end
-  end
-  r.ImGui_Spacing(ctx)
-  do
-   local _tabs_def = {
-    { label = "Mixer",    idx = 1 },
-    { label = "Meters",   idx = 2 },
-    { label = "Channels", idx = 3 },
-    { label = "Strip",    idx = 4 },
-    { label = "FX Slots", idx = 5 },
-    { label = "Sends",    idx = 6 },
-    { label = "Dividers", idx = 7 },
-    { label = "Folders",  idx = 8 },
-    { label = "Cue Bus",  idx = 9 },
-   }
-   local _gap = 6
-   local _active_color = 0x2D7FE6FF
-   local _hover_color  = 0x3D8FF2FF
-   local _idle_color   = 0x4A4A4AFF
-   local _avail_w = select(1, r.ImGui_GetContentRegionAvail(ctx))
-   local _btn_w = math.floor((_avail_w - _gap * (#_tabs_def - 1)) / #_tabs_def)
-   r.ImGui_Separator(ctx)
-   r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_ItemSpacing(), _gap, 0)
-   for i, t in ipairs(_tabs_def) do
-    if i > 1 then r.ImGui_SameLine(ctx) end
-    local is_active = (mixer_state.settings_top_tab == t.idx)
-    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(),        is_active and _active_color or _idle_color)
-    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), is_active and _active_color or _hover_color)
-    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(),  _active_color)
-    local w = (i == #_tabs_def) and math.max(1, _avail_w - (_btn_w + _gap) * (#_tabs_def - 1)) or _btn_w
-    if r.ImGui_Button(ctx, t.label, w, 0) then
-     mixer_state.settings_top_tab = t.idx
-    end
-    r.ImGui_PopStyleColor(ctx, 3)
-   end
-   r.ImGui_PopStyleVar(ctx)
-   r.ImGui_Spacing(ctx)
-   r.ImGui_Separator(ctx)
-  end
-  r.ImGui_BeginChild(ctx, "##settings_content", 0, 0, 0)
-  if true then
-  if mixer_state.settings_top_tab == 1 then
-   mixer_state.settings_tab = 1
-   r.ImGui_Spacing(ctx)
-   
-   if r.ImGui_BeginTable(ctx, "MixerGeneralTable", 2, r.ImGui_TableFlags_None()) then
-    r.ImGui_TableSetupColumn(ctx, "col1", r.ImGui_TableColumnFlags_WidthStretch())
-    r.ImGui_TableSetupColumn(ctx, "col2", r.ImGui_TableColumnFlags_WidthStretch())
-    
-    r.ImGui_TableNextRow(ctx)
-    r.ImGui_TableNextColumn(ctx)
-    r.ImGui_Text(ctx, "Channel Width:")
-    r.ImGui_TableNextColumn(ctx)
-    r.ImGui_SetNextItemWidth(ctx, -1)
-    rv, settings.simple_mixer_channel_width = r.ImGui_SliderInt(ctx, "##ChannelW", settings.simple_mixer_channel_width or 70, 60, 160, "%d px")
 
-    r.ImGui_TableNextRow(ctx)
-    r.ImGui_TableNextColumn(ctx)
-    r.ImGui_Text(ctx, "Master Width:")
-    r.ImGui_TableNextColumn(ctx)
-    r.ImGui_SetNextItemWidth(ctx, -1)
-    rv, settings.simple_mixer_master_channel_width = r.ImGui_SliderInt(ctx, "##MasterChannelW", settings.simple_mixer_master_channel_width or settings.simple_mixer_channel_width or 70, 60, 220, "%d px")
-
-    r.ImGui_TableNextRow(ctx)
-    r.ImGui_TableNextColumn(ctx)
-    rv, settings.simple_mixer_scroll_selected_track_into_view = r.ImGui_Checkbox(ctx, "Scroll Selected Track Into View", settings.simple_mixer_scroll_selected_track_into_view or false)
-    if rv then SaveMixerSettings() end
-    r.ImGui_TableNextColumn(ctx)
-    if r.ImGui_IsItemHovered(ctx) then
-     r.ImGui_SetTooltip(ctx, "Automatically centers the track area on the selected track.")
-    end
-    
-    r.ImGui_TableNextRow(ctx)
-    r.ImGui_TableNextColumn(ctx)
-    rv, settings.simple_mixer_show_master = r.ImGui_Checkbox(ctx, "Show Master", settings.simple_mixer_show_master or false)
-    if rv then SaveMixerSettings() end
-    r.ImGui_TableNextColumn(ctx)
-    if settings.simple_mixer_show_master then
-     local master_display_mode = settings.simple_mixer_master_display_mode or "inline"
-     if master_display_mode ~= "inline" and master_display_mode ~= "separate" then
-      master_display_mode = "inline"
-      settings.simple_mixer_master_display_mode = "inline"
-      SaveMixerSettings()
-     end
-     if r.ImGui_RadioButton(ctx, "Inline", master_display_mode == "inline") then
-      settings.simple_mixer_master_display_mode = "inline"
-      SaveMixerSettings()
-     end
-     r.ImGui_SameLine(ctx)
-     if r.ImGui_RadioButton(ctx, "Separate Window", master_display_mode == "separate") then
-      settings.simple_mixer_master_display_mode = "separate"
-      SaveMixerSettings()
-     end
-    end
-
-    if settings.simple_mixer_show_master and (settings.simple_mixer_master_display_mode or "inline") == "inline" then
-     r.ImGui_TableNextRow(ctx)
-     r.ImGui_TableNextColumn(ctx)
-     r.ImGui_Text(ctx, "Master Position:")
-     r.ImGui_TableNextColumn(ctx)
-     if r.ImGui_RadioButton(ctx, "Left", settings.simple_mixer_master_position == "left") then
-      settings.simple_mixer_master_position = "left"
-      SaveMixerSettings()
-     end
-     r.ImGui_SameLine(ctx)
-     if r.ImGui_RadioButton(ctx, "Right", settings.simple_mixer_master_position == "right") then
-      settings.simple_mixer_master_position = "right"
-      SaveMixerSettings()
-     end
-    end
-
-    if settings.simple_mixer_show_master and (settings.simple_mixer_master_display_mode or "inline") == "separate" then
-     r.ImGui_TableNextRow(ctx)
-     r.ImGui_TableNextColumn(ctx)
-     rv, settings.simple_mixer_master_window_open = r.ImGui_Checkbox(ctx, "Master Window Open", settings.simple_mixer_master_window_open or false)
-     if rv then SaveMixerSettings() end
-     r.ImGui_TableNextColumn(ctx)
-     if r.ImGui_IsItemHovered(ctx) then
-      r.ImGui_SetTooltip(ctx, "Show the master in a separate dockable window.")
-     end
-    end
-
-    r.ImGui_TableNextRow(ctx)
-    r.ImGui_TableNextColumn(ctx)
-    rv, settings.simple_mixer_show_pinned_first = r.ImGui_Checkbox(ctx, "Show Pinned Tracks First", settings.simple_mixer_show_pinned_first or false)
-    r.ImGui_TableNextColumn(ctx)
-    if r.ImGui_IsItemHovered(ctx) then
-     r.ImGui_SetTooltip(ctx, "Tracks pinned in REAPER (B_TCPPIN) will be shown at the beginning of the mixer, similar to the master track.")
-    end
-
-    r.ImGui_TableNextRow(ctx)
-    r.ImGui_TableNextColumn(ctx)
-    rv, settings.simple_mixer_show_track_icons = r.ImGui_Checkbox(ctx, "Show Track Icons", settings.simple_mixer_show_track_icons)
-    if settings.simple_mixer_show_track_icons == nil then settings.simple_mixer_show_track_icons = true end
-    r.ImGui_TableNextColumn(ctx)
-      if r.ImGui_IsItemHovered(ctx) then
-       r.ImGui_SetTooltip(ctx, "Display track icons as background in the volume slider. Set icons via right-click menu.")
-      end
-
-      r.ImGui_TableNextRow(ctx)
-      r.ImGui_TableNextColumn(ctx)
-      rv, settings.simple_mixer_hide_tcp_icons = r.ImGui_Checkbox(ctx, "Hide TCP Icons", settings.simple_mixer_hide_tcp_icons or false)
-      if rv then
-       ApplyTcpIconVisibility()
-      end
-      r.ImGui_TableNextColumn(ctx)
-      if r.ImGui_IsItemHovered(ctx) then
-       r.ImGui_SetTooltip(ctx, "Hide REAPER TCP icons but keep them visible in the TK mixer.")
-      end
-      
-      if settings.simple_mixer_show_track_icons then
-     r.ImGui_TableNextRow(ctx)
-     r.ImGui_TableNextColumn(ctx)
-     r.ImGui_Text(ctx, "Icon Display:")
-     r.ImGui_TableNextColumn(ctx)
-     r.ImGui_SetNextItemWidth(ctx, 100)
-     local icon_pos = settings.simple_mixer_track_icon_position or "overlay"
-     local icon_pos_idx = icon_pos == "section" and 1 or 0
-     local rv_pos, new_idx = r.ImGui_Combo(ctx, "##IconDisplay", icon_pos_idx, "Overlay\0Section\0")
-     if rv_pos then
-      settings.simple_mixer_track_icon_position = new_idx == 0 and "overlay" or "section"
-     end
-     if r.ImGui_IsItemHovered(ctx) then
-      r.ImGui_SetTooltip(ctx, "Overlay = on the fader, Section = separate area below fader")
-     end
-     
-     if settings.simple_mixer_track_icon_position == "section" then
-      r.ImGui_TableNextRow(ctx)
-      r.ImGui_TableNextColumn(ctx)
-      r.ImGui_Text(ctx, "Section Height:")
-      r.ImGui_TableNextColumn(ctx)
-      r.ImGui_SetNextItemWidth(ctx, 100)
-      rv, settings.simple_mixer_track_icon_section_height = r.ImGui_SliderInt(ctx, "##IconSectionH", settings.simple_mixer_track_icon_section_height or 40, 24, 80, "%d px")
-      
-      r.ImGui_TableNextRow(ctx)
-      r.ImGui_TableNextColumn(ctx)
-      rv, settings.simple_mixer_track_icon_section_bg = r.ImGui_Checkbox(ctx, "Section Background", settings.simple_mixer_track_icon_section_bg ~= false)
-      r.ImGui_TableNextColumn(ctx)
-      if r.ImGui_IsItemHovered(ctx) then
-       r.ImGui_SetTooltip(ctx, "Show track color as background for the icon section")
-      end
-     end
-
-     r.ImGui_TableNextRow(ctx)
-     r.ImGui_TableNextColumn(ctx)
-     r.ImGui_Text(ctx, "Icon Opacity:")
-     r.ImGui_TableNextColumn(ctx)
-     r.ImGui_SetNextItemWidth(ctx, 100)
-     rv, settings.simple_mixer_track_icon_opacity = r.ImGui_SliderDouble(ctx, "##IconOpacity", settings.simple_mixer_track_icon_opacity or 0.3, 0.1, 1.0, "%.1f")
-     
-     r.ImGui_TableNextRow(ctx)
-     r.ImGui_TableNextColumn(ctx)
-     r.ImGui_Text(ctx, "Icon Size:")
-     r.ImGui_TableNextColumn(ctx)
-     r.ImGui_SetNextItemWidth(ctx, 100)
-     rv, settings.simple_mixer_track_icon_size = r.ImGui_SliderDouble(ctx, "##IconSize", settings.simple_mixer_track_icon_size or 1.0, 0.3, 2.0, "%.1f")
-     
-     r.ImGui_TableNextRow(ctx)
-     r.ImGui_TableNextColumn(ctx)
-     r.ImGui_Text(ctx, "Icon Position:")
-     r.ImGui_TableNextColumn(ctx)
-     r.ImGui_SetNextItemWidth(ctx, 100)
-     rv, settings.simple_mixer_track_icon_vertical_pos = r.ImGui_SliderDouble(ctx, "##IconVPos", settings.simple_mixer_track_icon_vertical_pos or 0.5, 0.0, 1.0, "%.1f")
-     if r.ImGui_IsItemHovered(ctx) then
-      r.ImGui_SetTooltip(ctx, "0 = Top, 0.5 = Center, 1 = Bottom")
-     end
-    end
-    
-    r.ImGui_EndTable(ctx)
-   end
-   
-   r.ImGui_Separator(ctx)
-   r.ImGui_Spacing(ctx)
-   r.ImGui_Text(ctx, "Instrument Rack:")
-   if r.ImGui_BeginTable(ctx, "RackSettingsTable", 2, r.ImGui_TableFlags_None()) then
-    r.ImGui_TableSetupColumn(ctx, "col1", r.ImGui_TableColumnFlags_WidthStretch())
-    r.ImGui_TableSetupColumn(ctx, "col2", r.ImGui_TableColumnFlags_WidthStretch())
-    r.ImGui_TableNextRow(ctx)
-    r.ImGui_TableNextColumn(ctx)
-    rv, settings.simple_mixer_show_rack = r.ImGui_Checkbox(ctx, "Show Instrument Rack", settings.simple_mixer_show_rack or false)
-    r.ImGui_TableNextColumn(ctx)
-    if r.ImGui_IsItemHovered(ctx) then
-     r.ImGui_SetTooltip(ctx, "Show the Instrument Rack panel on the right side of the mixer.")
-    end
-    r.ImGui_TableNextRow(ctx)
-    r.ImGui_TableNextColumn(ctx)
-    r.ImGui_Text(ctx, "Rack Width:")
-    r.ImGui_TableNextColumn(ctx)
-    r.ImGui_SetNextItemWidth(ctx, -1)
-    rv, settings.simple_mixer_rack_width = r.ImGui_SliderInt(ctx, "##RackWidth", settings.simple_mixer_rack_width or 220, 140, 480, "%d px")
-    r.ImGui_EndTable(ctx)
-   end
-
-   r.ImGui_Spacing(ctx)
-   local _shim = mixer_state.ir_shim
-   local _rack_ready = settings.simple_mixer_show_rack and _shim and _shim.module and _shim.module.request_settings
-   if not _rack_ready then r.ImGui_BeginDisabled(ctx, true) end
-   if r.ImGui_Button(ctx, "Open Instrument Rack settings...", -1, 0) then
-    if _rack_ready then _shim.module.request_settings() end
-   end
-   if not _rack_ready then r.ImGui_EndDisabled(ctx) end
-   if r.ImGui_IsItemHovered(ctx) then
-    if settings.simple_mixer_show_rack then
-     r.ImGui_SetTooltip(ctx, "Opens the Instrument Rack settings popup on the rack panel.")
-    else
-     r.ImGui_SetTooltip(ctx, "Enable \"Show Instrument Rack\" first.")
-    end
-   end
-
-   r.ImGui_Separator(ctx)
-   r.ImGui_Spacing(ctx)
-   r.ImGui_Text(ctx, "Window Colors:")
-   
-   if r.ImGui_BeginTable(ctx, "WinColorsTable", 2, r.ImGui_TableFlags_None()) then
-    r.ImGui_TableNextRow(ctx)
-    r.ImGui_TableNextColumn(ctx)
-    rv, settings.simple_mixer_window_bg_color = r.ImGui_ColorEdit4(ctx, "Background##WinBg", settings.simple_mixer_window_bg_color or 0x1E1E1EFF, r.ImGui_ColorEditFlags_NoInputs())
-    r.ImGui_TableNextColumn(ctx)
-    rv, settings.simple_mixer_border_color = r.ImGui_ColorEdit4(ctx, "Border##WinBorder", settings.simple_mixer_border_color or 0x444444FF, r.ImGui_ColorEditFlags_NoInputs())
-    r.ImGui_EndTable(ctx)
-   end
-   
-   r.ImGui_Separator(ctx)
-   r.ImGui_Spacing(ctx)
-   r.ImGui_Text(ctx, "Font:")
-   
-   if r.ImGui_BeginTable(ctx, "MixerFontTable", 2, r.ImGui_TableFlags_None()) then
-    r.ImGui_TableSetupColumn(ctx, "col1", r.ImGui_TableColumnFlags_WidthStretch())
-    r.ImGui_TableSetupColumn(ctx, "col2", r.ImGui_TableColumnFlags_WidthStretch())
-    
-    r.ImGui_TableNextRow(ctx)
-    r.ImGui_TableNextColumn(ctx)
-    r.ImGui_Text(ctx, "Font:")
-    r.ImGui_SameLine(ctx)
-    r.ImGui_SetNextItemWidth(ctx, -30)
-    local font_list = GetFontList(settings.use_system_fonts)
-    local current_font = settings.simple_mixer_font_name or fonts[settings.simple_mixer_font or 1] or fonts[1]
-    local current_idx = 0
-    for i, f in ipairs(font_list) do
-     if f == current_font then current_idx = i - 1; break end
-    end
-    local rv_font, new_idx = r.ImGui_Combo(ctx, "##MixerFont", current_idx, table.concat(font_list, '\0') .. '\0')
-    if rv_font then
-     settings.simple_mixer_font_name = font_list[new_idx + 1]
-     settings.simple_mixer_font = nil
-     RebuildSectionFonts()
-    end
-    r.ImGui_SameLine(ctx)
-    local rv_sys, new_sys = r.ImGui_Checkbox(ctx, "##MixerSys", settings.use_system_fonts or false)
-    if rv_sys then
-     settings.use_system_fonts = new_sys
-     if new_sys and not HasCachedSystemFonts() then
-      ScanSystemFonts()
-     end
-     RebuildSectionFonts()
+  if S.begin_card(ctx, "Master", "lay_master") then
+   if MixToggleRow("Show master", "simple_mixer_show_master", false) then SaveMixerSettings() end
+   if settings.simple_mixer_show_master then
+    local master_display_mode = settings.simple_mixer_master_display_mode or "inline"
+    if master_display_mode ~= "inline" and master_display_mode ~= "separate" then
+     master_display_mode = "inline"
+     settings.simple_mixer_master_display_mode = "inline"
      SaveMixerSettings()
     end
-    if r.ImGui_IsItemHovered(ctx) then
-     local status = ""
-     if HasCachedSystemFonts() then
-      status = string.format("\n(%d system fonts loaded)", #(cached_system_fonts or {}))
+    S.row(ctx, "Display", nil, { { "simple_mixer_master_display_mode", "inline" } })
+    local picked = S.segmented(ctx, "master_mode", { "Inline", "Separate window" }, master_display_mode == "separate" and 2 or 1)
+    if picked then
+     settings.simple_mixer_master_display_mode = picked == 2 and "separate" or "inline"
+     SaveMixerSettings()
+    end
+    if (settings.simple_mixer_master_display_mode or "inline") == "inline" then
+     S.row(ctx, "Position", nil, { { "simple_mixer_master_position", "left" } })
+     local pos = settings.simple_mixer_master_position
+     local pos_picked = S.segmented(ctx, "master_pos", { "Left", "Right" }, pos == "left" and 1 or (pos == "right" and 2 or nil))
+     if pos_picked then
+      settings.simple_mixer_master_position = pos_picked == 1 and "left" or "right"
+      SaveMixerSettings()
      end
-     r.ImGui_SetTooltip(ctx, "Use System Fonts" .. status)
-    end
-    
-    r.ImGui_TableNextColumn(ctx)
-    r.ImGui_Text(ctx, "Size:")
-    r.ImGui_SameLine(ctx)
-    r.ImGui_SetNextItemWidth(ctx, -1)
-    rv, settings.simple_mixer_font_size = r.ImGui_SliderInt(ctx, "##MixerFontSize", settings.simple_mixer_font_size or 12, 9, 13, "%d")
-    if rv then RebuildSectionFonts() end
-    
-    r.ImGui_TableNextRow(ctx)
-    r.ImGui_TableNextColumn(ctx)
-    r.ImGui_Text(ctx, "Style:")
-    r.ImGui_SameLine(ctx)
-    r.ImGui_SetNextItemWidth(ctx, -1)
-    local current_style = settings.simple_mixer_font_style or 1
-    local current_style_name = font_styles[current_style] and font_styles[current_style].name or "Regular"
-    if r.ImGui_BeginCombo(ctx, "##MixerFontStyle", current_style_name) then
-     for i, style in ipairs(font_styles) do
-      if r.ImGui_Selectable(ctx, style.name, i == current_style) then
-       settings.simple_mixer_font_style = i
-       RebuildSectionFonts()
-      end
+    else
+     if MixToggleRow("Master window open", "simple_mixer_master_window_open", false, "Show the master in a separate dockable window.") then
+      SaveMixerSettings()
      end
-     r.ImGui_EndCombo(ctx)
     end
-    
-    r.ImGui_TableNextColumn(ctx)
-    rv, settings.simple_mixer_channel_text_color = r.ImGui_ColorEdit4(ctx, "Text Color##MixerText", settings.simple_mixer_channel_text_color or 0xFFFFFFFF, r.ImGui_ColorEditFlags_NoInputs())
-    r.ImGui_SameLine(ctx)
-    rv, settings.simple_mixer_channel_text_auto = r.ImGui_Checkbox(ctx, "Auto##MixerTextAuto", settings.simple_mixer_channel_text_auto or false)
-    if r.ImGui_IsItemHovered(ctx) then
-     r.ImGui_SetTooltip(ctx, "Automatically pick black or white text based on the track color brightness")
-    end
-    
-    r.ImGui_EndTable(ctx)
    end
-   
+   S.end_card(ctx)
   end
-  
-  if mixer_state.settings_top_tab == 2 then
-   mixer_state.settings_tab = 5
-   r.ImGui_Spacing(ctx)
-   
-   rv, settings.simple_mixer_show_meters = r.ImGui_Checkbox(ctx, "Show Meters", settings.simple_mixer_show_meters ~= false)
+
+  if S.begin_card(ctx, "Behaviour", "lay_behaviour") then
+   if MixToggleRow("Scroll to selected track", "simple_mixer_scroll_selected_track_into_view", false, "Automatically centers the track area on the selected track.") then
+    SaveMixerSettings()
+   end
+   MixToggleRow("Pinned tracks first", "simple_mixer_show_pinned_first", false, "Tracks pinned in REAPER (B_TCPPIN) will be shown at the beginning of the mixer, similar to the master track.")
+   S.end_card(ctx)
+  end
+
+ elseif page == 10 then
+  -- ═════════════════════════════════════════════════════════════════════
+  -- TRACK ICONS
+  -- ═════════════════════════════════════════════════════════════════════
+  S.page_title(ctx, "Track icons", "set icons via the channel right-click menu")
+
+  if S.begin_card(ctx, "Track icons", "ico_main") then
+   MixToggleRow("Show track icons", "simple_mixer_show_track_icons", true, "Display track icons as background in the volume slider. Set icons via right-click menu.")
+   if MixToggleRow("Hide TCP icons", "simple_mixer_hide_tcp_icons", false, "Hide REAPER TCP icons but keep them visible in the TK mixer.") then
+    ApplyTcpIconVisibility()
+   end
+   S.end_card(ctx)
+  end
+
+  if settings.simple_mixer_show_track_icons and S.begin_card(ctx, "Look", "ico_look") then
+   local w = S.row(ctx, "Display", "Overlay = on the fader, Section = separate area below fader", { { "simple_mixer_track_icon_position", "overlay" } })
+   r.ImGui_SetNextItemWidth(ctx, math.min(w, 140))
+   MixCombo("IconDisplay", "simple_mixer_track_icon_position", "overlay", { "Overlay", "Section" }, { "overlay", "section" })
+   mix_tip("Overlay = on the fader, Section = separate area below fader")
+   if settings.simple_mixer_track_icon_position == "section" then
+    MixSliderRow("Section height", "simple_mixer_track_icon_section_height", 40, 24, 80, "%d px", true)
+    MixToggleRow("Section background", "simple_mixer_track_icon_section_bg", true, "Show track color as background for the icon section")
+   end
+   MixSliderRow("Opacity", "simple_mixer_track_icon_opacity", 0.3, 0.1, 1.0, "%.1f")
+   MixSliderRow("Size", "simple_mixer_track_icon_size", 1.0, 0.3, 2.0, "%.1f")
+   MixSliderRow("Vertical position", "simple_mixer_track_icon_vertical_pos", 0.5, 0.0, 1.0, "%.1f", false, "0 = Top, 0.5 = Center, 1 = Bottom")
+   S.end_card(ctx)
+  end
+
+ elseif page == 11 then
+  -- ═════════════════════════════════════════════════════════════════════
+  -- WINDOW & FONT
+  -- ═════════════════════════════════════════════════════════════════════
+  S.page_title(ctx, "Window & font", "look of the mixer window")
+
+  if S.begin_card(ctx, "Colour scheme", "win_scheme") then
+   local style_tip = "Classic: the strips as they always were, with all the\nfader, background and meter styles of the other pages.\nModern: a flat fader with a thin groove and a slim cap,\nthin segmented meters and a quiet scale, in the colours\nof the Settings look. More parts of the strip follow."
+   local sw = S.row(ctx, "Strip style", style_tip, { { "simple_mixer_strip_style", "classic" } })
+   r.ImGui_SetNextItemWidth(ctx, math.min(sw, 160))
+   if MixCombo("StripStyle", "simple_mixer_strip_style", "classic", { "Classic", "Modern" }, { "classic", "modern" }) then
+    need_save = true
+   end
+   mix_tip(style_tip)
+   MixToggleRow("Use the Settings look", "simple_mixer_follow_palette", false,
+    "The channel strips take their greys from the look of this window\n(its menu, top right) or from the loaded TK Theme,\nand the accent colour for selection, master and folders.\nMeter, mute/solo and track colours stay as they are.\nYour own colours below are kept: they come back when this is off.")
+   if settings.simple_mixer_follow_palette then
+    S.hint(ctx, "On: the colours on the other pages are kept, but the mixer shows the look of this window. Turn this off to see them again.")
+   end
+   S.end_card(ctx)
+  end
+
+  if S.begin_card(ctx, "Window colors", "win_colors") then
+   S.row(ctx, "Colors", nil, { { "simple_mixer_window_bg_color", 0x1E1E1EFF }, { "simple_mixer_border_color", 0x444444FF } })
+   MixInlineColor("Background", "simple_mixer_window_bg_color", 0x1E1E1EFF, true)
+   MixInlineColor("Border", "simple_mixer_border_color", 0x444444FF)
+   S.end_card(ctx)
+  end
+
+  if S.begin_card(ctx, "Mixer font", "win_font") then
+   local w = S.row(ctx, "Font", nil, { { "simple_mixer_font_name", "Arial" } })
+   local font_list = GetFontList(settings.use_system_fonts)
+   local current_font = settings.simple_mixer_font_name or fonts[settings.simple_mixer_font or 1] or fonts[1]
+   local current_idx = 0
+   for i, f in ipairs(font_list) do
+    if f == current_font then current_idx = i - 1; break end
+   end
+   r.ImGui_SetNextItemWidth(ctx, math.max(80, w - 90))
+   local rv_font, new_idx = r.ImGui_Combo(ctx, "##MixerFont", current_idx, table.concat(font_list, '\0') .. '\0')
+   if rv_font then
+    settings.simple_mixer_font_name = font_list[new_idx + 1]
+    settings.simple_mixer_font = nil
+    RebuildSectionFonts()
+   end
+   r.ImGui_SameLine(ctx, 0, 10)
+   local rv_sys, new_sys = r.ImGui_Checkbox(ctx, "System##MixerSys", settings.use_system_fonts or false)
+   if rv_sys then
+    settings.use_system_fonts = new_sys
+    if new_sys and not HasCachedSystemFonts() then
+     ScanSystemFonts()
+    end
+    RebuildSectionFonts()
+    SaveMixerSettings()
+   end
    if r.ImGui_IsItemHovered(ctx) then
-    r.ImGui_SetTooltip(ctx, "Display peak meters next to volume faders (50/50 split)")
+    local status = ""
+    if HasCachedSystemFonts() then
+     status = string.format("\n(%d system fonts loaded)", #(cached_system_fonts or {}))
+    end
+    r.ImGui_SetTooltip(ctx, "Use System Fonts" .. status)
    end
-   
-   if settings.simple_mixer_show_meters then
-    r.ImGui_Separator(ctx)
-    r.ImGui_Spacing(ctx)
-    r.ImGui_Text(ctx, "Display Options:")
-    
-    if r.ImGui_BeginTable(ctx, "MeterOptionsTable", 2, r.ImGui_TableFlags_None()) then
-     r.ImGui_TableNextRow(ctx)
-     r.ImGui_TableNextColumn(ctx)
-     rv, settings.simple_mixer_meter_show_ticks = r.ImGui_Checkbox(ctx, "Show dB Ticks", settings.simple_mixer_meter_show_ticks ~= false)
-     if r.ImGui_IsItemHovered(ctx) then
-      r.ImGui_SetTooltip(ctx, "Show tick marks at 0, -6, -12, -24, -48 dB")
-     end
-     r.ImGui_SameLine(ctx)
-     r.ImGui_SetNextItemWidth(ctx, 100)
-     rv, settings.simple_mixer_meter_tick_size = r.ImGui_SliderInt(ctx, "Size##MtrTickSize", settings.simple_mixer_meter_tick_size or 8, 6, 20, "%d px")
-     r.ImGui_TableNextColumn(ctx)
-     rv, settings.simple_mixer_show_gain_staging = r.ImGui_Checkbox(ctx, "Gain Staging", settings.simple_mixer_show_gain_staging ~= false)
-     if r.ImGui_IsItemHovered(ctx) then
-      r.ImGui_SetTooltip(ctx, "Show level indicator (HOT/Loud/Low)")
-     end
-     r.ImGui_TableNextRow(ctx)
-     r.ImGui_TableNextColumn(ctx)
-     r.ImGui_Text(ctx, "Segment Gap:")
-     r.ImGui_SameLine(ctx)
-     r.ImGui_SetNextItemWidth(ctx, 60)
-     rv, settings.simple_mixer_meter_segment_gap = r.ImGui_SliderInt(ctx, "##SegGap", settings.simple_mixer_meter_segment_gap or 1, 0, 3)
-     r.ImGui_TableNextColumn(ctx)
-     r.ImGui_Text(ctx, "Meter Width:")
-     r.ImGui_SameLine(ctx)
-     r.ImGui_SetNextItemWidth(ctx, 80)
-     rv, settings.simple_mixer_meter_width = r.ImGui_SliderInt(ctx, "##MeterW", settings.simple_mixer_meter_width or 12, 4, 200)
-     if r.ImGui_IsItemHovered(ctx) then
-      r.ImGui_SetTooltip(ctx, "Width of the peak meter in pixels.\nWider meter = narrower fader.")
-     end
-     r.ImGui_TableNextRow(ctx)
-     r.ImGui_TableNextColumn(ctx)
-     rv, settings.simple_mixer_meter_smooth = r.ImGui_Checkbox(ctx, "Smooth Gradient", settings.simple_mixer_meter_smooth == true)
-     if r.ImGui_IsItemHovered(ctx) then
-      r.ImGui_SetTooltip(ctx, "Render meter as a smooth color gradient instead of segments.\nColors blend gradually between Normal / Mid / High / Clip.")
-     end
-     r.ImGui_EndTable(ctx)
-    end
-    
-    r.ImGui_Separator(ctx)
-    r.ImGui_Spacing(ctx)
-    r.ImGui_Text(ctx, "Behavior:")
-    
-    if r.ImGui_BeginTable(ctx, "MeterBehaviorTable", 2, r.ImGui_TableFlags_None()) then
-     r.ImGui_TableNextRow(ctx)
-     r.ImGui_TableNextColumn(ctx)
-     r.ImGui_Text(ctx, "Tap:")
-     r.ImGui_SetNextItemWidth(ctx, -1)
-     local tap_options = "Post-fader\0Pre-fader\0"
-     local current_tap = (settings.simple_mixer_meter_tap == "pre") and 1 or 0
-     local rv2, new_tap = r.ImGui_Combo(ctx, "##MtrTap", current_tap, tap_options)
-     if rv2 then
-      settings.simple_mixer_meter_tap = (new_tap == 1) and "pre" or "post"
-     end
-     if r.ImGui_IsItemHovered(ctx) then
-      r.ImGui_SetTooltip(ctx, "Where the meter taps the signal:\nPost-fader = after volume + pan (REAPER native)\nPre-fader = before fader, with pan compensation\n(supports Balance, Stereo Pan and Dual Pan modes)")
-     end
 
-     r.ImGui_TableNextColumn(ctx)
-     local pre_active = (settings.simple_mixer_meter_tap == "pre")
-     if not pre_active then r.ImGui_BeginDisabled(ctx) end
-     r.ImGui_Text(ctx, "Calibration (Pre):")
-     r.ImGui_SetNextItemWidth(ctx, -1)
-     rv, settings.simple_mixer_meter_pre_calibration = r.ImGui_SliderInt(ctx, "##PreCal", settings.simple_mixer_meter_pre_calibration or -18, -26, -8, "%d dBFS")
-     if r.ImGui_IsItemHovered(ctx) then
-      r.ImGui_SetTooltip(ctx, "Reference level (K-system): the dBFS value that maps to 0 dB on the meter.\n-18 dBFS = EBU R128 / K-18\n-20 dBFS = SMPTE / K-20\n-14 dBFS = K-14\nOnly active in Pre-fader mode.")
-     end
-     if not pre_active then r.ImGui_EndDisabled(ctx) end
+   if MixSliderRow("Size", "simple_mixer_font_size", 12, 9, 13, "%d", true) then RebuildSectionFonts() end
 
-     r.ImGui_TableNextColumn(ctx)
-     r.ImGui_Text(ctx, "Decay (dB/s):")
-     r.ImGui_SetNextItemWidth(ctx, -1)
-     rv, settings.simple_mixer_meter_decay_db_per_sec = r.ImGui_SliderDouble(ctx, "##DecayDb", settings.simple_mixer_meter_decay_db_per_sec or 24, 6, 96, "%.0f dB/s")
-     if r.ImGui_IsItemHovered(ctx) then
-      r.ImGui_SetTooltip(ctx, "How fast the meter falls back, in dB per second.\nREAPER native ≈ 24 dB/s.\nFrame-rate independent.")
-     end
-     
-     r.ImGui_TableNextColumn(ctx)
-     r.ImGui_Text(ctx, "Peak Hold Time:")
-     r.ImGui_SetNextItemWidth(ctx, -1)
-     rv, settings.simple_mixer_meter_hold_time = r.ImGui_SliderDouble(ctx, "##Hold", settings.simple_mixer_meter_hold_time or 1.5, 0.5, 3.0, "%.1f s")
-     if r.ImGui_IsItemHovered(ctx) then
-      r.ImGui_SetTooltip(ctx, "How long the peak indicator stays visible before it starts to fall")
-     end
-
-     r.ImGui_TableNextColumn(ctx)
-     r.ImGui_Text(ctx, "Hold Release (dB/s):")
-     r.ImGui_SetNextItemWidth(ctx, -1)
-     rv, settings.simple_mixer_meter_hold_release_db_per_sec = r.ImGui_SliderDouble(ctx, "##HoldRel", settings.simple_mixer_meter_hold_release_db_per_sec or 12, 3, 60, "%.0f dB/s")
-     if r.ImGui_IsItemHovered(ctx) then
-      r.ImGui_SetTooltip(ctx, "How fast the peak hold line falls after the hold time has elapsed.\nLower = slower.")
-     end
-     r.ImGui_EndTable(ctx)
-    end
-    
-    r.ImGui_Separator(ctx)
-    r.ImGui_Spacing(ctx)
-    r.ImGui_Text(ctx, "Colors:")
-    
-    if r.ImGui_BeginTable(ctx, "MeterColorsTable", 2, r.ImGui_TableFlags_None()) then
-     r.ImGui_TableNextRow(ctx)
-     r.ImGui_TableNextColumn(ctx)
-     rv, settings.simple_mixer_meter_color_normal = r.ImGui_ColorEdit4(ctx, "Normal##MtrNorm", settings.simple_mixer_meter_color_normal or 0x00CC00FF, r.ImGui_ColorEditFlags_NoInputs())
-     r.ImGui_TableNextColumn(ctx)
-     rv, settings.simple_mixer_meter_color_mid = r.ImGui_ColorEdit4(ctx, "Mid##MtrMid", settings.simple_mixer_meter_color_mid or 0xCCFF00FF, r.ImGui_ColorEditFlags_NoInputs())
-     
-     r.ImGui_TableNextRow(ctx)
-     r.ImGui_TableNextColumn(ctx)
-     rv, settings.simple_mixer_meter_color_high = r.ImGui_ColorEdit4(ctx, "High##MtrHigh", settings.simple_mixer_meter_color_high or 0xFFFF00FF, r.ImGui_ColorEditFlags_NoInputs())
-     r.ImGui_TableNextColumn(ctx)
-     rv, settings.simple_mixer_meter_color_clip = r.ImGui_ColorEdit4(ctx, "Clip##MtrClip", settings.simple_mixer_meter_color_clip or 0xFF0000FF, r.ImGui_ColorEditFlags_NoInputs())
-     
-     r.ImGui_TableNextRow(ctx)
-     r.ImGui_TableNextColumn(ctx)
-     rv, settings.simple_mixer_meter_bg_color = r.ImGui_ColorEdit4(ctx, "Background##MtrBg", settings.simple_mixer_meter_bg_color or 0x1A1A1AFF, r.ImGui_ColorEditFlags_NoInputs())
-     r.ImGui_TableNextColumn(ctx)
-     
-     r.ImGui_TableNextRow(ctx)
-     r.ImGui_TableNextColumn(ctx)
-     rv, settings.simple_mixer_meter_tick_color_below = r.ImGui_ColorEdit4(ctx, "Tick (below)##MtrTickBelow", settings.simple_mixer_meter_tick_color_below or 0x888888FF, r.ImGui_ColorEditFlags_NoInputs())
-     if r.ImGui_IsItemHovered(ctx) then
-      r.ImGui_SetTooltip(ctx, "Tick color when meter is below this level")
-     end
-     r.ImGui_TableNextColumn(ctx)
-     rv, settings.simple_mixer_meter_tick_color_above = r.ImGui_ColorEdit4(ctx, "Tick (above)##MtrTickAbove", settings.simple_mixer_meter_tick_color_above or 0x000000FF, r.ImGui_ColorEditFlags_NoInputs())
-     if r.ImGui_IsItemHovered(ctx) then
-      r.ImGui_SetTooltip(ctx, "Tick color when meter is at or above this level")
-     end
-     r.ImGui_EndTable(ctx)
-    end
-   end
-   
-  end
-  
-  if mixer_state.settings_top_tab == 3 then
-   mixer_state.settings_tab = 2
-   r.ImGui_Spacing(ctx)
-   
-   r.ImGui_Text(ctx, "Track Color Options:")
-   rv, settings.simple_mixer_use_track_color = r.ImGui_Checkbox(ctx, "Color Slider", settings.simple_mixer_use_track_color ~= false)
-    if rv then SaveMixerSettings() end
-    if settings.simple_mixer_use_track_color ~= false then
-     r.ImGui_SameLine(ctx)
-     r.ImGui_SetNextItemWidth(ctx, 150)
-     rv, settings.simple_mixer_track_color_intensity = r.ImGui_SliderDouble(ctx, "Slider Intensity##track_color_int", settings.simple_mixer_track_color_intensity or 1.0, 0.1, 1.0, "%.2f")
-     if rv then SaveMixerSettings() end
-    end
-
-    r.ImGui_SetNextItemWidth(ctx, 180)
-    rv, settings.simple_mixer_channel_color_intensity = r.ImGui_SliderDouble(ctx, "Channel Intensity##channel_color_int", settings.simple_mixer_channel_color_intensity or 1.0, 0.1, 1.0, "%.2f")
-    if rv then SaveMixerSettings() end
-
-   rv, settings.simple_mixer_track_name_use_color = r.ImGui_Checkbox(ctx, "Color Name", settings.simple_mixer_track_name_use_color or false)
-   r.ImGui_SameLine(ctx)
-   rv, settings.simple_mixer_track_name_bg_use_color = r.ImGui_Checkbox(ctx, "Color Name BG", settings.simple_mixer_track_name_bg_use_color or false)
-   r.ImGui_SameLine(ctx)
-   rv, settings.simple_mixer_track_name_centered = r.ImGui_Checkbox(ctx, "Center Name", settings.simple_mixer_track_name_centered or false)
-
-   r.ImGui_Spacing(ctx)
-   r.ImGui_Text(ctx, "Selection Color (when no track color):")
-   rv, settings.simple_mixer_selection_color = r.ImGui_ColorEdit4(ctx, "##sel_color", settings.simple_mixer_selection_color or 0x4A90D9FF, r.ImGui_ColorEditFlags_NoInputs())
-   r.ImGui_SameLine(ctx)
-   r.ImGui_SetNextItemWidth(ctx, 180)
-   rv, settings.simple_mixer_selection_intensity = r.ImGui_SliderDouble(ctx, "Intensity##sel_int", settings.simple_mixer_selection_intensity or 0.67, 0.1, 1.0, "%.2f")
-   
-   r.ImGui_Separator(ctx)
-   r.ImGui_Spacing(ctx)
-   r.ImGui_Text(ctx, "Fader Style:")
-   local fader_styles = {"Normal", "Classic", "Vintage", "LED", "Glass", "VU Needle", "Cyberpunk", "Modern", "Modern Silver"}
-   local current_style = settings.simple_mixer_fader_style or 0
-   r.ImGui_PushItemWidth(ctx, 120)
-   if r.ImGui_BeginCombo(ctx, "##fader_style", fader_styles[current_style + 1] or "Normal") then
-    for i, style_name in ipairs(fader_styles) do
-     local is_selected = (current_style == i - 1)
-     if r.ImGui_Selectable(ctx, style_name, is_selected) then
-      settings.simple_mixer_fader_style = i - 1
-      need_save = true
+   w = S.row(ctx, "Style", nil, { { "simple_mixer_font_style", 1 } })
+   r.ImGui_SetNextItemWidth(ctx, math.min(w, 160))
+   local current_style = settings.simple_mixer_font_style or 1
+   local current_style_name = font_styles[current_style] and font_styles[current_style].name or "Regular"
+   if r.ImGui_BeginCombo(ctx, "##MixerFontStyle", current_style_name) then
+    for i, style in ipairs(font_styles) do
+     if r.ImGui_Selectable(ctx, style.name, i == current_style) then
+      settings.simple_mixer_font_style = i
+      RebuildSectionFonts()
      end
     end
     r.ImGui_EndCombo(ctx)
    end
-   r.ImGui_PopItemWidth(ctx)
-   if r.ImGui_IsItemHovered(ctx) then
-    r.ImGui_SetTooltip(ctx, "Normal: standard wide fader\nClassic: thin line with knob and grooves\nVintage: 3D look with shadow\nLED: with colored indicator\nGlass: transparent glass look\nVU Needle: miniature VU meter\nCyberpunk: neon glow effect")
-   end
-   
-   if (settings.simple_mixer_fader_style or 0) == 6 then
-    r.ImGui_SameLine(ctx)
-    local cyber_col = settings.simple_mixer_fader_cyberpunk_color or 0x00FFFFFF
-    local col_flags = r.ImGui_ColorEditFlags_NoInputs()
-    local rv_col, new_col = r.ImGui_ColorEdit4(ctx, "##CyberpunkCol", cyber_col, col_flags)
-    if rv_col then
-     settings.simple_mixer_fader_cyberpunk_color = new_col
-    end
-    if r.ImGui_IsItemHovered(ctx) then
-     r.ImGui_SetTooltip(ctx, "Cyberpunk neon color")
-    end
-   end
 
-   if (settings.simple_mixer_fader_style or 0) > 0 then
-    r.ImGui_SameLine(ctx)
-    r.ImGui_SetNextItemWidth(ctx, 160)
-    local cur_scale = settings.simple_mixer_fader_handle_scale or 1.0
-    local rv_scale, new_scale = r.ImGui_SliderDouble(ctx, "Knob Scale##fader_handle_scale", cur_scale, 0.5, 2.5, "%.2fx")
+   S.row(ctx, "Text color", nil, { { "simple_mixer_channel_text_color", 0xFFFFFFFF }, { "simple_mixer_channel_text_auto", false } })
+   rv, settings.simple_mixer_channel_text_color = r.ImGui_ColorEdit4(ctx, "##MixerText", settings.simple_mixer_channel_text_color or 0xFFFFFFFF, r.ImGui_ColorEditFlags_NoInputs())
+   MixInlineToggle("Auto", "simple_mixer_channel_text_auto", false, false, "Automatically pick black or white text based on the track color brightness")
+   S.end_card(ctx)
+  end
+
+ elseif page == 12 then
+  -- ═════════════════════════════════════════════════════════════════════
+  -- INSTRUMENT RACK
+  -- ═════════════════════════════════════════════════════════════════════
+  S.page_title(ctx, "Instrument Rack", "panel on the right side of the mixer")
+
+  if S.begin_card(ctx, "Instrument Rack", "rack_main") then
+   MixToggleRow("Show rack", "simple_mixer_show_rack", false, "Show the Instrument Rack panel on the right side of the mixer.")
+   MixSliderRow("Rack width", "simple_mixer_rack_width", 220, 140, 480, "%d px", true)
+   local w = S.row(ctx, "Rack settings")
+   local _shim = mixer_state.ir_shim
+   local _rack_ready = settings.simple_mixer_show_rack and _shim and _shim.module and _shim.module.request_settings
+   if not _rack_ready then r.ImGui_BeginDisabled(ctx, true) end
+   if r.ImGui_Button(ctx, "Open Instrument Rack settings...", w, 0) then
+    if _rack_ready then _shim.module.request_settings() end
+   end
+   if not _rack_ready then r.ImGui_EndDisabled(ctx) end
+   if r.ImGui_IsItemHovered(ctx, r.ImGui_HoveredFlags_AllowWhenDisabled and r.ImGui_HoveredFlags_AllowWhenDisabled() or 0) then
+    if settings.simple_mixer_show_rack then
+     r.ImGui_SetTooltip(ctx, "Opens the Instrument Rack settings popup on the rack panel.")
+    else
+     r.ImGui_SetTooltip(ctx, "Enable \"Show rack\" first.")
+    end
+   end
+   S.end_card(ctx)
+  end
+
+ elseif page == 3 then
+  -- ═════════════════════════════════════════════════════════════════════
+  -- CHANNELS - track colors, name, controls and their colors
+  -- ═════════════════════════════════════════════════════════════════════
+  S.page_title(ctx, "Channels", "colors and controls of each channel")
+  if MixerModern() then
+   S.hint(ctx, "Strip style is Modern (Window & font): name, selection and control colours come from the Modern look, so those settings are hidden. They come back with Classic.")
+  end
+
+  if S.begin_card(ctx, "Track color", "ch_color") then
+   if MixToggleRow("Color slider", "simple_mixer_use_track_color", true) then SaveMixerSettings() end
+   if settings.simple_mixer_use_track_color ~= false then
+    if MixSliderRow("Slider intensity", "simple_mixer_track_color_intensity", 1.0, 0.1, 1.0, "%.2f") then SaveMixerSettings() end
+   end
+   if MixSliderRow("Channel intensity", "simple_mixer_channel_color_intensity", 1.0, 0.1, 1.0, "%.2f") then SaveMixerSettings() end
+   if MixerModern() then
+    -- Modern draws the name bar itself; only centring still applies
+    MixToggleRow("Track name centred", "simple_mixer_track_name_centered", false)
+   else
+   S.row(ctx, "Track name", nil, { { "simple_mixer_track_name_use_color", false }, { "simple_mixer_track_name_bg_use_color", false }, { "simple_mixer_track_name_centered", false } })
+   MixInlineToggle("Color", "simple_mixer_track_name_use_color", false, true)
+   MixInlineToggle("Color BG", "simple_mixer_track_name_bg_use_color", false)
+   MixInlineToggle("Center", "simple_mixer_track_name_centered", false)
+   end
+   S.end_card(ctx)
+  end
+
+  if not MixerModern() and S.begin_card(ctx, "Selection", "ch_selection") then
+   MixColorRow("Selection color", "simple_mixer_selection_color", 0x4A90D9FF, "Used for selected tracks that have no track color")
+   MixSliderRow("Selection intensity", "simple_mixer_selection_intensity", 0.67, 0.1, 1.0, "%.2f")
+   S.end_card(ctx)
+  end
+
+  if S.begin_card(ctx, "Controls", "ch_controls") then
+   S.row(ctx, "Buttons", nil, { { "simple_mixer_show_rms", true }, { "simple_mixer_rms_position", "top" }, { "simple_mixer_show_track_buttons", true } })
+   MixInlineToggle("R/M/S", "simple_mixer_show_rms", true, true)
+   if settings.simple_mixer_show_rms then
+    r.ImGui_SameLine(ctx, 0, 6)
+    r.ImGui_SetNextItemWidth(ctx, 80)
+    MixCombo("RMSPos", "simple_mixer_rms_position", "top", { "Top", "Bottom" }, { "top", "bottom" })
+   end
+   MixInlineToggle("Track buttons", "simple_mixer_show_track_buttons", true)
+   S.row(ctx, "Sliders", nil, { { "simple_mixer_show_pan", true }, { "simple_mixer_show_width", false }, { "simple_mixer_show_volume", false } })
+   MixInlineToggle("Pan", "simple_mixer_show_pan", true, true)
+   MixInlineToggle("Width", "simple_mixer_show_width", false)
+   MixInlineToggle("Volume", "simple_mixer_show_volume", false)
+   if MixSliderRow("Button rounding", "simple_mixer_channel_rounding", 0, 0, 10, "%.0f px") then MarkTransportPresetChanged() end
+   S.end_card(ctx)
+  end
+
+  if S.begin_card(ctx, "Colors", "ch_colors") then
+   if not MixerModern() then
+   S.row(ctx, "Controls", nil, { { "simple_mixer_control_bg_color", 0x333333FF }, { "simple_mixer_slider_handle_color", 0x888888FF }, { "simple_mixer_icon_color", 0xAAAAAAFF } })
+   MixInlineColor("Background", "simple_mixer_control_bg_color", 0x333333FF, true)
+   MixInlineColor("Handle", "simple_mixer_slider_handle_color", 0x888888FF)
+   MixInlineColor("Icons", "simple_mixer_icon_color", 0xAAAAAAFF)
+   S.row(ctx, "R/M/S buttons", nil, { { "simple_mixer_rms_button_off_color", 0x404040FF }, { "simple_mixer_rms_text_color", 0xFFFFFFFF } })
+   MixInlineColor("Off", "simple_mixer_rms_button_off_color", 0x404040FF, true)
+   MixInlineColor("Text", "simple_mixer_rms_text_color", 0xFFFFFFFF)
+   end
+   MixColorRow("Master fader", "simple_mixer_master_fader_color", 0x4A90D9FF)
+   S.end_card(ctx)
+  end
+
+ elseif page == 13 then
+  -- ═════════════════════════════════════════════════════════════════════
+  -- FADERS - fader style and fader background
+  -- ═════════════════════════════════════════════════════════════════════
+  S.page_title(ctx, "Faders", "volume fader look")
+  if MixerModern() then
+   S.hint(ctx, "Strip style is Modern (Window & font): the fader is drawn flat, so only the knob size applies. Fader styles and backgrounds are hidden and come back with Classic.")
+  end
+
+  if S.begin_card(ctx, "Fader", "fdr_style") then
+   if not MixerModern() then
+   local fader_styles = {"Normal", "Classic", "Vintage", "LED", "Glass", "VU Needle", "Cyberpunk", "Modern", "Modern Silver"}
+   local fader_tip = "Normal: standard wide fader\nClassic: thin line with knob and grooves\nVintage: 3D look with shadow\nLED: with colored indicator\nGlass: transparent glass look\nVU Needle: miniature VU meter\nCyberpunk: neon glow effect"
+   local w = S.row(ctx, "Style", fader_tip, { { "simple_mixer_fader_style", 0 } })
+   r.ImGui_SetNextItemWidth(ctx, math.min(w, 160))
+   if MixCombo("fader_style", "simple_mixer_fader_style", 0, fader_styles, index_values(#fader_styles)) then
+    need_save = true
+   end
+   mix_tip(fader_tip)
+   if (settings.simple_mixer_fader_style or 0) == 6 then
+    S.row(ctx, "Neon color", "Cyberpunk neon color", { { "simple_mixer_fader_cyberpunk_color", 0x00FFFFFF } })
+    local rv_col, new_col = r.ImGui_ColorEdit4(ctx, "##CyberpunkCol", settings.simple_mixer_fader_cyberpunk_color or 0x00FFFFFF, r.ImGui_ColorEditFlags_NoInputs())
+    if rv_col then settings.simple_mixer_fader_cyberpunk_color = new_col end
+    mix_tip("Cyberpunk neon color")
+   end
+   end
+   if MixerModern() or (settings.simple_mixer_fader_style or 0) > 0 then
+    S.row(ctx, "Knob scale", "Scales the size of the fader knob", { { "simple_mixer_fader_handle_scale", 1.0 } })
+    local rv_scale, new_scale = r.ImGui_SliderDouble(ctx, "##fader_handle_scale", settings.simple_mixer_fader_handle_scale or 1.0, 0.5, 2.5, "%.2fx")
     if rv_scale then
      settings.simple_mixer_fader_handle_scale = new_scale
      need_save = true
     end
-    if r.ImGui_IsItemHovered(ctx) then
-     r.ImGui_SetTooltip(ctx, "Scales the size of the fader knob")
-    end
+    mix_tip("Scales the size of the fader knob")
    end
+   S.end_card(ctx)
+  end
 
-   r.ImGui_Separator(ctx)
-   r.ImGui_Spacing(ctx)
-   r.ImGui_Text(ctx, "Channel Controls:")
-   
-   if r.ImGui_BeginTable(ctx, "ChannelControlsTable", 2, r.ImGui_TableFlags_None()) then
-    r.ImGui_TableNextRow(ctx)
-    r.ImGui_TableNextColumn(ctx)
-    rv, settings.simple_mixer_show_rms = r.ImGui_Checkbox(ctx, "R/M/S Buttons", settings.simple_mixer_show_rms ~= false)
-    if settings.simple_mixer_show_rms then
-     r.ImGui_SameLine(ctx)
-     local rms_pos = settings.simple_mixer_rms_position or "top"
-     local rms_pos_idx = rms_pos == "bottom" and 1 or 0
-     r.ImGui_SetNextItemWidth(ctx, 70)
-     local rv_pos, new_idx = r.ImGui_Combo(ctx, "##RMSPos", rms_pos_idx, "Top\0Bottom\0")
-     if rv_pos then
-      settings.simple_mixer_rms_position = new_idx == 0 and "top" or "bottom"
+  if not MixerModern() and S.begin_card(ctx, "Background", "fdr_bg") then
+   local fader_bg_styles = {"Solid", "Gradient V", "Gradient H", "Gradient Center", "VU Zones", "LED Segments", "Brushed Metal", "Carbon Fiber", "Noise/Grain", "Grid/Mesh", "dB Scale"}
+   local w = S.row(ctx, "Style", nil, { { "simple_mixer_fader_bg_style", 0 } })
+   r.ImGui_SetNextItemWidth(ctx, math.min(w, 160))
+   if MixCombo("FaderBGStyle", "simple_mixer_fader_bg_style", 0, fader_bg_styles, index_values(#fader_bg_styles)) then
+    SaveMixerSettings()
+   end
+   local current_fader_bg_style = settings.simple_mixer_fader_bg_style or 0
+   if current_fader_bg_style == 0 then
+    if MixColorRow("Color", "simple_mixer_fader_bg_color", 0x404040FF) then SaveMixerSettings() end
+   elseif current_fader_bg_style >= 1 and current_fader_bg_style <= 3 then
+    S.row(ctx, "Gradient", nil, { { "simple_mixer_fader_bg_gradient_top", 0x606060FF }, { "simple_mixer_fader_bg_gradient_bottom", 0x202020FF } })
+    if MixInlineColor("Top", "simple_mixer_fader_bg_gradient_top", 0x606060FF, true) then SaveMixerSettings() end
+    if MixInlineColor("Bottom", "simple_mixer_fader_bg_gradient_bottom", 0x202020FF) then SaveMixerSettings() end
+    if current_fader_bg_style == 1 or current_fader_bg_style == 2 then
+     S.row(ctx, "Three colors", nil, { { "simple_mixer_fader_bg_use_three_color", false }, { "simple_mixer_fader_bg_gradient_middle", 0x404040FF } })
+     if MixInlineToggle("Use##3Col", "simple_mixer_fader_bg_use_three_color", false, true) then SaveMixerSettings() end
+     if settings.simple_mixer_fader_bg_use_three_color then
+      if MixInlineColor("Mid", "simple_mixer_fader_bg_gradient_middle", 0x404040FF) then SaveMixerSettings() end
      end
     end
-    r.ImGui_TableNextColumn(ctx)
-    rv, settings.simple_mixer_show_track_buttons = r.ImGui_Checkbox(ctx, "Track Buttons", settings.simple_mixer_show_track_buttons ~= false)
-    
-    r.ImGui_TableNextRow(ctx)
-    r.ImGui_TableNextColumn(ctx)
-    rv, settings.simple_mixer_show_pan = r.ImGui_Checkbox(ctx, "Pan Slider", settings.simple_mixer_show_pan ~= false)
-    r.ImGui_TableNextColumn(ctx)
-    rv, settings.simple_mixer_show_width = r.ImGui_Checkbox(ctx, "Width Slider", settings.simple_mixer_show_width or false)
-
-    r.ImGui_TableNextRow(ctx)
-    r.ImGui_TableNextColumn(ctx)
-    rv, settings.simple_mixer_show_volume = r.ImGui_Checkbox(ctx, "Volume Slider", settings.simple_mixer_show_volume or false)
-
-    r.ImGui_EndTable(ctx)
+   else
+    local descriptions = {
+     [4] = "Green/Yellow/Red zones based on dB",
+     [5] = "LED-style segments",
+     [6] = "Brushed metal with horizontal lines",
+     [7] = "Carbon fiber weave pattern",
+     [8] = "Analog noise/grain texture",
+     [9] = "Vintage mixer grid pattern",
+     [10] = "Hardware mixer dB scale",
+    }
+    if descriptions[current_fader_bg_style] then S.hint(ctx, descriptions[current_fader_bg_style]) end
    end
-   
-   r.ImGui_Separator(ctx)
-   r.ImGui_Spacing(ctx)
-   r.ImGui_Text(ctx, "Button Rounding:")
-   r.ImGui_SetNextItemWidth(ctx, -1)
-   rv, settings.simple_mixer_channel_rounding = r.ImGui_SliderDouble(ctx, "##ChRnd", settings.simple_mixer_channel_rounding or 0, 0, 10, "%.0f px")
-   if rv then MarkTransportPresetChanged() end
+   S.row(ctx, "Effects", nil, { { "simple_mixer_fader_bg_inset", false }, { "simple_mixer_fader_bg_glow", false }, { "simple_mixer_fader_bg_glow_color", 0x00FFFF40 } })
+   if MixInlineToggle("Inset shadow", "simple_mixer_fader_bg_inset", false, true) then SaveMixerSettings() end
+   if MixInlineToggle("Edge glow", "simple_mixer_fader_bg_glow", false) then SaveMixerSettings() end
+   if settings.simple_mixer_fader_bg_glow then
+    if MixInlineColor("##GlowCol", "simple_mixer_fader_bg_glow_color", 0x00FFFF40) then SaveMixerSettings() end
+   end
+   S.end_card(ctx)
+  end
 
-   r.ImGui_Text(ctx, "Left Padding:")
-   r.ImGui_SetNextItemWidth(ctx, -1)
-   local lp_val = settings.simple_mixer_left_padding or 0
-   rv, lp_val = r.ImGui_SliderInt(ctx, "##LeftPad", lp_val, 0, 40, "%d px")
-   if rv then
-    settings.simple_mixer_left_padding = lp_val
+ elseif page == 2 then
+  -- ═════════════════════════════════════════════════════════════════════
+  -- METERS - peak meters next to the faders
+  -- ═════════════════════════════════════════════════════════════════════
+  S.page_title(ctx, "Meters", "peak meters next to the faders")
+  if MixerModern() then
+   S.hint(ctx, "Strip style is Modern (Window & font): the meters use the Modern colours at the bottom of this page.")
+  end
+
+  if S.begin_card(ctx, "Meters", "mtr_main") then
+   MixToggleRow("Show meters", "simple_mixer_show_meters", true, "Display peak meters next to volume faders (50/50 split)")
+   S.end_card(ctx)
+  end
+
+  if settings.simple_mixer_show_meters then
+   if S.begin_card(ctx, "Display", "mtr_display") then
+    local w = S.row(ctx, "dB ticks", "Show tick marks at 0, -6, -12, -24, -48 dB", { { "simple_mixer_meter_show_ticks", true }, { "simple_mixer_meter_tick_size", 8 } })
+    MixInlineToggle("##MtrTicks", "simple_mixer_meter_show_ticks", true, true, "Show tick marks at 0, -6, -12, -24, -48 dB")
+    r.ImGui_SameLine(ctx, 0, 10)
+    r.ImGui_SetNextItemWidth(ctx, math.max(60, w - 40))
+    rv, settings.simple_mixer_meter_tick_size = r.ImGui_SliderInt(ctx, "##MtrTickSize", settings.simple_mixer_meter_tick_size or 8, 6, 20, "Size %d px")
+    MixToggleRow("Gain staging", "simple_mixer_show_gain_staging", true, "Show level indicator (HOT/Loud/Low)")
+    MixSliderRow("Meter width", "simple_mixer_meter_width", 12, 4, 200, "%d px", true, "Width of the peak meter in pixels.\nWider meter = narrower fader.")
+    MixSliderRow("Segment gap", "simple_mixer_meter_segment_gap", 1, 0, 3, "%d", true)
+    MixToggleRow("Smooth gradient", "simple_mixer_meter_smooth", false, "Render meter as a smooth color gradient instead of segments.\nColors blend gradually between Normal / Mid / High / Clip.")
+    S.end_card(ctx)
+   end
+
+   if S.begin_card(ctx, "Behaviour", "mtr_behaviour") then
+    local tap_tip = "Where the meter taps the signal:\nPost-fader = after volume + pan (REAPER native)\nPre-fader = before fader, with pan compensation\n(supports Balance, Stereo Pan and Dual Pan modes)"
+    local w = S.row(ctx, "Tap", tap_tip, { { "simple_mixer_meter_tap", "post" } })
+    r.ImGui_SetNextItemWidth(ctx, math.min(w, 160))
+    MixCombo("MtrTap", "simple_mixer_meter_tap", "post", { "Post-fader", "Pre-fader" }, { "post", "pre" })
+    mix_tip(tap_tip)
+
+    local pre_active = (settings.simple_mixer_meter_tap == "pre")
+    r.ImGui_BeginDisabled(ctx, not pre_active)
+    MixSliderRow("Calibration (pre)", "simple_mixer_meter_pre_calibration", -18, -26, -8, "%d dBFS", true, "Reference level (K-system): the dBFS value that maps to 0 dB on the meter.\n-18 dBFS = EBU R128 / K-18\n-20 dBFS = SMPTE / K-20\n-14 dBFS = K-14\nOnly active in Pre-fader mode.")
+    r.ImGui_EndDisabled(ctx)
+
+    MixSliderRow("Decay", "simple_mixer_meter_decay_db_per_sec", 24, 6, 96, "%.0f dB/s", false, "How fast the meter falls back, in dB per second.\nREAPER native ≈ 24 dB/s.\nFrame-rate independent.")
+    MixSliderRow("Peak hold time", "simple_mixer_meter_hold_time", 1.5, 0.5, 3.0, "%.1f s", false, "How long the peak indicator stays visible before it starts to fall")
+    MixSliderRow("Hold release", "simple_mixer_meter_hold_release_db_per_sec", 12, 3, 60, "%.0f dB/s", false, "How fast the peak hold line falls after the hold time has elapsed.\nLower = slower.")
+    S.end_card(ctx)
+   end
+
+   if MixerModern() then
+    if S.begin_card(ctx, "Modern colours", "mtr_modern_colors") then
+     local lv_tip = "Low: up to the Mid level\nMid: from the Mid level up to 0 dB\nClip: above 0 dB (also the clip mark and the peak text)"
+     S.row(ctx, "Levels", lv_tip, { { "simple_mixer_modern_meter_low_color", 0x3FBF6FFF }, { "simple_mixer_modern_meter_mid_color", 0xE3C53AFF }, { "simple_mixer_modern_meter_clip_color", 0xE05A4FFF } })
+     MixInlineColor("Low", "simple_mixer_modern_meter_low_color", 0x3FBF6FFF, true, lv_tip)
+     MixInlineColor("Mid", "simple_mixer_modern_meter_mid_color", 0xE3C53AFF, false, lv_tip)
+     MixInlineColor("Clip", "simple_mixer_modern_meter_clip_color", 0xE05A4FFF, false, lv_tip)
+     MixColorRow("Peak hold", "simple_mixer_modern_meter_hold_color", 0xFFFFFFFF)
+     MixSliderRow("Mid from", "simple_mixer_modern_meter_mid_db", -9, -24, -1, "%d dB", true, "Level where the meter turns from the Low to the Mid colour")
+     S.end_card(ctx)
+    end
+   elseif S.begin_card(ctx, "Colors", "mtr_colors") then
+    S.row(ctx, "Levels", nil, { { "simple_mixer_meter_color_normal", 0x00CC00FF }, { "simple_mixer_meter_color_mid", 0xCCFF00FF }, { "simple_mixer_meter_color_high", 0xFFFF00FF }, { "simple_mixer_meter_color_clip", 0xFF0000FF } })
+    MixInlineColor("Normal", "simple_mixer_meter_color_normal", 0x00CC00FF, true)
+    MixInlineColor("Mid", "simple_mixer_meter_color_mid", 0xCCFF00FF)
+    MixInlineColor("High", "simple_mixer_meter_color_high", 0xFFFF00FF)
+    MixInlineColor("Clip", "simple_mixer_meter_color_clip", 0xFF0000FF)
+    MixColorRow("Background", "simple_mixer_meter_bg_color", 0x1A1A1AFF)
+    S.row(ctx, "Ticks", nil, { { "simple_mixer_meter_tick_color_below", 0x888888FF }, { "simple_mixer_meter_tick_color_above", 0x000000FF } })
+    MixInlineColor("Below", "simple_mixer_meter_tick_color_below", 0x888888FF, true, "Tick color when meter is below this level")
+    MixInlineColor("Above", "simple_mixer_meter_tick_color_above", 0x000000FF, false, "Tick color when meter is at or above this level")
+    S.end_card(ctx)
+   end
+  end
+
+ elseif page == 4 then
+  -- ═════════════════════════════════════════════════════════════════════
+  -- STRIP - processing order, knobs, cleanup, VU meter, trim
+  -- ═════════════════════════════════════════════════════════════════════
+  S.page_title(ctx, "Strip", "TK Channel Strip modules on each channel")
+  if MixerModern() then
+   S.hint(ctx, "Strip style is Modern (Window & font): the modules take their colours from the Settings look and the knobs are drawn flat, so knob style and module colours are hidden. They come back with Classic.")
+  end
+
+  if S.begin_card(ctx, "Channel strip", "strip_main") then
+   local routing_options = {"EQ > Comp > Lim", "Comp > EQ > Lim", "EQ > Lim > Comp", "Comp > Lim > EQ", "Lim > EQ > Comp", "Lim > Comp > EQ"}
+   local routing_tip = "Sets the signal processing order for EQ, Compressor and Limiter.\nApplies to all tracks with TK Channel Strip."
+   local w = S.row(ctx, "Processing order", routing_tip, { { "simple_mixer_strip_routing_order", 0 } })
+   r.ImGui_SetNextItemWidth(ctx, math.min(w, 170))
+   if MixCombo("StripRoutingOrder", "simple_mixer_strip_routing_order", 0, routing_options, index_values(#routing_options)) then
+    MarkTransportPresetChanged()
+    UpdateAllStripsRoutingOrder()
+   end
+   mix_tip(routing_tip)
+
+   if not MixerModern() then
+   local knob_styles = {"Classic", "Modern", "Vintage", "LED", "Minimal", "Image"}
+   w = S.row(ctx, "Knob style", "Visual style for all knobs in the mixer modules.", { { "simple_mixer_knob_style", 0 } })
+   r.ImGui_SetNextItemWidth(ctx, math.min(w, 170))
+   if MixCombo("KnobStyle", "simple_mixer_knob_style", 0, knob_styles, index_values(#knob_styles)) then
+    MarkTransportPresetChanged()
+    SaveMixerSettings()
+   end
+   mix_tip("Visual style for all knobs in the mixer modules.")
+   end
+
+   local size_tip = "Large: bigger knobs with their value and name below them (EQ, Comp, Limiter, Trim),\na colour per EQ band, buttons for Bell/Shelf and HPF/LPF,\nand a GR meter with its value and a scale.\nCompact: the small layout, so more fits on screen."
+   w = S.row(ctx, "Module size", size_tip, { { "simple_mixer_module_size", "large" } })
+   r.ImGui_SetNextItemWidth(ctx, math.min(w, 170))
+   if MixCombo("ModuleSize", "simple_mixer_module_size", "large", { "Large", "Compact" }, { "large", "compact" }) then
+    MarkTransportPresetChanged()
+    SaveMixerSettings()
+   end
+   mix_tip(size_tip)
+
+   local wheel_tip = "With Ctrl: hold Ctrl and turn the wheel over a knob (Shift as well for fine steps).\nA plain wheel always scrolls, also over a knob.\nAlways: the wheel turns the knob under the mouse.\nOff: the wheel never turns a knob."
+   w = S.row(ctx, "Mouse wheel on knobs", wheel_tip, { { "simple_mixer_knob_wheel", "ctrl" } })
+   r.ImGui_SetNextItemWidth(ctx, math.min(w, 170))
+   if MixCombo("KnobWheel", "simple_mixer_knob_wheel", "ctrl", { "With Ctrl", "Always", "Off" }, { "ctrl", "always", "off" }) then
+    SaveMixerSettings()
+   end
+   mix_tip(wheel_tip)
+
+   if MixToggleRow("Scrollable modules", "simple_mixer_modules_scroll_enabled", false, "Gives the EQ/Comp/Lim modules a fixed height.\nScroll with the mouse wheel.") then
     MarkTransportPresetChanged()
    end
-   if r.ImGui_IsItemHovered(ctx) then
-    r.ImGui_SetTooltip(ctx, "Space between the left edge of the mixer and the first channel")
-   end
-   
-   r.ImGui_Separator(ctx)
-   r.ImGui_Spacing(ctx)
-   r.ImGui_Text(ctx, "Fader Background:")
-   local fader_bg_styles = {"Solid", "Gradient V", "Gradient H", "Gradient Center", "VU Zones", "LED Segments", "Brushed Metal", "Carbon Fiber", "Noise/Grain", "Grid/Mesh", "dB Scale"}
-   local current_fader_bg_style = settings.simple_mixer_fader_bg_style or 0
-   r.ImGui_SetNextItemWidth(ctx, 120)
-   if r.ImGui_BeginCombo(ctx, "##FaderBGStyle", fader_bg_styles[current_fader_bg_style + 1] or "Solid") then
-    for i, style_name in ipairs(fader_bg_styles) do
-     if r.ImGui_Selectable(ctx, style_name, current_fader_bg_style == i - 1) then
-      settings.simple_mixer_fader_bg_style = i - 1
-      SaveMixerSettings()
-     end
+   if settings.simple_mixer_modules_scroll_enabled then
+    if MixSliderRow("Module height", "simple_mixer_modules_scroll_height", 120, 40, 800, "%d px", true,
+     "The height of the module area of every track.\nOr drag the bar under the modules of a track: drag sets that track,\nCtrl+drag sets all tracks (and this value), double-click the bar\ngives a track the common height back.") then MarkTransportPresetChanged() end
+    if MixerModuleLarge() and (settings.simple_mixer_modules_scroll_height or 120) < 280 then
+     S.hint(ctx, "Module size is Large: the EQ is about 275 px tall, Comp and Limiter about 180 px. A module height of 280 px or more shows the whole EQ without scrolling.")
     end
-    r.ImGui_EndCombo(ctx)
    end
-   
-   if current_fader_bg_style == 0 then
-    r.ImGui_SameLine(ctx)
-    rv, settings.simple_mixer_fader_bg_color = r.ImGui_ColorEdit4(ctx, "##FdrBGSolid", settings.simple_mixer_fader_bg_color or 0x404040FF, r.ImGui_ColorEditFlags_NoInputs())
-    if rv then SaveMixerSettings() end
-   elseif current_fader_bg_style >= 1 and current_fader_bg_style <= 3 then
-    rv, settings.simple_mixer_fader_bg_gradient_top = r.ImGui_ColorEdit4(ctx, "Top##GradTop", settings.simple_mixer_fader_bg_gradient_top or 0x606060FF, r.ImGui_ColorEditFlags_NoInputs())
-    if rv then SaveMixerSettings() end
-    r.ImGui_SameLine(ctx)
-    rv, settings.simple_mixer_fader_bg_gradient_bottom = r.ImGui_ColorEdit4(ctx, "Bottom##GradBot", settings.simple_mixer_fader_bg_gradient_bottom or 0x202020FF, r.ImGui_ColorEditFlags_NoInputs())
-    if rv then SaveMixerSettings() end
-    if current_fader_bg_style == 1 or current_fader_bg_style == 2 then
-     rv, settings.simple_mixer_fader_bg_use_three_color = r.ImGui_Checkbox(ctx, "3-Color##3Col", settings.simple_mixer_fader_bg_use_three_color or false)
-     if rv then SaveMixerSettings() end
-     if settings.simple_mixer_fader_bg_use_three_color then
-      r.ImGui_SameLine(ctx)
-      rv, settings.simple_mixer_fader_bg_gradient_middle = r.ImGui_ColorEdit4(ctx, "Mid##GradMid", settings.simple_mixer_fader_bg_gradient_middle or 0x404040FF, r.ImGui_ColorEditFlags_NoInputs())
-      if rv then SaveMixerSettings() end
-     end
-    end
-   elseif current_fader_bg_style == 4 then
-    r.ImGui_TextDisabled(ctx, "Green/Yellow/Red zones based on dB")
-   elseif current_fader_bg_style == 5 then
-    r.ImGui_TextDisabled(ctx, "LED-style segments")
-   elseif current_fader_bg_style == 6 then
-    r.ImGui_TextDisabled(ctx, "Brushed metal with horizontal lines")
-   elseif current_fader_bg_style == 7 then
-    r.ImGui_TextDisabled(ctx, "Carbon fiber weave pattern")
-   elseif current_fader_bg_style == 8 then
-    r.ImGui_TextDisabled(ctx, "Analog noise/grain texture")
-   elseif current_fader_bg_style == 9 then
-    r.ImGui_TextDisabled(ctx, "Vintage mixer grid pattern")
-   elseif current_fader_bg_style == 10 then
-    r.ImGui_TextDisabled(ctx, "Hardware mixer dB scale")
-   end
-   
-   rv, settings.simple_mixer_fader_bg_inset = r.ImGui_Checkbox(ctx, "Inset Shadow##Inset", settings.simple_mixer_fader_bg_inset or false)
-   if rv then SaveMixerSettings() end
-   r.ImGui_SameLine(ctx)
-   rv, settings.simple_mixer_fader_bg_glow = r.ImGui_Checkbox(ctx, "Edge Glow##Glow", settings.simple_mixer_fader_bg_glow or false)
-   if rv then SaveMixerSettings() end
-   if settings.simple_mixer_fader_bg_glow then
-    r.ImGui_SameLine(ctx)
-    rv, settings.simple_mixer_fader_bg_glow_color = r.ImGui_ColorEdit4(ctx, "##GlowCol", settings.simple_mixer_fader_bg_glow_color or 0x00FFFF40, r.ImGui_ColorEditFlags_NoInputs())
-    if rv then SaveMixerSettings() end
-   end
-   
-   r.ImGui_Separator(ctx)
-   r.ImGui_Spacing(ctx)
-   r.ImGui_Text(ctx, "Colors:")
-   if r.ImGui_BeginTable(ctx, "ChannelColorsTable", 2, r.ImGui_TableFlags_None()) then
-    r.ImGui_TableNextRow(ctx)
-    r.ImGui_TableNextColumn(ctx)
-    rv, settings.simple_mixer_control_bg_color = r.ImGui_ColorEdit4(ctx, "Controls##CtrlBG", settings.simple_mixer_control_bg_color or 0x333333FF, r.ImGui_ColorEditFlags_NoInputs())
-    r.ImGui_TableNextColumn(ctx)
-    rv, settings.simple_mixer_slider_handle_color = r.ImGui_ColorEdit4(ctx, "Handle##SldrH", settings.simple_mixer_slider_handle_color or 0x888888FF, r.ImGui_ColorEditFlags_NoInputs())
-    
-    r.ImGui_TableNextRow(ctx)
-    r.ImGui_TableNextColumn(ctx)
-    rv, settings.simple_mixer_icon_color = r.ImGui_ColorEdit4(ctx, "Icons##IcnClr", settings.simple_mixer_icon_color or 0xAAAAAAFF, r.ImGui_ColorEditFlags_NoInputs())
-    r.ImGui_TableNextColumn(ctx)
-    
-    r.ImGui_TableNextRow(ctx)
-    r.ImGui_TableNextColumn(ctx)
-    rv, settings.simple_mixer_rms_button_off_color = r.ImGui_ColorEdit4(ctx, "RMS Off##RMSOff", settings.simple_mixer_rms_button_off_color or 0x404040FF, r.ImGui_ColorEditFlags_NoInputs())
-    r.ImGui_TableNextColumn(ctx)
-    rv, settings.simple_mixer_rms_text_color = r.ImGui_ColorEdit4(ctx, "RMS Text##RMSTxt", settings.simple_mixer_rms_text_color or 0xFFFFFFFF, r.ImGui_ColorEditFlags_NoInputs())
-    
-    r.ImGui_TableNextRow(ctx)
-    r.ImGui_TableNextColumn(ctx)
-    rv, settings.simple_mixer_master_fader_color = r.ImGui_ColorEdit4(ctx, "Master##MstrClr", settings.simple_mixer_master_fader_color or 0x4A90D9FF, r.ImGui_ColorEditFlags_NoInputs())
-    r.ImGui_TableNextColumn(ctx)
-    
-    r.ImGui_EndTable(ctx)
-   end
-   
+   S.end_card(ctx)
   end
-  
-  if mixer_state.settings_top_tab == 4 then
-   mixer_state.settings_tab = 4
-   r.ImGui_Spacing(ctx)
-   
-   r.ImGui_Text(ctx, "Channel Strip Processing Order:")
-   r.ImGui_Separator(ctx)
-   
-   local routing_options = {"EQ > Comp > Lim", "Comp > EQ > Lim", "EQ > Lim > Comp", "Comp > Lim > EQ", "Lim > EQ > Comp", "Lim > Comp > EQ"}
-   local current_routing = settings.simple_mixer_strip_routing_order or 0
-   r.ImGui_SetNextItemWidth(ctx, 150)
-   if r.ImGui_BeginCombo(ctx, "##StripRoutingOrder", routing_options[current_routing + 1] or "EQ > Comp > Lim") then
-    for i, option in ipairs(routing_options) do
-     local is_selected = (current_routing == i - 1)
-     if r.ImGui_Selectable(ctx, option, is_selected) then
-      settings.simple_mixer_strip_routing_order = i - 1
-      MarkTransportPresetChanged()
-      UpdateAllStripsRoutingOrder()
-     end
-     if is_selected then
-      r.ImGui_SetItemDefaultFocus(ctx)
-     end
-    end
-    r.ImGui_EndCombo(ctx)
+
+  if S.begin_card(ctx, "FX cleanup", "strip_cleanup") then
+   if MixToggleRow("Auto-remove unused FX", "simple_mixer_auto_remove_unused_fx", false, "When EQ + Compressor + Limiter are all hidden, automatically remove TK_ChannelStrip from all tracks.\nSame for TK_Trim when Trim is hidden.") then
+    MarkTransportPresetChanged()
    end
-   if r.ImGui_IsItemHovered(ctx) then
-    r.ImGui_SetTooltip(ctx, "Sets the signal processing order for EQ, Compressor and Limiter.\\nApplies to all tracks with TK Channel Strip.")
-   end
-   
-   r.ImGui_Spacing(ctx)
-   
-   r.ImGui_Text(ctx, "Knob Style:")
-   local knob_styles = {"Classic", "Modern", "Vintage", "LED", "Minimal", "Image"}
-   local current_style = settings.simple_mixer_knob_style or 0
-   r.ImGui_SetNextItemWidth(ctx, 150)
-   if r.ImGui_BeginCombo(ctx, "##KnobStyle", knob_styles[current_style + 1] or "Classic") then
-    for i, style_name in ipairs(knob_styles) do
-     local is_selected = (current_style == i - 1)
-     if r.ImGui_Selectable(ctx, style_name, is_selected) then
-      settings.simple_mixer_knob_style = i - 1
-      MarkTransportPresetChanged()
-      if SaveMixerSettings then SaveMixerSettings() end
-     end
-     if is_selected then
-      r.ImGui_SetItemDefaultFocus(ctx)
-     end
-    end
-    r.ImGui_EndCombo(ctx)
-   end
-   if r.ImGui_IsItemHovered(ctx) then
-    r.ImGui_SetTooltip(ctx, "Visual style for all knobs in the mixer modules.")
-   end
-   
-   r.ImGui_Spacing(ctx)
-   r.ImGui_Spacing(ctx)
-   
-   r.ImGui_Text(ctx, "FX Cleanup:")
-   r.ImGui_Separator(ctx)
-   rv, settings.simple_mixer_auto_remove_unused_fx = r.ImGui_Checkbox(ctx, "Auto-remove unused FX", settings.simple_mixer_auto_remove_unused_fx or false)
-   if r.ImGui_IsItemHovered(ctx) then
-    r.ImGui_SetTooltip(ctx, "When EQ + Compressor + Limiter are all hidden, automatically remove TK_ChannelStrip from all tracks.\nSame for TK_Trim when Trim is hidden.")
-   end
-   if rv then MarkTransportPresetChanged() end
-   r.ImGui_SameLine(ctx)
-   if r.ImGui_Button(ctx, "Clean up now", 110, 20) then
+   S.row(ctx, "Remove now", "Remove TK_ChannelStrip and TK_Trim from all tracks where the corresponding modules are currently hidden.")
+   if r.ImGui_Button(ctx, "Clean up now") then
     CleanupUnusedChannelFX()
    end
-   if r.ImGui_IsItemHovered(ctx) then
-    r.ImGui_SetTooltip(ctx, "Remove TK_ChannelStrip and TK_Trim from all tracks where the corresponding modules are currently hidden.")
+   mix_tip("Remove TK_ChannelStrip and TK_Trim from all tracks where the corresponding modules are currently hidden.")
+   S.end_card(ctx)
+  end
+
+  if S.begin_card(ctx, "VU meter (analog style)", "strip_vu") then
+   if MixToggleRow("Show VU meter", "simple_mixer_show_vu_meter", false, "Shows an analog-style VU meter below the track number.") then
+    MarkTransportPresetChanged()
    end
-   
-   r.ImGui_Spacing(ctx)
-   r.ImGui_Spacing(ctx)
-   
-   r.ImGui_Text(ctx, "VU Meter (Analog Style):")
-   r.ImGui_Separator(ctx)
-   
-   rv, settings.simple_mixer_show_vu_meter = r.ImGui_Checkbox(ctx, "Show VU Meter", settings.simple_mixer_show_vu_meter or false)
-   if r.ImGui_IsItemHovered(ctx) then
-    r.ImGui_SetTooltip(ctx, "Shows an analog-style VU meter below the track number.")
-   end
-   if rv then MarkTransportPresetChanged() end
-   r.ImGui_SameLine(ctx)
-   if r.ImGui_Button(ctx, "Clean up now##vu", 110, 20) then
+   S.row(ctx, "VU JSFX", "Remove TK_VU_Meter JSFX from all tracks.")
+   if r.ImGui_Button(ctx, "Clean up now##vu") then
     CleanupVUJSFX()
    end
-   if r.ImGui_IsItemHovered(ctx) then
-    r.ImGui_SetTooltip(ctx, "Remove TK_VU_Meter JSFX from all tracks.")
-   end
-   
+   mix_tip("Remove TK_VU_Meter JSFX from all tracks.")
+
    if settings.simple_mixer_show_vu_meter then
-    r.ImGui_Indent(ctx, 10)
-    
-    r.ImGui_Text(ctx, "Style:")
-    r.ImGui_SameLine(ctx)
     local vu_styles = {"Analog", "Analog Light", "LED Bars", "Digital", "Digit"}
-    local current_vu_style = settings.simple_mixer_vu_style or 0
-    r.ImGui_SetNextItemWidth(ctx, 110)
-    if r.ImGui_BeginCombo(ctx, "##VUStyle", vu_styles[current_vu_style + 1] or "Analog") then
-     for i, style_name in ipairs(vu_styles) do
-      local is_selected = (current_vu_style == i - 1)
-      if r.ImGui_Selectable(ctx, style_name, is_selected) then
-       settings.simple_mixer_vu_style = i - 1
-       MarkTransportPresetChanged()
-       if SaveMixerSettings then SaveMixerSettings() end
-      end
-      if is_selected then
-       r.ImGui_SetItemDefaultFocus(ctx)
-      end
-     end
-     r.ImGui_EndCombo(ctx)
+    local vu_tip = "Visual style for VU meters.\nAnalog: Classic needle meter\nLED Bars: Retro LED segment display\nDigital: Modern gradient bars"
+    local w = S.row(ctx, "Style", vu_tip, { { "simple_mixer_vu_style", 0 } })
+    r.ImGui_SetNextItemWidth(ctx, math.min(w, 160))
+    if MixCombo("VUStyle", "simple_mixer_vu_style", 0, vu_styles, index_values(#vu_styles)) then
+     MarkTransportPresetChanged()
+     SaveMixerSettings()
     end
-    if r.ImGui_IsItemHovered(ctx) then
-     r.ImGui_SetTooltip(ctx, "Visual style for VU meters.\nAnalog: Classic needle meter\nLED Bars: Retro LED segment display\nDigital: Modern gradient bars")
+    mix_tip(vu_tip)
+    if MixerModern() and (settings.simple_mixer_vu_style or 0) == 0 then
+     S.hint(ctx, "Strip style is Modern: Analog is drawn as a flat dial. The other styles look as they always did.")
     end
-    
-    r.ImGui_Spacing(ctx)
-    
+
+    local pre_tip = "Pre-Fader: Shows input level before volume fader - good for gain staging.\nPost-Fader: Shows output level after volume fader - good for mixing."
     local old_pre_fader = settings.simple_mixer_vu_pre_fader
-    rv, settings.simple_mixer_vu_pre_fader = r.ImGui_Checkbox(ctx, "Pre-Fader (Gain Staging)", settings.simple_mixer_vu_pre_fader or false)
-    if r.ImGui_IsItemHovered(ctx) then
-     r.ImGui_SetTooltip(ctx, "Pre-Fader: Shows input level before volume fader - good for gain staging.\\nPost-Fader: Shows output level after volume fader - good for mixing.")
-    end
+    S.row(ctx, "Pre-fader", pre_tip, { { "simple_mixer_vu_pre_fader", false } })
+    rv, settings.simple_mixer_vu_pre_fader = r.ImGui_Checkbox(ctx, "Gain staging##VUPre", settings.simple_mixer_vu_pre_fader or false)
+    mix_tip(pre_tip)
     if rv and old_pre_fader ~= settings.simple_mixer_vu_pre_fader then
      ResetVUData()
     end
-    
     if settings.simple_mixer_vu_pre_fader then
      r.ImGui_SameLine(ctx, 0, 20)
      if r.ImGui_Button(ctx, "Remove JSFX from tracks") then
       CleanupVUJSFX()
      end
-     if r.ImGui_IsItemHovered(ctx) then
-      r.ImGui_SetTooltip(ctx, "Removes the TK_VU_Meter JSFX from all tracks.\\nUseful when switching to Post-Fader mode.")
-     end
+     mix_tip("Removes the TK_VU_Meter JSFX from all tracks.\nUseful when switching to Post-Fader mode.")
     end
 
-    if not settings.simple_mixer_vu_pre_fader then r.ImGui_BeginDisabled(ctx) end
-    r.ImGui_Text(ctx, "Calibration (Pre):")
-    r.ImGui_SameLine(ctx)
-    r.ImGui_SetNextItemWidth(ctx, 150)
+    r.ImGui_BeginDisabled(ctx, not settings.simple_mixer_vu_pre_fader)
+    local cal_tip = "Reference level (K-system): the dBFS value that maps to 0 VU.\n-18 dBFS = EBU R128 / K-18 (default)\n-20 dBFS = SMPTE / K-20\n-14 dBFS = K-14\nOnly active in Pre-Fader mode."
+    S.row(ctx, "Calibration (pre)", cal_tip, { { "simple_mixer_vu_pre_calibration", -18 } })
     rv, settings.simple_mixer_vu_pre_calibration = r.ImGui_SliderInt(ctx, "##VUPreCal", settings.simple_mixer_vu_pre_calibration or -18, -26, -8, "%d dBFS")
     if rv then
-     local cal_val = settings.simple_mixer_vu_pre_calibration or -18
-     for guid, info in pairs(vu_jsfx_cache) do
-      local tr = r.BR_GetMediaTrackByGUID(0, guid)
-      if tr and info and info.fx_index then
-       r.TrackFX_SetParam(tr, info.fx_index, 1, cal_val)
-      end
-     end
+     ApplyVUCalibrationToTracks()
      SaveMixerSettings()
     end
-    if r.ImGui_IsItemHovered(ctx) then
-     r.ImGui_SetTooltip(ctx, "Reference level (K-system): the dBFS value that maps to 0 VU.\n-18 dBFS = EBU R128 / K-18 (default)\n-20 dBFS = SMPTE / K-20\n-14 dBFS = K-14\nOnly active in Pre-Fader mode.")
-    end
-    if not settings.simple_mixer_vu_pre_fader then r.ImGui_EndDisabled(ctx) end
-    
-    r.ImGui_Unindent(ctx, 10)
+    mix_tip(cal_tip)
+    r.ImGui_EndDisabled(ctx)
    end
+   S.end_card(ctx)
+  end
 
-    r.ImGui_Spacing(ctx)
-    r.ImGui_Text(ctx, "Trim:")
-    r.ImGui_Separator(ctx)
-
-    rv, settings.simple_mixer_show_trim = r.ImGui_Checkbox(ctx, "Show Trim", settings.simple_mixer_show_trim or false)
-    if r.ImGui_IsItemHovered(ctx) then
-     r.ImGui_SetTooltip(ctx, "Shows a Trim/Gain staging module on each channel strip.\nUses JS: TK Trim plugin.")
-    end
-    if rv then
+  if S.begin_card(ctx, "Trim", "strip_trim") then
+   module_show_row("Show trim", "simple_mixer_show_trim", "Shows a Trim/Gain staging module on each channel strip.\nUses JS: TK Trim plugin.")
+   if settings.simple_mixer_show_trim then
+    if MixToggleRow("Auto-insert", "simple_mixer_trim_auto_insert", true, "Automatically add JS: TK Trim to tracks when clicking 'Add'.") then
      MarkTransportPresetChanged()
-     if settings.simple_mixer_auto_remove_unused_fx then CleanupUnusedChannelFX() end
     end
-
-    if settings.simple_mixer_show_trim then
-     r.ImGui_Indent(ctx, 10)
-
-     rv, settings.simple_mixer_trim_auto_insert = r.ImGui_Checkbox(ctx, "Auto-insert##Trim", settings.simple_mixer_trim_auto_insert ~= false)
-     if r.ImGui_IsItemHovered(ctx) then
-      r.ImGui_SetTooltip(ctx, "Automatically add JS: TK Trim to tracks when clicking 'Add'.")
-     end
-     if rv then MarkTransportPresetChanged() end
-
-     r.ImGui_Spacing(ctx)
-     r.ImGui_Text(ctx, "Colors:")
-     if r.ImGui_BeginTable(ctx, "TrimColorsTable", 2, r.ImGui_TableFlags_None()) then
-      r.ImGui_TableNextRow(ctx)
-      r.ImGui_TableNextColumn(ctx)
-      rv, settings.simple_mixer_trim_bg_color = r.ImGui_ColorEdit4(ctx, "Background##TrimBG", settings.simple_mixer_trim_bg_color or 0x2A2A1AFF, r.ImGui_ColorEditFlags_NoInputs())
-      if rv then MarkTransportPresetChanged() end
-      r.ImGui_TableNextColumn(ctx)
-      rv, settings.simple_mixer_trim_header_color = r.ImGui_ColorEdit4(ctx, "Header##TrimHdr", settings.simple_mixer_trim_header_color or 0x5A5A3AFF, r.ImGui_ColorEditFlags_NoInputs())
-      if rv then MarkTransportPresetChanged() end
-
-      r.ImGui_TableNextRow(ctx)
-      r.ImGui_TableNextColumn(ctx)
-      rv, settings.simple_mixer_trim_knob_color = r.ImGui_ColorEdit4(ctx, "Indicator##TrimKnob", settings.simple_mixer_trim_knob_color or 0xCCCCCCFF, r.ImGui_ColorEditFlags_NoInputs())
-      if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Color of the value indicator (not for Vintage)") end
-      if rv then MarkTransportPresetChanged() end
-      r.ImGui_TableNextColumn(ctx)
-      rv, settings.simple_mixer_trim_knob_track_color = r.ImGui_ColorEdit4(ctx, "Track##TrimKnobTrk", settings.simple_mixer_trim_knob_track_color or 0x555555FF, r.ImGui_ColorEditFlags_NoInputs())
-      if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Knob background color (Classic/Minimal only)") end
-      if rv then MarkTransportPresetChanged() end
-
-      r.ImGui_TableNextRow(ctx)
-      r.ImGui_TableNextColumn(ctx)
-      rv, settings.simple_mixer_trim_text_color = r.ImGui_ColorEdit4(ctx, "Text##TrimTxt", settings.simple_mixer_trim_text_color or 0xAAAAAAFF, r.ImGui_ColorEditFlags_NoInputs())
-      if rv then MarkTransportPresetChanged() end
-
-      r.ImGui_EndTable(ctx)
-     end
-
-     r.ImGui_Unindent(ctx, 10)
+    if not MixerModern() then
+    S.row(ctx, "Module", nil, { { "simple_mixer_trim_bg_color", 0x2A2A1AFF }, { "simple_mixer_trim_header_color", 0x5A5A3AFF }, { "simple_mixer_trim_text_color", 0xAAAAAAFF } })
+    if MixInlineColor("Background", "simple_mixer_trim_bg_color", 0x2A2A1AFF, true) then MarkTransportPresetChanged() end
+    if MixInlineColor("Header", "simple_mixer_trim_header_color", 0x5A5A3AFF) then MarkTransportPresetChanged() end
+    if MixInlineColor("Text", "simple_mixer_trim_text_color", 0xAAAAAAFF) then MarkTransportPresetChanged() end
+    S.row(ctx, "Knob", nil, { { "simple_mixer_trim_knob_color", 0xCCCCCCFF }, { "simple_mixer_trim_knob_track_color", 0x555555FF } })
+    if MixInlineColor("Indicator", "simple_mixer_trim_knob_color", 0xCCCCCCFF, true, KNOB_TIP_INDICATOR) then MarkTransportPresetChanged() end
+    if MixInlineColor("Track", "simple_mixer_trim_knob_track_color", 0x555555FF, false, KNOB_TIP_TRACK) then MarkTransportPresetChanged() end
     end
-
-    r.ImGui_Spacing(ctx)
-    r.ImGui_Text(ctx, "Scroll:")
-    r.ImGui_Separator(ctx)
-
-    rv, settings.simple_mixer_modules_scroll_enabled = r.ImGui_Checkbox(ctx, "Scrollable Modules", settings.simple_mixer_modules_scroll_enabled or false)
-    if rv then MarkTransportPresetChanged() end
-    if r.ImGui_IsItemHovered(ctx) then
-     r.ImGui_SetTooltip(ctx, "Geeft de EQ/Comp/Lim modules een vaste hoogte.\nScrol via muiswiel.")
-    end
-
-    if settings.simple_mixer_modules_scroll_enabled then
-     r.ImGui_SameLine(ctx)
-     r.ImGui_SetNextItemWidth(ctx, -1)
-     rv, settings.simple_mixer_modules_scroll_height = r.ImGui_SliderInt(ctx, "##ModScrollH", settings.simple_mixer_modules_scroll_height or 120, 40, 400, "Height: %d px")
-     if rv then MarkTransportPresetChanged() end
-    end
-
-   
-   r.ImGui_Spacing(ctx)
-   r.ImGui_Text(ctx, "Compressor (SSL Style):")
-   r.ImGui_Separator(ctx)
-   
-   rv, settings.simple_mixer_show_compressor = r.ImGui_Checkbox(ctx, "Show Compressor", settings.simple_mixer_show_compressor or false)
-   if r.ImGui_IsItemHovered(ctx) then
-    r.ImGui_SetTooltip(ctx, "Shows an SSL-style compressor module on each channel strip.\nUses JS: TK 1175 Compressor plugin.")
    end
-   if rv then
-    if settings.simple_mixer_show_compressor then
-     settings.simple_mixer_comp_auto_insert = false
-    end
-    MarkTransportPresetChanged()
-    if settings.simple_mixer_auto_remove_unused_fx then CleanupUnusedChannelFX() end
-   end
-   
+   S.end_card(ctx)
+  end
+
+ elseif page == 14 then
+  -- ═════════════════════════════════════════════════════════════════════
+  -- COMPRESSOR (SSL style)
+  -- ═════════════════════════════════════════════════════════════════════
+  S.page_title(ctx, "Compressor", "SSL-style module, JS: TK 1175 Compressor")
+  if MixerModern() then
+   S.hint(ctx, "Strip style is Modern (Window & font): the module takes its colours from the Modern look, so its colour settings are hidden. They come back with Classic.")
+  end
+
+  if S.begin_card(ctx, "Compressor", "comp_main") then
+   module_show_row("Show compressor", "simple_mixer_show_compressor", "Shows an SSL-style compressor module on each channel strip.\nUses JS: TK 1175 Compressor plugin.",
+    function() settings.simple_mixer_comp_auto_insert = false end)
    if settings.simple_mixer_show_compressor then
-    r.ImGui_Indent(ctx, 10)
-    
-    rv, settings.simple_mixer_comp_auto_insert = r.ImGui_Checkbox(ctx, "Auto-insert", settings.simple_mixer_comp_auto_insert ~= false)
-    if r.ImGui_IsItemHovered(ctx) then
-     r.ImGui_SetTooltip(ctx, "Automatically add JS: 1175 Compressor to tracks when clicking 'Add'.")
-    end
-    if rv then MarkTransportPresetChanged() end
-    
-    r.ImGui_SameLine(ctx)
-    rv, settings.simple_mixer_comp_show_gr_meter = r.ImGui_Checkbox(ctx, "GR Meter", settings.simple_mixer_comp_show_gr_meter ~= false)
-    if rv then MarkTransportPresetChanged() end
-    
-    r.ImGui_SameLine(ctx)
-    rv, settings.simple_mixer_comp_show_labels = r.ImGui_Checkbox(ctx, "Labels", settings.simple_mixer_comp_show_labels ~= false)
-    if rv then MarkTransportPresetChanged() end
-    
-    r.ImGui_Spacing(ctx)
-    r.ImGui_Text(ctx, "Colors:")
-    if r.ImGui_BeginTable(ctx, "CompColorsTable", 2, r.ImGui_TableFlags_None()) then
-     r.ImGui_TableNextRow(ctx)
-     r.ImGui_TableNextColumn(ctx)
-     rv, settings.simple_mixer_comp_bg_color = r.ImGui_ColorEdit4(ctx, "Background##CompBG", settings.simple_mixer_comp_bg_color or 0x1A1A2AFF, r.ImGui_ColorEditFlags_NoInputs())
-     if rv then MarkTransportPresetChanged() end
-     r.ImGui_TableNextColumn(ctx)
-     rv, settings.simple_mixer_comp_header_color = r.ImGui_ColorEdit4(ctx, "Header##CompHdr", settings.simple_mixer_comp_header_color or 0x3A3A5AFF, r.ImGui_ColorEditFlags_NoInputs())
-     if rv then MarkTransportPresetChanged() end
-     
-     r.ImGui_TableNextRow(ctx)
-     r.ImGui_TableNextColumn(ctx)
-     rv, settings.simple_mixer_comp_knob_color = r.ImGui_ColorEdit4(ctx, "Indicator##CompKnob", settings.simple_mixer_comp_knob_color or 0xCCCCCCFF, r.ImGui_ColorEditFlags_NoInputs())
-     if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Color of the value indicator (not for Vintage)") end
-     if rv then MarkTransportPresetChanged() end
-     r.ImGui_TableNextColumn(ctx)
-     rv, settings.simple_mixer_comp_knob_track_color = r.ImGui_ColorEdit4(ctx, "Track##CompKnobTrk", settings.simple_mixer_comp_knob_track_color or 0x555555FF, r.ImGui_ColorEditFlags_NoInputs())
-     if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Knob background color (Classic/Minimal only)") end
-     if rv then MarkTransportPresetChanged() end
-     
-     r.ImGui_TableNextRow(ctx)
-     r.ImGui_TableNextColumn(ctx)
-     rv, settings.simple_mixer_comp_gr_color = r.ImGui_ColorEdit4(ctx, "GR Meter##CompGR", settings.simple_mixer_comp_gr_color or 0xFF6644FF, r.ImGui_ColorEditFlags_NoInputs())
-     if rv then MarkTransportPresetChanged() end
-     r.ImGui_TableNextColumn(ctx)
-     rv, settings.simple_mixer_comp_text_color = r.ImGui_ColorEdit4(ctx, "Text##CompTxt", settings.simple_mixer_comp_text_color or 0xAAAAAAFF, r.ImGui_ColorEditFlags_NoInputs())
-     if rv then MarkTransportPresetChanged() end
-     
-     r.ImGui_TableNextRow(ctx)
-     r.ImGui_TableNextColumn(ctx)
-     rv, settings.simple_mixer_comp_active_color = r.ImGui_ColorEdit4(ctx, "Active##CompAct", settings.simple_mixer_comp_active_color or 0x00AA44FF, r.ImGui_ColorEditFlags_NoInputs())
-     if rv then MarkTransportPresetChanged() end
-     r.ImGui_TableNextColumn(ctx)
-     rv, settings.simple_mixer_comp_bypass_color = r.ImGui_ColorEdit4(ctx, "Bypass##CompByp", settings.simple_mixer_comp_bypass_color or 0x666600FF, r.ImGui_ColorEditFlags_NoInputs())
-     if rv then MarkTransportPresetChanged() end
-     
-     r.ImGui_EndTable(ctx)
-    end
-    
-    r.ImGui_Unindent(ctx, 10)
+    S.row(ctx, "Options", nil, { { "simple_mixer_comp_auto_insert", true }, { "simple_mixer_comp_show_gr_meter", true }, { "simple_mixer_comp_show_labels", true } })
+    if MixInlineToggle("Auto-insert", "simple_mixer_comp_auto_insert", true, true, "Automatically add JS: 1175 Compressor to tracks when clicking 'Add'.") then MarkTransportPresetChanged() end
+    if MixInlineToggle("GR meter", "simple_mixer_comp_show_gr_meter", true) then MarkTransportPresetChanged() end
+    if MixInlineToggle("Labels", "simple_mixer_comp_show_labels", true) then MarkTransportPresetChanged() end
    end
-   
-   r.ImGui_Spacing(ctx)
-   r.ImGui_Text(ctx, "Limiter:")
-   r.ImGui_Separator(ctx)
-   
-   rv, settings.simple_mixer_show_limiter = r.ImGui_Checkbox(ctx, "Show Limiter", settings.simple_mixer_show_limiter or false)
-   if r.ImGui_IsItemHovered(ctx) then
-    r.ImGui_SetTooltip(ctx, "Shows a limiter module on each channel strip.\nUses JS: TK Limiter plugin.")
-   end
-   if rv then
-    if settings.simple_mixer_show_limiter then
-     settings.simple_mixer_lim_auto_insert = false
-    end
-    MarkTransportPresetChanged()
-    if settings.simple_mixer_auto_remove_unused_fx then CleanupUnusedChannelFX() end
-   end
-   
+   S.end_card(ctx)
+  end
+
+  if settings.simple_mixer_show_compressor and not MixerModern() and S.begin_card(ctx, "Colors", "comp_colors") then
+   S.row(ctx, "Module", nil, { { "simple_mixer_comp_bg_color", 0x1A1A2AFF }, { "simple_mixer_comp_header_color", 0x3A3A5AFF }, { "simple_mixer_comp_text_color", 0xAAAAAAFF } })
+   if MixInlineColor("Background", "simple_mixer_comp_bg_color", 0x1A1A2AFF, true) then MarkTransportPresetChanged() end
+   if MixInlineColor("Header", "simple_mixer_comp_header_color", 0x3A3A5AFF) then MarkTransportPresetChanged() end
+   if MixInlineColor("Text", "simple_mixer_comp_text_color", 0xAAAAAAFF) then MarkTransportPresetChanged() end
+   S.row(ctx, "Knob", nil, { { "simple_mixer_comp_knob_color", 0xCCCCCCFF }, { "simple_mixer_comp_knob_track_color", 0x555555FF } })
+   if MixInlineColor("Indicator", "simple_mixer_comp_knob_color", 0xCCCCCCFF, true, KNOB_TIP_INDICATOR) then MarkTransportPresetChanged() end
+   if MixInlineColor("Track", "simple_mixer_comp_knob_track_color", 0x555555FF, false, KNOB_TIP_TRACK) then MarkTransportPresetChanged() end
+   S.row(ctx, "State", nil, { { "simple_mixer_comp_gr_color", 0xFF6644FF }, { "simple_mixer_comp_active_color", 0x00AA44FF }, { "simple_mixer_comp_bypass_color", 0x666600FF } })
+   if MixInlineColor("GR meter", "simple_mixer_comp_gr_color", 0xFF6644FF, true) then MarkTransportPresetChanged() end
+   if MixInlineColor("Active", "simple_mixer_comp_active_color", 0x00AA44FF) then MarkTransportPresetChanged() end
+   if MixInlineColor("Bypass", "simple_mixer_comp_bypass_color", 0x666600FF) then MarkTransportPresetChanged() end
+   S.end_card(ctx)
+  end
+
+ elseif page == 15 then
+  -- ═════════════════════════════════════════════════════════════════════
+  -- LIMITER
+  -- ═════════════════════════════════════════════════════════════════════
+  S.page_title(ctx, "Limiter", "JS: TK Limiter")
+  if MixerModern() then
+   S.hint(ctx, "Strip style is Modern (Window & font): the module takes its colours from the Modern look, so its colour settings are hidden. They come back with Classic.")
+  end
+
+  if S.begin_card(ctx, "Limiter", "lim_main") then
+   module_show_row("Show limiter", "simple_mixer_show_limiter", "Shows a limiter module on each channel strip.\nUses JS: TK Limiter plugin.",
+    function() settings.simple_mixer_lim_auto_insert = false end)
    if settings.simple_mixer_show_limiter then
-    r.ImGui_Indent(ctx, 10)
-    
-    rv, settings.simple_mixer_lim_auto_insert = r.ImGui_Checkbox(ctx, "Auto-insert##Lim", settings.simple_mixer_lim_auto_insert ~= false)
-    if r.ImGui_IsItemHovered(ctx) then
-     r.ImGui_SetTooltip(ctx, "Automatically add JS: TK Limiter to tracks when clicking 'Add'.")
-    end
-    if rv then MarkTransportPresetChanged() end
-    
-    r.ImGui_SameLine(ctx)
-    rv, settings.simple_mixer_lim_show_gr_meter = r.ImGui_Checkbox(ctx, "GR Meter##Lim", settings.simple_mixer_lim_show_gr_meter ~= false)
-    if rv then MarkTransportPresetChanged() end
-    
-    r.ImGui_SameLine(ctx)
-    rv, settings.simple_mixer_lim_show_labels = r.ImGui_Checkbox(ctx, "Labels##Lim", settings.simple_mixer_lim_show_labels ~= false)
-    if rv then MarkTransportPresetChanged() end
-    
-    r.ImGui_Spacing(ctx)
-    r.ImGui_Text(ctx, "Colors:")
-    if r.ImGui_BeginTable(ctx, "LimColorsTable", 2, r.ImGui_TableFlags_None()) then
-     r.ImGui_TableNextRow(ctx)
-     r.ImGui_TableNextColumn(ctx)
-     rv, settings.simple_mixer_lim_bg_color = r.ImGui_ColorEdit4(ctx, "Background##LimBG", settings.simple_mixer_lim_bg_color or 0x2A1A2AFF, r.ImGui_ColorEditFlags_NoInputs())
-     if rv then MarkTransportPresetChanged() end
-     r.ImGui_TableNextColumn(ctx)
-     rv, settings.simple_mixer_lim_header_color = r.ImGui_ColorEdit4(ctx, "Header##LimHdr", settings.simple_mixer_lim_header_color or 0x5A3A5AFF, r.ImGui_ColorEditFlags_NoInputs())
-     if rv then MarkTransportPresetChanged() end
-     
-     r.ImGui_TableNextRow(ctx)
-     r.ImGui_TableNextColumn(ctx)
-     rv, settings.simple_mixer_lim_knob_color = r.ImGui_ColorEdit4(ctx, "Indicator##LimKnob", settings.simple_mixer_lim_knob_color or 0xCCCCCCFF, r.ImGui_ColorEditFlags_NoInputs())
-     if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Color of the value indicator (not for Vintage)") end
-     if rv then MarkTransportPresetChanged() end
-     r.ImGui_TableNextColumn(ctx)
-     rv, settings.simple_mixer_lim_knob_track_color = r.ImGui_ColorEdit4(ctx, "Track##LimKnobTrk", settings.simple_mixer_lim_knob_track_color or 0x555555FF, r.ImGui_ColorEditFlags_NoInputs())
-     if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Knob background color (Classic/Minimal only)") end
-     if rv then MarkTransportPresetChanged() end
-     
-     r.ImGui_TableNextRow(ctx)
-     r.ImGui_TableNextColumn(ctx)
-     rv, settings.simple_mixer_lim_gr_color = r.ImGui_ColorEdit4(ctx, "GR Meter##LimGR", settings.simple_mixer_lim_gr_color or 0xFF4466FF, r.ImGui_ColorEditFlags_NoInputs())
-     if rv then MarkTransportPresetChanged() end
-     r.ImGui_TableNextColumn(ctx)
-     rv, settings.simple_mixer_lim_text_color = r.ImGui_ColorEdit4(ctx, "Text##LimTxt", settings.simple_mixer_lim_text_color or 0xAAAAAAFF, r.ImGui_ColorEditFlags_NoInputs())
-     if rv then MarkTransportPresetChanged() end
-     
-     r.ImGui_TableNextRow(ctx)
-     r.ImGui_TableNextColumn(ctx)
-     rv, settings.simple_mixer_lim_active_color = r.ImGui_ColorEdit4(ctx, "Active##LimAct", settings.simple_mixer_lim_active_color or 0x00AA44FF, r.ImGui_ColorEditFlags_NoInputs())
-     if rv then MarkTransportPresetChanged() end
-     r.ImGui_TableNextColumn(ctx)
-     rv, settings.simple_mixer_lim_bypass_color = r.ImGui_ColorEdit4(ctx, "Bypass##LimByp", settings.simple_mixer_lim_bypass_color or 0x666600FF, r.ImGui_ColorEditFlags_NoInputs())
-     if rv then MarkTransportPresetChanged() end
-     
-     r.ImGui_EndTable(ctx)
-    end
-    
-    r.ImGui_Unindent(ctx, 10)
+    S.row(ctx, "Options", nil, { { "simple_mixer_lim_auto_insert", true }, { "simple_mixer_lim_show_gr_meter", true }, { "simple_mixer_lim_show_labels", true } })
+    if MixInlineToggle("Auto-insert", "simple_mixer_lim_auto_insert", true, true, "Automatically add JS: TK Limiter to tracks when clicking 'Add'.") then MarkTransportPresetChanged() end
+    if MixInlineToggle("GR meter", "simple_mixer_lim_show_gr_meter", true) then MarkTransportPresetChanged() end
+    if MixInlineToggle("Labels", "simple_mixer_lim_show_labels", true) then MarkTransportPresetChanged() end
    end
-   
-   r.ImGui_Spacing(ctx)
-   r.ImGui_Text(ctx, "EQ:")
-   r.ImGui_Separator(ctx)
-   
-   rv, settings.simple_mixer_show_eq = r.ImGui_Checkbox(ctx, "Show EQ", settings.simple_mixer_show_eq or false)
-   if r.ImGui_IsItemHovered(ctx) then
-    r.ImGui_SetTooltip(ctx, "Shows an EQ module on each channel strip.\nUses ReaEQ plugin.")
-   end
-   if rv then
-    if settings.simple_mixer_show_eq then
+   S.end_card(ctx)
+  end
+
+  if settings.simple_mixer_show_limiter and not MixerModern() and S.begin_card(ctx, "Colors", "lim_colors") then
+   S.row(ctx, "Module", nil, { { "simple_mixer_lim_bg_color", 0x2A1A2AFF }, { "simple_mixer_lim_header_color", 0x5A3A5AFF }, { "simple_mixer_lim_text_color", 0xAAAAAAFF } })
+   if MixInlineColor("Background", "simple_mixer_lim_bg_color", 0x2A1A2AFF, true) then MarkTransportPresetChanged() end
+   if MixInlineColor("Header", "simple_mixer_lim_header_color", 0x5A3A5AFF) then MarkTransportPresetChanged() end
+   if MixInlineColor("Text", "simple_mixer_lim_text_color", 0xAAAAAAFF) then MarkTransportPresetChanged() end
+   S.row(ctx, "Knob", nil, { { "simple_mixer_lim_knob_color", 0xCCCCCCFF }, { "simple_mixer_lim_knob_track_color", 0x555555FF } })
+   if MixInlineColor("Indicator", "simple_mixer_lim_knob_color", 0xCCCCCCFF, true, KNOB_TIP_INDICATOR) then MarkTransportPresetChanged() end
+   if MixInlineColor("Track", "simple_mixer_lim_knob_track_color", 0x555555FF, false, KNOB_TIP_TRACK) then MarkTransportPresetChanged() end
+   S.row(ctx, "State", nil, { { "simple_mixer_lim_gr_color", 0xFF4466FF }, { "simple_mixer_lim_active_color", 0x00AA44FF }, { "simple_mixer_lim_bypass_color", 0x666600FF } })
+   if MixInlineColor("GR meter", "simple_mixer_lim_gr_color", 0xFF4466FF, true) then MarkTransportPresetChanged() end
+   if MixInlineColor("Active", "simple_mixer_lim_active_color", 0x00AA44FF) then MarkTransportPresetChanged() end
+   if MixInlineColor("Bypass", "simple_mixer_lim_bypass_color", 0x666600FF) then MarkTransportPresetChanged() end
+   S.end_card(ctx)
+  end
+
+ elseif page == 16 then
+  -- ═════════════════════════════════════════════════════════════════════
+  -- EQ (ReaEQ)
+  -- ═════════════════════════════════════════════════════════════════════
+  S.page_title(ctx, "EQ", "ReaEQ module")
+  if MixerModern() then
+   S.hint(ctx, "Strip style is Modern (Window & font): the module takes its colours from the Modern look, so its module and curve colours are hidden; the band colours still apply. They come back with Classic.")
+  end
+
+  if S.begin_card(ctx, "EQ", "eq_main") then
+   module_show_row("Show EQ", "simple_mixer_show_eq", "Shows an EQ module on each channel strip.\nUses ReaEQ plugin.",
+    function()
      settings.simple_mixer_eq_auto_insert = false
      settings.simple_mixer_comp_auto_insert = false
      settings.simple_mixer_lim_auto_insert = false
-    end
-    MarkTransportPresetChanged()
-    if settings.simple_mixer_auto_remove_unused_fx then CleanupUnusedChannelFX() end
-   end
-   
+    end)
    if settings.simple_mixer_show_eq then
-    r.ImGui_Indent(ctx, 10)
-    
-    rv, settings.simple_mixer_eq_auto_insert = r.ImGui_Checkbox(ctx, "Auto-insert##EQ", settings.simple_mixer_eq_auto_insert ~= false)
-    if r.ImGui_IsItemHovered(ctx) then
-     r.ImGui_SetTooltip(ctx, "Automatically add ReaEQ to tracks when clicking 'Add'.")
-    end
-    if rv then MarkTransportPresetChanged() end
-    
-    r.ImGui_SameLine(ctx)
-    rv, settings.simple_mixer_eq_show_labels = r.ImGui_Checkbox(ctx, "Labels##EQ", settings.simple_mixer_eq_show_labels ~= false)
-    if rv then MarkTransportPresetChanged() end
-    
-    r.ImGui_Spacing(ctx)
-    r.ImGui_Text(ctx, "Band Background Colors:")
-    if r.ImGui_BeginTable(ctx, "EQBandColorsTable", 2, r.ImGui_TableFlags_None()) then
-     r.ImGui_TableNextRow(ctx)
-     r.ImGui_TableNextColumn(ctx)
-     rv, settings.simple_mixer_eq_lf_bg = r.ImGui_ColorEdit4(ctx, "LF##EQLF", settings.simple_mixer_eq_lf_bg or 0xFF666618, r.ImGui_ColorEditFlags_NoInputs() | r.ImGui_ColorEditFlags_AlphaBar())
-     if rv then MarkTransportPresetChanged() end
-     r.ImGui_TableNextColumn(ctx)
-     rv, settings.simple_mixer_eq_lmf_bg = r.ImGui_ColorEdit4(ctx, "LMF##EQLMF", settings.simple_mixer_eq_lmf_bg or 0xFFAA4418, r.ImGui_ColorEditFlags_NoInputs() | r.ImGui_ColorEditFlags_AlphaBar())
-     if rv then MarkTransportPresetChanged() end
-     
-     r.ImGui_TableNextRow(ctx)
-     r.ImGui_TableNextColumn(ctx)
-     rv, settings.simple_mixer_eq_hmf_bg = r.ImGui_ColorEdit4(ctx, "HMF##EQHMF", settings.simple_mixer_eq_hmf_bg or 0x66FF6618, r.ImGui_ColorEditFlags_NoInputs() | r.ImGui_ColorEditFlags_AlphaBar())
-     if rv then MarkTransportPresetChanged() end
-     r.ImGui_TableNextColumn(ctx)
-     rv, settings.simple_mixer_eq_hf_bg = r.ImGui_ColorEdit4(ctx, "HF##EQHF", settings.simple_mixer_eq_hf_bg or 0x6666FF18, r.ImGui_ColorEditFlags_NoInputs() | r.ImGui_ColorEditFlags_AlphaBar())
-     if rv then MarkTransportPresetChanged() end
-     
-     r.ImGui_EndTable(ctx)
-    end
-    
-    r.ImGui_Spacing(ctx)
-    r.ImGui_Text(ctx, "Module Colors:")
-    if r.ImGui_BeginTable(ctx, "EQColorsTable", 2, r.ImGui_TableFlags_None()) then
-     r.ImGui_TableNextRow(ctx)
-     r.ImGui_TableNextColumn(ctx)
-     rv, settings.simple_mixer_eq_bg_color = r.ImGui_ColorEdit4(ctx, "Background##EQBG", settings.simple_mixer_eq_bg_color or 0x1A2A2AFF, r.ImGui_ColorEditFlags_NoInputs())
-     if rv then MarkTransportPresetChanged() end
-     r.ImGui_TableNextColumn(ctx)
-     rv, settings.simple_mixer_eq_header_color = r.ImGui_ColorEdit4(ctx, "Header##EQHdr", settings.simple_mixer_eq_header_color or 0x3A5A5AFF, r.ImGui_ColorEditFlags_NoInputs())
-     if rv then MarkTransportPresetChanged() end
-     
-     r.ImGui_TableNextRow(ctx)
-     r.ImGui_TableNextColumn(ctx)
-     rv, settings.simple_mixer_eq_knob_color = r.ImGui_ColorEdit4(ctx, "Indicator##EQKnob", settings.simple_mixer_eq_knob_color or 0xCCCCCCFF, r.ImGui_ColorEditFlags_NoInputs())
-     if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Color of the value indicator (not for Vintage)") end
-     if rv then MarkTransportPresetChanged() end
-     r.ImGui_TableNextColumn(ctx)
-     rv, settings.simple_mixer_eq_knob_track_color = r.ImGui_ColorEdit4(ctx, "Track##EQKnobTrk", settings.simple_mixer_eq_knob_track_color or 0x555555FF, r.ImGui_ColorEditFlags_NoInputs())
-     if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Knob background color (Classic/Minimal only)") end
-     if rv then MarkTransportPresetChanged() end
-     
-     r.ImGui_TableNextRow(ctx)
-     r.ImGui_TableNextColumn(ctx)
-     rv, settings.simple_mixer_eq_text_color = r.ImGui_ColorEdit4(ctx, "Text##EQTxt", settings.simple_mixer_eq_text_color or 0xAAAAAAFF, r.ImGui_ColorEditFlags_NoInputs())
-     if rv then MarkTransportPresetChanged() end
-     
-     r.ImGui_TableNextRow(ctx)
-     r.ImGui_TableNextColumn(ctx)
-     rv, settings.simple_mixer_eq_active_color = r.ImGui_ColorEdit4(ctx, "Active##EQAct", settings.simple_mixer_eq_active_color or 0x00AA88FF, r.ImGui_ColorEditFlags_NoInputs())
-     if rv then MarkTransportPresetChanged() end
-     r.ImGui_TableNextColumn(ctx)
-     rv, settings.simple_mixer_eq_bypass_color = r.ImGui_ColorEdit4(ctx, "Bypass##EQByp", settings.simple_mixer_eq_bypass_color or 0x666600FF, r.ImGui_ColorEditFlags_NoInputs())
-     if rv then MarkTransportPresetChanged() end
-
-     r.ImGui_TableNextRow(ctx)
-     r.ImGui_TableNextColumn(ctx)
-     rv, settings.simple_mixer_eq_curve_color = r.ImGui_ColorEdit4(ctx, "Curve##EQCurve", settings.simple_mixer_eq_curve_color or 0x66DDEEC0, r.ImGui_ColorEditFlags_NoInputs())
-     if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Color of the EQ curve line") end
-     if rv then MarkTransportPresetChanged() end
-     r.ImGui_TableNextColumn(ctx)
-     rv, settings.simple_mixer_eq_curve_grid_color = r.ImGui_ColorEdit4(ctx, "Grid##EQGrid", settings.simple_mixer_eq_curve_grid_color or 0x33333388, r.ImGui_ColorEditFlags_NoInputs())
-     if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Color of the curve grid lines") end
-     if rv then MarkTransportPresetChanged() end
-
-     r.ImGui_TableNextRow(ctx)
-     r.ImGui_TableNextColumn(ctx)
-     rv, settings.simple_mixer_eq_curve_zero_color = r.ImGui_ColorEdit4(ctx, "Zero line##EQZero", settings.simple_mixer_eq_curve_zero_color or 0x555555FF, r.ImGui_ColorEditFlags_NoInputs())
-     if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Color of the 0dB line") end
-     if rv then MarkTransportPresetChanged() end
-     r.ImGui_TableNextColumn(ctx)
-     rv, settings.simple_mixer_eq_curve_bg_color = r.ImGui_ColorEdit4(ctx, "Curve BG##EQCurveBG", settings.simple_mixer_eq_curve_bg_color or 0x0D1A1AFF, r.ImGui_ColorEditFlags_NoInputs())
-     if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Background color of the curve visualization") end
-     if rv then MarkTransportPresetChanged() end
-
-     r.ImGui_EndTable(ctx)
-    end
-
-    local rv_dots
-    rv_dots, settings.simple_mixer_eq_curve_show_dots = r.ImGui_Checkbox(ctx, "Show band points on curve", settings.simple_mixer_eq_curve_show_dots ~= false)
-    if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Show draggable EQ band points (dots) on the curve visualization") end
-    if rv_dots then MarkTransportPresetChanged() end
-    
-    r.ImGui_Unindent(ctx, 10)
+    S.row(ctx, "Options", nil, { { "simple_mixer_eq_auto_insert", true }, { "simple_mixer_eq_show_labels", true } })
+    if MixInlineToggle("Auto-insert", "simple_mixer_eq_auto_insert", true, true, "Automatically add ReaEQ to tracks when clicking 'Add'.") then MarkTransportPresetChanged() end
+    if MixInlineToggle("Labels", "simple_mixer_eq_show_labels", true) then MarkTransportPresetChanged() end
    end
-   
-  end  
-  if mixer_state.settings_top_tab == 5 then
-   mixer_state.settings_tab = 3
-   r.ImGui_Spacing(ctx)
+   S.end_card(ctx)
+  end
 
-    local _opts = {"tk_fx_browser","tk_fx_browser_mini","plugin_browser","native"}
-    local _labels = {"TK FX BROWSER","TK FX BROWSER Mini","Workbench Plugin Browser","Native FX Browser"}
-    local cur = settings.simple_mixer_rack_add_fx_target or "tk_fx_browser"
-    local cur_label = _labels[1]
-    for i, v in ipairs(_opts) do if v == cur then cur_label = _labels[i] break end end
-    r.ImGui_Text(ctx, "Add FX Browser:")
-    r.ImGui_SetNextItemWidth(ctx, -1)
-    if r.ImGui_BeginCombo(ctx, "##rack_add_fx_target_settings", cur_label) then
-     for i, v in ipairs(_opts) do
-      if r.ImGui_Selectable(ctx, _labels[i], v == cur) then
-      settings.simple_mixer_rack_add_fx_target = v
+  if settings.simple_mixer_show_eq then
+   local alpha_bar = r.ImGui_ColorEditFlags_AlphaBar()
+   if S.begin_card(ctx, "Band colours", "eq_band_colors") then
+    if MixToggleRow("Colour per band", "simple_mixer_eq_band_colors", true, "Gives each band its own colour: the name, a stripe, the knobs\nand its point on the curve. Large module size only, except the curve.") then
+     MarkTransportPresetChanged()
+    end
+    if settings.simple_mixer_eq_band_colors ~= false then
+     S.row(ctx, "Bands", nil, { { "simple_mixer_eq_lf_color", 0xE0605AFF }, { "simple_mixer_eq_lmf_color", 0xE89A3AFF }, { "simple_mixer_eq_hmf_color", 0x5CC870FF }, { "simple_mixer_eq_hf_color", 0x6A8CF0FF } })
+     if MixInlineColor("LF", "simple_mixer_eq_lf_color", 0xE0605AFF, true) then MarkTransportPresetChanged() end
+     if MixInlineColor("LMF", "simple_mixer_eq_lmf_color", 0xE89A3AFF) then MarkTransportPresetChanged() end
+     if MixInlineColor("HMF", "simple_mixer_eq_hmf_color", 0x5CC870FF) then MarkTransportPresetChanged() end
+     if MixInlineColor("HF", "simple_mixer_eq_hf_color", 0x6A8CF0FF) then MarkTransportPresetChanged() end
+    end
+    S.end_card(ctx)
+   end
+
+   if not MixerModern() and S.begin_card(ctx, "Band backgrounds", "eq_bands") then
+    S.row(ctx, "Bands", nil, { { "simple_mixer_eq_lf_bg", 0xFF666618 }, { "simple_mixer_eq_lmf_bg", 0xFFAA4418 }, { "simple_mixer_eq_hmf_bg", 0x66FF6618 }, { "simple_mixer_eq_hf_bg", 0x6666FF18 } })
+    if MixInlineColor("LF", "simple_mixer_eq_lf_bg", 0xFF666618, true, nil, alpha_bar) then MarkTransportPresetChanged() end
+    if MixInlineColor("LMF", "simple_mixer_eq_lmf_bg", 0xFFAA4418, false, nil, alpha_bar) then MarkTransportPresetChanged() end
+    if MixInlineColor("HMF", "simple_mixer_eq_hmf_bg", 0x66FF6618, false, nil, alpha_bar) then MarkTransportPresetChanged() end
+    if MixInlineColor("HF", "simple_mixer_eq_hf_bg", 0x6666FF18, false, nil, alpha_bar) then MarkTransportPresetChanged() end
+    S.end_card(ctx)
+   end
+
+   if not MixerModern() and S.begin_card(ctx, "Module colors", "eq_colors") then
+    S.row(ctx, "Module", nil, { { "simple_mixer_eq_bg_color", 0x1A2A2AFF }, { "simple_mixer_eq_header_color", 0x3A5A5AFF }, { "simple_mixer_eq_text_color", 0xAAAAAAFF } })
+    if MixInlineColor("Background", "simple_mixer_eq_bg_color", 0x1A2A2AFF, true) then MarkTransportPresetChanged() end
+    if MixInlineColor("Header", "simple_mixer_eq_header_color", 0x3A5A5AFF) then MarkTransportPresetChanged() end
+    if MixInlineColor("Text", "simple_mixer_eq_text_color", 0xAAAAAAFF) then MarkTransportPresetChanged() end
+    S.row(ctx, "Knob", nil, { { "simple_mixer_eq_knob_color", 0xCCCCCCFF }, { "simple_mixer_eq_knob_track_color", 0x555555FF } })
+    if MixInlineColor("Indicator", "simple_mixer_eq_knob_color", 0xCCCCCCFF, true, KNOB_TIP_INDICATOR) then MarkTransportPresetChanged() end
+    if MixInlineColor("Track", "simple_mixer_eq_knob_track_color", 0x555555FF, false, KNOB_TIP_TRACK) then MarkTransportPresetChanged() end
+    S.row(ctx, "State", nil, { { "simple_mixer_eq_active_color", 0x00AA88FF }, { "simple_mixer_eq_bypass_color", 0x666600FF } })
+    if MixInlineColor("Active", "simple_mixer_eq_active_color", 0x00AA88FF, true) then MarkTransportPresetChanged() end
+    if MixInlineColor("Bypass", "simple_mixer_eq_bypass_color", 0x666600FF) then MarkTransportPresetChanged() end
+    S.end_card(ctx)
+   end
+
+   if S.begin_card(ctx, "Curve", "eq_curve") then
+    if not MixerModern() then
+    S.row(ctx, "Curve colors", nil, { { "simple_mixer_eq_curve_color", 0x66DDEEC0 }, { "simple_mixer_eq_curve_bg_color", 0x0D1A1AFF } })
+    if MixInlineColor("Curve", "simple_mixer_eq_curve_color", 0x66DDEEC0, true, "Color of the EQ curve line") then MarkTransportPresetChanged() end
+    if MixInlineColor("Background", "simple_mixer_eq_curve_bg_color", 0x0D1A1AFF, false, "Background color of the curve visualization") then MarkTransportPresetChanged() end
+    S.row(ctx, "Grid colors", nil, { { "simple_mixer_eq_curve_grid_color", 0x33333388 }, { "simple_mixer_eq_curve_zero_color", 0x555555FF } })
+    if MixInlineColor("Grid", "simple_mixer_eq_curve_grid_color", 0x33333388, true, "Color of the curve grid lines") then MarkTransportPresetChanged() end
+    if MixInlineColor("Zero line", "simple_mixer_eq_curve_zero_color", 0x555555FF, false, "Color of the 0dB line") then MarkTransportPresetChanged() end
+    end
+    if MixToggleRow("Band points", "simple_mixer_eq_curve_show_dots", true, "Show draggable EQ band points (dots) on the curve visualization") then
+     MarkTransportPresetChanged()
+    end
+    S.end_card(ctx)
+   end
+  end
+
+ elseif page == 5 then
+  -- ═════════════════════════════════════════════════════════════════════
+  -- FX SLOTS
+  -- ═════════════════════════════════════════════════════════════════════
+  S.page_title(ctx, "FX slots", "plugins on each channel")
+
+  if S.begin_card(ctx, "Add FX", "fx_add") then
+   local w = S.row(ctx, "FX browser", "Browser that opens when you add an FX", { { "simple_mixer_rack_add_fx_target", "tk_fx_browser" } })
+   r.ImGui_SetNextItemWidth(ctx, math.min(w, 220))
+   if MixCombo("rack_add_fx_target_settings", "simple_mixer_rack_add_fx_target", "tk_fx_browser",
+    { "TK FX BROWSER", "TK FX BROWSER Mini", "Workbench Plugin Browser", "Native FX Browser" },
+    { "tk_fx_browser", "tk_fx_browser_mini", "plugin_browser", "native" }) then
+    SaveMixerSettings()
+   end
+   S.end_card(ctx)
+  end
+
+  if S.begin_card(ctx, "FX slots", "fx_slots") then
+   MixToggleRow("Show FX slots", "simple_mixer_show_fx_slots", false)
+   if settings.simple_mixer_show_fx_slots then
+    MixSliderRow("Section height", "simple_mixer_fx_section_height", 80, 30, 200, "%d px", true)
+    MixSliderRow("Slot height", "simple_mixer_fx_slot_height", 16, 12, 30, "%d px", true)
+    MixSliderRow("Font size", "simple_mixer_fx_font_size", 12, 8, 16, "%d px", true)
+    S.row(ctx, "Show", nil, { { "simple_mixer_fx_show_bypass_button", true }, { "simple_mixer_fx_slot_show_offline", true } })
+    MixInlineToggle("Bypass button", "simple_mixer_fx_show_bypass_button", true, true)
+    MixInlineToggle("Offline state", "simple_mixer_fx_slot_show_offline", true, false, "Use a separate color for offline FX in slots")
+   end
+   S.end_card(ctx)
+  end
+
+  if settings.simple_mixer_show_fx_slots and S.begin_card(ctx, "Colors", "fx_colors") then
+   S.row(ctx, "Slots", nil, { { "simple_mixer_fx_slot_active_color", 0x444444FF }, { "simple_mixer_fx_slot_bypass_color", 0x666600FF }, { "simple_mixer_fx_slot_offline_color", 0x553333FF }, { "simple_mixer_fx_slot_text_color", 0x888888FF } })
+   MixInlineColor("Active", "simple_mixer_fx_slot_active_color", 0x444444FF, true)
+   MixInlineColor("Bypassed", "simple_mixer_fx_slot_bypass_color", 0x666600FF)
+   MixInlineColor("Offline", "simple_mixer_fx_slot_offline_color", 0x553333FF)
+   MixInlineColor("Text", "simple_mixer_fx_slot_text_color", 0x888888FF)
+   S.row(ctx, "Drop zone", nil, { { "simple_mixer_fx_dropzone_color", 0x2A2A2AFF }, { "simple_mixer_fx_dropzone_border_color", 0x555555FF } })
+   MixInlineColor("Fill", "simple_mixer_fx_dropzone_color", 0x2A2A2AFF, true)
+   MixInlineColor("Border", "simple_mixer_fx_dropzone_border_color", 0x555555FF)
+   S.end_card(ctx)
+  end
+
+ elseif page == 6 then
+  -- ═════════════════════════════════════════════════════════════════════
+  -- SENDS & CABLES
+  -- ═════════════════════════════════════════════════════════════════════
+  S.page_title(ctx, "Sends & cables", "send/receive section and cables")
+
+  if S.begin_card(ctx, "Sends / receives", "snd_main") then
+   if MixToggleRow("Show sends/receives", "simple_mixer_show_sendrecv", false) then MarkTransportPresetChanged() end
+   if MixToggleRow("Show receives", "simple_mixer_sendrecv_show_receives", true) then MarkTransportPresetChanged() end
+   if MixToggleRow("Detail mode", "simple_mixer_sendrecv_show_detail_mode", true) then MarkTransportPresetChanged() end
+   if settings.simple_mixer_sendrecv_show_detail_mode then
+    if MixToggleRow("Expand by default", "simple_mixer_sendrecv_expand_by_default", false) then MarkTransportPresetChanged() end
+   end
+   if MixSliderRow("Section height", "simple_mixer_sendrecv_section_height", 72, 40, 220, "%d px", true) then MarkTransportPresetChanged() end
+   if MixSliderRow("Row height", "simple_mixer_sendrecv_row_height", 16, 12, 30, "%d px", true) then MarkTransportPresetChanged() end
+   S.end_card(ctx)
+  end
+
+  if S.begin_card(ctx, "Colors", "snd_colors") then
+   S.row(ctx, "Rows", nil, { { "simple_mixer_sendrecv_send_color", 0x3D4A3AFF }, { "simple_mixer_sendrecv_receive_color", 0x3A3F4AFF }, { "simple_mixer_sendrecv_muted_color", 0x555555FF } })
+   if MixInlineColor("Send", "simple_mixer_sendrecv_send_color", 0x3D4A3AFF, true) then MarkTransportPresetChanged() end
+   if MixInlineColor("Receive", "simple_mixer_sendrecv_receive_color", 0x3A3F4AFF) then MarkTransportPresetChanged() end
+   if MixInlineColor("Muted", "simple_mixer_sendrecv_muted_color", 0x555555FF) then MarkTransportPresetChanged() end
+   S.row(ctx, "Section", nil, { { "simple_mixer_sendrecv_text_color", 0xBBBBBBFF }, { "simple_mixer_sendrecv_color", 0x2F2F2FFF } })
+   if MixInlineColor("Text", "simple_mixer_sendrecv_text_color", 0xBBBBBBFF, true) then MarkTransportPresetChanged() end
+   if MixInlineColor("Background", "simple_mixer_sendrecv_color", 0x2F2F2FFF) then MarkTransportPresetChanged() end
+   S.end_card(ctx)
+  end
+
+  if S.begin_card(ctx, "Cables", "snd_cables") then
+   if MixToggleRow("Show cables", "simple_mixer_show_cables", false, "Draw send/receive cables between the channels") then MarkTransportPresetChanged() end
+   if settings.simple_mixer_show_cables then
+    if MixSliderRow("Thickness", "simple_mixer_cables_thickness", 2.5, 1.0, 8.0, "%.1f px") then MarkTransportPresetChanged() end
+    if MixSliderRow("Opacity", "simple_mixer_cables_alpha", 0.75, 0.1, 1.0, "%.2f") then MarkTransportPresetChanged() end
+    if MixSliderRow("Curve amount", "simple_mixer_cables_curve_amount", 0.55, 0.0, 1.5, "%.2f") then MarkTransportPresetChanged() end
+    if MixToggleRow("Glow", "simple_mixer_cables_glow", true) then MarkTransportPresetChanged() end
+    if MixToggleRow("Flow animation", "simple_mixer_cables_flow", false, "Animated dot moves from source to destination along the cable") then MarkTransportPresetChanged() end
+    if MixToggleRow("Destination color", "simple_mixer_cables_use_dest_color", false, "Off: cable uses source track color\nOn: cable uses destination track color") then MarkTransportPresetChanged() end
+    if MixToggleRow("Selected tracks only", "simple_mixer_cables_selected_only", false, "Only show cables connected to currently selected tracks") then MarkTransportPresetChanged() end
+   end
+   S.end_card(ctx)
+  end
+
+ elseif page == 9 then
+  -- ═════════════════════════════════════════════════════════════════════
+  -- CUE BUS
+  -- ═════════════════════════════════════════════════════════════════════
+  S.page_title(ctx, "Cue bus", "tracks named CUE: ...")
+
+  if S.begin_card(ctx, "Cue bus", "cue_main") then
+   if MixToggleRow("Pre-fader sends", "simple_mixer_cue_send_prefader", true, "When creating new sends to a CUE bus,\nuse pre-fader mode by default.") then
+    SaveMixerSettings()
+   end
+   if MixColorRow("Cue fader color", "simple_mixer_cue_fader_color", 0xE06C75FF) then SaveMixerSettings() end
+
+   local w = S.row(ctx, "Active cue bus")
+   local cue_tracks = CueBus.ScanTracks()
+   if #cue_tracks == 0 then
+    r.ImGui_AlignTextToFramePadding(ctx)
+    r.ImGui_TextDisabled(ctx, "(no CUE: tracks)")
+   else
+    r.ImGui_SetNextItemWidth(ctx, math.min(w, 220))
+    local active_guid = mixer_state.cue_mode_guid or ""
+    local active_label = "Main"
+    for _, ct in ipairs(cue_tracks) do
+     if ct.guid == active_guid then active_label = ct.label end
+    end
+    if r.ImGui_BeginCombo(ctx, "##cue_sel_settings", active_label) then
+     if r.ImGui_Selectable(ctx, "Main", active_guid == "") then
+      mixer_state.cue_mode_guid = ""
+      settings.simple_mixer_cue_mode_guid = ""
       SaveMixerSettings()
+     end
+     for _, ct in ipairs(cue_tracks) do
+      if r.ImGui_Selectable(ctx, ct.label .. "##cueset_" .. ct.guid, active_guid == ct.guid) then
+       mixer_state.cue_mode_guid = ct.guid
+       settings.simple_mixer_cue_mode_guid = ct.guid
+       SaveMixerSettings()
       end
      end
      r.ImGui_EndCombo(ctx)
     end
-
-    r.ImGui_Spacing(ctx)
-    r.ImGui_Separator(ctx)
-    r.ImGui_Spacing(ctx)
-   
-   rv, settings.simple_mixer_show_fx_slots = r.ImGui_Checkbox(ctx, "Show FX Slots", settings.simple_mixer_show_fx_slots or false)
-   
-   if settings.simple_mixer_show_fx_slots then
-    r.ImGui_Separator(ctx)
-    r.ImGui_Spacing(ctx)
-    
-    if r.ImGui_BeginTable(ctx, "FXDimTable", 2, r.ImGui_TableFlags_None()) then
-     r.ImGui_TableNextRow(ctx)
-     r.ImGui_TableNextColumn(ctx)
-     r.ImGui_Text(ctx, "Section Height:")
-     r.ImGui_SetNextItemWidth(ctx, -1)
-     rv, settings.simple_mixer_fx_section_height = r.ImGui_SliderInt(ctx, "##FXSecH", settings.simple_mixer_fx_section_height or 80, 30, 200, "%d px")
-     
-     r.ImGui_TableNextColumn(ctx)
-     r.ImGui_Text(ctx, "Slot Height:")
-     r.ImGui_SetNextItemWidth(ctx, -1)
-     rv, settings.simple_mixer_fx_slot_height = r.ImGui_SliderInt(ctx, "##FXSlotH", settings.simple_mixer_fx_slot_height or 16, 12, 30, "%d px")
-     
-     r.ImGui_TableNextRow(ctx)
-     r.ImGui_TableNextColumn(ctx)
-     r.ImGui_Text(ctx, "Font Size:")
-     r.ImGui_SetNextItemWidth(ctx, -1)
-     rv, settings.simple_mixer_fx_font_size = r.ImGui_SliderInt(ctx, "##FXFontSize", settings.simple_mixer_fx_font_size or 12, 8, 16, "%d px")
-     
-     r.ImGui_TableNextColumn(ctx)
-     
-     r.ImGui_EndTable(ctx)
-    end
-    
-    rv, settings.simple_mixer_fx_show_bypass_button = r.ImGui_Checkbox(ctx, "Show Bypass Button", settings.simple_mixer_fx_show_bypass_button ~= false)
-    r.ImGui_SameLine(ctx)
-    rv, settings.simple_mixer_fx_slot_show_offline = r.ImGui_Checkbox(ctx, "Show Offline State", settings.simple_mixer_fx_slot_show_offline ~= false)
-    if r.ImGui_IsItemHovered(ctx) then
-     r.ImGui_SetTooltip(ctx, "Use a separate color for offline FX in slots")
-    end
-    
-    r.ImGui_Separator(ctx)
-    r.ImGui_Spacing(ctx)
-    r.ImGui_Text(ctx, "Colors:")
-    
-    if r.ImGui_BeginTable(ctx, "FXColorsTable", 2, r.ImGui_TableFlags_None()) then
-     r.ImGui_TableNextRow(ctx)
-     r.ImGui_TableNextColumn(ctx)
-     rv, settings.simple_mixer_fx_slot_active_color = r.ImGui_ColorEdit4(ctx, "Active##FXActive", settings.simple_mixer_fx_slot_active_color or 0x444444FF, r.ImGui_ColorEditFlags_NoInputs())
-     r.ImGui_TableNextColumn(ctx)
-     rv, settings.simple_mixer_fx_slot_bypass_color = r.ImGui_ColorEdit4(ctx, "Bypassed##FXBypass", settings.simple_mixer_fx_slot_bypass_color or 0x666600FF, r.ImGui_ColorEditFlags_NoInputs())
-     
-     r.ImGui_TableNextRow(ctx)
-     r.ImGui_TableNextColumn(ctx)
-     rv, settings.simple_mixer_fx_slot_offline_color = r.ImGui_ColorEdit4(ctx, "Offline##FXOffline", settings.simple_mixer_fx_slot_offline_color or 0x553333FF, r.ImGui_ColorEditFlags_NoInputs())
-     r.ImGui_TableNextColumn(ctx)
-     rv, settings.simple_mixer_fx_slot_text_color = r.ImGui_ColorEdit4(ctx, "Text##FXText", settings.simple_mixer_fx_slot_text_color or 0x888888FF, r.ImGui_ColorEditFlags_NoInputs())
-     
-     r.ImGui_TableNextRow(ctx)
-     r.ImGui_TableNextColumn(ctx)
-     rv, settings.simple_mixer_fx_dropzone_color = r.ImGui_ColorEdit4(ctx, "Dropzone##FXDrop", settings.simple_mixer_fx_dropzone_color or 0x2A2A2AFF, r.ImGui_ColorEditFlags_NoInputs())
-     r.ImGui_TableNextColumn(ctx)
-     rv, settings.simple_mixer_fx_dropzone_border_color = r.ImGui_ColorEdit4(ctx, "Dropzone Border##FXDropBorder", settings.simple_mixer_fx_dropzone_border_color or 0x555555FF, r.ImGui_ColorEditFlags_NoInputs())
-     
-     r.ImGui_EndTable(ctx)
-    end
-   end
-   
-  end
-  
-  if mixer_state.settings_top_tab == 6 then
-   mixer_state.settings_tab = 5
-   r.ImGui_Spacing(ctx)
-   r.ImGui_Text(ctx, "Sends/Receives Configuration:")
-   r.ImGui_Separator(ctx)
-
-    rv, settings.simple_mixer_show_sendrecv = r.ImGui_Checkbox(ctx, "Show Sends/Receives", settings.simple_mixer_show_sendrecv or false)
-    if rv then MarkTransportPresetChanged() end
-
-    r.ImGui_Spacing(ctx)
-    r.ImGui_Separator(ctx)
-    r.ImGui_Spacing(ctx)
-
-   rv, settings.simple_mixer_sendrecv_show_receives = r.ImGui_Checkbox(ctx, "Show Receives", settings.simple_mixer_sendrecv_show_receives ~= false)
-   if rv then MarkTransportPresetChanged() end
-
-   rv, settings.simple_mixer_sendrecv_show_detail_mode = r.ImGui_Checkbox(ctx, "Detail Mode", settings.simple_mixer_sendrecv_show_detail_mode ~= false)
-   if rv then MarkTransportPresetChanged() end
-
-   if settings.simple_mixer_sendrecv_show_detail_mode then
-    rv, settings.simple_mixer_sendrecv_expand_by_default = r.ImGui_Checkbox(ctx, "Expand By Default", settings.simple_mixer_sendrecv_expand_by_default or false)
-    if rv then MarkTransportPresetChanged() end
-   end
-
-   r.ImGui_SetNextItemWidth(ctx, -1)
-   rv, settings.simple_mixer_sendrecv_section_height = r.ImGui_SliderInt(ctx, "Section Height##SendRecv", settings.simple_mixer_sendrecv_section_height or 72, 40, 220, "%d px")
-   if rv then MarkTransportPresetChanged() end
-
-   r.ImGui_SetNextItemWidth(ctx, -1)
-   rv, settings.simple_mixer_sendrecv_row_height = r.ImGui_SliderInt(ctx, "Row Height##SendRecv", settings.simple_mixer_sendrecv_row_height or 16, 12, 30, "%d px")
-   if rv then MarkTransportPresetChanged() end
-
-   r.ImGui_Spacing(ctx)
-   r.ImGui_Text(ctx, "Colors:")
-   r.ImGui_Separator(ctx)
-
-   if r.ImGui_BeginTable(ctx, "SendRecvColorsTable", 2, r.ImGui_TableFlags_None()) then
-    r.ImGui_TableNextRow(ctx)
-    r.ImGui_TableNextColumn(ctx)
-    rv, settings.simple_mixer_sendrecv_send_color = r.ImGui_ColorEdit4(ctx, "Send##SRSend", settings.simple_mixer_sendrecv_send_color or 0x3D4A3AFF, r.ImGui_ColorEditFlags_NoInputs())
-    if rv then MarkTransportPresetChanged() end
-    r.ImGui_TableNextColumn(ctx)
-    rv, settings.simple_mixer_sendrecv_receive_color = r.ImGui_ColorEdit4(ctx, "Receive##SRRecv", settings.simple_mixer_sendrecv_receive_color or 0x3A3F4AFF, r.ImGui_ColorEditFlags_NoInputs())
-    if rv then MarkTransportPresetChanged() end
-
-    r.ImGui_TableNextRow(ctx)
-    r.ImGui_TableNextColumn(ctx)
-    rv, settings.simple_mixer_sendrecv_muted_color = r.ImGui_ColorEdit4(ctx, "Muted##SRMuted", settings.simple_mixer_sendrecv_muted_color or 0x555555FF, r.ImGui_ColorEditFlags_NoInputs())
-    if rv then MarkTransportPresetChanged() end
-    r.ImGui_TableNextColumn(ctx)
-    rv, settings.simple_mixer_sendrecv_text_color = r.ImGui_ColorEdit4(ctx, "Text##SRText", settings.simple_mixer_sendrecv_text_color or 0xBBBBBBFF, r.ImGui_ColorEditFlags_NoInputs())
-    if rv then MarkTransportPresetChanged() end
-
-    r.ImGui_TableNextRow(ctx)
-    r.ImGui_TableNextColumn(ctx)
-    rv, settings.simple_mixer_sendrecv_color = r.ImGui_ColorEdit4(ctx, "Background##SRBg", settings.simple_mixer_sendrecv_color or 0x2F2F2FFF, r.ImGui_ColorEditFlags_NoInputs())
-    if rv then MarkTransportPresetChanged() end
-
-    r.ImGui_EndTable(ctx)
-   end
-
-   r.ImGui_Spacing(ctx)
-   r.ImGui_Text(ctx, "Cables:")
-   r.ImGui_Separator(ctx)
-
-   rv, settings.simple_mixer_show_cables = r.ImGui_Checkbox(ctx, "Show send/receive cables", settings.simple_mixer_show_cables or false)
-   if rv then MarkTransportPresetChanged() end
-
-   if settings.simple_mixer_show_cables then
-    rv, settings.simple_mixer_cables_thickness = r.ImGui_SliderDouble(ctx, "Thickness##Cab", settings.simple_mixer_cables_thickness or 2.5, 1.0, 8.0, "%.1f px")
-    if rv then MarkTransportPresetChanged() end
-
-    rv, settings.simple_mixer_cables_alpha = r.ImGui_SliderDouble(ctx, "Opacity##Cab", settings.simple_mixer_cables_alpha or 0.75, 0.1, 1.0, "%.2f")
-    if rv then MarkTransportPresetChanged() end
-
-    rv, settings.simple_mixer_cables_curve_amount = r.ImGui_SliderDouble(ctx, "Curve Amount##Cab", settings.simple_mixer_cables_curve_amount or 0.55, 0.0, 1.5, "%.2f")
-    if rv then MarkTransportPresetChanged() end
-
-    rv, settings.simple_mixer_cables_glow = r.ImGui_Checkbox(ctx, "Glow##Cab", settings.simple_mixer_cables_glow ~= false)
-    if rv then MarkTransportPresetChanged() end
-
-    rv, settings.simple_mixer_cables_flow = r.ImGui_Checkbox(ctx, "Flow animation##Cab", settings.simple_mixer_cables_flow or false)
-    if rv then MarkTransportPresetChanged() end
-    if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Animated dot moves from source to destination along the cable") end
-
-    rv, settings.simple_mixer_cables_use_dest_color = r.ImGui_Checkbox(ctx, "Use destination color##Cab", settings.simple_mixer_cables_use_dest_color or false)
-    if rv then MarkTransportPresetChanged() end
-    if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Off: cable uses source track color\nOn: cable uses destination track color") end
-
-    rv, settings.simple_mixer_cables_selected_only = r.ImGui_Checkbox(ctx, "Selected tracks only##Cab", settings.simple_mixer_cables_selected_only or false)
-    if rv then MarkTransportPresetChanged() end
-    if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Only show cables connected to currently selected tracks") end
-   end
-
-  end
-  
-  if mixer_state.settings_top_tab == 7 then
-   mixer_state.settings_tab = 4
-   r.ImGui_Spacing(ctx)
-   
-   r.ImGui_Text(ctx, "Spacer Style:")
-   local spacer_style = settings.simple_mixer_spacer_style or "line"
-   if r.ImGui_RadioButton(ctx, "Line", spacer_style == "line") then
-    settings.simple_mixer_spacer_style = "line"
-    MarkTransportPresetChanged()
-   end
-   r.ImGui_SameLine(ctx)
-   if r.ImGui_RadioButton(ctx, "Divider Track", spacer_style == "track") then
-    settings.simple_mixer_spacer_style = "track"
-    MarkTransportPresetChanged()
-   end
-   
-   if spacer_style == "track" then
-    r.ImGui_Separator(ctx)
-    r.ImGui_Spacing(ctx)
-    
-    if r.ImGui_BeginTable(ctx, "DividerTable", 2, r.ImGui_TableFlags_None()) then
-     r.ImGui_TableNextRow(ctx)
-     r.ImGui_TableNextColumn(ctx)
-     r.ImGui_Text(ctx, "Width:")
-     r.ImGui_SetNextItemWidth(ctx, -1)
-     local divider_w = settings.simple_mixer_divider_width or 20
-     rv, divider_w = r.ImGui_SliderInt(ctx, "##DivW", divider_w, 10, 60, "%d px")
-     if rv then
-      settings.simple_mixer_divider_width = divider_w
-      MarkTransportPresetChanged()
-     end
-     
-     r.ImGui_TableNextColumn(ctx)
-     rv, settings.simple_mixer_divider_show_border = r.ImGui_Checkbox(ctx, "Show Border", settings.simple_mixer_divider_show_border ~= false)
-     if rv then MarkTransportPresetChanged() end
-     
-     r.ImGui_TableNextRow(ctx)
-     r.ImGui_TableNextColumn(ctx)
-     rv, settings.simple_mixer_divider_filled = r.ImGui_Checkbox(ctx, "Filled", settings.simple_mixer_divider_filled or false)
-     if rv then MarkTransportPresetChanged() end
-     
-     r.ImGui_EndTable(ctx)
-    end
-    
-    r.ImGui_Separator(ctx)
-    r.ImGui_Spacing(ctx)
-    r.ImGui_Text(ctx, "Background/Border:")
-    
-    rv, settings.simple_mixer_divider_use_track_color = r.ImGui_Checkbox(ctx, "Use Track Color", settings.simple_mixer_divider_use_track_color ~= false)
-    if rv then MarkTransportPresetChanged() end
-    
-    if not settings.simple_mixer_divider_use_track_color then
-     if r.ImGui_BeginTable(ctx, "DivColorTable", 2, r.ImGui_TableFlags_None()) then
-      r.ImGui_TableNextRow(ctx)
-      r.ImGui_TableNextColumn(ctx)
-      local bg_color = settings.simple_mixer_divider_custom_color or 0x444444FF
-      rv, bg_color = r.ImGui_ColorEdit4(ctx, "Fill##DivFill", bg_color, r.ImGui_ColorEditFlags_NoInputs())
-      if rv then
-       settings.simple_mixer_divider_custom_color = bg_color
-       MarkTransportPresetChanged()
-      end
-      
-      r.ImGui_TableNextColumn(ctx)
-      local border_color = settings.simple_mixer_divider_border_custom_color or 0x888888FF
-      rv, border_color = r.ImGui_ColorEdit4(ctx, "Border##DivBorder", border_color, r.ImGui_ColorEditFlags_NoInputs())
-      if rv then
-       settings.simple_mixer_divider_border_custom_color = border_color
-       MarkTransportPresetChanged()
-      end
-      
-      r.ImGui_EndTable(ctx)
-     end
-    end
-    
-    r.ImGui_Separator(ctx)
-    r.ImGui_Spacing(ctx)
-    r.ImGui_Text(ctx, "Text:")
-    
-    rv, settings.simple_mixer_divider_text_use_track_color = r.ImGui_Checkbox(ctx, "Use Track Color##DivText", settings.simple_mixer_divider_text_use_track_color ~= false)
-    if rv then MarkTransportPresetChanged() end
-    
-    if not settings.simple_mixer_divider_text_use_track_color then
-     r.ImGui_SameLine(ctx)
-     local text_color = settings.simple_mixer_divider_text_custom_color or 0xFFFFFFFF
-     rv, text_color = r.ImGui_ColorEdit4(ctx, "##DivTextColor", text_color, r.ImGui_ColorEditFlags_NoInputs())
-     if rv then
-      settings.simple_mixer_divider_text_custom_color = text_color
-      MarkTransportPresetChanged()
-     end
-    end
-   end
-
-   r.ImGui_Separator(ctx)
-   r.ImGui_Spacing(ctx)
-   r.ImGui_Text(ctx, "Channel Outline:")
-
-   rv, settings.simple_mixer_track_separator_enabled = r.ImGui_Checkbox(ctx, "Enable##TrackSep", settings.simple_mixer_track_separator_enabled or false)
-   if rv then MarkTransportPresetChanged() end
-   if r.ImGui_IsItemHovered(ctx) then
-    r.ImGui_SetTooltip(ctx, "Draws a thin line between channels for extra separation")
-   end
-
-   if settings.simple_mixer_track_separator_enabled then
-    r.ImGui_SameLine(ctx)
-    local sep_col = settings.simple_mixer_track_separator_color or 0x606060FF
-    rv, sep_col = r.ImGui_ColorEdit4(ctx, "Color##TrackSepColor", sep_col, r.ImGui_ColorEditFlags_NoInputs())
-    if rv then
-     settings.simple_mixer_track_separator_color = sep_col
-     MarkTransportPresetChanged()
-    end
-
-    r.ImGui_SameLine(ctx)
-    rv, settings.simple_mixer_track_separator_use_track_color = r.ImGui_Checkbox(ctx, "Use Track Color##TrackSepUseColor", settings.simple_mixer_track_separator_use_track_color or false)
-    if rv then MarkTransportPresetChanged() end
-    if r.ImGui_IsItemHovered(ctx) then
-     r.ImGui_SetTooltip(ctx, "Use the track color for the outline")
-    end
-
-    r.ImGui_SetNextItemWidth(ctx, 160)
-    local sep_thick = settings.simple_mixer_track_separator_thickness or 1.0
-    rv, sep_thick = r.ImGui_SliderDouble(ctx, "Thickness##TrackSepThk", sep_thick, 0.5, 5.0, "%.1f px")
-    if rv then
-     settings.simple_mixer_track_separator_thickness = sep_thick
-     MarkTransportPresetChanged()
-    end
-
-    r.ImGui_SetNextItemWidth(ctx, 160)
-    local sep_bright = settings.simple_mixer_track_separator_brightness or 1.0
-    rv, sep_bright = r.ImGui_SliderDouble(ctx, "Brightness##TrackSepBright", sep_bright, 0.0, 1.0, "%.2f")
-    if rv then
-     settings.simple_mixer_track_separator_brightness = sep_bright
-     MarkTransportPresetChanged()
-    end
-   end
-
-  end
-  
-  if mixer_state.settings_top_tab == 8 then
-   mixer_state.settings_tab = 5
-   r.ImGui_Spacing(ctx)
-   
-   rv, settings.simple_mixer_show_folder_groups = r.ImGui_Checkbox(ctx, "Show Folder Groups", settings.simple_mixer_show_folder_groups or false)
-   if rv then MarkTransportPresetChanged() end
-
-   rv, settings.simple_mixer_show_folder_group_lines = r.ImGui_Checkbox(ctx, "Show Folder Lines", settings.simple_mixer_show_folder_group_lines or false)
-   if rv then MarkTransportPresetChanged() end
-   
-   if settings.simple_mixer_show_folder_groups then
-    r.ImGui_Separator(ctx)
-    r.ImGui_Spacing(ctx)
-    
-    rv, settings.simple_mixer_folder_use_track_color = r.ImGui_Checkbox(ctx, "Use Track Color", settings.simple_mixer_folder_use_track_color ~= false)
-    if rv then MarkTransportPresetChanged() end
-    
-    if not settings.simple_mixer_folder_use_track_color then
-     r.ImGui_SameLine(ctx)
-     local color_val = settings.simple_mixer_folder_border_color or 0x00AAFFFF
-     rv, color_val = r.ImGui_ColorEdit4(ctx, "Border##FolderBorder", color_val, r.ImGui_ColorEditFlags_NoInputs())
-     if rv then
-      settings.simple_mixer_folder_border_color = color_val
-      MarkTransportPresetChanged()
-     end
-    end
-    
-    r.ImGui_Separator(ctx)
-    r.ImGui_Spacing(ctx)
-    
-    if r.ImGui_BeginTable(ctx, "FolderStyleTable", 2, r.ImGui_TableFlags_None()) then
-     r.ImGui_TableNextRow(ctx)
-     r.ImGui_TableNextColumn(ctx)
-     r.ImGui_Text(ctx, "Thickness:")
-     r.ImGui_SetNextItemWidth(ctx, -1)
-     rv, settings.simple_mixer_folder_border_thickness = r.ImGui_SliderInt(ctx, "##FolderThick", settings.simple_mixer_folder_border_thickness or 2, 1, 5, "%d px")
-     if rv then MarkTransportPresetChanged() end
-     
-     r.ImGui_TableNextColumn(ctx)
-     r.ImGui_Text(ctx, "Rounding:")
-     r.ImGui_SetNextItemWidth(ctx, -1)
-     rv, settings.simple_mixer_folder_border_rounding = r.ImGui_SliderInt(ctx, "##FolderRnd", settings.simple_mixer_folder_border_rounding or 4, 0, 12, "%d px")
-     if rv then MarkTransportPresetChanged() end
-     
-     r.ImGui_EndTable(ctx)
-    end
-   end
-
-  end
-
-  if mixer_state.settings_top_tab == 9 then
-   r.ImGui_Spacing(ctx)
-   if r.ImGui_BeginTable(ctx, "CueBusTable", 2, r.ImGui_TableFlags_None()) then
-    r.ImGui_TableSetupColumn(ctx, "col1", r.ImGui_TableColumnFlags_WidthStretch())
-    r.ImGui_TableSetupColumn(ctx, "col2", r.ImGui_TableColumnFlags_WidthStretch())
-
-    r.ImGui_TableNextRow(ctx)
-    r.ImGui_TableNextColumn(ctx)
-    r.ImGui_Text(ctx, "Pre-fader sends:")
-    r.ImGui_TableNextColumn(ctx)
-    rv, settings.simple_mixer_cue_send_prefader = r.ImGui_Checkbox(ctx, "##CuePrefader", settings.simple_mixer_cue_send_prefader ~= false)
-    if rv then SaveMixerSettings() end
-    if r.ImGui_IsItemHovered(ctx) then
-     r.ImGui_SetTooltip(ctx, "When creating new sends to a CUE bus,\nuse pre-fader mode by default.")
-    end
-
-    r.ImGui_TableNextRow(ctx)
-    r.ImGui_TableNextColumn(ctx)
-    r.ImGui_Text(ctx, "Cue fader color:")
-    r.ImGui_TableNextColumn(ctx)
-    r.ImGui_SetNextItemWidth(ctx, -1)
-    rv, settings.simple_mixer_cue_fader_color = r.ImGui_ColorEdit4(ctx, "##CueFaderColor", settings.simple_mixer_cue_fader_color or 0xE06C75FF, r.ImGui_ColorEditFlags_NoInputs())
-    if rv then SaveMixerSettings() end
-
-    r.ImGui_TableNextRow(ctx)
-    r.ImGui_TableNextColumn(ctx)
-    r.ImGui_Text(ctx, "Active CUE bus:")
-    r.ImGui_TableNextColumn(ctx)
-    local cue_tracks = CueBus.ScanTracks()
-    if #cue_tracks == 0 then
-     r.ImGui_TextDisabled(ctx, "(geen CUE:-tracks)")
-    else
-     r.ImGui_SetNextItemWidth(ctx, -1)
-     local active_guid = mixer_state.cue_mode_guid or ""
-     local active_label = "Main"
-     for _, ct in ipairs(cue_tracks) do
-      if ct.guid == active_guid then active_label = ct.label end
-     end
-     if r.ImGui_BeginCombo(ctx, "##cue_sel_settings", active_label) then
-      if r.ImGui_Selectable(ctx, "Main", active_guid == "") then
-       mixer_state.cue_mode_guid = ""
-       settings.simple_mixer_cue_mode_guid = ""
-       SaveMixerSettings()
-      end
-      for _, ct in ipairs(cue_tracks) do
-       if r.ImGui_Selectable(ctx, ct.label .. "##cueset_" .. ct.guid, active_guid == ct.guid) then
-        mixer_state.cue_mode_guid = ct.guid
-        settings.simple_mixer_cue_mode_guid = ct.guid
-        SaveMixerSettings()
-       end
-      end
-      r.ImGui_EndCombo(ctx)
-     end
-    end
-
-    r.ImGui_EndTable(ctx)
    end
 
    local cue_t = CueBus.GetActiveCueTrack()
    if cue_t then
-    local project_tracks = GetProjectMixerTracks()
-    r.ImGui_Spacing(ctx)
-    r.ImGui_Separator(ctx)
-    r.ImGui_Spacing(ctx)
-    if r.ImGui_Button(ctx, "Copy Main Mix to Cue", -1) then
-     CueBus.CopyFromMain(cue_t, project_tracks)
+    local copy_tip = "Copies the current D_VOL of every\nvisible track as send level to the active CUE bus."
+    S.row(ctx, "Main mix", copy_tip)
+    if r.ImGui_Button(ctx, "Copy main mix to cue") then
+     CueBus.CopyFromMain(cue_t, GetProjectMixerTracks())
     end
-    if r.ImGui_IsItemHovered(ctx) then
-     r.ImGui_SetTooltip(ctx, "Copies the current D_VOL of every\nvisible track as send level to the active CUE bus.")
-    end
+    mix_tip(copy_tip)
+   end
+   S.end_card(ctx)
+  end
+
+ elseif page == 7 then
+  -- ═════════════════════════════════════════════════════════════════════
+  -- DIVIDERS - spacers between channels and the channel outline
+  -- ═════════════════════════════════════════════════════════════════════
+  S.page_title(ctx, "Dividers", "spacers and channel outline")
+
+  if S.begin_card(ctx, "Spacer", "div_spacer") then
+   S.row(ctx, "Spacer style", nil, { { "simple_mixer_spacer_style", "line" } })
+   local spacer_style = settings.simple_mixer_spacer_style or "line"
+   local picked = S.segmented(ctx, "spacer_style", { "Line", "Divider track" }, spacer_style == "track" and 2 or (spacer_style == "line" and 1 or nil))
+   if picked then
+    settings.simple_mixer_spacer_style = picked == 2 and "track" or "line"
+    MarkTransportPresetChanged()
+   end
+   S.end_card(ctx)
+  end
+
+  if (settings.simple_mixer_spacer_style or "line") == "track" and S.begin_card(ctx, "Divider track", "div_track") then
+   if MixSliderRow("Width", "simple_mixer_divider_width", 20, 10, 60, "%d px", true) then MarkTransportPresetChanged() end
+   if MixToggleRow("Show border", "simple_mixer_divider_show_border", true) then MarkTransportPresetChanged() end
+   if MixToggleRow("Filled", "simple_mixer_divider_filled", false) then MarkTransportPresetChanged() end
+   if MixToggleRow("Track color", "simple_mixer_divider_use_track_color", true, "Use the track color for fill and border") then MarkTransportPresetChanged() end
+   if not settings.simple_mixer_divider_use_track_color then
+    S.row(ctx, "Colors", nil, { { "simple_mixer_divider_custom_color", 0x444444FF }, { "simple_mixer_divider_border_custom_color", 0x888888FF } })
+    if MixInlineColor("Fill", "simple_mixer_divider_custom_color", 0x444444FF, true) then MarkTransportPresetChanged() end
+    if MixInlineColor("Border", "simple_mixer_divider_border_custom_color", 0x888888FF) then MarkTransportPresetChanged() end
+   end
+   if MixToggleRow("Text in track color", "simple_mixer_divider_text_use_track_color", true) then MarkTransportPresetChanged() end
+   if not settings.simple_mixer_divider_text_use_track_color then
+    if MixColorRow("Text color", "simple_mixer_divider_text_custom_color", 0xFFFFFFFF) then MarkTransportPresetChanged() end
+   end
+   S.end_card(ctx)
+  end
+
+  if S.begin_card(ctx, "Channel outline", "div_outline") then
+   if MixToggleRow("Outline", "simple_mixer_track_separator_enabled", false, "Draws a thin line between channels for extra separation") then
+    MarkTransportPresetChanged()
+   end
+   if settings.simple_mixer_track_separator_enabled then
+    if MixColorRow("Color", "simple_mixer_track_separator_color", 0x606060FF) then MarkTransportPresetChanged() end
+    if MixToggleRow("Track color", "simple_mixer_track_separator_use_track_color", false, "Use the track color for the outline") then MarkTransportPresetChanged() end
+    if MixSliderRow("Thickness", "simple_mixer_track_separator_thickness", 1.0, 0.5, 5.0, "%.1f px") then MarkTransportPresetChanged() end
+    if MixSliderRow("Brightness", "simple_mixer_track_separator_brightness", 1.0, 0.0, 1.0, "%.2f") then MarkTransportPresetChanged() end
+   end
+   S.end_card(ctx)
+  end
+
+ elseif page == 8 then
+  -- ═════════════════════════════════════════════════════════════════════
+  -- FOLDERS
+  -- ═════════════════════════════════════════════════════════════════════
+  S.page_title(ctx, "Folders", "frames around folder groups")
+
+  if S.begin_card(ctx, "Folder groups", "fld_main") then
+   if MixToggleRow("Show folder groups", "simple_mixer_show_folder_groups", false) then MarkTransportPresetChanged() end
+   if MixToggleRow("Show folder lines", "simple_mixer_show_folder_group_lines", false) then MarkTransportPresetChanged() end
+   S.end_card(ctx)
+  end
+
+  if settings.simple_mixer_show_folder_groups and S.begin_card(ctx, "Frame", "fld_frame") then
+   if MixToggleRow("Track color", "simple_mixer_folder_use_track_color", true, "Use the folder's track color for the frame") then MarkTransportPresetChanged() end
+   if not settings.simple_mixer_folder_use_track_color then
+    if MixColorRow("Border color", "simple_mixer_folder_border_color", 0x00AAFFFF) then MarkTransportPresetChanged() end
+   end
+   if MixSliderRow("Thickness", "simple_mixer_folder_border_thickness", 2, 1, 5, "%d px", true) then MarkTransportPresetChanged() end
+   if MixSliderRow("Rounding", "simple_mixer_folder_border_rounding", 4, 0, 12, "%d px", true) then MarkTransportPresetChanged() end
+   S.end_card(ctx)
+  end
+
+ end
+end
+
+-- Sends the VU calibration to every TK_VU_Meter JSFX the mixer knows
+function ApplyVUCalibrationToTracks()
+ local cal_val = settings.simple_mixer_vu_pre_calibration or -18
+ for guid, info in pairs(vu_jsfx_cache) do
+  local tr = r.BR_GetMediaTrackByGUID(0, guid)
+  if tr and info and info.fx_index then
+   r.TrackFX_SetParam(tr, info.fx_index, 1, cal_val)
+  end
+ end
+end
+
+-- ---------------------------------------------------------------- footer
+
+local function mixer_settings_save_tip()
+ local settings_file = (GetMixerSettingsFilename():match("[^/\\]+$")) or ""
+ local tip = "Save mixer settings for THIS PROJECT\n(" .. settings_file .. ")\n\n" ..
+  "No need to load them: TK Mixer loads them automatically\n" ..
+  "when it opens in this project. Unsaved changes are also\n" ..
+  "saved automatically when the mixer closes.\n\n" ..
+  "Want reusable looks for other projects?\n" ..
+  "Use 'Looks Preset' in the mixer sidebar."
+ if r.GetProjectName(0, "") == "" then
+  tip = tip .. "\n\nNote: this project has not been saved yet, so these\n" ..
+   "settings are shared by all unsaved projects."
+ end
+ return tip
+end
+
+-- Footer: where this project's settings live, whether they are saved, Save
+function DrawMixerSettingsFooter()
+ local S = MixerSettingsUI
+ local unsaved_project = r.GetProjectName(0, "") == ""
+ local file = (GetMixerSettingsFilename():match("[^/\\]+$")) or ""
+ if #file > 38 then file = file:sub(1, 35) .. "..." end
+
+ S.footer_label(ctx, "Project settings")
+ r.ImGui_AlignTextToFramePadding(ctx)
+ S.text(ctx, "text", unsaved_project and "(unsaved project)" or file)
+ if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, mixer_settings_save_tip()) end
+ r.ImGui_SameLine(ctx, 0, 12)
+ r.ImGui_AlignTextToFramePadding(ctx)
+ if mixer_settings_dirty then
+  S.text(ctx, "warn", "Unsaved changes")
+  if r.ImGui_IsItemHovered(ctx) then
+   r.ImGui_SetTooltip(ctx, "Unsaved changes for this project\n(saved automatically when the mixer closes)")
+  end
+ else
+  S.text(ctx, "dim", "Saved")
+ end
+
+ local label = "Save"
+ local bw = r.ImGui_CalcTextSize(ctx, label) + 32
+ r.ImGui_SameLine(ctx)
+ r.ImGui_SetCursorPosX(ctx, math.max(r.ImGui_GetCursorPosX(ctx) + 8, r.ImGui_GetWindowWidth(ctx) - bw - 12))
+ local c = S.c
+ local pushed = 0
+ if mixer_settings_dirty then
+  r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), S.col(S.mix(c.raised, c.accent, 0.55)))
+  r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), S.col(S.mix(c.raised, c.accent, 0.75)))
+  r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), S.col("ink"))
+  pushed = 3
+ end
+ if r.ImGui_Button(ctx, label .. "##settings_save", bw, 0) then
+  WriteMixerSettingsToDisk()
+ end
+ if pushed > 0 then r.ImGui_PopStyleColor(ctx, pushed) end
+ if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, mixer_settings_save_tip()) end
+end
+
+-- ---------------------------------------------------------------- defaults and reset
+
+-- Changed dots and "Reset page": a row is changed when its setting differs
+-- from what a fresh install has (MIXER_SETTINGS_DEFAULTS, taken from the
+-- settings table before the project's settings are loaded). Resetting sets
+-- the defaults and then does what the controls themselves do after a change.
+function ApplyMixerSettingsReset(list)
+ local had = {}
+ for _, item in ipairs(list) do
+  settings[item.key] = item.value
+  had[item.key] = true
+ end
+ if had.simple_mixer_font_name then settings.simple_mixer_font = nil end
+ if had.simple_mixer_font_name or had.simple_mixer_font_size or had.simple_mixer_font_style then
+  RebuildSectionFonts()
+ end
+ if had.simple_mixer_strip_routing_order then UpdateAllStripsRoutingOrder() end
+ if had.simple_mixer_vu_pre_fader then ResetVUData() end
+ if had.simple_mixer_vu_pre_calibration then ApplyVUCalibrationToTracks() end
+ if had.simple_mixer_hide_tcp_icons then ApplyTcpIconVisibility() end
+ SaveMixerSettings()
+end
+
+MixerSettingsUI.bind({
+ get = function(key) return settings[key] end,
+ default = function(key) return MIXER_SETTINGS_DEFAULTS and MIXER_SETTINGS_DEFAULTS[key] end,
+ reset = ApplyMixerSettingsReset,
+})
+
+-- Marks the project settings as changed whenever a setting moved while the
+-- Settings window is open (many controls never called SaveMixerSettings,
+-- so their changes were only written when something else did).
+function TrackMixerSettingsChanges()
+ local shadow = mixer_state.settings_shadow
+ local fresh = shadow == nil
+ if fresh then
+  shadow = {}
+  mixer_state.settings_shadow = shadow
+ end
+ local changed = false
+ for k, v in pairs(settings) do
+  if type(k) == "string" and k:sub(1, 13) == "simple_mixer_" then
+   local t = type(v)
+   if t ~= "table" and t ~= "function" then
+    if not fresh and shadow[k] ~= v then changed = true end
+    shadow[k] = v
+   end
+  end
+ end
+ if changed then SaveMixerSettings() end
+end
+
+-- ---------------------------------------------------------------- window
+
+function DrawSettingsWindow()
+ if not settings.simple_mixer_settings_popup_open then
+  mixer_state.settings_shadow = nil
+  return
+ end
+ local S = MixerSettingsUI
+
+ if mixer_state.select_settings_tab then
+  local p = MIXER_SETTINGS_JUMP[tostring(mixer_state.select_settings_tab):lower()]
+  if p then mixer_state.settings_page = p end
+  mixer_state.select_settings_tab = nil
+ end
+ mixer_state.settings_page = mixer_state.settings_page or 1
+
+ if not font_settings_ui then
+  font_settings_ui = r.ImGui_CreateFont('Arial', 0)
+  r.ImGui_Attach(ctx, font_settings_ui)
+ end
+
+ S.refresh()
+ local sui_cols, sui_vars = S.push(ctx)
+ S.next_window_size(ctx)
+ local settings_flags = r.ImGui_WindowFlags_NoTitleBar() | r.ImGui_WindowFlags_NoCollapse() | r.ImGui_WindowFlags_NoScrollbar() | r.ImGui_WindowFlags_NoScrollWithMouse()
+ local visible, open = r.ImGui_Begin(ctx, "TK Mixer Settings" .. (MIXER_INSTANCE.name ~= "" and " - " .. MIXER_INSTANCE.name or "") .. MIXER_INSTANCE.window_suffix, true, settings_flags)
+ if visible then
+  r.ImGui_PushFont(ctx, font_settings_ui, 13)
+  -- the frame is drawn edge to edge; pages, popups and child windows get normal padding
+  r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_WindowPadding(), 8, 8)
+  S.remember_size(ctx)
+
+  local focused = r.ImGui_IsWindowFocused(ctx, r.ImGui_FocusedFlags_RootAndChildWindows())
+  if focused and (r.ImGui_GetKeyMods(ctx) & r.ImGui_Mod_Ctrl()) ~= 0
+   and r.ImGui_IsKeyPressed(ctx, r.ImGui_Key_F(), false) then
+   S.focus_search = true
+  end
+  local search_before = S.search or ""
+  local close_clicked, search = S.title_row(ctx, {
+   name = "MIXER" .. (MIXER_INSTANCE.name ~= "" and " - " .. MIXER_INSTANCE.name:upper() or ""),
+   version = script_version,
+   search = S.search,
+   focus_search = S.focus_search,
+  })
+  S.focus_search = nil
+  S.search = search
+  if close_clicked then open = false end
+
+  -- Escape in this window: clears the search, else closes this window
+  -- (and never the mixer behind it)
+  if focused and r.ImGui_IsKeyPressed(ctx, r.ImGui_Key_Escape(), false) then
+   mixer_state.settings_took_escape = true
+   -- a combo or menu that was open last frame takes this Escape itself
+   if search_before ~= "" then
+    S.search = ""
+   elseif not mixer_state.settings_popup_last then
+    open = false
    end
   end
 
+  -- search index: read once from this script's own source, the first time
+  -- something is typed in the search field
+  if (S.search or "") ~= "" and not S.index then
+   S.index = {}
+   local f = io.open(script_path .. "TK_Mixer.lua", "r")
+   if f then
+    local ok, index = pcall(S.build_index, f:read("*a"))
+    f:close()
+    if ok and index then S.index = index end
    end
-  r.ImGui_EndChild(ctx)
+  end
+
+  -- page list on the left, the page on the right, footer below both
+  local body_h = -S.footer_height(ctx)
+  if S.begin_area(ctx, "##settings_nav", 170, body_h, 8, 8, "base") then
+   local picked = S.nav(ctx, MIXER_SETTINGS_PAGES, {
+    selected = mixer_state.settings_page,
+    filter = S.search or "",
+    index = S.index,
+   })
+   if picked then mixer_state.settings_page = picked end
+   r.ImGui_EndChild(ctx)
+  end
+  r.ImGui_SameLine(ctx, 0, 0)
+
+  S.begin_page(mixer_state.settings_page)
+  if S.begin_area(ctx, "##settings_page", 0, body_h, 14, 10) then
+   DrawMixerSettingsPage(mixer_state.settings_page)
+   S.apply_flash_scroll(ctx)
+   r.ImGui_EndChild(ctx)
+  end
+  S.end_page()
+
+  S.begin_footer(ctx)
+  DrawMixerSettingsFooter()
+  S.end_footer(ctx)
+
+  TrackMixerSettingsChanges()
+  mixer_state.settings_popup_last = r.ImGui_IsPopupOpen(ctx, "", (r.ImGui_PopupFlags_AnyPopupId and r.ImGui_PopupFlags_AnyPopupId() or 1024) | (r.ImGui_PopupFlags_AnyPopupLevel and r.ImGui_PopupFlags_AnyPopupLevel() or 2048))
+
+  r.ImGui_PopStyleVar(ctx) -- WindowPadding for the content
   r.ImGui_PopFont(ctx)
-  r.ImGui_End(ctx)
  end
- PopSettingsTheme(ctx)
- if not open then settings.simple_mixer_settings_popup_open = false end
+ r.ImGui_End(ctx)
+ S.pop(ctx, sui_cols, sui_vars)
+ if not open then
+  settings.simple_mixer_settings_popup_open = false
+  mixer_state.settings_shadow = nil
+ end
 end
 
 function DrawMixerCables(ctx)
@@ -11353,7 +12613,7 @@ function OpenAddFXBrowserForRack(track)
   local script_rel = "/Scripts/TK Scripts/TK Workbench/Module Actions/TK_Workbench_Open_Plugin_Browser.lua"
   local script_path_full = r.GetResourcePath() .. script_rel
   if not r.file_exists(script_path_full) then
-   r.ShowMessageBox("Could not find Workbench Plugin Browser action:\n" .. script_path_full .. "\n\nInstall TK Workbench (via ReaPack) to use this option.", "Script not found", 0)
+   MixerNotify("TK Workbench is not installed. Install it via ReaPack to use its Plugin Browser here.", "warn", "Not found:\n" .. script_path_full)
    return
   end
   if r.AddRemoveReaScript then
@@ -11363,7 +12623,7 @@ function OpenAddFXBrowserForRack(track)
     return
    end
   end
-  r.ShowMessageBox("Could not start Workbench Plugin Browser automatically.\nPlease start it once from the Actions list.", "Workbench Plugin Browser", 0)
+  MixerNotify("Could not start the Workbench Plugin Browser. Start it once from the Actions list.", "warn")
   return
  end
  if target == "native" then
@@ -11390,7 +12650,7 @@ function OpenAddFXBrowserForRack(track)
  end
  local script_path_full = r.GetResourcePath() .. script_rel
  if not r.file_exists(script_path_full) then
-  r.ShowMessageBox("Could not find " .. nice_name .. " script:\n" .. script_path_full, "Script not found", 0)
+  MixerNotify(nice_name .. " is not installed. Install it via ReaPack, or choose another browser in Settings > Instrument Rack.", "warn", "Not found:\n" .. script_path_full)
   return
  end
  if r.AddRemoveReaScript then
@@ -11401,7 +12661,7 @@ function OpenAddFXBrowserForRack(track)
    return
   end
  end
- r.ShowMessageBox("Could not start " .. nice_name .. " automatically.\nPlease start it once from the Actions list.", nice_name, 0)
+ MixerNotify("Could not start " .. nice_name .. ". Start it once from the Actions list.", "warn")
 end
 
 external_drag_state = external_drag_state or { payload = nil, mouse_down = false, mouse_released = false }
@@ -11600,6 +12860,7 @@ function DrawSimpleMixerWindow()
  mixer_state.frame_counter = (mixer_state.frame_counter or 0) + 1
  EnsureSimpleMixerFont()
  mixer_state.fx_section_hovered = false
+ MixerKnobWheelFrame(ctx)
 
  local window_flags = r.ImGui_WindowFlags_NoCollapse() | r.ImGui_WindowFlags_NoTitleBar() | r.ImGui_WindowFlags_NoScrollbar() | r.ImGui_WindowFlags_NoScrollWithMouse() | r.ImGui_WindowFlags_NoFocusOnAppearing()
  local mixer_ctx = ctx
@@ -11688,6 +12949,7 @@ function DrawSimpleMixerWindow()
   mixer_state.pending_dock_id = nil
  end
  local visible, open = r.ImGui_Begin(mixer_ctx, "TK Mixer" .. (MIXER_INSTANCE.name ~= "" and " - " .. MIXER_INSTANCE.name or "") .. MIXER_INSTANCE.window_suffix, true, window_flags)
+ mixer_state.popup_palette = true
  if visible then
   UpdateExternalDragState(mixer_ctx)
   local main_window_dock_id = 0
@@ -11724,7 +12986,7 @@ function DrawSimpleMixerWindow()
     local base_x, base_y = r.ImGui_GetCursorScreenPos(mixer_ctx)
     r.ImGui_InvisibleButton(mixer_ctx, "##sb_open_strip", strip_width, full_avail_height)
     local hovered = r.ImGui_IsItemHovered(mixer_ctx)
-    if hovered then r.ImGui_SetTooltip(mixer_ctx, sidebar_autohide and "Hover to open settings\nRight-click: auto-hide options" or "Open settings\nRight-click: auto-hide options") end
+    if hovered then r.ImGui_SetTooltip(mixer_ctx, sidebar_autohide and "Sidebar\nHover: open\nRight-click: auto-hide options" or "Sidebar\nClick: open\nRight-click: auto-hide options") end
     if r.ImGui_IsItemClicked(mixer_ctx, 1) then
      r.ImGui_OpenPopup(mixer_ctx, "##sb_strip_menu")
     end
@@ -11745,7 +13007,8 @@ function DrawSimpleMixerWindow()
      end
      r.ImGui_EndPopup(mixer_ctx)
     end
-    local strip_col = hovered and 0x6A6A6AFF or 0x4A4A4AFF
+    local strip_pal = MixerSidebarColors()
+    local strip_col = SidebarCol(hovered and MixerSettingsUI.mix(strip_pal.raised, strip_pal.accent, 0.7) or strip_pal.raised)
     r.ImGui_DrawList_AddRectFilled(strip_dl, base_x, base_y, base_x + strip_width, base_y + full_avail_height, strip_col)
     r.ImGui_EndChild(mixer_ctx)
    end
@@ -11753,46 +13016,36 @@ function DrawSimpleMixerWindow()
   else
    if r.ImGui_BeginChild(mixer_ctx, "SidebarPanel", panel_width, full_avail_height, 0, r.ImGui_WindowFlags_NoScrollbar() | r.ImGui_WindowFlags_NoScrollWithMouse()) then
     local hdr_dl = r.ImGui_GetWindowDrawList(mixer_ctx)
+    local pal = MixerSidebarColors()
     local rx, ry = r.ImGui_GetCursorScreenPos(mixer_ctx)
-    local dot_radius = 4
-    local dot_gap = 16
-    local hit = dot_radius + 2
-    local cy = ry + dot_radius + 3
+    local avail_w = (r.ImGui_GetContentRegionAvail(mixer_ctx))
+    local ib = 20
     local expand_tip
     if sidebar_autohide then
-     expand_tip = (mixer_state.sidebar_pinned and "Unpin settings (auto-hide on)" or "Pin settings open (auto-hide on)") .. "\nRight-click: auto-hide options"
+     expand_tip = (mixer_state.sidebar_pinned and "Unpin the sidebar (it hides again)" or "Pin the sidebar open") .. "\nRight-click: auto-hide options"
     else
-     expand_tip = "Close settings\nRight-click: auto-hide options"
+     expand_tip = "Hide the sidebar\nRight-click: auto-hide options"
     end
-    local dot_defs = {
-     { key = "expand", side = "left", col = 0x46B450FF, hov = 0x6FE07AFF, tip = expand_tip },
-     { key = "settings", side = "left", col = 0x3B82F6FF, hov = 0x6FA8FFFF, tip = "Toggle settings window" },
-     { key = "dock",   side = "right", col = 0xE6B341FF, hov = 0xFFD267FF, tip = is_docked and "Undock mixer" or "Dock mixer (remembers last dock position)" },
-     { key = "close",  side = "right", col = 0xE05555FF, hov = 0xFF7676FF, tip = "Close mixer" },
+    local settings_open = settings.simple_mixer_settings_popup_open == true
+    local icon_defs = {
+     { key = "expand", x = rx, icon = sidebar_autohide and "pin" or "hide", on = sidebar_autohide and mixer_state.sidebar_pinned, tip = expand_tip },
+     { key = "settings", x = rx + ib + 2, icon = "gear", on = settings_open, tip = settings_open and "Close the Settings window" or "Open the Settings window" },
+     { key = "dock", x = rx + avail_w - ib * 2 - 2, icon = is_docked and "undock" or "dock", tip = is_docked and "Undock the mixer" or "Dock the mixer (in its last dock position)" },
+     { key = "close", x = rx + avail_w - ib, icon = "close", tip = "Close the mixer" },
     }
-    local avail_w = r.ImGui_GetContentRegionAvail(mixer_ctx)
-    local right_edge_x = rx + avail_w - dot_radius - 4
-    local right_count = 0
-    for i = 1, #dot_defs do if dot_defs[i].side == "right" then right_count = right_count + 1 end end
-    local left_i, right_j = 0, 0
-    for i = 1, #dot_defs do
-     local d = dot_defs[i]
-     local cx
-     if d.side == "right" then
-      cx = right_edge_x - (right_count - 1 - right_j) * dot_gap
-      right_j = right_j + 1
-     else
-      cx = rx + dot_radius + 4 + left_i * dot_gap
-      left_i = left_i + 1
-     end
-     r.ImGui_SetCursorScreenPos(mixer_ctx, cx - hit, cy - hit)
-     r.ImGui_InvisibleButton(mixer_ctx, "##sb_dot_" .. d.key, hit * 2, hit * 2)
+    r.ImGui_PushStyleVar(mixer_ctx, r.ImGui_StyleVar_FrameRounding(), 4)
+    r.ImGui_PushStyleColor(mixer_ctx, r.ImGui_Col_Button(), 0)
+    r.ImGui_PushStyleColor(mixer_ctx, r.ImGui_Col_ButtonHovered(), SidebarCol(pal.raised))
+    r.ImGui_PushStyleColor(mixer_ctx, r.ImGui_Col_ButtonActive(), SidebarCol(MixerSettingsUI.mix(pal.raised, pal.accent, 0.4)))
+    for _, d in ipairs(icon_defs) do
+     r.ImGui_SetCursorScreenPos(mixer_ctx, d.x, ry)
+     local clicked = r.ImGui_Button(mixer_ctx, "##sb_icon_" .. d.key, ib, ib)
      local hovered = r.ImGui_IsItemHovered(mixer_ctx)
      if hovered then r.ImGui_SetTooltip(mixer_ctx, d.tip) end
      if d.key == "expand" and r.ImGui_IsItemClicked(mixer_ctx, 1) then
       r.ImGui_OpenPopup(mixer_ctx, "##sb_expand_menu")
      end
-     if r.ImGui_IsItemClicked(mixer_ctx, 0) then
+     if clicked then
       if d.key == "expand" then
        if sidebar_autohide then
         mixer_state.sidebar_pinned = not mixer_state.sidebar_pinned
@@ -11818,11 +13071,15 @@ function DrawSimpleMixerWindow()
        close_requested = true
       end
      end
-     r.ImGui_DrawList_AddCircleFilled(hdr_dl, cx, cy, dot_radius, hovered and d.hov or d.col, 16)
-     if d.key == "expand" and sidebar_autohide and mixer_state.sidebar_pinned then
-      r.ImGui_DrawList_AddCircle(hdr_dl, cx, cy, dot_radius + 2, 0xFFFFFFCC, 16, 1)
-     end
+     local col
+     if d.key == "close" and hovered then col = pal.danger
+     elseif d.on then col = pal.accent
+     elseif hovered then col = pal.ink
+     else col = pal.soft end
+     DrawSidebarIcon(hdr_dl, d.icon, d.x + ib / 2, ry + ib / 2, SidebarCol(col), d.on)
     end
+    r.ImGui_PopStyleColor(mixer_ctx, 3)
+    r.ImGui_PopStyleVar(mixer_ctx)
     if r.ImGui_BeginPopup(mixer_ctx, "##sb_expand_menu") then
      local chg = r.ImGui_MenuItem(mixer_ctx, "Auto-hide sidebar", nil, sidebar_autohide)
      if chg then
@@ -11836,37 +13093,48 @@ function DrawSimpleMixerWindow()
      r.ImGui_EndPopup(mixer_ctx)
     end
     r.ImGui_SetCursorScreenPos(mixer_ctx, rx, ry)
-    r.ImGui_Dummy(mixer_ctx, 1, dot_radius * 2 + 8)
+    r.ImGui_Dummy(mixer_ctx, 1, ib + 2)
     local sidebar_mode = settings.simple_mixer_sidebar_mode or "track"
-    if sidebar_mode == "params" then sidebar_mode = "track"; settings.simple_mixer_sidebar_mode = "track" end
-    local mode_btn_width = math.floor((panel_width - 16) / 2)
-    r.ImGui_PushStyleVar(mixer_ctx, r.ImGui_StyleVar_FrameRounding(), 4)
-    if sidebar_mode == "track" then
-     r.ImGui_PushStyleColor(mixer_ctx, r.ImGui_Col_Button(), 0x4A7A4AFF)
-     r.ImGui_PushStyleColor(mixer_ctx, r.ImGui_Col_ButtonHovered(), 0x5A8A5AFF)
-    else
-     r.ImGui_PushStyleColor(mixer_ctx, r.ImGui_Col_Button(), 0x3A3A3AFF)
-     r.ImGui_PushStyleColor(mixer_ctx, r.ImGui_Col_ButtonHovered(), 0x4A4A4AFF)
+    if sidebar_mode ~= "show" and sidebar_mode ~= "presets" then
+     if sidebar_mode ~= "track" then settings.simple_mixer_sidebar_mode = "track" end
+     sidebar_mode = "track"
     end
-    if r.ImGui_Button(mixer_ctx, "Track##mode", mode_btn_width, 20) then
-     settings.simple_mixer_sidebar_mode = "track"
-     SaveMixerSettings()
+    do
+     -- tabs in the Settings window look; each as wide as its name plus an equal share
+     local pal = MixerSidebarColors()
+     local mix = MixerSettingsUI.mix
+     local tabs = {
+      { "track", "Track", "Selected track, tracks in the mixer, cue bus" },
+      { "show", "Show", "What the channels and the mixer show" },
+      { "presets", "Presets", "Looks Preset, Project Snapshot\nand this project's settings" },
+     }
+     local gap = 2
+     local avail = r.ImGui_GetContentRegionAvail(mixer_ctx)
+     local text_total = 0
+     for _, t in ipairs(tabs) do t.tw = r.ImGui_CalcTextSize(mixer_ctx, t[2]); text_total = text_total + t.tw end
+     local extra = math.max(0, (avail - gap * (#tabs - 1) - text_total) / #tabs)
+     local used = 0
+     r.ImGui_PushStyleVar(mixer_ctx, r.ImGui_StyleVar_FrameRounding(), 4)
+     r.ImGui_PushStyleVar(mixer_ctx, r.ImGui_StyleVar_FramePadding(), 2, 3)
+     for i, t in ipairs(tabs) do
+      if i > 1 then r.ImGui_SameLine(mixer_ctx, 0, gap) end
+      local on = sidebar_mode == t[1]
+      r.ImGui_PushStyleColor(mixer_ctx, r.ImGui_Col_Button(), SidebarCol(on and mix(pal.raised, pal.accent, 0.55) or pal.raised))
+      r.ImGui_PushStyleColor(mixer_ctx, r.ImGui_Col_ButtonHovered(), SidebarCol(mix(pal.raised, pal.accent, on and 0.65 or 0.25)))
+      r.ImGui_PushStyleColor(mixer_ctx, r.ImGui_Col_ButtonActive(), SidebarCol(mix(pal.raised, pal.accent, 0.7)))
+      r.ImGui_PushStyleColor(mixer_ctx, r.ImGui_Col_Text(), SidebarCol(on and pal.ink or pal.text))
+      local w = math.floor(t.tw + extra)
+      if i == #tabs then w = math.max(1, math.floor(avail - used - gap * (#tabs - 1))) end
+      used = used + w
+      if r.ImGui_Button(mixer_ctx, t[2] .. "##mode", w, 20) then
+       settings.simple_mixer_sidebar_mode = t[1]
+       SaveMixerSettings()
+      end
+      r.ImGui_PopStyleColor(mixer_ctx, 4)
+      if r.ImGui_IsItemHovered(mixer_ctx) then r.ImGui_SetTooltip(mixer_ctx, t[3]) end
+     end
+     r.ImGui_PopStyleVar(mixer_ctx, 2)
     end
-    r.ImGui_PopStyleColor(mixer_ctx, 2)
-    r.ImGui_SameLine(mixer_ctx, 0, 2)
-    if sidebar_mode == "show" then
-     r.ImGui_PushStyleColor(mixer_ctx, r.ImGui_Col_Button(), 0x4A7A4AFF)
-     r.ImGui_PushStyleColor(mixer_ctx, r.ImGui_Col_ButtonHovered(), 0x5A8A5AFF)
-    else
-     r.ImGui_PushStyleColor(mixer_ctx, r.ImGui_Col_Button(), 0x3A3A3AFF)
-     r.ImGui_PushStyleColor(mixer_ctx, r.ImGui_Col_ButtonHovered(), 0x4A4A4AFF)
-    end
-    if r.ImGui_Button(mixer_ctx, "Show##mode", mode_btn_width, 20) then
-     settings.simple_mixer_sidebar_mode = "show"
-     SaveMixerSettings()
-    end
-    r.ImGui_PopStyleColor(mixer_ctx, 2)
-    r.ImGui_PopStyleVar(mixer_ctx)
     local content_w, content_h = r.ImGui_GetContentRegionAvail(mixer_ctx)
     PushSettingsTheme(mixer_ctx)
     if r.ImGui_BeginChild(mixer_ctx, "SidebarContent", content_w, content_h, 0, 0) then
@@ -12424,7 +13692,7 @@ function DrawSimpleMixerWindow()
        end
        r.ImGui_Dummy(mixer_ctx, divider_width, divider_height)
        if r.ImGui_IsItemHovered(mixer_ctx) then
-        r.ImGui_SetTooltip(mixer_ctx, "Double-click to edit, right-click for menu")
+        r.ImGui_SetTooltip(mixer_ctx, "Divider\nDouble-click: edit\nRight-click: menu")
         if r.ImGui_IsMouseDoubleClicked(mixer_ctx, r.ImGui_MouseButton_Left()) then
          mixer_state.editing_divider_guid = track_guid
          mixer_state.editing_divider_name = divider_text
@@ -12461,7 +13729,7 @@ function DrawSimpleMixerWindow()
        r.ImGui_DrawList_AddRectFilled(dlist, cx, cy, cx + spacer_width, cy + divider_height, bg_color, 2)
        r.ImGui_Dummy(mixer_ctx, spacer_width, divider_height)
        if r.ImGui_IsItemHovered(mixer_ctx) then
-        r.ImGui_SetTooltip(mixer_ctx, "Right-click for menu")
+        r.ImGui_SetTooltip(mixer_ctx, "Spacer\nRight-click: menu")
         if r.ImGui_IsMouseClicked(mixer_ctx, r.ImGui_MouseButton_Right()) then
          r.ImGui_OpenPopup(mixer_ctx, "DividerLineContextMenu##" .. track_guid)
         end
@@ -12666,7 +13934,7 @@ function DrawSimpleMixerWindow()
      r.ImGui_PopStyleVar(mixer_ctx, 1)
      r.ImGui_PopStyleColor(mixer_ctx, 4)
      if is_hovered then
-      r.ImGui_SetTooltip(mixer_ctx, "Double-click to add new track\nRight-click for more options")
+      r.ImGui_SetTooltip(mixer_ctx, "Double-click: new track\nRight-click: more options")
      end
     end
 
@@ -12922,55 +14190,7 @@ function DrawSimpleMixerWindow()
    if avail_h < 50 then avail_h = 200 end
    r.ImGui_PushStyleColor(mixer_ctx, r.ImGui_Col_ChildBg(), settings.simple_mixer_window_bg_color or 0x1E1E1EFF)
    if r.ImGui_BeginChild(mixer_ctx, "EmptyMixerArea", avail_w, avail_h, 0, 0) then
-    local child_w, child_h = r.ImGui_GetContentRegionAvail(mixer_ctx)
-    local content_start_y = r.ImGui_GetCursorPosY(mixer_ctx)
-    r.ImGui_Text(mixer_ctx, "No tracks added.")
-    r.ImGui_TextWrapped(mixer_ctx, "Double-click to create a new track, or use the buttons below.")
-    r.ImGui_Spacing(mixer_ctx)
-    if r.ImGui_Button(mixer_ctx, "+ Add Selected Tracks", -1, 30) then
-     local num_sel_tracks = r.CountSelectedTracks(0)
-     if num_sel_tracks > 0 then
-      for i = 0, num_sel_tracks - 1 do
-       local track = r.GetSelectedTrack(0, i)
-       local guid = r.GetTrackGUID(track)
-       local already_added = false
-       for _, existing_guid in ipairs(project_mixer_tracks) do
-        if existing_guid == guid then already_added = true break end
-       end
-       if not already_added then
-        table.insert(project_mixer_tracks, guid)
-       end
-      end
-      SaveProjectMixerTracks(project_mixer_tracks)
-     end
-    end
-    r.ImGui_Spacing(mixer_ctx)
-    if r.ImGui_Button(mixer_ctx, "+ Create New Track", -1, 30) then
-     r.Undo_BeginBlock()
-     r.InsertTrackAtIndex(r.CountTracks(0), true)
-     local new_track = r.GetTrack(0, r.CountTracks(0) - 1)
-     if new_track then
-      local new_guid = r.GetTrackGUID(new_track)
-      table.insert(project_mixer_tracks, new_guid)
-      SaveProjectMixerTracks(project_mixer_tracks)
-     end
-     r.Undo_EndBlock("Insert new track for mixer", -1)
-    end
-    local remaining_h = child_h - (r.ImGui_GetCursorPosY(mixer_ctx) - content_start_y)
-    if remaining_h > 10 then
-     r.ImGui_InvisibleButton(mixer_ctx, "##empty_mixer_dblclick", child_w, remaining_h)
-     if r.ImGui_IsItemHovered(mixer_ctx) and r.ImGui_IsMouseDoubleClicked(mixer_ctx, r.ImGui_MouseButton_Left()) then
-      r.Undo_BeginBlock()
-      r.InsertTrackAtIndex(r.CountTracks(0), true)
-      local new_track = r.GetTrack(0, r.CountTracks(0) - 1)
-      if new_track then
-       local new_guid = r.GetTrackGUID(new_track)
-       table.insert(project_mixer_tracks, new_guid)
-       SaveProjectMixerTracks(project_mixer_tracks)
-      end
-      r.Undo_EndBlock("Insert new track for mixer", -1)
-     end
-    end
+    DrawEmptyMixer(mixer_ctx, project_mixer_tracks)
     r.ImGui_EndChild(mixer_ctx)
    end
    r.ImGui_PopStyleColor(mixer_ctx, 1)
@@ -12994,13 +14214,16 @@ function DrawSimpleMixerWindow()
     settings.simple_mixer_window_height = math.floor(wh)
     SaveMixerSettings()
    end
+   mixer_state.mixer_rect = { wx, wy, ww, wh }
   end
 
   if font_simple_mixer then
    r.ImGui_PopFont(mixer_ctx)
   end
   r.ImGui_End(mixer_ctx)
+  DrawMixerNotice(mixer_ctx)
  end
+ mixer_state.popup_palette = false
  r.ImGui_PopStyleColor(mixer_ctx, 2)
  r.ImGui_PopStyleVar(mixer_ctx, 2)
  if close_requested then
@@ -13134,14 +14357,18 @@ function Loop()
   _perf_fps_t0 = _t_start
  end
 
+ MixerPaletteApply()
  DrawSimpleMixerWindow()
  DrawMasterSeparateWindow()
+ MixerPaletteRestore()
  DrawSettingsWindow()
  HandleMixerIconBrowser()
 
- if settings.simple_mixer_window_open and r.ImGui_IsKeyPressed(ctx, r.ImGui_Key_Escape()) and not r.ImGui_IsAnyItemActive(ctx) then
+ if settings.simple_mixer_window_open and r.ImGui_IsKeyPressed(ctx, r.ImGui_Key_Escape()) and not r.ImGui_IsAnyItemActive(ctx)
+  and not mixer_state.settings_took_escape then
   settings.simple_mixer_window_open = false
  end
+ mixer_state.settings_took_escape = nil
 
  if settings.simple_mixer_show_fps and ctx then
   local flags = 0
