@@ -403,6 +403,52 @@ local function items_extent(tracks)
   return first, last
 end
 
+-- Where the idea actually sounds. A MIDI item often starts well before its
+-- first note (recorded from bar 1, played in at bar 5), and the preview used to
+-- start with that silence. For a MIDI take the span runs from the first to the
+-- end of the last unmuted note, kept inside the item; the render tail covers
+-- the release. A looped item keeps its own end, since its notes repeat past
+-- the source. Audio items, and MIDI items without notes, count as a whole.
+local function midi_span(item, pos, stop)
+  local take = r.GetActiveTake(item)
+  if not take or not r.TakeIsMIDI(take) then return nil end
+  local _, notes = r.MIDI_CountEvts(take)
+  local first, last
+  for n = 0, (notes or 0) - 1 do
+    local ok, _, muted, sppq, eppq = r.MIDI_GetNote(take, n)
+    if ok and not muted then
+      local s = r.MIDI_GetProjTimeFromPPQPos(take, sppq)
+      local e = r.MIDI_GetProjTimeFromPPQPos(take, eppq)
+      if e > pos and s < stop then
+        if not first or s < first then first = s end
+        if not last or e > last then last = e end
+      end
+    end
+  end
+  if not first then return nil end
+  first = math.max(pos, first)
+  last = math.min(stop, last)
+  if r.GetMediaItemInfo_Value(item, "B_LOOPSRC") == 1 then last = stop end
+  if last <= first then return nil end
+  return first, last
+end
+
+local function sound_extent(tracks)
+  local first, last
+  for _, track in ipairs(tracks) do
+    for i = 0, r.CountTrackMediaItems(track) - 1 do
+      local item = r.GetTrackMediaItem(track, i)
+      local pos = r.GetMediaItemInfo_Value(item, "D_POSITION")
+      local stop = pos + r.GetMediaItemInfo_Value(item, "D_LENGTH")
+      local s, e = midi_span(item, pos, stop)
+      s, e = s or pos, e or stop
+      if not first or s < first then first = s end
+      if not last or e > last then last = e end
+    end
+  end
+  return first, last
+end
+
 -- Rendering into an existing folder and then asking what appeared is more
 -- reliable than predicting the extension: the extension follows from the render
 -- format config, and that is a binary blob the vault deliberately does not parse.
@@ -482,16 +528,26 @@ local function resolve_bounds(cfg, tracks)
     return { flag = 1, label = "the whole project - there is no time selection" }
   end
 
-  local first, last = items_extent(tracks)
+  local first, last = sound_extent(tracks)
   local has_items = first and last and last > first
   local on_the_idea = (not has_items) or (sel_start < last and sel_end > first)
   if has_selection and (sel_end - sel_start) >= MIN_TIMESEL and on_the_idea then
+    -- A selection may cut the idea down, but never pads it with the silence
+    -- around the notes: a loop range over the whole item used to put the empty
+    -- bars before the first note back into the preview.
+    if has_items then
+      local s, e = math.max(sel_start, first), math.min(sel_end, last)
+      if e - s >= MIN_TIMESEL then
+        return { flag = 0, start_pos = s, end_pos = e,
+                 label = range_label("the time selection, trimmed to the notes", s, e) }
+      end
+    end
     return { flag = 2, start_pos = sel_start, end_pos = sel_end,
              label = range_label("the time selection", sel_start, sel_end) }
   end
   if has_items then
     return { flag = 0, start_pos = first, end_pos = last,
-             label = range_label("the items on these tracks", first, last) }
+             label = range_label("the notes and items on these tracks", first, last) }
   end
   return { flag = 1, label = "the whole project - these tracks have no items" }
 end
@@ -609,7 +665,7 @@ local function preview_has_signal(path)
   if not source then return nil end
   local answer = nil
   local ok = pcall(function()
-    local length = tonumber(r.GetMediaSourceLength(source)) or 0
+    local length = tonumber((r.GetMediaSourceLength(source))) or 0
     local channels = math.floor(tonumber(r.GetMediaSourceNumChannels and r.GetMediaSourceNumChannels(source)) or 0)
     if length <= 0 or channels <= 0 then return end
     local rate, points = PEAK_RATE, math.ceil(length * PEAK_RATE)
@@ -760,7 +816,7 @@ end
 local PERSISTED = {
   "schema", "name", "description", "tags", "bpm", "timesig_num", "timesig_den",
   "created", "tracks", "track_count", "template", "preview", "duration",
-  "source_project", "rating", "preview_lead"
+  "source_project", "rating", "preview_lead", "preview_range"
 }
 
 local function serialize(idea)
@@ -839,6 +895,7 @@ function Store.capture(opts)
     local bounds = resolve_bounds(cfg, tracks)
     local first = items_extent(tracks)
     if first then idea.preview_lead = first - (bounds.start_pos or 0) end
+    idea.preview_range = bounds.label
     local preview_path, render_note = Store.render_preview(tracks, base, root, cfg)
     warning = render_note
     if preview_path then

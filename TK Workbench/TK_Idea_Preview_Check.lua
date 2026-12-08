@@ -1,10 +1,8 @@
 -- @description TK Idea Preview Check
 -- @author TouristKiller
--- @version 0.1.0
+-- @version 0.1.1
 -- @changelog:
---   + Initial release: says why an Idea Vault preview is silent - the range the
---     capture would render, what would be soloed, and whether the previews
---     already in the vault contain any signal
+--   + Fixed: the check whether a preview holds any signal never ran, so the report could not say whether a preview was silent
 
 -- Why is an Idea Vault preview silent?
 --
@@ -77,7 +75,7 @@ local function peak_db(path)
   if not source then return nil, "could not open the file" end
   local peak, note = nil, nil
   pcall(function()
-    local length = tonumber(r.GetMediaSourceLength(source)) or 0
+    local length = tonumber((r.GetMediaSourceLength(source))) or 0
     local channels = math.floor(tonumber(r.GetMediaSourceNumChannels(source)) or 0)
     if length <= 0 or channels <= 0 then note = "zero length"; return end
     local rate, points = 40, math.ceil(length * 40)

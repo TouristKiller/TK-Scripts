@@ -8,7 +8,7 @@ local M = {
   id = "idea_vault",
   title = "Idea Vault",
   icon = "IDV",
-  version = "0.1.7"
+  version = "0.1.8"
 }
 
 local state = {
@@ -30,6 +30,15 @@ local state = {
   dragging = nil,
   drag_saved_cursor = nil,
   loop = false,
+  -- The player bar. Rate is the hand-set one, used while "Lock to tempo" is
+  -- off; pitch is in semitones. Neither is saved: a vault opened tomorrow
+  -- should play ideas the way they were recorded.
+  rate = 1.0,
+  pitch = 0,
+  wave = nil,
+  seeking = false,
+  last_pos = nil,
+  stalled = 0,
   fixed_h = nil,
   capture_open = false,
   capture = { name = "", description = "", tags = "", render = true },
@@ -68,7 +77,9 @@ local defaults = {
   tile_size = 150,
   sort_by = "created",
   sort_ascending = false,
-  min_rating = 0
+  min_rating = 0,
+  volume_db = 0,
+  keep_pitch = true
 }
 
 local function ensure_settings(app)
@@ -86,6 +97,8 @@ local function ensure_settings(app)
     settings.sort_by = "created"
   end
   settings.sort_ascending = settings.sort_ascending == true
+  settings.volume_db = math.max(-60, math.min(6, tonumber(settings.volume_db) or 0))
+  settings.keep_pitch = settings.keep_pitch ~= false
   if changed and app.save_settings then app.save_settings() end
   return settings
 end
@@ -106,6 +119,8 @@ local DELETE_RETRY_FRAMES = 60
 
 local function refresh()
   state.ideas = Store.list()
+  if state.wave and state.wave.source and r.PCM_Source_Destroy then r.PCM_Source_Destroy(state.wave.source) end
+  state.wave = nil
   state.dirty = false
   -- A mark on an idea that has since been deleted or renamed would keep
   -- counting towards "12 selected" with nothing on screen to account for it.
@@ -235,14 +250,34 @@ local function stop_preview()
 end
 
 local function playback_rate(idea)
-  if not state.tempo_lock then return 1.0 end
+  if not state.tempo_lock then return state.rate or 1.0 end
   return Store.preview_rate(idea, r.Master_GetTempo())
+end
+
+local function vault_settings(app)
+  return (app and app.settings and app.settings.idea_vault) or defaults
+end
+
+-- Volume, pitch, rate and loop onto a running preview. "Keep pitch" off is
+-- tape speed: the rate's own transposition is added to the pitch, the way the
+-- Media Browser does it, because a CF preview always keeps the pitch itself.
+local function apply_preview_values(app, preview, idea)
+  if not preview or not r.CF_Preview_SetValue then return end
+  local settings = vault_settings(app)
+  local db = tonumber(settings.volume_db) or 0
+  local rate = playback_rate(idea)
+  local pitch = tonumber(state.pitch) or 0
+  if settings.keep_pitch == false and rate > 0 then pitch = pitch + 12 * math.log(rate, 2) end
+  r.CF_Preview_SetValue(preview, "D_VOLUME", db <= -60 and 0 or 10 ^ (db / 20))
+  r.CF_Preview_SetValue(preview, "D_PLAYRATE", rate)
+  r.CF_Preview_SetValue(preview, "D_PITCH", math.max(-48, math.min(48, pitch)))
+  r.CF_Preview_SetValue(preview, "B_LOOP", state.loop and 1 or 0)
 end
 
 -- D_PLAYRATE on a CF preview keeps the pitch where it is, so locking a 96 BPM
 -- idea into a 120 BPM song stretches it into the grid without transposing it.
 -- That is the whole reason the sidecar carries a tempo.
-local function play(app, idea)
+local function play(app, idea, from)
   stop_preview()
   if not idea or not idea.has_preview then
     app.status = "This idea has no preview file"
@@ -263,15 +298,17 @@ local function play(app, idea)
     app.status = "Could not start the preview"
     return
   end
-  if r.CF_Preview_SetValue then
-    r.CF_Preview_SetValue(preview, "D_VOLUME", 1.0)
-    r.CF_Preview_SetValue(preview, "D_PLAYRATE", playback_rate(idea))
-    r.CF_Preview_SetValue(preview, "B_LOOP", state.loop and 1 or 0)
+  apply_preview_values(app, preview, idea)
+  if from and from > 0 and r.CF_Preview_SetValue then
+    r.CF_Preview_SetValue(preview, "D_POSITION", from)
   end
   r.CF_Preview_Play(preview)
   state.preview = preview
   state.preview_source = source
   state.preview_name = idea.name
+  state.last_pos = nil
+  state.stalled = 0
+  state.started_at = r.time_precise and r.time_precise() or os.clock()
 end
 
 local function preview_position()
@@ -1382,6 +1419,448 @@ local function draw_list(app, settings, height)
   r.ImGui_EndChild(ctx)
 end
 
+--------------------------------------------------------------------------------
+-- player bar: waveform, volume, pitch, rate (forum request, 2026-12-08)
+--------------------------------------------------------------------------------
+
+local WAVE_POINTS = 512
+
+-- The preview's peaks. GetPeaks only answers once REAPER has a peak file for
+-- the preview, and a fresh render has none. Building one is a three-step job -
+-- start (mode 0), work (mode 1, again and again until it says 0), finish
+-- (mode 2) - on ONE source that stays alive the whole time: a source destroyed
+-- right after "start" takes the half-built peaks with it, which is why the
+-- waveform used to stay empty. The work steps get a few milliseconds per frame,
+-- so the panel never waits on them.
+local function wave_drop()
+  local w = state.wave
+  if w and w.source and r.PCM_Source_Destroy then r.PCM_Source_Destroy(w.source) end
+  if w then w.source = nil end
+end
+
+local function wave_read(w)
+  local source, length, channels = w.source, w.length, w.channels
+  local function read(count)
+    local buf = r.new_array(count * channels * 3)
+    buf.clear()
+    local ok = r.PCM_Source_GetPeaks(source, count / length, 0, channels, count, 0, buf)
+    if not ok or ok == 0 then return false, buf end
+    for i = 1, count * channels * 2 do
+      if math.abs(buf[i] or 0) > 0 then return true, buf end
+    end
+    return false, buf
+  end
+  local count = WAVE_POINTS
+  local signal, buf = read(count)
+  if not signal then
+    count = math.min(4096, math.max(WAVE_POINTS * 4, math.floor(length * 500)))
+    signal, buf = read(count)
+  end
+  if not signal then return nil end
+  local peaks, loudest = {}, 0
+  for p = 1, WAVE_POINTS do
+    local v = 0
+    local a = math.floor((p - 1) * count / WAVE_POINTS) + 1
+    local b = math.max(a, math.floor(p * count / WAVE_POINTS))
+    for s = a, math.min(b, count) do
+      for c = 1, channels do
+        local pos = (s - 1) * channels + c
+        local hi = math.abs(buf[pos] or 0)
+        local lo = math.abs(buf[count * channels + pos] or 0)
+        if hi > v then v = hi end
+        if lo > v then v = lo end
+      end
+    end
+    peaks[p] = v
+    if v > loudest then loudest = v end
+  end
+  -- Shown up to the loudest point, but a quiet take is lifted at most 4x so
+  -- it still looks quiet next to a loud one.
+  local gain = 1 / math.max(loudest, 0.25)
+  for i = 1, #peaks do peaks[i] = math.min(1, peaks[i] * gain) end
+  return peaks
+end
+
+local function wave_peaks(idea)
+  local path = idea and idea.preview_path
+  if not path or path == "" or not idea.has_preview then return nil end
+  local w = state.wave
+  if not w or w.path ~= path then
+    wave_drop()
+    w = { path = path, tries = 0, next_try = 0 }
+    state.wave = w
+  end
+  if w.peaks or w.failed then return w.peaks end
+  if not (r.PCM_Source_CreateFromFile and r.PCM_Source_GetPeaks and r.new_array) then
+    w.failed = true
+    return nil
+  end
+  local now = r.time_precise and r.time_precise() or os.clock()
+  local ok, err = pcall(function()
+    if not w.source then
+      w.source = r.PCM_Source_CreateFromFile(path)
+      if not w.source then w.failed = true return end
+      w.length = tonumber((r.GetMediaSourceLength(w.source))) or 0
+      w.channels = math.max(1, math.floor(tonumber(r.GetMediaSourceNumChannels and r.GetMediaSourceNumChannels(w.source)) or 1))
+      if w.length <= 0 then w.failed = true return end
+    end
+    if w.building then
+      -- Work steps until the frame's few milliseconds are used up.
+      local stop = now + 0.006
+      repeat
+        local left = r.PCM_Source_BuildPeaks(w.source, 1)
+        if not left or left == 0 then
+          r.PCM_Source_BuildPeaks(w.source, 2)
+          w.building = false
+          w.next_try = 0
+          break
+        end
+      until (r.time_precise and r.time_precise() or os.clock()) >= stop
+      if w.building then return end
+    end
+    if now < w.next_try then return end
+    w.tries = w.tries + 1
+    w.next_try = now + 0.4
+    w.peaks = wave_read(w)
+    if w.peaks then return end
+    if r.PCM_Source_BuildPeaks and not w.started then
+      w.started = true
+      local need = r.PCM_Source_BuildPeaks(w.source, 0)
+      if need and need ~= 0 then w.building = true end
+    elseif w.tries >= 25 then
+      w.failed = true
+    end
+  end)
+  if not ok then w.failed = true w.error = tostring(err) end
+  if w.peaks or w.failed then wave_drop() end
+  return w.peaks
+end
+
+local function with_alpha(color, alpha)
+  return (color & 0xFFFFFF00) | (alpha & 0xFF)
+end
+
+local function seek_to(seconds)
+  if state.preview and r.CF_Preview_SetValue then
+    r.CF_Preview_SetValue(state.preview, "D_POSITION", math.max(0, seconds))
+    state.last_pos = nil
+    state.stalled = 0
+  end
+end
+
+local function format_clock(seconds)
+  seconds = math.max(0, tonumber(seconds) or 0)
+  return string.format("%d:%04.1f", math.floor(seconds / 60), seconds % 60)
+end
+
+-- Click or drag on the wave to jump there; clicking a stopped idea starts it
+-- from that point. A CF preview cannot scrub audibly, so the sound follows the
+-- mouse by jumping, which is as close as it gets.
+local WAVE_H = 62
+
+local function draw_wave(app, idea, playing, width)
+  local ctx = app.ctx
+  local height = UIScale.round(WAVE_H)
+  width = math.max(1, width)
+  local x, y = r.ImGui_GetCursorScreenPos(ctx)
+  r.ImGui_InvisibleButton(ctx, "##iv_wave", width, height)
+  local hovered = r.ImGui_IsItemHovered(ctx)
+  local active = r.ImGui_IsItemActive(ctx)
+  local dl = r.ImGui_GetWindowDrawList(ctx)
+  local duration = tonumber(idea.duration) or 0
+  local peaks = wave_peaks(idea)
+
+  if active and duration > 0 and idea.has_preview then
+    local mx = r.ImGui_GetMousePos(ctx)
+    local target = math.max(0, math.min(1, (mx - x) / width)) * duration
+    if not playing then
+      if r.ImGui_IsItemActivated(ctx) then play(app, idea, target) end
+      playing = state.preview ~= nil and state.preview_name == idea.name
+    elseif math.abs(target - (state.seek_target or -1)) > duration / width then
+      seek_to(target)
+    end
+    state.seek_target = target
+    state.seeking = true
+  else
+    state.seeking = false
+    state.seek_target = nil
+  end
+
+  local pos = playing and preview_position() or 0
+  if state.seeking and state.seek_target then pos = state.seek_target end
+  local frac = duration > 0 and math.max(0, math.min(1, pos / duration)) or 0
+
+  r.ImGui_DrawList_AddRectFilled(dl, x, y, x + width, y + height,
+    hovered and 0x00000040 or 0x00000030, UIScale.px(4))
+  local mid = y + height * 0.5
+  local half = height * 0.5 - UIScale.px(3)
+  local played_col = Theme.colors.accent
+  local rest_col = with_alpha(Theme.colors.text_dim, 0xB0)
+  if peaks and #peaks > 0 then
+    local n = #peaks
+    local step = math.max(1, UIScale.px(1))
+    local px = 0
+    while px < width do
+      local i = math.min(n, math.floor(px / width * n) + 1)
+      local a = math.max(UIScale.px(0.5), peaks[i] * half)
+      local col = (playing and px / width <= frac) and played_col or rest_col
+      r.ImGui_DrawList_AddLine(dl, x + px, mid - a, x + px, mid + a, col, step)
+      px = px + step + (step > 1 and 0 or 1)
+    end
+  else
+    r.ImGui_DrawList_AddLine(dl, x, mid, x + width, mid, rest_col, 1)
+    local gave_up = state.wave and state.wave.path == idea.preview_path and state.wave.failed
+    local text = not idea.has_preview and "This idea has no preview"
+      or (gave_up and ("No waveform for this file - it still plays" .. (state.wave.error and (" (" .. state.wave.error:sub(1, 80) .. ")") or "")) or "Reading the waveform...")
+    r.ImGui_DrawList_AddText(dl, x + UIScale.round(6), mid - UIScale.round(7), Theme.colors.text_dim, text)
+  end
+  if playing and duration > 0 then
+    local hx = x + frac * width
+    r.ImGui_DrawList_AddLine(dl, hx, y, hx, y + height, Theme.colors.text, UIScale.px(1.5))
+  end
+  if duration > 0 then
+    local label = format_clock(pos) .. " / " .. format_clock(duration)
+    local tw = (r.ImGui_CalcTextSize(ctx, label))
+    r.ImGui_DrawList_AddText(dl, x + width - tw - UIScale.round(5), y + UIScale.round(2),
+      with_alpha(Theme.colors.text, 0xC0), label)
+  end
+  if hovered and not active then
+    r.ImGui_SetTooltip(ctx, "Click or drag to jump to that point")
+  end
+end
+
+-- One SameLine per control, but only when the control still fits: a narrow
+-- docked panel then wraps it to the next line instead of losing it past the
+-- right edge (the canvas has nothing to scroll with).
+local function next_fits(ctx, width, row_start_x, row_w)
+  local spacing = UIScale.round(6)
+  local last_x2 = r.ImGui_GetItemRectMax(ctx)
+  if (last_x2 - row_start_x) + spacing + width <= row_w then
+    r.ImGui_SameLine(ctx, 0, spacing)
+  end
+end
+
+-- A small toggle pill, lit in the accent when on (the mockup's look).
+local function pill_w(ctx, label)
+  return (r.ImGui_CalcTextSize(ctx, label)) + UIScale.round(16)
+end
+
+local function pill(ctx, label, on, width)
+  local accent = Theme.colors.accent
+  r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_FrameRounding(), UIScale.round(4))
+  r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_FramePadding(), UIScale.round(8), UIScale.round(3))
+  local colors = 0
+  if on then
+    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), accent)
+    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), with_alpha(accent, 0xDD))
+    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), with_alpha(accent, 0xBB))
+    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), Theme.text_for_background(accent, Theme.colors.text, nil, 3))
+    colors = 4
+  end
+  local clicked = r.ImGui_Button(ctx, label, width or pill_w(ctx, label), 0)
+  if colors > 0 then r.ImGui_PopStyleColor(ctx, colors) end
+  r.ImGui_PopStyleVar(ctx, 2)
+  return clicked
+end
+
+-- The mockup's slider, on one line: name, a thin track with the set part in
+-- the accent and a round grab, then the value. value_w 0 leaves the value out
+-- (the side-by-side layout shows it in the tooltip instead). Drag sets the
+-- value, double-click puts the default back, the wheel nudges it, Shift makes
+-- the wheel fine. "from" is where the fill starts (0 for pitch, so up and down
+-- both show), and log sliders move in octaves, which suits a rate.
+local function fancy_slider(ctx, id, label, value_text, value, vmin, vmax, width, opts)
+  opts = opts or {}
+  local enabled = opts.enabled ~= false
+  local to_t, from_t
+  if opts.log then
+    local lmin, lmax = math.log(vmin), math.log(vmax)
+    to_t = function(v) return (math.log(math.max(vmin, v)) - lmin) / (lmax - lmin) end
+    from_t = function(t) return math.exp(lmin + t * (lmax - lmin)) end
+  else
+    to_t = function(v) return (v - vmin) / (vmax - vmin) end
+    from_t = function(t) return vmin + t * (vmax - vmin) end
+  end
+  local dl = r.ImGui_GetWindowDrawList(ctx)
+  local line_h = r.ImGui_GetTextLineHeight(ctx)
+  local h = math.max(line_h, UIScale.round(16))
+  local label_w = opts.label_w or UIScale.round(36)
+  local value_w = opts.value_w or 0
+  local pad = UIScale.round(4)
+  width = math.max(1, width)
+  local x, y = r.ImGui_GetCursorScreenPos(ctx)
+  r.ImGui_InvisibleButton(ctx, id, width, h)
+  local hovered = r.ImGui_IsItemHovered(ctx)
+  local active = r.ImGui_IsItemActive(ctx)
+
+  local knob_r = UIScale.round(6)
+  local track_x = x + label_w
+  local track_w = math.max(knob_r * 2 + 1, width - label_w - (value_w > 0 and (value_w + pad) or 0))
+  local x1, x2 = track_x + knob_r, track_x + track_w - knob_r
+
+  local new = value
+  local changed = false
+  if enabled then
+    if active then
+      local mx = r.ImGui_GetMousePos(ctx)
+      new = from_t(math.max(0, math.min(1, (mx - x1) / math.max(1, x2 - x1))))
+    end
+    if hovered and r.ImGui_IsMouseDoubleClicked(ctx, 0) and opts.default then new = opts.default end
+    if hovered then
+      local wheel = r.ImGui_GetMouseWheel(ctx)
+      if wheel and wheel ~= 0 then
+        local fine = r.ImGui_IsKeyDown and r.ImGui_Mod_Shift and r.ImGui_IsKeyDown(ctx, r.ImGui_Mod_Shift())
+        local step = (opts.step or 0.01) * (fine and 0.1 or 1)
+        if opts.log then new = from_t(to_t(value) + wheel * step) else new = value + wheel * step * (vmax - vmin) end
+      end
+    end
+    new = math.max(vmin, math.min(vmax, new))
+    changed = math.abs(new - value) > 1e-9
+  end
+
+  local cy = y + h * 0.5
+  local text_y = y + (h - line_h) * 0.5
+  r.ImGui_DrawList_AddText(dl, x, text_y, Theme.colors.text_dim, label)
+  if value_w > 0 then
+    local vw = (r.ImGui_CalcTextSize(ctx, value_text))
+    r.ImGui_DrawList_AddText(dl, x + width - vw, text_y, enabled and Theme.colors.text or Theme.colors.text_dim, value_text)
+  end
+  local t = math.max(0, math.min(1, to_t(new)))
+  local kx = x1 + t * (x2 - x1)
+  local bar = UIScale.round(2)
+  r.ImGui_DrawList_AddRectFilled(dl, x1, cy - bar, x2, cy + bar, with_alpha(Theme.colors.text_dim, 0x55), bar)
+  local accent = enabled and Theme.colors.accent or with_alpha(Theme.colors.text_dim, 0x99)
+  local zero_x = x1 + math.max(0, math.min(1, to_t(opts.from or vmin))) * (x2 - x1)
+  r.ImGui_DrawList_AddRectFilled(dl, math.min(zero_x, kx), cy - bar, math.max(zero_x, kx), cy + bar, accent, bar)
+  if opts.from and opts.from > vmin then
+    r.ImGui_DrawList_AddLine(dl, zero_x, cy - UIScale.round(5), zero_x, cy + UIScale.round(5), with_alpha(Theme.colors.text_dim, 0x99), 1)
+  end
+  r.ImGui_DrawList_AddCircleFilled(dl, kx, cy, (hovered or active) and knob_r + 1 or knob_r, accent)
+  return changed, new, hovered, active
+end
+
+-- Play/Stop as a tall button beside the waveform, the Media Explorer's place.
+local function play_button(ctx, playing, enabled, width, height)
+  local x, y = r.ImGui_GetCursorScreenPos(ctx)
+  r.ImGui_InvisibleButton(ctx, "##iv_play", width, height)
+  local clicked = enabled and r.ImGui_IsItemClicked(ctx, 0)
+  local hovered = r.ImGui_IsItemHovered(ctx)
+  local dl = r.ImGui_GetWindowDrawList(ctx)
+  local accent = Theme.colors.accent
+  local bg = playing and accent or (hovered and enabled and 0xFFFFFF22 or 0xFFFFFF14)
+  r.ImGui_DrawList_AddRectFilled(dl, x, y, x + width, y + height, bg, UIScale.px(4))
+  local fg = playing and Theme.text_for_background(accent, Theme.colors.text, nil, 3)
+    or (enabled and Theme.colors.text or Theme.colors.text_dim)
+  local cx, cy = x + width * 0.5, y + height * 0.5
+  local s = math.max(3, math.min(width, height) * 0.2)
+  if playing then
+    r.ImGui_DrawList_AddRectFilled(dl, cx - s * 0.8, cy - s * 0.8, cx + s * 0.8, cy + s * 0.8, fg, 1)
+  else
+    r.ImGui_DrawList_AddTriangleFilled(dl, cx - s * 0.7, cy - s, cx - s * 0.7, cy + s, cx + s, cy, fg)
+  end
+  return clicked, hovered
+end
+
+local function draw_player(app, idea)
+  local ctx = app.ctx
+  local settings = vault_settings(app)
+  local playing = state.preview ~= nil and state.preview_name == idea.name
+  local row_w = math.max(1, (r.ImGui_GetContentRegionAvail(ctx)))
+  local row_x = r.ImGui_GetCursorScreenPos(ctx)
+  local changed_any = false
+  local has = idea.has_preview == true
+
+  local gap = UIScale.round(6)
+  local play_w = UIScale.round(30)
+  local clicked, play_hovered = play_button(ctx, playing, has, play_w, UIScale.round(WAVE_H))
+  if clicked then
+    if playing then stop_preview() else play(app, idea) end
+    playing = state.preview ~= nil and state.preview_name == idea.name
+  end
+  if play_hovered then r.ImGui_SetTooltip(ctx, has and (playing and "Stop" or "Play the preview") or "This idea was saved without a preview") end
+  r.ImGui_SameLine(ctx, 0, gap)
+  draw_wave(app, idea, playing, row_w - play_w - gap)
+  playing = state.preview ~= nil and state.preview_name == idea.name
+  r.ImGui_Dummy(ctx, 0, UIScale.round(1))
+
+  -- One line each, stacked; side by side once the panel is wide enough for
+  -- three useful tracks, with the values moving into the tooltips.
+  local col_gap = UIScale.round(14)
+  local side = row_w >= UIScale.round(400)
+  local col_w = side and math.floor((row_w - col_gap * 2) / 3) or row_w
+  local value_w = side and 0 or UIScale.round(56)
+  local function next_col()
+    if side then r.ImGui_SameLine(ctx, 0, col_gap) end
+  end
+  local function tip(value_text, help)
+    r.ImGui_SetTooltip(ctx, side and (value_text .. "\n" .. help) or help)
+  end
+
+  local db = tonumber(settings.volume_db) or 0
+  local db_text = db <= -59.95 and "-inf" or string.format("%+.1f dB", db)
+  local changed, value, hovered, active = fancy_slider(ctx, "##iv_volume", "Vol", db_text, db, -60, 6, col_w,
+    { default = 0, from = -60, step = 0.01, enabled = has, value_w = value_w })
+  if changed then settings.volume_db = value; changed_any = true; state.volume_dirty = true end
+  if state.volume_dirty and not active then state.volume_dirty = false; save_settings(app) end
+  if hovered or active then tip("Volume " .. db_text, "Preview volume. Double-click: 0 dB. Wheel nudges, Shift for fine") end
+
+  next_col()
+  local pitch = tonumber(state.pitch) or 0
+  local pitch_text = string.format("%+.2f st", pitch)
+  changed, value, hovered, active = fancy_slider(ctx, "##iv_pitch", "Pitch", pitch_text,
+    pitch, -12, 12, col_w, { default = 0, from = 0, step = 1 / 24, enabled = has, value_w = value_w })
+  if changed then
+    -- Dragging snaps to whole semitones unless Shift is held; the wheel with
+    -- Shift reaches the cents.
+    local fine = r.ImGui_IsKeyDown and r.ImGui_Mod_Shift and r.ImGui_IsKeyDown(ctx, r.ImGui_Mod_Shift())
+    if active and not fine then value = math.floor(value + 0.5) end
+    state.pitch = value; changed_any = true
+  end
+  if hovered or active then tip("Pitch " .. pitch_text, "Transposes the preview. Drag snaps to semitones, Shift+drag is free.\nDouble-click: 0") end
+
+  next_col()
+  local rate = playback_rate(idea)
+  local rate_text = string.format("%.2fx", rate)
+  changed, value, hovered, active = fancy_slider(ctx, "##iv_rate", "Rate", rate_text,
+    rate, 0.25, 4, col_w, { default = 1.0, from = 1.0, log = true, step = 1 / 48, enabled = has, value_w = value_w })
+  if changed then
+    state.rate = value
+    state.tempo_lock = false
+    changed_any = true
+  end
+  if hovered or active then
+    tip("Rate " .. rate_text, "Playback speed. Moving it switches Tempo off;\n"
+      .. "switching that on again puts the rate back on the project tempo.\nDouble-click: 1.00x")
+  end
+
+  r.ImGui_Dummy(ctx, 0, UIScale.round(1))
+  -- The toggles, wrapping on a narrow panel.
+  if pill(ctx, "Tempo", state.tempo_lock) then state.tempo_lock = not state.tempo_lock; changed_any = true end
+  if r.ImGui_IsItemHovered(ctx) then
+    r.ImGui_SetTooltip(ctx, string.format(
+      "Lock to tempo: plays the preview at the project tempo.\nRecorded at %g BPM, project is at %g BPM, so rate %.3f.",
+      tonumber(idea.bpm) or 0, r.Master_GetTempo(), Store.preview_rate(idea, r.Master_GetTempo())))
+  end
+
+  next_fits(ctx, pill_w(ctx, "Keep pitch"), row_x, row_w)
+  if pill(ctx, "Keep pitch", settings.keep_pitch ~= false) then
+    settings.keep_pitch = settings.keep_pitch == false
+    changed_any = true
+    save_settings(app)
+  end
+  if r.ImGui_IsItemHovered(ctx) then
+    r.ImGui_SetTooltip(ctx, "On: the rate changes the speed only.\nOff: tape speed - faster is higher, like the Media Explorer.")
+  end
+
+  next_fits(ctx, pill_w(ctx, "Loop"), row_x, row_w)
+  if pill(ctx, "Loop", state.loop) then state.loop = not state.loop; changed_any = true end
+
+  if changed_any and playing then
+    local current = playing_idea()
+    if current then apply_preview_values(app, state.preview, current) end
+  end
+end
+
 local function draw_footer(app)
   local ctx = app.ctx
   local idea = state.selected
@@ -1423,70 +1902,53 @@ local function draw_footer(app)
     end
   end
 
-  local playing = state.preview ~= nil and state.preview_name == idea.name
-  local button_w = UIScale.text_button_w(ctx, "Load into project", 120)
-  local small_w = UIScale.text_button_w(ctx, "Stop", 64)
-  if r.ImGui_Button(ctx, playing and "Stop" or "Play", small_w, 0) then
-    if playing then stop_preview() else play(app, idea) end
-  end
-  r.ImGui_SameLine(ctx)
+  draw_player(app, idea)
+  -- Load and Insert side by side, each with its option right under it. Short
+  -- labels when a column is too narrow for the full ones, so nothing is cut off.
+  local avail = math.max(1, (r.ImGui_GetContentRegionAvail(ctx)))
+  local gap = UIScale.round(6)
+  local col_w = math.max(1, math.floor((avail - gap) / 2))
+  local box = r.ImGui_GetFrameHeight(ctx) + UIScale.round(4)
+  local function fits(text) return (r.ImGui_CalcTextSize(ctx, text)) + box <= col_w end
+  local full = fits("Set project tempo to the idea's") and fits("On the selected track")
+  local load_label = (UIScale.text_button_w(ctx, "Load into project", 0) <= col_w) and "Load into project" or "Load"
+  local x0 = r.ImGui_GetCursorPosX(ctx)
 
-  local changed, value = r.ImGui_Checkbox(ctx, "Lock to tempo", state.tempo_lock)
-  if changed then
-    state.tempo_lock = value
-    local current = playing_idea()
-    if current and state.preview and r.CF_Preview_SetValue then
-      r.CF_Preview_SetValue(state.preview, "D_PLAYRATE", playback_rate(current))
-    end
-  end
-  if r.ImGui_IsItemHovered(ctx) then
-    local rate = Store.preview_rate(idea, r.Master_GetTempo())
-    r.ImGui_SetTooltip(ctx, string.format(
-      "Plays the preview at the project tempo without transposing it.\nRecorded at %g BPM, project is at %g BPM, so rate %.3f.",
-      tonumber(idea.bpm) or 0, r.Master_GetTempo(), rate))
-  end
-  r.ImGui_SameLine(ctx)
-  changed, value = r.ImGui_Checkbox(ctx, "Loop", state.loop)
-  if changed then
-    state.loop = value
-    if state.preview and r.CF_Preview_SetValue then
-      r.CF_Preview_SetValue(state.preview, "B_LOOP", state.loop and 1 or 0)
-    end
-  end
-  -- Two rows rather than one: hearing it, then loading it. Five controls chained
-  -- on a single line came to over 500px, and a panel narrower than that pushed
-  -- the last one off the right edge - where the canvas offers nothing to scroll
-  -- with, so the control was simply gone.
-  if r.ImGui_Button(ctx, "Load into project", button_w, 0) then load_idea(app, idea) end
-  r.ImGui_SameLine(ctx)
-  changed, value = r.ImGui_Checkbox(ctx, "Set project tempo to the idea's", state.match_tempo)
-  if changed then state.match_tempo = value end
-  if r.ImGui_IsItemHovered(ctx) then
-    r.ImGui_SetTooltip(ctx,
-      "The exception, not the rule: items already fit themselves to the project\n"
-      .. "they land in. Tick this to bend the project to the idea instead, which is\n"
-      .. "what you want when a new piece starts from one. It changes the whole\n"
-      .. "project, and it is one undo step together with the load.")
-  end
-  -- Its own row for the same reason as the load row: two more controls on
-  -- either of the rows above would push one off a narrow panel.
-  local insert_w = UIScale.text_button_w(ctx, "Insert audio", 100)
+  if r.ImGui_Button(ctx, load_label .. "##iv_load", col_w, 0) then load_idea(app, idea) end
+  if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Loads the idea's tracks - instruments, FX and all - into the project") end
+  r.ImGui_SameLine(ctx, 0, gap)
   if not idea.has_preview then r.ImGui_BeginDisabled(ctx) end
-  if r.ImGui_Button(ctx, "Insert audio", insert_w, 0) then
+  if r.ImGui_Button(ctx, "Insert audio##iv_insert", col_w, 0) then
     insert_audio(app, idea, state.insert_on_selected and "selected" or "new")
   end
   if r.ImGui_IsItemHovered(ctx, r.ImGui_HoveredFlags_AllowWhenDisabled()) then
     r.ImGui_SetTooltip(ctx, idea.has_preview
       and ("Puts the preview at the edit cursor as one audio item - the part as it\n"
         .. "was played, without the instruments and FX behind it.\n"
-        .. "Follows \"Lock to tempo\". You can also drag an idea onto a track.")
+        .. "Follows Tempo. You can also drag an idea onto a track.")
       or "This idea was saved without a preview")
   end
-  r.ImGui_SameLine(ctx)
-  changed, value = r.ImGui_Checkbox(ctx, "On the selected track", state.insert_on_selected)
-  if changed then state.insert_on_selected = value end
+  if not idea.has_preview then r.ImGui_EndDisabled(ctx) end
+
+  local changed, value = r.ImGui_Checkbox(ctx,
+    (full and "Set project tempo to the idea's" or "Idea's tempo") .. "##iv_match", state.match_tempo)
+  if changed then state.match_tempo = value end
   if r.ImGui_IsItemHovered(ctx) then
-    r.ImGui_SetTooltip(ctx, "Off: a new track named after the idea.\n"
+    r.ImGui_SetTooltip(ctx,
+      "Set project tempo to the idea's.\n"
+      .. "The exception, not the rule: items already fit themselves to the project\n"
+      .. "they land in. Tick this to bend the project to the idea instead, which is\n"
+      .. "what you want when a new piece starts from one. It changes the whole\n"
+      .. "project, and it is one undo step together with the load.")
+  end
+  r.ImGui_SameLine(ctx, x0 + col_w + gap)
+  if not idea.has_preview then r.ImGui_BeginDisabled(ctx) end
+  changed, value = r.ImGui_Checkbox(ctx,
+    (full and "On the selected track" or "Selected track") .. "##iv_onsel", state.insert_on_selected)
+  if changed then state.insert_on_selected = value end
+  if r.ImGui_IsItemHovered(ctx, r.ImGui_HoveredFlags_AllowWhenDisabled()) then
+    r.ImGui_SetTooltip(ctx, "Insert audio on the selected track.\n"
+      .. "Off: a new track named after the idea.\n"
       .. "On: the first selected track (a new track when none is selected).")
   end
   if not idea.has_preview then r.ImGui_EndDisabled(ctx) end
@@ -1606,13 +2068,28 @@ function M.update(app)
     end
   end
   -- A preview that ran off its end leaves a handle that reports a frozen
-  -- position, which would keep the row showing a stop button forever.
+  -- position, which would keep the row showing a stop button forever. The
+  -- position is in the file's own seconds whatever the rate, so it is held
+  -- against the duration; B_PLAYING and a position that stops moving catch
+  -- whatever that misses.
   local idea = playing_idea()
-  if not idea or state.loop then return end
+  if not idea or state.loop or state.seeking then return end
+  local pos = preview_position()
   local duration = tonumber(idea.duration) or 0
-  if duration <= 0 then return end
-  local rate = playback_rate(idea)
-  if rate > 0 and preview_position() >= duration / rate - 0.05 then stop_preview() end
+  if duration > 0 and pos >= duration - 0.03 then stop_preview() return end
+  -- B_PLAYING is only trusted once the preview has had a moment to start.
+  local now = r.time_precise and r.time_precise() or os.clock()
+  if r.CF_Preview_GetValue and now - (state.started_at or now) > 0.3 then
+    local ok, value = r.CF_Preview_GetValue(state.preview, "B_PLAYING")
+    if ok and (value == 0 or value == false) then stop_preview() return end
+  end
+  if state.last_pos and pos > 0 and math.abs(pos - state.last_pos) < 1e-6 then
+    state.stalled = (state.stalled or 0) + 1
+    if state.stalled > 30 then stop_preview() return end
+  else
+    state.stalled = 0
+  end
+  state.last_pos = pos
 end
 
 function M.draw(app)
