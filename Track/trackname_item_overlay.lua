@@ -28,6 +28,10 @@ local LABEL_H = 16             -- height REAPER's own label needs inside an item
 -- REAPER puts the first lane of items 4 px below the top of the track, and about
 -- 15 px below it when the labels are drawn above the items (the label font decides)
 local ABOVE_MIN, ABOVE_MAX = 9, 30
+-- in fixed lanes every lane keeps that room above its items, 16 px (measured in 7.86);
+-- the last value measured on a fixed-lane track is used where it cannot be measured
+local FIXED_ROOM = 16
+local fixed_room = nil
 -- REAPER's item buttons (lock, mute, FX ...) sit at the start of its label, one per
 -- 15 px (the button images are 14 px in every theme looked at); measured in REAPER 7.86
 local BUTTON_W = 15
@@ -54,6 +58,8 @@ IO.defaults = {
     item_overlay_text_color      = 0xFFFFFFFF,
     item_overlay_text_opacity    = 1.0,
     item_overlay_text_mode       = 2,      -- with a name background: 1=Fixed color, 2=Automatic (black or white)
+    item_overlay_text_source     = 1,      -- 1=Fixed color (item_overlay_text_color), 2=Item color
+    item_overlay_text_item_tint  = 0.5,    -- of the item color for the name: below 0 darker, above 0 lighter
     item_overlay_name_bg         = false,
     item_overlay_name_bg_mode    = 1,      -- 1=Track color, 2=Item color, 3=Fixed color
     item_overlay_name_bg_color   = 0x303030FF,
@@ -98,7 +104,7 @@ IO.defaults = {
 -- settings that decide which items match and what is kept of them: a change means looking again
 local MATCH_KEYS = { "item_overlay_mode", "item_overlay_names", "item_overlay_color_mode",
     "item_overlay_border_mode", "item_overlay_name_bg", "item_overlay_name_bg_mode",
-    "item_overlay_name_bg_buttons" }
+    "item_overlay_name_bg_buttons", "item_overlay_text_source" }
 for k in pairs(IO.defaults) do
     if k:match("^item_filter_") then MATCH_KEYS[#MATCH_KEYS + 1] = k end
 end
@@ -353,7 +359,19 @@ local function scan_track(L)
     L.gen, L.scanned_total, L.read_at = sc.gen, sc.total, F.now
     -- room REAPER keeps above each item for its label; 0 = the label is inside the item
     local scale = F.env.scale
-    L.label_h = (F.labels_above and sc.top >= ABOVE_MIN * scale and sc.top <= ABOVE_MAX * scale) and sc.top or 0
+    local room = 0
+    if F.labels_above then
+        local fixed = r.GetMediaTrackInfo_Value(L.track, "I_FREEMODE") == 2
+        if sc.top >= ABOVE_MIN * scale and sc.top <= ABOVE_MAX * scale then
+            room = sc.top
+            if fixed then fixed_room = sc.top / scale end
+        elseif fixed and sc.top < math.huge then
+            -- fixed lanes with nothing in the top lane (comping on before the first comp):
+            -- the first item sits lower, but REAPER keeps the same room above every lane
+            room = math.floor((fixed_room or FIXED_ROOM) * scale + 0.5)
+        end
+    end
+    L.label_h = room
     L.scan, L.stale = nil, nil
 end
 
@@ -451,7 +469,9 @@ function IO.begin_frame(S, env)
         S = S, env = env, dl = env.draw_list, filter = filter, now = now,
         vs = vs, ve = ve, zoom = zoom,
         scan_until = now + SCAN_BUDGET,
-        item_color = S.item_overlay_color_mode == 2 or border_mode == 3 or (strip and S.item_overlay_name_bg_mode == 2) or false,
+        item_color = S.item_overlay_color_mode == 2 or border_mode == 3 or (strip and S.item_overlay_name_bg_mode == 2)
+            or (S.item_overlay_names and S.item_overlay_text_source == 2) or false,
+        item_text = S.item_overlay_names and S.item_overlay_text_source == 2,
         fill_item = S.item_overlay_color_mode == 2,
         line_item = border_mode == 3,
         names = S.item_overlay_names,
@@ -473,7 +493,7 @@ function IO.begin_frame(S, env)
         label_place = label_place,
         labels_above = label_place and labels & 8 ~= 0,
         icons = icons, icons_min = icons_min, srate = srate,
-        tinted = {},
+        tinted = {}, text_tinted = {},
     }
 end
 
@@ -504,6 +524,24 @@ local function strip_colours(rgb, tint, lift)
     end
     c = { (cr << 24) | (cg << 16) | (cb << 8) | F.strip_alpha, text }
     F.tinted[key] = c
+    return c
+end
+
+-- the name in a tint of the item's color (an item without one: the theme's color for items)
+local function name_colour(L, e)
+    local rgb = L.theme_rgb or 0xFFFFFF00
+    if e.native and e.native ~= 0 then
+        if e.rgb_of ~= e.native then e.rgb, e.rgb_of = rgb_of_native(e.native), e.native end
+        rgb = e.rgb
+    end
+    local c = F.text_tinted[rgb]
+    if not c then
+        local tint = F.S.item_overlay_text_item_tint
+        local to, by = tint < 0 and 0 or 255, math.abs(tint)
+        local function mix(v) return math.floor(v + (to - v) * by + 0.5) end
+        c = (mix(rgb >> 24 & 0xFF) << 24) | (mix(rgb >> 16 & 0xFF) << 16) | (mix(rgb >> 8 & 0xFF) << 8) | (F.text & 0xFF)
+        F.text_tinted[rgb] = c
+    end
     return c
 end
 
@@ -569,7 +607,7 @@ local function draw_strip(L, e, cx1, cx2, y1, y2, top, bottom, colours)
     r.ImGui_DrawList_AddRectFilled(F.dl, cx1, cy1, cx2, cy2, colours[1])
     if named then
         r.ImGui_DrawList_AddTextEx(F.dl, F.env.font, size, cx1 + 3, sy + (sh - size) / 2,
-            colours[2], e.name, 0, cx1, cy1, cx2 - 1, cy2)
+            F.item_text and name_colour(L, e) or colours[2], e.name, 0, cx1, cy1, cx2 - 1, cy2)
     end
 end
 
@@ -646,7 +684,7 @@ function IO.draw_track(track, track_y, clip_top)
     local base_y = env.top + track_y
     local count = 0
     local strip = F.strip and track_strip(track)
-    if F.item_strip then
+    if F.item_strip or F.item_text then
         -- items without a color of their own get the one of the theme, which has two (odd and even tracks), and two more for selected items
         local odd = r.GetMediaTrackInfo_Value(track, "IP_TRACKNUMBER") % 2 == 1
         local native = r.GetThemeColor(odd and "col_mi_bg" or "col_mi_bg2", 0)
@@ -703,7 +741,7 @@ function IO.draw_track(track, track_y, clip_top)
                         if not strip and F.names and e.name and e.name ~= "" and cx2 - cx1 >= MIN_NAME_W
                             and cy2 - cy1 >= S.item_overlay_text_size then
                             r.ImGui_DrawList_AddTextEx(F.dl, env.font, S.item_overlay_text_size, cx1 + 3, y1 + 2,
-                                F.text, e.name, 0, cx1, cy1, cx2 - 1, cy2)
+                                F.item_text and name_colour(L, e) or F.text, e.name, 0, cx1, cy1, cx2 - 1, cy2)
                         end
                     end
                 end
