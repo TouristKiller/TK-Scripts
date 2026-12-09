@@ -1,8 +1,11 @@
 -- @description TK_Trackname_in_Arrange
 -- @author TouristKiller
--- @version 2.4.1
+-- @version 2.4.2
 -- @changelog
 --[[
+v2.4.2:
++ Fixed: the master track's envelope lanes now show their envelope names and point values too, like every other track. Reported by Rutgerus
+
 v2.4.1:
 + Fixed: Settings did not open while the overlay was hidden (O/X button or the Overlay Toggle action). The Settings window and the icon browser now open either way. Reported by Klangfarben
 + Fixed: a Settings window remembered on a screen that is no longer there (e.g. an unplugged second monitor) now opens over the arrange again
@@ -5055,6 +5058,50 @@ end
 profiler.run()
 profiler.start()]]--
 
+-- Envelope lane names of one track (the master too); WX, WY and max_width come from the
+-- overlay window and the widest label of this frame
+function DrawEnvelopeNames(draw_list, track, track_y, WX, WY, max_width, is_pinned, pinned_tracks_height, is_child)
+    if not settings.show_envelope_names or settings.hide_all_labels then return end
+    do
+        local env_count = r.CountTrackEnvelopes(track)
+        for i = 0, env_count - 1 do
+            local env = r.GetTrackEnvelope(track, i)
+            local env_height = r.GetEnvelopeInfo_Value(env, "I_TCPH") / screen_scale
+            local env_y = r.GetEnvelopeInfo_Value(env, "I_TCPY") / screen_scale
+            local env_used_height = r.GetEnvelopeInfo_Value(env, "I_TCPH_USED")
+            local in_lane = env_used_height > 0 and env_height > 0 and env_y > 0
+
+            if in_lane then
+                local retval, env_name = r.GetEnvelopeName(env)
+                local text_width = r.ImGui_CalcTextSize(ctx, env_name)
+                local env_text_x
+
+                if settings.text_centered then
+                    if settings.auto_center then
+                        local window_width = RIGHT - LEFT - scroll_size
+                        env_text_x = LEFT + (window_width / 2) - (text_width / 2)
+                    else
+                        local offset = (max_width - text_width) / 2
+                        env_text_x = WX + settings.horizontal_offset + offset
+                    end
+                elseif settings.right_align then
+                    env_text_x = RIGHT - scroll_size - text_width - 20 - settings.horizontal_offset
+                else
+                    env_text_x = WX + settings.horizontal_offset
+                end
+
+                local absolute_env_y = track_y + env_y
+                local text_y = WY + absolute_env_y + (env_height/2) - (settings.text_size/2)
+
+                if is_pinned or text_y >= WY + pinned_tracks_height then
+                    local env_color = GetEnvelopeTextColor(track, is_child)
+                    r.ImGui_DrawList_AddText(draw_list, env_text_x, text_y, env_color, env_name)
+                end
+            end
+        end
+    end
+end
+
 -- The Settings window and the icon browser; drawn whether the overlay is shown or hidden
 -- (before 2.4.1 a hidden overlay also kept Settings from opening)
 function ShowSettingsAndIconBrowser()
@@ -5423,6 +5470,10 @@ function loop()
                             text_color = (text_color & 0xFFFFFF00) | ((settings.text_opacity * 255)//1)
                             r.ImGui_DrawList_AddText(draw_list, text_x, text_y, text_color, text)
                         end
+
+                        -- the master's envelope lanes: values and names, as on every other track
+                        DrawEnvelopePointValues(draw_list, track, track_y, WY, is_pinned, pinned_tracks_height, false)
+                        DrawEnvelopeNames(draw_list, track, track_y, WX, WY, max_width, is_pinned, pinned_tracks_height, false)
                     end
                 end
             end
@@ -5951,44 +6002,7 @@ function loop()
                         end
                     end
                     DrawEnvelopePointValues(draw_list, track, track_y, WY, is_pinned, pinned_tracks_height, is_child)
-                    if settings.show_envelope_names and not settings.hide_all_labels then
-                        local env_count = r.CountTrackEnvelopes(track)
-                        for i = 0, env_count - 1 do
-                            local env = r.GetTrackEnvelope(track, i)
-                            local env_height = r.GetEnvelopeInfo_Value(env, "I_TCPH") / screen_scale
-                            local env_y = r.GetEnvelopeInfo_Value(env, "I_TCPY") / screen_scale
-                            local env_used_height = r.GetEnvelopeInfo_Value(env, "I_TCPH_USED")
-                            local in_lane = env_used_height > 0 and env_height > 0 and env_y > 0
-                            
-                            if in_lane then
-                                local retval, env_name = r.GetEnvelopeName(env)
-                                local text_width = r.ImGui_CalcTextSize(ctx, env_name)
-                                local env_text_x
-                                
-                                if settings.text_centered then
-                                    if settings.auto_center then
-                                        local window_width = RIGHT - LEFT - scroll_size
-                                        env_text_x = LEFT + (window_width / 2) - (text_width / 2)
-                                    else
-                                        local offset = (max_width - text_width) / 2
-                                        env_text_x = WX + settings.horizontal_offset + offset
-                                    end
-                                elseif settings.right_align then
-                                    env_text_x = RIGHT - scroll_size - text_width - 20 - settings.horizontal_offset
-                                else
-                                    env_text_x = WX + settings.horizontal_offset
-                                end
-                                
-                                local absolute_env_y = track_y + env_y
-                                local text_y = WY + absolute_env_y + (env_height/2) - (settings.text_size/2)
-                                
-                                if is_pinned or text_y >= WY + pinned_tracks_height then
-                                    local env_color = GetEnvelopeTextColor(track, is_child)
-                                    r.ImGui_DrawList_AddText(draw_list, env_text_x, text_y, env_color, env_name)
-                                end
-                            end
-                        end
-                    end
+                    DrawEnvelopeNames(draw_list, track, track_y, WX, WY, max_width, is_pinned, pinned_tracks_height, is_child)
                 end 
                 end 
             ::continue_track_loop::
