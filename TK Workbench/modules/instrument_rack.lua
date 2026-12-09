@@ -125,6 +125,8 @@ local defaults = {
   replace_fx_target = "quick_add",
   show_screenshots = true,
   screenshot_height = 90,
+  chain_menu_screenshots = true,
+  chain_menu_shot_size = 92,
   show_track_fx = true,
   show_pinned_params = true,
   show_input_fx = false,
@@ -2327,6 +2329,10 @@ local function open_add_fx_browser(app, track, target_type, take)
   select_only_track(track)
   r.DeleteExtState("TKMIX", "rack_add_container", false)
   local target = settings.add_fx_target or "tk_fx_browser"
+  if target == "fx_chains" then
+    irc_open(app, { track = track, take = take, target_type = target_type })
+    return
+  end
   if target == "native" then
     if target_type == "input" then
       app.status = open_input_fx_chain(track) and "Opened input FX chain" or "Could not open input FX chain"
@@ -2399,6 +2405,11 @@ local function open_container_add_browser(app, chain, container_api)
   local cguid = c_guid(chain, container_api)
   if not cguid or cguid == "" then return end
   local target = (app.settings and app.settings.add_fx_target) or "tk_fx_browser"
+  if target == "fx_chains" then
+    irc_open(app, { track = chain.track, take = chain.take, target_type = chain.kind == "item" and "item" or "track",
+      chain = chain, container_api = container_api })
+    return
+  end
   if target == "native" then
     open_add_fx_browser(app, chain.track, chain.kind == "item" and "item" or "track", chain.take)
     return
@@ -2671,7 +2682,8 @@ local function draw_rack_settings_popup(app, ctx, settings, track)
       { id = "tk_fx_browser", label = "TK FX Browser" },
       { id = "tk_fx_browser_mini", label = "TK FX Browser Mini" },
       { id = "plugin_browser", label = "Plugin Browser" },
-      { id = "native", label = "Native FX Browser" }
+      { id = "native", label = "Native FX Browser" },
+      { id = "fx_chains", label = "FX Chains" }
     }
     for _, target in ipairs(targets) do
       local selected = settings.add_fx_target == target.id
@@ -2679,6 +2691,20 @@ local function draw_rack_settings_popup(app, ctx, settings, track)
         settings.add_fx_target = target.id
         if app.save_settings then app.save_settings() end
       end
+    end
+    r.ImGui_Separator(ctx)
+    r.ImGui_TextColored(ctx, Theme.colors.text_dim, "FX Chains menu")
+    changed, value = r.ImGui_Checkbox(ctx, "Screenshots when hovering a chain", settings.chain_menu_screenshots ~= false)
+    if changed then
+      settings.chain_menu_screenshots = value
+      if app.save_settings then app.save_settings() end
+    end
+    if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Shows the plugins in a chain as TK FX Browser screenshots.\nOff, or with no screenshots for the chain: a list of names") end
+    if settings.chain_menu_screenshots ~= false then
+      r.ImGui_SetNextItemWidth(ctx, UIScale.round(140))
+      local size_changed, size = r.ImGui_SliderInt(ctx, "Size##ir_chain_shot_size", math.floor(tonumber(settings.chain_menu_shot_size) or 92), 60, 160, "%d px")
+      if size_changed then settings.chain_menu_shot_size = size end
+      if r.ImGui_IsItemDeactivatedAfterEdit(ctx) and app.save_settings then app.save_settings() end
     end
     r.ImGui_Separator(ctx)
     r.ImGui_TextColored(ctx, Theme.colors.text_dim, "Replace FX target")
@@ -4651,6 +4677,625 @@ local function find_track_fx_api_by_guid(chain, guid)
   return nil
 end
 
+--------------------------------------------------------------------------------
+-- FX Chains as an Add FX target: the + opens the FX chains folder as a menu
+-- (folders as submenus, a search across all of them, the last five used on
+-- top) and the chain lands at that +. Shift+click puts it in a container named
+-- after the chain. The track's right-click menu can save its FX as a chain.
+-- Globals, like the quick_* functions: this module is close to Lua's local limit.
+--------------------------------------------------------------------------------
+
+IRC_RECENT_PATH = WORKBENCH_ROOT .. "rack_recent_fxchains.txt"
+IRC_RECENT_SHOWN = 5
+
+-- A JSON string value by key, escapes and all (a Windows path is full of them).
+function irc_json_string(text, key)
+  local _, last = text:find('"' .. key .. '"%s*:%s*"')
+  if not last then return nil end
+  local out, i = {}, last + 1
+  while i <= #text do
+    local ch = text:sub(i, i)
+    if ch == '"' then return table.concat(out) end
+    if ch == "\\" then
+      local nx = text:sub(i + 1, i + 1)
+      out[#out + 1] = (nx == "n" and "\n") or (nx == "t" and "\t") or nx
+      i = i + 2
+    else
+      out[#out + 1] = ch
+      i = i + 1
+    end
+  end
+  return nil
+end
+
+-- The folder TK FX Browser uses, when one was set there; REAPER's own otherwise.
+function irc_root()
+  local file = io.open(FX_ROOT .. "config.json", "r")
+  if file then
+    local text = file:read("a") or ""
+    file:close()
+    if text:match('"use_custom_fxchain_dir"%s*:%s*true') then
+      local dir = irc_json_string(text, "custom_fxchain_dir")
+      if dir and dir ~= "" then
+        dir = dir:gsub("[/\\]+$", "")
+        if r.EnumerateFiles(dir, 0) or r.EnumerateSubdirectories(dir, 0) then return dir, true end
+      end
+    end
+  end
+  return QUICK_FXCHAINS_ROOT, false
+end
+
+function irc_sort(list)
+  table.sort(list, function(a, b) return a.name:lower() < b.name:lower() end)
+end
+
+function irc_scan(folder, rel, node, flat, depth)
+  local i = 0
+  while true do
+    local name = r.EnumerateFiles(folder, i)
+    if not name then break end
+    if name:lower():sub(-9) == ".rfxchain" then
+      local base = name:sub(1, -10)
+      local entry = {
+        name = base,
+        folder = rel,
+        file = folder .. "/" .. name,
+        rel = (rel ~= "" and (rel .. "/") or "") .. name,
+      }
+      node.chains[#node.chains + 1] = entry
+      flat[#flat + 1] = entry
+    end
+    i = i + 1
+  end
+  if depth < 12 then
+    i = 0
+    while true do
+      local sub = r.EnumerateSubdirectories(folder, i)
+      if not sub then break end
+      local child = { name = sub, rel = (rel ~= "" and (rel .. "/") or "") .. sub, dirs = {}, chains = {} }
+      irc_scan(folder .. "/" .. sub, child.rel, child, flat, depth + 1)
+      if #child.chains > 0 or #child.dirs > 0 then node.dirs[#node.dirs + 1] = child end
+      i = i + 1
+    end
+  end
+  irc_sort(node.chains)
+  irc_sort(node.dirs)
+end
+
+function irc_load(force)
+  local root, custom = irc_root()
+  if not force and state.irc_tree and state.irc_tree_root == root then return state.irc_tree end
+  if r.EnumerateFiles then r.EnumerateFiles(root, -1) end
+  if r.EnumerateSubdirectories then r.EnumerateSubdirectories(root, -1) end
+  local tree = { name = "", rel = "", dirs = {}, chains = {} }
+  local flat = {}
+  irc_scan(root, "", tree, flat, 0)
+  irc_sort(flat)
+  state.irc_tree, state.irc_flat, state.irc_tree_root, state.irc_custom_root = tree, flat, root, custom
+  state.irc_folders = nil
+  return tree
+end
+
+-- What the chain holds, read from the file: one line per plugin, indented
+-- inside containers. Cached per file.
+function irc_contents(file)
+  state.irc_contents_cache = state.irc_contents_cache or {}
+  local cached = state.irc_contents_cache[file]
+  if cached then return cached end
+  local list = {}
+  local handle = io.open(file, "r")
+  if handle then
+    local stack = {}
+    local containers = 0
+    for line in handle:lines() do
+      local trimmed = line:match("^%s*(.-)%s*$") or ""
+      local kind, rest = trimmed:match("^<([%u%d_]+)%s*(.*)$")
+      if kind then
+        local name, raw
+        local is_container = false
+        if kind == "VST" or kind == "VST3" or kind == "AU" or kind == "CLAP" or kind == "LV2" or kind == "DX" then
+          raw = rest:match('^"([^"]+)"') or rest:match("^(%S+)")
+          if raw then name = raw:gsub("^%u+%d?i?:%s*", "") end
+        elseif kind == "JS" then
+          local js = rest:match('^"([^"]+)"') or rest:match("^(%S+)")
+          if js then
+            name = "JS: " .. js
+            raw = name
+          end
+        elseif kind == "CONTAINER" then
+          local label = rest:match('^%S+%s+"([^"]*)"')
+          name = "[" .. ((label and label ~= "") and label or "Container") .. "]"
+          is_container = true
+        elseif kind == "VIDEO_EFFECT" then
+          name = "Video processor"
+        end
+        if name and #list < 40 then
+          list[#list + 1] = {
+            text = string.rep("    ", containers) .. name,
+            name = name,
+            raw = raw,
+            depth = containers,
+            container = is_container,
+          }
+        end
+        stack[#stack + 1] = kind
+        if kind == "CONTAINER" then containers = containers + 1 end
+      elseif trimmed == ">" and #stack > 0 then
+        if stack[#stack] == "CONTAINER" then containers = containers - 1 end
+        stack[#stack] = nil
+      end
+    end
+    handle:close()
+  end
+  state.irc_contents_cache[file] = list
+  return list
+end
+
+function irc_recent_load()
+  if state.irc_recent then return state.irc_recent end
+  state.irc_recent = {}
+  local handle = io.open(IRC_RECENT_PATH, "r")
+  if handle then
+    for line in handle:lines() do
+      if line ~= "" then state.irc_recent[#state.irc_recent + 1] = line end
+    end
+    handle:close()
+  end
+  return state.irc_recent
+end
+
+function irc_recent_add(file)
+  local list = irc_recent_load()
+  for i = #list, 1, -1 do
+    if list[i] == file then table.remove(list, i) end
+  end
+  table.insert(list, 1, file)
+  while #list > 20 do table.remove(list) end
+  local handle = io.open(IRC_RECENT_PATH, "w")
+  if handle then
+    for _, line in ipairs(list) do handle:write(line, "\n") end
+    handle:close()
+  end
+end
+
+-- Where the + was: track chain (with its insert slot), input FX, item FX, or a
+-- container (given by its api id, resolved again by GUID while FX move).
+function irc_open(app, info)
+  state.native_replace = nil
+  state.irc_context = info
+  state.irc_open_now = true
+  state.irc_search = ""
+  state.irc_focus = true
+  irc_load(false)
+end
+
+function irc_payload(entry)
+  if state.irc_custom_root then return entry.file end
+  return entry.rel
+end
+
+function irc_insert(app, info, entry, wrap)
+  if not info or not entry then return end
+  local payload = irc_payload(entry)
+  local label = entry.name
+  if info.target_type == "input" then
+    add_external_input_fx(app, info.track, payload)
+    irc_recent_add(entry.file)
+    app.status = "Added FX chain " .. label .. " to the input FX"
+    return
+  end
+  local chain = info.chain
+  if not chain then
+    if info.target_type == "item" then
+      chain = make_fx_chain(info.track, info.take, "item")
+    else
+      chain = make_fx_chain(info.track, nil, "track")
+    end
+  end
+  chain = as_chain(chain)
+  if not chain_valid(chain) or not c_add_capable(chain) then return end
+  local container_guid = info.container_api and c_guid(chain, info.container_api) or nil
+  local before = c_count(chain)
+  local pos = before
+  if not container_guid and info.insert_index then pos = math.max(0, math.min(before, math.floor(info.insert_index))) end
+
+  r.Undo_BeginBlock()
+  r.PreventUIRefresh(1)
+  c_add(chain, payload, -1000 - pos)
+  local added = c_count(chain) - before
+  local moved_ok = true
+  if added > 0 then
+    local guids = {}
+    for k = 0, added - 1 do guids[#guids + 1] = c_guid(chain, pos + k) end
+    local can_move = c_move_capable(chain)
+    if wrap and can_move then
+      local cidx = c_add(chain, "Container", -1000 - pos)
+      if cidx and cidx >= 0 then
+        local cguid = c_guid(chain, pos)
+        for _, g in ipairs(guids) do
+          local src = find_track_fx_api_by_guid(chain, g)
+          local capi = find_track_fx_api_by_guid(chain, cguid)
+          local ins = capi and container_end_insert_index(chain, capi)
+          if src and ins then
+            if c_move(chain, src, ins) == false then moved_ok = false end
+          else
+            moved_ok = false
+          end
+        end
+        local capi = find_track_fx_api_by_guid(chain, cguid)
+        if capi then cfg_set(chain, capi, "renamed_name", label) end
+        guids = { cguid }
+      end
+    end
+    if container_guid and can_move then
+      for _, g in ipairs(guids) do
+        local src = find_track_fx_api_by_guid(chain, g)
+        local capi = find_track_fx_api_by_guid(chain, container_guid)
+        local ins = capi and container_end_insert_index(chain, capi)
+        if src and ins then
+          if c_move(chain, src, ins) == false then moved_ok = false end
+        else
+          moved_ok = false
+        end
+      end
+    end
+  end
+  r.PreventUIRefresh(-1)
+  r.Undo_EndBlock("Add FX chain: " .. label, -1)
+  if added <= 0 then
+    app.status = "Could not add FX chain " .. label
+    return
+  end
+  irc_recent_add(entry.file)
+  local where = container_guid and " into the container" or ""
+  if wrap then
+    app.status = "Added FX chain " .. label .. " as a container" .. where
+  else
+    app.status = string.format("Added FX chain %s (%d FX)%s", label, added, where)
+  end
+  if not moved_ok then app.status = app.status .. " - some FX could not be moved" end
+end
+
+function irc_label(text)
+  return (tostring(text or ""):gsub("##", "# #"))
+end
+
+IRC_SHOTS_MAX = 12
+
+function irc_alpha(color, alpha)
+  return ((color or 0) & 0xFFFFFF00) | (alpha & 0xFF)
+end
+
+-- The hover over a chain: its plugins as screenshots (TK FX Browser's, the
+-- ones the rack shows on its tiles), three a row in chain order, a grey box for
+-- a plugin without one. With no screenshot at all, or the option off, the text
+-- list. Returns nothing; draws the tooltip itself.
+function irc_tooltip(app, ctx, entry)
+  local items = irc_contents(entry.file)
+  local settings = ensure_settings(app)
+  local plugins = 0
+  local any_shot = false
+  local want = settings.chain_menu_screenshots ~= false and r.ImGui_CreateImage ~= nil
+  for _, it in ipairs(items) do
+    if not it.container then
+      plugins = plugins + 1
+      if want and not any_shot and it.raw and get_screenshot_path(it.raw) then any_shot = true end
+    end
+  end
+  if not any_shot then
+    local tip = entry.name .. "\n"
+    if #items == 0 then
+      tip = tip .. "\n(no plugins found in the file)"
+    else
+      local n = 0
+      for _, it in ipairs(items) do
+        if it.container then
+          tip = tip .. "\n" .. it.text
+        else
+          n = n + 1
+          tip = tip .. "\n" .. string.rep("    ", it.depth) .. n .. ". " .. it.name
+        end
+      end
+    end
+    tip = tip .. "\n\nClick: add here\nShift+click: add inside a new container"
+    r.ImGui_SetTooltip(ctx, tip)
+    return
+  end
+
+  local cell_w = UIScale.round(math.max(60, math.min(160, tonumber(settings.chain_menu_shot_size) or 92)))
+  local cell_h = math.floor(cell_w * 0.68 + 0.5)
+  local gap = UIScale.round(6)
+  local cols = 3
+  local line_h = r.ImGui_GetTextLineHeight(ctx)
+  local grid_w = cols * cell_w + (cols - 1) * gap
+  local dim = Theme.colors.text_dim
+
+  r.ImGui_BeginTooltip(ctx)
+  local title_w = (r.ImGui_CalcTextSize(ctx, entry.name))
+  local tx = r.ImGui_GetCursorPosX(ctx)
+  r.ImGui_SetCursorPosX(ctx, tx + math.max(0, (grid_w - title_w) * 0.5))
+  r.ImGui_Text(ctx, entry.name)
+  local dl = r.ImGui_GetWindowDrawList(ctx)
+  local x0, y0 = r.ImGui_GetCursorScreenPos(ctx)
+  local y = y0
+  local col = 0
+  local shown = 0
+  local font = r.ImGui_GetFontSize(ctx)
+  local row_h = cell_h + line_h + gap
+  for _, it in ipairs(items) do
+    if shown >= IRC_SHOTS_MAX then break end
+    if it.container then
+      if col > 0 then
+        y = y + row_h
+        col = 0
+      end
+      r.ImGui_DrawList_AddLine(dl, x0, y, x0 + grid_w, y, irc_alpha(dim, 0x66), 1)
+      r.ImGui_DrawList_AddText(dl, x0 + UIScale.round(2) + it.depth * gap, y + 1, Theme.colors.warning or dim, it.name .. " container")
+      y = y + line_h + UIScale.round(3)
+    else
+      shown = shown + 1
+      local cx = x0 + col * (cell_w + gap)
+      local img = it.raw and get_screenshot_image(ctx, it.raw)
+      r.ImGui_DrawList_AddRectFilled(dl, cx, y, cx + cell_w, y + cell_h, 0x111111FF, UIScale.px(3))
+      if img then
+        local iw, ih = r.ImGui_Image_GetSize(img)
+        if iw and ih and iw > 0 and ih > 0 then
+          local scale = math.min(cell_w / iw, cell_h / ih)
+          local dw, dh = iw * scale, ih * scale
+          local dx, dy = cx + (cell_w - dw) * 0.5, y + (cell_h - dh) * 0.5
+          r.ImGui_DrawList_AddImage(dl, img, dx, dy, dx + dw, dy + dh, 0, 0, 1, 1, 0xFFFFFFFF)
+        end
+      else
+        r.ImGui_DrawList_AddRect(dl, cx, y, cx + cell_w, y + cell_h, irc_alpha(dim, 0x88), UIScale.px(3), 0, 1)
+        local t = "no screenshot"
+        local tw = (r.ImGui_CalcTextSize(ctx, t))
+        r.ImGui_DrawList_AddText(dl, cx + math.max(2, (cell_w - tw) * 0.5), y + cell_h * 0.5 - line_h * 0.5, dim, t)
+      end
+      local badge = tostring(shown)
+      local bw = (r.ImGui_CalcTextSize(ctx, badge)) + UIScale.round(6)
+      r.ImGui_DrawList_AddRectFilled(dl, cx + 2, y + 2, cx + 2 + bw, y + 2 + line_h, 0x000000A0, UIScale.px(2))
+      r.ImGui_DrawList_AddText(dl, cx + 2 + UIScale.round(3), y + 2, 0xFFFFFFFF, badge)
+      local label = truncate_to_width(ctx, it.name, cell_w, font)
+      local lw = (r.ImGui_CalcTextSize(ctx, label))
+      r.ImGui_DrawList_AddText(dl, cx + math.max(0, (cell_w - lw) * 0.5), y + cell_h + 1, Theme.colors.text, label)
+      col = col + 1
+      if col == cols then
+        col = 0
+        y = y + row_h
+      end
+    end
+  end
+  if col > 0 then y = y + row_h end
+  r.ImGui_Dummy(ctx, grid_w, math.max(1, y - y0))
+  if plugins > shown then
+    r.ImGui_TextColored(ctx, dim, string.format("+ %d more", plugins - shown))
+  end
+  r.ImGui_TextColored(ctx, dim, "Click: add here  -  Shift+click: in a new container")
+  r.ImGui_EndTooltip(ctx)
+end
+
+function irc_chain_item(app, ctx, entry, key, show_folder)
+  local clicked = r.ImGui_MenuItem(ctx, irc_label(entry.name) .. "##irc_" .. key, show_folder and entry.folder ~= "" and entry.folder or nil)
+  if r.ImGui_IsItemHovered(ctx) then irc_tooltip(app, ctx, entry) end
+  if clicked then
+    local shift = r.ImGui_IsKeyDown and r.ImGui_Mod_Shift and r.ImGui_IsKeyDown(ctx, r.ImGui_Mod_Shift())
+    irc_insert(app, state.irc_context, entry, shift and true or false)
+  end
+end
+
+function irc_draw_node(app, ctx, node)
+  for _, dir in ipairs(node.dirs) do
+    if r.ImGui_BeginMenu(ctx, irc_label(dir.name) .. "##irc_dir_" .. dir.rel) then
+      irc_draw_node(app, ctx, dir)
+      r.ImGui_EndMenu(ctx)
+    end
+  end
+  for _, entry in ipairs(node.chains) do
+    irc_chain_item(app, ctx, entry, entry.rel, false)
+  end
+end
+
+function irc_open_folder(path)
+  if r.CF_ShellExecute then
+    r.CF_ShellExecute(path)
+  elseif package.config:sub(1, 1) == "\\" then
+    os.execute('start "" "' .. path .. '"')
+  else
+    os.execute('open "' .. path .. '"')
+  end
+end
+
+function draw_fx_chain_menu(app, ctx)
+  local popup_id = "##irc_popup"
+  if state.irc_open_now then
+    state.irc_open_now = false
+    r.ImGui_OpenPopup(ctx, popup_id)
+  end
+  if r.ImGui_BeginPopup(ctx, popup_id) then
+    local tree = state.irc_tree or irc_load(false)
+    if state.irc_focus then
+      r.ImGui_SetKeyboardFocusHere(ctx)
+      state.irc_focus = false
+    end
+    r.ImGui_SetNextItemWidth(ctx, UIScale.round(200))
+    local changed, value = r.ImGui_InputTextWithHint(ctx, "##irc_search", "Search chains...", state.irc_search or "")
+    if changed then state.irc_search = value or "" end
+    local term = (state.irc_search or ""):lower()
+    local enter = r.ImGui_IsItemFocused and r.ImGui_IsItemFocused(ctx) and r.ImGui_IsKeyPressed(ctx, r.ImGui_Key_Enter())
+    r.ImGui_Separator(ctx)
+    local flat = state.irc_flat or {}
+    if #flat == 0 then
+      r.ImGui_TextColored(ctx, Theme.colors.text_dim, "No FX chains in")
+      r.ImGui_TextColored(ctx, Theme.colors.text_dim, tostring(state.irc_tree_root or ""))
+    elseif term ~= "" then
+      local shown = 0
+      for _, entry in ipairs(flat) do
+        if entry.name:lower():find(term, 1, true) or entry.folder:lower():find(term, 1, true) then
+          shown = shown + 1
+          if shown == 1 and enter then
+            local shift = r.ImGui_IsKeyDown(ctx, r.ImGui_Mod_Shift())
+            irc_insert(app, state.irc_context, entry, shift and true or false)
+            r.ImGui_CloseCurrentPopup(ctx)
+          end
+          irc_chain_item(app, ctx, entry, "s_" .. entry.rel, true)
+          if shown >= 60 then break end
+        end
+      end
+      if shown == 0 then r.ImGui_TextColored(ctx, Theme.colors.text_dim, "No chain matches") end
+    else
+      local recent = irc_recent_load()
+      local by_file = {}
+      for _, entry in ipairs(flat) do by_file[entry.file] = entry end
+      local any = 0
+      for _, file in ipairs(recent) do
+        local entry = by_file[file]
+        if entry then
+          if any == 0 then r.ImGui_TextColored(ctx, Theme.colors.text_dim, "Recent") end
+          any = any + 1
+          irc_chain_item(app, ctx, entry, "r_" .. entry.rel, true)
+          if any >= IRC_RECENT_SHOWN then break end
+        end
+      end
+      if any > 0 then r.ImGui_Separator(ctx) end
+      irc_draw_node(app, ctx, tree)
+    end
+    r.ImGui_Separator(ctx)
+    if r.ImGui_SmallButton(ctx, "Open folder##irc_open") then irc_open_folder(state.irc_tree_root or QUICK_FXCHAINS_ROOT) end
+    r.ImGui_SameLine(ctx)
+    if r.ImGui_SmallButton(ctx, "Rescan##irc_rescan") then
+      state.irc_contents_cache = {}
+      irc_load(true)
+    end
+    if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Read the folder again, for chains saved since") end
+    r.ImGui_EndPopup(ctx)
+  end
+  draw_fx_chain_save(app, ctx)
+end
+
+--------------------------------------------------------------------------------
+-- Save the track's FX as an .RfxChain
+--------------------------------------------------------------------------------
+
+-- The body of the track's <FXCHAIN> block from its first BYPASS line, which is
+-- exactly what an .RfxChain file holds.
+function irc_track_chain_text(track)
+  local ok, chunk = r.GetTrackStateChunk(track, "", false)
+  if not ok or not chunk then return nil end
+  local out, inside, depth, started = {}, false, 0, false
+  for line in (chunk .. "\n"):gmatch("([^\n]*)\n") do
+    local trimmed = line:match("^%s*(.-)%s*$") or ""
+    if not inside then
+      if trimmed == "<FXCHAIN" or trimmed:match("^<FXCHAIN%s") then inside = true depth = 1 end
+    else
+      if trimmed:sub(1, 1) == "<" then
+        depth = depth + 1
+      elseif trimmed == ">" then
+        depth = depth - 1
+        if depth == 0 then break end
+      end
+      if not started and depth == 1 and trimmed:match("^BYPASS") then started = true end
+      if started then out[#out + 1] = trimmed end
+    end
+  end
+  if #out == 0 then return nil end
+  return table.concat(out, "\n") .. "\n"
+end
+
+function irc_folder_list()
+  if state.irc_folders then return state.irc_folders end
+  local list = { "" }
+  local function walk(node)
+    for _, dir in ipairs(node.dirs) do
+      list[#list + 1] = dir.rel
+      walk(dir)
+    end
+  end
+  walk(state.irc_tree or irc_load(false))
+  state.irc_folders = list
+  return list
+end
+
+function irc_open_save(app, track)
+  if not validate_track(track) then return end
+  if (r.TrackFX_GetCount(track) or 0) == 0 then
+    app.status = "This track has no FX to save"
+    return
+  end
+  irc_load(false)
+  local _, name = r.GetTrackName(track)
+  state.irc_save = { track = track, name = (name and name ~= "") and name or "New chain", folder = "", open_now = true }
+end
+
+function irc_safe_name(name)
+  return (tostring(name or ""):gsub('[<>:"/\\|%?%*]', "_"):gsub("^%s+", ""):gsub("%s+$", ""))
+end
+
+function draw_fx_chain_save(app, ctx)
+  local save = state.irc_save
+  if not save then return end
+  local popup_id = "Save FX chain##irc_save"
+  if save.open_now then
+    save.open_now = false
+    r.ImGui_OpenPopup(ctx, popup_id)
+  end
+  if not r.ImGui_BeginPopup(ctx, popup_id) then
+    if not r.ImGui_IsPopupOpen(ctx, popup_id) then state.irc_save = nil end
+    return
+  end
+  r.ImGui_Text(ctx, "Save this track's FX as a chain")
+  r.ImGui_SetNextItemWidth(ctx, UIScale.round(220))
+  local changed, value = r.ImGui_InputText(ctx, "Name##irc_save_name", save.name or "")
+  if changed then save.name = value; save.confirm = nil end
+  local folders = irc_folder_list()
+  r.ImGui_SetNextItemWidth(ctx, UIScale.round(220))
+  local current = save.folder ~= "" and save.folder or "(top level)"
+  if r.ImGui_BeginCombo(ctx, "Folder##irc_save_folder", irc_label(current)) then
+    for i, rel in ipairs(folders) do
+      local text = rel ~= "" and rel or "(top level)"
+      if r.ImGui_Selectable(ctx, irc_label(text) .. "##irc_f" .. i, rel == save.folder) then
+        save.folder = rel
+        save.confirm = nil
+      end
+    end
+    r.ImGui_EndCombo(ctx)
+  end
+  local root = state.irc_tree_root or QUICK_FXCHAINS_ROOT
+  local file_name = irc_safe_name(save.name)
+  local dir = root .. (save.folder ~= "" and ("/" .. save.folder) or "")
+  local path = dir .. "/" .. file_name .. ".RfxChain"
+  local exists = file_name ~= "" and file_exists(path)
+  if exists then r.ImGui_TextColored(ctx, Theme.colors.warning, "A chain with this name exists - Save replaces it") end
+  local can = file_name ~= "" and validate_track(save.track)
+  if not can then r.ImGui_BeginDisabled(ctx) end
+  if r.ImGui_Button(ctx, "Save##irc_save_go") then
+    local text = irc_track_chain_text(save.track)
+    if not text then
+      app.status = "Could not read the track's FX"
+    else
+      if r.RecursiveCreateDirectory then r.RecursiveCreateDirectory(dir, 0) end
+      local handle = io.open(path, "w")
+      if handle then
+        handle:write(text)
+        handle:close()
+        app.status = "Saved FX chain " .. file_name
+        if state.irc_contents_cache then state.irc_contents_cache[path] = nil end
+        irc_load(true)
+      else
+        app.status = "Could not write " .. path
+      end
+    end
+    state.irc_save = nil
+    r.ImGui_CloseCurrentPopup(ctx)
+  end
+  if not can then r.ImGui_EndDisabled(ctx) end
+  r.ImGui_SameLine(ctx)
+  if r.ImGui_Button(ctx, "Cancel##irc_save_cancel") then
+    state.irc_save = nil
+    r.ImGui_CloseCurrentPopup(ctx)
+  end
+  r.ImGui_EndPopup(ctx)
+end
+
 function replace_fx(app, chain, api_id, plugin_name)
   chain = as_chain(chain)
   if not chain_valid(chain) or not c_add_capable(chain) then return false end
@@ -5172,6 +5817,8 @@ local function draw_fx_tile(app, ctx, settings, track, fx_index, item_width, cha
       if r.ImGui_MenuItem(ctx, "Wrap in container") then wrap_fx_in_container(app, track, fx_index) end
       if r.ImGui_MenuItem(ctx, "Replace FX...") then quick_open_replace_popup(app, track, fx_index, short_name) end
       if r.ImGui_MenuItem(ctx, "Remove") then delete_fx(app, track, fx_index, fx_name) end
+      r.ImGui_Separator(ctx)
+      if r.ImGui_MenuItem(ctx, "Save track FX as chain...") then irc_open_save(app, track) end
     end
     if r.ImGui_BeginPopupContextItem(ctx, "##ir_fx_context") then
       fx_menu_items()
@@ -5233,6 +5880,7 @@ local function draw_add_zone(app, ctx, settings, track, item_width, insert_index
   local picker_name = settings.add_fx_target == "native" and "native FX browser"
     or settings.add_fx_target == "plugin_browser" and "Plugin Browser"
     or settings.add_fx_target == "tk_fx_browser_mini" and "TK FX Browser Mini"
+    or settings.add_fx_target == "fx_chains" and "FX Chains"
     or "TK FX Browser"
   local kind = target_type == "input" and "input FX" or target_type == "item" and "item FX" or "FX"
   local add_tip
@@ -5242,6 +5890,10 @@ local function draw_add_zone(app, ctx, settings, track, item_width, insert_index
   else add_tip = "Add " .. kind .. " (" .. picker_name .. ")" end
   local function do_open()
     if drop_only then return end
+    if settings.add_fx_target == "fx_chains" then
+      irc_open(app, { track = track, take = take, target_type = target_type, insert_index = insert_index })
+      return
+    end
     open_add_fx_browser(app, track, target_type, take)
   end
   local function do_quick_open()
@@ -5261,6 +5913,11 @@ local function draw_add_zone(app, ctx, settings, track, item_width, insert_index
       if r.ImGui_MenuItem(ctx, "Add FX...") then do_open() end
       if quick_enabled and r.ImGui_MenuItem(ctx, "Quick Add...") then do_quick_open() end
       if r.ImGui_MenuItem(ctx, "Add empty container") then add_empty_container(app, track, insert_index) end
+      if r.ImGui_MenuItem(ctx, "Add FX chain...") then
+        irc_open(app, { track = track, take = take, target_type = target_type, insert_index = insert_index })
+      end
+      r.ImGui_Separator(ctx)
+      if r.ImGui_MenuItem(ctx, "Save track FX as chain...") then irc_open_save(app, track) end
       r.ImGui_EndPopup(ctx)
     end
   end
@@ -6663,6 +7320,7 @@ function M.draw(app)
       seam_toggle_chain = nil
     end
     draw_quick_add_popup(app, ctx)
+    draw_fx_chain_menu(app, ctx)
     r.ImGui_EndChild(ctx)
   end
   if settings.show_macros ~= false then draw_macro_bar(app, ctx, settings, track) end

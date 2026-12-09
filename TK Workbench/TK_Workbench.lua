@@ -1,9 +1,12 @@
 -- @description TK Workbench
 -- @author TouristKiller
--- @version 1.0.12
+-- @version 1.0.13
 -- @changelog:
--- v1.0.12
---   + Idea Vault: Double-clicking the Volume, Pitch or Rate slider now really resets it. Before, it jumped to the default and straight back again, because the second click, still held down, was read as a drag. Reported on the forum.
+-- v1.0.13
+--   + Instrument Rack: New Add FX target "FX Chains". The + now opens your FX chains folder as a menu, with folders as submenus and nested as deep as yours go. The chain is added exactly at the + you clicked: between two FX, at the end, in the input FX, on the item or inside a container. Type to search all folders (Enter adds the top result). Your last five chains sit at the top of the menu. "Open folder" and "Rescan" are at the bottom. If you set your own FX chains folder in TK FX Browser, the rack uses that folder too. Requested by jabalakub.
+--   + Instrument Rack: Hovering a chain in that menu shows its plugins as TK FX Browser screenshots, numbered in chain order. A plugin without a screenshot gets a grey box, and a chain with none at all shows a list of names. You can turn this off and set the screenshot size in the rack settings.
+--   + Instrument Rack: Shift+click a chain to put it inside a new container named after the chain, so you can bypass, move or remove it as one block.
+--   + Instrument Rack: "Save track FX as chain..." (in the + right-click menu and in each FX's "..." menu) saves the track's FX as an .RfxChain, with a name and folder of your choice, and it shows up in the menu straight away. "Add FX chain..." in the + right-click menu opens the chain menu whatever your Add FX target is.
 
 local r = reaper
 
