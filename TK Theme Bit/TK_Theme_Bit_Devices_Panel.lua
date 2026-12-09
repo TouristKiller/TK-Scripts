@@ -54,23 +54,25 @@ do
   end
 end
 
-if r.set_action_options then r.set_action_options(1 | 4) end
+-- TKBIT_LIB (the Inspector's device menu): this file as a library: no window, no loop, no action
+-- options; it returns its tables so Cut / Copy / Paste / Delete / Group / Save run the same code
+if r.set_action_options and not TKBIT_LIB then r.set_action_options(1 | 4) end
 local _, _, section_id, cmd_id = r.get_action_context()
 
-local ctx = r.ImGui_CreateContext(TKBIT_BROWSER and "TK Bit Browser" or "TK Bit Devices")
+local ctx = not TKBIT_LIB and r.ImGui_CreateContext(TKBIT_BROWSER and "TK Bit Browser" or "TK Bit Devices") or nil
 -- a docked window dragged very narrow gives sizes of 0 or less, and ImGui then stops the
 -- script ("size_arg.x != 0.0f"); docked windows ignore size constraints, so every
 -- InvisibleButton of this script gets at least 1 x 1 px
-do
+if not TKBIT_LIB then
   local invisible = r.ImGui_InvisibleButton
   r.ImGui_InvisibleButton = function(c, id, w, h, ...)
     return invisible(c, id, math.max(1, w), math.max(1, h), ...)
   end
 end
-local font = bit_font()
-r.ImGui_Attach(ctx, font)
-local font_bold = bit_font(true)
-r.ImGui_Attach(ctx, font_bold)
+local font = ctx and bit_font()
+if ctx then r.ImGui_Attach(ctx, font) end
+local font_bold = ctx and bit_font(true)
+if ctx then r.ImGui_Attach(ctx, font_bold) end
 
 -- the Bit inspector's colours, plus the modulation blue and the knob greys
 local C = {
@@ -3673,6 +3675,34 @@ end
 -- ("table index is nil" on LFO delete, 2026-11-25): such actions run after the frame
 H.queue = {}
 function H.later(fn) H.queue[#H.queue + 1] = fn end
+-- the clipboard (Cut / Copy) shared with the Inspector's device menu: ExtState "clip" =
+-- stamp|track GUID|device GUID|1 for a cut. Set here: written; set there (a new stamp): taken.
+function H.clip_sync()
+  if S.clip ~= S.clip_seen then
+    S.clip_seen = S.clip
+    S.clip_stamp = string.format("%.6f", r.time_precise())
+    local c, v = S.clip, S.clip_stamp .. "|||"
+    if c and r.ValidatePtr(c.tr, "MediaTrack*") then
+      v = S.clip_stamp .. "|" .. r.GetTrackGUID(c.tr) .. "|" .. c.g .. "|" .. (c.cut and "1" or "0")
+    end
+    r.SetExtState("TK Bit Devices", "clip", v, false)
+    return
+  end
+  local st, tg, g, cut = r.GetExtState("TK Bit Devices", "clip"):match("^([^|]*)|([^|]*)|([^|]*)|(%d?)$")
+  if not st or st == "" or st == S.clip_stamp then return end
+  S.clip_stamp = st
+  local tr
+  if tg ~= "" then
+    local m = r.GetMasterTrack(0)
+    if r.GetTrackGUID(m) == tg then tr = m end
+    for k = 0, r.CountTracks(0) - 1 do
+      local t = r.GetTrack(0, k)
+      if r.GetTrackGUID(t) == tg then tr = t; break end
+    end
+  end
+  S.clip = tr and g ~= "" and { tr = tr, g = g, cut = cut == "1" } or nil
+  S.clip_seen = S.clip
+end
 function H.run_later()
   local q = H.queue
   H.queue = {}
@@ -13073,7 +13103,7 @@ function BR.load()
     return e
   end
   -- VST / VST3
-  local vst = BR.ini(res .. "/reaper-vstplugins64.ini") or BR.ini(res .. "/reaper-vstplugins.ini") or {}
+  local vst = BR.ini(res .. "/reaper-vstplugins64.ini") or BR.ini(res .. "/reaper-vstplugins_arm64.ini") or BR.ini(res .. "/reaper-vstplugins.ini") or {}
   local vc = vst.vstcache
   for _, k in ipairs(vc and vc.order or {}) do
     local v = vc.kv[k]
@@ -13207,16 +13237,24 @@ end
 BR.dfile = r.GetResourcePath() .. "/Data/TK Theme Bit/plugin_dirs.txt"
 function BR.disk_roots()
   local paths, out, seen, names = {}, {}, {}, {}
+  -- (every vstpath key: vstpath64, vstpath_arm64 on Apple silicon, vstpath for 32-bit; a folder
+  -- read twice is read once. Lines may end in \r, paths may carry spaces or quotes)
   local f = io.open(r.get_ini_file(), "rb")
-  local vp, vp32
+  local vps = {}
   if f then
     for line in f:lines() do
-      vp = vp or line:match("^vstpath64=(.*)$")
-      vp32 = vp32 or line:match("^vstpath=(.*)$")
+      local key, v = line:gsub("\r$", ""):match("^(vstpath[%w_]*)=(.*)$")
+      if key and not vps[key] then vps[key] = v; vps[#vps + 1] = key end
     end
     f:close()
   end
-  for pth in ((vp or vp32 or "") .. ";"):gmatch("([^;]*);") do paths[#paths + 1] = pth end
+  table.sort(vps, function(a, b) return (a == "vstpath64" and 0 or a == "vstpath" and 2 or 1) < (b == "vstpath64" and 0 or b == "vstpath" and 2 or 1) end)
+  for _, key in ipairs(vps) do
+    for pth in (vps[key] .. ";"):gmatch("([^;]*);") do
+      pth = pth:match("^%s*\"?(.-)\"?%s*$")
+      if pth ~= "" then paths[#paths + 1] = pth end
+    end
+  end
   local win = r.GetOS():find("Win") ~= nil
   if win then
     paths[#paths + 1] = "%COMMONPROGRAMFILES%/CLAP"
@@ -13227,6 +13265,7 @@ function BR.disk_roots()
     end
   end
   paths[#paths + 1] = r.GetExePath() .. "/Plugins/FX"  -- (REAPER's own: ReaComp, ReaEQ, ...)
+  if not win then paths[#paths + 1] = r.GetExePath() .. "/REAPER.app/Contents/Plugins/FX" end
   for _, pth in ipairs(paths) do
     pth = pth:gsub("%%([%w_%(%)]+)%%", function(v) return os.getenv(v) or ("%" .. v .. "%") end):gsub("\\", "/"):gsub("/+$", "")
     local k = win and pth:lower() or pth
@@ -13234,6 +13273,7 @@ function BR.disk_roots()
       seen[k] = true
       local nm = pth:match("([^/]+)$") or pth
       if pth:match("/Plugins/FX$") then nm = "REAPER" end
+      if nm:match("^%a:$") then nm = "Drive " .. nm end   -- (a whole drive: "D:")
       if names[nm] then nm = nm .. " (" .. ((pth:match("([^/]+)/[^/]+$")) or "2") .. ")" end
       names[nm] = true
       out[#out + 1] = { path = pth, name = nm }
@@ -13242,14 +13282,22 @@ function BR.disk_roots()
   return out
 end
 -- file key -> folder, read from the cache or the disk
+-- BR.droots: what was read, { { path, name, n (plug-ins found), ok (the folder could be read) } }
 function BR.disk_map()
   if BR.dmap then return BR.dmap end
   local m = {}
   local f = io.open(BR.dfile, "rb")
   if f then
+    BR.droots = {}
     for line in f:lines() do
-      local k, d = line:gsub("\r$", ""):match("^([^\t]+)\t(.*)$")
-      if k then m[k] = d end
+      line = line:gsub("\r$", "")
+      local rp, rn, rc, rok = line:match("^#root\t([^\t]*)\t([^\t]*)\t(%d+)\t(%d)$")
+      if rp then
+        BR.droots[#BR.droots + 1] = { path = rp, name = rn, n = tonumber(rc), ok = rok == "1" }
+      else
+        local k, d = line:match("^([^\t]+)\t(.*)$")
+        if k then m[k] = d end
+      end
     end
     f:close()
     BR.dmap = m
@@ -13259,7 +13307,7 @@ function BR.disk_map()
   local BUNDLE = { vst3 = true, clap = true, vst = true, component = true }
   local PLUG = { dll = true, vst3 = true, clap = true, so = true }
   local function walk(root, rel, depth)
-    if depth > 10 or n > 50000 then return end
+    if depth > 32 or n > 50000 then return end
     local dir = root.path .. (rel ~= "" and ("/" .. rel) or "")
     local here = root.name .. (rel ~= "" and ("/" .. rel) or "")
     local k = 0
@@ -13289,18 +13337,55 @@ function BR.disk_map()
       k = k + 1
     end
   end
+  BR.droots = {}
   for _, root in ipairs(BR.disk_roots()) do
     r.EnumerateFiles(root.path, -1)                   -- (REAPER keeps a cache: read the folder again)
+    local n0 = n
     walk(root, "", 0)
+    root.n = n - n0
+    root.ok = r.EnumerateFiles(root.path, 0) ~= nil or r.EnumerateSubdirectories(root.path, 0) ~= nil
+    BR.droots[#BR.droots + 1] = root
   end
   r.RecursiveCreateDirectory(BR.dfile:match("^(.*)/[^/]+$"), 0)
   local wf = io.open(BR.dfile, "wb")
   if wf then
+    for _, rt in ipairs(BR.droots) do wf:write("#root\t", rt.path, "\t", rt.name, "\t", rt.n, "\t", rt.ok and 1 or 0, "\n") end
     for k, d in pairs(m) do wf:write(k, "\t", d, "\n") end
     wf:close()
   end
   BR.dmap = m
   return m
+end
+-- under Folder > Disk (Alain): how many plug-ins of the list have a folder on disk, and on hover the
+-- folders that were read with what each gave, so a missing folder can be seen (and Rescan tried)
+function BR.disk_note(vdl, base, y)
+  local tot, got = 0, 0
+  for _, e in ipairs(base) do
+    if e.fmt == "VST" or e.fmt == "VST3" or e.fmt == "CLAP" then
+      tot = tot + 1
+      if e.ddir then got = got + 1 end
+    end
+  end
+  if tot == 0 or got == tot then return end
+  local wx, wy = r.ImGui_GetCursorScreenPos(ctx)
+  r.ImGui_SetCursorPosY(ctx, y + 4)
+  local x0, y0 = r.ImGui_GetCursorScreenPos(ctx)
+  local w = r.ImGui_GetContentRegionAvail(ctx)
+  r.ImGui_InvisibleButton(ctx, "##brdnote", math.max(1, w - 4), 32)
+  local txt = got == 0 and "No plug-in found on disk" or ((tot - got) .. " of " .. tot .. " not found on disk")
+  r.ImGui_DrawList_AddTextEx(vdl, font, 11, x0 + 8, y0 + 2, 0xD9A441FF, txt)
+  r.ImGui_DrawList_AddTextEx(vdl, font, 10, x0 + 8, y0 + 17, 0x7A7A7AFF, "Hover: the folders read")
+  if r.ImGui_IsItemHovered(ctx) then
+    local t = { "Folders read (from REAPER's VST paths, Preferences > Plug-ins > VST):" }
+    for _, rt in ipairs(BR.droots or {}) do
+      t[#t + 1] = ("  %s  -  %s"):format(rt.path, rt.ok and (rt.n .. " plug-ins") or "could not be read")
+    end
+    if #(BR.droots or {}) == 0 then t[#t + 1] = "  (Rescan to list them)" end
+    t[#t + 1] = ""
+    t[#t + 1] = "Not found: plug-ins outside these folders. After installing or moving plug-ins: Rescan."
+    r.ImGui_SetTooltip(ctx, table.concat(t, "\n"))
+  end
+  r.ImGui_SetCursorScreenPos(ctx, wx, wy)
 end
 -- every plug-in of the catalogue its folder on disk (e.ddir; JS: "JS/<its folder>"); nil: not found
 function BR.disk_apply(cat)
@@ -13318,6 +13403,18 @@ end
 BR.file = r.GetResourcePath() .. "/Data/TK Theme Bit/browser.json"
 BR.COLL = { { "Favorites", 0xF2C94CFF, true }, { "Red", 0xE8584AFF }, { "Orange", 0xF29A2EFF }, { "Yellow", 0xF2D84AFF },
   { "Green", 0x5CC86AFF }, { "Blue", 0x4AA3E0FF }, { "Purple", 0xB46CF0FF } }
+-- a collection's name: your own (browser.json "cname", Bitwig lets you name them), else its colour's
+function BR.cname(n)
+  local own = (BR.data().cname or {})[tostring(n)]
+  return (own and own ~= "") and own or (BR.COLL[n] and BR.COLL[n][1] or "?")
+end
+function BR.cname_set(n, name)
+  local d = BR.data()
+  d.cname = d.cname or {}
+  name = (name or ""):gsub("^%s+", ""):gsub("%s+$", "")
+  d.cname[tostring(n)] = name ~= "" and name ~= BR.COLL[n][1] and name or nil
+  BR.save()
+end
 function BR.data()
   if BR.dat then return BR.dat end
   local d
@@ -14203,10 +14300,14 @@ function BR.folders_text(text, colls)
       if c then nb = math.max(nb, tonumber(c)) end
     end
   end
-  local drop, new, added = {}, {}, {}
+  local drop, new, added, rename = {}, {}, {}, {}
   for _, c in ipairs(colls) do
     local at
     for n = 0, nb - 1 do if names[n] == c.name then at = n end end
+    if not at and c.old and c.old ~= c.name then   -- (renamed since it was written: that folder, new name)
+      for n = 0, nb - 1 do if names[n] == c.old then at = n end end
+      if at then rename[at] = c.name end
+    end
     local id
     if at then id = ids[at] or at
     elseif #c.items > 0 then
@@ -14242,6 +14343,8 @@ function BR.folders_text(text, colls)
       skip = drop[sec] or false
       if sec == "Folders" then infold, seen = true, true end
     end
+    local rn = infold and tonumber(line:match("^Name(%d+)=") or "")
+    if rn and rename[rn] then line = "Name" .. rn .. "=" .. rename[rn] end
     if not skip and not (infold and line:match("^NbFolders=")) then out[#out + 1] = line end
   end
   list_end()
@@ -14265,7 +14368,8 @@ function BR.write_folders()
     k = k + 1
   end
   local colls, total, left = {}, 0, 0
-  for n, c in ipairs(BR.COLL) do colls[n] = { name = "Bit " .. c[1], items = {} } end
+  local wrote = BR.data().cwrote or {}
+  for n in ipairs(BR.COLL) do colls[n] = { name = "Bit " .. BR.cname(n), old = wrote[tostring(n)], items = {} } end
   for _, e in ipairs(BR.load().list) do
     for n in ipairs(BR.COLL) do
       if BR.in_coll(e.key, n) then
@@ -14299,6 +14403,10 @@ function BR.write_folders()
   local o = io.open(path, "wb")
   if not o or not o:write(new) then H.say("could not write " .. path); if o then o:close() end; return end
   o:close()
+  local d = BR.data()
+  d.cwrote = {}
+  for n, c in ipairs(colls) do d.cwrote[tostring(n)] = c.name end
+  BR.save()
   BR.cat, BR.ver = nil, (BR.ver or 0) + 1
   H.say("collections written as REAPER FX folders: restart REAPER to see them")
 end
@@ -14535,9 +14643,10 @@ end
 local BR_MKINDS = { { "mod", "Modulators" }, { "plug", "Plug-ins" }, { "recent", "Recent" } }
 function M.browse(tr, t, opt)
   opt = opt or {}
-  local kind = opt.kind or (opt.mode == "mod" and "mod") or (opt.inst and "inst") or (S.br_kind or "fx")
+  local place, fits = BR.ctx_of(t, opt, tr)
+  local kind = opt.kind or (opt.mode == "mod" and "mod") or (opt.inst and "inst") or fits or (S.br_kind or "fx")
   S.br = { track = r.GetTrackGUID(tr), t = t, mode = opt.mode or "add", owner = opt.owner, onpick = opt.onpick,
-    kind = kind, q = "", sel = nil, focus = true, replace = opt.replace, rname = opt.name }
+    kind = kind, q = "", sel = nil, focus = true, replace = opt.replace, rname = opt.name, ctx = place }
   S.br_open = true
   H.later(BR.pv_stop)                               -- (one left over)
 end
@@ -14757,6 +14866,209 @@ end
 -- creator, the user's REAPER folders
 local BR_TABS = { { "loc", "Location" }, { "fmt", "File Kind" }, { "cat", "Category" }, { "ven", "Creator" }, { "fold", "Folder" },
   { "coll", "Collection" } }
+-- Browser contexts, as Bitwig's: where the browser was opened (a chain's +, a pad, a container, the
+-- modulators' +, ...) can have its own start: the section, every filter, the open filter tab and the
+-- sort. "Use for <place>" under the filter rows saves the current ones for this place (Bitwig: Use
+-- current selections for this context); ExtState browser_ctx_<place>. REAPER folders by name.
+BR.CTX = { pad = "a drum pad", layer = "a container", layer_inst = "a container (instrument)",
+  replace = "replacing a device", mod = "the modulators' +", modplug = "plug-in as modulator", panel = "TK Bit Browser",
+  add = "this place", empty_inst = "an empty instrument track", empty_audio = "an empty audio track",
+  before_inst = "+ before the instrument", after_inst = "+ after the instrument",
+  noinst_end = "+ at the end (no instrument yet)", noinst_mid = "+ between note FX", audio_chain = "+ on an audio track" }
+-- the chain's first instrument at the top (a plug-in, or a container with one in it), or nil
+BR.INSTCT = { instlayer = true, instselector = true, drum = true, xyinst = true }
+function BR.chain_inst(tr)
+  local n = r.TrackFX_GetCount(tr)
+  local gi = r.TrackFX_GetInstrument(tr)
+  if gi >= 0 and gi < n then return gi end
+  for i = 0, n - 1 do
+    local fg = r.TrackFX_GetFXGUID(tr, i)
+    if BR.INSTCT[M.ct_kind(tr, fg) or ""] then return i end
+    local _, nm = r.TrackFX_GetFXName(tr, i, "")
+    if (nm or ""):match("^%w+i:") then return i end
+  end
+end
+-- where the browser was opened, and (as Bitwig) the section that fits there when no start is saved:
+-- before the instrument note FX, after it audio FX, an empty instrument track instruments
+function BR.ctx_of(t, opt, tr)
+  if TKBIT_BROWSER and not TKBIT_STRIP then return "panel" end   -- (a mixer strip's "+": the chain's places)
+  if opt.mode == "mod" then return opt.kind == "plug" and "modplug" or "mod" end
+  if t and t.kind == "pad" then return "pad", "inst" end
+  if opt.replace then return "replace" end
+  if opt.onpick then return opt.inst and "layer_inst" or "layer", opt.inst and "inst" or nil end
+  if t and t.kind == "top" and tr then
+    local n, shown = r.TrackFX_GetCount(tr), 0
+    for i = 0, n - 1 do
+      local fg = r.TrackFX_GetFXGUID(tr, i)
+      if not (S.lfo_owner or {})[fg] and not (S.hidden or {})[fg] then shown = shown + 1 end
+    end
+    local midi = D.track_kind(tr) == "instrument"
+    if shown == 0 then return midi and "empty_inst" or "empty_audio", midi and "inst" or "fx" end
+    local ip = BR.chain_inst(tr)
+    if ip then
+      if (t.pos or n) <= ip then return "before_inst", "note" end
+      return "after_inst", "fx"
+    end
+    if midi then
+      if (t.pos or n) >= n then return "noinst_end", "inst" end
+      return "noinst_mid", "note"
+    end
+    return "audio_chain", "fx"
+  end
+  return "add"
+end
+function BR.fdef_pack(f, tab)
+  local o = { tab = tab }
+  for _, k in ipairs({ "loc", "fmt", "ven", "coll", "ddir", "dir" }) do o[k] = f[k] end
+  if f.cat and next(f.cat) then o.cat = {}; for c in pairs(f.cat) do o.cat[#o.cat + 1] = c end; table.sort(o.cat) end
+  local cat = BR.cat
+  if f.fold and cat and cat.folders[f.fold] then o.fold = cat.folders[f.fold].name end
+  return o
+end
+function BR.fdef_unpack(o)
+  local f = {}
+  for _, k in ipairs({ "loc", "fmt", "ven", "coll", "ddir", "dir" }) do f[k] = o[k] end
+  if type(o.cat) == "table" and #o.cat > 0 then f.cat = {}; for _, c in ipairs(o.cat) do f.cat[c] = true end end
+  if o.fold and BR.cat then
+    for k2, fo in ipairs(BR.cat.folders) do if fo.name == o.fold then f.fold = k2 break end end
+  end
+  return f, o.tab
+end
+-- the saved start of a place: { kind, sort, f = packed filters } or nil
+function BR.ctx_get(place)
+  local s2 = r.GetExtState("TK Bit Devices", "browser_ctx_" .. (place or "add"))
+  if s2 == "" then return nil end
+  local ok, o = pcall(J.dec, s2)
+  return ok and type(o) == "table" and type(o.kind) == "string" and o or nil
+end
+function BR.ctx_pack(b)
+  return { kind = b.kind, sort = S.br_sort == "used" and "used" or "name", f = BR.fdef_pack(b.f, b.tab) }
+end
+function BR.ctx_save(b)
+  r.SetExtState("TK Bit Devices", "browser_ctx_" .. (b.ctx or "add"), (J.enc(BR.ctx_pack(b)):gsub("[\r\n]+%s*", " ")), true)
+end
+-- the current selections are this place's saved start (the key shows it)
+function BR.ctx_same(b)
+  local o = BR.ctx_get(b.ctx)
+  return o ~= nil and J.enc(BR.ctx_pack(b)) == J.enc(o)
+end
+-- opening: the place's start, when one is saved (its sort for this time only)
+function BR.ctx_apply(b)
+  local o = BR.ctx_get(b.ctx)
+  if not o then return false end
+  b.kind = o.kind
+  local t2
+  b.f, t2 = BR.fdef_unpack(o.f or {})
+  b.tab = t2 or b.tab
+  if o.sort == "used" or o.sort == "name" then S.br_sort = o.sort end
+  return true
+end
+-- a second click on the section you are in (Bitwig: clears the search): back to this place's saved
+-- filters when they belong to this section, else every filter and the search off
+function BR.kind_again(b)
+  local o = BR.ctx_get(b.ctx)
+  b.q, b.sel = "", nil
+  if o and o.kind == b.kind then
+    local t2
+    b.f, t2 = BR.fdef_unpack(o.f or {})
+    b.tab = t2 or b.tab
+  else
+    b.f = {}
+  end
+end
+-- Snapshots (Bitwig): a search saved under a name - section, filters, open filter tab, search text,
+-- sort - and called back from the magnifier in the search bar. browser.json "snaps", per browser
+-- (device / modulator): { name, mod, kind, q, sort, f }
+function BR.snaps(b)
+  local d = BR.data()
+  d.snaps = d.snaps or {}
+  local out = {}
+  for k, sn in ipairs(d.snaps) do
+    if (sn.mod == true) == (b.mode == "mod") then out[#out + 1] = { k = k, sn = sn } end
+  end
+  return out
+end
+function BR.snap_save(b, name)
+  name = (name or ""):gsub("^%s+", ""):gsub("%s+$", "")
+  if name == "" then return false end
+  local d = BR.data()
+  d.snaps = d.snaps or {}
+  local sn = { name = name, mod = b.mode == "mod" or nil, kind = b.kind, q = b.q ~= "" and b.q or nil,
+    sort = S.br_sort == "used" and "used" or "name", f = BR.fdef_pack(b.f, b.tab) }
+  for k, o in ipairs(d.snaps) do              -- (the same name again: that one is replaced)
+    if o.name == name and (o.mod == true) == (b.mode == "mod") then d.snaps[k] = sn; BR.save(); return true end
+  end
+  d.snaps[#d.snaps + 1] = sn
+  BR.save()
+  return true
+end
+-- call one back: what this browser has of it (a section it does not have stays as it is)
+function BR.snap_load(b, sn, kinds)
+  BR.pf_leave(b)
+  for _, k in ipairs(kinds) do if k[1] == sn.kind then b.kind = sn.kind end end
+  local t2
+  b.f, t2 = BR.fdef_unpack(sn.f or {})
+  b.tab = t2 or b.tab
+  b.q, b.sel = sn.q or "", nil
+  if sn.sort == "used" or sn.sort == "name" then S.br_sort = sn.sort end
+end
+function BR.snap_del(k)
+  local d = BR.data()
+  if d.snaps and d.snaps[k] then table.remove(d.snaps, k); BR.save() end
+end
+-- Smart collections (Bitwig): a section and its filters saved as a source of its own, with a name and
+-- a colour. Its filters are locked: what it shows is worked out again each time (a new plug-in that
+-- fits is in it), and the filter values offered are only those inside it. browser.json "smart":
+-- { name, col, mod, kind, f }; b.smart = its number while it is the source.
+BR.SMCOL = { 0xE8584AFF, 0xF29A2EFF, 0xF2D84AFF, 0x5CC86AFF, 0x4AC8C0FF, 0x4AA3E0FF, 0xB46CF0FF, 0xE070B8FF }
+function BR.smarts(b)
+  local d = BR.data()
+  d.smart = d.smart or {}
+  local out = {}
+  for k, sm in ipairs(d.smart) do
+    if (sm.mod == true) == (b.mode == "mod") then out[#out + 1] = { k = k, sm = sm } end
+  end
+  return out
+end
+function BR.smart_get(k) return k and (BR.data().smart or {})[k] or nil end
+function BR.smart_save(b, name, col)
+  name = (name or ""):gsub("^%s+", ""):gsub("%s+$", "")
+  if name == "" then return nil end
+  local d = BR.data()
+  d.smart = d.smart or {}
+  local base = BR.smart_get(b.smart)               -- (from inside one: its locks and these filters together)
+  local f = BR.fdef_pack(b.f, b.tab)
+  if base then
+    for kk, v in pairs(base.f or {}) do if f[kk] == nil then f[kk] = v end end
+  end
+  local sm = { name = name, col = col or BR.SMCOL[1], mod = b.mode == "mod" or nil, kind = b.kind, f = f }
+  for k, o in ipairs(d.smart) do
+    if o.name == name and (o.mod == true) == (b.mode == "mod") then d.smart[k] = sm; BR.save(); return k end
+  end
+  d.smart[#d.smart + 1] = sm
+  BR.save()
+  return #d.smart
+end
+function BR.smart_del(k)
+  local d = BR.data()
+  if d.smart and d.smart[k] then table.remove(d.smart, k); BR.save() end
+end
+-- e passes the filters f (the list's own test, without the search): a smart collection's locks
+function BR.fmatch(e, f, cat)
+  if f.cat and next(f.cat) then
+    local any = false
+    for _, c in ipairs(e.cats or {}) do if f.cat[c] then any = true end end
+    if not any then return false end
+  end
+  if f.ven and e.vendor ~= f.ven then return false end
+  if f.fmt and e.fmt ~= f.fmt then return false end
+  if f.loc and e.loc ~= f.loc then return false end
+  if f.dir and not BR.in_dir(f.dir, e) then return false end
+  if f.ddir and not BR.in_dir(f.ddir, e, "ddir") then return false end
+  if f.fold and not (cat.folders[f.fold] and BR.in_folder(cat.folders[f.fold], e)) then return false end
+  if f.coll and not BR.in_coll(e.key, f.coll) then return false end
+  return true
+end
 -- into a plug-in's presets (the list shows them instead) and back, with the filters it had
 function BR.pf_enter(b, e)
   b.pf, b.pf_back = e, { f = b.f, q = b.q, sel = e, tab = b.tab }
@@ -14774,6 +15086,7 @@ function D.browser()
   local tr = H.track_by_guid(b.track)
   if not tr then S.br = nil; return end
   local cat = BR.load()
+  if not b.f then BR.ctx_apply(b) end              -- (just opened: this place's saved start, if any)
   b.tab = b.tab or "cat"
   b.f = b.f or {}
   local W0, H0 = 900, 560
@@ -14814,13 +15127,39 @@ function D.browser()
     for _, k in ipairs(kinds) do
       -- (FX chains / templates only where devices can go; a template not as a modulator / on a pad)
       local fits = not ((k[1] == "chain" or k[1] == "tpl" or k[1] == "bit") and not devs_ok)
-      local on = b.kind == k[1]
+      local on = b.kind == k[1] and not b.smart
       if fits then
-      local hit, hov = D.nhit("##brk" .. k[1], ax + 7, ky, 32, 32, k[2])
+      local hit, hov = D.nhit("##brk" .. k[1], ax + 7, ky, 32, 32, on and (k[2] .. "\nClick again: back to this place's saved filters (or all off)") or k[2])
       if on then r.ImGui_DrawList_AddRect(dl, ax + 5, ky - 2, ax + 41, ky + 34, 0xE6E6E6FF, 5, 0, 1.5) end
       U.i_tile(dl, ax + 9, ky + 2, 28, k[1], not on and not hov)
-      if hit then b.kind = k[1]; if b.mode ~= "mod" then S.br_kind = k[1] end; b.sel = nil; BR.pf_leave(b) end
+      if hit then
+        BR.pf_leave(b)
+        if b.kind == k[1] and not b.smart then BR.kind_again(b) else b.kind = k[1]; b.smart = nil; b.sel = nil end
+        if b.mode ~= "mod" then S.br_kind = k[1] end
+      end
       ky = ky + 40
+      end
+    end
+    for _, it in ipairs(BR.smarts(b)) do             -- (the smart collections: their own sources)
+      local sm = it.sm
+      local fits = (sm.kind ~= "chain" and sm.kind ~= "tpl" and sm.kind ~= "bit") or devs_ok
+      if fits and ky < y1 - 34 then
+        local on = b.smart == it.k
+        local hit, hov = D.nhit("##brsm" .. it.k, ax + 7, ky, 32, 32, sm.name .. "\nSmart collection")
+        if on then r.ImGui_DrawList_AddRect(dl, ax + 5, ky - 2, ax + 41, ky + 34, 0xE6E6E6FF, 5, 0, 1.5) end
+        local sc = sm.col or BR.SMCOL[1]
+        if not on and not hov then sc = U.mixc(sc, 0x121212FF, 0.35) end
+        local tx, ty = ax + 9, ky + 2
+        if on then r.ImGui_DrawList_AddRectFilled(dl, tx, ty, tx + 28, ty + 28, U.mixc(sc, 0x121212FF, 0.8), 4) end
+        r.ImGui_DrawList_AddRect(dl, tx + 1, ty + 1, tx + 27, ty + 27, sc, 4, 0, 2)
+        r.ImGui_DrawList_AddCircle(dl, tx + 12, ty + 12, 5.5, sc, 16, 2)
+        r.ImGui_DrawList_AddLine(dl, tx + 16, ty + 16, tx + 21, ty + 21, sc, 2.4)
+        if hit then
+          BR.pf_leave(b)
+          if on then b.f, b.q = {}, "" else b.smart, b.kind, b.f, b.q = it.k, sm.kind, {}, "" end
+          b.sel = nil
+        end
+        ky = ky + 40
       end
     end
     if b.mode ~= "mod" then                         -- the bin, at the bottom: what Delete moved away
@@ -14838,7 +15177,7 @@ function D.browser()
     if not devs_ok and b.mode ~= "mod" and (b.kind == "chain" or b.kind == "tpl" or b.kind == "bit") then b.kind = "fx" end
     -- the entries of this kind: worked out again only when something they depend on changed (CPU:
     -- every frame over 3000+ plug-ins, and the folder counts over all of them, cost ~8-10 %)
-    local sigA = table.concat({ b.kind, b.kind == "bin" and tostring(BR.trash_list()) or "", tostring(devs_ok), tostring(cat), tostring(BR.ver or 0), tostring(b.track), b.pf and b.pf.key or "", b.mode, #MP.load().presets }, "|")
+    local sigA = table.concat({ b.kind, b.kind == "bin" and tostring(BR.trash_list()) or "", tostring(devs_ok), tostring(cat), tostring(BR.ver or 0), tostring(b.track), b.pf and b.pf.key or "", b.mode, #MP.load().presets, tostring(b.smart), tostring(BR.smver or 0) }, "|")
     b.cA = b.cA or {}
     local base = b.cA.base
     if b.cA.sig ~= sigA then
@@ -14879,6 +15218,14 @@ function D.browser()
         if ok then base[#base + 1] = e end
       end
     end
+    local sm = BR.smart_get(b.smart)
+    if sm then
+      local lf = BR.fdef_unpack(sm.f or {})
+      if lf.ddir then BR.disk_apply(cat) end
+      local keep = {}
+      for _, e in ipairs(base) do if BR.fmatch(e, lf, cat) then keep[#keep + 1] = e end end
+      base = keep
+    end
     b.cA.sig, b.cA.base = sigA, base
     end
     -- FX chains and track templates: Folder is the folders on disk (b.f.dir), for the others REAPER's
@@ -14893,7 +15240,8 @@ function D.browser()
       if dkind and b.tab ~= "fold" and #BR.dirtree(base) > 0 then b.dirtab, b.tab = b.tab, "fold" end
     end
     -- the plug-in kinds: Folder is REAPER's folders or (Disk) the plug-ins' folders on disk (b.f.ddir)
-    local pkind = not dkind and b.mode ~= "mod" and not b.pf and (b.kind == "all" or b.kind == "inst" or b.kind == "fx" or b.kind == "note")
+    local pkind = not dkind and not b.pf and ((b.mode ~= "mod" and (b.kind == "all" or b.kind == "inst" or b.kind == "fx" or b.kind == "note"))
+      or b.kind == "plug")
     S.br_fdisk = S.br_fdisk or r.GetExtState("TK Bit Devices", "browser_folders")
     local fdisk = pkind and S.br_fdisk == "disk"
     -- the modulators (Alain): Folder is a tree, Modulators / <group> and Presets / <modulator kind>
@@ -14909,6 +15257,7 @@ function D.browser()
     for _, k in ipairs(kinds) do if k[1] == b.kind then kname = k[2] end end
     if b.kind == "bin" then kname = "Deleted" end
     if b.pf then kname = H.fit("Presets: " .. b.pf.name, BW - 50) end
+    if not b.pf and BR.smart_get(b.smart) then kname = H.fit(BR.smart_get(b.smart).name, BW - 50) end
     do
       r.ImGui_PushFont(ctx, font_bold, 13)
       local tw = r.ImGui_CalcTextSize(ctx, kname)
@@ -14930,7 +15279,7 @@ function D.browser()
       elseif tab == "fold" and dkind then return b.f.dir and (b.f.dir == "" and "(no folder)" or b.f.dir:match("([^/]*)$")) or nil
       elseif tab == "fold" and ftree then return b.f.ddir and (b.f.ddir == "" and "(no folder)" or b.f.ddir:match("([^/]*)$")) or nil
       elseif tab == "fold" then return b.f.fold and cat.folders[b.f.fold] and cat.folders[b.f.fold].name or nil
-      elseif tab == "coll" then return b.f.coll and BR.COLL[b.f.coll] and BR.COLL[b.f.coll][1] or nil end
+      elseif tab == "coll" then return b.f.coll and BR.COLL[b.f.coll] and BR.cname(b.f.coll) or nil end
       return b.f[tab]
     end
     local ry = y0 + 108 + ((b.replace or b.dest) and 14 or 0)    -- (room for "Replace ..." / "To: ..." under the big tile)
@@ -14954,6 +15303,20 @@ function D.browser()
         b.sel = nil
       end
       if col == 1 then ry = ry + 25 end
+    end
+    if not b.pf and b.kind ~= "bin" then             -- (Bitwig's Use current selections for this context)
+      local same = BR.ctx_same(b)
+      local place = BR.CTX[b.ctx or "add"] or "this place"
+      local sx, sy, sw = bx + 6, ry + 4, BW - 12
+      local sh, shov = D.nhit("##brctx", sx, sy, sw, 18, (same and "Saved: " or "")
+        .. "When the browser opens from " .. place .. ", it starts here:\nthis section, these filters, the open filter tab and the sort."
+        .. (same and "" or "\nClick to save them.") .. "\nClick the section again: back to them (or all off).")
+      r.ImGui_DrawList_AddRectFilled(dl, sx, sy, sx + sw, sy + 18, shov and 0x3A3A3AFF or 0x262626FF, 3)
+      local st = H.fit((same and "Start for " or "Use for ") .. place, sw - 12)
+      local stw = r.ImGui_CalcTextSize(ctx, st) * 11 / 13
+      r.ImGui_DrawList_AddTextEx(dl, font, 11, sx + (sw - stw) / 2, sy + 3, same and 0x149AF7FF or C.text, st)
+      if sh and not same then BR.ctx_save(b) end
+      ry = ry + 24
     end
     ry = ry + 30
     -- the values: "Any ..." first, then each with its count among the entries of this kind
@@ -15008,7 +15371,8 @@ function D.browser()
     end
     local tname = ({ cat = "Category", ven = "Creator", fmt = "File Kind", loc = "Location", fold = "Folder", coll = "Collection" })[b.tab]
     r.ImGui_SetCursorScreenPos(ctx, bx, ry + 2)
-    if r.ImGui_BeginChild(ctx, "##brvals", BW - 2, math.max(20, y1 - ry - 4 - (b.tab == "coll" and not b.pf and 34 or 0))) then
+    local cfoot = (b.tab == "coll" and not b.pf) and (b.f.coll and 62 or 34) or 0
+    if r.ImGui_BeginChild(ctx, "##brvals", BW - 2, math.max(20, y1 - ry - 4 - cfoot)) then
       local vdl = r.ImGui_GetWindowDrawList(ctx)
       local function vrow(id, label, cnt, on, any, ccol, star, ind)
         ind = math.min(ind or 0, 5) * 12              -- (a subfolder: indented)
@@ -15038,7 +15402,7 @@ function D.browser()
         local dv = type(v) == "table" and v or nil     -- (a folder on disk)
         if dv then v = dv.path end
         local dopen = dv and dv.kids and BR.dir_open(okind)[v]
-        local label = dv and dv.label or b.tab == "fold" and cat.folders[v].name or b.tab == "coll" and BR.COLL[v][1] or v
+        local label = dv and dv.label or b.tab == "fold" and cat.folders[v].name or b.tab == "coll" and BR.cname(v) or v
         local on = (b.tab == "cat" and b.f.cat and b.f.cat[v]) or (b.tab ~= "cat" and b.f[fkey(b.tab)] == v)
         local cc = b.tab == "coll" and BR.COLL[v]
         local vhit = vrow("##brv" .. n, label, dv and dv.n or counts[v], on, false, cc and cc[2], cc and cc[3], dv and dv.depth)
@@ -15080,7 +15444,11 @@ function D.browser()
           b.sel = nil
         end
       end
-      r.ImGui_SetCursorPosY(ctx, (#vals + 1) * 22)
+      -- (the rows take 22 px plus ImGui's spacing: below the last row as drawn, not as counted)
+      local vend = math.max((#vals + 1) * 22, r.ImGui_GetCursorPosY(ctx))
+      local drow = 0
+      if fdisk and b.tab == "fold" then BR.disk_note(vdl, base, vend + 2); drow = 40 end
+      r.ImGui_SetCursorPosY(ctx, vend + drow)
       r.ImGui_Dummy(ctx, 1, 1)
       r.ImGui_EndChild(ctx)
     end
@@ -15092,8 +15460,69 @@ function D.browser()
       local wsx, wsy = r.ImGui_GetWindowSize(ctx)
       r.ImGui_DrawList_AddRect(dl, wx + 3, wy + 3, wx + wsx - 3, wy + wsy - 3, 0x000000FF, 8, 0, 1)
     end
-    r.ImGui_DrawList_AddCircle(dl, cx + 16, y0 + 16, 5.5, 0xB4B4B4FF, 16, 1.6)
-    r.ImGui_DrawList_AddLine(dl, cx + 20, y0 + 20, cx + 24, y0 + 24, 0xB4B4B4FF, 1.8)
+    do                                              -- (the magnifier: Bitwig's search menu, with the snapshots)
+      local mh, mhov = D.nhit("##brsnapk", cx + 4, y0 + 4, 26, 24, "Snapshots: save this search, or call one back")
+      local mc = mhov and C.text or 0xB4B4B4FF
+      r.ImGui_DrawList_AddCircle(dl, cx + 14, y0 + 14, 5.5, mc, 16, 1.6)
+      r.ImGui_DrawList_AddLine(dl, cx + 18, y0 + 18, cx + 22, y0 + 22, mc, 1.8)
+      r.ImGui_DrawList_AddTriangleFilled(dl, cx + 22, y0 + 10, cx + 28, y0 + 10, cx + 25, y0 + 13.5, mc)
+      if mh then S.brsnap = { buf = "", first = true }; r.ImGui_OpenPopup(ctx, "##brsnapp") end
+      if r.ImGui_BeginPopup(ctx, "##brsnapp") then
+        local m = S.brsnap or { buf = "" }
+        S.brsnap = m
+        r.ImGui_TextDisabled(ctx, "SAVE SNAPSHOT")
+        if m.first then r.ImGui_SetKeyboardFocusHere(ctx); m.first = false end
+        r.ImGui_SetNextItemWidth(ctx, 170)
+        local _, buf = r.ImGui_InputTextWithHint(ctx, "##brsnapn", "Name", m.buf)
+        m.buf = buf
+        local enter = r.ImGui_IsItemFocused(ctx) and (r.ImGui_IsKeyPressed(ctx, r.ImGui_Key_Enter(), false) or r.ImGui_IsKeyPressed(ctx, r.ImGui_Key_KeypadEnter(), false))
+        r.ImGui_SameLine(ctx)
+        if (r.ImGui_Button(ctx, "Save") or enter) and BR.snap_save(b, m.buf) then m.buf = "" end
+        if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "The section, filters, open filter tab, search text and sort\n(the same name again: replaces that one)") end
+        local list = BR.snaps(b)
+        r.ImGui_Separator(ctx)
+        r.ImGui_TextDisabled(ctx, #list > 0 and "SNAPSHOTS" or "No snapshots yet")
+        local del
+        for _, it in ipairs(list) do
+          r.ImGui_PushID(ctx, it.k)
+          if r.ImGui_Selectable(ctx, it.sn.name, false, 0, 170) then BR.snap_load(b, it.sn, kinds); r.ImGui_CloseCurrentPopup(ctx) end
+          if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Call it back") end
+          r.ImGui_SameLine(ctx, 186)
+          if r.ImGui_SmallButton(ctx, "x") then del = it.k end
+          if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Delete this snapshot") end
+          r.ImGui_PopID(ctx)
+        end
+        if del then BR.snap_del(del) end
+        r.ImGui_Separator(ctx)
+        r.ImGui_TextDisabled(ctx, "SAVE SMART COLLECTION")
+        r.ImGui_SetNextItemWidth(ctx, 170)
+        local _, sbuf = r.ImGui_InputTextWithHint(ctx, "##brsmn", "Name", m.sbuf or "")
+        m.sbuf = sbuf
+        local senter = r.ImGui_IsItemFocused(ctx) and (r.ImGui_IsKeyPressed(ctx, r.ImGui_Key_Enter(), false) or r.ImGui_IsKeyPressed(ctx, r.ImGui_Key_KeypadEnter(), false))
+        r.ImGui_SameLine(ctx)
+        if r.ImGui_Button(ctx, "Save##sm") or senter then
+          local k = BR.smart_save(b, m.sbuf, BR.SMCOL[m.scol or 1])
+          if k then b.smart, b.f, b.q, b.sel = k, {}, "", nil; BR.smver = (BR.smver or 0) + 1; m.sbuf = ""; r.ImGui_CloseCurrentPopup(ctx) end
+        end
+        if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "This section and its filters as a source of its own (left column):\nits filters stay locked, and new plug-ins that fit are in it") end
+        local pdl = r.ImGui_GetWindowDrawList(ctx)
+        for ci, cc in ipairs(BR.SMCOL) do
+          if ci > 1 then r.ImGui_SameLine(ctx, 0, 4) end
+          local qx, qy = r.ImGui_GetCursorScreenPos(ctx)
+          if r.ImGui_InvisibleButton(ctx, "##smc" .. ci, 18, 18) then m.scol = ci end
+          r.ImGui_DrawList_AddCircleFilled(pdl, qx + 9, qy + 9, 7, cc, 14)
+          if (m.scol or 1) == ci then r.ImGui_DrawList_AddCircle(pdl, qx + 9, qy + 9, 8.5, 0xE6E6E6FF, 14, 1.5) end
+        end
+        local cur = BR.smart_get(b.smart)
+        if cur then
+          r.ImGui_Separator(ctx)
+          if r.ImGui_Selectable(ctx, "Delete smart collection " .. cur.name) then
+            BR.smart_del(b.smart); b.smart = nil; BR.smver = (BR.smver or 0) + 1; r.ImGui_CloseCurrentPopup(ctx)
+          end
+        end
+        r.ImGui_EndPopup(ctx)
+      end
+    end
     r.ImGui_SetCursorScreenPos(ctx, cx + 32, y0 + 6)
     r.ImGui_SetNextItemWidth(ctx, CW - 136)
     if b.focus then r.ImGui_SetKeyboardFocusHere(ctx); b.focus = false end
@@ -15163,7 +15592,8 @@ function D.browser()
     local kdn = r.ImGui_IsKeyPressed(ctx, r.ImGui_Key_DownArrow())
     local kup = r.ImGui_IsKeyPressed(ctx, r.ImGui_Key_UpArrow())
     -- (not while a preset is being renamed: its popup counts as this window, and Enter / Esc are its own)
-    if not S.brren and r.ImGui_IsWindowFocused(ctx, r.ImGui_FocusedFlags_RootAndChildWindows()) then
+    if not S.brren and not r.ImGui_IsPopupOpen(ctx, "##brsnapp") and not r.ImGui_IsPopupOpen(ctx, "##brcrenp")
+      and r.ImGui_IsWindowFocused(ctx, r.ImGui_FocusedFlags_RootAndChildWindows()) then
       local si
       if kdn or kup then for k2, e in ipairs(shown) do if e == b.sel then si = k2 end end end   -- (only on a key)
       if kdn and si and si < #shown then b.sel = shown[si + 1]; b.scrollto = true; b.touched = true end
@@ -15312,7 +15742,7 @@ function D.browser()
       for n2, cc in ipairs(BR.COLL) do
         local ccx = dx + 22 + (n2 - 1) * 24
         local inside = BR.in_coll(e.key, n2)
-        local ch, chov = D.nhit("##brc" .. n2, ccx - 10, iy - 1, 20, 20, (inside and "In " or "Put it in ") .. cc[1] .. (inside and "\nClick: take it out" or ""))
+        local ch, chov = D.nhit("##brc" .. n2, ccx - 10, iy - 1, 20, 20, (inside and "In " or "Put it in ") .. BR.cname(n2) .. (inside and "\nClick: take it out" or ""))
         U.i_coll(dl, ccx, iy + 9, 7, (chov and not inside) and U.mixc(cc[2], 0xFFFFFFFF, 0.3) or cc[2], inside, cc[3])
         if ch then BR.toggle_coll(e.key, n2) end
       end
@@ -15371,6 +15801,29 @@ function D.browser()
           end
           b.lvsel = b.lvsel or b.touched
         end
+      end
+      if b.tab == "coll" and not b.pf and b.f.coll and BR.COLL[b.f.coll] then
+        local cn = b.f.coll
+        if U.bwbutton(dl, "##brcren", H.fit("Rename " .. BR.cname(cn) .. "...", BW - 30), bx + 6, y1 - 58, BW - 14, 24, false,
+          "Give this collection your own name (empty: its colour's name again)") then
+          S.brcren = { n = cn, buf = BR.cname(cn), first = true }
+          r.ImGui_OpenPopup(ctx, "##brcrenp")
+        end
+      end
+      if r.ImGui_BeginPopup(ctx, "##brcrenp") then
+        local m = S.brcren
+        if m then
+          r.ImGui_Text(ctx, "Name of the collection")
+          if m.first then r.ImGui_SetKeyboardFocusHere(ctx); m.first = false end
+          r.ImGui_SetNextItemWidth(ctx, 200)
+          local _, buf = r.ImGui_InputText(ctx, "##brcrenf", m.buf)
+          m.buf = buf
+          local enter = r.ImGui_IsItemFocused(ctx) and (r.ImGui_IsKeyPressed(ctx, r.ImGui_Key_Enter(), false) or r.ImGui_IsKeyPressed(ctx, r.ImGui_Key_KeypadEnter(), false))
+          if enter or r.ImGui_Button(ctx, "OK") then BR.cname_set(m.n, m.buf); S.brcren = nil; r.ImGui_CloseCurrentPopup(ctx) end
+          r.ImGui_SameLine(ctx)
+          if r.ImGui_Button(ctx, "Cancel") then S.brcren = nil; r.ImGui_CloseCurrentPopup(ctx) end
+        end
+        r.ImGui_EndPopup(ctx)
       end
       if b.tab == "coll" and not b.pf then
         if U.bwbutton(dl, "##brwf", "Write to REAPER's folders...", bx + 6, y1 - 30, BW - 14, 24, false,
@@ -20351,6 +20804,44 @@ for i = #STYLE, 1, -1 do
   if not STYLE[i][1] then table.remove(STYLE, i) end
 end
 
+-- The Inspector's device menu (Bitwig's, as this panel's own): what needs this panel's knowledge
+-- of modulators, links and its clipboard comes here as ExtState "insp_cmd" = "cmd|track|device";
+-- for the menu's checks the panel publishes "dev_view" (per device of its track: M main panel,
+-- R remote controls, O modulators shown) and "dev_clip" (something to paste). "alive": it runs.
+function D.insp_poll(tr)
+  r.SetExtState("TK Bit Devices", "alive", tostring(r.time_precise()), false)
+  local parts = {}
+  for i = 0, r.TrackFX_GetCount(tr) - 1 do
+    local g = r.TrackFX_GetFXGUID(tr, i)
+    parts[#parts + 1] = g .. "=" .. (D.folded(tr, g) and "" or "M") .. (S.vr[g] and "R" or "") .. (S.vm[g] and "O" or "")
+  end
+  local view = r.GetTrackGUID(tr) .. ";" .. table.concat(parts, ";")
+  if view ~= S.insp_view then S.insp_view = view; r.SetExtState("TK Bit Devices", "dev_view", view, false) end
+  H.clip_sync()
+  local cmd = r.GetExtState("TK Bit Devices", "insp_cmd")
+  if cmd == "" then return end
+  r.DeleteExtState("TK Bit Devices", "insp_cmd", false)
+  local k, tg, g = cmd:match("^(%w+)|([^|]*)|(.*)$")
+  if not k then return end
+  if tg ~= r.GetTrackGUID(tr) then H.say("select that track first: the Devices panel works on the selected track"); return end
+  local i = F.index(tr, g)
+  if not i then return end
+  local _, name = r.TrackFX_GetFXName(tr, i, "")
+  name = F.name and F.name(tr, i) or name
+  if k == "group" then H.later(function() M.group(tr, g) end)
+  elseif k == "replace" then local t = M.after(tr, g); if t then M.browse(tr, t, { replace = g, name = name }) end
+  elseif k == "asmod" then H.later(function() M.ext_make(tr, i, "TRACK") end)
+  elseif k == "chsave" then H.later(function() M.dev_save(tr, g) end)
+  elseif k == "cut" then S.clip = { tr = tr, g = g, cut = true }
+  elseif k == "copy" then S.clip = { tr = tr, g = g, cut = false }
+  elseif k == "paste" then local clip = S.clip; if clip then H.later(function() M.paste(tr, clip, M.after(tr, g)) end) end
+  elseif k == "dupl" then H.later(function() M.paste(tr, { tr = tr, g = g, cut = false }, M.after(tr, g)) end)
+  elseif k == "delete" then H.later(function() M.delete_fx(tr, g) end)
+  elseif k == "main" then D.set_fold(tr, g, not D.folded(tr, g))
+  elseif k == "remote" then S.vr[g] = not S.vr[g]; D.set_fold(tr, g, false)
+  elseif k == "mods" then S.vm[g] = not S.vm[g]; D.set_fold(tr, g, false)
+  end
+end
 local function frame()
   local tr = F.track()
   if tr ~= S.track then
@@ -20365,6 +20856,7 @@ local function frame()
   F.scan(tr, false)
   RC.poll(tr)
   D.touch_poll(tr)
+  D.insp_poll(tr)
   if r.ImGui_IsKeyPressed(ctx, r.ImGui_Key_Escape(), false) then
     S.learn, S.route, S.route_out, S.route_src = nil, nil, nil, nil
   end
@@ -20474,6 +20966,7 @@ local function bloop()
     U.vimg, U.vimg_n, S.brimg = {}, 0, nil
   end
   local tr = r.GetSelectedTrack(0, 0) or (r.GetLastTouchedTrack and r.GetLastTouchedTrack()) or r.GetMasterTrack(0)
+  if not TKBIT_STRIP then r.SetExtState("TK Bit Browser", "alive", tostring(r.time_precise()), false) end   -- (a strip's "+" then only selects)
   if not S.br then
     if S.br_started then                          -- (closed: the script ends, after a preset on its way)
       BR.pp_tick()
@@ -20501,6 +20994,8 @@ local function bloop()
 end
 
 RC.load()
+-- (as a library: no toggle state, no atexit of its own - the Inspector's stays)
+if TKBIT_LIB then return { M = M, F = F, S = S, H = H, D = D } end
 if M.KEY then pcall(M.KEY.install) end
 if cmd_id and cmd_id ~= 0 and TKBIT_BROWSER then
   r.SetToggleCommandState(section_id, cmd_id, 1)

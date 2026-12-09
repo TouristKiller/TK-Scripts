@@ -249,10 +249,42 @@ local function row(text, draw)
   draw(w)
 end
 
+-- the mouse wheel on a value or a list (Alain). A value only takes the wheel when the wheel was
+-- still for a moment before (WHEEL_REST s), so a value that slides under the mouse while you
+-- scroll a list does not change. While the mouse rests on a value, the list it is in does not
+-- scroll (U.whold, used by that list's flags the next frame). Returns whole notches (+ up).
+U.WHEEL_REST = 0.35
+function U.wheel()
+  if not r.ImGui_IsItemHovered(ctx) then return 0 end
+  if r.time_precise() - (U.wscroll or 0) < U.WHEEL_REST then return 0 end
+  U.whold_now = true
+  local wh, whh = r.ImGui_GetMouseWheel(ctx)
+  -- (Shift + wheel can come in as the sideways wheel: macOS)
+  if (not wh or wh == 0) and whh and whh ~= 0 and (r.ImGui_GetKeyMods(ctx) & r.ImGui_Mod_Shift()) ~= 0 then wh = whh end
+  if not wh or wh == 0 then return 0 end
+  U.wclaim = true
+  -- (a trackpad's small steps add up; what is left over goes when the direction turns or
+  -- the wheel has rested, so the next notch always counts)
+  if (U.wacc or 0) * wh < 0 or r.time_precise() - (U.wlast or 0) > 0.3 then U.wacc = 0 end
+  U.wlast = r.time_precise()
+  U.wacc = (U.wacc or 0) + wh
+  local n = U.wacc >= 0 and math.floor(U.wacc) or -math.floor(-U.wacc)
+  U.wacc = U.wacc - n
+  return n
+end
+-- once a frame, at its end: a wheel no value took was scrolling
+function U.wheel_frame()
+  local wh = r.ImGui_GetMouseWheel(ctx)
+  if wh and wh ~= 0 and not U.wclaim then U.wscroll = r.time_precise(); U.wacc = 0 end
+  U.wclaim = nil
+  U.whold, U.whold_now = U.whold_now, nil
+end
+
 -- a value box: black, the value in orange on the right; for a value with a range a dark
 -- fill up to it with a thin orange edge (from the middle when centred). Drag up / right to
--- raise it (Shift: fine), double-click to type a value, right-click for the default.
--- opts: default (t), centred, parse (typed text -> t or nil), plain (no fill), w.
+-- raise it (Shift: fine), double-click to type a value, right-click for the default, the mouse
+-- wheel steps it (opts.step, default 1 %; Ctrl or Shift: a tenth, unless opts.whole).
+-- opts: default (t), centred, parse (typed text -> t or nil), plain (no fill), w, step, whole.
 -- Returns the new t (0..1), moved, done.
 local function vbox(id, t, text, opts)
   opts = opts or {}
@@ -289,6 +321,14 @@ local function vbox(id, t, text, opts)
       new = math.max(0, math.min(1, t + d / 200 * (fine and 0.1 or 1)))
       moved = new ~= t
     end
+  end
+  local wn = U.wheel()
+  if wn ~= 0 and not r.ImGui_IsItemActive(ctx) then
+    local km = r.ImGui_GetKeyMods(ctx)
+    local fine = (km & (r.ImGui_Mod_Shift() | r.ImGui_Mod_Ctrl())) ~= 0 and not opts.whole   -- a tenth
+    local step = (opts.step or 0.01) * (fine and 0.1 or 1)
+    new = math.max(0, math.min(1, t + wn * step))
+    if new ~= t then moved, done = true, true end
   end
   if r.ImGui_IsItemHovered(ctx) and r.ImGui_IsMouseDoubleClicked(ctx, 0) and opts.parse then
     edit = { id = id, buf = (text:gsub("[^%d%.%-%+]", "")), first = true }
@@ -436,8 +476,9 @@ local function dragbox(id, text, opts)
   return steps, nil, reset, done
 end
 
--- a drop-down in a black box with a grey arrow, as Bitwig's (fill() lists the choices)
-local function combo_box(id, preview, w, fill)
+-- a drop-down in a black box with a grey arrow, as Bitwig's (fill() lists the choices);
+-- onwheel(d), if given, takes the mouse wheel: d = 1 the next choice (wheel down), -1 the one before
+local function combo_box(id, preview, w, fill, onwheel)
   local dl = r.ImGui_GetWindowDrawList(ctx)
   local x, y = r.ImGui_GetCursorScreenPos(ctx)
   r.ImGui_SetNextItemWidth(ctx, w)
@@ -448,6 +489,10 @@ local function combo_box(id, preview, w, fill)
   local open = r.ImGui_BeginCombo(ctx, "##" .. id, preview, r.ImGui_ComboFlags_NoArrowButton())
   r.ImGui_PopStyleVar(ctx)
   r.ImGui_PopStyleColor(ctx, 3)
+  if onwheel and not open then
+    local wn = U.wheel()
+    if wn ~= 0 then onwheel(wn > 0 and -1 or 1) end
+  end
   r.ImGui_DrawList_AddTriangleFilled(dl, x + w - 12, y + 7, x + w - 5, y + 7, x + w - 8.5, y + 11, 0x9A9A9AFF)
   if open then
     fill()
@@ -489,6 +534,206 @@ U.MIDI_SECTION = 32060
 U.EXT = "TK Theme Bit"
 
 function U.on(part) return not U.hidden[U.ctx_key .. "." .. part] end
+
+-- the device menu (right-click a device in DEVICES): Bitwig's, as the Devices panel's. Active,
+-- Rename, Offline and the window are done here; what needs the Devices panel (its modulators,
+-- links, clipboard, views) is asked of it (ExtState insp_cmd) and is greyed out while it is closed.
+U.MENU_W = 236
+function U.dev_send(k, m)
+  r.SetExtState("TK Bit Devices", "insp_cmd", k .. "|" .. r.GetTrackGUID(m.tr) .. "|" .. m.g, false)
+end
+function U.mi_icon(dl, kind, cx, cy, col, bg)
+  if kind == "cut" then
+    r.ImGui_DrawList_AddCircle(dl, cx - 3.5, cy + 4, 2.2, col, 10, 1.4)
+    r.ImGui_DrawList_AddCircle(dl, cx + 3.5, cy + 4, 2.2, col, 10, 1.4)
+    r.ImGui_DrawList_AddLine(dl, cx - 2.2, cy + 2.2, cx + 3, cy - 6, col, 1.4)
+    r.ImGui_DrawList_AddLine(dl, cx + 2.2, cy + 2.2, cx - 3, cy - 6, col, 1.4)
+  elseif kind == "copy" then
+    r.ImGui_DrawList_AddRect(dl, cx - 2, cy - 6, cx + 5, cy + 2, col, 1, 0, 1.3)
+    r.ImGui_DrawList_AddRectFilled(dl, cx - 5, cy - 3, cx + 2, cy + 5, col, 1)
+  elseif kind == "paste" then
+    r.ImGui_DrawList_AddRectFilled(dl, cx - 5, cy - 4, cx + 5, cy + 6, col, 1)
+    r.ImGui_DrawList_AddRectFilled(dl, cx - 2.5, cy - 6, cx + 2.5, cy - 2, bg, 1)
+    r.ImGui_DrawList_AddRect(dl, cx - 2.5, cy - 6, cx + 2.5, cy - 2, col, 1, 0, 1.2)
+  elseif kind == "dupl" then
+    r.ImGui_DrawList_AddRect(dl, cx - 2, cy - 6, cx + 5, cy + 1, col, 1, 0, 1.3)
+    r.ImGui_DrawList_AddRectFilled(dl, cx - 5, cy - 3, cx + 3, cy + 5, col, 1)
+    r.ImGui_DrawList_AddLine(dl, cx - 3.5, cy + 1, cx + 1.5, cy + 1, bg, 1.4)
+    r.ImGui_DrawList_AddLine(dl, cx - 1, cy - 1.5, cx - 1, cy + 3.5, bg, 1.4)
+  elseif kind == "delete" then
+    r.ImGui_DrawList_AddCircleFilled(dl, cx, cy, 6, col, 16)
+    r.ImGui_DrawList_AddLine(dl, cx - 2.8, cy - 2.8, cx + 2.8, cy + 2.8, bg, 1.6)
+    r.ImGui_DrawList_AddLine(dl, cx + 2.8, cy - 2.8, cx - 2.8, cy + 2.8, bg, 1.6)
+  elseif kind == "group" then
+    r.ImGui_DrawList_AddRect(dl, cx - 6, cy - 5, cx + 6, cy + 5, col, 1, 0, 1.2)
+    r.ImGui_DrawList_AddRectFilled(dl, cx - 3.5, cy - 2.5, cx - 0.5, cy + 2.5, col)
+    r.ImGui_DrawList_AddRectFilled(dl, cx + 0.5, cy - 2.5, cx + 3.5, cy + 2.5, col)
+  elseif kind == "window" then
+    r.ImGui_DrawList_AddRect(dl, cx - 6, cy - 5, cx + 6, cy + 5, col, 1, 0, 1.2)
+    r.ImGui_DrawList_AddRectFilled(dl, cx - 6, cy - 5, cx + 6, cy - 2, col)
+  elseif kind == "rename" then
+    r.ImGui_DrawList_AddLine(dl, cx - 5, cy + 5, cx + 4, cy - 4, col, 2)
+    r.ImGui_DrawList_AddLine(dl, cx - 6, cy + 6, cx - 4, cy + 6, col, 1.4)
+  end
+end
+-- the Devices panel's views of this track's devices: { [guid] = "MRO" } and whether it has a clip
+function U.dev_view(tr)
+  local alive = (r.time_precise() - (tonumber(r.GetExtState("TK Bit Devices", "alive")) or -9)) < 1.5
+  local v = r.GetExtState("TK Bit Devices", "dev_view")
+  local tg, rest = v:match("^([^;]*);?(.*)$")
+  local out = {}
+  if alive and tg == r.GetTrackGUID(tr) then
+    for g, f in rest:gmatch("([^;=]+)=([^;]*)") do out[g] = f end
+  end
+  -- (the shared clipboard: stamp|track|device|cut, see H.clip_sync in the Devices panel)
+  local ctg = r.GetExtState("TK Bit Devices", "clip"):match("^[^|]*|([^|]*)|")
+  return alive and tg == r.GetTrackGUID(tr), out, ctg ~= nil and ctg ~= ""
+end
+-- Cut / Copy / Paste / Duplicate / Delete / Group / Save: the Devices panel's own code, loaded as a
+-- library (TKBIT_LIB), so its modulators and links go along - with the panel closed too. Loaded
+-- at the first use; run at the start of the next frame (not in the middle of the list).
+U.LIB_FILE = (debug.getinfo(1, "S").source:match("^@?(.*[\\/])") or "") .. "TK_Theme_Bit_Devices_Panel.lua"
+function U.devlib()
+  if U.lib == nil then
+    TKBIT_LIB = true
+    local ok, L = pcall(dofile, U.LIB_FILE)
+    TKBIT_LIB = nil
+    U.lib = ok and type(L) == "table" and L or false
+    if not U.lib then U.dev_msg, U.dev_msg_t = "Device menu: " .. tostring(L), r.time_precise() end
+  end
+  return U.lib or nil
+end
+function U.dev_do(k, m) U.dev_q = { k = k, m = m } end
+function U.dev_run()
+  local q = U.dev_q
+  if not q then return end
+  U.dev_q = nil
+  local tr, g, k = q.m.tr, q.m.g, q.k
+  if not r.ValidatePtr(tr, "MediaTrack*") then return end
+  local L = U.devlib()
+  if not L then return end
+  local M, S, H = L.M, L.S, L.H
+  local said = #S.log
+  local ok, err = pcall(function()
+    H.clip_sync()
+    L.F.scan(tr, true)
+    if k == "group" then M.group(tr, g)
+    elseif k == "chsave" then M.dev_save(tr, g)
+    elseif k == "cut" then S.clip = { tr = tr, g = g, cut = true }
+    elseif k == "copy" then S.clip = { tr = tr, g = g, cut = false }
+    elseif k == "paste" then if S.clip then M.paste(tr, S.clip, M.after(tr, g)) end
+    elseif k == "dupl" then M.paste(tr, { tr = tr, g = g, cut = false }, M.after(tr, g))
+    elseif k == "delete" then M.delete_fx(tr, g)
+    end
+    H.run_later()
+    H.clip_sync()
+  end)
+  if not ok then U.dev_msg, U.dev_msg_t = "Device menu: " .. tostring(err), r.time_precise()
+  elseif #S.log > said then U.dev_msg, U.dev_msg_t = S.log[#S.log], r.time_precise() end
+end
+function U.devmenu()
+  local m = U.devm
+  r.ImGui_PushStyleColor(ctx, r.ImGui_Col_PopupBg(), 0x262626FF)
+  r.ImGui_PushStyleColor(ctx, r.ImGui_Col_HeaderHovered(), 0x3C3C3CFF)
+  r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Separator(), 0x3A3A3AFF)
+  r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Border(), 0x3A3A3AFF)
+  r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_WindowPadding(), 6, 6)
+  r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_ItemSpacing(), 6, 3)
+  if r.ImGui_BeginPopup(ctx, "##idevmenu") then
+    local tr, i = m and m.tr, nil
+    if m and r.ValidatePtr(tr, "MediaTrack*") then
+      for k = 0, r.TrackFX_GetCount(tr) - 1 do if r.TrackFX_GetFXGUID(tr, k) == m.g then i = k end end
+    end
+    if not i then r.ImGui_CloseCurrentPopup(ctx)
+    else
+      local pdl = r.ImGui_GetWindowDrawList(ctx)
+      local W = U.MENU_W
+      local panel, view, clip = U.dev_view(tr)
+      local vf = view[m.g] or ""
+      local why = "Needs the Devices panel (open it, with this track selected)"
+      local function item(id, text, check, icon, short, enabled, tip)
+        local x0, y0 = r.ImGui_GetCursorScreenPos(ctx)
+        if enabled == false then r.ImGui_BeginDisabled(ctx) end
+        local hit = r.ImGui_Selectable(ctx, "##" .. id, false, id == "rename" and (r.ImGui_SelectableFlags_NoAutoClosePopups or r.ImGui_SelectableFlags_DontClosePopups)() or 0, W, 20)
+        if enabled == false then r.ImGui_EndDisabled(ctx) end
+        local col = enabled == false and 0x5A5A5AFF or C.text
+        if check then
+          r.ImGui_DrawList_AddLine(pdl, x0 + 5, y0 + 10, x0 + 8.5, y0 + 14, col, 2)
+          r.ImGui_DrawList_AddLine(pdl, x0 + 8.5, y0 + 14, x0 + 15, y0 + 5, col, 2)
+        elseif icon then
+          U.mi_icon(pdl, icon, x0 + 10, y0 + 10, enabled == false and 0x5A5A5AFF or C.label, 0x262626FF)
+        end
+        r.ImGui_DrawList_AddTextEx(pdl, font_bold, 13, x0 + 24, y0 + 3, col, text)
+        if short then
+          local tw = r.ImGui_CalcTextSize(ctx, short)
+          r.ImGui_DrawList_AddText(pdl, x0 + W - tw - 4, y0 + 3, C.dim, short)
+        end
+        local t2 = enabled == false and why or tip
+        if t2 and r.ImGui_IsItemHovered(ctx, r.ImGui_HoveredFlags_AllowWhenDisabled()) then r.ImGui_SetTooltip(ctx, t2) end
+        return hit and enabled ~= false
+      end
+      r.ImGui_PushFont(ctx, font_bold, 11)
+      text_col(C.accent, m.name:upper())
+      r.ImGui_PopFont(ctx)
+      local on = r.TrackFX_GetEnabled(tr, i)
+      if item("active", "Active", on) then r.TrackFX_SetEnabled(tr, i, not on); undo("device active") end
+      local off = r.TrackFX_GetOffline(tr, i)
+      if item("offline", "Offline", off, nil, nil, nil, "Offline: the device is unloaded and uses no CPU") then
+        r.TrackFX_SetOffline(tr, i, not off); undo("device offline")
+      end
+      r.ImGui_Separator(ctx)
+      if item("group", "Group into Chain", false, "group", "Ctrl+G") then U.dev_do("group", m) end
+      if item("rename", "Rename...", false, "rename") then m.ren, m.buf, m.first = true, m.name, true end
+      if item("replace", "Replace...", false, nil, nil, panel) then U.dev_send("replace", m) end
+      if item("asmod", "Use as modulator", false, nil, nil, panel,
+        "This plug-in becomes a modulator (with the track's own): pick which of its\nparameters are outputs, then route them. Its Wet goes to 0.") then U.dev_send("asmod", m) end
+      if item("chsave", "Save as FX chain...", false, nil, nil, nil,
+        "This device with its modulators as an FX chain (FXChains folder)") then U.dev_do("chsave", m) end
+      if m.ren then
+        if m.first then r.ImGui_SetKeyboardFocusHere(ctx); m.first = false end
+        r.ImGui_SetNextItemWidth(ctx, W)
+        local _, buf = r.ImGui_InputText(ctx, "##idevren", m.buf)
+        m.buf = buf
+        if r.ImGui_IsItemFocused(ctx) and (r.ImGui_IsKeyPressed(ctx, r.ImGui_Key_Enter(), false) or r.ImGui_IsKeyPressed(ctx, r.ImGui_Key_KeypadEnter(), false)) then
+          r.TrackFX_SetNamedConfigParm(tr, i, "renamed_name", m.buf)
+          undo("rename device")
+          r.ImGui_CloseCurrentPopup(ctx)
+        end
+      end
+      r.ImGui_Separator(ctx)
+      -- CUT COPY PASTE DUPL. DELETE (the Devices panel's code and clipboard: modulation goes along)
+      local bw, bh = (W - 4 * 4) / 5, 38
+      local acts = { { "cut", "CUT" }, { "copy", "COPY" }, { "paste", "PASTE" }, { "dupl", "DUPL." }, { "delete", "DELETE" } }
+      for n2, a in ipairs(acts) do
+        if n2 > 1 then r.ImGui_SameLine(ctx, 0, 4) end
+        local x0, y0 = r.ImGui_GetCursorScreenPos(ctx)
+        local en = a[1] ~= "paste" or clip
+        local hit = r.ImGui_InvisibleButton(ctx, "##imi" .. a[1], bw, bh)
+        local hov = r.ImGui_IsItemHovered(ctx) and en
+        if hov then r.ImGui_DrawList_AddRectFilled(pdl, x0, y0, x0 + bw, y0 + bh, 0x3C3C3CFF, 3) end
+        local col = en and (hov and C.text or C.label) or 0x555555FF
+        U.mi_icon(pdl, a[1], x0 + bw / 2, y0 + 12, col, hov and 0x3C3C3CFF or 0x262626FF)
+        r.ImGui_PushFont(ctx, font_bold, 9)
+        local tw = r.ImGui_CalcTextSize(ctx, a[2])
+        r.ImGui_PopFont(ctx)
+        r.ImGui_DrawList_AddTextEx(pdl, font_bold, 9, x0 + (bw - tw) / 2, y0 + 25, col, a[2])
+        if hit and en then U.dev_do(a[1], m); r.ImGui_CloseCurrentPopup(ctx) end
+      end
+      r.ImGui_Separator(ctx)
+      if item("main", "Show Main Panel", vf:find("M", 1, true) ~= nil, nil, nil, panel) then U.dev_send("main", m) end
+      if item("remote", "Show Remote Controls", vf:find("R", 1, true) ~= nil, nil, nil, panel) then U.dev_send("remote", m) end
+      if item("mods", "Show Modulators", vf:find("O", 1, true) ~= nil, nil, nil, panel) then U.dev_send("mods", m) end
+      r.ImGui_Separator(ctx)
+      local wopen = r.TrackFX_GetOpen(tr, i)
+      if item("window", wopen and "Close Plug-in Window" or "Open Plug-in Window", false, "window") then
+        r.TrackFX_Show(tr, i, wopen and 2 or 3)
+      end
+    end
+    r.ImGui_EndPopup(ctx)
+  end
+  r.ImGui_PopStyleVar(ctx, 2)
+  r.ImGui_PopStyleColor(ctx, 4)
+end
 -- start a part of the main block: false when hidden; a line above it when something came first
 function U.part(part)
   if not U.on(part) then return false end
@@ -1154,6 +1399,7 @@ local function draw_track(tr)
 
   if not U.on("devices") then return end
   head("DEVICES")
+  U.dev_run()
   local n = r.TrackFX_GetCount(tr)
   local dl = r.ImGui_GetWindowDrawList(ctx)
   local move                                  -- { from, to }: done after the list
@@ -1178,6 +1424,13 @@ local function draw_track(tr)
       r.TrackFX_Show(tr, i, r.TrackFX_GetOpen(tr, i) and 2 or 3)
     end
     r.ImGui_PopStyleColor(ctx)
+    if r.ImGui_IsItemClicked(ctx, 1) then             -- (Bitwig's device menu)
+      U.devm = { tr = tr, i = i, g = r.TrackFX_GetFXGUID(tr, i), name = fx:gsub("  %(offline%)$", "") }
+      r.ImGui_OpenPopup(ctx, "##idevmenu")
+    end
+    if r.ImGui_IsItemHovered(ctx) and not r.ImGui_IsMouseDown(ctx, 0) then
+      r.ImGui_SetTooltip(ctx, "Click: open / close its window\nRight-click: the device menu\nDrag onto another device to move it there")
+    end
     -- drag a device onto another to put it there
     if r.ImGui_BeginDragDropSource(ctx) then
       r.ImGui_SetDragDropPayload(ctx, "TKBIT_FX", tostring(i))
@@ -1191,7 +1444,9 @@ local function draw_track(tr)
     end
   end
   if move then fxmove.move(tr, move[1], move[2]) end
+  U.devmenu()
   if n == 0 then label("No devices") end
+  if U.dev_msg and r.time_precise() - U.dev_msg_t < 6 then label(U.dev_msg) end
   r.ImGui_Dummy(ctx, 0, 2)
   local avail = r.ImGui_GetContentRegionAvail(ctx)
   local bw = (avail - 4) / 2
@@ -1534,7 +1789,7 @@ end
 local function submodes(m)
   if not submode_cache[m] then
     local out = {}
-    for sm = 0, 511 do
+    for sm = 0, 0xFFFF do
       local name = r.EnumPitchShiftSubModes(m, sm)
       if not name or name == "" then break end
       out[#out + 1] = name
@@ -1577,7 +1832,7 @@ function U.pm_rows(model, shifter, sub)
       row(fd.short, function(w)
         local now = cur[fd.name]
         if fd.num then
-          local list = fd.vals
+          local list = P.slider_vals(model, sub, fd)
           local n, idx, di = #list, 1, nil
           for i, v in ipairs(list) do
             if v == now then idx = i end
@@ -1585,7 +1840,8 @@ function U.pm_rows(model, shifter, sub)
           end
           local id = "pm" .. shifter .. fd.name
           local t0 = U.pm_raw[id] or (n > 1 and (idx - 1) / (n - 1) or 0)
-          local t, moved, done = vbox(id, t0, now, {
+          local t, moved, done = vbox(id, t0, P.show(model, sub, fd), {
+            step = n > 1 and 1 / (n - 1) or 1, whole = true,
             default = di and (n > 1 and (di - 1) / (n - 1) or 0),
             parse = function(s)
               local x = tonumber((s or ""):match("[%-%+]?%d*%.?%d+"))
@@ -1597,7 +1853,9 @@ function U.pm_rows(model, shifter, sub)
               end
               return n > 1 and (bi - 1) / (n - 1) or 0
             end })
-          if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, fd.label .. ": drag, double-click to type, right-click for the default") end
+          if r.ImGui_IsItemHovered(ctx) then
+            r.ImGui_SetTooltip(ctx, fd.label .. ": drag, double-click to type" .. (di and ", right-click for the default" or ""))
+          end
           if moved then
             U.pm_raw[id] = t
             local ni = math.floor(t * (n - 1) + 0.5) + 1
@@ -1607,18 +1865,24 @@ function U.pm_rows(model, shifter, sub)
         else
           local nv, fits = #fd.vals, true
           local kw = (w - 2 * (nv - 1)) / nv
-          for _, v in ipairs(fd.vals) do if r.ImGui_CalcTextSize(ctx, v) > kw - 6 then fits = false end end
+          for _, v in ipairs(fd.vals) do if r.ImGui_CalcTextSize(ctx, P.text(fd, v)) > kw - 6 then fits = false end end
           if fits and nv <= 4 then
             for i, v in ipairs(fd.vals) do
               if i > 1 then r.ImGui_SameLine(ctx, 0, 2) end
-              if key("pm" .. fd.name .. i, v, v == now, kw, ROW_H) and v ~= now then set(fd.name, v) end
-              if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, fd.label .. ": " .. v) end
+              local vt = P.text(fd, v)
+              if key("pm" .. fd.name .. i, vt, v == now, kw, ROW_H) and v ~= now then set(fd.name, v) end
+              if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, fd.label .. ": " .. vt) end
             end
           else
-            combo_box("pm" .. fd.name, now, w, function()
+            combo_box("pm" .. fd.name, P.show(model, sub, fd), w, function()
               for i, v in ipairs(fd.vals) do
-                if r.ImGui_Selectable(ctx, v .. "##pmv" .. i, v == now) and v ~= now then set(fd.name, v) end
+                if r.ImGui_Selectable(ctx, P.text(fd, v) .. "##pmv" .. i, v == now) and v ~= now then set(fd.name, v) end
               end
+            end, function(d)
+              local ci = 0
+              for i, v in ipairs(fd.vals) do if v == now then ci = i end end
+              local v = fd.vals[math.max(1, math.min(#fd.vals, (ci > 0 and ci or 1) + d))]
+              if v and v ~= now then set(fd.name, v) end
             end)
           end
         end
@@ -1751,7 +2015,7 @@ local function draw_audio_event(item, take)
   row("Pitch", function()
     local pitch = r.GetMediaItemTakeInfo_Value(take, "D_PITCH")
     local t, moved, done = vbox("pitch", (pitch + 24) / 48, string.format("%+.2f st", pitch), {
-      default = 0.5, centred = true, parse = function(s) local v = num(s); return v and (v + 24) / 48 end })
+      default = 0.5, centred = true, step = 1 / 48, parse = function(s) local v = num(s); return v and (v + 24) / 48 end })
     if moved then
       local st = t * 48 - 24
       if not shift_down() and not done then st = math.floor(st + 0.5) end
@@ -1917,7 +2181,7 @@ local function draw_notes(take)
   row("Velocity", function()
     local avg = vsum / #notes
     local t, moved, done = vbox("nvel", avg / 127, string.format("%.1f %%", avg / 127 * 100), {
-      default = 100 / 127,
+      default = 100 / 127, step = 1 / 127, whole = true,
       parse = function(sx) local v = num(sx); return v and v / 100 end })
     if moved then
       local d = t * 127 - avg
@@ -1968,7 +2232,7 @@ local function draw_expressions(take)
   local avg = sum / #notes
   row("Pressure", function()
     local t, moved, done = vbox("npress", avg / 127, string.format("%.2f %%", avg / 127 * 100), {
-      default = 0, parse = function(sx) local v = num(sx); return v and v / 100 end })
+      default = 0, step = 1 / 127, whole = true, parse = function(sx) local v = num(sx); return v and v / 100 end })
     if moved then
       local d = t * 127 - avg
       local inserts = {}
@@ -2539,7 +2803,7 @@ local function loop()
   if visible then
     -- the panel scrolls; the footer stays at the bottom. As Bitwig: the selection's block
     -- at the top, its contents (NOTES / AUDIO EVENT) as a block at the bottom
-    if r.ImGui_BeginChild(ctx, "##body", 0, -FOOT_H) then
+    if r.ImGui_BeginChild(ctx, "##body", 0, -FOOT_H, 0, U.whold and r.ImGui_WindowFlags_NoScrollWithMouse() or 0) then
       local item = mode == "clip" and r.GetSelectedMediaItem(0, 0)
       local tr = mode == "track" and current_track()
       local env = mode == "env" and r.GetSelectedEnvelope(0)
@@ -2582,6 +2846,7 @@ local function loop()
     end
     footer()
     U.menu()
+    U.wheel_frame()
     r.ImGui_End(ctx)
   end
   if want_close then open = false end

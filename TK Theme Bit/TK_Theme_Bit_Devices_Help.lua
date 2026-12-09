@@ -19,6 +19,8 @@ return {
     { "i", "Location / File Kind / Category / Creator / Folder / Collection", "Filters: click a row, then a value "
       .. "below (with its count). A click picks that one only, as in a file explorer; Ctrl+click adds or removes one, so categories can be several at once; right-click a row clears it. Categories and creators are "
       .. "REAPER's own (its FX browser's tags), folders are yours from REAPER's FX browser, smart folders included. For plug-ins, Folder has two keys on top: REAPER (your folders from its FX browser) and Disk (the plug-ins' folders on disk as they are installed: VST, VST3, CLAP, REAPER's own and JS; read once, Rescan reads them again). At FX Chains and Track Templates, Folder is your folders on disk, with their subfolders (Disk too): the arrow before a folder (or a double-click on its name) opens or closes it, Shift does its subfolders too; at first only the top folders show." },
+    { "i", "Use for this place", "As Bitwig's browser contexts: the browser can start differently for each place it opens from (a + before or after the instrument, an empty instrument or audio track, a drum pad, a container, Replace, the modulators' +, TK Bit Browser). Without a saved start it opens where it fits, as Bitwig: before the instrument Note FX, after it Audio FX, on an empty instrument track or a pad Instruments. The key under the filter rows saves the section, every filter, the open filter tab and the sort for the place you opened it from; it turns blue when they are saved. Switching sections keeps your filters, as in Bitwig." },
+    { "i", "Reset", "Click the section you are in again: back to this place's saved filters (when they are for this section), else every filter and the search off." },
     { "k", "Search", "Type words: every one must match (name and creator). Up / Down choose, Enter or double-click adds, Esc closes." },
     { "i", "On its own", "The action TK Bit Browser opens the browser without the Devices panel (and without the "
       .. "theme): what you pick goes on the selected track, after the FX shown in its open FX window, else at the end. It "
@@ -56,7 +58,9 @@ return {
       .. "from; Delete... removes it for good; Empty the bin removes all. Right-click a row for the same. A preset "
       .. "file's copy can only be deleted." },
     { "i", "Collections", "The star (Favorites) and six coloured dots: click them on the right to put the chosen one in "
-      .. "or take it out; the Collection filter shows one. In the list its dots show after the name." },
+      .. "or take it out; the Collection filter shows one. In the list its dots show after the name. Give one your own name: pick it at Collection, then Rename... at the bottom (empty: its colour's name again); Write to REAPER's folders renames its REAPER folder too." },
+    { "i", "Snapshots", "The magnifier in the search bar (as Bitwig): Save snapshot keeps the section, filters, open filter tab, search text and sort under a name; click a name to call it back, x deletes it. The device and the modulator browser each have their own." },
+    { "i", "Smart collections", "In the magnifier's menu: Save smart collection, with a name and a colour. It becomes a source of its own in the left column (the section's tile with its colour dot). Its filters stay locked and it is worked out each time, so a new plug-in that fits is in it; the filter values offered are only those inside it. Delete it from the same menu while it is shown." },
     { "h", "The row" },
     { "i", "Track strip", "First in the row: the track's colour, its kind (audio, instrument, group, master) and "
       .. "its name. Its arrow icon shows the track's own modulators (on the master: the project's)." },
