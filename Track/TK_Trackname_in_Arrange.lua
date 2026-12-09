@@ -1,8 +1,11 @@
 -- @description TK_Trackname_in_Arrange
 -- @author TouristKiller
--- @version 2.4.2
+-- @version 2.4.3
 -- @changelog
 --[[
+v2.4.3:
++ Added: only one copy runs at a time. Starting the script while it is already running (a second copy, a startup action plus a toolbar button, or "New instance" in REAPER's dialog) now tells you which version and file are running, and the second copy stops. Two copies drew two overlays, and settings changed in one never reached the other. Reported by Klangfarben
+
 v2.4.2:
 + Fixed: the master track's envelope lanes now show their envelope names and point values too, like every other track. Reported by Rutgerus
 
@@ -5127,6 +5130,7 @@ function ShowSettingsAndIconBrowser()
 end
 
 function loop()
+    if not InstanceGuard.beat() then return end
     if r.GetExtState("TK_TRACKNAMES", "reload_settings") == "1" then
         LoadSettings()
         r.SetExtState("TK_TRACKNAMES", "reload_settings", "0", false)
@@ -6041,10 +6045,85 @@ function loop()
     end
 end
 
+-- One copy at a time (added in 2.4.3). Two running copies draw two overlays, and settings
+-- changed in the one never reach the other ("my settings don't apply"). Every copy writes a
+-- heartbeat to the ExtState "instance": id|start|beat|version|path. A copy that starts while
+-- another one is alive says so and stops; it leaves the theme colors and the toolbar alone.
+InstanceGuard = { key = "instance", duplicate = false }
+do
+    local G = InstanceGuard
+    local SECTION = "TK_TRACKNAMES"
+    local ALIVE = 1.5 -- seconds: a beat older than this belongs to a copy that is gone
+    G.start_time = r.time_precise()
+    G.id = string.format("%.6f-%s", G.start_time, tostring({}):match("(%x+)$") or "0")
+    G.path = debug.getinfo(1, "S").source:match("^@?(.*)$") or "?"
+    G.version = SCRIPT_VERSION
+
+    function G.read()
+        local v = r.GetExtState(SECTION, G.key)
+        local id, start, beat, version, path = v:match("^([^|]*)|([^|]*)|([^|]*)|([^|]*)|(.*)$")
+        if not id then return nil end
+        return { id = id, start = tonumber(start) or 0, beat = tonumber(beat) or 0, version = version, path = path }
+    end
+
+    function G.write(now)
+        r.SetExtState(SECTION, G.key, table.concat({ G.id, string.format("%.6f", G.start_time),
+            string.format("%.6f", now), G.version, G.path }, "|"), false)
+        G.last_beat = now
+    end
+
+    -- another copy that is still alive, or nil
+    local function other(now)
+        local o = G.read()
+        if o and o.id ~= G.id and now - o.beat < ALIVE and now >= o.beat then return o end
+    end
+
+    local function stop(o)
+        G.duplicate = true
+        r.ShowMessageBox(
+            "TK Trackname in Arrange is already running:\n\n"
+            .. "    version " .. tostring(o.version) .. "\n    " .. tostring(o.path) .. "\n\n"
+            .. "This second copy has been stopped. Two copies draw two overlays, and settings changed "
+            .. "in one of them never reach the other.\n\n"
+            .. "If REAPER asks whether to start a new instance of this script, choose Terminate instead.",
+            "TK Trackname in Arrange", 0)
+    end
+
+    -- at the start: true when another copy runs (this one then stops)
+    function G.start()
+        local now = r.time_precise()
+        local o = other(now)
+        if o then stop(o) return true end
+        G.write(now)
+        return false
+    end
+
+    -- every frame: keeps the heartbeat fresh; false when this copy must stop
+    -- (two copies started at the same moment: the later one gives way)
+    function G.beat()
+        local now = r.time_precise()
+        if G.last_beat and now - G.last_beat < 0.4 and now >= G.last_beat then return true end
+        local o = other(now)
+        if o and (o.start < G.start_time or (o.start == G.start_time and o.id < G.id)) then
+            stop(o)
+            return false
+        end
+        G.write(now)
+        return true
+    end
+
+    -- at exit: the heartbeat goes with the copy that wrote it
+    function G.release()
+        local o = G.read()
+        if o and o.id == G.id then r.DeleteExtState(SECTION, G.key, false) end
+    end
+end
+
 local success = pcall(function()
+    if InstanceGuard.start() then return end
     color_cache = {}
     cached_bg_color = nil
-    
+
     LoadSettings()
     LoadExcludedTracks()
     CreateFonts()
@@ -6079,8 +6158,11 @@ end)
 
 
 
-r.atexit(function() 
-    SetButtonState(0) 
+r.atexit(function()
+    -- a second copy that stopped at once touches nothing: the first one keeps running
+    if InstanceGuard.duplicate then return end
+    InstanceGuard.release()
+    SetButtonState(0)
     SaveSettings()
     
     r.SetThemeColor("col_gridlines", -1, 0)
