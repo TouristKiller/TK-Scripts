@@ -1669,6 +1669,11 @@ end
 -- value, double-click puts the default back, the wheel nudges it, Shift makes
 -- the wheel fine. "from" is where the fill starts (0 for pitch, so up and down
 -- both show), and log sliders move in octaves, which suits a rate.
+-- A slider that was just reset by a double-click: the second click is still
+-- held, and following the mouse on the next frame would drag the value straight
+-- back to where the knob was. It stays put until the button is released.
+local slider_reset_hold = {}
+
 local function fancy_slider(ctx, id, label, value_text, value, vmin, vmax, width, opts)
   opts = opts or {}
   local enabled = opts.enabled ~= false
@@ -1701,11 +1706,14 @@ local function fancy_slider(ctx, id, label, value_text, value, vmin, vmax, width
   local new = value
   local changed = false
   if enabled then
-    if active then
+    if not active then slider_reset_hold[id] = nil end
+    if hovered and r.ImGui_IsMouseDoubleClicked(ctx, 0) and opts.default then
+      new = opts.default
+      slider_reset_hold[id] = true
+    elseif active and not slider_reset_hold[id] then
       local mx = r.ImGui_GetMousePos(ctx)
       new = from_t(math.max(0, math.min(1, (mx - x1) / math.max(1, x2 - x1))))
     end
-    if hovered and r.ImGui_IsMouseDoubleClicked(ctx, 0) and opts.default then new = opts.default end
     if hovered then
       local wheel = r.ImGui_GetMouseWheel(ctx)
       if wheel and wheel ~= 0 then
