@@ -1,8 +1,16 @@
 -- @description TK GTR2MIDI
 -- @author TouristKiller
--- @version 1.1.0
+-- @version 1.2.0
 -- @changelog
 --[[
+1.2.0
++   New: strum patterns. EVERY is now RHYTHM, a list of strum patterns. Its first five are the old EVERY choices (Once, Every bar, 1/2, 1/4, 1/8): they sound as before, and your EVERY choice carries over. Then Folk, Pop 8ths, Push, Boom-chick, Rock 8ths, Power downs, Offbeat chops, Ska ups, Funk 16ths, Waltz boom-chick (3/4), Ballad 6/8 and Shuffle.
++   New: the RHYTHM panel in Progression mode: click the RHYTHM line under the progression to fold it open. A pattern is one or two bars of cells on a 1/8 or 1/16 grid. Click a cell to go from let ring to down, up and chuck (a short muted hit that also stops the ringing); right-click sets it back to let ring. Under each cell: an accent dot (louder) and the strings it plays: all, the low half or the high half, for boom-chick. Swing goes from straight to a triplet feel. The play button plays the pattern on the selected chord. The meter comes from the project.
++   New: Humanize, in the RHYTHM panel: timing (+/- ms), velocity (+/- %) and strum speed (+/- %) vary a little per stroke, in Insert and Play. Off (0) by default.
++   New: My patterns. Save keeps a pattern under a name in GTR2MIDI_Rhythms.txt next to the script; ReaPack never touches that file. Delete removes it again.
++   New: a pattern per slot. Right-click a slot and choose Rhythm, or tick "Slot N only" in the RHYTHM panel. Each slot shows its pattern in a strip under the chord, in the accent colour when it has its own. Saved progressions keep their patterns.
++   New: Pattern in Chord mode. STRUM has a fourth choice: Insert chord then strums the chosen pattern for its bars, and Play repeats it. The RHYTHM list takes the place of LENGTH, and the RHYTHM panel opens above the output bar.
+
 1.1.0
 +   Changed: one chord system. The chord engine is now the only source of voicings: the Engine/Library switch is gone, and everything the voicing library did is now done by My grips, on top of the engine.
 +   New: My grips, your own changes on top of the engine, kept per tuning in GTR2MIDI_MyGrips.txt next to the script. ReaPack never touches that file, so updates keep your grips. You never have to edit it by hand: (Requested by res)
@@ -492,12 +500,13 @@ function Preview.PlayChords(list, explicit, start_at)
     local now = start_at or (r.time_precise() + delay)
     Preview.started = now
     local t, starts, map, last_off = 0, {}, {}, now
-    local step = (Preview.strum == "Off") and 0 or (Preview.strum_ms / 1000)
     for k, ch in ipairs(list) do
         starts[k], map[k] = t, ch.step or k
         for _, hit in ipairs(ch.hits or { { at = 0, len = ch.dur, up = Preview.strum == "Up", vel = 1 } }) do
             local order = {}
-            for i = 1, #ch.notes do order[i] = ch.notes[i] end
+            local src = hit.part and UI.PartOf(ch.notes, hit.part) or ch.notes
+            for i = 1, #src do order[i] = src[i] end
+            local hstep = (Preview.strum == "Off" and not hit.force) and 0 or ((hit.strum or Preview.strum_ms) / 1000)
             if hit.up then
                 for i = 1, #order // 2 do order[i], order[#order + 1 - i] = order[#order + 1 - i], order[i] end
             end
@@ -505,7 +514,7 @@ function Preview.PlayChords(list, explicit, start_at)
             local off = t0 + hit.len * 0.95
             local vel = math.max(1, math.min(127, math.floor(Preview.velocity * (hit.vel or 1) + 0.5)))
             for i, n in ipairs(order) do
-                local on = math.min(t0 + (i - 1) * step, off - 0.02)
+                local on = math.min(t0 + (i - 1) * hstep, off - 0.02)
                 Preview.events[#Preview.events + 1] = { t = on,  status = 0x90 + n.ch, pitch = n.pitch, vel = vel }
                 Preview.events[#Preview.events + 1] = { t = off, status = 0x80 + n.ch, pitch = n.pitch, vel = 0 }
             end
@@ -1017,7 +1026,7 @@ function DetermineFingerPositions(chord_shape)
     return fingers
 end
 
-function InsertChord(take, frets, note_length, start_ppq, up, velocity)
+function InsertChord(take, frets, note_length, start_ppq, up, velocity, hit)
     local ppq_pos = start_ppq or 0
     if up == nil then up = (Preview.strum == "Up") end
     velocity = velocity or Preview.velocity
@@ -1027,6 +1036,8 @@ function InsertChord(take, frets, note_length, start_ppq, up, velocity)
     for string_num, fret in ipairs(frets) do
         if fret ~= "X" and tonumber(fret) then sounding[#sounding + 1] = string_num end
     end
+    if hit and hit.part then sounding = UI.PartOf(sounding, hit.part) end
+    local sms = (hit and hit.strum) or Preview.strum_ms
     if up then
         for i = 1, #sounding // 2 do
             sounding[i], sounding[#sounding + 1 - i] = sounding[#sounding + 1 - i], sounding[i]
@@ -1042,8 +1053,8 @@ function InsertChord(take, frets, note_length, start_ppq, up, velocity)
         local note = base_notes[string_idx] + tonumber(fret)
         local midi_channel = per_string_channels and (string_idx - 1) or 0
         local on_ppq = ppq_pos
-        if Preview.strum ~= "Off" and k > 1 then
-            on_ppq = math.floor(r.MIDI_GetPPQPosFromProjTime(take, start_time + (k - 1) * Preview.strum_ms / 1000) + 0.5)
+        if (Preview.strum ~= "Off" or (hit and hit.force)) and k > 1 then
+            on_ppq = math.floor(r.MIDI_GetPPQPosFromProjTime(take, start_time + (k - 1) * sms / 1000) + 0.5)
             if on_ppq > end_ppq - 1 then on_ppq = end_ppq - 1 end
         end
         r.MIDI_InsertNote(take, false, false, on_ppq, end_ppq, midi_channel, note, velocity, false)
@@ -1403,6 +1414,9 @@ function UI.icon(name, x, y, sz, c)
         L(20, 11, 20, 14); L(20, 14, 17, 17); L(17, 17, 5, 17); L(8, 14, 5, 17); L(5, 17, 8, 20)
     elseif name == "play" then UI.tri(x + 7 * k, y + 4 * k, x + 20 * k, y + 12 * k, x + 7 * k, y + 20 * k, c)
     elseif name == "insert" then L(12, 3, 12, 15); L(7, 10, 12, 15); L(12, 15, 17, 10); L(4, 21, 20, 21)
+    elseif name == "rhythm" then
+        L(7, 4, 7, 20); L(3, 16, 7, 20); L(7, 20, 11, 16)
+        L(17, 20, 17, 4); L(13, 8, 17, 4); L(17, 4, 21, 8)
     elseif name == "down" then L(12, 4, 12, 20); L(6, 14, 12, 20); L(12, 20, 18, 14)
     elseif name == "up" then L(12, 20, 12, 4); L(6, 10, 12, 4); L(12, 4, 18, 10)
     elseif name == "neckH" then UI.frame(x + 2 * k, y + 7 * k, x + 22 * k, y + 17 * k, c, 1.5 * k, th); L(8, 7, 8, 17); L(14, 7, 14, 17)
@@ -2159,6 +2173,9 @@ function UI.PlayCurrent(start_at)
     Preview.started = nil
     if UI.prog_mode then
         period = Preview.PlayChords(UI.ProgChords(), true, start_at)
+    elseif UI.ChordPattern() then
+        UI.RhPlay(start_at) -- loops by itself
+        return
     elseif show_chord then
         if Preview.loop then
             period = math.max(note_s, 0.25)
@@ -2237,6 +2254,7 @@ function UI.InsertChord()
         return
     end
     if not r.GetSelectedTrack(0, 0) then UI.SetStatus("Select a track first") return end
+    if UI.ChordPattern() then UI.InsertChordPattern(frets) return end
     -- One undo step for item + notes + cursor move
     r.Undo_BeginBlock()
     r.PreventUIRefresh(1)
@@ -2255,6 +2273,34 @@ function UI.InsertChord()
     r.PreventUIRefresh(-1)
     r.UpdateArrange()
     r.Undo_EndBlock("TK GTR2MIDI: Insert chord", -1)
+end
+
+-- Chord mode, STRUM = Pattern: the chord strummed to the pattern, for the pattern's bars
+function UI.InsertChordPattern(frets)
+    local p = UI.chord_rh
+    local num, denom = GetCurrentTimeSig()
+    local qn_bar = num * 4 / denom
+    local len_qn = p.bars * qn_bar
+    UI.prog_qn = len_qn
+    r.Undo_BeginBlock()
+    r.PreventUIRefresh(1)
+    local cursor_pos = r.GetCursorPosition()
+    local _, take = CreateMIDIItem("progression")
+    if take then
+        local ppq_qn = GetTakePPQ(take)
+        local pos = insert_in_existing and math.floor(r.MIDI_GetPPQPosFromProjTime(take, cursor_pos) + 0.5) or 0
+        local len_ppq = math.floor(len_qn * ppq_qn + 0.5)
+        for _, hit in ipairs(UI.RhHits(p, len_qn, qn_bar, true, true)) do
+            local at = pos + math.floor(hit.at * ppq_qn + 0.5)
+            local hl = math.floor((hit.at + hit.len) * ppq_qn + 0.5) - math.floor(hit.at * ppq_qn + 0.5)
+            InsertChord(take, frets, math.max(1, math.min(hl, pos + len_ppq - at)), at, hit.up,
+                math.max(1, math.min(127, math.floor(Preview.velocity * hit.vel + 0.5))), hit)
+        end
+        r.SetEditCurPos(r.MIDI_GetProjTimeFromPPQPos(take, pos + len_ppq), true, true)
+    end
+    r.PreventUIRefresh(-1)
+    r.UpdateArrange()
+    r.Undo_EndBlock("TK GTR2MIDI: Insert chord with strum pattern", -1)
 end
 
 function UI.InsertSequence()
@@ -3611,7 +3657,19 @@ function UI.OutputBar(x, y, W)
     local px = x + s(14)
     -- length
     local tw
-    if not UI.prog_mode then -- (a progression sets its lengths per slot, in its own panel)
+    if UI.ChordPattern() then -- the pattern sets the length: its own bars
+        px = UI.cap(px, capy, "RHYTHM") + s(8)
+        tw = s(136)
+        if UI.dropbtn("##rhythm_chord", px, cy - s(12), tw, s(24), function(bx, by, bw, bh, hov) UI.RhFace(UI.chord_rh, bx, by, bw, bh, hov) end,
+            UI.chord_rh.name .. "\nInsert chord strums this pattern for " .. UI.chord_rh.bars .. " bar" .. (UI.chord_rh.bars == 1 and "" or "s")
+            .. " (edit it in the RHYTHM panel above)") then
+            ImGui.OpenPopup(ctx, "##rh_pick_chord")
+        end
+        if ImGui.BeginPopup(ctx, "##rh_pick_chord") then
+            UI.RhMenuItems("chord", UI.chord_rh, function(p) if p then UI.RhSetChord(p) end ImGui.CloseCurrentPopup(ctx) end)
+            ImGui.EndPopup(ctx)
+        end
+    elseif not UI.prog_mode then -- (a progression sets its lengths per slot, in its own panel)
         px = UI.cap(px, capy, show_chord and "LENGTH" or "STEP") + s(8)
         local items, sel = {}, 3
         for i, d in ipairs(UI.durations) do
@@ -3629,10 +3687,18 @@ function UI.OutputBar(x, y, W)
                               { icon = "down", w = s(28), tip = "Strum down: lowest string first" },
                               { icon = "up", w = s(28), tip = "Strum up: highest string first" } }
         local cur = (Preview.strum == "Down" and 2) or (Preview.strum == "Up" and 3) or 1
+        if not UI.prog_mode then
+            strum_items[4] = { icon = "rhythm", w = s(28), tip = "Pattern: Insert chord strums a rhythm (down, up, chucks, accents)\nfor the pattern's bars; pick the pattern on the left" }
+            if UI.chord_pat then cur = 4 end
+        end
         local sp, stw = UI.seg("##strum", px, cy - s(12), s(24), strum_items, cur, "body")
         if sp then
-            Preview.strum = ({ "Off", "Down", "Up" })[sp]
-            r.SetExtState("TK_GTR2MIDI", "strum_mode", Preview.strum, true)
+            UI.chord_pat = (sp == 4)
+            r.SetExtState("TK_GTR2MIDI", "chord_pattern", tostring(UI.chord_pat), true)
+            if sp < 4 then
+                Preview.strum = ({ "Off", "Down", "Up" })[sp]
+                r.SetExtState("TK_GTR2MIDI", "strum_mode", Preview.strum, true)
+            end
         end
         px = px + stw + s(6)
         local nv = UI.dragval("##strum_ms", px, cy - s(12), s(52), s(24), Preview.strum_ms, 1, 60, "%d ms",
@@ -3642,13 +3708,14 @@ function UI.OutputBar(x, y, W)
             r.SetExtState("TK_GTR2MIDI", "strum_ms", tostring(nv), true)
         end
         if UI.prog_mode then
-            px = UI.cap(px + s(52) + s(16), capy, "EVERY") + s(8)
-            local items = {}
-            for i, o in ipairs(UI.prog_every_opts) do items[i] = { label = o.label, w = (i == 1) and s(40) or s(32), tip = o.tip } end
-            local ep = UI.seg("##every", px, cy - s(12), s(24), items, UI.prog_every, "body")
-            if ep then
-                UI.prog_every = ep
-                r.SetExtState("TK_GTR2MIDI", "prog_every", tostring(ep), true)
+            px = UI.cap(px + s(52) + s(16), capy, "RHYTHM") + s(8)
+            if UI.dropbtn("##rhythm", px, cy - s(12), s(170), s(24), function(bx, by, bw, bh, hov) UI.RhFace(UI.prog_rh, bx, by, bw, bh, hov) end,
+                "The strum pattern of the progression (a slot can have its own: right-click it)") then
+                ImGui.OpenPopup(ctx, "##rh_pick")
+            end
+            if ImGui.BeginPopup(ctx, "##rh_pick") then
+                UI.RhMenuItems("prog", UI.prog_rh, function(p) if p then UI.RhSetProg(p) end ImGui.CloseCurrentPopup(ctx) end)
+                ImGui.EndPopup(ctx)
             end
         end
     else
@@ -3784,20 +3851,25 @@ function UI.FingerArr(str)
     for v in (str or ""):gmatch("%d+") do t[#t + 1] = tonumber(v) end
     return #t > 0 and t or nil
 end
--- slot = grip | fingers | length in bars | engine root | engine type ; slots joined by ";"
+-- slot = grip | fingers | length in bars | engine root | engine type [| own strum pattern] ;
+-- slots joined by ";"
 function UI.ProgEncode(slots)
     local out = {}
     for i, sl in ipairs(slots) do
-        out[i] = table.concat({ sl.grip or "", sl.fingers or "", tostring(sl.len or 1), tostring(sl.gr or ""), tostring(sl.gt or "") }, "|")
+        local f = { sl.grip or "", sl.fingers or "", tostring(sl.len or 1), tostring(sl.gr or ""), tostring(sl.gt or "") }
+        if sl.rh then f[6] = UI.RhEncode(sl.rh) end
+        out[i] = table.concat(f, "|")
     end
     return table.concat(out, ";")
 end
 function UI.ProgDecode(str)
     local slots = {}
     for part in (str or ""):gmatch("[^;]+") do
-        local g, f, l, gr, gt = part:match("^([^|]*)|([^|]*)|([^|]*)|([^|]*)|([^|]*)$")
+        local g, f, l, gr, gt, rest = part:match("^([^|]*)|([^|]*)|([^|]*)|([^|]*)|([^|]*)(.*)$")
         if g then
-            slots[#slots + 1] = { grip = g, fingers = (f ~= "") and f or nil, len = tonumber(l) or 1, gr = tonumber(gr), gt = tonumber(gt) }
+            local rh = rest:match("^|(.+)$")
+            slots[#slots + 1] = { grip = g, fingers = (f ~= "") and f or nil, len = tonumber(l) or 1, gr = tonumber(gr), gt = tonumber(gt),
+                                  rh = rh and UI.RhDecode and UI.RhDecode(rh) or nil }
         end
     end
     return slots
@@ -3925,7 +3997,7 @@ function UI.ProgChords()
     local qn_bar, spq = num * 4 / denom, 60 / bpm
     for i, sl in ipairs(UI.prog.slots) do
         local notes = ((sl.grip or "") ~= "") and Preview.ChordNotes(sl.grip) or {}
-        local hits = UI.ProgHits((sl.len or 1) * qn_bar, qn_bar)
+        local hits = UI.ProgHits((sl.len or 1) * qn_bar, qn_bar, sl, true)
         for _, hit in ipairs(hits) do hit.at, hit.len = hit.at * spq, hit.len * spq end
         list[i] = { notes = notes, dur = (sl.len or 1) * qn_bar * spq, step = i, hits = hits }
     end
@@ -3962,11 +4034,11 @@ function UI.InsertProgression(only)
             if #frets == num_strings then
                 local fa = UI.FingerArr(sl.fingers)
                 if fa then chord_fingers[sl.grip] = fa end
-                for _, hit in ipairs(UI.ProgHits((sl.len or 1) * qn_bar, qn_bar)) do
+                for _, hit in ipairs(UI.ProgHits((sl.len or 1) * qn_bar, qn_bar, sl, true)) do
                     local at = pos + math.floor(hit.at * ppq_qn + 0.5)
                     local hl = math.floor((hit.at + hit.len) * ppq_qn + 0.5) - math.floor(hit.at * ppq_qn + 0.5)
-                    InsertChord(take, frets, math.min(hl, pos + len_ppq - at), at, hit.up,
-                        math.max(1, math.min(127, math.floor(Preview.velocity * hit.vel + 0.5))))
+                    InsertChord(take, frets, math.max(1, math.min(hl, pos + len_ppq - at)), at, hit.up,
+                        math.max(1, math.min(127, math.floor(Preview.velocity * hit.vel + 0.5))), hit)
                 end
                 local info = UI.SlotInfo(sl)
                 names[#names + 1] = (info.name_root or "?") .. (info.name_rest or "")
@@ -3996,9 +4068,9 @@ function UI.LoadProgs()
     local f = io.open(UI.prog_file, "r")
     if not f then return end
     for line in f:lines() do
-        local name, data, tun, key = line:match("^([^\t]+)\t([^\t]*)\t?([^\t]*)\t?([^\t]*)")
+        local name, data, tun, key, rh = line:match("^([^\t]+)\t([^\t]*)\t?([^\t]*)\t?([^\t]*)\t?([^\t]*)")
         if name and data and data ~= "" then
-            local e = { name = name, data = data, tuning = (tun ~= "") and tun or nil }
+            local e = { name = name, data = data, tuning = (tun ~= "") and tun or nil, rh = (rh and rh ~= "") and rh or nil }
             local kr, km = (key or ""):match("^(%d+)|(%a+)$")
             if kr then e.key, e.key_root, e.key_mode = key, math.floor(tonumber(kr)) % 12, km end
             UI.progs[#UI.progs + 1] = e
@@ -4009,7 +4081,7 @@ end
 function UI.WriteProgs()
     local f = io.open(UI.prog_file, "w")
     if not f then UI.SetStatus("Could not write " .. UI.prog_file) return false end
-    for _, e in ipairs(UI.progs) do f:write(e.name, "\t", e.data, "\t", e.tuning or "", "\t", e.key or "", "\n") end
+    for _, e in ipairs(UI.progs) do f:write(e.name, "\t", e.data, "\t", e.tuning or "", "\t", e.key or "", "\t", e.rh or "", "\n") end
     f:close()
     return true
 end
@@ -4021,7 +4093,8 @@ function UI.StoreProg(name)
     if name == "" or #UI.prog.slots == 0 then return false end
     local P = UI.prog
     local e = { name = name, data = UI.ProgEncode(P.slots), tuning = selected_tuning,
-                key = P.key_root .. "|" .. P.key_mode, key_root = P.key_root, key_mode = P.key_mode }
+                key = P.key_root .. "|" .. P.key_mode, key_root = P.key_root, key_mode = P.key_mode,
+                rh = UI.RhEncode(UI.prog_rh) }
     local i = UI.FindProg(name)
     if i then UI.progs[i] = e else UI.progs[#UI.progs + 1] = e end
     table.sort(UI.progs, function(a, b) return a.name:lower() < b.name:lower() end)
@@ -4039,6 +4112,7 @@ function UI.RecallProg(i)
     local P = UI.prog
     P.slots, P.name, P.enc = UI.ProgDecode(e.data), e.name, nil
     if e.key then P.key_root, P.key_mode = e.key_root, UI.Mode(e.key_mode).id; UI.SaveKey() end
+    if e.rh then local p = UI.RhDecode(e.rh); if p then UI.RhSetProg(p) end end
     if #P.slots > 0 then UI.SelectSlot(1, true) else P.sel = nil end
     local note = (e.tuning and e.tuning ~= selected_tuning) and (" - saved in " .. e.tuning .. " tuning") or ""
     UI.SetStatus("Loaded \"" .. e.name .. "\"" .. note, note ~= "" and UI.C.warn or UI.C.green)
@@ -4084,15 +4158,265 @@ UI.neck_scale    = r.GetExtState("TK_GTR2MIDI", "neck_scale") ~= "false"    -- t
 function UI.KeyOn() return UI.prog_mode or UI.key_hints end
 UI.prog_sevenths = r.GetExtState("TK_GTR2MIDI", "prog_sevenths") == "true"  -- the key's chords as 7th chords
 UI.prog_names    = r.GetExtState("TK_GTR2MIDI", "prog_names") ~= "false"    -- chord names as text events
-UI.prog_every_opts = {
-    { label = "Once", tip = "One strum per slot, held for its length" },
-    { label = "bar",  qn = "bar", tip = "Strum again every bar" },
-    { label = "1/2",  qn = 2,     tip = "Strum again every half note" },
-    { label = "1/4",  qn = 1,     tip = "Strum again every beat" },
-    { label = "1/8",  qn = 0.5,   tip = "Strum every eighth note, down and up" },
+
+------------------------------------------------------------------------
+-- Rhythm (strum patterns). A pattern is one or two bars of cells on a 1/8 or 1/16 grid:
+-- D down, U up, X chuck (a short muted hit that also stops the ringing), . let ring.
+-- Each cell can be accented, and can play all strings, the low half or the high half.
+-- The first five are the old EVERY choices: like EVERY they follow the STRUM arrow.
+-- Text form (ExtState, saved progressions, GTR2MIDI_Rhythms.txt):
+--   name ~ grid (8|16) ~ bars ~ cells ~ accents (0/1) ~ strings (a/l/h) ~ swing % ~ flags (o once, s simple)
+------------------------------------------------------------------------
+UI.rh_builtin = {
+    { name = "Once (let ring)",  group = "Simple (one strum per slot ... every 1/8)", once = true, simple = true, g = 8, bars = 1, cells = "D.......",
+      tip = "One strum per slot, held for its length" },
+    { name = "Every bar",        group = "Simple (one strum per slot ... every 1/8)", simple = true, g = 8, bars = 1, cells = "D......." },
+    { name = "Every 1/2",        group = "Simple (one strum per slot ... every 1/8)", simple = true, g = 8, bars = 1, cells = "D...D..." },
+    { name = "Every 1/4",        group = "Simple (one strum per slot ... every 1/8)", simple = true, g = 8, bars = 1, cells = "D.D.D.D." },
+    { name = "Every 1/8",        group = "Simple (one strum per slot ... every 1/8)", simple = true, g = 8, bars = 1, cells = "DUDUDUDU" },
+    { name = "Folk",             group = "Pop & folk", g = 8,  bars = 1, cells = "D.DU.UDU", acc = "10100010" },
+    { name = "Pop 8ths",         group = "Pop & folk", g = 8,  bars = 1, cells = "D.DUDUDU", acc = "10001000" },
+    { name = "Push",             group = "Pop & folk", g = 8,  bars = 1, cells = "D.D.D.DU", acc = "10000001" },
+    { name = "Boom-chick",       group = "Pop & folk", g = 8,  bars = 1, cells = "D.DUD.DU", str = "lahhlahh" },
+    { name = "Rock 8ths",        group = "Rock",       g = 8,  bars = 1, cells = "DDDDDDDD", acc = "10101010" },
+    { name = "Power downs",      group = "Rock",       g = 8,  bars = 1, cells = "D.DD.DD.", acc = "10010010" },
+    { name = "Offbeat chops",    group = "Reggae & ska", g = 8, bars = 1, cells = ".X.X.X.X" },
+    { name = "Ska ups",          group = "Reggae & ska", g = 8, bars = 1, cells = ".U.U.U.U" },
+    { name = "Funk 16ths",       group = "Funk",       g = 16, bars = 1, cells = "DXUXDUXUDXUD.UXU", acc = "1000000010000001" },
+    { name = "Waltz boom-chick", group = "3/4 and 6/8", g = 8, bars = 1, cells = "D.D.D.", str = "lahaha" },
+    { name = "Ballad 6/8",       group = "3/4 and 6/8", g = 8, bars = 1, cells = "D.DUDU", acc = "100100" },
+    { name = "Shuffle",          group = "Shuffle",    g = 8,  bars = 1, cells = "D.DUD.DU", acc = "10001000", swing = 60 },
 }
-UI.prog_every = math.floor(tonumber(r.GetExtState("TK_GTR2MIDI", "prog_every")) or 1)
-if not UI.prog_every_opts[UI.prog_every] then UI.prog_every = 1 end
+UI.rh_file = script_path .. separator .. "GTR2MIDI_Rhythms.txt"
+-- accents and strings filled out to the number of cells
+function UI.RhNorm(p)
+    local n = #(p.cells or "")
+    p.acc = ((p.acc or "") .. string.rep("0", n)):sub(1, n)
+    p.str = ((p.str or "") .. string.rep("a", n)):sub(1, n)
+    p.g = (p.g == 16) and 16 or 8
+    p.bars = (p.bars == 2) and 2 or 1
+    p.swing = math.max(0, math.min(100, math.floor(p.swing or 0)))
+    return p
+end
+function UI.RhCopy(p)
+    local c = {}
+    for k, v in pairs(p or {}) do c[k] = v end
+    return UI.RhNorm(c)
+end
+function UI.RhEncode(p)
+    if not p then return "" end
+    UI.RhNorm(p)
+    local name = (p.name or "Pattern"):gsub("[~|;\t\r\n]", " ")
+    return table.concat({ name, tostring(p.g), tostring(p.bars), p.cells or "", p.acc, p.str, tostring(p.swing),
+        (p.once and "o" or "") .. (p.simple and "s" or "") }, "~")
+end
+function UI.RhDecode(str)
+    local f = {}
+    for v in ((str or "") .. "~"):gmatch("([^~]*)~") do f[#f + 1] = v end
+    if #f < 4 or not f[4]:match("^[DUX%.]+$") then return nil end
+    return UI.RhNorm({ name = f[1], g = tonumber(f[2]), bars = tonumber(f[3]), cells = f[4], acc = f[5], str = f[6],
+        swing = tonumber(f[7]), once = (f[8] or ""):find("o", 1, true) ~= nil, simple = (f[8] or ""):find("s", 1, true) ~= nil })
+end
+for _, p in ipairs(UI.rh_builtin) do UI.RhNorm(p); p.builtin = true end
+-- my own patterns
+function UI.RhLoadMine()
+    UI.rh_mine = {}
+    local f = io.open(UI.rh_file, "r")
+    if not f then return end
+    for line in f:lines() do
+        if not line:match("^#") then
+            local p = UI.RhDecode(line)
+            if p then p.group = "My patterns"; UI.rh_mine[#UI.rh_mine + 1] = p end
+        end
+    end
+    f:close()
+end
+function UI.RhWriteMine()
+    local f = io.open(UI.rh_file, "w")
+    if not f then UI.SetStatus("Could not write " .. UI.rh_file) return false end
+    f:write("# TK GTR2MIDI - my strum patterns. Written by the script: make them in the RHYTHM panel.\n")
+    for _, p in ipairs(UI.rh_mine) do f:write(UI.RhEncode(p), "\n") end
+    f:close()
+    return true
+end
+function UI.RhFindMine(name)
+    for i, p in ipairs(UI.rh_mine) do if p.name:lower() == (name or ""):lower() then return i end end
+end
+UI.RhLoadMine()
+-- the progression's pattern (the EVERY choice of 1.1 and before carries over)
+function UI.RhSetProg(p)
+    UI.prog_rh = UI.RhCopy(p)
+    UI.prog_rh.group = nil
+    r.SetExtState("TK_GTR2MIDI", "prog_rhythm", UI.RhEncode(UI.prog_rh), true)
+end
+do
+    local p = UI.RhDecode(r.GetExtState("TK_GTR2MIDI", "prog_rhythm"))
+    if not p then
+        local old = math.floor(tonumber(r.GetExtState("TK_GTR2MIDI", "prog_every")) or 1)
+        p = UI.rh_builtin[(old >= 1 and old <= 5) and old or 1]
+    end
+    UI.prog_rh = UI.RhCopy(p)
+end
+-- the slots were read before the patterns could be: read them again, with their own patterns
+UI.prog.slots = UI.ProgDecode(r.GetExtState("TK_GTR2MIDI", "prog_current"))
+-- Chord mode: STRUM = Pattern strums this pattern over its own bars
+UI.chord_pat = r.GetExtState("TK_GTR2MIDI", "chord_pattern") == "true"
+do
+    local p = UI.RhDecode(r.GetExtState("TK_GTR2MIDI", "chord_rhythm"))
+    if not p then for _, b in ipairs(UI.rh_builtin) do if b.name == "Folk" then p = b end end end
+    UI.chord_rh = UI.RhCopy(p)
+    UI.chord_rh.group = nil
+end
+function UI.RhSetChord(p)
+    UI.chord_rh = UI.RhCopy(p)
+    UI.chord_rh.group = nil
+    r.SetExtState("TK_GTR2MIDI", "chord_rhythm", UI.RhEncode(UI.chord_rh), true)
+end
+function UI.ChordPattern() return show_chord and not UI.prog_mode and UI.chord_pat end
+-- humanize: timing +-ms, velocity +-%, strum speed +-%
+do
+    local a, b, c = r.GetExtState("TK_GTR2MIDI", "rh_humanize"):match("^(%d+)|(%d+)|(%d+)$")
+    UI.hum = { ms = tonumber(a) or 0, vel = tonumber(b) or 0, spd = tonumber(c) or 0 }
+end
+function UI.HumSave()
+    r.SetExtState("TK_GTR2MIDI", "rh_humanize", UI.hum.ms .. "|" .. UI.hum.vel .. "|" .. UI.hum.spd, true)
+end
+-- The low or the high half of a chord (notes or string numbers, lowest first)
+function UI.PartOf(list, part)
+    local n = #list
+    local k = math.max(1, math.ceil(n / 2))
+    local out = {}
+    if part == "low" then for i = 1, math.min(k, n) do out[#out + 1] = list[i] end
+    else for i = math.max(1, n - k + 1), n do out[#out + 1] = list[i] end end
+    return out
+end
+-- Grid labels of one bar: 1 & 2 & ... or 1 e & a 2 ...
+function UI.RhLabel(p, c)
+    if p.g == 16 then return (c % 4 == 0) and tostring(c // 4 + 1) or ({ "e", "&", "a" })[c % 4] end
+    return (c % 2 == 0) and tostring(c // 2 + 1) or "&"
+end
+
+-- The strokes of a pattern over a slot: { at = quarter notes from the slot start, len, up, vel,
+-- part, mute, strum (ms) }. A bar of the project's meter plays the pattern's bar from its start:
+-- a 4/4 pattern in 3/4 loses its last beat, a 3/4 pattern in 4/4 lets the last beat ring.
+function UI.RhHits(p, len_qn, qn_bar, humanize, force)
+    local first_up = (Preview.strum == "Up")
+    if not p or p.once or (p.cells or "") == "" then return { { at = 0, len = len_qn, up = first_up, vel = 1, force = force } } end
+    local gq = 4 / p.g
+    local bars = p.bars
+    local n_bar = math.max(1, #p.cells // bars)
+    local sw = p.swing / 100 * gq / 3 -- 100 % = triplet feel
+    local inv = p.simple and first_up
+    local hits, k = {}, 0
+    while k * gq < len_qn - 1e-9 do
+        local t = k * gq
+        local b = math.floor((t + 1e-9) / qn_bar)
+        local c = math.floor((t - b * qn_bar) / gq + 0.5)
+        if c < n_bar then
+            local idx = (b % bars) * n_bar + c + 1
+            local ch = p.cells:sub(idx, idx)
+            if ch == "D" or ch == "U" or ch == "X" then
+                local up = (ch == "U")
+                if inv then up = not up end
+                local vel = (ch == "X" and 0.7) or (ch == "U" and 0.85) or 1
+                if p.acc:sub(idx, idx) == "1" then vel = vel * 1.25 end
+                local st = p.str:sub(idx, idx)
+                hits[#hits + 1] = { at = t + ((c % 2 == 1) and sw or 0), up = up, vel = vel, mute = (ch == "X"), force = force,
+                                    part = (st == "l" and "low") or (st == "h" and "high") or nil }
+            end
+        end
+        k = k + 1
+    end
+    for i, h in ipairs(hits) do
+        h.len = (hits[i + 1] and hits[i + 1].at or len_qn) - h.at
+        if h.mute then h.len = math.min(h.len, gq * 0.35) end
+    end
+    if humanize and (UI.hum.ms > 0 or UI.hum.vel > 0 or UI.hum.spd > 0) then
+        local bpm = r.Master_GetTempo()
+        if not bpm or bpm <= 0 then bpm = 120 end
+        for _, h in ipairs(hits) do
+            local function wob(range) return (math.random() * 2 - 1) * range end
+            if UI.hum.ms > 0 then
+                local at = math.max(0, h.at + wob(UI.hum.ms) / 1000 * bpm / 60)
+                h.len, h.at = math.max(0.02, h.len - (at - h.at)), at
+            end
+            if UI.hum.vel > 0 then h.vel = h.vel * (1 + wob(UI.hum.vel) / 100) end
+            if UI.hum.spd > 0 then h.strum = math.max(1, Preview.strum_ms * (1 + wob(UI.hum.spd) / 100)) end
+        end
+    end
+    return hits
+end
+
+-- Mini picture of a pattern's first bar: small arrows, x for a chuck, dots for let ring
+function UI.RhMini(x, cy, p, cw, col)
+    local C = UI.C
+    local n = math.max(1, #p.cells // p.bars)
+    local sz = math.floor(cw * 0.95)
+    for c = 1, n do
+        local ch = p.cells:sub(c, c)
+        local cx = x + (c - 1) * cw
+        if ch == "D" or ch == "U" then UI.icon(ch == "D" and "down" or "up", cx, cy - sz / 2, sz, p.acc:sub(c, c) == "1" and UI.accent or col)
+        elseif ch == "X" then UI.icon("close", cx + 1, cy - sz / 2 + 1, sz - 2, C.mute)
+        else UI.circle(cx + sz / 2, cy, math.max(1, UI.s(1)), C.faint) end
+    end
+    return n * cw
+end
+-- The list of patterns, for the RHYTHM button and the slot menu. target: "prog", "chord" or a slot.
+function UI.RhMenuItems(tag, current, pick, same_as)
+    local s, C = UI.s, UI.C
+    local main_dl = UI.dl
+    UI.dl = ImGui.GetWindowDrawList(ctx)
+    local function row(p, i)
+        local on = current and current.name == p.name
+        local picked = ImGui.Selectable(ctx, p.name .. "##rh_" .. tag .. i, on, 0, s(250), 0)
+        local x1, y1 = ImGui.GetItemRectMin(ctx)
+        local x2, y2 = ImGui.GetItemRectMax(ctx)
+        if x1 and x2 then
+            local n = math.max(1, #p.cells // p.bars)
+            local cw = (n > 8) and s(6) or s(10)
+            UI.RhMini(x2 - n * cw - s(4), (y1 + y2) / 2, p, cw, C.dim)
+        end
+        if p.tip then UI.tip(p.tip) end
+        if picked then pick(p) end
+    end
+    if same_as then
+        if ImGui.Selectable(ctx, "Same as the progression (" .. UI.prog_rh.name .. ")##rh_" .. tag .. "0", current == nil, 0, s(250), 0) then pick(nil) end
+    end
+    local group
+    for i, p in ipairs(UI.rh_builtin) do
+        if p.group ~= group then
+            group = p.group
+            if i > 1 or same_as then ImGui.Separator(ctx) end
+            ImGui.TextDisabled(ctx, group)
+        end
+        row(p, i)
+    end
+    if #UI.rh_mine > 0 then
+        ImGui.Separator(ctx)
+        ImGui.TextDisabled(ctx, "My patterns")
+        for i, p in ipairs(UI.rh_mine) do row(p, 100 + i) end
+    end
+    UI.dl = main_dl
+end
+-- The face of a RHYTHM button: name + mini pattern
+function UI.RhFace(p, x, y, w, h, hov)
+    local s, C = UI.s, UI.C
+    local n = math.max(1, #p.cells // p.bars)
+    local cw = (n > 8) and s(5) or s(9)
+    local mw = p.once and 0 or n * cw
+    local nw = UI.tw("bodyB", p.name)
+    -- a narrow button: a smaller pattern picture, or none, so the name stays readable
+    if mw > 0 and w - s(40) - mw < math.min(nw, s(70)) then cw = s(4); mw = n * cw end
+    if mw > 0 and w - s(40) - mw < math.min(nw, s(70)) then mw = 0 end
+    local room = w - s(34) - mw - s(6)
+    local name = p.name
+    if UI.tw("bodyB", name) > room then
+        while #name > 1 and UI.tw("bodyB", name .. "...") > room do name = name:sub(1, -2) end
+        name = name .. "..."
+    end
+    UI.text("bodyB", x + s(9), y + (h - UI.lh("bodyB")) / 2, hov and C.white or C.text, name)
+    if mw > 0 then UI.RhMini(x + w - s(26) - mw, y + h / 2, p, cw, C.dim) end
+end
 
 function UI.SaveKey()
     r.SetExtState("TK_GTR2MIDI", "prog_key", UI.prog.key_root .. "|" .. UI.prog.key_mode, true)
@@ -4475,8 +4799,8 @@ function UI.HistMode() return (UI.prog_mode and "prog") or (show_chord and "chor
 function UI.HistState(m)
     if m == "prog" then
         local P = UI.prog
-        local st = { prog = UI.ProgEncode(P.slots), kr = P.key_root, km = P.key_mode, name = P.name, sel = P.sel }
-        st.sig = table.concat({ st.prog, st.kr, st.km, st.name or "" }, "|")
+        local st = { prog = UI.ProgEncode(P.slots), kr = P.key_root, km = P.key_mode, name = P.name, sel = P.sel, rh = UI.RhEncode(UI.prog_rh) }
+        st.sig = table.concat({ st.prog, st.kr, st.km, st.name or "", st.rh }, "|")
         return st
     elseif m == "chord" then
         local st = { grip = input_chord or "", fingers = UI.FingerStr(chord_fingers[input_chord or ""]) or "" }
@@ -4511,6 +4835,8 @@ function UI.HistApply(m, st)
     if m == "prog" then
         local P = UI.prog
         P.slots, P.key_root, P.key_mode, P.name, P.enc = UI.ProgDecode(st.prog), st.kr, st.km, st.name, nil
+        local rp = st.rh and UI.RhDecode(st.rh)
+        if rp then UI.RhSetProg(rp) end
         UI.SaveKey()
         local sel = st.sel and math.min(st.sel, #P.slots) or nil
         if sel and sel >= 1 then UI.SelectSlot(sel, true) else P.sel = nil; P.last_seen = input_chord end
@@ -4580,21 +4906,9 @@ function UI.KeyMenu(id, x, y)
     ImGui.EndPopup(ctx)
 end
 
--- When the chord of a slot sounds: { at = quarter notes from the slot start, len, up, vel }.
--- 1/8 goes down on the beat and up in between (softer), like a strumming hand.
-function UI.ProgHits(len_qn, qn_bar)
-    local opt = UI.prog_every_opts[UI.prog_every] or UI.prog_every_opts[1]
-    local step = (opt.qn == "bar") and qn_bar or opt.qn
-    local first_up = (Preview.strum == "Up")
-    if not step or step >= len_qn - 1e-9 then return { { at = 0, len = len_qn, up = first_up, vel = 1 } } end
-    local hits, t, k = {}, 0, 0
-    while t < len_qn - 1e-9 do
-        local up, vel = first_up, 1
-        if step == 0.5 and k % 2 == 1 then up, vel = not first_up, 0.85 end
-        hits[#hits + 1] = { at = t, len = math.min(step, len_qn - t), up = up, vel = vel }
-        t, k = t + step, k + 1
-    end
-    return hits
+-- When the chord of a slot sounds: its own pattern, else the progression's (see UI.RhHits)
+function UI.ProgHits(len_qn, qn_bar, sl, humanize)
+    return UI.RhHits((sl and sl.rh) or UI.prog_rh, len_qn, qn_bar, humanize)
 end
 
 -- Dashed outline (ImGui has none): short segments along each edge
@@ -4692,7 +5006,7 @@ function UI.ProgPanel(x, y, w)
     local gap = s(6)
     local per_row = 8
     local sw = math.floor((cw - (per_row - 1) * gap) / per_row)
-    local sh = s(116)
+    local sh = s(116) + s(16) -- chord + the strip with its strum pattern
     local chh = s(38) -- the row with the key's chords
     local rows = math.ceil((#P.slots + 1) / per_row)
     local h = s(10) + s(24) + s(8) + chh + s(8) + rows * sh + (rows - 1) * gap + s(8) + s(24) + s(10)
@@ -4882,11 +5196,19 @@ function UI.ProgPanel(x, y, w)
                 if num then
                     local outside = UI.OutsideKey(info.root, info.type)
                     local ncol = (outside and #outside > 0) and C.warn or (sel and UI.accent or C.dim)
-                    UI.text("small", x1 + s(7), y1 + sh - s(11) - UI.lh("small") / 2, ncol, num)
+                    UI.text("small", x1 + s(7), y1 + s(105) - UI.lh("small") / 2, ncol, num)
                 end
             end
-            UI.text("monoS", x1 + sw - s(7) - UI.tw("monoS", UI.ProgLenLabel(sl.len or 1)), y1 + sh - s(11) - UI.lh("monoS") / 2,
+            UI.text("monoS", x1 + sw - s(7) - UI.tw("monoS", UI.ProgLenLabel(sl.len or 1)), y1 + s(105) - UI.lh("monoS") / 2,
                 C.faint, UI.ProgLenLabel(sl.len or 1))
+            -- strum pattern strip: the accent colour when the slot has its own pattern
+            local rp = sl.rh or UI.prog_rh
+            if not empty then
+                UI.line(x1 + s(6), y1 + s(116), x1 + sw - s(6), y1 + s(116), C.line2, 1)
+                local nb = math.max(1, #rp.cells // rp.bars)
+                local mcw = math.max(2, math.min(s(8), math.floor((sw - s(12)) / nb)))
+                UI.RhMini(x1 + (sw - nb * mcw) / 2, y1 + s(124), rp, mcw, sl.rh and UI.accent or C.faint)
+            end
             if i == playing then
                 local bx1, bx2, by = x1 + s(6), x1 + sw - s(6), y1 + sh - s(3)
                 UI.line(bx1, by, bx2, by, C.pill_bd, s(2))
@@ -4894,6 +5216,7 @@ function UI.ProgPanel(x, y, w)
             end
             local o = (not empty) and UI.OutsideKey(info.root, info.type) or nil
             UI.tip(((o and #o > 0) and (table.concat(o, ", ") .. " not in " .. UI.KeyName() .. "\n") or "")
+                .. "Rhythm: " .. (sl.rh or UI.prog_rh).name .. (sl.rh and "  (own pattern)" or "  (the progression's)") .. "\n"
                 .. "Click: edit this chord  -  double-click: insert only this chord\nDrag: move  -  right-click: more")
         end
     end
@@ -4963,12 +5286,17 @@ function UI.ProgPanel(x, y, w)
             end
             ImGui.Separator(ctx)
             if ImGui.MenuItem(ctx, "Duplicate") then
-                table.insert(P.slots, i + 1, { grip = sl.grip, fingers = sl.fingers, len = sl.len, gr = sl.gr, gt = sl.gt })
+                table.insert(P.slots, i + 1, { grip = sl.grip, fingers = sl.fingers, len = sl.len, gr = sl.gr, gt = sl.gt,
+                                               rh = sl.rh and UI.RhCopy(sl.rh) or nil })
                 UI.SelectSlot(i + 1, true)
             end
             if ImGui.MenuItem(ctx, "Insert empty slot before") then
                 table.insert(P.slots, i, { grip = "", len = sl.len })
                 UI.SelectSlot(i, true)
+            end
+            if ImGui.BeginMenu(ctx, "Rhythm") then
+                UI.RhMenuItems("slot", sl.rh, function(p) sl.rh = p and UI.RhCopy(p) or nil end, true)
+                ImGui.EndMenu(ctx)
             end
             if ImGui.BeginMenu(ctx, "Length") then
                 for _, l in ipairs(UI.prog_lens) do
@@ -5081,6 +5409,375 @@ function UI.ProgPanel(x, y, w)
     return y + h
 end
 
+------------------------------------------------------------------------
+-- RHYTHM panel (Progression mode): edits the selected slot's own pattern, else the progression's
+------------------------------------------------------------------------
+UI.rh_open = r.GetExtState("TK_GTR2MIDI", "rh_open") == "true"
+-- What the panel edits: pattern, kind ("prog", "slot" or "chord"), slot index
+function UI.RhTarget()
+    if not UI.prog_mode then return UI.chord_rh, "chord" end
+    local P = UI.prog
+    local sl = P.sel and P.slots[P.sel]
+    if sl and sl.rh then return sl.rh, "slot", P.sel end
+    return UI.prog_rh, "prog"
+end
+function UI.RhStore(p, kind, idx)
+    if kind == "slot" then
+        if UI.prog.slots[idx] then UI.prog.slots[idx].rh = p and UI.RhCopy(p) or nil end
+    elseif kind == "chord" then UI.RhSetChord(p)
+    else UI.RhSetProg(p) end
+end
+-- A pattern changed by hand is no longer a built-in one
+function UI.RhTouch(p)
+    p.once, p.simple = false, false
+    if not UI.RhFindMine(p.name) and not p.name:find(" (edited)", 1, true) then p.name = p.name .. " (edited)" end
+end
+-- Grid 1/8 <-> 1/16: a 1/8 cell becomes two 1/16 cells (the second rings); back keeps the even cells
+function UI.RhSetGrid(p, g)
+    if p.g == g then return end
+    local c, a, st = {}, {}, {}
+    if g == 16 then
+        for i = 1, #p.cells do
+            c[#c + 1], a[#a + 1], st[#st + 1] = p.cells:sub(i, i), p.acc:sub(i, i), p.str:sub(i, i)
+            c[#c + 1], a[#a + 1], st[#st + 1] = ".", "0", "a"
+        end
+    else
+        for i = 1, #p.cells, 2 do c[#c + 1], a[#a + 1], st[#st + 1] = p.cells:sub(i, i), p.acc:sub(i, i), p.str:sub(i, i) end
+    end
+    p.cells, p.acc, p.str, p.g = table.concat(c), table.concat(a), table.concat(st), g
+end
+-- 1 <-> 2 bars: the second bar starts as a copy of the first
+function UI.RhSetBars(p, bars)
+    if p.bars == bars then return end
+    if bars == 2 then
+        p.cells, p.acc, p.str = p.cells .. p.cells, p.acc .. p.acc, p.str .. p.str
+    else
+        local n = #p.cells // 2
+        p.cells, p.acc, p.str = p.cells:sub(1, n), p.acc:sub(1, n), p.str:sub(1, n)
+    end
+    p.bars = bars
+end
+-- A new pattern: a down stroke on every beat of the project's meter
+function UI.RhNew()
+    local num, denom = GetCurrentTimeSig()
+    local n = math.max(1, math.floor(num * 4 / denom * 2 + 0.5))
+    local cells = {}
+    for c = 0, n - 1 do cells[#cells + 1] = (c % 2 == 0) and "D" or "." end
+    return UI.RhNorm({ name = "New pattern", g = 8, bars = 1, cells = table.concat(cells) })
+end
+-- Hear a pattern on the selected slot's chord (or the first chord); loops when Loop is on
+function UI.RhPlay(start_at)
+    local p = UI.RhTarget()
+    local grip
+    if UI.prog_mode then
+        local P = UI.prog
+        local sl = P.sel and P.slots[P.sel]
+        grip = sl and (sl.grip or "") ~= "" and sl.grip
+        if not grip then for _, s2 in ipairs(P.slots) do if (s2.grip or "") ~= "" then grip = s2.grip break end end end
+    else
+        grip = input_chord
+    end
+    if not grip or grip == "" then UI.SetStatus("Pick a chord first") return end
+    local num, denom = GetCurrentTimeSig()
+    local bpm = r.Master_GetTempo()
+    if not bpm or bpm <= 0 then bpm = 120 end
+    local qn_bar, spq = num * 4 / denom, 60 / bpm
+    local len = p.bars * qn_bar
+    local hits = UI.RhHits(p, len, qn_bar, true, not UI.prog_mode)
+    for _, hit in ipairs(hits) do hit.at, hit.len = hit.at * spq, hit.len * spq end
+    Preview.started = nil
+    Preview.PlayChords({ { notes = Preview.ChordNotes(grip), dur = len * spq, step = 0, hits = hits } }, true, start_at)
+    UI.rh_play = { t0 = Preview.started or r.time_precise(), spq = spq, len = len, qn_bar = qn_bar }
+    if Preview.loop and Preview.started then
+        Preview.looping, Preview.loop_at, Preview.loop_fn = true, Preview.started + len * spq, UI.RhPlay
+    else
+        Preview.looping = false
+    end
+end
+-- The cell of pattern p sounding right now (1-based), or nil
+function UI.RhNowCell(p, kind)
+    local now = r.time_precise()
+    local t_qn, qn_bar
+    local rp = UI.rh_play
+    if rp and Preview.loop_fn == UI.RhPlay and now >= rp.t0 and now < rp.t0 + rp.len * rp.spq then
+        t_qn, qn_bar = (now - rp.t0) / rp.spq, rp.qn_bar
+    elseif kind ~= "chord" and Preview.tl and Preview.tl.prog then
+        local step, frac = Preview.CurrentStep()
+        local sl = step and UI.prog.slots[step]
+        if not sl or (sl.rh or UI.prog_rh) ~= p then return nil end
+        local num, denom = GetCurrentTimeSig()
+        qn_bar = num * 4 / denom
+        t_qn = (frac or 0) * (sl.len or 1) * qn_bar
+    else
+        return nil
+    end
+    local gq = 4 / p.g
+    local n_bar = math.max(1, #p.cells // p.bars)
+    local b = math.floor(t_qn / qn_bar + 1e-9)
+    local c = math.floor((t_qn - b * qn_bar) / gq + 1e-9)
+    if c >= n_bar then return nil end
+    return (b % p.bars) * n_bar + c + 1
+end
+
+-- Fold line above the panel
+function UI.RhythmFold(x, y, w)
+    local s, C = UI.s, UI.C
+    local h = s(20)
+    local clicked, hov = UI.hit("##rh_fold", x, y, w, h)
+    local cy = y + h / 2
+    local ink = hov and C.white or C.dim
+    UI.icon(UI.rh_open and "caret_up" or "caret", x + s(2), cy - s(7), s(14), ink)
+    local cx = UI.cap(x + s(20), cy - UI.lh("cap") / 2, "RHYTHM")
+    local hint = "Hide"
+    if not UI.rh_open then
+        local p, kind, idx = UI.RhTarget()
+        hint = "Show  -  " .. p.name .. ((kind == "slot") and ("  (slot " .. idx .. ")") or "")
+    end
+    local hw = UI.tw("small", hint)
+    UI.line(cx + s(10), cy, x + w - hw - s(12), cy, hov and C.pill_hov or C.line)
+    UI.text("small", x + w - hw, cy - UI.lh("small") / 2, ink, hint)
+    UI.tip(UI.rh_open and "Fold the strum pattern editor away" or "Show the strum pattern editor: strokes, accents and strings per cell, swing and humanize")
+    if clicked then
+        UI.rh_open = not UI.rh_open
+        r.SetExtState("TK_GTR2MIDI", "rh_open", tostring(UI.rh_open), true)
+    end
+    return y + h
+end
+
+function UI.RhythmPanel(x, y, w)
+    local s, C = UI.s, UI.C
+    local P = UI.prog
+    local p0, kind, idx = UI.RhTarget()
+    local p = UI.RhCopy(p0) -- edits go to a copy, stored once at the end
+    local changed = false
+    local n = #p.cells
+    local lw = s(62)
+    local cw = math.max(s(14), math.min(s(64), math.floor((w - s(24) - lw) / n)))
+    local stroke_h = (cw < s(30)) and s(30) or s(40)
+    local h = s(10) + s(24) + s(10) + s(14) + s(6) + stroke_h + s(6) + s(14) + s(6) + s(30) + s(10) + s(8) + s(24) + s(10)
+    UI.Card(x, y, x + w, y + h)
+    local cx = x + s(12)
+    local row = y + s(10)
+    -- head: pattern list, Save, New, Delete ... Grid, Bars, Play
+    if UI.dropbtn("##rh_list", cx, row, s(200), s(24), function(bx, by, bw, bh, hov) UI.RhFace(p, bx, by, bw, bh, hov) end,
+        (kind == "slot") and ("Slot " .. idx .. " has its own pattern: pick another, or Same as the progression")
+        or ((kind == "chord") and "The pattern Insert chord strums" or "The progression's pattern: every slot without its own pattern plays it")) then
+        ImGui.OpenPopup(ctx, "##rh_pick_panel")
+    end
+    if ImGui.BeginPopup(ctx, "##rh_pick_panel") then
+        UI.RhMenuItems("panel", p0, function(np)
+            if np then UI.RhStore(np, kind, idx) elseif kind == "slot" then UI.RhStore(nil, kind, idx) end
+            ImGui.CloseCurrentPopup(ctx)
+        end, kind == "slot")
+        ImGui.EndPopup(ctx)
+    end
+    local px = cx + s(200) + s(6)
+    local svw = UI.tw("body", "Save") + s(20)
+    if UI.pill("##rh_save", px, row, svw, s(24), "Save", nil, "body", "Save this pattern under a name: it is added to My patterns") then
+        UI.rh_save_name = p.name:gsub(" %(edited%)$", "")
+        if UI.rh_save_name == "New pattern" then UI.rh_save_name = "My pattern " .. (#UI.rh_mine + 1) end
+        UI.rh_save_focus = true
+        ImGui.OpenPopup(ctx, "##rh_save_popup")
+    end
+    px = px + svw + s(4)
+    local nww = UI.tw("body", "New") + s(20)
+    if UI.pill("##rh_new", px, row, nww, s(24), "New", nil, "body", "Start a new pattern: a down stroke on every beat") then
+        p, changed = UI.RhNew(), true
+    end
+    px = px + nww + s(4)
+    local mine_i = UI.RhFindMine(p.name)
+    if mine_i then
+        local dlw = UI.tw("body", "Delete") + s(20)
+        if UI.pill("##rh_del", px, row, dlw, s(24), "Delete", "dim", "body", "Remove '" .. p.name .. "' from My patterns (the slots that use it keep it)") then
+            table.remove(UI.rh_mine, mine_i)
+            UI.RhWriteMine()
+            UI.SetStatus("Deleted from My patterns: " .. p.name)
+        end
+    end
+    -- right side
+    local rx = x + w - s(12) - s(26)
+    local playing_me = Preview.looping and Preview.loop_fn == UI.RhPlay
+    if UI.pill("##rh_play", rx, row, s(26), s(24), "", playing_me and "on" or nil, nil,
+        playing_me and "Stop" or "Hear the pattern on the selected chord (Loop repeats it)") then
+        if playing_me then Preview.Stop() else UI.RhPlay() end
+    end
+    UI.icon(playing_me and "stop" or "play", rx + s(6), row + s(5), s(14), UI.accent)
+    local bitems = { { label = "1", w = s(28), tip = "One bar" }, { label = "2", w = s(28), tip = "Two bars: the second bar can differ" } }
+    rx = rx - s(10) - (s(56) + 2)
+    local bp = UI.seg("##rh_bars", rx, row, s(24), bitems, p.bars, "monoS")
+    if bp then UI.RhSetBars(p, bp); changed = true end
+    UI.text("small", rx - s(6) - UI.tw("small", "Bars"), row + (s(24) - UI.lh("small")) / 2, C.dim, "Bars")
+    rx = rx - s(6) - UI.tw("small", "Bars") - s(14)
+    local gitems = { { label = "1/8", w = s(36), tip = "Eighth notes: 1 & 2 & ..." }, { label = "1/16", w = s(40), tip = "Sixteenth notes: 1 e & a 2 e & a ..." } }
+    rx = rx - (s(76) + 2)
+    local gp = UI.seg("##rh_grid", rx, row, s(24), gitems, (p.g == 16) and 2 or 1, "monoS")
+    if gp then UI.RhSetGrid(p, gp == 2 and 16 or 8); changed = true end
+    UI.text("small", rx - s(6) - UI.tw("small", "Grid"), row + (s(24) - UI.lh("small")) / 2, C.dim, "Grid")
+
+    -- lanes
+    local gx = cx + lw
+    local ly = row + s(24) + s(10)
+    local n_bar = math.max(1, n // p.bars)
+    local now_cell = UI.RhNowCell(p0, kind)
+    for c = 1, n do
+        local lab = UI.RhLabel(p, (c - 1) % n_bar)
+        local beat = lab:match("%d") ~= nil
+        UI.centered("small", gx + (c - 1) * cw, ly, cw, s(14), beat and C.text2 or C.faint, lab)
+    end
+    if p.bars == 2 then
+        local bx = gx + n_bar * cw
+        UI.line(bx, ly, bx, ly + s(14) + s(6) + stroke_h + s(6) + s(14) + s(6) + s(30), C.line, 1)
+    end
+    local function lane(name, yy, hh, tip)
+        UI.cap(cx, yy + hh / 2 - UI.lh("cap") / 2, name)
+    end
+    -- strokes
+    local sy = ly + s(14) + s(6)
+    lane("STROKE", sy, stroke_h)
+    local both = ImGui.ButtonFlags_MouseButtonLeft | ImGui.ButtonFlags_MouseButtonRight
+    for c = 1, n do
+        local ch = p.cells:sub(c, c)
+        local acc = p.acc:sub(c, c) == "1"
+        local bx = gx + (c - 1) * cw + s(2)
+        local bw = cw - s(4)
+        local clicked, hov = UI.hit("##rhc" .. c, bx, sy, bw, stroke_h, both)
+        local right = ImGui.IsItemClicked(ctx, 1)
+        local beat = ((c - 1) % n_bar) % ((p.g == 16) and 4 or 2) == 0
+        local bg = (c == now_cell) and UI.accent_soft or ((ch ~= ".") and C.pill or C.field)
+        local bd = (c == now_cell) and UI.accent or (hov and C.pill_hov or (beat and C.pill_bd or C.line2))
+        UI.rect(bx, sy, bx + bw, sy + stroke_h, bg, s(5))
+        UI.frame(bx + 0.5, sy + 0.5, bx + bw - 0.5, sy + stroke_h - 0.5, bd, s(5))
+        local isz = math.min(bw - s(4), acc and s(22) or s(17))
+        local col = acc and UI.accent or (hov and C.white or C.text)
+        if ch == "D" or ch == "U" then
+            UI.icon(ch == "D" and "down" or "up", bx + (bw - isz) / 2, sy + (stroke_h - isz) / 2, isz, col)
+        elseif ch == "X" then
+            UI.icon("close", bx + (bw - isz) / 2, sy + (stroke_h - isz) / 2, isz, C.mute)
+        else
+            UI.circle(bx + bw / 2, sy + stroke_h / 2, math.max(1, s(1.5)), C.faint)
+        end
+        UI.tip(UI.RhLabel(p, (c - 1) % n_bar) .. ": " .. (({ D = "down stroke", U = "up stroke", X = "chuck (short muted hit)" })[ch] or "let ring")
+            .. "\nClick: let ring > down > up > chuck  -  right-click: let ring")
+        if right or clicked then
+            local nxt = right and "." or (({ ["."] = "D", D = "U", U = "X", X = "." })[ch] or "D")
+            p.cells = p.cells:sub(1, c - 1) .. nxt .. p.cells:sub(c + 1)
+            changed = true
+        end
+    end
+    -- accents
+    local ay = sy + stroke_h + s(6)
+    lane("ACCENT", ay, s(14))
+    for c = 1, n do
+        local on = p.acc:sub(c, c) == "1"
+        local has = p.cells:sub(c, c) ~= "."
+        local bx = gx + (c - 1) * cw
+        local clicked, hov = UI.hit("##rha" .. c, bx, ay, cw, s(14))
+        local ccx, ccy, rr = bx + cw / 2, ay + s(7), s(5)
+        if on then UI.circle(ccx, ccy, rr, has and UI.accent or C.faint)
+        else ImGui.DrawList_AddCircle(UI.dl, ccx, ccy, rr, UI.a(hov and C.pill_hov or (has and C.box_bd or C.line)), 0, 1.5) end
+        UI.tip("Accent: this stroke louder")
+        if clicked then
+            p.acc = p.acc:sub(1, c - 1) .. (on and "0" or "1") .. p.acc:sub(c + 1)
+            changed = true
+        end
+    end
+    -- strings
+    local ty = ay + s(14) + s(6)
+    lane("STRINGS", ty, s(30))
+    for c = 1, n do
+        local ch = p.cells:sub(c, c)
+        if ch ~= "." then
+            local st = p.str:sub(c, c)
+            local bx = gx + (c - 1) * cw
+            local clicked, hov = UI.hit("##rhs" .. c, bx, ty, cw, s(30))
+            local lx1 = bx + cw / 2 - math.min(s(11), cw / 2 - s(2))
+            local lx2 = bx + cw / 2 + math.min(s(11), cw / 2 - s(2))
+            for k = 1, 6 do -- k = 1 the highest string, drawn on top
+                local lit = st == "a" or (st == "h" and k <= 3) or (st == "l" and k > 3)
+                local yy = ty + s(1) + (k - 1) * s(3)
+                UI.line(lx1, yy, lx2, yy, lit and (hov and C.white or C.text2) or C.line, math.max(1, s(1.2)))
+            end
+            if cw >= s(26) then
+                UI.centered("small", bx, ty + s(18), cw, s(12), hov and C.white or C.faint, ({ a = "all", l = "low", h = "high" })[st] or "all")
+            end
+            UI.tip("Strings: all, the low half or the high half of the chord (click to change)\nLow on the beat and high in between gives the boom-chick of folk and country")
+            if clicked then
+                p.str = p.str:sub(1, c - 1) .. (({ a = "l", l = "h", h = "a" })[st] or "a") .. p.str:sub(c + 1)
+                changed = true
+            end
+        end
+    end
+    -- foot: swing, humanize, slot only
+    local fy = y + h - s(10) - s(24)
+    UI.line(cx, fy - s(8), x + w - s(12), fy - s(8), C.line2, 1)
+    local fcy = fy + s(12)
+    local fx = UI.cap(cx, fcy - UI.lh("cap") / 2, "SWING") + s(8)
+    local nsw = UI.dragval("##rh_swing", fx, fy, s(50), s(24), p.swing, 0, 100, "%d%%",
+        "Swing: the off-beat cells come later (drag or scroll)\n0 = straight, 100 = triplet feel", 0.5)
+    if nsw then p.swing = nsw; changed = true end
+    fx = UI.cap(fx + s(50) + s(18), fcy - UI.lh("cap") / 2, "HUMANIZE") + s(8)
+    local H = UI.hum
+    local hum_changed = false
+    for _, it in ipairs({ { "Timing", "ms", "ms", 30, "Every stroke up to this much early or late" },
+                          { "Velocity", "vel", "%%", 30, "Every stroke up to this much louder or softer" },
+                          { "Strum", "spd", "%%", 50, "Every strum up to this much faster or slower than STRUM" } }) do
+        UI.text("small", fx, fcy - UI.lh("small") / 2, C.dim, it[1])
+        fx = fx + UI.tw("small", it[1]) + s(5)
+        local nv = UI.dragval("##rh_h" .. it[2], fx, fy, s(54), s(24), H[it[2]], 0, it[4], "\u{00B1}%d" .. it[3],
+            it[5] .. " (drag or scroll; 0 = off)\nApplies to Insert and Play, for every pattern", 0.5)
+        if nv then H[it[2]] = nv; hum_changed = true end
+        fx = fx + s(54) + s(12)
+    end
+    if hum_changed then UI.HumSave() end
+    if UI.prog_mode then
+        local sl = P.sel and P.slots[P.sel]
+        if sl and (sl.grip or "") ~= "" then
+            local label = "Slot " .. P.sel .. " only"
+            local cwid = s(12) + s(6) + UI.tw("small", label)
+            local ck, nv = UI.check("##rh_slot_only", x + w - s(12) - cwid, fy + s(5), label, sl.rh ~= nil,
+                "On: this slot gets its own pattern (shown in the accent colour on the slot)\nOff: it plays the progression's pattern again")
+            if ck then
+                sl.rh = nv and UI.RhCopy(UI.prog_rh) or nil
+                return y + h
+            end
+        end
+    end
+    -- name for Save
+    if ImGui.BeginPopup(ctx, "##rh_save_popup") then
+        ImGui.Text(ctx, "Save pattern as")
+        if UI.rh_save_focus then ImGui.SetKeyboardFocusHere(ctx); UI.rh_save_focus = false end
+        ImGui.SetNextItemWidth(ctx, s(220))
+        local entered
+        entered, UI.rh_save_name = ImGui.InputText(ctx, "##rh_save_name", UI.rh_save_name or "", ImGui.InputTextFlags_EnterReturnsTrue)
+        local nm = (UI.rh_save_name or ""):gsub("[~|;\t\r\n]", " "):match("^%s*(.-)%s*$")
+        local builtin = false
+        for _, b in ipairs(UI.rh_builtin) do if b.name:lower() == nm:lower() then builtin = true end end
+        local exists = UI.RhFindMine(nm)
+        if builtin then ImGui.TextColored(ctx, C.warn, "A built-in pattern has this name: choose another")
+        elseif exists then ImGui.TextColored(ctx, C.warn, "One of your patterns has this name: it will be replaced") end
+        local ok_name = nm ~= "" and not builtin
+        if (ImGui.Button(ctx, exists and "Replace##rh" or "Save##rh", s(100), 0) or entered) and ok_name then
+            p.name = nm
+            p.once, p.simple = false, false
+            local mine = UI.RhCopy(p)
+            mine.group = "My patterns"
+            if exists then UI.rh_mine[exists] = mine else UI.rh_mine[#UI.rh_mine + 1] = mine end
+            if UI.RhWriteMine() then UI.SetStatus("Saved to My patterns: " .. nm, C.green) end
+            changed = true
+            ImGui.CloseCurrentPopup(ctx)
+        end
+        ImGui.SameLine(ctx)
+        if ImGui.Button(ctx, "Cancel##rh", s(100), 0) then ImGui.CloseCurrentPopup(ctx) end
+        ImGui.EndPopup(ctx)
+    end
+    if changed then
+        if p.name ~= "New pattern" and not UI.RhFindMine(p.name) then UI.RhTouch(p)
+        elseif p.name == "New pattern" then p.once, p.simple = false, false end
+        UI.RhStore(p, kind, idx)
+    end
+    return y + h
+end
+
 -- Progression mode: a fold line between the progression and the chord editor below it
 UI.prog_editor = r.GetExtState("TK_GTR2MIDI", "prog_editor") ~= "false"
 function UI.EditorFold(x, y, w)
@@ -5126,6 +5823,9 @@ function UI.DrawMain()
     if UI.prog_mode then
         y = UI.ProgPanel(wx + pad, y, W - 2 * pad)
         y = y + s(6)
+        y = UI.RhythmFold(wx + pad, y, W - 2 * pad)
+        if UI.rh_open then y = UI.RhythmPanel(wx + pad, y + s(6), W - 2 * pad) end
+        y = y + s(6)
         y = UI.EditorFold(wx + pad, y, W - 2 * pad)
         y = y + s(6)
     end
@@ -5136,6 +5836,11 @@ function UI.DrawMain()
         else y = UI.SeqPanel(wx + pad, y, W - 2 * pad) end
         y = y + s(10)
         y = UI.NeckPanel(wx + pad, y, W - 2 * pad)
+        if UI.ChordPattern() then
+            y = UI.RhythmFold(wx + pad, y + s(8), W - 2 * pad)
+            if UI.rh_open then y = UI.RhythmPanel(wx + pad, y + s(6), W - 2 * pad) end
+            y = y - s(4)
+        end
     end
     if UI.prog_mode then UI.ProgSync() end
     UI.HistTrack()
