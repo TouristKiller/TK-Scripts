@@ -1,6 +1,6 @@
 -- TK Theme Bit: the Help chapters of TK Bit Devices (the device row, the Bit devices, modulators,
 -- containers, the Drum Machine). One file for two readers: the Settings window's HELP shows them
--- among its chapters, and the Devices panel shows them in its own Help window (the ? key), so they
+-- among its chapters, and the Devices panel shows them in its own Help window (Help in the "..." menu of its head), so they
 -- can be read when the theme itself is not in use. Blocks as Settings' HELP:
 --   { "h", "Heading" }  { "p", "Paragraph" }  { "k", "Key / mouse", "What" }  { "i", "Name", "What" }
 return {
