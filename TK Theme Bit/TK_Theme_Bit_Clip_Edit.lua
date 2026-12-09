@@ -284,8 +284,40 @@ function U.row(text, draw)
   draw((r.ImGui_GetContentRegionAvail(ctx)))
 end
 
+-- the mouse wheel on a value or a list (Alain). A value only takes the wheel when the wheel was
+-- still for a moment before (WHEEL_REST s), so a value that slides under the mouse while you
+-- scroll a list does not change. While the mouse rests on a value, the list it is in does not
+-- scroll (S.whold, used by that list's flags the next frame). Returns whole notches (+ up).
+local WHEEL_REST = 0.35
+function U.wheel()
+  if not r.ImGui_IsItemHovered(ctx) then return 0 end
+  if r.time_precise() - (S.wscroll or 0) < WHEEL_REST then return 0 end
+  S.whold_now = true
+  local wh, whh = r.ImGui_GetMouseWheel(ctx)
+  -- (Shift + wheel can come in as the sideways wheel: macOS)
+  if (not wh or wh == 0) and whh and whh ~= 0 and (r.ImGui_GetKeyMods(ctx) & r.ImGui_Mod_Shift()) ~= 0 then wh = whh end
+  if not wh or wh == 0 then return 0 end
+  S.wclaim = true
+  -- (a trackpad's small steps add up; what is left over goes when the direction turns or
+  -- the wheel has rested, so the next notch always counts)
+  if (S.wacc or 0) * wh < 0 or r.time_precise() - (S.wlast or 0) > 0.3 then S.wacc = 0 end
+  S.wlast = r.time_precise()
+  S.wacc = (S.wacc or 0) + wh
+  local n = S.wacc >= 0 and math.floor(S.wacc) or -math.floor(-S.wacc)
+  S.wacc = S.wacc - n
+  return n
+end
+-- once a frame, at its end: a wheel no value took was scrolling
+function U.wheel_frame()
+  local wh = r.ImGui_GetMouseWheel(ctx)
+  if wh and wh ~= 0 and not S.wclaim then S.wscroll = r.time_precise(); S.wacc = 0 end
+  S.wclaim = nil
+  S.whold, S.whold_now = S.whold_now, nil
+end
+
 -- a value box: black, the value in orange; drag up / right (Shift: fine), double-click to
--- type, right-click for the default. Returns the new t (0..1), moved, done.
+-- type, right-click for the default, the mouse wheel steps it (opts.step, default 1 %; Ctrl or
+-- Shift: a tenth, unless opts.whole). Returns the new t (0..1), moved, done.
 function U.vbox(id, t, text, opts)
   local w = opts.w or r.ImGui_GetContentRegionAvail(ctx)
   local x, y = r.ImGui_GetCursorScreenPos(ctx)
@@ -318,6 +350,14 @@ function U.vbox(id, t, text, opts)
       new = H.clamp(t + d / 200 * (fine and 0.1 or 1), 0, 1)
       moved = new ~= t
     end
+  end
+  local wn = U.wheel()
+  if wn ~= 0 and not r.ImGui_IsItemActive(ctx) then
+    local sh, ct = H.mods()
+    local fine = (sh or ct) and not opts.whole        -- Ctrl or Shift: a tenth of a step
+    local step = (opts.step or 0.01) * (fine and 0.1 or 1)
+    new = H.clamp(t + wn * step, 0, 1)
+    if new ~= t then moved, done = true, true end
   end
   if r.ImGui_IsItemHovered(ctx) and r.ImGui_IsMouseDoubleClicked(ctx, 0) and opts.parse then
     S.edit = { id = id, buf = (text:gsub("[^%d%.%-%+]", "")), first = true }
@@ -355,11 +395,16 @@ function U.key(id, text, on, w, h, tip)
   return hit
 end
 
--- a value box that opens a list (as the inspector's): fill() draws the choices
-function U.combo(id, text, w, fill)
+-- a value box that opens a list (as the inspector's): fill() draws the choices; onwheel(d), if
+-- given, takes the mouse wheel: d = 1 the next choice (wheel down), -1 the one before
+function U.combo(id, text, w, fill, onwheel)
   local x, y = r.ImGui_GetCursorScreenPos(ctx)
   local dl = r.ImGui_GetWindowDrawList(ctx)
   if r.ImGui_InvisibleButton(ctx, "##cb" .. id, w, ROW_H) then r.ImGui_OpenPopup(ctx, "##cbp" .. id) end
+  if onwheel then
+    local wn = U.wheel()
+    if wn ~= 0 then onwheel(wn > 0 and -1 or 1) end
+  end
   r.ImGui_DrawList_AddRectFilled(dl, x, y, x + w, y + ROW_H, C.field, 2)
   r.ImGui_DrawList_PushClipRect(dl, x, y, x + w - 14, y + ROW_H, true)
   local _, th = r.ImGui_CalcTextSize(ctx, text)
@@ -388,7 +433,7 @@ end
 function H.submodes(m)
   if not H.sub_list[m] then
     local out = {}
-    for sm = 0, 511 do
+    for sm = 0, 0xFFFF do
       local name = r.EnumPitchShiftSubModes(m, sm)
       if not name or name == "" then break end
       out[#out + 1] = name
@@ -412,7 +457,10 @@ end
 do
   local file = (debug.getinfo(1, "S").source:match("^@?(.*[\\/])") or "") .. "TK_Theme_Bit_Stretch.lua"
   local ok, P = pcall(dofile, file)
-  if ok and type(P) == "table" then H.pm_model, H.pm_pick, H.pm_num = P.model, P.pick, P.num end
+  if ok and type(P) == "table" then
+    H.pm_model, H.pm_pick, H.pm_num, H.pm_show, H.pm_text = P.model, P.pick, P.num, P.show, P.text
+    H.pm_slider_vals = P.slider_vals
+  end
 end
 -- the model of an algorithm, built once (Rubber Band's 3888 names take a moment)
 function H.pm_get(shifter)
@@ -439,7 +487,7 @@ function H.pm_rows(model, shifter, sub)
         local now = cur[fd.name]
         if fd.num then
           -- a slider: drag steps through all the values (the other settings follow where they must)
-          local list = fd.vals
+          local list = H.pm_slider_vals(model, sub, fd)
           local n, idx = #list, 1
           for i, v in ipairs(list) do if v == now then idx = i end end
           local id = "pm" .. shifter .. fd.name
@@ -448,7 +496,8 @@ function H.pm_rows(model, shifter, sub)
           -- the default: REAPER's first variant (its own default)
           local dv = model.tup[1][fd.name]
           for i, v in ipairs(list) do if v == dv then di = i end end
-          local t, moved, done = U.vbox(id, t0, now, {
+          local t, moved, done = U.vbox(id, t0, H.pm_show(model, sub, fd), {
+            step = n > 1 and 1 / (n - 1) or 1, whole = true,
             default = di and (n > 1 and (di - 1) / (n - 1) or 0),
             parse = function(s)
               local x = H.num(s)
@@ -460,7 +509,9 @@ function H.pm_rows(model, shifter, sub)
               end
               return n > 1 and (bi - 1) / (n - 1) or 0
             end })
-          if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, fd.label .. ": drag, double-click to type, right-click for the default") end
+          if r.ImGui_IsItemHovered(ctx) then
+            r.ImGui_SetTooltip(ctx, fd.label .. ": drag, double-click to type" .. (di and ", right-click for the default" or ""))
+          end
           if moved then
             H.pm_raw[id] = t
             local ni = math.floor(t * (n - 1) + 0.5) + 1
@@ -471,17 +522,23 @@ function H.pm_rows(model, shifter, sub)
           -- keys when every word fits, else a box with the list
           local nv, fits = #fd.vals, true
           local kw = (w - 2 * (nv - 1)) / nv
-          for _, v in ipairs(fd.vals) do if r.ImGui_CalcTextSize(ctx, v) > kw - 6 then fits = false end end
+          for _, v in ipairs(fd.vals) do if r.ImGui_CalcTextSize(ctx, H.pm_text(fd, v)) > kw - 6 then fits = false end end
           if fits and nv <= 4 then
             for i, v in ipairs(fd.vals) do
               if i > 1 then r.ImGui_SameLine(ctx, 0, 2) end
-              if U.key("pm" .. fd.name .. i, v, v == now, kw, ROW_H, fd.label .. ": " .. v) and v ~= now then set(fd.name, v) end
+              local vt = H.pm_text(fd, v)
+              if U.key("pm" .. fd.name .. i, vt, v == now, kw, ROW_H, fd.label .. ": " .. vt) and v ~= now then set(fd.name, v) end
             end
           else
-            U.combo("pm" .. fd.name, now, w, function()
+            U.combo("pm" .. fd.name, H.pm_show(model, sub, fd), w, function()
               for i, v in ipairs(fd.vals) do
-                if r.ImGui_Selectable(ctx, v .. "##pmv" .. i, v == now) and v ~= now then set(fd.name, v) end
+                if r.ImGui_Selectable(ctx, H.pm_text(fd, v) .. "##pmv" .. i, v == now) and v ~= now then set(fd.name, v) end
               end
+            end, function(d)
+              local ci = 0
+              for i, v in ipairs(fd.vals) do if v == now then ci = i end end
+              local v = fd.vals[math.max(1, math.min(#fd.vals, (ci > 0 and ci or 1) + d))]
+              if v and v ~= now then set(fd.name, v) end
             end)
           end
         end
@@ -3813,7 +3870,7 @@ function D.left()
     if not K.midi then
     U.row("Pitch", function()
       local p = r.GetMediaItemTakeInfo_Value(take, "D_PITCH")
-      local t, moved, done = U.vbox("pitch", (p + 24) / 48, string.format("%+.2f st", p), { default = 0.5,
+      local t, moved, done = U.vbox("pitch", (p + 24) / 48, string.format("%+.2f st", p), { default = 0.5, step = 1 / 48,
         parse = function(s) local v = H.num(s); return v and (v + 24) / 48 end })
       if moved then
         local st = t * 48 - 24
@@ -3919,7 +3976,7 @@ function D.fx_list(take)
   local rowh = ROW_H + 2
   local _, ah = r.ImGui_GetContentRegionAvail(ctx)
   local h = math.max(rowh, math.min(n * rowh, ah - 30))
-  if r.ImGui_BeginChild(ctx, "##fxlist", w, h, 0) then
+  if r.ImGui_BeginChild(ctx, "##fxlist", w, h, 0, S.whold and r.ImGui_WindowFlags_NoScrollWithMouse() or 0) then
     local cw = r.ImGui_GetContentRegionAvail(ctx)
     local dl = r.ImGui_GetWindowDrawList(ctx)
     local act, openm
@@ -4216,6 +4273,7 @@ local function loop()
     frame()
     D.keys()
     K.remember()                       -- the editor's own selection changes switch nothing
+    U.wheel_frame()
     r.ImGui_End(ctx)
   end
   if S.close then open = false end
