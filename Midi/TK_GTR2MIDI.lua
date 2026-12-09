@@ -1,8 +1,24 @@
 -- @description TK GTR2MIDI
 -- @author TouristKiller
--- @version 1.0.2
+-- @version 1.1.0
 -- @changelog
 --[[
+1.1.0
++   Changed: one chord system. The chord engine is now the only source of voicings: the Engine/Library switch is gone, and everything the voicing library did is now done by My grips, on top of the engine.
++   New: My grips, your own changes on top of the engine, kept per tuning in GTR2MIDI_MyGrips.txt next to the script. ReaPack never touches that file, so updates keep your grips. You never have to edit it by hand: (Requested by res)
+    - Make default (the star in the VOICING row): the chord starts on that grip everywhere, in the chord builder, the key's chord buttons and the presets. Best still jumps to the engine's pick, and Smooth voicings still chooses the closest grip.
+    - Save as my grip: a grip you made on the neck becomes one of that chord's voicings, listed first. Also in the progression slot menu.
+    - Name this chord...: a grip the engine cannot name gets a name of your own, with an optional root for key hints and roman numerals. On the chord card, in the VOICING row and in the progression slot menu. The name shows on the card, in the slots, in take names and in chord-name text events.
+    - Edit fingers: your own fingering for any grip (the pen in the VOICING row).
++   New: a My chords tab next to Find & build lists your grips in this tuning, with All / Defaults / Own / Named filters and a search field. Click one to load it; right-click to make it the default, rename it, edit its fingers or remove it.
++   New: note names as a setting, C D E or Do Re Mi. It replaces the Do Re Mi voicing library and works everywhere: root buttons, chord card, slots, neck and take names. Find accepts both (Solm7 finds Gm7).
++   New: voicing files you made yourself are imported once. At the first start of 1.1.0 every ChordVoicings_*.txt that did not come with the script is read into My grips; the files are left as they were. Settings > My grips has Import voicing file... for later files and Show the file.
++   New: a light look. Settings > Appearance has Dark, Light and TK Theme (follows TK Theme, light or dark). The neck stays wood in both. (Requested by res)
++   Changed: a grip typed or clicked on the neck that has a name now moves the root and type buttons to that chord and lists its voicings, so the arrows in the VOICING row browse on from there. The grip itself stays as you made it.
++   Changed: take names and chord-name text events use the short name from the chord card (Cmaj7 instead of C Maj 7). A long name of your own is shortened on the card; hover it to read it in full.
++   Changed: a grip typed or clicked on the neck gets the engine's fingers when it is one of the engine's voicings for that chord.
++   Removed: ChordVoicings.txt and ChordVoicings_DoReMi.txt are no longer part of the package, and custom tunings no longer create empty voicing files. ReaPack removes the two old files on update; if you edited ChordVoicings.txt itself, copy it under another name first and import it afterwards.
+
 1.0.2
 +   New: the chord editor (chord card, chord builder and neck) can be folded away in Progression mode, for a compact window. Click the CHORD EDITOR line under the progression; the choice is remembered. (Requested by res)
 +   New: insert a single chord from the progression: double-click a slot, or right-click it and choose Insert this chord. (Requested by res)
@@ -138,15 +154,9 @@ local string_names              = {"E (High)","B","G","D","A","E (Low)"}
 local custom_notes              = {64,59,55,50,45,40}
 local custom_tuning_name        = ""
 local string_thicknesses        = {3.0, 2.5, 2.0, 1.5, 1.0, 0.5}
--- Voicing configuration
-local voicings                  = {}
-local selected_voicing_file     = r.GetExtState("TK_GTR2MIDI", "selected_voicing_file")
-if selected_voicing_file == "" then
-    selected_voicing_file       = "ChordVoicings.txt"
-end
-
--- Generator State
-local use_chord_generator       = (r.GetExtState("TK_GTR2MIDI", "use_chord_generator") == "true")
+-- Generator State. Since 1.1.0 the engine is the only source; my grips (GTR2MIDI_MyGrips.txt)
+-- sit on top of it, see UI.MyLoad
+local use_chord_generator       = true
 local gen_root_note             = 0 -- C
 local gen_chord_type_idx        = 1 -- Major
 local gen_complexity            = "Simple" -- "Simple" or "Rich"
@@ -611,13 +621,16 @@ end
 -- Generator: solve root/type for the current tuning and select the best match.
 -- Every place that changes root, type, tuning or complexity goes through here.
 local function RegenerateVoicings()
-    local tuning_notes = {}
-    for k = 1, num_strings do tuning_notes[k] = base_notes[(num_strings + 1) - k] end
-    gen_voicings = ChordEngine.Solve(gen_root_note, gen_chord_type_idx, tuning_notes, 4, gen_max_results, gen_complexity)
+    gen_voicings = UI.Solve(gen_root_note, gen_chord_type_idx)
     gen_selected_idx = 1
     local best = 1
     for i, v in ipairs(gen_voicings) do
-        if v.best then best = i break end
+        if v.default then best = i break end
+    end
+    if not (gen_voicings[best] and gen_voicings[best].default) then
+        for i, v in ipairs(gen_voicings) do
+            if v.best then best = i break end
+        end
     end
     if not ApplyGeneratedVoicing(best) then input_chord = "" end
     return #gen_voicings > 0
@@ -638,45 +651,6 @@ local function GTR2MIDI_esc_key()
     return false
 end
 
-function GetAvailableVoicingFiles()
-    local voicing_files = {}
-    local path = script_path .. separator
-    local i = 0
-    repeat
-        local file = r.EnumerateFiles(path, i)
-        if file and file:match("^ChordVoicings.*%.txt$") then
-            table.insert(voicing_files, file)
-        end
-        i = i + 1
-    until not file
-    return voicing_files
-end
-
-function LoadVoicings()
-    local file = io.open(script_path .. separator .. selected_voicing_file, "r")
-    if file then
-        for line in file:lines() do
-            if not line:match("^#") and line:match("|") then
-                local voicing, chord, fingers = line:match("(.+)|(.+)|(.+)")
-                if voicing and chord then
-                    voicing = voicing:match("^%s*(.-)%s*$")
-                    chord = chord:match("^%s*(.-)%s*$")
-                    if fingers then
-                        local finger_array = {}
-                        for finger in fingers:gmatch("%S+") do
-                            table.insert(finger_array, tonumber(finger))
-                        end
-                        chord_fingers[voicing] = finger_array
-                    end
-                    voicings[voicing] = chord
-                end
-            end
-        end
-        file:close()
-    end
-end
-LoadVoicings()
-
 function GetNoteName(midi_note)
     local notes = {"C","C#","D","D#","E","F","F#","G","G#","A","A#","B"}
     local note_index = (midi_note % 12) + 1
@@ -684,25 +658,21 @@ function GetNoteName(midi_note)
 end
 
 function DetermineChordName(chord_shape)
-    -- 1. Check Library (Text File)
+    -- 1. My name for this grip
     local frets_table = {}
     for fret in chord_shape:gmatch("%S+") do
         table.insert(frets_table, fret)
     end
-    local voicing = table.concat(frets_table, " ")
-    
-    if voicings[voicing] then
-        return voicings[voicing]
-    end
+    local mine = UI.MyFind(table.concat(frets_table, " "))
+    if mine and mine.name then return mine.name end
 
     -- 2. Check Generator (Engine)
     if use_chord_generator and gen_voicings and #gen_voicings > 0 then
         -- Check if the current shape matches one of the generated variations
         for _, v in ipairs(gen_voicings) do
             if v.grip == chord_shape then
-                local root = UI.PcName(gen_root_note)
-                local type_obj = ChordEngine.Formulas[gen_chord_type_idx]
-                return root .. " " .. type_obj.name
+                -- the same short name as the chord card: C, Am7, Gsus4
+                return UI.PcName(gen_root_note) .. UI.TypeLabel(gen_chord_type_idx)
             end
         end
     end
@@ -716,25 +686,10 @@ function DetermineChordName(chord_shape)
             string_num = string_num + 1
         end
         local root, type_idx = UI.Identify(notes)
-        if root then return UI.PcName(root) .. " " .. ChordEngine.Formulas[type_idx].name end
+        if root then return UI.PcName(root) .. UI.TypeLabel(type_idx) end
     end
 
-    return "(?)"
-end
-
-local function normalizeChordName(chord)
-    local base, variation = chord:match("^(.-)%s*(%(.+%))$")
-    if base and variation then
-        base = base:lower():gsub("%s+", "")
-        base = base:gsub("sus%s*(%d)", "sus%1")
-        base = base:gsub("add%s*(%d)", "add%1")
-        return base .. " " .. variation
-    else
-        local normalized = chord:lower():gsub("%s+", "")
-        normalized = normalized:gsub("sus%s*(%d)", "sus%1")
-        normalized = normalized:gsub("add%s*(%d)", "add%1")
-        return normalized
-    end
+    return "?"
 end
 
 function GetMidiNote(string_num, fret)
@@ -856,8 +811,7 @@ function DeleteCustomTuning(tuning_name)
         tunings[tuning_name] = nil
         SaveCustomTunings(custom_tunings)
 
-        local voicing_filename = "ChordVoicings_" .. SafeFileName(tuning_name) .. ".txt"
-        os.remove(script_path .. separator .. voicing_filename)
+        -- (an old ChordVoicings_<tuning>.txt stays: since 1.1.0 it is the player's own file)
 
         if selected_tuning == tuning_name then
             selected_tuning = "Standard (EADGBE)"
@@ -934,20 +888,6 @@ function ShowCustomTuningWindow()
                 RegenerateVoicings()
             end
 
-            local voicing_filename = "ChordVoicings_" .. SafeFileName(name) .. ".txt"
-            local path = script_path .. separator .. voicing_filename
-            local f = io.open(path, "r")
-            if not f then
-                local nf = io.open(path, "w")
-                if nf then
-                    nf:write("# Chord voicings for " .. name .. " tuning\n")
-                    nf:write("# Format: FRET_POSITIONS | CHORD_NAME | FINGER_POSITIONS\n")
-                    nf:write("# Example: 0 2 2 1 0 0 | Em | 0 2 3 1 0 0\n")
-                    nf:close()
-                end
-            else
-                f:close()
-            end
             show_custom_tuning_window = false
             custom_tuning_initialized = false
         end
@@ -1240,6 +1180,12 @@ UI = {
         err       = 0xFF6B5EFF, warn     = 0xE0904AFF,
         pearl     = 0xE8E2D6FF, nut      = 0xECE4D0FF, fret     = 0xC9C3B8FF,
         plain     = 0xDADCDEFF, wound    = 0xC7A46CFF, mute     = 0xE0604CFF,
+        -- drawn on the card around the neck and in the slot diagrams
+        fretnum   = 0xE8E2D6FF, fretnum_off = 0x6F7277FF, box_bd = 0x6F7277FF,
+        dia_grid  = 0x3F4247FF, dia_nut  = 0xECE4D0FF, dia_dot  = 0xE8E2D6FF,
+        scale_dot = 0xFFFFFF90, dashed   = 0x3A3D42FF,
+        neck_ink  = 0xFFFFFFFF, -- text and rings on the (always dark) wooden neck
+        open_ring = 0xEFE9DCFF, ghost    = 0xFFFFFF00, -- open strings sit left of the nut, on the card
     },
     -- chips shown for the most used chord types; the rest sit behind "More"
     quick_types  = { "Maj", "m", "7", "M7", "m7", "sus4", "add9", "dim", "aug" },
@@ -1248,6 +1194,51 @@ UI = {
     durations    = { { "1", "1" }, { "2", "1/2" }, { "4", "1/4" }, { "8", "1/8" }, { "16", "1/16" } },
 }
 if not UI.accents[UI.accent_idx] then UI.accent_idx = 1 end
+
+-- Looks: Dark, Light, or follow TK Theme (its palette says light or dark). The wooden neck
+-- stays wood in both; only the window around it changes.
+UI.theme_dark = {}
+for k, v in pairs(UI.C) do UI.theme_dark[k] = v end
+UI.theme_light = setmetatable({
+    bg        = 0xEEECE7FF, bar      = 0xE4E1DBFF, card     = 0xFAF9F6FF,
+    line      = 0xD9D5CDFF, line2    = 0xE5E1DAFF, field    = 0xFFFFFFFF,
+    pill      = 0xF0EDE7FF, pill_bd  = 0xD2CEC6FF, pill_hov = 0x9C988FFF,
+    seg_on    = 0xFFFFFFFF, hover    = 0xE8E4DDFF, popup_hi = 0xE0DCD4FF,
+    white     = 0x141518FF, text     = 0x26272BFF, text2    = 0x3B3C40FF,
+    dim       = 0x66686DFF, faint    = 0x7E8085FF, icon     = 0x4E5055FF,
+    logo      = 0xD63A3FFF,
+    green     = 0x1F7A45FF, green_bg = 0xE2F1E7FF, green_bd = 0x95C7A6FF,
+    err       = 0xCC3326FF, warn     = 0xB85E12FF,
+    fretnum   = 0x3B3C40FF, fretnum_off = 0xA3A098FF, box_bd = 0x9C988FFF,
+    dia_grid  = 0xC9C5BDFF, dia_nut  = 0x3B3C40FF, dia_dot  = 0x6A6C71FF,
+    scale_dot = 0x6A6C71A0, dashed   = 0xC2BEB6FF,
+    open_ring = 0x3B3C40FF, ghost    = 0x14151800,
+}, { __index = UI.theme_dark })
+UI.theme_mode = r.GetExtState("TK_GTR2MIDI", "ui_theme")
+if UI.theme_mode ~= "light" and UI.theme_mode ~= "tk" then UI.theme_mode = "dark" end
+-- TK Theme's palette: read again only when its revision changes
+function UI.TKThemeLight()
+    local rev = r.GetExtState("TK Theme Palette", "rev")
+    if UI.tk_rev ~= rev or UI.tk_light == nil then
+        UI.tk_rev, UI.tk_light = rev, false
+        local f = io.open(r.GetResourcePath() .. separator .. "Data" .. separator .. "TK Theme" .. separator .. "palette.txt", "r")
+        if f then
+            for line in f:lines() do
+                local m = line:match("^mode=(%a+)")
+                if m then UI.tk_light = (m:lower() == "light") end
+            end
+            f:close()
+        end
+    end
+    return UI.tk_light
+end
+function UI.ApplyTheme()
+    local light = (UI.theme_mode == "light") or (UI.theme_mode == "tk" and UI.TKThemeLight())
+    if light == UI.is_light then return end
+    UI.is_light = light
+    local src = light and UI.theme_light or UI.theme_dark
+    for k in pairs(UI.theme_dark) do UI.C[k] = src[k] end
+end
 Neck = { frets = 12 }
 
 -- Neither mode saved yet (fresh install): open in Chord mode
@@ -1430,6 +1421,8 @@ function UI.icon(name, x, y, sz, c)
             local p, q = pts[i], pts[i % 10 + 1]
             UI.tri(cx, cy, p[1], p[2], q[1], q[2], c)
         end
+    elseif name == "bin" then L(4, 7, 20, 7); L(9, 7, 9, 4); L(9, 4, 15, 4); L(15, 4, 15, 7); L(6, 7, 7.5, 20)
+        L(7.5, 20, 16.5, 20); L(16.5, 20, 18, 7); L(10.5, 11, 10.5, 16); L(13.5, 11, 13.5, 16)
     elseif name == "XL" then
         local w = UI.tw("cap", "XL")
         UI.text("cap", x + (sz - w) / 2, y + (sz - UI.lh("cap")) / 2, c, "XL")
@@ -1518,7 +1511,7 @@ function UI.check(id, x, y, label, value, tip)
         UI.line(x + bx * 0.22, by + bx * 0.52, x + bx * 0.42, by + bx * 0.72, C.on_accent, UI.s(2))
         UI.line(x + bx * 0.42, by + bx * 0.72, x + bx * 0.80, by + bx * 0.28, C.on_accent, UI.s(2))
     else
-        UI.frame(x + 0.5, by + 0.5, x + bx - 0.5, by + bx - 0.5, hov and C.pill_hov or 0x6F7277FF, UI.s(3), 1.5)
+        UI.frame(x + 0.5, by + 0.5, x + bx - 0.5, by + bx - 0.5, hov and C.pill_hov or C.box_bd, UI.s(3), 1.5)
     end
     UI.text("small", x + bx + UI.s(6), y + (bx + UI.s(4) - UI.lh("small")) / 2, hov and C.white or C.faint, label)
     UI.tip(tip)
@@ -1685,8 +1678,8 @@ end
 
 -- Root + rest of the name, the notes and their intervals; cached until the chord changes
 function UI.ChordInfo()
-    local key = table.concat({ input_chord or "", tostring(use_chord_generator), gen_root_note, gen_chord_type_idx,
-        #gen_voicings, table.concat(base_notes, ","), UI.KeyOn() and (UI.prog.key_root .. ":" .. UI.prog.key_mode) or "-" }, "|")
+    local key = table.concat({ input_chord or "", gen_root_note, gen_chord_type_idx, #gen_voicings, UI.my_gen,
+        tostring(UI.solfege), table.concat(base_notes, ","), UI.KeyOn() and (UI.prog.key_root .. ":" .. UI.prog.key_mode) or "-" }, "|")
     if UI.ci_key == key then return UI.ci end
     local frets = UI.Frets()
     local notes = {}
@@ -1695,26 +1688,30 @@ function UI.ChordInfo()
         if f and base_notes[num_strings + 1 - c] then notes[#notes + 1] = base_notes[num_strings + 1 - c] + f end
     end
     local info = { notes = notes }
-    if use_chord_generator then
+    -- one order everywhere: my name for this grip, the chord it was picked as, its notes
+    local mine = UI.MyFind(input_chord)
+    if mine and mine.name then
+        info.root, info.mine = mine.root, mine
+        info.name_root, info.name_rest = UI.SplitName(mine.name)
+    else
         for _, v in ipairs(gen_voicings) do
             if v.grip == input_chord then info.root, info.type = gen_root_note, gen_chord_type_idx break end
         end
+        if not info.root then info.root, info.type = UI.Identify(notes) end
+        if info.root then
+            info.name_root = UI.PcName(info.root)
+            info.name_rest = UI.TypeLabel(info.type)
+        end
     end
-    local lib = voicings[input_chord]
-    if not info.root then info.root, info.type = UI.Identify(notes) end
-    if lib and not (use_chord_generator and info.type) then
-        -- library name as written in the file ("Em", "Mi m (Var2)", "EMaj7 V3")
-        local root = lib:match("^([A-G][#b]?)")
-        if not root then
-            for _, sol in ipairs({ "Sol", "Do", "Re", "Mi", "Fa", "La", "Si" }) do
-                if lib:sub(1, #sol) == sol then root = lib:sub(1, #sol) .. (lib:sub(#sol + 1, #sol + 1):match("[#b]") or "") break end
+    -- a grip typed or clicked on the neck gets my fingers or the engine's for that chord
+    if (input_chord or "") ~= "" and not chord_fingers[input_chord] then
+        local fs = info.mine and info.mine.fingers or (UI.MyFind(input_chord) or {}).fingers
+        if not fs and info.root and info.type then
+            for _, v in ipairs(UI.Solve(info.root, info.type)) do
+                if v.grip == input_chord then fs = v.fingers break end
             end
         end
-        info.name_root = root or lib
-        info.name_rest = root and lib:sub(#root + 1):gsub("^%s+", "") or ""
-    elseif info.root then
-        info.name_root = UI.PcName(info.root)
-        info.name_rest = UI.TypeLabel(info.type)
+        if fs then chord_fingers[input_chord] = UI.FingerArr(fs) end
     end
     -- notes bass to top, each pitch class once, with its interval to the root
     info.parts = {}
@@ -1746,10 +1743,328 @@ end
 ------------------------------------------------------------------------
 -- Actions (the same work the old buttons did)
 ------------------------------------------------------------------------
-function UI.SetStatus(msg, col)
+function UI.SetStatus(msg, col, secs)
     status_message = msg
     status_color = col or UI.C.err
-    status_timer = r.time_precise() + 3.0
+    status_timer = r.time_precise() + (secs or 3.0)
+end
+
+------------------------------------------------------------------------
+-- My grips: the player's own layer over the engine. GTR2MIDI_MyGrips.txt next to the script,
+-- not part of the ReaPack package, so updates leave it alone; made on the first save.
+-- One line per grip and tuning (TAB separated):
+--   tuning notes | tuning name | flags | root | type | name | grip | fingers
+-- flags: "own" = an extra voicing of root + type, "default" = the voicing that chord starts
+-- on; a line without flags only carries a name and/or fingers for that grip.
+------------------------------------------------------------------------
+UI.my_file = script_path .. separator .. "GTR2MIDI_MyGrips.txt"
+UI.my, UI.my_gen = {}, 0
+function UI.TuningKey(notes) return table.concat(notes or base_notes, " ") end
+function UI.TuningShort(name) return ((name or ""):gsub("%s*%b()", "")) end
+function UI.MyLoad()
+    UI.my = {}
+    UI.my_gen = UI.my_gen + 1
+    local f = io.open(UI.my_file, "r")
+    if not f then return end
+    for line in f:lines() do
+        line = line:gsub("\r$", "")
+        if line ~= "" and not line:match("^#") then
+            local t = {}
+            for fld in (line .. "\t"):gmatch("([^\t]*)\t") do t[#t + 1] = fld end
+            if (t[1] or "") ~= "" and (t[7] or "") ~= "" then
+                local flags = t[3] or ""
+                UI.my[#UI.my + 1] = { tk = t[1], tname = t[2], own = flags:find("own", 1, true) ~= nil,
+                    default = flags:find("default", 1, true) ~= nil, root = tonumber(t[4]),
+                    type = (t[5] or "") ~= "" and UI.TypeIdx(t[5]) or nil, name = (t[6] or "") ~= "" and t[6] or nil,
+                    grip = t[7], fingers = (t[8] or "") ~= "" and t[8] or nil }
+            end
+        end
+    end
+    f:close()
+end
+function UI.MySave()
+    -- an entry that says nothing any more goes
+    for i = #UI.my, 1, -1 do
+        local e = UI.my[i]
+        if not (e.own or e.default or e.name or e.fingers) then table.remove(UI.my, i) end
+    end
+    UI.my_gen = UI.my_gen + 1
+    local f = io.open(UI.my_file, "w")
+    if not f then UI.SetStatus("Could not write GTR2MIDI_MyGrips.txt") return false end
+    f:write("# TK GTR2MIDI - my grips. Written by the script: change them in the window.\n")
+    f:write("# tuning notes | tuning name | flags | root | type | name | grip | fingers (TAB separated)\n")
+    for _, e in ipairs(UI.my) do
+        local flags = {}
+        if e.own then flags[#flags + 1] = "own" end
+        if e.default then flags[#flags + 1] = "default" end
+        local fo = e.type and ChordEngine.Formulas[e.type]
+        f:write(table.concat({ e.tk, e.tname or "", table.concat(flags, ","), e.root and tostring(e.root) or "",
+            fo and fo.short or "", e.name or "", e.grip, e.fingers or "" }, "\t"), "\n")
+    end
+    f:close()
+    return true
+end
+-- The entry of a grip in a tuning (the open one when tk is nil)
+function UI.MyFind(grip, tk)
+    if not grip or grip == "" then return nil end
+    tk = tk or UI.TuningKey()
+    for _, e in ipairs(UI.my) do if e.tk == tk and e.grip == grip then return e end end
+end
+function UI.MyEntry(grip)
+    local e = UI.MyFind(grip)
+    if not e then
+        e = { tk = UI.TuningKey(), tname = UI.TuningShort(selected_tuning), grip = grip }
+        UI.my[#UI.my + 1] = e
+    end
+    return e
+end
+-- A name as root + rest for the read-outs ("Esus#4add9" -> "E", "sus#4add9")
+function UI.SplitName(name)
+    local root = name:match("^([A-G][#b]?)")
+    if not root then
+        for _, sol in ipairs({ "Sol", "Do", "Re", "Mi", "Fa", "La", "Si" }) do
+            if name:sub(1, #sol) == sol then root = sol .. (name:sub(#sol + 1, #sol + 1):match("[#b]") or "") break end
+        end
+    end
+    if not root then return name, "" end
+    return root, (name:sub(#root + 1):gsub("^%s+", ""))
+end
+-- What to call an entry in lists
+function UI.MyLabel(e)
+    if e.name then return e.name end
+    if e.root and e.type then
+        local t = UI.TypeLabel(e.type)
+        return UI.PcName(e.root) .. t
+    end
+    return e.grip
+end
+-- The engine's voicings of root + type with mine on top: my default first, then my own grips,
+-- then the engine's; a grip only once. Fingers I set win.
+function UI.MyMerge(list, root, typ)
+    local tk = UI.TuningKey()
+    local def, mine = nil, {}
+    for _, e in ipairs(UI.my) do
+        if e.tk == tk and e.root == root and e.type == typ and (e.default or e.own) then
+            if e.default and not def then def = e else mine[#mine + 1] = e end
+        end
+    end
+    local at = {}
+    for i, v in ipairs(list) do at[v.grip] = i end
+    local out, seen = {}, {}
+    local function add(v) if not seen[v.grip] then seen[v.grip] = true; out[#out + 1] = v end end
+    local function from(e)
+        local v = {}
+        local i = at[e.grip]
+        if i then for k, x in pairs(list[i]) do v[k] = x end end
+        v.grip, v.own, v.default, v.engine_idx = e.grip, e.own, e.default, i
+        if e.fingers then v.fingers = e.fingers end
+        return v
+    end
+    if def then add(from(def)) end
+    for _, e in ipairs(mine) do add(from(e)) end
+    for i, v in ipairs(list) do
+        if not seen[v.grip] then
+            local e = UI.MyFind(v.grip, tk)
+            local nv = {}
+            for k, x in pairs(v) do nv[k] = x end
+            nv.engine_idx = i
+            if e and e.fingers then nv.fingers = e.fingers end
+            add(nv)
+        end
+    end
+    return out
+end
+-- Rebuild the builder's voicing list and keep this grip selected (0 when it is not in it)
+function UI.MyRefresh(grip)
+    gen_voicings = UI.Solve(gen_root_note, gen_chord_type_idx)
+    gen_selected_idx = 0
+    for i, v in ipairs(gen_voicings) do if v.grip == grip then gen_selected_idx = i break end end
+end
+function UI.MySetDefault(grip, root, typ, on)
+    local tk = UI.TuningKey()
+    if on then
+        for _, e in ipairs(UI.my) do
+            if e.tk == tk and e.root == root and e.type == typ then e.default = false end
+        end
+    end
+    local e = UI.MyEntry(grip)
+    e.root, e.type, e.default = root, typ, on
+    UI.MySave()
+    if root == gen_root_note and typ == gen_chord_type_idx then UI.MyRefresh(input_chord) end
+    UI.SetStatus(on and (UI.MyLabel(e) .. " now starts on this grip") or "Default removed: the engine picks again", UI.C.green)
+end
+-- Keep a grip as one of the voicings of root + type
+function UI.MyAddOwn(grip, root, typ, fingers, select)
+    local e = UI.MyEntry(grip)
+    e.root, e.type, e.own = root, typ, true
+    if e.name and UI.MyFind(grip) == e then e.name = nil end -- it is a known chord now
+    if fingers and fingers ~= "" then e.fingers = fingers end
+    UI.MySave()
+    if select then
+        gen_root_note, gen_chord_type_idx = root, typ
+        UI.MyRefresh(grip)
+    elseif root == gen_root_note and typ == gen_chord_type_idx then
+        UI.MyRefresh(input_chord)
+    end
+    UI.SetStatus("Saved as one of your " .. UI.MyLabel(e) .. " voicings", UI.C.green)
+end
+function UI.MyRemove(grip)
+    local e = UI.MyFind(grip)
+    if not e then return end
+    for i, x in ipairs(UI.my) do if x == e then table.remove(UI.my, i) break end end
+    UI.MySave()
+    UI.MyRefresh(input_chord)
+    if grip == input_chord and gen_selected_idx < 1 and e.own and #gen_voicings > 0 then
+        -- the grip I was on is gone: back to the chord's default or best
+        local idx = 1
+        for i, v in ipairs(gen_voicings) do if v.default then idx = i break end end
+        if not gen_voicings[idx].default then for i, v in ipairs(gen_voicings) do if v.best then idx = i break end end end
+        gen_selected_idx = idx
+        input_chord = gen_voicings[idx].grip
+        local fa = UI.FingerArr(gen_voicings[idx].fingers)
+        if fa then chord_fingers[input_chord] = fa end
+    end
+    UI.SetStatus("Removed from my grips", UI.C.green)
+end
+-- Load an entry of My chords into the builder
+function UI.MyLoadEntry(e)
+    if e.root and e.type then
+        gen_root_note, gen_chord_type_idx = e.root, e.type
+        UI.MyRefresh(e.grip)
+    end
+    input_chord, quick_chord_input, status_message = e.grip, "", ""
+    local v = gen_voicings[gen_selected_idx]
+    local fa = UI.FingerArr(e.fingers or (v and v.grip == e.grip and v.fingers) or nil)
+    if fa then chord_fingers[e.grip] = fa end
+    Preview.Chord(input_chord)
+end
+
+-- "Am7", "F#m7b5", "Do#m" (solfege too), "EMaj7 V3", "Mi m (Var2)" -> root, type (nil when unknown)
+UI.type_alias = { [""] = "Maj", maj = "Maj", major = "Maj", M = "Maj", m = "m", min = "m", minor = "m", ["-"] = "m",
+    maj7 = "M7", ma7 = "M7", maj9 = "M9", ["7"] = "7", dom7 = "7", ["+"] = "aug" }
+function UI.ParseChord(text, loose)
+    text = (text or ""):gsub("^%s+", ""):gsub("%s+$", "")
+    if loose then -- library leftovers: "(Var2)", " V3", trailing words
+        text = text:gsub("%s*%b()%s*$", ""):gsub("%s+[Vv]%d+$", "")
+    end
+    for sol, let in pairs({ Sol = "G", Do = "C", Re = "D", Mi = "E", Fa = "F", La = "A", Si = "B" }) do
+        if text:sub(1, #sol):lower() == sol:lower() and (loose or UI.solfege) then text = let .. text:sub(#sol + 1) break end
+    end
+    local root_str, type_str = text:match("^([A-Ga-g][#b]?)(.*)$")
+    if not root_str then return nil end
+    root_str = root_str:sub(1, 1):upper() .. root_str:sub(2)
+    local note_map = { C = 0, ["C#"] = 1, Db = 1, D = 2, ["D#"] = 3, Eb = 3, E = 4, F = 5, ["F#"] = 6, Gb = 6,
+                       G = 7, ["G#"] = 8, Ab = 8, A = 9, ["A#"] = 10, Bb = 10, B = 11, Cb = 11, Fb = 4, ["E#"] = 5, ["B#"] = 0 }
+    local root = note_map[root_str]
+    local target = type_str:gsub("%s+", "")
+    local short = UI.type_alias[target] or UI.type_alias[target:lower()] or target
+    local typ = UI.TypeIdx(short)
+    if not typ then
+        local t = target:lower()
+        for i, fo in ipairs(ChordEngine.Formulas) do
+            if fo.short:lower() == t or fo.name:lower() == t then typ = i break end
+        end
+    end
+    return root, typ
+end
+
+-- Old voicing files (ChordVoicings_*.txt: "grip | name | fingers") into my grips. The tuning
+-- comes from the file name (ChordVoicings_<tuning>.txt), else from tk_notes / Standard.
+UI.shipped_voicings = { ["ChordVoicings.txt"] = true, ["ChordVoicings_DoReMi.txt"] = true }
+function UI.FileTuning(filename, fallback_notes, fallback_name)
+    local stem = filename:match("^ChordVoicings_(.+)%.txt$")
+    if stem then
+        for name, notes in pairs(tunings) do
+            if SafeFileName(name) == stem then return notes, name end
+        end
+    end
+    if fallback_notes then return fallback_notes, fallback_name end
+    return tunings["Standard (EADGBE)"] or { 64, 59, 55, 50, 45, 40 }, "Standard (EADGBE)"
+end
+function UI.MyImportFile(path, notes, tname)
+    local f = io.open(path, "r")
+    if not f then return 0, 0, 0 end
+    local tk, added, dup, skipped = UI.TuningKey(notes), 0, 0, 0
+    for line in f:lines() do
+        line = line:gsub("\r$", "")
+        if not line:match("^%s*#") and line:find("|", 1, true) then
+            local grip, name, fingers = line:match("^([^|]+)|([^|]+)|?(.*)$")
+            if grip and name then
+                local toks = {}
+                for t in grip:gmatch("%S+") do toks[#toks + 1] = t:upper() end
+                grip = table.concat(toks, " ")
+                name = name:gsub("^%s+", ""):gsub("%s+$", ""):gsub("[\t]", " ")
+                local ft = {}
+                for t in (fingers or ""):gmatch("%S+") do ft[#ft + 1] = t end
+                if #toks ~= #notes or name == "" then
+                    skipped = skipped + 1
+                elseif UI.MyFind(grip, tk) then
+                    dup = dup + 1
+                else
+                    local root, typ = UI.ParseChord(name, true)
+                    local e = { tk = tk, tname = UI.TuningShort(tname), grip = grip,
+                                fingers = (#ft == #toks) and table.concat(ft, " ") or nil }
+                    if root and typ then e.root, e.type, e.own = root, typ, true
+                    else e.root, e.name = root, name end
+                    UI.my[#UI.my + 1] = e
+                    added = added + 1
+                end
+            end
+        end
+    end
+    f:close()
+    return added, dup, skipped
+end
+-- Once, at the first start of 1.1.0: every ChordVoicings_*.txt that is not ReaPack's
+function UI.MyImportOld()
+    r.SetExtState("TK_GTR2MIDI", "mygrips_import", "done", true)
+    local total, files, i = 0, 0, 0
+    repeat
+        local fn = r.EnumerateFiles(script_path .. separator, i)
+        if fn and fn:match("^ChordVoicings.*%.txt$") and not UI.shipped_voicings[fn] then
+            local notes, tname = UI.FileTuning(fn)
+            local added = UI.MyImportFile(script_path .. separator .. fn, notes, tname)
+            if added > 0 then total, files = total + added, files + 1 end
+        end
+        i = i + 1
+    until not fn
+    if total > 0 then
+        UI.MySave()
+        UI.SetStatus(string.format("Imported %d grip%s from %d voicing file%s  -  the files are left as they were",
+            total, total == 1 and "" or "s", files, files == 1 and "" or "s"), UI.C.green, 8)
+    end
+end
+function UI.MyImportPick()
+    if not r.GetUserFileNameForRead then UI.SetStatus("This REAPER has no file dialog for scripts") return end
+    local ok, path = r.GetUserFileNameForRead(script_path .. separator, "Import voicing file", "txt")
+    if not ok or not path or path == "" then return end
+    local fn = path:match("([^/\\]+)$") or path
+    local notes, tname = UI.FileTuning(fn, base_notes, selected_tuning)
+    local added, dup, skipped = UI.MyImportFile(path, notes, tname)
+    if added > 0 then UI.MySave() end
+    if added > 0 then UI.MyRefresh(input_chord) end
+    local extra = {}
+    if dup > 0 then extra[#extra + 1] = string.format("%d %s already yours", dup, dup == 1 and "was" or "were") end
+    if skipped > 0 then extra[#extra + 1] = string.format("%d skipped: not %d strings", skipped, #notes) end
+    UI.SetStatus(string.format("Imported %d grip%s from %s%s", added, added == 1 and "" or "s", fn,
+        #extra > 0 and (" (" .. table.concat(extra, ", ") .. ")") or ""), added > 0 and UI.C.green or UI.C.dim, 8)
+end
+-- Counts for My chords: this tuning by kind, and the other tunings
+function UI.MyCounts()
+    local tk = UI.TuningKey()
+    local c, other = { all = 0, def = 0, own = 0, named = 0 }, {}
+    for _, e in ipairs(UI.my) do
+        if e.tk == tk then
+            c.all = c.all + 1
+            if e.default then c.def = c.def + 1 end
+            if e.own then c.own = c.own + 1 end
+            if e.name then c.named = c.named + 1 end
+        else
+            local n = e.tname ~= "" and e.tname or e.tk
+            other[n] = (other[n] or 0) + 1
+        end
+    end
+    return c, other
 end
 
 ------------------------------------------------------------------------
@@ -1872,19 +2187,17 @@ function UI.PickTuning(tuning_name)
     if use_chord_generator then RegenerateVoicings() end
 end
 
-function UI.SetSource(engine)
-    if engine == use_chord_generator then return end
-    use_chord_generator = engine
-    r.SetExtState("TK_GTR2MIDI", "use_chord_generator", tostring(engine), true)
-    if engine and #gen_voicings == 0 then RegenerateVoicings() end
-end
-
--- Find box: engine = parse "F#m7" into root + type and solve; library = look the name up
+-- Find box: parse "F#m7" (or "Fa#m7" with Do Re Mi names) into root + type and solve
 function UI.Find(text)
     quick_chord_input = text
     status_message = ""
     if not text or text == "" then return end
-    if use_chord_generator then
+    do
+        if UI.solfege then
+            for sol, let in pairs({ Sol = "G", Do = "C", Re = "D", Mi = "E", Fa = "F", La = "A", Si = "B" }) do
+                if text:sub(1, #sol):lower() == sol:lower() then text = let .. text:sub(#sol + 1) break end
+            end
+        end
         local root_str, type_str = text:match("^%s*([A-Ga-g][#b]?)(.*)$")
         if not root_str then UI.SetStatus("Invalid root") return end
         root_str = root_str:sub(1, 1):upper() .. root_str:sub(2)
@@ -1913,16 +2226,6 @@ function UI.Find(text)
         else
             UI.SetStatus("Unknown chord type")
         end
-    else
-        local want = normalizeChordName(text)
-        for voicing, chord in pairs(voicings) do
-            if normalizeChordName(chord) == want then
-                input_chord = voicing
-                Preview.Chord(input_chord)
-                return
-            end
-        end
-        UI.SetStatus("Chord not found")
     end
 end
 
@@ -2160,7 +2463,7 @@ function Neck.Draw(G, mode)
     -- fret numbers
     for f = 0, Neck.frets do
         local mark = (f == 3 or f == 5 or f == 7 or f == 9 or f == 12)
-        local col = mark and C.pearl or 0x6F7277FF
+        local col = mark and C.fretnum or C.fretnum_off
         local x, y = Neck.At(G, 1, f)
         if G.vertical then
             UI.centered("monoS", G.x, y - G.gap / 2, G.numw, G.gap, col, tostring(f))
@@ -2253,12 +2556,12 @@ function Neck.Draw(G, mode)
                 occupied[c .. ":" .. f] = true
                 if f == 0 then
                     local rr = R0 * 0.62
-                    if is_root then UI.frame(x - rr, y - rr, x + rr, y + rr, 0xEFE9DCFF, s(3), s(2))
-                    else UI.ring(x, y, rr, 0xEFE9DCFF, s(2)) end
+                    if is_root then UI.frame(x - rr, y - rr, x + rr, y + rr, C.open_ring, s(3), s(2))
+                    else UI.ring(x, y, rr, C.open_ring, s(2)) end
                 else
                     local fing = fingers and fingers[c]
                     if fing and finger_colors[fing] then
-                        Neck.Dot(x, y, R0, finger_colors[fing], fing == 4 and C.on_accent or C.white, tostring(fing), is_root)
+                        Neck.Dot(x, y, R0, finger_colors[fing], fing == 4 and C.on_accent or C.neck_ink, tostring(fing), is_root)
                     else
                         Neck.Dot(x, y, R0, C.pearl, C.on_accent, UI.PcName(pc), is_root)
                     end
@@ -2284,7 +2587,7 @@ function Neck.Draw(G, mode)
                     if sel then UI.ring(x, y, R0 + s(2), C.white, s(2)) end
                     UI.centered("dot", x - R0, y - R0, 2 * R0, 2 * R0, UI.accent, tostring(i))
                 else
-                    Neck.Dot(x, y, R0, UI.accent, C.on_accent, tostring(i), false, sel and C.white or nil)
+                    Neck.Dot(x, y, R0, UI.accent, C.on_accent, tostring(i), false, sel and C.neck_ink or nil)
                 end
             end
         end
@@ -2293,9 +2596,10 @@ function Neck.Draw(G, mode)
     if hc and not occupied[hc .. ":" .. hf] then
         local x, y = Neck.At(G, hc, hf)
         local note = (base_notes[n + 1 - hc] or 40) + hf
-        UI.circle(x, y, R0, 0xFFFFFF1C)
-        UI.ring(x, y, R0, 0xFFFFFF70, 1)
-        UI.centered("dot", x - R0, y - R0, 2 * R0, 2 * R0, 0xFFFFFFC0, UI.PcName(note))
+        local gc = (hf == 0) and C.ghost or 0xFFFFFF00 -- an open string sits on the card, not on the wood
+        UI.circle(x, y, R0, gc | 0x1C)
+        UI.ring(x, y, R0, gc | 0x70, 1)
+        UI.centered("dot", x - R0, y - R0, 2 * R0, 2 * R0, gc | 0xC0, UI.PcName(note))
     end
 end
 
@@ -2433,16 +2737,6 @@ function UI.InstrumentBar(x, y, W)
         status_message = ""
         if use_chord_generator and show_chord then RegenerateVoicings() end
     end
-    -- source switch (chord mode)
-    if show_chord then
-        local items = { { label = "Engine", w = s(64), tip = "Chord engine: finds every playable voicing for any tuning" },
-                        { label = "Library", w = s(64), tip = "Chord library: the voicings in ChordVoicings*.txt" } }
-        local total = s(128) + 2
-        local sx = x + W - s(14) - total
-        UI.cap(sx - UI.capw("SOURCE") - s(8), capy, "SOURCE")
-        local pick = UI.seg("##source", sx, cy - s(12), s(24), items, use_chord_generator and 1 or 2, "body")
-        if pick then UI.SetSource(pick == 1) end
-    end
     -- tuning popup
     if ImGui.BeginPopup(ctx, "##tuning_popup") then
         for _, tname in ipairs(GetTuningNames()) do
@@ -2461,9 +2755,36 @@ function UI.capw(str)
     return w
 end
 
+-- A grip typed or clicked on the neck: when it is not one of the listed voicings but has a
+-- name, the root and type buttons move to that chord and its voicings are listed (the grip
+-- itself stays). Runs once per new grip.
+function UI.FollowGrip()
+    local g = input_chord or ""
+    if g == UI.follow_grip then return end
+    UI.follow_grip = g
+    if g == "" or not use_chord_generator then return end
+    for i, v in ipairs(gen_voicings) do
+        if v.grip == g then gen_selected_idx = i return end
+    end
+    local info = UI.ChordInfo()
+    if info.root and info.type and (info.root ~= gen_root_note or info.type ~= gen_chord_type_idx or #gen_voicings == 0) then
+        gen_root_note, gen_chord_type_idx = info.root, info.type
+        gen_voicings = UI.Solve(gen_root_note, gen_chord_type_idx)
+        gen_selected_idx = 0
+        for i, v in ipairs(gen_voicings) do
+            if v.grip == g then gen_selected_idx = i break end
+        end
+    elseif #gen_voicings == 0 then
+        gen_voicings = UI.Solve(gen_root_note, gen_chord_type_idx)
+        gen_selected_idx = 0
+    end
+end
+
 function UI.ChordPanel(x, y, w)
     local s, C = UI.s, UI.C
+    UI.FollowGrip()
     local h = s(156)
+    if UI.chord_tab == "mine" then h = math.max(h, UI.MyPanelH()) end
     local lw = s(232)
     local gap = s(12)
     -- left card: the read-out
@@ -2476,8 +2797,8 @@ function UI.ChordPanel(x, y, w)
         UI.KeyButton("##ckey", x + lw - s(10) - kbw, iy - s(5), kbw, s(22))
         UI.KeyMenu("##ckey", x + lw - s(10) - kbw, iy + s(19))
     end
-    if UI.KeyOn() and info.root and info.type and input_chord ~= "" then
-        local deg = UI.Roman(info.root, info.type)
+    if UI.KeyOn() and info.root and input_chord ~= "" then
+        local deg = UI.InfoRoman(info)
         if deg then
             UI.text("small", cap_end + s(8), iy + UI.lh("cap") / 2 - UI.lh("small") / 2, UI.accent,
                 UI.prog_mode and (deg .. " of " .. UI.KeyName()) or deg)
@@ -2489,11 +2810,28 @@ function UI.ChordPanel(x, y, w)
         local bk, mk = "big", "mid"
         if UI.tw("big", root) + UI.tw("mid", rest) > lw - s(28) then bk = "mid" end
         if UI.tw(bk, root) + UI.tw("mid", rest) > lw - s(28) then bk, mk = "mid", "body" end
+        if UI.tw(bk, root) + UI.tw(mk, rest) > lw - s(28) then -- a long name of my own: cut it
+            rest = ""
+            while #root > 1 and UI.tw(bk, root .. "...") > lw - s(28) do root = root:sub(1, -2) end
+            if root ~= info.name_root then root = root .. "..." end
+        end
         UI.text(bk, ix - s(1), UI.top_for_baseline(bk, base), C.text, root)
         UI.text(mk, ix + UI.tw(bk, root) + s(2), UI.top_for_baseline(mk, base), UI.accent, rest)
+        local full = info.name_root .. (info.name_rest or "")
+        if root .. rest ~= full then
+            UI.hit("##card_name", ix, base - s(44), lw - s(28), s(48))
+            UI.tip(full)
+        end
+    elseif #info.notes > 0 then
+        -- no name for these notes: give it one of your own
+        UI.text("big", ix - s(1), UI.top_for_baseline("big", base), C.warn, "?")
+        local nbl = "Name this chord..."
+        local nbw = UI.tw("small", nbl) + s(18)
+        if UI.pill("##name_card", ix + s(34), base - s(30), nbw, s(22), nbl, "on", "small",
+            "No chord name for these notes: give this grip a name of your own") then UI.NameOpen(input_chord) end
     else
         UI.text("big", ix - s(1), UI.top_for_baseline("big", base), C.line, "-")
-        UI.text("small", ix + s(26), UI.top_for_baseline("small", base - s(8)), C.faint, #info.notes > 0 and "No chord name for these notes" or "Nothing chosen yet")
+        UI.text("small", ix + s(26), UI.top_for_baseline("small", base - s(8)), C.faint, "Nothing chosen yet")
     end
     -- notes with their intervals (in Progression mode: notes outside the key in orange)
     local py = y + s(104) -- baseline of the notes row
@@ -2548,12 +2886,29 @@ function UI.ChordPanel(x, y, w)
     UI.Card(rx, y, rx + rw, y + h)
     local cx, cw = rx + s(12), rw - s(24)
     local row = y + s(10)
-    local fchanged, fq = UI.input("##quickchord", cx, row, cw, s(26), quick_chord_input,
-        use_chord_generator and "Find a chord - Am7, F#m7, Dsus4 ..." or "Find a chord in the library - Em, G7 ...", "body", s(28))
-    UI.icon("search", cx + s(8), row + s(6), s(14), C.dim)
-    if fchanged then UI.Find(fq) end
+    -- two tabs: build a chord with the engine, or pick one of my own
+    local mine_tab = (UI.chord_tab == "mine")
+    local t1, t2 = "Find & build", "My chords " .. UI.MyCounts().all
+    local tp, tabw = UI.seg("##chordtab", cx, row + 1, s(24), {
+        { label = t1, w = UI.tw("body", t1) + s(18), tip = "Pick a root and a type: the engine finds the voicings" },
+        { label = t2, w = UI.tw("body", t2) + s(18), tip = "Your own grips in this tuning: defaults, saved grips and named chords" } },
+        mine_tab and 2 or 1, "body")
+    if tp then
+        mine_tab = (tp == 2)
+        UI.chord_tab = mine_tab and "mine" or "build"
+        r.SetExtState("TK_GTR2MIDI", "chord_tab", UI.chord_tab, true)
+    end
+    local fx, fw2 = cx + tabw + s(8), cw - tabw - s(8)
+    if mine_tab then
+        local qc, qv = UI.input("##myquery", fx, row, fw2, s(26), UI.my_query, "Find in my chords - Am, Hendrix ...", "body", s(28))
+        if qc then UI.my_query = qv end
+    else
+        local fchanged, fq = UI.input("##quickchord", fx, row, fw2, s(26), quick_chord_input, "Find a chord - Am7, F#m7 ...", "body", s(28))
+        if fchanged then UI.Find(fq) end
+    end
+    UI.icon("search", fx + s(8), row + s(6), s(14), C.dim)
     row = row + s(26) + s(8)
-    if use_chord_generator then
+    if not mine_tab then
         -- 12 roots
         local pw = (cw - 11 * s(3)) / 12
         local scale = UI.KeyOn() and UI.ScaleSet() or nil
@@ -2623,13 +2978,20 @@ function UI.ChordPanel(x, y, w)
         local vcy = vy + s(13)
         local vx = UI.cap(cx, vcy - UI.lh("cap") / 2, "VOICING") + s(6)
         local total = #gen_voicings
+        local cur = gen_voicings[gen_selected_idx]
+        local in_list = cur and cur.grip == input_chord
+        if not in_list then -- a grip changed back on the neck finds its place again
+            for i, v in ipairs(gen_voicings) do
+                if v.grip == input_chord then gen_selected_idx, cur, in_list = i, v, true break end
+            end
+        end
         if UI.iconbtn("##var_prev", vx, vy, s(26), "left", false, "Previous voicing") and total > 0 then
-            local idx = gen_selected_idx - 1
+            local idx = (in_list and gen_selected_idx or 1) - 1
             if idx < 1 then idx = total end
             ApplyGeneratedVoicing(idx)
         end
         vx = vx + s(26)
-        local label = total > 0 and (gen_selected_idx >= 1 and string.format("%d / %d", gen_selected_idx, total) or string.format("- / %d", total)) or "none"
+        local label = total > 0 and (in_list and string.format("%d / %d", gen_selected_idx, total) or string.format("- / %d", total)) or "none"
         local lw2 = s(58)
         local clicked, hov = UI.hit("##var_list", vx, vy, lw2, s(26))
         if hov then UI.rect(vx, vy, vx + lw2, vy + s(26), C.hover, s(5)) end
@@ -2638,20 +3000,20 @@ function UI.ChordPanel(x, y, w)
         if clicked and total > 0 then ImGui.OpenPopup(ctx, "##var_popup") end
         vx = vx + lw2
         if UI.iconbtn("##var_next", vx, vy, s(26), "right", false, "Next voicing") and total > 0 then
-            local idx = gen_selected_idx + 1
+            local idx = (in_list and gen_selected_idx or 0) + 1
             if idx > total then idx = 1 end
             ApplyGeneratedVoicing(idx)
         end
         vx = vx + s(26) + s(8)
-        UI.text("small", vx, vcy - UI.lh("small") / 2, C.dim, UI.GripDesc())
-        -- best
+        -- right side, from the right edge: Best, then my own buttons
+        local right = cx + cw
         local best_idx
         for i, v in ipairs(gen_voicings) do if v.best then best_idx = i break end end
         if best_idx then
-            local is_best = (best_idx == gen_selected_idx)
+            local is_best = in_list and (best_idx == gen_selected_idx)
             local bl = is_best and "Best fit" or "Best"
             local bw2 = UI.tw("small", bl) + s(30)
-            local bx2 = cx + cw - bw2
+            local bx2 = right - bw2
             local bc, bhov = UI.hit("##var_best", bx2, vy + s(1), bw2, s(24))
             UI.rect(bx2, vy + s(1), bx2 + bw2, vy + s(25), is_best and C.green_bg or C.pill, s(5))
             UI.frame(bx2 + 0.5, vy + s(1.5), bx2 + bw2 - 0.5, vy + s(24.5), is_best and C.green_bd or (bhov and C.pill_hov or C.pill_bd), s(5))
@@ -2660,10 +3022,74 @@ function UI.ChordPanel(x, y, w)
             UI.text("small", bx2 + s(22), vcy - UI.lh("small") / 2, col, bl)
             UI.tip(is_best and "This is the voicing the engine rates best" or "Jump to the voicing the engine rates best")
             if bc and not is_best then ApplyGeneratedVoicing(best_idx) end
+            right = bx2 - s(4)
         end
+        local info = UI.ChordInfo()
+        local desc = UI.GripDesc()
+        local chord_name = UI.PcName(gen_root_note) .. UI.TypeLabel(gen_chord_type_idx)
+        if in_list then
+            if cur.default then
+                desc = "Your default"
+            elseif cur.own then
+                desc = "My grip"
+            end
+            if cur.own then
+                right = right - s(24)
+                if UI.iconbtn("##my_remove", right, vy + s(1), s(24), "bin", false, "Remove from my grips") then UI.MyRemove(cur.grip) end
+                right = right - s(2)
+            end
+            right = right - s(24)
+            if UI.iconbtn("##my_fingers", right, vy + s(1), s(24), "pencil", false, "Edit the fingers of this grip") then UI.FingersOpen(cur.grip) end
+            right = right - s(4)
+            local dl = cur.default and "Default" or "Make default"
+            local dw = UI.tw("small", dl) + s(30)
+            right = right - dw
+            local dc, dh = UI.hit("##my_default", right, vy + s(1), dw, s(24))
+            UI.rect(right, vy + s(1), right + dw, vy + s(25), cur.default and UI.accent_soft or C.pill, s(5))
+            UI.frame(right + 0.5, vy + s(1.5), right + dw - 0.5, vy + s(24.5), cur.default and UI.accent or (dh and C.pill_hov or C.pill_bd), s(5))
+            local dcol = cur.default and UI.accent or (dh and C.white or C.dim)
+            UI.icon("star", right + s(7), vy + s(7), s(12), dcol)
+            UI.text("small", right + s(22), vcy - UI.lh("small") / 2, dcol, dl)
+            UI.tip(cur.default and ("Your default: " .. chord_name .. " starts on this grip everywhere.\nClick to let the engine pick again")
+                or ("Make this the grip " .. chord_name .. " starts on, everywhere"))
+            if dc then UI.MySetDefault(cur.grip, gen_root_note, gen_chord_type_idx, not cur.default) end
+        elseif #info.notes > 0 then
+            if info.mine then
+                desc = "Named by you"
+                right = right - s(24)
+                if UI.iconbtn("##my_rename", right, vy + s(1), s(24), "pencil", false, "Rename this chord") then UI.NameOpen(input_chord) end
+            elseif info.type then
+                desc = "Your own grip, not saved yet"
+                local sl = "Save as my grip"
+                local sw2 = UI.tw("small", sl) + s(32)
+                right = right - sw2
+                if UI.pill("##my_save", right, vy + s(1), sw2, s(24), "", "fill", nil,
+                    "Keep it as one of your " .. UI.PcName(info.root) .. UI.TypeLabel(info.type) .. " voicings") then
+                    UI.MyAddOwn(input_chord, info.root, info.type, UI.FingerStr(chord_fingers[input_chord]), true)
+                end
+                UI.icon("plus", right + s(8), vy + s(7), s(12), C.on_accent)
+                UI.text("small", right + s(24), vcy - UI.lh("small") / 2, C.on_accent, sl)
+            else
+                desc = "No known name"
+                local nl2 = "Name this chord..."
+                local nw2 = UI.tw("small", nl2) + s(18)
+                right = right - nw2
+                if UI.pill("##my_name", right, vy + s(1), nw2, s(24), nl2, "fill", "small", "Give this grip a name of your own") then
+                    UI.NameOpen(input_chord)
+                end
+            end
+        end
+        -- the description, cut to the room that is left
+        local room = right - s(6) - vx
+        if UI.tw("small", desc) > room then
+            while #desc > 1 and UI.tw("small", desc .. "...") > room do desc = desc:sub(1, -2) end
+            desc = desc .. "..."
+        end
+        UI.text("small", vx, vcy - UI.lh("small") / 2, C.dim, desc)
         if ImGui.BeginPopup(ctx, "##var_popup") then
             for i, v in ipairs(gen_voicings) do
-                local text = string.format("%2d   %s%s", i, v.grip, v.best and "   (best)" or "")
+                local text = string.format("%2d   %s%s", i, v.grip, (v.default and "   (my default)") or (v.own and "   (mine)")
+                    or (v.best and "   (best)") or "")
                 if v.best then ImGui.PushStyleColor(ctx, ImGui.Col_Text, C.green) end
                 if ImGui.Selectable(ctx, text .. "##v" .. i, gen_selected_idx == i) then ApplyGeneratedVoicing(i) end
                 if v.best then ImGui.PopStyleColor(ctx) end
@@ -2671,53 +3097,255 @@ function UI.ChordPanel(x, y, w)
             ImGui.EndPopup(ctx)
         end
     else
-        -- library: file + matching chords
-        local lcy = row + s(12)
-        local lx = UI.cap(cx, lcy - UI.lh("cap") / 2, "FILE") + s(8)
-        local fname = (selected_voicing_file ~= "" and selected_voicing_file) or "none"
-        if UI.dropbtn("##libfile", lx, row, s(230), s(24), function(bx, by, bw, bh, hov)
-            UI.text("body", bx + s(9), by + (bh - UI.lh("body")) / 2, hov and C.white or C.text2, fname)
-        end, "Voicing file") then ImGui.OpenPopup(ctx, "##libfile_popup") end
-        if ImGui.BeginPopup(ctx, "##libfile_popup") then
-            for _, filename in ipairs(GetAvailableVoicingFiles()) do
-                if ImGui.Selectable(ctx, filename, selected_voicing_file == filename) then
-                    selected_voicing_file = filename
-                    voicings, chord_fingers = {}, {}
-                    UI.lib_names = nil
-                    LoadVoicings()
-                    r.SetExtState("TK_GTR2MIDI", "selected_voicing_file", selected_voicing_file, true)
-                end
-            end
-            ImGui.EndPopup(ctx)
-        end
-        row = row + s(24) + s(8)
-        -- chips of library chords whose name starts with what is typed
-        if not UI.lib_names then
-            UI.lib_names = {}
-            for voicing, cname in pairs(voicings) do UI.lib_names[#UI.lib_names + 1] = { name = cname, grip = voicing } end
-            table.sort(UI.lib_names, function(a, b) return a.name < b.name end)
-        end
-        local want = normalizeChordName(quick_chord_input or "")
-        local tx, ty = cx, row
-        local shown = 0
-        for _, it in ipairs(UI.lib_names) do
-            if want == "" or normalizeChordName(it.name):sub(1, #want) == want then
-                local tw = UI.tw("body", it.name) + s(16)
-                if tx + tw > cx + cw then tx = cx; ty = ty + s(27) end
-                if ty + s(24) > y + h - s(10) then break end
-                local on = (input_chord == it.grip)
-                if UI.pill("##lib_" .. it.grip, tx, ty, tw, s(24), it.name, on and "on" or nil, on and "bodyB" or "body", it.grip) and not on then
-                    input_chord = it.grip
-                    status_message = ""
-                    Preview.Chord(input_chord)
-                end
-                tx = tx + tw + s(3)
-                shown = shown + 1
-            end
-        end
-        if shown == 0 then UI.text("small", cx, row + s(4), C.faint, "No chords in this file match what you typed") end
+        UI.MyChordsPanel(cx, row, cw)
     end
     return y + h
+end
+
+-- My chords tab: my grips of this tuning, filtered and searched
+UI.chord_tab = (r.GetExtState("TK_GTR2MIDI", "chord_tab") == "mine") and "mine" or "build"
+UI.my_filter, UI.my_query = 1, ""
+UI.my_cols, UI.my_rows = 2, 7
+function UI.MyFiltered()
+    local tk, q = UI.TuningKey(), (UI.my_query or ""):lower()
+    local list = {}
+    for _, e in ipairs(UI.my) do
+        if e.tk == tk then
+            local f = UI.my_filter or 1
+            local ok = (f == 1) or (f == 2 and e.default) or (f == 3 and e.own) or (f == 4 and e.name ~= nil)
+            if ok and q ~= "" then
+                ok = UI.MyLabel(e):lower():find(q, 1, true) ~= nil or e.grip:lower():find(q, 1, true) ~= nil
+            end
+            if ok then list[#list + 1] = e end
+        end
+    end
+    table.sort(list, function(a, b)
+        local la, lb = UI.MyLabel(a), UI.MyLabel(b)
+        if la ~= lb then return la < lb end
+        return a.grip < b.grip
+    end)
+    return list
+end
+function UI.MyPanelH()
+    local s = UI.s
+    local n = #UI.MyFiltered()
+    local rows = math.max(1, math.min(UI.my_rows, math.ceil(n / UI.my_cols)))
+    return s(10) + s(26) + s(8) + s(24) + s(8) + rows * s(26) + (rows - 1) * s(4) + s(10)
+end
+function UI.MyChordsPanel(x, y, w)
+    local s, C = UI.s, UI.C
+    -- right-click menu of an entry
+    if ImGui.BeginPopup(ctx, "##my_menu") then
+        local e = UI.my_menu
+        if e then
+            if e.root and e.type then
+                if ImGui.MenuItem(ctx, e.default and "Remove default" or "Make default") then UI.MySetDefault(e.grip, e.root, e.type, not e.default) end
+            end
+            if ImGui.MenuItem(ctx, e.name and "Rename..." or "Name this chord...") then UI.NameOpen(e.grip) end
+            if ImGui.MenuItem(ctx, "Edit fingers...") then UI.FingersOpen(e.grip) end
+            ImGui.Separator(ctx)
+            if ImGui.MenuItem(ctx, "Remove from my grips") then UI.MyRemove(e.grip) end
+        end
+        ImGui.EndPopup(ctx)
+    end
+    local c, other = UI.MyCounts()
+    local items = {
+        { label = "All " .. c.all, tip = "All your grips in this tuning" },
+        { label = "Defaults " .. c.def, tip = "Grips a chord starts on (the star)" },
+        { label = "Own " .. c.own, tip = "Grips you saved as extra voicings of a chord" },
+        { label = "Named " .. c.named, tip = "Grips you gave a name of your own" } }
+    for _, it in ipairs(items) do it.w = UI.tw("small", it.label) + s(14) end
+    local fp, fw = UI.seg("##myfilter", x, y, s(24), items, UI.my_filter or 1, "small")
+    if fp then UI.my_filter = fp end
+    local parts = {}
+    for n, k in pairs(other) do parts[#parts + 1] = n .. " " .. k end
+    table.sort(parts)
+    local note = UI.TuningShort(selected_tuning) .. ((#parts > 0) and ("  -  also " .. table.concat(parts, ", ")) or "")
+    local room = w - fw - s(10)
+    if UI.tw("small", note) > room then
+        while #note > 1 and UI.tw("small", note .. "...") > room do note = note:sub(1, -2) end
+        note = note .. "..."
+    end
+    UI.text("small", x + w - UI.tw("small", note), y + (s(24) - UI.lh("small")) / 2, C.faint, note)
+    y = y + s(24) + s(8)
+    local list = UI.MyFiltered()
+    if #list == 0 then
+        UI.text("small", x, y + s(5), C.faint, (c.all == 0)
+            and "Nothing yet: star a voicing, save a grip you made on the neck, or name an unknown one"
+            or "Nothing here matches")
+        return
+    end
+    local cols, gap, eh = UI.my_cols, s(4), s(26)
+    local ew = (w - (cols - 1) * gap) / cols
+    local maxn = cols * UI.my_rows
+    for i, e in ipairs(list) do
+        local col, rw = (i - 1) % cols, (i - 1) // cols
+        local ex, ey = x + col * (ew + gap), y + rw * (eh + gap)
+        if i == maxn and #list > maxn then
+            UI.centered("small", ex, ey, ew, eh, C.faint, string.format("%d more: type to narrow", #list - maxn + 1))
+            break
+        end
+        local clicked, hov = UI.hit("##my_" .. i, ex, ey, ew, eh, ImGui.ButtonFlags_MouseButtonLeft | ImGui.ButtonFlags_MouseButtonRight)
+        local on = (e.grip == input_chord)
+        UI.rect(ex, ey, ex + ew, ey + eh, on and UI.accent_soft or C.pill, s(5))
+        UI.frame(ex + 0.5, ey + 0.5, ex + ew - 0.5, ey + eh - 0.5, on and UI.accent or (hov and C.pill_hov or C.pill_bd), s(5))
+        if e.default then UI.icon("star", ex + s(7), ey + s(7), s(12), UI.accent)
+        elseif e.own then UI.icon("plus", ex + s(7), ey + s(7), s(12), C.text2)
+        else UI.icon("pencil", ex + s(7), ey + s(7), s(12), C.dim) end
+        local label = UI.MyLabel(e)
+        local gw = UI.tw("monoS", e.grip)
+        local lroom = ew - s(24) - gw - s(14)
+        if UI.tw("bodyB", label) > lroom then
+            while #label > 1 and UI.tw("bodyB", label .. "...") > lroom do label = label:sub(1, -2) end
+            label = label .. "..."
+        end
+        UI.text("bodyB", ex + s(24), ey + (eh - UI.lh("bodyB")) / 2, on and UI.accent or C.text, label)
+        UI.text("monoS", ex + ew - s(7) - gw, ey + (eh - UI.lh("monoS")) / 2, C.faint, e.grip)
+        UI.tip(UI.MyLabel(e) .. "   " .. e.grip .. (e.fingers and ("\nFingers " .. e.fingers) or "")
+            .. ((e.default and "\nYour default for this chord") or (e.own and "\nOne of your own voicings") or "")
+            .. "\nClick: load it  -  right-click: more")
+        if ImGui.IsItemClicked(ctx, 1) then
+            UI.my_menu = e
+            ImGui.OpenPopup(ctx, "##my_menu")
+        elseif clicked then
+            UI.MyLoadEntry(e)
+        end
+    end
+end
+
+-- The name and fingers popups (opened from the card, the voicing row, My chords, a slot)
+function UI.GripNotes(grip)
+    local notes, i = {}, 1
+    for f in (grip or ""):gmatch("%S+") do
+        local n, base = tonumber(f), base_notes[num_strings + 1 - i]
+        if n and base then notes[#notes + 1] = base + n end
+        i = i + 1
+    end
+    return notes
+end
+function UI.NameOpen(grip)
+    if not grip or grip == "" then return end
+    local e = UI.MyFind(grip)
+    local notes = UI.GripNotes(grip)
+    local root = e and e.root
+    if root == nil and #notes > 0 then root = notes[1] % 12 end -- the bass note is a good guess
+    UI.nm = { grip = grip, name = e and e.name or "", root = root, had = e and e.name ~= nil, focus = true }
+    UI.nm_req = true
+end
+function UI.MyName(grip, name, root)
+    name = (name or ""):gsub("[\t\r\n]", " "):gsub("^%s+", ""):gsub("%s+$", "")
+    local e = UI.MyEntry(grip)
+    if name == "" then
+        e.name = nil
+        if not e.type then e.root = nil end
+    else
+        e.name = name
+        if not e.type then e.root = root end
+    end
+    UI.MySave()
+    UI.SetStatus(name == "" and "Name removed" or ("Named " .. grip .. ": " .. name), UI.C.green)
+end
+function UI.FingersOpen(grip)
+    if not grip or grip == "" then return end
+    UI.fg = { grip = grip, text = UI.FingerStr(chord_fingers[grip]) or "", focus = true }
+    UI.fg_req = true
+end
+function UI.MyFingers(grip, str)
+    local e = UI.MyEntry(grip)
+    e.fingers = str
+    UI.MySave()
+    UI.MyRefresh(input_chord)
+    chord_fingers[grip] = nil
+    if str then
+        chord_fingers[grip] = UI.FingerArr(str)
+    else
+        for _, v in ipairs(gen_voicings) do
+            if v.grip == grip and v.fingers then chord_fingers[grip] = UI.FingerArr(v.fingers) end
+        end
+    end
+    UI.SetStatus(str and "Fingers saved" or "Back to the engine's fingers", UI.C.green)
+end
+function UI.MyShowFile()
+    if not r.file_exists(UI.my_file) then UI.SetStatus("Nothing saved yet: the file is made on your first save", UI.C.dim) return end
+    if r.CF_LocateInExplorer then r.CF_LocateInExplorer(UI.my_file)
+    elseif r.CF_ShellExecute then r.CF_ShellExecute(script_path)
+    else UI.SetStatus(UI.my_file, UI.C.dim, 8) end
+end
+function UI.MyPopups()
+    local s, C = UI.s, UI.C
+    if UI.nm_req then UI.nm_req = nil; ImGui.OpenPopup(ctx, "##myname_popup") end
+    if UI.fg_req then UI.fg_req = nil; ImGui.OpenPopup(ctx, "##fingers_popup") end
+    if ImGui.BeginPopup(ctx, "##myname_popup") then
+        local nm = UI.nm
+        if nm then
+            ImGui.Text(ctx, "Name this chord:   " .. nm.grip .. "   (" .. UI.TuningShort(selected_tuning) .. ")")
+            ImGui.SetNextItemWidth(ctx, s(240))
+            if nm.focus then ImGui.SetKeyboardFocusHere(ctx); nm.focus = nil end
+            local ch, v = ImGui.InputText(ctx, "Name##myname", nm.name)
+            if ch then nm.name = v end
+            ImGui.SetNextItemWidth(ctx, s(90))
+            if ImGui.BeginCombo(ctx, "Root##myroot", nm.root and UI.PcName(nm.root) or "None") then
+                if ImGui.Selectable(ctx, "None##myroot_none", nm.root == nil) then nm.root = nil end
+                for k = 0, 11 do
+                    if ImGui.Selectable(ctx, UI.PcName(k) .. " ##myroot" .. k, nm.root == k) then nm.root = k end
+                end
+                ImGui.EndCombo(ctx)
+            end
+            ImGui.SameLine(ctx)
+            ImGui.TextDisabled(ctx, "for key hints and roman numerals")
+            ImGui.TextDisabled(ctx, "The name shows wherever this grip turns up: chord card,\nprogression slots, take names and chord-name text events.")
+            local enter = ImGui.IsKeyPressed(ctx, ImGui.Key_Enter) or ImGui.IsKeyPressed(ctx, ImGui.Key_KeypadEnter)
+            if ImGui.Button(ctx, "Save##myname_save") or enter then
+                UI.MyName(nm.grip, nm.name, nm.root)
+                UI.nm = nil
+                ImGui.CloseCurrentPopup(ctx)
+            end
+            ImGui.SameLine(ctx)
+            if ImGui.Button(ctx, "Cancel##myname_cancel") then UI.nm = nil; ImGui.CloseCurrentPopup(ctx) end
+            if nm.had then
+                ImGui.SameLine(ctx)
+                if ImGui.Button(ctx, "Remove the name##myname_remove") then
+                    UI.MyName(nm.grip, "", nil)
+                    UI.nm = nil
+                    ImGui.CloseCurrentPopup(ctx)
+                end
+            end
+        end
+        ImGui.EndPopup(ctx)
+    end
+    if ImGui.BeginPopup(ctx, "##fingers_popup") then
+        local fg = UI.fg
+        if fg then
+            ImGui.Text(ctx, "Fingers for   " .. fg.grip)
+            ImGui.TextDisabled(ctx, "One number per string, as in the grip: 0 = none, 1 index, 2 middle, 3 ring, 4 pinky")
+            ImGui.SetNextItemWidth(ctx, s(200))
+            if fg.focus then ImGui.SetKeyboardFocusHere(ctx); fg.focus = nil end
+            local ch, v = ImGui.InputText(ctx, "##fingers_text", fg.text)
+            if ch then fg.text = v end
+            local toks = {}
+            for t in fg.text:gmatch("%S+") do toks[#toks + 1] = t end
+            local ok = (#toks == num_strings)
+            for _, t in ipairs(toks) do if not t:match("^[0-4]$") then ok = false end end
+            if not ok then ImGui.TextColored(ctx, C.warn, string.format("Needs %d numbers from 0 to 4", num_strings)) end
+            if ImGui.Button(ctx, "Save##fingers_save") and ok then
+                UI.MyFingers(fg.grip, table.concat(toks, " "))
+                UI.fg = nil
+                ImGui.CloseCurrentPopup(ctx)
+            end
+            ImGui.SameLine(ctx)
+            if ImGui.Button(ctx, "Cancel##fingers_cancel") then UI.fg = nil; ImGui.CloseCurrentPopup(ctx) end
+            local e = UI.MyFind(fg.grip)
+            if e and e.fingers then
+                ImGui.SameLine(ctx)
+                if ImGui.Button(ctx, "Engine's fingers##fingers_reset") then
+                    UI.MyFingers(fg.grip, nil)
+                    UI.fg = nil
+                    ImGui.CloseCurrentPopup(ctx)
+                end
+            end
+        end
+        ImGui.EndPopup(ctx)
+    end
 end
 
 function UI.SeqPanel(x, y, w)
@@ -2938,7 +3566,7 @@ function UI.NeckPanel(x, y, w)
         legend(function(px, py) UI.circle(px, py, s(5), UI.accent); UI.ring(px, py, s(6), C.white, 1.5) end, "Selected step")
     end
     if UI.KeyOn() and UI.neck_scale then
-        legend(function(px, py) UI.circle(px - s(3), py, s(2.2), 0xFFFFFF90); UI.circle(px + s(3), py, s(2.6), UI.accent) end,
+        legend(function(px, py) UI.circle(px - s(3), py, s(2.2), C.scale_dot); UI.circle(px + s(3), py, s(2.6), UI.accent) end,
             "In " .. UI.PcName(UI.prog.key_root, UI.prog.key_root) .. " " .. UI.Mode().name:lower())
     end
     -- view buttons
@@ -3200,7 +3828,7 @@ end
 -- Name, root and frets of a slot; cached until its chord or the tuning changes
 function UI.SlotInfo(sl)
     local key = (sl.grip or "") .. "|" .. tostring(sl.gr) .. "|" .. tostring(sl.gt) .. "|" .. num_strings .. "|" .. table.concat(base_notes, ",")
-        .. "|" .. UI.prog.key_root .. ":" .. UI.prog.key_mode
+        .. "|" .. UI.prog.key_root .. ":" .. UI.prog.key_mode .. "|" .. UI.my_gen .. "|" .. tostring(UI.solfege)
     if sl.ikey == key then return sl.info end
     local frets, notes = {}, {}
     for f in (sl.grip or ""):gmatch("%S+") do frets[#frets + 1] = f end
@@ -3208,15 +3836,20 @@ function UI.SlotInfo(sl)
         local f, base = tonumber(frets[c]), base_notes[num_strings + 1 - c]
         if f and base then notes[#notes + 1] = base + f end
     end
-    local root, typ = sl.gr, sl.gt
-    if not (root and typ and ChordEngine.Formulas[typ]) then root, typ = UI.Identify(notes) end
-    local info = { frets = frets, root = root, type = typ }
-    if root and typ then
-        info.name_root, info.name_rest = UI.PcName(root), UI.TypeLabel(typ)
-    elseif voicings[sl.grip or ""] then
-        info.name_root, info.name_rest = voicings[sl.grip], ""
-    elseif #notes > 0 then
-        info.name_root, info.name_rest = "?", ""
+    local mine = (sl.grip or "") ~= "" and UI.MyFind(sl.grip) or nil
+    local info = { frets = frets, notes = notes }
+    if mine and mine.name then
+        info.root, info.mine = mine.root, mine
+        info.name_root, info.name_rest = UI.SplitName(mine.name)
+    else
+        local root, typ = sl.gr, sl.gt
+        if not (root and typ and ChordEngine.Formulas[typ]) then root, typ = UI.Identify(notes) end
+        info.root, info.type = root, typ
+        if root and typ then
+            info.name_root, info.name_rest = UI.PcName(root), UI.TypeLabel(typ)
+        elseif #notes > 0 then
+            info.name_root, info.name_rest = "?", ""
+        end
     end
     sl.ikey, sl.info = key, info
     return info
@@ -3236,9 +3869,7 @@ function UI.SelectSlot(i, quiet)
         local info = UI.SlotInfo(sl)
         if info.root and info.type then
             gen_root_note, gen_chord_type_idx = info.root, info.type
-            local tuning_notes = {}
-            for k = 1, num_strings do tuning_notes[k] = base_notes[(num_strings + 1) - k] end
-            gen_voicings = ChordEngine.Solve(gen_root_note, gen_chord_type_idx, tuning_notes, 4, gen_max_results, gen_complexity)
+            gen_voicings = UI.Solve(gen_root_note, gen_chord_type_idx)
             gen_selected_idx = 0
             for k, v in ipairs(gen_voicings) do if v.grip == input_chord then gen_selected_idx = k break end end
         end
@@ -3482,7 +4113,7 @@ function UI.KeyFlats(root, mode_id)
     if parent == 6 then return root % 12 ~= 6 and root % 12 ~= 11 end
     return parent == 5 or parent == 10 or parent == 3 or parent == 8 or parent == 1
 end
-function UI.PcName(pc, root, mode_id)
+function UI.PcLetter(pc, root, mode_id)
     if root == nil then
         if not UI.KeyOn() then return note_names_sharp[pc % 12 + 1] end
         root, mode_id = UI.prog.key_root, UI.prog.key_mode
@@ -3527,9 +4158,19 @@ end
 function UI.ChordNoteName(pc, root)
     pc = pc % 12
     if root and UI.KeyOn() and not UI.ScaleSet()[pc] then
-        return UI.SpellFrom(UI.PcName(root), (pc - root) % 12) or UI.PcName(pc)
+        return UI.Show(UI.SpellFrom(UI.PcLetter(root), (pc - root) % 12) or UI.PcLetter(pc))
     end
     return UI.PcName(pc)
+end
+-- Note names as the player wants them shown: C D E (inside the script always letters) or Do Re Mi
+UI.solfege = (r.GetExtState("TK_GTR2MIDI", "note_names") == "solfege")
+UI.sol_names = { C = "Do", D = "Re", E = "Mi", F = "Fa", G = "Sol", A = "La", B = "Si" }
+function UI.Show(name)
+    if not UI.solfege or not name then return name end
+    return (name:gsub("^([A-G])", UI.sol_names))
+end
+function UI.PcName(pc, root, mode_id)
+    return UI.Show(UI.PcLetter(pc, root, mode_id))
 end
 function UI.TypeIdx(short)
     for i, fo in ipairs(ChordEngine.Formulas) do if fo.short == short then return i end end
@@ -3571,6 +4212,25 @@ end
 function UI.Roman(root, typ)
     if not root then return nil end
     return UI.RomanIv(root - UI.prog.key_root, typ)
+end
+-- The numeral of a chord read-out (ChordInfo / SlotInfo); a grip I named has a root but no
+-- type: its degree, lower case when its notes hold a minor third and no major one
+function UI.InfoRoman(info)
+    if not info or not info.root then return nil end
+    if info.type then return UI.Roman(info.root, info.type) end
+    local iv = (info.root - UI.prog.key_root) % 12
+    local deg = UI.deg_chromatic[iv]
+    for d, st in ipairs(UI.Mode().steps) do
+        if st == iv then
+            local acc = st - UI.major_steps[d]
+            deg = ((acc < 0) and "b" or (acc > 0) and "#" or "") .. UI.roman[d]
+            break
+        end
+    end
+    local has = {}
+    for _, n in ipairs(info.notes or {}) do has[(n - info.root) % 12] = true end
+    if has[3] and not has[4] then deg = deg:lower() end
+    return deg
 end
 
 -- The chords of the key: a triad (or 7th chord) on every note of the scale, stacked in thirds
@@ -3622,11 +4282,11 @@ function UI.OutsideKey(root, typ)
     return out
 end
 
--- Voicings of a chord in the current tuning
+-- Voicings of a chord in the current tuning: the engine's, with my grips on top
 function UI.Solve(root, typ)
     local tn = {}
     for k = 1, num_strings do tn[k] = base_notes[(num_strings + 1) - k] end
-    return ChordEngine.Solve(root, typ, tn, 4, gen_max_results, gen_complexity)
+    return UI.MyMerge(ChordEngine.Solve(root, typ, tn, 4, gen_max_results, gen_complexity), root, typ)
 end
 -- How far the hand travels from grip a to grip b; a little extra for high positions
 function UI.GripMove(a, b)
@@ -3641,8 +4301,9 @@ function UI.GripMove(a, b)
 end
 -- The engine's best fit, or after another chord the voicing the hand reaches most easily
 -- (an awkward grip still costs: the engine's own score counts along)
-function UI.PickVoicing(list, prev_grip)
+function UI.PickVoicing(list, prev_grip, smooth)
     if #list == 0 then return nil end
+    if not smooth and list[1].default then return list[1] end -- my default wins, except for Smooth voicings
     if not prev_grip or prev_grip == "" then
         for _, v in ipairs(list) do if v.best then return v end end
         return list[1]
@@ -3654,8 +4315,8 @@ function UI.PickVoicing(list, prev_grip)
     end
     return best
 end
-function UI.FillSlot(sl, root, typ, prev_grip)
-    local v = typ and UI.PickVoicing(UI.Solve(root, typ), prev_grip)
+function UI.FillSlot(sl, root, typ, prev_grip, smooth)
+    local v = typ and UI.PickVoicing(UI.Solve(root, typ), prev_grip, smooth)
     if not v then return false end
     sl.grip, sl.fingers, sl.gr, sl.gt = v.grip, v.fingers, root, typ
     return true
@@ -3749,7 +4410,7 @@ function UI.SmoothVoicings()
             local root, typ = sl.gr or info.root, sl.gt or info.type
             if prev and root and typ then
                 local old = sl.grip
-                UI.FillSlot(sl, root, typ, prev)
+                UI.FillSlot(sl, root, typ, prev, true)
                 if sl.grip ~= old then changed = changed + 1 end
             end
             prev = sl.grip
@@ -3972,8 +4633,8 @@ function UI.ChordBox(x, y, w, h, sl)
     local function sx(c) return gx0 + (is_left_handed and (n - c) or (c - 1)) * spc end
     for rw = 0, rows do
         local yy = gy0 + rw * rh
-        if rw == 0 and start == 1 then UI.rect(gx0 - 1, yy - s(3), gx1 + 1, yy + 0.5, C.nut, 1)
-        else UI.line(gx0, yy, gx1, yy, 0x3F4247FF, 1) end
+        if rw == 0 and start == 1 then UI.rect(gx0 - 1, yy - s(3), gx1 + 1, yy + 0.5, C.dia_nut, 1)
+        else UI.line(gx0, yy, gx1, yy, C.dia_grid, 1) end
     end
     for c = 1, n do
         local th = 1.6 - 0.8 * (c - 1) / math.max(1, n - 1)
@@ -4009,10 +4670,10 @@ function UI.ChordBox(x, y, w, h, sl)
             local pc = (base_notes[n + 1 - c] or 40) + f
             local is_root = info.root and (pc % 12 == info.root)
             if f == 0 then
-                UI.ring(xx, gy0 - s(10), math.min(s(3), spc * 0.3), is_root and C.nut or C.icon, is_root and 1.6 or 1.2)
+                UI.ring(xx, gy0 - s(10), math.min(s(3), spc * 0.3), is_root and C.dia_nut or C.icon, is_root and 1.6 or 1.2)
             else
                 local yy = gy0 + (f - start + 0.5) * rh
-                local col = (fing and finger_colors[fing[c]]) or C.pearl
+                local col = (fing and finger_colors[fing[c]]) or C.dia_dot
                 if is_root then
                     UI.rect(xx - R, yy - R, xx + R, yy + R, col, s(2))
                     UI.frame(xx - R, yy - R, xx + R, yy + R, C.white, s(2), 1.2)
@@ -4161,7 +4822,7 @@ function UI.ProgPanel(x, y, w)
         local y1 = top + rw * (sh + gap)
         if i == count then
             local clicked, hov = UI.hit("##slot_add", x1, y1, sw, sh)
-            UI.dashed(x1 + 1, y1 + 1, x1 + sw - 1, y1 + sh - 1, hov and C.pill_hov or 0x3A3D42FF)
+            UI.dashed(x1 + 1, y1 + 1, x1 + sw - 1, y1 + sh - 1, hov and C.pill_hov or C.dashed)
             UI.icon("plus", x1 + (sw - s(18)) / 2, y1 + sh / 2 - s(16), s(18), hov and C.white or C.faint)
             UI.centered("small", x1, y1 + sh / 2 + s(4), sw, s(16), hov and C.white or C.faint, "Add chord")
             UI.tip("Add an empty slot and pick its chord below (or click one of the key's chords)")
@@ -4217,7 +4878,7 @@ function UI.ProgPanel(x, y, w)
                 UI.text("bodyB", nx, UI.top_for_baseline("bodyB", base), ink, nr)
                 UI.text("small", nx + tw1, UI.top_for_baseline("small", base), i == playing and C.on_accent or UI.accent, rest)
                 UI.ChordBox(x1 + s(2), y1 + hh + s(4), sw - s(4), s(66), sl)
-                local num = UI.Roman(info.root, info.type)
+                local num = UI.InfoRoman(info)
                 if num then
                     local outside = UI.OutsideKey(info.root, info.type)
                     local ncol = (outside and #outside > 0) and C.warn or (sel and UI.accent or C.dim)
@@ -4288,6 +4949,17 @@ function UI.ProgPanel(x, y, w)
             if ImGui.MenuItem(ctx, "Insert this chord", nil, false, (sl.grip or "") ~= "") then
                 local idx = i
                 later[#later + 1] = function() UI.InsertProgression(idx) end
+            end
+            ImGui.Separator(ctx)
+            local sinf = UI.SlotInfo(sl)
+            if ImGui.MenuItem(ctx, (sinf.mine and sinf.mine.name) and "Rename this chord..." or "Name this chord...", nil, false, (sl.grip or "") ~= "") then
+                local g = sl.grip
+                later[#later + 1] = function() UI.NameOpen(g) end
+            end
+            local can_save = (sl.grip or "") ~= "" and sinf.root and sinf.type and not sl.gr
+            if ImGui.MenuItem(ctx, "Save as my grip", nil, false, can_save and true or false) then
+                local g, rt, tp, fg = sl.grip, sinf.root, sinf.type, sl.fingers
+                later[#later + 1] = function() UI.MyAddOwn(g, rt, tp, fg) end
             end
             ImGui.Separator(ctx)
             if ImGui.MenuItem(ctx, "Duplicate") then
@@ -4470,6 +5142,7 @@ function UI.DrawMain()
     UI.SaveSession()
     y = y + s(12)
     y = UI.OutputBar(wx, y, W)
+    UI.MyPopups()
     ImGui.SetCursorScreenPos(ctx, wx, y - 1)
     ImGui.Dummy(ctx, W, 1)
     return keep
@@ -4515,6 +5188,14 @@ function UI.DrawSettings()
         ImGui.Dummy(ctx, W, s(26))
 
         UI.SectionLabel("APPEARANCE")
+        local tp = UI.SegRow("##set_theme", { { label = "Dark", w = s(64), tip = "Dark window" },
+            { label = "Light", w = s(64), tip = "Light window (the neck stays wood)" },
+            { label = "TK Theme", w = s(84), tip = "Light or dark, the same as TK Theme" } },
+            (UI.theme_mode == "light" and 2) or (UI.theme_mode == "tk" and 3) or 1)
+        if tp then
+            UI.theme_mode = ({ "dark", "light", "tk" })[tp]
+            r.SetExtState("TK_GTR2MIDI", "ui_theme", UI.theme_mode, true)
+        end
         local sx, sy = ImGui.GetCursorScreenPos(ctx)
         for i, col in ipairs(UI.accents) do
             local cx = sx + s(11) + (i - 1) * s(30)
@@ -4585,6 +5266,31 @@ function UI.DrawSettings()
             gen_complexity = (xp == 1) and "Simple" or "Rich"
             if use_chord_generator then RegenerateVoicings() end
         end
+
+        UI.SectionLabel("NOTE NAMES")
+        local np = UI.SegRow("##set_names", { { label = "C D E", w = s(70), tip = "Letter names" },
+            { label = "Do Re Mi", w = s(80), tip = "Do Re Mi Fa Sol La Si: on the chips, the card, the slots, the neck and in take names" } },
+            UI.solfege and 2 or 1)
+        if np then
+            UI.solfege = (np == 2)
+            r.SetExtState("TK_GTR2MIDI", "note_names", UI.solfege and "solfege" or "letters", true)
+        end
+
+        UI.SectionLabel("MY GRIPS")
+        local per = {}
+        for _, e in ipairs(UI.my) do
+            local n = (e.tname and e.tname ~= "") and e.tname or e.tk
+            per[n] = (per[n] or 0) + 1
+        end
+        local parts = {}
+        for n, k in pairs(per) do parts[#parts + 1] = n .. " " .. k end
+        table.sort(parts)
+        ImGui.Text(ctx, (#UI.my == 0) and "None yet" or string.format("%d grip%s  -  %s", #UI.my, #UI.my == 1 and "" or "s", table.concat(parts, ", ")))
+        if ImGui.Button(ctx, "Import voicing file...##set_import") then UI.MyImportPick() end
+        UI.tip("Read an old voicing file (grip | name | fingers per line) into my grips.\nThe tuning comes from its name (ChordVoicings_<tuning>.txt), else the open one.")
+        ImGui.SameLine(ctx)
+        if ImGui.Button(ctx, "Show the file##set_showfile") then UI.MyShowFile() end
+        ImGui.TextDisabled(ctx, "Kept in GTR2MIDI_MyGrips.txt next to the script.\nReaPack never touches it, so updates keep your grips.")
         ImGui.Dummy(ctx, 0, s(2))
         UI.dl = main_dl
     end
@@ -4595,12 +5301,16 @@ end
 function MainLoop()
     UI.S = is_xl_mode and 1.25 or 1
     UI.alpha = clamp01(ui_window_alpha)
+    UI.ApplyTheme()
     UI.accent = UI.accents[UI.accent_idx] or UI.accents[1]
+    if UI.is_light then UI.accent = UI.mix(UI.accent, 0x000000FF, 0.2) end -- reads on white
     UI.accent_soft = UI.mix(UI.accent, UI.C.card, 0.84)
     UI.accent_hov = UI.mix(UI.accent, 0xFFFFFFFF, 0.15)
     UI.accent_act = UI.mix(UI.accent, 0x000000FF, 0.15)
     if not UI.started then
         UI.started = true
+        UI.MyLoad()
+        if r.GetExtState("TK_GTR2MIDI", "mygrips_import") ~= "done" then UI.MyImportOld() end
         -- Engine mode opens with a chord on the neck (silently: no preview at start-up)
         if use_chord_generator and #gen_voicings == 0 and (input_chord or "") == "" then
             local was = Preview.enabled
