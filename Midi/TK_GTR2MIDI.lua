@@ -1,8 +1,14 @@
 -- @description TK GTR2MIDI
 -- @author TouristKiller
--- @version 1.0.1
+-- @version 1.0.2
 -- @changelog
---[[ 
+--[[
+1.0.2
++   New: the chord editor (chord card, chord builder and neck) can be folded away in Progression mode, for a compact window. Click the CHORD EDITOR line under the progression; the choice is remembered. (Requested by res)
++   New: insert a single chord from the progression: double-click a slot, or right-click it and choose Insert this chord. (Requested by res)
++   Changed: in Progression mode the Insert button now sits in the progression panel, labelled Insert progression. (Requested by res)
++   New: 3/4 as a slot length. (Requested by res)
+
 1.0.1
 +   Fixed: chord names are now written as Cue text events instead of plain Text events. ReaTab Hero (X-Raym) shows cues above the tab, as chord names; a plain Text event was glued to the name of the note under it. The MIDI editor shows them in the text events lane as before.
 
@@ -1380,6 +1386,7 @@ function UI.icon(name, x, y, sz, c)
     elseif name == "left" then L(15, 6, 9, 12); L(9, 12, 15, 18)
     elseif name == "right" then L(9, 6, 15, 12); L(15, 12, 9, 18)
     elseif name == "caret" then L(6, 9, 12, 15); L(12, 15, 18, 9)
+    elseif name == "caret_up" then L(6, 15, 12, 9); L(12, 9, 18, 15)
     elseif name == "minus" then L(6, 12, 18, 12)
     elseif name == "plus" then L(6, 12, 18, 12); L(12, 6, 12, 18)
     elseif name == "rest" then -- crotchet rest
@@ -3028,16 +3035,19 @@ function UI.OutputBar(x, y, W)
             (bars == math.floor(bars)) and string.format("%d", bars) or string.format("%.2f", bars), bars == 1 and "" or "s")
         UI.text("small", px, cy - UI.lh("small") / 2, C.dim, txt)
     end
-    -- insert + play
-    local label = (UI.prog_mode and "Insert") or (show_chord and "Insert chord") or "Insert sequence"
-    local iw = UI.tw("btn", label) + s(42)
-    local ix = x + W - s(14) - iw
-    if UI.pill("##insert", ix, cy - s(15), iw, s(30), "", "fill", nil,
-        ((UI.prog_mode and "Insert the progression") or (show_chord and "Insert the chord") or "Insert the sequence") .. " at the edit cursor on the selected track") then
-        if UI.prog_mode then UI.InsertProgression() elseif show_chord then UI.InsertChord() else UI.InsertSequence() end
+    -- insert + play (in Progression mode Insert lives in the progression panel)
+    local ix = x + W - s(14) + s(8)
+    if not UI.prog_mode then
+        local label = show_chord and "Insert chord" or "Insert sequence"
+        local iw = UI.tw("btn", label) + s(42)
+        ix = x + W - s(14) - iw
+        if UI.pill("##insert", ix, cy - s(15), iw, s(30), "", "fill", nil,
+            (show_chord and "Insert the chord" or "Insert the sequence") .. " at the edit cursor on the selected track") then
+            if show_chord then UI.InsertChord() else UI.InsertSequence() end
+        end
+        UI.icon("insert", ix + s(12), cy - s(7), s(14), C.on_accent)
+        UI.text("btn", ix + s(32), cy - UI.lh("btn") / 2, C.on_accent, label)
     end
-    UI.icon("insert", ix + s(12), cy - s(7), s(14), C.on_accent)
-    UI.text("btn", ix + s(32), cy - UI.lh("btn") / 2, C.on_accent, label)
     local pw = UI.tw("body", "Play") + s(36)
     local plx = ix - s(8) - pw
     local playing = Preview.looping
@@ -3127,11 +3137,12 @@ end
 -- GTR2MIDI_Progressions.txt keeps saved ones (not in the ReaPack package, like the riffs).
 ------------------------------------------------------------------------
 UI.prog = { slots = {}, sel = nil, name = nil, new_len = 1, last_seen = nil, enc = nil }
-UI.prog_lens = { 0.25, 0.5, 1, 2, 4 }
+UI.prog_lens = { 0.25, 0.5, 0.75, 1, 2, 4 }
 UI.prog_file = script_path .. separator .. "GTR2MIDI_Progressions.txt"
 
 function UI.ProgLenLabel(len)
-    if len == 0.25 then return "1/4" elseif len == 0.5 then return "1/2" elseif len == 1 then return "1 bar" end
+    if len == 0.25 then return "1/4" elseif len == 0.5 then return "1/2" elseif len == 0.75 then return "3/4"
+    elseif len == 1 then return "1 bar" end
     return string.format("%g bars", len)
 end
 function UI.FingerStr(arr)
@@ -3290,10 +3301,16 @@ function UI.ProgChords()
     return list
 end
 
-function UI.InsertProgression()
+-- only = a slot index: insert just that slot's chord (double-click on a slot, or its menu)
+function UI.InsertProgression(only)
     local P = UI.prog
-    local bars, chords = UI.ProgBars()
-    if chords == 0 then UI.SetStatus("The progression has no chords yet") return end
+    local list = only and { P.slots[only] } or P.slots
+    local bars, chords = 0, 0
+    for _, sl in ipairs(list) do
+        bars = bars + (sl.len or 1)
+        if (sl.grip or "") ~= "" then chords = chords + 1 end
+    end
+    if chords == 0 then UI.SetStatus(only and "This slot has no chord yet" or "The progression has no chords yet") return end
     if not r.GetSelectedTrack(0, 0) then UI.SetStatus("Select a track first") return end
     local num, denom = GetCurrentTimeSig()
     local qn_bar = num * 4 / denom
@@ -3307,7 +3324,7 @@ function UI.InsertProgression()
         local ppq_qn = GetTakePPQ(take)
         local pos = insert_in_existing and r.MIDI_GetPPQPosFromProjTime(take, cursor_pos) or 0
         local names = {}
-        for _, sl in ipairs(P.slots) do
+        for _, sl in ipairs(list) do
             local len_ppq = math.floor((sl.len or 1) * qn_bar * ppq_qn + 0.5)
             local frets = {}
             for f in (sl.grip or ""):gmatch("%S+") do frets[#frets + 1] = f end
@@ -3333,12 +3350,12 @@ function UI.InsertProgression()
             pos = pos + len_ppq
         end
         if UI.prog_names then r.MIDI_Sort(take) end
-        r.GetSetMediaItemTakeInfo_String(take, "P_NAME", (P.name and (P.name .. ": ") or "") .. table.concat(names, " - "), true)
+        r.GetSetMediaItemTakeInfo_String(take, "P_NAME", ((P.name and not only) and (P.name .. ": ") or "") .. table.concat(names, " - "), true)
         r.SetEditCurPos(r.MIDI_GetProjTimeFromPPQPos(take, pos), true, true)
     end
     r.PreventUIRefresh(-1)
     r.UpdateArrange()
-    r.Undo_EndBlock("TK GTR2MIDI: Insert progression", -1)
+    r.Undo_EndBlock(only and "TK GTR2MIDI: Insert chord from progression" or "TK GTR2MIDI: Insert progression", -1)
     if skipped > 0 then UI.SetStatus(string.format("%d chord%s skipped: not %d strings", skipped, skipped == 1 and "" or "s", num_strings)) end
 end
 
@@ -4166,6 +4183,10 @@ function UI.ProgPanel(x, y, w)
                 if ok then move_from, move_to = tonumber(payload), i end
                 ImGui.EndDragDropTarget(ctx)
             end
+            if hov and ImGui.IsMouseDoubleClicked(ctx, 0) and (sl.grip or "") ~= "" then
+                local idx = i
+                later[#later + 1] = function() UI.InsertProgression(idx) end
+            end
             if ImGui.IsItemClicked(ctx, 1) then
                 UI.menu_slot = i
                 ImGui.OpenPopup(ctx, "##slot_menu")
@@ -4212,7 +4233,7 @@ function UI.ProgPanel(x, y, w)
             end
             local o = (not empty) and UI.OutsideKey(info.root, info.type) or nil
             UI.tip(((o and #o > 0) and (table.concat(o, ", ") .. " not in " .. UI.KeyName() .. "\n") or "")
-                .. "Click: edit this chord below  -  drag: move  -  right-click: more")
+                .. "Click: edit this chord  -  double-click: insert only this chord\nDrag: move  -  right-click: more")
         end
     end
     if move_from and move_to and move_from ~= move_to and P.slots[move_from] then
@@ -4228,13 +4249,13 @@ function UI.ProgPanel(x, y, w)
     local lx = UI.cap(cx, bcy - UI.lh("cap") / 2, "LENGTH") + s(8)
     local cur_sl = P.sel and P.slots[P.sel]
     local cur_len = cur_sl and cur_sl.len or P.new_len
-    local items, lsel = {}, 3
+    local items, lsel = {}, nil
     for i, l in ipairs(UI.prog_lens) do
-        local lb = (l == 0.25 and "1/4") or (l == 0.5 and "1/2") or string.format("%g", l)
+        local lb = (l < 1) and UI.ProgLenLabel(l) or string.format("%g", l)
         items[i] = { label = lb, w = s(32), tip = (cur_sl and ("Length of slot " .. P.sel) or "Length of new slots") .. ": " .. UI.ProgLenLabel(l) }
         if l == cur_len then lsel = i end
     end
-    local pick, ltw = UI.seg("##plen", lx, by, s(24), items, lsel, "monoS")
+    local pick, ltw = UI.seg("##plen", lx, by, s(24), items, lsel or 4, "monoS")
     if pick then
         P.new_len = UI.prog_lens[pick]
         if cur_sl then cur_sl.len = P.new_len end
@@ -4246,13 +4267,29 @@ function UI.ProgPanel(x, y, w)
     if not bpm or bpm <= 0 then bpm = 120 end
     local secs = math.floor(bars * (num * 4 / denom) * 60 / bpm + 0.5)
     local sum = string.format("%d chord%s  -  %g bar%s  -  %d:%02d", chords, chords == 1 and "" or "s", bars, bars == 1 and "" or "s", secs // 60, secs % 60)
-    UI.text("small", x + w - s(12) - UI.tw("small", sum), bcy - UI.lh("small") / 2, C.dim, sum)
+    local ipl = "Insert progression"
+    local ipw = UI.tw("bodyB", ipl) + s(34)
+    local ipx = x + w - s(12) - ipw
+    local can_ins = chords > 0
+    if UI.pill("##insert_prog", ipx, by, ipw, s(24), "", can_ins and "fill" or "dim", nil,
+        "Insert the whole progression at the edit cursor on the selected track\n(double-click a slot to insert only that chord)") and can_ins then
+        later[#later + 1] = function() UI.InsertProgression() end
+    end
+    local ipc = can_ins and C.on_accent or C.faint
+    UI.icon("insert", ipx + s(10), bcy - s(6), s(12), ipc)
+    UI.text("bodyB", ipx + s(27), bcy - UI.lh("bodyB") / 2, ipc, ipl)
+    UI.text("small", ipx - s(12) - UI.tw("small", sum), bcy - UI.lh("small") / 2, C.dim, sum)
 
     -- right-click menu of a slot
     if ImGui.BeginPopup(ctx, "##slot_menu") then
         local i = UI.menu_slot
         local sl = i and P.slots[i]
         if sl then
+            if ImGui.MenuItem(ctx, "Insert this chord", nil, false, (sl.grip or "") ~= "") then
+                local idx = i
+                later[#later + 1] = function() UI.InsertProgression(idx) end
+            end
+            ImGui.Separator(ctx)
             if ImGui.MenuItem(ctx, "Duplicate") then
                 table.insert(P.slots, i + 1, { grip = sl.grip, fingers = sl.fingers, len = sl.len, gr = sl.gr, gt = sl.gt })
                 UI.SelectSlot(i + 1, true)
@@ -4372,6 +4409,35 @@ function UI.ProgPanel(x, y, w)
     return y + h
 end
 
+-- Progression mode: a fold line between the progression and the chord editor below it
+UI.prog_editor = r.GetExtState("TK_GTR2MIDI", "prog_editor") ~= "false"
+function UI.EditorFold(x, y, w)
+    local s, C = UI.s, UI.C
+    local h = s(20)
+    local clicked, hov = UI.hit("##editor_fold", x, y, w, h)
+    local cy = y + h / 2
+    local ink = hov and C.white or C.dim
+    UI.icon(UI.prog_editor and "caret_up" or "caret", x + s(2), cy - s(7), s(14), ink)
+    local cx = UI.cap(x + s(20), cy - UI.lh("cap") / 2, "CHORD EDITOR")
+    local hint = UI.prog_editor and "Hide" or "Show"
+    if not UI.prog_editor and UI.prog.sel and UI.prog.slots[UI.prog.sel] then
+        local inf = UI.SlotInfo(UI.prog.slots[UI.prog.sel])
+        if (UI.prog.slots[UI.prog.sel].grip or "") ~= "" then
+            hint = "Show  -  slot " .. UI.prog.sel .. ": " .. (inf.name_root or "?") .. (inf.name_rest or "")
+        end
+    end
+    local hw = UI.tw("small", hint)
+    UI.line(cx + s(10), cy, x + w - hw - s(12), cy, hov and C.pill_hov or C.line)
+    UI.text("small", x + w - hw, cy - UI.lh("small") / 2, ink, hint)
+    UI.tip(UI.prog_editor and "Fold the chord editor away for a compact window (the slots stay clickable)"
+        or "Show the chord editor: the selected slot's chord, its voicings and the neck")
+    if clicked then
+        UI.prog_editor = not UI.prog_editor
+        r.SetExtState("TK_GTR2MIDI", "prog_editor", tostring(UI.prog_editor), true)
+    end
+    return y + h
+end
+
 function UI.DrawMain()
     local s = UI.s
     UI.dl = ImGui.GetWindowDrawList(ctx)
@@ -4387,12 +4453,18 @@ function UI.DrawMain()
     y = y + s(12)
     if UI.prog_mode then
         y = UI.ProgPanel(wx + pad, y, W - 2 * pad)
-        y = y + s(10)
+        y = y + s(6)
+        y = UI.EditorFold(wx + pad, y, W - 2 * pad)
+        y = y + s(6)
     end
-    if show_chord then y = UI.ChordPanel(wx + pad, y, W - 2 * pad)
-    else y = UI.SeqPanel(wx + pad, y, W - 2 * pad) end
-    y = y + s(10)
-    y = UI.NeckPanel(wx + pad, y, W - 2 * pad)
+    if UI.prog_mode and not UI.prog_editor then
+        y = y - s(10) -- folded: the progression panel sits right on the output bar
+    else
+        if show_chord then y = UI.ChordPanel(wx + pad, y, W - 2 * pad)
+        else y = UI.SeqPanel(wx + pad, y, W - 2 * pad) end
+        y = y + s(10)
+        y = UI.NeckPanel(wx + pad, y, W - 2 * pad)
+    end
     if UI.prog_mode then UI.ProgSync() end
     UI.HistTrack()
     UI.SaveSession()
