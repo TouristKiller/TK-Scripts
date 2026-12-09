@@ -2416,11 +2416,11 @@ v0.2.52
 
 <category name="Track">
     <reapack name="TK_Trackname_in_Arrange.lua" type="script" desc="TK_Trackname_in_Arrange">
-        <version name="2.4.2" author="TouristKiller" time="2026-12-09T14:35:50Z">
+        <version name="2.4.3" author="TouristKiller" time="2026-12-09T23:45:33Z">
             <changelog><![CDATA[
-            v2.4.2:
-            + Fixed: the master track's envelope lanes now show their envelope names and point values too, like every other track. Reported by Rutgerus
-]]></changelog>
+            v2.4.3:
+            + Added: only one copy runs at a time. Starting the script while it is already running (a second copy, a startup action plus a toolbar button, or "New instance" in REAPER's dialog) now tells you which version and file are running, and the second copy stops. Two copies drew two overlays, and settings changed in one never reached the other. Reported by Klangfarben
+            ]]></changelog>
             <source main="main">https://github.com/TouristKiller/TK-Scripts/raw/master/Track/TK_Trackname_in_Arrange.lua</source>
             <source main="main" file="TK_Trackname_Overlay_Toggle.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Track/TK_Trackname_Overlay_Toggle.lua</source>
             <source main="main" file="TK_Trackname_Settings_Toggle.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Track/TK_Trackname_Settings_Toggle.lua</source>
@@ -2442,10 +2442,10 @@ v0.2.52
     </reapack>
 
     <reapack name="TK_Trackname_Debug_Settings.lua" type="script" desc="TK_Trackname_Debug_Settings">
-        <version name="1.0" author="TouristKiller" time="2026-12-09T01:27:49Z">
+        <version name="1.1" author="TouristKiller" time="2026-12-09T23:45:33Z">
             <changelog><![CDATA[
-            v1.0:
-            + Diagnostic for "the Settings window does not open" (macOS): writes the Settings window's state, position and screen to the ReaScript console; changes nothing
+            v1.1:
+            + Shows whether TK Trackname in Arrange is running, which version and from which file, every registered copy of the script, and what REAPER and SWS start at launch
             ]]></changelog>
             <source main="main">https://github.com/TouristKiller/TK-Scripts/raw/master/Track/TK_Trackname_Debug_Settings.lua</source>
         </version>
