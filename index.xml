@@ -2292,24 +2292,16 @@ v0.2.52
 
   <category name="Midi">
     <reapack name="TK_GTR2MIDI.lua" type="script" desc="TK GTR2MIDI - With Chord Engine">
-    <version name="1.1.0" author="TouristKiller" time="2026-12-09T13:20:00Z">
-      <changelog><![CDATA[1.1.0
-+   Changed: one chord system. The chord engine is now the only source of voicings: the Engine/Library switch is gone, and everything the voicing library did is now done by My grips, on top of the engine.
-+   New: My grips, your own changes on top of the engine, kept per tuning in GTR2MIDI_MyGrips.txt next to the script. ReaPack never touches that file, so updates keep your grips. You never have to edit it by hand: (Requested by res)
-    - Make default (the star in the VOICING row): the chord starts on that grip everywhere, in the chord builder, the key's chord buttons and the presets. Best still jumps to the engine's pick, and Smooth voicings still chooses the closest grip.
-    - Save as my grip: a grip you made on the neck becomes one of that chord's voicings, listed first. Also in the progression slot menu.
-    - Name this chord...: a grip the engine cannot name gets a name of your own, with an optional root for key hints and roman numerals. On the chord card, in the VOICING row and in the progression slot menu. The name shows on the card, in the slots, in take names and in chord-name text events.
-    - Edit fingers: your own fingering for any grip (the pen in the VOICING row).
-+   New: a My chords tab next to Find & build lists your grips in this tuning, with All / Defaults / Own / Named filters and a search field. Click one to load it; right-click to make it the default, rename it, edit its fingers or remove it.
-+   New: note names as a setting, C D E or Do Re Mi. It replaces the Do Re Mi voicing library and works everywhere: root buttons, chord card, slots, neck and take names. Find accepts both (Solm7 finds Gm7).
-+   New: voicing files you made yourself are imported once. At the first start of 1.1.0 every ChordVoicings_*.txt that did not come with the script is read into My grips; the files are left as they were. Settings > My grips has Import voicing file... for later files and Show the file.
-+   New: a light look. Settings > Appearance has Dark, Light and TK Theme (follows TK Theme, light or dark). The neck stays wood in both. (Requested by res)
-+   Changed: a grip typed or clicked on the neck that has a name now moves the root and type buttons to that chord and lists its voicings, so the arrows in the VOICING row browse on from there. The grip itself stays as you made it.
-+   Changed: take names and chord-name text events use the short name from the chord card (Cmaj7 instead of C Maj 7). A long name of your own is shortened on the card; hover it to read it in full.
-+   Changed: a grip typed or clicked on the neck gets the engine's fingers when it is one of the engine's voicings for that chord.
-+   Removed: ChordVoicings.txt and ChordVoicings_DoReMi.txt are no longer part of the package, and custom tunings no longer create empty voicing files. ReaPack removes the two old files on update; if you edited ChordVoicings.txt itself, copy it under another name first and import it afterwards.]]></changelog>
+    <version name="1.0.2" author="TouristKiller" time="2026-12-09T04:05:00Z">
+      <changelog><![CDATA[1.0.2
++   New: the chord editor (chord card, chord builder and neck) can be folded away in Progression mode, for a compact window. Click the CHORD EDITOR line under the progression; the choice is remembered. (Requested by res)
++   New: insert a single chord from the progression: double-click a slot, or right-click it and choose Insert this chord. (Requested by res)
++   Changed: in Progression mode the Insert button now sits in the progression panel, labelled Insert progression. (Requested by res)
++   New: 3/4 as a slot length. (Requested by res)]]></changelog>
     <source main="main">https://github.com/TouristKiller/TK-Scripts/raw/master/Midi/TK_GTR2MIDI.lua</source>
     <source file="TK_GTR2MIDI_ChordEngine.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Midi/TK_GTR2MIDI_ChordEngine.lua</source>
+    <source file="ChordVoicings.txt">https://github.com/TouristKiller/TK-Scripts/raw/master/Midi/ChordVoicings.txt</source>
+    <source file="ChordVoicings_DoReMi.txt">https://github.com/TouristKiller/TK-Scripts/raw/master/Midi/ChordVoicings_DoReMi.txt</source>
     <source file="GTR2MIDI_Fonts/BarlowSemiCondensed-Bold.ttf">https://github.com/TouristKiller/TK-Scripts/raw/master/Midi/GTR2MIDI_Fonts/BarlowSemiCondensed-Bold.ttf</source>
     <source file="GTR2MIDI_Fonts/BarlowSemiCondensed-Medium.ttf">https://github.com/TouristKiller/TK-Scripts/raw/master/Midi/GTR2MIDI_Fonts/BarlowSemiCondensed-Medium.ttf</source>
     <source file="GTR2MIDI_Fonts/BarlowSemiCondensed-SemiBold.ttf">https://github.com/TouristKiller/TK-Scripts/raw/master/Midi/GTR2MIDI_Fonts/BarlowSemiCondensed-SemiBold.ttf</source>
