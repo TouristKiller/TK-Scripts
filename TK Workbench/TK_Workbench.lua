@@ -1,11 +1,9 @@
 -- @description TK Workbench
 -- @author TouristKiller
--- @version 1.0.11
+-- @version 1.0.12
 -- @changelog:
--- v1.0.11
---   + Idea Vault: The preview player now works like REAPER's Media Explorer. It shows the waveform, which you click or drag to jump to any point. It has Volume, Pitch and Rate sliders (double-click resets a slider; the mouse wheel nudges it, with Shift for fine steps). Tempo plays the preview at the project tempo. Keep pitch off gives tape speed, where faster also sounds higher. Loop repeats the preview. Volume and Keep pitch are remembered. The player is laid out compactly and fits narrow docked panels. Requested on the forum.
---   + Idea Vault: A MIDI idea's preview now starts at the first note and ends after the last one, instead of including the empty bars before the notes. You no longer have to drag the MIDI to the start of the project before saving an idea. A time selection can still shorten the preview, but it no longer adds silence around the notes. Requested on the forum.
---   + Idea Vault: Fixed the check that warns when a preview was rendered silent; it never ran. TK Idea Preview Check had the same bug and now reports again.
+-- v1.0.12
+--   + Idea Vault: Double-clicking the Volume, Pitch or Rate slider now really resets it. Before, it jumped to the default and straight back again, because the second click, still held down, was read as a drag. Reported on the forum.
 
 local r = reaper
 
