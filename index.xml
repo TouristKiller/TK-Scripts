@@ -2292,14 +2292,18 @@ v0.2.52
 
   <category name="Midi">
     <reapack name="TK_GTR2MIDI.lua" type="script" desc="TK GTR2MIDI - With Chord Engine">
-    <version name="1.2.0" author="TouristKiller" time="2026-12-09T14:09:19Z">
-      <changelog><![CDATA[1.2.0
-+   New: strum patterns. EVERY is now RHYTHM, a list of strum patterns. Its first five are the old EVERY choices (Once, Every bar, 1/2, 1/4, 1/8): they sound as before, and your EVERY choice carries over. Then Folk, Pop 8ths, Push, Boom-chick, Rock 8ths, Power downs, Offbeat chops, Ska ups, Funk 16ths, Waltz boom-chick (3/4), Ballad 6/8 and Shuffle.
-+   New: the RHYTHM panel in Progression mode: click the RHYTHM line under the progression to fold it open. A pattern is one or two bars of cells on a 1/8 or 1/16 grid. Click a cell to go from let ring to down, up and chuck (a short muted hit that also stops the ringing); right-click sets it back to let ring. Under each cell: an accent dot (louder) and the strings it plays: all, the low half or the high half, for boom-chick. Swing goes from straight to a triplet feel. The play button plays the pattern on the selected chord. The meter comes from the project.
-+   New: Humanize, in the RHYTHM panel: timing (+/- ms), velocity (+/- %) and strum speed (+/- %) vary a little per stroke, in Insert and Play. Off (0) by default.
-+   New: My patterns. Save keeps a pattern under a name in GTR2MIDI_Rhythms.txt next to the script; ReaPack never touches that file. Delete removes it again.
-+   New: a pattern per slot. Right-click a slot and choose Rhythm, or tick "Slot N only" in the RHYTHM panel. Each slot shows its pattern in a strip under the chord, in the accent colour when it has its own. Saved progressions keep their patterns.
-+   New: Pattern in Chord mode. STRUM has a fourth choice: Insert chord then strums the chosen pattern for its bars, and Play repeats it. The RHYTHM list takes the place of LENGTH, and the RHYTHM panel opens above the output bar.]]></changelog>
+    <version name="1.3.0" author="TouristKiller" time="2026-12-09T18:51:31Z">
+      <changelog><![CDATA[1.3.0
++   New: guitar VST articulations. Strum patterns have two new strokes next to the chuck (X): palm mute (M) and natural harmonic (H). Click a cell to go through let ring, down, up, chuck, palm mute and harmonic.
++   New: the Articulations window (the plectrum button in the top bar) sets how X, M and H reach your guitar VST, each in its own way:
+    - Plain: no articulation. X is a short, softer chord, M a short chord, H a normal chord. Works with any instrument.
+    - Keyswitch: a key outside the guitar's range, held while the stroke sounds, or Latch: pressed once, with a Back key to the normal sound before the next other stroke.
+    - CC: a controller value for the articulation, and one for the normal sound.
+    - Velocity: the stroke at a fixed velocity, for VSTs that switch by velocity.
+    - Learn takes the key or controller from your MIDI keyboard, also while the track listens to the virtual keyboard, so there is no guessing whether your VST calls a note C0 or C1.
+    - Channel (the notes' own or a fixed one) and Send early (ms) count for all three.
+    - Presets: save the settings for each guitar VST you use. They are kept in GTR2MIDI_Articulations.txt next to the script; ReaPack never touches that file.
+    - Play and Insert both use it. Stop, and the end of a progression, always switch the VST back to its normal sound.]]></changelog>
     <source main="main">https://github.com/TouristKiller/TK-Scripts/raw/master/Midi/TK_GTR2MIDI.lua</source>
     <source file="TK_GTR2MIDI_ChordEngine.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Midi/TK_GTR2MIDI_ChordEngine.lua</source>
     <source file="GTR2MIDI_Fonts/BarlowSemiCondensed-Bold.ttf">https://github.com/TouristKiller/TK-Scripts/raw/master/Midi/GTR2MIDI_Fonts/BarlowSemiCondensed-Bold.ttf</source>

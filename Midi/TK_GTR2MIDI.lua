@@ -1,8 +1,20 @@
 -- @description TK GTR2MIDI
 -- @author TouristKiller
--- @version 1.2.0
+-- @version 1.3.0
 -- @changelog
 --[[
+1.3.0
++   New: guitar VST articulations. Strum patterns have two new strokes next to the chuck (X): palm mute (M) and natural harmonic (H). Click a cell to go through let ring, down, up, chuck, palm mute and harmonic.
++   New: the Articulations window (the plectrum button in the top bar) sets how X, M and H reach your guitar VST, each in its own way:
+    - Plain: no articulation. X is a short, softer chord, M a short chord, H a normal chord. Works with any instrument.
+    - Keyswitch: a key outside the guitar's range, held while the stroke sounds, or Latch: pressed once, with a Back key to the normal sound before the next other stroke.
+    - CC: a controller value for the articulation, and one for the normal sound.
+    - Velocity: the stroke at a fixed velocity, for VSTs that switch by velocity.
+    - Learn takes the key or controller from your MIDI keyboard, also while the track listens to the virtual keyboard, so there is no guessing whether your VST calls a note C0 or C1.
+    - Channel (the notes' own or a fixed one) and Send early (ms) count for all three.
+    - Presets: save the settings for each guitar VST you use. They are kept in GTR2MIDI_Articulations.txt next to the script; ReaPack never touches that file.
+    - Play and Insert both use it. Stop, and the end of a progression, always switch the VST back to its normal sound.
+
 1.2.0
 +   New: strum patterns. EVERY is now RHYTHM, a list of strum patterns. Its first five are the old EVERY choices (Once, Every bar, 1/2, 1/4, 1/8): they sound as before, and your EVERY choice carries over. Then Folk, Pop 8ths, Push, Boom-chick, Rock 8ths, Power downs, Offbeat chops, Ska ups, Funk 16ths, Waltz boom-chick (3/4), Ballad 6/8 and Shuffle.
 +   New: the RHYTHM panel in Progression mode: click the RHYTHM line under the progression to fold it open. A pattern is one or two bars of cells on a 1/8 or 1/16 grid. Click a cell to go from let ring to down, up and chuck (a short muted hit that also stops the ringing); right-click sets it back to let ring. Under each cell: an accent dot (louder) and the strings it plays: all, the low half or the high half, for boom-chick. Swing goes from straight to a triplet feel. The play button plays the pattern on the selected chord. The meter comes from the project.
@@ -393,6 +405,7 @@ end
 
 -- Note-offs for everything sounding, drop what is still queued
 function Preview.Silence()
+    UI.ArtReset()
     for key in pairs(Preview.sounding) do
         r.StuffMIDIMessage(0, 0x80 + (key // 128), key % 128, 0)
     end
@@ -452,7 +465,7 @@ function Preview.Update()
         local ch = e.status & 15
         if e.status & 0xF0 == 0x90 then
             Preview.sounding[ch * 128 + e.pitch] = true
-        else
+        elseif e.status & 0xF0 == 0x80 then
             Preview.sounding[ch * 128 + e.pitch] = nil
         end
         r.StuffMIDIMessage(0, e.status, e.pitch, e.vel)
@@ -500,6 +513,7 @@ function Preview.PlayChords(list, explicit, start_at)
     local now = start_at or (r.time_precise() + delay)
     Preview.started = now
     local t, starts, map, last_off = 0, {}, {}, now
+    local art_st = {}
     for k, ch in ipairs(list) do
         starts[k], map[k] = t, ch.step or k
         for _, hit in ipairs(ch.hits or { { at = 0, len = ch.dur, up = Preview.strum == "Up", vel = 1 } }) do
@@ -513,6 +527,8 @@ function Preview.PlayChords(list, explicit, start_at)
             local t0 = now + t + hit.at
             local off = t0 + hit.len * 0.95
             local vel = math.max(1, math.min(127, math.floor(Preview.velocity * (hit.vel or 1) + 0.5)))
+            vel = UI.ArtVel(hit, vel)
+            UI.ArtQueue(UI.ArtPlan(hit, t0, off, art_st), now)
             for i, n in ipairs(order) do
                 local on = math.min(t0 + (i - 1) * hstep, off - 0.02)
                 Preview.events[#Preview.events + 1] = { t = on,  status = 0x90 + n.ch, pitch = n.pitch, vel = vel }
@@ -522,6 +538,7 @@ function Preview.PlayChords(list, explicit, start_at)
         end
         t = t + ch.dur
     end
+    UI.ArtQueue(UI.ArtEnd(now + t, art_st), now)
     table.sort(Preview.events, function(a, b) return a.t < b.t end)
     Preview.prev_tl = start_at and Preview.tl or nil
     Preview.tl = { start = now, starts = starts, total = t, map = map, prog = true }
@@ -1378,6 +1395,10 @@ function UI.icon(name, x, y, sz, c)
         ImGui.DrawList_PathArcTo(UI.dl, x + 12 * k, y + 8 * k, 4.5 * k, math.pi, 2 * math.pi, 12)
         ImGui.DrawList_PathStroke(UI.dl, UI.a(c), 0, th)
         L(7.5, 8, 7.5, 11); L(16.5, 8, 16.5, 11)
+    elseif name == "pick" then -- plectrum: a round top narrowing to the tip
+        ImGui.DrawList_PathArcTo(UI.dl, x + 12 * k, y + 15 * k, 10.5 * k, math.pi * 1.16, math.pi * 1.84, 16)
+        ImGui.DrawList_PathStroke(UI.dl, UI.a(c), 0, th)
+        L(2.8, 10.2, 5, 16); L(5, 16, 12, 22); L(21.2, 10.2, 19, 16); L(19, 16, 12, 22)
     elseif name == "sliders" then
         L(3, 6, 13, 6); L(17, 6, 21, 6); UI.ring(x + 15 * k, y + 6 * k, 2 * k, c, th)
         L(3, 12, 7, 12); L(11, 12, 21, 12); UI.ring(x + 9 * k, y + 12 * k, 2 * k, c, th)
@@ -2290,12 +2311,17 @@ function UI.InsertChordPattern(frets)
         local ppq_qn = GetTakePPQ(take)
         local pos = insert_in_existing and math.floor(r.MIDI_GetPPQPosFromProjTime(take, cursor_pos) + 0.5) or 0
         local len_ppq = math.floor(len_qn * ppq_qn + 0.5)
+        local art_st = {}
         for _, hit in ipairs(UI.RhHits(p, len_qn, qn_bar, true, true)) do
             local at = pos + math.floor(hit.at * ppq_qn + 0.5)
             local hl = math.floor((hit.at + hit.len) * ppq_qn + 0.5) - math.floor(hit.at * ppq_qn + 0.5)
-            InsertChord(take, frets, math.max(1, math.min(hl, pos + len_ppq - at)), at, hit.up,
-                math.max(1, math.min(127, math.floor(Preview.velocity * hit.vel + 0.5))), hit)
+            local nl = math.max(1, math.min(hl, pos + len_ppq - at))
+            UI.ArtInsert(take, UI.ArtPlan(hit, r.MIDI_GetProjTimeFromPPQPos(take, at), r.MIDI_GetProjTimeFromPPQPos(take, at + nl), art_st))
+            InsertChord(take, frets, nl, at, hit.up,
+                UI.ArtVel(hit, math.max(1, math.min(127, math.floor(Preview.velocity * hit.vel + 0.5)))), hit)
         end
+        UI.ArtInsert(take, UI.ArtEnd(r.MIDI_GetProjTimeFromPPQPos(take, pos + len_ppq), art_st))
+        r.MIDI_Sort(take)
         r.SetEditCurPos(r.MIDI_GetProjTimeFromPPQPos(take, pos + len_ppq), true, true)
     end
     r.PreventUIRefresh(-1)
@@ -2729,6 +2755,14 @@ function UI.TitleBar(x, y, W)
         if show_settings_window then
             settings_next_pos = { x = rx - s(300), y = y + h + s(4) }
         end
+    end
+    rx = rx - s(2) - ib
+    local art_used = false
+    for _, k in ipairs(UI.art_kinds) do if UI.art[k.id].mode ~= "short" then art_used = true end end
+    if UI.iconbtn("##articulations", rx, by, ib, "pick", UI.art_win,
+        "Guitar VST articulations: chuck (X), palm mute (M) and harmonic (H)\n" .. UI.ArtSummary(),
+        art_used and UI.accent or nil) then
+        UI.ArtToggle(rx - s(330), y + h + s(4))
     end
     rx = rx - s(2) - ib
     if UI.iconbtn("##nomove", rx, by, ib, "lock", is_nomove, is_nomove and "Window is locked in place" or "Lock window position",
@@ -4027,6 +4061,7 @@ function UI.InsertProgression(only)
         local ppq_qn = GetTakePPQ(take)
         local pos = insert_in_existing and r.MIDI_GetPPQPosFromProjTime(take, cursor_pos) or 0
         local names = {}
+        local art_st = {}
         for _, sl in ipairs(list) do
             local len_ppq = math.floor((sl.len or 1) * qn_bar * ppq_qn + 0.5)
             local frets = {}
@@ -4037,8 +4072,10 @@ function UI.InsertProgression(only)
                 for _, hit in ipairs(UI.ProgHits((sl.len or 1) * qn_bar, qn_bar, sl, true)) do
                     local at = pos + math.floor(hit.at * ppq_qn + 0.5)
                     local hl = math.floor((hit.at + hit.len) * ppq_qn + 0.5) - math.floor(hit.at * ppq_qn + 0.5)
-                    InsertChord(take, frets, math.max(1, math.min(hl, pos + len_ppq - at)), at, hit.up,
-                        math.max(1, math.min(127, math.floor(Preview.velocity * hit.vel + 0.5))), hit)
+                    local nl = math.max(1, math.min(hl, pos + len_ppq - at))
+                    UI.ArtInsert(take, UI.ArtPlan(hit, r.MIDI_GetProjTimeFromPPQPos(take, at), r.MIDI_GetProjTimeFromPPQPos(take, at + nl), art_st))
+                    InsertChord(take, frets, nl, at, hit.up,
+                        UI.ArtVel(hit, math.max(1, math.min(127, math.floor(Preview.velocity * hit.vel + 0.5)))), hit)
                 end
                 local info = UI.SlotInfo(sl)
                 names[#names + 1] = (info.name_root or "?") .. (info.name_rest or "")
@@ -4052,7 +4089,8 @@ function UI.InsertProgression(only)
             end
             pos = pos + len_ppq
         end
-        if UI.prog_names then r.MIDI_Sort(take) end
+        UI.ArtInsert(take, UI.ArtEnd(r.MIDI_GetProjTimeFromPPQPos(take, pos), art_st))
+        r.MIDI_Sort(take)
         r.GetSetMediaItemTakeInfo_String(take, "P_NAME", ((P.name and not only) and (P.name .. ": ") or "") .. table.concat(names, " - "), true)
         r.SetEditCurPos(r.MIDI_GetProjTimeFromPPQPos(take, pos), true, true)
     end
@@ -4161,7 +4199,8 @@ UI.prog_names    = r.GetExtState("TK_GTR2MIDI", "prog_names") ~= "false"    -- c
 
 ------------------------------------------------------------------------
 -- Rhythm (strum patterns). A pattern is one or two bars of cells on a 1/8 or 1/16 grid:
--- D down, U up, X chuck (a short muted hit that also stops the ringing), . let ring.
+-- D down, U up, X chuck (a short muted hit that also stops the ringing), M palm mute,
+-- H natural harmonic (both down strokes; see the Articulations window), . let ring.
 -- Each cell can be accented, and can play all strings, the low half or the high half.
 -- The first five are the old EVERY choices: like EVERY they follow the STRUM arrow.
 -- Text form (ExtState, saved progressions, GTR2MIDI_Rhythms.txt):
@@ -4213,7 +4252,7 @@ end
 function UI.RhDecode(str)
     local f = {}
     for v in ((str or "") .. "~"):gmatch("([^~]*)~") do f[#f + 1] = v end
-    if #f < 4 or not f[4]:match("^[DUX%.]+$") then return nil end
+    if #f < 4 or not f[4]:match("^[DUXMH%.]+$") then return nil end
     return UI.RhNorm({ name = f[1], g = tonumber(f[2]), bars = tonumber(f[3]), cells = f[4], acc = f[5], str = f[6],
         swing = tonumber(f[7]), once = (f[8] or ""):find("o", 1, true) ~= nil, simple = (f[8] or ""):find("s", 1, true) ~= nil })
 end
@@ -4315,13 +4354,14 @@ function UI.RhHits(p, len_qn, qn_bar, humanize, force)
         if c < n_bar then
             local idx = (b % bars) * n_bar + c + 1
             local ch = p.cells:sub(idx, idx)
-            if ch == "D" or ch == "U" or ch == "X" then
+            if ch == "D" or ch == "U" or ch == "X" or ch == "M" or ch == "H" then
                 local up = (ch == "U")
                 if inv then up = not up end
-                local vel = (ch == "X" and 0.7) or (ch == "U" and 0.85) or 1
+                local vel = (ch == "X" and 0.7) or (ch == "U" and 0.85) or (ch == "M" and 0.9) or 1
                 if p.acc:sub(idx, idx) == "1" then vel = vel * 1.25 end
                 local st = p.str:sub(idx, idx)
                 hits[#hits + 1] = { at = t + ((c % 2 == 1) and sw or 0), up = up, vel = vel, mute = (ch == "X"), force = force,
+                                    art = ({ X = "x", M = "m", H = "h" })[ch],
                                     part = (st == "l" and "low") or (st == "h" and "high") or nil }
             end
         end
@@ -4329,7 +4369,8 @@ function UI.RhHits(p, len_qn, qn_bar, humanize, force)
     end
     for i, h in ipairs(hits) do
         h.len = (hits[i + 1] and hits[i + 1].at or len_qn) - h.at
-        if h.mute then h.len = math.min(h.len, gq * 0.35) end
+        if h.mute then h.len = math.min(h.len, gq * 0.35)
+        elseif h.art == "m" and UI.art.m.mode == "short" then h.len = math.min(h.len, gq * 0.6) end -- plain palm mute: short
     end
     if humanize and (UI.hum.ms > 0 or UI.hum.vel > 0 or UI.hum.spd > 0) then
         local bpm = r.Master_GetTempo()
@@ -4347,7 +4388,256 @@ function UI.RhHits(p, len_qn, qn_bar, humanize, force)
     return hits
 end
 
--- Mini picture of a pattern's first bar: small arrows, x for a chuck, dots for let ring
+------------------------------------------------------------------------
+-- Articulations for guitar VSTs. Three strokes of a strum pattern can ask the VST for its own sound:
+-- X chuck (dead strings), M palm mute, H natural harmonic. Every library switches differently, so
+-- each has its own way: Plain (no articulation: X short and softer, M short, H a normal stroke),
+-- a keyswitch note (held while the stroke sounds, or latched, with a key back to the normal sound),
+-- a CC value, or a fixed velocity. Channel and Send early are shared by all three.
+-- Text form (ExtState chuck_art, a preset line in GTR2MIDI_Articulations.txt):
+--   x=<art>;m=<art>;h=<art>;ch=<0-16>;lead=<ms>   <art> = mode|key|hold|back|cc|on|off|velocity
+-- Test builds of 1.3.0 wrote the chuck alone: mode|key|hold|back|cc|on|off|velocity|channel|lead
+------------------------------------------------------------------------
+UI.art_modes = { "short", "key", "cc", "vel" }
+UI.art_kinds = {
+    { id = "x", cell = "X", name = "Chuck", what = "chuck / dead-string", plain = "a short, softer chord" },
+    { id = "m", cell = "M", name = "Palm mute", what = "palm mute", plain = "a short chord" },
+    { id = "h", cell = "H", name = "Harmonic", what = "natural harmonic", plain = "a normal chord" },
+}
+UI.art_file = script_path .. separator .. "GTR2MIDI_Articulations.txt"
+function UI.ArtDefault(id)
+    return { mode = "short", key = ({ x = 24, m = 25, h = 27 })[id] or 24, hold = true, back = 26, cc = 20, cc_on = 127, cc_off = 0, vel = 20 }
+end
+function UI.ArtSplit(str)
+    local f = {}
+    for v in ((str or "") .. "|"):gmatch("([^|]*)|") do f[#f + 1] = v end
+    return f
+end
+function UI.ArtNum(v, lo, hi, def)
+    local n = math.floor(tonumber(v) or def)
+    return math.max(lo, math.min(hi, n))
+end
+-- one stroke's way, from its fields (nil when the mode is unknown)
+function UI.ArtDecodeOne(f, id)
+    local ok = false
+    for _, m in ipairs(UI.art_modes) do if f[1] == m then ok = true end end
+    if not ok then return nil end
+    local a, N = UI.ArtDefault(id), UI.ArtNum
+    a.mode, a.key, a.hold, a.back = f[1], N(f[2], 0, 127, a.key), f[3] ~= "0", N(f[4], 0, 127, a.back)
+    a.cc, a.cc_on, a.cc_off, a.vel = N(f[5], 0, 127, a.cc), N(f[6], 0, 127, a.cc_on), N(f[7], 0, 127, a.cc_off), N(f[8], 1, 127, a.vel)
+    return a
+end
+function UI.ArtEncodeOne(a)
+    return table.concat({ a.mode, a.key, a.hold and 1 or 0, a.back, a.cc, a.cc_on, a.cc_off, a.vel }, "|")
+end
+function UI.ArtEncode(set)
+    return string.format("x=%s;m=%s;h=%s;ch=%d;lead=%d", UI.ArtEncodeOne(set.x), UI.ArtEncodeOne(set.m),
+        UI.ArtEncodeOne(set.h), set.ch, set.lead)
+end
+function UI.ArtDecode(str)
+    str = str or ""
+    local set, N = { ch = 0, lead = 5 }, UI.ArtNum
+    if str:find("=", 1, true) then
+        local any = false
+        for k, v in str:gmatch("(%a+)=([^;]*)") do
+            if k == "x" or k == "m" or k == "h" then
+                set[k] = UI.ArtDecodeOne(UI.ArtSplit(v), k)
+                any = any or set[k] ~= nil
+            elseif k == "ch" then set.ch = N(v, 0, 16, 0)
+            elseif k == "lead" then set.lead = N(v, 0, 50, 5) end
+        end
+        if not any then return nil end
+    else
+        local f = UI.ArtSplit(str)
+        set.x = UI.ArtDecodeOne(f, "x")
+        if not set.x then return nil end
+        set.ch, set.lead = N(f[9], 0, 16, 0), N(f[10], 0, 50, 5)
+    end
+    for _, k in ipairs(UI.art_kinds) do set[k.id] = set[k.id] or UI.ArtDefault(k.id) end
+    return set
+end
+function UI.ArtDefaultSet()
+    return { x = UI.ArtDefault("x"), m = UI.ArtDefault("m"), h = UI.ArtDefault("h"), ch = 0, lead = 5 }
+end
+UI.art = UI.ArtDecode(r.GetExtState("TK_GTR2MIDI", "chuck_art")) or UI.ArtDefaultSet()
+function UI.ArtSave() r.SetExtState("TK_GTR2MIDI", "chuck_art", UI.ArtEncode(UI.art), true) end
+-- MIDI note name, middle C (60) = C4
+function UI.ArtNoteName(n)
+    local names = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" }
+    return names[n % 12 + 1] .. tostring(n // 12 - 1)
+end
+-- Channels for keyswitches and CCs (0-based)
+function UI.ArtChans()
+    if UI.art.ch > 0 then return { UI.art.ch - 1 } end
+    if per_string_channels then
+        local t = {}
+        for i = 1, num_strings do t[i] = i - 1 end
+        return t
+    end
+    return { 0 }
+end
+-- Velocity of a stroke: Velocity mode plays the stroke at its own fixed velocity
+function UI.ArtVel(hit, vel)
+    local a = hit.art and UI.art[hit.art]
+    if a and a.mode == "vel" then return a.vel end
+    return vel
+end
+-- back to the normal sound from a latched stroke
+function UI.ArtLeave(id, t, out)
+    local a = UI.art[id]
+    if a.mode == "key" then out[#out + 1] = { t = t, note = a.back, t_end = t + 0.05 }
+    elseif a.mode == "cc" then out[#out + 1] = { t = t, cc = a.cc, val = a.cc_off } end
+end
+-- The articulation messages around one stroke, in seconds: { t, note = n, t_end } or { t, cc = n, val }.
+-- st.on = the latched stroke (x, m or h), carried from stroke to stroke and chord to chord.
+function UI.ArtPlan(hit, t_on, t_off, st)
+    local out = {}
+    local t = t_on - UI.art.lead / 1000
+    local id = hit.art
+    local a = id and UI.art[id]
+    if a and a.mode ~= "key" and a.mode ~= "cc" then id, a = nil, nil end -- plain or velocity: nothing to send
+    if st.on and st.on ~= id then
+        UI.ArtLeave(st.on, t - 0.002, out)
+        st.on = nil
+    end
+    if a then
+        if a.mode == "key" and a.hold then
+            out[#out + 1] = { t = t, note = a.key, t_end = t_off }
+        elseif st.on ~= id then
+            if a.mode == "key" then out[#out + 1] = { t = t, note = a.key, t_end = t + 0.05 }
+            else out[#out + 1] = { t = t, cc = a.cc, val = a.cc_on } end
+            st.on = id
+        end
+    end
+    return out
+end
+-- After the last stroke: back to the normal sound, so the VST is not left on a latched one
+function UI.ArtEnd(t, st)
+    local out = {}
+    if st.on then UI.ArtLeave(st.on, t, out); st.on = nil end
+    return out
+end
+-- Write articulation messages into a take (never before its start)
+function UI.ArtInsert(take, msgs)
+    for _, m in ipairs(msgs) do
+        local p = math.max(0, math.floor(r.MIDI_GetPPQPosFromProjTime(take, m.t) + 0.5))
+        for _, ch in ipairs(UI.ArtChans()) do
+            if m.note then
+                local pe = math.max(p + 1, math.floor(r.MIDI_GetPPQPosFromProjTime(take, m.t_end) + 0.5))
+                r.MIDI_InsertNote(take, false, false, p, pe, ch, m.note, 100, false)
+            else
+                r.MIDI_InsertCC(take, false, false, p, 0xB0, ch, m.cc, m.val)
+            end
+        end
+    end
+end
+-- Queue articulation messages for the preview (seconds, absolute)
+function UI.ArtQueue(msgs, now)
+    for _, m in ipairs(msgs) do
+        local t = math.max(now, m.t)
+        for _, ch in ipairs(UI.ArtChans()) do
+            if m.note then
+                Preview.events[#Preview.events + 1] = { t = t, status = 0x90 + ch, pitch = m.note, vel = 100 }
+                Preview.events[#Preview.events + 1] = { t = math.max(t + 0.01, m.t_end), status = 0x80 + ch, pitch = m.note, vel = 0 }
+            else
+                Preview.events[#Preview.events + 1] = { t = t, status = 0xB0 + ch, pitch = m.cc, vel = m.val }
+            end
+        end
+        Preview.art_dirty = true
+    end
+end
+-- Stop in the middle of a latched stroke: put the VST back on its normal sound
+function UI.ArtReset()
+    if not Preview.art_dirty then return end
+    Preview.art_dirty = false
+    local sent = {}
+    for _, k in ipairs(UI.art_kinds) do
+        local a = UI.art[k.id]
+        local msg
+        if a.mode == "key" and not a.hold then msg = { 0x90, a.back, 100 }
+        elseif a.mode == "cc" then msg = { 0xB0, a.cc, a.cc_off } end
+        if msg and not sent[table.concat(msg, ",")] then
+            sent[table.concat(msg, ",")] = true
+            for _, ch in ipairs(UI.ArtChans()) do
+                r.StuffMIDIMessage(0, msg[1] + ch, msg[2], msg[3])
+                if msg[1] == 0x90 then r.StuffMIDIMessage(0, 0x80 + ch, msg[2], 0) end
+            end
+        end
+    end
+end
+-- Saved articulation presets (one per guitar VST)
+function UI.ArtLoadPresets()
+    UI.art_presets = {}
+    local f = io.open(UI.art_file, "r")
+    if not f then return end
+    for line in f:lines() do
+        local name, code = line:match("^([^\t#][^\t]*)\t(.+)$")
+        local a = code and UI.ArtDecode(code)
+        if a then UI.art_presets[#UI.art_presets + 1] = { name = name, art = a } end
+    end
+    f:close()
+end
+function UI.ArtWritePresets()
+    local f = io.open(UI.art_file, "w")
+    if not f then UI.SetStatus("Could not write " .. UI.art_file) return false end
+    f:write("# TK GTR2MIDI - articulation presets, one per guitar VST. Written by the script (Articulations window).\n")
+    for _, p in ipairs(UI.art_presets) do f:write(p.name, "\t", UI.ArtEncode(p.art), "\n") end
+    f:close()
+    return true
+end
+UI.ArtLoadPresets()
+UI.art_preset_name = r.GetExtState("TK_GTR2MIDI", "chuck_art_name")
+if UI.art_preset_name == "" then UI.art_preset_name = nil end
+UI.art_tab = "x"
+-- Learn: the next key (or CC) from a MIDI keyboard. target = { id, field }
+function UI.ArtLearnStart(id, field)
+    if not r.MIDI_GetRecentInputEvent then UI.SetStatus("Learn needs a newer version of REAPER") return end
+    UI.art_learn = { id = id, field = field }
+    UI.art_learn_seq = r.MIDI_GetRecentInputEvent(0) or 0
+end
+function UI.ArtLearning(id, field)
+    return UI.art_learn ~= nil and UI.art_learn.id == id and UI.art_learn.field == field
+end
+function UI.ArtLearnPoll()
+    if not UI.art_learn or not r.MIDI_GetRecentInputEvent then return end
+    -- Learn reads all of REAPER's MIDI input (also the virtual keyboard, which the preview plays
+    -- through): skip whatever arrives while the preview is sounding, so its own notes are never learned
+    if next(Preview.sounding) or #Preview.events > 0 then
+        UI.art_learn_seq = r.MIDI_GetRecentInputEvent(0) or UI.art_learn_seq
+        return
+    end
+    local L = UI.art_learn
+    local i = 0
+    while i < 64 do
+        local seq, buf = r.MIDI_GetRecentInputEvent(i)
+        if not seq or seq == 0 or seq <= UI.art_learn_seq then break end
+        local st, d1, d2 = (buf or ""):byte(1, 3)
+        if st and d1 then
+            local kind = st & 0xF0
+            if (L.field ~= "cc" and kind == 0x90 and (d2 or 0) > 0) or (L.field == "cc" and kind == 0xB0) then
+                UI.art[L.id][L.field] = d1
+                UI.art_learn = nil
+                UI.art_preset_name = nil
+                r.SetExtState("TK_GTR2MIDI", "chuck_art_name", "", true)
+                UI.ArtSave()
+                return
+            end
+        end
+        i = i + 1
+    end
+end
+-- One line for Settings: which strokes use the VST
+function UI.ArtSummary()
+    local parts = {}
+    for _, k in ipairs(UI.art_kinds) do
+        local m = UI.art[k.id].mode
+        if m ~= "short" then parts[#parts + 1] = k.cell .. " " .. ({ key = "keyswitch", cc = "CC", vel = "velocity" })[m] end
+    end
+    local what = (#parts == 0) and "Plain strokes, no articulations" or table.concat(parts, ", ")
+    return UI.art_preset_name and (UI.art_preset_name .. ": " .. what) or what
+end
+
+-- Mini picture of a pattern's first bar: small arrows, x for a chuck, M and H, dots for let ring
 function UI.RhMini(x, cy, p, cw, col)
     local C = UI.C
     local n = math.max(1, #p.cells // p.bars)
@@ -4357,6 +4647,7 @@ function UI.RhMini(x, cy, p, cw, col)
         local cx = x + (c - 1) * cw
         if ch == "D" or ch == "U" then UI.icon(ch == "D" and "down" or "up", cx, cy - sz / 2, sz, p.acc:sub(c, c) == "1" and UI.accent or col)
         elseif ch == "X" then UI.icon("close", cx + 1, cy - sz / 2 + 1, sz - 2, C.mute)
+        elseif ch == "M" or ch == "H" then UI.centered("cap", cx, cy - sz / 2, sz, sz, (p.acc:sub(c, c) == "1" and UI.accent) or (ch == "M" and col or C.green), ch)
         else UI.circle(cx + sz / 2, cy, math.max(1, UI.s(1)), C.faint) end
     end
     return n * cw
@@ -5593,6 +5884,7 @@ function UI.RhythmPanel(x, y, w)
             UI.RhWriteMine()
             UI.SetStatus("Deleted from My patterns: " .. p.name)
         end
+        px = px + dlw + s(4)
     end
     -- right side
     local rx = x + w - s(12) - s(26)
@@ -5653,13 +5945,17 @@ function UI.RhythmPanel(x, y, w)
             UI.icon(ch == "D" and "down" or "up", bx + (bw - isz) / 2, sy + (stroke_h - isz) / 2, isz, col)
         elseif ch == "X" then
             UI.icon("close", bx + (bw - isz) / 2, sy + (stroke_h - isz) / 2, isz, C.mute)
+        elseif ch == "M" or ch == "H" then
+            UI.centered("bodyB", bx, sy, bw, stroke_h, acc and UI.accent or (ch == "M" and col or C.green), ch)
         else
             UI.circle(bx + bw / 2, sy + stroke_h / 2, math.max(1, s(1.5)), C.faint)
         end
-        UI.tip(UI.RhLabel(p, (c - 1) % n_bar) .. ": " .. (({ D = "down stroke", U = "up stroke", X = "chuck (short muted hit)" })[ch] or "let ring")
-            .. "\nClick: let ring > down > up > chuck  -  right-click: let ring")
+        UI.tip(UI.RhLabel(p, (c - 1) % n_bar) .. ": " .. (({ D = "down stroke", U = "up stroke", X = "chuck (short muted hit)",
+            M = "palm mute", H = "natural harmonic" })[ch] or "let ring")
+            .. "\nClick: let ring > down > up > chuck > palm mute > harmonic  -  right-click: let ring"
+            .. "\nX, M and H can use your guitar VST's own sounds: the plectrum button at the top")
         if right or clicked then
-            local nxt = right and "." or (({ ["."] = "D", D = "U", U = "X", X = "." })[ch] or "D")
+            local nxt = right and "." or (({ ["."] = "D", D = "U", U = "X", X = "M", M = "H", H = "." })[ch] or "D")
             p.cells = p.cells:sub(1, c - 1) .. nxt .. p.cells:sub(c + 1)
             changed = true
         end
@@ -5871,6 +6167,193 @@ function UI.SegRow(id, items, sel)
     return pick
 end
 
+-- The Articulations window: how X, M and H in a strum pattern reach the guitar VST
+function UI.ArtChanged()
+    UI.art_preset_name = nil
+    r.SetExtState("TK_GTR2MIDI", "chuck_art_name", "", true)
+    UI.ArtSave()
+end
+-- the settings of one stroke (x, m or h)
+function UI.ArtKindSettings(k)
+    local s = UI.s
+    local A = UI.art[k.id]
+    local id = k.id
+    local mi = ({ short = 1, key = 2, cc = 3, vel = 4 })[A.mode] or 1
+    local am = UI.SegRow("##art_mode_" .. id, {
+        { label = "Plain", w = s(60), tip = "No articulation: " .. k.cell .. " plays " .. k.plain .. ". Works with any instrument." },
+        { label = "Keyswitch", w = s(76), tip = "The VST switches to its " .. k.what .. " sound with a key outside the guitar's range" },
+        { label = "CC", w = s(40), tip = "The VST switches to its " .. k.what .. " sound with a controller (CC) value" },
+        { label = "Velocity", w = s(68), tip = "The VST plays its " .. k.what .. " sound at a certain velocity" } }, mi)
+    if am then A.mode = UI.art_modes[am]; UI.ArtChanged() end
+    local function learn_btn(field)
+        ImGui.SameLine(ctx)
+        local on = UI.ArtLearning(id, field)
+        if ImGui.Button(ctx, (on and "Press a key..." or "Learn") .. "##art_learn_" .. id .. field) then
+            if on then UI.art_learn = nil else UI.ArtLearnStart(id, field) end
+        end
+        UI.tip(on and "Press the key (or move the control) on your MIDI keyboard. Click again to cancel."
+            or "Take it from your MIDI keyboard: no guessing whether your VST calls this note C0 or C1.\nWorks while the track listens to the virtual keyboard: Learn reads every MIDI input REAPER has.\nNo keyboard? Drag the slider and press Play on a pattern with " .. k.cell .. " to hear it.")
+    end
+    local function slider(label, field, lo, hi, fmt, tip)
+        ImGui.SetNextItemWidth(ctx, s(150))
+        local ch, v = ImGui.SliderInt(ctx, label .. "##art_" .. id .. field, A[field], lo, hi, fmt)
+        if ch then A[field] = v; UI.ArtChanged() end
+        UI.tip(tip)
+    end
+    local function note_slider(label, field, tip)
+        slider(label, field, 0, 127, UI.ArtNoteName(A[field]) .. "  (%d)", tip .. "\nNote names: middle C (60) = C4. Some VSTs call it C3: the number counts.")
+        learn_btn(field)
+    end
+    if A.mode == "short" then
+        ImGui.TextDisabled(ctx, k.cell .. " plays " .. k.plain .. ".\nPick another way when your guitar VST has a " .. k.what .. " sound.")
+    elseif A.mode == "key" then
+        note_slider(k.name .. " key", "key", "The keyswitch of the VST's " .. k.what .. " articulation")
+        local hp = UI.SegRow("##art_hold_" .. id, {
+            { label = "Hold", w = s(60), tip = "The key is held while the stroke sounds" },
+            { label = "Latch", w = s(60), tip = "The key is pressed once and the VST stays on it: the Back key switches to the normal sound again.\nPick Latch when the strokes after a " .. k.cell .. " keep its sound." } },
+            A.hold and 1 or 2)
+        if hp then A.hold = (hp == 1); UI.ArtChanged() end
+        if not A.hold then
+            note_slider("Back key", "back", "The keyswitch of the normal (sustain) sound: sent before the next other stroke and at the end")
+        end
+    elseif A.mode == "cc" then
+        slider("CC number", "cc", 0, 127, "CC %d", "The controller that switches the articulation")
+        learn_btn("cc")
+        slider(k.name .. " value", "cc_on", 0, 127, "%d", "CC value for the " .. k.what .. " sound")
+        slider("Normal value", "cc_off", 0, 127, "%d", "CC value for the normal sound: sent before the next other stroke and at the end")
+    elseif A.mode == "vel" then
+        slider(k.name .. " velocity", "vel", 1, 127, "%d", "Every " .. k.cell .. " is played at this velocity (accents included)")
+    end
+end
+-- presets, one per guitar VST
+function UI.ArtPresetRow()
+    local s, C = UI.s, UI.C
+    ImGui.SetNextItemWidth(ctx, s(170))
+    if ImGui.BeginCombo(ctx, "##art_preset", UI.art_preset_name or "Presets") then
+        if #UI.art_presets == 0 then ImGui.TextDisabled(ctx, "None saved yet") end
+        for i, p in ipairs(UI.art_presets) do
+            if ImGui.Selectable(ctx, p.name .. "##artp" .. i, p.name == UI.art_preset_name) then
+                UI.art = UI.ArtDecode(UI.ArtEncode(p.art))
+                UI.art_preset_name = p.name
+                UI.ArtSave()
+                r.SetExtState("TK_GTR2MIDI", "chuck_art_name", p.name, true)
+            end
+        end
+        ImGui.EndCombo(ctx)
+    end
+    UI.tip("Your saved settings, one per guitar VST")
+    ImGui.SameLine(ctx)
+    if ImGui.Button(ctx, "Save as...##art_save") then
+        UI.art_save_name = UI.art_preset_name or "My guitar VST"
+        UI.art_save_focus = true
+        ImGui.OpenPopup(ctx, "##art_save_popup")
+    end
+    if UI.art_preset_name then
+        ImGui.SameLine(ctx)
+        if ImGui.Button(ctx, "Delete##art_del") then
+            for i, p in ipairs(UI.art_presets) do
+                if p.name == UI.art_preset_name then table.remove(UI.art_presets, i) break end
+            end
+            UI.ArtWritePresets()
+            UI.art_preset_name = nil
+            r.SetExtState("TK_GTR2MIDI", "chuck_art_name", "", true)
+        end
+    end
+    if ImGui.BeginPopup(ctx, "##art_save_popup") then
+        ImGui.Text(ctx, "Save the articulations as")
+        if UI.art_save_focus then ImGui.SetKeyboardFocusHere(ctx); UI.art_save_focus = false end
+        ImGui.SetNextItemWidth(ctx, s(220))
+        local entered
+        entered, UI.art_save_name = ImGui.InputText(ctx, "##art_save_name", UI.art_save_name or "", ImGui.InputTextFlags_EnterReturnsTrue)
+        local nm = (UI.art_save_name or ""):gsub("[%c#]", " "):match("^%s*(.-)%s*$")
+        local idx
+        for i, p in ipairs(UI.art_presets) do if p.name:lower() == nm:lower() then idx = i end end
+        if idx then ImGui.TextColored(ctx, C.warn, "A preset with this name exists: it will be replaced") end
+        if (ImGui.Button(ctx, idx and "Replace##art_ok" or "Save##art_ok", s(100), 0) or entered) and nm ~= "" then
+            local e = { name = nm, art = UI.ArtDecode(UI.ArtEncode(UI.art)) }
+            if idx then UI.art_presets[idx] = e else UI.art_presets[#UI.art_presets + 1] = e end
+            if UI.ArtWritePresets() then
+                UI.art_preset_name = nm
+                r.SetExtState("TK_GTR2MIDI", "chuck_art_name", nm, true)
+                UI.SetStatus("Articulation preset saved: " .. nm, C.green)
+            end
+            ImGui.CloseCurrentPopup(ctx)
+        end
+        ImGui.SameLine(ctx)
+        if ImGui.Button(ctx, "Cancel##art_cancel", s(100), 0) then ImGui.CloseCurrentPopup(ctx) end
+        ImGui.EndPopup(ctx)
+    end
+end
+-- open (or close) the window; from Settings it opens beside it, elsewhere under the mouse
+function UI.ArtToggle(x, y)
+    UI.art_win = not UI.art_win
+    if UI.art_win then
+        if not x then
+            local mx, my = ImGui.GetMousePos(ctx)
+            mx, my = mx or 0, my or 0
+            x, y = mx - UI.s(170), my + UI.s(16)
+        end
+        UI.art_next_pos = { x = x, y = y }
+    end
+end
+function UI.DrawArtWindow()
+    local s, C = UI.s, UI.C
+    UI.ArtLearnPoll()
+    if UI.art_next_pos then
+        ImGui.SetNextWindowPos(ctx, UI.art_next_pos.x, UI.art_next_pos.y, ImGui.Cond_Always)
+        UI.art_next_pos = nil
+    end
+    ImGui.PushStyleVar(ctx, ImGui.StyleVar_WindowPadding, s(16), s(14))
+    local flags = ImGui.WindowFlags_AlwaysAutoResize | ImGui.WindowFlags_NoScrollbar | ImGui.WindowFlags_NoTitleBar
+    if is_pinned then flags = flags | ImGui.WindowFlags_TopMost end
+    local visible = ImGui.Begin(ctx, "GTR2MIDI Articulations", true, flags)
+    ImGui.PopStyleVar(ctx)
+    if visible then
+        local main_dl = UI.dl
+        UI.dl = ImGui.GetWindowDrawList(ctx)
+        local W = s(330)
+        local x0, y0 = ImGui.GetCursorScreenPos(ctx)
+        UI.text("bodyB", x0, y0 + s(3), C.text, "Guitar VST articulations")
+        if UI.iconbtn("##art_close", x0 + W - s(24), y0, s(24), "close", false, "Close") then UI.art_win = false; UI.art_learn = nil end
+        ImGui.SetCursorScreenPos(ctx, x0, y0)
+        ImGui.Dummy(ctx, W, s(26))
+        ImGui.TextDisabled(ctx, "How X, M and H in a strum pattern reach your guitar VST.\nEvery VST does it its own way: see its keyswitches.")
+        UI.SectionLabel("PRESET")
+        UI.ArtPresetRow()
+        UI.SectionLabel("STROKE")
+        local items, sel = {}, 1
+        for i, k in ipairs(UI.art_kinds) do
+            local m = UI.art[k.id].mode
+            items[i] = { label = k.cell .. "  " .. k.name, w = s(i == 2 and 104 or 86),
+                tip = k.cell .. " in a pattern: " .. k.what .. " - now " .. ({ short = "plain", key = "a keyswitch", cc = "a CC", vel = "a velocity" })[m] }
+            if UI.art_tab == k.id then sel = i end
+        end
+        local tp = UI.SegRow("##art_tab", items, sel)
+        if tp then UI.art_tab = UI.art_kinds[tp].id end
+        UI.ArtKindSettings(UI.art_kinds[sel])
+        UI.SectionLabel("ALL STROKES")
+        local A = UI.art
+        ImGui.SetNextItemWidth(ctx, s(150))
+        if ImGui.BeginCombo(ctx, "Channel##art_ch", A.ch == 0 and "Same as the notes" or ("Channel " .. A.ch)) then
+            for c = 0, 16 do
+                if ImGui.Selectable(ctx, (c == 0 and "Same as the notes" or ("Channel " .. c)) .. "##art_ch" .. c, A.ch == c) then
+                    A.ch = c; UI.ArtChanged()
+                end
+            end
+            ImGui.EndCombo(ctx)
+        end
+        UI.tip("Where keyswitches and CCs go. Same as the notes: every channel the strings use (one per string, or channel 1)")
+        ImGui.SetNextItemWidth(ctx, s(150))
+        local ch, v = ImGui.SliderInt(ctx, "Send early##art_lead", A.lead, 0, 50, "%d ms")
+        if ch then A.lead = v; UI.ArtChanged() end
+        UI.tip("Keyswitches and CCs go this much before the chord, so the VST has switched in time")
+        ImGui.Dummy(ctx, 0, s(2))
+        ImGui.TextDisabled(ctx, "Used in Play and Insert. Stop and the end always switch back\nto the normal sound. Presets: GTR2MIDI_Articulations.txt.")
+        UI.dl = main_dl
+    end
+    ImGui.End(ctx)
+end
+
 function UI.DrawSettings()
     local s, C = UI.s, UI.C
     if settings_next_pos then
@@ -6043,6 +6526,7 @@ function MainLoop()
         if UI.DrawMain() == false then open = false end
         if show_custom_tuning_window then ShowCustomTuningWindow() end
         if show_settings_window then UI.DrawSettings() end
+        if UI.art_win then UI.DrawArtWindow() end
         ImGui.PopFont(ctx)
     end
     ImGui.End(ctx)
