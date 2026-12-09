@@ -2289,9 +2289,12 @@ v0.2.52
 
   <category name="Midi">
     <reapack name="TK_GTR2MIDI.lua" type="script" desc="TK GTR2MIDI - With Chord Engine">
-    <version name="1.0.1" author="TouristKiller" time="2026-12-05T19:06:00Z">
-      <changelog><![CDATA[1.0.1
-+   Fixed: chord names are now written as Cue text events instead of plain Text events. ReaTab Hero (X-Raym) shows cues above the tab, as chord names; a plain Text event was glued to the name of the note under it. The MIDI editor shows them in the text events lane as before.]]></changelog>
+    <version name="1.0.2" author="TouristKiller" time="2026-12-09T04:05:00Z">
+      <changelog><![CDATA[1.0.2
++   New: the chord editor (chord card, chord builder and neck) can be folded away in Progression mode, for a compact window. Click the CHORD EDITOR line under the progression; the choice is remembered. (Requested by res)
++   New: insert a single chord from the progression: double-click a slot, or right-click it and choose Insert this chord. (Requested by res)
++   Changed: in Progression mode the Insert button now sits in the progression panel, labelled Insert progression. (Requested by res)
++   New: 3/4 as a slot length. (Requested by res)]]></changelog>
     <source main="main">https://github.com/TouristKiller/TK-Scripts/raw/master/Midi/TK_GTR2MIDI.lua</source>
     <source file="TK_GTR2MIDI_ChordEngine.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Midi/TK_GTR2MIDI_ChordEngine.lua</source>
     <source file="ChordVoicings.txt">https://github.com/TouristKiller/TK-Scripts/raw/master/Midi/ChordVoicings.txt</source>
