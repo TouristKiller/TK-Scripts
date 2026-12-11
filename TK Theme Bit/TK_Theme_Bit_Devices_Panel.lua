@@ -4078,6 +4078,11 @@ function D.settings_popup()
       r.ImGui_SetTooltip(ctx, "On: hovering a device's plug-in window icon shows TK FX Browser's\nscreenshot of the plug-in (plug-ins without one keep the usual tip)")
     end
     if on then
+      local nshot = H.shot_count()
+      r.ImGui_PushFont(ctx, font, 10)
+      U.text_col(nshot > 0 and C.dim or C.accent, nshot > 0 and (nshot .. " screenshots in TK FX Browser")
+        or "No screenshots yet: take them in TK FX Browser")
+      r.ImGui_PopFont(ctx)
       r.ImGui_Dummy(ctx, 1, 2)
       U.text_col(C.dim, "Screenshot size (largest width)")
       r.ImGui_SetNextItemWidth(ctx, 200)
@@ -4134,7 +4139,7 @@ function U.mi(label, short, sel, enabled)
   return hit and enabled ~= false
 end
 -- a submenu row in the same look (ImGui's own BeginMenu, its label and arrow drawn over it)
-function U.bm(label, enabled)
+function U.bm(label, enabled, icon)
   local vis = label:gsub("##.*$", "")
   local dl = r.ImGui_GetWindowDrawList(ctx)
   local x0, y0 = r.ImGui_GetCursorScreenPos(ctx)
@@ -4146,7 +4151,7 @@ function U.bm(label, enabled)
   r.ImGui_PopFont(ctx)
   local hov = r.ImGui_IsItemHovered(ctx) or op
   local col = enabled == false and 0x5A5A5AFF or C.text
-  local ic = U.mi_icon_for(vis)
+  local ic = icon or U.mi_icon_for(vis)
   if ic then ic(dl, x0 + 10, y0 + 10, enabled == false and col or (hov and C.text or C.label)) end
   r.ImGui_DrawList_AddTextEx(dl, font_bold, 13, x0 + 24, y0 + 3, col, vis)
   local ax = x0 + math.max(aw, 150) - 10
@@ -14712,20 +14717,96 @@ function BR.write_folders()
   H.say("collections written as REAPER FX folders: restart REAPER to see them")
 end
 
--- TK FX Browser's screenshot of a plug-in (its file name: the full name, every character but
--- letters, digits, spaces and "-" as "_")
+-- TK FX Browser's screenshots, found the way TK FX Browser finds them (Alain, 2026-12-11: none
+-- showed on his Mac, where plug-ins are AU and the file names do not match a name exactly): an index
+-- of FX/Screenshots and FX/CustomImages (your own pictures, first) by a name without its kind ("VST3:",
+-- "AU:", ...), x86/x64 marks, case and punctuation; a plug-in is looked up by its full name, without
+-- its maker "(...)", without "(mono)/(stereo)". The index is made again at most every 10 s on a miss.
+H.SHOT_KINDS = { "vst3i", "vst3", "vsti", "vst", "clapi", "clap", "jsfx", "js", "aui", "au", "lv2i", "lv2", "dxi", "dx" }
+function H.shot_norm(n)
+  n = (n or ""):lower()
+  for _, k in ipairs(H.SHOT_KINDS) do
+    local rest = n:match("^%s*" .. k .. "[%s_:%-]+(.*)$")
+    if rest then n = rest; break end
+  end
+  n = n:gsub("%s*[%(%[]x[68][46][^%)%]]*[%)%]]", ""):gsub("[_%s%-]*x[68][46][_%s%-]*bridged[_%s%-:]*", " ")
+    :gsub("[_%s%-]+x[68][46][_%s%-]*$", "")
+  return (n:gsub("[^%w]+", ""))
+end
+function H.shot_trail(n)                            -- (without a last "(...)" / "[...]" / "_..._")
+  return (n:gsub("%s*%([^()]+%)%s*$", ""):gsub("%s*%[[^%[%]]+%]%s*$", ""):gsub("[_%s]+_[^_]+_%s*$", ""))
+end
+function H.shot_chan(n)
+  return (n:gsub("%s*%([Mm]ono%)", ""):gsub("%s*%([Ss]tereo%)", ""):gsub("[_%s]+_[Mm]ono_", " "):gsub("[_%s]+_[Ss]tereo_", " "))
+end
+function H.shot_variants(n)
+  local t, c = {}, H.shot_chan(n)
+  local list = { n, H.shot_trail(n), c, H.shot_trail(c), H.shot_trail(H.shot_trail(n)) }
+  -- (AU names as "AU: Maker: Name" also as "Name (Maker)" and "Name": the VST picture's name;
+  --  Workbench's helper found this, 2026-12-11)
+  local mk, nm = n:match("^%s*[Aa][Uu][Ii]?%s*:%s*([^:]+):%s*(.+)$")
+  if mk then list[#list + 1] = nm .. " (" .. mk:gsub("%s+$", "") .. ")"; list[#list + 1] = nm end
+  for _, v in ipairs(list) do
+    local k = H.shot_norm(v)
+    if k ~= "" then t[#t + 1] = k end
+  end
+  return t
+end
+function H.shot_index(force)
+  local now = r.time_precise()
+  if S.shotidx and not force then return S.shotidx end
+  if S.shotidx and S.shotidx_t and now - S.shotidx_t < 10 then return S.shotidx end
+  local idx, root = { n = 0, own = {}, shot = {} }, r.GetResourcePath() .. "/Scripts/TK Scripts/FX/"
+  for _, dir in ipairs({ "CustomImages/", "Screenshots/" }) do
+    local into = dir == "CustomImages/" and idx.own or idx.shot
+    r.EnumerateFiles(root .. dir, -1)                -- (REAPER's file list read fresh)
+    local k, got = 0, {}
+    while true do
+      local f = r.EnumerateFiles(root .. dir, k)
+      if not f then break end
+      local base = f:match("^(.+)%.[Pp][Nn][Gg]$") or f:match("^(.+)%.[Jj][Pp][Ee]?[Gg]$")
+      if base then idx.n = idx.n + 1; got[#got + 1] = { base, root .. dir .. f } end
+      k = k + 1
+    end
+    -- full names first, shortened ones only fill the gaps ("JS: Chorus" keeps its own picture
+    -- instead of "JS_ Chorus _Improved Shaping_"'s)
+    for pass = 1, 2 do
+      for _, g in ipairs(got) do
+        local vs = H.shot_variants(g[1])
+        for j = (pass == 1 and 1 or 2), (pass == 1 and 1 or #vs) do
+          if vs[j] and not into[vs[j]] then into[vs[j]] = g[2] end
+        end
+      end
+    end
+  end
+  S.shotidx, S.shotidx_t = idx, now
+  return idx
+end
+-- the picture for a plug-in known by any of these names (its full name first); nil: none
+function H.shot_find(names)
+  for pass = 1, 2 do
+    local idx = H.shot_index(pass == 2)              -- (a miss: the folder read again, at most every 10 s)
+    for _, t in ipairs({ idx.own, idx.shot }) do     -- (your own pictures first, as TK FX Browser)
+      for _, n in ipairs(names) do
+        if n and n ~= "" then
+          for _, v in ipairs(H.shot_variants(n)) do
+            if t[v] then return t[v] end
+          end
+        end
+      end
+    end
+  end
+end
+-- how many pictures TK FX Browser has (for the "..." menu)
+function H.shot_count() return H.shot_index().n end
 function BR.shot(e)
   if e.shotp ~= nil then return e.shotp or nil end  -- (looked for once; Rescan looks again)
   e.shotp = BR.shot_(e) or false
   return e.shotp or nil
 end
 function BR.shot_(e)
-  if not (e.fmt and (e.fmt == "VST" or e.fmt == "VST3" or e.fmt == "CLAP" or e.fmt == "JS")) then return nil end
-  local full = e.fmt == "JS" and ("JS: " .. e.name) or e.add
-  local base = r.GetResourcePath() .. "/Scripts/TK Scripts/FX/Screenshots/" .. full:gsub("[^%w%s-]", "_")
-  for _, ext in ipairs({ ".png", ".jpg" }) do
-    if r.file_exists(base .. ext) then return base .. ext end
-  end
+  if e.mod or e.loc == "Devices" or e.kind == "chain" or e.kind == "tpl" or not e.add then return nil end
+  return H.shot_find({ e.add, e.name, e.fmt == "JS" and ("JS: " .. e.name) or nil })   -- (a nil only last: ipairs stops there)
 end
 -- the plug-in window icon's tooltip (jabalakub, 2026-12-09): with Settings > Devices > Plug-in
 -- screenshots on, TK FX Browser's screenshot of the plug-in, as big as Screenshot size (200-500 px
@@ -14746,20 +14827,9 @@ function D.fx_shot(tr, i, g)
   local now = r.time_precise()
   local c = S.fxshot[g]
   if c and (c.p or now - c.t < 10) then return c.p or nil end
-  local base = r.GetResourcePath() .. "/Scripts/TK Scripts/FX/Screenshots/"
-  local names = {}
-  local ok, fn = r.TrackFX_GetNamedConfigParm(tr, i, "fx_name")   -- (its own name, not a rename)
-  if ok and fn and fn ~= "" then names[#names + 1] = fn end
+  local _, fn = r.TrackFX_GetNamedConfigParm(tr, i, "fx_name")   -- (its own name, not a rename)
   local _, raw = r.TrackFX_GetFXName(tr, i, "")
-  if raw and raw ~= "" and raw ~= fn then names[#names + 1] = raw end
-  local found = false
-  for _, n in ipairs(names) do
-    local b = base .. (n:gsub("[^%w%s-]", "_"))
-    for _, ext in ipairs({ ".png", ".jpg" }) do
-      if r.file_exists(b .. ext) then found = b .. ext; break end
-    end
-    if found then break end
-  end
+  local found = H.shot_find({ fn, raw }) or false
   S.fxshot[g] = { p = found, t = now }
   return found or nil
 end
@@ -14769,7 +14839,8 @@ function D.open_tip(tr, i, g, open)
   return function()                                   -- (looked up only while hovered)
     local p = D.fx_shot(tr, i, g)
     if not p or not D.shot_tip(p, "click: " .. (open and "close" or "open") .. " the plug-in window") then
-      r.ImGui_SetTooltip(ctx, text)
+      r.ImGui_SetTooltip(ctx, text .. (H.shot_count() == 0
+        and "\n(no screenshots: take them in TK FX Browser first)" or "\n(no screenshot of this plug-in in TK FX Browser)"))
     end
   end
 end
@@ -21167,11 +21238,7 @@ function D.qc_tip(e)
       if add then
         pth = S.qshot[add]
         if pth == nil then
-          pth = false
-          for _, nm in ipairs({ add, d.name or "" }) do    -- (as D.fx_shot: its full name, then the shown one)
-            local b = r.GetResourcePath() .. "/Scripts/TK Scripts/FX/Screenshots/" .. (nm:gsub("[^%w%s-]", "_"))
-            for _, ext in ipairs({ ".png", ".jpg" }) do if nm ~= "" and not pth and r.file_exists(b .. ext) then pth = b .. ext end end
-          end
+          pth = H.shot_find({ add, d.name }) or false
           S.qshot[add] = pth
         end
       end
@@ -21243,6 +21310,9 @@ function D.qc_tip(e)
       if d.missing then r.ImGui_TextDisabled(ctx, t) else r.ImGui_Text(ctx, t) end
     end
   end
+  if D.shots_on() and not any and #devs > 0 then
+    U.text_col(C.dim, H.shot_count() == 0 and "(no screenshots: take them in TK FX Browser first)" or "(no screenshots of these plug-ins)")
+  end
   U.text_col(C.dim, "Click: add here   -   Shift+click: in a new container")
   r.ImGui_EndTooltip(ctx)
 end
@@ -21299,6 +21369,7 @@ function D.qchain_popup()
   local pdl = r.ImGui_GetWindowDrawList(ctx)
   -- a row as the device menu draws them: icon, bold name, something grey at the right
   local function row(id, label, icon, right)
+    local pdl = r.ImGui_GetWindowDrawList(ctx)      -- (this row's own menu: a submenu has its own)
     local x0, y0 = r.ImGui_GetCursorScreenPos(ctx)
     local hit = r.ImGui_Selectable(ctx, "##" .. id, false, 0, MENU_W, 20)
     local hov = r.ImGui_IsItemHovered(ctx)
@@ -21345,14 +21416,8 @@ function D.qchain_popup()
     end
     local function tree(n, path)
       for _, nm in ipairs(n.names) do
-        local x0, y0 = r.ImGui_GetCursorScreenPos(ctx)
-        -- (a folder: ImGui's own submenu, drawn over in the rows' style)
-        r.ImGui_PushFont(ctx, font, 20)              -- (a row as high as the others; its label is drawn below)
-        local op = r.ImGui_BeginMenu(ctx, "##qd" .. path .. nm)
-        r.ImGui_PopFont(ctx)
-        local hov = r.ImGui_IsItemHovered(ctx) or op
-        U.foldericon(pdl, x0 + 10, y0 + 10, hov and C.text or C.label)
-        r.ImGui_DrawList_AddTextEx(pdl, font_bold, 13, x0 + 24, y0 + 3, C.text, H.fit(nm, MENU_W - 44))
+        -- (a folder: a submenu row; Alain, 2026-12-11: folders in folders were drawn into the first menu)
+        local op = U.bm(nm .. "##qd" .. path .. nm, true, U.foldericon)
         if op then
           tree(n.dirs[nm], path .. nm .. "/")
           r.ImGui_EndMenu(ctx)

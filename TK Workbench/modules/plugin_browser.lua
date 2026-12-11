@@ -1013,7 +1013,35 @@ local function get_screenshot_image(ctx, plugin)
       end
     end
   end
-  if not file_name then state.screenshot_missing[key] = now; return nil end
+  if not file_name then
+    -- Last resort, TK FX Browser's own matching (e.g. AU's "Maker: Name" form)
+    local shared_key = "shared\1" .. key
+    local shared_entry = state.screenshot_cache[shared_key]
+    if shared_entry then
+      touch_screenshot_image(shared_key)
+      state.screenshot_visible_keys[shared_key] = true
+      return shared_entry.image
+    end
+    local shared_missing = state.screenshot_missing[shared_key]
+    local shared = nil
+    if not (shared_missing and now - shared_missing < 10) then
+      local names = type(plugin) == "table" and { plugin.name, plugin.display_name, plugin.clean_name, plugin.alias } or { plugin }
+      shared = require("core.fx_shots").find(names)
+    end
+    if shared and file_exists(shared) then
+      state.screenshot_missing[shared_key] = nil
+      state.screenshot_visible_keys[shared_key] = true
+      if not state.screenshot_load_queued[shared_key] then
+        state.screenshot_load_queue[shared_key] = { key = shared_key, path = shared }
+        state.screenshot_load_order[#state.screenshot_load_order + 1] = shared_key
+        state.screenshot_load_queued[shared_key] = true
+      end
+      return nil
+    end
+    state.screenshot_missing[shared_key] = now
+    state.screenshot_missing[key] = now
+    return nil
+  end
   local path = state.screenshot_path .. file_name
   if not file_exists(path) then state.screenshot_missing[key] = now; return nil end
   state.screenshot_visible_keys[key] = true
@@ -1085,6 +1113,7 @@ local function invalidate_screenshots(ctx)
   state.screenshot_index = nil
   state.screenshot_signature = nil
   state.screenshot_signature_checked_at = 0
+  require("core.fx_shots").refresh()
   state.custom_image_index = nil
   state.custom_image_signature = nil
   state.custom_image_signature_checked_at = 0

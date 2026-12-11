@@ -33,7 +33,7 @@
 
  <category name="TK Workbench">
      <reapack name="TK_Workbench.lua" type="script" desc="TK Workbench">
-    <version name="1.0.13" author="TouristKiller" time="2026-12-09T13:58:00Z">
+    <version name="1.0.14" author="TouristKiller" time="2026-12-11T13:05:00Z">
      <source main="main">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/TK_Workbench.lua</source>
      <source main="main" file="TK_Workbench_2.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/TK_Workbench_2.lua</source>
      <source main="main" file="TK_Instrument_Rack_Horizontal.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/TK_Instrument_Rack_Horizontal.lua</source>
@@ -83,6 +83,7 @@
      <source file="core/notes_store.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/core/notes_store.lua</source>
      <source file="core/text.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/core/text.lua</source>
      <source file="core/theme.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/core/theme.lua</source>
+     <source file="core/fx_shots.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/core/fx_shots.lua</source>
      <source file="core/ui.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/core/ui.lua</source>
     <source file="core/ui_scale.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/core/ui_scale.lua</source>
     <source file="core/quick_fx_menu.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/core/quick_fx_menu.lua</source>
@@ -357,11 +358,8 @@
      <source type="effect" file="TK Scripts/Mixer/TK_Control_Room_Meter.jsfx">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/Effects/TK_Control_Room_Meter.jsfx</source>
      <source type="effect" file="TK Scripts/Mixer/TK_Control_Room_Downmix.jsfx">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/Effects/TK_Control_Room_Downmix.jsfx</source>
     <changelog><![CDATA[
-            v1.0.13
-            + Instrument Rack: New Add FX target "FX Chains". The + now opens your FX chains folder as a menu, with folders as submenus and nested as deep as yours go. The chain is added exactly at the + you clicked: between two FX, at the end, in the input FX, on the item or inside a container. Type to search all folders (Enter adds the top result). Your last five chains sit at the top of the menu. "Open folder" and "Rescan" are at the bottom. If you set your own FX chains folder in TK FX Browser, the rack uses that folder too. Requested by jabalakub.
-            + Instrument Rack: Hovering a chain in that menu shows its plugins as TK FX Browser screenshots, numbered in chain order. A plugin without a screenshot gets a grey box, and a chain with none at all shows a list of names. You can turn this off and set the screenshot size in the rack settings.
-            + Instrument Rack: Shift+click a chain to put it inside a new container named after the chain, so you can bypass, move or remove it as one block.
-            + Instrument Rack: "Save track FX as chain..." (in the + right-click menu and in each FX's "..." menu) saves the track's FX as an .RfxChain, with a name and folder of your choice, and it shows up in the menu straight away. "Add FX chain..." in the + right-click menu opens the chain menu whatever your Add FX target is.
+            v1.0.14
+            + Plugin screenshots: the Instrument Rack (tiles and the FX Chains menu), the Instrument Console, the FX Chain Builder and the Plugin Browser now find TK FX Browser's screenshots the way TK FX Browser itself does. Case, punctuation, the plugin type and the maker in brackets no longer matter, so an AU plugin on macOS finds the screenshot that was taken of its VST3 version, also when its name is written as "AU: Maker: Name". Your own pictures in TK FX Browser's CustomImages folder come first. A screenshot taken while Workbench runs shows up within ten seconds. Reported by Alain.
 ]]></changelog>
      </version>
      </reapack>
@@ -854,7 +852,7 @@
 
  <category name="TK Theme Bit">
     <reapack name="TK_Theme_Bit" type="script" desc="TK Theme Bit">
-    <version name="0.9.11" author="TouristKiller" time="2026-12-09T23:52:37Z">
+    <version name="0.9.12" author="TouristKiller" time="2026-12-11T13:04:07Z">
      <source main="main" file="TK_Theme_Bit_Settings.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Settings.lua</source>
      <source main="main" file="TK_Theme_Bit_File_Menu.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_File_Menu.lua</source>
      <source main="main" file="TK_Theme_Bit_Add_Menu.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Add_Menu.lua</source>
@@ -886,16 +884,10 @@
      <source type="theme" file="TK Theme Bit.ReaperThemeZip">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK%20Theme%20Bit.ReaperThemeZip</source>
      <source type="theme" file="TK Theme Bit.ReaperTheme">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK%20Theme%20Bit.ReaperTheme</source>
      <changelog><![CDATA[
-+ Sampler: dragging the loop start no longer grabs the Start flag when both sit on the same spot: the lower half of the wave takes the loop start, the upper half Start / End. Reported by jabalakub
-+ Sampler: the loop start is placed where RS5k really loops (RS5k counts it in ms from the Start flag), so a loop plays on past the yellow part as drawn. Reported by jabalakub
-+ Sampler: a sample on a drum pad (dropped, from a kit or a slice) plays at its own pitch right away, no longer high until KEYS is clicked twice. Reported by jabalakub
-+ Sampler: the loop crossfade is drawn on the wave as two ramps, at the loop's end and start. Requested by jabalakub
-+ Sampler: Slice to Drum Machine sets slice points by hand: while its window is open, double-click the wave to add a point, drag one to move it, double-click or Alt+click one to remove it. Your own points are a mode of their own (Manual), kept while you look at the others. Requested by jabalakub
-+ Sampler: the slice window is a small window of its own in Bitwig's look (it stays open while you work on the wave)
-+ Devices: plug-in screenshots: hovering a device's plug-in window icon shows TK FX Browser's screenshot of it (on/off and size in the "..." menu, off by default). Requested by jabalakub
-+ Devices: FX chain key next to "+" (an option in the "..." menu, off by default): a chain icon under every "+" in the device row and in containers, and on empty drum pads, opens a quick menu of your FX chains: search, the last 5, your folders, the chain's plug-ins with their screenshots on hover, Shift+click to put it in a container named after it, and Save track FX as chain. Requested by jabalakub
-+ Devices: the head bar is lower and holds only the track name, a "..." menu (Help, Dock / Float, screenshots, FX chain key) and the close cross
-+ Devices: every menu and popup in the device menu's look: rows with icons, an orange title on the big menus; Help and Keytrack+ windows in the same look
++ Plug-in screenshots: Devices (window icon, plug-in modulator tiles), the FX chain menu and the Bit browser find TK FX Browser's screenshots the way TK FX Browser does: case, punctuation, the plug-in type and the maker no longer matter, your own pictures (CustomImages) come first, and a new screenshot shows up within ten seconds. An AU plug-in on macOS now finds the screenshot of its VST3 version, also as "AU: Maker: Name". Reported by Alain
++ Browser: AU plug-ins were skipped when looking for a screenshot; they now show one under Collections too. Reported by Alain
++ Devices: the "..." menu says how many screenshots TK FX Browser has, and a plug-in without one says so in its tip, so you can tell an empty folder from a missing picture
++ Devices: FX chain menu: folders inside folders were drawn into the menu above them; each submenu now draws its own rows. Reported by Alain
 ]]></changelog>
     </version>
     </reapack>
@@ -1658,7 +1650,7 @@
 
  <category name="FX">
     <reapack name="TK_FX_BROWSER.lua" type="script" desc="TK FX BROWSER">
-    <version name="3.2.34" author="TouristKiller" time="2026-11-23T19:30:00Z">
+    <version name="3.2.35" author="TouristKiller" time="2026-12-11T13:10:00Z">
     <source main="main">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/TK_FX_BROWSER.lua</source>
     <source file="DrawMeter.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/DrawMeter.lua</source>
     <source file="TKFXBVariables.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/TKFXBVariables.lua</source>
@@ -1675,21 +1667,20 @@
     <source main="main" file="TK_Notes_Toggle_focus.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/TK_Notes_Toggle_focus.lua</source>
     <source main="main" file="TK_FX_BROWSER_SnapshotFX.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/TK_FX_BROWSER_SnapshotFX.lua</source>
                 <changelog><![CDATA[
-                v3.2.34:
-                + Fix: In a narrow or very low docker the browser could stop with "Calling End() too many times" or "Missing PopStyleVar()". When a section no longer fits, ReaImGui leaves it out, and the browser still closed it, which closed the docked window itself. Sections that do not fit are now skipped cleanly: the browser panel, the screenshot area, Projects, Sends/Receives, Scripts, the search banners, the Track and Item FX lists and the smaller windows (Settings, folder icons and colours, shortcuts, debug log).
-                + TK FX BROWSER Mini 1.2.30: the same fix.
+                v3.2.35:
+                + Patchbay: plugin nodes find TK FX Browser's screenshots the way the browser itself does. Inside TK FX Browser the Patchbay asks the browser first, so your own pictures (CustomImages) and the browser's name matching count. Case, punctuation, the plugin type and the maker in brackets no longer matter, so an AU plugin on macOS finds the screenshot of its VST3 version. A renamed FX still finds its screenshot, and a screenshot taken while the Patchbay is open shows up within ten seconds instead of only after a restart. Reported by Alain.
+                + TK FX BROWSER Mini 1.2.31: moves up with the package.
 ]]></changelog>
     </version>
     </reapack>
 
     <reapack name="TK_Patchbay_Standalone.lua" type="script" desc="TK Patchbay Viewer (Standalone)">
-    <version name="1.3.3" author="TouristKiller" time="2026-10-31T19:42:00Z">
+    <version name="1.3.4" author="TouristKiller" time="2026-12-11T13:10:00Z">
     <source main="main">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/TK_Patchbay_Standalone.lua</source>
     <source file="TKFXBPatchbay_Standalone.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/TKFXBPatchbay_Standalone.lua</source>
                 <changelog><![CDATA[
-            v1.3.3
-            + FX node view: Replace FX... in a plugin's right-click menu swaps it for another plugin, picked through the same search and browse menus as Add FX. The new plugin takes over the old one's place: in series or in parallel, the pin routing for the pins both plugins have (so a sidechain stays wired), and a node position you set by hand. It is one undo step, and it is not offered on a container, where it would throw away everything inside. Requested by AndreiMir.
-            + FX node view: Copy FX in the right-click menu, then Paste after this or Replace with copied on another plugin. The copy keeps all its settings and can be pasted on another track too. While something is copied, every Add FX popup (the + and = buttons, and a right-click on the empty canvas) offers it at the top, so it can also go in series, in parallel or at the end of the chain. Requested by AndreiMir.
+            v1.3.4
+            + Patchbay: plugin nodes find TK FX Browser's screenshots the way the browser itself does. It looks in TK FX Browser's CustomImages folder first, then in its Screenshots folder. Case, punctuation, the plugin type and the maker in brackets no longer matter, so an AU plugin on macOS finds the screenshot of its VST3 version. A renamed FX still finds its screenshot, and a screenshot taken while the Patchbay is open shows up within ten seconds instead of only after a restart. Reported by Alain.
 ]]></changelog>
     </version>
     </reapack>

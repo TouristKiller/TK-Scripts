@@ -2274,6 +2274,13 @@ local function get_screenshot_path(plugin_name)
       end
     end
   end
+  -- TK FX Browser's own matching: an AU plug-in finds the screenshot of its VST3 twin
+  local shared = require("core.fx_shots").find({ plugin_name, clean_fx_name(plugin_name) })
+  if shared then
+    state.screenshot_cache[plugin_name] = { path = shared, t = now }
+    state.screenshot_missing[plugin_name] = nil
+    return shared
+  end
   state.screenshot_missing[plugin_name] = now
   return nil
 end
@@ -2734,6 +2741,7 @@ local function draw_rack_settings_popup(app, ctx, settings, track)
     if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Draw an outline around the Add FX / Quick Add buttons (also still shown on hover and while dragging)") end
     r.ImGui_Separator(ctx)
     if r.ImGui_Button(ctx, "Refresh screenshots##ir_refresh_screenshots") then
+      require("core.fx_shots").refresh()
       state.screenshot_index = nil
       state.custom_image_index = nil
       state.screenshot_cache = {}

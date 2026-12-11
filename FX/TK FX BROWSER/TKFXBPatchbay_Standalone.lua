@@ -6485,38 +6485,118 @@ function PatchbayFxNodeShotsToggle()
     PatchbayFxNodeInvalidate()
 end
 
--- TK FX BROWSER files its screenshots under the plugin's full name with
--- everything but letters, digits, spaces and hyphens turned into underscores,
--- so "VST: ReaEQ (Cockos)" is "VST_ ReaEQ _Cockos_.png".
-function PatchbayFxNodeShotFile(name)
-    return (tostring(name or ""):gsub("[^%w%s-]", "_"))
+-- TK FX BROWSER's screenshots, found the way TK FX BROWSER finds them (Alain,
+-- 2026-12-11: on a Mac the plug-ins are "AU: ..." while the screenshots were
+-- saved under VST names, so an exact file name never matched). Inside TK FX
+-- BROWSER its own lookup is asked first (your own pictures and its settings
+-- included). Otherwise, and as a fallback, an index of FX/CustomImages (your
+-- own pictures, first) and FX/Screenshots by a name without its kind ("VST3:",
+-- "AU:", ...), x86/x64 marks, case and punctuation; a plug-in is looked up by
+-- its full name, without its maker "(...)", without "(mono)/(stereo)". A miss
+-- is tried again after 10 s, and the folders are read again at most every 10 s.
+-- (Globals, not locals: this file is close to Lua's 200-local limit.)
+PatchbayFxNodeShotKinds = { "vst3i", "vst3", "vsti", "vst", "clapi", "clap", "jsfx", "js", "aui", "au", "lv2i", "lv2", "dxi", "dx" }
+
+function PatchbayFxNodeShotNorm(n)
+    n = tostring(n or ""):lower()
+    for _, k in ipairs(PatchbayFxNodeShotKinds) do
+        local rest = n:match("^%s*" .. k .. "[%s_:%-]+(.*)$")
+        if rest then n = rest; break end
+    end
+    n = n:gsub("%s*[%(%[]x[68][46][^%)%]]*[%)%]]", ""):gsub("[_%s%-]*x[68][46][_%s%-]*bridged[_%s%-:]*", " ")
+        :gsub("[_%s%-]+x[68][46][_%s%-]*$", "")
+    return (n:gsub("[^%w]+", ""))
 end
 
-function PatchbayFxNodeShotLookup(full_name)
-    if not full_name or full_name == "" then return nil end
-    PB.fx_view_shot_path = PB.fx_view_shot_path or {}
-    local hit = PB.fx_view_shot_path[full_name]
-    if hit ~= nil then return hit or nil end
+-- without a last "(...)" / "[...]" / "_..._" (the maker)
+function PatchbayFxNodeShotTrail(n)
+    return (n:gsub("%s*%([^()]+%)%s*$", ""):gsub("%s*%[[^%[%]]+%]%s*$", ""):gsub("[_%s]+_[^_]+_%s*$", ""))
+end
 
-    local dir = (r.GetResourcePath() .. "/Scripts/TK Scripts/FX/Screenshots/"):gsub("\\", "/")
-    -- Full name first, then the cleaned one: a plugin whose shot was filed
-    -- under its bare title still gets found.
-    local tries = { PatchbayFxNodeShotFile(full_name) }
-    local clean = PatchbayFxSchemaCleanName(full_name, "")
-    if clean ~= "" then tries[#tries + 1] = PatchbayFxNodeShotFile(clean) end
-    for _, base in ipairs(tries) do
-        if base ~= "" then
-            for _, ext in ipairs({ ".png", ".jpg" }) do
-                local path = dir .. base .. ext
-                if FileExists(path) then
-                    PB.fx_view_shot_path[full_name] = path
-                    return path
+function PatchbayFxNodeShotChan(n)
+    return (n:gsub("%s*%([Mm]ono%)", ""):gsub("%s*%([Ss]tereo%)", ""):gsub("[_%s]+_[Mm]ono_", " "):gsub("[_%s]+_[Ss]tereo_", " "))
+end
+
+function PatchbayFxNodeShotVariants(n)
+    local t, c = {}, PatchbayFxNodeShotChan(n)
+    for _, v in ipairs({ n, PatchbayFxNodeShotTrail(n), c, PatchbayFxNodeShotTrail(c),
+                         PatchbayFxNodeShotTrail(PatchbayFxNodeShotTrail(n)) }) do
+        local k = PatchbayFxNodeShotNorm(v)
+        if k ~= "" then t[#t + 1] = k end
+    end
+    return t
+end
+
+function PatchbayFxNodeShotIndex(force)
+    local now = r.time_precise()
+    local idx = PB.fx_view_shot_idx
+    if idx and not force then return idx end
+    if idx and PB.fx_view_shot_idx_t and now - PB.fx_view_shot_idx_t < 10 then return idx end
+    idx = { n = 0, own = {}, shot = {} }
+    local root = (r.GetResourcePath() .. "/Scripts/TK Scripts/FX/"):gsub("\\", "/")
+    for _, dir in ipairs({ "CustomImages/", "Screenshots/" }) do
+        local into = dir == "CustomImages/" and idx.own or idx.shot
+        r.EnumerateFiles(root .. dir, -1)            -- (REAPER's file list read fresh)
+        local k = 0
+        while true do
+            local f = r.EnumerateFiles(root .. dir, k)
+            if not f then break end
+            local base = f:match("^(.+)%.[Pp][Nn][Gg]$") or f:match("^(.+)%.[Jj][Pp][Ee]?[Gg]$")
+            if base then
+                idx.n = idx.n + 1
+                for _, v in ipairs(PatchbayFxNodeShotVariants(base)) do
+                    if not into[v] then into[v] = root .. dir .. f end
+                end
+            end
+            k = k + 1
+        end
+    end
+    PB.fx_view_shot_idx, PB.fx_view_shot_idx_t = idx, now
+    return idx
+end
+
+-- the picture for a plug-in known by any of these names (no nils; the most
+-- exact name first); skip_own: leave FX/CustomImages out
+function PatchbayFxNodeShotFind(names, skip_own)
+    for pass = 1, 2 do
+        local idx = PatchbayFxNodeShotIndex(pass == 2)   -- (a miss: the folders read again, at most every 10 s)
+        for _, t in ipairs(skip_own and { idx.shot } or { idx.own, idx.shot }) do
+            for _, n in ipairs(names) do
+                for _, v in ipairs(PatchbayFxNodeShotVariants(n)) do
+                    if t[v] then return t[v] end
                 end
             end
         end
     end
-    PB.fx_view_shot_path[full_name] = false
-    return nil
+end
+
+-- full_name: the name the chain shows (a rename included); orig_name: the
+-- plug-in's own name ("fx_name"), tried first
+function PatchbayFxNodeShotLookup(full_name, orig_name)
+    local names = {}
+    for _, n in ipairs({ tostring(orig_name or ""), tostring(full_name or "") }) do
+        if n ~= "" and n ~= names[1] then names[#names + 1] = n end
+    end
+    if #names == 0 then return nil end
+    local key = table.concat(names, "\n")
+    local now = r.time_precise()
+    PB.fx_view_shot_path = PB.fx_view_shot_path or {}
+    local hit = PB.fx_view_shot_path[key]
+    if hit and (hit.p or now - hit.t < 10) then return hit.p or nil end
+
+    local found
+    local in_browser = type(HasScreenshot) == "function"
+    if in_browser then
+        for _, n in ipairs(names) do
+            local ok, p = pcall(HasScreenshot, n)
+            if ok and type(p) == "string" and p ~= "" then found = p; break end
+        end
+    end
+    -- Inside TK FX BROWSER its own pictures come only from its own lookup,
+    -- which knows whether they are switched on.
+    if not found then found = PatchbayFxNodeShotFind(names, in_browser) end
+    PB.fx_view_shot_path[key] = { p = found or false, t = now }
+    return found
 end
 
 function PatchbayFxNodeShotBeginFrame()
@@ -6583,7 +6663,7 @@ end
 -- a different aspect ratio is unrecognisable, which defeats the point.
 function PatchbayFxNodeDrawShot(ctx, dl, fx, dims, x, y, w, h)
     if w < 12 or h < 10 then return false end
-    local path = PatchbayFxNodeShotLookup(fx.full_name)
+    local path = PatchbayFxNodeShotLookup(fx.full_name, fx.shot_name)
     if not path then return false end
     local tex = PatchbayFxNodeShotTexture(ctx, path)
     if not tex then return false end
@@ -7456,11 +7536,13 @@ end
 -- rebuild and never cached across frames.
 function PatchbayFxNodeMake(track, api, fx_id, sibling_count, diff, depth)
     local _, raw_name = r.TrackFX_GetFXName(track, api, "")
+    local ok_fxn, own_name = r.TrackFX_GetNamedConfigParm(track, api, "fx_name")
     local fx_type = PatchbayFxNodeParm(track, api, "fx_type") or ""
     local node = {
         api_id = api,
         name = PatchbayFxSchemaCleanName(raw_name, "FX"),
         full_name = tostring(raw_name or ""),
+        shot_name = ok_fxn and tostring(own_name or "") or "",
         fx_type = fx_type,
         enabled = r.TrackFX_GetEnabled(track, api),
         offline = r.TrackFX_GetOffline and r.TrackFX_GetOffline(track, api) or false,
