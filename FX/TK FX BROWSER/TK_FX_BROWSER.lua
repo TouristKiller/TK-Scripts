@@ -1,8 +1,11 @@
 -- @description TK FX BROWSER
 -- @author TouristKiller
--- @version 3.2.34
+-- @version 3.2.35
 -- @changelog:
 --[[
+    v3.2.35:
+        + Patchbay: plugin nodes find TK FX Browser's screenshots the way the browser itself does. Inside TK FX Browser the Patchbay asks the browser first, so your own pictures (CustomImages) and the browser's name matching count. Case, punctuation, the plugin type and the maker in brackets no longer matter, so an AU plugin on macOS finds the screenshot of its VST3 version. A renamed FX still finds its screenshot, and a screenshot taken while the Patchbay is open shows up within ten seconds instead of only after a restart. Reported by Alain.
+        + TK FX BROWSER Mini 1.2.31: moves up with the package.
     v3.2.34:
         + Fix: In a narrow or very low docker the browser could stop with "Calling End() too many times" or "Missing PopStyleVar()". When a section no longer fits, ReaImGui leaves it out, and the browser still closed it, which closed the docked window itself. Sections that do not fit are now skipped cleanly: the browser panel, the screenshot area, Projects, Sends/Receives, Scripts, the search banners, the Track and Item FX lists and the smaller windows (Settings, folder icons and colours, shortcuts, debug log).
         + TK FX BROWSER Mini 1.2.30: the same fix.

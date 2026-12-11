@@ -168,8 +168,10 @@ local function screenshot_image(ctx, plugin_name)
   local cached = state.screenshot_cache[key]
   if cached then return cached end
   local file_name = state.screenshot_index and state.screenshot_index[key]
-  if not file_name then state.screenshot_missing[key] = true; return nil end
-  local path = screenshots_path .. file_name
+  local path = file_name and (screenshots_path .. file_name)
+  -- not found by name: TK FX Browser's own matching (your own pictures, AU vs VST3 names)
+  if not path then path = require("core.fx_shots").find(plugin_name) end
+  if not path then state.screenshot_missing[key] = true; return nil end
   if not file_exists(path) then state.screenshot_missing[key] = true; return nil end
   local ok, image = false, nil
   if r.ImGui_CreateImage then ok, image = pcall(r.ImGui_CreateImage, path) end

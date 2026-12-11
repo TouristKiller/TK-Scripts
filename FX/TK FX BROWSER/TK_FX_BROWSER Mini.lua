@@ -1,8 +1,10 @@
 -- @description TK FX BROWSER Mini
 -- @author TouristKiller
--- @version 1.2.30
+-- @version 1.2.31
 -- @changelog:
 --[[ 
+    v1.2.31:
+        + No changes to the Mini itself. It moves up with the TK FX BROWSER package (3.2.35), whose Patchbay finds screenshots better.
     v1.2.30:
         + Fix (as in TK FX BROWSER 3.2.34): In a narrow or very low docker the browser could stop with "Calling End() too many times" or "Missing PopStyleVar()". When a section no longer fits, ReaImGui leaves it out, and the browser still closed it, which closed the docked window itself. Sections that do not fit are now skipped cleanly: the browser panel, the screenshot area, Projects, Sends/Receives, Scripts, the search banners, the Track and Item FX lists and the smaller windows (Settings, folder icons and colours, shortcuts, debug log).
     v1.2.29:

@@ -238,6 +238,13 @@ local function get_screenshot_path(plugin_name)
       end
     end
   end
+  -- TK FX Browser's own matching: an AU plug-in finds the screenshot of its VST3 twin
+  local shared = require("core.fx_shots").find({ plugin_name, clean_fx_name(plugin_name) })
+  if shared then
+    state.screenshot_cache[plugin_name] = { path = shared, t = now }
+    state.screenshot_missing[plugin_name] = nil
+    return shared
+  end
   state.screenshot_missing[plugin_name] = now
   return nil
 end
