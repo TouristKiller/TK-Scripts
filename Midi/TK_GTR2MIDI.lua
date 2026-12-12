@@ -1,8 +1,16 @@
 -- @description TK GTR2MIDI
 -- @author TouristKiller
--- @version 1.3.0
+-- @version 1.4.0
 -- @changelog
 --[[
+1.4.0
++   New: add a chord to the progression from Chord mode. The + Progression button on the chord card puts the chord on the neck in a new slot at the end, with its fingers and the length new slots get, and you stay in Chord mode. (Requested by res)
++   New: Chord names in Chord mode. Insert chord, with or without a strum pattern, writes the chord's name as a Cue text event, as Insert progression already did. It is the same checkbox in both modes, and it is on by default: untick Chord names at the bottom if you do not want the cues. (Requested by res)
++   New: remove a slot without the menu. Alt+click removes the slot under the mouse, Delete removes the selected one (on a Mac Backspace does too). Undo brings it back. (Requested by res)
++   New: a compact view of the progression: only the chords, to play and insert, in a small window as wide as the progression. The button with the two arrows at the top of Progression mode opens it. Nothing can be changed there: click a chord to hear it, double-click to insert only that chord. The chord diagrams can be hidden for an even smaller window, and the list loads your saved progressions. The arrows outwards bring the full window back; each view remembers its own place on the screen. (Requested by res)
++   Changed: Insert chord gives the item a shorter name, the chord first and then its frets: C (X 3 2 0 1 0). The fingering is no longer in it.
++   Fixed: in Chord mode the strum time sat partly under the Repeat button.
+
 1.3.0
 +   New: guitar VST articulations. Strum patterns have two new strokes next to the chuck (X): palm mute (M) and natural harmonic (H). Click a cell to go through let ring, down, up, chuck, palm mute and harmonic.
 +   New: the Articulations window (the plectrum button in the top bar) sets how X, M and H reach your guitar VST, each in its own way:
@@ -1078,12 +1086,7 @@ function InsertChord(take, frets, note_length, start_ppq, up, velocity, hit)
     end
     local chord_shape = table.concat(frets, " ")
     local chord_name = DetermineChordName(chord_shape)
-    local fingers = chord_fingers[chord_shape] or DetermineFingerPositions(chord_shape)
-    local finger_text = ""
-    if fingers then
-        finger_text = " [Fingers: " .. table.concat(fingers, "-") .. "]"
-    end
-    local take_name = string.format("%s (%s)%s", chord_shape, chord_name, finger_text)
+    local take_name = string.format("%s (%s)", chord_name, chord_shape)
     r.GetSetMediaItemTakeInfo_String(take, "P_NAME", take_name, true)
     r.MIDI_Sort(take)
 end
@@ -1399,6 +1402,12 @@ function UI.icon(name, x, y, sz, c)
         ImGui.DrawList_PathArcTo(UI.dl, x + 12 * k, y + 15 * k, 10.5 * k, math.pi * 1.16, math.pi * 1.84, 16)
         ImGui.DrawList_PathStroke(UI.dl, UI.a(c), 0, th)
         L(2.8, 10.2, 5, 16); L(5, 16, 12, 22); L(21.2, 10.2, 19, 16); L(19, 16, 12, 22)
+    elseif name == "compact" then -- two arrows to the middle
+        L(4, 4, 10, 10); L(10, 5, 10, 10); L(5, 10, 10, 10); L(20, 20, 14, 14); L(14, 19, 14, 14); L(19, 14, 14, 14)
+    elseif name == "expand" then -- two arrows outwards
+        L(4, 4, 10, 10); L(4, 9, 4, 4); L(4, 4, 9, 4); L(20, 20, 14, 14); L(20, 15, 20, 20); L(20, 20, 15, 20)
+    elseif name == "diagram" then -- a chord diagram
+        L(5, 4, 19, 4); L(5, 12, 19, 12); L(5, 20, 19, 20); L(5, 4, 5, 20); L(12, 4, 12, 20); L(19, 4, 19, 20)
     elseif name == "sliders" then
         L(3, 6, 13, 6); L(17, 6, 21, 6); UI.ring(x + 15 * k, y + 6 * k, 2 * k, c, th)
         L(3, 12, 7, 12); L(11, 12, 21, 12); UI.ring(x + 9 * k, y + 12 * k, 2 * k, c, th)
@@ -2267,6 +2276,13 @@ function UI.Find(text)
     end
 end
 
+-- The name of the chord on the neck as a Cue text event (type 7, see UI.InsertProgression)
+function UI.ChordCue(take, ppq)
+    if not UI.prog_names then return end
+    local info = UI.ChordInfo()
+    if #info.notes == 0 then return end
+    r.MIDI_InsertTextSysexEvt(take, false, false, ppq, 7, (info.name_root or "?") .. (info.name_rest or ""))
+end
 function UI.InsertChord()
     local frets = {}
     for fret in input_chord:gmatch("%S+") do frets[#frets + 1] = fret end
@@ -2284,9 +2300,11 @@ function UI.InsertChord()
     if take then
         if insert_in_existing then
             local ppq_pos = r.MIDI_GetPPQPosFromProjTime(take, cursor_pos)
+            UI.ChordCue(take, ppq_pos)
             InsertChord(take, frets, note_length, ppq_pos)
             r.SetEditCurPos(r.MIDI_GetProjTimeFromPPQPos(take, ppq_pos + note_length), true, true)
         else
+            UI.ChordCue(take, 0)
             InsertChord(take, frets, note_length, 0)
             r.SetEditCurPos(r.MIDI_GetProjTimeFromPPQPos(take, note_length), true, true)
         end
@@ -2312,6 +2330,7 @@ function UI.InsertChordPattern(frets)
         local pos = insert_in_existing and math.floor(r.MIDI_GetPPQPosFromProjTime(take, cursor_pos) + 0.5) or 0
         local len_ppq = math.floor(len_qn * ppq_qn + 0.5)
         local art_st = {}
+        UI.ChordCue(take, pos)
         for _, hit in ipairs(UI.RhHits(p, len_qn, qn_bar, true, true)) do
             local at = pos + math.floor(hit.at * ppq_qn + 0.5)
             local hl = math.floor((hit.at + hit.len) * ppq_qn + 0.5) - math.floor(hit.at * ppq_qn + 0.5)
@@ -2770,6 +2789,11 @@ function UI.TitleBar(x, y, W)
     rx = rx - s(2) - ib
     if UI.iconbtn("##pin", rx, by, ib, "pin", is_pinned, is_pinned and "Stays on top" or "Keep on top",
         is_pinned and UI.accent or nil) then is_pinned = not is_pinned end
+    if UI.prog_mode then
+        rx = rx - s(2) - ib
+        if UI.iconbtn("##compact", rx, by, ib, "compact", false,
+            "Compact view: only the chords, to play and insert.\nNothing can be changed there.") then UI.SetCompact(true) end
+    end
     return y + h, keep
 end
 
@@ -2885,21 +2909,26 @@ function UI.ChordPanel(x, y, w)
         end
     end
     local base = y + s(76) -- baseline of the big name
+    -- Chord mode: + Progression at the right of the name; next to a long name + Prog
+    local can_add = not UI.prog_mode and #info.notes > 0
+    local nmw = lw - s(28) - (can_add and s(22) + UI.tw("small", "Prog") + s(10) or 0) -- room for the name
+    local name_end = ix + s(34) + UI.tw("small", "Name this chord...") + s(18) -- (a grip without a name)
     if info.name_root then
         local root, rest = info.name_root, info.name_rest or ""
         local bk, mk = "big", "mid"
-        if UI.tw("big", root) + UI.tw("mid", rest) > lw - s(28) then bk = "mid" end
-        if UI.tw(bk, root) + UI.tw("mid", rest) > lw - s(28) then bk, mk = "mid", "body" end
-        if UI.tw(bk, root) + UI.tw(mk, rest) > lw - s(28) then -- a long name of my own: cut it
+        if UI.tw("big", root) + UI.tw("mid", rest) > nmw then bk = "mid" end
+        if UI.tw(bk, root) + UI.tw("mid", rest) > nmw then bk, mk = "mid", "body" end
+        if UI.tw(bk, root) + UI.tw(mk, rest) > nmw then -- a long name of my own: cut it
             rest = ""
-            while #root > 1 and UI.tw(bk, root .. "...") > lw - s(28) do root = root:sub(1, -2) end
+            while #root > 1 and UI.tw(bk, root .. "...") > nmw do root = root:sub(1, -2) end
             if root ~= info.name_root then root = root .. "..." end
         end
+        name_end = ix + UI.tw(bk, root) + s(2) + UI.tw(mk, rest)
         UI.text(bk, ix - s(1), UI.top_for_baseline(bk, base), C.text, root)
         UI.text(mk, ix + UI.tw(bk, root) + s(2), UI.top_for_baseline(mk, base), UI.accent, rest)
         local full = info.name_root .. (info.name_rest or "")
         if root .. rest ~= full then
-            UI.hit("##card_name", ix, base - s(44), lw - s(28), s(48))
+            UI.hit("##card_name", ix, base - s(44), nmw, s(48))
             UI.tip(full)
         end
     elseif #info.notes > 0 then
@@ -2912,6 +2941,20 @@ function UI.ChordPanel(x, y, w)
     else
         UI.text("big", ix - s(1), UI.top_for_baseline("big", base), C.line, "-")
         UI.text("small", ix + s(26), UI.top_for_baseline("small", base - s(8)), C.faint, "Nothing chosen yet")
+    end
+    if can_add then
+        local al = "Progression"
+        local abh = s(24)
+        local abw = s(22) + UI.tw("small", al) + s(8)
+        local abr = x + lw - s(10)
+        if abr - abw < name_end + s(6) then al = "Prog"; abw = s(22) + UI.tw("small", al) + s(8) end
+        local aby = base - s(30)
+        local ac, ah = UI.pill("##to_prog", abr - abw, aby, abw, abh, "", nil, nil,
+            "Add this chord to the progression, as slot " .. (#UI.prog.slots + 1))
+        local ink = ah and C.white or C.text2
+        UI.icon("plus", abr - abw + s(5), aby + s(5), s(14), ink)
+        UI.text("small", abr - abw + s(22), aby + (abh - UI.lh("small")) / 2, ink, al)
+        if ac then UI.AddChordToProg() end
     end
     -- notes with their intervals (in Progression mode: notes outside the key in orange)
     local py = y + s(104) -- baseline of the notes row
@@ -3714,15 +3757,16 @@ function UI.OutputBar(x, y, W)
         pick, tw = UI.seg("##len", px, cy - s(12), s(24), items, sel, "monoS")
         if pick then selected_duration = UI.durations[pick][1] end
     end
-    if tw then px = px + tw + s(16) end
+    if tw then px = px + tw + s(UI.ChordPattern() and 16 or 11) end
     if show_chord then
-        px = UI.cap(px, capy, "STRUM") + s(8)
-        local strum_items = { { label = "Off", w = s(32), tip = "All strings at once" },
-                              { icon = "down", w = s(28), tip = "Strum down: lowest string first" },
-                              { icon = "up", w = s(28), tip = "Strum up: highest string first" } }
+        px = UI.cap(px, capy, "STRUM") + s(UI.prog_mode and 8 or 6)
+        local siw = s(UI.prog_mode and 28 or 25) -- Chord mode has LENGTH and a 4th choice in the same bar
+        local strum_items = { { label = "Off", w = s(UI.prog_mode and 32 or 30), tip = "All strings at once" },
+                              { icon = "down", w = siw, tip = "Strum down: lowest string first" },
+                              { icon = "up", w = siw, tip = "Strum up: highest string first" } }
         local cur = (Preview.strum == "Down" and 2) or (Preview.strum == "Up" and 3) or 1
         if not UI.prog_mode then
-            strum_items[4] = { icon = "rhythm", w = s(28), tip = "Pattern: Insert chord strums a rhythm (down, up, chucks, accents)\nfor the pattern's bars; pick the pattern on the left" }
+            strum_items[4] = { icon = "rhythm", w = siw, tip = "Pattern: Insert chord strums a rhythm (down, up, chucks, accents)\nfor the pattern's bars; pick the pattern on the left" }
             if UI.chord_pat then cur = 4 end
         end
         local sp, stw = UI.seg("##strum", px, cy - s(12), s(24), strum_items, cur, "body")
@@ -3734,8 +3778,8 @@ function UI.OutputBar(x, y, W)
                 r.SetExtState("TK_GTR2MIDI", "strum_mode", Preview.strum, true)
             end
         end
-        px = px + stw + s(6)
-        local nv = UI.dragval("##strum_ms", px, cy - s(12), s(52), s(24), Preview.strum_ms, 1, 60, "%d ms",
+        px = px + stw + s(UI.prog_mode and 6 or 5)
+        local nv = UI.dragval("##strum_ms", px, cy - s(12), s(UI.prog_mode and 52 or 48), s(24), Preview.strum_ms, 1, 60, "%d ms",
             "Strum time per string - drag sideways or scroll", 0.2)
         if nv then
             Preview.strum_ms = nv
@@ -3807,11 +3851,11 @@ function UI.OutputBar(x, y, W)
         "Add the notes to the selected MIDI item instead of making a new one")
     if changed then insert_in_existing = nv end
     px = px + (cw or (UI.s(18) + UI.tw("small", "Into selected item"))) + s(10)
-    if UI.prog_mode then
+    if show_chord then -- Chord and Progression mode
         UI.text("small", px, scy - UI.lh("small") / 2, C.line, "|")
         px = px + s(10)
         local nc, nn, nw = UI.check("##prog_names", px, scy - s(8), "Chord names", UI.prog_names,
-            "Write each chord name as a Cue text event in the MIDI item\n(MIDI editor: text events lane; ReaTab Hero shows it above the tab)")
+            (UI.prog_mode and "Write each chord name" or "Write the chord name") .. " as a Cue text event in the MIDI item\n(MIDI editor: text events lane; ReaTab Hero shows it above the tab)")
         if nc then
             UI.prog_names = nn
             r.SetExtState("TK_GTR2MIDI", "prog_names", tostring(nn), true)
@@ -4005,12 +4049,49 @@ function UI.ProgSync()
         sl.fingers = (input_chord ~= "") and UI.FingerStr(chord_fingers[input_chord]) or nil
     end
     P.last_seen = input_chord
+    UI.ProgKeep()
+end
+
+-- Write the slots down when they changed, so they survive a restart
+function UI.ProgKeep()
+    local P = UI.prog
     local enc = UI.ProgEncode(P.slots)
     if enc ~= P.enc then
         P.enc = enc
         r.SetExtState("TK_GTR2MIDI", "prog_current", enc, true)
         r.SetExtState("TK_GTR2MIDI", "prog_name", P.name or "", true)
     end
+end
+
+-- Chord mode: the chord on the neck becomes a new slot at the end of the progression.
+-- It is the selected slot when you go to Progression mode, so you see what you added.
+function UI.AddChordToProg()
+    local P = UI.prog
+    local n = 0
+    for _ in input_chord:gmatch("%S+") do n = n + 1 end
+    if n ~= num_strings then
+        UI.SetStatus(string.format("Chord has %d positions, tuning has %d strings", n, num_strings))
+        return
+    end
+    UI.HistTrack("prog") -- each added chord is its own undo step in Progression mode
+    local sl = { grip = input_chord, len = P.new_len, fingers = UI.FingerStr(chord_fingers[input_chord]) or nil }
+    local v = gen_voicings[gen_selected_idx]
+    if use_chord_generator and v and v.grip == input_chord then sl.gr, sl.gt = gen_root_note, gen_chord_type_idx end
+    P.slots[#P.slots + 1] = sl
+    P.sel = #P.slots
+    UI.HistTrack("prog")
+    UI.ProgKeep()
+    local info = UI.SlotInfo(sl)
+    UI.SetStatus(string.format("Added %s%s to the progression, slot %d", info.name_root or "?", info.name_rest or "", P.sel), UI.C.green)
+end
+
+-- Remove a slot (menu, Alt+click, Delete)
+function UI.RemoveSlot(i)
+    local P = UI.prog
+    if not P.slots[i] then return end
+    table.remove(P.slots, i)
+    if P.sel == i then P.sel = nil; P.last_seen = input_chord
+    elseif P.sel and P.sel > i then P.sel = P.sel - 1 end
 end
 
 function UI.ProgBars()
@@ -4020,6 +4101,16 @@ function UI.ProgBars()
         if (sl.grip or "") ~= "" then chords = chords + 1 end
     end
     return bars, chords
+end
+
+-- "4 chords  -  4 bars  -  0:08"
+function UI.ProgSum()
+    local bars, chords = UI.ProgBars()
+    local num, denom = GetCurrentTimeSig()
+    local bpm = r.Master_GetTempo()
+    if not bpm or bpm <= 0 then bpm = 120 end
+    local secs = math.floor(bars * (num * 4 / denom) * 60 / bpm + 0.5)
+    return string.format("%d chord%s  -  %g bar%s  -  %d:%02d", chords, chords == 1 and "" or "s", bars, bars == 1 and "" or "s", secs // 60, secs % 60), chords
 end
 
 -- The slots as chords in time for Preview.PlayChords (an empty slot is a rest)
@@ -5104,13 +5195,13 @@ function UI.HistState(m)
     return st
 end
 -- End of every frame: write the state down when it changed
-function UI.HistTrack()
-    local m = UI.HistMode()
+function UI.HistTrack(mode)
+    local m = mode or UI.HistMode()
     local H = UI.hist[m]
     local st = UI.HistState(m)
     if H.pos == 0 then H.list, H.pos = { st }, 1 return end
     if st.sig == H.list[H.pos].sig then return end
-    if ImGui.IsAnyItemActive(ctx) then return end -- still typing / dragging: wait
+    if not mode and ImGui.IsAnyItemActive(ctx) then return end -- still typing / dragging: wait
     for i = #H.list, H.pos + 1, -1 do H.list[i] = nil end -- a new change drops what Redo had
     H.list[#H.list + 1] = st
     if #H.list > UI.hist_max then table.remove(H.list, 1) end
@@ -5290,6 +5381,17 @@ function UI.ChordBox(x, y, w, h, sl)
     end
 end
 
+-- Delete (on a Mac also Backspace, its delete key) for the selected slot: only in this
+-- window, and not while typing in a field or with a menu open
+function UI.SlotDeleteKey()
+    if not (UI.prog.sel and UI.prog.slots[UI.prog.sel]) then return false end
+    if not ImGui.IsWindowFocused(ctx) or ImGui.IsAnyItemActive(ctx)
+        or ImGui.IsPopupOpen(ctx, "", ImGui.PopupFlags_AnyPopupId | ImGui.PopupFlags_AnyPopupLevel) then return false end
+    if ImGui.IsKeyPressed(ctx, ImGui.Key_Delete, false) then return true end
+    return UI.is_mac and ImGui.IsKeyPressed(ctx, ImGui.Key_Backspace, false) or false
+end
+UI.is_mac = (r.GetOS() or ""):match("OSX") ~= nil or (r.GetOS() or ""):match("mac") ~= nil
+
 function UI.ProgPanel(x, y, w)
     local s, C = UI.s, UI.C
     local P = UI.prog
@@ -5304,6 +5406,7 @@ function UI.ProgPanel(x, y, w)
     UI.Card(x, y, x + w, y + h)
     -- clicks above the slots change the slot list: they run once everything is drawn
     local later = {}
+    if UI.SlotDeleteKey() then UI.RemoveSlot(P.sel) end
     local cx = x + s(12)
     local row = y + s(10)
     local cy = row + s(12)
@@ -5380,7 +5483,9 @@ function UI.ProgPanel(x, y, w)
     end
     local cur = P.sel and P.slots[P.sel]
     local cur_inf = cur and (cur.grip or "") ~= "" and UI.SlotInfo(cur) or nil
-    local shift = ((ImGui.GetKeyMods(ctx) or 0) & ImGui.Mod_Shift) ~= 0
+    local mods = ImGui.GetKeyMods(ctx) or 0
+    local shift = (mods & ImGui.Mod_Shift) ~= 0
+    local alt = (mods & ImGui.Mod_Alt) ~= 0
     local kcs = UI.KeyChords()
     for i, kc in ipairs(kcs) do
         local bx = cx + (i - 1) * (chw + s(4))
@@ -5449,13 +5554,16 @@ function UI.ProgPanel(x, y, w)
                 if ok then move_from, move_to = tonumber(payload), i end
                 ImGui.EndDragDropTarget(ctx)
             end
-            if hov and ImGui.IsMouseDoubleClicked(ctx, 0) and (sl.grip or "") ~= "" then
+            if hov and not alt and ImGui.IsMouseDoubleClicked(ctx, 0) and (sl.grip or "") ~= "" then
                 local idx = i
                 later[#later + 1] = function() UI.InsertProgression(idx) end
             end
             if ImGui.IsItemClicked(ctx, 1) then
                 UI.menu_slot = i
                 ImGui.OpenPopup(ctx, "##slot_menu")
+            elseif clicked and alt then
+                local idx = i
+                later[#later + 1] = function() UI.RemoveSlot(idx) end
             elseif clicked then
                 UI.SelectSlot(i)
             end
@@ -5508,7 +5616,7 @@ function UI.ProgPanel(x, y, w)
             local o = (not empty) and UI.OutsideKey(info.root, info.type) or nil
             UI.tip(((o and #o > 0) and (table.concat(o, ", ") .. " not in " .. UI.KeyName() .. "\n") or "")
                 .. "Rhythm: " .. (sl.rh or UI.prog_rh).name .. (sl.rh and "  (own pattern)" or "  (the progression's)") .. "\n"
-                .. "Click: edit this chord  -  double-click: insert only this chord\nDrag: move  -  right-click: more")
+                .. "Click: edit this chord  -  double-click: insert only this chord\nDrag: move  -  Alt+click: remove (or select it and press Delete)  -  right-click: more")
         end
     end
     if move_from and move_to and move_from ~= move_to and P.slots[move_from] then
@@ -5536,12 +5644,7 @@ function UI.ProgPanel(x, y, w)
         if cur_sl then cur_sl.len = P.new_len end
     end
     UI.text("small", lx + ltw + s(8), bcy - UI.lh("small") / 2, C.faint, cur_sl and ("bars, slot " .. P.sel) or "bars, new slots")
-    local bars, chords = UI.ProgBars()
-    local num, denom = GetCurrentTimeSig()
-    local bpm = r.Master_GetTempo()
-    if not bpm or bpm <= 0 then bpm = 120 end
-    local secs = math.floor(bars * (num * 4 / denom) * 60 / bpm + 0.5)
-    local sum = string.format("%d chord%s  -  %g bar%s  -  %d:%02d", chords, chords == 1 and "" or "s", bars, bars == 1 and "" or "s", secs // 60, secs % 60)
+    local sum, chords = UI.ProgSum()
     local ipl = "Insert progression"
     local ipw = UI.tw("bodyB", ipl) + s(34)
     local ipx = x + w - s(12) - ipw
@@ -5600,11 +5703,7 @@ function UI.ProgPanel(x, y, w)
                 sl.grip, sl.fingers, sl.gr, sl.gt = "", nil, nil, nil
                 if P.sel == i then input_chord = ""; P.last_seen = "" end
             end
-            if ImGui.MenuItem(ctx, "Remove slot") then
-                table.remove(P.slots, i)
-                if P.sel == i then P.sel = nil; P.last_seen = input_chord
-                elseif P.sel and P.sel > i then P.sel = P.sel - 1 end
-            end
+            if ImGui.MenuItem(ctx, "Remove slot", "Alt+click") then UI.RemoveSlot(i) end
         end
         ImGui.EndPopup(ctx)
     end
@@ -6094,13 +6193,203 @@ function UI.EditorFold(x, y, w)
     local hw = UI.tw("small", hint)
     UI.line(cx + s(10), cy, x + w - hw - s(12), cy, hov and C.pill_hov or C.line)
     UI.text("small", x + w - hw, cy - UI.lh("small") / 2, ink, hint)
-    UI.tip(UI.prog_editor and "Fold the chord editor away for a compact window (the slots stay clickable)"
+    UI.tip(UI.prog_editor and "Fold the chord editor away for a smaller window (the slots stay clickable)"
         or "Show the chord editor: the selected slot's chord, its voicings and the neck")
     if clicked then
         UI.prog_editor = not UI.prog_editor
         r.SetExtState("TK_GTR2MIDI", "prog_editor", tostring(UI.prog_editor), true)
     end
     return y + h
+end
+
+------------------------------------------------------------------------
+-- Compact view (Progression mode): only the chords, to play and insert. Nothing in it changes
+-- the progression: no dragging, removing, lengths or chord editor. It is a window of its own,
+-- so both views remember where they were on screen.
+------------------------------------------------------------------------
+UI.prog_compact = r.GetExtState("TK_GTR2MIDI", "prog_compact") == "true"
+UI.compact_dia  = r.GetExtState("TK_GTR2MIDI", "compact_diagrams") ~= "false"
+function UI.Compact() return UI.prog_mode and UI.prog_compact end
+function UI.SetCompact(on)
+    UI.compact_from = { ImGui.GetWindowPos(ctx) } -- the first time it opens where the full window was
+    UI.prog_compact = on
+    r.SetExtState("TK_GTR2MIDI", "prog_compact", tostring(on), true)
+end
+-- A text cut to fit a width
+function UI.Fit(key, t, w)
+    if UI.tw(key, t) <= w then return t end
+    while #t > 1 and UI.tw(key, t .. "...") > w do t = t:sub(1, (utf8.offset(t, -1) or #t) - 1) end
+    return t .. "..."
+end
+
+-- One chord of the compact view; true, false = clicked, true, true = double-clicked
+function UI.CompactCard(i, sl, x1, y1, w, h, frac)
+    local s, C = UI.s, UI.C
+    local empty = (sl.grip or "") == ""
+    local clicked, hov = UI.hit("##ccard" .. i, x1, y1, w, h)
+    local dbl = hov and not empty and ImGui.IsMouseDoubleClicked(ctx, 0)
+    hov = hov and not empty
+    local hh = UI.compact_dia and s(24) or s(34)
+    UI.rect(x1, y1, x1 + w, y1 + h, empty and C.field or C.pill, s(7))
+    if frac then
+        ImGui.DrawList_AddRectFilled(UI.dl, x1, y1, x1 + w, y1 + hh, UI.a(UI.accent), s(7), ImGui.DrawFlags_RoundCornersTop)
+    end
+    UI.frame(x1 + 0.5, y1 + 0.5, x1 + w - 0.5, y1 + h - 0.5, frac and UI.accent or (hov and C.pill_hov or (empty and C.line or C.pill_bd)), s(7))
+    UI.text("monoS", x1 + s(6), y1 + hh / 2 - UI.lh("monoS") / 2, frac and C.on_accent or C.faint, tostring(i))
+    local fy = y1 + h - s(13) -- middle of the bottom line
+    if empty then
+        UI.centered("small", x1, y1 + (h - s(16)) / 2, w, s(16), C.faint, "Rest")
+    else
+        local info = UI.SlotInfo(sl)
+        local nr, rest = info.name_root or "?", info.name_rest or ""
+        -- the name in the middle of the card, as large as fits beside the number
+        local rk, tk = "mid", "body"
+        local room = w - s(26)
+        if UI.compact_dia or UI.tw(rk, nr) + UI.tw(tk, rest) > room then rk, tk = "bodyB", "small" end
+        if UI.tw(rk, nr) + UI.tw(tk, rest) > room then rest = ""; nr = UI.Fit(rk, nr, room) end
+        local tw1, tw2 = UI.tw(rk, nr), UI.tw(tk, rest)
+        local nx = math.max(x1 + s(18), x1 + (w - tw1 - tw2) / 2)
+        local base = UI.compact_dia and (y1 + hh / 2 + UI.lh("bodyB") / 2) or (y1 + s(28))
+        if rk == "bodyB" and not UI.compact_dia then base = y1 + hh / 2 + UI.lh("bodyB") / 2 end
+        UI.text(rk, nx, UI.top_for_baseline(rk, base), frac and C.on_accent or C.text, nr)
+        UI.text(tk, nx + tw1 + s(1), UI.top_for_baseline(tk, base), frac and C.on_accent or UI.accent, rest)
+        if UI.compact_dia then UI.ChordBox(x1 + s(2), y1 + hh + s(4), w - s(4), s(66), sl) end
+        local num = UI.InfoRoman(info)
+        if num then
+            local out = UI.OutsideKey(info.root, info.type)
+            UI.text("small", x1 + s(7), fy - UI.lh("small") / 2, (out and #out > 0) and C.warn or C.dim, num)
+        end
+        UI.tip((info.name_root or "?") .. (info.name_rest or "") .. "   " .. sl.grip .. "\nClick: hear it  -  double-click: insert only this chord")
+    end
+    local len = UI.ProgLenLabel(sl.len or 1)
+    UI.text("monoS", x1 + w - s(7) - UI.tw("monoS", len), fy - UI.lh("monoS") / 2, C.faint, len)
+    if frac then
+        local a, b, by = x1 + s(6), x1 + w - s(6), y1 + h - s(3)
+        UI.line(a, by, b, by, C.pill_bd, s(2))
+        UI.line(a, by, a + (b - a) * math.min(1, frac), by, UI.accent, s(2))
+    end
+    return clicked and not empty, dbl
+end
+
+function UI.DrawCompact()
+    local s, C = UI.s, UI.C
+    local P = UI.prog
+    UI.dl = ImGui.GetWindowDrawList(ctx)
+    local wx, wy = ImGui.GetWindowPos(ctx)
+    if status_message ~= "" and r.time_precise() >= status_timer then status_message = "" end
+    local per_row = math.max(4, math.min(8, #P.slots)) -- as wide as the progression
+    local cw, gap, pad = s(82), s(6), s(12)
+    local ch = UI.compact_dia and s(118) or s(58)
+    local W = 2 * pad + per_row * cw + (per_row - 1) * gap
+    ImGui.SetCursorScreenPos(ctx, wx, wy)
+    ImGui.Dummy(ctx, W, 1)
+    local keep, act = true, nil
+
+    -- top: saved progressions, key ... repeat, stop, play | diagrams, full window, close
+    local h = s(38)
+    UI.line(wx, wy + h - 0.5, wx + W, wy + h - 0.5, C.line2)
+    local ib = s(26)
+    local by = wy + (h - ib) / 2
+    local rx = wx + W - s(8) - ib
+    if UI.iconbtn("##close", rx, by, ib, "close", false, "Close (Esc)") then keep = false end
+    rx = rx - s(2) - ib
+    if UI.iconbtn("##expand", rx, by, ib, "expand", false, "Back to the full window") then act = function() UI.SetCompact(false) end end
+    rx = rx - s(2) - ib
+    if UI.iconbtn("##compact_dia", rx, by, ib, "diagram", UI.compact_dia, UI.compact_dia and "Hide the chord diagrams" or "Show the chord diagrams") then
+        UI.compact_dia = not UI.compact_dia
+        r.SetExtState("TK_GTR2MIDI", "compact_diagrams", tostring(UI.compact_dia), true)
+    end
+    UI.line(rx - s(5), wy + s(11), rx - s(5), wy + h - s(11), C.pill_bd)
+    local step, frac = Preview.CurrentStep()
+    if not Preview.tl or not Preview.tl.prog then step = nil end
+    local playing = Preview.looping or step ~= nil
+    rx = rx - s(10) - ib
+    if UI.iconbtn("##play", rx, by, ib, "play", false, Preview.loop and "Play it over and over on the selected track, until Stop"
+        or "Hear it on the selected track", playing and UI.accent or nil) then UI.PlayCurrent() end
+    rx = rx - s(2) - ib
+    if UI.iconbtn("##stop", rx, by, ib, "stop", false, "Stop playing") then Preview.Stop() end
+    rx = rx - s(2) - ib
+    if UI.iconbtn("##repeat", rx, by, ib, "loop", Preview.loop, Preview.loop and "Repeat is on: Play keeps going until Stop"
+        or "Repeat: Play keeps going until Stop", Preview.loop and UI.accent or nil) then
+        Preview.loop = not Preview.loop
+        r.SetExtState("TK_GTR2MIDI", "preview_loop", tostring(Preview.loop), true)
+    end
+    local lx, lw = wx + s(10), s(130)
+    local ly = wy + (h - s(24)) / 2
+    if UI.dropbtn("##prog_list", lx, ly, lw, s(24), function(bx, byy, bw, bh, hov)
+        local t = P.name or (#UI.progs > 0 and "Saved (" .. #UI.progs .. ")" or "Nothing saved yet")
+        UI.text("body", bx + s(9), byy + (bh - UI.lh("body")) / 2, (#UI.progs == 0) and C.faint or (hov and C.white or C.text2), UI.Fit("body", t, bw - s(30)))
+    end, "Saved progressions: click one to load it") then ImGui.OpenPopup(ctx, "##cprog_popup") end
+    local key = UI.KeyName()
+    if lx + lw + s(10) + UI.tw("small", key) < rx - s(8) then
+        UI.text("small", lx + lw + s(10), wy + (h - UI.lh("small")) / 2, C.dim, key)
+    end
+    ImGui.SetNextWindowPos(ctx, lx, ly + s(26))
+    if ImGui.BeginPopup(ctx, "##cprog_popup") then
+        if #UI.progs == 0 then ImGui.TextDisabled(ctx, "Nothing saved yet - save one in the full window") end
+        for i, e in ipairs(UI.progs) do
+            if ImGui.Selectable(ctx, e.name .. " ##cprogpick" .. i, e.name == P.name, 0, s(170), 0) then
+                local k = i
+                act = function() UI.RecallProg(k) end
+            end
+            ImGui.SameLine(ctx, s(186))
+            ImGui.TextDisabled(ctx, e.key and UI.KeyName(e.key_root, e.key_mode) or " ")
+        end
+        ImGui.EndPopup(ctx)
+    end
+
+    -- the chords
+    local y = wy + h + pad
+    for i, sl in ipairs(P.slots) do
+        local col, rw = (i - 1) % per_row, (i - 1) // per_row
+        local clicked, dbl = UI.CompactCard(i, sl, wx + pad + col * (cw + gap), y + rw * (ch + gap), cw, ch, i == step and (frac or 0) or nil)
+        if dbl then
+            local k = i
+            act = function() UI.InsertProgression(k) end
+        elseif clicked then
+            if playing then Preview.Stop() end
+            Preview.Chord(sl.grip, true)
+        end
+    end
+    local rows = math.max(1, math.ceil(#P.slots / per_row))
+    if #P.slots == 0 then
+        UI.centered("small", wx, y, W, ch, C.faint, "No chords yet: pick a saved progression or go to the full window")
+    end
+    y = y + rows * ch + (rows - 1) * gap
+
+    -- bottom: a message, what plays, or the totals ... Insert progression
+    local fh = s(44)
+    local cy = y + fh / 2
+    local sum, chords = UI.ProgSum()
+    local il = "Insert progression"
+    local iw = UI.tw("bodyB", il) + s(36)
+    local ix = wx + W - pad - iw
+    if UI.pill("##insert_prog", ix, cy - s(13), iw, s(26), "", chords > 0 and "fill" or "dim", nil,
+        "Insert the whole progression at the edit cursor on the selected track") and chords > 0 then
+        act = function() UI.InsertProgression() end
+    end
+    local ink = chords > 0 and C.on_accent or C.faint
+    UI.icon("insert", ix + s(11), cy - s(6), s(12), ink)
+    UI.text("bodyB", ix + s(28), cy - UI.lh("bodyB") / 2, ink, il)
+    local msg, mcol = sum, C.dim
+    if status_message ~= "" then msg, mcol = status_message:gsub("\n", " "), status_color
+    elseif playing then
+        local tr = r.GetSelectedTrack(0, 0)
+        if tr then
+            local _, tname = r.GetTrackName(tr)
+            msg, mcol = "Playing on track: " .. (tname or ""), UI.accent
+        end
+    end
+    UI.text("small", wx + pad, cy - UI.lh("small") / 2, mcol, UI.Fit("small", msg, ix - wx - pad - s(10)))
+    y = y + fh
+
+    if act then act() end
+    UI.ProgSync() -- a progression loaded here is kept and can be undone in the full window
+    UI.HistTrack()
+    UI.SaveSession()
+    ImGui.SetCursorScreenPos(ctx, wx, y - 1)
+    ImGui.Dummy(ctx, W, 1)
+    return keep
 end
 
 function UI.DrawMain()
@@ -6516,17 +6805,26 @@ function MainLoop()
     Preview.Update() -- send queued preview notes, put the track back when done
     UI.PushTheme()
     ImGui.PushStyleVar(ctx, ImGui.StyleVar_WindowPadding, 0, 0)
-    local visible, open = ImGui.Begin(ctx, 'Guitar MIDI Input', true, window_flags)
+    local compact = UI.Compact()
+    if UI.compact_from then
+        if compact then ImGui.SetNextWindowPos(ctx, UI.compact_from[1], UI.compact_from[2], ImGui.Cond_FirstUseEver) end
+        UI.compact_from = nil
+    end
+    local visible, open = ImGui.Begin(ctx, compact and 'Guitar MIDI Compact' or 'Guitar MIDI Input', true, window_flags)
     ImGui.PopStyleVar(ctx)
 
     if GTR2MIDI_esc_key() then open = false end
 
     if visible then
         ImGui.PushFont(ctx, UI.f("body").font)
-        if UI.DrawMain() == false then open = false end
-        if show_custom_tuning_window then ShowCustomTuningWindow() end
-        if show_settings_window then UI.DrawSettings() end
-        if UI.art_win then UI.DrawArtWindow() end
+        if compact then
+            if UI.DrawCompact() == false then open = false end
+        else -- (Settings and the other windows wait while the compact view is open)
+            if UI.DrawMain() == false then open = false end
+            if show_custom_tuning_window then ShowCustomTuningWindow() end
+            if show_settings_window then UI.DrawSettings() end
+            if UI.art_win then UI.DrawArtWindow() end
+        end
         ImGui.PopFont(ctx)
     end
     ImGui.End(ctx)
