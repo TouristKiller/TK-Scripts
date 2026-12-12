@@ -18,7 +18,7 @@ return {
       .. "(the last 40 picked). The kind shows big at the top of the second column." },
     { "i", "Location / File Kind / Category / Creator / Folder / Collection", "Filters: click a row, then a value "
       .. "below (with its count). A click picks that one only, as in a file explorer; Ctrl+click adds or removes one, so categories can be several at once; right-click a row clears it. Categories and creators are "
-      .. "REAPER's own (its FX browser's tags), folders are yours from REAPER's FX browser, smart folders included. For plug-ins, Folder has two keys on top: REAPER (your folders from its FX browser) and Disk (the plug-ins' folders on disk as they are installed: VST, VST3, CLAP, REAPER's own and JS; read once, Rescan reads them again). At FX Chains and Track Templates, Folder is your folders on disk, with their subfolders (Disk too): the arrow before a folder (or a double-click on its name) opens or closes it, Shift does its subfolders too; at first only the top folders show." },
+      .. "REAPER's own (its FX browser's tags), folders are yours from REAPER's FX browser, smart folders included. For plug-ins, Folder has two keys on top: REAPER (your folders from its FX browser) and Disk (the plug-ins' folders on disk as they are installed: VST, VST3, CLAP, REAPER's own and JS; read once, Rescan reads them again). REAPER does not tell which VST or CLAP is a MIDI effect: once Disk has been open, those in a folder called MIDI (MIDI FX, MIDI Effects, Note FX, ...) count as Note FX. At FX Chains and Track Templates, Folder is your folders on disk, with their subfolders (Disk too): the arrow before a folder (or a double-click on its name) opens or closes it, Shift does its subfolders too; at first only the top folders show." },
     { "i", "Use for this place", "As Bitwig's browser contexts: the browser can start differently for each place it opens from (a + before or after the instrument, an empty instrument or audio track, a drum pad, a container, Replace, the modulators' +, TK Bit Browser). Without a saved start it opens where it fits, as Bitwig: before the instrument Note FX, after it Audio FX, on an empty instrument track or a pad Instruments. The key under the filter rows saves the section, every filter, the open filter tab and the sort for the place you opened it from; it turns blue when they are saved. Switching sections keeps your filters, as in Bitwig." },
     { "i", "Reset", "Click the section you are in again: back to this place's saved filters (when they are for this section), else every filter and the search off." },
     { "k", "Search", "Type words: every one must match (name and creator). Up / Down choose, Enter or double-click adds, Esc closes." },
@@ -71,6 +71,11 @@ return {
     { "h", "A device" },
     { "i", "Strip", "The bar at the left: power (bypass), presets, remote controls, modulators. The name reads "
       .. "upwards." },
+    { "i", "Presets (the folder)", "Save preset... keeps the plug-in as it is now as a Bit preset; below it your presets and the "
+      .. "plug-in's own. With more than eight there is a search box, ready to type in when the menu opens: every word must be "
+      .. "in the name, in any order. Up / Down in the box try the previous / next preset found and keep the menu open, Enter "
+      .. "loads the first one found, the x clears it. Next and Previous go through what was found; the search stays for this "
+      .. "device until you clear it or search on another one." },
     { "k", "Click the name", "Select the device." },
     { "k", "Double-click the name", "Fold it to its strip, or unfold it." },
     { "k", "Drag the name", "Move the device. The orange line shows where it lands: between devices, into a "
@@ -426,7 +431,9 @@ return {
     { "i", "x", "Remove the route." },
     { "h", "The kinds" },
     { "i", "LFO", "Shape, rate (free or synced), phase, curve, amount, bipolar." },
-    { "i", "Steps", "16 steps, synced to the project." },
+    { "i", "Steps", "Up to 16 steps to draw. The rate with its clock: Hz, kHz, Bar, or a note value, also dotted and triplet. "
+      .. "Put a modulator on Rate for a speed that glides, or on the timebase box for one that doubles and halves and "
+      .. "stays on the grid." },
     { "i", "Random", "Bitwig's: the rate (its value, the knob and the clock), Smooth (from steps to a glide), FB "
       .. "(Feedback: values of 16 steps ago come back; all the way, the 16 steps repeat), Amount and \u{00B1}, Trigger "
       .. "(Free, Gate: a new value on each note, Sync: from the start when the song starts). Type, at the bottom right, "
@@ -434,7 +441,7 @@ return {
       .. "swirl)." },
     { "i", "Sample and Hold", "Bitwig's: takes its Input at each step and holds it (route another modulator to Input); "
       .. "Smoothing glides there; the rate with its clock; Restart Mode Free, Gate or Sync." },
-    { "i", "Clock", "Random and Sample and Hold, as Bitwig's: Hz, kHz, Bar, notes (also dotted and triplet), the pitch of "
+    { "i", "Clock", "Steps, Random and Sample and Hold, as Bitwig's: Hz, kHz, Bar, notes (also dotted and triplet), the pitch of "
       .. "the current note, or Hold. In Hz the knob is the rate; in note values it scales it (2.00: twice as fast)." },
     { "i", "Math", "On the tile: A and B (route modulators to them) as one: MUL, ADD, SUB, MIN, MAX, or QUA (A in "
       .. "steps of B)." },

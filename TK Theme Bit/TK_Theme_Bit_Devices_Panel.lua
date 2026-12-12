@@ -170,15 +170,55 @@ slider22:st13=0.2<0,1,0.01>-Step 13
 slider23:st14=0.65<0,1,0.01>-Step 14
 slider24:st15=0.45<0,1,0.01>-Step 15
 slider25:st16=0.85<0,1,0.01>-Step 16
+slider26:rpos=0.5<0,1,0.0001>Rate
+slider27:clock=-1<0,19,1{Hz,kHz,Bar,1/2,1/4,1/8,1/16,1/32,1/2 dotted,1/4 dotted,1/8 dotted,1/16 dotted,1/32 dotted,1/2 triplet,1/4 triplet,1/8 triplet,1/16 triplet,1/32 triplet,Pitch,Hold}>Clock
+slider28:shift=0<-3,3,0.001>-Timebase shift
 options:no_meter
 
 @init
-ph = 0;
+ph = 0;  first = 1;  free = 0;  lastn = 69;  sh = 0;
 cur = slider(10);
+// the clock, as Random's: -1 = Timebase as before; 0 Hz, 1 kHz, 2 bar, 3-7 1/2-1/32, 8-12 dotted,
+// 13-17 triplets, 18 the pitch of the latest note, 19 hold. rate: 1/32 ... 32 steps a second, 1 in the
+// middle; in note values it scales them. shift (what a modulator on the timebase moves): whole
+// doublings and halvings, so the steps stay on the grid
+function clockf() local(c, b) (
+  c = floor(clock + 0.5);
+  rate = 2 ^ (10 * rpos - 5);
+  mul = 2 ^ sh;
+  c == 0 ? ( csync = 0;  rate * mul; ) : c == 1 ? ( csync = 0;  rate * 1000 * mul; ) : c == 19 ? ( csync = 0;  0; )
+  : c == 18 ? ( csync = 0;  440 * 2 ^ ((lastn - 69) / 12) * rate * mul; )
+  : (
+    c < 0 ? ( b = 16 / (2 ^ tbase);  rate = 1; )
+    : ( b = c == 2 ? ts_num * 4 / max(ts_denom, 1) : c <= 7 ? 2 / 2 ^ (c - 3) : c <= 12 ? 3 / 2 ^ (c - 8) : 4 / 3 / 2 ^ (c - 13); );
+    csync = 1;  cbeats = b / rate / mul;
+    tempo / 60 / cbeats;
+  );
+);
 
 @block
-beats = 16 / (2 ^ tbase);
-(play_state & 1) ? ( ph = beat_position / beats; ) : ( ph += tempo / 60 / beats * samplesblock / srate; );
+while (midirecv(o, m1, m2, m3)) (
+  (m1 & 0xF0) == 0x90 && m3 > 0 ? ( lastn = m2; );
+  midisend(o, m1, m2, m3);
+);
+f = clockf();                                      // (steps a second)
+pl = play_state & 1;
+// locked to the song's position, except while the rate moves (a modulator on it): then it runs on
+// from where it is, for the position times a moving rate would jump about; still for a second: locked again
+first ? ( first = 0;  lastrate = rate;  sh = floor(shift + 0.5);  f = clockf(); );
+rate != lastrate ? ( free = srate;  lastrate = rate; ) : ( free = max(0, free - samplesblock); );
+floor(clock + 0.5) != lastclock || !pl || !wasplay ? ( free = 0; );
+lastclock = floor(clock + 0.5);
+wasplay = pl;
+// a new shift waits for a step, of the old length or the new one: nothing changes off the grid
+nsh = floor(shift + 0.5);
+nsh != sh ? (
+  locked = csync && pl && free <= 0;
+  nb = cbeats * 2 ^ (sh - nsh);
+  !locked || floor(beat_position / cbeats) != floor(lastbeat / cbeats) || floor(beat_position / nb) != floor(lastbeat / nb) ? ( sh = nsh;  f = clockf(); );
+);
+lastbeat = beat_position;
+csync && pl && free <= 0 ? ( ph = beat_position / cbeats; ) : ( ph += f * samplesblock / srate; );
 n = max(1, floor(nsteps + 0.5));
 ph > 100000 ? ( ph -= n * floor(ph / n); );
 pos = floor(ph) % n;
@@ -207,7 +247,7 @@ slider7:bipolar=1<0,1,1{Off,On}>Bipolar
 slider8:feedback=0<0,1,0.01>Feedback
 slider9:trig=0<0,2,1{Free,Gate,Sync}>Trigger
 slider10:kind=0<0,3,1{Sample & Hold,Perlin,Sine,Lorenz}>Type
-slider11:clock=-1<-1,19,1{-,Hz,kHz,Bar,1/2,1/4,1/8,1/16,1/32,1/2 dotted,1/4 dotted,1/8 dotted,1/16 dotted,1/32 dotted,1/2 triplet,1/4 triplet,1/8 triplet,1/16 triplet,1/32 triplet,Pitch,Hold}>Clock
+slider11:clock=-1<0,19,1{Hz,kHz,Bar,1/2,1/4,1/8,1/16,1/32,1/2 dotted,1/4 dotted,1/8 dotted,1/16 dotted,1/32 dotted,1/2 triplet,1/4 triplet,1/8 triplet,1/16 triplet,1/32 triplet,Pitch,Hold}>Clock
 options:no_meter
 
 @init
@@ -341,7 +381,7 @@ slider6:tbase=4<0,7,1{4/1,2/1,1/1,1/2,1/4,1/8,1/16,1/32}>Timebase
 slider7:restart=0<0,2,1{Free,Gate,Sync}>Restart
 slider8:amount=1<0,1,0.01>Amount
 slider9:bipolar=0<0,1,1{Off,On}>Bipolar
-slider10:clock=-1<-1,19,1{-,Hz,kHz,Bar,1/2,1/4,1/8,1/16,1/32,1/2 dotted,1/4 dotted,1/8 dotted,1/16 dotted,1/32 dotted,1/2 triplet,1/4 triplet,1/8 triplet,1/16 triplet,1/32 triplet,Pitch,Hold}>Clock
+slider10:clock=-1<0,19,1{Hz,kHz,Bar,1/2,1/4,1/8,1/16,1/32,1/2 dotted,1/4 dotted,1/8 dotted,1/16 dotted,1/32 dotted,1/2 triplet,1/4 triplet,1/8 triplet,1/16 triplet,1/32 triplet,Pitch,Hold}>Clock
 options:no_meter
 
 @init
@@ -446,7 +486,7 @@ desc:TK Bit Segments
 // REAPER's parameter linking, per note or running. It passes the MIDI and the audio on.
 slider1:out=0<0,1,0.0001>Output
 slider2:rate=1<0.01,20,0.01:log>Rate (Hz)
-slider3:clock=2<-1,19,1{-,Hz,kHz,Bar,1/2,1/4,1/8,1/16,1/32,1/2 dotted,1/4 dotted,1/8 dotted,1/16 dotted,1/32 dotted,1/2 triplet,1/4 triplet,1/8 triplet,1/16 triplet,1/32 triplet,Pitch,Hold}>Clock
+slider3:clock=2<0,19,1{Hz,kHz,Bar,1/2,1/4,1/8,1/16,1/32,1/2 dotted,1/4 dotted,1/8 dotted,1/16 dotted,1/32 dotted,1/2 triplet,1/4 triplet,1/8 triplet,1/16 triplet,1/32 triplet,Pitch,Hold}>Clock
 slider4:mode=0<0,3,1{One shot,Hold,Loop,Ping pong}>Mode
 slider5:trig=0<0,2,1{Note,Free,Sync}>Trigger
 slider6:single=0<0,1,1{Off,On}>Single
@@ -3769,21 +3809,129 @@ function F.range(tr, i, p)
   local key = g .. p
   local c = S.rng[key]
   if not c then
-    local _, mn, mx = r.TrackFX_GetParam(tr, i, p)
+    local _, mn, mx, mid = r.TrackFX_GetParamEx(tr, i, p)
     c = { mn, mx > mn and mx or mn + 1 }
+    -- (measured 2026-12-12, REAPER 7.83 and 7.86: a JSFX parameter whose range goes through 0 has 0 in
+    -- the middle of its 0..1, each side straight: -60..12 dB is -30 at 0.25, 0 at 0.5, +6 at 0.75)
+    if mid and mn < 0 and mx > 0 and math.abs(mid) < 1e-9 and math.abs(mn + mx) > 1e-9 then
+      local v, n = r.TrackFX_GetParam(tr, i, p), r.TrackFX_GetParamNormalized(tr, i, p)
+      local w = v < 0 and 0.5 * (v - mn) / -mn or 0.5 + 0.5 * v / mx
+      if math.abs(w - n) < 1e-3 then c[3] = true end
+    end
     S.rng[key] = c
   end
-  return c[1], c[2]
+  return c[1], c[2], c[3]
+end
+-- a parameter's value in its own units <-> REAPER's 0..1
+function F.v2n(tr, i, p, v)
+  local mn, mx, zero = F.range(tr, i, p)
+  if zero then return H.clamp(v < 0 and 0.5 * (v - mn) / -mn or 0.5 + 0.5 * v / mx, 0, 1) end
+  return H.clamp((v - mn) / (mx - mn), 0, 1)
+end
+function F.n2v(tr, i, p, n)
+  local mn, mx, zero = F.range(tr, i, p)
+  if zero then return n < 0.5 and mn * (1 - 2 * n) or mx * (2 * n - 1) end
+  return mn + n * (mx - mn)
 end
 function F.base_get(tr, i, p)
   local b = F.cfg(tr, i, p, "mod.baseline")
   if not b then return nil end
-  local mn, mx = F.range(tr, i, p)
-  return H.clamp((b - mn) / (mx - mn), 0, 1)
+  return F.v2n(tr, i, p, b)
 end
 function F.base_set(tr, i, p, t)
+  return F.set(tr, i, p, "mod.baseline", F.n2v(tr, i, p, t))
+end
+-- a parameter's default, 0..1 (Alain: double-click resets every knob). A JSFX (every Bit device and
+-- modulator) says it in its slider lines, "sliderN:var=default<min,max..>", the parameters in
+-- slider-number order; other plug-ins give REAPER no default: nil
+function F.jsspec(tr, i, p)                       -- { default, min, max, "log" or another shape, its middle }
+  local ok, id = r.TrackFX_GetNamedConfigParm(tr, i, "fx_ident")
+  if not ok or id == "" then return nil end
+  S.jsdef = S.jsdef or {}
+  local d = S.jsdef[id]
+  if d == nil then
+    d = false
+    local low = id:lower()
+    if not (low:match("%.dll$") or low:match("%.vst3$") or low:match("%.clap$") or low:match("%.so$")
+      or low:match("%.vst$") or low:match("%.component$") or low:match("%.dylib$") or low:find("<", 1, true)) then
+      local f = io.open(r.GetResourcePath() .. "/Effects/" .. id, "rb") or io.open(id, "rb")
+      if f then
+        local sl = {}
+        for line in f:lines() do
+          if line:match("^@") then break end          -- (the slider lines come before the code)
+          local n, spec = line:match("^slider(%d+):(.*)$")
+          if n then
+            local dv = spec:match("^[%w_.]*%s*=%s*(%-?[%d.]+[eE]?%-?%d*)%s*<") or spec:match("^%s*(%-?[%d.]+[eE]?%-?%d*)%s*<")
+            local lo, hi, more = spec:match("<%s*(%-?[%d.]+)%s*,%s*(%-?[%d.]+)([^>{]*)")
+            local shape, mid = (more or ""):match(":%s*(%a+)=?([%d.]*)")
+            sl[#sl + 1] = { tonumber(n), tonumber(dv) and { tonumber(dv), tonumber(lo), tonumber(hi), shape, tonumber(mid) } or nil }
+          end
+        end
+        f:close()
+        table.sort(sl, function(a, b) return a[1] < b[1] end)
+        d = {}
+        for k, e in ipairs(sl) do d[k - 1] = e[2] or false end
+      end
+    end
+    S.jsdef[id] = d
+  end
+  return d and d[p] or nil
+end
+function F.pdef(tr, i, p)
+  local e = F.jsspec(tr, i, p)
+  if not e then return nil end
+  local v, lo, hi, shape, mid = table.unpack(e, 1, 5)
   local mn, mx = F.range(tr, i, p)
-  return F.set(tr, i, p, "mod.baseline", mn + t * (mx - mn))
+  local function near(a, b) return math.abs(a - b) < 1e-3 * math.max(1, math.abs(b)) end
+  if not (lo and hi) or (near(mn, lo) and near(mx, hi)) then return F.v2n(tr, i, p, v) end
+  if shape == "log" and lo > 0 and hi > lo and v > 0 then
+    if near(mn, math.log(lo)) and near(mx, math.log(hi)) then return F.v2n(tr, i, p, math.log(v)) end   -- (":log": REAPER has its logarithm)
+    if mn == 0 and mx == 1 then                       -- (":log=middle": REAPER has its place)
+      mid = mid and mid > lo and mid < hi and mid or math.sqrt(lo * hi)
+      local b = ((hi - mid) / (mid - lo)) ^ 2
+      if math.abs(b - 1) < 1e-6 then return H.clamp((v - lo) / (hi - lo), 0, 1) end
+      return H.clamp(math.log(1 + (v - lo) / (hi - lo) * (b - 1)) / math.log(b), 0, 1)
+    end
+  end
+  if not shape and v >= mn and v <= mx then return F.v2n(tr, i, p, v) end   -- (a list of names: REAPER counts it from 0)
+  return nil
+end
+-- the value of a parameter that may be a ":log" slider (the Rate, the ADSR's times), and setting it:
+-- REAPER has the logarithm of it as the parameter
+function F.islog(tr, i, p)
+  local key = (r.TrackFX_GetFXGUID(tr, i) or "?") .. p
+  S.lgc = S.lgc or {}
+  local c = S.lgc[key]
+  if c == nil then
+    local e = F.jsspec(tr, i, p)
+    local mn, mx = F.range(tr, i, p)
+    c = e and e[4] == "log" and e[2] and e[2] > 0 and math.abs(mn - math.log(e[2])) < 1e-3 and math.abs(mx - math.log(e[3])) < 1e-3 or false
+    S.lgc[key] = c
+  end
+  return c
+end
+function F.lval(tr, i, p)
+  local v = r.TrackFX_GetParam(tr, i, p)
+  return F.islog(tr, i, p) and math.exp(v) or v
+end
+function F.lset(tr, i, p, v) r.TrackFX_SetParam(tr, i, p, F.islog(tr, i, p) and math.log(v) or v) end
+-- double-click on a knob: its given reset, else the parameter's default; modulated, the baseline moves
+function D.kreset(tr, i, p, mi, mp, modded, reset)
+  reset = reset or F.pdef(tr, i, p)
+  if not reset then return end
+  if modded then F.base_set(tr, mi or i, mp or p, reset) else r.TrackFX_SetParamNormalized(tr, i, p, reset) end
+  r.Undo_OnStateChangeEx2(0, "Devices: reset", 2, -1)
+end
+-- right-click on a knob of a device's own face: the modulation menu, as on the list's rows (Alain:
+-- Multi-note's boxes had none, so their modulation could not be removed)
+function D.kmenu(tr, i, p, id, label, modded)
+  if r.ImGui_IsItemClicked(ctx, 1) then r.ImGui_OpenPopup(ctx, "##km" .. id) end
+  if r.ImGui_BeginPopup(ctx, "##km" .. id) then
+    local g = r.TrackFX_GetFXGUID(tr, i)
+    if label and label ~= "" then U.text_col(C.dim, label); r.ImGui_Separator(ctx) end
+    if g then M.menu_items(tr, g, p, modded) end
+    r.ImGui_EndPopup(ctx)
+  end
 end
 -- the parameter names, asked once per FX (and again when the count changes)
 function F.params(tr, i, guid)
@@ -4582,12 +4730,18 @@ function MP.apply(tr, li, pr)
   r.Undo_BeginBlock2(0)
   local out = F.param_index_cached(tr, li)
   local defs = pr.default and MP.defaults(pr.kind)
+  local anew                                      -- (no clock of its own, from before it: Mode / Timebase say it)
   for p = 0, r.TrackFX_GetNumParams(tr, li) - 1 do
     local _, pn = r.TrackFX_GetParamName(tr, li, p, "")
     local v
     if defs then v = defs[(pn:gsub("^%-", ""))] else v = pr.values and pr.values[pn] end
-    if p ~= out and type(v) == "number" then r.TrackFX_SetParam(tr, li, p, v) end
+    if v == nil and not defs and pn == "Timebase shift" then v = 0 end
+    if pn == "Clock" and (v and v < 0 or v == nil and not defs and pr.values and pr.values.Timebase) then v, anew = nil, true end
+    local dn = defs and p ~= out and F.islog(tr, li, p) and F.pdef(tr, li, p)     -- (a :log slider's default is not REAPER's own number)
+    if dn then r.TrackFX_SetParamNormalized(tr, li, p, dn)
+    elseif p ~= out and type(v) == "number" then r.TrackFX_SetParam(tr, li, p, v) end
   end
+  if anew then M.clock(tr, li, true) end
   local g = r.TrackFX_GetFXGUID(tr, li)
   -- Bipolar per output (Macro-4/8, Select-4): the preset's own, the others back to unset
   if g and M.bip_multi(tr, li) then
@@ -5949,6 +6103,7 @@ function D.slot(tr, i, guid, pl, page, k, x, y, mods, dl)
     r.Undo_OnStateChangeEx2(0, "Devices: " .. S.drag, 2, -1)
     S.drag = nil
   end
+  if hov and r.ImGui_IsMouseDoubleClicked(ctx, 0) and not S.route then D.kreset(tr, i, p, mi, mp, modded) end
   U.knob(dl, cx, cy, 14, base, cur, modded, hov, D.span(modded, tr, mi, mp, base))
   local t, col = slot.label or slot.n, modded and C.mod or C.label
   if act or hov then t, col = select(2, r.TrackFX_GetFormattedParamValue(tr, i, p, "")), C.value end
@@ -5993,7 +6148,7 @@ end
 -- a knob on a modulator page: drags the JSFX parameter p
 -- (a modulator's knob is a parameter like any other: another modulator can be routed to it,
 -- as in Bitwig - click its routing button, then this knob, and drag)
-function D.mknob(tr, li, p, label, x, y, dl)
+function D.mknob(tr, li, p, label, x, y, dl, txt)   -- (txt: its value, when the parameter's own text does not say it)
   dl = dl or r.ImGui_GetWindowDrawList(ctx)
   local lg = r.TrackFX_GetFXGUID(tr, li)
   local modded = (S.mods[lg] or {})[p]
@@ -6011,9 +6166,7 @@ function D.mknob(tr, li, p, label, x, y, dl)
   if r.ImGui_IsItemHovered(ctx) and r.ImGui_IsMouseDoubleClicked(ctx, 0) and not S.route then
     local def = ({ Phase = 0, Curve = 0.5, Amount = 1, Smooth = 0, Gain = 0.5, Value = 0, Glide = 0, Velocity = 0.5,
       Sustain = 0.6, ["Macro 1"] = 0, ["Macro 2"] = 0, ["Macro 3"] = 0, ["Macro 4"] = 0 })[label]
-    if def then
-      if modded then F.base_set(tr, li, p, def) else r.TrackFX_SetParamNormalized(tr, li, p, def) end
-    end
+    D.kreset(tr, li, p, li, p, modded, def)
   end
   if r.ImGui_IsItemClicked(ctx, 1) then r.ImGui_OpenPopup(ctx, "##mkmenu" .. p) end
   if r.ImGui_BeginPopup(ctx, "##mkmenu" .. p) then
@@ -6024,7 +6177,7 @@ function D.mknob(tr, li, p, label, x, y, dl)
   end
   U.knob(dl, x + SLOT / 2, y + 19, 14, base, cur, modded, hov, D.span(modded, tr, li, p, base))
   local t, col = label, modded and C.mod or C.label
-  if hov or act then t, col = select(2, r.TrackFX_GetFormattedParamValue(tr, li, p, "")), C.value end
+  if hov or act then t, col = txt or select(2, r.TrackFX_GetFormattedParamValue(tr, li, p, "")), C.value end
   t = H.fit(t, SLOT - 2)
   local tw = r.ImGui_CalcTextSize(ctx, t)
   r.ImGui_DrawList_AddText(dl, x + (SLOT - tw) / 2, y + 39, col, t)
@@ -6079,8 +6232,7 @@ local PAGES = {
   lfo = { { "knob", "Rate (Hz)", "Rate" }, { "choose", "Mode", "Mode", { "Free", "Sync" } },
     { "choose", "Timebase", "Timebase", TBASE }, { "knob", "Phase", "Phase" },
     { "wave", "Shape", "Waveform" }, { "bip" }, { "knob", "Curve", "Curve" }, { "knob", "Amount", "Amount" } },
-  steps = { { "knob", "Steps", "Steps" }, { "choose", "Timebase", "Timebase", TBASE },
-    { "knob", "Smooth", "Smooth" }, { "bip" } },
+  steps = { { "knob", "Steps", "Steps" }, { "srate", "Rate", "Rate" }, { "clockbip" }, { "knob", "Smooth", "Smooth" } },
   random = { { "knob", "Rate (Hz)", "Rate" }, { "clock" }, { "knob", "Smooth", "Smooth" }, { "knob", "Feedback", "FB" },
     { "choose", "Trigger", "Mode", { "Free", "Gate", "Sync" } }, { "bip" }, { "knob", "Amount", "Amount" } },
   sh = { { "knob", "Input", "Input" }, { "knob", "Smoothing", "Smoothing" }, { "knob", "Rate (Hz)", "Rate" }, { "clock" },
@@ -6108,6 +6260,14 @@ local PAGES = {
     { "knob", "Smooth", "Smooth" }, { "bip" }, { "knob", "Amount", "Amount" } },
 }
 M.PAGES = PAGES                    -- (for the remote controls' list of pages, above)
+-- (a Steps still open from before its clock, until the project is reopened)
+M.STEPS_OLD = { { "knob", "Steps", "Steps" }, { "choose", "Timebase", "Timebase", TBASE }, { "knob", "Smooth", "Smooth" }, { "bip" } }
+-- Steps' rate as text: steps a second, or how much faster than the note value
+function M.steps_rate(tr, li, p)
+  local v, c = 2 ^ (10 * r.TrackFX_GetParamNormalized(tr, li, p) - 5), M.clock(tr, li)
+  local t = (v >= 10 and "%.1f" or "%.2f"):format(v)
+  return c == 0 and t .. " Hz" or c == 1 and t .. " kHz" or c == 19 and "-" or "x " .. t
+end
 
 -- a modulator page: its controls 4 x 2 in Bitwig's order; Steps gets its step editor below
 function D.modpage(tr, lg, x, y, w, dl)
@@ -6118,7 +6278,9 @@ function D.modpage(tr, lg, x, y, w, dl)
   local function at(k) return sx + ((k - 1) % 4) * SLOT, y + ((k - 1) // 4) * (SH + 2) end
   local mode = F.param_index_c(tr, li, "Mode")
   local synced = mode and r.TrackFX_GetParam(tr, li, mode) >= 0.5
-  for k, it in ipairs(PAGES[kind]) do
+  local list = PAGES[kind]
+  if kind == "steps" and not F.param_index_c(tr, li, "Clock") then list = M.STEPS_OLD end
+  for k, it in ipairs(list) do
     local cx, cy = at(k)
     local p = it[2] and F.param_index_c(tr, li, it[2])
     if it[1] == "bip" then
@@ -6142,8 +6304,19 @@ function D.modpage(tr, lg, x, y, w, dl)
       else
         r.ImGui_DrawList_AddText(dl, cx + 10, cy + 14, C.dim, "(old)")
       end
+    elseif it[1] == "clockbip" then            -- (Steps: the clock over the bipolar key)
+      D.clock_box(tr, li, "##mclk" .. k, cx + 4, cy + 1, SLOT - 8, 17, dl, F.param_index_c(tr, li, "Timebase shift"))
+      local bip = M.bipolar(tr, li)
+      r.ImGui_SetCursorScreenPos(ctx, cx + 4, cy + 20)
+      if U.key("bip" .. lg, "\u{00B1}", bip, SLOT - 8, 17, bip and "Bipolar: swings around the value" or "Unipolar: goes up from the value") then
+        M.set_bipolar(tr, lg, not bip)
+      end
+      local tw = r.ImGui_CalcTextSize(ctx, "Timebase")
+      r.ImGui_DrawList_AddText(dl, cx + (SLOT - tw) / 2, cy + 39, C.label, "Timebase")
     elseif not p then
       r.ImGui_DrawList_AddText(dl, cx + 10, cy + 14, C.dim, "(old)")
+    elseif it[1] == "srate" then
+      D.mknob(tr, li, p, it[3], cx, cy, dl, M.steps_rate(tr, li, p))
     elseif it[1] == "knob" then
       D.mknob(tr, li, p, (it[2] == "Rate (Hz)" and synced) and "(Rate)" or it[3], cx, cy, dl)
     elseif it[1] == "choose" then
@@ -6205,17 +6378,172 @@ function D.steps_editor(tr, li, x, y, w, h, dl)
   end
 end
 
--- the device's preset: name, and a menu to step through REAPER's presets for it
+-- a preset of the list on FX i: by name (REAPER finds yours and the plug-in's own), else by its
+-- place (your own come first in REAPER's list)
+function D.preset_load(tr, i, pr, list)
+  if pr.fmt == "Bit" then D.bp_load(tr, i, pr); return end
+  if S.bpcur then S.bpcur[r.TrackFX_GetFXGUID(tr, i) or "?"] = nil end
+  r.TrackFX_SetPreset(tr, i, pr.preset)
+  local _, now = r.TrackFX_GetPreset(tr, i, "")
+  if now ~= pr.preset and pr.pos then
+    local nu = 0
+    for _, o in ipairs(list) do if o.fmt == "User" then nu = nu + 1 end end
+    r.TrackFX_SetPresetByIndex(tr, i, pr.fmt == "Factory" and nu + pr.pos or pr.pos)
+  end
+  r.Undo_OnStateChangeEx2(0, "Devices: preset " .. pr.preset, 2, -1)
+end
+-- the device's preset (Alain): the previous / next one, and the presets themselves as a list (a
+-- long one scrolls), yours above the plug-in's own. The plug-in window has its own key in the strip
+-- the presets that match every word of q (any order, upper or lower case); no words: all of them
+function D.preset_find(list, q)
+  local words = {}
+  for w in (q or ""):lower():gmatch("%S+") do words[#words + 1] = w end
+  if #words == 0 then return list end
+  local out = {}
+  for _, pr in ipairs(list) do
+    local nl, ok = pr.nl or pr.name:lower(), true
+    for _, w in ipairs(words) do if not nl:find(w, 1, true) then ok = false; break end end
+    if ok then out[#out + 1] = pr end
+  end
+  return out
+end
+-- the next (d = 1) / previous (-1) preset of the list, round at the ends; name: the one loaded
+function D.preset_step(tr, i, list, name, d, full)
+  if #list == 0 then return end
+  local cur = 0
+  for k, pr in ipairs(list) do if pr.preset == name then cur = k; break end end
+  local k = cur == 0 and (d > 0 and 1 or #list) or ((cur - 1 + d) % #list) + 1
+  D.preset_load(tr, i, list[k], full or list)
+  S.prscroll = list[k].preset                       -- (the list follows: to the one just loaded)
+end
 function D.preset_menu(tr, i)
   if r.ImGui_BeginPopup(ctx, "##preset") then
+    -- (the list opens on the preset loaded, the search box ready to type in)
+    if r.ImGui_IsWindowAppearing(ctx) then S.prscroll, S.prfocus = true, true end
     U.mhead("Presets")
     local _, name = r.TrackFX_GetPreset(tr, i, "")
     local idx, n = r.TrackFX_GetPresetIndex(tr, i)
-    U.text_col(C.dim, (name ~= "" and name or "No preset") .. (n and n > 0 and ("   (" .. (idx + 1) .. " / " .. n .. ")") or ""))
+    local fg = r.TrackFX_GetFXGUID(tr, i) or "?"
+    local bcur = S.bpcur and S.bpcur[fg]
+    if bcur then
+      name = "bit:" .. bcur
+      U.text_col(C.dim, bcur .. "   (Bit)")
+    else
+      U.text_col(C.dim, (name ~= "" and name or "No preset") .. (n and n > 0 and ("   (" .. (idx + 1) .. " / " .. n .. ")") or ""))
+    end
     r.ImGui_Separator(ctx)
-    if U.mi("Next preset") then r.TrackFX_NavigatePresets(tr, i, 1) end
-    if U.mi("Previous preset") then r.TrackFX_NavigatePresets(tr, i, -1) end
-    if U.mi("Open the plug-in window") then r.TrackFX_Show(tr, i, 3) end
+    -- Save: a name (the current one to start with); the same name again replaces that preset
+    local sv = S.bpsave
+    if sv and sv.g == fg then
+      if sv.first then r.ImGui_SetKeyboardFocusHere(ctx); sv.first = false end
+      r.ImGui_SetNextItemWidth(ctx, 200)
+      local _, buf = r.ImGui_InputTextWithHint(ctx, "##bpsname", "Preset name", sv.buf)
+      sv.buf = buf
+      local enter = r.ImGui_IsItemFocused(ctx) and (r.ImGui_IsKeyPressed(ctx, r.ImGui_Key_Enter(), false) or r.ImGui_IsKeyPressed(ctx, r.ImGui_Key_KeypadEnter(), false))
+      r.ImGui_SameLine(ctx)
+      if (r.ImGui_Button(ctx, sv.ren and "Rename" or "Save") or enter) and sv.buf ~= "" then
+        local done
+        if sv.ren then done = D.bp_rename(sv.ren, sv.buf) else done = D.bp_save(tr, i, sv.buf) end
+        if done then S.bpsave = nil; S.prq = nil; S.prscroll = "bit:" .. D.bp_safe(sv.buf) end
+      end
+      if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, sv.ren and "Rename this preset" or "Save the plug-in as it is now, as a Bit preset\n(the same name again: replaces that one)") end
+      r.ImGui_SameLine(ctx)
+      if r.ImGui_Button(ctx, "Cancel") then S.bpsave = nil end
+    elseif U.mi("Save preset...") then
+      S.bpsave = { g = fg, buf = bcur or ((name ~= "" and not name:find("^bit:")) and name or ""), first = true }
+    end
+    local full = D.fx_presets(tr, i)
+    -- the search (the user: ANA 2 has 1600+): for this FX, kept while its presets are tried; Next and
+    -- Previous then go through what was found
+    local pq = #full > 8 and S.prq and S.prq.g == fg and S.prq.q or ""
+    local list = D.preset_find(full, pq)
+    -- (next / previous through the list itself: REAPER's own stepping does nothing on some plug-ins'
+    -- programs, ANA 2's 1636 for one; without a list, REAPER's)
+    for _, st in ipairs({ { "Next preset", 1 }, { "Previous preset", -1 } }) do
+      if U.mi(st[1]) then
+        if #full > 0 then
+          D.preset_step(tr, i, list, name, st[2], full)
+        else
+          r.TrackFX_NavigatePresets(tr, i, st[2])
+        end
+      end
+    end
+    if #full > 0 then
+      r.ImGui_Separator(ctx)
+      if #full > 8 then
+        if S.prfocus then
+          if not (S.bpsave and S.bpsave.g == fg) then r.ImGui_SetKeyboardFocusHere(ctx) end
+          S.prfocus = nil
+        end
+        r.ImGui_SetNextItemWidth(ctx, pq ~= "" and 170 or 280)
+        local _, q = r.ImGui_InputTextWithHint(ctx, "##prq", "Search " .. #full .. " presets", pq, r.ImGui_InputTextFlags_AutoSelectAll())
+        local foc = r.ImGui_IsItemFocused(ctx)
+        if r.ImGui_IsItemHovered(ctx) then
+          r.ImGui_SetTooltip(ctx, "Every word must be in the name, in any order\nUp / Down: try the previous / next one found. Enter: the first one found")
+        end
+        if foc then
+          local up, down = r.ImGui_IsKeyPressed(ctx, r.ImGui_Key_UpArrow(), false), r.ImGui_IsKeyPressed(ctx, r.ImGui_Key_DownArrow(), false)
+          if up or down then D.preset_step(tr, i, list, name, down and 1 or -1, full) end
+          if pq ~= "" and #list > 0 and (r.ImGui_IsKeyPressed(ctx, r.ImGui_Key_Enter(), false) or r.ImGui_IsKeyPressed(ctx, r.ImGui_Key_KeypadEnter(), false)) then
+            local has = false
+            for _, pr in ipairs(list) do if pr.preset == name then has = true; break end end
+            if not has then D.preset_load(tr, i, list[1], full) end   -- (one of them is loaded already: just close)
+            r.ImGui_CloseCurrentPopup(ctx)
+          end
+        end
+        if pq ~= "" then
+          r.ImGui_SameLine(ctx)
+          if r.ImGui_SmallButton(ctx, "x##prqx") then q = ""; S.prfocus = true end
+          if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Clear the search") end
+          r.ImGui_SameLine(ctx)
+          U.text_col(C.dim, #list .. " of " .. #full)
+        end
+        if q ~= pq then
+          S.prq = { g = fg, q = q }
+          S.prscroll = q == "" and true or nil      -- (cleared: back to the one loaded; else the first found on top)
+          S.prtop = q ~= "" or nil
+        end
+      end
+      local rows = #full                            -- (the height of the whole list: it does not jump while typing)
+      for k = 2, #full do if full[k].fmt ~= full[k - 1].fmt then rows = rows + 1 end end
+      local hh = math.min(rows * 20 + 26, 360)
+      if r.ImGui_BeginChild(ctx, "##prlist", 280, hh) then
+        local last
+        if S.prtop then r.ImGui_SetScrollY(ctx, 0); S.prtop = nil end
+        if #list == 0 then U.text_col(C.dim, "No preset found") end
+        for k, pr in ipairs(list) do
+          if pr.fmt ~= last then
+            last = pr.fmt
+            U.text_col(C.dim, pr.fmt == "Factory" and "THE PLUG-IN'S OWN" or pr.fmt == "Bit" and "BIT" or "YOURS")
+          end
+          if S.prscroll and pr.preset == (S.prscroll == true and name or S.prscroll) then r.ImGui_SetScrollHereY(ctx, 0.5); S.prscroll = nil end
+          if pr.fmt == "Bit" then                  -- (a row narrower, its Rename and x beside it)
+            r.ImGui_PushID(ctx, "bp" .. k)
+            local x0, y0 = r.ImGui_GetCursorScreenPos(ctx)
+            if r.ImGui_Selectable(ctx, pr.name, pr.preset == name, 0, 178, 20) then
+              D.preset_load(tr, i, pr, full)
+              r.ImGui_CloseCurrentPopup(ctx)
+            end
+            r.ImGui_SetCursorScreenPos(ctx, x0 + 184, y0 + 1)
+            if r.ImGui_SmallButton(ctx, "Rename") then S.bpsave = { g = fg, buf = pr.name, first = true, ren = pr } end
+            if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Rename this preset") end
+            r.ImGui_SameLine(ctx)
+            if r.ImGui_SmallButton(ctx, "x") then
+              if D.bp_delete(pr) and S.bpcur and S.bpcur[fg] == pr.name then S.bpcur[fg] = nil end
+            end
+            if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Delete this preset\n(it goes to fx_presets/_deleted in Data/TK Theme Bit)") end
+            r.ImGui_PopID(ctx)
+          elseif U.mi(pr.name .. "##pr" .. k, nil, pr.preset == name) then
+            D.preset_load(tr, i, pr, full)
+            r.ImGui_CloseCurrentPopup(ctx)
+          end
+        end
+        S.prscroll = nil
+        r.ImGui_EndChild(ctx)
+      end
+    elseif n and n > 0 then
+      U.text_col(C.dim, "(REAPER's list: open the plug-in window)")
+    end
     r.ImGui_EndPopup(ctx)
   end
 end
@@ -6240,7 +6568,7 @@ function D.remote(tr, i, guid, x, y, w, dl)
   U.folder(dl, x + 6, y + 6, prh and C.text or C.icon)
   local _, pname = r.TrackFX_GetPreset(tr, i, "")
   r.ImGui_DrawList_AddTextEx(dl, font_bold, 12, x + 18, y, prh and C.text or C.headtext, H.fit(pname ~= "" and pname or "init", w - 24))
-  if prh then r.ImGui_SetTooltip(ctx, "Preset: next, previous") end
+  if prh then r.ImGui_SetTooltip(ctx, "Presets: the list, next, previous") end
   -- the page chooser
   local py = y + 22
   r.ImGui_SetCursorScreenPos(ctx, x, py)
@@ -6697,6 +7025,11 @@ function D.list(tr, i, guid, x, y, w, h)
       local e = list[hk]
       S.menu_p = { fx = guid, p = e[1], name = e[2], modded = mods[e[1]], open = true }
     end
+    if hk and r.ImGui_IsItemHovered(ctx) and r.ImGui_IsMouseDoubleClicked(ctx, 0) and not S.route then
+      local e = list[hk]
+      local mi, mp = F.mt(tr, i, e[1])
+      D.kreset(tr, i, e[1], mi, mp, mods[e[1]])
+    end
     if active_k then hk = nil end
   end
   for k = first + 1, last + 1 do
@@ -6908,28 +7241,75 @@ D.CLOCK = { { "Hz", "Hertz" }, { "kHz", "Kilohertz" }, { "Bar", "Bar" }, { "1/2"
   { "1/2T", "Triplet half note" }, { "1/4T", "Triplet quarter note" }, { "1/8T", "Triplet 8th note" }, { "1/16T", "Triplet 16th note" },
   { "1/32T", "Triplet 32nd note" }, { "Pitch", "Pitch (of current note)" }, { "Hold", "Hold (rate of zero)" } }
 -- the clock of modulator li (0..19); one from before (Mode / Timebase) is set over once
-function M.clock(tr, li)
+function M.clock(tr, li, anew)                     -- (anew: from Mode / Timebase again, after a preset)
   local pc = F.param_index_c(tr, li, "Clock")
   if not pc then return nil end
   local c = math.floor(r.TrackFX_GetParam(tr, li, pc) + 0.5)
-  if c >= 0 then return c, pc end
+  if c >= 0 and not anew then return c, pc end
+  if F.mod_kind(tr, li) == "steps" then             -- (always synced; 4/1, 2/1, 1/1: a half note, slower, as it was in any time signature)
+    local pt, prt = F.param_index_c(tr, li, "Timebase"), F.param_index_c(tr, li, "Rate")
+    local tb = pt and math.floor(r.TrackFX_GetParam(tr, li, pt) + 0.5) or 5
+    if prt then r.TrackFX_SetParam(tr, li, prt, tb <= 2 and (tb + 2) / 10 or 0.5) end
+    c = math.max(3, tb)
+    r.TrackFX_SetParam(tr, li, pc, c)
+    return c, pc
+  end
   local pm, pt, pr = F.param_index_c(tr, li, "Mode"), F.param_index_c(tr, li, "Timebase"), F.param_index_c(tr, li, "Rate (Hz)")
   local synced = pm and r.TrackFX_GetParam(tr, li, pm) >= 0.5
   if synced and pt and pr then                      -- (4/1 and 2/1: a bar, slower)
     local tb = math.floor(r.TrackFX_GetParam(tr, li, pt) + 0.5)
     c = tb <= 2 and 2 or tb
-    r.TrackFX_SetParam(tr, li, pr, tb == 0 and 0.25 or tb == 1 and 0.5 or 1)
+    F.lset(tr, li, pr, tb == 0 and 0.25 or tb == 1 and 0.5 or 1)
   else c = 0 end
   r.TrackFX_SetParam(tr, li, pc, c)
   return c, pc
 end
--- a clock box (the value there, and a menu of Bitwig's list)
-function D.clock_box(tr, li, id, x, y, w, h, dl)
+-- how far the modulator on a timebase goes, as text: "+50 %, from /2 to x2"; and its two ends, 0..1
+function M.shift_txt(tr, li, ps)
+  local lo, hi = D.span(true, tr, li, ps, 0.5)
+  if not lo then return nil end
+  local function t(v)
+    local n = math.floor(H.clamp(v, 0, 1) * 6 - 3 + 0.5)
+    return (n < 0 and "/" or "x") .. math.floor(2 ^ math.abs(n) + 0.5)
+  end
+  return ("%+d %%, from %s to %s"):format(math.floor((F.cfg(tr, li, ps, "plink.scale") or 0) * 100 + 0.5), t(lo), t(hi)), H.clamp(lo, 0, 1), H.clamp(hi, 0, 1)
+end
+-- a clock box (the value there, and a menu of Bitwig's list). ps: the parameter a modulator on the box
+-- moves (Alain: a timebase to modulate): whole doublings and halvings, so it stays on the grid
+function D.clock_box(tr, li, id, x, y, w, h, dl, ps)
   local c, pc = M.clock(tr, li)
   if not c then return end
-  local hit, hov = D.nhit(id, x, y, w, h, "Clock: " .. D.CLOCK[c + 1][2] .. "\nThe knob scales it (in Hz: the rate itself)")
+  local lg = r.TrackFX_GetFXGUID(tr, li)
+  local modded = ps and (S.mods[lg] or {})[ps]
+  local hit, hov = D.nhit(id, x, y, w, h, "Clock: " .. D.CLOCK[c + 1][2] .. "\nThe knob scales it (in Hz: the rate itself)"
+    .. (ps and ((modded and "\nModulated: " .. (M.shift_txt(tr, li, ps) or "by REAPER's own LFO/ACS") or "") .. "\nA modulator can move it, up to 8 times faster or slower, on the grid. Right-click: modulation") or ""))
+  if ps then
+    if r.ImGui_IsItemActivated(ctx) then S.ckrt = D.route_hit(tr, li, ps) and id or nil end
+    if S.ckrt == id then                              -- (routing: the click routes, a drag sets how far)
+      hit = false
+      local src = S.route and F.index(tr, S.route)
+      if r.ImGui_IsItemActive(ctx) and src and M.psource(tr, li, ps) == src then 
+        D.drag(tr, li, ps, 0.5, 0.5, true, "timebase")
+        r.ImGui_SetTooltip(ctx, "Modulation: " .. (M.shift_txt(tr, li, ps) or ""))
+      end
+      if r.ImGui_IsItemDeactivated(ctx) then
+        if S.drag then r.Undo_OnStateChangeEx2(0, "Devices: " .. S.drag, 2, -1) end
+        S.drag, S.ckrt = nil, nil
+      end
+    end
+    D.kmenu(tr, li, ps, id, "Timebase", modded)
+  end
   r.ImGui_DrawList_AddRectFilled(dl, x, y, x + w, y + h, hov and 0x3A3A3AFF or 0x2C2C2CFF, 2)
-  r.ImGui_DrawList_AddTextEx(dl, font_bold, 10, x + 4, y + (h - 11) / 2, 0xC8C8C8FF, D.CLOCK[c + 1][1])
+  r.ImGui_DrawList_AddTextEx(dl, font_bold, 10, x + 4, y + (h - 11) / 2, modded and C.mod or 0xC8C8C8FF, D.CLOCK[c + 1][1])
+  if modded then                                      -- (its reach as a blue line, the middle = not moved; a white mark: where it is now)
+    local _, lo, hi = M.shift_txt(tr, li, ps)
+    if lo then
+      r.ImGui_DrawList_AddRectFilled(dl, x + 1, y + h - 3, x + w - 1, y + h, 0x1A1A1AFF)
+      r.ImGui_DrawList_AddRectFilled(dl, x + 1 + (w - 2) * lo, y + h - 3, math.max(x + 2 + (w - 2) * lo, x + 1 + (w - 2) * hi), y + h, C.mod)
+      local now = x + 1 + (w - 2) * H.clamp(r.TrackFX_GetParamNormalized(tr, li, ps), 0, 1)
+      r.ImGui_DrawList_AddRectFilled(dl, now - 1, y + h - 4, now + 1, y + h, C.text)
+    end
+  end
   r.ImGui_DrawList_AddTriangleFilled(dl, x + w - 8, y + h / 2 - 1, x + w - 3, y + h / 2 - 1, x + w - 5.5, y + h / 2 + 2, C.dim)
   if hit then r.ImGui_OpenPopup(ctx, id .. "m") end
   if r.ImGui_BeginPopup(ctx, id .. "m") then
@@ -6941,7 +7321,7 @@ function D.clock_box(tr, li, id, x, y, w, h, dl)
 end
 -- the rate's value as the box shows it
 function M.rate_txt(tr, li, prate)
-  local v = r.TrackFX_GetParam(tr, li, prate)
+  local v = F.lval(tr, li, prate)
   local c = M.clock(tr, li) or 0
   if c == 19 then return "-" end
   if v >= 10 then return ("%.1f"):format(v) end
@@ -7392,7 +7772,7 @@ function D.seg_editor(tr, li, lg, x, y, w, h, dl)
   r.ImGui_DrawList_AddLine(dl, x + 10, y3 + 6, x + 22, y3 - 6, sm and D.SG_Y or (shv and C.text or off), 1.6)
   if sh then M.nset(tr, li, psm, sm and 0 or 1, "segments smooth") end
   local lx = x + w * 0.42
-  local lag = r.TrackFX_GetParam(tr, li, plag)
+  local lag = F.lval(tr, li, plag)
   knob(plag, "##sglag", lx, y3 - 2, 9, ("Lag Time %.1f ms"):format(lag))
   local lt = lag >= 100 and ("%d ms"):format(math.floor(lag + 0.5)) or ("%.1f ms"):format(lag)
   local ltw = r.ImGui_CalcTextSize(ctx, lt) * 10 / 12
@@ -8069,7 +8449,7 @@ end
 -- the ADSR's shape: attack, decay to the sustain level, a held stretch, release (times as
 -- square roots, so short and long both read)
 function D.adsr_shape(tr, li, x, y, w, h, col, dl)
-  local function g(n, d) local p = F.param_index_c(tr, li, n); return p and r.TrackFX_GetParam(tr, li, p) or d end
+  local function g(n, d) local p = F.param_index_c(tr, li, n); return p and F.lval(tr, li, p) or d end
   local a, d, su, rl = math.sqrt(g("Attack (ms)", 10)), math.sqrt(g("Decay (ms)", 300)), g("Sustain", 0.6), math.sqrt(g("Release (ms)", 400))
   local hold = (a + d + rl) * 0.35 + 1
   local tot = a + d + hold + rl
@@ -8118,8 +8498,11 @@ function D.tile_ext(tr, li, lg, x, y, w, th, dl, owner, on)
   if r.ImGui_IsItemClicked(ctx, 1) then r.ImGui_OpenPopup(ctx, "##tilemenu") end
   if hov then
     r.ImGui_DrawList_AddRectFilled(dl, x, y, x + w, y + 16, C.hover)
-    r.ImGui_SetTooltip(ctx, F.name(tr, li) .. " as a modulator, " .. #outs .. (#outs == 1 and " output" or " outputs")
-      .. "\nClick: its knobs. Right-click: its window, its outputs, more")
+    local sp = D.shots_on() and D.fx_shot(tr, li, lg)    -- (Alain: the screenshot on the tile too)
+    if not sp or not D.shot_tip(sp, "click: its knobs, right-click: its window, its outputs, more") then
+      r.ImGui_SetTooltip(ctx, F.name(tr, li) .. " as a modulator, " .. #outs .. (#outs == 1 and " output" or " outputs")
+        .. "\nClick: its knobs. Right-click: its window, its outputs, more")
+    end
   end
   r.ImGui_DrawList_AddText(dl, x + 4, y + 2, on and C.label or C.dim, H.fit(F.name(tr, li), w - (badge and 26 or 8)))
   if badge then D.route_badge(tr, lg, x + w - 10, y + 9, nrt, dl) end   -- (the option: all its routes, every output)
@@ -8139,6 +8522,12 @@ function D.tile_ext(tr, li, lg, x, y, w, th, dl, owner, on)
     r.ImGui_DrawList_AddRectFilled(dl, x + 4, cy + 4, x + w - 28, cy + 6, C.k_track, 1)
     r.ImGui_DrawList_AddRectFilled(dl, x + 4, cy + 4, x + 4 + (w - 32) * v, cy + 6, on and C.mod or C.dim, 1)
     D.route_btn("##xo" .. k, lg, p, x + w - 13, cy, dl, "Route " .. pn .. ": click, then a parameter, and drag", tr, pn)
+  end
+  -- (the rest of the tile, beside its keys: the screenshot there as well)
+  if not hov and #outs > 0 and D.shots_on() and not r.ImGui_IsAnyItemHovered(ctx) and not r.ImGui_IsAnyItemActive(ctx)
+    and r.ImGui_IsWindowHovered(ctx) and r.ImGui_IsMouseHoveringRect(ctx, x, y + 16, x + w - 26, y + th) then
+    local sp = D.fx_shot(tr, li, lg)
+    if sp then D.shot_tip(sp, "click the name: its knobs, right-click it: more") end
   end
   -- its outputs: every parameter of the plug-in, ticked = an output
   if S.extout_open == lg then S.extout_open = nil; S.extq = ""; r.ImGui_OpenPopup(ctx, "##extouts") end
@@ -8228,6 +8617,7 @@ function D.tval(tr, li, lg, p, id, x, y, w, h, tip, horiz, onclick)
     if d and d.id == id and not d.moved and not d.routed and onclick then onclick() end
     S.drag, S.tvd = nil, nil
   end
+  if hov and r.ImGui_IsMouseDoubleClicked(ctx, 0) and not S.route then D.kreset(tr, li, p, li, p, modded) end
   if r.ImGui_IsItemClicked(ctx, 1) then S.tvm = { lg = lg, p = p, modded = modded }; r.ImGui_OpenPopup(ctx, "##tvmenu") end
   if act and d and d.moved then r.ImGui_SetTooltip(ctx, (tip:match("^[^\n]+")))   -- (its value while it is dragged)
   elseif hov and not act then r.ImGui_SetTooltip(ctx, tip .. (modded and "\n(modulated)" or "") .. (horiz and "\nDrag left / right" or "\nDrag up / down") .. ". Right-click: modulation") end
@@ -8636,7 +9026,7 @@ function M.vtext(tr, i, p, t)
   if ok and txt ~= "" then return txt end
   local mn, mx = F.range(tr, i, p)
   if mn == 0 and mx == 1 then return ("%d %%"):format(math.floor(t * 100 + 0.5)) end
-  local v = mn + t * (mx - mn)
+  local v = F.n2v(tr, i, p, t)
   return (mx - mn >= 100 and "%.0f" or "%.2f"):format(v)
 end
 -- a small key in a list, as Bitwig's: dark, the letters in the blue of modulation (grey: off)
@@ -9284,9 +9674,8 @@ function D.eqval(tr, i, guid, p, id, x, y, w, text, col, reset)
     r.Undo_OnStateChangeEx2(0, "Devices: " .. S.drag, 2, -1)
     S.drag = nil
   end
-  if hov and reset and r.ImGui_IsMouseDoubleClicked(ctx, 0) then
-    if modded then F.base_set(tr, i, p, reset) else r.TrackFX_SetParamNormalized(tr, i, p, reset) end
-  end
+  if hov and r.ImGui_IsMouseDoubleClicked(ctx, 0) then D.kreset(tr, i, p, i, p, modded, reset) end
+  D.kmenu(tr, i, p, id, nil, modded)
   if hov then r.ImGui_DrawList_AddRectFilled(dl, x, y, x + w, y + 16, 0x2A2A2AFF, 2) end
   local tw = r.ImGui_CalcTextSize(ctx, text)
   r.ImGui_DrawList_AddTextEx(dl, font, 11, x + w - tw - 2, y + 2, modded and C.mod or (col or C.value), text)
@@ -9927,7 +10316,13 @@ end
 function M.smp_root(tr, i, m)
   if not (m.nstart and m.pstart and m.pend) then return nil end
   local md = M.smp_mode(tr, i)
-  if md and md ~= 0 then return nil end          -- (Sample / Note mode: the keys do not follow the root)
+  if md == 2 then                                -- (Note mode, KEYS since 2026-12-11: the start note's pitch sets the root)
+    local a = M.smp_val(tr, i, m.pstart)
+    if not a then return nil end
+    local ns2 = math.floor(r.TrackFX_GetParamNormalized(tr, i, m.nstart) * 127 + 0.5)
+    return H.clamp(math.floor(ns2 - a + 0.5), 0, 127)
+  end
+  if md and md ~= 0 then return nil end          -- (Sample mode: the keys do not follow the root)
   local a, b = M.smp_val(tr, i, m.pstart), M.smp_val(tr, i, m.pend)
   if not a or not b or math.abs(a - b) < 0.5 then return nil end
   local ns = math.floor(r.TrackFX_GetParamNormalized(tr, i, m.nstart) * 127 + 0.5)
@@ -9955,20 +10350,31 @@ function M.smp_mode(tr, i)
   local ok, v = r.TrackFX_GetNamedConfigParm(tr, i, "MODE")
   return ok and tonumber(v) or nil
 end
-function M.smp_free_mode(tr, i)
-  if M.smp_mode(tr, i) ~= 0 then r.TrackFX_SetNamedConfigParm(tr, i, "MODE", "0") end
+function M.smp_free_mode(tr, i, md)
+  md = md or 0
+  if M.smp_mode(tr, i) ~= md then r.TrackFX_SetNamedConfigParm(tr, i, "MODE", tostring(md)) end
+end
+-- an RS5k pitch (semitones) set exactly: the knob runs straight from its lowest to its highest
+-- value (measured 2026-12-11: 0 = -80, 0.5 = 0, 1 = +80), so no search through the rounded text
+function M.smp_pitch_set(tr, i, m, g, p, st)
+  local lo, hi = M.smp_prange(tr, i, m, g)
+  if hi <= lo then return F.norm_for(tr, i, p, st) end
+  r.TrackFX_SetParamNormalized(tr, i, p, H.clamp((st - lo) / (hi - lo), 0, 1))
 end
 -- root: a note (follow the keys around it) or nil (every key at the sample's own pitch)
 function M.smp_set_root(tr, i, m, g, root)
   if not (m.nstart and m.nend and m.pstart and m.pend) then H.say("this RS5k has no note range"); return end
   if root then
-    M.smp_free_mode(tr, i)
+    -- RS5k's Note mode (2): whole semitones from the start note. The freely configurable mode
+    -- spreads the pitch between start and end note and played a few cents flat (jubalakub: -12
+    -- cents; heard on C3 here, 2026-12-11), with exactly the same settings
+    M.smp_free_mode(tr, i, 2)
     local lo, hi = M.smp_prange(tr, i, m, g)
     local ns, ne = math.max(0, root + lo), math.min(127, root + hi)
     r.TrackFX_SetParamNormalized(tr, i, m.nstart, ns / 127)
     r.TrackFX_SetParamNormalized(tr, i, m.nend, ne / 127)
-    F.norm_for(tr, i, m.pstart, ns - root)
-    F.norm_for(tr, i, m.pend, ne - root)
+    M.smp_pitch_set(tr, i, m, g, m.pstart, ns - root)
+    M.smp_pitch_set(tr, i, m, g, m.pend, ne - root)
     S.smproot[g] = root
   else
     M.smp_own_pitch(tr, i, m)
@@ -12823,9 +13229,8 @@ function D.bwknob(tr, i, p, id, dl, cx, cy, rb, sty, label, tip, reset, bip, arc
     r.Undo_OnStateChangeEx2(0, "Devices: " .. S.drag, 2, -1)
     S.drag = nil
   end
-  if hov and r.ImGui_IsMouseDoubleClicked(ctx, 0) then
-    if modded then F.base_set(tr, mi, mp, reset) else r.TrackFX_SetParamNormalized(tr, i, p, reset) end
-  end
+  if hov and r.ImGui_IsMouseDoubleClicked(ctx, 0) then D.kreset(tr, i, p, mi, mp, modded, reset) end
+  D.kmenu(tr, i, p, id, label, modded)
   local a0, a1 = math.rad(135), math.rad(405)
   r.ImGui_DrawList_PathArcTo(dl, cx, cy, rr - 1, a0, a1, 40)
   r.ImGui_DrawList_PathStroke(dl, 0x1F1F1FFF, 0, 2.5)
@@ -13461,6 +13866,25 @@ function BR.load()
     end
     jf:close()
   end
+  -- AU (macOS; Alain): REAPER keeps no AU list a script can read as the VST one, so they come from
+  -- its list of installed FX, named "AU: Maker: Name" (AUi: an instrument). A MIDI effect is told by
+  -- its category or a name with MIDI in it (below)
+  if r.EnumInstalledFX and not r.GetOS():find("Win") then
+    for k = 0, 100000 do
+      local ok, full, ident = r.EnumInstalledFX(k)
+      if not ok then break end
+      local pre, nm = full:match("^(AUi?):%s*(.+)$")
+      if pre and not hidden[nm] and not hidden[full] then
+        local maker, plain = nm:match("^([^:]+):%s*(.+)$")
+        local disp, vendor = plain or nm, maker or dev[nm] or ""
+        if not maker then disp, vendor = split_vendor(nm, dev[nm]) end
+        local cl = catlist(nm)
+        if #cl == 0 then cl = catlist(full) end
+        push({ name = disp, vendor = vendor, fmt = "AU", inst = pre == "AUi", add = full, cats = cl, file = nm,
+          midi = (ident or ""):lower():find("aumi", 1, true) ~= nil or nm:lower():find("midi", 1, true) ~= nil })
+      end
+    end
+  end
   -- kinds: instruments, note FX (MIDI), audio FX
   for _, e in ipairs(list) do
     local midi = e.midi
@@ -13534,7 +13958,33 @@ function BR.load()
   end
   local function keys(t) local o = {}; for k in pairs(t) do o[#o + 1] = k end; table.sort(o, function(a, b) return a:lower() < b:lower() end); return o end
   BR.cat = { list = list, folders = folders, cats = keys(catset), vendors = keys(venset) }
+  if BR.disk_ready() then BR.disk_apply(BR.cat) end    -- (the folders are known: the MIDI effects in them too)
   return BR.cat
+end
+-- are the plug-ins' folders read already (or were they, before a Rescan)
+function BR.disk_ready()
+  if BR.dmap or BR.dagain then return true end
+  local f = io.open(BR.dfile, "rb")
+  if not f then return false end
+  local l = f:read("l") or ""
+  f:close()
+  return l:gsub("\r$", "") == "#v\t2"
+end
+-- a folder of MIDI effects: one in the path is called MIDI, MIDI FX, MIDI Effects, MIDI Plugins, VST
+-- MIDI, Note FX, ... but not a product's ("MIDI Guitar", which takes sound)
+function BR.midi_dir(d)
+  for seg in (d or ""):gmatch("[^/]+") do
+    local t, midi, note, fx, other = seg:lower():gsub("midifx", "midi fx"):gsub("plug%-ins?", "plugin"), false, false, false, false
+    for w in t:gmatch("%w+") do
+      if w == "midi" then midi = true
+      elseif w == "note" or w == "notes" then note = true
+      elseif w == "fx" or w == "effect" or w == "effects" then fx = true
+      elseif not (w == "plugin" or w == "plugins" or w == "vst" or w == "vsts" or w == "vst2" or w == "vst3" or w == "clap" or w == "tools"
+        or w == "utilities" or w == "utility" or w == "and" or w:find("^%d+$")) then other = true end
+    end
+    if not other and (midi or (note and fx)) then return true end
+  end
+  return false
 end
 -- Folder > Disk: the plug-ins' folders on disk. REAPER's lists keep only file names, so the folders
 -- REAPER scans (reaper.ini vstpath64, plus the usual CLAP folders) are walked once, when Disk is
@@ -13566,7 +14016,8 @@ function BR.disk_roots()
     paths[#paths + 1] = "%COMMONPROGRAMFILES%/CLAP"
     paths[#paths + 1] = "%LOCALAPPDATA%/Programs/Common/CLAP"
   else
-    for _, d in ipairs({ "/Library/Audio/Plug-Ins/VST", "/Library/Audio/Plug-Ins/VST3", "/Library/Audio/Plug-Ins/CLAP" }) do
+    for _, d in ipairs({ "/Library/Audio/Plug-Ins/VST", "/Library/Audio/Plug-Ins/VST3", "/Library/Audio/Plug-Ins/CLAP",
+      "/Library/Audio/Plug-Ins/Components" }) do
       paths[#paths + 1] = d; paths[#paths + 1] = (os.getenv("HOME") or "") .. d
     end
   end
@@ -13593,6 +14044,7 @@ function BR.disk_map()
   if BR.dmap then return BR.dmap end
   local m = {}
   local f = io.open(BR.dfile, "rb")
+  if f and (f:read("l") or ""):gsub("\r$", "") ~= "#v\t2" then f:close(); f = nil end   -- (before AU: read the disk again)
   if f then
     BR.droots = {}
     for line in f:lines() do
@@ -13637,6 +14089,17 @@ function BR.disk_map()
         local key = BR.vkey(sd)
         if not m[key] then m[key] = here end
         n = n + 1
+        if ext == "component" then                    -- (AU: the names it gives, as REAPER lists them)
+          local pf = io.open(dir .. "/" .. sd .. "/Contents/Info.plist", "rb")
+          if pf then
+            local txt = pf:read("a") or ""
+            pf:close()
+            for nm in txt:gmatch("<key>name</key>%s*<string>([^<]+)</string>") do
+              nm = nm:gsub("&amp;", "&"):lower()
+              if not m["au:" .. nm] then m["au:" .. nm] = here end
+            end
+          end
+        end
       else
         walk(root, (rel ~= "" and (rel .. "/") or "") .. sd, depth + 1)
       end
@@ -13655,6 +14118,7 @@ function BR.disk_map()
   r.RecursiveCreateDirectory(BR.dfile:match("^(.*)/[^/]+$"), 0)
   local wf = io.open(BR.dfile, "wb")
   if wf then
+    wf:write("#v\t2\n")
     for _, rt in ipairs(BR.droots) do wf:write("#root\t", rt.path, "\t", rt.name, "\t", rt.n, "\t", rt.ok and 1 or 0, "\n") end
     for k, d in pairs(m) do wf:write(k, "\t", d, "\n") end
     wf:close()
@@ -13667,7 +14131,7 @@ end
 function BR.disk_note(vdl, base, y)
   local tot, got = 0, 0
   for _, e in ipairs(base) do
-    if e.fmt == "VST" or e.fmt == "VST3" or e.fmt == "CLAP" then
+    if e.fmt == "VST" or e.fmt == "VST3" or e.fmt == "CLAP" or e.fmt == "AU" then
       tot = tot + 1
       if e.ddir then got = got + 1 end
     end
@@ -13700,9 +14164,176 @@ function BR.disk_apply(cat)
   for _, e in ipairs(cat.list) do
     if e.fmt == "VST" or e.fmt == "VST3" then e.ddir = m[BR.vkey(e.file:match("^(.-)<%d+$") or e.file)]
     elseif e.fmt == "CLAP" and e.cfile then e.ddir = m[BR.vkey(e.cfile)]
+    elseif e.fmt == "AU" and e.file then
+      e.ddir = m["au:" .. e.file:lower()] or m[BR.vkey((e.file:match(":%s*(.+)$") or e.file) .. ".component")]
     elseif e.fmt == "JS" and e.file then e.ddir = "JS" .. (e.file:gsub("\\", "/"):match("^(.*)/[^/]*$") and ("/" .. e.file:gsub("\\", "/"):match("^(.*)/[^/]*$")) or "") end
+    -- REAPER does not say which VST / CLAP is a MIDI effect: one in a folder called MIDI is (Alain: his
+    -- folders were missing at Note FX, the plug-ins in them counted as Audio FX)
+    if e.kind == "fx" and e.fmt ~= "JS" and e.ddir and BR.midi_dir(e.ddir) then e.kind = "note" end
   end
   cat.disk = true
+end
+-- (here, after BR: BR is a local made above, so D.preset_menu, defined earlier, reaches it through this)
+-- the browser's entry for FX i (its presets come from REAPER's preset files, read without loading
+-- anything), found by the plug-in's file: fx_ident. nil: not in the catalogue (AU, a shell plug-in)
+function D.fx_presets(tr, i)
+  local e = D.fx_entry(tr, i)
+  local list = {}
+  for _, pr in ipairs(D.bp_list(tr, i)) do list[#list + 1] = pr end   -- (Bit's own first)
+  for _, pr in ipairs(e and BR.presets(e) or {}) do list[#list + 1] = pr end
+  return list
+end
+-- Bit's own presets (Alain: Save / Rename; REAPER has no API to save an FX preset): a file per
+-- preset in Data/TK Theme Bit/fx_presets/<the plug-in's name>/<preset>.tkpreset, first line
+-- "TKBITPRESET 1 <kind>", then the state. kind vst_chunk: REAPER's chunk of a VST / VST3 (set
+-- without rebuilding the track); kind block: the plug-in's own block from the track (JS, CLAP, AU,
+-- LV2), its header line kept, put back through the track's state, so the modulation and links that
+-- sit beside it in the track stay as they are
+D.BP_DIR = r.GetResourcePath() .. "/Data/TK Theme Bit/fx_presets/"
+function D.bp_safe(t) return ((t or ""):gsub('[\\/:%*%?"<>|%c]', "_"):gsub("^%s+", ""):gsub("[%s%.]+$", "")) end
+function D.bp_dir(tr, i)
+  local _, on = r.TrackFX_GetNamedConfigParm(tr, i, "original_name")
+  if not on or on == "" then _, on = r.TrackFX_GetFXName(tr, i, "") end
+  local k = D.bp_safe(on)
+  return k ~= "" and (D.BP_DIR .. k) or nil
+end
+function D.bp_list(tr, i)
+  local dir = D.bp_dir(tr, i)
+  local out = {}
+  if not dir then return out end
+  r.EnumerateFiles(dir, -1)
+  local k = 0
+  while true do
+    local f = r.EnumerateFiles(dir, k)
+    if not f then break end
+    local nm = f:match("^(.+)%.tkpreset$")
+    if nm then out[#out + 1] = { name = nm, preset = "bit:" .. nm, fmt = "Bit", path = dir .. "/" .. f } end
+    k = k + 1
+  end
+  table.sort(out, function(a, b) return a.name:lower() < b.name:lower() end)
+  return out
+end
+-- the plug-in block of FX g in a track chunk: from its header line ("<VST ...", "<JS ...") to its
+-- closing ">", the last one before its FXID line. Returns header start, body start, body end, close end
+function D.bp_find(chunk, g)
+  local fx = chunk:find("\nFXID " .. g, 1, true) or chunk:find("FXID " .. g, 1, true)
+  if not fx then return nil end
+  local hs
+  for pos, ty in chunk:sub(1, fx):gmatch("()\n[ \t]*<(%u[%u%d_]*)[ \r\n]") do
+    if ty == "VST" or ty == "AU" or ty == "JS" or ty == "CLAP" or ty == "LV2" or ty == "DX" or ty == "VIDEO_EFFECT" then hs = pos + 1 end
+  end
+  if not hs then return nil end
+  local he = chunk:find("\n", hs, true)
+  if not he or he > fx then return nil end
+  local depth, pos = 1, he + 1
+  while pos < fx do
+    local le = chunk:find("\n", pos, true) or #chunk + 1
+    local line = chunk:sub(pos, le - 1):gsub("^%s+", ""):gsub("%s+$", "")
+    if line:sub(1, 1) == "<" then depth = depth + 1
+    elseif line == ">" then
+      depth = depth - 1
+      if depth == 0 then return hs, he + 1, pos - 1, le end
+    end
+    pos = le + 1
+  end
+  return nil
+end
+function F.fx_state_get(tr, i)
+  local ok, ch = r.TrackFX_GetNamedConfigParm(tr, i, "vst_chunk")
+  if ok and ch and #ch > 0 then return "vst_chunk", ch end
+  local g = r.TrackFX_GetFXGUID(tr, i)
+  local _, chunk = r.GetTrackStateChunk(tr, "", false)
+  local hs, bs, be = D.bp_find(chunk or "", g or "?")
+  if not hs then return nil end
+  return "block", chunk:sub(bs, be)
+end
+function F.fx_state_set(tr, i, kind, data)
+  if kind == "vst_chunk" then
+    return r.TrackFX_SetNamedConfigParm(tr, i, "vst_chunk", data)
+  elseif kind == "block" then
+    local g = r.TrackFX_GetFXGUID(tr, i)
+    local _, chunk = r.GetTrackStateChunk(tr, "", false)
+    local hs, bs, be = D.bp_find(chunk or "", g or "?")
+    if not hs then return false end
+    local body = data:gsub("\r\n", "\n")
+    if body:sub(-1) ~= "\n" then body = body .. "\n" end
+    return r.SetTrackStateChunk(tr, chunk:sub(1, bs - 1) .. body .. chunk:sub(be + 1), false)
+  end
+  return false
+end
+-- save the state of FX i as name (the same name again: replaces it)
+function D.bp_save(tr, i, name)
+  name = D.bp_safe(name)
+  local dir = D.bp_dir(tr, i)
+  if name == "" or not dir then return false end
+  local kind, data = F.fx_state_get(tr, i)
+  if not kind then H.say("could not read this plug-in's state"); return false end
+  r.RecursiveCreateDirectory(dir, 0)
+  local f = io.open(dir .. "/" .. name .. ".tkpreset", "wb")
+  if not f then H.say("could not write the preset"); return false end
+  f:write("TKBITPRESET 1 ", kind, "\n", data)
+  f:close()
+  S.bpcur = S.bpcur or {}
+  S.bpcur[r.TrackFX_GetFXGUID(tr, i) or "?"] = name
+  return true
+end
+function D.bp_load(tr, i, pr)
+  local f = io.open(pr.path, "rb")
+  if not f then return end
+  local head = f:read("l") or ""
+  local data = f:read("a") or ""
+  f:close()
+  local kind = head:match("^TKBITPRESET %d+ (%S+)")
+  r.Undo_BeginBlock()
+  local done = kind and F.fx_state_set(tr, i, kind, data)
+  r.Undo_EndBlock("Devices: preset " .. pr.name, -1)
+  if not done then H.say("could not load " .. pr.name); return end
+  S.bpcur = S.bpcur or {}
+  S.bpcur[r.TrackFX_GetFXGUID(tr, i) or "?"] = pr.name
+end
+function D.bp_rename(pr, new)
+  new = D.bp_safe(new)
+  if new == "" or new == pr.name then return false end
+  local to = pr.path:gsub("[^/\\]+%.tkpreset$", "") .. new .. ".tkpreset"
+  if r.file_exists(to) then H.say("a preset " .. new .. " is there already"); return false end
+  local ok = os.rename(pr.path, to)
+  if ok and S.bpcur then for g, nm in pairs(S.bpcur) do if nm == pr.name then S.bpcur[g] = new end end end
+  return ok
+end
+-- deleting moves it into fx_presets/_deleted (taken back by hand)
+function D.bp_delete(pr)
+  local bin = D.BP_DIR .. "_deleted"
+  r.RecursiveCreateDirectory(bin, 0)
+  local base = pr.path:match("([^/\\]+)%.tkpreset$") or "preset"
+  local to, n = bin .. "/" .. base .. ".tkpreset", 1
+  while r.file_exists(to) do n = n + 1; to = bin .. "/" .. base .. " " .. n .. ".tkpreset" end
+  return os.rename(pr.path, to)
+end
+function D.fx_entry(tr, i)
+  -- (first by the name REAPER gave it, "VST3i: ANA 2 (Sonic Academy)": the browser's own e.add; then
+  -- by its file, without what follows a "<" (a VST3's id, a shell's number) and the bundle's path)
+  local _, on = r.TrackFX_GetNamedConfigParm(tr, i, "original_name")
+  local ok, id = r.TrackFX_GetNamedConfigParm(tr, i, "fx_ident")
+  local key = (on or "") .. "|" .. (ok and id or "")
+  S.fxent = S.fxent or {}
+  local c = S.fxent[key]
+  if c ~= nil then return c or nil end
+  c = false
+  local list = BR.load().list
+  if on and on ~= "" then
+    for _, e in ipairs(list) do if e.add == on then c = e; break end end
+  end
+  if not c and ok and id ~= "" then
+    local base = id:gsub("\\", "/"):gsub("<.*$", ""):gsub("/+$", "")
+    local vk, jk = BR.vkey(base), BR.jkey(base)
+    for _, e in ipairs(list) do
+      if (e.fmt == "VST" or e.fmt == "VST3") and BR.vkey((e.file:gsub("<.*$", ""))) == vk then c = e; break
+      elseif e.fmt == "JS" and BR.jkey(e.file) == jk then c = e; break
+      elseif e.fmt == "CLAP" and (e.file:match("/ (.*)$") or "") == id then c = e; break end
+    end
+  end
+  S.fxent[key] = c
+  return c or nil
 end
 -- the user's collections (Bitwig's star and coloured dots) and recent picks, in
 -- Data/TK Theme Bit/browser.json: { "version": 1, "coll": { "<key>": [ 1, 3 ] }, "recent": [ "<key>" ] }
@@ -15618,7 +16249,9 @@ function D.browser()
     if not devs_ok and b.mode ~= "mod" and (b.kind == "chain" or b.kind == "tpl" or b.kind == "bit") then b.kind = "fx" end
     -- the entries of this kind: worked out again only when something they depend on changed (CPU:
     -- every frame over 3000+ plug-ins, and the folder counts over all of them, cost ~8-10 %)
-    local sigA = table.concat({ b.kind, b.kind == "bin" and tostring(BR.trash_list()) or "", tostring(devs_ok), tostring(cat), tostring(BR.ver or 0), tostring(b.track), b.pf and b.pf.key or "", b.mode, #MP.load().presets, tostring(b.smart), tostring(BR.smver or 0) }, "|")
+    S.br_fdisk = S.br_fdisk or r.GetExtState("TK Bit Devices", "browser_folders")
+    if S.br_fdisk == "disk" and (b.tab == "fold" or b.f.ddir) then BR.disk_apply(cat) end   -- (before the list: it can change a kind)
+    local sigA = table.concat({ b.kind, tostring(cat.disk), b.kind == "bin" and tostring(BR.trash_list()) or "", tostring(devs_ok), tostring(cat), tostring(BR.ver or 0), tostring(b.track), b.pf and b.pf.key or "", b.mode, #MP.load().presets, tostring(b.smart), tostring(BR.smver or 0) }, "|")
     b.cA = b.cA or {}
     local base = b.cA.base
     if b.cA.sig ~= sigA then
@@ -15801,7 +16434,7 @@ function D.browser()
     if b.tab == "fold" and pkind then                -- REAPER's folders, or the plug-ins' folders on disk
       local pick = D.segkeys(dl, "##brfdisk", bx + 8, ry + 3, 18, {
         { "REAPER", 64, "Your folders from REAPER's FX browser" },
-        { "Disk", 52, "The plug-ins' folders on disk (VST, VST3, CLAP, JS), as they are installed\n(read once; Rescan reads them again)" } },
+        { "Disk", 52, "The plug-ins' folders on disk (VST, VST3, CLAP, AU, JS), as they are installed\n(read once; Rescan reads them again)" } },
         fdisk and 1 or 0, 0x149AF7FF)
       if pick then
         S.br_fdisk = pick == 1 and "disk" or "reaper"
@@ -16290,6 +16923,7 @@ function D.browser()
       end
       if b.kind ~= "bin" and U.bwbutton(dl, "##brscan", "Rescan", dx + 8, by - 32, DW - 16, 24, false, "Read REAPER's plug-in lists, tags, folders and presets again (after installing plug-ins)") then
         BR.cat, BR.pfiles, BR.chinfo, BR.knownidx, BR.tlist, BR.dmap, BR.tplinfo = nil, nil, nil, nil, nil, nil, {}
+        BR.dagain = BR.disk_ready()
         os.remove(BR.dfile)                           -- (Folder > Disk reads the plug-ins' folders again)
       end
       if U.bwbutton(dl, "##brcancel", "Cancel", dx + 6, by, (DW - 16) / 2, 26, false, "Close (Esc)") then open = false end
@@ -18341,7 +18975,7 @@ function D.layer_row(tr, c, cg, k, l, x, y, dl)
       S.drag = nil
     end
     if fh and r.ImGui_IsMouseDoubleClicked(ctx, 0) then           -- 0 dB
-      if vmod then F.base_set(tr, mi, mp, 60 / 72) else r.TrackFX_SetParamNormalized(tr, m, pv, 60 / 72) end
+      if vmod then F.set(tr, mi, mp, "mod.baseline", 0) else r.TrackFX_SetParam(tr, m, pv, 0) end
     end
     if fh or fa then
       local db = r.TrackFX_GetParam(tr, m, pv)
@@ -18371,7 +19005,7 @@ function D.layer_row(tr, c, cg, k, l, x, y, dl)
       local db = r.TrackFX_GetParam(tr, m, pv)
       r.ImGui_SetNextItemWidth(ctx, 160)
       local chg, v = r.ImGui_SliderDouble(ctx, "Volume##lv", db, -60, 12, "%.1f dB")
-      if chg and v then r.TrackFX_SetParamNormalized(tr, m, pv, H.clamp((v + 60) / 72, 0, 1)) end
+      if chg and v then r.TrackFX_SetParam(tr, m, pv, H.clamp(v, -60, 12)) end
       if r.ImGui_IsItemDeactivated(ctx) then r.Undo_OnStateChangeEx2(0, "Devices: layer volume", 2, -1) end
     end
     if pp then
@@ -18686,9 +19320,8 @@ function D.pfield(tr, i, p, id, dl, x, y, w, h, txt, tip, reset, col, align, bg)
     r.Undo_OnStateChangeEx2(0, "Devices: " .. S.drag, 2, -1)
     S.drag = nil
   end
-  if hov and r.ImGui_IsMouseDoubleClicked(ctx, 0) then
-    if modded then F.base_set(tr, mi, mp, reset) else r.TrackFX_SetParamNormalized(tr, i, p, reset) end
-  end
+  if hov and r.ImGui_IsMouseDoubleClicked(ctx, 0) then D.kreset(tr, i, p, mi, mp, modded, reset) end
+  D.kmenu(tr, i, p, id, nil, modded)
   r.ImGui_DrawList_AddRectFilled(dl, x, y, x + w, y + h, (hov or act) and (bg and (bg + 0x10101000) or 0x2C2C2CFF) or bg or 0x1C1C1CFF, 2)
   local lo, hi = D.span(modded, tr, mi, mp, base)
   if lo then
@@ -18723,9 +19356,8 @@ function D.pknob(tr, i, p, id, dl, cx, cy, rad, label, tip, reset, off, sty)
     r.Undo_OnStateChangeEx2(0, "Devices: " .. S.drag, 2, -1)
     S.drag = nil
   end
-  if hov and r.ImGui_IsMouseDoubleClicked(ctx, 0) then
-    if modded then F.base_set(tr, mi, mp, reset) else r.TrackFX_SetParamNormalized(tr, i, p, reset) end
-  end
+  if hov and r.ImGui_IsMouseDoubleClicked(ctx, 0) then D.kreset(tr, i, p, mi, mp, modded, reset) end
+  D.kmenu(tr, i, p, id, label, modded)
   local lo, hi = D.span(modded, tr, mi, mp, base)
   U.knob(dl, cx, cy, rad, base, cur, modded, hov, lo, hi, sty)
   if hov or act then r.ImGui_SetTooltip(ctx, tip() .. (modded and "\n(modulated)" or "") .. (off and ("\n" .. off) or "")) end
@@ -18736,16 +19368,9 @@ end
 -- (its colour on top; a click shows its chain), a volume knob with its dB and a meter, a brace
 -- joining them again; S over the first and under the second.
 local BAND_COL = { 0xE0262EFF, 0xE8C547FF, 0x3F8FD9FF }        -- Bitwig's low, mid, high
--- a dB knob as Bitwig shows it: 0 dB at the top, the cut below it, the boost above
-local function db_view(lo_db, hi_db)
-  return function(nv)
-    local db = lo_db + nv * (hi_db - lo_db)
-    if db <= 0 then return 0.5 * (db - lo_db) / -lo_db end
-    return 0.5 + 0.5 * db / hi_db
-  end
-end
-local K_VOL = { org = 0.5, light = true, tick = true, view = db_view(-60, 12) }   -- a band / channel volume
-local K_WET = { org = 0.5, tick = true, view = db_view(-60, 24) }                  -- Wet Gain
+-- (a dB knob as Bitwig shows it: 0 dB at the top, the cut below it, the boost above - as REAPER's own 0..1 has it)
+local K_VOL = { org = 0.5, light = true, tick = true }   -- a band / channel volume
+local K_WET = { org = 0.5, tick = true }                  -- Wet Gain
 function D.split_cols(ck)
   if ck == "midside" then return { C.accent, 0x2FB3A6FF } end
   if ck == "mb2" then return { BAND_COL[1], BAND_COL[3] } end
@@ -18799,7 +19424,7 @@ function D.split_body(tr, c, cg, ck, ls, bx, y, h, dl)
           D.pknob(tr, m, pv, "##svol" .. k, dl, kx, cy, 13, "", function()
             local db = r.TrackFX_GetParam(tr, m, pv)
             return l.name .. (db <= -59.9 and " volume -inf dB" or (" volume %.1f dB"):format(db))
-          end, 60 / 72, nil, K_VOL)
+          end, F.v2n(tr, m, pv, 0), nil, K_VOL)
           local db = r.TrackFX_GetParam(tr, m, pv)
           local t = db <= -59.9 and "-inf dB" or ("%.1f dB"):format(db)
           local w2 = r.ImGui_CalcTextSize(ctx, t)
@@ -18964,7 +19589,7 @@ function D.mb_body(tr, c, cg, ck, ls, bx, y, h, dl)
     D.pknob(tr, l.mix, pv, id, dl, kx, ky, rad, label or "", function()
       local db = r.TrackFX_GetParam(tr, l.mix, pv)
       return l.name .. (db <= -59.9 and " -inf dB" or (" %.1f dB"):format(db))
-    end, 60 / 72, nil, K_VOL)
+    end, F.v2n(tr, l.mix, pv, 0), nil, K_VOL)
   end
   local xp = F.param_index_c(tr, c, "Wet")
   if not three then
@@ -19051,7 +19676,7 @@ function D.mb_body(tr, c, cg, ck, ls, bx, y, h, dl)
       local pm = l and l.mix and F.param_index_c(tr, l.mix, "Mute")
       if pm and r.TrackFX_GetParam(tr, l.mix, pm) >= 0.5 then return -99 end
       if not pv then return 0 end
-      return (played and F.played(tr, l.mix, pv) or F.get_norm(tr, l.mix, pv)) * 72 - 60
+      return F.n2v(tr, l.mix, pv, played and F.played(tr, l.mix, pv) or F.get_norm(tr, l.mix, pv))
     end
     local vol = { db_of(ls[1], true), db_of(ls[2], true), db_of(ls[3], true) }
     local vreal = { db_of(ls[1]), db_of(ls[2]), db_of(ls[3]) }   -- (as set: what a drag compares with)
@@ -19080,7 +19705,7 @@ function D.mb_body(tr, c, cg, ck, ls, bx, y, h, dl)
     local function set_db(l, db)
       local pv = l and l.mix and F.param_index_c(tr, l.mix, "Volume (dB)")
       if not pv then return end
-      F.set_norm(tr, l.mix, pv, H.clamp((db + 60) / 72, 0, 1))
+      F.set_norm(tr, l.mix, pv, F.v2n(tr, l.mix, pv, db))
     end
     local function handle(id, q, hx, col, both, bk)
       local l = ls[bk]
@@ -19361,7 +19986,7 @@ function D.pad_strip(tr, c, cg, note, l, x, y, w, h, dl)
       S.drag = nil
     end
     if fh and r.ImGui_IsMouseDoubleClicked(ctx, 0) then
-      if vmod then F.base_set(tr, mi, mp, 60 / 72) else r.TrackFX_SetParamNormalized(tr, m, pv, 60 / 72) end
+      if vmod then F.set(tr, mi, mp, "mod.baseline", 0) else r.TrackFX_SetParam(tr, m, pv, 0) end
     end
     if fh or fa then
       local db = r.TrackFX_GetParam(tr, m, pv)
@@ -19679,14 +20304,14 @@ function D.wetknob(tr, ls, id, dl, cx, cy, rad, label)
     return db <= -59.9 and (label .. " -inf dB") or (label .. (" %.1f dB"):format(db))
   end
   if F.param_index_c(tr, m1, "WG Slot") then
-    D.pknob(tr, m1, wp, id, dl, cx, cy, rad, label, tip, 60 / 84, nil, K_WET)
+    D.pknob(tr, m1, wp, id, dl, cx, cy, rad, label, tip, F.v2n(tr, m1, wp, 0), nil, K_WET)
   else
     D.lknob(id, dl, cx, cy, rad, r.TrackFX_GetParamNormalized(tr, m1, wp), label, tip, function(v)
       for _, l in ipairs(ls) do
         local p = l.mix and F.param_index_c(tr, l.mix, "Wet Gain")
         if p then r.TrackFX_SetParamNormalized(tr, l.mix, p, v) end
       end
-    end, 60 / 84, K_WET)
+    end, F.v2n(tr, m1, wp, 0), K_WET)
   end
 end
 
@@ -20317,7 +20942,7 @@ function D.chainbox(tr, c, x, y, h)
     D.pknob(tr, mix, wp, "##wgain", dl, cx_("wet"), y + cpos.wet[2], cpos.wet[3] or 12, "Wet Gain", function()
       local db = r.TrackFX_GetParam(tr, mix, wp)
       return db <= -59.9 and "Wet Gain -inf dB" or ("Wet Gain %.1f dB"):format(db)
-    end, 60 / 84, nil, K_WET)
+    end, F.v2n(tr, mix, wp, 0), nil, K_WET)
   end
   local xp = F.param_index_c(tr, c, "Wet")
   if xp then
