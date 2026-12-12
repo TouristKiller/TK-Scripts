@@ -18,9 +18,18 @@ only expose the drag-to-plugin feature when the extension is present.
 - `reaper.TK_SetMainMenuVisible(visible)` -> `boolean` (Windows only)
   - Hides or shows the menu bar of REAPER's main window. Used by TK Theme.
 - `reaper.TK_IsMainMenuVisible()` -> `boolean` (Windows only)
+- `reaper.TK_GetCpuLoad()` -> `boolean ok, number cpu, number realtime, number realtimePeak` (since 1.2.0)
+  - How busy REAPER is, in percent, without the Performance Meter window. Windows, macOS and Linux.
+  - `cpu`: processor use of the whole REAPER process over the last two seconds, 100 = all cores fully used.
+  - `realtime`: time needed for an audio block compared to its length, averaged; near 100 the
+    sound breaks up. `realtimePeak`: the worst single block of the same period.
+  - New values twice a second, shared by all scripts. `ok` is `false` until the first measurement
+    is there, about half a second after the first call; keep calling it.
+  - Nothing runs in the audio thread until a script calls it.
 
 Scripts guard the feature with `if reaper.TK_StartFileDrag then ... end`, and the menu
-bar with `if reaper.TK_SetMainMenuVisible then ... end`.
+bar with `if reaper.TK_SetMainMenuVisible then ... end` and the load with
+`if reaper.TK_GetCpuLoad then ... end`.
 
 ## Build outputs
 

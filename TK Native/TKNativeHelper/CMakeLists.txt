@@ -55,6 +55,7 @@ endif()
 
 set(TK_NATIVE_HELPER_SOURCES
   src/tk_native_helper.cpp
+  src/tk_cpu_load.cpp
 )
 
 if(APPLE)

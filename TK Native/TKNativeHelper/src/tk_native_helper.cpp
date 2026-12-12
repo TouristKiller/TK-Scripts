@@ -19,6 +19,7 @@
 
 #include "reaper_plugin.h"
 #include "tk_native_helper.h"
+#include "tk_cpu_load.h"
 
 namespace
 {
@@ -249,12 +250,14 @@ bool registerApi(reaper_plugin_info_t* rec)
     rec->Register("APIvararg_TK_SetMainMenuVisible", reinterpret_cast<void*>(__vararg_TK_SetMainMenuVisible));
     rec->Register("APIdef_TK_SetMainMenuVisible", const_cast<char*>(__def_TK_SetMainMenuVisible));
 #endif
+    tkcpu_register(rec); // optional: the other functions work without it
     return true;
 }
 
 void unregisterApi()
 {
     if (!g_rec) return;
+    tkcpu_unregister(g_rec);
     g_rec->Register("-API_TK_StartFileDrag", reinterpret_cast<void*>(TK_StartFileDrag));
     g_rec->Register("-APIvararg_TK_StartFileDrag", reinterpret_cast<void*>(__vararg_TK_StartFileDrag));
 #ifdef _WIN32
