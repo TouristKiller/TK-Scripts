@@ -367,7 +367,7 @@
 
  <category name="TK Theme">
     <reapack name="TK_Theme_Dark" type="script" desc="TK Theme">
-    <version name="1.0.0" author="TouristKiller" time="2026-12-06T11:08:05Z">
+    <version name="1.0.1" author="TouristKiller" time="2026-12-12T12:55:29Z">
      <source main="main" file="TK_Theme_Settings.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme/TK_Theme_Settings.lua</source>
      <source main="main" file="TK_Theme_Metronome.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme/TK_Theme_Metronome.lua</source>
      <source main="main" file="TK_Theme_Metronome_Watch.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme/TK_Theme_Metronome_Watch.lua</source>
@@ -815,15 +815,15 @@
      <source type="data" file="toolbar_icons/TK_Wood_Bar_Walnut_Tall_Plate.png">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme/toolbar_icons/TK_Wood_Bar_Walnut_Tall_Plate.png</source>
      <source type="data" file="toolbar_icons/TK_Zoom.png">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme/toolbar_icons/TK_Zoom.png</source>
      <changelog><![CDATA[
-+ TK Theme leaves beta: this is 1.0.0.
-+ Added: nine ready-made looks (Red Devil, Blue Angel, Black Metal, Quicksilver, Copper rack, Ice lab, Light glass, Basic Dark, Basic Light), each with a picture, on the Presets page. A look sets the whole theme: parts, plates, materials, colours. Your sizes, widths, what is shown and your transport actions stay as they are. Undo takes you back.
-+ Added: a quick start page that shows once: pick a ready-made look, keep the theme as it is, or open the Guide. People who update see it once too.
-+ Added: Surprise me (Presets page): a die rolls a look of its own from colours, panels, hardware and meters. Rolling changes nothing yet, and you see what you would get; click a group to keep it at the next roll, Try it puts it on.
-+ Added: handles in REAPER's own windows (General page, REAPER's windows): the sliders in FX windows (JSFX, ReaEQ and others) and in Item properties, ReaEQ's gain fader and the wet knob in every FX window follow your fader cap, the hardware caps and their metal too. Requested by res.
-+ Added: the Rebuilding theme window shows what it is doing, a moving bar and a clock, so a look with metals doesn't seem stuck.
-+ Changed: looks, theme codes, presets and Undo with metals are quicker: the metal is drawn once instead of up to five times (a look with Brass 125 s to 70 s, a code 50 s to 29 s, Undo 67 s to 46 s).
-+ Fixed: after Undo or loading a preset, a lying meter with Lamps Short was drawn long until the window opened again.
-+ Fixed: a fader cap chosen on a plate track panel stayed on after leaving the plate.
++ Added: six fader caps: Walnut, Ceramic, Anodised (in your accent colour), Carbon, Sculpted and Pro. For the mixer, the track panel's fader and the sliders in REAPER's own windows.
++ Added: four knobs: Fluted, Collet (in your accent colour), LED ring (its LEDs light to the value) and Walnut. For the track panel, the mixer and the transport's Rate knob. Requested by res.
++ Added: five key styles for R, M and S and the mixer's Hardware keys: Silicone, Keycap, Lens, Pushbutton and Pushbutton black.
++ Added: Volume as Fader for the master on a plate (Track panel page > Master), as the tracks have.
++ Changed: caps, knobs and keys have a gallery now: the page shows the one you have, Change... opens all of them in groups, with a line about each when you hover.
++ Changed: Hardware keys (Mixer page) is a dropdown.
++ Fixed: on a narrow master with a plate, the knobs ran over the right screw strip (more so with the right rail).
++ Fixed: a plate track with only the name row left (lowest tracks, or input and button rows off) had no layout button; it now sits at the row's end where the name keeps its room.
++ Fixed: on a fresh install the FX, send and parameter lists' text was in another colour than after choosing the same accent by hand.
 ]]></changelog>
     </version>
     </reapack>

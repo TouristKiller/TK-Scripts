@@ -286,6 +286,21 @@ black
 tkEnvNoEars
 grey
 scrollbar
+hw_walnut
+hw_ceramic
+hw_anodised
+hw_carbon
+hw_sculpted
+hw_pro
+fluted
+collet
+ledring
+walnut
+silicone
+keycap
+lens
+push
+push_black
 ]]
 
 local words, index = {}, {}

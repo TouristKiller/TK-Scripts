@@ -613,10 +613,12 @@ local PAGES = {
             Off(function() return not global_value("tkTcpPlate") end, { kind = "part", part = "tcp_recarm", label = "Record arm",
               choices = { { "cap", "Cap" }, { "lamp", "Lamp" }, { "glass_white", "Glass white" }, { "glass_red", "Glass red" } } }),
             Off(function() return not global_value("tkTcpPlate") end, { kind = "part", part = "tcp_keys", label = "Keys",
-              choices = { { "own", "Hardware" }, { "metal", "Metal" }, { "round", "Round" }, { "backlit", "Backlit" } },
+              choices = { { "own", "Hardware" }, { "metal", "Metal" }, { "round", "Round" }, { "backlit", "Backlit" }, { "silicone", "Silicone" },
+                { "keycap", "Keycap" }, { "lens", "Lens" }, { "push", "Pushbutton" }, { "push_black", "Pushbutton black" } },
               hint = "R, M and S on the plate. Metal takes the metal chosen under Hardware on the Materials page (Keys); a Record arm other than Cap goes over its R." }),
             Off(function() return not global_value("tkTcpPlate") end, { kind = "part", part = "tcp_knob", label = "Knobs",
-              choices = { { "classic", "Classic" }, { "chicken", "Chicken head" }, { "machined", "Machined" } },
+              choices = { { "classic", "Classic" }, { "chicken", "Chicken head" }, { "machined", "Machined" }, { "fluted", "Fluted" },
+                { "collet", "Collet" }, { "ledring", "LED ring" }, { "walnut", "Walnut" } },
               hint = "The plate's knobs: volume, pan, width, FX parameters and the envelope lanes. Classic and Machined take the metal chosen under Hardware on the Materials page." }),
             Off(function() return not global_value("tkTcpPlate") end, T("Selected track: LED", "tkSelLed", nil,
               "A lit strip in the accent colour, in the wooden rail (without wood: on the plate's edge).")),
@@ -723,6 +725,9 @@ local PAGES = {
             Off(plate_or(), T("Rack screws", "tkMasterScrews", nil, "On the left of the master, as on the transport.")),
             Off(global_on("tkMasterMeterOnly"), T("Meter", "tkMasterHideMeter", nil, nil, true)),
             Off(global_on("tkMasterMeterOnly"), T("Volume", "tkMasterHideVol", nil, nil, true)),
+            Off(function() return not global_value("tkTcpPlate") or global_value("tkMasterMeterOnly") or global_value("tkMasterHideVol") end,
+                { kind = "choice", label = "Volume as", param = "tkMasterPlFader", choices = { "Knob", "Fader" },
+                  hint = "With a plate, on a master tall enough for its controls under the glass: the volume as a lying fader in the knob's place, after MONO (its cap: Fader cap under All tracks). Where it would be shorter than 110 it stays the knob, and a low master keeps the knob." }),
             Off(global_on("tkMasterMeterOnly"), T("Pan", "tkMasterHidePan", nil, nil, true)),
             Off(plate_or(global_on("tkMasterMeterOnly")), { kind = "choice", label = "Volume and pan as", param = "tkMasterKnobs", pic = "tcp_knobs", choices = KNOB_CHOICE,
                 hint = "Auto: a knob where a slider has no room." }),
@@ -776,13 +781,16 @@ local PAGES = {
             Off(function() return not global_value("tkMcpPlate") end, { kind = "part", part = "mcp_recarm", label = "Record arm",
               choices = { { "cap", "Cap" }, { "lamp", "Lamp" }, { "glass_white", "Glass white" }, { "glass_red", "Glass red" } } }),
             Off(function() return not global_value("tkMcpPlate") end, { kind = "part", part = "mcp_keys", label = "Keys",
-              choices = { { "own", "Hardware" }, { "metal", "Metal" }, { "round", "Round" }, { "backlit", "Backlit" } },
+              choices = { { "own", "Hardware" }, { "metal", "Metal" }, { "round", "Round" }, { "backlit", "Backlit" }, { "silicone", "Silicone" },
+                { "keycap", "Keycap" }, { "lens", "Lens" }, { "push", "Pushbutton" }, { "push_black", "Pushbutton black" } },
               hint = "R, M and S on the plate. Metal takes the metal chosen under Hardware on the Materials page (Keys); a Record arm other than Cap goes over its R." }),
             Off(function() return not global_value("tkMcpPlate") end, { kind = "choice", label = "Hardware keys", param = "tkMcHwKeys",
-              choices = { "Off", "Hardware", "Metal", "Round", "Backlit" }, after = function() state.side_sync() end,
+              combo = true, choices = { "Off", "Hardware", "Metal", "Round", "Backlit", "Silicone", "Keycap", "Lens", "Pushbutton",
+                "Pushbutton black" }, after = function() state.side_sync() end,
               hint = "FX, bypass, IO, automation, phase and monitor as keys on the metal, in a style of their own (Keys is R, M and S). Hardware keys have no glass: REAPER has one image for each in the whole mixer, so this is every strip and the master too. Above the knobs they sit in rows under the window, beside the fader they fill the column. Metal takes the metal chosen under Hardware on the Materials page (Keys)." }),
             Off(function() return not global_value("tkMcpPlate") end, { kind = "part", part = "mcp_knob", label = "Knobs",
-              choices = { { "classic", "Classic" }, { "chicken", "Chicken head" }, { "machined", "Machined" } },
+              choices = { { "classic", "Classic" }, { "chicken", "Chicken head" }, { "machined", "Machined" }, { "fluted", "Fluted" },
+                { "collet", "Collet" }, { "ledring", "LED ring" }, { "walnut", "Walnut" } },
               hint = "The plate's pan and width knobs. Classic and Machined take the metal chosen under Hardware on the Materials page." }),
             Off(function() return not global_value("tkMcpPlate") end, T("Selected strip: plate lit", "tkSelLit", nil,
               "The selected strip's plate a step lighter; the track panel's too.")),
@@ -795,8 +803,10 @@ local PAGES = {
             Off(function() return not global_value("tkMcpPlate") end, { kind = "part", part = "mcp_volthumb", label = "Fader cap",
               choices = { { "hw", "Console" }, { "hw_long", "Long throw" }, { "hw_chrome", "Chrome" }, { "hw_colour", "Colour cap" },
                           { "hw_round", "Round top" }, { "hw_wide", "Wide grip" }, { "hw_studio", "Studio" },
-                          { "hw_vintage", "Vintage" }, { "hw_knurled", "Knurled" }, { "hw_glow", "Glow" } },
-              hint = "The fader's cap on a plate. Colour cap, Knurled's line and Glow's light are in your accent colour. The metal ones (Console, Chrome, Round top, Studio) take the metal chosen under Hardware on the Materials page." }),
+                          { "hw_vintage", "Vintage" }, { "hw_knurled", "Knurled" }, { "hw_glow", "Glow" },
+                          { "hw_walnut", "Walnut" }, { "hw_ceramic", "Ceramic" }, { "hw_anodised", "Anodised" }, { "hw_carbon", "Carbon" },
+                          { "hw_sculpted", "Sculpted" }, { "hw_pro", "Pro" } },
+              hint = "The fader's cap on a plate. Colour cap, Knurled's line, Glow's light, Anodised and Sculpted's line are in your accent colour. The metal ones (Console, Chrome, Round top, Studio) take the metal chosen under Hardware on the Materials page." }),
             Off(function() return global_value("tkMcpPlate") end, { kind = "part", part = "mcp_pan", label = "Pan and width", choices = SLIDER_HANDLES,
               hint = "For all layouts and the master." }),
         } },
@@ -884,7 +894,8 @@ local PAGES = {
             Off(function() return not global_value("tkTransPlate") end, { kind = "plate_material", plate = "trans", label = "Material" }),
             Off(function() return not global_value("tkTransPlate") end, T("Rate as a knob", "tkRateKnob", nil, "On the right of the plate. Off keeps the slider in the display.")),
             Off(function() return not (global_value("tkTransPlate") and global_value("tkRateKnob")) end, { kind = "part", part = "trans_knob", label = "Rate knob",
-              choices = { { "classic", "Classic" }, { "chicken", "Chicken head" }, { "machined", "Machined" } },
+              choices = { { "classic", "Classic" }, { "chicken", "Chicken head" }, { "machined", "Machined" }, { "fluted", "Fluted" },
+                { "collet", "Collet" }, { "ledring", "LED ring" }, { "walnut", "Walnut" } },
               hint = "As the plates' knobs. Classic and Machined take the metal chosen under Hardware on the Materials page (Knobs)." }),
             Off(function() return not global_value("tkTransPlate") end, { kind = "choice", label = "Plate logo", param = "tkPlateLogo", pic = "logo", choices = { "TK-S73", "Red Devil", "Blue Angel", "Black Metal", "Quicksilver", "Own name" },
               after = function(v) if v == 5 then plate_name.ensure() end end }),
@@ -1489,7 +1500,8 @@ end
 -- the track panel's lying fader cap: the mixer's hardware cap (Console where the mixer has
 -- none) while the track panel has a plate (Silver or Black); else off: the slider handle's
 -- its own cap (Track panel page, Fader cap, global tkTcpCap): 0 Same as mixer, then these
-state.TCP_CAPS = { "hw", "hw_long", "hw_chrome", "hw_colour", "hw_round", "hw_wide", "hw_studio", "hw_vintage", "hw_knurled", "hw_glow" }
+state.TCP_CAPS = { "hw", "hw_long", "hw_chrome", "hw_colour", "hw_round", "hw_wide", "hw_studio", "hw_vintage", "hw_knurled", "hw_glow",
+    "hw_walnut", "hw_ceramic", "hw_anodised", "hw_carbon", "hw_sculpted", "hw_pro" }
 function parts.volcap_want()
     local hw = parts.chosen.tcp_hw or parts.default.tcp_hw
     if hw ~= "silver" and hw ~= "black" then return "off" end
@@ -1502,14 +1514,16 @@ function parts.volcap_mixer()
     local cap = parts.chosen.mcp_volthumb or parts.default.mcp_volthumb
     return cap:sub(1, 2) == "hw" and cap or "hw"
 end
-state.TCP_CAP_NAMES = { "Console", "Long throw", "Chrome", "Colour cap", "Round top", "Wide grip", "Studio", "Vintage", "Knurled", "Glow" }
+state.TCP_CAP_NAMES = { "Console", "Long throw", "Chrome", "Colour cap", "Round top", "Wide grip", "Studio", "Vintage", "Knurled", "Glow",
+    "Walnut", "Ceramic", "Anodised", "Carbon", "Sculpted", "Pro" }
 
 -- the slider handles in REAPER's own windows (General page; global tkGenThumb): 0 Same as track
 -- panel, then the track panel's handle shapes and the mixer's hardware caps, in this order
 state.GEN_THUMBS = { "dot", "ring", "bar", "cap", "classic", "classic_accent", "hw", "hw_long", "hw_chrome", "hw_colour",
-    "hw_round", "hw_wide", "hw_studio", "hw_vintage", "hw_knurled", "hw_glow" }
+    "hw_round", "hw_wide", "hw_studio", "hw_vintage", "hw_knurled", "hw_glow", "hw_walnut", "hw_ceramic", "hw_anodised", "hw_carbon",
+    "hw_sculpted", "hw_pro" }
 state.GEN_THUMB_NAMES = { "Dot", "Ring", "Bar", "Cap", "Classic", "Accent", "Console", "Long throw", "Chrome", "Colour cap",
-    "Round top", "Wide grip", "Studio", "Vintage", "Knurled", "Glow" }
+    "Round top", "Wide grip", "Studio", "Vintage", "Knurled", "Glow", "Walnut", "Ceramic", "Anodised", "Carbon", "Sculpted", "Pro" }
 function parts.gen_want(cap)
     local own = P.tkGenThumb and state.GEN_THUMBS[math.floor(P.tkGenThumb.value)]
     return own or parts.gen_follow(cap)
@@ -1532,7 +1546,7 @@ function parts.side_want()
     local hw = parts.chosen.mcp_hw or parts.default.mcp_hw
     local v = P.tkMcHwKeys and math.floor(P.tkMcHwKeys.value) or 0
     if v < 1 or (hw ~= "silver" and hw ~= "black") then return "off" end
-    return ({ "own_" .. hw, "metal", "round", "backlit" })[v] or "off"
+    return ({ "own_" .. hw, "metal", "round", "backlit", "silicone", "keycap", "lens", "push", "push_black" })[v] or "off"
 end
 
 -- the layout's lines for dark glass: "line number<TAB>line", numbered from 0
@@ -3299,6 +3313,9 @@ function parts.wait_badge(x2, y1)
 end
 
 function parts.buttons(id, part, choices, current, image_of)
+    if parts.GALLERY and parts.GALLERY[part] and #choices > 6 and not parts.text_buttons[part] then
+        return parts.gallery(id, part, choices, current, image_of)
+    end
     local picked
     local left = r.ImGui_GetCursorPosX(ctx)
     local last_w = 0
@@ -3350,6 +3367,174 @@ function parts.buttons(id, part, choices, current, image_of)
     end
     r.ImGui_PopID(ctx)
     return picked
+end
+
+-- The many hardware styles (after 1.0.0): a part with more than six choices shows one line, the
+-- chosen picture, its name and family and Change...; Change... opens a gallery of all of them,
+-- grouped by family, each with a line about it on hover. Picking works as the buttons did.
+parts.CAP_GROUPS = { { "Metal", { "hw", "hw_chrome", "hw_round", "hw_studio", "hw_knurled", "hw_anodised" } },
+    { "Moulded", { "hw_long", "hw_wide", "hw_colour", "hw_pro", "hw_sculpted" } },
+    { "Natural and special", { "hw_vintage", "hw_ceramic", "hw_walnut", "hw_carbon", "hw_glow" } } }
+parts.KNOB_GROUPS = { { "Metal", { "classic", "machined", "fluted" } }, { "Colour and light", { "collet", "ledring" } },
+    { "Vintage and wood", { "chicken", "walnut" } } }
+parts.KEY_GROUPS = { { "Hardware", { "own", "metal", "round", "backlit" } }, { "Pads and caps", { "silicone", "keycap", "lens" } },
+    { "Push buttons", { "push", "push_black" } } }
+parts.GALLERY = {
+    mcp_volthumb = { title = "Fader cap", groups = parts.CAP_GROUPS },
+    tcp_volcap = { title = "Fader cap", groups = parts.CAP_GROUPS, rest = "" },
+    gen_thumb = { title = "Slider handles", groups = parts.CAP_GROUPS, rest = "Shapes" },
+    tcp_knob = { title = "Knobs", groups = parts.KNOB_GROUPS }, mcp_knob = { title = "Knobs", groups = parts.KNOB_GROUPS },
+    trans_knob = { title = "Rate knob", groups = parts.KNOB_GROUPS },
+    tcp_keys = { title = "Keys", groups = parts.KEY_GROUPS }, mcp_keys = { title = "Keys", groups = parts.KEY_GROUPS },
+}
+parts.NEW = { hw_walnut = true, hw_ceramic = true, hw_anodised = true, hw_carbon = true, hw_sculpted = true, hw_pro = true,
+    fluted = true, collet = true, ledring = true, walnut = true, silicone = true, keycap = true, lens = true, push = true,
+    push_black = true }
+parts.INFO = {
+    hw = "The console's own cap, brushed metal.", hw_chrome = "Polished chrome, bands of reflection down its length.",
+    hw_round = "A metal cylinder lying across the slot.", hw_studio = "Machined aluminium with a finger dish and grip grooves.",
+    hw_knurled = "Black anodised, diamond knurling, an accent line.", hw_anodised = "Anodised in your accent colour, a polished chamfer, the line cut to bare metal.",
+    hw_long = "Tall and slim, black, ribbed all the way.", hw_wide = "Wide and low, two thumb grips.",
+    hw_colour = "Dark, with a top insert in your accent colour.", hw_pro = "A large console's cap: grip ridges, a concave middle, its front showing.",
+    hw_sculpted = "Waisted soft-touch rubber, two finger rests, an accent line.", hw_vintage = "Ivory, as on old broadcast desks.",
+    hw_ceramic = "Glossy white with a deep finger dish.", hw_walnut = "Oiled walnut with a brass inlay line; goes with the Walnut knob.",
+    hw_carbon = "Carbon fibre weave under a clear coat.", hw_glow = "Smoked acrylic, a light inside in your accent colour.",
+    classic = "The plate's own knob.", machined = "Machined aluminium, a turned top and a knurled skirt.",
+    fluted = "Black phenolic with flutes round its side and an aluminium insert.", collet = "A glossy cap in your accent colour on a knurled grey body.",
+    ledring = "A rubber knob in a ring of LEDs that light to the value (pan and width from the middle).",
+    chicken = "A chicken-head pointer in ivory, as on old tube gear.", walnut = "Turned walnut with a brass disc and dot; goes with the Walnut cap.",
+    own = "The hardware's own keys.", metal = "Brushed metal with a small LED.", round = "A domed button in a lit ring.",
+    backlit = "A frosted pad lit from inside.", silicone = "A soft translucent rubber pad that glows from inside.",
+    keycap = "A sculpted keyboard keycap; its legend and a light bar shine through.", lens = "A glass lens in a brushed bezel.",
+    push = "An illuminated push button in a housing; the whole ivory face lights.",
+    push_black = "An illuminated push button with a black face; only the letters light.",
+}
+
+function parts.gallery_family(G, key)
+    for _, grp in ipairs(G.groups) do
+        for _, k in ipairs(grp[2]) do if k == key then return grp[1] end end
+    end
+    return G.rest
+end
+
+function parts.gallery(id, part, choices, current, image_of)
+    local G = parts.GALLERY[part]
+    local picked
+    local name_of = {}
+    for _, c in ipairs(choices) do name_of[c[1]] = c[2] end
+    r.ImGui_PushID(ctx, id)
+    -- the line: the chosen one, its name and family, Change...
+    local img = parts.image(part, image_of and image_of(current) or current)
+    if img then
+        local w, h = r.ImGui_Image_GetSize(img)
+        r.ImGui_Image(ctx, img, w, h)
+    else
+        r.ImGui_Dummy(ctx, 55, 44)
+    end
+    if parts.pending and parts.pending[part] == current then
+        local bx2 = r.ImGui_GetItemRectMax(ctx)
+        local _, by1 = r.ImGui_GetItemRectMin(ctx)
+        parts.wait_badge(bx2, by1)
+    end
+    r.ImGui_SameLine(ctx, 0, 10)
+    r.ImGui_BeginGroup(ctx)
+    r.ImGui_Text(ctx, name_of[current] or current)
+    local fam = parts.gallery_family(G, current)
+    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), rgba(UI.soft))
+    r.ImGui_Text(ctx, ((fam and fam ~= "") and (fam .. "  -  ") or "") .. #choices .. " to choose from")
+    r.ImGui_PopStyleColor(ctx)
+    if r.ImGui_SmallButton(ctx, "Change...") then r.ImGui_OpenPopup(ctx, "gallery") end
+    r.ImGui_EndGroup(ctx)
+    if r.ImGui_BeginPopup(ctx, "gallery") then
+        r.ImGui_Text(ctx, G.title)
+        r.ImGui_SameLine(ctx, 0, 14)
+        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), rgba(UI.soft))
+        r.ImGui_Text(ctx, "Click one to pick it. Hover for a line about it.")
+        r.ImGui_PopStyleColor(ctx)
+        -- the groups, and what no group has (Same as..., the plain shapes) first
+        local seen, rest = {}, {}
+        for _, grp in ipairs(G.groups) do for _, k in ipairs(grp[2]) do seen[k] = true end end
+        for _, c in ipairs(choices) do if not seen[c[1]] then rest[#rest + 1] = c[1] end end
+        local list = {}
+        if #rest > 0 then list[#list + 1] = { G.rest or "", rest } end
+        for _, grp in ipairs(G.groups) do list[#list + 1] = grp end
+        local TILE, PER_ROW = 104, 6
+        local dl = r.ImGui_GetWindowDrawList(ctx)
+        for gi, grp in ipairs(list) do
+            local n = 0
+            for _, key in ipairs(grp[2]) do
+                if name_of[key] then
+                    if n == 0 then
+                        r.ImGui_Dummy(ctx, 0, gi == 1 and 2 or 6)
+                        if grp[1] ~= "" then
+                            r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), rgba(UI.soft))
+                            r.ImGui_Text(ctx, grp[1]:upper())
+                            r.ImGui_PopStyleColor(ctx)
+                            r.ImGui_Separator(ctx)
+                        end
+                    elseif n % PER_ROW ~= 0 then
+                        r.ImGui_SameLine(ctx, 0, 6)
+                    end
+                    n = n + 1
+                    local active = key == current
+                    r.ImGui_BeginGroup(ctx)
+                    local x = r.ImGui_GetCursorPosX(ctx)
+                    if active then r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), rgba(mix(UI.raised, UI.accent, 0.55))) end
+                    local im = parts.image(part, image_of and image_of(key) or key)
+                    local clicked
+                    if im then
+                        local w, h = r.ImGui_Image_GetSize(im)
+                        r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_FramePadding(), math.max(2, (TILE - w) / 2), 6)
+                        clicked = r.ImGui_ImageButton(ctx, "##" .. key, im, w, h)
+                        r.ImGui_PopStyleVar(ctx)
+                    else
+                        clicked = r.ImGui_Button(ctx, "?##" .. key, TILE, 56)
+                    end
+                    if active then r.ImGui_PopStyleColor(ctx) end
+                    local hovered = r.ImGui_IsItemHovered(ctx)
+                    local bx1, by1 = r.ImGui_GetItemRectMin(ctx)
+                    local bx2 = r.ImGui_GetItemRectMax(ctx)
+                    local bw = bx2 - bx1
+                    if parts.NEW[key] then
+                        r.ImGui_DrawList_AddRectFilled(dl, bx2 - 30, by1 + 3, bx2 - 3, by1 + 16, rgba(UI.accent), 4)
+                        r.ImGui_DrawList_AddText(dl, bx2 - 27, by1 + 2, rgba(UI.base), "new")
+                    end
+                    local name = name_of[key]
+                    r.ImGui_SetCursorPosX(ctx, x + math.max(0, (bw - r.ImGui_CalcTextSize(ctx, name)) / 2))
+                    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), rgba(active and UI.ink or UI.text))
+                    r.ImGui_Text(ctx, name)
+                    r.ImGui_PopStyleColor(ctx)
+                    r.ImGui_EndGroup(ctx)
+                    if hovered and parts.INFO[key] then r.ImGui_SetTooltip(ctx, name .. ": " .. parts.INFO[key]) end
+                    if clicked and not active then
+                        picked = key
+                        r.ImGui_CloseCurrentPopup(ctx)
+                    end
+                end
+            end
+        end
+        r.ImGui_EndPopup(ctx)
+    end
+    r.ImGui_PopID(ctx)
+    return picked
+end
+
+-- a text choice with many names (Hardware keys): one dropdown instead of rows of buttons
+function parts.combo_choice(item, id, p, names)
+    r.ImGui_PushID(ctx, id)
+    local cur = math.floor(p.value)
+    r.ImGui_SetNextItemWidth(ctx, 220)
+    if r.ImGui_BeginCombo(ctx, "##combo", item.choices[cur + 1] or "?") then
+        for i, name in ipairs(item.choices) do
+            if r.ImGui_Selectable(ctx, name .. "##" .. i, cur == i - 1) and cur ~= i - 1 then
+                for _, n in ipairs(names) do set_param(n, i - 1, true) end
+                r.ThemeLayout_RefreshAll()
+                parts.together(function() if item.after then item.after(i - 1) end end)
+            end
+        end
+        r.ImGui_EndCombo(ctx)
+    end
+    r.ImGui_PopID(ctx)
 end
 
 local function draw_handle(item, id)
@@ -3808,6 +3993,9 @@ local function draw_setting(item, id)
         local p = P[names[1]]
         if not p then return end
         row_label(item.label)
+        if item.combo then
+            parts.combo_choice(item, id, p, names)
+        else
         r.ImGui_PushID(ctx, id)
         local extra = item.extra and P[item.extra]
         local extra_on = extra and math.floor(extra.value) == 1
@@ -3872,6 +4060,7 @@ local function draw_setting(item, id)
             end
         end
         r.ImGui_PopID(ctx)
+        end
     elseif item.kind == "part" then
         if not look.current() then return end
         row_label(item.label)
@@ -5707,7 +5896,9 @@ local dice = { kept = {}, make = {},
     NAMES = { chicken = "Chicken head", own = "Hardware", glass_white = "Glass white", glass_red = "Glass red",
               classic_accent = "Accent", hw = "Console", hw_long = "Long throw", hw_chrome = "Chrome", hw_colour = "Colour cap",
               hw_round = "Round top", hw_wide = "Wide grip", hw_studio = "Studio", hw_vintage = "Vintage", hw_knurled = "Knurled",
-              hw_glow = "Glow", led = "LED" },
+              hw_glow = "Glow", led = "LED", hw_walnut = "Walnut", hw_ceramic = "Ceramic", hw_anodised = "Anodised",
+              hw_carbon = "Carbon", hw_sculpted = "Sculpted", hw_pro = "Pro", ledring = "LED ring", push = "Pushbutton",
+              push_black = "Pushbutton black" },
     -- the pips of each face on a 3 x 3 grid, row by row
     PIPS = { { 5 }, { 3, 7 }, { 3, 5, 7 }, { 1, 3, 7, 9 }, { 1, 3, 5, 7, 9 }, { 1, 3, 4, 6, 7, 9 } } }
 
@@ -5751,9 +5942,10 @@ function dice.make.panels(dark)
 end
 
 function dice.make.hardware()
-    return { knob = dice.pick({ "classic", "chicken", "machined" }), keys = dice.pick({ "own", "metal", "round", "backlit" }),
+    return { knob = dice.pick({ "classic", "chicken", "machined", "fluted", "collet", "ledring", "walnut" }),
+        keys = dice.pick({ "own", "metal", "round", "backlit", "silicone", "keycap", "lens", "push", "push_black" }),
         arm = dice.pick({ "cap", "lamp", "glass_white", "glass_red" }), cap = dice.pick(state.TCP_CAPS),
-        side = dice.pick({ 0, 0, 1, 2, 3, 4 }), metal = dice.chance(0.4) and dice.pick(dice.HW_METALS) or nil,
+        side = dice.pick({ 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9 }), metal = dice.chance(0.4) and dice.pick(dice.HW_METALS) or nil,
         handle = dice.pick({ "cap", "cap", "dot" }), fader = dice.pick({ "cap", "classic", "classic_accent", "slim", "ring" }),
         thumb = dice.pick(SLIDER_HANDLES)[1], pan = dice.pick(SLIDER_HANDLES)[1] }
 end
