@@ -1635,12 +1635,12 @@
 
  <category name="Extensions">
     <reapack name="reaper_tk_native_helper" type="extension" desc="TK Native Helper">
-    <version name="1.1.0" author="TouristKiller" time="2026-11-02T14:04:03Z">
+    <version name="1.2.0" author="TouristKiller" time="2026-12-12T16:00:00Z">
     <source platform="win64" file="reaper_tk_native_helper.dll">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Native/TKNativeHelper/bin/windows-x64/reaper_tk_native_helper.dll</source>
     <source platform="darwin" file="reaper_tk_native_helper.dylib">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Native/TKNativeHelper/bin/macos-universal/reaper_tk_native_helper.dylib</source>
     <source platform="linux64" file="reaper_tk_native_helper.so">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Native/TKNativeHelper/bin/linux-x64/reaper_tk_native_helper.so</source>
     <changelog><![CDATA[
-+ Added TK_SetMainMenuVisible and TK_IsMainMenuVisible (Windows only), used by TK Theme to hide REAPER's menu bar. Restart REAPER after the update.
++ Added TK_GetCpuLoad: the CPU use of REAPER, the realtime audio load and its peak, without the Performance Meter window. Used by the CPU widget of TK Transport 2.4.0. Windows, macOS and Linux; the macOS and Linux versions are new and have had little testing. Restart REAPER after the update.
 ]]></changelog>
     </version>
     </reapack>
@@ -1982,7 +1982,7 @@ v0.2.52
 
 <category name="Transport">
     <reapack name="TK_TRANSPORT.lua" type="script" desc="TK_TRANSPORT">
-        <version name="2.3.1" author="TouristKiller" time="2026-12-08T14:23:00Z">
+        <version name="2.4.0" author="TouristKiller" time="2026-12-12T16:05:00Z">
             <source main="main">https://github.com/TouristKiller/TK-Scripts/raw/master/Transport/TK_TRANSPORT.lua</source>
             <source file="json.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Transport/json.lua</source>
             <source file="button_editor.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Transport/button_editor.lua</source>
@@ -2014,12 +2014,12 @@ v0.2.52
             <source file="transport_sets/sticker/loop.png">https://github.com/TouristKiller/TK-Scripts/raw/master/Transport/transport_sets/sticker/loop.png</source>
             <source file="transport_sets/sticker/forward.png">https://github.com/TouristKiller/TK-Scripts/raw/master/Transport/transport_sets/sticker/forward.png</source>
             <changelog><![CDATA[
-            v2.3.1:
-            + Fixed: Quick FX: the results list could open behind the TK Transport window. It now stays on top of the transport, also when the transport is always on top and you click in it while the list is open (Windows, with js_ReaScriptAPI). Reported by Rutgerus
-            + Changed: Quick FX: the results open while you type, without pressing Enter first, and follow your typing faster. The search field keeps the keyboard; pick a result with the arrow keys and press Enter to add it
-            + Fixed: Quick FX: the results list is placed above the search field when there is more room there (a transport at the bottom of the screen), is made shorter when neither side has room, and stays inside REAPER's window, also on a second monitor
-            + Added: Font and Bold for the text on the screens: the LCD display, the VU meter label, the LED strip labels and the decor screens and label tape (Buttons tab), so they can match the rest of your transport. Courier New bold stays the default, so existing setups look the same. Requested by Rutgerus
-]]></changelog>
+            v2.4.0:
+            + Added: CPU widget (Widgets): the CPU use of REAPER with the realtime load (how much of the time for each audio block is used; near 100% the sound starts to break up), a load bar, an xrun counter in the Stage layout and a warning level of your own. Choose CPU or Realtime as the main value. It needs the extension TK Native Helper 1.2.0 (ReaPack > TK Scripts > Extensions, restart REAPER); without it the widget reads REAPER's own Performance Meter while that is open (js_ReaScriptAPI). Off by default. Requested by dna598
+            + Fixed: Cursor Position, Time Selection and the Musical position widget ignored the project start measure (Project Settings), so with a start measure of -4 they showed the wrong bar. They now show the same bar and beat as REAPER's ruler. Reported by Holzwurm
+            + Fixed: Cursor Position and Time Selection counted the beats, and the length of the selection, wrong after a time signature change
+            + Changed: Time Selection shows the last two digits in hundredths of a beat, like REAPER (half a beat is .50, it was .48)
+            ]]></changelog>
         </version>
     </reapack>
 </category>

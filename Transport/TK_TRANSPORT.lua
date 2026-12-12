@@ -1,8 +1,14 @@
 ﻿-- @description TK_TRANSPORT
 -- @author TouristKiller
--- @version 2.3.1
+-- @version 2.4.0
 -- @changelog
 --[[
+    v2.4.0:
+    + Added: CPU widget (Widgets): the CPU use of REAPER with the realtime load (how much of the time for each audio block is used; near 100% the sound starts to break up), a load bar, an xrun counter in the Stage layout and a warning level of your own. Choose CPU or Realtime as the main value. It needs the extension TK Native Helper 1.2.0 (ReaPack > TK Scripts > Extensions, restart REAPER); without it the widget reads REAPER's own Performance Meter while that is open (js_ReaScriptAPI). Off by default. Requested by dna598
+    + Fixed: Cursor Position, Time Selection and the Musical position widget ignored the project start measure (Project Settings), so with a start measure of -4 they showed the wrong bar. They now show the same bar and beat as REAPER's ruler. Reported by Holzwurm
+    + Fixed: Cursor Position and Time Selection counted the beats, and the length of the selection, wrong after a time signature change
+    + Changed: Time Selection shows the last two digits in hundredths of a beat, like REAPER (half a beat is .50, it was .48)
+
     v2.3.1:
     + Fixed: Quick FX: the results list could open behind the TK Transport window. It now stays on top of the transport, also when the transport is always on top and you click in it while the list is open (Windows, with js_ReaScriptAPI). Reported by Rutgerus
     + Changed: Quick FX: the results open while you type, without pressing Enter first, and follow your typing faster. The search field keeps the keyboard; pick a result with the arrow keys and press Enter to add it
@@ -374,7 +380,7 @@ do
 end
 
 
-local script_version = "2.3.1"
+local script_version = "2.4.0"
 do
     local info = debug.getinfo(1, 'S')
     if info and info.source then
@@ -1202,6 +1208,9 @@ local default_settings = {
  show_w_undo = false,
  w_undo_x = 0.82,
  w_undo_y = 0.05,
+ show_w_cpu = false,
+ w_cpu_x = 0.82,
+ w_cpu_y = 0.40,
  -- Displays (2.3.0)
  show_d_vu = false,
  d_vu_x = 0.02,
@@ -1310,6 +1319,7 @@ local default_settings = {
  z_order_d_vu = 39,
  z_order_d_leds = 40,
  z_order_d_lcd = 41,
+ z_order_w_cpu = 42,
  z_order_custom_buttons = 50,
 
 }
@@ -1368,6 +1378,7 @@ local Layout = {
  { name = "w_project", showFlag = "show_w_project", keyx = "w_project_x", keyy = "w_project_y" },
  { name = "w_musical", showFlag = "show_w_musical", keyx = "w_musical_x", keyy = "w_musical_y" },
  { name = "w_undo", showFlag = "show_w_undo", keyx = "w_undo_x", keyy = "w_undo_y" },
+ { name = "w_cpu", showFlag = "show_w_cpu", keyx = "w_cpu_x", keyy = "w_cpu_y" },
  { name = "d_vu", showFlag = "show_d_vu", keyx = "d_vu_x", keyy = "d_vu_y" },
  { name = "d_leds", showFlag = "show_d_leds", keyx = "d_leds_x", keyy = "d_leds_y" },
  { name = "d_lcd", showFlag = "show_d_lcd", keyx = "d_lcd_x", keyy = "d_lcd_y" },
@@ -1708,6 +1719,7 @@ local SETTINGS_FONT_ELEMENTS = {
  { "w_project", "Project & audio widget", size = 13 },
  { "w_musical", "Musical position widget", size = 13 },
  { "w_undo", "Undo widget", size = 13 },
+ { "w_cpu", "CPU widget", size = 13 },
  { "master_volume", "Master volume", max = 72 },
  { "monitor_volume", "Monitor volume", max = 72 },
  { "window_set_picker", "Window sets", font = "Arial", size = 12, max = 24 },
@@ -1929,6 +1941,7 @@ local transport_components = {
  { id = "w_project", name = "Project & Audio", visibility_key = "show_w_project" },
  { id = "w_musical", name = "Musical Position", visibility_key = "show_w_musical" },
  { id = "w_undo", name = "Undo", visibility_key = "show_w_undo" },
+ { id = "w_cpu", name = "CPU", visibility_key = "show_w_cpu" },
  { id = "d_vu", name = "VU meter", visibility_key = "show_d_vu" },
  { id = "d_leds", name = "LED strip", visibility_key = "show_d_leds" },
  { id = "d_lcd", name = "LCD", visibility_key = "show_d_lcd" },
@@ -1961,7 +1974,7 @@ local SETTINGS_NAV_LAYOUT = {
  }},
  { head = "PLAYBACK", ids = { "transport_buttons", "tempo_bpm", "time_signature", "taptempo", "playrate", "visual_metronome", "shuttle_wheel", "wave_scrubber" } },
  { head = "TIME AND POSITION", ids = { "time_display", "cursor_position", "time_selection", "region_bar" } },
- { head = "WIDGETS", ids = { "w_record", "w_countdown", "w_track", "w_project", "w_musical", "w_undo" } },
+ { head = "WIDGETS", ids = { "w_record", "w_countdown", "w_track", "w_project", "w_musical", "w_undo", "w_cpu" } },
  { head = "DISPLAYS", ids = { "d_vu", "d_leds", "d_lcd" } },
  { head = "MIXING", ids = { "master_volume", "monitor_volume", "envelope", "quick_fx" } },
  { head = "TOOLS", ids = { "color_picker", "window_set_picker", "matrix_ticker", "battery_status" } },
@@ -1994,6 +2007,7 @@ local SETTINGS_NAV_KEYWORDS = {
  w_project = "widget project name unsaved sample rate buffer latency device length",
  w_musical = "widget bars beats position tempo signature beat lights",
  w_undo = "widget undo redo history last action",
+ w_cpu = "widget cpu load processor performance meter realtime xrun dropout",
  d_vu = "display vu meter needle level master track peak lamp analog",
  d_leds = "display led strip lamps beat metronome transport play record loop level meter",
  d_lcd = "display lcd led screen glass time bars beats tempo signature region track text digits",
@@ -3507,6 +3521,7 @@ function ShowZOrderSettings(ctx, main_window_width, main_window_height)
   { key = "z_order_w_project", name = "Project & Audio widget", default = 36 },
   { key = "z_order_w_musical", name = "Musical Position widget", default = 37 },
   { key = "z_order_w_undo", name = "Undo widget", default = 38 },
+  { key = "z_order_w_cpu", name = "CPU widget", default = 42 },
   { key = "z_order_d_vu", name = "VU meter display", default = 39 },
   { key = "z_order_d_leds", name = "LED strip display", default = 40 },
   { key = "z_order_d_lcd", name = "LCD display", default = 41 },
@@ -4365,7 +4380,7 @@ do
   m.battery_color_high, m.battery_color_medium, m.battery_color_low, m.battery_color_charging = p.accent, p.warn, danger, p.ink
   m.region_bar_bg_color, m.region_bar_text_color, m.region_bar_dim_color = p.base, p.text, p.soft
   m.region_bar_accent_color, m.region_bar_button_color = p.accent, p.raised
-  for _, id in ipairs({ "w_record", "w_countdown", "w_track", "w_project", "w_musical", "w_undo" }) do
+  for _, id in ipairs({ "w_record", "w_countdown", "w_track", "w_project", "w_musical", "w_undo", "w_cpu" }) do
    m[id .. "_bg_color"], m[id .. "_text_color"], m[id .. "_dim_color"] = p.base, p.text, p.soft
    m[id .. "_accent_color"], m[id .. "_alert_color"], m[id .. "_button_color"] = p.accent, danger, p.raised
   end
@@ -9301,6 +9316,18 @@ function ShowWaveformScrubber(main_window_width, main_window_height)
 end
 
 
+-- Bars and beats as REAPER's own ruler shows them: with the project start measure
+-- (Project Settings) and every time signature change counted in.
+-- BarsBeats(pos) -> "bar.beat.hundredths", bar, beat;  BarsBeatsLength(len, from) -> text
+function BarsBeats(pos)
+ local s = r.format_timestr_pos(pos, "", 2)
+ local bar, beat = s:match("^(%-?%d+)%.(%d+)")
+ return s, tonumber(bar) or 1, tonumber(beat) or 1
+end
+function BarsBeatsLength(len, from)
+ return (r.format_timestr_len(len, "", from, 2))
+end
+
 function ShowCursorPosition(main_window_width, main_window_height)
  if not settings.show_cursorpos then return end
  r.ImGui_SameLine(ctx)
@@ -9308,16 +9335,6 @@ function ShowCursorPosition(main_window_width, main_window_height)
  r.ImGui_SetCursorPosY(ctx, settings.cursorpos_y_px and ScalePosY(settings.cursorpos_y_px, main_window_height, settings) or (settings.cursorpos_y * main_window_height))
  local play_state = r.GetPlayState()
  local position = (play_state == 1) and r.GetPlayPosition() or r.GetCursorPosition()
- local retval, pos, measurepos, beatpos, bpm, timesig_num, timesig_denom = reaper.GetTempoTimeSigMarker(0, 0)
- if not retval then timesig_num, timesig_denom = 4, 4 end
- local _, measures, cml, fullbeats = reaper.TimeMap2_timeToBeats(0, position)
- measures = measures or 0
- local _, projmeasoffs = reaper.get_config_var_string("projmeasoffs")
- local measure_correction = (projmeasoffs and tonumber(projmeasoffs) == 0) and 1 or 0
- local beatsInMeasure = fullbeats % timesig_num
- local beat_fraction = beatsInMeasure - math.floor(beatsInMeasure)
- local ticks = math.floor(beat_fraction * 100 + 0.5)
- if ticks >= 100 then ticks = 99 end
  local display_pos = position + r.GetProjectTimeOffset(0, false)
  local abs_pos = math.abs(display_pos)
  local sign = display_pos < 0 and "-" or ""
@@ -9330,7 +9347,7 @@ function ShowCursorPosition(main_window_width, main_window_height)
  else
    time_str = (hours > 0) and string.format("%s%d:%02d:%06.3f", sign, hours, minutes, seconds) or string.format("%s%d:%06.3f", sign, minutes, seconds)
  end
- local mbt_str = string.format("%d.%d.%02d", math.floor(measures + measure_correction), math.floor(beatsInMeasure+1), ticks)
+ local mbt_str = BarsBeats(position)
  local mode = settings.cursorpos_mode or "both"
  local label
  if mode == "beats" then
@@ -10701,12 +10718,6 @@ function ShowTimeSelection(main_window_width, main_window_height)
  local start_time, end_time = r.GetSet_LoopTimeRange2(0, false, false, 0, 0, false)
  local length = end_time - start_time
  
- local retval, pos, measurepos, beatpos, bpm, timesig_num, timesig_denom = r.GetTempoTimeSigMarker(0, 0)
- if not retval then timesig_num, timesig_denom = 4, 4 end
- 
- local _, projmeasoffs = r.get_config_var_string("projmeasoffs")
- local measure_correction = (projmeasoffs and tonumber(projmeasoffs) == 0) and 1 or 0
- 
  local time_offset = r.GetProjectTimeOffset(0, false)
  local display_start = start_time + time_offset
  local display_end = end_time + time_offset
@@ -10717,13 +10728,7 @@ function ShowTimeSelection(main_window_width, main_window_height)
  local seconds_start = abs_start % 60
  local sec_format = string.format("%s%d:%06.3f", sign_start, minutes_start, seconds_start)
  
- local retval, measures_start, cml, fullbeats_start = r.TimeMap2_timeToBeats(0, start_time)
- local beatsInMeasure_start = fullbeats_start % timesig_num
- local ticks_start = math.floor((beatsInMeasure_start - math.floor(beatsInMeasure_start)) * 960/10)
- local start_midi = string.format("%d.%d.%02d",
- math.floor(measures_start + measure_correction),
- math.floor(beatsInMeasure_start+1),
- ticks_start)
+ local start_midi = BarsBeats(start_time)
  
  local abs_end = math.abs(display_end)
  local sign_end = display_end < 0 and "-" or ""
@@ -10731,25 +10736,13 @@ function ShowTimeSelection(main_window_width, main_window_height)
  local seconds_end = abs_end % 60
  local end_format = string.format("%s%d:%06.3f", sign_end, minutes_end, seconds_end)
  
- local retval, measures_end, cml, fullbeats_end = r.TimeMap2_timeToBeats(0, end_time)
- local beatsInMeasure_end = fullbeats_end % timesig_num
- local ticks_end = math.floor((beatsInMeasure_end - math.floor(beatsInMeasure_end)) * 960/10)
- local end_midi = string.format("%d.%d.%02d",
- math.floor(measures_end + measure_correction),
- math.floor(beatsInMeasure_end+1),
- ticks_end)
+ local end_midi = BarsBeats(end_time)
  
  local minutes_len = math.floor(length / 60)
  local seconds_len = length % 60
  local len_format = string.format("%d:%06.3f", minutes_len, seconds_len)
  
- local retval, measures_length, cml, fullbeats_length = r.TimeMap2_timeToBeats(0, length)
- local beatsInMeasure_length = fullbeats_length % timesig_num
- local ticks_length = math.floor((beatsInMeasure_length - math.floor(beatsInMeasure_length)) * 960/10)
- local len_midi = string.format("%d.%d.%02d",
- math.floor(measures_length),
- math.floor(beatsInMeasure_length),
- ticks_length)
+ local len_midi = BarsBeatsLength(length, start_time)
 
  r.ImGui_SetCursorPosX(ctx, settings.timesel_x_px and ScalePosX(settings.timesel_x_px, main_window_width, settings) or (settings.timesel_x * main_window_width))
  r.ImGui_SetCursorPosY(ctx, settings.timesel_y_px and ScalePosY(settings.timesel_y_px, main_window_height, settings) or (settings.timesel_y * main_window_height))
@@ -11391,9 +11384,9 @@ do
  displays_setup()
 end
 
--- Widgets (added in 2.3.0): six small cards in the style of the Marker & region
--- bar, drawn by one shared card renderer: Recording, Countdown, Track, Project &
--- audio, Musical position and Undo. Each has a Compact (one line) and a Stage
+-- Widgets (added in 2.3.0): small cards in the style of the Marker & region bar,
+-- drawn by one shared card renderer: Recording, Countdown, Track, Project & audio,
+-- Musical position, Undo and CPU. Each has a Compact (one line) and a Stage
 -- layout, its own font and colours, and follows TK Theme like the other parts.
 -- Keys per widget <id>: show_<id>, <id>_x/_y, z_order_<id>, <id>_layout, _width,
 -- _value_size, _rounding, <id>_font_*, the colours <id>_bg/_text/_dim/_accent/
@@ -11418,6 +11411,10 @@ do
      show = { { "w_musical_show_tempo", "Tempo and signature" }, { "w_musical_show_lights", "Beat lights" }, { "w_musical_show_bars", "Bar count", "Bar 12 of 64" } } },
    { id = "w_undo", name = "Undo", width = 300, x = 0.82,
      show = { { "w_undo_show_redo", "Redo line" }, { "w_undo_show_arrows", "Undo and redo buttons" } } },
+   { id = "w_cpu", name = "CPU", width = 260, x = 0.82,
+     show = { { "w_cpu_show_other", "Second value", "The realtime load when the main value is CPU, and the other way around" },
+              { "w_cpu_show_xruns", "Xruns", "Counts audio dropouts while the widget is shown; a dot lights up for five seconds after each one" },
+              { "w_cpu_show_progress", "Load bar" } } },
   }
   local BY_ID = {}
   for _, d in ipairs(DEFS) do BY_ID[d.id] = d end
@@ -11934,19 +11931,18 @@ do
   -- Musical position: bar.beat.hundredths, tempo, signature, beat lights
   function MODELS.w_musical(c, now)
    local pos = play_pos()
-   local beats, measures, cml = r.TimeMap2_timeToBeats(0, pos)
-   local whole = math.floor(beats)
-   local bar, beat = math.floor(measures) + 1, whole + 1
+   local _, _, cml = r.TimeMap2_timeToBeats(0, pos)
+   local value, bar, beat = BarsBeats(pos)
    local m = { buttons = {}, tag = "POSITION", strip = c.accent }
-   m.value = string.format("%d.%d.%02d", bar, beat, math.max(0, math.min(99, math.floor((beats - whole) * 100))))
+   m.value = value
    if on("w_musical_show_tempo") then
     local num, den, tempo = r.TimeMap_GetTimeSigAtTime(0, pos)
     local ts = tempo % 1 == 0 and string.format("%d", math.floor(tempo)) or string.format("%.2f", tempo)
     m.sub = ts .. " BPM · " .. math.floor(num) .. "/" .. math.floor(den)
    end
    if on("w_musical_show_bars") then
-    local _, last = r.TimeMap2_timeToBeats(0, r.GetProjectLength(0))
-    m.right = "Bar " .. bar .. " of " .. math.max(1, math.floor(last) + 1)
+    local _, last = BarsBeats(r.GetProjectLength(0))
+    m.right = "Bar " .. bar .. " of " .. last
    end
    if on("w_musical_show_lights") then
     local n = math.max(1, math.min(16, math.floor((cml or 4) + 0.5)))
@@ -11969,6 +11965,83 @@ do
     m.buttons[2] = { id = "##w_undo_redo", icon = "redo", enabled = redo ~= nil, tip = redo and ("Redo " .. redo) or "Nothing to redo",
      run = function() r.Undo_DoRedo2(0) end }
    end
+   return m
+  end
+
+  -- CPU: the load of REAPER and of the audio thread, and xruns. Measured by the TK
+  -- Native Helper extension (1.2.0 or newer); without it the widget reads REAPER's
+  -- own Performance Meter window, which then has to be open (js_ReaScriptAPI).
+  -- A source gives { cpu, cpu_text, rt, peak }, numbers in percent, or only wait.
+  local function read_load()
+   if r.TK_GetCpuLoad then
+    local ok, cpu, rt, peak = r.TK_GetCpuLoad()
+    if not ok then return { wait = true } end
+    return { cpu = cpu, rt = rt, peak = peak }
+   end
+   if not r.JS_Window_Find or not r.JS_Window_FindChildByID then return nil end
+   local win = r.JS_Window_Find("Performance Meter", true)
+   local child = win and r.JS_Window_FindChildByID(win, 1174)
+   local str = child and r.JS_Window_GetTitle(child) or ""
+   -- REAPER can also show the load per core ("110%c", "1.1c"): shown as it is, without a bar
+   local cpu_text = ("\n" .. str):match("\nCPU: ([%d%.]+%S*)")
+   if not cpu_text then return nil end
+   return { cpu = tonumber(cpu_text:match("^([%d%.]+)%%$")), cpu_text = cpu_text, rt = tonumber(str:match("RT CPU: ([%d%.]+)%%")) }
+  end
+  local function fmt_load(v)
+   return string.format(v < 9.95 and "%.1f%%" or "%.0f%%", v)
+  end
+  -- xruns: REAPER gives the time of the last one, so each new time counts as one
+  local function count_xruns(now)
+   local audio, media = r.GetUnderrunTime()
+   local x = W.xruns
+   if not x then
+    W.xruns = { audio = audio, media = media, n = 0 }
+    return W.xruns
+   end
+   if (audio ~= x.audio and audio ~= 0) or (media ~= x.media and media ~= 0) then
+    x.n, x.t = x.n + 1, now
+   end
+   x.audio, x.media = audio, media
+   return x
+  end
+  function MODELS.w_cpu(c, now)
+   local load = every("cpu_load", r.TK_GetCpuLoad and 0.25 or 0.5, now, read_load)
+   local realtime = settings.w_cpu_main == 1
+   local m = { buttons = {}, tag = realtime and "REALTIME" or "CPU", strip = c.accent }
+   if not load then
+    m.tag, m.value, m.value_col = "CPU", "No reading", c.dim
+    local stage = settings.w_cpu_layout == 1 -- Compact has no room for the line next to the button
+    if stage or not r.JS_Window_Find then m.sub = "Needs TK Native Helper 1.2" end
+    if r.JS_Window_Find then
+     if stage then m.sub = m.sub .. " or REAPER's Performance Meter" end
+     m.buttons[1] = { id = "##w_cpu_open", label = "Open meter", tip = "Open REAPER's Performance Meter and read the load from it.\nWith TK Native Helper 1.2 or newer (ReaPack, TK Scripts) the meter can stay closed.",
+      run = function()
+       if r.GetToggleCommandState(40240) ~= 1 then r.Main_OnCommand(40240, 0) end
+       W.poll.cpu_load = nil
+      end }
+    end
+    return m
+   end
+   if on("w_cpu_show_xruns") and r.GetUnderrunTime then
+    local x = count_xruns(now)
+    m.right = x.n == 0 and "No xruns" or (x.n .. (x.n == 1 and " xrun" or " xruns"))
+    if x.t and now - x.t < 5 then m.dot = c.alert end
+   end
+   if load.wait then
+    m.value, m.value_col = "…", c.dim
+    return m
+   end
+   local cpu_text = load.cpu_text or fmt_load(load.cpu)
+   local rt_text = load.rt and fmt_load(load.rt)
+   local v
+   if realtime then m.value, v = rt_text or "Not shown in the meter", load.rt else m.value, v = cpu_text, load.cpu end
+   if on("w_cpu_show_other") then
+    if realtime then m.sub = "CPU " .. cpu_text elseif rt_text then m.sub = "Realtime " .. rt_text end
+    -- the peak only in Stage: Compact has no room for it
+    if load.peak and m.sub and settings.w_cpu_layout == 1 then m.sub = m.sub .. " · peak " .. fmt_load(load.peak) end
+   end
+   if v and v >= (settings.w_cpu_warn or 80) then m.value_col, m.strip = c.alert, c.alert end
+   if v and on("w_cpu_show_progress") then m.progress = clamp(v / 100) end
    return m
   end
 
@@ -12006,12 +12079,27 @@ do
     if picked then settings.w_track_source = picked - 1 end
     SettingsUI.hint(ctx, "When there is none, the other one is shown.")
    end,
+   w_cpu = function(ctx)
+    SettingsUI.row(ctx, "Main value", nil, { { "w_cpu_main", 0 } })
+    local picked = SettingsUI.segmented(ctx, "w_cpu_main", { "CPU", "Realtime" }, (settings.w_cpu_main or 0) + 1)
+    if picked then settings.w_cpu_main = picked - 1 end
+    SettingsUI.hint(ctx, "CPU is the processor use of REAPER, 100% is all cores. Realtime is how much of the time for each audio block is used: near 100% the sound starts to break up.")
+    SettingsUI.row(ctx, "Warn at", nil, { { "w_cpu_warn", 80 } })
+    local rv
+    rv, settings.w_cpu_warn = r.ImGui_SliderInt(ctx, "##w_cpu_warn", settings.w_cpu_warn or 80, 10, 100, "%d%%")
+    if r.TK_GetCpuLoad then
+     SettingsUI.hint(ctx, "Measured by TK Native Helper.")
+    else
+     SettingsUI.hint(ctx, "Install or update TK Native Helper (1.2 or newer, ReaPack > TK Scripts > Extensions) and restart REAPER. Without it the widget can only read REAPER's Performance Meter while that is open, with js_ReaScriptAPI.")
+    end
+   end,
   }
   local ALERT_TIP = {
    w_record = "Alert: while recording and for armed tracks",
    w_countdown = "Alert: the last seconds while playing",
    w_track = "Alert: record arm and a clipping meter",
    w_project = "Alert: unsaved changes and a closed audio device",
+   w_cpu = "Alert: a load above the warning level and a new xrun",
   }
 
   function ShowTKWidgetSettings(id, ctx, main_window_width, main_window_height)
@@ -13205,6 +13293,7 @@ function Main()
   { z_order = settings.z_order_w_project or 36, render = function() ShowTKWidget("w_project", main_window_width, main_window_height) end },
   { z_order = settings.z_order_w_musical or 37, render = function() ShowTKWidget("w_musical", main_window_width, main_window_height) end },
   { z_order = settings.z_order_w_undo or 38, render = function() ShowTKWidget("w_undo", main_window_width, main_window_height) end },
+  { z_order = settings.z_order_w_cpu or 42, render = function() ShowTKWidget("w_cpu", main_window_width, main_window_height) end },
   { z_order = settings.z_order_d_vu or 39, render = function() ShowTKDisplay("d_vu", main_window_width, main_window_height) end },
   { z_order = settings.z_order_d_leds or 40, render = function() ShowTKDisplay("d_leds", main_window_width, main_window_height) end },
   { z_order = settings.z_order_d_lcd or 41, render = function() ShowTKDisplay("d_lcd", main_window_width, main_window_height) end },
