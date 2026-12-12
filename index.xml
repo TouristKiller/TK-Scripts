@@ -852,7 +852,7 @@
 
  <category name="TK Theme Bit">
     <reapack name="TK_Theme_Bit" type="script" desc="TK Theme Bit">
-    <version name="0.9.12" author="TouristKiller" time="2026-12-11T13:04:07Z">
+    <version name="0.9.13" author="TouristKiller" time="2026-12-12T13:35:49Z">
      <source main="main" file="TK_Theme_Bit_Settings.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Settings.lua</source>
      <source main="main" file="TK_Theme_Bit_File_Menu.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_File_Menu.lua</source>
      <source main="main" file="TK_Theme_Bit_Add_Menu.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Add_Menu.lua</source>
@@ -884,10 +884,19 @@
      <source type="theme" file="TK Theme Bit.ReaperThemeZip">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK%20Theme%20Bit.ReaperThemeZip</source>
      <source type="theme" file="TK Theme Bit.ReaperTheme">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK%20Theme%20Bit.ReaperTheme</source>
      <changelog><![CDATA[
-+ Plug-in screenshots: Devices (window icon, plug-in modulator tiles), the FX chain menu and the Bit browser find TK FX Browser's screenshots the way TK FX Browser does: case, punctuation, the plug-in type and the maker no longer matter, your own pictures (CustomImages) come first, and a new screenshot shows up within ten seconds. An AU plug-in on macOS now finds the screenshot of its VST3 version, also as "AU: Maker: Name". Reported by Alain
-+ Browser: AU plug-ins were skipped when looking for a screenshot; they now show one under Collections too. Reported by Alain
-+ Devices: the "..." menu says how many screenshots TK FX Browser has, and a plug-in without one says so in its tip, so you can tell an empty folder from a missing picture
-+ Devices: FX chain menu: folders inside folders were drawn into the menu above them; each submenu now draws its own rows. Reported by Alain
++ Added: Devices: the preset menu (the folder key on a device) shows the presets themselves, yours above the plug-in's own, and scrolls to the one loaded. Next and Previous go through that list, also on plug-ins where REAPER's own stepping does nothing. Requested by Alain
++ Added: Devices: search in the preset menu, for plug-ins with hundreds of presets. Type words in any order; Up / Down try what was found with the menu open, Enter loads the first
++ Added: Devices: Save preset... keeps a plug-in as it is as a preset of TK Theme Bit's own, with Rename and delete beside it. They are files in Data/TK Theme Bit/fx_presets, as a script cannot write REAPER's own presets. Requested by Alain
++ Added: Steps modulator: the clock has Hz, kHz, bars, dotted and triplet notes, a Rate, and the clock can be modulated: it moves in doublings and halvings, on the step, so it stays on the grid. Steps in existing projects play as before. Requested by Alain
++ Added: Devices: hovering a plug-in modulator's tile shows its TK FX Browser screenshot (with Plug-in screenshots on). Reported by Alain
++ Added: Browser: a VST or CLAP that sits in a folder called MIDI (MIDI FX, Note FX, ...) counts as Note FX, with its folders under Disk. REAPER does not tell which of them are MIDI effects. Disk has to have been opened once. Reported by Alain
++ Added: Browser: AU plug-ins on macOS, with their folders under Disk (not tested on a Mac yet)
++ Changed: Devices: "Open the plug-in window" left the preset menu; it has its own key in the strip. Requested by Alain
++ Fixed: Devices: double-click resets every knob of the Bit devices and of JSFX to its real default. Requested by Alain
++ Fixed: Devices: modulation can be removed by right-click on every knob and box, Multi-note's too. Reported by Alain
++ Fixed: Devices: double-click on a layer's or pad's volume gave +8 dB and on Wet Gain about +10 dB instead of 0 dB, and modulating a volume or a rate moved the value it started from
++ Fixed: Modulators: the rate shown for Random, Sample and Hold and Segments was wrong, a new Sample and Hold ran too fast, and "own settings" could set a wrong rate
++ Fixed: Bit Sampler: with KEYS on, the sample played a few cents flat on its root note. Reported by jubalakub
 ]]></changelog>
     </version>
     </reapack>
