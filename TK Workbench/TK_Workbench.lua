@@ -1,9 +1,14 @@
 -- @description TK Workbench
 -- @author TouristKiller
--- @version 1.0.14
+-- @version 1.0.15
 -- @changelog:
--- v1.0.14
---   + Plugin screenshots: the Instrument Rack (tiles and the FX Chains menu), the Instrument Console, the FX Chain Builder and the Plugin Browser now find TK FX Browser's screenshots the way TK FX Browser itself does. Case, punctuation, the plugin type and the maker in brackets no longer matter, so an AU plugin on macOS finds the screenshot that was taken of its VST3 version, also when its name is written as "AU: Maker: Name". Your own pictures in TK FX Browser's CustomImages folder come first. A screenshot taken while Workbench runs shows up within ten seconds. Reported by Alain.
+-- v1.0.15
+--   + Modules made by users (experimental): you can now add modules that other people made, or write your own. A module is one Lua file in Scripts/TK Workbench Modules. It shows up in Preferences > Modules under "Made by users", where you switch it on; from there it works like any other module, with your colours and scale, also in the split view. Nothing is on by default, and Workbench asks first, because such a module can do anything a ReaScript can. Suggested by a user.
+--   + Modules made by users: a module that fails is stopped with its error and its maker's name in its own panel, with Try again, Reset its settings and Switch off. The rest of Workbench keeps running.
+--   + Modules made by users: "Guide and example" in the same place opens a guide for makers and a small working module to start from. As long as this is experimental, the way modules are written can still change.
+--   + Preferences > Modules: Workbench's own modules and those made by users each have a list of their own. Your Workbench modules stand in two columns, so the window is about half as high, and Reset is now a small icon behind each name. Choose by set no longer opens a window of its own: the sets (Mixing, Production and so on) are buttons above the list that show or hide all of a set.
+--   + Workbench, Preferences and the window that asks for your modules at the first start have the title row of the other TK scripts: line icons for pin, settings and close instead of the coloured dots, in the colours of your theme.
+--   + Fixed: Preferences kept getting wider while it had a scrollbar.
 
 local r = reaper
 
@@ -21,6 +26,7 @@ local Settings = require("core.settings")
 local Theme = require("core.theme")
 local Selection = require("core.selection")
 local ModuleLoader = require("core.module_loader")
+local Community = require("core.community_modules")
 local UI = require("core.ui")
 local UIScale = require("core.ui_scale")
 local Profile = require("core.profile")
@@ -325,6 +331,9 @@ local function move_module_to_target(source_id, target_id)
 end
 
 local function is_module_hidden(id)
+  -- A module made by a user is on or off; there is nothing to show it again.
+  local module = app.modules_by_id[id]
+  if module and module.community then return false end
   local hidden = app.settings.hidden_modules
   return type(hidden) == "table" and hidden[id] == true
 end
@@ -1273,24 +1282,15 @@ local function draw_home_view()
 end
 
 local function draw_top_bar()
-  local avail_w = r.ImGui_GetContentRegionAvail(ctx)
   local active_module = get_active_module()
   local title = is_home_active() and "Home" or tostring(active_module and (active_module.title or active_module.id) or "Module")
-  local dot_size = UIScale.round(14)
-  local dot_gap = UIScale.gap(8)
-  local dot_unit = dot_size / 14
-  r.ImGui_TextColored(ctx, Theme.colors.accent, SCRIPT_NAME)
-  r.ImGui_SameLine(ctx, math.max(UIScale.round(120), avail_w - (dot_size * 3) - (dot_gap * 2)))
-  local draw_list = r.ImGui_GetWindowDrawList(ctx)
-  local pin_x, pin_y = r.ImGui_GetCursorScreenPos(ctx)
   local pin_active = app.settings.auto_collapse_keep_expanded == true
-  local pin_color = pin_active and Theme.colors.accent or Theme.colors.text_dim
-  r.ImGui_DrawList_AddCircleFilled(draw_list, pin_x + dot_size * 0.5, pin_y + dot_size * 0.5, dot_size * 0.5, pin_active and Theme.colors.accent_soft or Theme.colors.frame_bg)
-  r.ImGui_DrawList_AddCircle(draw_list, pin_x + dot_size * 0.5, pin_y + dot_size * 0.5, dot_size * 0.5, pin_active and Theme.colors.accent or Theme.colors.border, 16, 1)
-  r.ImGui_DrawList_AddLine(draw_list, pin_x + 5 * dot_unit, pin_y + 4 * dot_unit, pin_x + 9 * dot_unit, pin_y + 4 * dot_unit, pin_color, UIScale.px(1.5))
-  r.ImGui_DrawList_AddLine(draw_list, pin_x + 7 * dot_unit, pin_y + 4 * dot_unit, pin_x + 7 * dot_unit, pin_y + 10 * dot_unit, pin_color, UIScale.px(1.5))
-  r.ImGui_DrawList_AddLine(draw_list, pin_x + 5 * dot_unit, pin_y + 10 * dot_unit, pin_x + 9 * dot_unit, pin_y + 10 * dot_unit, pin_color, UIScale.px(1.5))
-  if r.ImGui_InvisibleButton(ctx, "##workbench_keep_expanded_pin", dot_size, dot_size) then
+  local clicked = UI.title_row(ctx, SCRIPT_NAME, {
+    { id = "pin", icon = "pin", on = pin_active, tip = pin_active and "Allow auto-collapse" or "Keep Workbench expanded" },
+    { id = "settings", icon = "gear", on = app.cache.preferences_open == true, tip = "Settings" },
+    { id = "close", icon = "close", tip = "Close" }
+  })
+  if clicked == "pin" then
     app.settings.auto_collapse_keep_expanded = not pin_active
     if app.settings.auto_collapse_keep_expanded then
       app.cache.auto_collapse_collapsed = false
@@ -1301,24 +1301,12 @@ local function draw_top_bar()
       app.status = "Workbench auto-collapse active"
     end
     save_settings()
+  elseif clicked == "settings" then
+    if app.cache.preferences_open then app.cache.preferences_open = false else app.settings_panel = "preferences" end
+  elseif clicked == "close" then
+    app.close_requested = true
   end
-  if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, pin_active and "Allow auto-collapse" or "Keep Workbench expanded") end
-  r.ImGui_SameLine(ctx, 0, dot_gap)
-  local settings_x, settings_y = r.ImGui_GetCursorScreenPos(ctx)
-  local dot_y = settings_y + dot_size * 0.5
-  r.ImGui_DrawList_AddCircleFilled(draw_list, settings_x + dot_size * 0.5, dot_y, dot_size * 0.5, 0xF2F2F2FF)
-  r.ImGui_DrawList_AddCircle(draw_list, settings_x + dot_size * 0.5, dot_y, dot_size * 0.5, 0x8F9AA8FF, 16, 1)
-  if r.ImGui_InvisibleButton(ctx, "##workbench_settings_dot", dot_size, dot_size) then
-    app.settings_panel = "preferences"
-  end
-  if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Settings") end
-  r.ImGui_SameLine(ctx, 0, dot_gap)
-  local close_x, close_y = r.ImGui_GetCursorScreenPos(ctx)
-  local close_y_mid = close_y + dot_size * 0.5
-  r.ImGui_DrawList_AddCircleFilled(draw_list, close_x + dot_size * 0.5, close_y_mid, dot_size * 0.5, 0xF7768EFF)
-  r.ImGui_DrawList_AddCircle(draw_list, close_x + dot_size * 0.5, close_y_mid, dot_size * 0.5, 0x3A1018FF, 16, 1)
-  if r.ImGui_InvisibleButton(ctx, "##workbench_close_dot", dot_size, dot_size) then app.close_requested = true end
-  if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Close") end
+  local draw_list = r.ImGui_GetWindowDrawList(ctx)
   local home_size = r.ImGui_GetFrameHeight(ctx)
   local home_x, home_y = r.ImGui_GetCursorScreenPos(ctx)
   if r.ImGui_InvisibleButton(ctx, "##tk_workbench_home", home_size, home_size) then set_active_view(HOME_MODULE_ID) end
@@ -1775,7 +1763,18 @@ end
 -- there are two places to reset to, and one of them may not exist.
 function profile_ui.draw_module_reset(module)
   local popup_id = "##profile_module_reset_" .. module.id
-  if r.ImGui_SmallButton(ctx, "Reset##profile_reset_btn_" .. module.id) then r.ImGui_OpenPopup(ctx, popup_id) end
+  -- An open circle with an arrowhead. Dim, because it is seldom needed and
+  -- there is one for every module.
+  local size = r.ImGui_GetFrameHeight(ctx)
+  local x, y = r.ImGui_GetCursorScreenPos(ctx)
+  if r.ImGui_InvisibleButton(ctx, "##profile_reset_btn_" .. module.id, size, size) then r.ImGui_OpenPopup(ctx, popup_id) end
+  local color = r.ImGui_IsItemHovered(ctx) and Theme.colors.accent or Theme.colors.text_dim
+  local draw_list = r.ImGui_GetWindowDrawList(ctx)
+  local cx, cy, radius = x + size * 0.5, y + size * 0.5, size * 0.23
+  r.ImGui_DrawList_PathArcTo(draw_list, cx, cy, radius, math.pi * 1.5, math.pi * 3.2, 20)
+  r.ImGui_DrawList_PathStroke(draw_list, color, 0, UIScale.px(1.4))
+  local head = size * 0.15
+  r.ImGui_DrawList_AddTriangleFilled(draw_list, cx - head * 1.2, cy - radius, cx + head * 0.3, cy - radius - head, cx + head * 0.3, cy - radius + head, color)
   if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Reset " .. tostring(module.title or module.id) .. "'s settings") end
   if r.ImGui_BeginPopup(ctx, popup_id) then
     if r.ImGui_MenuItem(ctx, "To my default", nil, false, profile_ui.saved_default() ~= nil) then profile_ui.reset_module(module, true) end
@@ -1789,7 +1788,9 @@ end
 -- back with a tick in Preferences > Modules.
 function profile_ui.open_picker()
   local chosen = {}
-  for _, module in ipairs(app.modules) do chosen[module.id] = not is_module_hidden(module.id) end
+  for _, module in ipairs(app.modules) do
+    if not module.community then chosen[module.id] = not is_module_hidden(module.id) end
+  end
   app.cache.module_picker = { chosen = chosen }
 end
 
@@ -1797,9 +1798,11 @@ function profile_ui.draw_picker()
   local picker = app.cache.module_picker
   if not picker then return end
   if r.ImGui_SetNextWindowSize then r.ImGui_SetNextWindowSize(ctx, UIScale.round(520), 0, r.ImGui_Cond_Appearing()) end
-  local visible, open = r.ImGui_Begin(ctx, "Choose your modules##tk_workbench_module_picker", true, r.ImGui_WindowFlags_NoCollapse() | r.ImGui_WindowFlags_AlwaysAutoResize())
+  local visible, open = r.ImGui_Begin(ctx, "Choose your modules##tk_workbench_module_picker", true, r.ImGui_WindowFlags_NoTitleBar() | r.ImGui_WindowFlags_NoCollapse() | r.ImGui_WindowFlags_AlwaysAutoResize())
   if not open then app.cache.module_picker = nil end
   if visible then
+    if UI.title_row(ctx, "Choose your modules", { { id = "close", icon = "close", tip = "Close" } }, true) then app.cache.module_picker = nil end
+    r.ImGui_Separator(ctx)
     r.ImGui_TextWrapped(ctx, "Workbench has a lot of modules. Pick the ones you want to see; the others stay installed and can be switched on any time in Preferences > Modules.")
     r.ImGui_Spacing(ctx)
     r.ImGui_TextColored(ctx, Theme.colors.text_dim, "Add a set")
@@ -1809,12 +1812,14 @@ function profile_ui.draw_picker()
         for _, id in ipairs(set.ids) do if app.modules_by_id[id] then picker.chosen[id] = true end end
       end
     end
-    if r.ImGui_Button(ctx, "Everything##picker_all") then for _, module in ipairs(app.modules) do picker.chosen[module.id] = true end end
+    if r.ImGui_Button(ctx, "Everything##picker_all") then for id in pairs(picker.chosen) do picker.chosen[id] = true end end
     r.ImGui_SameLine(ctx, 0, UIScale.gap(6))
-    if r.ImGui_Button(ctx, "Nothing##picker_none") then for _, module in ipairs(app.modules) do picker.chosen[module.id] = false end end
+    if r.ImGui_Button(ctx, "Nothing##picker_none") then for id in pairs(picker.chosen) do picker.chosen[id] = false end end
     r.ImGui_Separator(ctx)
     local sorted = {}
-    for _, module in ipairs(app.modules) do sorted[#sorted + 1] = module end
+    for _, module in ipairs(app.modules) do
+      if picker.chosen[module.id] ~= nil then sorted[#sorted + 1] = module end
+    end
     table.sort(sorted, function(a, b) return tostring(a.title or a.id):lower() < tostring(b.title or b.id):lower() end)
     if r.ImGui_BeginTable(ctx, "##picker_modules", 3) then
       for _, module in ipairs(sorted) do
@@ -1828,7 +1833,7 @@ function profile_ui.draw_picker()
     local count = 0
     for _, on in pairs(picker.chosen) do if on then count = count + 1 end end
     if r.ImGui_Button(ctx, "Show " .. tostring(count) .. " module" .. (count == 1 and "" or "s") .. "##picker_apply", UIScale.round(160), 0) then
-      for _, module in ipairs(app.modules) do set_module_hidden(module.id, picker.chosen[module.id] ~= true) end
+      for id, show in pairs(picker.chosen) do set_module_hidden(id, not show) end
       app.cache.module_picker = nil
       app.status = tostring(count) .. " modules shown - change it any time in Preferences > Modules"
     end
@@ -1845,8 +1850,10 @@ function profile_ui.draw_picker()
   r.ImGui_End(ctx)
 end
 
-local function draw_preferences_tab(label, tab_id)
-  local current = app.cache.preferences_tab or "general"
+-- key: where in app.cache the choice is kept, for a second row of tabs.
+local function draw_preferences_tab(label, tab_id, key, default)
+  key = key or "preferences_tab"
+  local current = app.cache[key] or default or "general"
   local active = current == tab_id
   local pad_x = UIScale.round(10)
   local pad_y = UIScale.round(4)
@@ -1854,7 +1861,7 @@ local function draw_preferences_tab(label, tab_id)
   local w = calc_text_width(label) + pad_x * 2
   local x, y = r.ImGui_GetCursorScreenPos(ctx)
   local draw_list = r.ImGui_GetWindowDrawList(ctx)
-  local clicked = r.ImGui_InvisibleButton(ctx, "##pref_tab_" .. tab_id, w, h)
+  local clicked = r.ImGui_InvisibleButton(ctx, "##" .. key .. "_" .. tab_id, w, h)
   local hovered = r.ImGui_IsItemHovered(ctx)
   local bg = active and Theme.colors.accent_soft or (hovered and Theme.colors.frame_hover or Theme.colors.frame_bg)
   local border = active and Theme.colors.accent or Theme.colors.border
@@ -1862,7 +1869,106 @@ local function draw_preferences_tab(label, tab_id)
   r.ImGui_DrawList_AddRectFilled(draw_list, x, y, x + w, y + h, bg, UIScale.px(4))
   r.ImGui_DrawList_AddRect(draw_list, x, y, x + w, y + h, border, UIScale.px(4), 0, UIScale.px(1))
   r.ImGui_DrawList_AddText(draw_list, x + pad_x, y + pad_y, text_color, label)
-  if clicked then app.cache.preferences_tab = tab_id end
+  if clicked then app.cache[key] = tab_id end
+end
+
+function profile_ui.set_shown(set)
+  for _, id in ipairs(set.ids) do
+    if app.modules_by_id[id] and is_module_hidden(id) then return false end
+  end
+  return true
+end
+
+-- Switching a set off leaves the modules that another set that is on has too.
+function profile_ui.toggle_set(set, on)
+  local keep = {}
+  if on then
+    for _, other in ipairs(profile_ui.SETS) do
+      if other ~= set and profile_ui.set_shown(other) then
+        for _, id in ipairs(other.ids) do keep[id] = true end
+      end
+    end
+  end
+  for _, id in ipairs(set.ids) do
+    if app.modules_by_id[id] and not keep[id] then set_module_hidden(id, on) end
+  end
+  app.status = set.label .. (on and " modules hidden" or " modules shown")
+end
+
+-- Preferences > Modules: Workbench's own modules and those made by users, each
+-- in a list of its own. A tick means something else in the two: show or hide
+-- here, run someone else's code there.
+function profile_ui.draw_modules_tab()
+  local own = {}
+  for _, module in ipairs(app.modules) do
+    if not module.community then own[#own + 1] = module end
+  end
+  local made_by_users = app.cache.preferences_modules == "users"
+  draw_preferences_tab("Workbench (" .. #own .. ")", "own", "preferences_modules", "own")
+  r.ImGui_SameLine(ctx, 0, UIScale.gap(6))
+  draw_preferences_tab("Made by users (" .. #Community.list() .. ")", "users", "preferences_modules", "own")
+  r.ImGui_Spacing(ctx)
+  if made_by_users then return Community.draw_preferences(ctx) end
+  r.ImGui_TextColored(ctx, Theme.colors.text_dim, "Show or hide modules in the tiles and dropdown.")
+  if r.ImGui_SmallButton(ctx, "Show all") then
+    set_all_modules_hidden(false)
+    app.status = "All modules visible"
+  end
+  r.ImGui_SameLine(ctx, 0, UIScale.gap(6))
+  if r.ImGui_SmallButton(ctx, "Hide all") then
+    set_all_modules_hidden(true)
+    app.status = "All modules hidden"
+  end
+  -- The sets of the first start, as switches: lit when all of the set is shown.
+  r.ImGui_TextColored(ctx, Theme.colors.text_dim, "Sets")
+  for index, set in ipairs(profile_ui.SETS) do
+    r.ImGui_SameLine(ctx, 0, UIScale.gap(6))
+    local on = profile_ui.set_shown(set)
+    if on then
+      r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), Theme.colors.accent_soft)
+      r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), Theme.text_for_background(Theme.colors.accent_soft, Theme.colors.accent, nil, 3))
+    end
+    local clicked = r.ImGui_SmallButton(ctx, set.label .. "##pref_set_" .. index)
+    if on then r.ImGui_PopStyleColor(ctx, 2) end
+    if clicked then profile_ui.toggle_set(set, on) end
+    if r.ImGui_IsItemHovered(ctx) then
+      local names = {}
+      for _, id in ipairs(set.ids) do
+        local module = app.modules_by_id[id]
+        if module then names[#names + 1] = tostring(module.title or id) end
+      end
+      r.ImGui_SetTooltip(ctx, (on and "Click to hide:\n" or "Click to show:\n") .. table.concat(names, "\n") .. (on and "\n\nWhat another lit set has too stays." or ""))
+    end
+  end
+  r.ImGui_Separator(ctx)
+  -- Two modules side by side, each with its reset icon in a column so the icons
+  -- line up. The order runs down the first half, then down the second.
+  -- Fixed-fit columns: this window sizes itself to its contents, and a
+  -- stretching column in it has no width of its own to stretch to.
+  local table_flags = r.ImGui_TableFlags_SizingFixedFit and r.ImGui_TableFlags_SizingFixedFit() or 0
+  if r.ImGui_BeginTable(ctx, "##pref_modules_table", 5, table_flags) then
+    local rows = math.ceil(#own / 2)
+    for index = 1, rows * 2 do
+      local column = (index - 1) % 2
+      local module = own[(index + 1) // 2 + column * rows]
+      r.ImGui_TableNextColumn(ctx)
+      if module then
+        local module_visible = not is_module_hidden(module.id)
+        local changed, value = r.ImGui_Checkbox(ctx, (module.title or module.id) .. "##pref_module_" .. module.id, module_visible)
+        if changed then
+          set_module_hidden(module.id, not value)
+          app.status = value and ((module.title or module.id) .. " shown") or ((module.title or module.id) .. " hidden")
+        end
+      end
+      r.ImGui_TableNextColumn(ctx)
+      if module then profile_ui.draw_module_reset(module) end
+      if column == 0 then
+        r.ImGui_TableNextColumn(ctx)
+        r.ImGui_Dummy(ctx, UIScale.round(12), 1)
+      end
+    end
+    r.ImGui_EndTable(ctx)
+  end
 end
 
 local function draw_preferences_settings()
@@ -1878,15 +1984,7 @@ local function draw_preferences_settings()
   local visible, open = r.ImGui_Begin(ctx, "Preferences##tk_workbench_preferences", true, r.ImGui_WindowFlags_NoTitleBar() | r.ImGui_WindowFlags_NoCollapse() | r.ImGui_WindowFlags_AlwaysAutoResize())
   app.cache.preferences_open = open
   if visible then
-    r.ImGui_TextColored(ctx, Theme.colors.accent, "Preferences")
-    local close_size = UIScale.round(14)
-    r.ImGui_SameLine(ctx, math.max(UIScale.round(140), r.ImGui_GetWindowWidth(ctx) - close_size - UIScale.round(16)))
-    local draw_list = r.ImGui_GetWindowDrawList(ctx)
-    local close_x, close_y = r.ImGui_GetCursorScreenPos(ctx)
-    r.ImGui_DrawList_AddCircleFilled(draw_list, close_x + close_size * 0.5, close_y + close_size * 0.5, close_size * 0.5, 0xF7768EFF)
-    r.ImGui_DrawList_AddCircle(draw_list, close_x + close_size * 0.5, close_y + close_size * 0.5, close_size * 0.5, 0x3A1018FF, 16, UIScale.px(1))
-    if r.ImGui_InvisibleButton(ctx, "##preferences_close", close_size, close_size) then app.cache.preferences_open = false end
-    if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Close") end
+    if UI.title_row(ctx, "Preferences", { { id = "close", icon = "close", tip = "Close" } }, true) then app.cache.preferences_open = false end
     r.ImGui_Separator(ctx)
     local pref_tabs = { { id = "general", label = "General" }, { id = "modules", label = "Modules" }, { id = "theme", label = "Theme" }, { id = "profile", label = "Profile" } }
     for index, tab in ipairs(pref_tabs) do
@@ -1912,38 +2010,7 @@ local function draw_preferences_settings()
       return
     end
     if active_tab == "modules" then
-      r.ImGui_TextColored(ctx, Theme.colors.text_dim, "Show or hide modules in the tiles and dropdown.")
-      if r.ImGui_SmallButton(ctx, "Show all") then
-        set_all_modules_hidden(false)
-        app.status = "All modules visible"
-      end
-      r.ImGui_SameLine(ctx, 0, UIScale.gap(6))
-      if r.ImGui_SmallButton(ctx, "Hide all") then
-        set_all_modules_hidden(true)
-        app.status = "All modules hidden"
-      end
-      r.ImGui_SameLine(ctx, 0, UIScale.gap(6))
-      if r.ImGui_SmallButton(ctx, "Choose by set...") then profile_ui.open_picker() end
-      r.ImGui_Separator(ctx)
-      -- A two-column table so the Reset buttons line up, whatever the length
-      -- of the module names.
-      -- Fixed-fit columns: this window sizes itself to its contents, and a
-      -- stretching column in it has no width of its own to stretch to.
-      local table_flags = r.ImGui_TableFlags_SizingFixedFit and r.ImGui_TableFlags_SizingFixedFit() or 0
-      if r.ImGui_BeginTable(ctx, "##pref_modules_table", 2, table_flags) then
-        for _, module in ipairs(app.modules) do
-          r.ImGui_TableNextColumn(ctx)
-          local module_visible = not is_module_hidden(module.id)
-          local changed, value = r.ImGui_Checkbox(ctx, (module.title or module.id) .. "##pref_module_" .. module.id, module_visible)
-          if changed then
-            set_module_hidden(module.id, not value)
-            app.status = value and ((module.title or module.id) .. " shown") or ((module.title or module.id) .. " hidden")
-          end
-          r.ImGui_TableNextColumn(ctx)
-          profile_ui.draw_module_reset(module)
-        end
-        r.ImGui_EndTable(ctx)
-      end
+      profile_ui.draw_modules_tab()
       r.ImGui_End(ctx)
       return
     end
@@ -3179,8 +3246,10 @@ end
 -- takes the whole window down. Catching it here costs one dropped frame:
 -- draw_frame recreates the context at the top of the next one and carries on.
 local function loop()
+  Community.frame_start()
   local ok, result = pcall(draw_frame)
   if not ok then
+    Community.frame_failed(result)
     record_module_error("workbench.frame", result)
     result = true -- keep going; the next frame starts from a fresh context
   end
@@ -3192,6 +3261,12 @@ local function loop()
 end
 
 ModuleLoader.load(app, module_names)
+Community.start(app, {
+  modules_changed = function()
+    apply_module_order()
+    save_settings()
+  end
+})
 apply_module_order()
 if first_start then profile_ui.open_picker() end
 if app.settings.active_module ~= HOME_MODULE_ID and not app.modules_by_id[app.settings.active_module] and app.modules[1] then

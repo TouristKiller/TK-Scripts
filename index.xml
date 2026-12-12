@@ -33,7 +33,7 @@
 
  <category name="TK Workbench">
      <reapack name="TK_Workbench.lua" type="script" desc="TK Workbench">
-    <version name="1.0.14" author="TouristKiller" time="2026-12-11T13:05:00Z">
+    <version name="1.0.15" author="TouristKiller" time="2026-12-13T00:47:00Z">
      <source main="main">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/TK_Workbench.lua</source>
      <source main="main" file="TK_Workbench_2.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/TK_Workbench_2.lua</source>
      <source main="main" file="TK_Instrument_Rack_Horizontal.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/TK_Instrument_Rack_Horizontal.lua</source>
@@ -83,6 +83,11 @@
      <source file="core/notes_store.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/core/notes_store.lua</source>
      <source file="core/text.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/core/text.lua</source>
      <source file="core/theme.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/core/theme.lua</source>
+     <source file="core/community_modules.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/core/community_modules.lua</source>
+     <source file="core/community_env.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/core/community_env.lua</source>
+     <source file="core/community_signatures.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/core/community_signatures.lua</source>
+     <source file="community/module_guide.md">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/community/module_guide.md</source>
+     <source file="community/Track Namer (example).lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/community/Track%20Namer%20(example).lua</source>
      <source file="core/fx_shots.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/core/fx_shots.lua</source>
      <source file="core/ui.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/core/ui.lua</source>
     <source file="core/ui_scale.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/core/ui_scale.lua</source>
@@ -358,8 +363,13 @@
      <source type="effect" file="TK Scripts/Mixer/TK_Control_Room_Meter.jsfx">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/Effects/TK_Control_Room_Meter.jsfx</source>
      <source type="effect" file="TK Scripts/Mixer/TK_Control_Room_Downmix.jsfx">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/Effects/TK_Control_Room_Downmix.jsfx</source>
     <changelog><![CDATA[
-            v1.0.14
-            + Plugin screenshots: the Instrument Rack (tiles and the FX Chains menu), the Instrument Console, the FX Chain Builder and the Plugin Browser now find TK FX Browser's screenshots the way TK FX Browser itself does. Case, punctuation, the plugin type and the maker in brackets no longer matter, so an AU plugin on macOS finds the screenshot that was taken of its VST3 version, also when its name is written as "AU: Maker: Name". Your own pictures in TK FX Browser's CustomImages folder come first. A screenshot taken while Workbench runs shows up within ten seconds. Reported by Alain.
+            v1.0.15
+            + Modules made by users (experimental): you can now add modules that other people made, or write your own. A module is one Lua file in Scripts/TK Workbench Modules. It shows up in Preferences > Modules under "Made by users", where you switch it on; from there it works like any other module, with your colours and scale, also in the split view. Nothing is on by default, and Workbench asks first, because such a module can do anything a ReaScript can. Suggested by a user.
+            + Modules made by users: a module that fails is stopped with its error and its maker's name in its own panel, with Try again, Reset its settings and Switch off. The rest of Workbench keeps running.
+            + Modules made by users: "Guide and example" in the same place opens a guide for makers and a small working module to start from. As long as this is experimental, the way modules are written can still change.
+            + Preferences > Modules: Workbench's own modules and those made by users each have a list of their own. Your Workbench modules stand in two columns, so the window is about half as high, and Reset is now a small icon behind each name. Choose by set no longer opens a window of its own: the sets (Mixing, Production and so on) are buttons above the list that show or hide all of a set.
+            + Workbench, Preferences and the window that asks for your modules at the first start have the title row of the other TK scripts: line icons for pin, settings and close instead of the coloured dots, in the colours of your theme.
+            + Fixed: Preferences kept getting wider while it had a scrollbar.
 ]]></changelog>
      </version>
      </reapack>

@@ -280,4 +280,88 @@ function M.search_input(ctx, id, hint, value, width)
 	return changed, value
 end
 
+-- The title row the TK scripts share (TK GTR2MIDI, TK ChordGun, TK Transport):
+-- the name in spaced capitals, a "TK" in front of it in red, and line icons at
+-- the right.
+
+local LOGO = 0xE5484DFF
+
+local function title_icon(draw_list, name, x, y, size, color)
+	local k = size / 24
+	local th = math.max(1.2, 2 * k)
+	local function line(a, b, c, d) r.ImGui_DrawList_AddLine(draw_list, x + a * k, y + b * k, x + c * k, y + d * k, color, th) end
+	if name == "close" then
+		line(6, 6, 18, 18) line(18, 6, 6, 18)
+	elseif name == "pin" then
+		line(8, 3, 16, 3) line(9, 3, 9, 10) line(15, 3, 15, 10) line(9, 10, 5, 15)
+		line(15, 10, 19, 15) line(5, 15, 19, 15) line(12, 15, 12, 22)
+	elseif name == "gear" then
+		local cx, cy = x + 12 * k, y + 12 * k
+		r.ImGui_DrawList_AddCircle(draw_list, cx, cy, 6.5 * k, color, 0, th)
+		-- (small, the hub would fill the ring up)
+		if k >= 0.8 then r.ImGui_DrawList_AddCircle(draw_list, cx, cy, 2.6 * k, color, 0, th) end
+		for i = 0, 7 do
+			local c, s = math.cos(i * math.pi / 4), math.sin(i * math.pi / 4)
+			r.ImGui_DrawList_AddLine(draw_list, cx + 6.5 * c * k, cy + 6.5 * s * k, cx + 9.5 * c * k, cy + 9.5 * s * k, color, th * 1.6)
+		end
+	end
+end
+
+-- buttons, left to right: { id, icon, tip, on }; a thin line
+-- stands before the last one. Returns the id of the button that was clicked.
+-- The row is one line of the window and leaves the cursor below it.
+-- auto_size: the window sizes itself to its contents, these buttons included, so
+-- they stay a little from the edge. Otherwise it could never get narrower.
+function M.title_row(ctx, name, buttons, auto_size)
+	local colors = Theme.colors
+	local size, gap, divider = UIScale.round(22), UIScale.round(2), UIScale.round(9)
+	local draw_list = r.ImGui_GetWindowDrawList(ctx)
+	local x, y = r.ImGui_GetCursorScreenPos(ctx)
+	local width = (r.ImGui_GetContentRegionAvail(ctx))
+	local right = x + width - (auto_size and UIScale.round(5) or 0)
+	local buttons_w = #buttons * size + math.max(0, #buttons - 2) * gap + (#buttons > 1 and divider or 0)
+	local clicked = nil
+
+	-- the name
+	local line_h = r.ImGui_GetTextLineHeight(ctx)
+	local text_y = y + math.floor((size - line_h) * 0.5)
+	local text_x, spacing = x, math.max(1, UIScale.px(1.5))
+	r.ImGui_DrawList_PushClipRect(draw_list, x, y, math.max(x + 1, right - buttons_w - gap), y + size, true)
+	if name:sub(1, 3) == "TK " then
+		r.ImGui_DrawList_AddText(draw_list, text_x, text_y, Theme.text_for_background(colors.window_bg, LOGO, nil, 3), "TK")
+		text_x, name = text_x + (r.ImGui_CalcTextSize(ctx, "TK")) + UIScale.round(6), name:sub(4)
+	end
+	for char in name:upper():gmatch("[^\128-\191][\128-\191]*") do
+		r.ImGui_DrawList_AddText(draw_list, text_x, text_y, colors.text, char)
+		text_x = text_x + (r.ImGui_CalcTextSize(ctx, char)) + spacing
+	end
+	r.ImGui_DrawList_PopClipRect(draw_list)
+
+	local button_x = math.max(x, right - buttons_w)
+	for index, button in ipairs(buttons) do
+		if index == #buttons and index > 1 then
+			local line_x = math.floor(button_x - gap + divider * 0.5) + 0.5
+			r.ImGui_DrawList_AddLine(draw_list, line_x, y + size * 0.22, line_x, y + size * 0.78, colors.border, 1)
+			button_x = button_x - gap + divider
+		end
+		r.ImGui_SetCursorScreenPos(ctx, button_x, y)
+		if r.ImGui_InvisibleButton(ctx, "##title_" .. button.id, size, size) then clicked = button.id end
+		local hovered = r.ImGui_IsItemHovered(ctx)
+		if button.on or hovered then
+			r.ImGui_DrawList_AddRectFilled(draw_list, button_x, y, button_x + size, y + size, button.on and colors.accent_soft or colors.frame_hover, UIScale.px(5))
+		end
+		local color = colors.text_dim
+		if button.on then
+			color = Theme.text_for_background(colors.accent_soft, colors.accent, nil, 3)
+		elseif hovered then
+			color = button.icon == "close" and colors.danger or colors.text
+		end
+		local icon_size = math.floor(size * (button.icon == "gear" and 0.74 or 0.64))
+		title_icon(draw_list, button.icon, button_x + (size - icon_size) * 0.5, y + (size - icon_size) * 0.5, icon_size, color)
+		if hovered and button.tip then r.ImGui_SetTooltip(ctx, button.tip) end
+		button_x = button_x + size + gap
+	end
+	return clicked
+end
+
 return M
