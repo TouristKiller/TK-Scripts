@@ -2239,21 +2239,16 @@ v0.2.52
         </version>
     </reapack>
     <reapack name="TK_MEDIA_BROWSER(SA).lua" type="script" desc="TK MEDIA BROWSER">
-        <version name="1.4.2" author="TouristKiller" time="2026-12-08T23:00:00Z">
+        <version name="1.4.3" author="TouristKiller" time="2026-12-12T16:50:00Z">
         <source main="main">https://github.com/TouristKiller/TK-Scripts/raw/master/Media/TK_MEDIA_BROWSER(SA).lua</source>
         <source file="json_tkmb.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Media/json_tkmb.lua</source>
         <source file="tk_filename_categorizer.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Media/tk_filename_categorizer.lua</source>
         <source file="TKMBSETTINGS.png">https://github.com/TouristKiller/TK-Scripts/raw/master/Media/TKMBSETTINGS.png</source>
         <changelog><![CDATA[
-            v1.4.2:
-            + Fixed: in Tree view the arrow keys played the first transient of the file you had just left before the new one. Two things moved the selection at once - the browser's own arrow keys and ImGui's keyboard navigation - and for one frame the old file won it back. ImGui's keyboard navigation is now off, so the arrows no longer wander over the folder pane and the buttons either, and its blue focus frame no longer runs out of step with the selected row. Tree view got its own navigation instead: the arrows move over the folders and files you can see, never into a closed folder, and the tree scrolls along. Left closes a folder or goes to the folder above, Right opens a folder or goes into it, Enter opens and closes it. A file you clicked also no longer takes the selection back from Next or auto progress. Reported on the forum
-            + Fixed: browsing a collection with the arrow keys carried on past its last file into the rest of the source folder, and from there into the next folder. The arrows walked the whole location while the list showed only the files in the chosen collections. Reported on the forum
-            + Fixed: the oscilloscope stayed empty in a project without tracks. It read the audio through a temporary item on the project's first track; it now uses the waveform envelope the browser already caches for the Wave column and Normalize, so it no longer touches the project at all. Reported on the forum
-            + Fixed: switching between Tree, Flat, Grouped and Compact view lost your place in a large list. The list now scrolls to the file you were on, and Tree view opens the folders down to it. Reported on the forum
-            + Changed: the selected folder, view tab and Auto category are drawn in the same accent shade as a selected file, with black or white text, whichever reads. The full-strength accent with white text they had was hard to read on light hues such as green and yellow. Reported on the forum
-            + New: Collapse all folders, with the button next to the view button, Shift+Left, or the right-click menu of a folder. In Tree view it closes every open folder, deeper ones included; in Grouped view it folds all folder headers of the location. Requested on the forum
-            + New: in Tree view a file that is in a collection shows a dot after its name, one per collection group in that group's colour, so favourites stand out inside a folder without filtering. Hover the row for the collection names. Requested on the forum
-            + New: the Collections row filters Tree view too. Only the files in the chosen collections are shown, and only the folders that hold them, each with the number of matching files - known straight from the collections, so a folder that was never opened is shown or hidden correctly as well. It used to filter only Flat, Grouped and Compact view
+            v1.4.3:
+            + New: Follow TK Theme (Settings > GUI Styling). The window, text, grid, button and accent colours come from the TK Theme you have loaded, and follow its look, accent and colour settings while the browser is open. Off by default.
+            + Your own colours are kept: they come back when you turn it off, and presets and saved options keep holding your own values. The waveform colour stays your own choice.
+            + Needs TK Theme, with its Settings window opened once. Without it the browser says so and keeps your own colours.
 ]]></changelog>
         </version>
     </reapack>
@@ -2309,23 +2304,13 @@ v0.2.52
 
 
     <reapack name="TK_ChordGun.lua" type="script" desc="TK ChordGun - Enhanced chord generator with scale filter/remap and chord recognition">
-      <version name="3.1.0" author="TouristKiller (based on pandabot ChordGun)" time="2026-12-08T13:48:00Z">
+      <version name="3.1.1" author="TouristKiller (based on pandabot ChordGun)" time="2026-12-12T16:50:00Z">
         <changelog><![CDATA[
-        v3.1.0
+        v3.1.1
 
-        [Rhythm]
-        + New Rhythm card beside the chord display: the progression plays in a rhythm instead of holding each chord for its whole slot. It works for Play and for Insert alike, so what you hear is what Insert writes. Requested by Steve.
-        + Twelve rhythms: Full (as before); steady ones - Half, Quarters, 8ths, 16ths, Triplets; off the beat - Off-beat, Charleston, Tresillo; bass and chord - Bass + off, Oom-pah, Waltz. Click the card for the next rhythm, right-click to pick one from the list. The card draws the pattern, and its tooltip explains each rhythm.
-        + The pattern repeats over each slot and stops at the slot's end; a slot shorter than its pattern plays in full. The bass rhythms play the Bass button's note (with Bass off, the root an octave down) and leave it out of the chord. Strum, Arp, velocity and Tight Timing work inside the rhythm.
-        + With a rhythm and without Tight Timing, the notes play from a timed list, so Strum and Arp do not hold up the window while they play.
-        + Rhythm is in the TK ChordGun window only; Classic always plays Full.
-
-        [Window]
-        + The window responds faster: values that were read and worked out again for every button on every frame (stored chords, colours, font choice, sizes) are now kept until they change. Moving the window by its title bar follows the mouse in the same frame instead of one frame behind. Classic gains from the stored chords part too.
-        + The trigger preset name in the chord display is cut short with ".." instead of running into the track name.
-
-        [Progression / Tight Timing]
-        + The Tight Timing engine is now version 4: up to 48 notes a slot (was 12), which the rhythms need. The engine on your track is replaced automatically the first time you play. Each engine now shows its version as a parameter, so ChordGun recognises an old copy on the track itself; before, an old copy could stay and play the pattern on every fourth chord only. If REAPER keeps running the old engine anyway, ChordGun says so in the ReaScript console and plays without Tight Timing until you restart REAPER. Applies to Classic as well.
+        [Themes]
+        + New theme TK Theme (gear menu > Theme): follows the look, accent and colours of the TK Theme you have loaded, also while ChordGun is open. The piano keys stay ivory and black. Needs TK Theme, with its Settings window opened once; without it you see Studio.
+        + In the TK ChordGun window only; Classic keeps its six themes. The theme you use now stays as it is.
 ]]></changelog>
 
         <source main="main midi_editor" file="TK_ChordGun/TK_ChordGun.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Midi/TK_ChordGun/TK_ChordGun.lua</source>

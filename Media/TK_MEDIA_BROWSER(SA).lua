@@ -1,8 +1,13 @@
 ﻿-- @description TK MEDIA BROWSER
 -- @author TouristKiller
--- @version 1.4.2
+-- @version 1.4.3
 -- @changelog:
 --[[
+v1.4.3:
++ New: Follow TK Theme (Settings > GUI Styling). The window, text, grid, button and accent colours come from the TK Theme you have loaded, and follow its look, accent and colour settings while the browser is open. Off by default.
++ Your own colours are kept: they come back when you turn it off, and presets and saved options keep holding your own values. The waveform colour stays your own choice.
++ Needs TK Theme, with its Settings window opened once. Without it the browser says so and keeps your own colours.
+
 v1.4.2:
 + Fixed: in Tree view the arrow keys played the first transient of the file you had just left before the new one. Two things moved the selection at once - the browser's own arrow keys and ImGui's keyboard navigation - and for one frame the old file won it back. ImGui's keyboard navigation is now off, so the arrows no longer wander over the folder pane and the buttons either, and its blue focus frame no longer runs out of step with the selected row. Tree view got its own navigation instead: the arrows move over the folders and files you can see, never into a closed folder, and the tree scrolls along. Left closes a folder or goes to the folder above, Right opens a folder or goes into it, Enter opens and closes it. A file you clicked also no longer takes the selection back from Next or auto progress. Reported on the forum
 + Fixed: browsing a collection with the arrow keys carried on past its last file into the rest of the source folder, and from there into the next folder. The arrows walked the whole location while the list showed only the files in the chosen collections. Reported on the forum
@@ -1648,6 +1653,7 @@ local ui_settings = {
     accent_hue = 0.55,
     selection_hue = 0.16,
     selection_saturation = 1.0,
+    follow_tk_theme = false,
     show_cover_art = true,
     show_waveform_bg = true,
     show_folder_add_buttons = true,
@@ -2448,6 +2454,11 @@ local function hsv_to_color(hue, saturation, value, alpha)
     saturation = saturation or 1.0
     value = value or 1.0
     alpha = alpha or 1.0
+    if tkmb_tk.on and hue == tkmb_tk.acc_h then
+        -- following TK Theme: full strength is the theme's own accent, not a pure hue
+        saturation = saturation * tkmb_tk.acc_s
+        value = value * tkmb_tk.acc_v
+    end
     
     local red, green, blue
     local i = math.floor(hue * 6)
@@ -2466,6 +2477,154 @@ local function hsv_to_color(hue, saturation, value, alpha)
     end
     
     return r.ImGui_ColorConvertDouble4ToU32(red, green, blue, alpha)
+end
+
+-- TK Theme: its colours, when "Follow TK Theme" is on (Settings, GUI Styling).
+-- TK Theme's settings window writes them by role to Data/TK Theme/palette.txt and counts
+-- each change in an ExtState, so the browser follows a new look, accent or colour live.
+-- The browser keeps its own black-to-white model: following puts the brightness of the
+-- theme's colours in the five brightness settings and the accent's hue in the two hues,
+-- and every grey drawn from them is tinted along the theme's own colours (grey()).
+-- Your own values are kept and saved as they were; off again, they come back.
+tkmb_tk = { on = false, rev = nil, started = false, own = {}, set = {}, curve = nil,
+            acc_h = -1, acc_s = 1, acc_v = 1 }
+tkmb_tk.roles = {
+    window_bg_brightness = "panel", text_brightness = "text", grid_brightness = "soft",
+    button_brightness = "raised", button_text_brightness = "text",
+}
+tkmb_tk.hues = { "accent_hue", "selection_hue" }
+
+function tkmb_tk.read()
+    local f = io.open(r.GetResourcePath() .. "/Data/TK Theme/palette.txt", "rb")
+    if not f then return nil end
+    local text = f:read("a")
+    f:close()
+    local p = {}
+    for k, hex in text:gmatch("([%w_]+)=#(%x%x%x%x%x%x)") do p[k] = tonumber(hex, 16) end
+    if not (p.panel and p.base and p.raised and p.glass and p.ink and p.text and p.accent) then return nil end
+    p.soft = p.soft or p.text
+    p.dim = p.dim or p.text
+    return p
+end
+
+function tkmb_tk.lum(c)
+    return (((c >> 16) & 255) * 0.299 + ((c >> 8) & 255) * 0.587 + (c & 255) * 0.114) / 255
+end
+
+function tkmb_tk.mix(a, b, t)
+    local out = 0
+    for sh = 16, 0, -8 do
+        local x, y = (a >> sh) & 255, (b >> sh) & 255
+        out = out | (math.floor(x + (y - x) * t + 0.5) << sh)
+    end
+    return out
+end
+
+-- A grey of brightness v, 0..1. Following TK Theme, the theme's colour of that brightness:
+-- each role sits at its own brightness on a line from black to white, and a grey between
+-- two of them is mixed from those two. The brightness settings hold exactly those
+-- brightnesses, so the window, text and buttons get the theme's colours unchanged.
+function tkmb_tk.grey(v, a)
+    a = a or 1.0
+    if not tkmb_tk.on then return r.ImGui_ColorConvertDouble4ToU32(v, v, v, a) end
+    v = math.max(0, math.min(1, v))
+    local pts = tkmb_tk.curve
+    local c
+    if v <= pts[1].l then
+        c = tkmb_tk.mix(0, pts[1].c, pts[1].l > 0 and v / pts[1].l or 1)
+    elseif v >= pts[#pts].l then
+        local l = pts[#pts].l
+        c = tkmb_tk.mix(pts[#pts].c, 0xFFFFFF, l < 1 and (v - l) / (1 - l) or 0)
+    else
+        for i = 1, #pts - 1 do
+            local lo, hi = pts[i], pts[i + 1]
+            if v <= hi.l then
+                c = tkmb_tk.mix(lo.c, hi.c, (v - lo.l) / (hi.l - lo.l))
+                break
+            end
+        end
+    end
+    return (c << 8) | math.floor(math.max(0, math.min(1, a)) * 255 + 0.5)
+end
+
+-- What save_options writes: your own value while the theme's is showing.
+function tkmb_tk.saved(key)
+    if tkmb_tk.on and tkmb_tk.own[key] ~= nil then return tkmb_tk.own[key] end
+    return ui_settings[key]
+end
+
+function tkmb_tk.restore()
+    for k, v in pairs(tkmb_tk.own) do ui_settings[k] = v end
+    tkmb_tk.on = false
+end
+
+-- Each frame before the window is drawn: one GetExtState, a rebuild only on a change.
+function tkmb_tk.apply(force)
+    if not tkmb_tk.started then
+        tkmb_tk.started = true
+        force = true
+    end
+    if not ui_settings.follow_tk_theme then
+        if tkmb_tk.on then tkmb_tk.restore() end
+        return
+    end
+    if tkmb_tk.on then
+        -- a preset, Reset or reload changed a colour while following: that is your own now
+        for k, v in pairs(tkmb_tk.set) do
+            if ui_settings[k] ~= v then
+                tkmb_tk.own[k] = ui_settings[k]
+                force = true
+            end
+        end
+    end
+    local rev = r.GetExtState("TK Theme Palette", "rev")
+    if not force and tkmb_tk.on and rev == tkmb_tk.rev then return end
+    tkmb_tk.rev = rev
+    local p = tkmb_tk.read()
+    if not p then
+        if tkmb_tk.on then tkmb_tk.restore() end
+        return
+    end
+    if not tkmb_tk.on then
+        tkmb_tk.own = {}
+        for k in pairs(tkmb_tk.roles) do tkmb_tk.own[k] = ui_settings[k] end
+        for _, k in ipairs(tkmb_tk.hues) do tkmb_tk.own[k] = ui_settings[k] end
+    end
+    local pts = {}
+    for _, role in ipairs({ "glass", "base", "panel", "raised", "dim", "soft", "text", "ink" }) do
+        pts[#pts + 1] = { l = tkmb_tk.lum(p[role]), c = p[role] }
+    end
+    table.sort(pts, function(x, y) return x.l < y.l end)
+    local curve = { pts[1] }
+    for i = 2, #pts do
+        if pts[i].l > curve[#curve].l then curve[#curve + 1] = pts[i] end
+    end
+    tkmb_tk.curve = curve
+    tkmb_tk.well = (tkmb_tk.mix(p.panel, p.glass, 0.6) << 8) | 0xFF
+    tkmb_tk.set = {}
+    for k, role in pairs(tkmb_tk.roles) do
+        tkmb_tk.set[k] = tkmb_tk.lum(p[role])
+        ui_settings[k] = tkmb_tk.set[k]
+    end
+    -- the accent as hue, saturation and value; hsv_to_color gives it back at full strength
+    local red, green, blue = ((p.accent >> 16) & 255) / 255, ((p.accent >> 8) & 255) / 255, (p.accent & 255) / 255
+    local mx, mn = math.max(red, green, blue), math.min(red, green, blue)
+    local h = 0
+    if mx > mn then
+        local d = mx - mn
+        if mx == red then h = ((green - blue) / d) % 6
+        elseif mx == green then h = (blue - red) / d + 2
+        else h = (red - green) / d + 4 end
+        h = h / 6
+    end
+    tkmb_tk.acc_h = h
+    tkmb_tk.acc_s = mx > 0 and (mx - mn) / mx or 0
+    tkmb_tk.acc_v = mx
+    for _, k in ipairs(tkmb_tk.hues) do
+        tkmb_tk.set[k] = h
+        ui_settings[k] = h
+    end
+    tkmb_tk.on = true
 end
 
 local function rgb_to_hsv(r, g, b)
@@ -3421,7 +3580,7 @@ function AK.draw_badge(ctx, draw_list)
     else
         local dim = math.max(0, math.min(1, (ui_settings.text_brightness or 1) * 0.55))
         local level = hovered and math.min(1, dim * 1.7) or dim
-        label_color = r.ImGui_ColorConvertDouble4ToU32(level, level, level, 1.0)
+        label_color = tkmb_tk.grey(level, 1.0)
     end
     if hovered then
         r.ImGui_DrawList_AddRectFilled(draw_list, box_x, box_y, box_x + box_w, box_y + box_h, 0x00000066, 3)
@@ -4756,17 +4915,18 @@ local function save_options()
             window_y = ui.window_y,
             file_browser_open = ui_settings.file_browser_open,
             browser_position_left = ui_settings.browser_position_left,
-            window_bg_brightness = ui_settings.window_bg_brightness,
+            window_bg_brightness = tkmb_tk.saved("window_bg_brightness"),
             window_opacity = ui_settings.window_opacity,
-            text_brightness = ui_settings.text_brightness,
-            grid_brightness = ui_settings.grid_brightness,
-            button_brightness = ui_settings.button_brightness,
-            button_text_brightness = ui_settings.button_text_brightness,
+            text_brightness = tkmb_tk.saved("text_brightness"),
+            grid_brightness = tkmb_tk.saved("grid_brightness"),
+            button_brightness = tkmb_tk.saved("button_brightness"),
+            button_text_brightness = tkmb_tk.saved("button_text_brightness"),
             waveform_hue = ui_settings.waveform_hue,
             waveform_thickness = ui_settings.waveform_thickness,
             waveform_resolution_multiplier = ui_settings.waveform_resolution_multiplier,
-            accent_hue = ui_settings.accent_hue,
-            selection_hue = ui_settings.selection_hue,
+            accent_hue = tkmb_tk.saved("accent_hue"),
+            follow_tk_theme = ui_settings.follow_tk_theme,
+            selection_hue = tkmb_tk.saved("selection_hue"),
             selection_saturation = ui_settings.selection_saturation,
             show_cover_art = ui_settings.show_cover_art,
             show_waveform_bg = ui_settings.show_waveform_bg,
@@ -4880,17 +5040,17 @@ local function get_settings_table()
         flat_view = file_location.flat_view,
         file_browser_open = ui_settings.file_browser_open,
         browser_position_left = ui_settings.browser_position_left,
-        window_bg_brightness = ui_settings.window_bg_brightness,
+        window_bg_brightness = tkmb_tk.saved("window_bg_brightness"),
         window_opacity = ui_settings.window_opacity,
-        text_brightness = ui_settings.text_brightness,
-        grid_brightness = ui_settings.grid_brightness,
-        button_brightness = ui_settings.button_brightness,
-        button_text_brightness = ui_settings.button_text_brightness,
+        text_brightness = tkmb_tk.saved("text_brightness"),
+        grid_brightness = tkmb_tk.saved("grid_brightness"),
+        button_brightness = tkmb_tk.saved("button_brightness"),
+        button_text_brightness = tkmb_tk.saved("button_text_brightness"),
         waveform_hue = ui_settings.waveform_hue,
         waveform_thickness = ui_settings.waveform_thickness,
         waveform_resolution_multiplier = ui_settings.waveform_resolution_multiplier,
-        accent_hue = ui_settings.accent_hue,
-        selection_hue = ui_settings.selection_hue,
+        accent_hue = tkmb_tk.saved("accent_hue"),
+        selection_hue = tkmb_tk.saved("selection_hue"),
         selection_saturation = ui_settings.selection_saturation,
         show_cover_art = ui_settings.show_cover_art,
         show_waveform_bg = ui_settings.show_waveform_bg,
@@ -5163,6 +5323,7 @@ local function load_options()
             ui_settings.accent_hue = options.accent_hue ~= nil and options.accent_hue or 0.55
             ui_settings.selection_hue = options.selection_hue ~= nil and options.selection_hue or 0.16
             ui_settings.selection_saturation = options.selection_saturation ~= nil and options.selection_saturation or 1.0
+            ui_settings.follow_tk_theme = options.follow_tk_theme == true
             if options.show_cover_art ~= nil then ui_settings.show_cover_art = options.show_cover_art else ui_settings.show_cover_art = true end
             if options.show_waveform_bg ~= nil then
                 ui_settings.show_waveform_bg = options.show_waveform_bg
@@ -5273,6 +5434,7 @@ local function load_options()
                         ui_settings.waveform_hue = options2.waveform_hue ~= nil and options2.waveform_hue or 0.55
                         ui_settings.waveform_thickness = options2.waveform_thickness ~= nil and options2.waveform_thickness or 1.0
                         ui_settings.accent_hue = options2.accent_hue ~= nil and options2.accent_hue or 0.55
+                        ui_settings.follow_tk_theme = options2.follow_tk_theme == true
                         if options2.show_cover_art ~= nil then ui_settings.show_cover_art = options2.show_cover_art else ui_settings.show_cover_art = true end
                         if options2.show_waveform_bg ~= nil then
                             ui_settings.show_waveform_bg = options2.show_waveform_bg
@@ -11596,9 +11758,10 @@ end
 -- A translucent chip would look different on every background and no single
 -- text colour reads on all of them.
 function tkmb_tags.mix(color, amount)
-    local bg = math.floor((ui_settings.window_bg_brightness or 0.12) * 255 + 0.5)
+    local window = tkmb_tk.grey(ui_settings.window_bg_brightness or 0.12, 1.0)
     local out = 0xFF
     for shift = 8, 24, 8 do
+        local bg = (window >> shift) & 0xFF
         local channel = (color >> shift) & 0xFF
         out = out | (math.floor(bg + (channel - bg) * amount + 0.5) << shift)
     end
@@ -12199,25 +12362,10 @@ function draw_file_list()
                         return table.concat(parts, " - ")
                     end
                     
-                    local header_bg_color = r.ImGui_ColorConvertDouble4ToU32(
-                        ui_settings.window_bg_brightness * 0.8,
-                        ui_settings.window_bg_brightness * 0.8,
-                        ui_settings.window_bg_brightness * 0.8,
-                        1.0
-                    )
+                    local header_bg_color = tkmb_tk.grey(ui_settings.window_bg_brightness * 0.8, 1.0)
                     
-                    local row_bg_1 = r.ImGui_ColorConvertDouble4ToU32(
-                        ui_settings.window_bg_brightness * 0.95,
-                        ui_settings.window_bg_brightness * 0.95,
-                        ui_settings.window_bg_brightness * 0.95,
-                        1.0
-                    )
-                    local row_bg_2 = r.ImGui_ColorConvertDouble4ToU32(
-                        ui_settings.window_bg_brightness * 1.05,
-                        ui_settings.window_bg_brightness * 1.05,
-                        ui_settings.window_bg_brightness * 1.05,
-                        1.0
-                    )
+                    local row_bg_1 = tkmb_tk.grey(ui_settings.window_bg_brightness * 0.95, 1.0)
+                    local row_bg_2 = tkmb_tk.grey(ui_settings.window_bg_brightness * 1.05, 1.0)
                     
                     local accent_color = hsv_to_color(ui_settings.accent_hue, 1.0, 1.0, 0.62)
                     local accent_hover_color = r.ImGui_ColorConvertDouble4ToU32(0.34, 0.34, 0.34, 0.55)
@@ -13745,14 +13893,14 @@ function tkmb_ui.draw_view_tabs(pane_width)
     local header_button_width = (pane_width - 2) / 2
     r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_FrameRounding(), 3)
 
-    local button_color = r.ImGui_ColorConvertDouble4ToU32(ui_settings.button_brightness, ui_settings.button_brightness, ui_settings.button_brightness, 1.0)
+    local button_color = tkmb_tk.grey(ui_settings.button_brightness, 1.0)
     r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), button_color)
 
     local accent_color, accent_hover_color, accent_active_color, accent_text_color = tkmb_tags.selected_colors()
     r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), accent_hover_color)
     r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), accent_active_color)
 
-    local button_text_color = r.ImGui_ColorConvertDouble4ToU32(ui_settings.button_text_brightness, ui_settings.button_text_brightness, ui_settings.button_text_brightness, 1.0)
+    local button_text_color = tkmb_tk.grey(ui_settings.button_text_brightness, 1.0)
     r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), button_text_color)
 
     if ui.current_view_mode == "folders" then
@@ -13927,9 +14075,9 @@ function tkmb_ui.draw_nav_pane()
         local total_width = reaper.ImGui_GetContentRegionAvail(ctx)
         r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_FrameRounding(), 3)
 
-        local unselected_button_color = r.ImGui_ColorConvertDouble4ToU32(ui_settings.button_brightness, ui_settings.button_brightness, ui_settings.button_brightness, 1.0)
-        local folder_button_color = ui_settings.folder_pane_match_results and r.ImGui_ColorConvertDouble4ToU32(ui_settings.window_bg_brightness, ui_settings.window_bg_brightness, ui_settings.window_bg_brightness, 1.0) or unselected_button_color
-        local button_text_color = r.ImGui_ColorConvertDouble4ToU32(ui_settings.button_text_brightness, ui_settings.button_text_brightness, ui_settings.button_text_brightness, 1.0)
+        local unselected_button_color = tkmb_tk.grey(ui_settings.button_brightness, 1.0)
+        local folder_button_color = ui_settings.folder_pane_match_results and tkmb_tk.grey(ui_settings.window_bg_brightness, 1.0) or unselected_button_color
+        local button_text_color = tkmb_tk.grey(ui_settings.button_text_brightness, 1.0)
         local accent_color, accent_hover_color, accent_active_color, accent_text_color = tkmb_tags.selected_colors()
 
         r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), accent_hover_color)
@@ -14236,8 +14384,8 @@ function tkmb_ui.draw_nav_pane()
         local total_width = reaper.ImGui_GetContentRegionAvail(ctx)
         r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_FrameRounding(), 3)
 
-        local unselected_button_color = r.ImGui_ColorConvertDouble4ToU32(ui_settings.button_brightness, ui_settings.button_brightness, ui_settings.button_brightness, 1.0)
-        local button_text_color = r.ImGui_ColorConvertDouble4ToU32(ui_settings.button_text_brightness, ui_settings.button_text_brightness, ui_settings.button_text_brightness, 1.0)
+        local unselected_button_color = tkmb_tk.grey(ui_settings.button_brightness, 1.0)
+        local button_text_color = tkmb_tk.grey(ui_settings.button_text_brightness, 1.0)
         local accent_color, accent_hover_color, accent_active_color, accent_text_color = tkmb_tags.selected_colors()
 
         r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), accent_hover_color)
@@ -14686,8 +14834,8 @@ function tkmb_ui.draw_nav_pane()
         local total_width = reaper.ImGui_GetContentRegionAvail(ctx)
         r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_FrameRounding(), 3)
 
-        local unselected_button_color = r.ImGui_ColorConvertDouble4ToU32(ui_settings.button_brightness, ui_settings.button_brightness, ui_settings.button_brightness, 1.0)
-        local button_text_color = r.ImGui_ColorConvertDouble4ToU32(ui_settings.button_text_brightness, ui_settings.button_text_brightness, ui_settings.button_text_brightness, 1.0)
+        local unselected_button_color = tkmb_tk.grey(ui_settings.button_brightness, 1.0)
+        local button_text_color = tkmb_tk.grey(ui_settings.button_text_brightness, 1.0)
         local accent_color, accent_hover_color, accent_active_color, accent_text_color = tkmb_tags.selected_colors()
 
         r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), accent_hover_color)
@@ -14710,7 +14858,7 @@ function tkmb_ui.draw_nav_pane()
         local src_name = ui.auto_source_location:match("([^/\\]+)[/\\]?$") or "No source"
         r.ImGui_PushStyleColor(ctx, r.ImGui_Col_FrameBg(), unselected_button_color)
         r.ImGui_PushStyleColor(ctx, r.ImGui_Col_FrameBgHovered(), accent_hover_color)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_PopupBg(), r.ImGui_ColorConvertDouble4ToU32(ui_settings.window_bg_brightness, ui_settings.window_bg_brightness, ui_settings.window_bg_brightness, ui_settings.window_opacity))
+        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_PopupBg(), tkmb_tk.grey(ui_settings.window_bg_brightness, ui_settings.window_opacity))
         r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Header(), hsv_to_color(ui_settings.accent_hue, 1.0, 1.0, 0.4))
         r.ImGui_PushStyleColor(ctx, r.ImGui_Col_HeaderHovered(), accent_hover_color)
         local avail = r.ImGui_GetContentRegionAvail(ctx)
@@ -14806,8 +14954,8 @@ function tkmb_ui.draw_nav_pane()
         local total_width = reaper.ImGui_GetContentRegionAvail(ctx)
         r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_FrameRounding(), 3)
 
-        local unselected_button_color = r.ImGui_ColorConvertDouble4ToU32(ui_settings.button_brightness, ui_settings.button_brightness, ui_settings.button_brightness, 1.0)
-        local button_text_color = r.ImGui_ColorConvertDouble4ToU32(ui_settings.button_text_brightness, ui_settings.button_text_brightness, ui_settings.button_text_brightness, 1.0)
+        local unselected_button_color = tkmb_tk.grey(ui_settings.button_brightness, 1.0)
+        local button_text_color = tkmb_tk.grey(ui_settings.button_text_brightness, 1.0)
         local accent_color, accent_hover_color, accent_active_color, accent_text_color = tkmb_tags.selected_colors()
 
         r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), accent_hover_color)
@@ -14878,7 +15026,7 @@ function tkmb_ui.draw_nav_pane()
         r.ImGui_Spacing(ctx)
 
         if #saved_searches.items == 0 then
-            local muted = r.ImGui_ColorConvertDouble4ToU32(ui_settings.text_brightness * 0.6, ui_settings.text_brightness * 0.6, ui_settings.text_brightness * 0.6, 1.0)
+            local muted = tkmb_tk.grey(ui_settings.text_brightness * 0.6, 1.0)
             r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), muted)
             r.ImGui_TextWrapped(ctx, "No saved searches yet. Type a query in the search box, then click '+ Save current search'.")
             r.ImGui_PopStyleColor(ctx, 1)
@@ -15601,7 +15749,7 @@ function tkmb_ui.draw_oscilloscope(fixed_height, no_separator)
         r.ImGui_DrawList_AddRectFilled(bar_draw,
             bar_x, bar_y,
             bar_x + bar_width, bar_y + bar_h,
-            r.ImGui_ColorConvertDouble4ToU32(0, 0, 0, 0.3), 0)
+            tkmb_tk.on and tkmb_tk.well or r.ImGui_ColorConvertDouble4ToU32(0, 0, 0, 0.3), 0)
         if fname ~= "" then
             local fname_w = r.ImGui_CalcTextSize(ctx, fname)
             local max_tw = bar_width - 6
@@ -15616,7 +15764,7 @@ function tkmb_ui.draw_oscilloscope(fixed_height, no_separator)
             local fname_x = bar_x + (bar_width - fname_w) / 2
             local fname_y = bar_y + 2
             r.ImGui_DrawList_AddText(bar_draw, fname_x, fname_y,
-                r.ImGui_ColorConvertDouble4ToU32(ui_settings.text_brightness, ui_settings.text_brightness, ui_settings.text_brightness, 0.8),
+                tkmb_tk.grey(ui_settings.text_brightness, 0.8),
                 fname)
         end
         r.ImGui_PopFont(ctx)
@@ -15827,12 +15975,7 @@ function tkmb_ui.draw_oscilloscope(fixed_height, no_separator)
                     local start_y = pos_y + 10
                     local line_height = 14
 
-                    local text_color = r.ImGui_ColorConvertDouble4ToU32(
-                        ui_settings.text_brightness,
-                        ui_settings.text_brightness,
-                        ui_settings.text_brightness,
-                        1.0
-                    )
+                    local text_color = tkmb_tk.grey(ui_settings.text_brightness, 1.0)
 
                     local playback_method = "ReaSynth"
                     if ui_settings.use_selected_track_for_midi then
@@ -16129,9 +16272,9 @@ function tkmb_ui.draw_transport()
     local small_button_height = 15
     local play_button_width = (total_available_width - (spacing_x * (3 - 1))) / 3
     local drawList = r.ImGui_GetWindowDrawList(ctx)
-    local normal_color = r.ImGui_ColorConvertDouble4ToU32(ui_settings.text_brightness, ui_settings.text_brightness, ui_settings.text_brightness, 1.0)
+    local normal_color = tkmb_tk.grey(ui_settings.text_brightness, 1.0)
     local hover_brightness = ui_settings.text_brightness < 0.5 and math.min(1.0, ui_settings.text_brightness + 0.3) or ui_settings.text_brightness * 0.8
-    local hover_color = r.ImGui_ColorConvertDouble4ToU32(hover_brightness, hover_brightness, hover_brightness, 1.0)
+    local hover_color = tkmb_tk.grey(hover_brightness, 1.0)
     local active_color = hsv_to_color(ui_settings.accent_hue)
     local pause_active = hsv_to_color(ui_settings.accent_hue)
     local pos_x, pos_y = r.ImGui_GetCursorScreenPos(ctx)
@@ -16351,7 +16494,7 @@ function tkmb_ui.draw_transport()
     local center_x = toggle_x + toggle_size / 2
     local center_y = toggle_y + toggle_size / 2
     local brightness = r.ImGui_IsItemHovered(ctx) and (ui_settings.text_brightness * 0.8) or ui_settings.text_brightness
-    local line_color = r.ImGui_ColorConvertDouble4ToU32(brightness, brightness, brightness, 1.0)
+    local line_color = tkmb_tk.grey(brightness, 1.0)
     r.ImGui_DrawList_AddLine(drawList,
         center_x - toggle_size * 0.3, center_y,
         center_x + toggle_size * 0.3, center_y,
@@ -16366,12 +16509,7 @@ function tkmb_ui.draw_transport()
     local opt_available = r.ImGui_GetContentRegionAvail(ctx)
     local opt_btn_count = 6
     local opt_btn_width = math.floor(opt_available / opt_btn_count)
-    local inactive_text = r.ImGui_ColorConvertDouble4ToU32(
-        ui_settings.text_brightness,
-        ui_settings.text_brightness,
-        ui_settings.text_brightness,
-        1.0
-    )
+    local inactive_text = tkmb_tk.grey(ui_settings.text_brightness, 1.0)
 
     r.ImGui_PushFont(ctx, medium_font, medium_font_size)
     do
@@ -16769,12 +16907,7 @@ function tkmb_ui.draw_transport()
     local rate_text_w = r.ImGui_CalcTextSize(ctx, rate_text)
     r.ImGui_SetCursorPos(ctx, knob_spacing + knob_size + 40 + knob_size * 0.5 - rate_text_w * 0.5, value_y)
     if not playback.use_original_speed then
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), r.ImGui_ColorConvertDouble4ToU32(
-            ui_settings.text_brightness * 0.5,
-            ui_settings.text_brightness * 0.5,
-            ui_settings.text_brightness * 0.5,
-            1.0
-        ))
+        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), tkmb_tk.grey(ui_settings.text_brightness * 0.5, 1.0))
     end
     r.ImGui_Text(ctx, rate_text)
     if not playback.use_original_speed then
@@ -16889,7 +17022,7 @@ function tkmb_ui.draw_topbar()
             local dropdown_width = 20
             local title_width = r.ImGui_GetContentRegionAvail(ctx) - icons_width - dropdown_width - 3
 
-            local settings_text_color = r.ImGui_ColorConvertDouble4ToU32(ui_settings.text_brightness, ui_settings.text_brightness, ui_settings.text_brightness, 1.0)
+            local settings_text_color = tkmb_tk.grey(ui_settings.text_brightness, 1.0)
             r.ImGui_PushStyleColor(ctx, r.ImGui_Col_FrameBg(), 0x00000000) 
             r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), settings_text_color)
             r.ImGui_SetNextItemWidth(ctx, title_width)
@@ -16911,7 +17044,7 @@ function tkmb_ui.draw_topbar()
             if show_collapse then view_buttons_width = view_buttons_width + button_width + spacing end
             do
                 local accent_color = hsv_to_color(ui_settings.accent_hue, 1.0, 1.0)
-                local text_col = r.ImGui_ColorConvertDouble4ToU32(ui_settings.button_text_brightness, ui_settings.button_text_brightness, ui_settings.button_text_brightness, 1.0)
+                local text_col = tkmb_tk.grey(ui_settings.button_text_brightness, 1.0)
 
                 local current_state
                 if tree_available and not file_location.flat_view then
@@ -16988,7 +17121,7 @@ function tkmb_ui.draw_topbar()
                 r.ImGui_SameLine(ctx, 0, spacing)
 
                 if show_collapse then
-                    local plain = r.ImGui_ColorConvertDouble4ToU32(ui_settings.button_brightness, ui_settings.button_brightness, ui_settings.button_brightness, 1.0)
+                    local plain = tkmb_tk.grey(ui_settings.button_brightness, 1.0)
                     r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_FrameRounding(), 3)
                     r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), plain)
                     if r.ImGui_Button(ctx, "##tkmb_collapse_all", button_width, 0) then
@@ -17021,9 +17154,9 @@ function tkmb_ui.draw_topbar()
             local search_width = (available_width - view_buttons_width - all_btn_reserve) * 0.85 + dropdown_button_width - 5
             if search_width < 80 then search_width = 80 end
 
-            local search_bg_color = r.ImGui_ColorConvertDouble4ToU32(ui_settings.button_brightness, ui_settings.button_brightness, ui_settings.button_brightness, 1.0)
-            local search_hover_color = r.ImGui_ColorConvertDouble4ToU32(ui_settings.button_brightness * 1.2, ui_settings.button_brightness * 1.2, ui_settings.button_brightness * 1.2, 1.0)
-            local text_color = r.ImGui_ColorConvertDouble4ToU32(ui_settings.text_brightness, ui_settings.text_brightness, ui_settings.text_brightness, 1.0)
+            local search_bg_color = tkmb_tk.grey(ui_settings.button_brightness, 1.0)
+            local search_hover_color = tkmb_tk.grey(ui_settings.button_brightness * 1.2, 1.0)
+            local text_color = tkmb_tk.grey(ui_settings.text_brightness, 1.0)
 
             r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_FrameRounding(), 3)
             r.ImGui_PushStyleColor(ctx, r.ImGui_Col_FrameBg(), search_bg_color)
@@ -17455,9 +17588,9 @@ function tkmb_setwin.page_button(label, tab, width)
     local active = tkmb_setwin.tab == tab
     local b = ui_settings.button_brightness or 0.25
     local base = active and hsv_to_color(ui_settings.accent_hue, 0.75, 0.70, 1.0)
-        or r.ImGui_ColorConvertDouble4ToU32(b, b, b, 1.0)
+        or tkmb_tk.grey(b, 1.0)
     local hover = active and hsv_to_color(ui_settings.accent_hue, 0.75, 0.85, 1.0)
-        or r.ImGui_ColorConvertDouble4ToU32(math.min(1, b * 1.2), math.min(1, b * 1.2), math.min(1, b * 1.2), 1.0)
+        or tkmb_tk.grey(math.min(1, b * 1.2), 1.0)
     r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), base)
     r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), hover)
     r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), base)
@@ -17480,7 +17613,7 @@ function tkmb_setwin.draw()
     -- The title bar (and its tab when docked) in the window colour rather than
     -- ImGui's default blue.
     local bg = ui_settings.window_bg_brightness or 0.12
-    local title_bg = r.ImGui_ColorConvertDouble4ToU32(bg, bg, bg, 1.0)
+    local title_bg = tkmb_tk.grey(bg, 1.0)
     local title_colors = { r.ImGui_Col_TitleBg(), r.ImGui_Col_TitleBgActive(), r.ImGui_Col_TitleBgCollapsed() }
     for _, name in ipairs({ "ImGui_Col_Tab", "ImGui_Col_TabHovered", "ImGui_Col_TabSelected", "ImGui_Col_TabActive",
                             "ImGui_Col_TabDimmed", "ImGui_Col_TabDimmedSelected", "ImGui_Col_TabUnfocused", "ImGui_Col_TabUnfocusedActive" }) do
@@ -17557,9 +17690,9 @@ function tkmb_ui.draw_settings_page()
     local accent_hover = hsv_to_color(ui_settings.accent_hue, 1.0, 0.8)
     local accent_active = hsv_to_color(ui_settings.accent_hue, 1.0, 0.6)
 
-    local button_color = r.ImGui_ColorConvertDouble4ToU32(ui_settings.button_brightness, ui_settings.button_brightness, ui_settings.button_brightness, 1.0)
-    local button_hover = r.ImGui_ColorConvertDouble4ToU32(ui_settings.button_brightness * 1.2, ui_settings.button_brightness * 1.2, ui_settings.button_brightness * 1.2, 1.0)
-    local button_active = r.ImGui_ColorConvertDouble4ToU32(ui_settings.button_brightness * 1.4, ui_settings.button_brightness * 1.4, ui_settings.button_brightness * 1.4, 1.0)
+    local button_color = tkmb_tk.grey(ui_settings.button_brightness, 1.0)
+    local button_hover = tkmb_tk.grey(ui_settings.button_brightness * 1.2, 1.0)
+    local button_active = tkmb_tk.grey(ui_settings.button_brightness * 1.4, 1.0)
 
     r.ImGui_PushStyleColor(ctx, r.ImGui_Col_SliderGrab(), accent_color)
     r.ImGui_PushStyleColor(ctx, r.ImGui_Col_SliderGrabActive(), accent_active)
@@ -17573,7 +17706,7 @@ function tkmb_ui.draw_settings_page()
 
     r.ImGui_Spacing(ctx)
 
-    local header_color = r.ImGui_ColorConvertDouble4ToU32(ui_settings.text_brightness, ui_settings.text_brightness, ui_settings.text_brightness, 1.0)
+    local header_color = tkmb_tk.grey(ui_settings.text_brightness, 1.0)
     r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), header_color)
     r.ImGui_SeparatorText(ctx, "Settings Presets")
     r.ImGui_PopStyleColor(ctx, 1)
@@ -17655,14 +17788,35 @@ function tkmb_ui.draw_settings_page()
     r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), header_color)
     r.ImGui_SeparatorText(ctx, "GUI Styling")
     r.ImGui_PopStyleColor(ctx, 1)
+    r.ImGui_Spacing(ctx)
+    local tk_changed, tk_on = r.ImGui_Checkbox(ctx, "Follow TK Theme", ui_settings.follow_tk_theme == true)
+    if tk_changed then
+        ui_settings.follow_tk_theme = tk_on
+        tkmb_tk.apply(true)
+        save_options()
+    end
+    if r.ImGui_IsItemHovered(ctx) then
+        r.ImGui_SetTooltip(ctx, "Window, text, grid, button and accent colours from the TK Theme you have loaded,\n"
+            .. "following its look, accent and colour settings live. Your own colours below are kept\n"
+            .. "and come back when this is off. Needs TK Theme with its Settings window opened once.")
+    end
+    if ui_settings.follow_tk_theme and not tkmb_tk.on then
+        r.ImGui_SameLine(ctx)
+        r.ImGui_TextDisabled(ctx, "(no TK Theme colours found)")
+    end
+    r.ImGui_Spacing(ctx)
+
 
     r.ImGui_Spacing(ctx)
 
+    tkmb_tk.lock = tkmb_tk.on
+    if tkmb_tk.lock then r.ImGui_BeginDisabled(ctx) end
     local bg_changed, new_bg = r.ImGui_SliderDouble(ctx, "Window Color (Black to White)", ui_settings.window_bg_brightness, 0.0, 1.0, "%.2f")
     if bg_changed then
         ui_settings.window_bg_brightness = new_bg
         save_options()
     end
+    if tkmb_tk.lock then r.ImGui_EndDisabled(ctx) end
 
     r.ImGui_Spacing(ctx)
     local opacity_changed, new_opacity = r.ImGui_SliderDouble(ctx, "Window Opacity", ui_settings.window_opacity, 0.0, 1.0, "%.2f")
@@ -17672,32 +17826,44 @@ function tkmb_ui.draw_settings_page()
     end
 
     r.ImGui_Spacing(ctx)
+    tkmb_tk.lock = tkmb_tk.on
+    if tkmb_tk.lock then r.ImGui_BeginDisabled(ctx) end
     local text_changed, new_text = r.ImGui_SliderDouble(ctx, "Text Color (Black to White)", ui_settings.text_brightness, 0.0, 1.0, "%.2f")
     if text_changed then
         ui_settings.text_brightness = new_text
         save_options()
     end
+    if tkmb_tk.lock then r.ImGui_EndDisabled(ctx) end
 
     r.ImGui_Spacing(ctx)
+    tkmb_tk.lock = tkmb_tk.on
+    if tkmb_tk.lock then r.ImGui_BeginDisabled(ctx) end
     local grid_changed, new_grid = r.ImGui_SliderDouble(ctx, "Grid & Ruler Color (Black to White)", ui_settings.grid_brightness, 0.0, 1.0, "%.2f")
     if grid_changed then
         ui_settings.grid_brightness = new_grid
         save_options()
     end
+    if tkmb_tk.lock then r.ImGui_EndDisabled(ctx) end
 
     r.ImGui_Spacing(ctx)
+    tkmb_tk.lock = tkmb_tk.on
+    if tkmb_tk.lock then r.ImGui_BeginDisabled(ctx) end
     local button_changed, new_button = r.ImGui_SliderDouble(ctx, "Button Color (Black to White)", ui_settings.button_brightness, 0.0, 1.0, "%.2f")
     if button_changed then
         ui_settings.button_brightness = new_button
         save_options()
     end
+    if tkmb_tk.lock then r.ImGui_EndDisabled(ctx) end
 
     r.ImGui_Spacing(ctx)
+    tkmb_tk.lock = tkmb_tk.on
+    if tkmb_tk.lock then r.ImGui_BeginDisabled(ctx) end
     local button_text_changed, new_button_text = r.ImGui_SliderDouble(ctx, "Button Text Color (Black to White)", ui_settings.button_text_brightness, 0.0, 1.0, "%.2f")
     if button_text_changed then
         ui_settings.button_text_brightness = new_button_text
         save_options()
     end
+    if tkmb_tk.lock then r.ImGui_EndDisabled(ctx) end
 
     r.ImGui_Spacing(ctx)
     local waveform_hue_changed, new_waveform_hue = r.ImGui_SliderDouble(ctx, "Waveform Color (Hue)", ui_settings.waveform_hue, 0.0, 1.0, "%.2f")
@@ -17725,18 +17891,24 @@ function tkmb_ui.draw_settings_page()
     end
 
     r.ImGui_Spacing(ctx)
+    tkmb_tk.lock = tkmb_tk.on
+    if tkmb_tk.lock then r.ImGui_BeginDisabled(ctx) end
     local accent_hue_changed, new_accent_hue = r.ImGui_SliderDouble(ctx, "Accent Color (Hue)", ui_settings.accent_hue, 0.0, 1.0, "%.2f")
     if accent_hue_changed then
         ui_settings.accent_hue = new_accent_hue
         save_options()
     end
+    if tkmb_tk.lock then r.ImGui_EndDisabled(ctx) end
 
     r.ImGui_Spacing(ctx)
+    tkmb_tk.lock = tkmb_tk.on
+    if tkmb_tk.lock then r.ImGui_BeginDisabled(ctx) end
     local selection_hue_changed, new_selection_hue = r.ImGui_SliderDouble(ctx, "Selection Color (Hue)", ui_settings.selection_hue, 0.0, 1.0, "%.2f")
     if selection_hue_changed then
         ui_settings.selection_hue = new_selection_hue
         save_options()
     end
+    if tkmb_tk.lock then r.ImGui_EndDisabled(ctx) end
 
     r.ImGui_Spacing(ctx)
     local selection_sat_changed, new_selection_sat = r.ImGui_SliderDouble(ctx, "Selection Saturation (0=Gray, 1=Color)", ui_settings.selection_saturation, 0.0, 1.0, "%.2f")
@@ -18543,17 +18715,13 @@ function tkmb_ui.draw_waveform(divider_h, max_height)
     local draw_list = r.ImGui_GetWindowDrawList(ctx)
     local footer_x, footer_y = r.ImGui_GetCursorScreenPos(ctx)
     if ui_settings.show_waveform_bg then
-        r.ImGui_DrawList_AddRectFilled(draw_list, footer_x, footer_y, footer_x + footer_width, footer_y + footer_height, 0x00000055)
+        -- following TK Theme: the theme's glass, as its fields; a dark veil turned a light look grey
+        r.ImGui_DrawList_AddRectFilled(draw_list, footer_x, footer_y, footer_x + footer_width, footer_y + footer_height, tkmb_tk.on and tkmb_tk.well or 0x00000055)
         r.ImGui_DrawList_AddRect(draw_list, footer_x, footer_y, footer_x + footer_width, footer_y + footer_height, 0xFFFFFF33, 0, 0, 1)
     end
     local ruler_y = footer_y
     local waveform_y = footer_y + ruler_height
-    local ruler_bg_color = r.ImGui_ColorConvertDouble4ToU32(
-        ui_settings.window_bg_brightness * 0.8,
-        ui_settings.window_bg_brightness * 0.8,
-        ui_settings.window_bg_brightness * 0.8,
-        1.0
-    )
+    local ruler_bg_color = tkmb_tk.grey(ui_settings.window_bg_brightness * 0.8, 1.0)
     r.ImGui_DrawList_AddRectFilled(draw_list, footer_x, ruler_y, footer_x + footer_width, ruler_y + ruler_height, ruler_bg_color)
     local file_to_show = playback.current_playing_file ~= "" and playback.current_playing_file or (playback.last_displayed_file ~= "" and playback.last_displayed_file or (ui.selected_index > 0 and ui.visible_files[ui.selected_index] and ui.visible_files[ui.selected_index].path))
     if not ui_settings.compact_view and file_to_show and file_to_show ~= "" then
@@ -18581,12 +18749,7 @@ function tkmb_ui.draw_waveform(divider_h, max_height)
                     local interval = end_x - start_x
                     for j = 1, num_subticks_per_interval do
                         local sub_x = start_x + (j * interval / (num_subticks_per_interval + 1))
-                        local sub_tick_color = r.ImGui_ColorConvertDouble4ToU32(
-                            ui_settings.grid_brightness,
-                            ui_settings.grid_brightness,
-                            ui_settings.grid_brightness,
-                            0.13
-                        )
+                        local sub_tick_color = tkmb_tk.grey(ui_settings.grid_brightness, 0.13)
                         r.ImGui_DrawList_AddLine(draw_list, sub_x, ruler_y + ruler_height - 2, sub_x, ruler_y + ruler_height, sub_tick_color, 1)
                     end
                 end
@@ -18603,12 +18766,7 @@ function tkmb_ui.draw_waveform(divider_h, max_height)
                         time = 0
                     end
                     local tick_height = 6
-                    local main_tick_color = r.ImGui_ColorConvertDouble4ToU32(
-                        ui_settings.grid_brightness,
-                        ui_settings.grid_brightness,
-                        ui_settings.grid_brightness,
-                        0.67
-                    )
+                    local main_tick_color = tkmb_tk.grey(ui_settings.grid_brightness, 0.67)
                     r.ImGui_DrawList_AddLine(draw_list, x, ruler_y + ruler_height - tick_height, x, ruler_y + ruler_height, main_tick_color, 1.5)
                     local time_text
                     local mins = math.floor(time / 60)
@@ -18626,12 +18784,7 @@ function tkmb_ui.draw_waveform(divider_h, max_height)
                     elseif i == num_main_ticks then
                         text_x = x - text_w - 2
                     end
-                    local ruler_text_color = r.ImGui_ColorConvertDouble4ToU32(
-                        ui_settings.text_brightness,
-                        ui_settings.text_brightness,
-                        ui_settings.text_brightness,
-                        0.8
-                    )
+                    local ruler_text_color = tkmb_tk.grey(ui_settings.text_brightness, 0.8)
                     r.ImGui_DrawList_AddText(draw_list, text_x, ruler_y + 2, ruler_text_color, time_text)
                     r.ImGui_PopFont(ctx)
                 end
@@ -19017,18 +19170,8 @@ function tkmb_ui.draw_waveform(divider_h, max_height)
     if ui.waveform_grid_overlay and footer_x and file_to_show and file_to_show ~= "" then
         local length = get_file_display_length(file_to_show)
         if length > 0 then
-                local grid_color = r.ImGui_ColorConvertDouble4ToU32(
-                    ui_settings.grid_brightness,
-                    ui_settings.grid_brightness,
-                    ui_settings.grid_brightness,
-                    0.27
-                )
-                local sub_color = r.ImGui_ColorConvertDouble4ToU32(
-                    ui_settings.grid_brightness,
-                    ui_settings.grid_brightness,
-                    ui_settings.grid_brightness,
-                    0.13
-                )
+                local grid_color = tkmb_tk.grey(ui_settings.grid_brightness, 0.27)
+                local sub_color = tkmb_tk.grey(ui_settings.grid_brightness, 0.13)
 
                 local num_main_ticks = math.max(4, math.floor(footer_width / 80))
                 local num_subticks_per_interval = 4
@@ -19076,7 +19219,7 @@ function tkmb_ui.draw_waveform(divider_h, max_height)
     end
 
     local accent_color = hsv_to_color(ui_settings.accent_hue)
-    local text_color = r.ImGui_ColorConvertDouble4ToU32(ui_settings.text_brightness, ui_settings.text_brightness, ui_settings.text_brightness, 1.0)
+    local text_color = tkmb_tk.grey(ui_settings.text_brightness, 1.0)
 
     local current_file = playback.current_playing_file ~= "" and playback.current_playing_file or 
                         (ui.selected_index > 0 and ui.visible_files[ui.selected_index] and ui.visible_files[ui.selected_index].path)
@@ -19230,11 +19373,11 @@ function tkmb_ui.draw_waveform(divider_h, max_height)
         local sens_accent = hsv_to_color(ui_settings.accent_hue)
         local sens_accent_active = hsv_to_color(ui_settings.accent_hue, 1.0, 0.6)
         local sens_bb = ui_settings.button_brightness
-        local sens_frame_bg = r.ImGui_ColorConvertDouble4ToU32(sens_bb, sens_bb, sens_bb, 1.0)
-        local sens_frame_hover = r.ImGui_ColorConvertDouble4ToU32(sens_bb * 1.2, sens_bb * 1.2, sens_bb * 1.2, 1.0)
-        local sens_frame_active = r.ImGui_ColorConvertDouble4ToU32(sens_bb * 1.4, sens_bb * 1.4, sens_bb * 1.4, 1.0)
+        local sens_frame_bg = tkmb_tk.grey(sens_bb, 1.0)
+        local sens_frame_hover = tkmb_tk.grey(sens_bb * 1.2, 1.0)
+        local sens_frame_active = tkmb_tk.grey(sens_bb * 1.4, 1.0)
         local sens_text_b = ui_settings.button_text_brightness
-        local sens_text_color = r.ImGui_ColorConvertDouble4ToU32(sens_text_b, sens_text_b, sens_text_b, 1.0)
+        local sens_text_color = tkmb_tk.grey(sens_text_b, 1.0)
 
         r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_FrameRounding(), 3)
         r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_GrabRounding(), 3)
@@ -19693,7 +19836,7 @@ function tkmb_ui.draw_folder_tile(i, location, folder_name, is_selected, tw, th,
 
     local line_h = r.ImGui_GetTextLineHeight(ctx)
     local band_h = line_h + 4
-    local text_col = r.ImGui_ColorConvertDouble4ToU32(ui_settings.text_brightness, ui_settings.text_brightness, ui_settings.text_brightness, 1.0)
+    local text_col = tkmb_tk.grey(ui_settings.text_brightness, 1.0)
     r.ImGui_DrawList_AddRectFilled(dl, x, y, x + tw, y + th, plate_color, 4)
 
     local tex = tkmb_thumb.texture(tkmb_thumb.for_folder(location))
@@ -20192,21 +20335,12 @@ function loop()
     end
     r.ImGui_SetNextWindowSize(ctx, 650, 400, r.ImGui_Cond_FirstUseEver())
     
+    tkmb_tk.apply()
     r.ImGui_SetNextWindowBgAlpha(ctx, ui_settings.window_opacity)
     
-    local window_bg_color = r.ImGui_ColorConvertDouble4ToU32(
-        ui_settings.window_bg_brightness,
-        ui_settings.window_bg_brightness,
-        ui_settings.window_bg_brightness,
-        ui_settings.window_opacity
-    )
+    local window_bg_color = tkmb_tk.grey(ui_settings.window_bg_brightness, ui_settings.window_opacity)
     
-    local child_bg_color = r.ImGui_ColorConvertDouble4ToU32(
-        ui_settings.window_bg_brightness,
-        ui_settings.window_bg_brightness,
-        ui_settings.window_bg_brightness,
-        0.0
-    )
+    local child_bg_color = tkmb_tk.grey(ui_settings.window_bg_brightness, 0.0)
     
     local main_window_padding_x, main_window_padding_y = r.ImGui_GetStyleVar(ctx, r.ImGui_StyleVar_WindowPadding())
     if ui.was_docked then
@@ -20217,12 +20351,7 @@ function loop()
     r.ImGui_PushStyleColor(ctx, r.ImGui_Col_WindowBg(), window_bg_color)
     r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ChildBg(), child_bg_color)
     r.ImGui_PushStyleColor(ctx, r.ImGui_Col_PopupBg(), window_bg_color)
-    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), r.ImGui_ColorConvertDouble4ToU32(
-        ui_settings.text_brightness,
-        ui_settings.text_brightness,
-        ui_settings.text_brightness,
-        1.0
-    ))
+    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), tkmb_tk.grey(ui_settings.text_brightness, 1.0))
     
     local visible, open = r.ImGui_Begin(ctx, 'TK Media Browser', true,
     r.ImGui_WindowFlags_NoTitleBar() | r.ImGui_WindowFlags_NoScrollbar() | r.ImGui_WindowFlags_NoScrollWithMouse())

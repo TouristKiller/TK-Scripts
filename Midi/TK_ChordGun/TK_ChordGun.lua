@@ -1,8 +1,14 @@
 -- @description TK ChordGun - Enhanced chord generator with scale filter/remap and chord recognition
 -- @author TouristKiller (based on pandabot ChordGun)
--- @version 3.1.0
+-- @version 3.1.1
 -- @changelog
 --[[
+3.1.1
+
+[Themes]
++ New theme TK Theme (gear menu > Theme): follows the look, accent and colours of the TK Theme you have loaded, also while ChordGun is open. The piano keys stay ivory and black. Needs TK Theme, with its Settings window opened once; without it you see Studio.
++ In the TK ChordGun window only; Classic keeps its six themes. The theme you use now stays as it is.
+
 3.1.0
 
 [Rhythm]
@@ -1582,11 +1588,12 @@ end
 cgStudio.build()
 
 themeMode = tonumber(reaper.GetExtState("TK_ChordGun_ImGui", "themeMode")) or 7
-if themeMode < 1 or themeMode > 7 then themeMode = 7 end
+if themeMode < 1 or themeMode > 8 then themeMode = 7 end
 isLightMode = (themeMode == 2)
 
 local function getThemeColor(key)
     if themeMode == 7 then return themes.studio[key]
+    elseif themeMode == 8 then return (themes.tk or themes.studio)[key]
     elseif themeMode == 6 then return themes.mono[key]
     elseif themeMode == 5 then return themes.ocean[key]
     elseif themeMode == 4 then return themes.neon[key]
@@ -1594,6 +1601,110 @@ local function getThemeColor(key)
     elseif themeMode == 2 then return themes.light[key]
     else return themes.dark[key]
     end
+end
+
+-- TK Theme (theme 8): the colours of the TK Theme you have loaded. Its settings window
+-- writes them by role to Data/TK Theme/palette.txt and counts each change in an ExtState;
+-- cgTk.follow() looks at that once a frame, so a new look, accent or colour setting shows
+-- at once. Laid out like Studio, from the theme's roles, the way TK Theme's own settings
+-- window uses them (cards in the theme's base, fields in its glass). Without the file,
+-- or with another theme loaded and never a TK Theme, it shows Studio.
+cgTk = { rev = nil, light = false }
+
+function cgTk.read()
+  local f = io.open(reaper.GetResourcePath() .. "/Data/TK Theme/palette.txt", "rb")
+  if not f then return nil end
+  local text = f:read("a")
+  f:close()
+  local p = {}
+  for k, hex in text:gmatch("([%w_]+)=#(%x%x%x%x%x%x)") do p[k] = hex:upper() end
+  if not (p.panel and p.base and p.raised and p.glass and p.ink and p.text and p.accent) then return nil end
+  p.dim = p.dim or p.text
+  p.soft = p.soft or cgMixHex(p.dim, p.ink, 0.45)
+  p.danger = p.danger or "FF3B6B"
+  p.light = text:match("mode=(%a+)") == "light"
+  return p
+end
+
+function cgTk.lum(hex)
+  local v = tonumber(hex, 16) or 0
+  return (((v >> 16) & 255) * 0.299 + ((v >> 8) & 255) * 0.587 + (v & 255) * 0.114) / 255
+end
+
+function cgTk.build()
+  local p = cgTk.read()
+  if not p then
+    themes.tk = nil
+    cgTk.light = false
+    return
+  end
+  cgTk.light = p.light
+  local M = cgMixHex
+  local A = p.accent
+  local bg, bar = p.panel, M(p.panel, p.base, 0.5)
+  local card = p.light and M(p.panel, "FFFFFF", 0.45) or p.base
+  local line, line2, field = M(p.panel, p.text, 0.18), M(p.panel, p.text, 0.10), p.glass
+  local pill, pillBd, pillHov = p.raised, M(p.raised, p.text, 0.18), M(p.raised, A, 0.30)
+  local segOn, popupHi = M(p.raised, p.text, 0.10), M(p.raised, p.text, 0.18)
+  local text, text2, dim, faint, icon = p.ink, p.text, p.soft, M(p.soft, p.panel, 0.25), p.soft
+  local bright = p.ink
+  local onAccent = cgTk.lum(A) > 0.6 and "101418" or "FFFFFF"
+  local empty = M(p.panel, p.text, 0.4)
+  local t = {}
+  for k, v in pairs(themes.studio) do t[k] = v end
+  local set = {
+    background = bg, frameBackground = card, frameOutline = line,
+    titleBarBg = bar, titleBarLine = line, accent = A,
+    buttonNormal = pill, buttonHighlight = line, buttonOutline = pillBd,
+    buttonPressed = A, buttonPressedText = onAccent,
+    chordSelected = popupHi, chordSelectedHighlight = pillHov,
+    chordSelectedScaleNote = A, chordSelectedScaleNoteHighlight = M(A, p.light and "000000" or "FFFFFF", 0.2),
+    chordOutOfScale = field, chordOutOfScaleHighlight = line,
+    textNormal = text2, textHighlight = text, textSelected = bright, textSelectedHighlight = bright,
+    textSelectedScaleNote = onAccent, textSelectedScaleNoteHighlight = onAccent,
+    headerOutline = line, headerBackground = card, headerText = A,
+    dropdownOutline = line, dropdownBackground = field, dropdownText = text,
+    valueBoxOutline = line, valueBoxBackground = field, valueBoxText = text2,
+    generalText = dim,
+    slotBg = card, slotFilled = segOn, slotFilledText = text, slotSelectedText = bright,
+    slotFilledInfoText = dim, slotSelectedInfoText = text, slotSelectedArrow = bright,
+    slotPlaying = M(card, A, 0.45), slotSelected = M(card, A, 0.3), slotHover = line2,
+    slotOutlineSelected = A, slotOutline = line, slotLengthMarker = A,
+    slotText = text, slotInfoText = dim, slotEmptyText = empty,
+    slotArrow = icon, slotArrowHover = bright, slotArrowBg = pill, slotArrowBgHover = line, slotValueText = text2,
+    tooltipBg = card, tooltipBorder = pillBd, tooltipText = text,
+    headerButtonBg = pill, headerButtonBorder = pillBd, headerButtonText = text,
+    linearViewRoot = A, linearViewOutOfScale = pill, linearViewIntervalText = text2,
+    linearViewLegendTitle = text, linearViewLegendSub = dim,
+    wheelBg = bg, wheelPolygon = faint, wheelPolygonActive = text, wheelTonic = A,
+    wheelOutOfScale = pill, wheelOutOfScaleFifths = line, wheelBorderActive = text, wheelBorderInactive = empty,
+    wheelHalo = A, wheelLegendTitle = text, wheelLegendSub = dim, wheelLegendHalo = A, wheelLegendText = text,
+    wheelFooterText = dim,
+    -- the keys stay keys: ivory and near-black in both looks
+    pianoWhite = p.light and "FBFCFD" or "E8E2D6", pianoWhiteActive = A, pianoWhiteText = "1A1C1F",
+    pianoBlack = p.light and "2B2F36" or bar,
+    pianoBlackActive = A, pianoBlackText = p.light and "B9BBBF" or icon, pianoBlackTextActive = onAccent,
+    pianoActive = A, pianoWhiteGrey = "C9C3B8", pianoBlackGrey = "3A3D42", pianoTextActive = onAccent,
+    pianoTextExternal = faint, pianoTextNormal = "1A1C1F",
+    chordDisplayBg = field, chordDisplayText = text, chordDisplayRecognized = A, chordDisplayRecognizedOutOfScale = p.danger,
+    bottomButtonBg = pill, bottomButtonText = text2, bottomButtonBgHover = line, bottomButtonTextActive = bright,
+    topButtonText = text2, topButtonTextHover = A, iconColor = icon,
+    pill = pill, pillBorder = pillBd, pillHover = pillHov, pillOnBg = M(card, A, 0.16),
+    pillText = text2, pillTextHover = bright,
+  }
+  for k, v in pairs(set) do t[k] = v end
+  themes.tk = t
+end
+
+-- once a frame: one GetExtState, a rebuild only when the theme's colours changed
+function cgTk.follow(force)
+  if themeMode ~= 8 then return end
+  local rev = reaper.GetExtState("TK Theme Palette", "rev")
+  if not force and rev == cgTk.rev and cgTk.rev ~= nil then return end
+  cgTk.rev = rev
+  cgTk.build()
+  gfx.clear = hexToNative(getThemeColor("background"))
+  guiShouldBeUpdated = true
 end
 
 local workingDirectory = reaper.GetResourcePath() .. "/Scripts/TK Scripts/Midi/TK_ChordGun"
@@ -7517,7 +7628,7 @@ end
 
 -- make-over: the settings that used to be six buttons in the bottom rows
 -- (Tooltip, Help, Dock, Font, Ratio, theme), as one menu behind the gear
-CG_THEME_ORDER = { { 7, "Studio" }, { 1, "Dark" }, { 2, "Light" }, { 3, "Color" }, { 4, "Neon" }, { 5, "Ocean" }, { 6, "Mono" } }
+CG_THEME_ORDER = { { 7, "Studio" }, { 8, "TK Theme" }, { 1, "Dark" }, { 2, "Light" }, { 3, "Color" }, { 4, "Neon" }, { 5, "Ocean" }, { 6, "Mono" } }
 CG_FONT_SCALES = { { 1.0, "Small (1.0)" }, { 1.25, "Normal (1.25)" }, { 1.5, "Big (1.5)" }, { 1.75, "Bigger (1.75)" } }
 CG_WINDOW_SCALES = { { 0.5, "Tiny (50%)" }, { 0.75, "Small (75%)" }, { 1.0, "Normal (100%)" }, { 1.25, "Big (125%)" }, { 1.5, "Bigger (150%)" }, { 2.0, "Enormous (200%)" } }
 
@@ -7525,6 +7636,7 @@ function cgSetTheme(mode)
   themeMode = mode
   isLightMode = (themeMode == 2)
   reaper.SetExtState("TK_ChordGun_ImGui", "themeMode", tostring(themeMode), true)
+  cgTk.follow(true)
   gfx.clear = hexToNative(getThemeColor("background"))
   guiShouldBeUpdated = true
 end
@@ -8595,6 +8707,9 @@ local function main()
 	-- button presses and menu choices from the previous frame
 	cgRunLater()
 	cgMenuMouseGuard()
+
+	-- theme 8 follows TK Theme's colours as they change
+	cgTk.follow()
 
 	if gfx.w ~= interface.lastWidth or gfx.h ~= interface.lastHeight then
 
