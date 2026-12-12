@@ -1,8 +1,11 @@
 -- @description TK_Trackname_in_Arrange
 -- @author TouristKiller
--- @version 2.4.3
+-- @version 2.4.4
 -- @changelog
 --[[
+v2.4.4:
++ Changed: the Settings action (TK_Trackname_Settings_Toggle) now starts the script when it is not running, and then opens Settings. Before, it did nothing at all in that case and did not say so. Reported by Klangfarben
+
 v2.4.3:
 + Added: only one copy runs at a time. Starting the script while it is already running (a second copy, a startup action plus a toolbar button, or "New instance" in REAPER's dialog) now tells you which version and file are running, and the second copy stops. Two copies drew two overlays, and settings changed in one never reached the other. Reported by Klangfarben
 
