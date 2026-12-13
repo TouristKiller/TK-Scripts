@@ -1,8 +1,11 @@
 ﻿-- @description TK MEDIA BROWSER
 -- @author TouristKiller
--- @version 1.4.4
+-- @version 1.4.5
 -- @changelog:
 --[[
+v1.4.5:
++ New: other TK scripts can see which file is selected in the browser. TK Theme Bit 0.9.15 has an action that puts that sample into every sampler on the selected tracks, with the settings of each sampler kept
+
 v1.4.4:
 + Fixed: renaming a folder or a saved search and clicking OK kept the old name; only Enter saved the name you typed. OK and Enter now do the same
 
@@ -4437,6 +4440,25 @@ function tkmb_sel.frame()
     tkmb_sel.list, tkmb_sel.plan = nil, nil
     tkmb_sel.last_tree = tkmb_sel.tree_fill
     tkmb_sel.tree_fill = {}
+end
+
+-- TK select protocol: tells other TK scripts which file is selected here ("TK Theme Bit: replace samples"
+-- reads it). "media_browser" = when it was selected or last clicked, and its path; "media_browser_beat"
+-- shows that this window is open. Called once a frame, inside the ImGui frame.
+function tkmb_sel.share()
+    if not r.SetExtState then return end
+    local now = r.time_precise()
+    local path = playback.current_playing_file or ""
+    local clicked = path ~= "" and r.ImGui_IsMouseClicked(ctx, 0)
+        and r.ImGui_IsWindowHovered(ctx, r.ImGui_HoveredFlags_AnyWindow() | r.ImGui_HoveredFlags_AllowWhenBlockedByActiveItem())
+    if path ~= tkmb_sel.shared or clicked then
+        tkmb_sel.shared = path
+        r.SetExtState("TK_SELECT", "media_browser", path ~= "" and ("%.3f|%s"):format(now, path) or "", false)
+    end
+    if now - (tkmb_sel.shared_at or 0) > 0.5 then
+        tkmb_sel.shared_at = now
+        r.SetExtState("TK_SELECT", "media_browser_beat", ("%.3f"):format(now), false)
+    end
 end
 
 function tkmb_sel.lookup()
@@ -20574,6 +20596,7 @@ function loop()
         if not me_open then ui.missing_ext_open = false end
     end
 
+    tkmb_sel.share()
     r.ImGui_PopFont(ctx)
     handle_reaper_drop()
     if not ui_settings.pass_keys_to_reaper then

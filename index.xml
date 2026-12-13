@@ -33,7 +33,7 @@
 
  <category name="TK Workbench">
      <reapack name="TK_Workbench.lua" type="script" desc="TK Workbench">
-    <version name="1.0.16" author="TouristKiller" time="2026-12-13T00:48:00Z">
+    <version name="1.0.17" author="TouristKiller" time="2026-12-13T19:21:07Z">
      <source main="main">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/TK_Workbench.lua</source>
      <source main="main" file="TK_Workbench_2.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/TK_Workbench_2.lua</source>
      <source main="main" file="TK_Instrument_Rack_Horizontal.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/TK_Instrument_Rack_Horizontal.lua</source>
@@ -363,17 +363,8 @@
      <source type="effect" file="TK Scripts/Mixer/TK_Control_Room_Meter.jsfx">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/Effects/TK_Control_Room_Meter.jsfx</source>
      <source type="effect" file="TK Scripts/Mixer/TK_Control_Room_Downmix.jsfx">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/Effects/TK_Control_Room_Downmix.jsfx</source>
     <changelog><![CDATA[
-            v1.0.16
-            + Control Room Setup and the Cover art window of Media Browser have the same title row as Workbench, with a line icon to close them instead of the red dot.
-            + Instrument Rack: pin, settings and close in the track bar are line icons now, in a colour that stays readable on your track colour. The pin has a background while the rack is pinned. This goes for the vertical title bar and the horizontal window too.
-            + Guide for making modules: explains what to do when you have never used ReaImGui: learn the basics first, or give the guide and the example script to an AI assistant.
-            v1.0.15
-            + Modules made by users (experimental): you can now add modules that other people made, or write your own. A module is one Lua file in Scripts/TK Workbench Modules. It shows up in Preferences > Modules under "Made by users", where you switch it on; from there it works like any other module, with your colours and scale, also in the split view. Nothing is on by default, and Workbench asks first, because such a module can do anything a ReaScript can. Suggested by a user.
-            + Modules made by users: a module that fails is stopped with its error and its maker's name in its own panel, with Try again, Reset its settings and Switch off. The rest of Workbench keeps running.
-            + Modules made by users: "Guide and example" in the same place opens a guide for makers and a small working module to start from. As long as this is experimental, the way modules are written can still change.
-            + Preferences > Modules: Workbench's own modules and those made by users each have a list of their own. Your Workbench modules stand in two columns, so the window is about half as high, and Reset is now a small icon behind each name. Choose by set no longer opens a window of its own: the sets (Mixing, Production and so on) are buttons above the list that show or hide all of a set.
-            + Workbench, Preferences and the window that asks for your modules at the first start have the title row of the other TK scripts: line icons for pin, settings and close instead of the coloured dots, in the colours of your theme.
-            + Fixed: Preferences kept getting wider while it had a scrollbar.
+            v1.0.17
+            + Media Browser: other TK scripts can see which file is selected. TK Theme Bit 0.9.15 has an action that puts that sample into every sampler on the selected tracks, with the settings of each sampler kept.
 ]]></changelog>
      </version>
      </reapack>
@@ -866,7 +857,7 @@
 
  <category name="TK Theme Bit">
     <reapack name="TK_Theme_Bit" type="script" desc="TK Theme Bit">
-    <version name="0.9.14" author="TouristKiller" time="2026-12-13T15:10:29Z">
+    <version name="0.9.15" author="TouristKiller" time="2026-12-13T19:21:07Z">
      <source main="main" file="TK_Theme_Bit_Settings.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Settings.lua</source>
      <source main="main" file="TK_Theme_Bit_File_Menu.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_File_Menu.lua</source>
      <source main="main" file="TK_Theme_Bit_Add_Menu.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Add_Menu.lua</source>
@@ -886,6 +877,7 @@
      <source main="main" file="TK_Theme_Bit_Launcher.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Launcher.lua</source>
      <source main="main" file="TK_Theme_Bit_Key_Popup.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Key_Popup.lua</source>
      <source main="main" file="TK_Theme_Bit_Browser.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Browser.lua</source>
+     <source main="main" file="TK_Theme_Bit_Replace_Samples.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Replace_Samples.lua</source>
      <source file="TK_Theme_Bit_Menu.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Menu.lua</source>
      <source file="TK_Theme_Bit_View.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_View.lua</source>
      <source file="TK_Theme_Bit_Keys.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Keys.lua</source>
@@ -898,15 +890,19 @@
      <source type="theme" file="TK Theme Bit.ReaperThemeZip">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK%20Theme%20Bit.ReaperThemeZip</source>
      <source type="theme" file="TK Theme Bit.ReaperTheme">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK%20Theme%20Bit.ReaperTheme</source>
      <changelog><![CDATA[
-+ Added: Bit Sampler has an engine of its own: BIT, next to RS5K (REAPER's ReaSamplOmatic5000). Cleaner when transposed, and everything below that RS5k cannot do. New samplers and new samples on pads use the engine you chose last, BIT at first. Samplers in existing projects stay on RS5K; click BIT to switch one: its sample, settings, filter, automation and modulation go along, and one undo brings RS5K back. Requested by jubalakub and dna598
-+ Added: Bit Sampler (BIT): STRETCH, every note plays at the same speed and only the pitch changes, so a loop stays in time over the keys. With Speed, Grain, and FIT to make it last a whole number of beats
-+ Added: Bit Sampler (BIT): Unison, up to 8 voices a note with Detune and Width, for a wide sound
-+ Added: Bit Sampler (BIT): ping-pong loop, the key next to LOOP. Requested by jubalakub
-+ Added: Bit Sampler (BIT): Quality (Normal or High), green lines that show where the notes are in the sample, and COPY to put a sample from elsewhere into the project's media folder
-+ Added: Drum Machine: BIT or RS5K per pad, or for all pads at once, in the pad's mixer and its menu
-+ Added: Drum Machine: ONE plays all pads in one plug-in. The same sound for 2 to 3 times less CPU than BIT, over 10 times less than RS5K. Nothing is lost: a pad with other devices, modulation, automation or Stretch, or on RS5K, keeps a plug-in of its own by itself. Hover ONE to see which pads and why
-+ Changed: Bit Sampler: the root note of a new sampler is C4 (was C3). Existing ones keep theirs
-+ Changed: Drum Machine: KEYS on a pad starts at the pad's own note, so the pad sounds the same when you click it, and the root goes along when you move, swap or copy the pad
++ Added: Bit Note Velocity, a note device: the velocity you play through a curve, between a lowest and a highest value, a little random or fixed
++ Added: Bit Note Transpose, a note device: octaves and semitones, or with KEY lit tones of the project's key, so what you play in the key stays in the key (Bitwig's Note Transpose and Diatonic Transposer in one)
++ Added: Bit Note Filter, a note device: only notes inside (or outside) a range of keys and velocities pass, and with KEY only notes in the project's key. One per layer of an Instrument Layer makes a keyboard split
++ Added: LFO: the clock of the other modulators (Hz, kHz, pitch, hold, bars, dotted and triplet notes), Trigger (Free, Note, Sync), Tilt, Delay and Fade-in. LFOs in existing projects play as before. Requested by Alain
++ Added: LFO and Steps: Swing, on the scale of REAPER's grid (-100 to +100 %). Right-click it to take the grid's swing. Requested by Alain
++ Added: the on/off keys of the devices can be modulated (Multi-note's units, the Arpeggiator's Step Skip, Mute, Limit, Filter on and more): on above 50 %, off below. Requested by Alain
++ Added: right-click a parameter: Modulate with a new now offers every modulator, a plug-in or a preset, not only an LFO. Requested by Alain
++ Added: the action TK_Theme_Bit_Replace_Samples.lua puts one sample into every sampler on the selected tracks, BIT and RS5K, also in a Drum Machine. Each sampler keeps its own envelope, pitch, pan and modulation, and one undo brings the old samples back. The sample is the one selected in the Media Explorer, TK Media Browser (1.4.5) or Workbench's Media Browser (1.0.17). Requested by Alain
++ Changed: routing: a click on a modulator's arrow is for one parameter and goes off by itself. Ctrl+click or right-click keeps it on for more. While it is on, the whole field of the arrow flashes, so it is easier to see. Requested by Alain
++ Changed: the preset menu stays open with Next, Previous and Save preset, to hear one preset after the other. Requested by Alain
++ Changed: Random: the trigger mode Gate is called Note now, as in Bitwig
++ Fixed: Drum Machine: a pad copied with Ctrl+drag kept its modulation, but the modulated knobs started from 0 or another wrong value. Reported by Alain
++ Fixed: KEY (Multi-note, Arpeggiator) did nothing when the device was added while the Devices panel had been open for a while
 ]]></changelog>
     </version>
     </reapack>
@@ -2293,14 +2289,14 @@ v2.0.1
         </version>
     </reapack>
     <reapack name="TK_MEDIA_BROWSER(SA).lua" type="script" desc="TK MEDIA BROWSER">
-        <version name="1.4.4" author="TouristKiller" time="2026-12-13T14:39:09Z">
+        <version name="1.4.5" author="TouristKiller" time="2026-12-13T19:21:07Z">
         <source main="main">https://github.com/TouristKiller/TK-Scripts/raw/master/Media/TK_MEDIA_BROWSER(SA).lua</source>
         <source file="json_tkmb.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Media/json_tkmb.lua</source>
         <source file="tk_filename_categorizer.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Media/tk_filename_categorizer.lua</source>
         <source file="TKMBSETTINGS.png">https://github.com/TouristKiller/TK-Scripts/raw/master/Media/TKMBSETTINGS.png</source>
         <changelog><![CDATA[
-            v1.4.4:
-            + Fixed: renaming a folder or a saved search and clicking OK kept the old name; only Enter saved the name you typed. OK and Enter now do the same
+            v1.4.5:
+            + New: other TK scripts can see which file is selected in the browser. TK Theme Bit 0.9.15 has an action that puts that sample into every sampler on the selected tracks, with the settings of each sampler kept
 ]]></changelog>
         </version>
     </reapack>

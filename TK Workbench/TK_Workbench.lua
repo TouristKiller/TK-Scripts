@@ -1,7 +1,9 @@
 -- @description TK Workbench
 -- @author TouristKiller
--- @version 1.0.16
+-- @version 1.0.17
 -- @changelog:
+-- v1.0.17
+--   + Media Browser: other TK scripts can see which file is selected. TK Theme Bit 0.9.15 has an action that puts that sample into every sampler on the selected tracks, with the settings of each sampler kept.
 -- v1.0.16
 --   + Control Room Setup and the Cover art window of Media Browser have the same title row as Workbench, with a line icon to close them instead of the red dot.
 --   + Instrument Rack: pin, settings and close in the track bar are line icons now, in a colour that stays readable on your track colour. The pin has a background while the rack is pinned. This goes for the vertical title bar and the horizontal window too.

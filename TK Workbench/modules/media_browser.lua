@@ -5825,6 +5825,25 @@ function M.update(app)
   end
 end
 
+-- TK select protocol: tells other TK scripts which file is selected here ("TK Theme Bit: replace samples"
+-- reads it). "workbench" = when it was selected or last clicked, and its path; "workbench_beat" shows that
+-- this module is on screen.
+function M.share_selection(ctx)
+  if not r.SetExtState then return end
+  local now = r.time_precise()
+  local path = state.selected_file and state.selected_file.path or ""
+  local clicked = path ~= "" and r.ImGui_IsMouseClicked(ctx, 0)
+    and r.ImGui_IsWindowHovered(ctx, r.ImGui_HoveredFlags_ChildWindows() | r.ImGui_HoveredFlags_AllowWhenBlockedByActiveItem())
+  if path ~= M.shared_path or clicked then
+    M.shared_path = path
+    r.SetExtState("TK_SELECT", "workbench", path ~= "" and ("%.3f|%s"):format(now, path) or "", false)
+  end
+  if now - (M.shared_at or 0) > 0.5 then
+    M.shared_at = now
+    r.SetExtState("TK_SELECT", "workbench_beat", ("%.3f"):format(now), false)
+  end
+end
+
 function M.draw(app)
   local ctx = app.ctx
   local settings = ensure_settings(app)
@@ -5983,6 +6002,7 @@ function M.draw(app)
   if state.last_error then info = state.last_error end
   app.status = info
   draw_cover_viewer(app, settings)
+  M.share_selection(ctx)
 end
 
 function M.shutdown(app)

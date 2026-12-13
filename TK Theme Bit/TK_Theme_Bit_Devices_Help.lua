@@ -71,7 +71,7 @@ return {
     { "h", "A device" },
     { "i", "Strip", "The bar at the left: power (bypass), presets, remote controls, modulators. The name reads "
       .. "upwards." },
-    { "i", "Presets (the folder)", "Save preset... keeps the plug-in as it is now as a Bit preset; below it your presets and the "
+    { "i", "Presets (the folder)", "Next preset and Previous preset leave the menu open, to hear one after the other. Save preset... keeps the plug-in as it is now as a Bit preset; below it your presets and the "
       .. "plug-in's own. With more than eight there is a search box, ready to type in when the menu opens: every word must be "
       .. "in the name, in any order. Up / Down in the box try the previous / next preset found and keep the menu open, Enter "
       .. "loads the first one found, the x clears it. Next and Previous go through what was found; the search stays for this "
@@ -134,6 +134,9 @@ return {
       .. "New Bit Samplers and samples on pads get the engine you chose last." },
     { "i", "Name", "The sample's file (blue, with the folder). Click it for another one, or drop a sample on the wave. "
       .. "A note in the name (Piano_C3.wav, Bass A#1, Pad-Eb2) sets ROOT to it (not on a drum pad)." },
+    { "i", "One sample everywhere", "The action \"TK_Theme_Bit_Replace_Samples\" (REAPER's action list; give it a shortcut) puts the file "
+      .. "selected in the Media Explorer, TK Media Browser or Workbench's Media Browser into every sampler on the selected tracks, BIT and RS5K, also inside a Drum Machine or a Layer. "
+      .. "Every sampler keeps its own envelope, pitch, pan and modulation. One undo brings the old samples back." },
     { "i", "COPY", "Shown while the sample lies outside the saved project: copies it into the project's media folder and "
       .. "plays it from there. Use it before you move or share a project: REAPER does not collect this file by itself. A sample that "
       .. "is gone is looked for in that folder too." },
@@ -284,7 +287,7 @@ return {
       .. "tones of the scale up. A step at 0 keeps the note you hold." },
     { "i", "steps", "How long the row is, 1 to 16 steps; the steps after it are dim." },
     { "k", "The keyboard lane", "Each step's pitch offset: drag up / down (along for more), double-click = 0. ±24 semitones." },
-    { "k", "Step Skip", "Click a cross: that step rests (red). Drag along for more." },
+    { "k", "Step Skip", "Click a cross: that step rests (red). Drag along for more. With routing on, a click puts the modulator on that step's cross; right-click has its modulation." },
     { "k", "Velocity / Gate Len.", "Draw the bars: each step's velocity and length. The value under the name scales them all "
       .. "(Gate over 100 %: the notes overlap, legato)." },
     { "p", "While it plays, the step playing is lighter. The arpeggiator runs on the song's beat while playing and on its own clock "
@@ -356,6 +359,32 @@ return {
     { "p", "A key struck again while its note still sounds starts anew. The bar at the bottom shows a bar of quarter notes "
       .. "played through it at the project's tempo, with the length in milliseconds." },
   } },
+  { "Bit Note Velocity", {
+    { "p", "+ > Bit Note Velocity, before an instrument: changes how hard your notes sound. Every box is a real parameter: drag it, "
+      .. "route a modulator to it, learn it." },
+    { "i", "Curve", "Above 0 soft playing comes out louder, below 0 softer. The graph shows what you play across and what is sent upwards; "
+      .. "the last note is a dot." },
+    { "i", "High / Low", "What your hardest and your softest playing become. Low above High turns it round: soft is loud." },
+    { "i", "Random", "Every note up to this much louder or softer, for a livelier part." },
+    { "i", "Fixed", "Every note gets the velocity in the box after it (Random still works on it)." },
+  } },
+  { "Bit Note Transpose", {
+    { "p", "Bitwig's Note Transpose and Diatonic Transposer in one: + > Bit Note Transpose, before an instrument." },
+    { "i", "Octaves / Steps", "Up to 5 octaves and 24 steps up or down: the - and + keys, or drag the box. A modulator can move them; a note "
+      .. "that sounds keeps its pitch until it ends." },
+    { "i", "KEY", "Lit: the steps are tones of the project's key (Bit Key), so what you play in the key stays in the key. Two tones up "
+      .. "in C major turns C into E and D into F. Off: semitones." },
+    { "p", "The keyboard shows the last note you played in blue and what it became in orange. Notes outside MIDI's range are silent." },
+  } },
+  { "Bit Note Filter", {
+    { "p", "Bitwig's Note Filter, with the key added: + > Bit Note Filter, before an instrument. Only the notes inside its ranges pass. In an "
+      .. "Instrument Layer, one per layer makes a keyboard split or velocity layers." },
+    { "i", "Keys / Velocity", "The lowest and highest key and velocity. Drag the boxes, or drag an end of the range on the blue bar (velocity) "
+      .. "and on the keyboard (keys)." },
+    { "i", "Inside / Outside", "Which notes pass: those inside both ranges, or all the others." },
+    { "i", "KEY", "Lit: of those, only the notes in the project's key (Bit Key) pass." },
+    { "p", "The last note lights orange on the keyboard when it passed and red when it was stopped. A note that passed always gets its end." },
+  } },
   { "Bit Compressor", {
     { "p", "After Bitwig's Compressor+: + > Bit Compressor. Every knob is a real parameter: drag it, route a modulator to it, learn it." },
     { "i", "Input", "The level going in (the left pane), with its meter; the blue marks are the threshold." },
@@ -424,11 +453,16 @@ return {
       .. "becomes an output with its own routing arrow. Its Wet goes to 0, so it changes no sound. Click its name for its "
       .. "remote control pages and its window key; right-click: its outputs, or back to an ordinary plug-in." },
     { "h", "Routing" },
-    { "k", "Click the arrow", "Routing is on (the header says so)." },
+    { "k", "Click the arrow", "Routing is on for one parameter (the arrow's field flashes, the header says so): it goes off by "
+      .. "itself once you have set the amount." },
+    { "k", "Ctrl+click or right-click the arrow", "Routing stays on, for as many parameters as you like, until Esc or a click on the arrow." },
     { "k", "Click a parameter", "A knob, a row in the list, a layer's volume, a container's Mix, a knob of another "
       .. "modulator: it gets this modulator." },
     { "k", "Drag after the click", "The amount, up or down (also below zero). A modulated parameter turns blue "
       .. "and shows its range." },
+    { "k", "Click an on/off key", "A device's on/off keys can be modulated too (Multi-note's units, Retrigger, Mute, Limit, Filter on ...): "
+      .. "on while the modulator is over 50 %, off below it. It gets a blue edge; right-click it to remove the modulator." },
+    { "k", "Right-click a parameter", "Modulate with a new: every modulator, a plug-in or a preset, made and put on that parameter at once." },
     { "k", "Esc", "Routing off." },
     { "i", "Other tracks", "Keep routing on, select another track and click a parameter there: the modulation "
       .. "goes across (through a hidden Global effect on both tracks)." },
@@ -451,7 +485,12 @@ return {
       .. "too) and Save, Rename, Delete." },
     { "i", "x", "Remove the route." },
     { "h", "The kinds" },
-    { "i", "LFO", "Shape, rate (free or synced), phase, curve, amount, bipolar." },
+    { "i", "LFO", "Shape, phase, curve, amount, bipolar, and the rate with the same clock as Random and Steps. Tilt moves the middle of the wave "
+      .. "(a triangle to a saw, the width of a square). Trigger: Free (it runs on; in note values locked to the song), Note (from the start on every "
+      .. "note) or Sync (from the start when the song starts). Delay: how long it waits after the note or the start; Fade-in: how long it takes to "
+      .. "get to its full amount. For the notes it stands before the instrument; the panel moves it there when needed." },
+    { "i", "Swing (LFO, Steps)", "Every second cycle or step later (or earlier), on the scale of the swing of REAPER's grid: -100 to +100 %. "
+      .. "With a note value as timebase. Right-click: take the swing of REAPER's grid." },
     { "i", "Steps", "Up to 16 steps to draw. The rate with its clock: Hz, kHz, Bar, or a note value, also dotted and triplet. "
       .. "Put a modulator on Rate for a speed that glides, or on the timebase box for one that doubles and halves and "
       .. "stays on the grid." },
@@ -462,7 +501,7 @@ return {
       .. "swirl)." },
     { "i", "Sample and Hold", "Bitwig's: takes its Input at each step and holds it (route another modulator to Input); "
       .. "Smoothing glides there; the rate with its clock; Restart Mode Free, Gate or Sync." },
-    { "i", "Clock", "Steps, Random and Sample and Hold, as Bitwig's: Hz, kHz, Bar, notes (also dotted and triplet), the pitch of "
+    { "i", "Clock", "LFO, Steps, Random and Sample and Hold, as Bitwig's: Hz, kHz, Bar, notes (also dotted and triplet), the pitch of "
       .. "the current note, or Hold. In Hz the knob is the rate; in note values it scales it (2.00: twice as fast)." },
     { "i", "Math", "On the tile: A and B (route modulators to them) as one: MUL, ADD, SUB, MIN, MAX, or QUA (A in "
       .. "steps of B)." },
@@ -566,7 +605,7 @@ return {
       .. "line in that colour, and its mark in the strip at the left too. The colour stays with the pad when you move or "
       .. "copy it and in a saved kit. Pads made before this need the project opened again once." },
     { "k", "Drag a pad onto another", "Move it there; onto a pad that has a chain, the two swap. Hold Ctrl for a "
-      .. "copy. Held over the strip at the left, other notes come into view." },
+      .. "copy, with its modulation. Held over the strip at the left, other notes come into view." },
     { "h", "Samples" },
     { "i", "Drop a sample", "From Windows Explorer, REAPER's Media Explorer, TK Media Browser or Workbench. An "
       .. "empty pad gets a sampler with it (the engine you chose last), playing at its own pitch; a pad with a sample gets the new "
@@ -574,6 +613,9 @@ return {
     { "i", "Drop a plug-in", "From TK FX Browser, its Mini or Workbench: an empty pad gets a chain with it (an "
       .. "instrument, say), a pad that has one gets it at the end." },
     { "i", "Load a sample...", "The same through a file dialog (right-click an empty pad)." },
+    { "i", "One sample everywhere", "The action \"TK_Theme_Bit_Replace_Samples\" (REAPER's action list; give it a shortcut) puts the file "
+      .. "selected in the Media Explorer, TK Media Browser or Workbench's Media Browser into every sampler on the selected tracks, BIT and RS5K, also inside a Drum Machine or a Layer. "
+      .. "Every sampler keeps its own envelope, pitch, pan and modulation. One undo brings the old samples back." },
     { "h", "Playing" },
     { "p", "Arm the track with your MIDI keyboard as its input: every pad plays on its own note, on any channel." },
     { "i", "Choke group", "Right-click a pad > Choke group 1 to 8. A note on one pad of a group cuts the others "

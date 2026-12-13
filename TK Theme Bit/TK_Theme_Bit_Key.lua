@@ -123,8 +123,16 @@ function KEY.watch()
   local _, v = r.GetProjExtState(0, KEY.SECTION, KEY.EXT)
   if proj ~= KEY.w_proj or v ~= KEY.w_val then
     KEY.w_proj, KEY.w_val = proj, v
+    KEY.w_t = r.time_precise()
     KEY.push(KEY.parse(v))
     return true                                     -- (gmem was attached: a caller using another name attaches it again)
+  end
+  -- and twice a second anyway: REAPER drops a gmem that nobody has attached, so a key shared before the
+  -- first device with KEY was there is gone when that device comes
+  if r.time_precise() - (KEY.w_t or 0) > 0.5 then
+    KEY.w_t = r.time_precise()
+    KEY.push(KEY.parse(v))
+    return true
   end
   return false
 end
