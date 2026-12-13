@@ -1,7 +1,15 @@
 -- @description TK Workbench
 -- @author TouristKiller
--- @version 1.0.17
+-- @version 1.0.18
 -- @changelog:
+-- v1.0.18
+--   + Automation Item Manager: a slider in the settings sets how small the items may get, and they grow with the panel until another column fits. With Show Item Info off you only see the curves. Requested by Alain
+--   + Automation Item Manager: find items by name, and show the items of one folder.
+--   + Automation Item Manager: the dots on a curve get smaller when an item has more of them, and stay away when they would touch. The curves have a soft fill.
+--   + Automation Item Manager: a saved automation item appears in the list right away, and Delete asks first.
+--   + Automation Item Manager, changed: the length of a placed item follows the tempo of your project. Before, 120 BPM was always assumed, so at 90 BPM an item of four beats came out too short. Items you made earlier with Export at another tempo than 120 BPM were saved with the old sum and get another length now; export them once more to put that right.
+--   + Automation Item Manager, fixed: the previews drew some curve shapes wrongly, fast start, fast end and bezier among them. Reported by Alain
+--   + Automation Item Manager, fixed: an item that starts with an empty part is placed at the edit cursor with that part kept, curve shapes no longer change when an item is placed, and on take envelopes items land at the right time.
 -- v1.0.17
 --   + Media Browser: other TK scripts can see which file is selected. TK Theme Bit 0.9.15 has an action that puts that sample into every sampler on the selected tracks, with the settings of each sampler kept.
 -- v1.0.16

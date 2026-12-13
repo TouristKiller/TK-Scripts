@@ -7,7 +7,7 @@ local M = {
   id = "automation_item_manager",
   title = "Automation Item Manager",
   icon = "AIM",
-  version = "0.1.1"
+  version = "0.2.0"
 }
 
 local state = {
@@ -27,10 +27,14 @@ local state = {
   drag_hover_env = nil,
   drag_hover_pos = nil,
   drag_hover_name = nil,
-  morph_cleanup = nil
+  morph_cleanup = nil,
+  search = "",
+  folder = nil
 }
 
 local dir_sep = package.config:sub(1, 1)
+local ITEM_SIZE_MIN = 50
+local ITEM_SIZE_MAX = 240
 
 local default_settings = {
   enable_loop = false,
@@ -38,6 +42,8 @@ local default_settings = {
   move_edit_cursor = false,
   use_time_selection = true,
   show_tooltips = true,
+  show_item_info = true,
+  item_size = 120,
   curve_color = 0x00FF00FF,
   points_color = 0xFFFF00FF
 }
@@ -138,6 +144,8 @@ local function module_settings(app)
   for key, value in pairs(default_settings) do
     if settings[key] == nil then settings[key] = value end
   end
+  local item_size = tonumber(settings.item_size) or default_settings.item_size
+  settings.item_size = math.floor(math.max(ITEM_SIZE_MIN, math.min(ITEM_SIZE_MAX, item_size)))
   return settings
 end
 
@@ -345,6 +353,54 @@ local function resolve_target_envelope()
   return nil
 end
 
+-- REAPER stores the time inside automation item files in beats. Only when the timebase of the
+-- track, or else of the project, is set to time, one unit is always half a second.
+local function uses_beats(envelope)
+  local mode = -1
+  local track = envelope and r.Envelope_GetParentTrack(envelope)
+  if track then mode = r.GetMediaTrackInfo_Value(track, "C_BEATATTACHMODE") end
+  if mode < 0 then
+    local ok, value = r.get_config_var_string("itemtimelock")
+    mode = ok and tonumber(value) or 1
+  end
+  return mode ~= 0
+end
+
+-- The points of a take envelope count from the start of the media item
+local function envelope_offset(envelope)
+  local take = r.Envelope_GetParentTake(envelope)
+  local media_item = take and r.GetMediaItemTake_Item(take)
+  if not media_item then return 0 end
+  return r.GetMediaItemInfo_Value(media_item, "D_POSITION"), r.GetMediaItemInfo_Value(media_item, "D_LENGTH")
+end
+
+-- The project time that lies a number of file units after start
+local function file_time_to_project(envelope, start, units)
+  if uses_beats(envelope) then
+    return r.TimeMap2_QNToTime(0, r.TimeMap2_timeToQN(0, start) + units)
+  end
+  return start + units * 0.5
+end
+
+local function project_to_file_time(envelope, start, time)
+  if uses_beats(envelope) then
+    return r.TimeMap2_timeToQN(0, time) - r.TimeMap2_timeToQN(0, start)
+  end
+  return (time - start) * 2
+end
+
+-- Seconds in one file unit on the target envelope, at the tempo of the edit cursor.
+-- Looked up a few times a second: a take envelope is found through its state chunk.
+local function seconds_per_unit()
+  local now = r.time_precise()
+  if not state.unit_length or now - state.unit_time > 0.2 then
+    local cursor = r.GetCursorPosition()
+    state.unit_length = file_time_to_project(resolve_target_envelope(), cursor, 1) - cursor
+    state.unit_time = now
+  end
+  return state.unit_length
+end
+
 local function get_effective_range(settings, default_length)
   if settings.use_time_selection then
     local time_start, time_end = r.GetSet_LoopTimeRange2(0, false, false, 0, 0, false)
@@ -354,26 +410,54 @@ local function get_effective_range(settings, default_length)
   return cursor, cursor + (default_length or 1.0), false
 end
 
-local function interpolate_value(value_a, value_b, amount, shape, tension)
-  if shape == 1 then return amount >= 1.0 and value_b or value_a end
-  if shape == 2 then
-    local smooth = amount * amount * (3.0 - 2.0 * amount)
-    return value_a + (value_b - value_a) * smooth
+-- REAPER's own curve math, as documented in SWS (BR_EnvelopeUtil.cpp) and WDL (lice_bezier.h).
+-- Returns the two inner control points of the segment point_a-point_b, with x running from 0 to 1.
+local function bezier_control_points(previous, point_a, point_b, following)
+  local length = point_b.x - point_a.x
+  local value_a, value_b = point_a.value, point_b.value
+  previous = previous or point_a
+  following = following or point_b
+  local slope_a = (value_b - previous.value) / (point_b.x - previous.x) * length
+  local slope_b = (following.value - value_a) / (following.x - point_a.x) * length
+  local x1, y1 = 0.25, value_a + slope_a * 0.25
+  local x2, y2 = 0.75, value_b - slope_b * 0.25
+  local tension = point_a.tension
+  if tension > 0 then
+    x1 = x1 + tension * (1.0 - x1)
+    x2 = x2 + tension * (1.0 - x2)
+    y1 = y1 - tension * (y1 - value_a)
+    y2 = y2 - tension * (y2 - value_a)
+  else
+    x1 = x1 + tension * x1
+    x2 = x2 + tension * x2
+    y1 = y1 - tension * (value_b - y1)
+    y2 = y2 - tension * (value_b - y2)
   end
-  if shape == 3 then return value_a + (value_b - value_a) * amount * amount end
-  if shape == 4 then
-    local curve = 1.0 - (1.0 - amount) * (1.0 - amount)
-    return value_a + (value_b - value_a) * curve
+  local function clamp(value) return math.max(0.0, math.min(1.0, value)) end
+  return { x1 = clamp(x1), y1 = clamp(y1), x2 = clamp(x2), y2 = clamp(y2) }
+end
+
+local function evaluate_bezier(value_a, value_b, amount, bezier)
+  -- Find the curve parameter whose x equals amount; x never decreases, so bisection is safe.
+  local low, high = 0.0, 1.0
+  local s, inv = 0.5, 0.5
+  for _ = 1, 20 do
+    s = (low + high) * 0.5
+    inv = 1.0 - s
+    local x = 3.0 * inv * inv * s * bezier.x1 + 3.0 * inv * s * s * bezier.x2 + s * s * s
+    if x < amount then low = s else high = s end
   end
-  if shape == 5 then
-    local smoother = amount * amount * amount * (amount * (amount * 6.0 - 15.0) + 10.0)
-    return value_a + (value_b - value_a) * smoother
-  end
-  if shape == 6 then
-    local sine = (1.0 - math.cos(amount * math.pi)) * 0.5
-    return value_a + (value_b - value_a) * sine
-  end
-  return value_a + (value_b - value_a) * amount
+  return inv * inv * inv * value_a + 3.0 * inv * inv * s * bezier.y1 + 3.0 * inv * s * s * bezier.y2 + s * s * s * value_b
+end
+
+local function interpolate_value(value_a, value_b, amount, shape, bezier)
+  if shape == 1 then return amount >= 1.0 and value_b or value_a end -- square
+  if shape == 5 and bezier then return evaluate_bezier(value_a, value_b, amount, bezier) end
+  local curve = amount -- linear
+  if shape == 2 then curve = amount * amount * (3.0 - 2.0 * amount) end -- slow start/end
+  if shape == 3 then curve = 1.0 - (1.0 - amount) ^ 3 end -- fast start
+  if shape == 4 then curve = amount ^ 3 end -- fast end
+  return value_a + (value_b - value_a) * curve
 end
 
 local function parse_automation_file(file_path)
@@ -427,7 +511,7 @@ local function generate_preview(item_data)
       local normalized = point.value
       if source_type == "pan_or_bipolar" then normalized = (point.value + 1.0) / 2.0 else normalized = math.max(0.0, math.min(1.0, point.value)) end
       local y = (1.0 - normalized) * state.preview_height
-      pixel_points[#pixel_points + 1] = { x = x, y = y, value = point.value, shape = point.shape or 0, tension = point.tension or 0 }
+      pixel_points[#pixel_points + 1] = { x = x, y = y, value = normalized, shape = point.shape or 0, tension = point.tension or 0 }
       preview.control_points[#preview.control_points + 1] = { x = x, y = y }
     end
   end
@@ -438,10 +522,11 @@ local function generate_preview(item_data)
     local segment_length = point_b.x - point_a.x
     if segment_length > 0 then
       local steps = math.max(3, math.floor(segment_length / 1.5))
+      local bezier = point_a.shape == 5 and bezier_control_points(pixel_points[index - 1], point_a, point_b, pixel_points[index + 2]) or nil
       for step = 1, steps - 1 do
         local amount = step / steps
         local x = point_a.x + (point_b.x - point_a.x) * amount
-        local y_value = interpolate_value(point_a.value or 0, point_b.value or 0, amount, point_a.shape or 0, point_a.tension or 0)
+        local y_value = interpolate_value(point_a.value, point_b.value, amount, point_a.shape, bezier)
         preview.curve_points[#preview.curve_points + 1] = { x = x, y = (1.0 - y_value) * state.preview_height }
       end
     end
@@ -497,6 +582,41 @@ local function scan_automation_items()
   sort_items()
 end
 
+-- The curve in screen pixels, kept until the item moves: the line as one list of
+-- points, and the soft fill under it as columns of 2 px, joined where the curve is flat
+local function curve_shape(curve, x, y, scale_x, scale_y)
+  local shape = { x = x, y = y, scale_x = scale_x, scale_y = scale_y, columns = {} }
+  if #curve < 2 then return shape end
+  local points = {}
+  for _, point in ipairs(curve) do
+    points[#points + 1] = x + point.x * scale_x
+    points[#points + 1] = y + point.y * scale_y
+  end
+  shape.line = r.new_array(points)
+  local index, last = 1, nil
+  local last_x = x + curve[#curve].x * scale_x
+  local column_x = math.floor(x + curve[1].x * scale_x)
+  while column_x < last_x do
+    local at = (column_x + 1 - x) / scale_x
+    while index < #curve - 1 and curve[index + 1].x < at do index = index + 1 end
+    local point_a, point_b = curve[index], curve[index + 1]
+    if at >= point_a.x and at <= point_b.x then
+      local amount = point_b.x > point_a.x and (at - point_a.x) / (point_b.x - point_a.x) or 0
+      local top = y + (point_a.y + (point_b.y - point_a.y) * amount) * scale_y
+      if last and last[3] == column_x and math.abs(last[2] - top) < 0.3 then
+        last[3] = column_x + 2
+      else
+        last = { column_x, top, column_x + 2 }
+        shape.columns[#shape.columns + 1] = last
+      end
+    else
+      last = nil
+    end
+    column_x = column_x + 2
+  end
+  return shape
+end
+
 local function draw_preview(ctx, settings, preview, x, y, width, height)
   local draw_list = r.ImGui_GetWindowDrawList(ctx)
   local preview_width = math.max(1, tonumber(width) or state.preview_width)
@@ -509,22 +629,34 @@ local function draw_preview(ctx, settings, preview, x, y, width, height)
     r.ImGui_DrawList_AddText(draw_list, x + UIScale.round(10), y + UIScale.round(20), Theme.colors.text_dim, "No Preview")
     return
   end
+  -- Room for the line and the dots at the very top, bottom and sides
+  local inset = math.min(UIScale.round(5), preview_width * 0.04)
+  local bottom = y + preview_height - 1
+  x, y = x + inset, y + inset
+  preview_width, preview_height = preview_width - inset * 2, preview_height - inset * 2
   local source_width = math.max(1, tonumber(preview.width) or state.preview_width)
   local source_height = math.max(1, tonumber(preview.height) or state.preview_height)
   local scale_x = preview_width / source_width
   local scale_y = preview_height / source_height
-  if preview.curve_points and #preview.curve_points > 1 then
-    for index = 1, #preview.curve_points - 1 do
-      local point_a = preview.curve_points[index]
-      local point_b = preview.curve_points[index + 1]
-      r.ImGui_DrawList_AddLine(draw_list, x + point_a.x * scale_x, y + point_a.y * scale_y, x + point_b.x * scale_x, y + point_b.y * scale_y, settings.curve_color, UIScale.px(1.5))
-    end
+  local shape = preview.shape
+  if not shape or shape.x ~= x or shape.y ~= y or shape.scale_x ~= scale_x or shape.scale_y ~= scale_y then
+    shape = curve_shape(preview.curve_points or {}, x, y, scale_x, scale_y)
+    preview.shape = shape
   end
-  if not settings.show_lines_only and preview.control_points then
-    for _, point in ipairs(preview.control_points) do
-      r.ImGui_DrawList_AddCircleFilled(draw_list, x + point.x * scale_x, y + point.y * scale_y, UIScale.px(4), settings.points_color)
-      r.ImGui_DrawList_AddCircle(draw_list, x + point.x * scale_x, y + point.y * scale_y, UIScale.px(4), 0x000000FF, 0, UIScale.px(1))
-    end
+  local fill = settings.curve_color & 0xFFFFFF00 | math.floor((settings.curve_color & 0xFF) * 0.13)
+  for _, column in ipairs(shape.columns) do
+    r.ImGui_DrawList_AddRectFilled(draw_list, column[1], column[2], column[3], bottom, fill)
+  end
+  if shape.line then r.ImGui_DrawList_AddPolyline(draw_list, shape.line, settings.curve_color, 0, UIScale.px(1.5)) end
+  -- The dots get smaller when an item has more of them, and stay away when they would touch
+  local dots = preview.control_points
+  if settings.show_lines_only or not dots then return end
+  local spacing = preview_width / math.max(1, #dots - 1)
+  if spacing < UIScale.px(2.5) then return end
+  local radius = math.max(UIScale.px(1.2), math.min(UIScale.px(4), 4 * scale_x, spacing * 0.35))
+  for _, point in ipairs(dots) do
+    r.ImGui_DrawList_AddCircleFilled(draw_list, x + point.x * scale_x, y + point.y * scale_y, radius, settings.points_color)
+    if radius > UIScale.px(2) then r.ImGui_DrawList_AddCircle(draw_list, x + point.x * scale_x, y + point.y * scale_y, radius, 0x000000FF, 0, UIScale.px(1)) end
   end
 end
 
@@ -540,7 +672,9 @@ local function apply_parsed_data_as_envelope_points(app, item_data, target_posit
     return false
   end
   local env_info = get_envelope_info(envelope)
-  local source_length = (item_data.srclen or 1.0) * 0.5
+  local source_start = target_position or r.GetCursorPosition()
+  local source_length = file_time_to_project(envelope, source_start, item_data.srclen or 1.0) - source_start
+  local offset = envelope_offset(envelope)
   local insert_start, insert_end, has_time_selection
   if target_position then
     insert_start = target_position
@@ -556,13 +690,13 @@ local function apply_parsed_data_as_envelope_points(app, item_data, target_posit
   if replace_existing then
     for index = r.CountEnvelopePoints(envelope) - 1, 0, -1 do
       local ok, time = r.GetEnvelopePointEx(envelope, -1, index)
-      if ok and time >= insert_start and time <= insert_end then r.DeleteEnvelopePointEx(envelope, -1, index) end
+      if ok and time >= insert_start - offset and time <= insert_end - offset then r.DeleteEnvelopePointEx(envelope, -1, index) end
     end
   end
   local points_added = 0
   for _, point in ipairs(item_data.points) do
-    local corrected_time = point.time * 0.5
-    local absolute_time = insert_start + corrected_time * time_scale
+    local corrected_time = file_time_to_project(envelope, insert_start, point.time) - insert_start
+    local absolute_time = insert_start + corrected_time * time_scale - offset
     local normalized_value = normalize_source_value(point.value, item_data.source_envelope_type)
     local final_value = to_env_value(normalized_value, env_info.conv, env_info.lo, env_info.hi, env_info.mode)
     local ok = r.InsertEnvelopePoint(envelope, absolute_time, final_value, point.shape or 0, point.tension or 0, false, true)
@@ -622,83 +756,59 @@ local function apply_and_create_automation_item(app, item_data, target_envelope,
     return false
   end
   local env_info = get_envelope_info(envelope)
-  local max_time = 0
-  for _, point in ipairs(item_data.points) do
-    if point.time > max_time then max_time = point.time end
+  local time_start, time_end = r.GetSet_LoopTimeRange2(0, false, false, 0, 0, false)
+  local has_time_selection = settings.use_time_selection and time_end - time_start >= 0.01
+  local insert_start = target_time or has_time_selection and time_start or r.GetCursorPosition()
+  local source_length = file_time_to_project(envelope, insert_start, item_data.srclen or 1.0) - insert_start
+  if source_length < 0.01 then
+    set_footer_message("This item is too short to place")
+    return false
   end
-  local source_length = max_time * 0.5
-  local insert_start, insert_end, has_time_selection
-  if target_time then
-    insert_start = target_time
-    local time_start, time_end = r.GetSet_LoopTimeRange2(0, false, false, 0, 0, false)
-    if settings.use_time_selection and time_end - time_start >= 0.01 then
-      insert_end = target_time + time_end - time_start
-      has_time_selection = true
-    else
-      insert_end = target_time + source_length
-      has_time_selection = false
-    end
-  else
-    insert_start, insert_end, has_time_selection = get_effective_range(settings, source_length)
+  local final_length = has_time_selection and time_end - time_start or source_length
+  local time_scale = final_length / source_length
+  local offset, media_length = envelope_offset(envelope)
+  local env_start = insert_start - offset
+  local env_end = env_start + final_length
+  if media_length and (env_start < -0.00001 or env_start >= media_length) then
+    set_footer_message("Put the edit cursor inside the media item")
+    return false
   end
-  local target_length = insert_end - insert_start
-  local time_scale = has_time_selection and source_length > 0.001 and target_length / source_length or 1.0
-  local final_length = has_time_selection and target_length or source_length
-  local initial_count = r.CountAutomationItems(envelope)
+
+  -- A new automation item takes the envelope points it covers along; they are put back below
+  local function in_range(time) return time >= env_start - 0.00001 and time <= env_end + 0.00001 end
   local original_points = {}
   for index = 0, r.CountEnvelopePoints(envelope) - 1 do
-    local ok, time, value, shape, tension = r.GetEnvelopePointEx(envelope, -1, index)
-    if ok and time >= insert_start and time <= insert_start + final_length then original_points[#original_points + 1] = { time = time, value = value, shape = shape, tension = tension } end
+    local ok, time, value, shape, tension, selected = r.GetEnvelopePointEx(envelope, -1, index)
+    if ok and in_range(time) then original_points[#original_points + 1] = { time = time, value = value, shape = shape, tension = tension, selected = selected } end
   end
+
   r.Undo_BeginBlock()
   r.PreventUIRefresh(1)
-  for index = r.CountEnvelopePoints(envelope) - 1, 0, -1 do
-    local ok, time = r.GetEnvelopePointEx(envelope, -1, index)
-    if ok and time >= insert_start and time <= insert_start + final_length then r.DeleteEnvelopePointEx(envelope, -1, index) end
+  local item_index = r.InsertAutomationItem(envelope, -1, env_start, final_length)
+  if item_index < 0 then
+    -- Older REAPER versions have no automation items on take envelopes
+    r.PreventUIRefresh(-1)
+    r.Undo_EndBlock("Automation Item Manager: Create automation item", -1)
+    return apply_parsed_data_as_envelope_points(app, item_data, target_time, false)
   end
+  r.GetSetAutomationItemInfo(envelope, item_index, "D_LOOPSRC", settings.enable_loop and 1 or 0, true)
+  r.DeleteEnvelopePointRangeEx(envelope, item_index, env_start - 1, env_end + 1)
   for _, point in ipairs(item_data.points) do
-    local absolute_time = insert_start + (point.time * 0.5) * time_scale
+    local time = env_start + (file_time_to_project(envelope, insert_start, point.time) - insert_start) * time_scale
+    -- REAPER drops a point at the very end: for an automation item that is already outside
+    if math.abs(time - env_end) < 0.00001 then time = env_end - 0.000001 end
     local normalized_value = normalize_source_value(point.value, item_data.source_envelope_type)
     local final_value = to_env_value(normalized_value, env_info.conv, env_info.lo, env_info.hi, env_info.mode)
-    r.InsertEnvelopePoint(envelope, absolute_time, final_value, point.shape or 0, point.tension or 0, true, true)
+    r.InsertEnvelopePointEx(envelope, item_index, time, final_value, point.shape or 0, point.tension or 0, false, true)
   end
-  r.Envelope_SortPoints(envelope)
-  local start_pos, end_pos = math.huge, 0
-  local selected_count = 0
-  for index = 0, r.CountEnvelopePoints(envelope) - 1 do
-    local ok, time, value, shape, tension, selected = r.GetEnvelopePointEx(envelope, -1, index)
-    if ok and selected then
-      selected_count = selected_count + 1
-      start_pos = math.min(start_pos, time)
-      end_pos = math.max(end_pos, time)
-    end
-  end
-  if selected_count > 0 and end_pos - start_pos > 0.01 then r.InsertAutomationItem(envelope, -1, start_pos, end_pos - start_pos) end
-  local after_count = r.CountAutomationItems(envelope)
-  if after_count > initial_count then
-    local item_index = after_count - 1
-    r.GetSetAutomationItemInfo(envelope, item_index, "D_LENGTH", final_length, true)
-    r.GetSetAutomationItemInfo(envelope, item_index, "D_LOOPSRC", settings.enable_loop and 1 or 0, true)
-    r.GetSetAutomationItemInfo(envelope, item_index, "D_PLAYRATE", 1.0, true)
-  end
-  for index = 0, r.CountAutomationItems(envelope) - 1 do
-    r.GetSetAutomationItemInfo(envelope, index, "D_UISEL", 0, false)
-  end
+  r.Envelope_SortPointsEx(envelope, item_index)
+
   for index = r.CountEnvelopePoints(envelope) - 1, 0, -1 do
     local ok, time = r.GetEnvelopePointEx(envelope, -1, index)
-    if ok and (math.abs(time - insert_start) < 0.001 or math.abs(time - (insert_start + final_length)) < 0.001) then r.DeleteEnvelopePointEx(envelope, -1, index) end
+    if ok and in_range(time) then r.DeleteEnvelopePointEx(envelope, -1, index) end
   end
   for _, original in ipairs(original_points) do
-    local exists = false
-    for index = 0, r.CountEnvelopePoints(envelope) - 1 do
-      local ok, time = r.GetEnvelopePointEx(envelope, -1, index)
-      if ok and math.abs(time - original.time) < 0.001 then exists = true break end
-    end
-    if not exists then r.InsertEnvelopePoint(envelope, original.time, original.value, original.shape, original.tension, false, false) end
-  end
-  for index = 0, r.CountEnvelopePoints(envelope) - 1 do
-    local ok, time, value, shape, tension = r.GetEnvelopePointEx(envelope, -1, index)
-    if ok then r.SetEnvelopePointEx(envelope, -1, index, time, value, shape, tension, false, false) end
+    r.InsertEnvelopePoint(envelope, original.time, original.value, original.shape, original.tension, original.selected, true)
   end
   r.Envelope_SortPoints(envelope)
   r.PreventUIRefresh(-1)
@@ -721,12 +831,14 @@ local function export_envelope_points_to_file()
     return false
   end
   local env_info = get_envelope_info(envelope)
+  local item_offset = envelope_offset(envelope)
   local selected_start, selected_end = math.huge, -math.huge
   local has_selected = false
   local points = {}
   for index = 0, point_count - 1 do
     local ok, time, value, shape, tension, selected = r.GetEnvelopePointEx(envelope, -1, index)
     if ok then
+      time = time + item_offset
       if selected then
         has_selected = true
         selected_start = math.min(selected_start, time)
@@ -740,18 +852,18 @@ local function export_envelope_points_to_file()
   if has_selected and selected_end > selected_start then
     offset = selected_start
     for _, point in ipairs(points) do
-      if point.selected then export_points[#export_points + 1] = { time = (point.time - offset) * 2, value = from_env_value(point.value, env_info.conv, env_info.lo, env_info.hi, env_info.mode), shape = point.shape, tension = point.tension } end
+      if point.selected then export_points[#export_points + 1] = { time = project_to_file_time(envelope, offset, point.time), value = from_env_value(point.value, env_info.conv, env_info.lo, env_info.hi, env_info.mode), shape = point.shape, tension = point.tension } end
     end
   else
     local time_start, time_end = r.GetSet_LoopTimeRange2(0, false, false, 0, 0, false)
     local use_time_selection = time_end - time_start >= 0.01
     offset = use_time_selection and time_start or (points[1] and points[1].time or 0)
     for _, point in ipairs(points) do
-      if not use_time_selection or point.time >= time_start and point.time <= time_end then export_points[#export_points + 1] = { time = (point.time - offset) * 2, value = from_env_value(point.value, env_info.conv, env_info.lo, env_info.hi, env_info.mode), shape = point.shape, tension = point.tension } end
+      if not use_time_selection or point.time >= time_start and point.time <= time_end then export_points[#export_points + 1] = { time = project_to_file_time(envelope, offset, point.time), value = from_env_value(point.value, env_info.conv, env_info.lo, env_info.hi, env_info.mode), shape = point.shape, tension = point.tension } end
     end
   end
-  if #export_points == 0 then
-    set_footer_message("No points to export")
+  if #export_points < 2 then
+    set_footer_message("At least two envelope points are needed")
     return false
   end
   if not ensure_automation_folder_exists() then return false end
@@ -853,7 +965,7 @@ local function send_to_morph_slot(app, item_data, slot)
     if ok then r.SetEnvelopePointEx(envelope, -1, index, time, value, shape, tension, false, false) end
   end
   for _, point in ipairs(item_data.points) do
-    local absolute_time = insert_start + point.time * 0.5
+    local absolute_time = file_time_to_project(envelope, insert_start, point.time)
     local normalized_value = normalize_source_value(point.value, item_data.source_envelope_type)
     local final_value = to_env_value(normalized_value, env_info.conv, env_info.lo, env_info.hi, env_info.mode)
     local ok = r.InsertEnvelopePoint(envelope, absolute_time, final_value, point.shape or 0, point.tension or 0, true, true)
@@ -974,6 +1086,19 @@ local function draw_settings_popup(app, ctx, settings)
     settings.show_tooltips = value
     save_module_settings(app)
   end
+  changed, value = r.ImGui_Checkbox(ctx, "Show Item Info", settings.show_item_info)
+  tooltip(ctx, app, settings, "Show name, folder, length and points below each item")
+  if changed then
+    settings.show_item_info = value
+    save_module_settings(app)
+  end
+  r.ImGui_SetNextItemWidth(ctx, UIScale.round(140))
+  changed, value = r.ImGui_SliderInt(ctx, "Item size", settings.item_size, ITEM_SIZE_MIN, ITEM_SIZE_MAX, "%d px")
+  tooltip(ctx, app, settings, "Minimum item width. Items grow to fill the panel until another column fits")
+  if changed then
+    settings.item_size = math.max(ITEM_SIZE_MIN, math.min(ITEM_SIZE_MAX, value))
+    save_module_settings(app)
+  end
   r.ImGui_Separator(ctx)
   local flags = r.ImGui_ColorEditFlags_NoInputs()
   changed, value = r.ImGui_ColorEdit4(ctx, "Line", settings.curve_color, flags)
@@ -987,15 +1112,65 @@ local function draw_settings_popup(app, ctx, settings)
     save_module_settings(app)
   end
   r.ImGui_Separator(ctx)
-  if r.ImGui_MenuItem(ctx, "About") then set_footer_message("Automation Item Manager v0.1.0") end
+  if r.ImGui_MenuItem(ctx, "About") then set_footer_message("Automation Item Manager v" .. M.version) end
   r.ImGui_EndPopup(ctx)
+end
+
+local function item_folders()
+  local folders, counts = {}, {}
+  for _, item in ipairs(state.items) do
+    local folder = item.display_folder or "Home"
+    if not counts[folder] then
+      counts[folder] = 0
+      folders[#folders + 1] = folder
+    end
+    counts[folder] = counts[folder] + 1
+  end
+  return folders, counts
+end
+
+-- The items that match the search and the folder, as positions in state.items
+local function visible_items()
+  local words, list = {}, {}
+  for word in state.search:lower():gmatch("%S+") do words[#words + 1] = word end
+  for index, item in ipairs(state.items) do
+    local folder = item.display_folder or "Home"
+    local match = not state.folder or state.folder == folder
+    local text = ((item.name or "") .. " " .. folder):lower()
+    for _, word in ipairs(words) do
+      if not text:find(word, 1, true) then match = false break end
+    end
+    if match then list[#list + 1] = index end
+  end
+  return list
 end
 
 local function draw_header(app, ctx, settings)
   local available_width = r.ImGui_GetContentRegionAvail(ctx)
   local button_w = UIScale.round(28)
   local button_h = UIScale.button_h(ctx, 22)
-  r.ImGui_SetCursorPosX(ctx, math.max(0, available_width - button_w))
+  local gap = UIScale.round(4)
+  local folders, counts = item_folders()
+  if state.folder and not counts[state.folder] then state.folder = nil end
+  local filter_width = math.max(1, available_width - button_w - gap)
+  local folder_width = #folders > 1 and math.floor(math.min(UIScale.round(150), filter_width * 0.42)) or 0
+  r.ImGui_SetNextItemWidth(ctx, math.max(1, filter_width - (folder_width > 0 and folder_width + gap or 0)))
+  local _, search = r.ImGui_InputTextWithHint(ctx, "##aim_search", "Find an item", state.search)
+  state.search = search or ""
+  r.ImGui_SameLine(ctx, 0, gap)
+  if folder_width > 0 then
+    r.ImGui_SetNextItemWidth(ctx, folder_width)
+    if r.ImGui_BeginCombo(ctx, "##aim_folder", state.folder or "All folders") then
+      if r.ImGui_Selectable(ctx, "All folders (" .. #state.items .. ")##aim_folder_all", state.folder == nil) then state.folder = nil end
+      for index, folder in ipairs(folders) do
+        if r.ImGui_Selectable(ctx, folder .. " (" .. counts[folder] .. ") ##aim_folder_" .. index, state.folder == folder) then state.folder = folder end
+      end
+      r.ImGui_EndCombo(ctx)
+    else
+      tooltip(ctx, app, settings, "Show the items of one folder")
+    end
+    r.ImGui_SameLine(ctx, 0, gap)
+  end
   if r.ImGui_Button(ctx, "...", button_w, button_h) then r.ImGui_OpenPopup(ctx, "##aim_settings_menu") end
   tooltip(ctx, app, settings, "Open Automation Item Manager settings")
   draw_settings_popup(app, ctx, settings)
@@ -1009,7 +1184,10 @@ local function draw_item_context(app, ctx, settings, item, index)
   if r.ImGui_MenuItem(ctx, "MORPH Slot A") then send_to_morph_slot(app, item, "A") end
   if r.ImGui_MenuItem(ctx, "MORPH Slot B") then send_to_morph_slot(app, item, "B") end
   r.ImGui_Separator(ctx)
-  if r.ImGui_MenuItem(ctx, "Delete") then delete_automation_item(item, index) end
+  if r.ImGui_BeginMenu(ctx, "Delete") then
+    if r.ImGui_MenuItem(ctx, "Yes, delete this file") then delete_automation_item(item, index) end
+    r.ImGui_EndMenu(ctx)
+  end
   if r.ImGui_MenuItem(ctx, "Rename") then rename_automation_item(item, index) end
   r.ImGui_Separator(ctx)
   if r.ImGui_MenuItem(ctx, "Show in Explorer") then show_item_in_explorer(item) end
@@ -1021,34 +1199,66 @@ local function draw_item_tooltip(app, ctx, settings, item)
   if not r.ImGui_IsItemHovered(ctx) or not settings.show_tooltips or not UI.tooltip_ready(ctx, app, item.name or "Unknown") then return end
   r.ImGui_BeginTooltip(ctx)
   r.ImGui_Text(ctx, item.name or "Unknown")
+  if not settings.show_item_info and item.display_folder then r.ImGui_TextColored(ctx, Theme.colors.text_dim, item.display_folder) end
   r.ImGui_Text(ctx, "Click: insert as automation item")
   r.ImGui_Text(ctx, "Drag: drop on envelope in Arrange")
   r.ImGui_Text(ctx, "Right-click: more options")
-  r.ImGui_Text(ctx, string.format("%d points, %.1fs", item.point_count or 0, (item.srclen or 0) * 0.5))
+  r.ImGui_Text(ctx, string.format("%d points, %.1fs", item.point_count or 0, (item.srclen or 0) * seconds_per_unit()))
   r.ImGui_EndTooltip(ctx)
+end
+
+-- Fit as many columns of at least item_size as possible, then widen the items to fill the row.
+-- The layout is based on the window width, not on the space left next to the scrollbar: items also
+-- get taller when they get wider, so otherwise the scrollbar could switch itself on and off every frame.
+local function grid_layout(ctx, settings, gap, item_count)
+  local minimum = UIScale.round(settings.item_size)
+  local info_height = settings.show_item_info and 3 * r.ImGui_GetTextLineHeightWithSpacing(ctx) or 0
+  local function fit(width)
+    local columns = math.max(1, math.floor((width + gap) / (minimum + gap)))
+    local card_width = math.max(1, math.floor((width - gap * (columns - 1)) / columns))
+    local card_height = math.floor(card_width * state.preview_height / state.preview_width + 0.5)
+    local total_height = math.ceil(item_count / columns) * (card_height + info_height + gap)
+    return columns, card_width, card_height, total_height
+  end
+  local width = r.ImGui_GetWindowWidth(ctx)
+  local columns, card_width, card_height, total_height = fit(width)
+  if total_height > r.ImGui_GetWindowHeight(ctx) then
+    width = math.max(1, width - r.ImGui_GetStyleVar(ctx, r.ImGui_StyleVar_ScrollbarSize()))
+    columns, card_width, card_height = fit(width)
+  end
+  return width, columns, card_width, card_height
 end
 
 local function draw_items_grid(app, ctx, settings)
   if #state.items == 0 then
     r.ImGui_TextWrapped(ctx, "No automation items found.")
-    r.ImGui_TextWrapped(ctx, "Create or save automation items in REAPER, then click Refresh.")
+    r.ImGui_TextWrapped(ctx, "Select an automation item in REAPER, or make one with Insert New, then click Save and give it a name. It appears here.")
     return
   end
-  local preview_w = UIScale.round(state.preview_width)
-  local preview_h = UIScale.round(state.preview_height)
-  local available_width = math.max(1, r.ImGui_GetContentRegionAvail(ctx) or preview_w)
-  local gap = UIScale.round(8)
-  local columns = math.max(1, math.floor((available_width + gap) / (preview_w + gap)))
-  r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_CellPadding(), UIScale.round(4), UIScale.round(4))
+  local list = visible_items()
+  if #list == 0 then
+    r.ImGui_TextWrapped(ctx, "Nothing found.")
+    if r.ImGui_Button(ctx, "Show all items") then
+      state.search = ""
+      state.folder = nil
+    end
+    return
+  end
+  local padding = UIScale.round(4)
+  local grid_width, columns, card_width, card_height = grid_layout(ctx, settings, padding * 2, #list)
+  r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_CellPadding(), padding, padding)
   local flags = r.ImGui_TableFlags_SizingStretchSame and r.ImGui_TableFlags_SizingStretchSame() or r.ImGui_TableFlags_None()
-  if r.ImGui_BeginTable(ctx, "##aim_items", columns, flags) then
-    for index, item in ipairs(state.items) do
+  if r.ImGui_BeginTable(ctx, "##aim_items", columns, flags, grid_width) then
+    -- Deleting or renaming changes state.items, so the items of this frame are looked up first
+    local items = {}
+    for position, index in ipairs(list) do items[position] = state.items[index] end
+    for position, index in ipairs(list) do
+      local item = items[position]
       r.ImGui_TableNextColumn(ctx)
-      local card_width = math.max(1, r.ImGui_GetContentRegionAvail(ctx) or preview_w)
       local x, y = r.ImGui_GetCursorScreenPos(ctx)
-      draw_preview(ctx, settings, item.preview, x, y, card_width, preview_h)
+      if r.ImGui_IsRectVisible(ctx, card_width, card_height) then draw_preview(ctx, settings, item.preview, x, y, card_width, card_height) end
       r.ImGui_SetCursorScreenPos(ctx, x, y)
-      if r.ImGui_InvisibleButton(ctx, "##aim_item_" .. index, card_width, preview_h) then apply_and_create_automation_item(app, item) end
+      if r.ImGui_InvisibleButton(ctx, "##aim_item_" .. index, card_width, card_height) then apply_and_create_automation_item(app, item) end
       if r.ImGui_IsItemActive(ctx) and r.ImGui_IsMouseDragging(ctx, r.ImGui_MouseButton_Left(), UIScale.px(5.0)) then
         state.is_dragging = true
         state.drag_item = item
@@ -1061,9 +1271,11 @@ local function draw_items_grid(app, ctx, settings)
         r.ImGui_Text(ctx, state.drag_hover_name and ("Drop on " .. state.drag_hover_name) or "Drop on an envelope lane in Arrange")
         r.ImGui_EndTooltip(ctx)
       end
-      r.ImGui_Text(ctx, item.name or "Unknown")
-      if item.display_folder then r.ImGui_TextColored(ctx, Theme.colors.text_dim, item.display_folder) end
-      r.ImGui_TextColored(ctx, Theme.colors.text_dim, string.format("%.1fs, %d pts", (item.srclen or 0) * 0.5, item.point_count or 0))
+      if settings.show_item_info then
+        r.ImGui_Text(ctx, item.name or "Unknown")
+        if item.display_folder then r.ImGui_TextColored(ctx, Theme.colors.text_dim, item.display_folder) end
+        r.ImGui_TextColored(ctx, Theme.colors.text_dim, string.format("%.1fs, %d pts", (item.srclen or 0) * seconds_per_unit(), item.point_count or 0))
+      end
     end
     r.ImGui_EndTable(ctx)
   end
@@ -1100,8 +1312,11 @@ local function draw_controls_bar(app, ctx, settings)
   tooltip(ctx, app, settings, "Convert selected envelope points to automation item")
   r.ImGui_SameLine(ctx, 0, button_gap)
   if r.ImGui_Button(ctx, "Save", button_width, button_h) then
+    -- REAPER's own file dialog; the action returns when that is closed
+    local before = #state.items
     r.Main_OnCommand(42092, 0)
-    set_footer_message("Save automation item command executed")
+    scan_automation_items()
+    if #state.items > before then set_footer_message("Saved to your library") end
   end
   tooltip(ctx, app, settings, "Save selected automation item to file")
   r.ImGui_SameLine(ctx, 0, button_gap)

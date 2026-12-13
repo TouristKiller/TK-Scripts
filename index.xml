@@ -33,7 +33,7 @@
 
  <category name="TK Workbench">
      <reapack name="TK_Workbench.lua" type="script" desc="TK Workbench">
-    <version name="1.0.17" author="TouristKiller" time="2026-12-13T19:21:07Z">
+    <version name="1.0.18" author="TouristKiller" time="2026-12-13T20:41:03Z">
      <source main="main">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/TK_Workbench.lua</source>
      <source main="main" file="TK_Workbench_2.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/TK_Workbench_2.lua</source>
      <source main="main" file="TK_Instrument_Rack_Horizontal.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/TK_Instrument_Rack_Horizontal.lua</source>
@@ -363,8 +363,14 @@
      <source type="effect" file="TK Scripts/Mixer/TK_Control_Room_Meter.jsfx">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/Effects/TK_Control_Room_Meter.jsfx</source>
      <source type="effect" file="TK Scripts/Mixer/TK_Control_Room_Downmix.jsfx">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/Effects/TK_Control_Room_Downmix.jsfx</source>
     <changelog><![CDATA[
-            v1.0.17
-            + Media Browser: other TK scripts can see which file is selected. TK Theme Bit 0.9.15 has an action that puts that sample into every sampler on the selected tracks, with the settings of each sampler kept.
+            v1.0.18
+            + Automation Item Manager: a slider in the settings sets how small the items may get, and they grow with the panel until another column fits. With Show Item Info off you only see the curves. Requested by Alain
+            + Automation Item Manager: find items by name, and show the items of one folder.
+            + Automation Item Manager: the dots on a curve get smaller when an item has more of them, and stay away when they would touch. The curves have a soft fill.
+            + Automation Item Manager: a saved automation item appears in the list right away, and Delete asks first.
+            + Automation Item Manager, changed: the length of a placed item follows the tempo of your project. Before, 120 BPM was always assumed, so at 90 BPM an item of four beats came out too short. Items you made earlier with Export at another tempo than 120 BPM were saved with the old sum and get another length now; export them once more to put that right.
+            + Automation Item Manager, fixed: the previews drew some curve shapes wrongly, fast start, fast end and bezier among them. Reported by Alain
+            + Automation Item Manager, fixed: an item that starts with an empty part is placed at the edit cursor with that part kept, curve shapes no longer change when an item is placed, and on take envelopes items land at the right time.
 ]]></changelog>
      </version>
      </reapack>
@@ -2174,9 +2180,27 @@ v2.0.1
     </reapack>
 
     <reapack name="TK_AIM.lua" type="script" desc="TK Automation Item Manager (AIM)">
-    <version name="0.1.0" author="TouristKiller" time="2026-04-10T17:40:00Z">
+    <version name="0.2.0" author="TouristKiller" time="2026-12-13T20:41:03Z">
     <source main="main">https://github.com/TouristKiller/TK-Scripts/raw/master/Tools/TK_AIM.lua</source>
     <source file="json_aim.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Tools/json_aim.lua</source>
+    <source file="TK_AIM_Fonts/BarlowSemiCondensed-Bold.ttf">https://github.com/TouristKiller/TK-Scripts/raw/master/Tools/TK_AIM_Fonts/BarlowSemiCondensed-Bold.ttf</source>
+    <source file="TK_AIM_Fonts/BarlowSemiCondensed-Medium.ttf">https://github.com/TouristKiller/TK-Scripts/raw/master/Tools/TK_AIM_Fonts/BarlowSemiCondensed-Medium.ttf</source>
+    <source file="TK_AIM_Fonts/BarlowSemiCondensed-SemiBold.ttf">https://github.com/TouristKiller/TK-Scripts/raw/master/Tools/TK_AIM_Fonts/BarlowSemiCondensed-SemiBold.ttf</source>
+    <source file="TK_AIM_Fonts/OFL-Barlow.txt">https://github.com/TouristKiller/TK-Scripts/raw/master/Tools/TK_AIM_Fonts/OFL-Barlow.txt</source>
+    <changelog><![CDATA[
+    v0.2.0:
+    + New look in the style of the other TK scripts: a dark window with line icons, items as cards, and the target envelope and track shown above the buttons. It follows the colours of TK Theme if you switch that on in the settings. Colours you picked yourself for the curves are kept.
+    + Item size: a slider sets how small the items may get, and they grow with the window until another column fits. With Item info off you only see the curves. Requested by Alain
+    + Find items by name, and show the items of one folder.
+    + The window can stay on top (pin) or sit in a docker.
+    + The dots on a curve get smaller when an item has more of them, and stay away when they would touch.
+    + A saved automation item appears in the list right away, and Delete asks first.
+    + Changed: the length of a placed item follows the tempo of your project. Before, 120 BPM was always assumed, so at 90 BPM an item of four beats came out too short. Items you made earlier with Export at another tempo than 120 BPM were saved with the old sum and get another length now; export them once more to put that right.
+    + Fixed: the previews drew some curve shapes wrongly, fast start, fast end and bezier among them. Reported by Alain
+    + Fixed: an item that starts with an empty part is placed at the edit cursor, with that part kept.
+    + Fixed: curve shapes could change when an item was placed.
+    + Fixed: on a take envelope items were placed at the wrong time when the media item does not start at the beginning of the project.
+]]></changelog>
     </version>
     </reapack>
 
