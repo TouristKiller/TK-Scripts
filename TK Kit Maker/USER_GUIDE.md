@@ -157,6 +157,19 @@ waveform to play only part of the file; double-click an edge to put it back.
 A line runs through it while the pad sounds. In a narrower window the knobs take
 turns behind **Sound**, **Envelope** and **Filter**.
 
+The envelope is drawn over the waveform, and the waveform shows what it leaves of
+the sound. Drag its points instead of turning the knobs:
+
+- The first is the **attack**: drag it sideways.
+- The second is the **decay** and the **sustain**: sideways makes the decay
+  longer or shorter, up and down sets the sustain.
+- The third is the **release**. It is there when the pad is set to **Gate** (on
+  RS5k: when it listens to note-off). The note can stop anywhere; the line shows
+  the release as if it stops just before the end.
+
+Double-click a point to put it back. A reversed pad starts at the right, so its
+envelope runs to the left.
+
 | | |
 |---|---|
 | **Pitch, Pan, Volume** | The pad as a whole. |

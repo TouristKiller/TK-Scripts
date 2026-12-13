@@ -586,11 +586,13 @@ function M.pad_value(track, fx, kind, playing)
   if playing then return 0 end
   local idx = param_of(kind, track, fx)
   if idx < 0 or not r.TrackFX_GetFormattedParamValue then return 0 end
+  -- RS5K shows its pan as 0..1 with 0.50 in the middle, which cannot be told
+  -- from a little to the right. Where it stands can.
+  if kind == "pan" then
+    return math.floor((tonumber(r.TrackFX_GetParamNormalized(track, fx, idx)) or 0.5) * 2000 + 0.5) / 10 - 100
+  end
   local ok, text = r.TrackFX_GetFormattedParamValue(track, fx, idx, "")
-  local n = ok and parse_param_display_number(text) or 0
-  -- RS5K writes its pan as -1..1 in some versions and in percent in others.
-  if kind == "pan" and n and math.abs(n) <= 1 and not tostring(text):find("%", 1, true) then n = n * 100 end
-  return n or 0
+  return ok and parse_param_display_number(text) or 0
 end
 
 return M

@@ -20,7 +20,7 @@ local DEF={[0]=0.5,0.5,0,0,1,0.5,0.5,0,0.4,0,0.0,0,0,0,1,0.5,0,0,1,0,0,1,0.5,0}
 local function db(v) return v<=0 and -150 or 20*math.log(v,10) end
 local function fmt(p,v)
   if p==0 or p==2 or p==22 then return string.format("%.2f",db(v*2)) end
-  if p==1 then return string.format("%.0f",v*200-100) end
+  if p==1 then return string.format("%.2f",v) end
   if p==9 or p==10 then return string.format("%.1f",v*2000) end
   if p==21 then return string.format("%.1f",v*15000) end
   if p==15 then return string.format("%.2f",v*160-80) end

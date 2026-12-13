@@ -1,7 +1,16 @@
 -- @description TK Kit Maker
 -- @author TouristKiller & Flurmechanik
--- @version 2.0.0
+-- @version 2.0.1
 -- @changelog:
+--   2.0.1
+--   + The envelope of a pad is drawn over its sample, and the waveform shows
+--     what it leaves of the sound. Drag the points: attack, decay and sustain,
+--     and for a Gate pad the release. Double-click a point to put it back. Works
+--     for pads on the drum engine and on RS5k.
+--   # Double-click on the Sustain knob of an RS5k pad gave +6 dB, not 0 dB.
+--   # The Pan knob of an RS5k pad that had not been touched stood at 50% right,
+--     and jumped there when you turned it.
+--
 --   2.0.0
 --   + A new window. The Machine page has the pads, the sixteen lanes, the
 --     samples and the sound of a pad on one screen. Explosion and Builder are

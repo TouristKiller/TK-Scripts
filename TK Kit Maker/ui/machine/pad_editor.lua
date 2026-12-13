@@ -92,6 +92,16 @@ local SOUND = {
 }
 local ATTACK, RELEASE = time_knob("attack", "Attack"), time_knob("release", "Release")
 
+local function set_base(app, D, pad, k, want, what)
+  local row = pad.row
+  Params.set_pad_base(row.track, row.fx, k.kind, want)
+  -- The step that sounds now puts its own offset back on top.
+  if app.sequencer.playing == true and D and app.sequencer.lane_applied_step then
+    app.sequencer.lane_applied_step[pad.slot] = nil
+  end
+  later(owner(row), "Kit Maker: pad " .. (what or k.label:lower()))
+end
+
 local function base_knob(app, D, pad, k, x, y, colour)
   local row = pad.row
   local playing = app.sequencer.playing == true
@@ -99,12 +109,7 @@ local function base_knob(app, D, pad, k, x, y, colour)
   local pos, why = S.knob("##pk_" .. k.kind, x, y, KNOB_W, 56, clamp(k.to(v), 0, 1), k.label, k.show(v),
     { centre = k.centre, colour = colour, notch = k.notch, tip = k.tip })
   local want = why == "reset" and k.reset or (pos and k.from(pos)) or nil
-  if want and math.abs(want - v) > 1e-6 then
-    Params.set_pad_base(row.track, row.fx, k.kind, want)
-    -- The step that sounds now puts its own offset back on top.
-    if playing and D and app.sequencer.lane_applied_step then app.sequencer.lane_applied_step[pad.slot] = nil end
-    later(owner(row), "Kit Maker: pad " .. k.label:lower())
-  end
+  if want and math.abs(want - v) > 1e-6 then set_base(app, D, pad, k, want) end
 end
 
 -- What only the drum engine has, in its own units.
@@ -173,10 +178,231 @@ local function plain_knob(pad, name, label, reset, curve, x, y, colour)
 end
 
 -- ---------------------------------------------------------------------------
+-- The envelope, as a line over the sample
+-- ---------------------------------------------------------------------------
+
+-- Both samplers go straight up in the attack, then towards the sustain by the
+-- same part of what is left every moment: the decay is the time to 1/e. The
+-- corner people look for is where that is as good as done, so the point sits at
+-- three times the decay.
+local CORNER = 3
+local LEFT_AT_CORNER = math.exp(-CORNER)
+
+local function gain_of(db) return db <= -59.95 and 0 or 10 ^ (db / 20) end
+local function db_of(gain) return gain <= 0.001 and -60 or math.max(-60, 20 * math.log(gain, 10)) end
+
+-- RS5k's sustain is a gain up to +6 dB, so 0 dB is halfway.
+local RS5K_LOUDEST = 2
+
+-- Times in ms, sustain as a gain. `fixed`: an RS5k too old to have a decay.
+local function read_envelope(app, pad)
+  local track, fx = pad.row.track, pad.row.fx
+  local playing = app.sequencer.playing == true
+  local e = {
+    attack = Params.pad_value(track, fx, "attack", playing),
+    release = Params.pad_value(track, fx, "release", playing),
+    speed = 2 ^ (Params.pad_value(track, fx, "pitch", playing) / 12),
+  }
+  if Drum.is(fx) then
+    e.decay = Drum.get(track, fx, "Decay") or 15000
+    e.sustain = gain_of(Drum.get(track, fx, "Sustain") or 0)
+    e.gate, e.back = Drum.obeys_note_off(track, fx), Drum.reversed(track, fx)
+  else
+    local d, s = RS5K.param_index(track, fx, "decay", "decay"), RS5K.param_index(track, fx, "sustain", "sustain")
+    e.fixed = d < 0 or s < 0
+    e.decay = e.fixed and 15000 or 10 + 14990 * (tonumber(r.TrackFX_GetParamNormalized(track, fx, d)) or 1)
+    e.sustain = e.fixed and 1 or tonumber(r.TrackFX_GetParamNormalized(track, fx, s)) * RS5K_LOUDEST
+    e.gate = Params.rs5k_obeys_note_off(track, fx)
+  end
+  return e
+end
+
+-- The level at a time, as long as the note is held.
+local function level_at(e, t)
+  if t < e.attack then return t / e.attack end
+  if math.abs(e.sustain - 1) < 1e-4 then return 1 end
+  if e.decay <= 0 then return e.sustain end
+  return e.sustain + (1 - e.sustain) * math.exp(-(t - e.attack) / e.decay)
+end
+
+local function set_body(pad, e, decay, sustain)
+  local row = pad.row
+  if Drum.is(row.fx) then
+    Drum.set(row.track, row.fx, "Decay", clamp(decay, 0, 15000))
+    Drum.set(row.track, row.fx, "Sustain", db_of(sustain))
+  else
+    r.TrackFX_SetParamNormalized(row.track, row.fx, RS5K.param_index(row.track, row.fx, "decay", "decay"),
+      clamp((decay - 10) / 14990, 0, 1))
+    r.TrackFX_SetParamNormalized(row.track, row.fx, RS5K.param_index(row.track, row.fx, "sustain", "sustain"),
+      clamp(sustain / RS5K_LOUDEST, 0, 1))
+  end
+  later(owner(row), "Kit Maker: pad decay and sustain")
+end
+
+local grab = nil
+
+-- Where everything is on the screen, or nil when there is nothing to show it on.
+-- A reversed pad starts at the end and goes to the left, and so does its line.
+local function envelope_layout(app, pad, length, x, y, w, h, from, to)
+  if not length or length <= 0 or to <= from then return nil end
+  local e = read_envelope(app, pad)
+  e.x, e.y, e.w, e.top, e.foot = x, y, w, y + 8, y + h - 8
+  e.dir = e.back and -1 or 1
+  e.origin = x + (e.back and to or from) * w
+  e.span = (to - from) * length * 1000 / e.speed
+  e.per_ms = w * e.speed / (length * 1000)
+  e.px = (to - from) * w
+  return e
+end
+
+local function x_at(e, t) return e.origin + e.dir * t * e.per_ms end
+-- (an RS5k can be louder than the top: there the line stays just above it)
+local function y_at(e, level) return e.foot - (e.foot - e.top) * math.min(level, 1.06) end
+
+-- Where the release starts. A note may stop anywhere; it is shown as if it
+-- stops just in time to be silent at the end.
+local function release_at(e) return math.max(0, e.span - e.release) end
+
+-- The three points. They go before the edges of the sample: where they meet,
+-- the point is the one that is hard to get hold of.
+local function envelope_points(app, D, pad, e)
+  local ctx = app.ctx
+  if e.px < 48 then grab = nil return end
+  local mx, my = r.ImGui_GetMousePos(ctx)
+  local least = 12 / e.per_ms
+  -- In this order and never on top of each other, also when the times are.
+  local at_attack = math.min(e.attack, e.span - least * 2)
+  local at_release = math.max(release_at(e), at_attack + least * 2)
+  local last = e.gate and at_release - least or e.span
+
+  local function point(id, t, text, hint, cursor, move, reset)
+    local px, py = clamp(x_at(e, t), e.x + 5, e.x + e.w - 5), y_at(e, level_at(e, t))
+    local _, hov, act = S.hit("##env_" .. id, px - 7, py - 7, 14, 14)
+    if hov and r.ImGui_IsMouseDoubleClicked(ctx, 0) then
+      grab = nil
+      reset()
+    elseif act then
+      if not grab or grab.id ~= id or grab.slot ~= pad.slot then
+        grab = { id = id, slot = pad.slot, dx = x_at(e, t) - mx, dy = py - my, mx = mx, my = my }
+      end
+      -- (straight up leaves the time as it was, and sideways the level)
+      grab.across = grab.across or math.abs(mx - grab.mx) > 2
+      grab.along = grab.along or math.abs(my - grab.my) > 2
+      if grab.across or grab.along then
+        move((mx + grab.dx - e.origin) * e.dir / e.per_ms, clamp((e.foot - my - grab.dy) / (e.foot - e.top), 0, 1),
+          grab.across, grab.along)
+      end
+    elseif grab and grab.id == id then
+      grab = nil
+    end
+    if hov or act then
+      r.ImGui_SetMouseCursor(ctx, cursor())
+      r.ImGui_SetTooltip(ctx, act and text() or text() .. "\n" .. hint)
+    end
+    e.points = e.points or {}
+    e.points[#e.points + 1] = { x = px, y = py, live = hov or act }
+  end
+  -- Closer than a pixel to nothing is nothing.
+  local function time(t, hi) return t * e.per_ms < 1 and 0 or math.floor(math.min(t, hi) * 10 + 0.5) / 10 end
+
+  point("attack", at_attack,
+    function() return "Attack " .. ms(e.attack) end, "Drag sideways. Double-click for none.", r.ImGui_MouseCursor_ResizeEW,
+    function(t, _, across)
+      if not across then return end
+      local want = time(math.min(t, e.span), 2000)
+      if math.abs(want - e.attack) > 1e-6 then
+        e.attack = want
+        set_base(app, D, pad, ATTACK, want)
+      end
+    end, function() e.attack = 0 set_base(app, D, pad, ATTACK, 0) end)
+
+  if not e.fixed then
+    local corner = e.attack + CORNER * e.decay
+    point("body", clamp(corner, at_attack + least, last),
+      function()
+        return "Decay " .. ms(e.decay) .. "\nSustain " .. (e.sustain <= 0.001 and "silent" or string.format("%.1f dB", db_of(e.sustain)))
+      end, "Sideways for the decay, up and down for the sustain.\nDouble-click to let it ring.", r.ImGui_MouseCursor_ResizeAll,
+      function(t, level, across, along)
+        local decay, sustain = e.decay, e.sustain
+        -- A decay that goes on past the sample has no corner to pull down, so
+        -- there it comes along.
+        if across or corner > last then
+          decay = math.max(Drum.is(pad.row.fx) and 0 or 10, (math.min(t, e.span) - e.attack) / CORNER)
+          decay = math.floor(decay * 10 + 0.5) / 10
+        end
+        if along then
+          sustain = clamp((level - LEFT_AT_CORNER) / (1 - LEFT_AT_CORNER), 0, 1)
+          if sustain > 0.985 then sustain = 1 elseif sustain < 0.01 then sustain = 0 end
+        end
+        if math.abs(decay - e.decay) > 0.05 or math.abs(sustain - e.sustain) > 1e-3 then
+          e.decay, e.sustain = decay, sustain
+          set_body(pad, e, decay, sustain)
+        end
+      end, function() e.decay, e.sustain = 15000, 1 set_body(pad, e, 15000, 1) end)
+  end
+
+  if e.gate then
+    point("release", at_release,
+      function() return "Release " .. ms(e.release) end,
+      "How long it goes on after the note stops. Drag sideways.\nDouble-click for none.", r.ImGui_MouseCursor_ResizeEW,
+      function(t, _, across)
+        if not across then return end
+        local want = time(clamp(e.span - t, 0, e.span), 2000)
+        if math.abs(want - e.release) > 1e-6 then
+          e.release = want
+          set_base(app, D, pad, RELEASE, want)
+        end
+      end, function() e.release = 0 set_base(app, D, pad, RELEASE, 0) end)
+  end
+end
+
+-- The sample as loud as the envelope leaves it, or the points themselves when it
+-- leaves them alone.
+local shaped = {}
+local function shape(e, points, n)
+  if e.attack * e.per_ms < 1 and math.abs(e.sustain - 1) < 1e-4 then return points end
+  for i = 1, n do
+    local t = ((i - 0.5) / n * e.w + e.x - e.origin) * e.dir / e.per_ms
+    shaped[i] = (points[i] or 0) * (t < 0 and 0 or level_at(e, t))
+  end
+  return shaped
+end
+
+local function envelope_line(e)
+  local C = Theme.colors
+  local line, faint = S.fade(C.bright, 0.85), S.fade(C.bright, 0.4)
+  local off = e.gate and release_at(e) or e.span
+  local function stretch(t1, t2, c)
+    local steps = math.max(1, math.ceil((t2 - t1) * e.per_ms / 4))
+    for i = 1, steps do
+      local a, b = t1 + (t2 - t1) * (i - 1) / steps, t1 + (t2 - t1) * i / steps
+      S.line(x_at(e, a), y_at(e, level_at(e, a)), x_at(e, b), y_at(e, level_at(e, b)), c, 1.5)
+    end
+  end
+  S.clip(e.x, e.y, e.x + e.w, e.foot + 8)
+  local up = math.min(e.attack, off)
+  S.line(x_at(e, 0), y_at(e, 0), x_at(e, up), y_at(e, level_at(e, up)), line, 1.5)
+  if off > up then
+    if math.abs(e.sustain - 1) < 1e-4 then S.line(x_at(e, up), y_at(e, 1), x_at(e, off), y_at(e, 1), line, 1.5)
+    else stretch(up, off, line) end
+  end
+  if e.gate and e.release > 0 then
+    -- (from here it is the note that decides)
+    local from = level_at(e, off)
+    S.line(x_at(e, off), y_at(e, from), x_at(e, off + e.release), y_at(e, 0), faint, 1.5)
+  end
+  for _, p in ipairs(e.points or {}) do
+    S.disc(p.x, p.y, p.live and 5 or 4, p.live and C.accent or C.bright)
+    S.ring(p.x, p.y, p.live and 5 or 4, C.well, 1)
+  end
+  S.unclip()
+end
+
+-- ---------------------------------------------------------------------------
 -- The sample
 -- ---------------------------------------------------------------------------
 
-local function wave(app, pad, x, y, w, h, colour)
+local function wave(app, D, pad, x, y, w, h, colour)
   local ctx, C = app.ctx, Theme.colors
   local row = pad.row
   S.rect(x, y, x + w, y + h, C.well, 6)
@@ -184,6 +410,10 @@ local function wave(app, pad, x, y, w, h, colour)
   local ranged = from ~= nil
   from, to = clamp(tonumber(from) or 0, 0, 1), clamp(tonumber(to) or 1, 0, 1)
   local mx = r.ImGui_GetMousePos(ctx)
+  local n = math.max(16, math.floor(w / 3))
+  local points = Peaks.outline(pad.path, n)
+  local env = points and envelope_layout(app, pad, points.length, x, y, w, h, from, to)
+  if env then envelope_points(app, D, pad, env) end
 
   if ranged then
     for i, side in ipairs({ "start", "end" }) do
@@ -212,10 +442,11 @@ local function wave(app, pad, x, y, w, h, colour)
   if r.ImGui_IsItemActivated(ctx) then Kit.play(app, pad.slot) end
   if r.ImGui_IsItemDeactivated(ctx) then Kit.release(app, pad.slot) end
 
-  local n = math.max(16, math.floor(w / 3))
-  local points = Peaks.outline(pad.path, n)
   if points then
-    S.wave(points, n, x + 2, y + 8, w - 4, h - 16, colour, S.fade(colour, 0.22), from, to)
+    local heard = env and shape(env, points, n) or points
+    local dim = S.fade(colour, 0.22)
+    if heard ~= points then S.wave(points, n, x + 2, y + 8, w - 4, h - 16, dim, dim) end
+    S.wave(heard, n, x + 2, y + 8, w - 4, h - 16, colour, heard == points and dim or 0, from, to)
   else
     S.centre("small", x, y, w, h, C.text_dim, "This sample cannot be read. Look for it with Find missing samples in the kit menu.", 20)
   end
@@ -223,9 +454,10 @@ local function wave(app, pad, x, y, w, h, colour)
     for i, at in ipairs({ from, to }) do
       local lx = clamp(x + at * w, x + 1, x + w - 1)
       S.rect(lx - 1, y, lx + 1, y + h, C.accent)
-      if i == 1 then S.rect(lx, y, lx + 7, y + 10, C.accent, 1) else S.rect(lx - 7, y + h - 10, lx, y + h, C.accent, 1) end
+      if i == 1 then S.rect(lx, y + h - 10, lx + 7, y + h, C.accent, 1) else S.rect(lx - 7, y + h - 10, lx, y + h, C.accent, 1) end
     end
   end
+  if env then envelope_line(env) end
   if Drum.is(row.fx) then
     local _, place = Drum.activity(row.track, row.fx)
     if place then S.line(x + place * w, y + 2, x + place * w, y + h - 2, C.bright, 1) end
@@ -396,7 +628,7 @@ function M.draw(app, D, kit, x, y, w, h)
   if not engine and S.pill("##open_rs5k", ix + ww - btn_w, iy + 1, btn_w, 24, "Open sampler", "dim", "ReaSamplOmatic5000, with everything this strip leaves out", "small") then
     Kit.open_sampler(app, pad.slot)
   end
-  wave(app, pad, ix, iy + 32, ww, y + h - 12 - (iy + 32), colour)
+  wave(app, D, pad, ix, iy + 32, ww, y + h - 12 - (iy + 32), colour)
   if engine then return end
 
   local kx = ix + ww + gap
@@ -410,7 +642,7 @@ function M.draw(app, D, kit, x, y, w, h)
     base_knob(app, D, pad, ATTACK, ex, ky, colour)
     if full then
       plain_knob(pad, "decay", "Decay", 1, 3, ex + KNOB_W, ky, colour)
-      plain_knob(pad, "sustain", "Sustain", 1, 1, ex + KNOB_W * 2, ky, colour)
+      plain_knob(pad, "sustain", "Sustain", 1 / RS5K_LOUDEST, 1, ex + KNOB_W * 2, ky, colour)
     end
     base_knob(app, D, pad, RELEASE, ex + KNOB_W * (full and 3 or 1), ky, colour)
     if not Params.rs5k_obeys_note_off(pad.row.track, pad.row.fx) and iw >= 560 then

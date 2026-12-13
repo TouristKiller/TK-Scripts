@@ -1921,7 +1921,7 @@
 
 <category name="TK Kit Maker">
     <reapack name="TK_Kit_Maker.lua" type="script" desc="TK Kit Maker">
-        <version name="2.0.0" author="TouristKiller &amp; Flurmechanik" time="2026-12-13T16:08:00Z">
+        <version name="2.0.1" author="TouristKiller &amp; Flurmechanik" time="2026-12-13T18:53:00Z">
             <source main="main">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Kit%20Maker/TK_Kit_Maker.lua</source>
             <source file="core/analyzer.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Kit%20Maker/core/analyzer.lua</source>
             <source file="core/bias.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Kit%20Maker/core/bias.lua</source>
@@ -2025,46 +2025,10 @@
             <source file="ui/transport_bar.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Kit%20Maker/ui/transport_bar.lua</source>
             <source file="USER_GUIDE.pdf">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Kit%20Maker/USER_GUIDE.pdf</source>
             <changelog><![CDATA[
-v2.0.0
-+ A new window. The Machine page has the pads, the sixteen lanes, the samples and the sound of a pad on one screen. Explosion and Builder are together under Make kits, the Browser is now called Library.
-# Explosion and Builder show their settings side by side instead of in one long list. Where the kit goes, the seed and the button that makes it are always in view, and the Builder's pools stand beside its slots.
-+ The transport is at the bottom of every page, and the beat keeps playing while you look for samples or build kits against it. Space plays and stops.
-+ Pads show their waveform and the colour of what is on them. Drop samples on them, or give them the whole window.
-+ Roll gives every pad another sample of the same kind. Lock what you keep.
-+ Try on pad: walk through your samples with the arrows and hear each one on the selected pad, in the beat that plays. Enter keeps it, Esc puts back what was there.
-+ Sounds like: lists the samples that sound most like the one on a pad, with a slider from alike to different.
-+ A new sample sounds about as loud as the one it replaces, when you load, try or roll. Can be switched off in the settings.
-+ A new slicer, along the bottom of the Library and in view in every size of window. Click a slice to hear it, drag a cut to move it, double-click to add one. Put the slices on the kit you have or on a new one, or drag a single slice onto a pad.
-+ Hide details, under the sample list of the Library, folds the tags and the sound of a sample away, so the list gets the room.
-# Slicing at the transients gave a kit cut in equal parts, and cuts moved by hand did not reach the pads. What you see is now what you get.
-+ Draw steps and their values by dragging. Drag the end of a lane to make it loop over fewer steps.
-+ A drum engine of its own plays new kits: sixteen pads in one plugin, with a filter, drive, reverse and choke groups for every pad. A step's pitch, pan, volume, attack and release travel with its note, so they are exactly on time and a hit that still rings keeps its own. Needs REAPER 7.
-+ New kits get a track for every pad or sit on one track, as you choose. RS5k is still there: choose it in the settings, under New kits.
-+ Kits on RS5k stay as they are. "Move to the drum engine..." in the kit menu brings one over, with its sounds, settings, notes and automation. It says first what will change, and one undo puts it back.
-+ A pad's start, end, pitch, pan, volume and envelope can be set without opening the sampler. The per-step values are added to them.
-+ Patterns of one to four bars, so up to 64 steps. Copy, paste and clear a bar with a right-click; the bar that plays comes into view by itself.
-+ Record: play the pads into the pattern with the mouse, a MIDI keyboard or the keys of your computer (Z X C V up to 1 2 3 4).
-+ Fill makes a fill at the end of your pattern and plays it when you press it, or by itself every 2nd, 4th or 8th time. Alt-click places a step that only plays in a fill.
-+ When, per step: in a fill, not in a fill, or one time out of two or four.
-+ A filter value per step, on the drum engine.
-+ Humanize, in the Swing list: how far the timing and loudness of every hit may wander. A lane can be kept tight.
-+ Resample a pattern or a pad, with the effects on its track, to a pad.
-+ The pads stand beside the Library as well, to drag samples onto. That was the last thing the separate Kit Manager window was for, so it is gone.
-+ Samples can be dropped on the name of a lane as well as on its pad.
-+ A kit with fewer than sixteen pads takes samples on the empty ones too: the pads that are missing are added.
-# A sample dragged from TK Workbench could put the one you dragged before it on the pad, and could end up on the track behind the window as well.
-+ The pads can be put away, on the Machine page and in the Library.
-+ Undo and redo for patterns, through REAPER's own undo.
-+ Swing for the whole kit is in the transport. The first one you choose takes along every lane that has no groove of its own.
-+ A new default theme, Studio, and the choice to follow the colours of TK Theme. The themes you had are still in the list.
-+ Going from Steps to Euclid or back while a beat plays hands over to the other pattern without starting the bar again.
-+ On the Euclid page the pads choose the lane, with a Solo button under the knobs. A pad on solo shows an S; Solo is in its right-click menu as well.
-+ The lanes can play an external instrument: point them at a track of your choice, with a note per lane.
-# Saving a pattern as a new preset could overwrite an existing one after presets had been renamed, and Save on a new kit went to preset 1.
-# Stopping puts back the pitch, pan, volume, attack and release of the kit that was playing. It used to do that to whichever kit was selected, and over and over for as long as another tab was open.
-+ Auto name for the pads as well, with its own tick in the settings.
-# Auto Name called every sample with 808 in its name "808", also when the name says it is a cowbell or a tom.
-# With Follow REAPER switched off again, the pattern still started along with REAPER's Play.
+v2.0.1
++ The envelope of a pad is drawn over its sample, and the waveform shows what it leaves of the sound. Drag the points: attack, decay and sustain, and for a Gate pad the release. Double-click a point to put it back. Works for pads on the drum engine and on RS5k.
+# Double-click on the Sustain knob of an RS5k pad gave +6 dB, not 0 dB.
+# The Pan knob of an RS5k pad that had not been touched stood at 50% right, and jumped there when you turned it.
 ]]></changelog>
         </version>
     </reapack>
