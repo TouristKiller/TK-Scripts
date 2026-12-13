@@ -844,11 +844,11 @@ local function CopyButtonStyle(button)
         end
     end
 
-    if settings.width then take("width") end
-    if settings.height then take("height") end
+    if settings.width then take("width", "box_width", "box_align") end
+    if settings.height then take("height", "box_height") end
     if settings.border then take("show_border") end
     if settings.use_icon then
-        take("use_icon", "icon_name", "use_image", "image_path", "is_single_state_icon")
+        take("use_icon", "icon_name", "use_image", "image_path", "is_single_state_icon", "keep_icon_ratio")
     end
     if settings.image_tinting then
         take("use_image_tinting", "image_tint_normal", "image_tint_hover", "image_tint_pressed",
@@ -944,6 +944,8 @@ end
 
 -- Function to calculate actual button width including icon and text
 local function CalculateButtonWidth(ctx, button)
+    local own_width = require('button_renderer').BoxSize(button)
+    if own_width then return own_width end
     if button.use_icon and button.icon_name then
         if button.show_text_with_icon and button.name and button.name ~= "" then
             -- Icon + text mode
@@ -1533,7 +1535,11 @@ function ButtonEditor.ShowEditorInline(ctx, custom_buttons, settings, opts)
                 local is_radius_shape = (button.image_only or button.use_shape) and (button.shape_type == "circle" or button.shape_type == "star" or button.shape_type == "pentagon" or button.shape_type == "hexagon")
                 local old_width = button.width or 60
 
-                w = SUI.row(ctx, "Width")
+                -- a clickable button with a picture: the picture and the button each have a size
+                local own_size = (button.use_icon or button.use_image) and not button.image_only
+                local hold_x = own_size and (button.box_width or 0) > 0 and button.position_px or nil
+                w = SUI.row(ctx, own_size and (button.use_icon and "Icon size" or "Image size") or "Width",
+                    own_size and "The width of the picture; the button itself can be made larger below" or nil)
                 r.ImGui_SetNextItemWidth(ctx, math.max(50, w - (small_w + 4) * 2))
                 local rvw; rvw, button.width = r.ImGui_SliderInt(ctx, "##btnWidth_inline", button.width, 12, max_btn_w)
                 if rvw then
@@ -1600,6 +1606,9 @@ function ButtonEditor.ShowEditorInline(ctx, custom_buttons, settings, opts)
                     changed = true
                 end
 
+                -- the picture grows inside the button: the button stays where it is
+                if hold_x then button.position_px = hold_x end
+
                 local show_height = not (button.use_icon or button.use_image)
                 if show_height and not is_radius_shape then
                     local old_height = button.height or 0
@@ -1640,6 +1649,53 @@ function ButtonEditor.ShowEditorInline(ctx, custom_buttons, settings, opts)
                     end
                 elseif is_radius_shape then
                     SUI.hint(ctx, "Height follows Width for this shape.")
+                end
+
+                if own_size then
+                    local function picture_height()
+                        local pw = button.width or 30
+                        if button.use_icon then return (require('button_renderer').IconFrame(button, pw)) end
+                        if r.ImGui_ValidatePtr(button.image, 'ImGui_Image*') then
+                            local iw, ih = r.ImGui_Image_GetSize(button.image)
+                            if iw and iw > 0 and ih > 0 then return pw * ih / iw end
+                        end
+                        return pw
+                    end
+                    for _, side in ipairs({
+                        { "Button width", "box_width", math.max(400, math.min(canvas_width, 2000)), "The whole button, picture and text together. 0 = automatic: as wide as they need" },
+                        { "Button height", "box_height", max_btn_h, "The whole button. 0 = automatic: as high as the picture and text need" },
+                    }) do
+                        local key = side[2]
+                        local w2 = SUI.row(ctx, side[1], side[4])
+                        local value = clamp(to_int(button[key], 0), 0, side[3])
+                        r.ImGui_SetNextItemWidth(ctx, math.max(50, w2 - (small_w + 4) * 2))
+                        local rvs, new_value = r.ImGui_SliderInt(ctx, "##" .. key, value, 0, side[3], value == 0 and "Auto" or "%d")
+                        r.ImGui_SameLine(ctx, 0, 4)
+                        if r.ImGui_Button(ctx, "-##" .. key, small_w, 0) then rvs, new_value = true, value > 12 and value - 1 or 0 end
+                        r.ImGui_SameLine(ctx, 0, 4)
+                        if r.ImGui_Button(ctx, "+##" .. key, small_w, 0) then
+                            -- from automatic: start at about the size it has now
+                            rvs, new_value = true, value > 0 and value + 1
+                                or (key == "box_width" and math.ceil(CalculateButtonWidth(ctx, button)) or picture_height())
+                        end
+                        if rvs then
+                            new_value = clamp(to_int(new_value, 0), 0, side[3])
+                            if new_value > 0 and new_value < 12 then new_value = new_value < 6 and 0 or 12 end
+                            button[key] = new_value > 0 and new_value or nil
+                            changed = true
+                        end
+                    end
+                    if (button.box_width or 0) > 0 then
+                        local BR = require('button_renderer')
+                        local names = { "left", "center", "right" }
+                        local now = BR.BoxAlign(button)
+                        SUI.row(ctx, "Align", "Where the picture and text sit in the button.\nWith text position Overlay the picture moves and the text stays in the middle of the button.")
+                        local picked = SUI.segmented(ctx, "box_align", { "Left", "Center", "Right" }, now == "left" and 1 or now == "center" and 2 or 3)
+                        if picked then
+                            button.box_align = names[picked]
+                            changed = true
+                        end
+                    end
                 end
 
                 SUI.row(ctx, "Z-order", "Higher value = drawn on top of other elements")
@@ -1699,6 +1755,15 @@ function ButtonEditor.ShowEditorInline(ctx, custom_buttons, settings, opts)
                         end
                         IconBrowser.show_window = true
                         active_icon_button = button
+                    end
+                end
+
+                if button.use_icon then
+                    SUI.row(ctx, "Keep proportions", "On: the height follows the icon, so a rectangular icon stays rectangular.\nOff: the icon is always drawn square.\nAn image always keeps its own proportions.")
+                    local rv_kr, keep = r.ImGui_Checkbox(ctx, "##keep_icon_ratio", button.keep_icon_ratio == true)
+                    if rv_kr then
+                        button.keep_icon_ratio = keep
+                        changed = true
                     end
                 end
 
@@ -2122,7 +2187,7 @@ function ButtonEditor.ShowEditorInline(ctx, custom_buttons, settings, opts)
                             if r.ImGui_Selectable(ctx, display_name .. pos_info .. "##pos_from_" .. i) then
                                 local current_button = custom_buttons.buttons[custom_buttons.current_edit]
                                 local source_x = btn.position_px or 0
-                                local source_width = btn.width or 60
+                                local source_width = require('button_renderer').BoxSize(btn) or btn.width or 60
                                 current_button.position_px = source_x + source_width + new_button_spacing
                                 current_button.position_y_px = btn.position_y_px
                                 current_button.position_y = btn.position_y
@@ -3706,6 +3771,7 @@ function ButtonEditor.HandleIconBrowser(ctx, custom_buttons, settings)
                 active_icon_button.use_icon = true
                 active_icon_button.use_image = false
                 active_icon_button.is_single_state_icon = true
+                if active_icon_button.keep_icon_ratio == nil then active_icon_button.keep_icon_ratio = true end
                 if active_icon_button.icon_name and ButtonRenderer.image_cache[active_icon_button.icon_name] then
                     ButtonRenderer.image_cache[active_icon_button.icon_name] = nil
                 end
@@ -3715,6 +3781,7 @@ function ButtonEditor.HandleIconBrowser(ctx, custom_buttons, settings)
                 active_icon_button.use_icon = true
                 active_icon_button.use_image = false
                 active_icon_button.is_single_state_icon = false
+                if active_icon_button.keep_icon_ratio == nil then active_icon_button.keep_icon_ratio = true end
                 if active_icon_button.icon_name and ButtonRenderer.image_cache[active_icon_button.icon_name] then
                     ButtonRenderer.image_cache[active_icon_button.icon_name] = nil
                 end

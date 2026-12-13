@@ -1,8 +1,14 @@
 ﻿-- @description TK_TRANSPORT
 -- @author TouristKiller
--- @version 2.4.0
+-- @version 2.4.1
 -- @changelog
 --[[
+    v2.4.1:
+    + Added: Icon buttons can be rectangular. An icon that is wider or higher than a square keeps its own shape instead of being squeezed, with its three states (normal, hover, on). The new Keep proportions option (Properties > Image and shape) is switched on when you pick an icon; existing buttons stay as they are until you switch it on or pick another icon. Requested by todoublez
+    + Added: Buttons with an icon or image can have a size of their own: Button width and Button height set the whole button, and Align puts the picture and its text at the left, in the center or at the right. So a row of buttons can have one width, with the icons neatly at the left. 0 is automatic: as large as the picture and text need, as it was
+    + Changed: For buttons with an icon or image, Width is now called Icon size or Image size, which is what it always set
+    + Changed: The Icon Browser shows rectangular icons in their own shape
+
     v2.4.0:
     + Added: CPU widget (Widgets): the CPU use of REAPER with the realtime load (how much of the time for each audio block is used; near 100% the sound starts to break up), a load bar, an xrun counter in the Stage layout and a warning level of your own. Choose CPU or Realtime as the main value. It needs the extension TK Native Helper 1.2.0 (ReaPack > TK Scripts > Extensions, restart REAPER); without it the widget reads REAPER's own Performance Meter while that is open (js_ReaScriptAPI). Off by default. Requested by dna598
     + Fixed: Cursor Position, Time Selection and the Musical position widget ignored the project start measure (Project Settings), so with a start measure of -4 they showed the wrong bar. They now show the same bar and beat as REAPER's ruler. Reported by Holzwurm
@@ -380,7 +386,7 @@ do
 end
 
 
-local script_version = "2.4.0"
+local script_version = "2.4.1"
 do
     local info = debug.getinfo(1, 'S')
     if info and info.source then

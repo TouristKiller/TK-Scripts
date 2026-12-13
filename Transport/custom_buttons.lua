@@ -140,7 +140,8 @@ function CustomButtons.CreateNewButton(options)
         new_button.icon_name = source_button.icon_name
         new_button.show_text_with_icon = source_button.show_text_with_icon
         for _, key in ipairs({
-            "height", "use_image", "image_path", "is_single_state_icon",
+            "height", "use_image", "image_path", "is_single_state_icon", "keep_icon_ratio",
+            "box_width", "box_height", "box_align",
             "use_image_tinting", "image_tint_normal", "image_tint_hover", "image_tint_pressed",
             "image_tint_on", "image_tint_off", "invisible_bg", "vertical_text", "text_position",
             "text_color_on", "text_color_off", "toggle_on_color", "toggle_off_color",
@@ -170,6 +171,9 @@ function CustomButtons.CreateNewButton(options)
         
         local last_x = position_source.position_px or 0
         local last_width = position_source.width or 60
+        if (position_source.use_icon or position_source.use_image) and not position_source.image_only and (position_source.box_width or 0) > 0 then
+            last_width = position_source.box_width
+        end
         new_button.position_px = last_x + last_width + spacing
         new_button.position_y_px = position_source.position_y_px
         new_button.position_y = position_source.position_y or 0.15

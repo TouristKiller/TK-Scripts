@@ -614,6 +614,178 @@ local function decor_edit(ctx, i, button, custom_buttons, settings, scale_w, sca
 end
 
 -- layer "background" draws only background buttons; any other value draws the rest
+-- How tall an icon is at width w, and how wide one state is in the strip (as a part of it).
+-- Icons have always been drawn square. With keep_icon_ratio the height follows the picture:
+-- a strip of three 60x30 states gives a 60x30 button. Unset (every button from before this
+-- option) and square icons give exactly what they always gave.
+function ButtonRenderer.IconFrame(button, w)
+    local single = button.is_single_state_icon
+    local step = single and 1.0 or 0.33
+    if button.keep_icon_ratio ~= true then return w, step end
+    local img = button.icon_name and ButtonRenderer.image_cache[button.icon_name]
+    if not img or not r.ImGui_ValidatePtr(img, 'ImGui_Image*') then return w, step end
+    local img_w, img_h = r.ImGui_Image_GetSize(img)
+    if not img_w or not img_h or img_w <= 0 or img_h <= 0 then return w, step end
+    local frame_w = single and img_w or img_w / 3
+    if math.abs(frame_w - img_h) < 1 then return w, step end -- square, also when the strip is a pixel off
+    local h = math.max(1, math.floor(w * img_h / frame_w + 0.5))
+    return h, single and 1.0 or 1 / 3
+end
+
+-- A button with an icon or image can have a size of its own: box_width and box_height
+-- (0 or unset = automatic, the size the picture and the text need, as it always was).
+-- Returns the two sizes, nil for an automatic one. Not for decorative (image only) buttons.
+function ButtonRenderer.BoxSize(button, fx, fy)
+    if button.image_only or button.decor or not (button.use_icon or button.use_image) then return nil, nil end
+    local w, h = tonumber(button.box_width) or 0, tonumber(button.box_height) or 0
+    return w > 0 and math.max(1, math.floor(w * (fx or 1))) or nil,
+        h > 0 and math.max(1, math.floor(h * (fy or 1))) or nil
+end
+
+-- Where picture and text sit in such a button: "left", "center" or "right". Unset: left with
+-- the text beside it, centred with no text or with the text above or below.
+function ButtonRenderer.BoxAlign(button)
+    local a = button.box_align
+    if a == "left" or a == "center" or a == "right" then return a end
+    if button.show_text_with_icon and button.name and button.name ~= "" then
+        local pos = button.text_position or "right"
+        if pos ~= "top" and pos ~= "bottom" then return "left" end
+    end
+    return "center"
+end
+
+-- Draws a button with a size of its own. pic_w, pic_h: the picture; uv_step: the width of one
+-- state in an icon strip. The button is the last item when this returns, as the menus and
+-- edit mode after it expect.
+function ButtonRenderer.DrawBoxed(ctx, i, button, img, pic_w, pic_h, uv_step, box_w, box_h, toggle_state, edit_mode, settings)
+    local border = button.show_border ~= false
+    local has_text = button.show_text_with_icon and button.name and button.name ~= ""
+    local pos = has_text and (button.text_position or "right") or "none"
+    local overlay = pos:match("^overlay") ~= nil
+    local beside = has_text and not overlay and pos ~= "top" and pos ~= "bottom"
+    local vertical = button.vertical_text
+    local pad, gap = 4, border and 12 or 4
+
+    local function measure(text)
+        if vertical then return CalcVerticalTextSize(ctx, text) end
+        return r.ImGui_CalcTextSize(ctx, text)
+    end
+    -- room for the longest state text, so nothing shifts on hover
+    local text_w, text_h = 0, 0
+    if has_text then
+        text_w, text_h = measure(GetStateText(button, false, false, toggle_state) or "")
+        if not vertical then text_w = math.max(text_w, (GetMaxStateTextWidth(ctx, button))) end
+    end
+
+    local content_w, content_h = pic_w, pic_h
+    if beside then
+        content_w, content_h = pic_w + gap + text_w, math.max(pic_h, text_h)
+    elseif has_text and not overlay then
+        content_w, content_h = math.max(pic_w, text_w), pic_h + pad + text_h
+    end
+    local side = (has_text and not overlay) and pad or 0
+    local w = box_w or content_w + side * 2
+    local h = box_h or math.max(pic_h, content_h + (beside and 0 or side * 2))
+
+    local clicked = r.ImGui_Button(ctx, "##btn" .. i, w, h)
+    local is_hovered = r.ImGui_IsItemHovered(ctx)
+    local is_active = r.ImGui_IsItemActive(ctx)
+    local x1, y1 = r.ImGui_GetItemRectMin(ctx)
+    local x2, y2 = x1 + w, y1 + h
+
+    local align = ButtonRenderer.BoxAlign(button)
+    local x = x1 + (w - content_w) * 0.5
+    if content_w + pad * 2 > w then
+        if has_text and not overlay then x = x1 + math.min(pad, math.max(0, w - content_w)) end -- too narrow: keep the start in view
+    elseif align == "left" then
+        x = x1 + pad
+    elseif align == "right" then
+        x = x2 - pad - content_w
+    end
+    local y = y1 + (h - content_h) * 0.5
+
+    local pic_x, pic_y, text_x, text_y = x, y, nil, nil
+    local text = has_text and (GetStateText(button, is_hovered, is_active, toggle_state) or "") or nil
+    if has_text then
+        local tw, th = measure(text)
+        if overlay then -- over the whole button, so the picture can sit at the left with the text in the middle
+            text_x = x1 + (w - tw) * 0.5
+            text_y = pos == "overlay_top" and y1 + 3 or pos == "overlay_bottom" and y2 - th - 3 or y1 + (h - th) * 0.5
+        elseif beside then
+            pic_y = y + (content_h - pic_h) * 0.5
+            text_y = y + (content_h - th) * 0.5
+            if pos == "left" then
+                text_x, pic_x = x, x + text_w + gap
+            else
+                text_x = x + pic_w + gap
+            end
+        else
+            pic_x = x + (content_w - pic_w) * 0.5
+            text_x = x + (content_w - tw) * 0.5
+            if pos == "top" then
+                text_y, pic_y = y, y + text_h + pad
+            else
+                text_y = y + pic_h + pad
+            end
+        end
+        text_w, text_h = tw, th
+    end
+
+    local uv = 0
+    if uv_step < 1 then
+        if toggle_state ~= nil and button.show_toggle_state then
+            if toggle_state == 1 then uv = uv_step * 2 end
+        elseif is_active then
+            uv = uv_step * 2
+        elseif is_hovered then
+            uv = uv_step
+        end
+    end
+    local tint = button.use_image_tinting and GetImageTintColor(button, is_hovered, is_active, toggle_state) or 0xFFFFFFFF
+    local line = BC(button, "border_color") or 0xFFFFFFFF
+    local thickness = button.border_thickness or 1.0
+    local dl = r.ImGui_GetWindowDrawList(ctx)
+
+    r.ImGui_DrawList_PushClipRect(dl, x1, y1, x2, y2, true)
+    r.ImGui_DrawList_AddImageRounded(dl, img, pic_x, pic_y, pic_x + pic_w, pic_y + pic_h, uv, 0, uv + uv_step, 1, tint, button.use_image and button.rounding or 0)
+    if beside and border then
+        local sep_x = (pos == "left" and pic_x or text_x) - gap * 0.5
+        r.ImGui_DrawList_AddLine(dl, sep_x, y1 + 2, sep_x, y2 - 2, line, thickness)
+    end
+    if has_text then
+        DrawTextWithVertical(dl, ctx, text_x, text_y, GetTextColor(button, is_hovered, is_active, toggle_state), text, vertical, text_w, text_h)
+    end
+    r.ImGui_DrawList_PopClipRect(dl)
+    if border then
+        r.ImGui_DrawList_AddRect(dl, x1, y1, x2, y2, line, button.rounding or 0, nil, thickness)
+    end
+
+    if clicked and not edit_mode and not button.click_through then
+        ExecuteButtonAction(ctx, button)
+    end
+    if is_hovered and not edit_mode and settings and settings.show_custom_button_tooltip then
+        local lines = {}
+        for _, t in ipairs({ { "", button.left_click }, { "Alt: ", button.alt_left_click }, { "Shift: ", button.shift_left_click }, { "Ctrl: ", button.ctrl_left_click } }) do
+            local tip = t[2] and (t[2].name or t[2].command)
+            if tip and tip ~= "" then lines[#lines + 1] = t[1] .. tostring(tip) end
+        end
+        if #lines > 0 then
+            local color_count, font_pushed, popup_font = PushTransportPopupStyling(ctx, settings)
+            r.ImGui_BeginTooltip(ctx)
+            for _, l in ipairs(lines) do r.ImGui_Text(ctx, l) end
+            if button.right_menu and button.right_menu.items and #button.right_menu.items > 0 then
+                r.ImGui_Separator(ctx)
+                r.ImGui_Text(ctx, "Right-click for menu")
+            end
+            r.ImGui_EndTooltip(ctx)
+            PopTransportPopupStyling(ctx, color_count, font_pushed, popup_font)
+        end
+    end
+    if r.ImGui_IsItemClicked(ctx, 1) and not edit_mode and not button.click_through then
+        r.ImGui_OpenPopup(ctx, "CustomButtonMenu" .. i)
+    end
+end
+
 function ButtonRenderer.RenderButtons(ctx, custom_buttons, settings, layer)
     r.ImGui_SetScrollY(ctx, 0)
     THEME = settings and settings.follow_tk_theme and TransportThemePalette and TransportThemePalette() or nil
@@ -658,7 +830,7 @@ function ButtonRenderer.RenderButtons(ctx, custom_buttons, settings, layer)
         for _, btn in ipairs(custom_buttons.buttons) do
             if btn.visible then
                 visible_count = visible_count + 1
-                local btn_width = btn.width or 32
+                local btn_width = ButtonRenderer.BoxSize(btn) or btn.width or 32
                 total_original_width = total_original_width + btn_width
                 
                 local btn_x
@@ -773,6 +945,11 @@ function ButtonRenderer.RenderButtons(ctx, custom_buttons, settings, layer)
                     base_y = ((button.position_y or 0.15) + y_offset) * window_height
                 end
                 local original_height = button.width or 32
+                if button.use_icon and button.keep_icon_ratio then
+                    original_height = ButtonRenderer.IconFrame(button, original_height)
+                end
+                local _, own_height = ButtonRenderer.BoxSize(button)
+                original_height = own_height or original_height
                 local scaled_height = original_height * image_scale
                 local height_diff = original_height - scaled_height
                 y_pos = base_y + (height_diff / 2)
@@ -872,6 +1049,7 @@ function ButtonRenderer.RenderButtons(ctx, custom_buttons, settings, layer)
             if draw_h and draw_h > 0 then
                 draw_h = math.max(1, math.floor(draw_h * image_scale))
             end
+            local box_w, box_h = ButtonRenderer.BoxSize(button, (scale_sizes and scale_w or 1) * image_scale, (scale_sizes and scale_h or 1) * image_scale)
 
             -- a decor element: drawn by decor.lua, no click, no colours of a button
             if button.decor and Decor and Decor.Kind(button.decor) then
@@ -1108,7 +1286,9 @@ function ButtonRenderer.RenderButtons(ctx, custom_buttons, settings, layer)
                         display_h = fallback_size
                     end
                     
-                    if button.show_text_with_icon and button.name and button.name ~= "" then
+                    if box_w or box_h then
+                        ButtonRenderer.DrawBoxed(ctx, i, button, button.image, display_w, display_h, 1, box_w, box_h, toggle_state, edit_mode, settings)
+                    elseif button.show_text_with_icon and button.name and button.name ~= "" then
                         local text_pos = button.text_position or "right"
                         local image_padding = (button.show_border ~= false) and 4 or 0
                         local text_w, text_h = GetMaxStateTextWidth(ctx, button)
@@ -1493,19 +1673,20 @@ function ButtonRenderer.RenderButtons(ctx, custom_buttons, settings, layer)
                 if r.ImGui_ValidatePtr(button.icon, 'ImGui_Image*') then
                     if button.image_only then
                         local icon_size = draw_w or 32
+                        local icon_h, uv_step = ButtonRenderer.IconFrame(button, icon_size)
                         
                         local win_x, win_y = r.ImGui_GetWindowPos(ctx)
                         local cursor_x, cursor_y = r.ImGui_GetCursorPos(ctx)
                         local img_x1 = win_x + cursor_x
                         local img_y1 = win_y + cursor_y
                         local img_x2 = img_x1 + icon_size
-                        local img_y2 = img_y1 + icon_size
+                        local img_y2 = img_y1 + icon_h
                         
                         local dl = r.ImGui_GetWindowDrawList(ctx)
                         local rounding = button.rounding or 0
                         
                         local uv_x = 0
-                        local uv_w = button.is_single_state_icon and 1.0 or 0.33
+                        local uv_w = uv_step
                         local tint_col = 0xFFFFFFFF
                         
                         if button.use_image_tinting then
@@ -1536,7 +1717,7 @@ function ButtonRenderer.RenderButtons(ctx, custom_buttons, settings, layer)
                             
                             if text_pos == "overlay" or text_pos == "center" then
                                 text_x = img_x1 + (icon_size - text_w) * 0.5
-                                text_y = img_y1 + (icon_size - text_h) * 0.5
+                                text_y = img_y1 + (icon_h - text_h) * 0.5
                             elseif text_pos == "overlay_top" or text_pos == "top" then
                                 text_x = img_x1 + (icon_size - text_w) * 0.5
                                 text_y = img_y1 + padding
@@ -1545,19 +1726,19 @@ function ButtonRenderer.RenderButtons(ctx, custom_buttons, settings, layer)
                                 text_y = img_y2 - text_h - padding
                             elseif text_pos == "left" then
                                 text_x = img_x1 + padding
-                                text_y = img_y1 + (icon_size - text_h) * 0.5
+                                text_y = img_y1 + (icon_h - text_h) * 0.5
                             elseif text_pos == "right" then
                                 text_x = img_x2 - text_w - padding
-                                text_y = img_y1 + (icon_size - text_h) * 0.5
+                                text_y = img_y1 + (icon_h - text_h) * 0.5
                             else
                                 text_x = img_x1 + (icon_size - text_w) * 0.5
-                                text_y = img_y1 + (icon_size - text_h) * 0.5
+                                text_y = img_y1 + (icon_h - text_h) * 0.5
                             end
                             
                             DrawTextWithVertical(dl, ctx, text_x, text_y, BC(button, "text_color") or 0xFFFFFFFF, display_text, vertical, text_w, text_h)
                         end
                         
-                        r.ImGui_Dummy(ctx, icon_size, icon_size)
+                        r.ImGui_Dummy(ctx, icon_size, icon_h)
                         
                         if edit_mode then
                             local min_x, min_y = r.ImGui_GetItemRectMin(ctx)
@@ -1641,8 +1822,13 @@ function ButtonRenderer.RenderButtons(ctx, custom_buttons, settings, layer)
                         goto continue_button_loop
                     end
                     
-                    if button.show_text_with_icon and button.name and button.name ~= "" then
+                    if box_w or box_h then
+                        local pic_w = draw_w or 32
+                        local pic_h, step = ButtonRenderer.IconFrame(button, pic_w)
+                        ButtonRenderer.DrawBoxed(ctx, i, button, button.icon, pic_w, pic_h, step, box_w, box_h, toggle_state, edit_mode, settings)
+                    elseif button.show_text_with_icon and button.name and button.name ~= "" then
                         local icon_size = draw_w or 32
+                        local icon_h, uv_step = ButtonRenderer.IconFrame(button, icon_size)
                         local text_pos = button.text_position or "right"
                         local display_text = GetStateText(button, false, false, toggle_state)
                         local vertical = button.vertical_text
@@ -1659,13 +1845,15 @@ function ButtonRenderer.RenderButtons(ctx, custom_buttons, settings, layer)
                         if text_pos == "left" or text_pos == "right" then
                             local separator_width = (button.show_border ~= false) and 12 or 4
                             total_width = icon_size + separator_width + text_w + padding * 2
-                            total_height = icon_size
+                            total_height = icon_h
+                            if icon_h ~= icon_size then total_height = math.max(icon_h, text_h + 4) end
                         elseif text_pos == "top" or text_pos == "bottom" then
                             total_width = math.max(icon_size, text_w) + padding * 2
-                            total_height = icon_size + text_h + padding
+                            total_height = icon_h + text_h + padding
+                            if icon_h ~= icon_size then total_height = total_height + padding end
                         else
                             total_width = icon_size
-                            total_height = icon_size
+                            total_height = icon_h
                         end
                         
                         local clicked = r.ImGui_Button(ctx, "##btn" .. i, total_width, total_height)
@@ -1682,15 +1870,15 @@ function ButtonRenderer.RenderButtons(ctx, custom_buttons, settings, layer)
                         end
                         
                         local uv_x = 0
-                        local uv_w = button.is_single_state_icon and 1.0 or 0.33
+                        local uv_w = uv_step
                         local tint_col = 0xFFFFFFFF
                         
                         if not button.is_single_state_icon then
                             if toggle_state ~= nil and button.show_toggle_state then
-                                uv_x = (toggle_state == 1) and 0.66 or 0
+                                uv_x = (toggle_state == 1) and uv_step * 2 or 0
                             else
-                                if is_active then uv_x = 0.66
-                                elseif is_hovered then uv_x = 0.33 end
+                                if is_active then uv_x = uv_step * 2
+                                elseif is_hovered then uv_x = uv_step end
                             end
                         end
                         
@@ -1703,7 +1891,7 @@ function ButtonRenderer.RenderButtons(ctx, custom_buttons, settings, layer)
                         
                         if text_pos == "right" then
                             icon_x = button_min_x + padding
-                            icon_y = button_min_y + (total_height - icon_size) * 0.5
+                            icon_y = button_min_y + (total_height - icon_h) * 0.5
                             local separator_width = (button.show_border ~= false) and 12 or 4
                             text_x = icon_x + icon_size + separator_width
                             text_y = button_min_y + (total_height - text_h) * 0.5
@@ -1716,7 +1904,7 @@ function ButtonRenderer.RenderButtons(ctx, custom_buttons, settings, layer)
                             text_x = button_min_x + padding
                             text_y = button_min_y + (total_height - text_h) * 0.5
                             icon_x = text_x + text_w + separator_width
-                            icon_y = button_min_y + (total_height - icon_size) * 0.5
+                            icon_y = button_min_y + (total_height - icon_h) * 0.5
                             if button.show_border ~= false then
                                 local sep_x = text_x + text_w + 6
                                 r.ImGui_DrawList_AddLine(dl, sep_x, button_min_y + 2, sep_x, button_max_y - 2, BC(button, "border_color") or 0xFFFFFFFF, button.border_thickness or 1.0)
@@ -1730,13 +1918,13 @@ function ButtonRenderer.RenderButtons(ctx, custom_buttons, settings, layer)
                             icon_x = button_min_x + (total_width - icon_size) * 0.5
                             icon_y = button_min_y + padding
                             text_x = button_min_x + (total_width - text_w) * 0.5
-                            text_y = icon_y + icon_size + padding
+                            text_y = icon_y + icon_h + padding
                         elseif text_pos:match("^overlay") then
                             icon_x = button_min_x
                             icon_y = button_min_y
                             if text_pos == "overlay" then
                                 text_x = button_min_x + (icon_size - text_w) * 0.5
-                                text_y = button_min_y + (icon_size - text_h) * 0.5
+                                text_y = button_min_y + (icon_h - text_h) * 0.5
                             elseif text_pos == "overlay_bottom" then
                                 text_x = button_min_x + (icon_size - text_w) * 0.5
                                 text_y = button_max_y - text_h - 3
@@ -1748,10 +1936,10 @@ function ButtonRenderer.RenderButtons(ctx, custom_buttons, settings, layer)
                             icon_x = button_min_x + padding
                             icon_y = button_min_y
                             text_x = icon_x + icon_size + 8
-                            text_y = button_min_y + (icon_size - text_h) * 0.5
+                            text_y = button_min_y + (icon_h - text_h) * 0.5
                         end
                         
-                        r.ImGui_DrawList_AddImage(dl, button.icon, icon_x, icon_y, icon_x + icon_size, icon_y + icon_size, uv_x, 0, uv_x + uv_w, 1, tint_col)
+                        r.ImGui_DrawList_AddImage(dl, button.icon, icon_x, icon_y, icon_x + icon_size, icon_y + icon_h, uv_x, 0, uv_x + uv_w, 1, tint_col)
                         DrawTextWithVertical(dl, ctx, text_x, text_y, GetTextColor(button, is_hovered, is_active, toggle_state), display_text, vertical, text_w, text_h)
                         
                         if clicked and not edit_mode and not button.click_through then
@@ -1820,8 +2008,9 @@ function ButtonRenderer.RenderButtons(ctx, custom_buttons, settings, layer)
                         r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_FrameBorderSize(), 0)
                         
                         local icon_size = draw_w or 32
+                        local icon_h, uv_step = ButtonRenderer.IconFrame(button, icon_size)
                         local cursorX, cursorY = r.ImGui_GetCursorPos(ctx)
-                        local clicked = r.ImGui_Button(ctx, "##btn" .. i, icon_size, icon_size)
+                        local clicked = r.ImGui_Button(ctx, "##btn" .. i, icon_size, icon_h)
                         
                         local is_hovered = r.ImGui_IsItemHovered(ctx)
                         local is_active = r.ImGui_IsItemActive(ctx)
@@ -1831,21 +2020,21 @@ function ButtonRenderer.RenderButtons(ctx, custom_buttons, settings, layer)
                         r.ImGui_SetCursorPos(ctx, cursorX, cursorY)
                         
                         local uv_x = 0
-                        local uv_w = button.is_single_state_icon and 1.0 or 0.33
+                        local uv_w = uv_step
                         local tint_col = 0xFFFFFFFF
                         
                         if not button.is_single_state_icon then
                             if toggle_state ~= nil and button.show_toggle_state then
                                 if toggle_state == 1 then
-                                    uv_x = 0.66
+                                    uv_x = uv_step * 2
                                 else
                                     uv_x = 0
                                 end
                             else
                                 if is_active then
-                                    uv_x = 0.66
+                                    uv_x = uv_step * 2
                                 elseif is_hovered then
-                                    uv_x = 0.33
+                                    uv_x = uv_step
                                 end
                             end
                         end
@@ -1860,13 +2049,13 @@ function ButtonRenderer.RenderButtons(ctx, custom_buttons, settings, layer)
                             local img_x = win_x + cursorX - scroll_x
                             local img_y = win_y + cursorY - scroll_y
                             local dl = r.ImGui_GetWindowDrawList(ctx)
-                            r.ImGui_DrawList_AddImage(dl, button.icon, img_x, img_y, img_x + icon_size, img_y + icon_size, uv_x, 0, uv_x + uv_w, 1, tint_col)
-                            r.ImGui_Dummy(ctx, icon_size, icon_size)
+                            r.ImGui_DrawList_AddImage(dl, button.icon, img_x, img_y, img_x + icon_size, img_y + icon_h, uv_x, 0, uv_x + uv_w, 1, tint_col)
+                            r.ImGui_Dummy(ctx, icon_size, icon_h)
                         elseif button.use_image_tinting then
                             r.ImGui_DrawList_AddImage(dl, button.icon, button_min_x, button_min_y, button_max_x, button_max_y, uv_x, 0, uv_x + uv_w, 1, tint_col)
-                            r.ImGui_Dummy(ctx, icon_size, icon_size)
+                            r.ImGui_Dummy(ctx, icon_size, icon_h)
                         else
-                            r.ImGui_Image(ctx, button.icon, icon_size, icon_size, uv_x, 0, uv_x + uv_w, 1)
+                            r.ImGui_Image(ctx, button.icon, icon_size, icon_h, uv_x, 0, uv_x + uv_w, 1)
                         end
                         
                         r.ImGui_PopStyleVar(ctx)

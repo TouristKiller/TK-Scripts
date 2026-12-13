@@ -138,6 +138,24 @@ function IconBrowser.LoadIcons()
     end
 end
 
+-- One picture in the grid. A picture that is not square is fitted into the square cell
+-- instead of being squeezed into it.
+function IconBrowser.Thumbnail(ctx, id, img, size, uv_u2)
+    local img_w, img_h = r.ImGui_Image_GetSize(img)
+    if uv_u2 < 1 and img_w then img_w = img_w / 3 end
+    if not img_w or not img_h or img_w <= 0 or img_h <= 0 or math.abs(img_w - img_h) < 1 then
+        return r.ImGui_ImageButton(ctx, id, img, size, size, 0, 0, uv_u2, 1)
+    end
+    local pad_x, pad_y = r.ImGui_GetStyleVar(ctx, r.ImGui_StyleVar_FramePadding())
+    local pressed = r.ImGui_Button(ctx, id, size + pad_x * 2, size + pad_y * 2)
+    local x, y = r.ImGui_GetItemRectMin(ctx)
+    local scale = size / math.max(img_w, img_h)
+    local w, h = math.max(1, img_w * scale), math.max(1, img_h * scale)
+    x, y = x + pad_x + (size - w) * 0.5, y + pad_y + (size - h) * 0.5
+    r.ImGui_DrawList_AddImage(r.ImGui_GetWindowDrawList(ctx), img, x, y, x + w, y + h, 0, 0, uv_u2 < 1 and 1 / 3 or 1, 1)
+    return pressed
+end
+
 function IconBrowser.ReloadIcons()
     IconBrowser.icons = {}
     IconBrowser.filtered_icons = {}
@@ -402,8 +420,8 @@ function IconBrowser.Show(ctx, settings)
                             if has_image then
                                 local uv_u2 = (IconBrowser.browse_mode == "icons") and 0.33 or 1.0
                                 
-                                if r.ImGui_ImageButton(ctx, "##" .. idx, IconBrowser.image_cache[icon.name],
-                                    IconBrowser.grid_size, IconBrowser.grid_size, 0, 0, uv_u2, 1) then
+                                if IconBrowser.Thumbnail(ctx, "##" .. idx, IconBrowser.image_cache[icon.name],
+                                    IconBrowser.grid_size, uv_u2) then
                                     if IconBrowser.browse_mode == "images" or IconBrowser.browse_mode == "track_icons" then
                                         IconBrowser.selected_image_path = icon.path
                                         IconBrowser.selected_icon = icon.path
