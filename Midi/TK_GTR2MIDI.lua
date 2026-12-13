@@ -1,8 +1,11 @@
 -- @description TK GTR2MIDI
 -- @author TouristKiller
--- @version 1.4.0
+-- @version 1.4.1
 -- @changelog
 --[[
+1.4.1
++   Fixed: typing a name and clicking Save did nothing, or saved under the old name; only Enter worked. Both work now, for progressions, sequences, strum patterns and articulation presets. (Reported by res)
+
 1.4.0
 +   New: add a chord to the progression from Chord mode. The + Progression button on the chord card puts the chord on the neck in a new slot at the end, with its fingers and the length new slots get, and you stay in Chord mode. (Requested by res)
 +   New: Chord names in Chord mode. Insert chord, with or without a strum pattern, writes the chord's name as a Cue text event, as Insert progression already did. It is the same checkbox in both modes, and it is on by default: untick Chord names at the bottom if you do not want the cues. (Requested by res)
@@ -3652,7 +3655,7 @@ function UI.SeqPanel(x, y, w)
         if UI.save_focus then ImGui.SetKeyboardFocusHere(ctx); UI.save_focus = false end
         ImGui.SetNextItemWidth(ctx, s(220))
         local entered
-        entered, UI.save_name = ImGui.InputText(ctx, "##seq_save_name", UI.save_name or "", ImGui.InputTextFlags_EnterReturnsTrue)
+        entered, UI.save_name = UI.NameInput("##seq_save_name", UI.save_name)
         local exists = UI.FindSeq((UI.save_name or ""):match("^%s*(.-)%s*$")) ~= nil
         if exists then ImGui.TextColored(ctx, C.warn, "A riff with this name exists: it will be replaced") end
         if ImGui.Button(ctx, exists and "Replace" or "Save", s(100), 0) or entered then
@@ -5785,7 +5788,7 @@ function UI.ProgPanel(x, y, w)
         if UI.save_focus then ImGui.SetKeyboardFocusHere(ctx); UI.save_focus = false end
         ImGui.SetNextItemWidth(ctx, s(220))
         local entered
-        entered, UI.save_name = ImGui.InputText(ctx, "##prog_save_name", UI.save_name or "", ImGui.InputTextFlags_EnterReturnsTrue)
+        entered, UI.save_name = UI.NameInput("##prog_save_name", UI.save_name)
         local exists = UI.FindProg((UI.save_name or ""):match("^%s*(.-)%s*$")) ~= nil
         if exists then ImGui.TextColored(ctx, C.warn, "A progression with this name exists: it will be replaced") end
         if ImGui.Button(ctx, exists and "Replace##prog" or "Save##prog", s(100), 0) or entered then
@@ -6143,7 +6146,7 @@ function UI.RhythmPanel(x, y, w)
         if UI.rh_save_focus then ImGui.SetKeyboardFocusHere(ctx); UI.rh_save_focus = false end
         ImGui.SetNextItemWidth(ctx, s(220))
         local entered
-        entered, UI.rh_save_name = ImGui.InputText(ctx, "##rh_save_name", UI.rh_save_name or "", ImGui.InputTextFlags_EnterReturnsTrue)
+        entered, UI.rh_save_name = UI.NameInput("##rh_save_name", UI.rh_save_name)
         local nm = (UI.rh_save_name or ""):gsub("[~|;\t\r\n]", " "):match("^%s*(.-)%s*$")
         local builtin = false
         for _, b in ipairs(UI.rh_builtin) do if b.name:lower() == nm:lower() then builtin = true end end
@@ -6214,6 +6217,14 @@ function UI.SetCompact(on)
     UI.compact_from = { ImGui.GetWindowPos(ctx) } -- the first time it opens where the full window was
     UI.prog_compact = on
     r.SetExtState("TK_GTR2MIDI", "prog_compact", tostring(on), true)
+end
+-- The name field of the Save popups; returns whether Enter was pressed, and the text. Not with
+-- EnterReturnsTrue: that gives the typed text only on Enter, so a click on Save got the old name.
+function UI.NameInput(id, text)
+    local _, new = ImGui.InputText(ctx, id, text or "")
+    local enter = ImGui.IsItemDeactivated(ctx)
+        and (ImGui.IsKeyPressed(ctx, ImGui.Key_Enter, false) or ImGui.IsKeyPressed(ctx, ImGui.Key_KeypadEnter, false))
+    return enter, new
 end
 -- A text cut to fit a width
 function UI.Fit(key, t, w)
@@ -6553,7 +6564,7 @@ function UI.ArtPresetRow()
         if UI.art_save_focus then ImGui.SetKeyboardFocusHere(ctx); UI.art_save_focus = false end
         ImGui.SetNextItemWidth(ctx, s(220))
         local entered
-        entered, UI.art_save_name = ImGui.InputText(ctx, "##art_save_name", UI.art_save_name or "", ImGui.InputTextFlags_EnterReturnsTrue)
+        entered, UI.art_save_name = UI.NameInput("##art_save_name", UI.art_save_name)
         local nm = (UI.art_save_name or ""):gsub("[%c#]", " "):match("^%s*(.-)%s*$")
         local idx
         for i, p in ipairs(UI.art_presets) do if p.name:lower() == nm:lower() then idx = i end end

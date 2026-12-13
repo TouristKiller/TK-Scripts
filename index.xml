@@ -2296,14 +2296,9 @@ v0.2.52
 
   <category name="Midi">
     <reapack name="TK_GTR2MIDI.lua" type="script" desc="TK GTR2MIDI - With Chord Engine">
-    <version name="1.4.0" author="TouristKiller" time="2026-12-12T15:55:48Z">
-      <changelog><![CDATA[1.4.0
-+   New: add a chord to the progression from Chord mode. The + Progression button on the chord card puts the chord on the neck in a new slot at the end, with its fingers and the length new slots get, and you stay in Chord mode. (Requested by res)
-+   New: Chord names in Chord mode. Insert chord, with or without a strum pattern, writes the chord's name as a Cue text event, as Insert progression already did. It is the same checkbox in both modes, and it is on by default: untick Chord names at the bottom if you do not want the cues. (Requested by res)
-+   New: remove a slot without the menu. Alt+click removes the slot under the mouse, Delete removes the selected one (on a Mac Backspace does too). Undo brings it back. (Requested by res)
-+   New: a compact view of the progression: only the chords, to play and insert, in a small window as wide as the progression. The button with the two arrows at the top of Progression mode opens it. Nothing can be changed there: click a chord to hear it, double-click to insert only that chord. The chord diagrams can be hidden for an even smaller window, and the list loads your saved progressions. The arrows outwards bring the full window back; each view remembers its own place on the screen. (Requested by res)
-+   Changed: Insert chord gives the item a shorter name, the chord first and then its frets: C (X 3 2 0 1 0). The fingering is no longer in it.
-+   Fixed: in Chord mode the strum time sat partly under the Repeat button.]]></changelog>
+    <version name="1.4.1" author="TouristKiller" time="2026-12-13T14:39:09Z">
+      <changelog><![CDATA[1.4.1
++   Fixed: typing a name and clicking Save did nothing, or saved under the old name; only Enter worked. Both work now, for progressions, sequences, strum patterns and articulation presets. (Reported by res)]]></changelog>
     <source main="main">https://github.com/TouristKiller/TK-Scripts/raw/master/Midi/TK_GTR2MIDI.lua</source>
     <source file="TK_GTR2MIDI_ChordEngine.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Midi/TK_GTR2MIDI_ChordEngine.lua</source>
     <source file="GTR2MIDI_Fonts/BarlowSemiCondensed-Bold.ttf">https://github.com/TouristKiller/TK-Scripts/raw/master/Midi/GTR2MIDI_Fonts/BarlowSemiCondensed-Bold.ttf</source>
