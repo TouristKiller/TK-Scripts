@@ -2839,8 +2839,7 @@ local function draw_header_vertical(app, ctx, settings, track, bar_h)
     local bx_screen = cursor_x + (bar_w - bw) * 0.5
     local cur_by = buttons_top
     local pinned = settings.pinned_track_guid ~= ""
-    r.ImGui_SetCursorScreenPos(ctx, bx_screen, cur_by)
-    if r.ImGui_InvisibleButton(ctx, "##ir_vpin", bw, bw) then
+    if UI.icon_button(ctx, "ir_vpin", "pin", bx_screen, cur_by, bw, pinned, pinned and "Unpin track" or "Pin track", text_color) then
       if pinned then
         settings.pinned_track_guid = ""
         app.status = "Instrument Rack follows selected track"
@@ -2850,29 +2849,11 @@ local function draw_header_vertical(app, ctx, settings, track, bar_h)
       end
       if app.save_settings then app.save_settings() end
     end
-    if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, pinned and "Unpin track" or "Pin track") end
-    local pcx, pcy = bx_screen + bw * 0.5, cur_by + bw * 0.5
-    local pin_col = pinned and 0x7AA2F7FF or text_color
-    r.ImGui_DrawList_AddCircleFilled(draw_list, pcx, pcy - UIScale.px(3), bw * 0.2, pin_col)
-    r.ImGui_DrawList_AddLine(draw_list, pcx, pcy - UIScale.px(1), pcx, pcy + bw * 0.3, pin_col, UIScale.px(1.5))
     cur_by = cur_by + bw + gap
-    r.ImGui_SetCursorScreenPos(ctx, bx_screen, cur_by)
-    if r.ImGui_InvisibleButton(ctx, "##ir_vsettings", bw, bw) then r.ImGui_OpenPopup(ctx, "Instrument Rack Settings") end
-    if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Instrument Rack settings") end
-    local scx, scy = bx_screen + bw * 0.5, cur_by + bw * 0.5
-    local dotr = UIScale.px(1.4)
-    r.ImGui_DrawList_AddCircleFilled(draw_list, scx - bw * 0.22, scy, dotr, text_color)
-    r.ImGui_DrawList_AddCircleFilled(draw_list, scx, scy, dotr, text_color)
-    r.ImGui_DrawList_AddCircleFilled(draw_list, scx + bw * 0.22, scy, dotr, text_color)
+    if UI.icon_button(ctx, "ir_vsettings", "gear", bx_screen, cur_by, bw, false, "Instrument Rack settings", text_color) then r.ImGui_OpenPopup(ctx, "Instrument Rack Settings") end
     cur_by = cur_by + bw + gap
     if show_header_close then
-      r.ImGui_SetCursorScreenPos(ctx, bx_screen, cur_by)
-      local close_dot_d = math.max(UIScale.round(10), bw - UIScale.round(4))
-      local cmx, cmy = bx_screen + bw * 0.5, cur_by + bw * 0.5
-      r.ImGui_DrawList_AddCircleFilled(draw_list, cmx, cmy, close_dot_d * 0.5, 0xF7768EFF)
-      r.ImGui_DrawList_AddCircle(draw_list, cmx, cmy, close_dot_d * 0.5, 0x3A1018FF, 16, UIScale.px(1))
-      if r.ImGui_InvisibleButton(ctx, "##ir_vclose", bw, bw) then app.close_requested = true end
-      if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Close") end
+      if UI.icon_button(ctx, "ir_vclose", "close", bx_screen, cur_by, bw, false, "Close", text_color) then app.close_requested = true end
     end
     draw_rack_settings_popup(app, ctx, settings, track)
     r.ImGui_EndChild(ctx)
@@ -2898,10 +2879,11 @@ local function draw_header(app, ctx, settings, track)
   local bar_h = math.max(text_h + pad_y * 2, button_h)
   local draw_list = r.ImGui_GetWindowDrawList(ctx)
   local show_header_close = settings.orientation == "horizontal" and app and app.script_name == "TK Instrument Rack (Horizontal)"
-  local pin_label = (settings.pinned_track_guid ~= "" and "Unpin" or "Pin")
-  local pin_w = UIScale.text_button_w(ctx, pin_label, 0, 8)
-  local gap = UIScale.round(4)
-  local buttons_w = pin_w + gap + button_h + (show_header_close and (gap + button_h) or 0)
+  local pinned = settings.pinned_track_guid ~= ""
+  local gap = UIScale.round(2)
+  -- (a square inside the bar, so the icons keep clear of its edges)
+  local icon_size = button_h - UIScale.round(2)
+  local buttons_w = (icon_size + gap) * (show_header_close and 3 or 2)
   r.ImGui_DrawList_AddRectFilled(draw_list, cursor_x, cursor_y, cursor_x + avail, cursor_y + bar_h, header_color, UIScale.px(3))
   local name_left = cursor_x + pad_x
   local name_right = cursor_x + avail - buttons_w - gap * 2
@@ -2926,9 +2908,9 @@ local function draw_header(app, ctx, settings, track)
     r.ImGui_DrawList_AddText(draw_list, name_x, cursor_y + (bar_h - text_h) * 0.5, apply_text_alpha(text_color, name_alpha), label)
   end
   r.ImGui_DrawList_PopClipRect(draw_list)
-  r.ImGui_SetCursorPosX(ctx, start_pos_x + math.max(0, avail - buttons_w))
-  r.ImGui_SetCursorPosY(ctx, start_pos_y + math.max(0, (bar_h - button_h) * 0.5))
-  if r.ImGui_Button(ctx, pin_label .. "##ir_pin", pin_w, button_h) then
+  local icon_x = cursor_x + math.max(0, avail - buttons_w)
+  local icon_y = cursor_y + math.floor((bar_h - icon_size) * 0.5)
+  if UI.icon_button(ctx, "ir_pin", "pin", icon_x, icon_y, icon_size, pinned, pinned and "Unpin track" or "Pin track", text_color) then
     if settings.pinned_track_guid ~= "" then
       settings.pinned_track_guid = ""
       app.status = "Instrument Rack follows selected track"
@@ -2938,19 +2920,11 @@ local function draw_header(app, ctx, settings, track)
     end
     if app.save_settings then app.save_settings() end
   end
-  r.ImGui_SameLine(ctx, nil, gap)
-  if r.ImGui_Button(ctx, "...##ir_settings", button_h, button_h) then r.ImGui_OpenPopup(ctx, "Instrument Rack Settings") end
-  if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Instrument Rack settings") end
+  icon_x = icon_x + icon_size + gap
+  if UI.icon_button(ctx, "ir_settings", "gear", icon_x, icon_y, icon_size, false, "Instrument Rack settings", text_color) then r.ImGui_OpenPopup(ctx, "Instrument Rack Settings") end
   if show_header_close then
-    r.ImGui_SameLine(ctx, nil, gap)
-    local close_x, close_y = r.ImGui_GetCursorScreenPos(ctx)
-    local close_dot_d = math.max(UIScale.round(10), button_h - UIScale.round(4))
-    local close_mid_x = close_x + button_h * 0.5
-    local close_mid_y = close_y + button_h * 0.5
-    r.ImGui_DrawList_AddCircleFilled(draw_list, close_mid_x, close_mid_y, close_dot_d * 0.5, 0xF7768EFF)
-    r.ImGui_DrawList_AddCircle(draw_list, close_mid_x, close_mid_y, close_dot_d * 0.5, 0x3A1018FF, 16, UIScale.px(1))
-    if r.ImGui_InvisibleButton(ctx, "##ir_horizontal_close_dot", button_h, button_h) then app.close_requested = true end
-    if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Close") end
+    icon_x = icon_x + icon_size + gap
+    if UI.icon_button(ctx, "ir_horizontal_close", "close", icon_x, icon_y, icon_size, false, "Close", text_color) then app.close_requested = true end
   end
   r.ImGui_SetCursorPosX(ctx, start_pos_x)
   r.ImGui_SetCursorPosY(ctx, start_pos_y + bar_h)

@@ -307,6 +307,33 @@ local function title_icon(draw_list, name, x, y, size, color)
 	end
 end
 
+-- One icon button at a place on the screen: "pin", "gear" or "close". Returns
+-- whether it was clicked. ink: the colour to draw in on a background that is not
+-- the theme's, such as a track colour.
+function M.icon_button(ctx, id, icon, x, y, size, on, tip, ink)
+	local colors = Theme.colors
+	local draw_list = r.ImGui_GetWindowDrawList(ctx)
+	r.ImGui_SetCursorScreenPos(ctx, x, y)
+	local clicked = r.ImGui_InvisibleButton(ctx, "##" .. id, size, size)
+	local hovered = r.ImGui_IsItemHovered(ctx)
+	local back = on and colors.accent_soft or (hovered and colors.frame_hover) or nil
+	local color = colors.text_dim
+	if ink then
+		color = ink
+		back = (on or hovered) and ((ink & 0xFFFFFF00) | (on and 0x50 or 0x28)) or nil
+		if hovered and icon == "close" then back, color = colors.danger, Theme.text_for_background(colors.danger, 0xFFFFFFFF, nil, 3) end
+	elseif on then
+		color = Theme.text_for_background(colors.accent_soft, colors.accent, nil, 3)
+	elseif hovered then
+		color = icon == "close" and colors.danger or colors.text
+	end
+	if back then r.ImGui_DrawList_AddRectFilled(draw_list, x, y, x + size, y + size, back, size * 0.23) end
+	local icon_size = math.floor(size * (icon == "gear" and 0.74 or 0.64))
+	title_icon(draw_list, icon, x + (size - icon_size) * 0.5, y + (size - icon_size) * 0.5, icon_size, color)
+	if hovered and tip then r.ImGui_SetTooltip(ctx, tip) end
+	return clicked
+end
+
 -- buttons, left to right: { id, icon, tip, on }; a thin line
 -- stands before the last one. Returns the id of the button that was clicked.
 -- The row is one line of the window and leaves the cursor below it.
@@ -344,21 +371,7 @@ function M.title_row(ctx, name, buttons, auto_size)
 			r.ImGui_DrawList_AddLine(draw_list, line_x, y + size * 0.22, line_x, y + size * 0.78, colors.border, 1)
 			button_x = button_x - gap + divider
 		end
-		r.ImGui_SetCursorScreenPos(ctx, button_x, y)
-		if r.ImGui_InvisibleButton(ctx, "##title_" .. button.id, size, size) then clicked = button.id end
-		local hovered = r.ImGui_IsItemHovered(ctx)
-		if button.on or hovered then
-			r.ImGui_DrawList_AddRectFilled(draw_list, button_x, y, button_x + size, y + size, button.on and colors.accent_soft or colors.frame_hover, UIScale.px(5))
-		end
-		local color = colors.text_dim
-		if button.on then
-			color = Theme.text_for_background(colors.accent_soft, colors.accent, nil, 3)
-		elseif hovered then
-			color = button.icon == "close" and colors.danger or colors.text
-		end
-		local icon_size = math.floor(size * (button.icon == "gear" and 0.74 or 0.64))
-		title_icon(draw_list, button.icon, button_x + (size - icon_size) * 0.5, y + (size - icon_size) * 0.5, icon_size, color)
-		if hovered and button.tip then r.ImGui_SetTooltip(ctx, button.tip) end
+		if M.icon_button(ctx, "title_" .. button.id, button.icon, button_x, y, size, button.on, button.tip) then clicked = button.id end
 		button_x = button_x + size + gap
 	end
 	return clicked

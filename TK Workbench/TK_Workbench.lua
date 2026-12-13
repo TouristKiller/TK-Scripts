@@ -1,7 +1,11 @@
 -- @description TK Workbench
 -- @author TouristKiller
--- @version 1.0.15
+-- @version 1.0.16
 -- @changelog:
+-- v1.0.16
+--   + Control Room Setup and the Cover art window of Media Browser have the same title row as Workbench, with a line icon to close them instead of the red dot.
+--   + Instrument Rack: pin, settings and close in the track bar are line icons now, in a colour that stays readable on your track colour. The pin has a background while the rack is pinned. This goes for the vertical title bar and the horizontal window too.
+--   + Guide for making modules: explains what to do when you have never used ReaImGui: learn the basics first, or give the guide and the example script to an AI assistant.
 -- v1.0.15
 --   + Modules made by users (experimental): you can now add modules that other people made, or write your own. A module is one Lua file in Scripts/TK Workbench Modules. It shows up in Preferences > Modules under "Made by users", where you switch it on; from there it works like any other module, with your colours and scale, also in the split view. Nothing is on by default, and Workbench asks first, because such a module can do anything a ReaScript can. Suggested by a user.
 --   + Modules made by users: a module that fails is stopped with its error and its maker's name in its own panel, with Try again, Reset its settings and Switch off. The rest of Workbench keeps running.

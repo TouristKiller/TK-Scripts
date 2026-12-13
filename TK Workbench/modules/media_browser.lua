@@ -5744,18 +5744,7 @@ function draw_cover_viewer(app, settings)
     end
   end
   local draw_list = r.ImGui_GetWindowDrawList(ctx)
-  local header_x, header_y = r.ImGui_GetCursorScreenPos(ctx)
-  local close_size = UIScale.round(14)
-  r.ImGui_TextColored(ctx, Theme.colors.accent, "Cover art")
-  r.ImGui_SetCursorScreenPos(ctx, header_x + size - close_size - UIScale.round(2), header_y + UIScale.round(2))
-  if r.ImGui_InvisibleButton(ctx, "##media_cover_close", close_size, close_size) then state.cover_viewer_open = false end
-  local close_hovered = r.ImGui_IsItemHovered(ctx)
-  local cx = header_x + size - close_size * 0.5 - UIScale.round(2)
-  local cy = header_y + close_size * 0.5 + UIScale.round(2)
-  r.ImGui_DrawList_AddCircleFilled(draw_list, cx, cy, close_size * 0.5, close_hovered and (Theme.colors.danger or 0xF7768EFF) or 0xF7768EFF, 16)
-  r.ImGui_DrawList_AddCircle(draw_list, cx, cy, close_size * 0.5, 0x3A1018FF, 16, UIScale.px(1))
-  if close_hovered then r.ImGui_SetTooltip(ctx, "Close") end
-  r.ImGui_SetCursorScreenPos(ctx, header_x, header_y + r.ImGui_GetFrameHeight(ctx) + UIScale.round(4))
+  if UI.title_row(ctx, "Cover art", { { id = "media_cover_close", icon = "close", tip = "Close" } }, true) then state.cover_viewer_open = false end
   local box_x, box_y = r.ImGui_GetCursorScreenPos(ctx)
   r.ImGui_InvisibleButton(ctx, "##media_cover_box", size, size)
   local box_hovered = r.ImGui_IsItemHovered(ctx)
@@ -5775,7 +5764,7 @@ function draw_cover_viewer(app, settings)
     r.ImGui_DrawList_AddText(draw_list, box_x + (size - tw) * 0.5, box_y + (size - th) * 0.5, Theme.colors.text_dim, label)
   end
   r.ImGui_DrawList_AddRect(draw_list, box_x, box_y, box_x + size, box_y + size, Theme.colors.border, UIScale.px(6), 0, UIScale.px(1))
-  if (box_hovered or close_hovered or (r.ImGui_IsWindowHovered and r.ImGui_IsWindowHovered(ctx))) then
+  if (box_hovered or (r.ImGui_IsWindowHovered and r.ImGui_IsWindowHovered(ctx))) then
     local wheel = mouse_wheel_delta(ctx)
     if wheel ~= 0 then
       local new_logical = math.max(140, math.min(720, logical + (wheel > 0 and 32 or -32)))

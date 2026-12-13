@@ -4,9 +4,12 @@
 
 A module is one Lua file. Workbench gives it a panel, the user's colours and scale, and a place to keep its settings. You write what goes in the panel, with REAPER's own API and ReaImGui.
 
-You need to know some Lua. If you have made a ReaImGui script before, you know almost everything already; if not, start from the example and change it step by step. Any text editor will do, and no other tools are needed.
+You need to know some Lua and ReaImGui, the library that draws the buttons, sliders and text. Any text editor will do, and no other tools are needed.
 
-If you work with an AI assistant, give it this guide and the example together with what you want. Test the result yourself before you share it.
+- **You have made a ReaImGui script before:** you know almost everything already.
+- **You have not:** there are two ways.
+  - Learn the basics first. Start from the example and change it step by step. `ReaImGui_Demo.lua`, which ReaPack installs along with ReaImGui, shows every widget together with its code.
+  - Let an AI assistant help. Give it this guide and the example script, and describe the module you want. Test the result yourself before you share it, and read what it does to your project.
 
 ## Start
 

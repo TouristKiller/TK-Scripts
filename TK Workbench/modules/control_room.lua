@@ -1,5 +1,6 @@
 local r = reaper
 local Theme = require("core.theme")
+local UI = require("core.ui")
 local Metronome = require("core.metronome")
 local UIScale = require("core.ui_scale")
 local MeterEngine = require("core.meter_engine")
@@ -3395,18 +3396,7 @@ local function draw_setup_popup(app, settings)
       if app.save_settings and (not r.ImGui_IsMouseDown or not r.ImGui_IsMouseDown(ctx, 0)) then app.save_settings() end
     end
   end
-  local draw_list = r.ImGui_GetWindowDrawList(ctx)
-  local header_x, header_y = r.ImGui_GetCursorScreenPos(ctx)
-  local header_w = r.ImGui_GetContentRegionAvail(ctx)
-  local close_size = UIScale.round(14)
-  r.ImGui_TextColored(ctx, Theme.colors.accent, "Control Room Setup")
-  r.ImGui_SetCursorScreenPos(ctx, header_x + header_w - close_size - UIScale.round(2), header_y + UIScale.round(2))
-  if r.ImGui_InvisibleButton(ctx, "##control_room_setup_close", close_size, close_size) then state.setup_open = false end
-  local close_hovered = r.ImGui_IsItemHovered(ctx)
-  r.ImGui_DrawList_AddCircleFilled(draw_list, header_x + header_w - close_size * 0.5 - UIScale.round(2), header_y + close_size * 0.5 + UIScale.round(2), close_size * 0.5, close_hovered and Theme.colors.danger or 0xF7768EFF, 16)
-  r.ImGui_DrawList_AddCircle(draw_list, header_x + header_w - close_size * 0.5 - UIScale.round(2), header_y + close_size * 0.5 + UIScale.round(2), close_size * 0.5, 0x3A1018FF, 16, UIScale.px(1))
-  if close_hovered then r.ImGui_SetTooltip(ctx, "Close setup") end
-  r.ImGui_SetCursorScreenPos(ctx, header_x, header_y + r.ImGui_GetFrameHeight(ctx) + UIScale.round(6))
+  if UI.title_row(ctx, "Control Room Setup", { { id = "control_room_setup_close", icon = "close", tip = "Close setup" } }) then state.setup_open = false end
   if r.ImGui_Separator then r.ImGui_Separator(ctx) end
   local master = r.GetMasterTrack(0)
   local outputs = monitor_outputs(master)
