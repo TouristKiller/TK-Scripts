@@ -3504,6 +3504,1482 @@ pkol = max(pkol, abs(yl));  pkor = max(pkor, abs(yr));
 gmin = min(gmin, g);
 ]]
 
+-- the Bit Sampler's own engine (2026-12-12; a Bit Sampler from before is an RS5k and stays one).
+-- gmem TKBitSpec, 1000000 + slot * 2400 (the layout is at its @gfx; the panel's side: M.smp_slot)
+NFX_SRC.sampler = [[
+desc:TK Bit Sampler
+//tags: instrument sampler
+// Written by TK_Theme_Bit_Devices_Panel.lua (TK Theme Bit): the Bit Sampler's own engine. The
+// panel draws it and hands it a file through gmem; the file's path is saved with the project.
+slider1:vol=0<-60,12,0.1>Volume
+slider2:pan=0<-1,1,0.01>Pan
+slider3:pitch=0<-48,48,0.01>Pitch
+slider4:velg=-30<-60,0,0.1>Vel Gain
+slider5:att=0<0,5000,0.1:log=200>Attack
+slider6:dec=500<0,15000,0.1:log=800>Decay
+slider7:susdb=0<-60,0,0.1>Sustain
+slider8:rel=20<0,10000,0.1:log=400>Release
+slider9:pstart=0<0,1,0.0000001>Start
+slider10:pend=1<0,1,0.0000001>End
+slider11:lstart=0<0,1,0.0000001>Loop Start
+slider12:lmode=0<0,2,1{Off,On,Ping-pong}>Loop
+slider13:gated=1<0,1,1{One-shot,Gated}>Gated
+slider14:glide=0<0,2000,0.1:log=150>Glide
+slider15:pbr=2<0,24,1>Bend Range
+slider16:voices=8<1,64,1>Voices
+slider17:xfms=0<0,2000,0.1:log=100>Loop Crossfade
+slider18:vlo=1<1,127,1>Vel Low
+slider19:vhi=127<1,127,1>Vel High
+slider20:nrel=20<0,10000,0.1:log=400>NR Release
+slider21:nron=0<0,1,1{Off,On}>NR
+slider22:root=60<0,127,1>Root
+slider23:keys=1<0,1,1{Off,On}>Keys
+slider24:quality=0<0,1,1{Normal,High}>Quality
+slider25:id=0<0,1200,1>-Id
+slider26:play=0<0,1,1{Repitch,Stretch}>Play
+slider27:speed=100<0,400,0.1:log=100>Speed
+slider28:grain=80<10,500,0.1:log=80>Grain
+slider29:uni=1<1,8,1>Unison
+slider30:det=20<0,100,0.1:log=20>Detune
+slider31:wid=100<0,100,0.1>Width
+slider32:sleep=0<0,1,1{Off,On}>-Sleep
+options:gmem=TKBitSpec gfx_idle no_meter maxmem=128000000
+in_pin:left
+in_pin:right
+out_pin:left
+out_pin:right
+
+@init
+// a voice: 0 stage (0 off, 1 attack, 2 decay / sustain, 3 release, 4 the last ms of it), 1 note, 2 place
+// (frames), 3 rate, 4 gain, 5 envelope, 6 direction, 7 age, 8 looped, 9 pitch now, 10 pitch step,
+// 11 pitch steps left, 12 / 13 the release's factor and step, 14 its samples left, 15 held by the pedal, 16 ending,
+// 17 - 19 the release's length, its level and what the decay does, 20 its part of Detune (-1..1), 21 its place
+// in the Width (-1..1), 22 the first voice of its note (the lowest one of a Unison: it lasts longest)
+VO = 350000;  VS = 24;  NV = 160;  ZR = 1700;  HC = 1800;  LB = 1900;  LN = 1920;  TMP = 2000;
+OL = 70000;  OR = 140000;  SC = 210000;  PH = 4096;  SMP = 360000;
+// Stretch, a voice: 0 place of the grain that goes, 1 of the one that plays, 2 / 3 how far it is and how
+// long, 4 crossfading, 5 how alike the two are, 6 the next attack (in ON), 7 the last one's place, 8 begun
+GV = 354000;  GS = 20;  ON = 344000;  CB = 349100;
+memset(VO, 0, NV * VS);  ZR[0] = 0;  ZR[1] = 0;
+pbend = 0;  pedal = 0;  wid0 = -1;  lastp = -1000;  gsl = -1;
+// the half-rate filter (every other tap is 0)
+k = 0;  sum = 0;
+loop(16,
+  x = 2 * k + 1;  w = $pi * x / 33;
+  HC[k] = sin($pi * x / 2) / ($pi * x) * (0.42 + 0.5 * cos(w) + 0.08 * cos(2 * w));
+  sum += HC[k];  k += 1;
+);
+k = 0;  loop(16, HC[k] *= 0.25 / sum;  k += 1);
+
+// High quality: 16 taps from 4096 places, two tables (the second one for notes played higher)
+function sinc_make() local(t, p, o, k, x, w, v, cut, sum) (
+  t = 0;
+  loop(2,
+    cut = t ? 0.7 : 0.94;  p = 0;
+    loop(PH + 1,
+      o = SC + (t * (PH + 1) + p) * 16;  sum = 0;  k = 0;
+      loop(16,
+        x = k - 7 - p / PH;  w = $pi * x / 8;
+        v = abs(x) < 0.0000001 ? cut : sin($pi * cut * x) / ($pi * x);
+        v *= abs(w) >= $pi ? 0 : 0.35875 + 0.48829 * cos(w) + 0.14128 * cos(2 * w) + 0.01168 * cos(3 * w);
+        o[k] = v;  sum += v;  k += 1;
+      );
+      k = 0;  loop(16, o[k] /= sum;  k += 1);
+      p += 1;
+    );
+    t += 1;
+  );
+  sinc_ok = 1;
+);
+
+//---------------------------------------------------------------- the file
+// frames: how many it has, fl: how many are in, nlv: how many rates are ready (1 = its own,
+// then half, a quarter ..: notes far above the root play from those, so nothing folds back)
+function ld_stop() ( ldh > 0 ? file_close(ldh);  ldh = 0; );
+// Sleep: the device is switched off because another one plays its pad (a Drum Machine's ONE): it knows its
+// file (dz 1) but does not keep it in memory. It wakes by itself when it is played, or when the panel asks.
+function ld_open() local(h, n) (
+  ld_stop();
+  frames = 0;  fl = 0;  nlv = 0;  mlv = 0;  nons = 0;  onq = 0;  gen += 1;  status = 0;
+  strcpy(#loaded, #path);  pver += 1;
+  strlen(#path) > 0 ? (
+    h = file_open(#path);  status = -1;
+    h > 0 ? (
+      fch = 0;  fsr = 0;
+      file_riff(h, fch, fsr);
+      fch > 0 && fsr > 0 ? (
+        nch = min(fch, 2);
+        n = floor(file_avail(h) / fch);
+        n = min(n, floor((__memtop() - SMP - 65536) / nch));
+        dz && n > 0 ? status = n :
+        n > 0 ? ( LB[0] = SMP;  LN[0] = n;  ldh = h;  nlv = 1;  frames = n;  status = n; );
+      );
+      ldh != h ? file_close(h);
+    );
+  );
+);
+function on_open() ( nons = 0;  onn = 0;  onh = max(16, floor(fsr * 0.0025));  onq = onh;  onl = -1000000000;  onm = 0;  memset(CB + 500, 0, 20);  onb = 0; );
+// some more of it (about ms milliseconds; 0: all)
+function ld_step(ms) local(t0, n, got, go, k, s, d) (
+  t0 = time_precise();  go = 1;
+  while(ldh > 0 && go) (
+    n = min(frames - fl, 32768);
+    fch <= 2 ? (
+      got = floor(file_mem(ldh, SMP + fl * nch, n * nch) / nch);
+    ) : (
+      n = min(n, floor(65536 / fch));
+      got = floor(file_mem(ldh, TMP, n * fch) / fch);
+      k = 0;  s = TMP;  d = SMP + fl * 2;
+      loop(got, d[0] = s[0];  d[1] = s[1];  d += 2;  s += fch);
+    );
+    fl += got;
+    got < n || fl >= frames ? ( frames = fl;  LN[0] = fl;  ld_stop();  mlv = 1;  mo = 0;  on_open(); );
+    ms > 0 && time_precise() - t0 > ms * 0.001 ? go = 0;
+  );
+);
+// the half rates, one after the other
+function mip_step(ms) local(t0, go, sb, sn, db, dn, n, c, q, k, s, p, a, b) (
+  t0 = time_precise();  go = 1;
+  while(mlv > 0 && go) (
+    sb = LB[mlv - 1];  sn = LN[mlv - 1];  db = sb + sn * nch;  dn = floor((sn + 1) / 2);
+    LB[mlv] = db;  LN[mlv] = dn;
+    mlv > 5 || dn < 64 || db + dn * nch > __memtop() - 65536 ? mlv = 0 : (
+      n = min(dn - mo, 2048);
+      loop(n,
+        c = 0;
+        loop(nch,
+          q = mo * 2;  s = sb + q * nch + c;  a = s[0] * 0.5;  k = 0;
+          q >= 32 && q + 32 < sn ? (
+            p = nch;  loop(16, a += (s[p] + s[-p]) * HC[k];  p += 2 * nch;  k += 1);
+          ) : (
+            p = 1;  loop(16, b = (q + p < sn ? s[p * nch] : 0) + (q - p >= 0 ? s[-p * nch] : 0);  a += b * HC[k];  p += 2;  k += 1);
+          );
+          db[mo * nch + c] = a;  c += 1;
+        );
+        mo += 1;
+      );
+      mo >= dn ? ( nlv = mlv + 1;  mlv += 1;  mo = 0; );
+    );
+    ms > 0 && time_precise() - t0 > ms * 0.001 ? go = 0;
+  );
+);
+
+// the attacks (ON, nons of them), for Stretch: where the energy of the differences jumps up
+function on_step(ms) local(t0, go, p, k, e, d, av, mx, x) (
+  t0 = time_precise();  go = 1;
+  while(onq > 0 && go) (
+    loop(256,
+      onq > 0 ? (
+        onq + onh * 2 >= frames || onn >= 5000 ? ( onq = 0;  nons = onn; ) : (
+          p = SMP + onq * nch;  e = 0;
+          loop(onh, d = p[0] - p[-nch];  nch > 1 ? d += p[1] - p[-1];  e += d * d;  p += nch);
+          av = 0;  k = 0;  loop(20, av = max(av, CB[500 + k]);  k += 1);
+          e > 5 * av && e > onh * 0.00000004 && onq - onl > fsr * 0.04 ? (
+            // its first frame: where the difference gets to a fifth of what it will be
+            p = SMP + (onq - onh) * nch;  mx = 0;
+            loop(onh * 3, d = abs(p[0] - p[-nch]);  nch > 1 ? d = max(d, abs(p[1] - p[-1]));  mx = max(mx, d);  p += nch);
+            k = onq - onh;  x = 1;
+            while(x) ( p = SMP + k * nch;  abs(p[0] - p[-nch]) > 0.2 * mx || (nch > 1 && abs(p[1] - p[-1]) > 0.2 * mx) || k > onq + onh * 2 ? x = 0 : k += 1; );
+            k = max(0, k - 4);
+            ON[onn] = k;  onn += 1;  onl = onq;
+          );
+          CB[500 + onb] = e;  onb = (onb + 1) % 20;  onq += onh;
+        );
+      );
+    );
+    ms > 0 && time_precise() - t0 > ms * 0.001 ? go = 0;
+  );
+);
+
+//---------------------------------------------------------------- playing
+// the frame at k of level lv (lvf = 2 ^ lv), or silence; in a loop the neighbours wrap round
+function at(k) local(q) (
+  q = k * lvf;
+  lp ? (
+    q >= le && wrap ? q = pp ? max(ls, 2 * le - 2 - q) : ls + (q - ls) % ll
+    : q < ls && wr && wrap ? q = pp ? min(le - 1, 2 * ls - q) : le - ((ls - q - 1) % ll) - 1;
+    k = floor(q / lvf);
+  );
+  k < 0 || q >= fl || k >= lvn ? ZR : lvb + k * nch;
+);
+// the sound at place x (frames) -> rl, rr
+function rd(x) local(p, f, q0, q1, q2, q3, c0, c1, c2, c3, o, k, g) (
+  x *= ilv;  p = floor(x);  f = x - p;
+  quality ? (
+    o = tb + floor(f * PH + 0.5) * 16;  rl = 0;  rr = 0;  k = p - 7;
+    loop(16, q0 = at(k);  g = o[0];  rl += g * q0[0];  rr += g * q0[r2];  o += 1;  k += 1);
+  ) : (
+    q0 = at(p - 1);  q1 = at(p);  q2 = at(p + 1);  q3 = at(p + 2);
+    c2 = f * f;  c3 = c2 * f;
+    c0 = 0.5 * (2 * c2 - c3 - f);  c1 = 0.5 * (3 * c3 - 5 * c2 + 2);  g = 0.5 * (4 * c2 - 3 * c3 + f);  c3 = 0.5 * (c3 - c2);
+    rl = q0[0] * c0 + q1[0] * c1 + q2[0] * g + q3[0] * c3;
+    rr = q0[r2] * c0 + q1[r2] * c1 + q2[r2] * g + q3[r2] * c3;
+  );
+);
+// voice v let go over s samples (st: 3 its release, 4 only to end without a click)
+function let_go(v, s, st) (
+  s = max(1, floor(s));
+  v[17] = s;  v[18] = v[5];  v[19] = v[0] == 2;
+  v[0] = st;  v[12] = exp(-4.6 / s);
+  // (down to exactly 0 after s samples: an exponential curve, 1 % lower)
+  v[13] = -(1 - v[12]) * v[5] * 0.0100518 / 0.9899482;  v[14] = s;
+);
+//---------------------------------------------------------------- Stretch
+// The place in the sample goes at Speed, the pitch is the grain's own: a grain plays on until it is too
+// far from that place, then goes over into one that starts where the wave is most alike (WSOLA). An
+// attack (ON) always starts a grain at its own moment, and no other grain plays into it: it stays sharp,
+// is heard once and is in time.
+// the place from lo to hi where the sound goes on most like it would at pb -> cpos, crho (0..1)
+function alike(pb, lo, hi, want) local(cv, f, b, cl, w, q, c, c1, k, p, t, xy, yy, xx, sc, best, bi, y0, y1, y2, pi, n, stp, a, sh, bw, bwi, wn, nrw) (
+  cpos = min(max(want, lo), hi);  crho = 0;
+  // (near the end of the file: what came before it is compared)
+  sh = max(0, ceil(pb + fsr * 0.014 + 264 - fl));  sh > pb ? sh = 0;  pb -= sh;  lo = max(0, lo - sh);  hi = max(0, hi - sh);  want -= sh;
+  pi = floor(pb);
+  // first at about 6 kHz, then around the best one at the sample's own rate
+  cv = min(nlv - 1, fsr > 60000 ? 4 : 3);  f = 1 << cv;  b = LB[cv];  cl = min(LN[cv], floor(fl / f));
+  w = floor(min(fsr * 0.014, fl - pb - 4) / f);
+  c = floor(max(lo, 0) / f);  c1 = min(max(c, floor(hi / f)), cl - w - 1);
+  q = floor(pi / f);
+  w >= 8 && c1 >= c && q >= 0 ? (
+    k = 0;  xx = 0;  p = b + q * nch;  n = floor(w / 2);  stp = 2 * nch;
+    loop(n, t = p[0] + p[r2];  CB[k] = t;  xx += t * t;  k += 1;  p += stp);
+    best = -1000;  bi = bwi = -1;  bw = -1000;  y0 = y1 = -2;  a = -1000;
+    wn = min(max(want, lo), hi);  nrw = max(0.004, grain * 0.0001) * fsr;  abs(wn - want) > 1 ? nrw *= 2;
+    loop(min(c1 - c + 1, 1200),
+      p = b + c * nch;  k = CB;  xy = 0;  yy = 0;
+      loop(n, t = p[0] + p[r2];  xy += t * k[0];  yy += t * t;  k += 1;  p += stp);
+      sc = xy / sqrt(xx * yy + 0.000000000001);
+      abs(c * f - wn) <= nrw ? ( sc > best ? ( best = sc;  bi = c; ); ) : sc > bw ? ( bw = sc;  bwi = c; );
+      // (a top, not a slope that the range cuts off)
+      y1 >= y0 && y1 > sc && y0 > -2 ? ( y2 = y1 - 0.1 * abs((c - 1) * f - want) / max(1, hi - lo);  y2 > a && abs((c - 1) * f - wn) <= nrw ? ( a = y2;  cv = c - 1; ); );
+      y0 = y1;  y1 = sc;  c += 1;
+    );
+    a > best - 0.05 && a > 0 ? bi = cv;
+    bw > 0.97 && bw > best + 0.01 ? bi = bwi;
+    bi >= 0 ? (
+      a = max(floor(lo), bi * f - f);  c1 = min(max(a, min(floor(hi), bi * f + f)), fl - 260);  stp = max(1, floor(fsr / 24000));
+      n = min(160, floor((fl - pi - 4) / stp));
+      n > 16 && c1 >= a ? (
+        k = 0;  xx = 0;  p = SMP + pi * nch;  loop(n, t = p[0] + p[r2];  CB[k] = t;  xx += t * t;  k += 1;  p += stp * nch);
+        best = -1000;  y0 = y2 = -2;  t = -2;  bi = a;  c = a;  y1 = -2;
+        loop(c1 - a + 1,
+          p = SMP + c * nch;  k = CB;  xy = 0;  yy = 0;
+          loop(n, w = p[0] + p[r2];  xy += w * k[0];  yy += w * w;  k += 1;  p += stp * nch);
+          sc = xy / sqrt(xx * yy + 0.000000000001);
+          sc > best ? ( best = sc;  bi = c;  y0 = t;  y2 = -2; ) : c == bi + 1 ? y2 = sc;
+          t = sc;  c += 1;
+        );
+        cpos = bi + pb - pi + sh;  crho = max(0, min(1, best));  crho *= crho;
+        // between two frames
+        y0 > -2 && y2 > -2 && 2 * best - y0 - y2 > 0.0000000001 ? cpos += 0.5 * (y2 - y0) / (2 * best - y0 - y2);
+      );
+    );
+  );
+);
+// High's reading at x (in its own rate), far from the ends -> rl, rr
+function rdh(x) local(p, o, q) (
+  p = x | 0;  o = tb + (((x - p) * PH + 0.5) | 0) * 16;  q = lvb + (p - 7) * nch;
+  r2 ? (
+    rl = o[0] * q[0] + o[1] * q[2] + o[2] * q[4] + o[3] * q[6] + o[4] * q[8] + o[5] * q[10] + o[6] * q[12] + o[7] * q[14] + o[8] * q[16] + o[9] * q[18] + o[10] * q[20] + o[11] * q[22] + o[12] * q[24] + o[13] * q[26] + o[14] * q[28] + o[15] * q[30];
+    rr = o[0] * q[1] + o[1] * q[3] + o[2] * q[5] + o[3] * q[7] + o[4] * q[9] + o[5] * q[11] + o[6] * q[13] + o[7] * q[15] + o[8] * q[17] + o[9] * q[19] + o[10] * q[21] + o[11] * q[23] + o[12] * q[25] + o[13] * q[27] + o[14] * q[29] + o[15] * q[31];
+  ) : (
+    rl = rr = o[0] * q[0] + o[1] * q[1] + o[2] * q[2] + o[3] * q[3] + o[4] * q[4] + o[5] * q[5] + o[6] * q[6] + o[7] * q[7] + o[8] * q[8] + o[9] * q[9] + o[10] * q[10] + o[11] * q[11] + o[12] * q[12] + o[13] * q[13] + o[14] * q[14] + o[15] * q[15];
+  );
+);
+// the next stretch of voice v: its grain gv, the place pos, the direction dir, the rate r
+// -> spos, sdir: those two (a loop wraps here)
+function hop(v, gv, pos, dir, r, adv) local(o, hard, ov0, bar, te, soft, e2, l0, lm, n, lo, hi, need, s, pb, sp, x) (
+  l0 = floor(max(0.005, grain * 0.00025) * srate);  lm = floor(srate * 0.002);  s = max(17, grain * 0.22) * 0.001 * fsr;  ov0 = min(l0, floor(max(3, grain * 0.125) * 0.001 * srate));
+  hard = 0;  o = gv[6];  pb = gv[1];
+  !gv[8] ? (
+    hard = 1;  gv[8] = 1;  gv[7] = pos;  o = 0;  while(o < nons && ON[o] <= pos + 1) ( o += 1; );
+  );
+  lp ? (
+    dir > 0 && pos >= le - 0.5 ? (
+      pp ? ( pos = max(ls, 2 * (le - 1) - pos);  dir = -1; ) : (
+        pos = ls + (pos - le) % max(1, ll);  gv[7] = ls;
+        o = 0;  while(o < nons && ON[o] < ls - fsr * 0.002) ( o += 1; );
+        o < nons && ON[o] < ls + fsr * 0.002 ? ( hard = 1;  o += 1; );
+      );
+    ) : dir < 0 && pos <= ls + 0.5 ? (
+      pos = min(le - 1, 2 * ls - pos);  dir = 1;  gv[7] = ls;  o = 0;  while(o < nons && ON[o] <= ls + 1) ( o += 1; );
+    );
+  );
+  dir > 0 ? (
+    while(o < nons && ON[o] <= pos + adv) ( hard = 1;  gv[7] = ON[o];  o += 1; );
+    bar = lp ? le : min(en, fl);  o < nons ? bar = min(bar, ON[o]);
+  ) : ( bar = le;  gv[7] = ls; );
+  gv[6] = o;  soft = 0;
+  te = adv > 0.0000001 ? max(1, (dir > 0 ? bar - pos : pos - ls) / adv) : 1000000000;
+  n = te <= l0 ? ceil(te) : te < 2 * l0 ? ceil(te * 0.5) : l0;
+  lo = max(gv[7], pos - s);
+  // a loop that does not start at an attack: the last grain leaves room to fade out in
+  lp && bar == le && ll > 4 * ov0 * r ? (
+    e2 = 0;  !pp ? while(e2 < nons && ON[e2] < ls - fsr * 0.002) ( e2 += 1; );
+    (pp || !(e2 < nons && ON[e2] < ls + fsr * 0.002)) ? (
+      soft = ov0 * r;  bar = min(le + soft, fl);  e2 = o;  while(e2 < nons && ON[e2] < le - 1) ( e2 += 1; );
+      e2 < nons ? bar = min(bar, max(le, ON[e2]));
+    );
+  );
+  need = min(n + min(n, ov0), te) * r + soft;
+  bar - gv[7] < need ? ( n = min(n, max(lm, floor((bar - gv[7]) * 0.45 / r)));  need = min(n + min(n, ov0), te) * r + soft; );
+  hi = max(gv[7], min(bar - need, pos + s));  hi < pos + s ? lo = max(gv[7], min(lo, hi - s));  lo = min(lo, hi);
+  hard ? (
+    // (the same place already: nothing to do)
+    abs(pb - pos) < 1 && gv[2] > 0 ? gv[4] = 0 : ( gv[0] = pb;  gv[1] = pos;  gv[4] = gv[2] > 0 ? 2 : 0;  gv[5] = 0;  x = SMP + min(floor(pos), fl - 1) * nch;  gv[9] = max(abs(x[0]), abs(x[r2])) < 0.02; );
+  ) : n < lm ? gv[4] = 0
+  : pb >= lo - 1 && pb <= max(pos, hi) + 1 && pb <= bar - need + 1 && abs(pb - pos) <= 1 ? gv[4] = 0
+  : (
+    // (looked for from the other side: the new one lasts longer)
+    alike(pb, lo, hi, pos);
+    abs(cpos - pb) < 0.5 ? gv[4] = 0 : ( gv[0] = pb;  gv[1] = cpos;  gv[4] = 1;  gv[5] = crho; );
+  );
+  // (the voices of a chord look for their grains at different times: no peaks in the CPU)
+  hard ? n = max(min(n, lm), floor(n * (1 - 0.07 * (((gv - GV) / GS) & 7))));
+  gv[2] = 0;  gv[3] = n;  gv[10] = min(n, ov0);
+  spos = pos;  sdir = dir;
+);
+// n samples of voice v into the block from i on; -> spos, sdir, senv, and sleft: what is left at the end
+function stretch(v, gv, i, n, pos, dir, rate, dr, env, em, ea, g, gr) local(m, k, adv, r, x, l, rr1, wa, wb, cw, cw1, c2, th, gn, pa, pb, rm, p, f, q, c0, c1, c3, q0c, x1, xx, sa, sb, ra, fx, far) (
+  m = n;  adv = speed * 0.01 * fsr / srate;  far = min(en, fl);
+  while(m > 0) (
+    !v[16] && (gv[2] >= gv[3] || !gv[8]) && !(dir > 0 && !lp && pos >= far) ? ( hop(v, gv, pos, dir, rate, adv);  pos = spos;  dir = sdir; );
+    k = v[16] ? m : min(m, gv[3] - gv[2]);
+    dir > 0 && !lp && !v[16] && adv > 0 ? k = min(k, max(0, ceil((far - pos) / adv)));
+    k <= 0 ? ( sleft = m;  m = -1; ) : (
+      pa = gv[0];  pb = gv[1];
+      fx = gv[4];
+      wrap = lp && ll < 2 * gv[3] * rate;
+      x = fx == 2 ? floor(srate * 0.003) : gv[10];
+      fx ? ( gv[2] >= x ? fx = 0 : k = min(k, ceil(x - gv[2])); );
+      fx == 1 ? ( th = $pi / x;  cw = cos(th * gv[2]);  cw1 = cos(th * (gv[2] - 1));  c2 = 2 * cos(th);  ra = 2 * (1 - gv[5]); );
+      // the tight loop: Normal, far from the ends
+      x1 = quality ? 10 * lvf : 4 * lvf;
+      x1 = !wrap && min(fx ? pa : pb, pb) > x1 && max(fx ? pa : pb, pb) + (max(rate, rate + dr * k) * k) < min(fl, lvn * lvf) - x1;
+      x1 && quality ? (
+        pa *= ilv;  pb *= ilv;  rm = rate * ilv;  r = dr * ilv;
+        loop(k,
+          rdh(pb);  sa = rl;  sb = rr;
+          fx ? (
+            rdh(pa);
+            fx == 1 ? ( wa = 0.5 + 0.5 * cw;  wb = 1 - wa;  gn = 1 / sqrt(1 - ra * wa * wb);  wa *= gn;  wb *= gn;  f = c2 * cw - cw1;  cw1 = cw;  cw = f; )
+            : ( wa = max(0, 1 - gv[2] / x);  wb = gv[9] ? 1 : min(1, 4000 * gv[2] / srate);  gv[2] += 1; );
+            sa = sa * wb + rl * wa;  sb = sb * wb + rr * wa;
+            pa += rm;
+          );
+          env = env * em + ea;
+          OL[i] += sa * env * g;  OR[i] += sb * env * gr;
+          pb += rm;  rm += r;  i += 1;
+        );
+        fx == 2 ? gv[2] -= k;
+        pa *= lvf;  pb *= lvf;
+      ) : x1 ? (
+        pa *= ilv;  pb *= ilv;  rm = rate * ilv;  r = dr * ilv;
+        loop(k,
+          p = pb | 0;  f = pb - p;  q = lvb + p * nch;
+          q0c = f * f;  c3 = q0c * f;  c0 = 0.5 * (2 * q0c - c3 - f);  c1 = 0.5 * (3 * c3 - 5 * q0c + 2);  xx = 0.5 * (4 * q0c - 3 * c3 + f);  c3 = 0.5 * (c3 - q0c);
+          sa = q[-nch] * c0 + q[0] * c1 + q[nch] * xx + q[2 * nch] * c3;
+          sb = r2 ? q[-1] * c0 + q[1] * c1 + q[3] * xx + q[5] * c3 : sa;
+          fx ? (
+            p = pa | 0;  f = pa - p;  q = lvb + p * nch;
+            q0c = f * f;  c3 = q0c * f;  c0 = 0.5 * (2 * q0c - c3 - f);  c1 = 0.5 * (3 * c3 - 5 * q0c + 2);  xx = 0.5 * (4 * q0c - 3 * c3 + f);  c3 = 0.5 * (c3 - q0c);
+            l = q[-nch] * c0 + q[0] * c1 + q[nch] * xx + q[2 * nch] * c3;
+            rr1 = r2 ? q[-1] * c0 + q[1] * c1 + q[3] * xx + q[5] * c3 : l;
+            fx == 1 ? ( wa = 0.5 + 0.5 * cw;  wb = 1 - wa;  gn = 1 / sqrt(1 - ra * wa * wb);  wa *= gn;  wb *= gn;  f = c2 * cw - cw1;  cw1 = cw;  cw = f; )
+            : ( wa = max(0, 1 - gv[2] / x);  wb = gv[9] ? 1 : min(1, 4000 * gv[2] / srate);  gv[2] += 1; );
+            sa = sa * wb + l * wa;  sb = sb * wb + rr1 * wa;
+            pa += rm;
+          );
+          env = env * em + ea;
+          OL[i] += sa * env * g;  OR[i] += sb * env * gr;
+          pb += rm;  rm += r;  i += 1;
+        );
+        fx == 2 ? gv[2] -= k;
+        pa *= lvf;  pb *= lvf;
+      ) : (
+        rm = rate;
+        loop(k,
+          rd(pb);  sa = rl;  sb = rr;
+          fx ? (
+            rd(pa);
+            fx == 1 ? ( wa = 0.5 + 0.5 * cw;  wb = 1 - wa;  gn = 1 / sqrt(1 - ra * wa * wb);  wa *= gn;  wb *= gn;  f = c2 * cw - cw1;  cw1 = cw;  cw = f; )
+            : ( wa = max(0, 1 - gv[2] / x);  wb = gv[9] ? 1 : min(1, 4000 * gv[2] / srate);  gv[2] += 1; );
+            sa = sa * wb + rl * wa;  sb = sb * wb + rr * wa;
+          );
+          env = env * em + ea;
+          OL[i] += sa * env * g;  OR[i] += sb * env * gr;
+          pa += rm;  pb += rm;  rm += dr;  i += 1;
+        );
+        fx == 2 ? gv[2] -= k;
+      );
+      gv[0] = pa;  gv[1] = pb;  gv[2] += k;
+      rate += dr * k;  pos += adv * dir * k;  m -= k;
+    );
+  );
+  m == 0 ? sleft = 0;
+  spos = pos;  sdir = dir;  senv = env;
+);
+// voice v from sample a to b of the block
+function voice(v, a, b) local(i, n, m, pos, rate, dr, tr, env, em, ea, g, dir, mar, bound, k, pm, rm, dm, gr, p, f, q, c0, c1, c2, c3, x, o, st, ed, xg, l, r, w) (
+  i = a;  g = gr = v[4];
+  while(i < b && v[0] > 0) (
+    n = b - i;  st = v[0];  env = v[5];  ed = v[16];  wr = v[8];  dir = v[6];  pos = v[2];
+    // the pitch: the glide in steps of 64 samples, a moved Pitch or bend over the whole stretch
+    v[11] > 0 ? ( n = min(n, min(64, v[11]));  v[9] += v[10] * n;  v[11] -= n;  v[11] <= 0 ? v[9] = v[1]; );
+    tr = 2 ^ (((keys ? v[9] - root : 0) + pitch + pbend * pbr + v[20] * det * 0.01) / 12) * fsr / srate;
+    // its place from left to right (a moved Width in small steps)
+    v[21] != 0 ? (
+      wid0 != wid ? n = min(n, 32);
+      x = (v[21] * (wid0 + (wid - wid0) * min(1, (i + n) / samplesblock)) * 0.01 + 1) * $pi * 0.25;
+      g = v[4] * sqrt(2) * cos(x);  gr = v[4] * sqrt(2) * sin(x);
+    );
+    tr = min(tr, 512);
+    rate = v[3] < 0 ? tr : v[3];
+    // the envelope: env = env * em + ea, for at most n samples
+    st == 1 ? (
+      ainc >= 1 ? ( env = 1;  st = 2; ) : ( em = 1;  ea = ainc;  n = min(n, max(1, ceil((1 - env) / ainc))); );
+    );
+    st == 2 ? ( abs(env - sus) < 0.00001 ? ( env = sus;  em = 1;  ea = 0; ) : ( em = dco;  ea = sus * (1 - dco); ); );
+    // the release as RS5k's: a straight line down, while the decay goes on
+    st == 3 ? (
+      n = min(n, min(64, v[14]));
+      v[19] ? v[18] = sus + (v[18] - sus) * dco ^ n;
+      em = 1;  ea = (v[18] * (v[14] - n) / v[17] - env) / n;
+    ) : st > 3 ? ( em = v[12];  ea = v[13];  n = min(n, v[14]); );
+    dr = (tr - rate) / n;
+    // which rate of the sample: from about 5 semitones up its half, and so on
+    w = log(max(rate, tr)) * 1.4426950408889634;
+    lv = w <= 0.4 ? 0 : min(nlv - 1, floor(w + 0.6));  lv = max(lv, 0);
+    lvf = 1 << lv;  ilv = 1 / lvf;  lvb = LB[lv];
+    lvn = LN[lv];
+    quality ? ( tb = SC + (w - lv > 0.05 ? (PH + 1) * 16 : 0);  mar = 10 * lvf; ) : mar = 3 * lvf;
+    // (a half rate knows nothing of the loop: around its seam the sample itself plays)
+    seam = lp && lv > 0 && xf < 128;
+    seam ? mar = 40 * lvf;
+    m = n;
+    play ? (
+      stretch(v, GV + (v - VO) / VS * GS, i, n, pos, dir, rate, dr, env, em, ea, g, gr);
+      i += n - sleft;  pos = spos;  dir = sdir;  env = senv;  rate = tr;
+      sleft > 0 ? (
+        ed = 1;  v[5] = env;  m = sleft;
+        st < 3 || v[14] - (n - m) > srate * 0.001 ? ( let_go(v, srate * 0.001, 4);  st = 5;  n -= m; );
+      );
+      m = 0;
+    );
+    while(m > 0) (
+      // a stretch far from every edge in one tight loop
+      k = 0;
+      x = max(rate, tr);
+      bound = dir > 0 ? (lp && !ed ? le - xf : ed ? fl : min(en, fl)) : 0;
+      dir > 0 ? (
+        pos >= (lp && wr && !xf ? ls + mar : 3 * lvf * (quality ? 4 : 1)) ? k = floor((bound - mar - pos) / x);
+      ) : pos < min(fl, le) - mar ? k = floor((pos - ls - mar) / x);
+      k = min(k, m);
+      k > 3 ? (
+        pm = pos * ilv;  rm = rate * dir * ilv;  dm = dr * dir * ilv;
+        quality ? (
+          loop(k,
+            p = pm | 0;  o = tb + (((pm - p) * PH + 0.5) | 0) * 16;
+            r2 ? (
+              q = lvb + (p - 7) * 2;
+              l = o[0] * q[0] + o[1] * q[2] + o[2] * q[4] + o[3] * q[6] + o[4] * q[8] + o[5] * q[10] + o[6] * q[12] + o[7] * q[14]
+                + o[8] * q[16] + o[9] * q[18] + o[10] * q[20] + o[11] * q[22] + o[12] * q[24] + o[13] * q[26] + o[14] * q[28] + o[15] * q[30];
+              q += 1;
+              r = o[0] * q[0] + o[1] * q[2] + o[2] * q[4] + o[3] * q[6] + o[4] * q[8] + o[5] * q[10] + o[6] * q[12] + o[7] * q[14]
+                + o[8] * q[16] + o[9] * q[18] + o[10] * q[20] + o[11] * q[22] + o[12] * q[24] + o[13] * q[26] + o[14] * q[28] + o[15] * q[30];
+            ) : (
+              q = lvb + p - 7;
+              l = o[0] * q[0] + o[1] * q[1] + o[2] * q[2] + o[3] * q[3] + o[4] * q[4] + o[5] * q[5] + o[6] * q[6] + o[7] * q[7]
+                + o[8] * q[8] + o[9] * q[9] + o[10] * q[10] + o[11] * q[11] + o[12] * q[12] + o[13] * q[13] + o[14] * q[14] + o[15] * q[15];
+              r = l;
+            );
+            env = env * em + ea;
+            OL[i] += l * env * g;  OR[i] += r * env * gr;
+            pm += rm;  rm += dm;  i += 1;
+          );
+        ) : r2 ? (
+          loop(k,
+            p = pm | 0;  f = pm - p;  q = lvb + p * 2;
+            c2 = f * f;  c3 = c2 * f;
+            c0 = 0.5 * (2 * c2 - c3 - f);  c1 = 0.5 * (3 * c3 - 5 * c2 + 2);  x = 0.5 * (4 * c2 - 3 * c3 + f);  c3 = 0.5 * (c3 - c2);
+            env = env * em + ea;
+            OL[i] += (q[-2] * c0 + q[0] * c1 + q[2] * x + q[4] * c3) * env * g;
+            OR[i] += (q[-1] * c0 + q[1] * c1 + q[3] * x + q[5] * c3) * env * gr;
+            pm += rm;  rm += dm;  i += 1;
+          );
+        ) : (
+          loop(k,
+            p = pm | 0;  f = pm - p;  q = lvb + p;
+            c2 = f * f;  c3 = c2 * f;
+            c0 = 0.5 * (2 * c2 - c3 - f);  c1 = 0.5 * (3 * c3 - 5 * c2 + 2);  x = 0.5 * (4 * c2 - 3 * c3 + f);  c3 = 0.5 * (c3 - c2);
+            env = env * em + ea;
+            l = (q[-1] * c0 + q[0] * c1 + q[1] * x + q[2] * c3) * env;
+            OL[i] += l * g;  OR[i] += l * gr;
+            pm += rm;  rm += dm;  i += 1;
+          );
+        );
+        pos = pm * lvf;  rate += dr * k;  m -= k;
+      ) : (
+        // one sample, near an edge (or in the loop's crossfade)
+        env = env * em + ea;
+        wrap = !xf && !ed;
+        seam && !ed ? ( lvf = 1;  ilv = 1;  lvb = LB[0];  lvn = LN[0]; );
+        rd(pos);
+        lp && xf > 0 && !ed && dir > 0 && pos > le - xf ? (
+          l = rl;  r = rr;  xg = min(1, (pos - le + xf) / xf);
+          rd(pos - le + xf + ls);
+          rl = l + (rl - l) * xg;  rr = r + (rr - r) * xg;
+        );
+        OL[i] += rl * env * g;  OR[i] += rr * env * gr;
+        seam ? ( lvf = 1 << lv;  ilv = 1 / lvf;  lvb = LB[lv];  lvn = LN[lv]; );
+        pos += rate * dir;  rate += dr;  i += 1;  m -= 1;
+        ed ? (
+          pos >= fl + 4 ? ( v[0] = 0;  m = 0;  n = 0; );
+        ) : lp ? (
+          pp ? (
+            dir > 0 && pos > le - 1 ? ( pos = max(ls, 2 * (le - 1) - pos);  dir = -1;  wr = 1; )
+            : dir < 0 && pos < ls ? ( pos = min(le - 1, 2 * ls - pos);  dir = 1; );
+          ) : pos >= le ? ( x = pos - floor(pos);  pos = ls + xf + (floor(pos) - le) % max(1, ll - xf) + x;  wr = 1; );
+        ) : pos >= min(en, fl) ? (
+          // the end of the sample: a millisecond more to fade, so a cut never clicks
+          ed = 1;  v[5] = env;
+          st < 3 || v[14] - (n - m) > srate * 0.001 ? ( let_go(v, srate * 0.001, 4);  st = 5;  n -= m;  m = 0; );
+        );
+      );
+    );
+    v[0] > 0 ? (
+      v[2] = pos;  v[3] = rate;  v[5] = env;  v[6] = dir;  v[8] = wr;  v[16] = ed;
+      st == 1 ? ( v[0] = env >= 0.9999999 ? ( v[5] = 1;  2 ) : 1; )
+      : st == 2 ? v[0] = 2
+      : st < 5 ? ( v[14] -= n;  v[14] <= 0 ? v[0] = 0; );
+    );
+  );
+);
+function render(a, b) local(k, v) (
+  b > a && frames > 0 && nlv > 0 ? (
+    k = 0;
+    loop(NV, v = VO + k * VS;  v[0] > 0 ? voice(v, a, b);  k += 1);
+  );
+);
+// voice v lets go, with all others of its note (Unison)
+function note_go(v) local(k, o, a) (
+  a = v[7];  k = 0;
+  loop(NV, o = VO + k * VS;  o[7] == a && o[0] > 0 && o[0] < 4 ? let_go(o, srate * 0.002, 4);  k += 1);
+);
+function note_on(n, vel) local(k, v, f, cnt, old, oa, un, u, mx, x) (
+  frames > 0 && vel >= vlo && vel <= vhi ? (
+    un = min(max(floor(uni + 0.5), 1), 8);
+    // more notes than Voices: the oldest goes (and never more than there is room for)
+    cnt = 0;  k = 0;  mx = min(voices, floor((NV - 16) / un));
+    loop(NV, v = VO + k * VS;  v[22] && v[0] > 0 && v[0] < 4 ? cnt += 1;  k += 1);
+    while(cnt >= mx) (
+      oa = 1000000000000;  old = -1;  k = 0;
+      loop(NV, v = VO + k * VS;  v[22] && v[0] > 0 && v[0] < 4 && v[7] < oa ? ( oa = v[7];  old = v; );  k += 1);
+      old >= 0 ? note_go(old);
+      cnt = old >= 0 ? cnt - 1 : 0;
+    );
+    age += 1;  u = 0;
+    loop(un,
+      // a free place, else the one that is nearest its end
+      f = -1;  k = 0;  oa = 1000000000000;
+      loop(NV, v = VO + k * VS;  x = v[0] == 0 ? -1 : v[0] == 4 ? v[14] : 1000000000 + v[7];  x < oa ? ( oa = x;  f = v; );  k += 1);
+      v = f;
+      memset(GV + (v - VO) / VS * GS, 0, GS);
+      v[0] = 1;  v[1] = n;  v[2] = st0;  v[3] = -1;
+      v[4] = (velg <= -59.95 ? (vel - 1) / 126 : vg0 + (1 - vg0) * (vel - 1) / 126) * un ^ (-0.65);
+      v[5] = 0;  v[6] = 1;  v[7] = age;  v[8] = 0;  v[15] = 0;  v[16] = 0;
+      v[9] = n;  v[10] = 0;  v[11] = 0;
+      // Unison: the voices evenly from the lowest to the highest; the outer two the furthest to the sides, and
+      // the next pair the other way round, so that neither side has all the low ones
+      v[20] = un > 1 ? 2 * u / (un - 1) - 1 : 0;
+      v[21] = (min(u, un - 1 - u) & 1) ? -v[20] : v[20];
+      // (not at even distances: they would all meet again and again)
+      v[20] = sign(v[20]) * (abs(v[20]) ^ 1.3);
+      v[22] = u == 0;
+      glide > 0 && lastp > -999 && keys ? (
+        v[11] = max(1, floor(glide * 0.001 * srate));  v[9] = lastp;  v[10] = (n - lastp) / v[11];
+      );
+      u += 1;
+    );
+    lastp = n;
+  );
+);
+function rel_len() ( (nron ? nrel : rel) * 0.001 * srate; );
+function note_off(n) local(k, v) (
+  gated ? (
+    k = 0;
+    loop(NV, v = VO + k * VS;
+      v[0] > 0 && v[0] < 3 && v[1] == n ? ( pedal ? v[15] = 1 : let_go(v, max(rel_len(), srate * 0.001), 3); );
+      k += 1;
+    );
+  );
+);
+function pedal_up() local(k, v) (
+  k = 0;
+  loop(NV, v = VO + k * VS;  v[15] && v[0] > 0 && v[0] < 3 ? let_go(v, max(rel_len(), srate * 0.001), 3);  v[15] = 0;  k += 1);
+);
+function all_off() local(k, v) (
+  k = 0;  loop(NV, v = VO + k * VS;  v[0] > 0 && v[0] < 4 ? let_go(v, srate * 0.002, 4);  k += 1);
+);
+
+@slider
+ainc = att <= 0 ? 1 : 1000 / (att * srate);
+dco = dec <= 0 ? 0 : exp(-1000 / (dec * srate));   // (Decay: the time to 1/e, as RS5k's)
+sus = susdb <= -59.95 ? 0 : 10 ^ (susdb / 20);
+vg0 = 10 ^ (velg / 20);
+gtl = vol <= -59.95 ? 0 : 10 ^ (vol / 20);
+gtr = gtl * min(1, 1 + pan);  gtl *= min(1, 1 - pan);
+quality && !sinc_ok ? sinc_make();
+
+@block
+bcn += 1;
+play != oplay ? ( memset(GV, 0, NV * GS);  oplay = play; );
+gen != vgen ? ( vgen = gen;  memset(VO, 0, NV * VS); );
+// the flags, in whole frames
+r2 = nch > 1 ? 1 : 0;
+st0 = min(floor(pstart * frames + 0.5), max(0, frames - 1));
+en = max(st0 + 1, floor(pend * frames + 0.5));
+le = min(en, frames);  ls = floor(lstart * frames + 0.5);  ll = le - ls;
+lp = lmode > 0 && ll >= 8;  pp = lmode > 1;
+xf = lp && !pp ? min(floor(xfms * 0.001 * fsr + 0.01), floor(ll / 2)) : 0;
+wid0 < 0 ? wid0 = wid;
+memset(OL, 0, samplesblock);  memset(OR, 0, samplesblock);
+seg = 0;
+while(midirecv(off, m1, m2, m3)) (
+  midisend(off, m1, m2, m3);                     // (on to the filter after it)
+  off = min(max(off, 0), samplesblock);
+  off > seg ? ( render(seg, off);  seg = off; );
+  m0 = m1 & 0xF0;
+  m0 == 0x90 && m3 > 0 ? note_on(m2, m3)
+  : m0 == 0x80 || m0 == 0x90 ? note_off(m2)
+  : m0 == 0xE0 ? pbend = ((m3 * 128 + m2) - 8192) / 8192
+  : m0 == 0xB0 ? (
+    m2 == 64 ? ( pedal = m3 >= 64;  !pedal ? pedal_up(); )
+    : m2 == 123 || m2 == 120 ? all_off();
+  );
+);
+render(seg, samplesblock);
+wid0 = wid;
+gsl < 0 ? ( gsl = gtl;  gsr = gtr; );
+gdl = (gtl - gsl) / samplesblock;  gdr = (gtr - gsr) / samplesblock;
+si = 0;
+// where the notes are, for the panel (at most 8)
+slot > 0 ? (
+  k = 0;  n = 0;
+  loop(NV, v = VO + k * VS;  v[0] > 0 && v[22] && n < 8 ? ( gmem[gb + 12 + n] = v[2] / max(1, frames);  n += 1; );  k += 1);
+  gmem[gb + 11] = n;
+);
+
+@sample
+gsl += gdl;  gsr += gdr;
+spl0 += OL[si] * gsl;  spl1 += OR[si] * gsr;  si += 1;
+
+@serialize
+sver = 1;  file_var(0, sver);
+file_string(0, #path);
+file_avail(0) >= 0 ? (
+  sleep < 0.5 ? dz = 0 : btm == 0 ? dz = 1;        // (btm: when it was last asked to play)
+  strcmp(#path, #loaded) != 0 || (!dz && frames <= 0 && strlen(#path) > 0) ? (
+    ld_open();  ld_step(0);
+    frames < 4000000 ? ( mip_step(0);  on_step(0); );               // (a long one gets its half rates in @gfx)
+  );
+);
+
+@gfx
+// A place of its own in gmem (1000000 + slot * 2400), kept while it lives: the panel finds it by the
+// Id slider. A copy of the device takes another one by itself (the owner number is not its own).
+// It keeps the number it was saved with when that place is free, or its owner does not move any more
+// (a project opened again, an undo): no parameter changes then, so no undo step of its own.
+now = time_precise();
+slot > 0 && gmem[gb + 10] != mynr ? ( slot = 0;  wt = 0; );
+slot <= 0 ? (
+  k = id >= 1 && id < 1200 ? floor(id + 0.5) : 0;
+  k > 0 && gmem[1000000 + k * 2400 + 10] > 0 ? (
+    x = gmem[1000000 + k * 2400 + 6];
+    wt == 0 ? ( wt = 1;  wh = x;  wt0 = now; )
+    : x != wh ? k = 0
+    : ( wt += 1;  wt > 8 && now - wt0 > 0.3 ? wt = -1; );
+    k > 0 && wt > 0 ? k = -1;
+  );
+  k == 0 ? (
+    k = 1;
+    while(k < 1200 && gmem[1000000 + k * 2400 + 10] != 0 && abs(now - gmem[1000000 + k * 2400 + 6]) < 10) ( k += 1; );
+  );
+  k > 0 ? (
+    gmem[999999] += 1;  mynr = gmem[999999];  wt = 0;
+    slot = k;  gb = 1000000 + slot * 2400;
+    gmem[gb + 10] = mynr;  gmem[gb] = 0;  gmem[gb + 7] = 0;  gmem[gb + 11] = 0;  rseq = 0;  sver2 = -1;
+  );
+);
+slot > 0 ? (
+gmem[gb + 6] = now;
+// (asleep: not asked to play for a moment, nor by the panel for its sample: [24] when it did)
+bcn != bco ? ( bco = bcn;  btm = now; );
+k = sleep >= 0.5 && now - btm > 0.3 && now - gmem[gb + 24] > 3;
+k && !dz ? ( ld_stop();  dz = 1;  frames = 0;  fl = 0;  nlv = 0;  mlv = 0;  onq = 0;  nons = 0;  gen += 1; )
+: !k && dz ? ( dz = 0;  ld_open(); );
+dz ? freembuf(SMP);                              // (every time: switched off, once is not enough)
+id != slot ? ( id = slot;  sliderchange(id); );
+// a file asked for: [7] a new number, [8] the path's length, [1200..] its bytes; [9] answers
+gmem[gb + 7] != rseq ? (
+  rseq = gmem[gb + 7];
+  strcpy(#path, "");  k = 0;
+  loop(min(gmem[gb + 8], 1023), str_setchar(#path, k, gmem[gb + 1200 + k]);  k += 1);
+  ld_open();
+  sliderchange(-1);                              // (the project has changed: an undo point)
+  gmem[gb + 9] = rseq;
+);
+);
+ldh > 0 ? ld_step(20) : mlv > 0 ? mip_step(15) : onq > 0 ? on_step(15);
+// its state: [0] the path's version, [1] its length, [100..] its bytes, [2] frames (-1: not read),
+// [3] channels, [4] sample rate, [5] how much is in
+slot > 0 ? (
+sver2 != pver || gmem[gb] == 0 ? (
+  sver2 = pver;  k = 0;
+  loop(min(strlen(#path), 1023), gmem[gb + 100 + k] = str_getchar(#path, k) & 255;  k += 1);
+  gmem[gb + 1] = k;  gmem[gb] = pver + 1;
+);
+gmem[gb + 2] = status;  gmem[gb + 3] = nch;  gmem[gb + 4] = fsr;  gmem[gb + 5] = dz && status > 0 ? 1 : frames > 0 ? fl / frames : 0;
+// [23] 1 asleep, 2 its sample is there
+gmem[gb + 23] = dz ? 1 : frames > 0 && fl >= frames ? 2 : 0;
+gmem[gb + 20] = nlv;
+// the engine's version, with its owner's number: a panel that has a newer one loads the device again
+gmem[gb + 22] = 5;  gmem[gb + 21] = mynr;
+);
+]]
+
+-- the Drum Machine's one plug-in for all pads (ONE, M.one_sync)
+NFX_SRC.one = [=[
+desc:TK Bit Drum Engine
+//tags: instrument sampler drums
+// Written by TK_Theme_Bit_Devices_Panel.lua (TK Theme Bit): ONE of a Drum Machine. It plays the pads
+// that only play a sample, all in this one plug-in, with the sound of the Bit Sampler; their own chains
+// stay where they are, switched off. The panel keeps it equal to them. What it plays is saved with the
+// project, so it needs no panel to play.
+slider1:edits=0<0,1000,1>-Edits
+slider2:id=0<0,199,1>-Id
+options:gmem=TKBitSelect gfx_idle no_meter maxmem=128000000
+in_pin:none
+out_pin:left
+out_pin:right
+
+@init
+NP = 128;  NV = 256;  VS = 24;  NR = 140;  RS = 48;  FS = 24;
+VOX = 375000;  PTB = 4096;  RAW = 360000;  FST = 368000;  REC = 12288;  PSM = 17000;  PST = 17200;  HTS = 17400;  PKS = 17600;
+PLC = 17800;  PND = 18000;  HSN = 18200;  LTT = 18400;  ONL = 18600;  HCF = 18800;  PLA = 19000;  CHP = 19200;
+OL = 21000;  OR = 91000;  SCT = 160000;  PH = 4096;  TMP = 292000;  FL = 390000;  FR = 460000;  ZR = 381500;  HEAP = 530000;
+GD = 80;                                           // silence round a sample, so reading never needs a check
+// a voice: 0 stage (0 off, 1 attack, 2 decay, 3 release, 4 the last ms of a cut, 5 the last ms at the end), 1 pad,
+// 2 place (frames), 3 rate, 4 velocity gain, 5 envelope, 7 age, 8 record, 12 / 13 the cut's factor and step,
+// 14 samples left, 15 held by the pedal, 16 past its end, 17 / 18 / 19 the release's length, its level and
+// whether the decay goes on, 21 / 22 gain now; a loop: 6 direction, 23 it has been round; Unison: 9 its part of
+// Detune, 10 its place in the Width (-1..1), 11 the first voice of its note
+// RAW, a pad (a row of 48): 0 on, 1 / 2 gain left and right, 3 pitch (st), 4 gain at the lowest velocity (dB), 5 attack,
+// 6 decay (ms), 7 sustain (dB), 8 release (ms), 9 start, 10 end, 11 listens to note-off, 12 voices, 13 / 14
+// velocities, 15 bend range, 16 High quality, 17 choke group, 18..25 the pads that cut it (16 to a number),
+// 26 loop (2 ping-pong), 27 its start, 28 its crossfade (ms), 29 Unison, 30 Detune (ct), 31 Width (%), 32 filter on,
+// 33 type, 34 cutoff, 35 resonance, 36 24 dB, 37 envelope (oct), 38 / 39 its attack and decay (ms), 40 keytrack,
+// 41 velocity (oct); 42 anything cuts it
+// FST, a pad's filter (a row of 24): 0 samples to its next step, 1 log of the cutoff now, 2 envelope, 3 what that does,
+// 4 velocity, 5..8 a1 a2 a3 k, 9..16 what the four filters remember, 17 begun
+// PTB, the same for the engine: 2 pitch, 5 attack step, 6 decay factor, 7 sustain, 8 release, 10 gain at velocity 1
+// a record: 0 state (0 free, 1 loading, 2 in use, 3 let go), 1 frames, 2 channels, 3 rate, 4 levels, 5.. where
+// each level starts, 12.. how long it is, 19 first word, 20 words, 21 since when let go
+memset(VOX, 0, NV * VS);  pbend = 0;  pedal = 0;
+// (REAPER runs this again at a new sample rate and for a render: the samples stay)
+!made ? (
+  made = 1;  memset(PTB, 0, 16800 - 4096);  memset(RAW, 0, NP * RS);  memset(FST, 0, NP * FS);  ZR[0] = 0;  ZR[1] = 0;  memset(PSM, 0, 2400);
+  ldr = 0;  ldh = 0;  age = 0;  slot = 0;  wt = 0;  mynr = 0;  maxr = HEAP;  dslot = 0;  nonl = 0;  sgen = 0;
+);
+// the half-rate filter (every other tap is 0)
+k = 0;  sum = 0;
+loop(16,
+  x = 2 * k + 1;  w = $pi * x / 33;
+  HCF[k] = sin($pi * x / 2) / ($pi * x) * (0.42 + 0.5 * cos(w) + 0.08 * cos(2 * w));
+  sum += HCF[k];  k += 1;
+);
+k = 0;  loop(16, HCF[k] *= 0.25 / sum;  k += 1);
+
+// High quality: 16 taps from 4096 places, two tables (the second one for notes played higher)
+function sinc_make() local(t, p, o, k, x, w, v, cut, sum) (
+  t = 0;
+  loop(2,
+    cut = t ? 0.7 : 0.94;  p = 0;
+    loop(PH + 1,
+      o = SCT + (t * (PH + 1) + p) * 16;  sum = 0;  k = 0;
+      loop(16,
+        x = k - 7 - p / PH;  w = $pi * x / 8;
+        v = abs(x) < 0.0000001 ? cut : sin($pi * cut * x) / ($pi * x);
+        v *= abs(w) >= $pi ? 0 : 0.35875 + 0.48829 * cos(w) + 0.14128 * cos(2 * w) + 0.01168 * cos(3 * w);
+        o[k] = v;  sum += v;  k += 1;
+      );
+      k = 0;  loop(16, o[k] /= sum;  k += 1);
+      p += 1;
+    );
+    t += 1;
+  );
+  sinc_ok = 1;
+);
+// a pad's values for the engine
+function pad_read(p) local(q, d, x) (
+  q = RAW + p * RS;  d = PTB + p * 32;
+  d[2] = q[3];
+  x = q[5];  d[5] = x <= 0 ? 1 : 1000 / (x * srate);
+  x = q[6];  d[6] = x <= 0 ? 0 : exp(-1000 / (x * srate));
+  x = q[7];  d[7] = x <= -59.95 ? 0 : 10 ^ (x / 20);
+  d[8] = max(1, floor(max(q[8] * 0.001 * srate, srate * 0.001)));
+  d[10] = 10 ^ (q[4] / 20);
+  q[16] && !sinc_ok ? sinc_make();
+);
+function pads_list() local(p, n) (
+  p = 0;  n = 0;  loop(NP, RAW[p * RS] ? ( ONL[n] = p;  n += 1; );  p += 1);
+  nonl = n;
+);
+p = 0;  loop(NP, pad_read(p);  p += 1);
+
+//---------------------------------------------------------------- the samples
+// Each goes into a place of its own and the pad is only pointed at it once it is there: what still sounds
+// goes on with the old one. Pads that play the same file (a sliced loop) share it. Strings: 100 + pad the
+// file of a pad, 300 + record that of a record.
+function rec_words(n, c) local(s) ( s = 0;  loop(6, s += (n + 2 * GD) * c;  n = floor((n + 1) / 2));  s; );
+// first gap between the records that is large enough
+function room(words) local(at, k, q, again) (
+  at = HEAP;  again = 1;
+  while(again) (
+    again = 0;  k = 0;
+    loop(NR,
+      q = REC + k * 32;
+      q[0] > 0 && at < q[19] + q[20] && at + words > q[19] ? ( at = q[19] + q[20];  again = 1; );
+      k += 1;
+    );
+  );
+  at + words < __memtop() - 65536 ? at : 0;
+);
+function rec_free() local(k, q) (
+  q = 0;  k = 1;                                  // (record 0 stays empty: 0 is "no sample")
+  loop(NR - 1, !q && REC[k * 32] == 0 ? q = REC + k * 32;  k += 1);
+  q;
+);
+function rec_path(q) ( 300 + (q - REC) / 32; );
+// records nobody points at and nothing sounds from any more
+function sweep(now) local(k, q, p, v, used) (
+  k = 1;
+  loop(NR - 1,
+    q = REC + k * 32;
+    q == ldr ? 0 : q[0] == 2 ? (
+      used = 0;  p = 0;  loop(NP, PSM[p] == q ? used = 1;  p += 1);
+      !used ? ( q[21] = now;  q[0] = 3; );
+    ) : q[0] == 3 && now - q[21] > 0.5 ? (
+      used = 0;  p = 0;  loop(NP, PSM[p] == q ? used = 1;  p += 1);
+      v = VOX;  loop(NV, v[0] > 0 && v[8] == q ? used = 2;  v += VS);
+      used == 1 ? q[0] = 2 : !used ? q[0] = 0;
+    );
+    k += 1;
+  );
+);
+function point(p, q) ( q ? q[0] = 2;  PSM[p] = q;  PST[p] = q ? 2 : strlen(100 + p) > 0 ? -1 : 0; );
+function ld_stop() ( ldh > 0 ? file_close(ldh);  ldh = 0; );
+function ld_open(p) local(k, q, h, n, c, w, at, i) (
+  PND[p] = 0;  PST[p] = 1;  q = 0;  k = 1;  ldp = p;
+  strlen(100 + p) > 0 ? (
+    loop(NR - 1, REC[k * 32] >= 2 && strcmp(300 + k, 100 + p) == 0 ? q = REC + k * 32;  k += 1);
+    q ? point(p, q) : (
+      h = file_open(100 + p);  ldr = 0;
+      h > 0 ? (
+        fch = 0;  fsr = 0;  file_riff(h, fch, fsr);
+        fch > 0 && fsr > 0 ? (
+          n = floor(file_avail(h) / fch);  c = min(fch, 2);
+          w = rec_words(n, c);  at = room(w);  q = rec_free();
+          n > 0 && at > 0 && q > 0 ? (
+            q[1] = n;  q[2] = c;  q[3] = fsr;  q[4] = 1;  q[19] = at;  q[20] = w;  q[5] = at + GD * c;  q[12] = n;
+            q[0] = 1;                               // (last: from here the place is taken)
+            strcpy(rec_path(q), 100 + p);
+            memset(at, 0, GD * c);  maxr = max(maxr, at + w);
+            ldh = h;  fl = 0;  mlv = 0;  mo = 0;  ldr = q;
+          );
+        );
+        !ldr ? file_close(h);
+      );
+      !ldr ? point(p, 0);
+    );
+  ) : point(p, 0);
+);
+// some more of it, for about ms milliseconds (0: all): first the file, then its half rates
+function ld_step(ms) local(t0, go, n, got, c, d, s, sb, db, dn, a, k, q, e) (
+  t0 = time_precise();  go = 1;
+  while(ldr && go) (
+    c = ldr[2];
+    ldh > 0 ? (
+      n = min(ldr[1] - fl, 32768);
+      fch <= 2 ? got = floor(file_mem(ldh, ldr[5] + fl * c, n * c) / c)
+      : (
+        n = min(n, floor(65536 / fch));  got = floor(file_mem(ldh, TMP, n * fch) / fch);
+        s = TMP;  d = ldr[5] + fl * 2;  loop(got, d[0] = s[0];  d[1] = s[1];  d += 2;  s += fch);
+      );
+      fl += got;
+      got < n || fl >= ldr[1] ? (
+        ld_stop();  memset(ldr[5] + fl * c, 0, GD * c);  ldr[1] = fl;  ldr[12] = fl;
+        // (the pad can have it: the half rates are only for hits well above their own pitch)
+        fl > 0 ? ( mo = 0;  mlv = 1;  point(ldp, ldr); ) : ( ldr[0] = 0;  ldr = 0;  point(ldp, 0); );
+      );
+    ) : (
+      sb = ldr[4 + mlv];  db = sb + (ldr[11 + mlv] + 2 * GD) * c;  dn = floor((ldr[11 + mlv] + 1) / 2);
+      mlv > 5 || dn < 64 ? ldr = 0 : (
+        mo == 0 ? ( ldr[5 + mlv] = db;  ldr[12 + mlv] = dn;  memset(db - GD * c, 0, GD * c); );
+        n = min(dn - mo, 2048);
+        s = sb + mo * 2 * c;  d = db + mo * c;  e = 2 * c;
+        loop(n,
+          loop(c,
+            a = s[0] * 0.5;  q = c;  k = 0;
+            loop(16, a += (s[q] + s[-q]) * HCF[k];  q += e;  k += 1);
+            d[0] = a;  d += 1;  s += 1;
+          );
+          s += c;
+        );
+        mo += n;
+        mo >= dn ? ( memset(db + dn * c, 0, GD * c);  ldr[4] = mlv + 1;  mlv += 1;  mo = 0; );
+      );
+    );
+    ms > 0 && time_precise() - t0 > ms * 0.001 ? go = 0;
+  );
+);
+
+//---------------------------------------------------------------- playing (as the Bit Sampler does it)
+// voice v let go over s samples (st: 3 its release, 4 only to end without a click)
+function let_go(v, s, st) (
+  s = max(1, floor(s));
+  v[17] = s;  v[18] = v[5];  v[19] = v[0] == 2;
+  v[0] = st;  v[12] = exp(-4.6 / s);
+  v[13] = -(1 - v[12]) * v[5] * 0.0100518 / 0.9899482;  v[14] = s;
+);
+// voice v from sample a to b of the block
+function voice(v, a, b) local(i, n, pad, rw, q, st, env, em, ea, pos, rate, tr, dr, w, lv, lf, base, c, k, x, pm, rm, dm,
+  p, f, o, j, c0, c1, c2, c3, gl, gr, tl, tv, dl, dv, bound, l, r, ed, en, tb, jl, jr) (
+  pad = PTB + v[1] * 32;  rw = RAW + v[1] * RS;  q = v[8];  i = a;  c = q[2];
+  tl = rw[1] * v[4];  tv = rw[2] * v[4];
+  v[10] != 0 ? ( x = (v[10] * rw[31] * 0.01 + 1) * $pi * 0.25;  tl *= sqrt(2) * cos(x);  tv *= sqrt(2) * sin(x); );
+  v[21] < 0 ? ( v[21] = tl;  v[22] = tv; );
+  tr = min(512, 2 ^ ((pad[2] + pbend * rw[15] + v[9] * rw[30] * 0.01) / 12) * q[3] / srate);
+  en = min(q[1], max(min(floor(rw[9] * q[1] + 0.5), q[1] - 1) + 1, floor(rw[10] * q[1] + 0.5)));
+  while(i < b && v[0] > 0) (
+    n = b - i;  st = v[0];  env = v[5];  pos = v[2];  ed = v[16];
+    rate = v[3] < 0 ? tr : v[3];
+    // the envelope: env = env * em + ea, for at most n samples
+    st == 1 ? (
+      pad[5] >= 1 ? ( env = 1;  st = 2; ) : ( em = 1;  ea = pad[5];  n = min(n, max(1, ceil((1 - env) / ea))); );
+    );
+    st == 2 ? ( abs(env - pad[7]) < 0.00001 ? ( env = pad[7];  em = 1;  ea = 0; ) : ( em = pad[6];  ea = pad[7] * (1 - em); ); );
+    st == 3 ? (
+      // a straight line down, while the decay goes on
+      n = min(n, min(64, v[14]));
+      v[19] ? v[18] = pad[7] + (v[18] - pad[7]) * pad[6] ^ n;
+      em = 1;  ea = (v[18] * (v[14] - n) / v[17] - env) / n;
+    ) : st > 3 ? ( em = v[12];  ea = v[13];  n = min(n, v[14]); );
+    x = max(rate, tr);
+    bound = (ed ? q[1] + 4 : en) - pos;
+    n = min(n, max(1, ceil(bound / x)));
+    dr = (tr - rate) / n;
+    // from about 5 semitones up it plays a lower rate, and so on, so nothing folds back
+    w = log(x) * 1.4426950408889634;
+    lv = w <= 0.4 ? 0 : max(0, min(q[4] - 1, floor(w + 0.6)));  lf = 1 / (1 << lv);
+    base = q[5 + lv];
+    pm = pos * lf;  rm = rate * lf;  dm = dr * lf;
+    dl = (tl - v[21]) / max(n, 64);  dv = (tv - v[22]) / max(n, 64);  gl = v[21];  gr = v[22];
+    jl = OBL + i;  jr = OBR + i;
+    tl === 0 && tv === 0 && gl === 0 && gr === 0 ? (
+      // (muted: it goes on, unheard)
+      pm += rm * n + dm * n * (n - 1) * 0.5;
+      loop(n, env = env * em + ea);
+    ) : dm === 0 && rm === floor(rm) && pm === floor(pm) ? (
+      // at its own pitch: straight from the sample
+      o = base + pm * c;  x = rm * c;  f = c - 1;
+      em === 1 && ea === 0 && dl === 0 && dv === 0 ? (
+        l = env * gl;  r = env * gr;
+        loop(n,  jl[0] += o[0] * l;  jr[0] += o[f] * r;  o += x;  jl += 1;  jr += 1;  );
+      ) :
+      loop(n,
+        env = env * em + ea;  gl += dl;  gr += dv;
+        jl[0] += o[0] * env * gl;  jr[0] += o[f] * env * gr;
+        o += x;  jl += 1;  jr += 1;
+      );
+      pm += rm * n;
+    ) : em === 1 && ea === 0 && dl === 0 && dv === 0 && dm === 0 && !(rw[16] && sinc_ok) ? (
+      // (=== : in a JSFX == is "within 0.00001")
+      // nothing moves (a one-shot's normal state): the same curve with less to work out
+      l = env * gl * 0.5;  r = env * gr * 0.5;
+      c == 2 ? (
+        loop(n,
+          p = floor(pm);  f = pm - p;  o = base + p * 2;
+          c0 = o[-2];  c1 = o[0];  c2 = o[2];  x = 3 * (c1 - c2) + o[4] - c0;
+          jl[0] += (c1 + c1 + f * (c2 - c0 + f * (c0 - c1 - c1 + c2 + x * (f - 1)))) * l;
+          c0 = o[-1];  c1 = o[1];  c2 = o[3];  x = 3 * (c1 - c2) + o[5] - c0;
+          jr[0] += (c1 + c1 + f * (c2 - c0 + f * (c0 - c1 - c1 + c2 + x * (f - 1)))) * r;
+          pm += rm;  jl += 1;  jr += 1;
+        );
+      ) : (
+        loop(n,
+          p = floor(pm);  f = pm - p;  o = base + p;
+          c0 = o[-1];  c1 = o[0];  c2 = o[1];  x = 3 * (c1 - c2) + o[2] - c0;
+          x = c1 + c1 + f * (c2 - c0 + f * (c0 - c1 - c1 + c2 + x * (f - 1)));
+          jl[0] += x * l;  jr[0] += x * r;
+          pm += rm;  jl += 1;  jr += 1;
+        );
+      );
+    ) : rw[16] && sinc_ok ? (
+      tb = SCT + (w - lv > 0.05 ? (PH + 1) * 16 : 0);
+      loop(n,
+        p = floor(pm);  o = tb + floor((pm - p) * PH + 0.5) * 16;
+        env = env * em + ea;  gl += dl;  gr += dv;
+        c == 2 ? (
+          k = base + (p - 7) * 2;
+          l = o[0] * k[0] + o[1] * k[2] + o[2] * k[4] + o[3] * k[6] + o[4] * k[8] + o[5] * k[10] + o[6] * k[12] + o[7] * k[14]
+            + o[8] * k[16] + o[9] * k[18] + o[10] * k[20] + o[11] * k[22] + o[12] * k[24] + o[13] * k[26] + o[14] * k[28] + o[15] * k[30];
+          k += 1;
+          r = o[0] * k[0] + o[1] * k[2] + o[2] * k[4] + o[3] * k[6] + o[4] * k[8] + o[5] * k[10] + o[6] * k[12] + o[7] * k[14]
+            + o[8] * k[16] + o[9] * k[18] + o[10] * k[20] + o[11] * k[22] + o[12] * k[24] + o[13] * k[26] + o[14] * k[28] + o[15] * k[30];
+        ) : (
+          k = base + p - 7;
+          l = o[0] * k[0] + o[1] * k[1] + o[2] * k[2] + o[3] * k[3] + o[4] * k[4] + o[5] * k[5] + o[6] * k[6] + o[7] * k[7]
+            + o[8] * k[8] + o[9] * k[9] + o[10] * k[10] + o[11] * k[11] + o[12] * k[12] + o[13] * k[13] + o[14] * k[14] + o[15] * k[15];
+          r = l;
+        );
+        jl[0] += l * env * gl;  jr[0] += r * env * gr;
+        pm += rm;  rm += dm;  jl += 1;  jr += 1;
+      );
+    ) : c == 2 ? (
+      loop(n,
+        p = floor(pm);  f = pm - p;  o = base + p * 2;
+        c2 = f * f;  c3 = c2 * f;
+        c0 = 0.5 * (2 * c2 - c3 - f);  c1 = 0.5 * (3 * c3 - 5 * c2 + 2);  x = 0.5 * (4 * c2 - 3 * c3 + f);  c3 = 0.5 * (c3 - c2);
+        env = env * em + ea;  gl += dl;  gr += dv;
+        jl[0] += (o[-2] * c0 + o[0] * c1 + o[2] * x + o[4] * c3) * env * gl;
+        jr[0] += (o[-1] * c0 + o[1] * c1 + o[3] * x + o[5] * c3) * env * gr;
+        pm += rm;  rm += dm;  jl += 1;  jr += 1;
+      );
+    ) : (
+      loop(n,
+        p = floor(pm);  f = pm - p;  o = base + p;
+        c2 = f * f;  c3 = c2 * f;
+        c0 = 0.5 * (2 * c2 - c3 - f);  c1 = 0.5 * (3 * c3 - 5 * c2 + 2);  x = 0.5 * (4 * c2 - 3 * c3 + f);  c3 = 0.5 * (c3 - c2);
+        env = env * em + ea;  gl += dl;  gr += dv;
+        l = (o[-1] * c0 + o[0] * c1 + o[1] * x + o[2] * c3) * env;
+        jl[0] += l * gl;  jr[0] += l * gr;
+        pm += rm;  rm += dm;  jl += 1;  jr += 1;
+      );
+    );
+    // the pad's meter: every 8th frame of what it played
+    x = 0;  k = base + floor(pos * lf) * c;  l = max(1, floor((pm - pos * lf) / 8));
+    loop(min(8, ceil(n / 8)), x = max(x, max(abs(k[0]), abs(k[c - 1])));  k += l * c);
+    x *= env * max(gl, gr);  x > PKS[v[1]] ? PKS[v[1]] = x;
+    i += n;  pos = pm / lf;  v[2] = pos;  v[3] = tr;  v[5] = env;  v[21] = gl;  v[22] = gr;
+    st == 1 ? ( env >= 0.9999999 ? ( v[5] = 1;  v[0] = 2; ); )
+    : st == 2 ? v[0] = 2
+    : ( v[14] -= n;  v[14] <= 0 ? v[0] = 0; );
+    ed ? ( pos >= q[1] + 4 ? v[0] = 0; );
+    !ed && v[0] > 0 && pos >= en ? (
+      // the end: a millisecond more to fade, so a cut never clicks
+      v[16] = 1;
+      v[0] < 3 || v[14] > srate * 0.001 ? ( let_go(v, srate * 0.001, 4);  v[0] = 5; );
+    );
+  );
+);
+// the frame at k of level lv (lvf = 2 ^ lv), or silence; in a loop the neighbours wrap round
+function lat(k) local(q) (
+  q = k * lvf;
+  q >= le && wrap ? q = pp ? max(ls, 2 * le - 2 - q) : ls + (q - ls) % ll
+  : q < ls && wr && wrap ? q = pp ? min(le - 1, 2 * ls - q) : le - ((ls - q - 1) % ll) - 1;
+  k = floor(q / lvf);
+  k < 0 || q >= lfr || k >= lvn ? ZR : lvb + k * lch;
+);
+// the sound at place x (frames) -> rl, rr
+function rd(x) local(p, f, q0, q1, q2, q3, c0, c1, c2, c3, o, k, g) (
+  x *= ilv;  p = floor(x);  f = x - p;
+  lhq ? (
+    o = ltb + floor(f * PH + 0.5) * 16;  rl = 0;  rr = 0;  k = p - 7;
+    loop(16, q0 = lat(k);  g = o[0];  rl += g * q0[0];  rr += g * q0[r2];  o += 1;  k += 1);
+  ) : (
+    q0 = lat(p - 1);  q1 = lat(p);  q2 = lat(p + 1);  q3 = lat(p + 2);
+    c2 = f * f;  c3 = c2 * f;
+    c0 = 0.5 * (2 * c2 - c3 - f);  c1 = 0.5 * (3 * c3 - 5 * c2 + 2);  g = 0.5 * (4 * c2 - 3 * c3 + f);  c3 = 0.5 * (c3 - c2);
+    rl = q0[0] * c0 + q1[0] * c1 + q2[0] * g + q3[0] * c3;
+    rr = q0[r2] * c0 + q1[r2] * c1 + q2[r2] * g + q3[r2] * c3;
+  );
+);
+// voice v of a pad that loops, from sample a to b of the block (the Bit Sampler's own way round a seam)
+function voice_l(v, a, b) local(i, n, m, pos, rate, dr, tr, env, em, ea, dir, mar, bound, k, pm, rm, dm, p, f, q, c0, c1, c2, c3, x, o, st, xg,
+  l, r, w, lv, pad, rw, rc, tl, tv, dl, dv, gl, gr, xf, seam, pk) (
+  pad = PTB + v[1] * 32;  rw = RAW + v[1] * RS;  rc = v[8];  i = a;
+  lch = rc[2];  r2 = lch > 1 ? 1 : 0;  lfr = rc[1];  lhq = rw[16] && sinc_ok;  pp = rw[26] > 1;
+  xf = pp ? 0 : min(floor(rw[28] * 0.001 * rc[3] + 0.01), floor(ll / 2));
+  tl = rw[1] * v[4];  tv = rw[2] * v[4];
+  v[10] != 0 ? ( x = (v[10] * rw[31] * 0.01 + 1) * $pi * 0.25;  tl *= sqrt(2) * cos(x);  tv *= sqrt(2) * sin(x); );
+  v[21] < 0 ? ( v[21] = tl;  v[22] = tv; );
+  tr = min(512, 2 ^ ((pad[2] + pbend * rw[15] + v[9] * rw[30] * 0.01) / 12) * rc[3] / srate);
+  pk = 0;
+  while(i < b && v[0] > 0) (
+    n = b - i;  st = v[0];  env = v[5];  wr = v[23];  dir = v[6];  pos = v[2];
+    rate = v[3] < 0 ? tr : v[3];
+    st == 1 ? (
+      pad[5] >= 1 ? ( env = 1;  st = 2; ) : ( em = 1;  ea = pad[5];  n = min(n, max(1, ceil((1 - env) / ea))); );
+    );
+    st == 2 ? ( abs(env - pad[7]) < 0.00001 ? ( env = pad[7];  em = 1;  ea = 0; ) : ( em = pad[6];  ea = pad[7] * (1 - em); ); );
+    st == 3 ? (
+      n = min(n, min(64, v[14]));
+      v[19] ? v[18] = pad[7] + (v[18] - pad[7]) * pad[6] ^ n;
+      em = 1;  ea = (v[18] * (v[14] - n) / v[17] - env) / n;
+    ) : st > 3 ? ( em = v[12];  ea = v[13];  n = min(n, v[14]); );
+    dr = (tr - rate) / n;
+    dl = (tl - v[21]) / max(n, 64);  dv = (tv - v[22]) / max(n, 64);  gl = v[21];  gr = v[22];
+    w = log(max(rate, tr)) * 1.4426950408889634;
+    lv = w <= 0.4 ? 0 : max(0, min(rc[4] - 1, floor(w + 0.6)));
+    lvf = 1 << lv;  ilv = 1 / lvf;  lvb = rc[5 + lv];  lvn = rc[12 + lv];
+    lhq ? ( ltb = SCT + (w - lv > 0.05 ? (PH + 1) * 16 : 0);  mar = 10 * lvf; ) : mar = 3 * lvf;
+    // (a half rate knows nothing of the loop: around its seam the sample itself plays)
+    seam = lv > 0 && xf < 128;
+    seam ? mar = 40 * lvf;
+    m = n;
+    while(m > 0) (
+      // a stretch far from every edge in one tight loop
+      k = 0;  x = max(rate, tr);
+      dir > 0 ? (
+        pos >= (wr && !xf ? ls + mar : 3 * lvf * (lhq ? 4 : 1)) ? k = floor((le - xf - mar - pos) / x);
+      ) : pos < min(lfr, le) - mar ? k = floor((pos - ls - mar) / x);
+      k = min(k, m);
+      k > 3 ? (
+        pm = pos * ilv;  rm = rate * dir * ilv;  dm = dr * dir * ilv;
+        lhq ? (
+          loop(k,
+            p = pm | 0;  o = ltb + (((pm - p) * PH + 0.5) | 0) * 16;
+            q = lvb + (p - 7) * lch;  l = 0;  r = 0;
+            loop(4,
+              l += o[0] * q[0] + o[1] * q[lch] + o[2] * q[2 * lch] + o[3] * q[3 * lch];
+              r2 ? ( r += o[0] * q[1] + o[1] * q[3] + o[2] * q[5] + o[3] * q[7]; );
+              o += 4;  q += 4 * lch;
+            );
+            !r2 ? r = l;
+            env = env * em + ea;  gl += dl;  gr += dv;
+            OBL[i] += l * env * gl;  OBR[i] += r * env * gr;
+            pm += rm;  rm += dm;  i += 1;
+          );
+        ) : (
+          loop(k,
+            p = pm | 0;  f = pm - p;  q = lvb + p * lch;
+            c2 = f * f;  c3 = c2 * f;
+            c0 = 0.5 * (2 * c2 - c3 - f);  c1 = 0.5 * (3 * c3 - 5 * c2 + 2);  x = 0.5 * (4 * c2 - 3 * c3 + f);  c3 = 0.5 * (c3 - c2);
+            env = env * em + ea;  gl += dl;  gr += dv;
+            l = q[-lch] * c0 + q[0] * c1 + q[lch] * x + q[2 * lch] * c3;
+            r = r2 ? q[-1] * c0 + q[1] * c1 + q[3] * x + q[5] * c3 : l;
+            OBL[i] += l * env * gl;  OBR[i] += r * env * gr;
+            pm += rm;  rm += dm;  i += 1;
+          );
+        );
+        pk = max(pk, max(abs(l) * gl, abs(r) * gr) * env);
+        pos = pm * lvf;  rate += dr * k;  m -= k;
+      ) : (
+        // one sample, near an edge (or in the loop's crossfade)
+        env = env * em + ea;  gl += dl;  gr += dv;
+        wrap = !xf;
+        seam ? ( lvf = 1;  ilv = 1;  lvb = rc[5];  lvn = rc[12]; );
+        rd(pos);
+        xf > 0 && dir > 0 && pos > le - xf ? (
+          l = rl;  r = rr;  xg = min(1, (pos - le + xf) / xf);
+          rd(pos - le + xf + ls);
+          rl = l + (rl - l) * xg;  rr = r + (rr - r) * xg;
+        );
+        OBL[i] += rl * env * gl;  OBR[i] += rr * env * gr;
+        seam ? ( lvf = 1 << lv;  ilv = 1 / lvf;  lvb = rc[5 + lv];  lvn = rc[12 + lv]; );
+        pos += rate * dir;  rate += dr;  i += 1;  m -= 1;
+        pp ? (
+          dir > 0 && pos > le - 1 ? ( pos = max(ls, 2 * (le - 1) - pos);  dir = -1;  wr = 1; )
+          : dir < 0 && pos < ls ? ( pos = min(le - 1, 2 * ls - pos);  dir = 1; );
+        ) : pos >= le ? ( x = pos - floor(pos);  pos = ls + xf + (floor(pos) - le) % max(1, ll - xf) + x;  wr = 1; );
+      );
+    );
+    v[2] = pos;  v[3] = rate;  v[5] = env;  v[6] = dir;  v[23] = wr;  v[21] = gl;  v[22] = gr;
+    st == 1 ? ( env >= 0.9999999 ? ( v[5] = 1;  v[0] = 2; ); )
+    : st == 2 ? v[0] = 2
+    : ( v[14] -= n;  v[14] <= 0 ? v[0] = 0; );
+  );
+  pk > PKS[v[1]] ? PKS[v[1]] = pk;
+);
+// voice v, with or without a loop (one past its end only fades)
+function play(v, a, b) local(rw, q, n) (
+  rw = RAW + v[1] * RS;  ll = 0;
+  rw[26] && !v[16] ? (
+    q = v[8];  n = q[1];
+    le = min(n, max(min(floor(rw[9] * n + 0.5), n - 1) + 1, floor(rw[10] * n + 0.5)));
+    ls = floor(rw[27] * n + 0.5);  ll = le - ls;
+  );
+  ll >= 8 ? voice_l(v, a, b) : voice(v, a, b);
+);
+// pad p's filter over FL / FR, into the block (the TK Bit Filter's)
+function filter(p, a, b, on) local(rw, s, n, i, f, g, k, a1, a2, a3, v1, v2, v3, l, r, ai, dc, t, sl, x, y, j) (
+  rw = RAW + p * RS;  s = FST + p * FS;  n = b - a;
+  !s[17] ? ( s[17] = 1;  s[1] = log(max(rw[34], 20)); );
+  x = 0;  i = 9;  loop(8, x = max(x, abs(s[i]));  i += 1);
+  !on && !s[3] && x < 0.0000001 ? (
+    s[1] = log(max(rw[34], 20));  s[0] = 0;  memset(s + 9, 0, 8);     // (silent: nothing to do)
+  ) : (
+    ai = 16 / max(1, rw[38] * 0.001 * srate);  dc = exp(-4.6 * 16 / max(1, rw[39] * 0.001 * srate));
+    t = rw[33];  sl = rw[36] >= 0.5;  i = a;
+    while(n > 0) (
+      s[0] <= 0 ? (
+        s[3] == 1 ? ( s[2] += ai;  s[2] >= 1 ? ( s[2] = 1;  s[3] = 2; ); )
+        : s[3] == 2 ? ( s[2] *= dc;  s[2] < 0.0001 ? ( s[2] = 0;  s[3] = 0; ); );
+        s[0] = 16;
+        s[1] += (log(max(rw[34], 20)) - s[1]) * 0.2;
+        f = min(max(exp(s[1] + (rw[37] * s[2] + rw[40] * (p - 60) / 12 + rw[41] * s[4]) * 0.693147), 20), srate * 0.45);
+        g = tan($pi * f / srate);
+        s[8] = 2 - 1.95 * min(max(rw[35], 0), 1);
+        s[5] = 1 / (1 + g * (g + s[8]));  s[6] = g * s[5];  s[7] = g * s[6];
+      );
+      j = min(n, s[0]);  s[0] -= j;  n -= j;
+      a1 = s[5];  a2 = s[6];  a3 = s[7];  k = s[8];
+      loop(j,
+        l = FL[i];  r = FR[i];  y = s + 9;
+        loop(sl ? 2 : 1,
+          v3 = l - y[1];  v1 = a1 * y[0] + a2 * v3;  v2 = y[1] + a2 * y[0] + a3 * v3;
+          y[0] = 2 * v1 - y[0];  y[1] = 2 * v2 - y[1];  l = t < 0.5 ? v2 : t < 1.5 ? l - k * v1 - v2 : v1 * k;
+          v3 = r - y[3];  v1 = a1 * y[2] + a2 * v3;  v2 = y[3] + a2 * y[2] + a3 * v3;
+          y[2] = 2 * v1 - y[2];  y[3] = 2 * v2 - y[3];  r = t < 0.5 ? v2 : t < 1.5 ? r - k * v1 - v2 : v1 * k;
+          y += 4;
+        );
+        OL[i] += l;  OR[i] += r;  i += 1;
+      );
+    );
+  );
+);
+function render(a, b) local(v, k, p, on) (
+  b > a ? (
+    OBL = OL;  OBR = OR;
+    v = VOX;  loop(NV, v[0] > 0 && !RAW[v[1] * RS + 32] ? play(v, a, b);  v += VS);
+    // the pads with a filter: each by itself, through that
+    k = 0;
+    loop(nonl,
+      p = ONL[k];
+      RAW[p * RS + 32] ? (
+        OBL = FL;  OBR = FR;  memset(FL + a, 0, b - a);  memset(FR + a, 0, b - a);  on = 0;
+        v = VOX;  loop(NV, v[0] > 0 && v[1] == p ? ( play(v, a, b);  on = 1; );  v += VS);
+        filter(p, a, b, on);
+      );
+      k += 1;
+    );
+  );
+);
+// pad p is cut by another one (as fast as the pad's mixer closes)
+function pad_cut(p) local(v) (
+  v = VOX;  loop(NV, v[1] == p && v[0] > 0 && v[0] < 4 ? let_go(v, 2300, 4);  v += VS);
+);
+function note_on(p, vel) local(q, v, k, cnt, old, oa, s, n, rw, o, g, un, u, mx) (
+  q = PSM[p];  rw = RAW + p * RS;
+  rw[32] ? ( k = FST + p * FS;  k[4] = vel / 127;  k[3] = 1; );   // (the filter's envelope starts anew)
+  HTS[p] = HTS[p] >= 999999 ? 1 : HTS[p] + 1;
+  // who started when, for the pads with a chain of their own; and the pads here that this one cuts
+  dslot > 0 ? (
+    s = 200000 + dslot * 300;  gmem[s] += 1;  gmem[s + 1 + p] = gmem[s];
+    g = rw[17];  g > 0 ? ( gmem[s + 260 + g] = gmem[s];  gmem[s + 270 + g] = p; );
+  );
+  k = 0;
+  loop(nonl,
+    o = ONL[k];  n = RAW + o * RS;
+    o != p && ((n[18 + floor(p / 16)] & (1 << (p % 16))) || (rw[17] > 0 && n[17] == rw[17])) ? pad_cut(o);
+    k += 1;
+  );
+  q && q[0] >= 2 && vel >= rw[13] && vel <= rw[14] ? (
+    un = min(max(floor(rw[29] + 0.5), 1), 8);  mx = min(rw[12], floor(144 / un));
+    cnt = 0;  v = VOX;  loop(NV, v[1] == p && v[11] && v[0] > 0 && v[0] < 4 ? cnt += 1;  v += VS);
+    while(cnt >= mx) (
+      oa = 1000000000000;  v = VOX;
+      loop(NV, v[1] == p && v[11] && v[0] > 0 && v[0] < 4 && v[7] < oa ? oa = v[7];  v += VS);
+      old = 0;  v = VOX;
+      loop(NV, v[7] == oa && v[0] > 0 && v[0] < 4 ? ( let_go(v, srate * 0.002, 4);  old = 1; );  v += VS);
+      cnt = old ? cnt - 1 : 0;
+    );
+    age += 1;  u = 0;
+    loop(un,
+      // a free place, else the one nearest its end
+      oa = 1000000000000;  v = VOX;  k = VOX;
+      loop(NV, s = v[0] == 0 ? -1 : v[0] >= 4 ? v[14] : 1000000000 + v[7];  s < oa ? ( oa = s;  k = v; );  v += VS);
+      v = k;
+      v[1] = p;  v[2] = min(floor(rw[9] * q[1] + 0.5), q[1] - 1);  v[3] = -1;
+      v[4] = (rw[4] <= -59.95 ? (vel - 1) / 126 : PTB[p * 32 + 10] + (1 - PTB[p * 32 + 10]) * (vel - 1) / 126) * (un > 1 ? un ^ (-0.65) : 1);
+      v[5] = 0;  v[7] = age;  v[8] = q;  v[15] = 0;  v[16] = 0;  v[21] = -1;
+      v[6] = 1;  v[23] = 0;
+      // (Unison spread as the Bit Sampler does it)
+      v[9] = un > 1 ? 2 * u / (un - 1) - 1 : 0;
+      v[10] = (min(u, un - 1 - u) & 1) ? -v[9] : v[9];
+      v[9] = sign(v[9]) * (abs(v[9]) ^ 1.3);
+      v[11] = u == 0;
+      v[0] = 1;  u += 1;
+    );
+  );
+);
+function note_off(p) local(v) (
+  RAW[p * RS + 11] ? (
+    v = VOX;
+    loop(NV, v[1] == p && v[0] > 0 && v[0] < 3 ? ( pedal ? v[15] = 1 : let_go(v, PTB[p * 32 + 8], 3); );  v += VS);
+  );
+);
+function pedal_up() local(v) (
+  v = VOX;  loop(NV, v[15] && v[0] > 0 && v[0] < 3 ? let_go(v, PTB[v[1] * 32 + 8], 3);  v[15] = 0;  v += VS);
+);
+function all_off() local(v) ( v = VOX;  loop(NV, v[0] > 0 && v[0] < 4 ? let_go(v, srate * 0.002, 4);  v += VS); );
+
+@block
+memset(OL, 0, samplesblock);  memset(OR, 0, samplesblock);
+seg = 0;  db = 200000 + dslot * 300;
+k = 0;
+loop(nonl,
+  p = ONL[k];  d = RAW + p * RS;
+  // cut by a pad with a chain of its own, which started after this one did
+  dslot > 0 && d[42] ? (
+    x = gmem[db + 1 + p];  j = 0;  g = 0;
+    loop(8,
+      w = d[18 + j];
+      w ? ( q = 0;  loop(16, (w & (1 << q)) && gmem[db + 1 + j * 16 + q] > x ? g = max(g, gmem[db + 1 + j * 16 + q]);  q += 1); );
+      j += 1;
+    );
+    d[17] > 0 && gmem[db + 270 + d[17]] != p && gmem[db + 260 + d[17]] > x ? g = max(g, gmem[db + 260 + d[17]]);
+    g > CHP[p] ? ( CHP[p] = g;  pad_cut(p); );
+  );
+  dslot > 0 ? gmem[db + 129 + p] = d[17];
+  // hits from the panel (Preview), let go after 0.3 s
+  LTT[p] > 0 ? ( LTT[p] -= samplesblock;  LTT[p] <= 0 ? note_off(p); );
+  slot > 0 && gmem[gb + 3800 + p] != HSN[p] ? (
+    HSN[p] = gmem[gb + 3800 + p];  LTT[p] = srate * 0.3;
+    note_on(p, min(127, max(1, gmem[gb + 4000 + p])));
+  );
+  k += 1;
+);
+while(midirecv(off, m1, m2, m3)) (
+  midisend(off, m1, m2, m3);
+  off = min(max(off, 0), samplesblock);
+  off > seg ? ( render(seg, off);  seg = off; );
+  m0 = m1 & 0xF0;
+  m0 == 0x90 || m0 == 0x80 ? (
+    RAW[m2 * RS] ? ( m0 == 0x90 && m3 > 0 ? note_on(m2, m3) : note_off(m2); );
+  ) : m0 == 0xE0 ? pbend = ((m3 * 128 + m2) - 8192) / 8192
+  : m0 == 0xB0 ? (
+    m2 == 64 ? ( pedal = m3 >= 64;  !pedal ? pedal_up(); )
+    : m2 == 123 || m2 == 120 ? all_off();
+  );
+);
+render(seg, samplesblock);
+si = 0;
+
+@sample
+spl0 = OL[si];  spl1 = OR[si];  si += 1;
+
+@serialize
+// (numbers are saved in 32 bits: start and end in two parts)
+sver = 2;  file_var(0, sver);  file_var(0, dslot);
+zrd = file_avail(0) >= 0;
+zrd ? ( memset(RAW, 0, NP * RS);  zp = 0;  loop(NP, strcpy(#tmp, 100 + zp);  strcpy(500 + zp, #tmp);  strcpy(100 + zp, "");  zp += 1); ) : pads_list();
+zn = nonl;  file_var(0, zn);
+zk = 0;
+loop(min(zn, NP),
+  zp = ONL[zk];  file_var(0, zp);  zp = max(0, min(NP - 1, zp));  zd = RAW + zp * RS;
+  zrd && sver < 2 ? ( zd[29] = 1;  zd[30] = 20;  zd[31] = 100;  zd[34] = 2000;  zd[38] = 5;  zd[39] = 300; );
+  zi = 1;
+  loop(sver < 2 ? 25 : 41,
+    zi == 9 || zi == 10 || zi == 27 ? (
+      za = floor(zd[zi] * 65536);  zb = zd[zi] * 65536 - za;  file_var(0, za);  file_var(0, zb);
+      zrd ? zd[zi] = (za + zb) / 65536;
+    ) : file_var(0, zd[zi]);
+    zi += 1;
+  );
+  file_string(0, 100 + zp);
+  zrd ? ( zd[0] = 1;  zd[42] = zd[17] + zd[18] + zd[19] + zd[20] + zd[21] + zd[22] + zd[23] + zd[24] + zd[25] > 0;  pad_read(zp); );
+  zk += 1;
+);
+zrd ? (
+  pads_list();
+  ld_stop();  ldr ? ( ldr[0] == 1 ? ldr[0] = 0 : 0;  ldr[0] ? ldr[4] = max(1, mlv);  ldr = 0; );
+  zp = 0;
+  loop(NP,
+    strcmp(500 + zp, 100 + zp) != 0 || (strlen(100 + zp) > 0 && !PSM[zp]) || PND[zp] ? ( ld_open(zp);  ld_step(0); );
+    zp += 1;
+  );
+  sgen += 1;
+);
+
+@gfx
+// A place of its own in gmem (2000000 + slot * 8000), as the Bit Sampler does it: the Id slider says which, a
+// copy of the plug-in takes another one by itself, and a project opened again keeps its own.
+// (a function, for its own k, p, v ..: the audio thread works with those names at the same moment)
+function ui() local(k, x, p, g, v, now, n, f, d, i, e) (
+  now = time_precise();
+  slot > 0 && gmem[gb + 1] != mynr ? ( slot = 0;  wt = 0; );
+  slot <= 0 ? (
+    k = id >= 1 && id < 199 ? floor(id + 0.5) : 0;
+    k > 0 && gmem[2000000 + k * 8000 + 1] > 0 ? (
+      x = gmem[2000000 + k * 8000];
+      wt == 0 ? ( wt = 1;  wh = x;  wt0 = now; )
+      : x != wh ? k = 0
+      : ( wt += 1;  wt > 8 && now - wt0 > 0.3 ? wt = -1; );
+      k > 0 && wt > 0 ? k = -1;
+    );
+    k == 0 ? (
+      k = 1;
+      while(k < 199 && gmem[2000000 + k * 8000 + 1] != 0 && abs(now - gmem[2000000 + k * 8000]) < 10) ( k += 1; );
+    );
+    k > 0 ? (
+      gmem[1999999] += 1;  mynr = gmem[1999999];  wt = 0;  gb = 2000000 + k * 8000;
+      gmem[gb + 5] = 0;  gmem[gb + 6] = 0;  rseq = 0;
+      p = 0;  loop(NP, gmem[gb + 3800 + p] = HSN[p];  p += 1);
+      gmem[gb + 1] = mynr;  slot = k;              // (last: the audio thread looks at slot)
+    );
+  );
+  slot > 0 ? (
+    gmem[gb] = now;  gmem[gb + 2] = 2;  gmem[gb + 7] = sgen;
+    id != slot ? ( id = slot;  sliderchange(id); );
+    // what the panel wants: [5] a new number, [8] how many pads, [9] the Drum Machine's slot, [10..] a pad: its
+    // note, 1 its values + 2 a file + 4 no longer here; [6] answers
+    gmem[gb + 5] != rseq ? (
+      rseq = gmem[gb + 5];  dslot = gmem[gb + 9];  g = gb + 10;
+      loop(min(gmem[gb + 8], NP),
+        p = max(0, min(NP - 1, gmem[g]));  f = gmem[g + 1];  g += 2;  d = RAW + p * RS;
+        f & 4 ? ( d[0] = 0;  d[32] = 0;  strcpy(100 + p, "");  PND[p] = 1; );
+        f & 1 ? (
+          i = 1;  x = 0;  loop(41, d[i] = gmem[g];  i >= 17 && i <= 25 ? x += d[i];  g += 1;  i += 1);
+          d[42] = x > 0;  pad_read(p);
+        );
+        f & 2 ? (
+          n = min(1023, gmem[g]);  g += 1;  strcpy(#in, "");  k = 0;
+          loop(n, str_setchar(#in, k, gmem[g + k]);  k += 1);
+          g += n;
+          strcmp(#in, 100 + p) != 0 || !PSM[p] ? ( strcpy(100 + p, #in);  PND[p] = 1; );
+          d[0] = 1;
+        );
+      );
+      pads_list();
+      edits = (edits + 1) % 1000;  sliderchange(edits);
+      gmem[gb + 6] = rseq;
+    );
+  );
+  ldr ? ld_step(20) : (
+    p = 0;
+    while(p < NP && !ldr && time_precise() - now < 0.02) ( PND[p] ? ( ld_open(p);  ld_step(15); );  p += 1; );
+  );
+  sweep(now);
+  slot > 0 ? (
+    // [3000..] a pad's status (1 coming, 2 there, -1 not found), [3200..] its hits, [3400..] where its newest
+    // voice is (-1: silent), [3600..] its level
+    k = 0;  memset(PLC, 0, NP);
+    loop(NP, gmem[gb + 3000 + k] = PND[k] ? 1 : PST[k];  gmem[gb + 3200 + k] = HTS[k];  PLA[k] = -1;  k += 1);
+    v = VOX;  k = 0;
+    loop(NV,
+      v[0] > 0 ? ( k += 1;  x = v[1];  v[7] > PLC[x] ? ( PLC[x] = v[7];  PLA[x] = v[2] / max(1, v[8][1]); ); );
+      v += VS;
+    );
+    gmem[gb + 3] = k;  gmem[gb + 4] = maxr - HEAP;
+    p = 0;
+    loop(NP, gmem[gb + 3400 + p] = PLA[p];  e = PKS[p];  PKS[p] = 0;  gmem[gb + 3600 + p] = max(min(1, e), gmem[gb + 3600 + p] * 0.8);  p += 1);
+  );
+);
+ui();
+]=]
+
 -- the modulators: what the "+" offers, how they are found back in the chain (desc)
 local MODS = {
   order = { "lfo", "steps", "random", "sh", "follower", "adsr", "segments", "midi", "keytrack", "macro", "macro4", "macro8", "sel4", "mix", "math",
@@ -3538,6 +5014,8 @@ local MODS = {
   notelength = { label = "Note Length", menu = "Note Length", desc = "TK Bit Note Length", file = "TK Bit Note Length.jsfx", src = NFX_SRC.length },
   arp = { label = "Arpeggiator", menu = "Arpeggiator", desc = "TK Bit Arpeggiator", file = "TK Bit Arpeggiator.jsfx", src = ARP_SRC },
   comp = { label = "Compressor", menu = "Compressor", desc = "TK Bit Compressor", file = "TK Bit Compressor.jsfx", src = COMP_SRC },
+  sampler = { label = "Bit Sampler", menu = "Bit Sampler", desc = "TK Bit Sampler", file = "TK Bit Sampler.jsfx", src = NFX_SRC.sampler },
+  drumone = { label = "Drum Engine", menu = "Drum Engine", desc = "TK Bit Drum Engine", file = "TK Bit Drum Engine.jsfx", src = NFX_SRC.one },
   lim = { label = "Limiter", menu = "Limiter", desc = "TK Bit Limiter", file = "TK Bit Limiter.jsfx", src = LIM_SRC },
   adsr = { label = "ADSR", menu = "ADSR", desc = "TK Bit ADSR", file = "TK Bit ADSR.jsfx", src = ADSR_SRC, first = true },
   midi = { label = "MIDI", menu = "MIDI", desc = "TK Bit MIDI", file = "TK Bit MIDI.jsfx", src = MIDI_SRC, first = true },
@@ -3884,8 +5362,8 @@ function F.pdef(tr, i, p)
   local mn, mx = F.range(tr, i, p)
   local function near(a, b) return math.abs(a - b) < 1e-3 * math.max(1, math.abs(b)) end
   if not (lo and hi) or (near(mn, lo) and near(mx, hi)) then return F.v2n(tr, i, p, v) end
-  if shape == "log" and lo > 0 and hi > lo and v > 0 then
-    if near(mn, math.log(lo)) and near(mx, math.log(hi)) then return F.v2n(tr, i, p, math.log(v)) end   -- (":log": REAPER has its logarithm)
+  if shape == "log" and lo >= 0 and hi > lo and v >= lo then
+    if lo > 0 and v > 0 and near(mn, math.log(lo)) and near(mx, math.log(hi)) then return F.v2n(tr, i, p, math.log(v)) end   -- (":log": REAPER has its logarithm)
     if mn == 0 and mx == 1 then                       -- (":log=middle": REAPER has its place)
       mid = mid and mid > lo and mid < hi and mid or math.sqrt(lo * hi)
       local b = ((hi - mid) / (mid - lo)) ^ 2
@@ -3941,7 +5419,7 @@ function F.params(tr, i, guid)
   c = { n = n, list = {} }
   for p = 0, n - 1 do
     local _, name = r.TrackFX_GetParamName(tr, i, p, "")
-    c.list[#c.list + 1] = { p, name, name:lower() }
+    if name ~= "Id" or not M.smp_own(tr, i) then c.list[#c.list + 1] = { p, name, name:lower() } end   -- (the sampler's own place in gmem)
   end
   S.names[guid] = c
   return c
@@ -6225,7 +7703,7 @@ do
   M.KEY = (ok and type(v) == "table") and v or nil
   if M.KEY then MODS.bitkey = { label = "Bit Key", menu = "Bit Key", desc = M.KEY.DESC, file = M.KEY.FILE, src = M.KEY.SRC } end
 end
-MODS.all = { "gsend", "grecv", "remap", "layermix", "splitin", "selector", "padin", "xyin", "notemerge", "notein", "smpfilter" }
+MODS.all = { "gsend", "grecv", "remap", "layermix", "splitin", "selector", "padin", "xyin", "notemerge", "notein", "smpfilter", "drumone" }
 for _, k in ipairs(MODS.order) do MODS.all[#MODS.all + 1] = k end
 -- each modulator's page: { kind of control, the JSFX parameter's name, the label, (choices) }
 local PAGES = {
@@ -9508,24 +10986,30 @@ function M.eq_p(b, k) return 4 + (b - 1) * 6 + k end   -- k: 0 on, 1 type, 2 fre
 -- below; RS5k's own default plays soft notes almost as loud as hard ones
 function M.smp_velsens(tr, i)
   local g = r.TrackFX_GetFXGUID(tr, i)
+  if M.smp_own(tr, i) then return end             -- (its default already)
   local m = g and M.smp_map(tr, i, g)
   if m and m.velmin then F.norm_for(tr, i, m.velmin, -30) end
 end
--- Bit Sampler: an RS5k (the Sampler view draws it), playing on the keys around C3 at once, as
+-- Bit Sampler: the own engine (the Sampler view draws it), playing on the keys around C4 (60) at once, as
 -- Bitwig's Sampler does (ROOT; a drum pad's RS5k plays every key at its own pitch instead)
 function M.add_sampler(tr, pos)
+  local rs5 = M.smp_engine() == "rs5k"            -- (ENGINE: the one chosen last)
+  if not rs5 and not M.install("sampler") then H.say("could not write TK Bit Sampler.jsfx"); return end
   local snap = M.links_snap(tr)
   r.Undo_BeginBlock2(0)
-  local fi = r.TrackFX_AddByName(tr, "ReaSamplOmatic5000 (Cockos)", false, -1000 - pos)
+  local fi = r.TrackFX_AddByName(tr, rs5 and "ReaSamplOmatic5000 (Cockos)" or "JS:TK Theme Bit/TK Bit Sampler.jsfx", false, -1000 - pos)
+  if fi < 0 and not rs5 then fi = r.TrackFX_AddByName(tr, "JS:TK Bit Sampler", false, -1000 - pos) end
   if fi >= 0 then
     M.links_fix(tr, snap)
+    r.TrackFX_SetNamedConfigParm(tr, fi, "renamed_name", "Bit Sampler")
     r.TrackFX_Show(tr, fi, 2)
     local g = r.TrackFX_GetFXGUID(tr, fi)
-    M.smp_set_root(tr, fi, M.smp_map(tr, fi, g), g, 48)
+    if not rs5 then M.smp_slot_new(tr, fi, g) end
+    M.smp_set_root(tr, fi, M.smp_map(tr, fi, g), g, 60)
     M.smp_velsens(tr, fi)
     S.guid = g
   else
-    H.say("could not add ReaSamplOmatic5000")
+    H.say("could not add Bit Sampler")
   end
   r.Undo_EndBlock2(0, "Devices: add Bit Sampler", -1)
   F.scan(tr, true)
@@ -10000,45 +11484,63 @@ function D.eq_body(tr, i, guid, x, y, w, h, dl)
   end
 end
 
----------------------------------------------------------------- Bit Sampler (a view over RS5k)
+---------------------------------------------------------------- Bit Sampler (own engine, or a view over RS5k)
 -- ReaSamplOmatic5000 gets a Bitwig-style body instead of the parameter list: the sample's wave
 -- with start, end and loop start to drag, the sample's name (click: another file; or drop one on
 -- the wave), Loop and Note-off keys, and knobs for pitch, gain, pan, velocity and the envelope.
 -- The view talks to a field table, not to RS5k's parameter numbers: each field finds its RS5k
--- parameter by name, so a later own sampler can take the same fields (phase 3, see the Grid note).
-local SMPW = 760
+-- parameter by name. The own engine (TK Bit Sampler, since 2026-12-12) has the same fields under its
+-- own names (own = ..); what only one of the two has is asked with M.smp_own.
+local SMPW = 760                                 -- (the Bit engine: 100 more, for its Unison)
 local SMP_FIELDS = {
-  { key = "volume", name = "volume", label = "Gain" },
-  { key = "pan", name = "pan", label = "Pan" },
-  { key = "pitch", label = "Pitch",                -- ("Pitch adjust" in REAPER 7, "Pitch offset" before)
+  { key = "volume", own = "volume", name = "volume", label = "Gain" },
+  { key = "pan", own = "pan", name = "pan", label = "Pan" },
+  { key = "pitch", own = "pitch", label = "Pitch",                -- ("Pitch adjust" in REAPER 7, "Pitch offset" before)
     find = function(n) return n == "pitch adjust" or n == "pitch offset" end },
-  { key = "velmin", name = "gain for minimum velocity", label = "Vel" },
-  { key = "attack", name = "attack", label = "A" },
-  { key = "decay", name = "decay", label = "D" },
-  { key = "sustain", name = "sustain", label = "S" },
-  { key = "release", name = "release", label = "R" },
-  { key = "start", name = "sample start offset" },
-  { key = "stop", name = "sample end offset" },
-  { key = "loopstart", name = "loop start offset" },
-  { key = "loop", name = "loop" },
-  { key = "noteoff", name = "obey note-offs" },
-  { key = "glide", name = "portamento" },
-  { key = "pbrange", name = "pitchbend range" },
-  { key = "voices", name = "max voices" },
-  { key = "xfade", name = "crossfade loop length" },
-  { key = "vlo", name = "minimum velocity" },
-  { key = "vhi", name = "maximum velocity" },
-  { key = "nrel", name = "release (note-off)" },
-  { key = "nrelon", name = "use note-off release override" },
+  { key = "velmin", own = "vel gain", name = "gain for minimum velocity", label = "Vel" },
+  { key = "attack", own = "attack", name = "attack", label = "A" },
+  { key = "decay", own = "decay", name = "decay", label = "D" },
+  { key = "sustain", own = "sustain", name = "sustain", label = "S" },
+  { key = "release", own = "release", name = "release", label = "R" },
+  { key = "start", own = "start", name = "sample start offset" },
+  { key = "stop", own = "end", name = "sample end offset" },
+  { key = "loopstart", own = "loop start", name = "loop start offset" },
+  { key = "loop", own = "loop", name = "loop" },
+  { key = "noteoff", own = "gated", name = "obey note-offs" },
+  { key = "glide", own = "glide", name = "portamento" },
+  { key = "pbrange", own = "bend range", name = "pitchbend range" },
+  { key = "voices", own = "voices", name = "max voices" },
+  { key = "xfade", own = "loop crossfade", name = "crossfade loop length" },
+  { key = "vlo", own = "vel low", name = "minimum velocity" },
+  { key = "vhi", own = "vel high", name = "maximum velocity" },
+  { key = "nrel", own = "nr release", name = "release (note-off)" },
+  { key = "nrelon", own = "nr", name = "use note-off release override" },
   -- (ROOT: the note range and the pitch at its start and end note; found by what the name holds)
   { key = "nstart", find = function(n) return n:find("note", 1, true) and n:find("start", 1, true) and not n:find("pitch", 1, true) end },
   { key = "nend", find = function(n) return n:find("note", 1, true) and n:find("end", 1, true) and not n:find("pitch", 1, true) and not n:find("off", 1, true) end },
   { key = "pstart", find = function(n) return n:find("pitch", 1, true) and n:find("start", 1, true) and not n:find("offset", 1, true) end },
+  { key = "root", own = "root" }, { key = "keys", own = "keys" }, { key = "quality", own = "quality" }, { key = "id", own = "id" },
+  { key = "play", own = "play" }, { key = "speed", own = "speed" }, { key = "grain", own = "grain" },
+  { key = "sleep", own = "sleep" }, { key = "uni", own = "unison" }, { key = "det", own = "detune" }, { key = "wid", own = "width" },
   { key = "pend", find = function(n) return n:find("pitch", 1, true) and n:find("end", 1, true) and not n:find("offset", 1, true) end },
 }
 S.rsc, S.smap, S.smp, S.smplist = {}, {}, {}, {}
+S.ownc, S.smpown, S.smpq, S.smpath, S.smpmiss = {}, {}, {}, {}, {}
 
--- is FX i ReaSamplOmatic5000 (cached per GUID)
+-- is FX i the own engine (cached per GUID)
+function M.smp_own(tr, i)
+  local g = r.TrackFX_GetFXGUID(tr, i)
+  if not g then return false end
+  local c = S.ownc[g]
+  if c == nil then
+    local ok, on = r.TrackFX_GetNamedConfigParm(tr, i, "original_name")
+    local ok2, id = r.TrackFX_GetNamedConfigParm(tr, i, "fx_ident")
+    c = (ok and on:sub(-14) == "TK Bit Sampler") or (ok2 and id:find("TK Bit Sampler.jsfx", 1, true) ~= nil) or false
+    S.ownc[g] = c
+  end
+  return c
+end
+-- is FX i a sampler the Sampler view draws: ReaSamplOmatic5000 or the own engine (cached per GUID)
 function F.is_rs5k(tr, i)
   local g = r.TrackFX_GetFXGUID(tr, i)
   if not g then return false end
@@ -10046,7 +11548,7 @@ function F.is_rs5k(tr, i)
   if c == nil then
     local ok, on = r.TrackFX_GetNamedConfigParm(tr, i, "original_name")
     if not ok or on == "" then on = select(2, r.TrackFX_GetFXName(tr, i, "")) end
-    c = on:lower():find("reasamplomatic", 1, true) ~= nil
+    c = on:lower():find("reasamplomatic", 1, true) ~= nil or M.smp_own(tr, i)
     S.rsc[g] = c
   end
   return c
@@ -10056,6 +11558,16 @@ function M.smp_map(tr, i, g)
   local m = S.smap[g]
   if m then return m end
   m = {}
+  if M.smp_own(tr, i) then
+    for p = 0, r.TrackFX_GetNumParams(tr, i) - 1 do
+      local n = select(2, r.TrackFX_GetParamName(tr, i, p, "")):lower()
+      for _, fd in ipairs(SMP_FIELDS) do
+        if fd.own == n and not m[fd.key] then m[fd.key] = p break end
+      end
+    end
+    if m.id then S.smap[g] = m end                 -- (not while it is still loading)
+    return m
+  end
   local list = F.params(tr, i, g).list
   for _, fd in ipairs(SMP_FIELDS) do
     for _, e in ipairs(list) do
@@ -10069,6 +11581,747 @@ function M.smp_map(tr, i, g)
   end
   S.smap[g] = m
   return m
+end
+-- The own engine's place in gmem (its base), or nil when it has none yet: every instance takes one by
+-- itself and shows it in its hidden Id slider. A copy starts with the number of the one it came from
+-- until its first tick, so a number another device here still has is not trusted.
+function M.smp_slot(tr, i, g)
+  if not r.gmem_read then return nil end
+  local p = M.smp_map(tr, i, g).id
+  local id = p and math.floor(r.TrackFX_GetParam(tr, i, p) + 0.5) or 0
+  if id < 1 then return nil end
+  if not S.gmem then r.gmem_attach("TKBitSpec"); S.gmem = true end
+  local b = 1000000 + id * 2400
+  if r.gmem_read(b + 10) <= 0 then return nil end
+  local o = S.smpown[id]
+  if not o or o.g ~= g then
+    local a = o and r.ValidatePtr(o.tr, "MediaTrack*") and F.find(o.tr, o.g)
+    local q = a and M.smp_map(o.tr, a, o.g).id
+    if q and math.floor(r.TrackFX_GetParam(o.tr, a, q) + 0.5) == id then return nil end
+    S.smpown[id] = { tr = tr, g = g }
+  end
+  return b
+end
+-- a free place for a sampler just added, so that the engine need not change its Id itself (REAPER
+-- would make an undo step of that)
+function M.smp_slot_new(tr, i, g)
+  local p = M.smp_map(tr, i, g).id
+  if not p or not r.gmem_read then return end
+  if not S.gmem then r.gmem_attach("TKBitSpec"); S.gmem = true end
+  local now = r.time_precise()
+  for k = 1, 1199 do
+    local b = 1000000 + k * 2400
+    if r.gmem_read(b + 10) == 0 or math.abs(now - r.gmem_read(b + 6)) > 10 then
+      r.gmem_write(b + 10, -1); r.gmem_write(b + 6, now)
+      r.TrackFX_SetParam(tr, i, p, k)
+      return
+    end
+  end
+end
+-- A device that is loaded goes on with the engine it was loaded with, also when its file is a newer one
+-- by now. So: the file as this panel has it, and every sampler of this project with an older engine is
+-- loaded again (off- and online: its settings, modulators and envelopes stay), as is one shown later
+function M.smp_oldeng(tr, i, g)
+  local b = not r.TrackFX_GetOffline(tr, i) and M.smp_slot(tr, i, g)
+  if not b or math.abs(r.time_precise() - r.gmem_read(b + 6)) > 1 then return false end   -- (not running)
+  S.smpver = S.smpver or tonumber(NFX_SRC.sampler:match("gmem%[gb %+ 22%] = (%d+)")) or 0
+  return r.gmem_read(b + 21) ~= r.gmem_read(b + 10) or r.gmem_read(b + 22) < S.smpver
+end
+function M.smp_fresh(tr, i, g)
+  local now = r.time_precise()
+  S.smpold = S.smpold or {}
+  if not S.smp_inst then
+    S.smp_inst = now
+    if not M.install("sampler") then S.smp_inst = -1 end
+  end
+  if S.smp_inst < 0 or S.smpold[g] == true then return end
+  if not M.smp_oldeng(tr, i, g) then S.smpold[g] = nil; return end
+  S.smpold[g] = S.smpold[g] or now
+  if now - S.smpold[g] < 0.7 then return end            -- (one that has just begun)
+  S.smpold[g] = true
+  H.later(function()
+    local n = 0
+    local function again(t, a)
+      r.TrackFX_SetOffline(t, a, true)
+      r.TrackFX_SetOffline(t, a, false)
+      local ag = r.TrackFX_GetFXGUID(t, a)          -- (it may have parameters that it did not have)
+      S.smap[ag], S.names[ag], S.jsdef = nil, nil, nil
+      n = n + 1
+    end
+    r.Undo_BeginBlock2(0)
+    r.PreventUIRefresh(1)
+    local me = F.find(tr, g)
+    if me then again(tr, me) end
+    for k = -1, r.CountTracks(0) - 1 do
+      local t = k < 0 and r.GetMasterTrack(0) or r.GetTrack(0, k)
+      local function look(a, depth)                 -- (pads too)
+        local n2 = depth < 16 and F.ccount(t, a)
+        if n2 then
+          for j = 0, n2 - 1 do local b = F.citem(t, a, j) if b then look(b, depth + 1) end end
+          return
+        end
+        local ag = r.TrackFX_GetFXGUID(t, a)
+        if ag and ag ~= g and M.smp_own(t, a) and M.smp_oldeng(t, a, ag) then S.smpold[ag] = true; again(t, a) end
+      end
+      for a = 0, r.TrackFX_GetCount(t) - 1 do look(a, 0) end
+    end
+    r.PreventUIRefresh(-1)
+    r.Undo_EndBlock2(0, "Devices: Bit Sampler loaded again", -1)
+    H.say(n == 1 and "Bit Sampler: loaded again, with the newer engine" or ("%d Bit Samplers loaded again, with the newer engine"):format(n))
+  end)
+end
+-- the file sampler i plays ("": none); for the own engine also its place in gmem
+function M.smp_getfile(tr, i, g)
+  if not M.smp_own(tr, i) then return select(2, r.TrackFX_GetNamedConfigParm(tr, i, "FILE0")) or "" end
+  g = g or r.TrackFX_GetFXGUID(tr, i)
+  local b = M.smp_slot(tr, i, g)
+  local q = S.smpq[g]
+  if q then return q.file, b end                  -- (on its way)
+  local c = S.smpath[g]
+  if not b then return c and c.file or "", nil end
+  local ver = r.gmem_read(b)
+  if not c or c.b ~= b or c.ver ~= ver then
+    local t = {}
+    for k = 0, math.floor(r.gmem_read(b + 1)) - 1 do t[#t + 1] = string.char(math.floor(r.gmem_read(b + 100 + k)) & 255) end
+    c = { b = b, ver = ver, file = table.concat(t) }
+    S.smpath[g] = c
+  end
+  return c.file, b
+end
+-- another file for sampler i. The own engine reads it itself: asked through gmem (M.smp_tick), as a
+-- device just added has no place there yet
+function M.smp_setfile(tr, i, file)
+  if not M.smp_own(tr, i) then
+    r.TrackFX_SetNamedConfigParm(tr, i, "FILE0", file)
+    r.TrackFX_SetNamedConfigParm(tr, i, "DONE", "")
+    return
+  end
+  if #file > 1023 then H.say("this file's path is too long for the sampler") return end
+  S.smpq[r.TrackFX_GetFXGUID(tr, i)] = { tr = tr, file = file, t0 = r.time_precise() }
+  M.smp_tick()
+end
+function M.smp_tick()
+  for g, q in pairs(S.smpq) do
+    local i = r.ValidatePtr(q.tr, "MediaTrack*") and F.find(q.tr, g)
+    local b = i and M.smp_slot(q.tr, i, g)
+    if not i then S.smpq[g] = nil
+    elseif b and q.seq then
+      if r.gmem_read(b + 9) == q.seq then
+        S.smpq[g] = nil
+        if r.gmem_read(b + 2) < 0 then H.say("the sampler could not read " .. (q.file:match("[^/\\]+$") or q.file)) end
+      elseif r.gmem_read(b + 7) ~= q.seq then q.seq = nil end   -- (it took another place: asked again)
+    elseif b then
+      for k = 1, #q.file do r.gmem_write(b + 1199 + k, q.file:byte(k)) end
+      r.gmem_write(b + 8, #q.file)
+      q.seq = r.gmem_read(b + 7) + 1
+      r.gmem_write(b + 7, q.seq)
+    end
+    if S.smpq[g] and r.time_precise() - q.t0 > 15 then
+      S.smpq[g] = nil
+      H.say("the sampler does not answer (is it offline?)")
+    end
+  end
+end
+-- where the project keeps its media (nil: the project was never saved), and whether a file lies in it
+function M.smp_media()
+  local _, rpp = r.EnumProjects(-1, "")
+  if not rpp or rpp == "" then return nil end
+  return (r.GetProjectPathEx(0)):gsub("[/\\]+$", ""), rpp:match("^(.*)[/\\]") or ""
+end
+function M.smp_inside(file)
+  local md, pd = M.smp_media()
+  if not md then return true end                  -- (nothing to copy to yet)
+  local function norm(s) return (s:gsub("\\", "/"):lower()) .. "/" end
+  local f = norm(file)
+  return f:sub(1, #norm(md)) == norm(md) or f:sub(1, #norm(pd)) == norm(pd)
+end
+-- REAPER knows nothing of the own engine's file, so "copy media into the project" leaves it behind:
+-- this copies it there (or takes the same file that is there already) and plays that one
+function M.smp_collect(tr, g, file)
+  local md = M.smp_media()
+  local i = md and F.find(tr, g)
+  if not i then return end
+  local function size(p) local f = io.open(p, "rb") if not f then return nil end local n = f:seek("end") f:close() return n end
+  local sz = size(file)
+  if not sz then H.say("the sample is gone: " .. file) return end
+  local nm = file:match("([^/\\]+)$") or file
+  local base, ext = nm:match("^(.*)(%.%w+)$")
+  base, ext = base or nm, ext or ""
+  r.RecursiveCreateDirectory(md, 0)
+  local to, n = md .. "/" .. nm, 1
+  while size(to) and size(to) ~= sz do n = n + 1; to = md .. "/" .. base .. " " .. n .. ext end
+  if not size(to) and not M.smp_copy_file(file, to) then H.say("could not copy to " .. md) return end
+  M.smp_file(tr, i, to, true)
+  H.say("copied into the project: " .. (to:match("([^/\\]+)$") or to))
+end
+---------------------------------------------------------------- the sampler's engine: BIT <-> RS5K
+-- The engine is a plug-in, so another engine is another plug-in in the same place: M.smp_swap reads
+-- everything of the old one (values, automation, modulation, mappings in a container), puts the new one
+-- before it, gives it all that in its own units and takes the old one away. One undo step.
+-- RS5k's parameters, 0..1 -> the own engine's units and back (measured in REAPER 7.86, 2026-12-12)
+do
+  local function lin(a, b) return { function(n) return a + n * (b - a) end, function(u) return (u - a) / (b - a) end } end
+  local db = { function(n) return n <= 0.0005 and -60 or 20 * math.log(2 * n, 10) end, function(u) return u <= -59.95 and 0 or 10 ^ (u / 20) / 2 end }
+  local sw = { function(n) return n >= 0.5 and 1 or 0 end, function(u) return u >= 0.5 and 1 or 0 end }
+  M.RSU = { volume = db, velmin = db, sustain = db, pan = lin(-1, 1), pitch = lin(-80, 80), attack = lin(0, 2000), release = lin(0, 2000),
+    decay = lin(10, 15000), nrel = lin(0, 4000), glide = lin(0, 1000), xfade = lin(0, 1000), start = lin(0, 1), stop = lin(0, 1),
+    loopstart = lin(0, 30000), pbrange = lin(0, 12), voices = lin(1, 64), vlo = lin(0, 127), vhi = lin(0, 127),
+    loop = sw, noteoff = sw, nrelon = sw }
+  M.SMP_SAID = { volume = "Volume", velmin = "Vel", sustain = "Sustain", pitch = "Pitch", attack = "Attack", release = "Release", decay = "Decay",
+    nrel = "NR release", glide = "Glide", xfade = "XF", loopstart = "Loop start", pbrange = "Pitchbend range", vlo = "Lowest velocity" }
+end
+-- the own engine's parameter p, 0..1 -> its units and back (its ":log=middle" sliders are a place 0..1)
+function M.smp_ownu(tr, i, p)
+  local e = F.jsspec(tr, i, p)
+  local lo, hi, mid = e and e[2], e and e[3], e and e[5]
+  if e and e[4] == "log" and mid then
+    local b = ((hi - mid) / (mid - lo)) ^ 2
+    return function(n) return lo + (hi - lo) * (b ^ n - 1) / (b - 1) end,
+      function(u) return math.log(1 + (H.clamp(u, lo, hi) - lo) / (hi - lo) * (b - 1)) / math.log(b) end, lo, hi
+  end
+  local mn, mx, zero = F.range(tr, i, p)
+  if zero then
+    return function(n) return n < 0.5 and mn * (1 - 2 * n) or mx * (2 * n - 1) end,
+      function(u) return u < 0 and 0.5 * (u - mn) / -mn or 0.5 + 0.5 * u / mx end, mn, mx
+  end
+  return function(n) return mn + n * (mx - mn) end, function(u) return (u - mn) / (mx - mn) end, mn, mx
+end
+-- Stretch: is it on, and the speed (1 = the sample's own)
+function M.smp_stretch(tr, i, m)
+  if not (m.play and m.speed) or r.TrackFX_GetParamNormalized(tr, i, m.play) < 0.5 then return false, 1 end
+  return true, M.smp_ownu(tr, i, m.speed)(F.get_norm(tr, i, m.speed)) / 100
+end
+-- FIT: the speed at which sec seconds of sample last a whole number of beats (1, 2, 4, 8 ... : the
+-- nearest) at the tempo under the cursor -> the speed in %, the beats, the tempo
+function M.smp_fit(sec)
+  if not sec or sec <= 0 then return nil end
+  local pos = r.GetPlayState() & 1 == 1 and r.GetPlayPosition() or r.GetCursorPosition()
+  local bpm = r.TimeMap_GetDividedBpmAtTime(pos)
+  if not bpm or bpm <= 0 then return nil end
+  local beats = 2 ^ H.clamp(math.floor(math.log(sec * bpm / 60, 2) + 0.5), -2, 10)
+  return H.clamp(sec * bpm / 60 / beats * 100, 0, 400), beats, bpm
+end
+-- an envelope's points { t, v, shape, tension } with every value through f; a straight line that is
+-- no straight line any more on the other scale gets points in between
+function M.smp_bend(pts, f)
+  local out = {}
+  for k, e in ipairs(pts) do
+    local nv = f(e[2])
+    out[#out + 1] = { e[1], nv, e[3], e[4] }
+    local nx = pts[k + 1]
+    if nx and e[3] == 0 and nx[1] - e[1] > 0.002 then
+      local function split(t0, v0, n0, t1, v1, n1, d)
+        local tm, vm = (t0 + t1) / 2, (v0 + v1) / 2
+        local nm = f(vm)
+        local q1, q3 = f((v0 + vm) / 2), f((vm + v1) / 2)
+        if d >= 7 or t1 - t0 < 0.002 or (math.abs(nm - (n0 + n1) / 2) < 0.004 and math.abs(q1 - (3 * n0 + n1) / 4) < 0.004
+          and math.abs(q3 - (n0 + 3 * n1) / 4) < 0.004) then return end
+        split(t0, v0, n0, tm, vm, nm, d + 1)
+        out[#out + 1] = { tm, nm, 0, 0 }
+        split(tm, vm, nm, t1, v1, n1, d + 1)
+      end
+      split(e[1], e[2], nv, nx[1], nx[2], f(nx[2]), 0)
+    end
+  end
+  return out
+end
+-- what envelope env holds: its state, its points and its automation items
+function M.smp_env_read(env)
+  local ok, ch = r.GetEnvelopeStateChunk(env, "", false)
+  if not ok then return nil end
+  local d = { head = {}, pts = {}, items = {} }
+  for line in ch:gmatch("[^\r\n]+") do
+    local rest = line:match("^PT%s+(.*)$")
+    if rest then
+      local f = {}
+      for x in rest:gmatch("%S+") do f[#f + 1] = tonumber(x) or 0 end
+      d.pts[#d.pts + 1] = { f[1], f[2], math.floor(f[3] or 0), f[7] or 0 }
+    elseif not line:match("^<") and not line:match("^>") and not line:match("^EGUID") and not line:match("^POOLEDENVINST") then
+      d.head[#d.head + 1] = line
+    end
+  end
+  for a = 0, r.CountAutomationItems(env) - 1 do
+    local it = { pts = {} }
+    for _, k in ipairs({ "D_POSITION", "D_LENGTH", "D_STARTOFFS", "D_PLAYRATE", "D_BASELINE", "D_AMPLITUDE", "D_LOOPSRC", "D_POOL_QNLEN" }) do
+      it[k] = r.GetSetAutomationItemInfo(env, a, k, 0, false)
+    end
+    local ix = a | 0x10000000
+    for k = 0, r.CountEnvelopePointsEx(env, ix) - 1 do
+      local _, t, v, sh, tn = r.GetEnvelopePointEx(env, ix, k)
+      it.pts[#it.pts + 1] = { t, v, sh, tn }
+    end
+    d.items[#d.items + 1] = it
+  end
+  return d
+end
+-- that on envelope env (a new one, or the same one whose parameter now is another), values through f
+function M.smp_env_write(env, d, f)
+  local _, ch = r.GetEnvelopeStateChunk(env, "", false)
+  local t = { (ch:match("^[^\r\n]+")) }
+  t[2] = ch:match("[\r\n](EGUID[^\r\n]*)")
+  for _, l in ipairs(d.head) do t[#t + 1] = l end
+  for _, e in ipairs(M.smp_bend(d.pts, f)) do
+    t[#t + 1] = ("PT %.10g %.10g %d 0 0 0 %.8g"):format(e[1], e[2], e[3], e[4])
+  end
+  t[#t + 1] = ">"
+  r.SetEnvelopeStateChunk(env, table.concat(t, "\n") .. "\n", false)
+  for _, it in ipairs(d.items) do
+    local a = r.InsertAutomationItem(env, -1, it.D_POSITION, it.D_LENGTH)
+    if a >= 0 then
+      for _, k in ipairs({ "D_POOL_QNLEN", "D_PLAYRATE", "D_STARTOFFS", "D_LOOPSRC", "D_BASELINE", "D_AMPLITUDE" }) do
+        r.GetSetAutomationItemInfo(env, a, k, it[k], true)
+      end
+      local ix = a | 0x10000000
+      for k = r.CountEnvelopePointsEx(env, ix) - 1, 0, -1 do r.DeleteEnvelopePointEx(env, ix, k) end
+      for _, e in ipairs(M.smp_bend(it.pts, f)) do r.InsertEnvelopePointEx(env, ix, e[1], e[2], e[3], e[4], false, true) end
+      r.Envelope_SortPointsEx(env, ix)
+    end
+  end
+end
+-- where parameter p of FX a is mapped to: { P, q (its container's parameter), T, tq (the outermost
+-- one, which has its modulation and automation) }, the containers as GUIDs
+function M.smp_maps(tr, g)
+  local out = {}
+  local a, par, j = F.find(tr, g)
+  if not par then return out end
+  local function parm(P, q, k) return tonumber((select(2, r.TrackFX_GetNamedConfigParm(tr, P, "param." .. q .. ".container_map." .. k)))) end
+  for q = 0, r.TrackFX_GetNumParams(tr, par) - 1 do
+    if parm(par, q, "fx_index") == j then
+      local e = { P = r.TrackFX_GetFXGUID(tr, par), q = q, p = parm(par, q, "fx_parm") }
+      local T, tq = par, q
+      e.lv = { { e.P, q } }                       -- (every level, the innermost first)
+      for _ = 1, 8 do
+        local _, gp, k = F.find(tr, r.TrackFX_GetFXGUID(tr, T))
+        local up
+        if gp then
+          for q2 = 0, r.TrackFX_GetNumParams(tr, gp) - 1 do
+            if parm(gp, q2, "fx_index") == k and parm(gp, q2, "fx_parm") == tq then up = q2 break end
+          end
+        end
+        if not up then break end
+        T, tq = gp, up
+        e.lv[#e.lv + 1] = { r.TrackFX_GetFXGUID(tr, T), tq }
+      end
+      e.T, e.tq = r.TrackFX_GetFXGUID(tr, T), tq
+      out[#out + 1] = e
+    end
+  end
+  return out
+end
+M.SMP_MODKEYS = { "mod.visible", "lfo.active", "lfo.dir", "lfo.phase", "lfo.speed", "lfo.strength", "lfo.temposync", "lfo.free", "lfo.shape",
+  "acs.active", "acs.dir", "acs.strength", "acs.attack", "acs.release", "acs.dblo", "acs.dbhi", "acs.chan", "acs.stereo", "acs.x2", "acs.y2",
+  "plink.active", "plink.scale", "plink.offset", "plink.effect", "plink.param", "plink.midi_bus", "plink.midi_chan", "plink.midi_msg", "plink.midi_msg2" }
+M.SMP_LEARN = { "learn.midi1", "learn.midi2", "learn.osc", "learn.mode", "learn.flags" }
+
+-- the own engine's sample straight into its saved state (what its @serialize reads), so that it is
+-- there within this very undo step; through gmem it comes a moment later. list: { GUID, file } each, all
+-- in one go (the track's state is written once); one that can't have it that way gets it through gmem
+function M.smp_ser(file) return M.b64_lines(string.pack("<f", 1) .. string.pack("<I4", #file) .. file) end
+function M.b64_lines(raw)
+  local abc, t = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/", {}
+  for k = 1, #raw, 3 do
+    local x, y, z = raw:byte(k, k + 2)
+    local n = (x << 16) | ((y or 0) << 8) | (z or 0)
+    for d = 0, 3 do
+      local c = (n >> (18 - 6 * d)) & 63
+      t[#t + 1] = (d == 2 and not y or d == 3 and not z) and "=" or abc:sub(c + 1, c + 1)
+    end
+  end
+  local b64, lines = table.concat(t), {}
+  for k = 1, #b64, 280 do lines[#lines + 1] = b64:sub(k, k + 279) end
+  return table.concat(lines, "\n") .. "\n"
+end
+function M.smp_state_files(tr, list)
+  if #list == 0 then return end
+  local _, chunk = r.GetTrackStateChunk(tr, "", false)
+  local left, n = {}, 0
+  for _, e in ipairs(list) do
+    local hs, _, be = D.bp_find(chunk or "", e[1])
+    local sa, sz
+    if hs and #e[2] <= 1023 then sa, sz = D.bp_ser(chunk, be) end
+    if sa then
+      chunk = chunk:sub(1, sa - 1) .. M.smp_ser(e[2]) .. chunk:sub(sz + 1)
+      n = n + 1
+      S.smpath[e[1]] = { file = e[2] }             -- (until the engine tells it itself)
+    else left[#left + 1] = e end
+  end
+  if n > 0 and not r.SetTrackStateChunk(tr, chunk, false) then left = list end
+  for _, e in ipairs(left) do
+    local i = F.find(tr, e[1])
+    if i then M.smp_setfile(tr, i, e[2]) end
+  end
+end
+
+-- o (for many at once): o.list = only what would be lost (a table), nothing is done; o.q = the sample is
+-- put on this list instead of into the state
+function M.smp_swap(tr, g, to_own, yes, o)
+  o = o or {}
+  local a, par, j = F.find(tr, g)
+  if not a or not F.is_rs5k(tr, a) or M.smp_own(tr, a) == to_own then return end
+  if r.TrackFX_GetOffline(tr, a) then H.say("this sampler is offline: set it online first") return end
+  if to_own and not M.install("sampler") then H.say("could not write TK Bit Sampler.jsfx") return end
+  if S.smpq[g] then H.say("the sample is still loading") return end
+  F.scan(tr, true)
+  local m = M.smp_map(tr, a, g)
+  local file = M.smp_getfile(tr, a, g)
+  local lose, seen = {}, {}
+  local function gone(s) if not seen[s] then seen[s] = true; lose[#lose + 1] = s end end
+  local flen = 0
+  if file ~= "" then
+    local src = r.PCM_Source_CreateFromFile(file)
+    if src then flen = r.GetMediaSourceLength(src) or 0; r.PCM_Source_Destroy(src) end
+  end
+  -- what the old one has: its values in plain units, read where they really are (modulated: the base)
+  local uo = {}                                   -- key -> { to units, from units, lowest, highest }
+  local function units(tr2, i2, key, p, own)
+    if own then return { M.smp_ownu(tr2, i2, p) } end
+    local e = M.RSU[key]
+    return { e[1], e[2], e[1](0), e[1](1) }
+  end
+  local keys = {}
+  for key in pairs(M.RSU) do if m[key] then keys[#keys + 1] = key; uo[key] = units(tr, a, key, m[key], not to_own) end end
+  table.sort(keys)
+  local old = {}
+  for _, key in ipairs(keys) do old[key] = uo[key][1](F.get_norm(tr, a, m[key])) end
+  -- (REAPER tells the base of a modulated parameter in 4 decimals, 0.8 cent of RS5k's pitch: the round
+  -- number that is meant)
+  local function tidy(key, n)
+    local u, tol = uo[key][1](n), math.abs(uo[key][1](math.min(1, n + 6e-5)) - uo[key][1](math.max(0, n - 6e-5)))
+    for d = 0, 2 do
+      local v = math.floor(u * 10 ^ d + 0.5) / 10 ^ d
+      if math.abs(v - u) <= tol then return H.clamp(uo[key][2](v), 0, 1) end
+    end
+    return n
+  end
+  local st0 = old.start or 0
+  local gated = (old.noteoff or 0) >= 0.5
+  -- a value of the old one in the new one's units
+  local function tr_units(key, u)
+    if key == "loopstart" then
+      if flen <= 0 then return 0 end
+      if to_own then return H.clamp(st0 + u / 1000 / flen, 0, 1) end
+      return math.max(0, (u - st0) * flen * 1000)
+    elseif key == "loop" and to_own then return u >= 0.5 and gated and 1 or 0   -- (RS5k loops only with note-offs)
+    elseif key == "loop" then return u > 0.4 and 1 or 0
+    elseif key == "noteoff" then return u >= 0.5 and 1 or 0
+    elseif (key == "voices" or key == "vlo" or key == "vhi") then return math.floor(u + 0.5) end
+    return u
+  end
+  local root = M.smp_root(tr, a, m)
+  if to_own then
+    local md = M.smp_mode(tr, a)
+    if not root and md ~= 1 and old.pitch then old.pitch = old.pitch + (M.smp_val(tr, a, m.pstart) or 0) end   -- (the same pitch on every key)
+    if m.nstart and m.nend then
+      local ns, ne = math.floor(r.TrackFX_GetParamNormalized(tr, a, m.nstart) * 127 + 0.5), math.floor(r.TrackFX_GetParamNormalized(tr, a, m.nend) * 127 + 0.5)
+      if ns > (root and math.max(0, root - 80) or 0) or ne < (root and math.min(127, root + 80) or 127) then
+        gone(("the note range %s - %s: every key plays"):format(H.note(ns), H.note(ne)))
+      end
+    end
+    if select(1, r.TrackFX_GetNamedConfigParm(tr, a, "FILE1")) then gone("all samples but the first (this RS5k has more than one)") end
+    for _, e in ipairs({ { "midi channel", 0, "its MIDI channel" }, { "probability of hitting", 1, "the probability" },
+      { "round-robin mode", 0, "round-robin" }, { "filter played notes", 0, "Filter played notes: the notes go on to the next device" } }) do
+      for _, q in ipairs(F.params(tr, a, g).list) do
+        if q[3] == e[1] and math.abs(r.TrackFX_GetParamNormalized(tr, a, q[1]) - e[2]) > 0.01 then gone(e[3]) end
+      end
+    end
+  else
+    if (old.loop or 0) > 1.5 then gone("ping-pong: it becomes an ordinary loop") end
+    if M.smp_stretch(tr, a, m) then gone("Stretch, its Speed and Grain: RS5k plays Repitch") end
+    if (m.uni and M.smp_val(tr, a, m.uni) or 1) > 1.5 then gone("Unison: RS5k plays one voice a note") end
+    if (old.loop or 0) > 0.5 and not gated then gone("the loop of a one-shot: RS5k loops only when GATED is on") end
+  end
+  -- the pairs of parameters: old -> key; the automation, modulation and learn on each of them
+  local pair = {}
+  for _, key in ipairs(keys) do pair[m[key]] = key end
+  for _, id in ipairs({ ":bypass", ":wet", ":delta" }) do
+    local p = r.TrackFX_GetParamFromIdent(tr, a, id)
+    if p and p >= 0 then pair[p] = id end
+  end
+  local maps = M.smp_maps(tr, g)
+  -- (a container's parameter has the range of what it is mapped to, and deleting a mapping moves the
+  -- ones after it up: nothing remembered of those)
+  local function forget()
+    for _, e in ipairs(maps) do
+      for _, c in ipairs({ S.rng, S.lgc or {} }) do
+        for k in pairs(c) do if k:sub(1, #e.T) == e.T or k:sub(1, #e.P) == e.P then c[k] = nil end end
+      end
+    end
+  end
+  forget()
+  local spots = {}                                -- { key, where it is now: O (GUID, nil: the sampler itself), q }
+  if par then
+    for _, e in ipairs(maps) do spots[#spots + 1] = { key = pair[e.p], p = e.p, O = e.T, q = e.tq, P = e.P, pq = e.q, lv = e.lv } end
+  else
+    for p = 0, r.TrackFX_GetNumParams(tr, a) - 1 do spots[#spots + 1] = { key = pair[p], p = p, q = p } end
+  end
+  local has = {}
+  for _, s in ipairs(spots) do
+    local o = s.O and F.find(tr, s.O) or a
+    local env = r.GetFXEnvelope(tr, o, s.q, false)
+    s.mn, s.mx = F.range(tr, o, s.q)
+    local k2 = (r.TrackFX_GetFXGUID(tr, o) or "") .. s.q   -- (REAPER's 0..1 of an envelope's raw value, with 0 in the middle or not)
+    s.zero = S.rng[k2] and S.rng[k2][3]
+    if env then s.env = M.smp_env_read(env) end
+    if (F.cfg(tr, o, s.q, "mod.active") or 0) ~= 0 then
+      local b = F.base_get(tr, o, s.q)
+      if b and s.key and uo[s.key] then
+        b = tidy(s.key, b)
+        old[s.key] = uo[s.key][1](b)
+      end
+      s.mod = { base = b }
+      for _, k in ipairs(M.SMP_MODKEYS) do
+        local ok, v = r.TrackFX_GetNamedConfigParm(tr, o, "param." .. s.q .. "." .. k)
+        if ok then s.mod[k] = v end
+      end
+      local e = tonumber(s.mod["plink.effect"]) or -1
+      s.src = (tonumber(s.mod["plink.active"]) or 0) ~= 0 and e >= 0 and r.TrackFX_GetFXGUID(tr, e) or nil
+      s.byp = M.rbyp(tr, r.TrackFX_GetFXGUID(tr, o), s.q, tonumber(s.mod["plink.scale"]) or 0)
+    end
+    if not par then
+      s.learn = {}
+      for _, k in ipairs(M.SMP_LEARN) do
+        local ok, v = r.TrackFX_GetNamedConfigParm(tr, a, "param." .. s.p .. "." .. k)
+        if ok and v ~= "" then s.learn[k] = v end
+      end
+    end
+    s.norm = F.get_norm(tr, o, s.q)
+    if not s.key and (s.env or s.mod) then
+      gone("automation / modulation of " .. select(2, r.TrackFX_GetParamName(tr, a, s.p, "")))
+    end
+    if s.key and (s.env or s.mod) then has[s.key] = true end
+  end
+  -- does every value fit the other one's range
+  local lim = to_own and { pitch = { -48, 48 }, sustain = { -60, 0 }, velmin = { -60, 0 }, vlo = { 0, 127 } }
+    or { volume = { -60, 6.03 }, pitch = { -80, 80 }, attack = { 0, 2000 }, release = { 0, 2000 }, decay = { 0, 15000 }, nrel = { 0, 4000 },
+      glide = { 0, 1000 }, xfade = { 0, 1000 }, pbrange = { 0, 12 }, loopstart = { 0, 30000 } }
+  for _, key in ipairs(keys) do
+    local l, u = lim[key], tr_units(key, old[key])
+    local used = (key ~= "xfade" and key ~= "loopstart" or (old.loop or 0) > 0.4) and (key ~= "nrel" or (old.nrelon or 0) > 0.4)
+    if l and used and (u < l[1] - 0.01 or u > l[2] + 0.01) then
+      gone(("%s: %.4g becomes %.4g"):format(M.SMP_SAID[key] or key, u, H.clamp(u, l[1], l[2])))
+    end
+  end
+  if o.list then return lose end
+  if #lose > 0 and not yes and r.ShowMessageBox("The " .. (to_own and "Bit" or "RS5k") .. " engine can't do everything this sampler does. This is lost or changes:\n\n- "
+    .. table.concat(lose, "\n- ") .. "\n\nSwitch the engine? (one undo brings it back)", "Sampler engine", 1) ~= 1 then return end
+
+  -- the new one, in the old one's place (the old one right after it)
+  local snap = M.links_snap(tr)
+  local nc = r.TrackFX_GetCount(tr)
+  r.Undo_BeginBlock2(0)
+  r.PreventUIRefresh(1)
+  local name = to_own and "JS:TK Theme Bit/TK Bit Sampler.jsfx" or "ReaSamplOmatic5000 (Cockos)"
+  local ni = r.TrackFX_AddByName(tr, name, false, -1000 - a)
+  if ni < 0 and to_own then ni = r.TrackFX_AddByName(tr, "JS:TK Bit Sampler", false, -1000 - a) end
+  local na
+  local _, _, j2 = F.find(tr, g)
+  if ni >= 0 and j2 == j + 1 then
+    if not par then na = r.TrackFX_GetCount(tr) == nc + 1 and j or nil
+    else
+      local _, p2 = F.find(tr, g)
+      na = p2 and F.citem(tr, p2, j)
+    end
+  end
+  local ng = na and r.TrackFX_GetFXGUID(tr, na)
+  if not ng or not F.is_rs5k(tr, na) or M.smp_own(tr, na) ~= to_own then
+    r.PreventUIRefresh(-1)
+    r.Undo_EndBlock2(0, "Devices: sampler engine", -1)
+    H.say("could not add the other engine here")
+    F.scan(tr, true)
+    return
+  end
+  r.TrackFX_Show(tr, na, 2)
+  a = F.find(tr, g)
+  M.links_fix(tr, snap)
+  local m2 = M.smp_map(tr, na, ng)
+  if to_own then M.smp_slot_new(tr, na, ng) end
+  for _, id in ipairs({ ":bypass", ":wet", ":delta" }) do
+    local p = r.TrackFX_GetParamFromIdent(tr, na, id)
+    if p and p >= 0 then m2[id] = p end
+  end
+  -- 0..1 on the old one -> 0..1 on the new one
+  local conv = {}
+  for _, id in ipairs({ ":bypass", ":wet", ":delta" }) do conv[id] = function(n) return n end end
+  for _, key in ipairs(keys) do
+    if m2[key] then
+      local un = units(tr, na, key, m2[key], to_own)
+      local f = uo[key][1]
+      conv[key] = function(n) return H.clamp(un[2](tr_units(key, f(n))), 0, 1) end
+    end
+  end
+  -- the sample, the root, the values
+  if not to_own and file ~= "" then M.smp_setfile(tr, na, file) end
+  M.smp_set_root(tr, na, m2, ng, root)
+  for _, key in ipairs(keys) do
+    if m2[key] then
+      local n = uo[key][2](old[key])              -- (the pitch may have had the start note's in it)
+      if key == "pitch" and to_own then n = M.RSU.pitch[2](old.pitch) end
+      r.TrackFX_SetParamNormalized(tr, na, m2[key], conv[key](n))
+    end
+  end
+  r.TrackFX_SetEnabled(tr, na, r.TrackFX_GetEnabled(tr, a))
+  for _, id in ipairs({ ":wet", ":delta" }) do
+    local p = r.TrackFX_GetParamFromIdent(tr, a, id)
+    if p and p >= 0 and m2[id] then r.TrackFX_SetParamNormalized(tr, na, m2[id], r.TrackFX_GetParamNormalized(tr, a, p)) end
+  end
+  for pin = 0, 1 do                               -- (its outputs; the own engine adds to what comes in there)
+    for _, off in ipairs({ 0, 0x1000000 }) do
+      local lo, hi = r.TrackFX_GetPinMappings(tr, a, 1, pin + off)
+      local lo2, hi2 = r.TrackFX_GetPinMappings(tr, na, 1, pin + off)
+      if lo ~= lo2 or hi ~= hi2 then
+        r.TrackFX_SetPinMappings(tr, na, 1, pin + off, lo, hi)
+        if to_own then r.TrackFX_SetPinMappings(tr, na, 0, pin + off, lo, hi) end
+      end
+    end
+  end
+  local _, rn = r.TrackFX_GetNamedConfigParm(tr, a, "renamed_name")
+  rn = rn or ""
+  if to_own then
+    local base = (file:match("([^/\\]+)$") or ""):gsub("%.%w+$", "")
+    if rn == "" or rn:find("RS5K", 1, true) or rn == base then rn = "Bit Sampler" end
+  elseif rn == "" then rn = "Bit Sampler" end
+  r.TrackFX_SetNamedConfigParm(tr, na, "renamed_name", rn)
+
+  -- its automation, modulation and learn. In a container these are on the (outermost) container's own
+  -- parameter, mapped to the sampler's. A mapping with nothing on it stays and points at the new one; with
+  -- modulation or automation it is made anew, as REAPER keeps the old parameter's range in those
+  local drop = {}
+  for _, s in ipairs(spots) do
+    if s.P then
+      local key = s.key and conv[s.key] and s.key
+      if key and not s.mod and not s.env then
+        local P = F.find(tr, s.P)
+        r.TrackFX_SetNamedConfigParm(tr, P, "param." .. s.pq .. ".container_map.fx_index", tostring(j))
+        r.TrackFX_SetNamedConfigParm(tr, P, "param." .. s.pq .. ".container_map.fx_parm", tostring(m2[key]))
+      else
+        local o = F.find(tr, s.O)
+        if s.mod and o then M.unroute(tr, o, s.q, true) end
+        M.rbyp_set(tr, s.O, s.q)
+        for _, e in ipairs(s.lv) do drop[#drop + 1] = e end
+      end
+    end
+  end
+  table.sort(drop, function(u, v) return u[2] > v[2] end)       -- (the last parameter first: the others keep their numbers)
+  for n = 8, 1, -1 do                             -- (the outermost level first)
+    for _, s in ipairs(spots) do
+      local e = s.lv and s.lv[n]
+      if e then e.n = n end
+    end
+  end
+  for n = 8, 1, -1 do
+    for _, e in ipairs(drop) do
+      local o = e.n == n and F.find(tr, e[1])
+      if o then r.TrackFX_GetNamedConfigParm(tr, o, "param." .. e[2] .. ".container_map.delete") end
+    end
+  end
+  forget()
+  for _, s in ipairs(spots) do
+    local key = s.key and conv[s.key] and s.key
+    local f = key and conv[key]
+    local O, q = s.O, s.q
+    if s.P then
+      q = nil
+      if f and (s.mod or s.env) then
+        local na2 = F.find(tr, ng)
+        local R2, q2 = M.map_param(tr, na2, m2[key])
+        O, q = R2 and r.TrackFX_GetFXGUID(tr, R2), q2
+      end
+    else q = f and m2[key] end
+    if f and q then
+      local o = O and F.find(tr, O) or F.find(tr, ng)
+      local og = r.TrackFX_GetFXGUID(tr, o)
+      if O then forget() end
+      if s.mod then
+        local b0 = s.mod.base or s.norm
+        local function amount(sc, off)            -- (both ends of what it sweeps, on the new scale)
+          local lo, hi = H.clamp(b0 + sc * off, 0, 1), H.clamp(b0 + sc * (1 + off), 0, 1)
+          return f(hi) - f(lo)
+        end
+        F.set(tr, o, q, "mod.active", 1)
+        for _, k in ipairs(M.SMP_MODKEYS) do
+          local v = s.mod[k]
+          if k == "plink.effect" and s.src then
+            local si = F.index(tr, s.src)
+            v = si and tostring(si) or "-1"
+          elseif k == "plink.scale" and s.src and tonumber(v) then
+            v = ("%.8f"):format(amount(tonumber(v), tonumber(s.mod["plink.offset"]) or 0))
+          elseif (k == "lfo.strength" or k == "acs.strength") and tonumber(v) and tonumber(s.mod[k:sub(1, 4) .. "active"]) ~= 0 then
+            v = ("%.8f"):format(math.abs(amount(tonumber(v), 0)))
+          end
+          if v then F.set(tr, o, q, k, v) end
+        end
+        F.base_set(tr, o, q, f(b0))
+        if s.byp then M.rbyp_set(tr, og, q, amount(s.byp, tonumber(s.mod["plink.offset"]) or 0)) end
+      end
+      if s.env then
+        local env = r.GetFXEnvelope(tr, o, q, true)
+        if env then
+          local mn, mx, zero = s.mn, s.mx, s.zero
+          M.smp_env_write(env, s.env, function(v)
+            local n
+            if zero then n = v < 0 and 0.5 * (v - mn) / -mn or 0.5 + 0.5 * v / mx else n = (v - mn) / (mx - mn) end
+            return F.n2v(tr, o, q, f(H.clamp(n, 0, 1)))
+          end)
+        end
+      end
+      for k, v in pairs(s.learn or {}) do F.set(tr, o, q, k, v) end
+    end
+  end
+  forget()
+
+  -- what is kept in the track by its GUID, and its own modulators
+  local function ext(k, v) return select(2, r.GetSetMediaTrackInfo_String(tr, k, v or "", v ~= nil)) end
+  for _, w in ipairs({ "ORIG", "ST", "OPS", "OUT" }) do
+    local v = ext(M.smp_xkey(g, w))
+    if v ~= "" then ext(M.smp_xkey(ng, w), v) end
+  end
+  for _, w in ipairs({ "TKBIT_CHIDE_", "TKBIT_FOLD_" }) do
+    local v = ext("P_EXT:" .. w .. (g:gsub("[{}]", "")))
+    if v ~= "" then ext("P_EXT:" .. w .. (ng:gsub("[{}]", "")), v) end
+  end
+  for i = 0, r.TrackFX_GetCount(tr) - 1 do
+    local lg = r.TrackFX_GetFXGUID(tr, i)
+    if S.lfo_owner[lg] == g or ext(M.key(lg)) == g then ext(M.key(lg), ng) end
+  end
+  -- the old one's parameters as a source for others
+  for i = 0, r.TrackFX_GetCount(tr) - 1 do
+    local ig = r.TrackFX_GetFXGUID(tr, i)
+    if ig ~= g and not par then
+      for p = 0, r.TrackFX_GetNumParams(tr, i) - 1 do
+        if (F.cfg(tr, i, p, "plink.active") or 0) ~= 0 and F.cfg(tr, i, p, "plink.effect") == F.index(tr, g) then
+          local key = pair[F.cfg(tr, i, p, "plink.param") or -1]
+          if key and m2[key] then
+            F.set(tr, i, p, "plink.effect", F.index(tr, ng))
+            F.set(tr, i, p, "plink.param", m2[key])
+          else M.unroute(tr, i, p, true) end
+        end
+      end
+    end
+  end
+  for _, id in ipairs({ ":bypass", ":wet", ":delta" }) do m2[id] = nil end
+
+  local snap2 = M.links_snap(tr)
+  a = F.find(tr, g)
+  if a then r.TrackFX_Delete(tr, a) end
+  M.links_fix(tr, snap2)
+  S.vm[ng], S.slice[ng] = S.vm[g], S.slice[g]
+  if S.guid == g then S.guid = ng end
+  S.names = {}
+  if to_own then S.smpath[ng] = { file = file } end   -- (until the engine tells it itself)
+  if to_own and file ~= "" then
+    if o.q then o.q[#o.q + 1] = { ng, file } else M.smp_state_files(tr, { { ng, file } }) end
+  end
+  r.PreventUIRefresh(-1)
+  M.sync_all(tr)
+  r.Undo_EndBlock2(0, "Devices: sampler engine " .. (to_own and "BIT" or "RS5K"), -1)
+  F.scan(tr, true)
+  H.say("engine: " .. (to_own and "BIT" or "RS5K"))
+  return ng
+end
+-- the engine a new Bit Sampler gets: the one chosen last
+function M.smp_engine(v)
+  if v then r.SetExtState("TK Bit Devices", "sampler_engine", v, true) end
+  return r.GetExtState("TK Bit Devices", "sampler_engine") == "rs5k" and "rs5k" or "bit"
 end
 -- a sample file's wave, a max and a min per column (REAPER's peaks, built on first use, a few
 -- steps a frame); nil while it is being read
@@ -10137,7 +12390,13 @@ end
 -- (P_EXT TKBIT_SMPORIG_ / TKBIT_SMPST_ + the RS5k's GUID), so 0 brings the original back and the
 -- next render starts from the original again, never from a copy.
 function M.smp_xkey(g, what) return "P_EXT:TKBIT_SMP" .. what .. "_" .. (g:gsub("[{}]", "")) end
+-- (the file that plays is not the one the last render made: undone, or changed elsewhere)
+function M.smp_stale(tr, i, g)
+  local _, out = r.GetSetMediaTrackInfo_String(tr, M.smp_xkey(g, "OUT"), "", false)
+  return out ~= "" and i and (M.smp_getfile(tr, i, g) or ""):gsub("\\", "/") ~= out:gsub("\\", "/") or false
+end
 function M.smp_xpose_of(tr, g)
+  if M.smp_stale(tr, F.find(tr, g), g) then return 0 end
   local _, st = r.GetSetMediaTrackInfo_String(tr, M.smp_xkey(g, "ST"), "", false)
   return tonumber(st) or 0
 end
@@ -10157,6 +12416,7 @@ end
 -- what was done to the original: { st = semitones, rev, norm, mono } (P_EXT ST and OPS)
 function M.smp_ops_of(tr, g)
   local _, ops = r.GetSetMediaTrackInfo_String(tr, M.smp_xkey(g, "OPS"), "", false)
+  if M.smp_stale(tr, F.find(tr, g), g) then ops = "" end
   return { st = M.smp_xpose_of(tr, g), rev = ops:find("rev", 1, true) ~= nil,
     norm = ops:find("norm", 1, true) ~= nil, mono = ops:find("mono", 1, true) ~= nil }
 end
@@ -10169,15 +12429,17 @@ end
 function M.smp_render(tr, g, o)
   local i = F.find(tr, g)
   if not i then return end
-  local _, cur = r.TrackFX_GetNamedConfigParm(tr, i, "FILE0")
+  local cur = M.smp_getfile(tr, i, g)
   local _, orig = r.GetSetMediaTrackInfo_String(tr, M.smp_xkey(g, "ORIG"), "", false)
-  if orig == "" then orig = cur or "" end
+  if orig == "" or M.smp_stale(tr, i, g) then orig = cur or "" end
   if orig == "" then H.say("no sample loaded") return end
   local st = o.st or 0
+  local nice
   local function keep(ops)
     r.GetSetMediaTrackInfo_String(tr, M.smp_xkey(g, "ORIG"), ops and orig or "", true)
     r.GetSetMediaTrackInfo_String(tr, M.smp_xkey(g, "ST"), ops and st ~= 0 and tostring(st) or "", true)
     r.GetSetMediaTrackInfo_String(tr, M.smp_xkey(g, "OPS"), ops or "", true)
+    r.GetSetMediaTrackInfo_String(tr, M.smp_xkey(g, "OUT"), ops and nice or "", true)
   end
   if st == 0 and not o.rev and not o.norm and not o.mono then
     r.Undo_BeginBlock2(0)
@@ -10235,7 +12497,7 @@ function M.smp_render(tr, g, o)
   if o.mono then parts[#parts + 1] = "mono"; ops[#ops + 1] = "mono" end
   local dir = out:match("^(.*)[/\\]") or ""
   local base = (orig:match("([^/\\]+)$") or orig):gsub("%.[%w]+$", "")
-  local nice = dir .. "/" .. base .. " (" .. table.concat(parts, ", ") .. ")" .. (out:match("%.[%w]+$") or ".wav")
+  nice = dir .. "/" .. base .. " (" .. table.concat(parts, ", ") .. ")" .. (out:match("%.[%w]+$") or ".wav")
   if nice ~= out then
     M.smp_drop(nice); M.smp_drop(out)
     os.remove(nice)
@@ -10259,20 +12521,22 @@ function M.smp_name_root(file)
 end
 function M.smp_file(tr, i, file, keep_root)
   M.smp_drop(file)
-  r.TrackFX_SetNamedConfigParm(tr, i, "FILE0", file)
-  r.TrackFX_SetNamedConfigParm(tr, i, "DONE", "")
+  if not M.smp_own(tr, i) then M.smp_setfile(tr, i, file) end
   local g0 = r.TrackFX_GetFXGUID(tr, i)
   if not keep_root and g0 then   -- (another sample: no longer a transposed copy)
     r.GetSetMediaTrackInfo_String(tr, M.smp_xkey(g0, "ORIG"), "", true)
     r.GetSetMediaTrackInfo_String(tr, M.smp_xkey(g0, "ST"), "", true)
     r.GetSetMediaTrackInfo_String(tr, M.smp_xkey(g0, "OPS"), "", true)
   end
-  local rt = not keep_root and M.smp_name_root(file)
+  -- (not on a drum pad: it gets one note, which the root in the name would only transpose)
+  local rt = not keep_root and not M.pad_note(tr, g0) and M.smp_name_root(file)
   local g = r.TrackFX_GetFXGUID(tr, i)
   if rt and g then
     M.smp_set_root(tr, i, M.smp_map(tr, i, g), g, rt)
     H.say("root " .. H.note(rt) .. " (from the name)")
   end
+  -- (the own engine makes the undo point itself once it has the file: the root and the flags before it)
+  if M.smp_own(tr, i) then M.smp_setfile(tr, i, file) return end
   r.Undo_OnStateChangeEx2(0, "Devices: sample", 2, -1)
 end
 
@@ -10314,6 +12578,10 @@ function M.smp_val(tr, i, p)
 end
 -- the root note of RS5k i, or nil when it does not follow the keys
 function M.smp_root(tr, i, m)
+  if m.root and m.keys then                       -- (the own engine: parameters of their own)
+    if r.TrackFX_GetParam(tr, i, m.keys) < 0.5 then return nil end
+    return math.floor(r.TrackFX_GetParam(tr, i, m.root) + 0.5)
+  end
   if not (m.nstart and m.pstart and m.pend) then return nil end
   local md = M.smp_mode(tr, i)
   if md == 2 then                                -- (Note mode, KEYS since 2026-12-11: the start note's pitch sets the root)
@@ -10362,7 +12630,41 @@ function M.smp_pitch_set(tr, i, m, g, p, st)
   r.TrackFX_SetParamNormalized(tr, i, p, H.clamp((st - lo) / (hi - lo), 0, 1))
 end
 -- root: a note (follow the keys around it) or nil (every key at the sample's own pitch)
+-- the note of the Drum Machine pad that FX g sits on (at any depth), or nil when it is on none
+function M.pad_note(tr, g)
+  local cur = g and F.find(tr, g)
+  for _ = 1, 16 do
+    if not cur or cur < 0x2000000 then return nil end
+    local ok, par = r.TrackFX_GetNamedConfigParm(tr, cur, "parent_container")
+    cur = ok and tonumber(par)
+    local pf = cur and F.citem(tr, cur, 0)
+    if pf and F.mod_kind(tr, pf) == "padin" then return math.floor(r.TrackFX_GetParam(tr, pf, 0) + 0.5) end
+  end
+end
+-- the root KEYS / ROOT start with: the one dragged to before, else the pad's own note (so the pad
+-- keeps sounding as it did), else C4. S.smpdef: the pad note it was given, not chosen by hand
+S.smpdef = {}
+function M.smp_root_on(tr, g)
+  local pn, was = M.pad_note(tr, g), S.smproot[g]
+  if pn and (not was or was == S.smpdef[g]) then S.smpdef[g] = pn; return pn end
+  return was or 60
+end
+-- the pad of chain la went from note a to b: a root that was the pad's note goes along
+function M.pad_root_move(tr, la, a, b)
+  local i = la and M.rs5k_in(tr, la)
+  local g = i and r.TrackFX_GetFXGUID(tr, i)
+  local m = g and M.smp_map(tr, i, g)
+  if m and M.smp_root(tr, i, m) == a then
+    M.smp_set_root(tr, i, m, g, b)
+    S.smpdef[g] = b
+  end
+end
 function M.smp_set_root(tr, i, m, g, root)
+  if m.root and m.keys then
+    if root then r.TrackFX_SetParam(tr, i, m.root, root); S.smproot[g] = root end
+    r.TrackFX_SetParam(tr, i, m.keys, root and 1 or 0)
+    return
+  end
   if not (m.nstart and m.nend and m.pstart and m.pend) then H.say("this RS5k has no note range"); return end
   if root then
     -- RS5k's Note mode (2): whole semitones from the start note. The freely configurable mode
@@ -10385,6 +12687,7 @@ end
 -- another mode (forum, 2026-12-09: a sample on a pad played very high until KEYS was clicked
 -- twice), so this sets every part of it, not only the pitches.
 function M.smp_own_pitch(tr, i, m)
+  if m.root and m.keys then r.TrackFX_SetParam(tr, i, m.keys, 0) return end
   M.smp_free_mode(tr, i)
   r.TrackFX_SetParamNormalized(tr, i, m.nstart, 0)
   r.TrackFX_SetParamNormalized(tr, i, m.nend, 1)
@@ -10556,7 +12859,8 @@ end
 -- replace: the sampler (and its filter) away afterwards. One undo step.
 function M.slice_to_drum(tr, g, file, starts, en, replace)
   if #starts < 1 then return end
-  local t = M.after(tr, g)
+  local flt = M.smp_filter(tr, g)                 -- (after its filter, if it has one)
+  local t = M.after(tr, flt and r.TrackFX_GetFXGUID(tr, flt) or g)
   if not t then return end
   r.Undo_BeginBlock2(0)
   r.PreventUIRefresh(1)
@@ -10564,12 +12868,17 @@ function M.slice_to_drum(tr, g, file, starts, en, replace)
   M.add_at(tr, t, function(p) M.add_drum(tr, p) end)
   local cg = S.guid
   local made = 0
+  -- (the Bit engine keeps the whole file in memory, in every pad: many slices of a long one stay RS5k)
+  local pc = S.smp[file]
+  local own = M.smp_engine() == "bit"
+  local big = own and pc and pc.len and pc.len * r.GetMediaSourceSampleRate(pc.src) * (pc.nch or 2) * 16 * #starts > 8e8
+  local q = { own = own and not big }
   if cg then
     for k, f0 in ipairs(starts) do
       local note = 36 + k - 1
       if note > 127 then break end
       local f1 = starts[k + 1] or en
-      if M.pad_load(tr, cg, note, file) then
+      if M.pad_load(tr, cg, note, file, q) then
         local c = F.at(tr, cg)
         local p = c and M.pads(tr, M.layers(tr, c))[note]
         local la = p and F.citem(tr, c, p.k)
@@ -10579,11 +12888,13 @@ function M.slice_to_drum(tr, g, file, starts, en, replace)
           local mm = M.smp_map(tr, rs, rg)
           if mm.start then r.TrackFX_SetParamNormalized(tr, rs, mm.start, f0) end
           if mm.stop then r.TrackFX_SetParamNormalized(tr, rs, mm.stop, f1) end
+          if q.own and mm.attack then F.norm_for(tr, rs, mm.attack, 1) end   -- (1 ms, as an RS5k: a cut inside a wave does not tick)
           r.TrackFX_SetNamedConfigParm(tr, la, "renamed_name", "Slice " .. k)
           made = made + 1
         end
       end
     end
+    M.smp_state_files(tr, q)
     S.dsel[cg] = 36
     M.ct_sync(tr, cg)
   end
@@ -10597,14 +12908,31 @@ function M.slice_to_drum(tr, g, file, starts, en, replace)
   r.PreventUIRefresh(-1)
   r.Undo_EndBlock2(0, ("Devices: slice to Drum Machine (%d pads)"):format(made), -1)
   F.scan(tr, true)
-  H.say(("%d slices on pads %s - %s"):format(made, H.note(36), H.note(36 + made - 1)))
+  H.say(("%d slices on pads %s - %s"):format(made, H.note(36), H.note(36 + made - 1)) .. (big and "  (RS5K: too much for the Bit engine's memory)" or ""))
 end
 S.slice = {}
 S.smpz, S.smpvz = {}, {}
 function D.smp_body(tr, i, guid, x, y, w, h, dl)
   local m = M.smp_map(tr, i, guid)
-  local _, file = r.TrackFX_GetNamedConfigParm(tr, i, "FILE0")
+  local own = M.smp_own(tr, i)
+  if own then M.smp_fresh(tr, i, guid) end
+  local file, gb = M.smp_getfile(tr, i, guid)
   file = file or ""
+  local unit = own and { attack = " ms", decay = " ms", release = " ms", nrel = " ms", glide = " ms", sustain = " dB",
+    volume = " dB", velmin = " dB at the softest note", pitch = " semitones", speed = " %", grain = " ms", det = " cents", wid = " %" } or {}
+  -- a file that is not where it was: the one of that name with the project's media, if there is one
+  local lost = gb and not S.smpq[guid] and file ~= "" and r.gmem_read(gb + 2) < 0
+  if lost and S.smpmiss[guid] ~= file then
+    S.smpmiss[guid] = file
+    local md = M.smp_media()
+    local there = md and md .. "/" .. (file:match("([^/\\]+)$") or "")
+    if there and there ~= file and r.file_exists(there) then
+      H.later(function()
+        local a = F.find(tr, guid)
+        if a then M.smp_file(tr, a, there, true); H.say("sample found with the project: " .. there) end
+      end)
+    end
+  end
   -- a key as Bitwig's: lit (orange) or dark, its text centred
   local function key(id, txt, on, kx, ky, kw, tip, dim)
     r.ImGui_SetCursorScreenPos(ctx, kx, ky)
@@ -10617,12 +12945,12 @@ function D.smp_body(tr, i, guid, x, y, w, h, dl)
       on and 0x141414FF or (dim and 0x707070FF or 0xD0D0D0FF), txt)
     return hit
   end
-  local function knob(key0, label, cx, cy, reset, rad, off)
+  local function knob(key0, label, cx, cy, reset, rad, off, more)
     local p = m[key0]
     if not p then return end
     D.pknob(tr, i, p, "##smp" .. key0, dl, cx, cy, rad or 10, label, function()
-      return (label ~= "" and label or "Note-off release") .. " " .. select(2, r.TrackFX_GetFormattedParamValue(tr, i, p, ""))
-    end, reset or r.TrackFX_GetParamNormalized(tr, i, p), off)
+      return (label ~= "" and label or "Note-off release") .. " " .. select(2, r.TrackFX_GetFormattedParamValue(tr, i, p, "")) .. (unit[key0] or "") .. (more and "\n" .. more or "")
+    end, not own and (reset or r.TrackFX_GetParamNormalized(tr, i, p)) or nil, off)
   end
   local function title(tx, ty, txt) r.ImGui_DrawList_AddTextEx(dl, font_bold, 9, tx, ty, C.dim, txt) end
   -- a number box: drag up / down a step per 6 px, double-click its default (lab: dim, in front)
@@ -10668,7 +12996,7 @@ function D.smp_body(tr, i, guid, x, y, w, h, dl)
   S.slice[guid] = sli
   -- Slice to Drum Machine: a small window of its own (not a popup: that would close at the first
   -- click on the wave, where the slice points are edited by hand)
-  if key("##smpsliced", "SLICED", sli.open, lx0 + 5, y + 36, 50,
+  if key("##smpsliced", "SLICED", sli.open, lx0 + 5, y + 35, 50,
     "Slice to Drum Machine: cut the sample at its transients, on a beat grid, in equal parts\nor at points of your own; a pad per slice") then
     sli.open = not sli.open
     local mx, my = r.ImGui_GetMousePos(ctx)
@@ -10790,21 +13118,75 @@ function D.smp_body(tr, i, guid, x, y, w, h, dl)
     r.ImGui_PopStyleColor(ctx, #cols)
     if not op then sli.open = false end
   end
-  title(lx0 + 6, y + 60, "PLAY")
-  key("##smprepitch", "REPITCH", true, lx0 + 5, y + 72, 50,
-    "Repitch: higher notes play the sample faster (RS5k's way)\nStretch comes later, with an own engine")
-  title(lx0 + 6, y + 96, "VOICES")
-  vbox("##smpvoices", m.voices, lx0 + 5, y + 108, 50, nil, 1, 64, 8, "Voices: how many notes sound at once\n1 = mono")
+  title(lx0 + 6, y + 55, "PLAY")
+  local stretch, spd = M.smp_stretch(tr, i, m)
+  local function play(v)
+    if not m.play then H.say(own and "this sampler still runs the engine of before: reload the project for Stretch" or "Stretch needs the BIT engine (ENGINE, below)")
+    elseif v ~= (stretch and 1 or 0) then M.nset(tr, i, m.play, v, v == 1 and "sampler stretch" or "sampler repitch") end
+  end
+  if key("##smprepitch", "REPITCH", not stretch, lx0 + 5, y + 66, 50,
+    "Repitch: higher notes play the sample faster, lower notes slower") then play(0) end
+  if key("##smpstretch", "STRETCH", stretch, lx0 + 5, y + 83, 50,
+    "Stretch: every note plays the sample at the same speed, only its pitch changes\n" ..
+    (m.play and "Speed, Grain and FIT are in the right column" or own and "(this sampler still runs the engine of before: reload the project)" or "(needs the BIT engine: ENGINE, below)"),
+    not m.play) then play(1) end
+  title(lx0 + 6, y + 102, "VOICES")
+  vbox("##smpvoices", m.voices, lx0 + 5, y + 113, 50, nil, 1, 64, 8, "Voices: how many notes sound at once\n1 = mono")
+  if h >= 200 then                                -- (which engine plays it)
+    title(lx0 + 6, y + 168, "ENGINE")
+    local function engine(id, txt, on, kx, kw, tip)
+      if key(id, txt, on, kx, y + 180, kw, tip) and not on then
+        local to = not own
+        H.later(function() if M.smp_swap(tr, guid, to) then M.smp_engine(to and "bit" or "rs5k") end end)
+      end
+    end
+    engine("##smpebit", "BIT", own, lx0 + 5, 20, "The Bit engine: cleaner when transposed, Stretch, Unison, ping-pong loops, quality, play lines"
+      .. (own and "" or "\nClick: switch this sampler to it (sample, settings, automation and modulation go along)\nNew Bit Samplers get the engine you chose last"))
+    engine("##smpers5", "RS5K", not own, lx0 + 26, 29, "ReaSamplOmatic5000, REAPER's own sampler"
+      .. (own and "\nClick: switch this sampler to it (sample, settings, automation and modulation go along)\nNew Bit Samplers get the engine you chose last" or ""))
+  end
+  if m.quality and h >= 166 then                  -- (the own engine's interpolation)
+    title(lx0 + 6, y + 135, "QUALITY")
+    local hq = r.TrackFX_GetParam(tr, i, m.quality) >= 0.5
+    if key("##smphq", hq and "HIGH" or "NORMAL", hq, lx0 + 5, y + 146, 50,
+      "How a sample is read between its samples\nNormal: clean, light on the CPU. High: cleaner still, about 3 times the CPU\nClick: " .. (hq and "Normal" or "High")) then
+      M.nset(tr, i, m.quality, hq and 0 or 1, "sampler quality")
+    end
+  end
 
   -- the right column: Out (pan, velocity, velocity range, the big output knob)
   local rx0, rx1 = x + w - 90, x + w - 2
   D.pane(dl, rx0, y + 3, rx1, y + h - 3)
-  title(rx0 + 6, y + 6, "OUT")
-  knob("pan", "Pan", rx0 + 22, y + 38, 0.5, 9)
-  knob("velmin", "Vel", rx0 + 66, y + 38, nil, 9)
-  title(rx0 + 6, y + 66, "VEL RANGE")
-  vbox("##smpvlo", m.vlo, rx0 + 5, y + 78, 39, nil, 1, 127, 1, "Lowest velocity that plays")
-  vbox("##smpvhi", m.vhi, rx0 + 46, y + 78, 39, nil, 1, 127, 127, "Highest velocity that plays")
+  local low = stretch and h < 212                 -- (no room for Stretch under it: OUT and STRETCH take turns)
+  local turn = low and S.smpturn ~= "out"
+  if low then
+    if key("##smptout", "OUT", not turn, rx0 + 4, y + 5, 26, "Pan, velocity and its range") then S.smpturn = "out" end
+    if key("##smptstr", "STRETCH", turn, rx0 + 32, y + 5, 52, "Speed, Grain and FIT") then S.smpturn = nil end
+  else title(rx0 + 6, y + 6, "OUT") end
+  if not turn then
+    knob("pan", "Pan", rx0 + 22, y + 38, 0.5, 9)
+    knob("velmin", "Vel", rx0 + 66, y + 38, nil, 9)
+    title(rx0 + 6, y + 66, "VEL RANGE")
+    vbox("##smpvlo", m.vlo, rx0 + 5, y + 78, 39, nil, 1, 127, 1, "Lowest velocity that plays")
+    vbox("##smpvhi", m.vhi, rx0 + 46, y + 78, 39, nil, 1, 127, 127, "Highest velocity that plays")
+  end
+  -- Stretch: how fast it goes, how long its grains are, and FIT to the project's tempo
+  if stretch and (turn or not low) then
+    local ty = turn and y - 96 or y                 -- (its knobs where Pan and Vel were)
+    if not turn then title(rx0 + 6, y + 102, "STRETCH") end
+    local sc = file ~= "" and S.smp[file]
+    local sl = sc and sc.len and ((m.stop and r.TrackFX_GetParamNormalized(tr, i, m.stop) or 1) - (m.start and r.TrackFX_GetParamNormalized(tr, i, m.start) or 0)) * sc.len
+    local fs, fb, fbpm = M.smp_fit(sl)
+    if key("##smpfit", turn and "FIT TO TEMPO" or "FIT", fs ~= nil and math.abs(fs - spd * 100) < 0.06, turn and rx0 + 5 or rx1 - 31, turn and y + 74 or y + 99, turn and 78 or 26,
+      fs and ("Fit to the tempo: from Start to End in %g beat%s at %.4g BPM (speed %.1f %%)\nIt sets Speed once; click again after a tempo change or another Start / End"):format(fb, fb == 1 and "" or "s", fbpm, fs)
+      or "Fit to the tempo: no sample yet") and fs then
+      F.set_norm(tr, i, m.speed, select(2, M.smp_ownu(tr, i, m.speed))(fs))
+      r.Undo_OnStateChangeEx2(0, "Devices: sampler fit to tempo", 2, -1)
+    end
+    knob("speed", "Speed", rx0 + 22, ty + 134, nil, 9, nil, "100 % = as recorded, 50 % = twice as long, 0 % = it stands still"
+      .. (sl and spd > 0.001 and ("\nStart to End lasts %.2f s"):format(sl / spd) or ""))
+    knob("grain", "Grain", rx0 + 66, ty + 134, nil, 9, nil, "The length of the pieces it is put together from\nShort: tight, for drums and speech. Long: smooth, for low notes, chords and pads")
+  end
   knob("volume", "Out", (rx0 + rx1) / 2, math.max(y + 124, y + h - 42), nil, 17)
 
   -- the middle: header, wave, play / loop times, sections
@@ -10817,6 +13199,18 @@ function D.smp_body(tr, i, guid, x, y, w, h, dl)
   local xst = xops.st
   local xbx = rbx - 58
   local obx = xbx - 126                          -- (REV NORM MONO)
+  -- COPY: the own engine's file into the project's media (only while it lies somewhere else)
+  if own and file ~= "" and not lost and not S.smpq[guid] then
+    local kc = file .. "|" .. (select(2, r.EnumProjects(-1, "")) or "")
+    if S.smpin ~= kc or not S.smpinv then S.smpin, S.smpinv = kc, { M.smp_inside(file) } end
+    if not S.smpinv[1] then
+      obx = obx - 41
+      if key("##smpcopy", "COPY", false, obx, y + 5, 38,
+        "Copy the sample into the project's media folder and play it from there\n(this file lies outside the project; REAPER does not collect it by itself)") then
+        H.later(function() M.smp_collect(tr, guid, file) end)
+      end
+    end
+  end
   r.ImGui_SetCursorScreenPos(ctx, mx0, y + 4)
   if r.ImGui_InvisibleButton(ctx, "##smpname", math.max(1, obx - mx0 - 6), 17) then
     H.later(function()
@@ -10837,6 +13231,7 @@ function D.smp_body(tr, i, guid, x, y, w, h, dl)
       H.later(function() M.smp_render(tr, guid, o2) end)
     end
   end
+  obx = xbx - 126
   opkey("##smprev", "REV", "rev", obx, "Reverse: the sample backwards (a rendered copy)")
   opkey("##smpnorm", "NORM", "norm", obx + 41, "Normalize: the sample as loud as it goes (0 dB peak, a rendered copy)")
   opkey("##smpmono", "MONO", "mono", obx + 82, "Mono: left and right mixed into one (a rendered copy)")
@@ -10886,7 +13281,7 @@ function D.smp_body(tr, i, guid, x, y, w, h, dl)
     if S.rootmoved then
       r.Undo_OnStateChangeEx2(0, "Devices: sampler root", 2, -1)
     else
-      M.smp_set_root(tr, i, m, guid, not root and (S.smproot[guid] or 48) or nil)
+      M.smp_set_root(tr, i, m, guid, not root and M.smp_root_on(tr, guid) or nil)
       r.Undo_OnStateChangeEx2(0, root and "Devices: sampler at its own pitch" or "Devices: sampler follows the keys", 2, -1)
       root = M.smp_root(tr, i, m)
     end
@@ -10895,8 +13290,8 @@ function D.smp_body(tr, i, guid, x, y, w, h, dl)
   if rh or ra then
     r.ImGui_SetTooltip(ctx, root and ("Root " .. H.note(root) .. ": that key plays the sample at its own pitch, the keys around it higher and lower" ..
       "\nDrag up / down: another root. Click: every key at the sample's own pitch (as a drum pad)" ..
-      "\n(A note in the sample's name, as Piano_C3.wav, sets the root when it loads)")
-      or "Every key plays the sample at its own pitch (as a drum pad)\nClick: play it on the keys, around a root (C3)")
+      "\n(A note in the sample's name, as Piano_C3.wav, sets the root when it loads; not on a drum pad)")
+      or "Every key plays the sample at its own pitch (as a drum pad)\nClick: play it on the keys, around a root (C4; on a drum pad: the pad's own note)")
   end
   r.ImGui_DrawList_AddRectFilled(dl, rbx, y + 4, rbx + 84, y + 21, (rh or ra) and 0x2C2C2CFF or 0x1C1C1CFF, 3)
   r.ImGui_DrawList_AddTextEx(dl, font_bold, 9, rbx + 6, y + 8, C.dim, "ROOT")
@@ -10904,7 +13299,7 @@ function D.smp_body(tr, i, guid, x, y, w, h, dl)
   r.ImGui_SetCursorScreenPos(ctx, mx1 - 22, y + 4)
   if r.ImGui_InvisibleButton(ctx, "##smplist", 20, 17) then S.smplist[guid] = true end
   local lh = r.ImGui_IsItemHovered(ctx)
-  if lh then r.ImGui_SetTooltip(ctx, "Show all of RS5k's parameters (the list has a key back)") end
+  if lh then r.ImGui_SetTooltip(ctx, "Show all of the sampler's parameters (the list has a key back)") end
   U.i_list(dl, mx1 - 12, y + 12, lh and C.text or C.icon)
 
   -- the wave (zoomed: S.smpz[guid] = the part on show, 0..1), start / end (yellow flags), loop start
@@ -10919,7 +13314,8 @@ function D.smp_body(tr, i, guid, x, y, w, h, dl)
   r.ImGui_DrawList_AddRectFilled(dl, wx0, wy0, wx1, wy1, 0x0B0B0BFF, 2)
   local function nv(key0) return m[key0] and r.TrackFX_GetParamNormalized(tr, i, m[key0]) end
   local st, en, ls = nv("start") or 0, nv("stop") or 1, nv("loopstart")
-  local loop = m.loop and r.TrackFX_GetParamNormalized(tr, i, m.loop) >= 0.5
+  local loop = m.loop and r.TrackFX_GetParamNormalized(tr, i, m.loop) >= 0.4
+  local ping = own and loop and r.TrackFX_GetParamNormalized(tr, i, m.loop) > 0.75
   -- (zoomed in, the peaks come finer: the columns in powers of two, so a zoom step seldom reads them)
   local cols = math.floor(ww * 2 ^ math.ceil(math.log(1 / zs, 2) - 1e-9))
   local c = file ~= "" and M.smp_peaks(file, math.min(32768, math.max(1, cols))) or nil
@@ -10954,7 +13350,8 @@ function D.smp_body(tr, i, guid, x, y, w, h, dl)
       r.ImGui_DrawList_AddTextEx(dl, font, 10, wx1 - 34, wy0 + 2, C.dim, ("x%.1f"):format(vz))
     end
   elseif file ~= "" then
-    r.ImGui_DrawList_AddTextEx(dl, font, 10, wx0 + 6, mid - 6, C.dim, "reading the sample...")
+    r.ImGui_DrawList_AddTextEx(dl, font, 10, wx0 + 6, mid - 6, lost and C.accent or C.dim,
+      lost and "the file is not there any more: click its name above to find it" or "reading the sample...")
   end
   -- outside start .. end dimmed, the loop tinted
   r.ImGui_DrawList_AddRectFilled(dl, wx0, wy0, math.max(wx0, tx(st)), wy1, 0x00000070)
@@ -10964,12 +13361,14 @@ function D.smp_body(tr, i, guid, x, y, w, h, dl)
   -- the flag was drawn far from where RS5k looped, and past the end it did not loop at all)
   local flen = c and c.len or (file ~= "" and S.smp[file] and S.smp[file].len) or nil
   local lms = ls and M.smp_val(tr, i, m.loopstart)
-  local lst = lms and flen and flen > 0 and (st + lms / 1000 / flen) or nil
+  local lst
+  if own then lst = ls                            -- (the own engine's: a place in the file, as Start and End)
+  else lst = lms and flen and flen > 0 and (st + lms / 1000 / flen) or nil end
   if loop and lst and lst < en then r.ImGui_DrawList_AddRectFilled(dl, tx(lst), wy0, tx(en), wy1, 0x5FA8E826) end
   -- the loop's crossfade on the wave (forum, jabalakub 2026-12-09): RS5k's Xfade is in ms (its own
   -- text, "0.00 ms"); the end fades out over that time while the loop start fades in, drawn as a
   -- ramp down before the end flag and one up from the loop start, never longer than the loop
-  local xfs = loop and lst and lst < en and m.xfade and flen and flen > 0 and M.smp_xfade_span(tr, i, m.xfade, flen, en - lst)
+  local xfs = loop and not ping and not stretch and lst and lst < en and m.xfade and flen and flen > 0 and M.smp_xfade_span(tr, i, m.xfade, flen, en - lst)
   if xfs then
     local a0, a1, b0, b1 = tx(en - xfs), tx(en), tx(lst), tx(lst + xfs)
     r.ImGui_DrawList_AddTriangleFilled(dl, a0, wy0, a1, wy1, a0, wy1, 0x5FA8E833)   -- (the gain under the ramp)
@@ -10999,7 +13398,8 @@ function D.smp_body(tr, i, guid, x, y, w, h, dl)
     local _, stx = r.TrackFX_GetFormattedParamValue(tr, i, m.sustain, "")
     local sdb = tonumber((stx or ""):match("[-+]?%d+%.?%d*"))
     local sus = (stx or ""):find("inf") and 0 or math.min(1, 10 ^ ((sdb or 0) / 20))
-    local function ex(sec) return tx(st + sec / c.len) end
+    local es = math.max(spd, 0.01)              -- (Stretch: the note gets through the wave at Speed)
+    local function ex(sec) return tx(st + sec * es / c.len) end
     local ey0, ey1 = wy0 + 3, wy1 - 2
     local function ey(lv) return ey1 - lv * (ey1 - ey0) end
     -- (as RS5k draws it: the attack straight, the decay a curve that sinks to the sustain level
@@ -11008,7 +13408,7 @@ function D.smp_body(tr, i, guid, x, y, w, h, dl)
       if sec < A then return A > 0 and sec / A or 1 end
       return sus + (1 - sus) * math.exp(-0.693 * (sec - A) / math.max(Dc, 0.001))
     end
-    local pxs = ww / zs / c.len                 -- (pixels per second)
+    local pxs = ww * es / zs / c.len                 -- (pixels per second)
     local xa, xend = ex(0), tx(en)
     local xr = math.max(xa, xend - R * pxs)     -- (where the release starts)
     local ecol = 0xFF6000C0
@@ -11048,6 +13448,19 @@ function D.smp_body(tr, i, guid, x, y, w, h, dl)
         r.ImGui_DrawList_AddTextEx(dl, font_bold, 9, px + 2, wy0 + 1, 0x2FB3A6FF, tostring(k))
       end
     end
+  end
+  -- the notes that sound now (the own engine tells where they are)
+  local op = M.one_place(tr, guid)                -- (ONE plays this pad)
+  if op then
+    local px = tx(op)
+    if op >= 0 and px >= wx0 and px <= wx1 then r.ImGui_DrawList_AddLine(dl, px, wy0, px, wy1, 0x7FD36AE0, 1.2) end
+  elseif gb and r.gmem_read(gb + 5) >= 1 then
+    for k = 0, math.min(8, math.floor(r.gmem_read(gb + 11))) - 1 do
+      local px = tx(r.gmem_read(gb + 12 + k))
+      if px >= wx0 and px <= wx1 then r.ImGui_DrawList_AddLine(dl, px, wy0, px, wy1, 0x7FD36AE0, 1.2) end
+    end
+  elseif gb and not lost and file ~= "" and r.gmem_read(gb + 5) > 0 then   -- (a long file, on its way in)
+    r.ImGui_DrawList_AddRectFilled(dl, wx0, wy0, wx0 + ww * r.gmem_read(gb + 5), wy0 + 2, C.accent)
   end
   -- the play line while listening
   local L = S.listen
@@ -11127,11 +13540,12 @@ function D.smp_body(tr, i, guid, x, y, w, h, dl)
       local t = H.clamp(xt(mpx), 0, 1)
       if sd.key == "start" then F.set_norm(tr, i, m.start, math.min(t, en - 0.001))
       elseif sd.key == "stop" then F.set_norm(tr, i, m.stop, math.max(t, st + 0.001))
+      elseif sd.key == "loopstart" and own then F.set_norm(tr, i, m.loopstart, H.clamp(t, 0, en - 0.0005))
       elseif sd.key == "loopstart" and flen and flen > 0 then
         F.norm_for(tr, i, m.loopstart, (H.clamp(t, st, en) - st) * flen * 1000)   -- (ms from the start flag)
       end
       S.drag = "sample " .. sd.key
-      r.ImGui_SetTooltip(ctx, sd.label .. ": " .. select(2, r.TrackFX_GetFormattedParamValue(tr, i, m[sd.key], "")))
+      r.ImGui_SetTooltip(ctx, sd.label .. ": " .. (own and smp_time(t * (flen or 0)) or select(2, r.TrackFX_GetFormattedParamValue(tr, i, m[sd.key], ""))))
     end
   end
   if r.ImGui_IsItemDeactivated(ctx) then
@@ -11183,7 +13597,7 @@ function D.smp_body(tr, i, guid, x, y, w, h, dl)
     info(mx0 + mw * 0.36, "LOOP", lst and smp_time(lst * len) or "-", loop)
     info(mx1 - 74, "LEN", smp_time((en - st) * len), true)
   end
-  if m.xfade then   -- the loop's crossfade: drag up / down
+  if m.xfade and not ping and not stretch then   -- the loop's crossfade: drag up / down
     local xx = mx0 + mw * 0.56
     local xv = r.TrackFX_GetParamNormalized(tr, i, m.xfade)
     r.ImGui_SetCursorScreenPos(ctx, xx, iy - 1)
@@ -11198,10 +13612,10 @@ function D.smp_body(tr, i, guid, x, y, w, h, dl)
     end
     if r.ImGui_IsItemDeactivated(ctx) and S.drag then r.Undo_OnStateChangeEx2(0, "Devices: " .. S.drag, 2, -1); S.drag = nil end
     if hv and r.ImGui_IsMouseDoubleClicked(ctx, 0) then F.set_norm(tr, i, m.xfade, 0) end
-    if hv or av then r.ImGui_SetTooltip(ctx, "Loop crossfade " .. select(2, r.TrackFX_GetFormattedParamValue(tr, i, m.xfade, "")) ..
+    if hv or av then r.ImGui_SetTooltip(ctx, "Loop crossfade " .. select(2, r.TrackFX_GetFormattedParamValue(tr, i, m.xfade, "")) .. (own and " ms" or "") ..
       "\nA smooth loop: the end fades into the loop start\nDrag up / down (Shift: fine), double-click: 0") end
     if hv or av then r.ImGui_DrawList_AddRectFilled(dl, xx - 2, iy - 1, xx + 80, iy + 14, 0x2C2C2CFF, 2) end
-    info(xx, "XF", select(2, r.TrackFX_GetFormattedParamValue(tr, i, m.xfade, "")), loop and xv > 0)
+    info(xx, "XF", select(2, r.TrackFX_GetFormattedParamValue(tr, i, m.xfade, "")) .. (own and " ms" or ""), loop and xv > 0)
   end
 
   -- the sections: Pitch | Filter | Envelope
@@ -11218,17 +13632,31 @@ function D.smp_body(tr, i, guid, x, y, w, h, dl)
   knob("glide", "Glide", sx + 56, kcy + 2, 0, 8)
   if key("##smpkeys", "KEYS", root ~= nil, sx + 80, sy0 + 18, 44,
     root and ("Plays on the keys around root " .. H.note(root) .. "\nClick: every key at the sample's own pitch")
-    or "Every key plays the sample at its own pitch\nClick: play it on the keys, around a root") then
-    M.smp_set_root(tr, i, m, guid, not root and (S.smproot[guid] or 48) or nil)
+    or "Every key plays the sample at its own pitch\nClick: play it on the keys, around a root (C4; on a drum pad: the pad's own note)") then
+    M.smp_set_root(tr, i, m, guid, not root and M.smp_root_on(tr, guid) or nil)
     r.Undo_OnStateChangeEx2(0, root and "Devices: sampler at its own pitch" or "Devices: sampler follows the keys", 2, -1)
   end
-  if m.loop and key("##smploop", "LOOP", loop, sx + 80, sy0 + 38, 44,
+  if own and key("##smpping", "<>", ping, sx + 112, sy0 + 38, 15,
+    "Ping-pong: the loop plays forwards and backwards in turn\nClick: " .. (ping and "an ordinary loop again" or "on")) then
+    F.set_norm(tr, i, m.loop, ping and 0.5 or 1)
+    r.Undo_OnStateChangeEx2(0, "Devices: sampler ping-pong loop", 2, -1)
+  end
+  if m.loop and key("##smploop", "LOOP", loop, sx + 80, sy0 + 38, own and 31 or 44,
     "Loop the sample (from the loop start, the blue flag) while the note is held") then
-    F.set_norm(tr, i, m.loop, loop and 0 or 1)
+    F.set_norm(tr, i, m.loop, loop and 0 or own and 0.5 or 1)
     r.Undo_OnStateChangeEx2(0, "Devices: sampler loop", 2, -1)
   end
   vbox("##smppb", m.pbrange, sx + 80, sy0 + 58, 44, "PB", 0, 12, 2, "Pitchbend range in semitones")
   sx = sx + 130
+  -- Unison (the Bit engine): how many voices a note has, how far they are apart, how wide they lie
+  if own then
+    section(sx, sx + 98, "UNISON")
+    local off = (m.uni and M.smp_val(tr, i, m.uni) or 1) < 1.5 and "(Unison is 1: set it higher first, in the box above)" or nil
+    vbox("##smpuni", m.uni, sx + 62, sy0 + 2, 32, "x", 1, 8, 1, "Unison: how many voices each note has, a little apart in pitch\nMore voices: a thicker sound, and more CPU (most with Stretch and High)")
+    knob("det", "Detune", sx + 26, kcy + 4, nil, 11, off, "How far the lowest and the highest voice are from the note\nSmall: a slow chorus. Large: a wide, rough sound")
+    knob("wid", "Width", sx + 72, kcy + 4, nil, 11, off, "How far the voices are spread from left to right\n0 %: all in the middle")
+    sx = sx + 100
+  end
   -- Filter: on, type and slope (a menu), the envelope's attack and decay, a big cutoff knob,
   -- resonance as a slider, and how far the envelope, the key and the velocity move the cutoff
   section(sx, sx + 250, "FILTER")
@@ -11334,10 +13762,10 @@ function D.smp_body(tr, i, guid, x, y, w, h, dl)
     elseif k == 3 then r.ImGui_DrawList_AddLine(dl, cx - 6, iy0 + 4, cx + 6, iy0 + 4, col, 1.3)
     elseif k == 4 then r.ImGui_DrawList_AddLine(dl, cx - 6, iy0 + 4, cx + 6, iy0 + 7, col, 1.3) end
     if k == 5 then
-      -- NR: a release of its own when the note ends (RS5k's note-off release override)
+      -- NR: a release of its own when the note ends (RS5k's note-off release override; the own engine has the same)
       local ovr = m.nrelon and r.TrackFX_GetParamNormalized(tr, i, m.nrelon) >= 0.5
       if m.nrelon and key("##smpnro", "NR", ovr, cx - 12, sy0 + 18, 24,
-        "NR: a release of its own when the note ends (RS5k's note-off release)\nClick: on / off") then
+        "NR: a release of its own when the note ends\nClick: on / off") then
         F.set_norm(tr, i, m.nrelon, ovr and 0 or 1)
         r.Undo_OnStateChangeEx2(0, "Devices: sampler note-off release", 2, -1)
       end
@@ -14238,6 +16666,15 @@ function D.bp_find(chunk, g)
   end
   return nil
 end
+-- a JSFX with a @serialize has that data in a block of its own further on ("<JS_SER", base64, ">"; a
+-- "<JS_PINMAP" may be before it): where the base64 starts and ends, nil when there is none
+function D.bp_ser(chunk, be)
+  local stop = chunk:find("\n[ \t]*FXID ", be) or #chunk
+  local _, a = chunk:find("\n[ \t]*<JS_SER[^\n]*\n", be)
+  if not a or a > stop then return nil end
+  local z = chunk:find("[ \t]*>", a + 1)
+  if z then return a + 1, z - 1 end
+end
 function F.fx_state_get(tr, i)
   local ok, ch = r.TrackFX_GetNamedConfigParm(tr, i, "vst_chunk")
   if ok and ch and #ch > 0 then return "vst_chunk", ch end
@@ -14245,7 +16682,8 @@ function F.fx_state_get(tr, i)
   local _, chunk = r.GetTrackStateChunk(tr, "", false)
   local hs, bs, be = D.bp_find(chunk or "", g or "?")
   if not hs then return nil end
-  return "block", chunk:sub(bs, be)
+  local sa, sz = D.bp_ser(chunk, be)
+  return "block", chunk:sub(bs, be) .. (sa and ">\n<JS_SER\n" .. chunk:sub(sa, sz) or "")
 end
 function F.fx_state_set(tr, i, kind, data)
   if kind == "vst_chunk" then
@@ -14256,6 +16694,12 @@ function F.fx_state_set(tr, i, kind, data)
     local hs, bs, be = D.bp_find(chunk or "", g or "?")
     if not hs then return false end
     local body = data:gsub("\r\n", "\n")
+    local at, to = body:find("\n[ \t]*>[ \t]*\n[ \t]*<JS_SER\n")
+    if at then
+      local sa, sz = D.bp_ser(chunk, be)
+      if sa then chunk = chunk:sub(1, sa - 1) .. body:sub(to + 1) .. (body:sub(-1) == "\n" and "" or "\n") .. chunk:sub(sz + 1) end
+      body = body:sub(1, at)
+    end
     if body:sub(-1) ~= "\n" then body = body .. "\n" end
     return r.SetTrackStateChunk(tr, chunk:sub(1, bs - 1) .. body .. chunk:sub(be + 1), false)
   end
@@ -15617,7 +18061,7 @@ function BR.bitdevs(tr)
   add("Bit EQ", "fx", "EQ", "An EQ of eight bands with the spectrum behind it (Bitwig's EQ+)", function(p) M.add_eq(tr, p) end)
   add("Bit Compressor", "fx", "Dynamics", "Compressor with characters, colours, sidechain and its curve (Bitwig's Compressor+)", function(p) M.add_notefx(tr, p, "comp") end)
   add("Bit Limiter", "fx", "Dynamics", "A look-ahead brickwall limiter (Bitwig's Peak Limiter)", function(p) M.add_notefx(tr, p, "lim") end)
-  add("Bit Sampler", "inst", "Sampler", "A sampler on ReaSamplOmatic5000, with its wave, pitch, filter and envelope", function(p) M.add_sampler(tr, p) end)
+  add("Bit Sampler", "inst", "Sampler", "Plays a sample on the keys: its wave, loop, pitch, filter and envelope", function(p) M.add_sampler(tr, p) end)
   add("Bit Step Seq", "note", "Sequencer", "A step sequencer as a device (Bitwig's Stepwise)", function(p) M.add_steps(tr, p) end)
   add("Bit Note Echo", "note", "Delay", "Every note comes back as echoes (Bitwig's Note Echo)", function(p) M.add_notefx(tr, p, "echo") end)
   add("Bit Arpeggiator", "note", "Arpeggiator", "An arpeggiator with a row of steps (Bitwig's Arpeggiator)", function(p) M.add_notefx(tr, p, "arp") end)
@@ -17040,7 +19484,7 @@ function D.device(tr, i, x, y, h, nested)
   local showr, showm = S.vr[guid], S.vm[guid]
   local nmods = #(S.owned[guid] or {})
   local folded = D.folded(tr, guid)
-  local w = folded and (STRIP + 1) or (STRIP + D.modpanes_w(tr, guid) + (showr and RPW or 0) + (eq and EQW or smpv and SMPW or steps and M.steps_w(tr, i, guid)
+  local w = folded and (STRIP + 1) or (STRIP + D.modpanes_w(tr, guid) + (showr and RPW or 0) + (eq and EQW or smpv and SMPW + (M.smp_own(tr, i) and 100 or 0) or steps and M.steps_w(tr, i, guid)
     or kd == "echo" and M.ECHOW or kd == "arp" and M.ARPW or kd == "multi" and M.MULTIW or kd == "strum" and M.STRUMW or kd == "latch" and M.LATCHW or kd == "length" and M.LENW
     or kd == "comp" and M.COMPW or kd == "lim" and M.LIMW or LW) + 2)
   r.ImGui_PushID(ctx, guid)
@@ -17094,7 +19538,7 @@ function D.device(tr, i, x, y, h, nested)
   if eq then
     D.eq_body(tr, i, guid, bx, y, EQW, h, dl)
   elseif smpv then
-    D.smp_body(tr, i, guid, bx, y, SMPW, h, dl)
+    D.smp_body(tr, i, guid, bx, y, SMPW + (M.smp_own(tr, i) and 100 or 0), h, dl)
   elseif steps then
     D.steps_body(tr, i, guid, bx, y, M.steps_w(tr, i, guid), h, dl)
   elseif kd == "echo" then
@@ -17367,14 +19811,14 @@ local LAYER_COL = { 0x1C4257FF }   -- (Bitwig gives every new layer the same blu
 -- a layer at the end of FX Layer c (top-level index): a container holding the layer mixer,
 -- moved into c and set parallel with the layer before it
 -- how many items at the end of container c are no layer: an Instrument Layer's FX chain, a
--- Note FX container's Note Merge
+-- Note FX container's Note Merge, a Drum Machine's one plug-in (ONE)
 function M.tail(tr, c)
   local n = F.ccount(tr, c) or 0
   local t = 0
   for k = n - 1, math.max(0, n - 2), -1 do
     local a = F.citem(tr, c, k)
     if not a then break end
-    if M.ct_kind(tr, r.TrackFX_GetFXGUID(tr, a)) == "ilfx" or F.mod_kind(tr, a) == "notemerge" then t = t + 1 else break end
+    if M.ct_kind(tr, r.TrackFX_GetFXGUID(tr, a)) == "ilfx" or F.mod_kind(tr, a) == "notemerge" or F.mod_kind(tr, a) == "drumone" then t = t + 1 else break end
   end
   return t
 end
@@ -17880,7 +20324,7 @@ function M.add_pad(tr, cg, note, fxname)
   if not (M.install("padin") and M.install("layermix")) then return end
   r.Undo_BeginBlock2(0)
   r.PreventUIRefresh(1)
-  local k = F.ccount(tr, c) or 0
+  local k = (F.ccount(tr, c) or 0) - M.tail(tr, c)
   M.add_layer(tr, c)
   c = F.at(tr, cg)
   local j = c and M.add_fx(tr, "padin")
@@ -17939,9 +20383,9 @@ function F.norm_for(tr, i, p, want)
   val(n)
   return n
 end
--- a sample on a pad: ReaSamplOmatic5000 playing it at its own pitch on every key (M.smp_own_pitch:
--- MODE 0, note range 0-127, both pitches 0), the chain named after the file. A pad that has an RS5K already
--- gets the new sample in it; one with other devices gets an RS5K at the start of its chain.
+-- a sample on a pad: a sampler playing it at its own pitch on every key (M.smp_own_pitch), the chain named
+-- after the file. The engine is the one chosen last (ENGINE). A pad that has a sampler already gets the new
+-- sample in that one; one with other devices gets a sampler at the start of its chain.
 local SAMPLE_EXT = { wav = true, aif = true, aiff = true, flac = true, mp3 = true, ogg = true, opus = true,
   wv = true, w64 = true, rf64 = true, caf = true, m4a = true }
 function M.is_sample(path) return SAMPLE_EXT[(path:match("%.(%w+)$") or ""):lower()] or false end
@@ -17952,29 +20396,38 @@ function M.rs5k_in(tr, la)
     if a and F.is_rs5k(tr, a) then return a end
   end
 end
-function M.pad_load(tr, cg, note, file)
+-- q: a list for the Bit engine's samples (M.smp_state_files, by the caller); q.own: which engine
+function M.pad_load(tr, cg, note, file, q)
   local c = F.at(tr, cg)
   if not c then return false end
   local p = M.pads(tr, M.layers(tr, c))[note]
   local k = p and p.k
   local fresh = false
+  local own = q and q.own
+  if own == nil then own = M.smp_engine() == "bit" end
+  if own and (#file > 1023 or not M.install("sampler")) then own = false end
+  local plug = own and "JS:TK Theme Bit/TK Bit Sampler.jsfx" or "ReaSamplOmatic5000 (Cockos)"
   if not k then
-    k = M.add_pad(tr, cg, note, "ReaSamplOmatic5000 (Cockos)")
+    k = M.add_pad(tr, cg, note, plug)
     fresh = true
   elseif not M.rs5k_in(tr, p.l.addr) then
-    M.add_into_layer(tr, cg, k, 0, "ReaSamplOmatic5000 (Cockos)")
+    M.add_into_layer(tr, cg, k, 0, plug)
     fresh = true
   end
   c = k and F.at(tr, cg)
   local la = c and F.citem(tr, c, k)
   local rs = la and M.rs5k_in(tr, la)
-  if not rs then H.say("could not add ReaSamplOmatic5000"); return false end
+  if not rs then H.say("could not add the sampler"); return false end
   if fresh then M.smp_velsens(tr, rs) end
-  r.TrackFX_SetNamedConfigParm(tr, rs, "FILE0", file)
-  r.TrackFX_SetNamedConfigParm(tr, rs, "DONE", "")
   local rg = r.TrackFX_GetFXGUID(tr, rs)
   local m = rg and M.smp_map(tr, rs, rg)
-  if m and m.nstart and m.nend and m.pstart and m.pend then
+  if fresh and own then                           -- (a hit plays to its end, as an RS5k does)
+    r.TrackFX_SetNamedConfigParm(tr, rs, "renamed_name", "Bit Sampler")
+    M.smp_slot_new(tr, rs, rg)
+    if m.noteoff then r.TrackFX_SetParam(tr, rs, m.noteoff, 0) end
+    S.smpath[rg] = { file = file }
+  else M.smp_setfile(tr, rs, file) end
+  if m and (m.keys or m.nstart and m.nend and m.pstart and m.pend) then
     M.smp_own_pitch(tr, rs, m)
     S.smproot[rg] = nil
   else
@@ -17982,9 +20435,58 @@ function M.pad_load(tr, cg, note, file)
   end
   local nm = file:match("([^/\\]+)%.[%w]+$") or file:match("([^/\\]+)$")
   if nm then r.TrackFX_SetNamedConfigParm(tr, la, "renamed_name", nm) end
+  if fresh and own then
+    if q then q[#q + 1] = { rg, file } else M.smp_state_files(tr, { { rg, file } }) end
+  end
   S.dsel[cg] = note
   M.ct_sync(tr, cg)
   return true
+end
+-- the samplers on the pads: { { note, l, g (GUID), own } }, by note
+function M.pad_smps(tr, pads)
+  local out = {}
+  for note, p in pairs(pads) do
+    local a = M.rs5k_in(tr, p.l.addr)
+    if a then out[#out + 1] = { note = note, l = p.l, g = r.TrackFX_GetFXGUID(tr, a), own = M.smp_own(tr, a) } end
+  end
+  table.sort(out, function(a, b) return a.note < b.note end)
+  return out
+end
+-- which engine plays pad `note` (nil: every pad), in one undo step; new samples get it too
+function M.pads_engine(tr, cg, note, to_own)
+  local c = F.at(tr, cg)
+  if not c then return end
+  local todo, lose = {}, {}
+  for _, e in ipairs(M.pad_smps(tr, M.pads(tr, M.layers(tr, c)))) do
+    if e.own ~= to_own and (not note or e.note == note) then
+      todo[#todo + 1] = e
+      local i = F.find(tr, e.g)
+      if i and not r.TrackFX_GetOffline(tr, i) and not S.smpq[e.g] then
+        for _, s in ipairs(M.smp_swap(tr, e.g, to_own, true, { list = true }) or {}) do lose[#lose + 1] = D.pad_name(e.l, e.note) .. ": " .. s end
+      end
+    end
+  end
+  if #lose > 0 then
+    local more = #lose - 15
+    if more > 0 then for k = #lose, 16, -1 do lose[k] = nil end; lose[16] = ("and %d more"):format(more) end
+    if r.ShowMessageBox("The " .. (to_own and "Bit" or "RS5k") .. " engine can't do everything " .. (note and "this pad does" or "these pads do")
+      .. ". This is lost or changes:\n\n- " .. table.concat(lose, "\n- ") .. "\n\nSwitch the engine? (one undo brings it back)", "Sampler engine", 1) ~= 1 then return end
+  end
+  M.smp_engine(to_own and "bit" or "rs5k")
+  if #todo == 0 then return end
+  local sel, q, n = S.dsel[cg], {}, 0
+  r.Undo_BeginBlock2(0)
+  r.PreventUIRefresh(1)
+  for _, e in ipairs(todo) do if M.smp_swap(tr, e.g, to_own, true, { q = q }) then n = n + 1 end end
+  M.smp_state_files(tr, q)
+  S.dsel[cg] = sel
+  M.sync_all(tr)
+  r.PreventUIRefresh(-1)
+  r.Undo_EndBlock2(0, ("Devices: pad%s on the %s engine"):format(n == 1 and "" or "s", to_own and "BIT" or "RS5K"), -1)
+  F.scan(tr, true)
+  S.peng = nil
+  H.say(("%d pad%s: engine %s"):format(n, n == 1 and "" or "s", to_own and "BIT" or "RS5K") .. (n < #todo and ("  (%d not: offline or still loading)"):format(#todo - n) or ""))
+  return n
 end
 function M.pad_sample(tr, cg, note)
   local ok, file = r.GetUserFileNameForRead("", "Sample for pad " .. H.note(note), "wav")
@@ -18007,12 +20509,13 @@ function M.pad_files(tr, cg, note, paths)
   S.last_drop = { path = list[1], t = now }
   r.Undo_BeginBlock2(0)
   r.PreventUIRefresh(1)
-  local n = 0
+  local n, q = 0, {}
   for i, path in ipairs(list) do
     local nt = note + i - 1
     if nt > 127 then break end
-    if M.pad_load(tr, cg, nt, path) then n = n + 1 end
+    if M.pad_load(tr, cg, nt, path, q) then n = n + 1 end
   end
+  M.smp_state_files(tr, q)
   S.dsel[cg] = note
   r.PreventUIRefresh(-1)
   M.sync_all(tr)
@@ -18434,6 +20937,9 @@ function D.drum_menu(tr, c, cg)
     r.CF_ShellExecute(M.kit_dir())
   end
   r.ImGui_Separator(ctx)
+  local e1 = S.one[cg] ~= nil
+  if U.mi("All pads in one plug-in (ONE)", nil, e1) then H.later(function() M.one_set(tr, cg, not e1) end) end
+  if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, M.one_tip(cg)) end
   local fo = M.drum_follow(tr, cg)
   if U.mi("Select the pad you play", nil, fo) then M.drum_follow(tr, cg, not fo) end
   r.ImGui_EndPopup(ctx)
@@ -18457,7 +20963,7 @@ function M.pad_move(tr, cg, from, to, copy)
       a = c and M.pads(tr, M.layers(tr, c))[from]
     end
     if a then
-      local n = F.ccount(tr, c) or 0
+      local n = (F.ccount(tr, c) or 0) - M.tail(tr, c)
       r.TrackFX_CopyToTrack(tr, a.l.addr, tr, F.cin(tr, cg, n + 1), false)
       c = F.at(tr, cg)
       local la = c and F.citem(tr, c, n)
@@ -18465,11 +20971,14 @@ function M.pad_move(tr, cg, from, to, copy)
         if n > 0 then r.TrackFX_SetNamedConfigParm(tr, la, "parallel", "1") end
         local pf = F.citem(tr, la, 0)
         if pf and F.mod_kind(tr, pf) == "padin" then r.TrackFX_SetParam(tr, pf, 0, to) end
+        M.pad_root_move(tr, la, from, to)
       end
     end
   else
     r.TrackFX_SetParam(tr, a.l.sin, 0, to)
     if b then r.TrackFX_SetParam(tr, b.l.sin, 0, from) end
+    M.pad_root_move(tr, a.l.addr, from, to)
+    if b then M.pad_root_move(tr, b.l.addr, to, from) end
     for _, p in pairs(pads) do
       local m = p.l.mix
       if M.choke_p0(tr, m) then
@@ -19909,7 +22418,7 @@ function D.pad(tr, c, cg, note, p, x, y, ph, sel, dl)
     r.ImGui_DrawList_AddRectFilled(dl, x, y, x + PADW, y + ph, (pcol & 0xFFFFFF00) | (sel and 0x40 or 0x2C), 2)
     r.ImGui_DrawList_AddRectFilled(dl, x, y, x + 3, y + ph, pcol, 2, r.ImGui_DrawFlags_RoundCornersLeft())
   end
-  local hv = l and l.sin and r.TrackFX_GetParam(tr, l.sin, 3) or 0
+  local hv = l and l.sin and M.pad_lamp(tr, cg, note, l) or 0
   if hv > 0.02 then                              -- a note on this pad: its top lights up
     local a = math.floor(H.clamp(hv, 0, 1) * 255)
     r.ImGui_DrawList_AddRectFilled(dl, x + 1, y + 1, x + PADW - 1, y + 4, (0xF2C94C00 | a), 1)
@@ -19928,7 +22437,7 @@ function D.pad(tr, c, cg, note, p, x, y, ph, sel, dl)
     local kw, ky = (PADW - 8) / 3, y + ph - 14
     if D.dkey("##pp" .. note, ">", false, x + 2, ky, kw, 12, C.text, "Play this pad", dl) then
       M.rec_pad(tr, note)
-      r.TrackFX_SetParam(tr, l.sin, 4, 100)
+      M.pad_play(tr, cg, note, l)
     end
     if ps and D.dkey("##ps" .. note, "S", solo, x + 4 + kw, ky, kw, 12, 0xE8CF3AFF, "Solo this pad", dl) then
       D.pad_solo(tr, c, m, ps)
@@ -19946,6 +22455,45 @@ function D.pad(tr, c, cg, note, p, x, y, ph, sel, dl)
   if sel then r.ImGui_DrawList_AddRect(dl, x, y, x + PADW, y + ph, DRUM_SEL, 2, 0, 1.5) end
   if dhov then r.ImGui_DrawList_AddRect(dl, x - 1, y - 1, x + PADW + 1, y + ph + 1, C.accent, 2, 0, 2) end
 end
+-- ENGINE: which sampler plays the selected pad (an empty one: the next sample), and ALL PADS: the same
+-- for every pad of the machine. Returns where the rest of the strip may begin
+function D.pad_engine(tr, c, cg, note, l, x, y, h, dl)
+  local a = l and M.rs5k_in(tr, l.addr)
+  if l and not a then return y end                -- (another instrument on this pad)
+  local own
+  if a then own = M.smp_own(tr, a) else own = M.smp_engine() == "bit" end
+  local function k(id, txt, me, kx, kw, tip)
+    if D.dkey(id, txt, own == me, kx, y, kw, 15, C.accent, tip .. (l and (own == me and "" or "\nClick: this pad plays on it (sample, settings, automation and modulation go along)\nNew samples on pads get it too")
+      or "\nClick: samples you put on pads from now on play on it"), dl) and own ~= me then
+      H.later(function() if l then M.pads_engine(tr, cg, note, me) else M.smp_engine(me and "bit" or "rs5k") end end)
+    end
+  end
+  k("##debit", "BIT", true, x + 5, 20, "The Bit engine: cleaner when transposed, Stretch, Unison, ping-pong loops, play lines")
+  k("##ders", "RS5K", false, x + 27, 30, "ReaSamplOmatic5000, REAPER's own sampler")
+  y = y + 18
+  if a and h >= 190 then
+    local e, now = S.peng, r.time_precise()
+    if not e or e.cg ~= cg or now - e.t > 0.5 then
+      e = { cg = cg, t = now, bit = 0, rs = 0 }
+      for _, p in ipairs(M.pad_smps(tr, S.dpads or {})) do if p.own then e.bit = e.bit + 1 else e.rs = e.rs + 1 end end
+      S.peng = e
+    end
+    local other = own and e.rs or e.bit
+    if D.dkey("##deall", "ALL PADS", other == 0, x + 5, y, 52, 15, C.accent, other == 0 and ("Every pad with a sample is on " .. (own and "BIT" or "RS5K"))
+      or ("%d on BIT, %d on RS5K\nClick: all of them on %s, as this pad (one undo)"):format(e.bit, e.rs, own and "BIT" or "RS5K"), dl) and other > 0 then
+      H.later(function() M.pads_engine(tr, cg, nil, own) end)
+    end
+    y = y + 18
+  end
+  if a and h >= 172 then
+    local e = S.one[cg]
+    if D.dkey("##deone", "ONE", e ~= nil, x + 5, y, 52, 15, not e and C.accent or e.on[note] and C.accent or 0x8A6A3AFF, M.one_tip(cg), dl) then
+      H.later(function() M.one_set(tr, cg, e == nil) end)
+    end
+    y = y + 18
+  end
+  return y
+end
 -- the selected pad's mixer: name, S and M, the volume (orange, as a layer's), pan, the meter
 function D.pad_strip(tr, c, cg, note, l, x, y, w, h, dl)
   D.pane(dl, x, y + 3, x + w, y + h - 3)
@@ -19956,6 +22504,10 @@ function D.pad_strip(tr, c, cg, note, l, x, y, w, h, dl)
   local m = l and l.mix
   if not m then
     r.ImGui_DrawList_AddTextEx(dl, font, 10, x + 5, y + 40, 0x5A5A5AFF, l and "(no mixer)" or "Empty")
+    if not l then
+      r.ImGui_DrawList_AddTextEx(dl, font, 10, x + 5, y + 56, 0x7A7A7AFF, "Samples:")
+      D.pad_engine(tr, c, cg, note, nil, x, y + 69, h, dl)
+    end
     return
   end
   local function P(n) return F.param_index_c(tr, m, n) end
@@ -19967,7 +22519,7 @@ function D.pad_strip(tr, c, cg, note, l, x, y, w, h, dl)
   local muted = pm and r.TrackFX_GetParam(tr, m, pm) >= 0.5
   if pm and D.dkey("##dsm", "M", muted, x + 28, ky, 20, 15, C.accent, "Mute this pad", dl) then D.pad_mute(tr, m, pm) end
   -- the volume fader (drag; a routing button on: modulate it; a remote slot learning: learn it)
-  local fy0, fy1 = y + 60, y + h - 10
+  local fy0, fy1 = D.pad_engine(tr, c, cg, note, l, x, y + 57, h, dl) + 3, y + h - 10
   if pv and fy1 - fy0 > 20 then
     local fx0 = x + 7
     local vmod = (S.mods[r.TrackFX_GetFXGUID(tr, m)] or {})[pv]
@@ -20003,7 +22555,8 @@ function D.pad_strip(tr, c, cg, note, l, x, y, w, h, dl)
     local mx = fx0 + fw + 3
     r.ImGui_DrawList_AddRectFilled(dl, mx, fy0, mx + 4, fy1, 0x0A0A0AFF)
     if pk then
-      local pkv = r.TrackFX_GetParam(tr, m, pk)
+      local e1 = S.one[cg]
+      local pkv = e1 and e1.on[note] and (e1.peak and e1.peak[note] or 0) or r.TrackFX_GetParam(tr, m, pk)
       local t = pkv > 0.00001 and H.clamp((20 * math.log(pkv, 10) + 60) / 66, 0, 1) or 0
       if t > 0 then r.ImGui_DrawList_AddRectFilled(dl, mx + 0.5, fy1 - (fy1 - fy0) * t, mx + 3.5, fy1, 0xC8C8C8FF) end
     end
@@ -20032,7 +22585,7 @@ function M.ct_sync(tr, cg)
   if kind == "selector" or kind == "instselector" or kind == "noteselector" then M.sel_sync(tr, c, cg, ls) end
   if kind == "notelayer" or kind == "noteselector" then M.note_sync(tr, ls, cg) end
   if kind == "xyfx" or kind == "xyinst" then M.xy_sync(tr, c, cg, ls) end
-  if kind == "drum" then M.drum_sync(tr, cg, M.pads(tr, ls)) end
+  if kind == "drum" then M.one_sync(tr, cg, c, M.drum_sync(tr, cg, M.pads(tr, ls)), true) end
 end
 -- every container on the track, at any depth: before an undo step that changed containers ends
 function M.sync_all(tr)
@@ -20073,9 +22626,426 @@ function M.drum_sync(tr, cg, pads)
   end
   return pads
 end
+-- ONE (2026-12-13): all pads in one plug-in. The pads that only play a sample on the Bit engine are
+-- played by one TK Bit Drum Engine, the last item of the machine's container; their chains stay where they
+-- are, bypassed, and everything is still set in them: this keeps the engine equal to them. A pad with
+-- anything the engine does not do (a device, modulation, Stretch, RS5K) simply keeps its
+-- chain on, so nothing is ever lost. The samplers of the chains that are off let go of their sample (their
+-- Sleep): it is in memory once, and once for all pads with the same file. Measured: 16 pads, 8 hits a second: 5.1 s of CPU for 30 s of
+-- sound with a chain each, 17 s with RS5k, about 1.1 s like this (24 hits a second: 8.3 against 3.9).
+-- gmem (TKBitSelect): 2000000 + slot * 8000, the layout is in the engine's @gfx.
+S.one, S.onewk = {}, {}
+function M.one_fx(tr, c)
+  local n = F.ccount(tr, c) or 0
+  local a = n > 0 and F.citem(tr, c, n - 1)
+  return a and F.mod_kind(tr, a) == "drumone" and a or nil
+end
+-- run f with the Drum Machines' shared memory (a script has one at a time; the rest uses TKBitSpec)
+function M.one_mem(f, ...)
+  r.gmem_attach("TKBitSelect")
+  local ok, a, b = pcall(f, ...)
+  r.gmem_attach("TKBitSpec")
+  S.gmem = true
+  if not ok then error(a, 0) end
+  return a, b
+end
+-- what REAPER itself does to the parameters of FX a (modulation, envelope, MIDI learn), looked at again
+-- when the project has changed
+function M.one_moved(tr, a, g)
+  local cnt = r.GetProjectStateChangeCount(0)
+  S.onemv = S.onemv or {}
+  local e = S.onemv[g]
+  if e and (e.cnt == cnt or r.time_precise() - e.t < 1.5) then return e.v end
+  local v
+  for p = 0, r.TrackFX_GetNumParams(tr, a) - 1 do
+    if (F.cfg(tr, a, p, "mod.active") or 0) ~= 0 then v = "modulation" break end
+    if (F.cfg(tr, a, p, "learn.midi1") or 0) ~= 0 then v = "MIDI learn" break end
+    if r.GetFXEnvelope(tr, a, p, false) then v = "automation" break end
+  end
+  S.onemv[g] = { cnt = cnt, t = r.time_precise(), v = v }
+  return v
+end
+-- the items of container c (0-based) with a parameter that is mapped up to it: modulated, automated
+-- or on a remote knob
+function M.one_mapped(tr, c)
+  local out, n = {}, r.TrackFX_GetNumParams(tr, c)
+  if n <= 3 then return out end
+  for q = 0, n - 1 do
+    local ok, k = r.TrackFX_GetNamedConfigParm(tr, c, "param." .. q .. ".container_map.fx_index")
+    k = ok and tonumber(k)
+    if k then out[k] = true end
+  end
+  return out
+end
+-- the values of pad p for the engine (its RAW row from 1 on), and its file; or nil and why it keeps its
+-- own chain ("" : not known yet, leave it as it is)
+function M.one_vals(tr, note, p, mapped)
+  local l = p.l
+  local a = M.rs5k_in(tr, l.addr)
+  if not a then return nil, "has no sampler" end
+  if not M.smp_own(tr, a) then return nil, "plays on RS5K" end
+  if not l.mix then return nil, "has no mixer" end
+  local flt
+  for j = 1, l.n ~= 3 and l.n - 2 or 0 do
+    local b = F.citem(tr, l.addr, j)
+    if b and b ~= a and r.TrackFX_GetEnabled(tr, b) and not r.TrackFX_GetOffline(tr, b) then    -- (one that is off does nothing)
+      if F.mod_kind(tr, b) == "smpfilter" and not flt and F.citem(tr, l.addr, j - 1) == a then flt = b
+      else return nil, "has " .. (F.mod_kind(tr, b) == "smpfilter" and "a Filter in another place" or F.name(tr, b)) end
+    end
+  end
+  if mapped[p.k] then return nil, "has modulation, automation or a remote knob" end
+  if M.one_off(tr, r.TrackFX_GetFXGUID(tr, l.addr)) then return nil, "its chain was switched off" end
+  local g, mg = r.TrackFX_GetFXGUID(tr, a), r.TrackFX_GetFXGUID(tr, l.mix)
+  if r.TrackFX_GetOffline(tr, a) or not r.TrackFX_GetEnabled(tr, a) or not r.TrackFX_GetEnabled(tr, l.mix) then return nil, "has a device switched off" end
+  local mv = M.one_moved(tr, a, g) or M.one_moved(tr, l.mix, mg) or flt and M.one_moved(tr, flt, r.TrackFX_GetFXGUID(tr, flt))
+  if mv then return nil, "has " .. mv end
+  local m = M.smp_map(tr, a, g)
+  if not (m.id and m.play and m.uni) then return nil, "" end
+  local function v(k) return (r.TrackFX_GetParam(tr, a, m[k])) end
+  local function ms(k)                             -- (a ":log" slider: REAPER gives its place, not its value)
+    local u = S.oneu[k]
+    if not u then u = M.smp_ownu(tr, a, m[k]); S.oneu[k] = u end
+    return u(r.TrackFX_GetParamNormalized(tr, a, m[k]))
+  end
+  if v("play") >= 0.5 then return nil, "uses Stretch" end
+  local wp = F.param_index_c(tr, l.addr, "Wet")
+  if wp and r.TrackFX_GetParam(tr, l.addr, wp) < 0.999 then return nil, "is mixed with its input" end
+  local file = M.smp_getfile(tr, a, g)
+  if S.smpq[g] or file == "" then return nil, M.smp_slot(tr, a, g) and not S.smpq[g] and "has no sample" or "" end
+  local function x(n) local q = F.param_index_c(tr, l.mix, n) return q and (r.TrackFX_GetParam(tr, l.mix, q)) end
+  local function lin(db, off) return db <= off and 0 or 10 ^ (db / 20) end
+  local mv2, wg = x("Volume (dB)") or 0, x("Wet Gain") or 0
+  local amp = lin(v("volume"), -59.95)
+  if (x("Mute") or 0) >= 0.5 or (x("Gate") or 1) < 0.5 or mv2 <= -59.9 or wg <= -59.9 then amp = 0 else amp = amp * 10 ^ ((mv2 + wg) / 20) end
+  local p1, p2 = v("pan"), x("Pan") or 0
+  local t = { amp * math.min(1, 1 - p1) * math.min(1, 1 - p2), amp * math.min(1, 1 + p1) * math.min(1, 1 + p2),
+    v("pitch") + (v("keys") >= 0.5 and note - v("root") or 0), v("velmin"), ms("attack"), ms("decay"), v("sustain"),
+    ms(v("nrelon") >= 0.5 and "nrel" or "release"), v("start"), v("stop"), v("noteoff") >= 0.5 and 1 or 0, v("voices"),
+    v("vlo"), v("vhi"), v("pbrange"), v("quality") >= 0.5 and 1 or 0, math.floor(r.TrackFX_GetParam(tr, l.sin, 2) + 0.5) }
+  local c0 = M.choke_p0(tr, l.mix)
+  for k = 0, 7 do t[18 + k] = c0 and math.floor(r.TrackFX_GetParam(tr, l.mix, c0 + k) + 0.5) or 0 end
+  t[26], t[27], t[28] = math.floor(v("loop") + 0.5), v("loopstart"), ms("xfade")
+  t[29], t[30], t[31] = math.floor(v("uni") + 0.5), ms("det"), v("wid")
+  for k = 1, 10 do t[31 + k] = 0 end
+  if flt and r.TrackFX_GetParam(tr, flt, 0) >= 0.5 then
+    for k = 0, 9 do
+      local key, u = "flt" .. k, nil
+      if k == 2 or k == 6 or k == 7 then           -- (Cutoff, Env Attack, Env Decay: ":log" sliders)
+        u = S.oneu[key]
+        if not u then u = M.smp_ownu(tr, flt, k); S.oneu[key] = u end
+      end
+      t[32 + k] = u and u(r.TrackFX_GetParamNormalized(tr, flt, k)) or (r.TrackFX_GetParam(tr, flt, k))
+    end
+  end
+  return t, file
+end
+-- a pad's chain on or off (through its Bypass parameter: REAPER keeps that with the edit of a knob in
+-- one undo step, where switching the FX makes a step of its own)
+function M.one_chain(tr, la, on)
+  local a = M.rs5k_in(tr, la)
+  local q = a and M.smp_own(tr, a) and M.smp_map(tr, a, r.TrackFX_GetFXGUID(tr, a)).sleep
+  if q and (r.TrackFX_GetParam(tr, a, q) < 0.5) ~= on then r.TrackFX_SetParam(tr, a, q, on and 0 or 1) end
+  if r.TrackFX_GetEnabled(tr, la) == on then return end
+  q = F.param_index_c(tr, la, "Bypass")
+  if q then r.TrackFX_SetParam(tr, la, q, on and 0 or 1) else r.TrackFX_SetEnabled(tr, la, on) end
+end
+-- is the sampler of chain la ready to play? One that sleeps is asked to read its sample (through gmem: that
+-- is no change of the project), and the engine plays the pad until it has it
+function M.one_awake(tr, la)
+  local a = M.rs5k_in(tr, la)
+  if not a or not M.smp_own(tr, a) or r.TrackFX_GetOffline(tr, a) then return true end
+  local g = r.TrackFX_GetFXGUID(tr, a)
+  local b, now = M.smp_slot(tr, a, g), r.time_precise()
+  if not b or r.gmem_read(b + 2) <= 0 or r.gmem_read(b + 22) < 5 then return true end
+  r.gmem_write(b + 24, now)
+  local ok = r.gmem_read(b + 23) == 2
+  S.onewk[g] = not ok and (S.onewk[g] or now) or nil
+  return ok or now - S.onewk[g] > 5
+end
+-- what the engine is to know: e.todo (note -> { values or nil, file or nil } or "off") through gmem, as much as fits
+function M.one_push(tr, e, a, dslot)
+  if not next(e.todo) and e.dslot == dslot then return end
+  local b = e.b
+  if b and r.gmem_read(b + 2) < 2 then return end    -- (an engine of before 41 values: M.one_fresh loads it again)
+  if not b or r.gmem_read(b + 5) ~= r.gmem_read(b + 6) then return end
+  local w, n = b + 10, 0
+  for note, t in pairs(e.todo) do
+    local f = type(t) == "table" and t[2]
+    if w + 46 + (f and #f + 1 or 0) > b + 2990 then break end
+    r.gmem_write(w, note)
+    r.gmem_write(w + 1, t == "off" and 4 or (t[1] and 1 or 0) + (f and 2 or 0))
+    w = w + 2
+    if t ~= "off" then
+      if t[1] then for k = 1, 41 do r.gmem_write(w, t[1][k]) w = w + 1 end end
+      if f then
+        r.gmem_write(w, #f)
+        for k = 1, #f do r.gmem_write(w + k, f:byte(k)) end
+        w = w + 1 + #f
+      end
+    end
+    e.todo[note] = nil
+    n = n + 1
+  end
+  r.gmem_write(b + 8, n); r.gmem_write(b + 9, dslot); r.gmem_write(b + 5, r.gmem_read(b + 5) + 1)
+  e.dslot = dslot
+end
+-- an engine that was loaded before this panel's version goes on as it was: loaded again (its state stays)
+function M.one_fresh(tr, e, a)
+  if not e.b or e.ver ~= 1 or e.again or r.Undo_CanRedo2(0) then return end
+  e.again = true
+  r.Undo_BeginBlock2(0)
+  r.TrackFX_SetOffline(tr, a, true); r.TrackFX_SetOffline(tr, a, false)
+  r.Undo_EndBlock2(0, "Devices: Drum Engine loaded again", -1)
+end
+-- the engine's place in memory (nil while it starts), and everything anew when it began again
+function M.one_base(tr, e, a)
+  local id = math.floor(r.TrackFX_GetParam(tr, a, F.param_index_c(tr, a, "Id") or 1) + 0.5)
+  local b = 2000000 + id * 8000
+  if id < 1 or r.gmem_read(b + 1) <= 0 or math.abs(r.time_precise() - r.gmem_read(b)) > 2 then e.b = nil; return end
+  local key = b .. ":" .. r.gmem_read(b + 1) .. ":" .. r.gmem_read(b + 7)
+  if e.key ~= key then e.key, e.sent, e.todo, e.dslot = key, {}, {}, nil end
+  e.b, e.ver = b, r.gmem_read(b + 2)
+  e.hit, e.place, e.peak = {}, {}, {}
+  for note in pairs(e.on) do
+    e.hit[note], e.place[note], e.peak[note] = r.gmem_read(b + 3200 + note), r.gmem_read(b + 3400 + note), r.gmem_read(b + 3600 + note)
+  end
+end
+-- no engine at the end: moved by hand (put back at the end), or deleted by hand (the chains it played
+-- go on again, or those pads would stay silent)
+function M.one_heal(tr, cg, c, pads, e)
+  local cnt = r.GetProjectStateChangeCount(0)
+  if S.onehl[cg] == cnt then return end           -- (looked at once per change of the project)
+  local may = not r.Undo_CanRedo2(0)              -- (after an undo: its own state, nothing to heal)
+  S.onehl[cg] = cnt
+  local n = F.ccount(tr, c) or 0
+  for k = 0, may and n - 2 or -1 do
+    local b = F.citem(tr, c, k)
+    if b and F.mod_kind(tr, b) == "drumone" then
+      r.Undo_BeginBlock2(0)
+      r.TrackFX_CopyToTrack(tr, b, tr, F.cin(tr, cg, n + 1), true)
+      r.Undo_EndBlock2(0, "Devices: Drum Engine back at the end", -1)
+      F.scan(tr, true)
+      return
+    end
+  end
+  if not e then return end
+  S.one[cg] = nil
+  if not may then return end
+  for note in pairs(e.on) do
+    local p = pads[note]
+    if p and not M.one_off(tr, r.TrackFX_GetFXGUID(tr, p.l.addr)) then M.one_chain(tr, p.l.addr, true) end
+  end
+end
+-- the engine equal to the pads. all: every pad now, and their chains on or off (inside an undo step);
+-- else a few pads at a time, as the view draws
+function M.one_sync(tr, cg, c, pads, all)
+  local a = M.one_fx(tr, c)
+  local e = S.one[cg]
+  if not a then a = M.one_heal(tr, cg, c, pads, e) end
+  if not a then return end
+  if not S.one_inst then S.one_inst = true; M.install("drumone") end
+  local may = all or not r.Undo_CanRedo2(0)        -- (after an undo nothing is switched here: that
+  -- would be a new step, and end the redo)
+  if not e then e = { on = {}, why = {}, sent = {}, todo = {}, hits = {}, lamp = {}, at = 0 }; S.one[cg] = e; all = true end
+  e.addr = a
+  M.one_mem(M.one_base, tr, e, a)
+  M.one_fresh(tr, e, a)
+  local mapped = M.one_mapped(tr, c)
+  local notes = {}
+  for note in pairs(pads) do notes[#notes + 1] = note end
+  table.sort(notes)
+  local sel = S.dsel[cg]
+  for k = 1, all and #notes or math.min(4, #notes) do
+    local note
+    if all then note = notes[k] elseif k == 1 and pads[sel] then note = sel else e.at = e.at % #notes + 1; note = notes[e.at] end
+    local p = pads[note]
+    local v, f = M.one_vals(tr, note, p, mapped)
+    if v then
+      e.on[note], e.why[note] = true, nil
+      local s = e.sent[note] or {}
+      local sig = table.concat(v, "|")
+      if s.sig ~= sig or s.file ~= f then
+        local t = e.todo[note]
+        e.todo[note] = { v, (s.file ~= f or (type(t) == "table" and t[2])) and f or nil }
+        e.sent[note] = { sig = sig, file = f }
+      end
+      if may then M.one_chain(tr, p.l.addr, false) end
+    elseif f ~= "" then
+      e.why[note] = f
+      local out = r.TrackFX_GetEnabled(tr, p.l.addr)
+      if not out and may and (all or not e.on[note] or M.one_awake(tr, p.l.addr)) then out = true end
+      if out then
+        if may then M.one_chain(tr, p.l.addr, true) end
+        e.on[note] = nil
+        if e.sent[note] ~= false then e.sent[note], e.todo[note] = false, "off" end
+      end
+    end
+  end
+  for note in pairs(e.sent) do
+    if not pads[note] then e.on[note], e.why[note], e.sent[note], e.todo[note] = nil, nil, nil, "off" end
+  end
+  M.one_mem(M.one_push, tr, e, a, M.drum_slot(tr, cg))
+end
+-- the engine's saved state (what its @serialize reads), so that it plays within the undo step that makes it
+function M.one_ser(dslot, list)
+  local t = { string.pack("<fff", 2, dslot, #list) }
+  for _, p in ipairs(list) do
+    t[#t + 1] = string.pack("<f", p.note)
+    for k = 1, 41 do
+      local v = p.v[k]
+      if k == 9 or k == 10 or k == 27 then
+        local h = math.floor(v * 65536)
+        t[#t + 1] = string.pack("<ff", h, v * 65536 - h)
+      else t[#t + 1] = string.pack("<f", v) end
+    end
+    t[#t + 1] = string.pack("<I4", #p.file) .. p.file .. ("\0"):rep(-#p.file % 4)
+  end
+  return M.b64_lines(table.concat(t))
+end
+-- ONE on or off, in one undo step
+function M.one_set(tr, cg, on)
+  local c = F.at(tr, cg)
+  if not c or (M.one_fx(tr, c) ~= nil) == on then return end
+  local pads = M.pads(tr, M.layers(tr, c))
+  if on then
+    local rs, bit = 0, 0
+    for _, p in ipairs(M.pad_smps(tr, pads)) do if p.own then bit = bit + 1 else rs = rs + 1 end end
+    if rs > 0 then
+      local q = r.ShowMessageBox(("%d of the pads play%s on RS5K. ONE plays pads that are on the BIT engine.\n\nPut %s on BIT first? (No: %s own plug-in)"):format(rs,
+        rs == 1 and "s" or "", rs == 1 and "it" or "them", rs == 1 and "it keeps its" or "they keep their"), "All pads in one plug-in", 3)
+      if q == 2 then return end
+      if q == 6 then
+        M.pads_engine(tr, cg, nil, true)
+        c = F.at(tr, cg)
+        if not c then return end
+        pads = M.pads(tr, M.layers(tr, c))
+      end
+    end
+    if not M.install("drumone") then H.say("could not write TK Bit Drum Engine.jsfx"); return end
+  end
+  if not on then
+    local ready = true
+    for _, p in pairs(pads) do
+      if not r.TrackFX_GetEnabled(tr, p.l.addr) and not M.one_awake(tr, p.l.addr) then ready = false end
+    end
+    if not ready then H.later(function() M.one_set(tr, cg, false) end) return end
+  end
+  r.Undo_BeginBlock2(0)
+  r.PreventUIRefresh(1)
+  local n = 0
+  if on then
+    for _, p in pairs(pads) do
+      local lg = r.TrackFX_GetFXGUID(tr, p.l.addr)
+      M.one_off(tr, lg, not r.TrackFX_GetEnabled(tr, p.l.addr))
+    end
+    local j = M.add_fx(tr, "drumone")
+    local k = F.ccount(tr, c) or 0
+    if j then r.TrackFX_CopyToTrack(tr, j, tr, F.cin(tr, cg, k + 1), true) end
+    c = F.at(tr, cg)
+    local a = c and M.one_fx(tr, c)
+    if a then
+      if k > 0 then r.TrackFX_SetNamedConfigParm(tr, a, "parallel", "1") end
+      pads = M.pads(tr, M.layers(tr, c))
+      local mapped, list = M.one_mapped(tr, c), {}
+      for note, p in pairs(pads) do
+        local v, f = M.one_vals(tr, note, p, mapped)
+        if v then
+          list[#list + 1] = { note = note, v = v, file = f }
+          M.one_chain(tr, p.l.addr, false)
+        end
+      end
+      n = #list
+      local g = r.TrackFX_GetFXGUID(tr, a)
+      local _, chunk = r.GetTrackStateChunk(tr, "", false)
+      local hs, _, be = D.bp_find(chunk or "", g)
+      local sa, sz
+      if hs then sa, sz = D.bp_ser(chunk, be) end
+      if sa then r.SetTrackStateChunk(tr, chunk:sub(1, sa - 1) .. M.one_ser(M.drum_slot(tr, cg), list) .. chunk:sub(sz + 1), false) end
+      S.one[cg] = nil
+    else H.say("could not add TK Bit Drum Engine") end
+  else
+    for _, p in pairs(pads) do
+      if not M.one_off(tr, r.TrackFX_GetFXGUID(tr, p.l.addr)) then M.one_chain(tr, p.l.addr, true) end
+    end
+    local a = M.one_fx(tr, c)
+    if a then r.TrackFX_Delete(tr, a) end
+    S.one[cg] = nil
+  end
+  M.sync_all(tr)
+  r.PreventUIRefresh(-1)
+  r.Undo_EndBlock2(0, on and "Devices: all pads in one plug-in" or "Devices: every pad its own plug-in", -1)
+  F.scan(tr, true)
+  H.say(on and ("ONE: %d pad%s in one plug-in"):format(n, n == 1 and "" or "s") or "every pad its own plug-in again")
+  return n
+end
+S.oneoff, S.oneu, S.onehl = {}, {}, {}
+-- a chain that was switched off by hand before ONE: it stays off, and is not played (kept in the track)
+function M.one_off(tr, lg, set)
+  local key = "P_EXT:TKBIT_ONEOFF_" .. (lg:gsub("[{}]", ""))
+  if set ~= nil then
+    if set ~= M.one_off(tr, lg) then r.GetSetMediaTrackInfo_String(tr, key, set and "1" or "", true) end
+    S.oneoff[lg] = set
+  elseif S.oneoff[lg] == nil then
+    S.oneoff[lg] = select(2, r.GetSetMediaTrackInfo_String(tr, key, "", false)) == "1"
+  end
+  return S.oneoff[lg]
+end
+-- where the sample of sampler g is playing (0..1, -1 silent), when ONE plays its pad; else nil
+function M.one_place(tr, g)
+  if not next(S.one) then return nil end
+  for cg, e in pairs(S.one) do
+    if e.place and M.inside(tr, g, cg) then
+      local n = M.pad_note(tr, g)
+      if n and e.on[n] then return e.place[n] or -1 end
+    end
+  end
+end
+-- play pad `note` (Preview): its chain, or the engine when that plays it
+function M.pad_play(tr, cg, note, l)
+  local e = S.one[cg]
+  if e and e.b and e.on[note] then
+    M.one_mem(function()
+      r.gmem_write(e.b + 4000 + note, 100)
+      r.gmem_write(e.b + 3800 + note, r.gmem_read(e.b + 3800 + note) + 1)
+    end)
+  else r.TrackFX_SetParam(tr, l.sin, 4, 100) end
+end
+-- a pad's light (0..1) and how many notes it had
+function M.pad_lamp(tr, cg, note, l)
+  local e = S.one[cg]
+  if not (e and e.on[note]) then
+    return r.TrackFX_GetParam(tr, l.sin, 3), r.TrackFX_GetNumParams(tr, l.sin) > 5 and r.TrackFX_GetParam(tr, l.sin, 5) or nil
+  end
+  local h, now = e.hit and e.hit[note] or 0, r.time_precise()
+  if e.hits[note] and e.hits[note] ~= h then e.lamp[note] = now end
+  e.hits[note] = h
+  return e.lamp[note] and math.max(0, 1 - (now - e.lamp[note]) * 4) or 0, h
+end
+-- ONE's key, for the selected pad's strip, and its tip
+function M.one_tip(cg)
+  local e = S.one[cg]
+  if not e then
+    return "All pads in one plug-in: the same sound for 2 to 3 times less CPU than BIT, over 10 times less than RS5K."
+      .. "\nA pad with devices, modulation or Stretch keeps its own plug-in by itself."
+      .. "\nEverything stays as it is: click again for a plug-in for every pad"
+  end
+  local n, t = 0, {}
+  for _ in pairs(e.on) do n = n + 1 end
+  for note, w in pairs(e.why) do t[#t + 1] = { note, w } end
+  table.sort(t, function(u, v) return u[1] < v[1] end)
+  local o = ("%d pad%s in one plug-in"):format(n, n == 1 and "" or "s")
+  if #t > 0 then o = o .. "\nWith a plug-in of their own:" end
+  for k, w in ipairs(t) do
+    if k > 12 then o = o .. ("\n  and %d more"):format(#t - 12) break end
+    local p = S.dpads and S.dpads[w[1]]
+    o = o .. "\n  " .. (p and D.pad_name(p.l, w[1]) or H.note(w[1])) .. ": " .. w[2]
+  end
+  return o .. "\nClick: every pad its own plug-in again"
+end
 function D.drum_body(tr, c, cg, ls, bx, y, h, dl)
   if not S.pad_inst then S.pad_inst = true; M.install("padin") end
   local pads = M.drum_sync(tr, cg, M.pads(tr, ls))
+  M.one_sync(tr, cg, c, pads)
   S.dpads = pads                                 -- (for the pads' tooltips: their chokes)
   -- the names for the MIDI editor, when they changed
   local sig = {}
@@ -20093,8 +23063,8 @@ function D.drum_body(tr, c, cg, ls, bx, y, h, dl)
     local best, bv
     for note, p in pairs(pads) do
       local hk = cg .. note
-      if r.TrackFX_GetNumParams(tr, p.l.sin) > 5 then
-        local cnt = r.TrackFX_GetParam(tr, p.l.sin, 5)
+      local hv, cnt = M.pad_lamp(tr, cg, note, p.l)
+      if cnt then
         local seen = S.lasthit[hk]
         if seen and cnt ~= seen then
           local dv = (cnt - seen) % 1000000
@@ -20102,7 +23072,6 @@ function D.drum_body(tr, c, cg, ls, bx, y, h, dl)
         end
         S.lasthit[hk] = cnt
       else
-        local hv = r.TrackFX_GetParam(tr, p.l.sin, 3)
         if hv > (S.lasthit[hk] or 0) + 0.05 and hv > 0.5 and (not bv or hv > bv) then best, bv = note, hv end
         S.lasthit[hk] = hv
       end
@@ -20194,7 +23163,20 @@ function D.drum_body(tr, c, cg, ls, bx, y, h, dl)
       if U.mi("Add a plug-in...") then M.browse(tr, { kind = "pad", cg = cg, note = note }, { inst = true }) end
       if U.mi("Load a sample...") then H.later(function() M.pad_sample(tr, cg, note) end) end
     else
-      if U.mi("Play") then r.TrackFX_SetParam(tr, l.sin, 4, 100) end
+      if U.mi("Play") then M.pad_play(tr, cg, note, l) end
+      local sa = M.rs5k_in(tr, l.addr)
+      if sa and U.bm("Sampler engine") then
+        local own = M.smp_own(tr, sa)
+        if U.mi("BIT", nil, own) and not own then H.later(function() M.pads_engine(tr, cg, note, true) end) end
+        if U.mi("RS5K", nil, not own) and own then H.later(function() M.pads_engine(tr, cg, note, false) end) end
+        r.ImGui_Separator(ctx)
+        if U.mi("All pads on BIT") then H.later(function() M.pads_engine(tr, cg, nil, true) end) end
+        if U.mi("All pads on RS5K") then H.later(function() M.pads_engine(tr, cg, nil, false) end) end
+        local e1 = S.one[cg] ~= nil
+        if U.mi("All pads in one plug-in (ONE)", nil, e1) then H.later(function() M.one_set(tr, cg, not e1) end) end
+        if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, M.one_tip(cg)) end
+        r.ImGui_EndMenu(ctx)
+      end
       if U.bm("Choke group") then
         local cur = math.floor(r.TrackFX_GetParam(tr, l.sin, 2) + 0.5)
         for g = 0, 8 do
@@ -22392,6 +25374,7 @@ local function loop()
   if visible then
     frame()
     H.run_later()
+    if next(S.smpq) then M.smp_tick() end
     r.ImGui_End(ctx)
   end
   if M.KEY and M.KEY.watch() then S.gmem = nil end   -- (the project's key to gmem; the spectrum attaches its own again)
@@ -22438,6 +25421,7 @@ local function bloop()
   for _, c in ipairs(STYLE) do r.ImGui_PushStyleColor(ctx, c[1](), c[2]) end
   D.browser()
   H.run_later()
+  if next(S.smpq) then M.smp_tick() end
   if M.KEY and M.KEY.watch() then S.gmem = nil end
   r.ImGui_PopStyleColor(ctx, #STYLE)
   r.ImGui_PopFont(ctx)

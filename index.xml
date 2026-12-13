@@ -866,7 +866,7 @@
 
  <category name="TK Theme Bit">
     <reapack name="TK_Theme_Bit" type="script" desc="TK Theme Bit">
-    <version name="0.9.13" author="TouristKiller" time="2026-12-12T13:35:49Z">
+    <version name="0.9.14" author="TouristKiller" time="2026-12-13T15:10:29Z">
      <source main="main" file="TK_Theme_Bit_Settings.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Settings.lua</source>
      <source main="main" file="TK_Theme_Bit_File_Menu.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_File_Menu.lua</source>
      <source main="main" file="TK_Theme_Bit_Add_Menu.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Add_Menu.lua</source>
@@ -898,19 +898,15 @@
      <source type="theme" file="TK Theme Bit.ReaperThemeZip">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK%20Theme%20Bit.ReaperThemeZip</source>
      <source type="theme" file="TK Theme Bit.ReaperTheme">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK%20Theme%20Bit.ReaperTheme</source>
      <changelog><![CDATA[
-+ Added: Devices: the preset menu (the folder key on a device) shows the presets themselves, yours above the plug-in's own, and scrolls to the one loaded. Next and Previous go through that list, also on plug-ins where REAPER's own stepping does nothing. Requested by Alain
-+ Added: Devices: search in the preset menu, for plug-ins with hundreds of presets. Type words in any order; Up / Down try what was found with the menu open, Enter loads the first
-+ Added: Devices: Save preset... keeps a plug-in as it is as a preset of TK Theme Bit's own, with Rename and delete beside it. They are files in Data/TK Theme Bit/fx_presets, as a script cannot write REAPER's own presets. Requested by Alain
-+ Added: Steps modulator: the clock has Hz, kHz, bars, dotted and triplet notes, a Rate, and the clock can be modulated: it moves in doublings and halvings, on the step, so it stays on the grid. Steps in existing projects play as before. Requested by Alain
-+ Added: Devices: hovering a plug-in modulator's tile shows its TK FX Browser screenshot (with Plug-in screenshots on). Reported by Alain
-+ Added: Browser: a VST or CLAP that sits in a folder called MIDI (MIDI FX, Note FX, ...) counts as Note FX, with its folders under Disk. REAPER does not tell which of them are MIDI effects. Disk has to have been opened once. Reported by Alain
-+ Added: Browser: AU plug-ins on macOS, with their folders under Disk (not tested on a Mac yet)
-+ Changed: Devices: "Open the plug-in window" left the preset menu; it has its own key in the strip. Requested by Alain
-+ Fixed: Devices: double-click resets every knob of the Bit devices and of JSFX to its real default. Requested by Alain
-+ Fixed: Devices: modulation can be removed by right-click on every knob and box, Multi-note's too. Reported by Alain
-+ Fixed: Devices: double-click on a layer's or pad's volume gave +8 dB and on Wet Gain about +10 dB instead of 0 dB, and modulating a volume or a rate moved the value it started from
-+ Fixed: Modulators: the rate shown for Random, Sample and Hold and Segments was wrong, a new Sample and Hold ran too fast, and "own settings" could set a wrong rate
-+ Fixed: Bit Sampler: with KEYS on, the sample played a few cents flat on its root note. Reported by jubalakub
++ Added: Bit Sampler has an engine of its own: BIT, next to RS5K (REAPER's ReaSamplOmatic5000). Cleaner when transposed, and everything below that RS5k cannot do. New samplers and new samples on pads use the engine you chose last, BIT at first. Samplers in existing projects stay on RS5K; click BIT to switch one: its sample, settings, filter, automation and modulation go along, and one undo brings RS5K back. Requested by jubalakub and dna598
++ Added: Bit Sampler (BIT): STRETCH, every note plays at the same speed and only the pitch changes, so a loop stays in time over the keys. With Speed, Grain, and FIT to make it last a whole number of beats
++ Added: Bit Sampler (BIT): Unison, up to 8 voices a note with Detune and Width, for a wide sound
++ Added: Bit Sampler (BIT): ping-pong loop, the key next to LOOP. Requested by jubalakub
++ Added: Bit Sampler (BIT): Quality (Normal or High), green lines that show where the notes are in the sample, and COPY to put a sample from elsewhere into the project's media folder
++ Added: Drum Machine: BIT or RS5K per pad, or for all pads at once, in the pad's mixer and its menu
++ Added: Drum Machine: ONE plays all pads in one plug-in. The same sound for 2 to 3 times less CPU than BIT, over 10 times less than RS5K. Nothing is lost: a pad with other devices, modulation, automation or Stretch, or on RS5K, keeps a plug-in of its own by itself. Hover ONE to see which pads and why
++ Changed: Bit Sampler: the root note of a new sampler is C4 (was C3). Existing ones keep theirs
++ Changed: Drum Machine: KEYS on a pad starts at the pad's own note, so the pad sounds the same when you click it, and the root goes along when you move, swap or copy the pad
 ]]></changelog>
     </version>
     </reapack>

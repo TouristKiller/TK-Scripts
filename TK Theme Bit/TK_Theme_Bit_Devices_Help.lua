@@ -124,11 +124,19 @@ return {
       .. "(a cut: its slope) and Q. Drag a value up or down; double-click the gain for 0 dB." },
   } },
   { "Bit Sampler", {
-    { "p", "ReaSamplOmatic5000 (RS5k) gets a sampler view in the device row, as Bitwig's Sampler: also every "
-      .. "Drum Machine pad with a sample. The sound is still RS5k's; every value is a normal parameter (automate, "
-      .. "modulate, learn). Add one with + > Bit Sampler: it plays on the keys around C3 at once (ROOT)." },
+    { "p", "Plays a sample on the keys, as Bitwig's Sampler. Add one with + > Bit Sampler: it plays around C4 at "
+      .. "once (ROOT). Every value is a normal parameter (automate, modulate, learn)." },
+    { "p", "Two engines can play it, in the same view: BIT (its own) and RS5K (REAPER's ReaSamplOmatic5000). A Bit Sampler "
+      .. "or a pad from before this choice and an RS5k you add yourself are RS5K until you switch them." },
+    { "i", "ENGINE", "BIT or RS5K. Click the other one to switch this sampler: the sample, its settings, filter, automation, "
+      .. "modulation and MIDI learn go along, and one undo brings the old one back. BIT is cleaner when transposed and adds STRETCH, QUALITY, ping-pong, play lines "
+      .. "and COPY. When something can't go along (a ping-pong loop, or an RS5k with a note range or several samples) you are asked first. "
+      .. "New Bit Samplers and samples on pads get the engine you chose last." },
     { "i", "Name", "The sample's file (blue, with the folder). Click it for another one, or drop a sample on the wave. "
-      .. "A note in the name (Piano_C3.wav, Bass A#1, Pad-Eb2) sets ROOT to it." },
+      .. "A note in the name (Piano_C3.wav, Bass A#1, Pad-Eb2) sets ROOT to it (not on a drum pad)." },
+    { "i", "COPY", "Shown while the sample lies outside the saved project: copies it into the project's media folder and "
+      .. "plays it from there. Use it before you move or share a project: REAPER does not collect this file by itself. A sample that "
+      .. "is gone is looked for in that folder too." },
     { "i", "REV  NORM  MONO", "Reverse the sample, normalize it (0 dB peak) or mix it to mono. Each is a rendered "
       .. "copy of the original, together with TRANSP in one copy (Piano_C3 (rev, +3 st).wav); click a lit key to "
       .. "turn it off again, and with everything off the original is back." },
@@ -138,21 +146,34 @@ return {
       .. "click it for another amount (always rendered from the original) or No transpose. Playing on the "
       .. "keys (ROOT) still repitches around it." },
     { "i", "ROOT", "Off: every key plays the sample at its own pitch (as a drum pad). Click it: the sample plays on "
-      .. "the keys, chromatic, around a root note (C3 at first); that key plays it at its own pitch. Drag ROOT up "
-      .. "or down for another root. The KEYS key in Pitch does the same click. (ROOT puts RS5k in its "
-      .. "'Freely configurable shifted' mode.)" },
-    { "i", "Mode", "SINGLE: one sample over the keys. SLICED: Slice to Drum Machine (below). REPITCH: higher notes play the sample "
-      .. "faster, as RS5k does. VOICES: how many notes sound at once (1 = mono; drag up / down)." },
+      .. "the keys, chromatic, around a root note (C4 at first; on a drum pad the pad's own note, so the pad sounds the same); that key plays it at its own pitch. Drag ROOT up "
+      .. "or down for another root. The KEYS key in Pitch does the same click." },
+    { "i", "Mode", "SINGLE: one sample over the keys. SLICED: Slice to Drum Machine (below). VOICES: how many notes "
+      .. "sound at once (1 = mono; drag up / down)." },
+    { "i", "Play", "REPITCH: higher notes play the sample faster, lower notes slower. STRETCH (the BIT engine): every note plays it at "
+      .. "the same speed and only the pitch changes, so a loop stays in time over the whole keyboard. Attacks stay sharp and in time." },
+    { "i", "Stretch", "SPEED: 100 % = as recorded, 50 % = twice as long, 0 % = it stands still; automate or modulate it to move "
+      .. "through the sample. GRAIN: the length of the pieces it is put together from; short for drums and speech, long for low "
+      .. "notes, chords and pads. FIT sets SPEED so that Start to End lasts a whole number of beats at the project's tempo (once; "
+      .. "click it again after a tempo change). In a low panel they share the right column with OUT: click OUT or STRETCH at its top. A loop has no XF here: each grain fades into the next by itself." },
+    { "i", "Unison", "(the BIT engine) The box: how many voices every note has, 1 (off) to 8. DETUNE: how far the lowest and the "
+      .. "highest are from the note, in cents. WIDTH: how far they are spread from left to right. Every voice starts at the same "
+      .. "moment, so an attack stays sharp; it gets a little louder with many voices (turn OUT down if it clips). VOICES still counts "
+      .. "notes. Each voice costs CPU as a note does: with many notes, Stretch and High, use fewer. Very low basses beat slowly: "
+      .. "keep DETUNE small there." },
+    { "i", "Quality", "How the sample is read between its samples. NORMAL is clean and light; HIGH is cleaner still and takes about "
+      .. "3 times the CPU." },
     { "i", "Wave", "Drag the yellow flags (start and end) and, with Loop on, the blue one (loop start). "
       .. "Outside start and end the wave is dim. A stereo file shows both channels, left above right. The orange line is the envelope on the " 
-      .. "sample's own time: attack, decay, sustain, and (dashed) the release, drawn ending at the end flag." },
+      .. "sample's own time: attack, decay, sustain, and (dashed) the release, drawn ending at the end flag. "
+      .. "Green lines: where the notes are that sound now." },
     { "k", "Click and hold", "Listen to the sample from there (the file itself; needs SWS)." },
     { "k", "Wheel", "Zoom in and out around the mouse. Zoomed in: drag to move, double-click for the whole sample." },
     { "k", "Ctrl+wheel", "Zoom the height (quiet samples; up to x32). Double-click: back." },
     { "i", "Under the wave", "The PLAY times, the LOOP start, XF (the loop's crossfade: drag up / down, so the "
       .. "end fades into the loop start) and the length." },
     { "i", "Pitch", "The sample's pitch in semitones (double-click: back to 0) and Glide. KEYS: play on the keys "
-      .. "(see ROOT). LOOP: loop the sample while the note is held, from the blue flag. PB: the pitchbend range." },
+      .. "(see ROOT). LOOP: loop the sample while the note is held, from the blue flag; <> beside it plays the loop forwards and backwards in turn (ping-pong). PB: the pitchbend range." },
     { "i", "Filter", "Click OFF to add a filter (a TK Bit Filter right after the sampler; you don't see it as a device "
       .. "of its own, and it moves along with the sampler). The type key opens a menu: low / high / band pass, 12 "
       .. "or 24 dB. The big knob is Cutoff, the small slider Res (drag up / down). The filter has its own envelope "
@@ -162,10 +183,10 @@ return {
       .. "it plays to its end. NR: a release of its own for when the note ends (click NR to use it)." },
     { "i", "Out", "Pan, Vel (the gain at the lowest velocity; new samplers, pads and slices start at -30 dB, so they feel the velocity), VEL RANGE (the lowest and highest velocity that "
       .. "plays) and the big Out knob (the sampler's volume)." },
-    { "i", "List icon", "All of RS5k's parameters; the wave icon there brings the sampler view back." },
+    { "i", "List icon", "All of the sampler's parameters; the wave icon there brings the sampler view back." },
     { "h", "Slice to Drum Machine" },
     { "p", "Click SLICED: the part between the start and end flags is cut into slices, and a Drum Machine "
-      .. "gets a pad per slice, from C2 up (Slice 1, Slice 2, ...). Each pad is an RS5k with the same file, its own "
+      .. "gets a pad per slice, from C2 up (Slice 1, Slice 2, ...). Each pad is a sampler with the same file (the ENGINE you chose last; many slices of a long file stay RS5K, to save memory), its own "
       .. "start and end, so every pad has the full sampler view, choke, kits and so on. While the menu is open the "
       .. "cuts show on the wave (green-blue lines, numbered)." },
     { "i", "Transients", "Where the hits start (sensitivity: higher finds more), as TK Bit Clip Edit finds them." },
@@ -526,7 +547,16 @@ return {
       .. "Click or drag in it for other notes." },
     { "i", "A pad", "Its name and note. It lights up when it plays. At the bottom: play, S and M." },
     { "i", "Mixer (right)", "The selected pad's S, M, volume (orange; route or learn it as any parameter), "
-      .. "pan and meter." },
+      .. "pan and meter. On an empty pad: the engine for samples you put on pads." },
+    { "i", "BIT / RS5K", "In the mixer, for a pad with a sample: which engine plays it, BIT (the panel's own, with Stretch, ping-pong and "
+      .. "QUALITY) or RS5K (REAPER's ReaSamplOmatic5000). The sample, its settings, automation and modulation go along. ALL PADS: every pad on "
+      .. "the engine of this one; lit when they all are. Both are in the pad's menu too (Sampler engine), and one undo brings the old ones back." },
+    { "i", "ONE", "All pads in one plug-in: the same sound for 2 to 3 times less CPU than BIT, and over 10 times less than RS5K. The pads, their "
+      .. "settings and the mixer stay as they are. Loops, Unison and the filter play in it too. A pad with other devices, modulation, automation, Stretch (or on RS5K) "
+      .. "keeps a plug-in of its own, by itself, and goes back when that is gone. Hover ONE to see which and why (the key is brown when the "
+      .. "selected pad is one of them). Click it again, or undo, for a plug-in for every pad. It is in the kit menu and the pad's menu too. "
+      .. "The pads' own samplers let go of their samples meanwhile, so each file is in memory once. "
+      .. "Only the choke differs: a sound that was cut stays cut, also when you play its pad again." },
     { "k", "Click a pad", "Select it: its chain shows after the box, to add effects with the blue +. An empty "
       .. "pad opens the plug-in list." },
     { "k", "Double-click a pad", "Rename it." },
@@ -539,7 +569,7 @@ return {
       .. "copy. Held over the strip at the left, other notes come into view." },
     { "h", "Samples" },
     { "i", "Drop a sample", "From Windows Explorer, REAPER's Media Explorer, TK Media Browser or Workbench. An "
-      .. "empty pad gets ReaSamplOmatic5000 with it, playing at its own pitch; a pad with a sample gets the new "
+      .. "empty pad gets a sampler with it (the engine you chose last), playing at its own pitch; a pad with a sample gets the new "
       .. "one. Several files go on the pads after it. Only audio files." },
     { "i", "Drop a plug-in", "From TK FX Browser, its Mini or Workbench: an empty pad gets a chain with it (an "
       .. "instrument, say), a pad that has one gets it at the end." },
