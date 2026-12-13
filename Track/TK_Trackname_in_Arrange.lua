@@ -1,8 +1,18 @@
 -- @description TK_Trackname_in_Arrange
 -- @author TouristKiller
--- @version 2.4.4
+-- @version 2.5.0
 -- @changelog
 --[[
+v2.5.0:
++ Added: Grid & BG: "Above track colors" draws the overlay grid over the track colors instead of under them, so it stays visible at high color opacity. Off by default. Suggested by OLSHALOM
++ Added: Labels: "Bold" draws the labels in the bold version of the font. Idea and first patch by OLSHALOM
++ Changed: Envelopes: the two switches for the text color of automation items are now one; the second one never did anything
++ Changed: the gap below the master and the divider below pinned tracks are measured instead of assumed to be 8 px, so the colors now line up with what REAPER draws. Idea by OLSHALOM
++ Fixed: the "Complementary" text color was not the complement of the track color (a blue track got blue text). Found by OLSHALOM
++ Fixed: a locked freeze icon moved to another place over the track when the REAPER window was moved or the track panel was resized. Found by OLSHALOM
++ Fixed: presets you deleted came back at the next start when they were still in the old preset folder. Found by OLSHALOM
++ Fixed: on Linux with a display scale above 100%, labels and colors were drawn at the wrong height. Found and solved by OLSHALOM
+
 v2.4.4:
 + Changed: the Settings action (TK_Trackname_Settings_Toggle) now starts the script when it is not running, and then opens Settings. Before, it did nothing at all in that case and did not say so. Reported by Klangfarben
 
@@ -217,17 +227,21 @@ local script_path        = debug.getinfo(1,'S').source:match[[^@?(.*[\/])[^\/]-$
 -- Presets staan in REAPER/Data (zelfde map als de native Arrange overlay extensie gebruikt)
 local preset_path        = r.GetResourcePath() .. "/Data/TK_Trackname_Presets/"
 
--- Eenmalige migratie: presets uit de oude map naast het script kopieren (nooit overschrijven, oude map blijft staan)
+-- Presets from the old folder next to the script are copied once each (never overwriting, the
+-- old folder stays). Which ones were handled is remembered, so a deleted preset stays deleted.
 do
     local old_path = script_path .. "TK_Trackname_Presets/"
+    local handled, changed = {}, false
+    for name in r.GetExtState("TK_TRACKNAMES", "migrated_presets"):gmatch("[^|]+") do handled[name] = true end
     local idx = 0
     local filename = r.EnumerateFiles(old_path, idx)
     if filename then r.RecursiveCreateDirectory(preset_path, 0) end
     while filename do
-        if filename:match('%.json$') then
+        if filename:match('%.json$') and not handled[filename] then
             local existing = io.open(preset_path .. filename, 'rb')
             if existing then
                 existing:close()
+                handled[filename], changed = true, true
             else
                 local src = io.open(old_path .. filename, 'rb')
                 if src then
@@ -237,12 +251,19 @@ do
                     if dst then
                         dst:write(content)
                         dst:close()
+                        handled[filename], changed = true, true
                     end
                 end
             end
         end
         idx = idx + 1
         filename = r.EnumerateFiles(old_path, idx)
+    end
+    if changed then
+        local names = {}
+        for name in pairs(handled) do names[#names + 1] = name end
+        table.sort(names)
+        r.SetExtState("TK_TRACKNAMES", "migrated_presets", table.concat(names, "|"), true)
     end
 end
 
@@ -717,6 +738,7 @@ local default_settings              = {
     selected_font                   = 1,
     use_system_fonts                = false,
     font_name                       = "",
+    font_bold                       = false,
     color_mode                      = 1,
     overlay_alpha                   = 0.1,
     show_track_colors               = true,
@@ -832,6 +854,7 @@ local default_settings              = {
     filter_hide_bus                 = false,
     filter_hide_folder              = false,
     overlay_grid_enabled            = false,
+    overlay_grid_on_top             = false,
     overlay_grid_color              = 0x000000FF,
     overlay_grid_beat_color         = 0x000000FF,
     overlay_grid_bar_color          = 0x000000FF,
@@ -967,11 +990,16 @@ function GetActiveFontName()
     return fonts[settings.selected_font] or fonts[1]
 end
 
+-- Bold labels (font_bold is shared with the native extension, by OLSHALOM)
+function GetLabelFontFlags()
+    return settings.font_bold and r.ImGui_FontFlags_Bold() or r.ImGui_FontFlags_None()
+end
+
 function GetActiveFont()
     if settings.use_system_fonts and settings.font_name and settings.font_name ~= "" then
-        local key = settings.font_name .. "_" .. tostring(settings.text_size)
+        local key = settings.font_name .. "_" .. tostring(settings.text_size) .. (settings.font_bold and "_bold" or "")
         if system_fonts.key ~= key or not system_fonts.font or not r.ImGui_ValidatePtr(system_fonts.font, 'ImGui_Font*') then
-            system_fonts.font = r.ImGui_CreateFont(settings.font_name, settings.text_size)
+            system_fonts.font = r.ImGui_CreateFont(settings.font_name, settings.text_size, GetLabelFontFlags())
             system_fonts.key = key
             r.ImGui_Attach(ctx, system_fonts.font)
         end
@@ -985,7 +1013,7 @@ function CreateFonts()
     env_point_font_cache = {}
     system_fonts.font, system_fonts.key = nil, nil
     for _, font_name in ipairs(fonts) do
-        local font = r.ImGui_CreateFont(font_name, settings.text_size)
+        local font = r.ImGui_CreateFont(font_name, settings.text_size, GetLabelFontFlags())
         table.insert(font_objects, font)
         r.ImGui_Attach(ctx, font)
     end
@@ -996,16 +1024,28 @@ end
 function GetEnvelopePointFont()
     local font_name = GetActiveFontName()
     local font_size = settings.envelope_point_text_size or settings.text_size
-    local cache_key = font_name .. "_" .. tostring(font_size)
+    local cache_key = font_name .. "_" .. tostring(font_size) .. (settings.font_bold and "_bold" or "")
     local font = env_point_font_cache[cache_key]
     if not font or not r.ImGui_ValidatePtr(font, 'ImGui_Font*') then
-        font = r.ImGui_CreateFont(font_name, font_size)
+        font = r.ImGui_CreateFont(font_name, font_size, GetLabelFontFlags())
         env_point_font_cache[cache_key] = font
         r.ImGui_Attach(ctx, font)
     end
     return font
 end
 if old_text_size ~= settings.text_size then CreateFonts()end 
+
+-- The complementary colour of a track colour, as 0xRRGGBBAA
+function GetComplementaryColor(native_color)
+    local cache_key = "complementary_" .. tostring(native_color)
+    if not color_cache[cache_key] then
+        local r_val, g_val, b_val = r.ColorFromNative(native_color)
+        local h, s, v = r.ImGui_ColorConvertRGBtoHSV(r_val/255, g_val/255, b_val/255)
+        r_val, g_val, b_val = r.ImGui_ColorConvertHSVtoRGB((h + 0.5) % 1.0, s, v)
+        color_cache[cache_key] = r.ImGui_ColorConvertDouble4ToU32(r_val, g_val, b_val, 1.0)
+    end
+    return color_cache[cache_key]
+end
 
 function GetTextColor(track, is_child, is_parent_label)
     if is_parent_label then
@@ -1023,15 +1063,7 @@ function GetTextColor(track, is_child, is_parent_label)
                 local track_color = r.GetTrackColor(track)
                 if track_color == 0 then return 0xFFFFFFFF end
                 
-                local r_val, g_val, b_val = r.ColorFromNative(track_color)
-                local h, s, v = r.ImGui_ColorConvertRGBtoHSV(r_val/255, g_val/255, b_val/255)
-                h = (h + 0.5) % 1.0
-                local r_comp, g_comp, b_comp = r.ImGui_ColorConvertHSVtoRGB(h, s, v)
-                return r.ColorToNative(
-                    math.floor(r_comp * 255 + 0.5),
-                    math.floor(g_comp * 255 + 0.5),
-                    math.floor(b_comp * 255 + 0.5)
-                ) | 0xFF
+                return GetComplementaryColor(track_color)
             end
         end
     end
@@ -1052,15 +1084,7 @@ function GetTextColor(track, is_child, is_parent_label)
             local track_color = r.GetTrackColor(track)
             if track_color == 0 then return 0xFFFFFFFF end
             
-            local r_val, g_val, b_val = r.ColorFromNative(track_color)
-            local h, s, v = r.ImGui_ColorConvertRGBtoHSV(r_val/255, g_val/255, b_val/255)
-            h = (h + 0.5) % 1.0
-            local r_comp, g_comp, b_comp = r.ImGui_ColorConvertHSVtoRGB(h, s, v)
-            return r.ColorToNative(
-                math.floor(r_comp * 255 + 0.5),
-                math.floor(g_comp * 255 + 0.5),
-                math.floor(b_comp * 255 + 0.5)
-            ) | 0xFF
+            return GetComplementaryColor(track_color)
         end
     end
 
@@ -1105,27 +1129,11 @@ function GetTextColor(track, is_child, is_parent_label)
         if track_color == 0 and (label_color == 0x000000 or settings.label_color_mode == 3) then
             text_color = 0xFFFFFFFF
         elseif label_color == 0xFFFFFF then
-            local r_val, g_val, b_val = r.ColorFromNative(track_color)
-            local h, s, v = r.ImGui_ColorConvertRGBtoHSV(r_val/255, g_val/255, b_val/255)
-            h = (h + 0.5) % 1.0
-            local r_comp, g_comp, b_comp = r.ImGui_ColorConvertHSVtoRGB(h, s, v)
-            text_color = r.ColorToNative(
-                math.floor(r_comp * 255 + 0.5),
-                math.floor(g_comp * 255 + 0.5),
-                math.floor(b_comp * 255 + 0.5)
-            ) | 0xFF
+            text_color = GetComplementaryColor(track_color)
         elseif settings.label_color_mode == 4 then
             text_color = 0xFFFFFFFF
         else
-            local r_val, g_val, b_val = r.ColorFromNative(track_color)
-            local h, s, v = r.ImGui_ColorConvertRGBtoHSV(r_val/255, g_val/255, b_val/255)
-            h = (h + 0.5) % 1.0
-            local r_comp, g_comp, b_comp = r.ImGui_ColorConvertHSVtoRGB(h, s, v)
-            text_color = r.ColorToNative(
-                math.floor(r_comp * 255 + 0.5),
-                math.floor(g_comp * 255 + 0.5),
-                math.floor(b_comp * 255 + 0.5)
-            ) | 0xFF
+            text_color = GetComplementaryColor(track_color)
         end
     end
 
@@ -1188,12 +1196,12 @@ function LoadSettings()
     local section = "TK_TRACKNAMES"
     local settings_json = r.GetExtState(section, "settings")
     if settings_json ~= "" then
-        local old_text_size = settings.text_size
+        local old_text_size, old_font_bold = settings.text_size, settings.font_bold
         local loaded_settings = json.decode(settings_json)
         for k, v in pairs(loaded_settings) do
             settings[k] = v
         end
-        if old_text_size ~= settings.text_size then
+        if old_text_size ~= settings.text_size or old_font_bold ~= settings.font_bold then
             needs_font_update = true
         end
         UpdateGradientAlphaCache()
@@ -1220,7 +1228,7 @@ function LoadPreset(name)
     if file then
         local content = file:read('*all')
         file:close()
-        local old_text_size = settings.text_size
+        local old_text_size, old_font_bold = settings.text_size, settings.font_bold
         local preset_data = json.decode(content)
         
         for key, value in pairs(preset_data) do
@@ -1233,7 +1241,7 @@ function LoadPreset(name)
     	    UpdateTrackColors() 
         end
         
-        if old_text_size ~= settings.text_size then
+        if old_text_size ~= settings.text_size or old_font_bold ~= settings.font_bold then
             needs_font_update = true
         end
         SaveSettings()
@@ -2028,6 +2036,10 @@ function ShowSettingsPage()
                 needs_font_update = true
             end
 
+            if SettingsToggleRow("Bold", "font_bold", "Draw the labels in the bold version of the font") then
+                needs_font_update = true
+            end
+
             S.row(ctx, "Color", nil, "color_mode")
             SettingsCombo("Color", "color_mode", color_modes)
             SettingsSliderRow("Opacity", "text_opacity", 0.0, 1.0)
@@ -2359,14 +2371,14 @@ function ShowSettingsPage()
         end
 
         if S.begin_card(ctx, "Automation items", "env_ai") then
-            SettingsToggleRow("Own text color", "automation_item_text_differentiate", "Values inside automation items get a colour of their own")
-            r.ImGui_BeginDisabled(ctx, not settings.automation_item_text_differentiate)
-            S.row(ctx, "Custom color", nil, { "automation_item_text_custom_color", "automation_item_text_color" })
-            if r.ImGui_Checkbox(ctx, "##automation_item_text_custom_color", settings.automation_item_text_custom_color) then
-                settings.automation_item_text_custom_color = not settings.automation_item_text_custom_color
+            S.row(ctx, "Own text color", "Values inside automation items get a colour of their own",
+                { "automation_item_text_differentiate", "automation_item_text_custom_color", "automation_item_text_color" })
+            if r.ImGui_Checkbox(ctx, "##automation_item_text_differentiate", settings.automation_item_text_differentiate) then
+                settings.automation_item_text_differentiate = not settings.automation_item_text_differentiate
+                settings.automation_item_text_custom_color = settings.automation_item_text_differentiate
             end
             r.ImGui_SameLine(ctx, 0, 10)
-            r.ImGui_BeginDisabled(ctx, not settings.automation_item_text_custom_color)
+            r.ImGui_BeginDisabled(ctx, not settings.automation_item_text_differentiate)
             if r.ImGui_ColorButton(ctx, "##AITextColorButton", settings.automation_item_text_color) then
                 r.ImGui_OpenPopup(ctx, "AITextColorPicker")
             end
@@ -2375,7 +2387,6 @@ function ShowSettingsPage()
                 changed, settings.automation_item_text_color = r.ImGui_ColorPicker4(ctx, "##AITextColor", settings.automation_item_text_color)
                 r.ImGui_EndPopup(ctx)
             end
-            r.ImGui_EndDisabled(ctx)
             r.ImGui_EndDisabled(ctx)
             S.end_card(ctx)
         end
@@ -2730,6 +2741,7 @@ function ShowSettingsPage()
             S.row(ctx, "Lines", nil, { "overlay_grid_vertical", "overlay_grid_horizontal" })
             SettingsInlineToggle("Vertical", "overlay_grid_vertical", true)
             SettingsInlineToggle("Horizontal", "overlay_grid_horizontal")
+            SettingsToggleRow("Above track colors", "overlay_grid_on_top", "Draw the grid over the track colors instead of under them, so it stays visible at high color opacity")
             SettingsToggleRow("Avoid items", "overlay_grid_avoid_items", "Leave the grid out where media items are")
 
             S.row(ctx, "Division", nil, "overlay_grid_division")
@@ -3533,7 +3545,7 @@ function ApplySettingsReset(list)
         for _, k in ipairs({ ... }) do if had[k] then return true end end
         return false
     end
-    if any("text_size", "show_track_colors") then
+    if any("text_size", "font_bold", "show_track_colors") then
         needs_font_update = true
     end
     if any("show_parent_tracks", "show_child_tracks", "show_normal_tracks", "show_parent_label") then
@@ -3860,7 +3872,7 @@ end
 
 function GetEnvelopePointTextColor(track, is_child, autoitem_idx)
     if autoitem_idx and autoitem_idx >= 0 and settings.automation_item_text_differentiate then
-        local color = settings.automation_item_text_custom_color and settings.automation_item_text_color or settings.automation_item_text_color
+        local color = settings.automation_item_text_color
         return (color & 0xFFFFFF00) | ((settings.envelope_text_opacity * 255)//1)
     end
     return GetEnvelopeTextColor(track, is_child)
@@ -4066,11 +4078,12 @@ function RenderFreezeIcon(draw_list, track, track_y, track_height, text_x, text_
         local track_top_y = TOP + tcp_y_rel
         local center_y = track_top_y + (track_h * 0.5) - (icon_size * 0.5)
         
+        -- measured from the arrange, not from the screen: a locked icon stays put when the REAPER
+        -- window moves (freeze_icon_locked_x is still written for older versions)
+        icon_x = LEFT + 50 + settings.freeze_icon_offset_x
         if settings.freeze_icon_lock_position and settings.freeze_icon_locked_x then
-            icon_x = settings.freeze_icon_locked_x
             icon_y = track_top_y + (settings.freeze_icon_locked_y or 0)
         else
-            icon_x = LEFT + 50 + settings.freeze_icon_offset_x
             icon_y = center_y + settings.freeze_icon_offset_y
         end
         
@@ -5032,13 +5045,51 @@ function GetFolderInfo(track)
         has_automation and "Auto" or "No Auto", totals.armed, totals.muted, totals.soloed)
 end
 
+-- REAPER leaves a gap below the master and a divider below the pinned tracks; their size depends
+-- on the version and the scale. Both are measured twice a second while the track list is scrolled
+-- to the top, and kept for when it is not. Until then the old fixed 8 px is used. Idea by OLSHALOM.
+layout_gaps = { master = nil, divider = nil, scale = nil, next_check = 0 }
+function MeasureLayoutGaps(pinned_bottom)
+    local G = layout_gaps
+    local now = r.time_precise()
+    if G.scale ~= screen_scale then
+        G.master, G.divider, G.scale, G.next_check = nil, nil, screen_scale, 0
+    end
+    if now < G.next_check or GetArrangeViewBounds() ~= 0 then return end
+    G.next_check = now + 0.5
+
+    -- the highest lane of all, and the highest one that is not pinned
+    local first_y, first, loose_y, loose
+    for i = 0, r.CountTracks(0) - 1 do
+        local track = r.GetTrack(0, i)
+        if r.GetMediaTrackInfo_Value(track, "B_SHOWINTCP") == 1 and r.GetMediaTrackInfo_Value(track, "I_TCPH") > 0 then
+            local y = r.GetMediaTrackInfo_Value(track, "I_TCPY") / screen_scale
+            if not first_y or y < first_y then first_y, first = y, track end
+            if pinned_bottom > 0 and (not loose_y or y < loose_y) and r.GetMediaTrackInfo_Value(track, "B_TCPPIN") ~= 1 then
+                loose_y, loose = y, track
+            end
+        end
+    end
+
+    -- a spacer above the track, or anything wider than 16, is not the gap
+    local function plausible(gap, track)
+        return gap >= 0 and gap <= 16 and r.GetMediaTrackInfo_Value(track, "I_SPACER") == 0
+    end
+    if first and r.GetMasterTrackVisibility() & 1 ~= 0 then
+        local master = r.GetMasterTrack(0)
+        local gap = first_y - (r.GetMediaTrackInfo_Value(master, "I_TCPY") + r.GetMediaTrackInfo_Value(master, "I_WNDH")) / screen_scale
+        if plausible(gap, first) then G.master = gap end
+    end
+    if loose and plausible(loose_y - pinned_bottom, loose) then G.divider = loose_y - pinned_bottom end
+end
+
 -- Scaling by OLSHALOM!
 function SetWindowScale(ImGuiScale)
     local OS = reaper.GetOS()
-    if OS:find("Win") then
-        screen_scale = ImGuiScale  -- Voor Windows
-    else
+    if OS:find("OSX") or OS:find("macOS") then
         screen_scale = 1
+    else
+        screen_scale = ImGuiScale  -- Windows, and Linux (1 on a normal desktop, 2 at 200%)
     end
 end
 
@@ -5294,7 +5345,25 @@ function loop()
             UpdateBgColorCache()
         end
         
+        -- Grid above the track colors: the colors go to channel 0, the grid to 1 and borders, item
+        -- marks and labels to 2. With the option off nothing is split and all is drawn as before.
+        local layered = settings.overlay_grid_enabled and settings.overlay_grid_on_top and not use_pass_through
+        if layered then
+            -- a splitter belongs to one draw list; a font change makes a new context with a new one
+            if grid_splitter_ctx ~= ctx or grid_splitter_list ~= draw_list or
+                not r.ImGui_ValidatePtr(grid_splitter, 'ImGui_DrawListSplitter*') then
+                grid_splitter = r.ImGui_CreateDrawListSplitter(draw_list)
+                grid_splitter_ctx, grid_splitter_list = ctx, draw_list
+            end
+            r.ImGui_DrawListSplitter_Split(grid_splitter, 3)
+            r.ImGui_DrawListSplitter_SetCurrentChannel(grid_splitter, 1)
+        end
+        local function layer(channel)
+            if layered then r.ImGui_DrawListSplitter_SetCurrentChannel(grid_splitter, channel) end
+        end
+
         DrawOverlayGrid(draw_list, WY)
+        layer(2)
 
         local pinned_override = r.GetToggleCommandState(42595) == 1
         
@@ -5313,7 +5382,9 @@ function loop()
         end
         
         pinned_status[-1] = false  
-        if not pinned_override then
+        if pinned_override then
+            MeasureLayoutGaps(0)
+        else
             local master_track = r.GetMasterTrack(0)
             local master_visible = r.GetMasterTrackVisibility() & (1<<0) ~= 0
             
@@ -5333,8 +5404,9 @@ function loop()
                 end
             end
             
+            MeasureLayoutGaps(pinned_tracks_height)
             if pinned_tracks_height > 0 then
-                pinned_tracks_height = pinned_tracks_height + 8
+                pinned_tracks_height = pinned_tracks_height + (layout_gaps.divider or 8)
             end
         end
 
@@ -5367,6 +5439,9 @@ function loop()
                         
                         local clip_height = is_pinned and 0 or pinned_tracks_height
                         
+                        local master_gap = layout_gaps.master or 8
+                        layer(0)
+
                         if settings.show_track_colors and settings.use_custom_master_color then
                             if settings.master_gradient_enabled then
                                 local start_alpha = (settings.master_gradient_start_alpha * 255)//1
@@ -5401,14 +5476,14 @@ function loop()
                                 ::skip_master_gradient::
                                 if settings.fill_master_gap then
                                     local gap_y = track_y + track_height
-                                    if gap_y + 8 > clip_height then
+                                    if gap_y + master_gap > clip_height then
                                         local actual_gap_y = math.max(gap_y, clip_height)
                                         r.ImGui_DrawList_AddRectFilled(
                                             draw_list,
                                             LEFT,
                                             WY + actual_gap_y,
                                             RIGHT - scroll_size,
-                                            WY + gap_y + 8,
+                                            WY + gap_y + master_gap,
                                             GetMasterTrackBackgroundColor(track)
                                         )
                                         r.ImGui_DrawList_AddRectFilledMultiColor(
@@ -5416,7 +5491,7 @@ function loop()
                                             LEFT,
                                             WY + actual_gap_y,
                                             RIGHT - scroll_size,
-                                            WY + gap_y + 8,
+                                            WY + gap_y + master_gap,
                                             start_color,
                                             settings.gradient_direction == 1 and end_color or start_color,
                                             settings.gradient_direction == 1 and end_color or start_color,
@@ -5430,14 +5505,14 @@ function loop()
                                 RenderSolidOverlay(draw_list, track, track_y, track_height, color_with_alpha, WY, clip_height)
                                 if settings.fill_master_gap then
                                     local gap_y = track_y + track_height
-                                    if gap_y + 8 > clip_height then
+                                    if gap_y + master_gap > clip_height then
                                         local actual_gap_y = math.max(gap_y, clip_height)
                                         r.ImGui_DrawList_AddRectFilled(
                                             draw_list,
                                             LEFT,
                                             WY + actual_gap_y,
                                             RIGHT - scroll_size,
-                                            WY + gap_y + 8,
+                                            WY + gap_y + master_gap,
                                             GetMasterTrackBackgroundColor(track)
                                         )
                                         r.ImGui_DrawList_AddRectFilled(
@@ -5445,7 +5520,7 @@ function loop()
                                             LEFT,
                                             WY + actual_gap_y,
                                             RIGHT - scroll_size,
-                                            WY + gap_y + 8,
+                                            WY + gap_y + master_gap,
                                             color_with_alpha
                                         )
                                     end
@@ -5453,6 +5528,7 @@ function loop()
                             end
                         end
                         
+                        layer(2)
                         local text = "MASTER"
                         local text_width = r.ImGui_CalcTextSize(ctx, text)
                         local text_y = WY + track_y + (track_height * 0.5) - (settings.text_size * 0.5)
@@ -5637,11 +5713,13 @@ function loop()
                                     
                                     local clip_height = is_pinned and 0 or pinned_tracks_height
                                     
+                                    layer(0)
                                     if settings.gradient_enabled then
                                         RenderGradientOverlay(draw_list, track, track_y, track_height, color, WY, is_parent, clip_height)
                                     else
                                         RenderSolidOverlay(draw_list, track, track_y, track_height, color, WY, clip_height)
                                     end
+                                    layer(2)
                                 end
                             end
                         end
@@ -5659,8 +5737,10 @@ function loop()
                     end
 
                     if settings.activity_glow_enabled then
+                        layer(0)
                         DrawActivityGlow(draw_list, track, track_y, track_height, track_color, WY,
                             is_pinned and 0 or pinned_tracks_height, r.time_precise())
+                        layer(2)
                     end
 
                     -- over the track colors, under the labels
@@ -6016,6 +6096,7 @@ function loop()
             end 
         end 
         
+        if layered then r.ImGui_DrawListSplitter_Merge(grid_splitter) end
         r.ImGui_End(ctx)
     elseif visible then
         r.ImGui_End(ctx)

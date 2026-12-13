@@ -2411,10 +2411,17 @@ v0.2.52
 
 <category name="Track">
     <reapack name="TK_Trackname_in_Arrange.lua" type="script" desc="TK_Trackname_in_Arrange">
-        <version name="2.4.4" author="TouristKiller" time="2026-12-12T14:11:08Z">
+        <version name="2.5.0" author="TouristKiller" time="2026-12-13T03:11:24Z">
             <changelog><![CDATA[
-            v2.4.4:
-            + Changed: the Settings action (TK_Trackname_Settings_Toggle) now starts the script when it is not running, and then opens Settings. Before, it did nothing at all in that case and did not say so. Reported by Klangfarben
+            v2.5.0:
+            + Added: Grid & BG: "Above track colors" draws the overlay grid over the track colors instead of under them, so it stays visible at high color opacity. Off by default. Suggested by OLSHALOM
+            + Added: Labels: "Bold" draws the labels in the bold version of the font. Idea and first patch by OLSHALOM
+            + Changed: Envelopes: the two switches for the text color of automation items are now one; the second one never did anything
+            + Changed: the gap below the master and the divider below pinned tracks are measured instead of assumed to be 8 px, so the colors now line up with what REAPER draws. Idea by OLSHALOM
+            + Fixed: the "Complementary" text color was not the complement of the track color (a blue track got blue text). Found by OLSHALOM
+            + Fixed: a locked freeze icon moved to another place over the track when the REAPER window was moved or the track panel was resized. Found by OLSHALOM
+            + Fixed: presets you deleted came back at the next start when they were still in the old preset folder. Found by OLSHALOM
+            + Fixed: on Linux with a display scale above 100%, labels and colors were drawn at the wrong height. Found and solved by OLSHALOM
             ]]></changelog>
             <source main="main">https://github.com/TouristKiller/TK-Scripts/raw/master/Track/TK_Trackname_in_Arrange.lua</source>
             <source main="main" file="TK_Trackname_Overlay_Toggle.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Track/TK_Trackname_Overlay_Toggle.lua</source>
