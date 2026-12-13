@@ -1,8 +1,11 @@
 ﻿-- @description TK MEDIA BROWSER
 -- @author TouristKiller
--- @version 1.4.3
+-- @version 1.4.4
 -- @changelog:
 --[[
+v1.4.4:
++ Fixed: renaming a folder or a saved search and clicking OK kept the old name; only Enter saved the name you typed. OK and Enter now do the same
+
 v1.4.3:
 + New: Follow TK Theme (Settings > GUI Styling). The window, text, grid, button and accent colours come from the TK Theme you have loaded, and follow its look, accent and colour settings while the browser is open. Off by default.
 + Your own colours are kept: they come back when you turn it off, and presets and saved options keep holding your own values. The waveform colour stays your own choice.
@@ -13077,6 +13080,15 @@ function calculate_window_height()
     return min_height
 end
 
+-- A name field with an OK button next to it; returns whether Enter was pressed, and the text.
+-- Not with EnterReturnsTrue: that gives the typed text only on Enter, so OK got the old name.
+function tkmb_name_input(id, text)
+    local _, new_text = r.ImGui_InputText(ctx, id, text or "")
+    local enter = r.ImGui_IsItemDeactivated(ctx)
+        and (r.ImGui_IsKeyPressed(ctx, r.ImGui_Key_Enter(), false) or r.ImGui_IsKeyPressed(ctx, r.ImGui_Key_KeypadEnter(), false))
+    return enter, new_text
+end
+
 function draw_rename_folder_popup()
     if not file_location.rename_popup_location then return end
     if file_location.renaming_location ~= nil then
@@ -13106,9 +13118,10 @@ function draw_rename_folder_popup()
         if r.ImGui_IsWindowAppearing(ctx) then
             r.ImGui_SetKeyboardFocusHere(ctx)
         end
-        local submit_pressed, new_text = r.ImGui_InputText(ctx, "##renameinput", ui_settings.new_name, r.ImGui_InputTextFlags_EnterReturnsTrue())
+        local submit_pressed, new_text = tkmb_name_input("##renameinput", ui_settings.new_name)
         ui_settings.new_name = new_text
-        if new_text ~= nil and new_text ~= "" then
+        -- Only on Enter: the text now changes per key, and a name you wiped must not come back as its last letter
+        if submit_pressed and new_text ~= nil and new_text ~= "" then
             ui_settings.last_nonempty_new_name = new_text
         end
         
@@ -14119,7 +14132,7 @@ function tkmb_ui.draw_nav_pane()
                     file_location.renaming_initialized = true
                 end
                 r.ImGui_PushItemWidth(ctx, total_width - 260)
-                local enter_pressed, new_inline = r.ImGui_InputText(ctx, "##inline_rename_" .. i, ui_settings.rename_inline_text, r.ImGui_InputTextFlags_EnterReturnsTrue())
+                local enter_pressed, new_inline = tkmb_name_input("##inline_rename_" .. i, ui_settings.rename_inline_text)
                 ui_settings.rename_inline_text = new_inline
                 r.ImGui_PopItemWidth(ctx)
                 r.ImGui_SameLine(ctx)
@@ -15043,7 +15056,7 @@ function tkmb_ui.draw_nav_pane()
                     saved_searches.renaming_initialized = true
                 end
                 r.ImGui_PushItemWidth(ctx, total_width - 260)
-                local enter_pressed, new_inline = r.ImGui_InputText(ctx, "##saved_search_rename", ui_settings.rename_inline_text, r.ImGui_InputTextFlags_EnterReturnsTrue())
+                local enter_pressed, new_inline = tkmb_name_input("##saved_search_rename", ui_settings.rename_inline_text)
                 ui_settings.rename_inline_text = new_inline
                 r.ImGui_PopItemWidth(ctx)
                 r.ImGui_SameLine(ctx)

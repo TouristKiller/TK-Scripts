@@ -2253,16 +2253,14 @@ v0.2.52
         </version>
     </reapack>
     <reapack name="TK_MEDIA_BROWSER(SA).lua" type="script" desc="TK MEDIA BROWSER">
-        <version name="1.4.3" author="TouristKiller" time="2026-12-12T16:50:00Z">
+        <version name="1.4.4" author="TouristKiller" time="2026-12-13T14:39:09Z">
         <source main="main">https://github.com/TouristKiller/TK-Scripts/raw/master/Media/TK_MEDIA_BROWSER(SA).lua</source>
         <source file="json_tkmb.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Media/json_tkmb.lua</source>
         <source file="tk_filename_categorizer.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Media/tk_filename_categorizer.lua</source>
         <source file="TKMBSETTINGS.png">https://github.com/TouristKiller/TK-Scripts/raw/master/Media/TKMBSETTINGS.png</source>
         <changelog><![CDATA[
-            v1.4.3:
-            + New: Follow TK Theme (Settings > GUI Styling). The window, text, grid, button and accent colours come from the TK Theme you have loaded, and follow its look, accent and colour settings while the browser is open. Off by default.
-            + Your own colours are kept: they come back when you turn it off, and presets and saved options keep holding your own values. The waveform colour stays your own choice.
-            + Needs TK Theme, with its Settings window opened once. Without it the browser says so and keeps your own colours.
+            v1.4.4:
+            + Fixed: renaming a folder or a saved search and clicking OK kept the old name; only Enter saved the name you typed. OK and Enter now do the same
 ]]></changelog>
         </version>
     </reapack>
