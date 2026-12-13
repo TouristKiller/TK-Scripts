@@ -1,7 +1,11 @@
 -- @description TK Workbench
 -- @author TouristKiller
--- @version 1.0.18
+-- @version 1.0.19
 -- @changelog:
+-- v1.0.19
+--   + Automation Item Manager: Replace Selected Item: select an automation item in REAPER, click a pattern, and that item gets the curve. Its place and length stay, a looped item gets the pattern in every repeat, and one undo brings the old curve back. With nothing selected a click places a new item at the edit cursor as before, and dragging always places a new one. The line above the buttons tells when a click will replace something, and you can switch it off in the settings. Requested by Vagelis
+--   + Automation Item Manager: pooled copies of the item change along, and the message tells how many.
+--   + Automation Item Manager, changed: an item you just placed is no longer left selected, so the next click does not replace it. Save, Edge points, Pool duplicate and Unpool selected still work on it when nothing else is selected.
 -- v1.0.18
 --   + Automation Item Manager: a slider in the settings sets how small the items may get, and they grow with the panel until another column fits. With Show Item Info off you only see the curves. Requested by Alain
 --   + Automation Item Manager: find items by name, and show the items of one folder.

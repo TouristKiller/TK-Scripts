@@ -1,21 +1,13 @@
 ﻿-- @description TK Automation Item Manager (AIM)
--- @version 0.2.0
+-- @version 0.2.1
 -- @author TouristKiller
 -- @about
 --   Automation Item Manager with visual previews and ReaCurve integration
 -- @changelog:
---   v0.2.0
---   + New look in the style of the other TK scripts: a dark window with line icons, items as cards, and the target envelope and track shown above the buttons. It follows the colours of TK Theme if you switch that on in the settings. Colours you picked yourself for the curves are kept.
---   + Item size: a slider sets how small the items may get, and they grow with the window until another column fits. With Item info off you only see the curves. Requested by Alain
---   + Find items by name, and show the items of one folder.
---   + The window can stay on top (pin) or sit in a docker.
---   + The dots on a curve get smaller when an item has more of them, and stay away when they would touch.
---   + A saved automation item appears in the list right away, and Delete asks first.
---   + Changed: the length of a placed item follows the tempo of your project. Before, 120 BPM was always assumed, so at 90 BPM an item of four beats came out too short. Items you made earlier with Export at another tempo than 120 BPM were saved with the old sum and get another length now; export them once more to put that right.
---   + Fixed: the previews drew some curve shapes wrongly, fast start, fast end and bezier among them. Reported by Alain
---   + Fixed: an item that starts with an empty part is placed at the edit cursor, with that part kept.
---   + Fixed: curve shapes could change when an item was placed.
---   + Fixed: on a take envelope items were placed at the wrong time when the media item does not start at the beginning of the project.
+--   v0.2.1
+--   + Replace selected item: select an automation item in REAPER, click a pattern, and that item gets the curve. Its place and length stay, a looped item gets the pattern in every repeat, and one undo brings the old curve back. With nothing selected a click places a new item at the edit cursor as before, and dragging always places a new one. The line above the buttons tells when a click will replace something, and you can switch it off in the settings. Requested by Vagelis
+--   + Pooled copies of the item change along, and the message tells how many.
+--   + Changed: an item you just placed is no longer left selected, so the next click does not replace it. Save, Edges, Pool and Unpool still work on it when nothing else is selected.
 
 -- THANX TO MPL FOR ALL THE THINGS HE DOES FOR THE REAPER COMMUNITY!! (I Used code inspired by MPL to do the conversions)
 -- ScaleConverter logic inspired by sailok's ReaCurve Suite (EnvConvert/ScaleConverter)
@@ -81,6 +73,7 @@ local show_tooltips = true
 local always_on_top = false
 local docked, dock_id = false, nil
 local follow_tk_theme = false
+local replace_selected = true
 
 local curve_color = 0x00FF00FF   
 local points_color = 0xFFFF00FF  
@@ -131,6 +124,7 @@ function SaveSettings()
         docked = docked,
         dock_id = dock_id,
         follow_tk_theme = follow_tk_theme,
+        replace_selected = replace_selected,
         own_colors = own_colors,
         curve_color = curve_color,
         points_color = points_color
@@ -168,6 +162,7 @@ function LoadSettings()
             docked = settings.docked == true
             dock_id = math.tointeger(settings.dock_id)
             follow_tk_theme = settings.follow_tk_theme == true
+            replace_selected = settings.replace_selected ~= false
             if settings.own_colors ~= nil then
                 own_colors = settings.own_colors
             else
@@ -1428,6 +1423,87 @@ function ApplyParsedDataAsEnvelopePoints(item_data, target_position, replace_exi
     return true
 end
 
+function SelectedAutomationItems(env)
+    local list = {}
+    for index = 0, r.CountAutomationItems(env) - 1 do
+        if r.GetSetAutomationItemInfo(env, index, "D_UISEL", 0, false) > 0 then list[#list + 1] = index end
+    end
+    return list
+end
+
+-- How many automation items on the tracks of this project share one of these pools
+function CountPooledItems(pools)
+    local count = 0
+    for t = -1, r.CountTracks(0) - 1 do
+        local track = t < 0 and r.GetMasterTrack(0) or r.GetTrack(0, t)
+        for e = 0, r.CountTrackEnvelopes(track) - 1 do
+            local env = r.GetTrackEnvelope(track, e)
+            for index = 0, r.CountAutomationItems(env) - 1 do
+                if pools[r.GetSetAutomationItemInfo(env, index, "D_POOL_ID", 0, false)] then count = count + 1 end
+            end
+        end
+    end
+    return count
+end
+
+-- Puts the curve in automation items that are already there. Their place, length and loop stay:
+-- a looped item gets the pattern in every repeat, any other item gets it once, over its whole length.
+function FillAutomationItems(item_data, env, selected)
+    local source_units = item_data.srclen or 0
+    if not item_data.points or #item_data.points == 0 or source_units <= 0 then
+        SetFooterMessage("No valid automation data")
+        return false
+    end
+    local env_info = GetEnvelopeInfo(env)
+    local offset = EnvelopeOffset(env)
+    local pools, on_track = {}, r.Envelope_GetParentTrack(env) ~= nil
+
+    r.Undo_BeginBlock()
+    r.PreventUIRefresh(1)
+    for _, index in ipairs(selected) do
+        local function info(key) return r.GetSetAutomationItemInfo(env, index, key, 0, false) end
+        local function set(key, value) r.GetSetAutomationItemInfo(env, index, key, value, true) end
+        local pool = info("D_POOL_ID")
+        if not pools[pool] then -- Pooled copies share their points, once is enough
+            pools[pool] = true
+            local env_start, rate = info("D_POSITION"), info("D_PLAYRATE")
+            if rate <= 0 then rate = 1 end
+            local start = env_start + offset
+            local units = ProjectToFileTime(env, start, start + info("D_LENGTH")) * rate
+            local source, source_offset = info("D_POOL_QNLEN"), info("D_STARTOFFS")
+            local repeats = info("D_LOOPSRC") > 0 and source > 0 and source < units - 0.001
+
+            -- 0x10000000: all points, also those outside the visible part
+            r.DeleteEnvelopePointRangeEx(env, index | 0x10000000, -1e9, 1e9)
+            set("D_STARTOFFS", 0)
+            if repeats then units = source else set("D_POOL_QNLEN", units) end
+
+            local scale = units / source_units / rate
+            local env_end = FileTimeToProject(env, start, units / rate) - offset
+            for _, point in ipairs(item_data.points) do
+                local time = FileTimeToProject(env, start, point.time * scale) - offset
+                -- REAPER drops a point at the very end: for an automation item that is already outside
+                if math.abs(time - env_end) < 0.00001 then time = env_end - 0.000001 end
+                local norm_value = NormalizeSourceValue(point.value, item_data.source_envelope_type)
+                local final_value = ToEnvValue(norm_value, env_info.conv, env_info.lo, env_info.hi, env_info.mode)
+                if time < env_end then
+                    r.InsertEnvelopePointEx(env, index, time, final_value, point.shape or 0, point.tension or 0, false, true)
+                end
+            end
+            r.Envelope_SortPointsEx(env, index)
+            if repeats then set("D_STARTOFFS", source_offset) end
+        end
+    end
+    r.PreventUIRefresh(-1)
+    r.UpdateArrange()
+    r.Undo_EndBlock("TK AIM: Replace pattern in automation item", -1)
+
+    local copies = on_track and CountPooledItems(pools) - #selected or 0
+    SetFooterMessage((#selected > 1 and (#selected .. " items now have: ") or "Selected item now has: ") .. (item_data.name or "Unknown") ..
+        (copies > 0 and (copies == 1 and " (1 pooled copy changed too)" or " (" .. copies .. " pooled copies changed too)") or ""))
+    return true
+end
+
 function ApplyAndCreateAutomationItem(item_data, target_env, target_time)
     if not item_data or not item_data.points or #item_data.points == 0 then
         SetFooterMessage("No valid automation data")
@@ -1493,6 +1569,9 @@ function ApplyAndCreateAutomationItem(item_data, target_env, target_time)
         r.InsertEnvelopePointEx(env, item_idx, time, final_value, point.shape or 0, point.tension or 0, false, true)
     end
     r.Envelope_SortPointsEx(env, item_idx)
+    -- REAPER selects a new item, and then the next click would replace it
+    r.GetSetAutomationItemInfo(env, item_idx, "D_UISEL", 0, true)
+    UI.placed = { env = env, position = env_start, pool = r.GetSetAutomationItemInfo(env, item_idx, "D_POOL_ID", 0, false) }
 
     for ptidx = r.CountEnvelopePoints(env) - 1, 0, -1 do
         local ok, time = r.GetEnvelopePointEx(env, -1, ptidx)
@@ -1908,8 +1987,23 @@ UI.ACTIONS = {
     { label = "Unpool", tip = "Make the selected automation item independent", command = 42084, done = "Selected items unpooled" },
 }
 
+-- A placed item is not left selected; the buttons still find it when nothing else is selected
+function UI.SelectPlacedItem()
+    local placed = UI.placed
+    local env = r.GetSelectedEnvelope(0)
+    if not placed or env ~= placed.env or #SelectedAutomationItems(env) > 0 then return end
+    for index = 0, r.CountAutomationItems(env) - 1 do
+        if r.GetSetAutomationItemInfo(env, index, "D_POOL_ID", 0, false) == placed.pool
+            and math.abs(r.GetSetAutomationItemInfo(env, index, "D_POSITION", 0, false) - placed.position) < 0.001 then
+            r.GetSetAutomationItemInfo(env, index, "D_UISEL", 1, true)
+            return
+        end
+    end
+end
+
 -- The save action opens REAPER's own file dialog and returns when that is closed
 function SaveSelectedItem()
+    UI.SelectPlacedItem()
     local before = #automation_items
     r.Main_OnCommand(42092, 0)
     ScanAutomationItems()
@@ -1986,6 +2080,8 @@ function UI.DrawSettings(right, top)
         enable_loop = UI.Setting("Loop", enable_loop, "Loop the automation item when it is made longer")
         move_edit_cursor = UI.Setting("Move edit cursor", move_edit_cursor, "Move the edit cursor to the end of the placed item,\nhandy for placing items in a row")
         use_time_selection = UI.Setting("Fit to time selection", use_time_selection, "Stretch the item to the time selection, if there is one")
+
+        replace_selected = UI.Setting("Replace selected item", replace_selected, "When an automation item is selected, a click puts the pattern in that item.\nIts place and length stay. Dragging always places a new item")
 
         UI.Caption("View")
         show_item_info = UI.Setting("Item info", show_item_info, "Show name, folder, length and points below each item")
@@ -2147,6 +2243,12 @@ function UI.DrawItemMenu(item, index)
 end
 
 function UI.PlaceItem(item)
+    local env = replace_selected and ResolveTargetEnvelope()
+    local selected = env and SelectedAutomationItems(env) or {}
+    if #selected > 0 then
+        if FillAutomationItems(item, env, selected) then UI.flash[item] = r.time_precise() end
+        return
+    end
     if ApplyAndCreateAutomationItem(item) then
         UI.flash[item] = r.time_precise()
         SetFooterMessage("Placed: " .. (item.name or "Unknown"))
@@ -2171,7 +2273,7 @@ function UI.DrawCard(item, index, x, y, w, preview_h)
         r.ImGui_Text(ctx, item.name or "Unknown")
         r.ImGui_TextColored(ctx, C.text_dim, string.format("%s, %.1f s, %d points", item.display_folder or "Home", UI.ItemLength(item), item.point_count or 0))
         r.ImGui_Spacing(ctx)
-        r.ImGui_TextColored(ctx, C.text_dim, "Click: place on the selected envelope\nDrag: drop on an envelope in the arrange view\nRight-click: more")
+        r.ImGui_TextColored(ctx, C.text_dim, (UI.Target().replaces and "Click: replace the pattern of the selected item" or "Click: place on the selected envelope") .. "\nDrag: drop on an envelope in the arrange view\nRight-click: more")
         UI.EndTip()
     end
 
@@ -2277,6 +2379,10 @@ function UI.Target()
         local cursor = r.GetCursorPosition()
         UI.target.unit = FileTimeToProject(env, cursor, 1) - cursor
         if env then
+            if replace_selected then
+                local count = #SelectedAutomationItems(env)
+                UI.target.replaces = count > 0 and count or nil
+            end
             local _, name = r.GetEnvelopeName(env)
             UI.target.name = (name and name ~= "") and name or "Envelope"
             local track = r.Envelope_GetParentTrack(env)
@@ -2310,6 +2416,11 @@ function UI.DrawTarget(x, y, w, h)
     local left, right = x + 15, x + w
     if not target.name then
         UI.Text("small", left, y, h, C.text_dim, "Select an envelope to place items on", right - left)
+        return
+    end
+    if target.replaces then
+        left = left + UI.Text("bold", left, y, h, C.text, target.name, (right - left) * 0.45) + 8
+        UI.Text("small", left, y, h, C.accent, target.replaces > 1 and "Click replaces " .. target.replaces .. " items" or "Click replaces selected item", right - left)
         return
     end
     if target.selection and w > 230 then
@@ -2347,6 +2458,7 @@ function UI.DrawFooter(x, y, w)
                 if action.run then
                     action.run()
                 else
+                    if action.command ~= 42082 then UI.SelectPlacedItem() end
                     r.Main_OnCommand(action.command, 0)
                     SetFooterMessage(action.done)
                 end

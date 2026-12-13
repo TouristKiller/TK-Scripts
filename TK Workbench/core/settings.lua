@@ -38,6 +38,7 @@ local defaults = {
     show_tooltips = true,
     show_item_info = true,
     item_size = 120,
+    replace_selected = true,
     curve_color = 0x00FF00FF,
     points_color = 0xFFFF00FF
   },
