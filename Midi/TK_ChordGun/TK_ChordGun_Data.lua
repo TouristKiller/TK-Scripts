@@ -499,11 +499,11 @@ Data.progressionTemplates = {
     name = "Blues",
     minNotes = 5,
     progressions = {
-      { name = "12-Bar Blues (I-I-I-I-IV-IV-I-I)", chords = {1, 1, 1, 1, 4, 4, 1, 1} },
-      { name = "Quick Change (I-IV-I-I-IV-IV-I-I)", chords = {1, 4, 1, 1, 4, 4, 1, 1} },
+      { name = "12-Bar Blues (I-I-I-I-IV-IV-I-I-V-IV-I-V)", chords = {1, 1, 1, 1, 4, 4, 1, 1, 5, 4, 1, 5} },
+      { name = "Quick Change (I-IV-I-I-IV-IV-I-I-V-IV-I-V)", chords = {1, 4, 1, 1, 4, 4, 1, 1, 5, 4, 1, 5} },
       { name = "8-Bar Blues (I-V-IV-IV-I-V-I-V)", chords = {1, 5, 4, 4, 1, 5, 1, 5} },
-      { name = "Minor Blues (i-i-i-i-iv-iv-i-i)", chords = {1, 1, 1, 1, 4, 4, 1, 1} },
-      { name = "Jazz Blues (I-IV-I-I-IV-IV-I-vi-ii-V-I-V)", chords = {1, 4, 1, 1, 4, 4, 1, 6} }
+      { name = "Minor Blues (i-i-i-i-iv-iv-i-i-VI-v-i-v)", chords = {1, 1, 1, 1, 4, 4, 1, 1, 6, 5, 1, 5} },
+      { name = "Jazz Blues (I-IV-I-I-IV-IV-I-vi-ii-V-I-V)", chords = {1, 4, 1, 1, 4, 4, 1, 6, 2, 5, 1, 5} }
     }
   },
   {

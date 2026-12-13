@@ -1,8 +1,20 @@
 -- @description TK ChordGun - Enhanced chord generator with scale filter/remap and chord recognition
 -- @author TouristKiller (based on pandabot ChordGun)
--- @version 3.1.1
+-- @version 3.2.0
 -- @changelog
 --[[
+3.2.0
+
+[Progression]
++ 16 slots: the new 8 | 16 switch beside the slots turns on a second row of eight. The chord grid then shows 10 rows instead of 12 (scroll for the rest), so the window keeps its size. Your choice is remembered. Going back to 8 keeps the chords in 9-16 without playing them.
++ A preset, a template or Import with more than 8 chords turns 16 on by itself. Before, Import dropped every chord after the eighth.
++ 12-Bar Blues, Quick Change, Minor Blues and Jazz Blues now have all 12 chords, and Passamezzo Antico its ninth; they used to stop at 8.
++ The loop end moves along when you add a chord to an empty slot past it, so the new chord is heard. Import puts the loop end on its last chord.
++ Undo and Redo now include the loop end.
++ The dice fills every empty slot, or up to the loop end if you set one yourself. Its right-click menu has 16 Slots as a length.
++ Help: the number of slots, how to clear a slot (Shift+Right-Click) and the loop end are described correctly now.
++ In the TK ChordGun window only; Classic keeps 8 slots. A preset with more than 8 chords loads its first 8 there.
+
 3.1.1
 
 [Themes]
@@ -577,7 +589,13 @@ end
 -- stay put. Not sy(37): at many sizes sy(37) rounds to the same pixel as
 -- sy(38) (e.g. scale 0.88: both 33), and then nothing moved at all.
 function cgChordRowHeight() return sy(38) - math.max(1, sy(1)) end
-function cgSlotHeight() return sy(50) + maxVisibleRows * (sy(38) - cgChordRowHeight()) end
+-- The height of the whole slot area. With two rows of slots the grid shows
+-- fewer rows (cgSetSlotRows); their room is added here, so everything below
+-- stays where it was.
+function cgSlotHeight()
+	local rowH = cgChordRowHeight()
+	return sy(50) + 12 * (sy(38) - rowH) + (12 - maxVisibleRows) * (rowH + sx(2))
+end
 
 -- s/sx/sy run thousands of times a frame: the factor is worked out again
 -- only when the window size changes (cgScaleW/H)
@@ -787,6 +805,62 @@ end
 -- Everything that is not drawing lives in TK_ChordGun_Core.lua, shared with the ReaImGui frontend.
 -- cgShowMenu (the core's menus) is defined at the top: ImGui popups.
 dofile(debug.getinfo(1, "S").source:match[[^@?(.*[\/])[^\/]-$]] .. "TK_ChordGun_Core.lua")
+
+-- 8 slots, or 16 in two rows of 8 (the 8 | 16 switch beside the slots). With
+-- two rows the chord grid shows 10 rows instead of 12 and scrolls, so the
+-- window keeps its size. Core goes by maxProgressionSlots; Classic stays at 8.
+cgSlotRows = reaper.GetExtState("TK_ChordGun_ImGui", "slotRows") == "2" and 2 or 1
+function cgApplySlotRows()
+	maxProgressionSlots = 8 * cgSlotRows
+	maxVisibleRows = cgSlotRows == 2 and 10 or 12
+end
+cgApplySlotRows()
+
+-- Back to one row: the chords in 9-16 are kept, hidden and silent, and the
+-- loop end goes to 8; two rows again brings both back.
+function cgSetSlotRows(rows)
+	if rows == cgSlotRows then return end
+	cgSlotRows = rows
+	reaper.SetExtState("TK_ChordGun_ImGui", "slotRows", tostring(rows), true)
+	cgApplySlotRows()
+	if rows == 1 then
+		cgSlotsLongEnd = nil
+		if progressionLength > 8 then
+			if progressionPlaying then stopProgressionPlayback() end
+			cgSlotsLongEnd, progressionLength = progressionLength, 8
+			cgSlotsLongChosen, cgLoopEndChosen = cgLoopEndChosen, false
+		end
+		if selectedProgressionSlot and selectedProgressionSlot > 8 then selectedProgressionSlot = nil end
+	else
+		-- the end of the one row was no choice for 8 out of 16
+		if progressionLength == 8 then
+			cgLoopEndChosen = false
+			for i = 9, 16 do
+				if cgSlotsLongEnd and chordProgression[i] then
+					progressionLength, cgLoopEndChosen = cgSlotsLongEnd, cgSlotsLongChosen
+					break
+				end
+			end
+		end
+		cgSlotsLongEnd = nil
+	end
+	openSlotDropdown, openSlotVelocity = nil, nil
+	progressionSlotRects = {}
+	chordListScrollOffset = math.max(0, math.min(chordListScrollOffset, cgGridMaxRows() - maxVisibleRows))
+	guiShouldBeUpdated = true
+end
+
+-- The dice fills every slot, or up to the loop end when you set one.
+function cgRollDice()
+	if not cgLoopEndChosen then progressionLength = maxProgressionSlots end
+	randomizeProgression()
+end
+
+-- called by what fills the slots (preset, template, Import, undo): more than
+-- 8 turns the second row on. Core calls it when it exists (not in Classic).
+function cgSlotsNeeded(count)
+	if count > 8 then cgSetSlotRows(2) end
+end
 
 
 local function hexToNative(hex)
@@ -4028,7 +4102,7 @@ function PianoKeyboard:updateDimensions()
 end
 
 local currentlyHeldSlot = nil
-local openSlotDropdown = nil
+openSlotDropdown = nil -- not local: cgSetSlotRows closes it
 openSlotVelocity = nil
 slotVelocityDragActive = false
 local slotDropdownData = nil
@@ -4050,7 +4124,7 @@ end
 
 function handleSlotDropdownInput()
 	dropdownBlocksInput = false
-	if not openSlotDropdown or not chordProgression[openSlotDropdown] or not slotDropdownData then
+	if not openSlotDropdown or not chordProgression[openSlotDropdown] or not progressionSlotRects[openSlotDropdown] then
 		return
 	end
 	
@@ -4060,8 +4134,7 @@ function handleSlotDropdownInput()
 	local dropdownHeight = s(36)
 	local blockMargin = s(25)
 	
-	local x = slotDropdownData.x + ((i - 1) * slotWidth) + ((i - 1) * s(2))
-	local y = slotDropdownData.y
+	local x, y = progressionSlotRects[i].x, progressionSlotRects[i].y
 	local dropY = y + slotHeight + s(2)
 	
 	local isHoveringDropdown = gfx.mouse_x >= x and gfx.mouse_x <= x + slotWidth and
@@ -4207,7 +4280,12 @@ function ProgressionSlots:update()
   end
 
 	local slotWidth = (self.width - s(14)) / 8
-	local slotHeight = self.height
+	local rowGap = s(4)
+	local slotHeight = cgSlotRows == 2 and math.floor((self.height - rowGap) / 2) or self.height
+	-- the panel of a slot in the first row lies over the second row: those
+	-- slots do not see the mouse on (or just beside) it
+	local openSlot = openSlotDropdown or openSlotVelocity
+	local rowTwoCovered = dropdownBlocksInput and openSlot and openSlot <= 8
 
 	local dropdownHandled = false
 
@@ -4221,12 +4299,14 @@ function ProgressionSlots:update()
 	local view = {}
 
 	for i = 1, maxProgressionSlots do
-		local x = self.x + ((i - 1) * slotWidth) + ((i - 1) * s(2))
-		local y = self.y
+		local col, row = (i - 1) % 8, i > 8 and 1 or 0
+		local x = self.x + (col * slotWidth) + (col * s(2))
+		local y = self.y + row * (slotHeight + rowGap)
+		local covered = row == 1 and rowTwoCovered
 
 		progressionSlotRects[i] = { x = x, y = y, w = slotWidth, h = slotHeight }
 
-		local isHovering = gfx.mouse_x >= x and gfx.mouse_x <= x + slotWidth and
+		local isHovering = not covered and gfx.mouse_x >= x and gfx.mouse_x <= x + slotWidth and
 		                   gfx.mouse_y >= y and gfx.mouse_y <= y + slotHeight
 		local slotView = { x = x, y = y, hovering = isHovering }
 		view[i] = slotView
@@ -4235,7 +4315,7 @@ function ProgressionSlots:update()
 			local plusSize = s(20)
 			local plusX = x + slotWidth - plusSize
 			local plusY = y
-			local hoveringPlus = gfx.mouse_x >= plusX and gfx.mouse_x <= plusX + plusSize and
+			local hoveringPlus = not covered and gfx.mouse_x >= plusX and gfx.mouse_x <= plusX + plusSize and
 			                     gfx.mouse_y >= plusY and gfx.mouse_y <= plusY + plusSize
 			slotView.plusHover = hoveringPlus or openSlotDropdown == i
 
@@ -4253,7 +4333,7 @@ function ProgressionSlots:update()
 			local velSize = s(20)
 			local velX = x
 			local velY = y
-			local hoveringVel = gfx.mouse_x >= velX and gfx.mouse_x <= velX + velSize and
+			local hoveringVel = not covered and gfx.mouse_x >= velX and gfx.mouse_x <= velX + velSize and
 			                    gfx.mouse_y >= velY and gfx.mouse_y <= velY + velSize
 			slotView.velHover = hoveringVel or openSlotVelocity == i
 
@@ -4272,6 +4352,7 @@ function ProgressionSlots:update()
 		if not dropdownHandled then
 			if mouseButtonIsNotPressedDown and isHovering and gfx.mouse_cap & 1 == 1 and shiftModifierIsHeldDown() then
 				progressionLength = i
+				cgLoopEndChosen = true
 				mouseButtonIsNotPressedDown = false
 			elseif mouseButtonIsNotPressedDown and chordProgression[i] and isHovering and gfx.mouse_cap & 1 == 1 and not altModifierIsHeldDown() and not shiftModifierIsHeldDown() and not ctrlModifierIsHeldDown() then
 				selectedProgressionSlot = i
@@ -4463,7 +4544,7 @@ end
 -- The beats/repeats/octave/inversion panel under a slot. Classic's input
 -- code unchanged; drawn with ImGui on top of everything (cgUI.overlay).
 function drawSlotSettingsDropdown()
-	if not openSlotDropdown or not chordProgression[openSlotDropdown] or not slotDropdownData then
+	if not openSlotDropdown or not chordProgression[openSlotDropdown] or not progressionSlotRects[openSlotDropdown] then
 		return
 	end
 
@@ -4472,8 +4553,7 @@ function drawSlotSettingsDropdown()
 	local slotHeight = slotDropdownData.slotHeight
 	local dropdownHeight = s(36)
 
-	local x = slotDropdownData.x + ((i - 1) * slotWidth) + ((i - 1) * s(2))
-	local y = slotDropdownData.y
+	local x, y = progressionSlotRects[i].x, progressionSlotRects[i].y
 	local dropY = y + slotHeight + s(2)
 
 	local beats = chordProgression[i].beats or 1
@@ -4574,7 +4654,7 @@ function drawSlotSettingsDropdown()
 	if mouseButtonIsNotPressedDown and gfx.mouse_cap & 1 == 1 and not isHoveringDropdown then
 		local plusSize = s(12)
 		local plusX = x + slotWidth - plusSize - s(2)
-		local plusY = slotDropdownData.y + s(2)
+		local plusY = y + s(2)
 		local hoveringPlus = gfx.mouse_x >= plusX and gfx.mouse_x <= plusX + plusSize and
 		                     gfx.mouse_y >= plusY and gfx.mouse_y <= plusY + plusSize
 		if not hoveringPlus then
@@ -4584,7 +4664,7 @@ function drawSlotSettingsDropdown()
 end
 
 function handleSlotVelocityInput()
-	if not openSlotVelocity or not chordProgression[openSlotVelocity] or not slotDropdownData then
+	if not openSlotVelocity or not chordProgression[openSlotVelocity] or not progressionSlotRects[openSlotVelocity] then
 		return
 	end
 
@@ -4594,8 +4674,7 @@ function handleSlotVelocityInput()
 	local panelHeight = s(36)
 	local blockMargin = s(25)
 
-	local x = slotDropdownData.x + ((i - 1) * slotWidth) + ((i - 1) * s(2))
-	local y = slotDropdownData.y
+	local x, y = progressionSlotRects[i].x, progressionSlotRects[i].y
 	local panelY = y + slotHeight + s(2)
 
 	local isHoveringPanel = gfx.mouse_x >= x and gfx.mouse_x <= x + slotWidth and
@@ -4613,7 +4692,7 @@ end
 -- ImGui on top of everything, with the values from before this frame's input
 -- (as Classic, which drew first).
 function drawSlotVelocityDropdown()
-	if not openSlotVelocity or not chordProgression[openSlotVelocity] or not slotDropdownData then
+	if not openSlotVelocity or not chordProgression[openSlotVelocity] or not progressionSlotRects[openSlotVelocity] then
 		slotVelocityDragActive = false
 		return
 	end
@@ -4623,8 +4702,7 @@ function drawSlotVelocityDropdown()
 	local slotHeight = slotDropdownData.slotHeight
 	local panelHeight = s(36)
 
-	local x = slotDropdownData.x + ((i - 1) * slotWidth) + ((i - 1) * s(2))
-	local y = slotDropdownData.y
+	local x, y = progressionSlotRects[i].x, progressionSlotRects[i].y
 	local panelY = y + slotHeight + s(2)
 
 	local innerPadding = s(8)
@@ -4716,7 +4794,7 @@ function drawSlotVelocityDropdown()
 	if mouseButtonIsNotPressedDown and mouseDown and not isHoveringPanel and not slotVelocityDragActive then
 		local velSize = s(20)
 		local velX = x
-		local velY = slotDropdownData.y
+		local velY = y
 		local hoveringVel = gfx.mouse_x >= velX and gfx.mouse_x <= velX + velSize and
 		                    gfx.mouse_y >= velY and gfx.mouse_y <= velY + velSize
 		if not hoveringVel then
@@ -6243,6 +6321,32 @@ function Interface:addPianoKeyboard(xMargin, yMargin, xPadding, yPadding, header
 	self:addPiano(pianoXpos+dockerXPadding, pianoYpos, pianoWidth, pianoHeight, startNote, 3)
 end
 
+-- The 8 | 16 switch: a narrow strip right of the slots, 8 above 16, the one
+-- in use lit.
+function cgSlotSwitchWidth() return sx(22) end
+function cgAddSlotSwitch(iface, x, y, w, h)
+	local gap = s(2)
+	local half = math.floor((h - gap) / 2)
+	for n, label in ipairs({ "8", "16" }) do
+		iface:addSimpleButton(label, x, y + (n - 1) * (half + gap), w, half, function() cgSetSlotRows(n) end, nil,
+			function()
+				if n == 1 then return "8 slots" .. (cgSlotRows == 2 and " (the chords in 9-16 are kept, but not played)" or "") end
+				return "16 slots, in two rows" .. (cgSlotRows == 1 and " (the chord grid shows 10 rows then: scroll for the rest)" or "")
+			end, true)
+		local btn = iface.elements[#iface.elements]
+		btn.draw = function(self, ctx, dl, bx, by, hovered, held)
+			local col = cgUI.pill(ctx, dl, bx, by, self.width, self.height, hovered, held, cgSlotRows == n, "bottom")
+			local face, size, flags = cgUI.defaultFont()
+			local tw, th = cgUI.textSize(ctx, label, face, size, flags)
+			while size > 8 and tw > self.width - s(4) do
+				size = size - 1
+				tw, th = cgUI.textSize(ctx, label, face, size, flags)
+			end
+			cgUI.drawText(ctx, dl, bx + (self.width - tw) / 2, by + (self.height - th) / 2, label, col, face, size, flags)
+		end
+	end
+end
+
 function Interface:addProgressionSlots(xMargin, yMargin, xPadding, yPadding, headerHeight)
 
 	local slotWidth = self.width - 2 * xMargin - 2 * xPadding
@@ -6257,8 +6361,12 @@ function Interface:addProgressionSlots(xMargin, yMargin, xPadding, yPadding, hea
 	local pianoYpos = yMargin + yPadding + headerHeight + (numChordButtons * buttonHeight) + (numChordButtons * innerSpacing) - sy(3) + sy(6)
 	local slotYpos = pianoYpos + pianoHeight + sy(8)
 	
-	local slots = ProgressionSlots:new(slotXpos + dockerXPadding, slotYpos, slotWidth, slotHeight)
+	local switchW = cgSlotSwitchWidth()
+	local slots = ProgressionSlots:new(slotXpos + dockerXPadding, slotYpos, slotWidth - switchW, slotHeight)
 	table.insert(self.elements, slots)
+	if switchW > 0 then
+		cgAddSlotSwitch(self, slotXpos + dockerXPadding + slotWidth - switchW + s(2), slotYpos, switchW - s(2), slotHeight)
+	end
 end
 
 function Interface:addProgressionControls(xMargin, yMargin, xPadding, yPadding, headerHeight)
@@ -6635,12 +6743,13 @@ function Interface:addProgressionControls(xMargin, yMargin, xPadding, yPadding, 
   local onDiceRightClick = function()
       local check4 = progressionLength == 4 and "!" or ""
       local check8 = progressionLength == 8 and "!" or ""
+      local check16 = progressionLength == 16 and "!" or ""
       local checkTonic = randomizeStartWithTonic and "!" or ""
       local checkSelected = randomizeUseSelectedChords and "!" or ""
 
       -- Randomizer settings only. Chord length lives on the [+] slot panel where
       -- beats already is, and playback settings live on the PLAY button.
-      local menu = ">Progression Length|" .. check4 .. "4 Slots|" .. check8 .. "8 Slots|<|" ..
+      local menu = ">Progression Length|" .. check4 .. "4 Slots|" .. check8 .. "8 Slots|" .. check16 .. "16 Slots|<|" ..
                    checkTonic .. "Always Start on Tonic|" ..
                    checkSelected .. "Use Selected Chord Types"
 
@@ -6648,14 +6757,18 @@ function Interface:addProgressionControls(xMargin, yMargin, xPadding, yPadding, 
       cgOpenMenu(menu, function(selection)
 
         if selection == 1 then
-            progressionLength = 4
+            progressionLength, cgLoopEndChosen = 4, true
             guiShouldBeUpdated = true
         elseif selection == 2 then
-            progressionLength = 8
+            progressionLength, cgLoopEndChosen = 8, true
             guiShouldBeUpdated = true
         elseif selection == 3 then
-            randomizeStartWithTonic = not randomizeStartWithTonic
+            cgSlotsNeeded(16)
+            progressionLength, cgLoopEndChosen = 16, true
+            guiShouldBeUpdated = true
         elseif selection == 4 then
+            randomizeStartWithTonic = not randomizeStartWithTonic
+        elseif selection == 5 then
             randomizeUseSelectedChords = not randomizeUseSelectedChords
         end
       end)
@@ -6667,9 +6780,9 @@ function Interface:addProgressionControls(xMargin, yMargin, xPadding, yPadding, 
     bigDiceSize,
     function()
       cgDiceFace = math.random(1, 6) -- the face shown changes with each roll
-      randomizeProgression()
+      cgRollDice()
     end,
-    function() return "Click: Fill empty slots with random chords\nRight-Click: Randomize settings (length, tonic, chord types)" end,
+    function() return "Click: Fill empty slots with random chords (up to the loop end, if you set one)\nRight-Click: Randomize settings (length, tonic, chord types)" end,
     onDiceRightClick
   )
   table.insert(self.elements, diceButton)
@@ -7002,7 +7115,7 @@ function Interface:addProgressionControls(xMargin, yMargin, xPadding, yPadding, 
   -- the progression together); Import (the selected MIDI item's chords into the slots) is a card as
   -- high as the display in the first column (col1X..col3X: see the display)
   cgAddIconPill(self, "undo", "Undo", col2X, buttonYpos, buttonWidth, buttonHeight, cgUndo, cgCanUndo,
-    function() return "Undo the last change to the slots or the key" end)
+    function() return "Undo the last change to the slots, the loop end or the key" end)
   cgAddIconPill(self, "redo", "Redo", col3X, buttonYpos, buttonWidth, buttonHeight, cgRedo, cgCanRedo,
     function() return "Redo" end)
   cgAddIconPill(self, "caret", "Key", col2X, buttonYposRow2, buttonWidth, buttonHeight, function() cgTranspose(-1) end, nil,
@@ -7016,7 +7129,8 @@ function Interface:addProgressionControls(xMargin, yMargin, xPadding, yPadding, 
       local st = cgImportState()
       if st.count == 0 then return "Import: select a MIDI item with chords (" .. tostring(st.why) .. ")" end
       local t = "Import the " .. st.count .. " chord" .. (st.count == 1 and "" or "s") .. " of the selected MIDI item into the slots (replaces them; Undo brings them back)"
-      if st.count > maxProgressionSlots then t = t .. "\nOnly the first " .. maxProgressionSlots .. " fit" end
+      if st.count > 16 then t = t .. "\nOnly the first 16 fit"
+      elseif st.count > 8 and cgSlotRows == 1 then t = t .. "\nTurns on 16 slots" end
       return t
     end, true)
 
@@ -8096,6 +8210,7 @@ end
 function cgImportSelectedItem()
   local found, why = cgReadItemChords(reaper.GetSelectedMediaItem(0, 0))
   if not found then return end
+  cgSlotsNeeded(#found)
   local tonic = getScaleTonicNote()
   local slots = {}
   for i = 1, math.min(#found, maxProgressionSlots) do
@@ -8137,6 +8252,8 @@ function cgImportSelectedItem()
     }
   end
   chordProgression = slots
+  progressionLength = math.max(1, #slots) -- the loop ends at the last chord
+  cgLoopEndChosen = false
   resetTransientState("playback")
   cgImport.left = math.max(0, #found - maxProgressionSlots)
   cgImport.at = nil  -- look again (the tooltip tells what was left out)
@@ -8166,7 +8283,7 @@ function cgImportState()
   return cgImport
 end
 
--- make-over: Undo / Redo for the slots and the key. Each frame compares the
+-- make-over: Undo / Redo for the slots, the loop end and the key. Each frame compares the
 -- slots + key with the last kept state; a change is kept once the mouse is
 -- up and it has stood still for 0.35 s, so a drag or a run of wheel steps
 -- is one undo step. Up to 100 steps; a new change clears Redo.
@@ -8187,10 +8304,10 @@ function cgHistCopy(v)
   return t
 end
 
-function cgHistKey() return getScaleTonicNote() .. ":" .. cgHistSer(chordProgression) end
+function cgHistKey() return getScaleTonicNote() .. ":" .. progressionLength .. ":" .. cgHistSer(chordProgression) end
 
 function cgHistSnapshot(key)
-  return { key = key or cgHistKey(), slots = cgHistCopy(chordProgression), tonic = getScaleTonicNote() }
+  return { key = key or cgHistKey(), slots = cgHistCopy(chordProgression), tonic = getScaleTonicNote(), length = progressionLength, chosen = cgLoopEndChosen }
 end
 
 function cgHistCommit()
@@ -8219,7 +8336,9 @@ function cgHistRestore(state)
     updateScaleDegreeHeaders()
     setChordText("")
   end
+  cgSlotsNeeded(state.length)
   chordProgression = cgHistCopy(state.slots)
+  progressionLength, cgLoopEndChosen = state.length, state.chosen
   resetTransientState("playback")
   cgHist.lastKey = cgHistKey()
   guiShouldBeUpdated = true

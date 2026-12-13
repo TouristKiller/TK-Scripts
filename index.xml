@@ -2307,13 +2307,19 @@ v0.2.52
 
 
     <reapack name="TK_ChordGun.lua" type="script" desc="TK ChordGun - Enhanced chord generator with scale filter/remap and chord recognition">
-      <version name="3.1.1" author="TouristKiller (based on pandabot ChordGun)" time="2026-12-12T16:50:00Z">
+      <version name="3.2.0" author="TouristKiller (based on pandabot ChordGun)" time="2026-12-13T16:18:00Z">
         <changelog><![CDATA[
-        v3.1.1
+        v3.2.0
 
-        [Themes]
-        + New theme TK Theme (gear menu > Theme): follows the look, accent and colours of the TK Theme you have loaded, also while ChordGun is open. The piano keys stay ivory and black. Needs TK Theme, with its Settings window opened once; without it you see Studio.
-        + In the TK ChordGun window only; Classic keeps its six themes. The theme you use now stays as it is.
+        [Progression]
+        + 16 slots: the new 8 | 16 switch beside the slots turns on a second row of eight. The chord grid then shows 10 rows instead of 12 (scroll for the rest), so the window keeps its size. Your choice is remembered. Going back to 8 keeps the chords in 9-16 without playing them.
+        + A preset, a template or Import with more than 8 chords turns 16 on by itself. Before, Import dropped every chord after the eighth.
+        + 12-Bar Blues, Quick Change, Minor Blues and Jazz Blues now have all 12 chords, and Passamezzo Antico its ninth; they used to stop at 8.
+        + The loop end moves along when you add a chord to an empty slot past it, so the new chord is heard. Import puts the loop end on its last chord.
+        + Undo and Redo now include the loop end.
+        + The dice fills every empty slot, or up to the loop end if you set one yourself. Its right-click menu has 16 Slots as a length.
+        + Help: the number of slots, how to clear a slot (Shift+Right-Click) and the loop end are described correctly now.
+        + In the TK ChordGun window only; Classic keeps 8 slots. A preset with more than 8 chords loads its first 8 there.
 ]]></changelog>
 
         <source main="main midi_editor" file="TK_ChordGun/TK_ChordGun.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Midi/TK_ChordGun/TK_ChordGun.lua</source>

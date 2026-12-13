@@ -378,6 +378,10 @@ local progressionBeatsPerChord = 1
 local progressionLastBeatTime = 0
 selectedProgressionSlot = nil
 progressionLength = 8
+-- true = the loop end was set on purpose (Shift+click, the dice menu, or a
+-- preset / template that is not 8 long); the dice then fills up to it, else
+-- it fills every slot (TK ChordGun only, see cgRollDice)
+cgLoopEndChosen = false
 randomizeStartWithTonic = false
 randomizeUseSelectedChords = false
 showHarmonicCompass = (getPersistentValue(ConfigKeys.showHarmonicCompass) or "true") == "true"
@@ -3152,6 +3156,12 @@ function addChordToProgression(scaleNoteIndex, chordTypeIndex, chordText, target
   
   if targetSlot and targetSlot >= 1 and targetSlot <= maxProgressionSlots then
     local currentSlot = chordProgression[targetSlot] or {}
+
+    -- a chord put in an empty slot past the loop end would never be heard:
+    -- the loop end moves along (TK ChordGun only, Classic leaves it)
+    if cgSlotsNeeded and not chordProgression[targetSlot] and targetSlot > progressionLength then
+      progressionLength = targetSlot
+    end
     
     local rootNote = scaleNotes[scaleNoteIndex]
     local chordData = scaleChords[scaleNoteIndex] and scaleChords[scaleNoteIndex][chordTypeIndex]
@@ -3236,6 +3246,7 @@ end
 
 function clearChordProgression()
   chordProgression = {}
+  if cgSlotsNeeded and not cgLoopEndChosen then progressionLength = 8 end
   progressionPlaying = false
   currentProgressionIndex = 0
   resetTransientState("playback")
@@ -4418,15 +4429,33 @@ function loadProgressionPreset(presetName)
   
 
   chordProgression = {}
-  
+
+  local lines = {}
+  for line in file:lines() do lines[#lines + 1] = line end
+
+  -- TK ChordGun goes to 16 slots for a preset that needs them
+  if cgSlotsNeeded then
+    local needed, slotLines = 0, 0
+    for _, line in ipairs(lines) do
+      local length = tonumber(line:match("^LENGTH:(%d+)"))
+      if length then
+        needed = math.max(needed, length)
+      elseif not line:match("^SCALE:") then
+        slotLines = slotLines + 1
+        if line ~= "" then needed = math.max(needed, slotLines) end
+      end
+    end
+    cgSlotsNeeded(needed)
+  end
 
   local slotIndex = 1
-  for line in file:lines() do
+  for _, line in ipairs(lines) do
     if line:match("^LENGTH:") then
 
       local length = tonumber(line:match("LENGTH:(%d+)"))
       if length then
-        progressionLength = length
+        progressionLength = math.max(1, math.min(length, maxProgressionSlots))
+        cgLoopEndChosen = progressionLength ~= 8
       end
     elseif line:match("^SCALE:") then
 
@@ -4552,6 +4581,7 @@ end
 
 function applyProgressionTemplate(template)
   chordProgression = {}
+  if cgSlotsNeeded then cgSlotsNeeded(#template.chords) end
   local numNotes = #scaleNotes
   
   for i, degree in ipairs(template.chords) do
@@ -4584,6 +4614,7 @@ function applyProgressionTemplate(template)
   end
   
   progressionLength = math.min(#template.chords, maxProgressionSlots)
+  cgLoopEndChosen = progressionLength ~= 8
   guiShouldBeUpdated = true
 end
 
