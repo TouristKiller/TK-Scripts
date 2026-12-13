@@ -1,12 +1,12 @@
 -- The shared-memory map, which lives in two files at once.
 --
--- ui/sequencer_view.lua writes gmem and data/seq_engine_jsfx.lua reads it, and
+-- core/seq/engine.lua writes gmem and data/seq_engine_jsfx.lua reads it, and
 -- nothing has ever checked that the two agree. They are plain numbers typed out
 -- twice. Move one and the engine reads velocity where the Lua side wrote gate:
 -- no error, no crash, just a sequencer that plays the wrong thing.
 --
 -- This reads the constants straight out of both sources rather than requiring
--- the modules, because the UI module cannot load without ReaImGui and the JSFX
+-- the modules, because the Lua side cannot load without REAPER and the JSFX
 -- is not Lua at all.
 
 local KIT = assert(TEST_DIR, "run these through tests/run_all.py") .. "/../"
@@ -23,7 +23,7 @@ local function slurp(rel)
   return s
 end
 
-local lua = slurp("ui/sequencer_view.lua")
+local lua = slurp("core/seq/engine.lua") .. slurp("core/seq/grooves.lua")
 local jsfx = slurp("data/seq_engine_jsfx.lua")
 
 -- Pulls a constant out of either source. Two shapes have to be handled, and
@@ -59,28 +59,53 @@ for _, name in ipairs({ "LANE_BASE", "LANE_STRIDE" }) do
   check(name .. " agrees", a == b, tostring(a) .. " vs " .. tostring(b))
 end
 
--- The per-step blocks. If one of these moves in only one file, the sequencer
--- plays the wrong parameter for every step of every lane.
-print("per-step blocks")
-for _, name in ipairs({ "L_ON", "L_VEL", "L_GATE", "L_LEN", "L_SUB", "L_PROB", "L_PITCH" }) do
-  local a = const(lua, name)
-  local b = const(jsfx, name)
+print("globals")
+for _, name in ipairs({ "G_EPOCH", "G_RUN", "G_SYNC", "G_TEMPO", "G_TOTAL", "G_SOLO", "G_RESTART", "G_NLANES", "G_BASE",
+  "G_ACTIVE", "G_ALIVE", "G_PH", "G_LANEPH", "G_NOTES", "G_FILL", "G_FILL_EVERY", "G_HUM_TIME", "G_HUM_VEL", "G_POS", "G_FILL_ON" }) do
+  local a, b = const(lua, name), const(jsfx, name)
   check(name .. " agrees", a ~= nil and a == b, tostring(a) .. " vs " .. tostring(b))
 end
 
-local base = const(lua, "LANE_BASE")
-local stride = const(lua, "LANE_STRIDE")
-local pitch = const(lua, "L_PITCH")
-local steps = 16
+print("what belongs to a lane")
+local top = 0
+for _, name in ipairs({ "L_CYCLE", "L_SPEED", "L_SOLO", "L_MODE", "L_RETRIG", "L_NOTE", "L_OBEY", "L_DIRECTION",
+  "L_ECHO_ON", "L_ECHO_COUNT", "L_ECHO_MODE", "L_ECHO_STEP", "L_ECHO_RATE", "L_DRUM", "L_MUTED", "L_TIGHT" }) do
+  local a, b = const(lua, name), const(jsfx, name)
+  check(name .. " agrees", a ~= nil and a == b, tostring(a) .. " vs " .. tostring(b))
+  top = math.max(top, a or 0)
+end
 
--- The lane block is exactly full, which is why the groove data had to go
--- somewhere else. If this ever stops being true, say so -- it means either
--- there is room after all, or something has overflowed into the next lane.
-print("occupancy")
-local used = pitch + steps
-print(string.format("  %d of %d slots used per lane", used, stride))
-check("nothing overflows the lane stride", used <= stride, used)
-check("the block really is full", used == stride, used)
+-- Two numbers a step. The first is packed here and taken apart there, so the
+-- places of the bits are typed out twice as well.
+print("steps")
+local base, stride = const(lua, "LANE_BASE"), const(lua, "LANE_STRIDE")
+local sbase, sstride = const(lua, "STEP_BASE"), const(lua, "STEP_STRIDE")
+local steps = const(jsfx, "MAX_STEPS")
+check("STEP_BASE agrees", sbase ~= nil and sbase == const(jsfx, "STEP_BASE"), sbase)
+check("STEP_STRIDE agrees", sstride ~= nil and sstride == const(jsfx, "STEP_STRIDE"), sstride)
+check("both sides go up to as many steps", steps == const("\n" .. slurp("core/seq/const.lua"), "MAX_STEPS"), steps)
+check("a lane's own things fit", top < stride, top)
+check("the steps clear the lanes", sbase >= base + 16 * stride, sbase)
+check("and fit in a lane's part", steps * 2 <= sstride, steps * 2)
+do
+  local code = assert(lua:match("local function (step_word%(.-\nend)"), "no step_word")
+  local word = assert(load("return function " .. code:sub(#"step_word" + 1)))()
+  local function part(w, from, span) w = w // from return math.floor(w - (w // span) * span) end
+  local function place(name)
+    local from, span = jsfx:match("%f[%w_]" .. name .. "=%(?part%(sw,(%d+),(%d+)%)")
+    return assert(tonumber(from), name .. " is not read"), tonumber(span)
+  end
+  local names = { "on", "vel", "gate", "len", "subs", "prob", "pitch_off", "when" }
+  for _, values in ipairs({ { 1, 127, 100, 16, 8, 100, 63, 8 }, { 1, 1, 1, 1, 1, 0, -63, 0 }, { 0, 100, 55, 3, 2, 37, 0, 5 } }) do
+    local w = word(table.unpack(values))
+    for i, name in ipairs(names) do
+      local from, span = place(name)
+      local got = part(w, from, span) - (name == "pitch_off" and 64 or 0)
+      check(name .. " comes out as it went in", got == values[i], got .. " for " .. values[i])
+    end
+    check("a step is a whole number to both", w < 2 ^ 53 and w == math.floor(w), w)
+  end
+end
 
 -- Groove sits above every lane. Getting this wrong would have the groove
 -- tables writing over lane 14's step data.
@@ -98,7 +123,7 @@ for _, pair in ipairs({
     tostring(a2) .. " vs " .. tostring(b2))
 end
 
-local lanes_end = base + 16 * stride
+local lanes_end = sbase + 16 * sstride
 local ghdr = const(lua, "HDR")
 local gbase = const(lua, "BASE")
 local gstride = const(lua, "STRIDE")
@@ -109,6 +134,21 @@ check("the header clears the lanes", ghdr >= lanes_end, ghdr)
 check("the tables clear the header", gbase >= ghdr + 16 * 4, gbase)
 check("a groove table holds offsets and velocities", gstride >= gsteps * 2, gstride)
 check("and covers a 16-step bar", gsteps >= 16, gsteps)
+
+-- A step's own values, for pads in the drum engine, are its second number.
+print("step values")
+do
+  local drum, engine = slurp("core/drum.lua"), slurp("data/drum_engine_jsfx.lua")
+  local n = const(jsfx, "VAL_N")
+  local list = drum:match("M%.STEP = {(.-)}")
+  local _, count = list:gsub('"', "")
+  check("as many controllers on both sides", count / 2 == n, n)
+  check("they fit in a number", 8 * n <= 48, 8 * n)
+  check("everything ends before the drum engine's memory", gbase + 16 * gstride <= 9000, gbase + 16 * gstride)
+  check("the first controller agrees", const(jsfx, "VAL_CC") == const(drum, "M.FIRST_CC"), const(jsfx, "VAL_CC"))
+  check("both plug-ins share one memory", engine:find('M.GMEM = "TKKitMakerSeq"', 1, true) ~= nil
+    and jsfx:find("options:gmem=TKKitMakerSeq", 1, true) ~= nil and engine:find("options:gmem=TKKitMakerSeq", 1, true) ~= nil, "no")
+end
 
 -- The engine is reinstalled when its version changes, so a memory map that
 -- moved without a version bump would leave old engines reading the new layout.

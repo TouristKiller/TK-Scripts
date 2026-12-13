@@ -1,5 +1,6 @@
 local r = reaper
 local Theme = require("core.theme")
+local S = require("ui.studio")
 local Dialogs = require("core.dialogs")
 local Scanner = require("core.scanner")
 local Rack    = require("core.rack")
@@ -11,15 +12,13 @@ local Tags = require("core.tags")
 local Analyzer = require("core.analyzer")
 local Heatmap = require("core.heatmap")
 local RS5K = require("core.rs5k")
+local Drum = require("core.drum")
 local Pads = require("core.padnames")
 local Lane = require("core.lane")
 local Engine = require("core.engine")
-local Slice = require("core.slice")
 local Duration = require("core.duration")
 local Sort = require("core.sortlist")
 local Groups = require("core.colgroups")
-local WavCues = require("core.wavcues")
-local Peaks = require("core.peaks")
 local SampleShape = require("core.sample_shape")
 
 local M = {}
@@ -171,7 +170,7 @@ local function stop_preview(state)
   end
   state.preview = nil
   state.preview_source = nil
-  state.preview_path = nil
+  state.preview_path, state.preview_range, state.preview_from, state.preview_until = nil, nil, nil, nil
 end
 
 local function selected_collection(app)
@@ -645,7 +644,8 @@ refresh_collection = function(app, force_scan)
   apply_filter(app)
 end
 
-local function play_preview(app, path)
+-- `from01` and `to01`: only that part of the file.
+local function play_preview(app, path, from01, to01)
   local state = app.browser
   local leaf = path and file_leaf(path) or ""
   if not Scanner.is_audio_file(leaf) then
@@ -665,6 +665,24 @@ local function play_preview(app, path)
     return false
   end
 
+  -- A part of a file is a source of its own, which ends exactly where the slice
+  -- does. Without that it is stopped by update_preview, a moment late.
+  local from, stop = 0, nil
+  if from01 then
+    local length = r.GetMediaSourceLength(source) or 0
+    from, stop = from01 * length, (to01 or 1) * length
+    local section = r.CF_PCM_Source_SetSectionInfo and r.PCM_Source_CreateFromType and r.PCM_Source_CreateFromType("SECTION")
+    if section then
+      if r.CF_PCM_Source_SetSectionInfo(section, source, from, math.max(0.001, stop - from), false) then
+        -- (it keeps a copy of the file)
+        r.PCM_Source_Destroy(source)
+        source, stop = section, nil
+      else
+        r.PCM_Source_Destroy(section)
+      end
+    end
+  end
+
   local preview = r.CF_CreatePreview(source)
   if not preview then
     if r.PCM_Source_Destroy then r.PCM_Source_Destroy(source) end
@@ -675,15 +693,24 @@ local function play_preview(app, path)
   if r.CF_Preview_SetValue then
     r.CF_Preview_SetValue(preview, "D_VOLUME", state.preview_volume or 1.0)
     r.CF_Preview_SetValue(preview, "B_LOOP", 0)
-    r.CF_Preview_SetValue(preview, "D_POSITION", 0)
+    r.CF_Preview_SetValue(preview, "D_POSITION", stop and from or 0)
   end
   r.CF_Preview_Play(preview)
 
   state.preview = preview
   state.preview_source = source
   state.preview_path = path
+  state.preview_range = from01 and { from01, to01 or 1 } or nil
+  state.preview_from = not stop and from or 0
+  state.preview_until = stop
   state.preview_error = nil
   return true
+end
+
+local function update_preview(state)
+  if not state.preview or not state.preview_until or not r.CF_Preview_GetValue then return end
+  local ok, at = r.CF_Preview_GetValue(state.preview, "D_POSITION")
+  if not ok or at >= state.preview_until then stop_preview(state) end
 end
 
 -- Shared with the Kit Manager, deliberately: this matched on the plugin name
@@ -694,16 +721,11 @@ local function find_rs5k_fx(track)
 end
 
 local function get_rs5k_note(track, fx)
-  local n = r.TrackFX_GetParamNormalized(track, fx, 3)
-  if n == nil then return nil end
-  return math.floor((n * 127) + 0.5)
+  return RS5K.note(track, fx)
 end
 
 local function get_rs5k_file(track, fx)
-  if not r.TrackFX_GetNamedConfigParm then return nil end
-  local ok, path = r.TrackFX_GetNamedConfigParm(track, fx, "FILE0")
-  if ok and path and path ~= "" then return tostring(path) end
-  return nil
+  return RS5K.file(track, fx)
 end
 
 local function track_has_sample(track, sample_path)
@@ -948,25 +970,18 @@ end
 -- searching its track -- there are sixteen of them on one track -- so the
 -- caller has to say which one, and everything after that is the same.
 local function load_sample_into_fx(track, fx, sample_path, midi_note, range)
-  if not track or not fx or fx < 0 then return false end
-  local ok = r.TrackFX_SetNamedConfigParm(track, fx, "FILE0", sample_path)
-  if ok then
-    r.TrackFX_SetNamedConfigParm(track, fx, "DONE", "")
-    if midi_note ~= nil then
-      RS5K.set_note(track, fx, midi_note)
-    end
-    if range then
-      RS5K.set_range(track, fx, range[1], range[2])
-    end
+  if not RS5K.load(track, fx, sample_path) then return false end
+  if midi_note ~= nil then
+    RS5K.set_note(track, fx, midi_note)
   end
-  return ok == true
+  if range then
+    Drum.along(function() RS5K.set_range(track, fx, range[1], range[2]) end)
+  end
+  return true
 end
 
 local function load_sample_into_rs5k(track, sample_path, midi_note, range)
-  local fx = find_rs5k_fx(track)
-  if fx < 0 then
-    fx = r.TrackFX_AddByName(track, "ReaSamplOmatic5000 (Cockos)", false, -1)
-  end
+  local fx = RS5K.ensure(track, midi_note)
   return load_sample_into_fx(track, fx, sample_path, midi_note, range)
 end
 
@@ -1024,7 +1039,7 @@ local function load_sample_to_rack_slot(app, parent_track, sample_path, slot)
   if ok then
     r.TrackList_AdjustWindows(false)
     r.UpdateArrange()
-    r.Undo_EndBlock("TK Kit Maker: Load sample to RS5K rack slot", -1)
+    Drum.end_block("TK Kit Maker: Load sample to kit")
     state.preview_error = nil
     return true
   end
@@ -1105,12 +1120,12 @@ local function load_sample_to_selected_rs5k(app, sample_path)
   if ok then
     r.TrackList_AdjustWindows(false)
     r.UpdateArrange()
-    r.Undo_EndBlock("TK Kit Maker: Load sample to RS5K", -1)
+    Drum.end_block("TK Kit Maker: Load sample")
     state.preview_error = nil
     return true
   end
   r.Undo_EndBlock("TK Kit Maker: Load sample to RS5K (failed)", -1)
-  state.preview_error = "Could not load sample into RS5K."
+  state.preview_error = "Could not load the sample."
   return false
 end
 
@@ -1129,8 +1144,7 @@ local function first_empty_container_pad(track)
   for i = 1, count do
     local fx = Lane.fx(lanes, i)
     if fx >= 0 then
-      local ok, file = r.TrackFX_GetNamedConfigParm(desc.track, fx, "FILE0")
-      if not ok or not file or tostring(file) == "" then
+      if not RS5K.file(desc.track, fx) then
         return desc, i, fx, order[i]
       end
     end
@@ -1148,21 +1162,20 @@ local function load_sample_to_track(track, sample_path)
   local desc, pad, pad_fx, pad_guid = first_empty_container_pad(track)
   if desc then
     if not pad then
-      return false, "Every pad in this rack is full. Drop it on a pad in the Kit Manager to replace one."
+      return false, "Every pad in this rack is full. Drop it on a pad in this window to replace one."
     end
     r.Undo_BeginBlock()
     r.PreventUIRefresh(1)
-    local loaded = r.TrackFX_SetNamedConfigParm(desc.track, pad_fx, "FILE0", sample_path)
+    local loaded = RS5K.load(desc.track, pad_fx, sample_path)
     if loaded then
-      r.TrackFX_SetNamedConfigParm(desc.track, pad_fx, "DONE", "")
       RS5K.set_note(desc.track, pad_fx, RS5K_BASE_NOTE + (pad - 1))
-      if pad_guid then Pads.suggest(desc.track, pad_guid, file_stem(sample_path)) end
+      if pad_guid then Drum.along(function() Pads.suggest(desc.track, pad_guid, file_stem(sample_path)) end) end
     end
     r.PreventUIRefresh(-1)
     r.TrackList_AdjustWindows(false)
     r.UpdateArrange()
-    r.Undo_EndBlock(loaded and "TK Kit Maker: Load sample to pad"
-      or "TK Kit Maker: Load sample to pad (failed)", -1)
+    Drum.end_block(loaded and "TK Kit Maker: Load sample to pad"
+      or "TK Kit Maker: Load sample to pad (failed)")
     if not loaded then return false, "Could not load that sample into the pad." end
     return true
   end
@@ -1178,45 +1191,20 @@ local function load_sample_to_track(track, sample_path)
   if ok then
     r.TrackList_AdjustWindows(false)
     r.UpdateArrange()
-    r.Undo_EndBlock("TK Kit Maker: Load sample to track", -1)
+    Drum.end_block("TK Kit Maker: Load sample to track")
     return true
   end
   r.Undo_EndBlock("TK Kit Maker: Load sample to track (failed)", -1)
   return false
 end
 
--- TK drag protocol: another TK script advertises "I am dragging this file" in ExtState and
--- refreshes a heartbeat every frame. Adopting it here means a drop works even while this
--- window is docked, which an OS drag never manages because a docked ReaImGui window is not
--- a drop target. Stale state from a crashed sender expires with the heartbeat.
-local TK_DRAG_SECTION = "TK_DRAG"
-local TK_DRAG_TIMEOUT = 0.5
-
-local function external_drag_path()
-  if not r.GetExtState then return nil end
-  local path = r.GetExtState(TK_DRAG_SECTION, "path")
-  if not path or path == "" then return nil end
-  local heartbeat = tonumber(r.GetExtState(TK_DRAG_SECTION, "heartbeat") or "")
-  if not heartbeat then return nil end
-  if (r.time_precise() - heartbeat) > TK_DRAG_TIMEOUT then return nil end
-  return path
-end
-
 function M.update_drag_drop(app)
   local state = app.browser
-  if not state then return end
-
-  if not state.drag_sample_path then
-    local external = external_drag_path()
-    if external then
-      state.drag_sample_path = external
-      state.drag_external = true
-      state.drag_release_seen = false
-      state.drag_native_mode = false
-    end
+  if state then
+    update_preview(state)
+    if not state.drag_sample_path then state.drag_slice = nil end
   end
-
-  if not state.drag_sample_path then return end
+  if not state or not state.drag_sample_path then return end
 
   local mouse_down = false
   if r.JS_Mouse_GetState then
@@ -1253,7 +1241,7 @@ local function name_track_after_drop(track, sample_path)
   local desc = Rack.of(track)
   if desc and desc.style == "container" then
     return "Dropped on a container rack: REAPER put that sample outside the rack."
-      .. " Drag onto a pad in the Kit Manager instead, or onto the track from the"
+      .. " Drag onto a pad in the window of Kit Maker instead, or onto the track from the"
       .. " Browser's own list."
   end
   r.GetSetMediaTrackInfo_String(track, "P_NAME", file_leaf(sample_path):gsub("%.[%w]+$", ""), true)
@@ -1287,15 +1275,9 @@ function M.commit_track_drop(app)
 
   if not state.drag_sample_path or not state.drag_release_seen then return end
 
-  -- An adopted drag belongs to the sending script, which handles its own track drop; the
-  -- pads already had their chance earlier this frame in RS5KManagerView.draw. So only drop
-  -- our copy here instead of inserting the sample a second time.
-  if state.drag_external then
-    state.drag_sample_path = nil
-    state.drag_release_seen = false
-    state.drag_mouse_was_down = false
-    state.drag_track_target = nil
-    state.drag_external = false
+  -- A slice is for a pad: a track would get all of the file.
+  if state.drag_slice then
+    state.drag_sample_path, state.drag_release_seen, state.drag_mouse_was_down, state.drag_track_target = nil, false, false, nil
     return
   end
 
@@ -1332,10 +1314,44 @@ function M.commit_track_drop(app)
   state.drag_native_state_snapshot = nil
 end
 
+-- A kit on the drum engine, a track per pad or all on one. The two functions
+-- below make the same on RS5k, for whoever prefers that and for more than
+-- sixteen pads. Returns the kit's track, or nil and a reason.
+local function build_engine_rack(rack_name, mapped_by_slot, one_track, undo_label)
+  r.Undo_BeginBlock()
+  r.PreventUIRefresh(1)
+  local track, why = Rack.build_engine({
+    name = rack_name,
+    tracks = not one_track,
+    pads = mapped_by_slot,
+    insert_after = r.GetSelectedTrack(0, 0),
+  })
+  if track then
+    local player = Drum.folder_bus(track) or track
+    for slot = 1, Drum.PADS do
+      local item = mapped_by_slot[slot]
+      local role = item and role_of(item.sample_path)
+      RS5K.set_note_name(track, RS5K_BASE_NOTE + slot - 1, role)
+      if player ~= track then RS5K.set_note_name(player, RS5K_BASE_NOTE + slot - 1, role) end
+    end
+    r.SetOnlyTrackSelected(track)
+  end
+  r.PreventUIRefresh(-1)
+  r.TrackList_AdjustWindows(false)
+  r.UpdateArrange()
+  r.Undo_EndBlock(undo_label, track and -1 or 0)
+  return track, why
+end
+
 -- Builds a fresh RS5K folder rack. `mapped_by_slot` maps slot number ->
 -- { sample_path, sample_name }; slots without an entry get an empty RS5K so the
 -- pad grid stays complete. Shared by the kit-collection rack and the heatmap.
 local function build_rs5k_rack(rack_name, mapped_by_slot, rack_slots, undo_label)
+  if Rack.use_engine(rack_slots) then
+    local track, why = build_engine_rack(rack_name, mapped_by_slot, false, undo_label)
+    if track then return track end
+    r.ShowMessageBox("The drum engine could not be used, so this kit plays through RS5k.\n\n" .. tostring(why), "TK Kit Maker", 0)
+  end
   local insert_after = r.GetSelectedTrack(0, 0)
   local base_index = insert_after and r.GetMediaTrackInfo_Value(insert_after, "IP_TRACKNUMBER") or r.CountTracks(0)
   base_index = math.floor(base_index)
@@ -1381,6 +1397,9 @@ end
 --
 -- Returns the track, or nil and a reason.
 local function build_container_rack(rack_name, mapped_by_slot, rack_slots, undo_label)
+  if Rack.use_engine(rack_slots) then
+    return build_engine_rack(rack_name, mapped_by_slot, true, undo_label)
+  end
   r.Undo_BeginBlock()
   r.PreventUIRefresh(1)
 
@@ -1427,60 +1446,19 @@ end
 -- written to disk and the cut points stay adjustable afterwards -- which they
 -- have to be, because a loop played with any swing does not put its hits on
 -- even divisions.
-local function slice_to_rack(app, sample_path, opts)
-  local state = app.browser
-  if not sample_path or sample_path == "" then return false end
-
-  local dur = Duration.seconds(sample_path)
-  if not dur or dur <= 0 then
-    state.preview_error = "Could not read the length of that sample."
-    return false
-  end
-
-  opts = opts or {}
-  opts.pads = KIT_RACK_SLOTS
-  opts.duration = dur
-
-  local plan, err
-  if opts.mode == "cues" then
-    -- The file's own boundaries, which is the only thing that works on a
-    -- stitched kit: sixteen one-shots of different lengths, where equal
-    -- division lands on none of them.
-    local info = WavCues.read(sample_path)
-    if not info then
-      state.preview_error = "Cannot slice on cues: no cue points in this file."
-      return false
-    end
-    plan, err = Slice.from_cues(info.cues, info.frames, opts)
-  else
-    plan, err = Slice.plan(dur, opts)
-  end
-  if not plan then
-    state.preview_error = "Cannot slice: " .. tostring(err)
-    return false
-  end
-
-  local leaf = file_stem(sample_path)
+--
+-- `plan` is what the slicer shows, cuts moved by hand included. Returns the
+-- track of the new kit.
+local function slices_to_kit(_, sample_path, plan, name_of)
   local mapped = {}
   for _, sl in ipairs(plan.slices) do
-    -- A cue's own label beats a number: slicing a stitched kit back apart puts
-    -- "01 Kick" on the pad rather than "01 My Kit - Stitched".
-    local name = sl.label and sl.label ~= "" and sl.label or leaf
     mapped[sl.pad] = {
       sample_path = sample_path,
-      sample_name = string.format("%02d %s", sl.index, name),
+      sample_name = name_of(sl),
       range = { sl.start01, sl.stop01 },
     }
   end
-
-  build_rs5k_rack(leaf .. " Slices", mapped, KIT_RACK_SLOTS,
-    "TK Kit Maker: Slice loop to RS5K rack")
-
-  state.preview_error = nil
-  -- Deliberately says nothing afterwards. The dialog shows the same summary
-  -- before you commit, so repeating it over the list would only be a line that
-  -- costs height and never goes away -- the rack itself is the answer.
-  return true
+  return build_rs5k_rack(file_stem(sample_path) .. " Slices", mapped, KIT_RACK_SLOTS, "TK Kit Maker: Slice loop to kit")
 end
 
 local function create_rs5k_drum_rack_from_collection(app, style)
@@ -1550,7 +1528,7 @@ local function create_rs5k_drum_rack_from_collection(app, style)
   end)
 
   if #mapped == 0 then
-    state.preview_error = "No mappable samples found for RS5K rack."
+    state.preview_error = "No samples in this kit that can go on a pad."
     return false
   end
 
@@ -1572,7 +1550,7 @@ local function create_rs5k_drum_rack_from_collection(app, style)
     end
   else
     build_rs5k_rack(folder_name .. " Rack", mapped_by_slot, slots,
-      "TK Kit Maker: Create RS5K drum rack from kit")
+      "TK Kit Maker: Make a kit")
   end
 
   if total_files > #mapped then
@@ -2282,15 +2260,13 @@ local function draw_collection_context_menu(app, col)
       if r.ImGui_MenuItem(ctx, "Switch to Sample Packs##" .. col.id) then
         switch_browser_mode(app, "packs")
       end
-      if r.ImGui_MenuItem(ctx, "Create Drum Rack (RS5K)##" .. col.id) then
+      if r.ImGui_MenuItem(ctx, "Make a kit, a track for every pad##" .. col.id) then
         state.selected_id = col.id
         set_selected_collection(state, col.id)
         save(app)
         create_rs5k_drum_rack_from_collection(app)
       end
-      -- The same kit on one track, as FX inside a container. Half done: the
-      -- Step and Euclid pages drive it, the Kit Manager does not see it yet.
-      if r.ImGui_MenuItem(ctx, "Create Drum Rack (Container, experimental)##ctr_" .. col.id) then
+      if r.ImGui_MenuItem(ctx, "Make a kit on one track##ctr_" .. col.id) then
         state.selected_id = col.id
         set_selected_collection(state, col.id)
         save(app)
@@ -2298,12 +2274,8 @@ local function draw_collection_context_menu(app, col)
       end
       if r.ImGui_IsItemHovered(ctx) then
         r.ImGui_SetTooltip(ctx,
-          "One track instead of sixteen: every pad is a sampler inside one FX container."
-          .. "\n\nStill experimental. The Step and Euclid pages drive it, the Kit Manager"
-          .. "\nedits it and Save kit writes it out -- but relinking and undo have not"
-          .. "\nbeen gone through yet."
-          .. "\n\nOne track means no record arm and no colour per pad."
-          .. "\n\nNeeds REAPER 7.")
+          "One track instead of sixteen. The pads are mixed here in Kit Maker, and share"
+          .. "\nthe effects you put on that track.\n\nNeeds REAPER 7.")
       end
     end
 
@@ -2428,7 +2400,7 @@ local function draw_sample_row(app, file_path)
       and "Alt+drag: a real file drag -- into any sampler, or out of REAPER."
       or "Alt+drag drops into any sampler (needs the TK Native Helper extension)."
     r.ImGui_SetTooltip(ctx, file_path
-      .. "\n\nDrag onto a track or a rack pad to load it into RS5K.\n" .. alt)
+      .. "\n\nDrag onto a track or a rack pad to load it there.\n" .. alt)
     if r.ImGui_IsMouseDoubleClicked(ctx, 0) then
       play_preview(app, file_path)
     end
@@ -2442,7 +2414,6 @@ local function draw_sample_row(app, file_path)
       state.drag_sample_path = file_path
       state.drag_release_seen = false
       state.drag_mouse_was_down = true
-      state.drag_external = false
 
       local native_drag = false
       if r.ImGui_GetKeyMods and r.ImGui_Mod_Alt then
@@ -2477,25 +2448,18 @@ end
 -- heatmap cells.
 sample_menu_items = function(app, file_path)
   local ctx = app.ctx
-    if r.ImGui_MenuItem(ctx, "Load to RS5K on selected track##" .. file_path) then
+    if r.ImGui_MenuItem(ctx, "Load on the selected track##" .. file_path) then
       load_sample_to_selected_rs5k(app, file_path)
     end
-    if r.ImGui_MenuItem(ctx, "Slice to rack...##slice_" .. file_path) then
-      local st = app.browser
-      st.selected_file = file_path
-      st.detail_view = "slice"
-      st.show_tags = true
-      st.slice_mode = st.slice_mode or "parts"
-      st.slice_parts = st.slice_parts or 16
-      st.slice_bars = st.slice_bars or 1
-      st.slice_division = st.slice_division or "1/16"
-      st.slice_from = 1
+    if r.ImGui_MenuItem(ctx, "Slice across the pads##slice_" .. file_path) then
+      app.browser.selected_file = file_path
+      app.browser.slicing = true
     end
     if r.ImGui_IsItemHovered(ctx) then
-      r.ImGui_SetTooltip(ctx, "Cut this loop across the pads of a new rack.\nNothing is written to disk -- every pad plays its own\npart of the same file, and the cut points stay adjustable.")
+      r.ImGui_SetTooltip(ctx, "Cut this loop across the pads of a kit.\nNothing is written to disk -- every pad plays its own\npart of the same file, and the cut points stay adjustable.")
     end
     local rack_parent = Rack.selected_parent()
-    if rack_parent and r.ImGui_BeginMenu(ctx, "Load to RS5K rack slot...") then
+    if rack_parent and r.ImGui_BeginMenu(ctx, "Load on pad...") then
       local used, max_used = collect_rack_slot_usage(rack_parent)
       local suggested = parse_slot_number(file_stem(file_path))
       local shown = 0
@@ -3243,40 +3207,6 @@ local TAG_BODY_H = 90        -- drawn content of the tags panel
 local TAG_PADDING = 1
 local TAG_TOP_LEAD = 4       -- added inside each panel, on top of the padding
 local ANALYSIS_PANEL_H = TAG_BODY_H + TAG_PADDING + TAG_TOP_LEAD + 2
--- Waveform, its locator strip, two rows of controls and the summary.
--- The slice strip. It was 264 -- two and a half times the tags panel -- and all
--- of that went on chrome: two rows of buttons, a parameter row, a hint line and
--- a summary, each on a line of its own.
---
--- The saving comes out of the chrome and never out of the waveform. The
--- controls are two fixed rows now, the hint moved into a tooltip, and the
--- summary shares a line. The waveform keeps its height and grows if the strip
--- is given more.
-local SLICE_ROW_H = 20        -- one row of controls
-local SLICE_WAVE_MIN = 124    -- never squeezed below this
-local SLICE_GAP = 8           -- the theme's item spacing between them
-local SLICE_ACTION_W = 104    -- "Slice to rack", right of the mode buttons
--- Kept clear of the edge. Aligning to the content region exactly puts the last
--- pixels of the button under the clip, which only shows at the narrowest width
--- -- where there is no slack to hide it.
-local SLICE_EDGE = 5
-
--- Added up rather than typed in.
---
--- This number was set by hand five times in one afternoon as the panel gained
--- and lost parts, and the last time it came out seventeen pixels short. That
--- does not look like a layout error: the waveform refuses to go below its
--- minimum, so instead of everything shrinking a little, the last item is pushed
--- out of the strip -- and the last item is the button that does the actual
--- work. No warning, no gap, just no way to send the slices anywhere.
---
--- Written as a sum, the parts cannot drift apart from the number again.
-local SLICE_PANEL_H =
-  TAG_PADDING + TAG_TOP_LEAD          -- the strip's own top
-  + SLICE_ROW_H + SLICE_GAP           -- mode buttons, and the action beside them
-  + SLICE_ROW_H + SLICE_GAP           -- the mode's setting
-  + SLICE_WAVE_MIN                    -- waveform, and nothing under it
-  + TAG_PADDING
 local CHILD_SPACING = 8      -- StyleVar_ItemSpacing y, see core/theme.lua
 
 local function fmt_eta(seconds)
@@ -3446,7 +3376,7 @@ local function draw_analysis_button(app, width, compact)
       r.ImGui_SetTooltip(ctx, "Compares every sample with the file on disk and\nre-measures the ones that were edited or replaced.")
     end
     r.ImGui_Separator(ctx)
-    local t_changed, t_value = r.ImGui_Checkbox(ctx, "Show tags panel", state.show_tags ~= false)
+    local t_changed, t_value = r.ImGui_Checkbox(ctx, "Show the details of a sample", state.show_tags ~= false)
     if t_changed then
       state.show_tags = t_value
       save(app)
@@ -4073,7 +4003,7 @@ local function fill_selected_rack_from_grid(app, picks)
   r.PreventUIRefresh(-1)
   r.TrackList_AdjustWindows(false)
   r.UpdateArrange()
-  r.Undo_EndBlock("TK Kit Maker: Fill rack from heatmap", -1)
+  Drum.end_block("TK Kit Maker: Fill kit from heatmap")
 
   state.preview_error = nil
   -- The pad count is reported so a mismatch is visible rather than mysterious.
@@ -4561,556 +4491,13 @@ local function draw_heatmap(app)
   Theme.pop_font(ctx, pushed_note)
 end
 
--- The slice dialog.
---
--- Two ways of saying how many pieces, because "16 equal parts" says nothing
--- about how long the loop is -- a one-bar and a four-bar loop both come out in
--- sixteen. Naming the bars and a grid puts the length back in, and the implied
--- tempo underneath is the one number that tells you whether the bar count was
--- right: call a 4-second loop four bars and it reads 240 BPM.
-local SLICE_WAVE_W = 460
-
--- The waveform, with the cut points drawn on it.
---
--- Numbers alone do not answer the question you actually have -- "is this
--- landing on the hits?" -- and on a loop with any swing the answer is usually
--- no. Seeing the lines against the peaks is the whole point, and it is the only
--- way transient slicing can be judged at all.
---
--- Alternating slice backgrounds rather than lines alone: sixteen thin lines on
--- a busy waveform are hard to tell apart, while sixteen alternating panels read
--- as sixteen pads at a glance.
--- `view` is { from01, to01 }: the part of the file on screen. Everything drawn
--- here is mapped through it, so zooming in is one transform rather than a
--- special case in every loop.
-local function draw_slice_waveform(app, path, plan, all_points, width, view, height)
-  local ctx = app.ctx
-  local c = Theme.colors
-  local dl = r.ImGui_GetWindowDrawList(ctx)
-
-  local SLICE_WAVE_W = math.max(240, math.floor(tonumber(width) or 460))
-  local SLICE_WAVE_H = math.max(SLICE_WAVE_MIN, math.floor(tonumber(height) or SLICE_WAVE_MIN))
-  local x, y = r.ImGui_GetCursorScreenPos(ctx)
-  local v0 = view and view[1] or 0
-  local v1 = view and view[2] or 1
-  local span = math.max(0.000001, v1 - v0)
-  local function tx(t) return x + ((t - v0) / span) * SLICE_WAVE_W end
-  -- A button rather than a spacer, so the boundaries can be grabbed. Alt is the
-  -- modifier because that is what TK Media Browser uses for the same job, and a
-  -- plain click here should stay free for auditioning later.
-  r.ImGui_InvisibleButton(ctx, "##slice_wave", SLICE_WAVE_W, SLICE_WAVE_H)
-  local wave_hovered = r.ImGui_IsItemHovered(ctx)
-
-  local x2, y2 = x + SLICE_WAVE_W, y + SLICE_WAVE_H
-  r.ImGui_DrawList_AddRectFilled(dl, x, y, x2, y2, c.frame_bg, 4)
-
-  local shape = Peaks.outline(path, SLICE_WAVE_W, v0, v1)
-  local mid = y + SLICE_WAVE_H * 0.5
-  local half = SLICE_WAVE_H * 0.44
-
-  -- Slice regions first, so the waveform sits on top of them rather than under.
-  if plan then
-    for i, sl in ipairs(plan.slices) do
-      local a = tx(sl.start01)
-      local b = tx(sl.stop01)
-      if i % 2 == 0 then
-        r.ImGui_DrawList_AddRectFilled(dl, a, y + 1, b, y2 - 1, c.frame_hover)
-      end
-    end
-  end
-
-  -- Every boundary the file actually has, before the rack's sixteen pads get
-  -- to have an opinion. Without this the waveform showed only what fitted, so
-  -- a file with fifty transients looked like sixteen cuts crammed into the
-  -- first second and nothing after -- as if detection had given up. The pads
-  -- are a rack limit, not a detection limit, and the picture has to say so.
-  if all_points then
-    for _, t in ipairs(all_points) do
-      local px = tx(t)
-      -- Half-height and grey: present, clearly secondary to the sixteen that
-      -- are actually going somewhere.
-      r.ImGui_DrawList_AddLine(dl, px, y2 - 14, px, y2 - 1, 0x7F7F7FC0, 1)
-    end
-  end
-
-  if shape then
-    for i = 1, shape.n do
-      local v = shape[i] or 0
-      if v > 0.002 then
-        local px = x + i - 0.5
-        r.ImGui_DrawList_AddLine(dl, px, mid - v * half, px, mid + v * half, c.text_dim, 1)
-      end
-    end
-  else
-    local pushed = Theme.push_small(ctx)
-    r.ImGui_DrawList_AddText(dl, x + 8, mid - 6, c.text_faint, "no waveform available")
-    Theme.pop_font(ctx, pushed)
-  end
-
-  -- Cut points on top of everything.
-  --
-  -- A one-pixel line in the theme's accent disappears against a busy waveform,
-  -- and how badly depends on the theme -- which is no way to mark the thing the
-  -- whole window is about. So each boundary is drawn three times: a dark line
-  -- underneath, the bright line over it, and a solid flag at the top. The dark
-  -- pass is what makes it readable on a light theme and the bright pass on a
-  -- dark one, so it no longer depends on which is in use.
-  if plan then
-    local pushed_num = Theme.push_small(ctx)
-    for _, sl in ipairs(plan.slices) do
-      local a = tx(sl.start01)
-      r.ImGui_DrawList_AddLine(dl, a + 1, y + 1, a + 1, y2 - 1, 0x000000A0, 2)
-      r.ImGui_DrawList_AddLine(dl, a, y + 1, a, y2 - 1, 0xFFFFFFFF, 2)
-
-      -- A filled flag reads at a glance where a hairline does not, and gives
-      -- the number something to sit on.
-      local flag_w, flag_h = 15, 13
-      if ((sl.stop01 - sl.start01) / span) * SLICE_WAVE_W > flag_w + 2 then
-        r.ImGui_DrawList_AddRectFilled(dl, a, y + 1, a + flag_w, y + 1 + flag_h, 0xFFFFFFFF, 2)
-        r.ImGui_DrawList_AddText(dl, a + 4, y + 2, 0x111111FF, tostring(sl.index))
-      else
-        r.ImGui_DrawList_AddRectFilled(dl, a, y + 1, a + 3, y + 1 + flag_h, 0xFFFFFFFF, 1)
-      end
-    end
-    Theme.pop_font(ctx, pushed_num)
-  end
-
-  r.ImGui_DrawList_AddRect(dl, x, y, x2, y2, c.border, 4, 0, 1)
-
-  -- Length in the corner of the picture it belongs to, rather than on a line of
-  -- its own above it. It is a fact about the file, not a control.
-  if shape and shape.length then
-    local pushed_len = Theme.push_small(ctx)
-    local label = string.format("%.2f s", shape.length)
-    local lw = as_number(r.ImGui_CalcTextSize(ctx, label)) or 40
-    r.ImGui_DrawList_AddText(dl, x2 - lw - 6, y2 - 15, c.text_faint, label)
-    Theme.pop_font(ctx, pushed_len)
-  end
-
-  if wave_hovered then
-    -- The hint lives here rather than on a line of its own: it was costing a
-    -- row of the strip to say something you need once.
-    r.ImGui_SetTooltip(ctx, "Alt+drag a cut point to move it\nAlt+double-click to add one or take one away")
-  end
-
-  -- Editing. Positions are fractions of the file, so nothing here needs to know
-  -- the sample rate or the tempo.
-  local edit = nil
-  if wave_hovered and SLICE_WAVE_W > 0 then
-    local mx = r.ImGui_GetMousePos(ctx)
-    -- Back into file coordinates, so a dragged boundary means the same thing
-    -- whatever is zoomed in on.
-    local t = math.max(0, math.min(1, v0 + ((mx - x) / SLICE_WAVE_W) * span))
-    local alt = false
-    if r.ImGui_GetKeyMods and r.ImGui_Mod_Alt then
-      alt = (r.ImGui_GetKeyMods(ctx) & r.ImGui_Mod_Alt()) ~= 0
-    end
-    edit = { t = t, alt = alt, grab = (6 / SLICE_WAVE_W) * span }
-    if alt then
-      -- A crosshair would be better; ReaImGui has no cursor for it, so the
-      -- guide line under the pointer says "this is where it would go".
-      r.ImGui_DrawList_AddLine(dl, tx(t), y + 1, tx(t), y2 - 1, c.warning, 1)
-    end
-  end
-  return edit
-end
-
--- The slice view, drawn in the strip under the sample list -- the same strip the
--- tags panel uses.
---
--- It began as a modal dialog, then a window of its own, and both were wrong for
--- the same reason: slicing is not a form you confirm, it is something you do
--- while listening. The strip already shows detail about the selected sample and
--- already sits above the transport, so auditioning, choosing a sample and
--- cutting it are one place rather than three. Nothing here repeats a button the
--- browser already has.
--- One of the four mode buttons. The active one is coloured rather than prefixed
--- with an arrow: the prefix cost two characters of width on a row that has to
--- fit four buttons at the window's minimum, and it matched nothing else in the
--- program -- the Slice toggle in the transport already says "on" with colour.
-local function slice_mode_button(ctx, id, label, active, width, height)
-  if active then r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), Theme.colors.accent) end
-  local clicked = Theme.ghost_button(ctx, label .. "##" .. id, width, height or 0)
-  if active then r.ImGui_PopStyleColor(ctx) end
-  return clicked
-end
-
-local function draw_slice_panel(app)
-  r.ImGui_SetCursorPosY(app.ctx, r.ImGui_GetCursorPosY(app.ctx) + TAG_TOP_LEAD)
-  local state = app.browser
-  local path = state.selected_file
-  local ctx = app.ctx
-  local c = Theme.colors
-
-  if not path or path == "" then
-    r.ImGui_TextColored(ctx, c.text_faint, "Select a sample to slice it.")
-    return
-  end
-
-  -- Looked up once per selected file, not per frame: this opens the file and
-  -- walks its chunk table.
-  if state.slice_cue_path ~= path then
-    state.slice_cue_path = path
-    local info = WavCues.read(path)
-    state.slice_cues = info and #info.cues or 0
-    -- A file that carries its own boundaries almost always wants them used, so
-    -- that becomes the default rather than something to go and find.
-    if state.slice_cues > 1 then state.slice_mode = "cues" end
-  end
-  local has_cues = (state.slice_cues or 0) > 1
-
-  local dur = Duration.seconds(path)
-  if not dur or dur <= 0 then
-    r.ImGui_TextColored(ctx, c.danger, "Could not read the length of this sample.")
-    return
-  end
-
-  local by_parts = state.slice_mode ~= "grid" and state.slice_mode ~= "cues"
-    and state.slice_mode ~= "transients"
-
-  -- The theme's frame padding is 9 by 6, which makes every control 26 high.
-  -- Asking a button for 20 does not shrink it: the label still starts below six
-  -- pixels of padding and drops through the bottom edge, which is exactly how
-  -- it looked. Narrowing the padding is what actually makes a short row, and it
-  -- takes the sliders down with it so the whole strip lines up.
-  local slim = false
-  if r.ImGui_PushStyleVar and r.ImGui_StyleVar_FramePadding then
-    r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_FramePadding(), 8, 3)
-    slim = true
-  end
-
-  -- Row one: the four modes on the left, the action on the right.
-  --
-  -- The button used to sit under the waveform, which put something below the
-  -- one thing that should be the bottom of the strip. Up here it costs no row
-  -- of its own -- and at the window's minimum width there is only room for both
-  -- if the mode buttons give way, so they are sized from what is left rather
-  -- than fixed. Their labels are short for the same reason.
-  local pushed_row = Theme.push_small(ctx)
-  local row_avail = as_number(r.ImGui_GetContentRegionAvail(ctx)) or 416
-  local mode_n = has_cues and 4 or 3
-  local mode_w = math.max(58,
-    math.floor((row_avail - SLICE_ACTION_W - SLICE_GAP - SLICE_EDGE
-      - (mode_n - 1) * 4) / mode_n))
-  if slice_mode_button(ctx, "slice_m_tr", "Transients",
-      state.slice_mode == "transients", mode_w) then
-    state.slice_mode = "transients"
-    state.slice_from = 1
-  end
-  if r.ImGui_IsItemHovered(ctx) then
-    r.ImGui_SetTooltip(ctx, "Find the hits and cut in front of each one.\nFor material that was played rather than programmed,\nwhere no grid lines up with it.")
-  end
-  r.ImGui_SameLine(ctx, 0, 4)
-
-  if has_cues then
-    if slice_mode_button(ctx, "slice_m_cues",
-        string.format("Cues (%d)", state.slice_cues),
-        state.slice_mode == "cues", mode_w) then
-      state.slice_mode = "cues"
-      state.slice_from = 1
-    end
-    if r.ImGui_IsItemHovered(ctx) then
-      r.ImGui_SetTooltip(ctx, "This file carries its own slice points.\nUse them and every piece is exactly what it was --\nwhich equal division cannot do when the pieces\nare not the same length, as in a stitched kit.")
-    end
-    r.ImGui_SameLine(ctx, 0, 4)
-  end
-
-  if slice_mode_button(ctx, "slice_m_parts", "Parts", by_parts, mode_w) then
-    state.slice_mode = "parts"
-    state.slice_from = 1
-  end
-  r.ImGui_SameLine(ctx, 0, 4)
-  if slice_mode_button(ctx, "slice_m_grid", "Bars+grid",
-      state.slice_mode == "grid", mode_w) then
-    state.slice_mode = "grid"
-    state.slice_from = 1
-  end
-  -- Right-aligned, so it sits against the edge however wide the window is.
-  r.ImGui_SameLine(ctx)
-  local left = as_number(r.ImGui_GetContentRegionAvail(ctx)) or 0
-  if left > SLICE_ACTION_W + SLICE_EDGE then
-    r.ImGui_SetCursorPosX(ctx,
-      r.ImGui_GetCursorPosX(ctx) + (left - SLICE_ACTION_W - SLICE_EDGE))
-  end
-  local can_slice = (state.slice_points ~= nil) and (#state.slice_points > 0)
-  r.ImGui_BeginDisabled(ctx, not can_slice)
-  if Theme.primary_button(ctx, "Slice to rack##slice_go", SLICE_ACTION_W, 0) then
-    state.slice_go = true
-  end
-  r.ImGui_EndDisabled(ctx)
-  Theme.pop_font(ctx, pushed_row)
-
-  -- Row two: whatever the chosen mode needs, on one line and always present --
-  -- an empty row when the mode has no setting. That is the point: the waveform
-  -- below must not jump up and down as the mode changes, and reserving the row
-  -- costs twenty pixels against a picture that moves under the pointer.
-  local pushed_p = Theme.push_small(ctx)
-  local param_w = 150
-  if state.slice_mode == "transients" then
-    r.ImGui_SetNextItemWidth(ctx, param_w * 0.78)
-    local ch, v = r.ImGui_SliderInt(ctx, "##slice_sens",
-      math.floor((tonumber(state.slice_sens) or 0.5) * 100 + 0.5), 0, 100, "Sens %d%%")
-    if ch then state.slice_sens = v / 100 end
-    if r.ImGui_IsItemHovered(ctx) then
-      r.ImGui_SetTooltip(ctx, "Higher finds quieter hits -- ghost notes as well as\nthe loud ones. Watch the lines on the waveform.")
-    end
-
-    -- One offset for the lot, because detection is systematically late rather
-    -- than randomly wrong: a peak has to rise before it can stand out from its
-    -- own average, so the cut lands just behind the attack it was aiming at.
-    -- Moving every point by the same few milliseconds fixes them all at once,
-    -- which dragging them one by one does not.
-    r.ImGui_SameLine(ctx, 0, 4)
-    r.ImGui_SetNextItemWidth(ctx, param_w * 0.78)
-    local oc, ov = r.ImGui_SliderInt(ctx, "##slice_off",
-      math.floor(tonumber(state.slice_offset) or 0), -50, 50, "Ofs %+d ms")
-    if oc then state.slice_offset = ov end
-    if r.ImGui_IsItemHovered(ctx) then
-      r.ImGui_SetTooltip(ctx, "Shifts every detected point together.\nNegative starts each slice earlier, which is usually what\nyou want: a hit is only found once it has risen, so the\ncut lands a little behind the attack.")
-    end
-  elseif state.slice_mode == "cues" then
-    r.ImGui_AlignTextToFramePadding(ctx)
-    r.ImGui_TextColored(ctx, c.text_dim, "Lengths come from the file")
-  elseif by_parts then
-    r.ImGui_SetNextItemWidth(ctx, param_w)
-    local ch, v = r.ImGui_SliderInt(ctx, "##slice_parts",
-      math.floor(tonumber(state.slice_parts) or 16), 2, 64, "%d parts")
-    if ch then state.slice_parts = v end
-  else
-    r.ImGui_SetNextItemWidth(ctx, param_w * 0.55)
-    local ch, v = r.ImGui_SliderInt(ctx, "##slice_bars",
-      math.floor(tonumber(state.slice_bars) or 1), 1, 8, "%d bars")
-    if ch then state.slice_bars = v end
-    r.ImGui_SameLine(ctx, 0, 4)
-    r.ImGui_SetNextItemWidth(ctx, param_w * 0.42)
-    if r.ImGui_BeginCombo(ctx, "##slice_div", tostring(state.slice_division)) then
-      for _, d in ipairs(Slice.DIVISIONS) do
-        if r.ImGui_Selectable(ctx, d.label .. "##slice_div_" .. d.label, state.slice_division == d.label) then
-          state.slice_division = d.label
-        end
-      end
-      r.ImGui_EndCombo(ctx)
-    end
-  end
-  Theme.pop_font(ctx, pushed_p)
-
-  local opts = {
-    mode = state.slice_mode,
-    parts = state.slice_parts,
-    bars = state.slice_bars,
-    division = state.slice_division,
-    pads = KIT_RACK_SLOTS,
-    from = state.slice_from or 1,
-  }
-
-  -- More slices than pads is the normal case for a long loop, so the rest has
-  -- to be reachable rather than simply lost.
-  -- Detection is cached on the file and the sensitivity, so dragging the
-  -- slider re-reads nothing: only the arithmetic runs again.
-  local hits = nil
-  if state.slice_mode == "transients" then
-    local key = table.concat({ path, tostring(state.slice_sens or 0.5),
-      tostring(state.slice_offset or 0) }, "|")
-    if state.slice_hits_key ~= key then
-      state.slice_hits_key = key
-      local found = Peaks.transients(path, state.slice_sens or 0.5)
-      local shift = (tonumber(state.slice_offset) or 0) / 1000
-      if found and shift ~= 0 then
-        local moved = {}
-        for i, t in ipairs(found) do
-          -- Clamped rather than dropped: a point pushed off the front belongs
-          -- at the start of the file, and losing it would quietly cost a pad.
-          moved[i] = math.max(0, math.min(dur, t + shift))
-        end
-        found = moved
-      end
-      state.slice_hits = found
-    end
-    hits = state.slice_hits
-  end
-
-
-  -- Every mode ends up as the same thing: a list of boundaries as fractions of
-  -- the file. Unifying them here is what lets the same dragging work in all
-  -- four, instead of editing being a feature of one of them.
-  --
-  -- Recomputed only when the settings change, because an edited list has to
-  -- survive a redraw -- otherwise a dragged line would snap back sixty times a
-  -- second.
-  local key = table.concat({ path, tostring(state.slice_mode), tostring(state.slice_parts),
-    tostring(state.slice_bars), tostring(state.slice_division), tostring(state.slice_sens),
-    tostring(state.slice_offset) }, "|")
-  if state.slice_key ~= key then
-    state.slice_key = key
-    local pts = {}
-    if state.slice_mode == "transients" and hits then
-      for i, t in ipairs(hits) do pts[i] = t / dur end
-    elseif state.slice_mode == "cues" then
-      local info = WavCues.read(path)
-      if info and info.frames then
-        for i, cue in ipairs(info.cues) do pts[i] = cue.frame / info.frames end
-      end
-    else
-      local n = Slice.count(opts)
-      for i = 1, n do pts[i] = (i - 1) / n end
-    end
-    state.slice_points = pts
-    state.slice_from = 1
-    state.slice_edited = false
-    state.slice_drag = nil
-  end
-
-  local all_points = state.slice_points
-  local total = all_points and #all_points or 0
-
-  -- Placed after the list is built, so it counts what is actually there --
-  -- including lines you added or removed by hand. Computing it from the mode
-  -- instead would drift the moment the list was edited.
-  if total > KIT_RACK_SLOTS then
-    r.ImGui_SameLine(ctx, 0, 8)
-    local pushed_pg = Theme.push_small(ctx)
-    r.ImGui_SetNextItemWidth(ctx, 118)
-    local pages = math.ceil(total / KIT_RACK_SLOTS)
-    local page = math.floor(((state.slice_from or 1) - 1) / KIT_RACK_SLOTS) + 1
-    local ch, v = r.ImGui_SliderInt(ctx, "Which 16##slice_page", page, 1, pages,
-      "%d of " .. tostring(pages))
-    if ch then state.slice_from = (v - 1) * KIT_RACK_SLOTS + 1 end
-    if r.ImGui_IsItemHovered(ctx) then
-      r.ImGui_SetTooltip(ctx, string.format(
-        "%d slices, and a rack holds %d.\nThis picks which sixteen go on the pads --\nthe rest of the file is still there.",
-        total, KIT_RACK_SLOTS))
-    end
-    opts.from = state.slice_from or 1
-    Theme.pop_font(ctx, pushed_pg)
-  else
-    state.slice_from = 1
-    opts.from = 1
-  end
-
-  -- Built here and nowhere earlier: it needs the boundary list AND the page the
-  -- slider settled on. It used to sit above both, so all_points was still nil
-  -- every frame and the answer was always "nothing to slice".
-  opts.duration = dur
-  local plan = nil
-  if all_points and #all_points > 0 then
-    local secs = {}
-    for i, t in ipairs(all_points) do secs[i] = t * dur end
-    plan = Slice.from_times(secs, dur, opts)
-    -- Labels only survive where they mean something: cue names belong to cue
-    -- points, and a dragged line is no longer the cue it started as.
-    if plan and state.slice_mode == "cues" and not state.slice_edited then
-      local info = WavCues.read(path)
-      if info then
-        for _, sl in ipairs(plan.slices) do
-          local cue = info.cues[sl.index]
-          if cue then sl.label = cue.label end
-        end
-      end
-    end
-  end
-
-  -- What to show. With everything on pads there is nothing to zoom into, so the
-  -- whole file it is. Once it is paged, the view is the span the page actually
-  -- covers -- taken from the slices themselves rather than from an even
-  -- division, because in cue and transient mode they are not evenly spaced.
-  local view = nil
-  if plan and total > KIT_RACK_SLOTS and #plan.slices > 0 then
-    local a0 = plan.slices[1].start01
-    local a1 = plan.slices[#plan.slices].stop01
-    local pad = (a1 - a0) * 0.02
-    view = { math.max(0, a0 - pad), math.min(1, a1 + pad) }
-  end
-
-  -- No spacer here. A Dummy gets item spacing on both sides of it, so four
-  -- pixels of filler cost twenty -- two and a half times the gap between the
-  -- two rows above, which is what made this one look wrong. Plain item spacing
-  -- is what the rows already use.
-  local avail_w, avail_h = r.ImGui_GetContentRegionAvail(ctx)
-  -- What is left after the two control rows, less the action button under it
-  -- and the locator when there is one. Never below the minimum: a squeezed
-  -- waveform is the one thing this strip cannot afford, since aiming at it is
-  -- the whole job.
-  -- The tempo warning belongs on the settings row, beside the bar count it is
-  -- about. It had drifted below the waveform, where its SameLine would have
-  -- put it against the picture instead. Nothing else is reported: the waveform
-  -- already shows how many slices there are.
-  if plan and plan.bpm and (plan.bpm < 60 or plan.bpm > 200) then
-    r.ImGui_SameLine(ctx, 0, 10)
-    local pushed_sum = Theme.push_small(ctx)
-    r.ImGui_AlignTextToFramePadding(ctx)
-    r.ImGui_TextColored(ctx, c.warning, string.format("%.0f BPM?", plan.bpm))
-    if r.ImGui_IsItemHovered(ctx) then
-      r.ImGui_SetTooltip(ctx, "That tempo looks unlikely -- check the bar count.")
-    end
-    Theme.pop_font(ctx, pushed_sum)
-  end
-
-  -- Everything that is left. The waveform is the last thing in the strip, so
-  -- there is nothing below it to keep room for -- which is also why the action
-  -- button moved up beside the mode buttons.
-  local wave_h = tonumber(avail_h) or 0
-  -- Acted on here rather than where the button is: the button is drawn before
-  -- the plan exists, so it can only ask.
-  if state.slice_go then
-    state.slice_go = nil
-    if plan then slice_to_rack(app, path, opts) end
-  end
-
-  local edit = draw_slice_waveform(app, path, plan, all_points,
-    (tonumber(avail_w) or 460) - 4, view, wave_h)
-
-  r.ImGui_Dummy(ctx, 0, 4)
-
-  if edit and all_points then
-    local function nearest(t, within)
-      local best, dist = nil, within
-      for i, v in ipairs(all_points) do
-        local d = math.abs(v - t)
-        if d <= dist then best, dist = i, d end
-      end
-      return best
-    end
-
-    if edit.alt and r.ImGui_IsMouseDoubleClicked(ctx, 0) then
-      -- On a line: remove it. On bare waveform: add one. The first boundary is
-      -- the start of the file and is not a slice point you can take away.
-      local hit_i = nearest(edit.t, edit.grab * 2)
-      if hit_i and hit_i > 1 then
-        table.remove(all_points, hit_i)
-      elseif not hit_i then
-        all_points[#all_points + 1] = edit.t
-        table.sort(all_points)
-      end
-      state.slice_drag = nil
-      state.slice_edited = true
-    elseif edit.alt and r.ImGui_IsMouseClicked(ctx, 0) then
-      local hit_i = nearest(edit.t, edit.grab * 2)
-      if hit_i and hit_i > 1 then state.slice_drag = hit_i end
-    end
-  end
-
-  -- Dragging continues while the button is held, even once the pointer has
-  -- left the waveform, which is how every other drag behaves.
-  if state.slice_drag and all_points then
-    if r.ImGui_IsMouseDown(ctx, 0) and edit then
-      all_points[state.slice_drag] = math.max(0, math.min(1, edit.t))
-      table.sort(all_points)
-      state.slice_edited = true
-    else
-      state.slice_drag = nil
-    end
-  end
-
-  if slim then r.ImGui_PopStyleVar(ctx) end
-end
-
 -- Walking the sample list from the keyboard.
 --
 -- ImGui's own navigation moves a focus rectangle but never fires the
 -- Selectable, and auto-audition hangs off that click -- so the arrows appeared
 -- to work while nothing was selected and nothing played. This does the moving
 -- itself: it sets the selection, which is what audition, the tags panel and the
--- slice strip all read.
+-- slicer all read.
 --
 -- It must not take the arrows away from a text field. The filename filter is
 -- one, and losing the arrow keys while typing in it would be a far worse bug
@@ -5349,22 +4736,14 @@ local function draw_samples_panel(app)
 
   local _, avail_h = r.ImGui_GetContentRegionAvail(ctx)
   avail_h = as_number(avail_h) or 300
-  local transport_h = 88
+  local transport_h = 74
   local min_list_h = 80
 
   -- The transport keeps its place: rather than pushing it off the bottom, the
   -- tags panel steps aside when the window is too short to hold both.
-  -- Slicing needs more of the strip than tags do -- a waveform worth aiming at,
-  -- its locator and a row of controls. It gets that when the window can spare
-  -- it, and falls back to the tag panel's height rather than pushing the
-  -- transport off the bottom.
-  local want_h = (state.detail_view == "slice") and SLICE_PANEL_H or ANALYSIS_PANEL_H
   local tags_h = 0
   if state.show_tags ~= false then
-    local needed = min_list_h + want_h + transport_h + CHILD_SPACING * 2
-    if avail_h >= needed then
-      tags_h = want_h
-    elseif avail_h >= min_list_h + ANALYSIS_PANEL_H + transport_h + CHILD_SPACING * 2 then
+    if avail_h >= min_list_h + ANALYSIS_PANEL_H + transport_h + CHILD_SPACING * 2 then
       tags_h = ANALYSIS_PANEL_H
     end
   end
@@ -5397,11 +4776,7 @@ local function draw_samples_panel(app)
     local tags_visible = r.ImGui_BeginChild(ctx, "##browser_tags", 0, tags_h, 0, transport_flags)
     r.ImGui_PopStyleVar(ctx)
     if tags_visible then
-      if state.detail_view == "slice" then
-        draw_slice_panel(app)
-      else
-        draw_tag_panel(app)
-      end
+      draw_tag_panel(app)
       r.ImGui_EndChild(ctx)
     end
   end
@@ -5417,20 +4792,13 @@ local function draw_samples_panel(app)
     end
     r.ImGui_SameLine(ctx)
     -- Next to the transport because that is what it belongs with: pick a
-    -- sample, listen to it, cut it. It switches the strip above rather than
-    -- opening anything.
-    local slicing = state.detail_view == "slice"
+    -- sample, listen to it, cut it. The slicer itself is ui/machine/slicer.lua.
+    local slicing = state.slicing == true
     if slicing then r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), Theme.colors.accent) end
-    if Theme.ghost_button(ctx, slicing and "Tags" or "Slice", 60, 0) then
-      state.detail_view = slicing and "tags" or "slice"
-      state.show_tags = true
-      save(app)
-    end
+    if Theme.ghost_button(ctx, "Slice##slice_toggle", 60, 0) then state.slicing = not slicing end
     if slicing then r.ImGui_PopStyleColor(ctx) end
     if r.ImGui_IsItemHovered(ctx) then
-      r.ImGui_SetTooltip(ctx, slicing
-        and "Back to the tags panel."
-        or "Show the waveform and cut this sample across a rack's pads.")
+      r.ImGui_SetTooltip(ctx, slicing and "Close the slicer" or "Cut this sample across the pads of a kit")
     end
     r.ImGui_SameLine(ctx)
     local auto_changed, auto_value = r.ImGui_Checkbox(ctx, "Auto", state.auto_audition ~= false)
@@ -5458,10 +4826,27 @@ local function draw_samples_panel(app)
       local leaf = state.preview_path:match("([^/\\]+)$") or state.preview_path
       playing_text = "Playing: " .. leaf
     end
-    local pushed = Theme.push_small(ctx)
-    Theme.label(ctx, playing_text)
-    Theme.pop_font(ctx, pushed)
-    r.ImGui_Separator(ctx)
+    -- What plays, and at the end of that line the way to fold the details of
+    -- the sample in or out. It stays put whichever of the two it is.
+    local px, py = r.ImGui_GetCursorScreenPos(ctx)
+    local pw = as_number(r.ImGui_GetContentRegionAvail(ctx)) or 240
+    local C, row_h = S.use(ctx), 20
+    local on = state.show_tags ~= false
+    local no_room = on and tags_h == 0
+    local label = on and not no_room and "Hide details" or "Show details"
+    local tw = S.tw("small", label) + 20
+    local clicked, hov = S.hit("##details_toggle", px + pw - tw, py, tw, row_h)
+    local tint = no_room and C.text_faint or (hov and C.bright or C.text_dim)
+    S.label("small", px + pw - tw, py, row_h, tint, label)
+    S.icon(on and not no_room and "down" or "up", px + pw - 14, py + 4, 12, tint)
+    S.tip(no_room and "There is no height for them now. Make the window higher."
+      or "The tags and the sound of the sample you selected.\nWithout them the list gets the room.")
+    if clicked and not no_room then
+      state.show_tags = not on
+      save(app)
+    end
+    S.label("small", px, py, row_h, C.text_dim, playing_text, pw - tw - 12)
+    S.finish(px, py, 1, row_h)
 
     r.ImGui_EndChild(ctx)
   end
@@ -5533,7 +4918,7 @@ local function draw_top_controls(app, col, narrow)
   end
   if r.ImGui_IsItemHovered(ctx) then
     r.ImGui_SetTooltip(ctx, kits_mode
-      and "Sample kits: finished kits, ready to build an RS5K rack from.\nClick for sample packs."
+      and "Sample kits: finished kits, ready to put on the pads.\nClick for sample packs."
       or "Sample packs: raw folders of samples to browse and pull from.\nClick for sample kits.")
   end
 
@@ -5797,6 +5182,39 @@ local function draw_stacked(app)
   end
 end
 
+-- What the browser column on the Machine page shares with this one: the same
+-- collections, the same scan of them, and one preview player between the two.
+M.model = {
+  active_collections = active_collections,
+  add_collection = add_collection,
+  alt_drag = function(app, path)
+    app.browser.drag_native_snapshot = collect_tracks_with_sample(path)
+    app.browser.drag_native_state_snapshot = collect_rs5k_state_snapshot()
+    if app.browser.native_drag_file ~= path then
+      app.browser.native_drag_file = path
+      start_external_file_drag(app, path)
+    end
+  end,
+  play_preview = play_preview,
+  refresh_collection = refresh_collection,
+  reveal = reveal_in_explorer,
+  select_collection = select_collection,
+  selected_collection = selected_collection,
+  slices_to_kit = slices_to_kit,
+  step = function(app, by)
+    -- (what the list shows, or all of it while its folders are shut)
+    local order, at = app.browser.nav_order, nil
+    if not order or #order == 0 then order = app.browser.filtered_files or {} end
+    for i = 1, #order do if order[i] == app.browser.selected_file then at = i break end end
+    local to = order[math.max(1, math.min(#order, (at or 0) + by))]
+    if not to or to == app.browser.selected_file then return end
+    app.browser.selected_file, app.browser.scroll_to_selected = to, true
+    if app.browser.auto_audition then play_preview(app, to) end
+  end,
+  stop_preview = stop_preview,
+  switch_mode = switch_browser_mode,
+}
+
 function M.ensure_stopped(app)
   if not app or not app.browser then return end
   stop_preview(app.browser)
@@ -5820,14 +5238,22 @@ function M.init(app)
     kit_selected_id = loaded.kit_selected_id,
     kit_multi_selected = loaded.kit_selected_id and { [loaded.kit_selected_id] = true } or {},
     kit_selection_anchor = loaded.kit_selected_id,
-    manager_visible = loaded.manager_visible == true,
     manager_mode = loaded.manager_mode == "make" and "make" or "view",
     search = loaded.search or "",
     auto_audition = loaded.auto_audition ~= false,
+    try_on_pad = loaded.try_on_pad == true,
     preview_volume = loaded.preview_volume or 1.0,
     manager_rack_color = loaded.manager_rack_color or 0x4DA3FFFF,
     manager_rack_gradient = loaded.manager_rack_gradient == true,
     manager_save_dir = loaded.manager_save_dir or "",
+    -- Belong to the window, and travel with the rest of what is saved.
+    view = loaded.view,
+    seq_mode = loaded.seq_mode,
+    strip_hidden = loaded.strip_hidden,
+    big_pads = loaded.big_pads,
+    library_pads_hidden = loaded.library_pads_hidden,
+    machine_pads_hidden = loaded.machine_pads_hidden,
+    on_top = loaded.on_top,
     files = {},
     filtered_files = {},
     selected_file = nil,
@@ -5849,7 +5275,6 @@ function M.init(app)
     native_drag_file = nil,
     drag_sample_path = nil,
     drag_release_seen = false,
-    drag_external = false,
     drag_mouse_was_down = false,
     drag_track_target = nil,
     drag_native_mode = false,
@@ -5862,7 +5287,6 @@ function M.init(app)
     drag_native_pending_tries = 0,
     cover_cache = {},
     show_tags = loaded.show_tags ~= false,
-    detail_view = loaded.detail_view == "slice" and "slice" or "tags",
     analysis_job = nil,
     analysis_count = 0,
     analysis_rate_ms = nil,
@@ -5912,7 +5336,8 @@ end
 function M.draw(app)
   local ctx = app.ctx
   local col = selected_collection(app)
-  local avail_w = r.ImGui_GetContentRegionAvail(ctx)
+  local avail_w, avail_h = r.ImGui_GetContentRegionAvail(ctx)
+  avail_h = as_number(avail_h) or 9999
   local narrow = (as_number(avail_w) or 9999) < 860
   local state = app.browser
 
@@ -5921,6 +5346,9 @@ function M.draw(app)
   if state.small_focus == "catalog" then
     draw_collections_panel(app, 0)
   elseif state.small_focus == "samples" then
+    draw_samples_panel(app)
+  elseif narrow and state.slicing and avail_h < 620 then
+    -- With the slicer under it there is no height for folders and samples both.
     draw_samples_panel(app)
   elseif narrow then
     draw_stacked(app)

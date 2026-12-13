@@ -1,31 +1,35 @@
 # Kit Maker — User Guide
 
 Browse, build and sequence sample drumkits — random kits, full-control kits,
-and two built-in pattern sequencers.
+and a drum machine to play them with.
 
 *Kit Maker, by TK & Flurmechanik*
 
-## The five tabs
+## The window
 
-| Tab | What it's for |
-|-----|---------------|
-| **Browser** | Organise sample packs & kits, audition, analyse and tag, send them onward. |
-| **Explosion** | Point at a folder, get a finished random kit. |
-| **Builder** | Define pools & slots yourself, batch-export variations. |
-| **Step** | 16-lane step sequencer driving the kit's RS5K rack. |
-| **Euclid** | Euclidean pattern generator per kit lane. |
+Three pages, with the transport at the foot of all of them:
 
-A typical flow runs left to right across the tabs: **Browser** to collect and
-audition your samples → **Explosion** or **Builder** to render kits into RS5K
-racks → **Step** or **Euclid** to program patterns on those racks. The
-**Kit Manager** button (top bar) opens a 4×4 rack window that ties it all
-together. **Esc** or the red dot (top-right) closes the window; your **Theme**
-choice is remembered.
+| Page | What it's for |
+|------|---------------|
+| **Machine** | The drum machine: pads, steps, samples and the sound of a pad, on one screen. |
+| **Make kits** | Whole kits at once. **Explosion** fills one from a folder, **Builder** from pools you define. |
+| **Library** | Organise sample packs & kits, analyse, tag, slice, and send them onward. |
 
-The installed version is shown next to the **Kit Maker** title. **Right-click
-that title** for this manual and for the two folders Kit Maker uses — they are
-not the same place: the script is installed under `Scripts`, while presets and
-the tag cache are written next to REAPER's own data.
+Pick a page in the middle of the top bar. A beat that plays carries on
+whichever page you go to.
+
+- **Undo / redo** (top left, or **Ctrl+Z / Ctrl+Y**) is REAPER's own undo.
+  Steps, loaded samples and knob moves each make a point in it.
+- The **pin** keeps the window on top of others.
+- The **sliders** button holds the colours, **Auto name on the pads**, **Keep a
+  pad as loud with another sample**, this manual, and the two folders Kit Maker uses. They are not the same place: the
+  script is installed under `Scripts`, while presets and the tag cache are
+  written next to REAPER's own data.
+- **Esc** closes the window, **Space** plays and stops on the Machine page.
+
+The window can be any size. From about 1040 pixels wide you see pads, steps and
+samples side by side; narrower, they take turns behind a small switch. The
+editor for the sound of a pad needs some height and goes away in a low window.
 
 ---
 
@@ -49,24 +53,435 @@ up to date:
 > `ui/`, `data/`) stays intact under `.../REAPER/Scripts/`, then load
 > `TK_Kit_Maker.lua` via **Actions → New action → Load ReaScript…**.
 
-> **Good to know** — The sequencers install a small JSFX engine on the kit
-> track automatically, so timing stays tight even when the window is busy. If
-> the Step/Euclid page says the engine isn't running, check that the kit
-> track's FX aren't bypassed.
+> **Good to know** — Kit Maker puts two small plugins in REAPER's `Effects`
+> folder by itself: the sequencer and the drum engine. The sequencer sits on the kit
+> track, so timing stays tight even when the window is busy. If
+> the Machine page says the plugin isn't running, check that the kit track's
+> FX aren't bypassed.
 
 ---
 
-## 2. Browser
+## 2. Machine
+
+*The drum machine. Everything on this page belongs to one kit.*
+
+Which kit that is stands at the top left. Open that list to go to another kit in
+the project, to make a **new empty kit** (a track for every pad, or everything
+on one track; see *What plays the pads* below), to rename this one, to **find
+missing samples**, or to **colour the tracks**. Selecting a kit's track
+in REAPER does the same as choosing it here.
+
+With no kit in the project yet, the page offers to make an empty one or to fill
+one from a folder.
+
+### Pads
+
+Sixteen pads, numbered from the bottom left like the hardware. The colour says
+what is on it: kick, snare, hat and cymbal, tom, percussion. It is read from the
+name of the sample, and the steps use the same colour.
+
+- **Click** a pad to hear it and to select it. The steps, the bars under them
+  and the editor at the bottom all follow the selected pad.
+- **Drop a sample** on a pad to load it, from the list on the right or from the
+  Library, from Windows, or from TK Workbench and TK Media Browser. The name of
+  a lane takes one too. An older kit may have fewer than sixteen pads: what is
+  missing up to the pad you drop on is added.
+- **Right-click** for the sample selected in the browser, a new sound, the lock,
+  the file in its folder, or to empty the pad.
+- The **speaker** button puts the pads under your MIDI keyboard; which one is in
+  the kit menu under **MIDI keyboard**.
+- The **keys of your computer** play them too, four rows of four: **Z X C V** is
+  the bottom row, then **A S D F**, **Q W E R** and **1 2 3 4**.
+- The **four squares** button gives the pads the whole page, to play with the
+  mouse or on a touch screen.
+- The **arrow** beside it puts the pads away, so the steps get their room. A
+  narrow strip stays, to bring them back. Click the name of a lane to choose a
+  pad meanwhile. The Library remembers this separately.
+
+### New sounds
+
+**Roll all pads** gives every pad another sample of the same kind: a kick for a
+kick, a hat for a hat. A pad you want to keep, you **lock**. **Only this pad**
+rolls just the selected one. The samples come from the folder named under it,
+which is the same one the browser shows. Every roll is one undo point, and you
+can roll while the beat plays.
+
+A new sample sounds about as loud as the one it replaces: Kit Maker measures both
+and turns the pad's **Volume** to match. That goes for rolling, loading, dropping
+and trying. The knob shows what it became and is yours to turn; the next sample
+then follows what you set. It does not push a sample into clipping, so one that is
+all peak can come out a little softer. Switch it off in the settings if you would
+rather keep the volume of a pad where it is.
+
+### Samples
+
+The column on the right is the short way to a sample; the **Library** page is
+the long one. Choose a folder, type part of a name, or press a kind of sound.
+
+- **Click** plays a sample, unless the speaker button at the bottom is off.
+- **Double-click**, or the button at the bottom, loads it on the selected pad.
+- **Drag** it to any pad, or to a track in REAPER. **Alt+drag** takes the file
+  itself to another plugin or program (this needs the **TK Native Helper**
+  extension).
+- **Up / down arrow** walk through the list.
+
+**Try on pad** is for choosing by ear. While it is on, a sample you click, or walk
+to with the arrows, goes on the selected pad at once, so you hear it in the beat,
+with the pitch, filter and effects of that pad. When no beat plays, or the beat
+has no step for that pad, it sounds once.
+
+- **Enter** or **Keep** keeps it. That is one step to undo, however many samples
+  you went through.
+- **Esc**, **Put back** or **Ctrl+Z** brings back the sample that was there, with
+  its volume, start and end.
+- Going to another pad or another page keeps it as well.
+
+In a kit on RS5k, REAPER itself puts every sample you try in its undo history. On
+the drum engine nothing shows there until you keep one.
+
+**Sounds like** puts the samples that sound most like the one on the selected pad
+first, and chooses its kind of drum above the list. Drag the slider to the right
+for samples that differ more and more. Another pad brings its own sample along.
+For any other sample, right-click it and choose **Find samples that sound like
+this**; the menu of a pad has that too. It compares pitch, length, attack, noise
+and how the sound is spread from low to high. Samples that were not measured
+before are measured while you look, and join the list as they are done.
+
+The small panel button next to the folder hides the column, which gives the
+steps more room.
+
+### The sound of a pad
+
+The strip at the bottom shows the selected pad. Drag the two edges of the
+waveform to play only part of the file; double-click an edge to put it back.
+A line runs through it while the pad sounds. In a narrower window the knobs take
+turns behind **Sound**, **Envelope** and **Filter**.
+
+| | |
+|---|---|
+| **Pitch, Pan, Volume** | The pad as a whole. |
+| **Reverse** | Plays the sample backwards. |
+| **Choke** | Pads in the same group cut each other off. Put the open and the closed hat in one. |
+| **Attack, Decay, Sustain, Release** | The shape of the sound. |
+| **One-shot / Gate** | One-shot plays to the end. Gate stops when the note does. |
+| **Filter** | One knob: to the left the highs go, to the right the lows. In the middle it is off. |
+| **Reso** | A peak where the filter cuts. |
+| **Drive** | From a little warmth to distortion. |
+
+Double-click a knob for its normal value, hold **Shift** for small steps, or use
+the wheel. Every change is one undo point.
+
+> The steps can change pitch, pan, volume, attack and release for one hit. That
+> is added to what you set here, and it belongs to that hit: a low tom that is
+> still ringing does not jump along with the next one.
+
+### What plays the pads
+
+New kits play through Kit Maker's own **drum engine**: sixteen pads in one
+plugin. There are two shapes, and everything on the Machine page works on both.
+
+| | |
+|---|---|
+| **A track for every pad** | A folder with a track for each pad, so every one has its own fader, effects and sends in REAPER. The plugin is on the first track in the folder, **Drum engine**; the notes go there too. |
+| **Everything on one track** | Keeps the project small. The pads are mixed in Kit Maker. |
+
+**Kits you already have** keep playing through RS5k and sound as they did. They
+have no filter, drive, reverse or choke, and steps set the sampler's knobs while
+it plays. To bring one over, choose **Move to the drum engine...** in the kit
+menu. It says first what will change:
+
+- Samples, start and end, pitch, pan, volume and envelope come along, and so do
+  the notes on the pad tracks, in one item on the **Drum engine** track. What an
+  envelope did to the sampler is stored with the notes.
+- A pad with something the engine does not have keeps its RS5k and plays along:
+  a loop, more than one sample, a range of notes or velocities. A kit on one
+  track only goes as a whole.
+- A sample pitched up five semitones or more can be a little softer above
+  12 kHz than on RS5k.
+- One undo puts everything back.
+
+To keep making new kits with RS5k, choose that in the settings, under **New kits
+play through**. REAPER 6 always uses RS5k.
+
+### Steps
+
+Sixteen lanes, one for each pad, and one to four bars of sixteen steps. Click a cell to place a
+step, or hold and drag to draw a whole line of them; starting on a step that is
+there wipes instead. You hear a step as you place it.
+
+- **M** and **S** mute and solo a lane.
+- **The thin line at the end of a lane** is where it starts again. Drag it to
+  the left and the lane loops over fewer steps than the rest.
+- **Auto name**, under the lanes, calls each lane after what is on it, as
+  *01 Kick* or *06 Hihat(c)*, instead of after its sample. In a low window it is
+  in the menu behind the three dots. The pads have the same choice in the
+  settings (the sliders button), under **Auto name on the pads**; point at a pad
+  to see its sample.
+- **Right-click** a lane to copy, paste or clear it, to fill it with a step
+  every so many, or for its settings.
+
+### Longer patterns
+
+The row above the lanes shows the bars of the pattern. Choose **1 to 4 bars** at
+its left, or press **+** for one more. What there is plays again in the new bars,
+for you to change. Making it shorter puts the last bars out of use.
+
+- Click a bar to see it. With **Follow** on, the bar that plays comes into view
+  by itself.
+- **Right-click** a bar to copy, paste or clear it.
+- A lane may be shorter than the pattern: **Steps** in the lane settings, or drag
+  the line at the end of the lane.
+
+### Recording
+
+The **red button** at the bottom records: what you play on the pads goes into
+the pattern while it goes round. Use the mouse, a MIDI keyboard or the keys of
+your computer. With the beat stopped, it starts it first.
+
+A hit lands on the nearest step, with how hard you hit it. What was there stays,
+so you can build a beat up one sound at a time. It is one undo point for the
+whole take. Stop recording with the same button and the beat goes on.
+
+For a count-in or a click, switch **Follow REAPER** on and use REAPER's
+metronome.
+
+### Steps that do not play every time
+
+**When**, one of the values under the lanes, says in which round a step plays:
+always, only in a **fill**, not in a fill, or one time out of two or four. Such a
+step is drawn as an outline with its rule in it, as *1:4* or *F*.
+
+**Fill**, at the bottom, makes one for you: choose a beat, half a bar or a whole
+bar, and the end of the pattern gets extra hits that fit what is on the pads.
+Press it again for another one. After that the button plays it: click for the
+end of this round, or hold it for as long as you like. The arrow beside it says
+whether it also comes by itself, every second, fourth or eighth time.
+
+**Alt and click** in the grid places a step that only plays in a fill.
+
+### Humanize
+
+In the list of **Swing**, at the bottom, two sliders move every hit a little, and
+differently each time: **Timing** by up to a quarter of a step, **Loudness** up
+to about a third. **Keep this lane tight**, in the settings of a lane, leaves one
+out of it, usually the kick.
+
+### Resampling
+
+**... > Resample to a pad**, next to the patterns, plays the pattern through the
+kit and everything on its track, and puts the result on a pad as one sample. Its
+length is that of the pattern to the sample, with what rings over the end laid
+over the beginning, so it loops. The menu of a pad has the same for one sound:
+**Resample to**, with its settings and effects worked into it.
+
+The new file goes to a folder *TK Kit Maker* with the media of your project. The
+settings of the pad it lands on go back to normal, and one undo brings back what
+was there.
+
+### One value per step
+
+The bars under the lanes set one value for each step of the selected lane. Draw
+across them; double-click a bar for its normal value.
+
+| Value | Effect |
+|-------|--------|
+| **Velocity** | How hard the step hits. |
+| **Gate / Length** | How long the note is. Not for one-shot lanes. |
+| **Repeats** | Plays the step several times within its own length. |
+| **Pitch / Pan / Volume** | An offset to the pad's own setting. |
+| **Filter** | Below the middle it takes off the top, above it the bottom, on top of the pad's own filter. Drum engine only. |
+| **When** | In which rounds the step plays. See above. |
+| **Chance** | How often the step sounds, for variation in each round. |
+
+### Lane settings
+
+| Setting | What it does |
+|---------|--------------|
+| **Plays** | **One-shot** plays the whole sample out and ignores Gate and Length. |
+| **Note-off** | Whether the sampler stops when the note ends. This decides how a repeat behaves: on, a new hit cuts the one before it; off, the sample rings on and hits layer. Gate and Length only shorten anything when it is on. |
+| **Steps** | After how many steps the lane starts again. |
+| **Speed** | The lane runs at half, normal or double speed. |
+| **Direction** | Forward, back, or both. |
+| **Sounds on** | In which rounds the lane sounds and in which it skips. |
+| **Echo** | Repeats every hit, with a rate, a count and how the velocity falls. |
+| **Groove** | See below. |
+| **Keep this lane tight** | Leaves the lane alone when the kit is humanized. |
+| **Random pitch** | Rolls a pitch for every step within a range and a scale. |
+
+### Groove
+
+Each lane can be pulled off the grid by a **groove**: pick one, turn **Amount**
+up, and the lane stops playing dead straight. Timing and velocity move together,
+because half of what a sampled groove is, is how hard it was hit.
+
+The pattern itself never moves. The groove is applied on the way out, so the
+knob works while it plays and turning it back to 0% leaves your grid exactly as
+it was — nothing to undo.
+
+At the top of every lane's groove list is **Global**: follow the kit's own
+groove, **Swing** in the transport. That is the answer for most lanes most of
+the time, which is why it sits above the named ones.
+
+Seven grooves are built in:
+
+| Groove | What it does |
+|--------|--------------|
+| **Swing 54 / 58 / 62 / 66** | 16ths, from barely there to a full triplet |
+| **Shuffle 8ths** | only the off-beats; the 16ths stay straight |
+| **Laid back** | the whole bar a shade behind |
+| **Pushed** | the whole bar a shade ahead |
+
+The swing figures follow the Akai scale, where 50% is straight and 66% is a
+triplet — the same convention as Cubase, Logic and FL. Ableton and Reason run
+swing from 0 to 100 instead, so the same number means a different amount there.
+That is why each label also carries the actual shift: **+32%** of a step means
+one thing everywhere.
+
+**Your own grooves** go in `REAPER/TK_Kit_Maker/grooves` as ordinary `.mid` or
+`.midi` files, and appear in the list under the built-in ones. That is the
+format the groove libraries ship — an MPC 60 pack works as it comes. A file that
+shares a name with a built-in replaces it.
+
+The folder is created the first time Kit Maker looks at it, which is when you
+first open a groove picker.
+
+- **Subfolders are submenus.** Drop a pack in as it came and its folder becomes
+  a heading you open — thirty grooves behind *TR707* rather than thirty
+  near-identical lines in one scrolling list. Three levels are read, so a folder
+  per vendor with the machines inside it also works.
+- You keep track of where each groove came from, which matters because swing 62
+  on an MPC 60 is not swing 62 on an SP-1200. Two packs can each carry a
+  *Swing 62* without one of them quietly winning. The name that gets stored is
+  the full one, `MPC60 / Swing 62`, so a saved pattern finds the same file again
+  — that is what the picker shows once one is chosen.
+- **Rescan grooves** sits at the foot of every groove picker, with *Open grooves
+  folder* beside it. The list is read once and remembered, so use this after
+  dropping new files in rather than restarting the script.
+
+> **Why a groove can seem to do nothing.** Swing moves the *off-beats* — steps
+> 2, 4, 6, 8 and so on. Steps 1, 5, 9 and 13 do not move at all, because that is
+> what swing is. So a lane playing a kick on the beat comes out identical however
+> far you turn the amount up, while a hi-hat on all sixteen steps shuffles hard.
+> Hover the groove name to see which steps it moves: `>` is late, `<` is early,
+> `.` is not moved. **Laid back** and **Pushed** are the two that move every
+> step, so they change any pattern at all.
+
+Some things worth knowing:
+
+- The offsets are read as a *fraction of a step*, not as milliseconds, so a
+  groove keeps its feel at any tempo and on a lane running at half or double
+  speed.
+- Only the first bar of a groove file is read. These packs are often four bars
+  where the last one is a fill, and averaging that in would take the life out of
+  the groove.
+- **Export to MIDI carries the groove.** The exported notes sit where you hear
+  them, not on the grid — so a shuffled pattern stays shuffled once it is an
+  item in the arrange view.
+- Built-in grooves are timing only. Velocity is what separates a groove someone
+  played from a mathematical one, so a `.mid` brings dynamics and a built-in
+  does not.
+
+### Swing for the whole kit
+
+**Swing**, in the transport at the bottom, is the kit's own groove, with how
+much of it beside it. Every lane set to **Global** follows it. The first time
+you choose one, all lanes without a groove of their own are set to follow; after
+that you decide per lane. The amount comes from here too, so the lane's own
+amount is greyed out while it follows.
+
+### Shading
+
+Under **...** next to the patterns, **Shade the steps per** colours the empty
+steps in blocks, so you read step 11 instead of counting to it.
+
+| Steps | Reads as |
+|-------|----------|
+| **4** | The usual four beats to a bar. |
+| **3** | Triplet feels, and twelve-step patterns. |
+| **6 / 8** | Half-bar phrases and 6/8. |
+| **2 / 5 / 7** | Whatever the pattern actually is. |
+
+It says how you like to read a grid, not anything about the pattern, so it is
+kept for all kits.
+
+### Patterns, presets and the transport
+
+- **A, B, C, D** are four patterns per kit. A dot marks the ones that hold
+  something. **...** copies, pastes and clears one. They are kept on the kit
+  track, with or without a preset.
+- A **preset** is all four patterns together, under a name, for use in any kit:
+  **Save**, **Save as new preset**, **New**, **Rename** and **Delete** are in
+  the list at the top left of the lanes.
+- **Play** plays the pattern you see. **Song** opens a row of eight places
+  above the lanes; click one to choose a pattern and how often it plays.
+- **Follow REAPER** runs the beat with REAPER's transport and tempo. Play then
+  starts REAPER itself.
+- The **loop** button off plays the pattern once.
+- A beat **keeps playing** on the other pages, on the kit you started it on,
+  whatever you select meanwhile. Going from Steps to Euclid or back hands it
+  over to the other pattern. Showing a different kit on the Machine page stops
+  it, and so does closing Kit Maker.
+- **...** next to the patterns also holds **Lanes play**, which points the lanes
+  at an instrument on another track instead of the pads, with a note per lane.
+- **Pattern to MIDI item** writes what you hear to the project. **...** next to
+  it writes the pattern four times, or the whole song.
+  What comes out plays what you were listening to: the groove, the echoes, the
+  substeps, the probabilities, the fills and the humanizing are already notes, and the per-step pitch, pan,
+  volume, attack and release go along with them. On the drum engine those are
+  controllers in the same item, CC 102 to 107 on the pad's own channel; on RS5k
+  they are FX parameter envelopes on the pad.
+
+  Two things do not travel, and cannot. The exported item plays through the same
+  sampler the sequencer drives, so a plugin setting you change afterwards —
+  **Note-off** is the one people meet — changes how that item sounds. And a
+  note-off is not something a MIDI note can carry. If a pattern has to be
+  final, render it.
+
+### Euclid
+
+**Euclid**, above the lanes, shares the kit with the steps but generates each lane's
+rhythm mathematically: spread a number of hits (**Pulse**) as evenly as
+possible across a number of **Steps**, then **Rotate** to shift the accent.
+Click a pad, or a ring in the circle, to choose the lane the knobs work on. In
+a window too narrow for the pads the page shows sixteen lane buttons instead.
+
+| Knob | What it does |
+|------|--------------|
+| **Steps / Pulse / Rotate** | Pattern length, number of hits, and rotation of the pattern. |
+| **Speed / Sub / Len** | Lane speed (0.5×/1×/2×), ratchet substeps, and active pattern length. |
+| **Prob** | Per-lane probability that a hit fires. |
+| **Vel / Gate** | Base velocity and note length for the lane. |
+| **Pitch / Vol / Pan** | Pitch, level and pan for the lane. |
+| **Attack / Release** | The shape of the sound, per lane. |
+| **Vel / Pitch / Vol randomisers** | "Dice" that add controlled randomness with an amount level and a seed; re-roll for a new variation while keeping the pattern. |
+
+- The buttons under the knobs mirror the steps: **Solo**, **Mute**, **One-shot**,
+  **Note-off**. A pad on solo shows an **S**; **Solo** is in its right-click
+  menu too.
+- **Echo & Groove** opens the lane's popup, holding the echo settings and the
+  same per-lane **groove** the steps have — see *Groove* above. Each page
+  keeps its own, so a Euclid lane can shuffle while the same lane in the
+  steps stays straight.
+- Its own preset library (**New**, **Save**, **Rename**, **Delete**), plus
+  a lane connection-lines toggle. Play, follow and export are in the transport.
+
+---
+
+## 3. Library
 
 *Your library hub — collect folders, audition samples, send them onward.*
 
-The Browser keeps two kinds of collections side by side. The **PACKS / KITS**
+The pads of your kit stand beside it, so you can drag a sample straight onto one
+and play them while you look. The arrow at their top puts them away. In a window
+narrower than about 930 pixels there is no room for them.
+
+The Library keeps two kinds of collections side by side. The **PACKS / KITS**
 button top-left shows which you are in and switches to the other:
 
 - **Sample packs** — raw folders of samples you browse and pull from
   (feeds Explosion & Builder).
 - **Sample kits** — finished kits; from here you can build a playable
-  **RS5K Drum Rack** in REAPER.
+  **drum kit** in REAPER.
 
 ### Managing collections (left panel)
 
@@ -192,10 +607,9 @@ forgotten:
   each one plays as you land on it, and the selection stays centred so you can
   see what is coming rather than reading it off the bottom edge. The arrows go
   back to the text field whenever you are typing in one.
-- Right-click a sample to **Load to RS5K on selected track**, drop it into a
+- Right-click a sample to load it on the **selected track**, drop it into a
   specific **rack slot**, or **Show in Explorer**.
-- **Drag** a sample onto a REAPER track or a Kit Manager pad to load it into
-  RS5K there.
+- **Drag** a sample onto a REAPER track or one of the pads to load it there.
 - **Alt+drag** starts a real file drag instead, the kind the operating system
   handles — so the sample can be dropped into *any* sampler that accepts files
   (Kontakt, Battery, whatever you use), or into another program entirely. This
@@ -221,9 +635,8 @@ beside the sort button, measures the selected collection:
   Analyse again simply carries on with what is left.
 - Results are cached per file, so a pack is only ever measured once.
   **Right-click** the button for *Re-analyse this collection*, *Re-analyse
-  changed files*, the *Show tags panel* toggle and *Clear analysis cache*. Once
-  everything is measured a plain click opens the same menu, since there is
-  nothing left to start.
+  changed files* and *Clear analysis cache*. Once everything is measured a
+  plain click opens the same menu, since there is nothing left to start.
 - The button stays put in the **Heatmap** view, where the sort and folder
   buttons do not — the heatmap is built out of measured samples and shows
   nothing without them.
@@ -238,7 +651,9 @@ rather than yesterday's.
 The sample you click on is always measured immediately, so the **tags panel**
 below the list fills in as you browse. It shows the labels as chips, the
 spectrum across the seven bands (SUB → AIR), and where the sample sits on each
-axis. Hover the panel for the raw numbers behind the labels.
+axis. Hover the panel for the raw numbers behind the labels. **Hide details**, at
+the end of the line under it, folds the panel away and gives its height to the
+list; **Show details** brings it back.
 
 ### Filtering by tag
 
@@ -403,60 +818,47 @@ moment's work.
 
 ### Slicing a loop across the pads
 
-Select a sample and press **Slice** — the button beside Audition and Stop. The
-strip under the list swaps from the tags panel to the slicer, and swaps back
-with the same button. Right-clicking a sample and choosing **Slice to rack…**
-does the same thing in one step.
+Select a sample and press **Slice**, beside Audition and Stop, or right-click it
+and choose **Slice across the pads**. The sample column on the Machine page has
+that in its menu too. The slicer opens along the bottom of the Library; the list
+stays above it, so you can go through your loops with the slicer open. In a low
+window it takes the whole page, and the arrows in its corner walk through the
+list.
 
-It shares that strip on purpose. Slicing is not a form you fill in and confirm:
-you listen, move a line, listen again. Keeping it there means choosing a sample,
-auditioning it and cutting it are one place rather than three, and the transport
-you already have does the listening.
+- **Click** a slice to hear it.
+- **Drag a line** to move that cut. When you let go you hear what it cuts now.
+- **Double-click** to add a cut, or on a line to take it away. **Reset** brings
+  back the ones you started with.
+- **Drag a slice** onto a pad to put just that one there.
+- **On this kit** puts the slices on the pads of the kit you have, in place of
+  what is there. The pads they go on get the settings of a new pad, so the slices
+  played in a row sound like the loop. One undo puts everything back.
+- **New kit** makes a kit of them and leaves the one you have alone.
 
 **Nothing is written to disk.** Every pad gets the same file and its own start
-and end point, the way a hardware sampler has always done it. That makes it
-instant, and it means the cut points stay adjustable afterwards — which they
-have to be, because a loop played with any swing does not put its hits on even
-divisions.
+and end. That makes it instant, and the cuts can still be moved afterwards, on
+the waveform of a pad on the Machine page.
 
 Four ways to cut:
 
 | Mode | When |
 |------|------|
-| **Cues** | The file carries its own slice points. Used by default when it does. |
 | **Transients** | Find the hits and cut in front of each one. For anything played rather than programmed. |
-| **Parts** | 2–64 equal pieces, whatever the length of the loop. |
-| **Bars+grid** | Say how many bars and how fine a grid; the length is put back in. |
+| **Cues** | The file carries its own cuts. Only there when it does, and then chosen by itself. |
+| **Equal parts** | 2-64 equal pieces, whatever the length of the loop. |
+| **Bars** | Say how many bars and how fine a grid; the length is put back in. |
 
-The **waveform** shows where the cuts land, with the slices as alternating
-panels and each one numbered. That is the only way to answer the question you
-actually have — *is this landing on the hits?* — and on a loop with any swing the
-answer is usually no.
+With **Transients**, **Sensitivity** decides how soft a hit may be and still
+count. **Shift** moves all the cuts together, and is often worth a few
+milliseconds to the left: a hit is only found once it has risen.
 
-In **Transients** mode there are two sliders. **Sens** decides how quiet a hit
-has to be before it counts; turn it down and the slices thin out. **Ofs** shifts
-every detected point together, and is usually worth a few milliseconds negative:
-a hit is only found once it has risen, so the cut lands slightly behind the
-attack it was aiming at. That error is the same on every point, which is why one
-slider fixes it and dragging them one at a time does not.
+**Bars** also says which tempo your number of bars means. Call a four-second loop
+four bars and it reads 240 BPM, in the colour of a warning: the loop is probably
+one bar, or it has silence on the end.
 
-**Alt+drag** a cut point to move it, **Alt+double-click** to add one or take one
-away. Every mode ends up as the same list of boundaries, so this works in all of
-them — set a grid, then nudge the two lines that landed wrong.
-
-Faint lines mark every boundary in the file, while the shaded panels are the
-sixteen that will reach the pads. A long file has more boundaries than a rack
-has pads, and the **Which 16** slider picks which of them go on; without it the
-rest of the loop would be unreachable. Once a loop is paged like that the
-waveform **zooms to the section you are looking at**, because sixty-four cut
-points across one window is a picket fence rather than something you can aim at.
-
-**Bars+grid** also reports the tempo your bar count implies. Call a four-second
-loop four bars and it reads 240 BPM with a warning — the loop is probably one
-bar, or it has silence on the end. It is the one number that catches a wrong bar
-count.
-
-**Slice to rack** builds the rack, and sits at the right of the mode buttons.
+The numbers on the waveform are the pads the slices go to. A long loop has more
+slices than a kit has pads: you then see sixteen at a time, and the two arrows
+beside **1-16 of 64** go to the others. What you see is what goes on the pads.
 
 > **Cue points are what make a stitched kit work.** A stitched file is sixteen
 > one-shots end to end, and they are not the same length — a 400 ms kick beside
@@ -477,12 +879,11 @@ count.
   rims and ten claps filtered to "clap" gives you the ten claps, not the thirty.
   It is a fixed list saved with the preset and does not rescan — a rescan would
   put the other twenty back. Offered only while a filter is actually on.
-- From a **KITS** collection: **Create Drum Rack (RS5K)** builds a
-  ready-to-play rack in REAPER, mapped from note 36 up. A stitched WAV in the
+- From a **KITS** collection: **Make a kit, a track for every pad** builds a
+  ready-to-play kit in REAPER, mapped from note 36 up. A stitched WAV in the
   folder is left out — it is the whole kit in one file, not a pad sound.
-- **Create Drum Rack (Container)** builds the same kit as ONE track, with every
-  pad a sampler inside a single FX container, instead of sixteen tracks. See
-  *Container racks* below. Experimental, and REAPER 7 only.
+- **Make a kit on one track** does the same on a single track. REAPER 7 only.
+  What plays it is your choice; see *What plays the pads* under **Machine**.
 - **Export … samples as a kit folder…** (right-click the collection you have
   open) copies what the file list is showing into a new kit folder, numbered and
   renamed like any other Kit Maker export. The filters *are* the selection:
@@ -499,33 +900,37 @@ count.
 
 ---
 
-## 3. Explosion
+## 4. Explosion
 
 *The fastest route: point at a folder, hit Detonate, get a kit.*
 
-1. **Source folder** — pick a folder of samples (toggle **Include
-   subfolders**); a live count shows how many were found.
-2. **Kit layout** — the **slot count** (1–128) and the **start note**; the note
-   range is shown live.
-3. **Slot pattern** *(optional)* — what kind of sample lands in each slot.
-4. **Naming** *(optional)* — the **kit name** (empty = random), a **start word**
-   with **Generate kit name** to build one around it, and a **name in filename**
-   added to every copied sample.
-5. **Export** — the **destination folder**, what gets picked and what comes out
-   (see the table below), then **Detonate**. A result popup reports what was
-   copied, with an **Open folder** button.
+The page shows everything at once, in four cards, with a bar at the foot:
 
-Steps 1–4 are about the kit; step 5 is about writing it out — which is why the
-destination lives there, the same as in the Builder.
+- **Samples** — the folder to pick from, whether to use everything, only loops
+  or only one-shots, and whether to **include subfolders**. The number found is
+  at the top right.
+- **Slots** — how many (1–128), the **first note** (the note range is shown at
+  the top right), and the **pattern** *(optional)*: what kind of sample lands in
+  each slot.
+- **Lean the pick** *(optional)* — which way the random pick leans: character
+  and length.
+- **Names and files** *(optional)* — the **kit name** (empty = random) with
+  **Generate** to make one up, built around a **start word** if you give it one;
+  a word to put **in the filename** of every copied sample; and the stitched WAV.
+- **The bar at the foot** — where to **save** the kit, the **seed**, and
+  **Detonate**. The bar says what is still missing before you can press it. A
+  result popup reports what was copied, with an **Open folder** button.
+
+In a narrow window the cards stand below each other and scroll; the bar stays.
 
 ### Options worth knowing
 
 | Control | What it does |
 |---------|--------------|
-| **Slot pattern** | Comma-separated categories or keywords (e.g. `Kick, Snare, Hihat, Clap`) assigned to slots in order and repeated to fill them all. Empty = any sample; unknown words match as "filename contains". The **+** button inserts known categories. |
-| **Start word + Generate kit name** | Type an optional seed word, then **Generate kit name** to auto-name the kit (leave the seed empty for a fully random name). |
+| **Pattern** | Comma-separated categories or keywords (e.g. `Kick, Snare, Hihat, Clap`) assigned to slots in order and repeated to fill them all. Empty = any sample; unknown words match as "filename contains". The **+** button inserts known categories. |
+| **Start word + Generate** | Type an optional start word, then **Generate** to auto-name the kit (leave the seed empty for a fully random name). |
 | **Stitched WAV + cues** | Also joins every sample into one WAV with an embedded cue point per slice — ready for slicers. WAV sources only; other formats are skipped. |
-| **Max sample length (s)** | Samples longer than this are never picked (and stay out of the stitched WAV). 0 = no limit. |
+| **Longest** | Samples longer than this are never picked (and stay out of the stitched WAV). 0 = no limit. |
 | **Seed** | The number the random pick starts from. See below. |
 | **Character** | Leans the pick towards a sound — dark, punchy, short — on the axes measured by the analyser. See below. |
 
@@ -536,14 +941,14 @@ start reading it. Start at the same place and you get the same kit.
 
 Every detonate runs on a seed, and the one it used is left in the field
 afterwards. So the kit you liked and pressed past is never gone — untick **New
-seed each detonate** and press again to get it back.
+each time** and press again to get it back.
 
 More usefully, it travels. The same seed over the same samples builds the same
 kit on anyone's machine, so a good combination can be shared as a number rather
 than as a folder of files.
 
 That last part only holds if the samples really are the same, which is what the
-**pack** code under the seed is for. It counts the files and reads their names.
+**pack** code beside the seed is for. It counts the files and reads their names.
 Two people whose codes match will get the same kit from the same seed; if the
 codes differ, one of you has an extra sample or a renamed one, and the seed will
 build something else — correctly, but not what was meant.
@@ -552,12 +957,12 @@ Some fine print worth knowing:
 
 - Kits in a batch are seeded consecutively, so kit 34 of seed 84213 is simply
   seed 84246 — one kit, shareable on its own.
-- **Generate kit name** stays random on every press; it is a button you press
+- **Generate** stays random on every press; it is a button you press
   until you like the answer. The name a *detonate* generates does follow the
   seed, so the same seed gives the same kit under the same name.
 - Changing anything else — the slot pattern, the character bias, the max length
   — changes the kit too. The seed reproduces a roll of the dice, not a recipe.
-- The **Builder** has the same thing, in its Batch section. There the seed sits
+- The **Builder** has the same thing, in its own bar. There the seed sits
   on the kit definition rather than on the dialog, so a **preset carries its
   seed**: a saved Builder setup and its seed rebuild the same kits together.
   It reproduces more, too — the pools, the slots and the bias, not only the
@@ -589,16 +994,18 @@ accidents.
 
 ---
 
-## 4. Builder
+## 5. Builder
 
 *Full control: define pools and slots yourself, then batch-export.*
 
-Start from **Fresh start** or load a preset. The page then walks the same way
-Explosion does: **1 Pools → 2 Slots → 3 Export**, all three always on screen.
+Start from **Fresh start** or load a preset. The page has two tabs: **Pools and
+slots**, side by side, and **Names and picking** for what the files are called
+and which way the pick leans. The bar at the foot, with the folder, the number
+of kits, the seed and **Batch export**, is there on both.
 
 ### Presets
 
-The **Presets…** button sits above the steps, with the name of the preset you
+The **Presets…** button sits at the top right, with the name of the preset you
 are in beside it — saving and loading is a file operation rather than a step in
 building a kit.
 
@@ -609,7 +1016,7 @@ building a kit.
 
 ### Undo
 
-**Ctrl+Z**, or the button beside **+ Pool**, puts back what the last change
+**Ctrl+Z**, or the **Undo** button at the top, puts back what the last change
 replaced. It covers the handful of actions that take your work away in one go:
 
 - deleting a pool
@@ -618,7 +1025,7 @@ replaced. It covers the handful of actions that take your work away in one go:
 - loading a preset over what you had
 - deleting a preset — the file is written back exactly as it was
 
-The button appears beside **+ Pool** only when there is something to undo, and
+The button appears beside **Presets…** only when there is something to undo, and
 it names what that is — so you are not guessing whether it means the pool you
 just deleted or the slots you replaced before that. The last eight changes are
 kept.
@@ -626,29 +1033,32 @@ kept.
 Editing a field is *not* undoable — retyping an alias is not the mistake this is
 for. It exists for the step you immediately regretted.
 
-### Step 1 — Pools
+### Pools
 
 With more than one pool there is a **Collapse all** beside "+ Pool". A pool
-opened out is a folder list, a mode, a bias and a scan button, so eight of them
-is a page you scroll past to reach the slots.
+opened out is a folder list and a handful of settings; the list scrolls on its
+own, beside the slots.
 
 A **pool** is a named group of one or more sample folders.
 
-- **+ Pool**, then set the **Alias**, **+ Add folder**(s) and toggle
-  **Subfolders**.
-- **Mode**: *Repeat* (samples may be reused) or *Use up* (no repeats until the
-  pool is exhausted, then reshuffle).
+- **+ Pool**, then set the **Name**, **+ Add folder**(s) and toggle
+  **Subfolders**. The arrows change the order of the folders.
+- **Repeats**: *Allowed* (samples may be reused) or *Use up* (no repeats until
+  the pool is exhausted, then reshuffle).
+- **Use**: everything, only loops or only one-shots.
+- **Favour a folder**, with two or more folders: draw more often from one of
+  them and the ones above or below it in the list.
 - **Scan** counts available samples. Missing folders can be **Relink**ed in
   place.
 
-### Step 2 — Slots
+### Slots
 
 Each row is one sound in the kit. Build the table with **+ Slot** / **+ 16
 slots**; **Renumber notes** numbers them upward from note 36 (C2).
 
 **From pattern…** is the quick route: type `Kick, Snare, Hihat, Clap`, set how
 many slots you want, and every slot comes out with its filter already set — and
-with the pool whose **alias matches the word**, so pools called Kick / Snare /
+with the pool whose **name matches the word**, so pools called Kick / Snare /
 Hihat wire themselves up. A pool named `Snares` still answers to `Snare`. The
 popup shows which pool each word found before you commit, and it replaces the
 slots you have.
@@ -663,7 +1073,7 @@ either page and it turns up on the other.
 | **Pool** | Which pool this slot draws from. Orange **(no pool)** = link one before exporting. |
 | **Note / Pad** | MIDI note and pad number for the slot. |
 | **Filter** | Restrict this slot to a category or a custom keyword; a live count shows how many pool samples match (red = none match). |
-| **Char** | Optional per-slot character override; blank means the slot follows the kit-wide setting under Export. |
+| **Char** | Optional per-slot character override; blank means the slot follows the kit-wide setting on the second tab. |
 | **Lock** | Pin one exact file so that slot always uses it instead of a random pick. |
 
 **Quick layout…** (next to the slot buttons) fills a full keyboard in one go:
@@ -671,22 +1081,29 @@ white keys alternate between **pool A / B**, black keys all use **one pool**
 (e.g. Kick / Snare / Hi-hat). It **replaces** the slots you have, and says so
 with the count before you press it.
 
-### Step 3 — Export
+### Names, picking and export
 
-**Destination** comes first — where the kits are written, the same place
-Explosion keeps it.
+On the tab **Names and picking**:
 
-**Naming** — number style, note notation, whether to include the alias, and the
-separator, with a live **Preview** of the resulting filename.
+- **Lean the pick** — character and length for the whole kit. **Sweep over
+  batch** goes from short to long samples over the kits of one run.
+- **Kit names** — **Kit name** (empty = random) and a **Start word** +
+  **Generate** helper.
+- **Files** — number style, note notation, the separator, and whether to include
+  the pool's name, with the resulting filename under it.
 
-- **Kit name prefix** (empty = random) and a **Start word** + **Generate kit
-  name** helper.
-- **Kit count** (1–200) to make many variations in one run.
-- **Seed** — the number the picks start from, with the pack code underneath.
+In the bar at the foot:
+
+- **Save in** — where the kits are written.
+- **Number of kits** (1–200) to make many variations in one run.
+- **Seed** — the number the picks start from, with the pack code beside it.
   See *Seeds* under Explosion; it works the same here, and a preset saves it.
+
+Also on the second tab:
+
 - Optional logs: **MIDI log**, **Sources log**, **Used-samples log** (avoids
-  repeats across sessions), plus **Stitched WAV + cues** and **Max sample
-  length**.
+  repeats across sessions), plus **Stitched WAV + cues** and **Longest**,
+  the length limit.
 - **Cue file only** sits beside the stitch: keep the stitched WAV and its cue
   sheet, and delete the one-shots that went into it. A kit meant for a slicer is
   one file, and the sixteen copies beside it are the same audio twice. It
@@ -695,61 +1112,53 @@ separator, with a live **Preview** of the resulting filename.
   sample that is not in the stitched WAV is never the one deleted. The MIDI log is written in REAPER's note-name format (`36 Kick`),
   so it can be loaded in the MIDI editor under *File → Note names* — or read as
   a plain list of what sits on which note.
-- A line above the button reports readiness — *"16 slots, all linked to a
+- A line beside the button reports readiness — *"16 slots, all linked to a
   pool"*, or a warning naming how many have no pool, since those stay empty.
 - **Batch export** runs with a progress bar; each kit is its own subfolder of
   copied, renamed samples.
 
 ---
 
-## 5. Kit Manager (RS5K rack)
+## 6. Kits in the project
 
-### Container racks (experimental)
+### Kits on one track
 
-A kit is normally a folder track with one track per pad. A **container rack** is
-the same kit on **one** track, with every pad a sampler inside a single FX
+A kit can be a folder with a track for every pad, or **one** track that holds
+all of them: in the drum engine, or, with RS5k, as samplers inside a single FX
 container. Sixteen tracks become one, which is the point: a project with a dozen
 kits in it stays readable.
 
-Build one from the Kits browser — right-click a kit collection and choose
-**Create Drum Rack (Container)**. Existing racks are untouched; this is a second
-shape beside the old one, not a replacement.
+Make one from the kit menu on the Machine page (**New empty kit**), or
+right-click a kit collection in the Library and choose **Make a kit on one
+track**.
 
-Everything works on it: both sequencer pages, the export, the Kit Manager, Save
+Everything works on it: the pads, steps and Euclid, the export, Save
 kit, relinking, and dragging a sample in. What one track cannot do:
 
 | | |
 |---|---|
 | **Record arm per pad** | One track, one arm. |
 | **A colour per pad** | Likewise. |
-| **Per-pad insert FX, sends, stems** | Everything shares the track's chain and its output. Per-pad volume and pan still work — those are the sampler's own. |
+| **Per-pad insert FX, sends, stems** | Everything shares the track's chain and its output. Per-pad volume and pan still work — those are the pad's own. |
 
 Two things worth knowing:
 
 - Dragging a sample onto the rack **track** lands it on the first empty pad,
-  because a track cannot say which of sixteen you meant. Drop onto a pad in the
-  Kit Manager to choose.
+  because a track cannot say which of sixteen you meant. Drop onto a pad in
+  Kit Maker to choose.
 - Dragging a file from Explorer onto the track is REAPER's own drop, and REAPER
   puts its sampler at the end of the chain — outside the rack. Kit Maker says so
-  rather than renaming the rack after it. Use the Browser or the pad grid.
+  rather than renaming the rack after it. Use the Library or the pads.
 
-It is called experimental because it is new, not because it is unfinished.
-REAPER 7 only: FX containers do not exist before that.
+REAPER 7 only.
 
-*The 4×4 pad window behind the playable racks.*
+### Missing samples
 
-Open it with the **Kit Manager** button in the top bar. It shows the selected
-kit's RS5K rack as a 4×4 pad grid and is where racks are created and maintained
-— the Browser's **Create Drum Rack** and both sequencers all target this rack.
+When a kit comes into view whose samples moved, or whose drive letter changed,
+Kit Maker offers to find them: pick the new folder once and later kits are put
+right by themselves. **Find missing samples** in the kit menu looks again.
 
-- **New Kit** creates a brand-new empty RS5K rack in REAPER.
-- Per rack: **Rename kit**, a **Cover** image, **Rack color** and **Rack
-  volume**.
-- Per pad: load / replace a sample, set the **MIDI input**, a per-pad
-  **Note-off** setting (also used to stop the sound on mouse release), and pad
-  **auto-name**.
-- **Relink** finds pads whose sample moved or whose drive letter changed — pick
-  the new folder once and future racks relink automatically.
+### Note names
 
 Racks name their MIDI notes after the instrument, so the piano roll reads
 **Kick**, **Snare**, **Closed hihat** rather than C2, D2, F#2. Where the naming
@@ -758,7 +1167,7 @@ track's own name — the sample filename — so those rows never come up blank.
 
 ### Save kit
 
-**Save kit** writes the rack out as a kit folder: the samples, the cover, and
+**Save**, beside the name of the kit, writes the rack out as a kit folder: the samples, the cover, and
 the MIDI and sources logs. Pick the destination once and it is remembered.
 
 Files are numbered by pad. A number this kit put on last time is taken off
@@ -767,9 +1176,9 @@ brought in from another kit does not land as `010_013_Cymbal`. Only a number
 that could have been one of ours: slots run 1 to 16, so `808_kick` keeps its
 808 and `909_snare` its 909.
 
-Pads that play only part of their file — anything built with **Slice to rack**,
+Pads that play only part of their file — anything the slicer made,
 or trimmed by hand afterwards — are written out as that part, not as the whole
-file. Inside REAPER a slice is two RS5K offsets and costs nothing, but a kit
+file. Inside REAPER a slice is two numbers on the pad and costs nothing, but a kit
 folder has nowhere to put them: whatever loads it next sees files. Without this
 a break chopped across sixteen pads would export as sixteen copies of the whole
 break, correct in the project it came from and wrong everywhere else.
@@ -789,198 +1198,7 @@ find your way back to the source file later.
 
 ---
 
-## 6. Step sequencer
-
-*A 16-lane grid driving kit slots 1–16 on the selected rack.*
-
-Select the kit's folder track first (the header will say so if you haven't).
-Each of the 16 lanes is one kit slot; click cells to place steps. Lanes play
-through the rack's RS5K instances in real time, and a JSFX engine keeps the
-timing solid.
-
-### Per-step editing
-
-Open a lane (click its name; right-click toggles the editor) and pick a
-**parameter mode** to draw values across its 16 steps:
-
-| Mode | Effect |
-|------|--------|
-| **Velocity** | How hard each step hits. |
-| **Gate / Length** | Note length per step (Gate needs RS5K note-off; hidden for one-shot lanes). |
-| **Substeps** | Ratchets/rolls — retrigger a step several times. |
-| **Pitch / Pan / Volume** | Per-step RS5K pitch, pan and level offsets. |
-| **Probability** | Chance a step actually fires, for variation each loop. |
-| **Step-mode mask** | A per-loop `x / .` mask (x = trigger, . = skip) so a step can play on some loop repeats and not others. |
-
-### Per-lane controls
-
-| Control | What it does |
-|---------|--------------|
-| **Solo / Mute** | Focus or silence a lane. |
-| **One-shot** | Play the whole sample out, ignoring Gate and Length. |
-| **Note-off (obey)** | Whether the sampler respects note-off. This is the switch that decides how a repeat behaves: on, a new hit cuts the one before it; off, the sample rings on and hits layer. Gate and Length only shorten anything when it is on. |
-| **Speed** | Lane runs at 1×, 0.5× or 2× the master step rate. |
-| **Direction** | Forward, reverse and other play orders per lane. |
-| **Echo** | Built-in repeats with adjustable rate, count and velocity mode/delta. |
-| **Copy / Paste / Clear** | Move lanes around; auto-name labels lanes from their samples. |
-
-### Groove
-
-Each lane can be pulled off the grid by a **groove**: pick one, turn **Amount**
-up, and the lane stops playing dead straight. Timing and velocity move together,
-because half of what a sampled groove is, is how hard it was hit.
-
-The pattern itself never moves. The groove is applied on the way out, so the
-knob works while it plays and turning it back to 0% leaves your grid exactly as
-it was — nothing to undo.
-
-At the top of every lane's groove list is **Global**: follow the kit's own
-groove, in the row under the lanes. That is the answer for most lanes most of
-the time, which is why it sits above the named ones.
-
-Seven grooves are built in:
-
-| Groove | What it does |
-|--------|--------------|
-| **Swing 54 / 58 / 62 / 66** | 16ths, from barely there to a full triplet |
-| **Shuffle 8ths** | only the off-beats; the 16ths stay straight |
-| **Laid back** | the whole bar a shade behind |
-| **Pushed** | the whole bar a shade ahead |
-
-The swing figures follow the Akai scale, where 50% is straight and 66% is a
-triplet — the same convention as Cubase, Logic and FL. Ableton and Reason run
-swing from 0 to 100 instead, so the same number means a different amount there.
-That is why each label also carries the actual shift: **+32%** of a step means
-one thing everywhere.
-
-**Your own grooves** go in `REAPER/TK_Kit_Maker/grooves` as ordinary `.mid` or
-`.midi` files, and appear in the list under the built-in ones. That is the
-format the groove libraries ship — an MPC 60 pack works as it comes. A file that
-shares a name with a built-in replaces it.
-
-The folder is created the first time Kit Maker looks at it, which is when you
-first open a groove picker.
-
-- **Subfolders are submenus.** Drop a pack in as it came and its folder becomes
-  a heading you open — thirty grooves behind *TR707* rather than thirty
-  near-identical lines in one scrolling list. Three levels are read, so a folder
-  per vendor with the machines inside it also works.
-- You keep track of where each groove came from, which matters because swing 62
-  on an MPC 60 is not swing 62 on an SP-1200. Two packs can each carry a
-  *Swing 62* without one of them quietly winning. The name that gets stored is
-  the full one, `MPC60 / Swing 62`, so a saved pattern finds the same file again
-  — that is what the picker shows once one is chosen.
-- **Rescan grooves** sits at the foot of every groove picker, with *Open grooves
-  folder* beside it. The list is read once and remembered, so use this after
-  dropping new files in rather than restarting the script.
-
-> **Why a groove can seem to do nothing.** Swing moves the *off-beats* — steps
-> 2, 4, 6, 8 and so on. Steps 1, 5, 9 and 13 do not move at all, because that is
-> what swing is. So a lane playing a kick on the beat comes out identical however
-> far you turn the amount up, while a hi-hat on all sixteen steps shuffles hard.
-> Hover the groove name to see which steps it moves: `>` is late, `<` is early,
-> `.` is not moved. **Laid back** and **Pushed** are the two that move every
-> step, so they change any pattern at all.
-
-Some things worth knowing:
-
-- The offsets are read as a *fraction of a step*, not as milliseconds, so a
-  groove keeps its feel at any tempo and on a lane running at half or double
-  speed.
-- Only the first bar of a groove file is read. These packs are often four bars
-  where the last one is a fill, and averaging that in would take the life out of
-  the groove.
-- **Export to MIDI carries the groove.** The exported notes sit where you hear
-  them, not on the grid — so a shuffled pattern stays shuffled once it is an
-  item in the arrange view.
-- Built-in grooves are timing only. Velocity is what separates a groove someone
-  played from a mathematical one, so a `.mid` brings dynamics and a built-in
-  does not.
-
-### The row under the lanes
-
-Two settings that belong to the whole kit rather than to one lane.
-
-**Swing** is the kit's own groove. Pick one and turn **Amount** up, and every
-lane set to **Global** follows it — one picker and one knob instead of sixteen.
-A kit usually swings as one thing; the named grooves in a lane's own list are
-the exceptions you make to that. The amount comes from here too, so a following
-lane's own Amount is greyed out and shows this figure rather than one it is not
-playing.
-
-**Grid** shades the empty steps in blocks, so you read step 11 instead of
-counting to it — the way a Redrum or an mDSQ does. Off is one flat shade.
-
-| Grid | Reads as |
-|------|----------|
-| **4** | The usual four beats to a bar. |
-| **3** | Triplet feels, and twelve-step patterns. |
-| **6 / 8** | Half-bar phrases and 6/8. |
-| **2 / 5 / 7** | Whatever the pattern actually is. |
-
-Only the steps a lane plays are banded — past its stop marker the cells stay
-dim, because those are not part of the cycle. Lit steps keep their lane colour:
-that contrast is doing the more important job.
-
-This one is a view setting, kept globally rather than on the kit track. It says
-how you like to read a grid, not anything about the pattern in front of you.
-
-### Pattern pages, presets & playback
-
-- Four **pattern pages** per kit; **copy** / **paste** a whole page. They work
-  with or without a preset — without one they are kept on the kit track, so they
-  survive closing the script.
-- A global **pattern library**: **New**, **Save**, **Rename** and **Delete**
-  presets, selectable per page. Saving a preset stores all four pages.
-- Play in **pattern mode** (loop the page) or **song mode** (chain pages);
-  **Host** follows REAPER's transport and tempo.
-- **Export to MIDI**: left-click exports one pattern, right-click exports all
-  four (the Step-Mode cycle); a separate control does pattern vs. song export.
-  What comes out plays what you were listening to: the groove, the echoes, the
-  substeps and the probabilities are already notes, and the per-step pitch, pan,
-  volume, attack and release are written as FX parameter envelopes on the pad —
-  those live on the sampler rather than in the notes, so nothing else could
-  carry them.
-
-  Two things do not travel, and cannot. The exported item plays through the same
-  sampler the sequencer drives, so a plugin setting you change afterwards —
-  **Note-off** is the one people meet — changes how that item sounds. And a
-  note-off is not something a MIDI note can carry. If a pattern has to be
-  final, render it.
-
----
-
-## 7. Euclid sequencer
-
-*Generative Euclidean rhythms per kit lane, on the same rack.*
-
-Euclid shares the rack and lanes with the Step page but generates each lane's
-rhythm mathematically: spread a number of hits (**Pulse**) as evenly as
-possible across a number of **Steps**, then **Rotate** to shift the accent.
-Select a lane to reveal its knob row.
-
-| Knob | What it does |
-|------|--------------|
-| **Steps / Pulse / Rotate** | Pattern length, number of hits, and rotation of the pattern. |
-| **Speed / Sub / Len** | Lane speed (0.5×/1×/2×), ratchet substeps, and active pattern length. |
-| **Prob** | Per-lane probability that a hit fires. |
-| **Vel / Gate** | Base velocity and note length for the lane. |
-| **Pitch / Vol / Pan** | RS5K pitch, level and pan for the lane (needs an RS5K instance on the lane). |
-| **Attack / Release** | RS5K amp envelope shaping per lane. |
-| **Vel / Pitch / Vol randomisers** | "Dice" that add controlled randomness with an amount level and a seed; re-roll for a new variation while keeping the pattern. |
-
-- Lane buttons mirror the Step page: **Solo**, **Mute**, **One-shot**,
-  **Note-off**.
-- **Echo & Groove** opens the lane's popup, holding the echo settings and the
-  same per-lane **groove** the Step page has — see *Groove* above. Each page
-  keeps its own, so a Euclid lane can shuffle while the same lane on the Step
-  page stays straight.
-- Its own preset library (**New**, **Save**, **Rename**, **Delete**), plus
-  **Host** sync, **Export**, and a lane connection-lines toggle.
-
----
-
-## 8. Good to know
+## 7. Good to know
 
 - Exports always **copy** samples — your originals are never modified.
 - Explosion, Builder and the Browser all fill the same kit structures and share

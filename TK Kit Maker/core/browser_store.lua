@@ -25,7 +25,6 @@ local function default_state()
     selected_id = nil,
     sample_selected_id = nil,
     kit_selected_id = nil,
-    manager_visible = false,
     manager_mode = "view",
     search = "",
     browser_mode = "packs",
@@ -33,9 +32,6 @@ local function default_state()
     tile_size = "normal",
     auto_audition = true,
     show_tags = true,
-    -- Which of the two the strip under the list is showing: the tags of the
-    -- selected sample, or its waveform with the slice points on it.
-    detail_view = "tags",
     sample_view = "list",
     list_flat = false,
     -- How the sample list is ordered. Persisted, unlike the tag filter: an
@@ -56,7 +52,17 @@ local function default_state()
     small_focus = "split",
     split_w = 240,
     split_h = 240,
-    view = "browser",
+    view = "machine",
+    seq_mode = "step",
+    strip_hidden = false,
+    big_pads = false,
+    library_pads_hidden = false,
+    machine_pads_hidden = false,
+    on_top = false,
+    kit_sampler = "engine",
+    pad_auto_name = false,
+    match_level = true,
+    try_on_pad = false,
     relink_prefixes = {},
   }
 end
@@ -66,7 +72,6 @@ local function sanitize(state)
 
   local out = default_state()
   if type(state.search) == "string" then out.search = state.search end
-  out.manager_visible = state.manager_visible == true
   out.manager_mode = state.manager_mode == "make" and "make" or "view"
   out.browser_mode = (state.browser_mode == "kits") and "kits" or "packs"
   out.collection_view = (state.collection_view == "tiles") and "tiles" or "list"
@@ -77,7 +82,6 @@ local function sanitize(state)
   end
   out.auto_audition = state.auto_audition ~= false
   out.show_tags = state.show_tags ~= false
-  out.detail_view = (state.detail_view == "slice") and "slice" or "tags"
   out.sample_view = (state.sample_view == "grid") and "grid" or "list"
   out.list_flat = state.list_flat == true
   out.collections_flat = state.collections_flat == true
@@ -115,13 +119,21 @@ local function sanitize(state)
   end
   out.split_w = math.max(120, math.min(1600, tonumber(state.split_w) or 240))
   out.split_h = math.max(100, math.min(1600, tonumber(state.split_h) or 240))
-  if state.view == "sequencer" then
-    out.view = "step"
-  elseif state.view == "browser" or state.view == "explosion" or state.view == "builder" or state.view == "step" or state.view == "euclid" then
+  if state.view == "browser" or state.view == "explosion" or state.view == "builder" then
     out.view = state.view
-  else
-    out.view = "browser"
   end
+  -- Step and Euclid were pages of their own. They are the two sides of the
+  -- Machine page now.
+  out.seq_mode = (state.seq_mode == "euclid" or state.view == "euclid") and "euclid" or "step"
+  out.strip_hidden = state.strip_hidden == true
+  out.big_pads = state.big_pads == true
+  out.library_pads_hidden = state.library_pads_hidden == true
+  out.machine_pads_hidden = state.machine_pads_hidden == true
+  out.on_top = state.on_top == true
+  out.kit_sampler = state.kit_sampler == "rs5k" and "rs5k" or "engine"
+  out.pad_auto_name = state.pad_auto_name == true
+  out.match_level = state.match_level ~= false
+  out.try_on_pad = state.try_on_pad == true
 
   if type(state.relink_prefixes) == "table" then
     for _, e in ipairs(state.relink_prefixes) do

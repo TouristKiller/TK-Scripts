@@ -32,8 +32,35 @@ local function get_track_index0(track)
   return math.floor((r.GetMediaTrackInfo_Value(track, "IP_TRACKNUMBER") or 1) - 1)
 end
 
-local function midi_flags_for_lane(lane)
-  return 0
+-- What a send from the bus to a pad's track carries. A track with a sampler of
+-- its own gets the notes. A pad of the drum engine, which sits on the bus
+-- itself, gets the sound: the pad's own pair of channels and no notes.
+--
+-- (31 in the MIDI flags is "no MIDI", -1 as the source channel is "no audio".)
+local function send_settings(bus, track)
+  local pad = M.engine_pad and M.engine_pad(bus, track)
+  if pad then return (pad - 1) * 2, 31, pad end
+  return -1, 0, nil
+end
+
+local function set_send(bus, index, key, value)
+  if math.floor((r.GetTrackSendInfo_Value(bus, 0, index, key) or 0) + 0.5) ~= value then
+    r.SetTrackSendInfo_Value(bus, 0, index, key, value)
+  end
+end
+
+local function set_up_send(bus, index, track)
+  local source, midi, pad = send_settings(bus, track)
+  -- It carries sound from now on, so whatever the fader of a new or a MIDI send
+  -- happened to be at would be heard.
+  if pad and math.floor(r.GetTrackSendInfo_Value(bus, 0, index, "I_MIDIFLAGS") + 0.5) ~= midi then
+    r.SetTrackSendInfo_Value(bus, 0, index, "D_VOL", 1)
+    r.SetTrackSendInfo_Value(bus, 0, index, "D_PAN", 0)
+    set_send(bus, index, "I_SENDMODE", 0)
+  end
+  set_send(bus, index, "I_SRCCHAN", source)
+  set_send(bus, index, "I_MIDIFLAGS", midi)
+  if pad then set_send(bus, index, "I_DSTCHAN", 0) end
 end
 
 local function lane_index_for_track(lane_tracks, track)
@@ -158,32 +185,45 @@ end
 
 function M.ensure_bus_sends(bus, lane_tracks)
   if not bus or not lane_tracks or not r.GetTrackNumSends then return 0 end
-  local have = {}
-  local num = r.GetTrackNumSends(bus, 0)
-  for i = 0, num - 1 do
-    local dest = r.GetTrackSendInfo_Value(bus, 0, i, "P_DESTTRACK")
-    for lane = 1, #lane_tracks do
-      if lane_tracks[lane] and dest == lane_tracks[lane] then
-        have[lane] = true
-        r.SetTrackSendInfo_Value(bus, 0, i, "I_SRCCHAN", -1)
-        r.SetTrackSendInfo_Value(bus, 0, i, "I_MIDIFLAGS", midi_flags_for_lane(lane))
-      end
+  local desired = {}
+  local targets = {}
+  for lane = 1, #lane_tracks do
+    local track = lane_tracks[lane]
+    if track and not desired[track] then
+      desired[track] = lane
+      targets[#targets + 1] = track
     end
   end
+
+  if M.engine_pad and r.GetMediaTrackInfo_Value(bus, "I_NCHAN") < 32 then
+    for _, track in ipairs(targets) do
+      if M.engine_pad(bus, track) then r.SetMediaTrackInfo_Value(bus, "I_NCHAN", 32) break end
+    end
+  end
+
+  local have = {}
+  local num = r.GetTrackNumSends(bus, 0)
+  for i = num - 1, 0, -1 do
+    local dest = r.GetTrackSendInfo_Value(bus, 0, i, "P_DESTTRACK")
+    local lane = desired[dest]
+    if lane and not have[dest] then
+      have[dest] = true
+      set_up_send(bus, i, dest)
+    elseif r.RemoveTrackSend then
+      r.RemoveTrackSend(bus, 0, i)
+    end
+  end
+
   local count = 0
-  for lane = 1, #lane_tracks do
-    local lt = lane_tracks[lane]
-    if lt then
-      if not have[lane] and r.CreateTrackSend then
-        local idx = r.CreateTrackSend(bus, lt)
+  for _, track in ipairs(targets) do
+    if not have[track] and r.CreateTrackSend then
+        local idx = r.CreateTrackSend(bus, track)
         if idx and idx >= 0 then
-          r.SetTrackSendInfo_Value(bus, 0, idx, "I_SRCCHAN", -1)
-          r.SetTrackSendInfo_Value(bus, 0, idx, "I_MIDIFLAGS", midi_flags_for_lane(lane))
+          set_up_send(bus, idx, track)
           count = count + 1
         end
-      else
-        count = count + 1
-      end
+    else
+      count = count + 1
     end
   end
   return count
@@ -228,6 +268,8 @@ end
 
 function M.add_fx_end(track, owner_id)
   if not track or not r.TrackFX_AddByName then return -1 end
+  -- Notes flow down the chain, so never behind the drum engine.
+  if M.engine_fx and M.engine_fx(track) >= 0 then return M.add_fx_at(track, owner_id, 0) end
   local candidates = {
     EngineJSFX.add_name,
     "JS: TK Kit Maker Sequencer",

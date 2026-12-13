@@ -157,7 +157,8 @@ function M.outline(path, buckets, from01, to01)
 
   local all = #amps
   local lo = math.floor(from01 * all)
-  local hi = math.ceil(to01 * all)
+  -- (to the nearest: the first peak of the next hit does not belong to a slice)
+  local hi = math.floor(to01 * all + 0.5)
   local total = math.max(1, hi - lo)
 
   local out = { n = buckets, length = length, peak = 0 }

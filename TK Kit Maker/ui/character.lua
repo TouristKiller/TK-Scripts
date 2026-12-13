@@ -10,6 +10,7 @@ local r = reaper
 local Theme = require("core.theme")
 local Tags = require("core.tags")
 local Bias = require("core.bias")
+local Form = require("ui.form")
 
 local M = {}
 
@@ -27,7 +28,7 @@ function M.draw(ctx, cfg, id, opts)
     if axis and row then
       r.ImGui_PushID(ctx, id .. "_" .. axis_id)
 
-      local on_changed, on_value = r.ImGui_Checkbox(ctx, "##on", row.enabled == true)
+      local on_changed, on_value = Form.check(ctx, axis.label .. "##on", row.enabled == true)
       if on_changed then
         row.enabled = on_value
         changed = true
@@ -35,14 +36,7 @@ function M.draw(ctx, cfg, id, opts)
       if r.ImGui_IsItemHovered(ctx) then
         r.ImGui_SetTooltip(ctx, string.format("Lean the whole kit towards one end of %s.", axis.label:lower()))
       end
-
-      r.ImGui_SameLine(ctx)
-      r.ImGui_AlignTextToFramePadding(ctx)
-      local label_col = row.enabled and c.text or c.text_faint
-      r.ImGui_TextColored(ctx, label_col, axis.label)
-
-      r.ImGui_SameLine(ctx)
-      r.ImGui_SetCursorPosX(ctx, r.ImGui_GetCursorPosX(ctx) + math.max(0, 78 - (r.ImGui_CalcTextSize(ctx, axis.label) or 60)))
+      r.ImGui_SameLine(ctx, Form.LABEL)
 
       r.ImGui_BeginDisabled(ctx, row.enabled ~= true)
 
@@ -51,7 +45,7 @@ function M.draw(ctx, cfg, id, opts)
       local labels = Tags.BIAS_LABELS[axis_id] or { axis.lo:upper(), axis.hi:upper() }
       local word = Bias.label(row.center or 0.5, labels)
       local avail = r.ImGui_GetContentRegionAvail(ctx)
-      local center_w = math.max(110, (tonumber(avail) or 300) - FOCUS_W - 18)
+      local center_w = math.max(90, (tonumber(avail) or 300) - FOCUS_W - 9)
       r.ImGui_SetNextItemWidth(ctx, center_w)
       local c_changed, c_value = r.ImGui_SliderDouble(ctx, "##center", row.center or 0.5, 0, 1, word)
       if c_changed then

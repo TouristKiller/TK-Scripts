@@ -4,10 +4,10 @@ local Engine = require("core.engine")
 local Exporter = require("core.exporter")
 local SeqBus = require("core.seq_bus")
 local Theme = require("core.theme")
-local Naming = require("core.naming")
 local Store = require("core.browser_store")
 local Relink = require("core.relink")
 local RS5K = require("core.rs5k")
+local Drum = require("core.drum")
 local Rack = require("core.rack")
 local Lane = require("core.lane")
 local Pads = require("core.padnames")
@@ -21,35 +21,11 @@ local DEFAULT_BASE_NOTE = 36
 local COVER_EXT_KEY = "P_EXT:TK_KIT_MAKER_COVER"
 local MIDI_INPUT_EXT_KEY = "P_EXT:TK_KIT_MAKER_MIDI_INPUT"
 local PAD_AUTO_NAME_EXT_KEY = "P_EXT:TK_KIT_MAKER_PAD_AUTO_NAME"
-local MAX_COVER_DIMENSION = 4096
-local MAX_COVER_PIXELS = 16777216
-
-local IMAGE_EXT = {
-  png = true,
-  jpg = true,
-  jpeg = true,
-  webp = true,
-  bmp = true,
-  gif = true,
-}
 
 local function save(app)
   if app.browser then
     Store.save(app.browser)
   end
-end
-
-local function linear_to_db(v)
-  local n = tonumber(v) or 1
-  if n <= 0.000001 then
-    return -60
-  end
-  return 20 * (math.log(n) / math.log(10))
-end
-
-local function db_to_linear(db)
-  local n = tonumber(db) or 0
-  return 10 ^ (n / 20)
 end
 
 local function file_leaf(path)
@@ -73,47 +49,6 @@ end
 local function file_ext(path)
   local ext = tostring(path or ""):match("(%.[%w]+)$")
   return ext or ""
-end
-
-local function is_image_file(path)
-  local ext = tostring(path or ""):match("%.([%w]+)$")
-  return ext ~= nil and IMAGE_EXT[ext:lower()] == true
-end
-
-local function validate_cover_image(state, path)
-  if not is_image_file(path) then
-    return false, "Selected file is not a supported image."
-  end
-  if not r.ImGui_CreateImage then
-    return false, "Image loading API is not available."
-  end
-
-  local ok_create, tex = pcall(r.ImGui_CreateImage, path)
-  if not ok_create or not tex then
-    return false, "Image could not be decoded."
-  end
-
-  if r.ImGui_Image_GetSize then
-    local ok_size, w, h = pcall(r.ImGui_Image_GetSize, tex)
-    if not ok_size then
-      return false, "Image metadata could not be read."
-    end
-    w = tonumber(w) or 0
-    h = tonumber(h) or 0
-    if w <= 0 or h <= 0 then
-      return false, "Image has invalid dimensions."
-    end
-    if w > MAX_COVER_DIMENSION or h > MAX_COVER_DIMENSION then
-      return false, "Image is too large (max 4096 px per side)."
-    end
-    if (w * h) > MAX_COVER_PIXELS then
-      return false, "Image is too large (max 16 megapixels)."
-    end
-  end
-
-  state.cover_cache = state.cover_cache or {}
-  state.cover_cache[path] = tex
-  return true, nil
 end
 
 local AUDIO_EXT = {
@@ -282,25 +217,6 @@ end
 local function lane_allowed_by_solo(solo_map, any_solo, lane)
   if any_solo ~= true then return true end
   return type(solo_map) == "table" and solo_map[lane] == true
-end
-
-local function flash_pads_from_sequencer_triggers(manager, seq_state, parent_guid, solo_map, any_solo)
-  if not manager or not seq_state or not parent_guid then return end
-  local by_guid = seq_state.last_trigger_at_by_guid
-  if type(by_guid) ~= "table" then return end
-  local lane_times = by_guid[parent_guid]
-  if type(lane_times) ~= "table" then return end
-  manager.pad_click_flash = manager.pad_click_flash or {}
-  local now = now_seconds()
-  for lane, at in pairs(lane_times) do
-    local lane_n = math.floor(tonumber(lane) or 0)
-    if lane_n >= 1 and lane_n <= GRID_SLOTS and lane_allowed_by_solo(solo_map, any_solo, lane_n) then
-      local age = now - (tonumber(at) or 0)
-      if age >= 0 and age <= 0.18 then
-        manager.pad_click_flash[lane_n] = math.max(manager.pad_click_flash[lane_n] or 0, now + 0.10)
-      end
-    end
-  end
 end
 
 -- Lights a pad while a note that belongs to it is sounding in an item on its
@@ -561,9 +477,16 @@ local function play_track_audition(current, manager, note, obey_note_off, parent
   if not current.container and track_has_non_rs5k_instrument(current.track) then
     apply_synth_pad_setup(current.track, midi_note)
   end
-  local ok = direct_midi_note_on(midi_note, 127)
-  if ok then
-    manager.direct_audition_note = midi_note
+  -- The drum engine can be struck directly, whether the kit is armed or not.
+  local ok
+  if Drum.is(current.fx) and current.sample_path then
+    ok = Drum.hit(current.track, current.fx, 127)
+    manager.direct_audition_pad = ok and { track = current.track, fx = current.fx } or nil
+  else
+    ok = direct_midi_note_on(midi_note, 127)
+    if ok then
+      manager.direct_audition_note = midi_note
+    end
   end
   if ok then
     manager.audition_parent = parent
@@ -582,7 +505,12 @@ stop_track_audition = function(manager, parent, lane_tracks)
   if manager and manager.direct_audition_note then
     sent = direct_midi_note_off(manager.direct_audition_note) == true
   end
+  local pad = manager and manager.direct_audition_pad
+  if pad and (not r.ValidatePtr2 or r.ValidatePtr2(0, pad.track, "MediaTrack*")) then
+    sent = Drum.let_go(pad.track, pad.fx)
+  end
   if manager then
+    manager.direct_audition_pad = nil
     manager.direct_audition_note = nil
     manager.audition_parent = nil
     manager.audition_lane_tracks = nil
@@ -609,132 +537,16 @@ end
 
 local function open_row_rs5k(row)
   if not row or not row.track or not row.has_rs5k or not row.fx or row.fx < 0 then return false end
+  local track, fx = row.track, row.fx
+  if Drum.is(fx) then track, fx = Drum.locate(track) end
+  if not track then return false end
   if r.TrackFX_Show then
-    pcall(r.TrackFX_Show, row.track, row.fx, 3)
+    pcall(r.TrackFX_Show, track, fx, 3)
   end
   if r.TrackFX_SetOpen then
-    pcall(r.TrackFX_SetOpen, row.track, row.fx, true)
+    pcall(r.TrackFX_SetOpen, track, fx, true)
   end
   return true
-end
-
-local function pad_truncate(text, max_chars)
-  local s = tostring(text or "")
-  local limit = math.max(4, math.floor(tonumber(max_chars) or 12))
-  if #s <= limit then return s end
-  return s:sub(1, limit - 3) .. "..."
-end
-
-local function draw_pad_cell(ctx, manager, slot, row, grid_base_note, pad_w, pad_h, is_selected, rhythm_active)
-  local dl = r.ImGui_GetWindowDrawList(ctx)
-  local button_id = "##kit_manager_pad_" .. tostring(slot)
-  local button_clicked = r.ImGui_InvisibleButton(ctx, button_id, pad_w, pad_h)
-  local hovered = r.ImGui_IsItemHovered(ctx)
-  local clicked = false
-  if r.ImGui_IsItemClicked then
-    clicked = r.ImGui_IsItemClicked(ctx, 0)
-  elseif r.ImGui_IsItemActivated then
-    clicked = r.ImGui_IsItemActivated(ctx)
-  else
-    clicked = button_clicked
-  end
-  local released = r.ImGui_IsItemDeactivated and r.ImGui_IsItemDeactivated(ctx) or false
-  local shift_down = false
-  if r.ImGui_IsKeyDown then
-    if r.ImGui_Key_LeftShift then
-      shift_down = shift_down or r.ImGui_IsKeyDown(ctx, r.ImGui_Key_LeftShift())
-    end
-    if r.ImGui_Key_RightShift then
-      shift_down = shift_down or r.ImGui_IsKeyDown(ctx, r.ImGui_Key_RightShift())
-    end
-  end
-  local open_modifier_clicked = clicked and shift_down
-  local active = r.ImGui_IsItemActive(ctx)
-  local min_x, min_y = r.ImGui_GetItemRectMin(ctx)
-  local max_x, max_y = r.ImGui_GetItemRectMax(ctx)
-  local click_flash_until = manager and manager.pad_click_flash and manager.pad_click_flash[slot] or nil
-  local flash_active = click_flash_until and click_flash_until > now_seconds()
-
-  if clicked and manager then
-    manager.pad_click_flash = manager.pad_click_flash or {}
-    manager.pad_click_flash[slot] = now_seconds() + 0.16
-    flash_active = true
-  end
-
-  local fill
-  local border
-  if is_selected then
-    fill = Theme.colors.accent_soft
-    border = Theme.colors.accent
-  elseif row then
-    fill = Theme.colors.frame_bg
-    border = Theme.colors.border
-  else
-    fill = 0x20242BFF
-    border = 0x2B3139FF
-  end
-
-  if active then
-    fill = Theme.colors.accent_soft
-    border = Theme.colors.accent
-  elseif flash_active then
-    fill = Theme.colors.accent_soft
-    border = Theme.colors.accent
-  elseif rhythm_active then
-    fill = Theme.colors.accent_soft
-    border = Theme.colors.accent
-  elseif hovered then
-    fill = Theme.colors.frame_hover
-  end
-
-  r.ImGui_DrawList_AddRectFilled(dl, min_x, min_y, max_x, max_y, fill, 4)
-  r.ImGui_DrawList_AddRect(dl, min_x, min_y, max_x, max_y, border, 4, 0, (flash_active or rhythm_active) and 2 or 1)
-
-  if active or flash_active or rhythm_active then
-    local inset = active and 3 or 4
-    r.ImGui_DrawList_AddRect(dl, min_x + inset, min_y + inset, max_x - inset, max_y - inset, Theme.colors.text, 4, 0, 1)
-  end
-
-  local pushed = Theme.push_small(ctx)
-  local small_h = select(2, r.ImGui_CalcTextSize(ctx, "Ag")) or 10
-  local inner_pad = 5
-  local top_y = min_y + 3
-  local bottom_line_y = max_y - small_h - 7
-  local name_y = bottom_line_y + 3
-
-  local slot_text = string.format("%03d", slot)
-  local note_text = Naming.note_name(grid_base_note + slot - 1)
-  local name_text = row and row.track_name or "Empty"
-  local max_name_chars = math.max(6, math.floor((pad_w - (inner_pad * 2)) / 5.5))
-  name_text = pad_truncate(name_text, max_name_chars)
-
-  local slot_w = select(1, r.ImGui_CalcTextSize(ctx, slot_text)) or 0
-  local note_w = select(1, r.ImGui_CalcTextSize(ctx, note_text)) or 0
-  local name_w = select(1, r.ImGui_CalcTextSize(ctx, name_text)) or 0
-
-  r.ImGui_DrawList_AddText(dl, min_x + inner_pad, top_y, Theme.colors.text, slot_text)
-  r.ImGui_DrawList_AddText(dl, max_x - inner_pad - note_w, top_y, Theme.colors.text_dim, note_text)
-  r.ImGui_DrawList_AddLine(dl, min_x + inner_pad, bottom_line_y, max_x - inner_pad, bottom_line_y, Theme.colors.border, 1)
-  r.ImGui_DrawList_AddText(dl, min_x + inner_pad, name_y, Theme.colors.text, name_text)
-  Theme.pop_font(ctx, pushed)
-
-  if hovered then
-    local tip = string.format("Slot %03d\n%s", slot, note_text)
-    if row then
-      tip = tip .. "\n" .. row.track_name
-      if row.sample_path and row.sample_path ~= "" then
-        tip = tip .. "\n" .. row.sample_path
-      elseif not row.has_rs5k then
-        tip = tip .. "\nNo RS5K loaded on this track (VST-only pad)."
-      end
-    else
-      tip = tip .. "\nEmpty"
-    end
-    tip = tip .. "\nShift+Click: Open RS5K"
-    r.ImGui_SetTooltip(ctx, tip)
-  end
-
-  return clicked, open_modifier_clicked, released
 end
 
 local function selected_collection_cover(app)
@@ -761,29 +573,6 @@ local function selected_kit_collection_cover(app)
   return nil
 end
 
-local function clear_collection_cover_by_path(app, path)
-  local state = app and app.browser
-  local target = normalized_path(path)
-  if not state or target == "" then return false end
-  local changed = false
-  for _, col in ipairs(state.collections or {}) do
-    if normalized_path(col.cover_path) == target then
-      col.cover_path = nil
-      changed = true
-    end
-  end
-  for _, col in ipairs(state.kit_collections or {}) do
-    if normalized_path(col.cover_path) == target then
-      col.cover_path = nil
-      changed = true
-    end
-  end
-  if changed then
-    save(app)
-  end
-  return changed
-end
-
 local function selected_collection_name(app)
   local state = app.browser
   if not state then return nil end
@@ -803,13 +592,6 @@ local function track_cover_path(track)
   if not ok then return nil end
   value = normalized_path(value)
   return value ~= "" and value or nil
-end
-
-local function set_track_cover_path(track, path)
-  if not track then return false end
-  local value = normalized_path(path)
-  r.GetSetMediaTrackInfo_String(track, COVER_EXT_KEY, value, true)
-  return true
 end
 
 local function rows_have_samples(rows)
@@ -850,26 +632,6 @@ local function resolve_cover_path(app, parent, rows)
     return selected_kit_collection_cover(app) or selected_collection_cover(app)
   end
   return nil
-end
-
-local function choose_cover_path(app, parent, rows)
-  if not parent then return nil end
-  local current = resolve_cover_path(app, parent, rows)
-  local start_folder = current and parent_folder_name(current) or (r.GetResourcePath() .. "/Data")
-  local path = Dialogs.browse_file("Select cover image", start_folder, "", "cover")
-  if not path or path == "" then return nil end
-  local ok_cover, err = validate_cover_image(app and app.rs5k_manager or {}, path)
-  if not ok_cover then
-    if app and app.browser then
-      app.browser.preview_error = err or "Selected file is not a supported image."
-    end
-    return nil
-  end
-  set_track_cover_path(parent, path)
-  if app and app.browser then
-    app.browser.preview_error = nil
-  end
-  return path
 end
 
 local function track_midi_input_value(track)
@@ -913,23 +675,6 @@ local function midi_input_options()
   return options
 end
 
-local function midi_input_label(value, options)
-  local current = math.floor(tonumber(value) or 6112)
-  for _, opt in ipairs(options or {}) do
-    if opt.value == current then
-      return opt.label
-    end
-  end
-  if current == 6112 then
-    return "All MIDI"
-  end
-  if current >= 4096 then
-    local device_index = math.floor((current - 4096) / 32)
-    return string.format("MIDI input %d", device_index + 1)
-  end
-  return "All MIDI"
-end
-
 local function rack_all_armed(parent, rows)
   if not parent then return false end
   local target = SeqBus.find_bus(parent) or parent
@@ -970,57 +715,6 @@ local function set_rack_arm_state(parent, rows, armed, midi_value)
     set_track_midi_input_value(target, input_value)
   end
   return true
-end
-
-local function cover_texture(state, path)
-  if not path or path == "" then return nil end
-  state.cover_cache = state.cover_cache or {}
-  local cached = state.cover_cache[path]
-  if cached and cached ~= false and r.ImGui_ValidatePtr then
-    local ok, valid = pcall(r.ImGui_ValidatePtr, cached, "ImGui_Image*")
-    if not ok or not valid then
-      state.cover_cache[path] = nil
-      cached = nil
-    end
-  end
-  if not cached then
-    local img = nil
-    if r.ImGui_CreateImage then
-      local ok, tex = pcall(r.ImGui_CreateImage, path)
-      if ok then img = tex end
-    end
-    state.cover_cache[path] = img or false
-    cached = state.cover_cache[path]
-  end
-  if cached == false then return nil end
-  return cached
-end
-
-local function image_size(ctx, tex, fallback_w, fallback_h)
-  if r.ImGui_Image_GetSize then
-    local ok, w, h = pcall(r.ImGui_Image_GetSize, tex)
-    if ok then
-      w = tonumber(w) or 0
-      h = tonumber(h) or 0
-      if w > 0 and h > 0 then
-        return w, h
-      end
-    end
-  end
-  return fallback_w or 1, fallback_h or 1
-end
-
-local function close_button(ctx, size)
-  local dl = r.ImGui_GetWindowDrawList(ctx)
-  local x, y = r.ImGui_GetCursorScreenPos(ctx)
-  local clicked = r.ImGui_InvisibleButton(ctx, "##kit_manager_close", size, size)
-  local hovered = r.ImGui_IsItemHovered(ctx)
-  local cx, cy = x + size * 0.5, y + size * 0.5
-  local rad = size * 0.5
-  local col = hovered and Theme.colors.danger or 0xC85A60FF
-  r.ImGui_DrawList_AddCircleFilled(dl, cx, cy, rad, col)
-  if hovered and r.ImGui_SetTooltip then r.ImGui_SetTooltip(ctx, "Close") end
-  return clicked
 end
 
 local function track_name(track)
@@ -1312,22 +1006,10 @@ play_preview = function(state, path, slot)
 end
 
 local function load_sample_into_rs5k(track, sample_path, midi_note)
-  local fx = RS5K.find(track)
-  if fx < 0 then
-    fx = r.TrackFX_AddByName(track, "ReaSamplOmatic5000 (Cockos)", false, -1)
-  end
-  if fx < 0 then return false end
-  local ok = r.TrackFX_SetNamedConfigParm(track, fx, "FILE0", sample_path)
-  if ok then
-    r.TrackFX_SetNamedConfigParm(track, fx, "DONE", "")
-    if midi_note ~= nil then
-      local note = math.max(0, math.min(127, math.floor(tonumber(midi_note) or 0)))
-      local normalized = note / 127
-      r.TrackFX_SetParamNormalized(track, fx, 3, normalized)
-      r.TrackFX_SetParamNormalized(track, fx, 4, normalized)
-    end
-  end
-  return ok == true
+  local fx = RS5K.ensure(track, midi_note)
+  if fx < 0 or not RS5K.load(track, fx, sample_path) then return false end
+  if midi_note ~= nil then RS5K.set_note(track, fx, midi_note) end
+  return true
 end
 
 local function create_empty_rs5k(track, midi_note)
@@ -1342,12 +1024,55 @@ local function create_empty_rs5k(track, midi_note)
   return true
 end
 
-local function create_empty_rack(app)
+-- An empty kit on the drum engine: a track per pad, or everything on one.
+-- Returns the kit's track, or nil and a reason.
+local function create_engine_rack(one_track)
+  r.Undo_BeginBlock()
+  r.PreventUIRefresh(1)
+  local parent, why = Rack.build_engine({ name = "Empty Kit", tracks = not one_track })
+  if parent then
+    local rows = collect_rows(parent)
+    apply_rack_midi_input(parent, rows, 6112)
+    set_rack_arm_state(parent, rows, false, 6112)
+    r.SetOnlyTrackSelected(parent)
+  end
+  r.PreventUIRefresh(-1)
+  r.TrackList_AdjustWindows(false)
+  r.UpdateArrange()
+  r.Undo_EndBlock("TK Kit Maker: Create empty kit", parent and -1 or 0)
+  return parent, why
+end
+
+local function create_empty_rack(app, quiet, one_track)
   local state = app.browser
   if not state then return false end
 
+  if Rack.use_engine() then
+    local parent, why = create_engine_rack(one_track)
+    if not parent then
+      r.ShowMessageBox("The kit could not be made.\n\n" .. tostring(why), "TK Kit Maker", 0)
+      return false
+    end
+    if app.rs5k_manager then
+      app.rs5k_manager.selected_slot = nil
+      stop_preview(app.rs5k_manager)
+    end
+    save(app)
+    return true
+  end
+
   r.Undo_BeginBlock()
   r.PreventUIRefresh(1)
+
+  if one_track then
+    local track, why = Rack.build_container({ name = "Empty Kit" })
+    if track then r.SetOnlyTrackSelected(track) end
+    r.PreventUIRefresh(-1)
+    r.Undo_EndBlock("TK Kit Maker: Create empty kit", -1)
+    if not track then r.ShowMessageBox("The kit could not be made.\n\n" .. tostring(why), "TK Kit Maker", 0) end
+    save(app)
+    return track ~= nil
+  end
 
   local insert_idx = r.CountTracks(0)
   r.InsertTrackAtIndex(insert_idx, true)
@@ -1386,7 +1111,6 @@ local function create_empty_rack(app)
   r.TrackList_AdjustWindows(false)
   r.UpdateArrange()
   r.Undo_EndBlock("TK Kit Maker: Create empty kit rack", -1)
-  state.manager_visible = true
   save(app)
   return true
 end
@@ -1401,7 +1125,7 @@ remove_all_rs5k_fx = function(track)
   local guard = 0
   local fx = find_rs5k_fx and find_rs5k_fx(track) or -1
   while fx and fx >= 0 and guard < 64 do
-    if r.TrackFX_Delete(track, fx) then
+    if RS5K.remove(track) then
       removed = removed + 1
     else
       break
@@ -1477,30 +1201,18 @@ ensure_pad_note_filter = function(track, midi_note)
 end
 
 local function get_rs5k_note(track, fx)
-  local n = r.TrackFX_GetParamNormalized(track, fx, 3)
-  if n == nil then return nil end
-  return math.floor((n * 127) + 0.5)
+  return RS5K.note(track, fx)
 end
 
 local function get_rs5k_file(track, fx)
-  if not r.TrackFX_GetNamedConfigParm then return nil end
-  local ok, path = r.TrackFX_GetNamedConfigParm(track, fx, "FILE0")
-  if ok and path and path ~= "" then return path end
-  return nil
+  return RS5K.file(track, fx)
 end
 
-local function rs5k_obeys_note_off(track, fx)
-  if not track or fx == nil or fx < 0 then return false end
-  if not r.TrackFX_GetParamNormalized then return false end
-  local value = r.TrackFX_GetParamNormalized(track, fx, 11)
-  return (tonumber(value) or 0) > 0.5
-end
+local rs5k_obeys_note_off = RS5K.obeys_note_off
 
 local function set_row_rs5k_obey_note_off(row, enabled)
   if not row or not row.track or row.fx == nil or row.fx < 0 then return false end
-  if not r.TrackFX_SetParamNormalized then return false end
-  r.TrackFX_SetParamNormalized(row.track, row.fx, 11, enabled and 1 or 0)
-  return true
+  return RS5K.set_obey_note_off(row.track, row.fx, enabled)
 end
 
 pad_release_note_off_enabled = function(row)
@@ -1524,11 +1236,6 @@ end
 
 local function rgb_to_rgba(rr, gg, bb)
   return ((clamp_byte(rr) & 0xFF) << 24) | ((clamp_byte(gg) & 0xFF) << 16) | ((clamp_byte(bb) & 0xFF) << 8) | 0xFF
-end
-
-local function shade_rgba(rgba, factor)
-  local rr, gg, bb = rgba_to_rgb_components(rgba)
-  return rgb_to_rgba(rr * factor, gg * factor, bb * factor)
 end
 
 local function blend_rgba(rgba_a, rgba_b, t)
@@ -1763,42 +1470,17 @@ local function load_sample_into_row(row, sample_path, note)
   if not row or not row.track or not sample_path or sample_path == "" then return false end
 
   if row.container then
-    if not row.fx or row.fx < 0 then return false end
-    local ok = r.TrackFX_SetNamedConfigParm(row.track, row.fx, "FILE0", sample_path)
-    if not ok then return false end
-    r.TrackFX_SetNamedConfigParm(row.track, row.fx, "DONE", "")
+    if not row.fx or row.fx < 0 or not RS5K.load(row.track, row.fx, sample_path) then return false end
     if note ~= nil then RS5K.set_note(row.track, row.fx, note) end
-    if row.pad_guid then Pads.suggest(row.track, row.pad_guid, file_stem(sample_path)) end
+    if row.pad_guid then
+      Drum.along(function() Pads.suggest(row.track, row.pad_guid, file_stem(sample_path)) end)
+    end
     return true
   end
 
   if not load_sample_into_rs5k(row.track, sample_path, note) then return false end
   r.GetSetMediaTrackInfo_String(row.track, "P_NAME", file_leaf(sample_path), true)
   return true
-end
-
-local function selected_row(rows, slot)
-  for _, row in ipairs(rows) do
-    if row.slot == slot or row.grid_slot == slot then return row end
-  end
-  return rows[1]
-end
-
-local function load_sample_to_pad(parent, slot, sample_path)
-  local slot_n = math.floor(tonumber(slot) or 0)
-  if slot_n < 1 or slot_n > GRID_SLOTS then
-    return false
-  end
-
-  local rows = collect_rows(parent)
-  local slot_map = rows_by_slot(rows, detect_grid_base_note(rows))
-  local row = slot_map[slot_n]
-
-  if not row then
-    return false
-  end
-
-  return load_sample_into_row(row, sample_path, DEFAULT_BASE_NOTE + (slot_n - 1))
 end
 
 local function rack_prefix_map(app)
@@ -1815,6 +1497,7 @@ end
 -- keeps one either.
 local function relink_live_fx(it)
   if not it or not it.track then return -1 end
+  if Drum.is(it.fx) then return it.fx end
   if not it.pad_guid or it.pad_guid == "" then return it.fx or -1 end
 
   local desc = Rack.of(it.track)
@@ -1832,12 +1515,7 @@ local function relink_live_fx(it)
 end
 
 local function relink_set_file(track, fx, new_path)
-  if not track or not fx or fx < 0 then return false end
-  local ok = r.TrackFX_SetNamedConfigParm(track, fx, "FILE0", new_path)
-  if ok then
-    r.TrackFX_SetNamedConfigParm(track, fx, "DONE", "")
-  end
-  return ok == true
+  return RS5K.load(track, fx, new_path)
 end
 
 local function relink_resolved_count(rl)
@@ -1918,7 +1596,7 @@ local function relink_try_folder(app, folder)
   r.TrackList_AdjustWindows(false)
   r.UpdateArrange()
   if found > 0 then
-    r.Undo_EndBlock("TK Kit Maker: Relink samples", -1)
+    Drum.end_block("TK Kit Maker: Relink samples")
     save(app)
   else
     r.Undo_EndBlock("TK Kit Maker: Relink samples (none found)", -1)
@@ -1963,7 +1641,7 @@ local function draw_relink_modal(app)
   local resolved = relink_resolved_count(rl)
   if total == 0 then
     r.ImGui_TextColored(ctx, Theme.colors.accent, "No missing samples")
-    Theme.label(ctx, rl.status or "All RS5K pads in this rack point to existing files.")
+    Theme.label(ctx, rl.status or "All pads in this kit point to existing files.")
     r.ImGui_Dummy(ctx, 1, 4)
     if r.ImGui_Button(ctx, "Close##relink_close_empty", 100, 0) then
       r.ImGui_CloseCurrentPopup(ctx)
@@ -1998,7 +1676,7 @@ local function draw_relink_modal(app)
   end
 
   r.ImGui_Dummy(ctx, 1, 4)
-  local child_h = math.min(260, 30 + total * 46)
+  local child_h = math.min(330, 30 + total * 104)
   if r.ImGui_BeginChild(ctx, "##relink_list", 0, child_h, 1) then
     for i, it in ipairs(rl.items) do
       r.ImGui_PushID(ctx, "relink_item_" .. tostring(i))
@@ -2061,580 +1739,43 @@ function M.init(app)
   }
 end
 
-function M.draw(app)
-  local state = app.browser
-  local manager = app.rs5k_manager
-  if not state or state.manager_visible ~= true or not manager then return end
 
-  local ctx = app.ctx
-  r.ImGui_SetNextWindowSize(ctx, 520, 700, r.ImGui_Cond_FirstUseEver())
-  if r.ImGui_SetNextWindowSizeConstraints then
-    r.ImGui_SetNextWindowSizeConstraints(ctx, 410, 480, 100000, 100000)
-  end
-  local window_flags = r.ImGui_WindowFlags_NoTitleBar() | r.ImGui_WindowFlags_NoScrollbar() | r.ImGui_WindowFlags_NoScrollWithMouse()
-  local visible, open = r.ImGui_Begin(ctx, "Kit Manager", true, window_flags)
-  if visible then
-    local body_pushed = Theme.push_body(ctx)
-
-    do
-      local parent = get_selected_rack_parent_track()
-      local guid = parent and r.GetTrackGUID and r.GetTrackGUID(parent) or nil
-      local rl = manager.relink
-      if guid ~= rl.scanned_guid then
-        rl.scanned_guid = guid
-        rl.items = {}
-        rl.status = nil
-        if parent then
-          local items = scan_rack_missing(app, parent, true)
-          if #items > 0 then
-            rl.items = items
-            rl.request_open = true
-          end
-        end
-      end
-    end
-
-    local header_h = 54
-    local settings_size = 16
-    local close_size = 16
-    local header_y = r.ImGui_GetCursorPosY(ctx)
-    local header_x = r.ImGui_GetCursorPosX(ctx)
-    local avail_w = select(1, r.ImGui_GetContentRegionAvail(ctx)) or 0
-    local close_x = header_x + math.max(0, avail_w - close_size)
-    local settings_x = close_x - settings_size - 8
-    local title_pushed = Theme.push_h1(ctx)
-    r.ImGui_TextColored(ctx, Theme.colors.accent, "Kit Manager")
-    Theme.pop_font(ctx, title_pushed)
-
-    r.ImGui_SetCursorPosX(ctx, settings_x)
-    r.ImGui_SetCursorPosY(ctx, header_y + 2)
-    do
-      local dl = r.ImGui_GetWindowDrawList(ctx)
-      local x, y = r.ImGui_GetCursorScreenPos(ctx)
-      local clicked = r.ImGui_InvisibleButton(ctx, "##kit_manager_settings", settings_size, settings_size)
-      local hovered = r.ImGui_IsItemHovered(ctx)
-      local col = hovered and Theme.colors.accent or 0xFFFFFFFF
-      r.ImGui_DrawList_AddCircleFilled(dl, x + settings_size * 0.5, y + settings_size * 0.5, settings_size * 0.42, col)
-      if hovered and r.ImGui_SetTooltip then r.ImGui_SetTooltip(ctx, "Kit Manager settings") end
-      if clicked then
-        r.ImGui_OpenPopup(ctx, "##kit_manager_settings_popup")
-      end
-    end
-
-    r.ImGui_SetCursorPosX(ctx, close_x)
-    r.ImGui_SetCursorPosY(ctx, header_y + 2)
-    if close_button(ctx, close_size) then
-      state.manager_visible = false
-      stop_track_audition(app.rs5k_manager)
-      stop_preview(app.rs5k_manager)
-      save(app)
-      Theme.pop_font(ctx, body_pushed)
-      r.ImGui_End(ctx)
-      return
-    end
-
-    if r.ImGui_IsKeyPressed(ctx, r.ImGui_Key_Escape()) then
-      state.manager_visible = false
-      stop_track_audition(app.rs5k_manager)
-      stop_preview(app.rs5k_manager)
-      save(app)
-      Theme.pop_font(ctx, body_pushed)
-      r.ImGui_End(ctx)
-      return
-    end
-
-    if r.ImGui_BeginPopup(ctx, "##kit_manager_settings_popup") then
-      if r.ImGui_ColorEdit4 then
-        local flags = r.ImGui_ColorEditFlags_NoInputs and r.ImGui_ColorEditFlags_NoInputs() or 0
-        local current_color = (((math.floor(tonumber(state.manager_rack_color) or 0x4DA3FFFF) >> 8) << 8) | 0xFF)
-        local color_changed, picked = r.ImGui_ColorEdit4(ctx, "Rack color##kit_manager_rack_color", current_color, flags)
-        if color_changed then
-          state.manager_rack_color = (((math.floor(tonumber(picked) or current_color) >> 8) << 8) | 0xFF)
-          save(app)
-        end
-      end
-      local gradient_changed, gradient_enabled = r.ImGui_Checkbox(ctx, "Gradient across rack tracks", state.manager_rack_gradient == true)
-      if gradient_changed then
-        state.manager_rack_gradient = gradient_enabled == true
-        save(app)
-      end
-      if Theme.ghost_button(ctx, "Apply rack color##kit_manager_apply_rack_color", 0, 0) then
-        local parent_track = get_selected_rack_parent_track()
-        if parent_track then
-          local rack_rows = collect_rows(parent_track)
-          r.Undo_BeginBlock()
-          r.PreventUIRefresh(1)
-          local changed_count = apply_rack_colors(parent_track, rack_rows, state.manager_rack_color or 0x4DA3FFFF, state.manager_rack_gradient == true)
-          r.PreventUIRefresh(-1)
-          r.TrackList_AdjustWindows(false)
-          r.UpdateArrange()
-          if changed_count > 0 then
-            r.Undo_EndBlock("TK Kit Maker: Apply rack colors", -1)
-          else
-            r.Undo_EndBlock("TK Kit Maker: Apply rack colors (no changes)", -1)
-          end
-        end
-      end
-      r.ImGui_Dummy(ctx, 0, 2)
-      r.ImGui_Separator(ctx)
-      r.ImGui_Dummy(ctx, 0, 2)
-      if Theme.ghost_button(ctx, "Scan for missing samples##kit_manager_relink_scan", 0, 0) then
-        local parent_track = get_selected_rack_parent_track()
-        local rl = app.rs5k_manager.relink
-        if parent_track then
-          local items = scan_rack_missing(app, parent_track, true)
-          rl.items = items
-          if #items > 0 then
-            rl.request_open = true
-            rl.status = nil
-          else
-            rl.status = "All samples present"
-            rl.request_open = true
-          end
-        end
-        r.ImGui_CloseCurrentPopup(ctx)
-      end
-      Theme.label(ctx, "Finds RS5K pads whose sample file was moved or whose drive letter changed.")
-      if Theme.ghost_button(ctx, "Close##kit_manager_settings_close", 70, 0) then
-        r.ImGui_CloseCurrentPopup(ctx)
-      end
-      r.ImGui_EndPopup(ctx)
-    end
-
-    r.ImGui_Dummy(ctx, 0, 2)
-    r.ImGui_Separator(ctx)
-    r.ImGui_Dummy(ctx, 0, 10)
-
-    local parent = get_selected_rack_parent_track()
-    local rows = parent and collect_rows(parent) or {}
-    local lane_tracks = lane_tracks_from_rows(rows)
-    local grid_base_note = detect_grid_base_note(rows)
-    local slot_map, extras = parent and rows_by_slot(rows, grid_base_note) or {}, {}
-    sync_rack_note_filters(rows)
-    sync_manager_bus_routing(parent, lane_tracks, true)
-    sync_rename_state(app, parent)
-    draw_rename_popup(app, parent, rows)
-    draw_relink_modal(app)
-
-    local cover_path = resolve_cover_path(app, parent, rows)
-    local cover_tex = cover_texture(app.rs5k_manager, cover_path)
-    local cover_w, cover_h = 118, 118
-    local spacing = 10
-    local avail_w = select(1, r.ImGui_GetContentRegionAvail(ctx)) or 0
-    local start_x = r.ImGui_GetCursorPosX(ctx)
-    local start_y = r.ImGui_GetCursorPosY(ctx)
-    local cover_y = math.max(0, start_y - 18)
-    local row_h = r.ImGui_GetFrameHeight(ctx)
-    local header_gap = math.max(0, math.floor((cover_h - (row_h * 3)) / 2))
-
-    local midi_options = midi_input_options()
-    local midi_input_value = parent and track_midi_input_value(SeqBus.find_bus(parent) or parent) or 6112
-    local midi_label = midi_input_label(midi_input_value, midi_options)
-
-    r.ImGui_SetCursorPosY(ctx, cover_y)
-    local kit_name = parent and track_name(parent) or "Empty kit"
-    local name_label = app.rs5k_manager.rename_buffer ~= "" and app.rs5k_manager.rename_buffer or kit_name
-    local action_gap = 8
-    local name_button_w = 76 + action_gap + 76 + action_gap + 82
-    if Theme.ghost_button(ctx, name_label .. "##kit_manager_name_button", name_button_w, 0) then
-      open_rename_popup(app, parent)
-    end
-    if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Rename kit") end
-
-    local buttons_y = cover_y + row_h + header_gap
-    r.ImGui_SetCursorPosY(ctx, buttons_y)
-
-    if Theme.ghost_button(ctx, "New Kit##kit_manager_new", 76, 0) then
-      create_empty_rack(app)
-    end
-    if r.ImGui_IsItemHovered(ctx) then
-      r.ImGui_SetTooltip(ctx, "Creates a brand-new empty kit rack in REAPER.")
-    end
-
-    r.ImGui_SameLine(ctx, 0, action_gap)
-    if Theme.ghost_button(ctx, "Save kit##kit_manager_save", 76, 0) then
-      save_current_kit(app, parent, rows)
-    end
-
-    r.ImGui_SameLine(ctx, 0, action_gap)
-    local armed = parent and rack_all_armed(parent, rows) or false
-    if Theme.ghost_button(ctx, armed and "Disarm Kit##kit_manager_arm" or "Arm Kit##kit_manager_arm", 82, 0) then
-      set_rack_arm_state(parent, rows, not armed, midi_input_value)
-    end
-
-    local midi_y = buttons_y + row_h + header_gap
-    r.ImGui_SetCursorPosY(ctx, midi_y)
-    local midi_combo_w = name_button_w
-    r.ImGui_SetNextItemWidth(ctx, midi_combo_w)
-    r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_FramePadding(), 9, 5)
-    if parent and r.ImGui_BeginCombo(ctx, "##kit_manager_midi_input", midi_label) then
-      if r.ImGui_Selectable(ctx, "All MIDI##kit_manager_midi_all", midi_input_value == 6112) then
-        apply_rack_midi_input(parent, rows, 6112)
-        midi_input_value = 6112
-      end
-      for _, opt in ipairs(midi_options) do
-        if opt.value ~= 6112 then
-          local selected = midi_input_value == opt.value
-          if r.ImGui_Selectable(ctx, opt.label .. "##kit_manager_midi_" .. tostring(opt.value), selected) then
-            apply_rack_midi_input(parent, rows, opt.value)
-            midi_input_value = opt.value
-          end
-        end
-      end
-      r.ImGui_EndCombo(ctx)
-    end
-    r.ImGui_PopStyleVar(ctx)
-
-    r.ImGui_SetCursorPosX(ctx, start_x + math.max(0, avail_w - cover_w))
-    r.ImGui_SetCursorPosY(ctx, cover_y)
-    local cover_flags = 0
-    if r.ImGui_WindowFlags_NoScrollbar then
-      cover_flags = cover_flags | r.ImGui_WindowFlags_NoScrollbar()
-    end
-    if r.ImGui_WindowFlags_NoScrollWithMouse then
-      cover_flags = cover_flags | r.ImGui_WindowFlags_NoScrollWithMouse()
-    end
-
-    local cover_padding_pushed = false
-    local cover_border_pushed = false
-    if r.ImGui_PushStyleVar and r.ImGui_StyleVar_WindowPadding then
-      r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_WindowPadding(), 0, 0)
-      cover_padding_pushed = true
-    end
-    if r.ImGui_PushStyleVar and r.ImGui_StyleVar_ChildBorderSize then
-      r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_ChildBorderSize(), 1.5)
-      cover_border_pushed = true
-    end
-
-    if r.ImGui_BeginChild(ctx, "##kit_manager_cover", cover_w, cover_h, 1, cover_flags) then
-      local cover_hovered = r.ImGui_IsWindowHovered(ctx)
-      local cover_inset = 2
-      local cover_drawn = false
-      if cover_tex and r.ImGui_Image then
-        local img_w, img_h = image_size(ctx, cover_tex, cover_w, cover_h)
-        local inner_w, inner_h = r.ImGui_GetContentRegionAvail(ctx)
-        inner_w = math.max(1, (tonumber(inner_w) or cover_w) - (cover_inset * 2))
-        inner_h = math.max(1, (tonumber(inner_h) or cover_h) - (cover_inset * 2))
-        local scale = math.min(inner_w / img_w, inner_h / img_h)
-        local draw_w = math.max(1, img_w * scale)
-        local draw_h = math.max(1, img_h * scale)
-        local x0, y0 = r.ImGui_GetCursorPos(ctx)
-        r.ImGui_SetCursorPos(ctx, x0 + cover_inset + math.max(0, (inner_w - draw_w) * 0.5), y0 + cover_inset + math.max(0, (inner_h - draw_h) * 0.5))
-        local ok_draw = pcall(r.ImGui_Image, ctx, cover_tex, draw_w, draw_h)
-        if ok_draw then
-          cover_drawn = true
-        else
-          local manager = app.rs5k_manager
-          if manager and manager.cover_cache and cover_path then
-            manager.cover_cache[cover_path] = false
-          end
-          if parent then
-            local track_cover = track_cover_path(parent)
-            if track_cover and normalized_path(track_cover) == normalized_path(cover_path) then
-              set_track_cover_path(parent, nil)
-            end
-            if manager and manager.cover_fallback_by_track then
-              local guid = track_guid(parent)
-              if guid then
-                manager.cover_fallback_by_track[guid] = nil
-              end
-            end
-          end
-          clear_collection_cover_by_path(app, cover_path)
-          if app.browser then
-            app.browser.preview_error = "Cover image could not be loaded, and has been removed."
-          end
-        end
-      end
-      if not cover_drawn then
-        local text = "No image"
-        local text_w = select(1, r.ImGui_CalcTextSize(ctx, text)) or 0
-        local inner_w, inner_h = r.ImGui_GetContentRegionAvail(ctx)
-        inner_w = math.max(1, (tonumber(inner_w) or cover_w) - (cover_inset * 2))
-        inner_h = math.max(1, (tonumber(inner_h) or cover_h) - (cover_inset * 2))
-        local text_x = cover_inset + math.max(0, (inner_w - text_w) * 0.5)
-        local text_y = cover_inset + math.max(22, (inner_h * 0.5) - 8)
-        r.ImGui_SetCursorPos(ctx, text_x, text_y)
-        Theme.label(ctx, text)
-      end
-      if parent and cover_hovered then
-        if r.ImGui_SetTooltip then r.ImGui_SetTooltip(ctx, "Click to choose cover image") end
-        if r.ImGui_IsMouseClicked(ctx, 0) then
-          local selected_cover = choose_cover_path(app, parent, rows)
-          if selected_cover then
-            cover_path = selected_cover
-          end
-        end
-      end
-      r.ImGui_EndChild(ctx)
-    end
-    do
-      local cover_min_x, cover_min_y = r.ImGui_GetItemRectMin(ctx)
-      local cover_max_x, cover_max_y = r.ImGui_GetItemRectMax(ctx)
-      local cover_dl = r.ImGui_GetWindowDrawList(ctx)
-      r.ImGui_DrawList_AddRect(cover_dl, cover_min_x + 0.5, cover_min_y + 0.5, cover_max_x - 0.5, cover_max_y - 0.5, Theme.colors.accent, 3, 0, 2)
-    end
-    if cover_border_pushed and r.ImGui_PopStyleVar then
-      r.ImGui_PopStyleVar(ctx)
-    end
-    if cover_padding_pushed and r.ImGui_PopStyleVar then
-      r.ImGui_PopStyleVar(ctx)
-    end
-    local line_x, line_y = r.ImGui_GetCursorScreenPos(ctx)
-    local line_w = math.max(1, avail_w)
-    local dl = r.ImGui_GetWindowDrawList(ctx)
-    r.ImGui_DrawList_AddLine(dl, line_x, line_y, line_x + line_w, line_y, Theme.colors.border, 1)
-    r.ImGui_Dummy(ctx, 0, 0)
-    if not parent then
-      r.ImGui_TextColored(ctx, Theme.colors.warning, "Select a folder track or a child track inside a kit.")
-      if not open then
-        state.manager_visible = false
-        save(app)
-      end
-      Theme.pop_font(ctx, body_pushed)
-      r.ImGui_End(ctx)
-      return
-    end
-
-    if #rows == 0 then
-      r.ImGui_TextColored(ctx, Theme.colors.warning, "No child tracks found under the selected rack.")
-      if not open then
-        state.manager_visible = false
-        save(app)
-      end
-      Theme.pop_font(ctx, body_pushed)
-      r.ImGui_End(ctx)
-      return
-    end
-
-    local current = selected_row(rows, app.rs5k_manager.selected_slot)
-    if current and current.slot then app.rs5k_manager.selected_slot = current.slot end
-
-    local seq_state = app.sequencer
-    local parent_guid = parent and r.GetTrackGUID and r.GetTrackGUID(parent) or nil
-    local active_solo_map = nil
-    local any_active_solo = false
-    if seq_state and parent_guid then
-      local mode = seq_state.active_mode
-      if mode == "euclid" then
-        active_solo_map = seq_state.euclid_solo_by_guid and seq_state.euclid_solo_by_guid[parent_guid] or nil
-      else
-        active_solo_map = seq_state.step_solo_by_guid and seq_state.step_solo_by_guid[parent_guid] or nil
-      end
-      if type(active_solo_map) == "table" then
-        for _, v in pairs(active_solo_map) do
-          if v == true then
-            any_active_solo = true
-            break
-          end
-        end
-      end
-    end
-
-    flash_pads_from_recent_midi(app.rs5k_manager, grid_base_note)
-    flash_pads_from_playing_items(app.rs5k_manager, rows, active_solo_map, any_active_solo)
-
-    local avail_w = select(1, r.ImGui_GetContentRegionAvail(ctx)) or 520
-    local pad_gap = avail_w <= 430 and 4 or 8
-    local pad_w = math.max(64, math.floor((avail_w - (pad_gap * (GRID_COLS - 1))) / GRID_COLS))
-    local pad_h = math.max(52, math.floor(pad_w * 0.72))
-    local grid_h = (pad_h * GRID_ROWS) + (pad_gap * (GRID_ROWS - 1)) + 14
-
-    local seq_running = seq_state and seq_state.playing and parent_guid and seq_state.current_guid == parent_guid
-    if seq_running then
-      flash_pads_from_sequencer_triggers(app.rs5k_manager, seq_state, parent_guid, active_solo_map, any_active_solo)
-    end
-    local seq_data = nil
-    if seq_running and parent_guid and seq_state then
-      local mode = seq_state.active_mode
-      if mode == "euclid" then
-        seq_data = seq_state.euclid_seq_cache and seq_state.euclid_seq_cache[parent_guid] or nil
-      else
-        seq_data = seq_state.step_cache and seq_state.step_cache[parent_guid] or nil
-      end
-      if not seq_data then
-        seq_data = seq_state.step_cache and seq_state.step_cache[parent_guid] or nil
-      end
-      if not seq_data then
-        seq_data = seq_state.euclid_seq_cache and seq_state.euclid_seq_cache[parent_guid] or nil
-      end
-    end
-    if r.ImGui_BeginChild(ctx, "##kit_manager_grid", 0, math.max(230, grid_h), 0) then
-      for visual_row = GRID_ROWS, 1, -1 do
-        for col = 1, GRID_COLS do
-          local slot = ((visual_row - 1) * GRID_COLS) + col
-          local row = slot_map[slot]
-          local is_selected = current and current.slot == slot
-          local lane = row and row.grid_slot or slot
-          local lane_step = (seq_running and seq_state.lane_play_steps) and seq_state.lane_play_steps[lane] or nil
-          local rhythm_active = false
-          if lane_step and seq_data and seq_data.pattern and seq_data.pattern[lane] and lane_allowed_by_solo(active_solo_map, any_active_solo, lane) then
-            rhythm_active = (seq_data.pattern[lane][lane_step] == 1)
-          end
-          local clicked, open_modifier_clicked, released = draw_pad_cell(ctx, app.rs5k_manager, slot, row, grid_base_note, pad_w, pad_h, is_selected, rhythm_active)
-          if clicked then
-            app.rs5k_manager.selected_slot = slot
-            current = row or current
-            if row and row.track then
-              r.SetOnlyTrackSelected(row.track)
-            end
-            if open_modifier_clicked then
-              open_row_rs5k(row)
-            else
-              audition_selected_sample(app, row, parent, lane_tracks)
-            end
-          end
-          if released and row and app.rs5k_manager.track_audition_slot == slot then
-            stop_track_audition(app.rs5k_manager, parent, lane_tracks)
-          end
-          local pad_min_x, pad_min_y = r.ImGui_GetItemRectMin(ctx)
-          local pad_max_x, pad_max_y = r.ImGui_GetItemRectMax(ctx)
-          local mx, my = global_mouse_pos(ctx)
-          if state.drag_sample_path and state.drag_release_seen and point_in_rect(mx, my, pad_min_x, pad_min_y, pad_max_x, pad_max_y) then
-            if row and row.track and load_sample_to_pad(parent, slot, state.drag_sample_path) then
-              app.rs5k_manager.selected_slot = slot
-              current = row
-              r.SetOnlyTrackSelected(row.track)
-              state.drag_sample_path = nil
-              state.drag_release_seen = false
-              save(app)
-            end
-          end
-          if r.ImGui_BeginDragDropTarget and r.ImGui_AcceptDragDropPayload then
-            if r.ImGui_BeginDragDropTarget(ctx) then
-              local payload = accept_dropped_sample_path(ctx)
-              if payload and payload ~= "" then
-                if row and row.track then
-                  load_sample_to_pad(parent, slot, payload)
-                  app.rs5k_manager.selected_slot = slot
-                  current = row
-                  r.SetOnlyTrackSelected(row.track)
-                  save(app)
-                end
-              end
-              r.ImGui_EndDragDropTarget(ctx)
-            end
-          end
-          if col < GRID_COLS then
-            r.ImGui_SameLine(ctx, nil, pad_gap)
-          end
-        end
-      end
-      r.ImGui_EndChild(ctx)
-    end
-
-    if #extras > 0 then
-      r.ImGui_TextColored(ctx, Theme.colors.text_dim, tostring(#extras) .. " child tracks fall outside the current 4x4 kit range.")
-    end
-
-    local transport_h = 112
-    local avail_h_after_grid = select(2, r.ImGui_GetContentRegionAvail(ctx)) or 0
-    local transport_y = r.ImGui_GetCursorPosY(ctx) + math.max(0, avail_h_after_grid - transport_h)
-    r.ImGui_SetCursorPosY(ctx, transport_y)
-    local transport_flags = r.ImGui_WindowFlags_NoScrollbar() | r.ImGui_WindowFlags_NoScrollWithMouse()
-    if r.ImGui_BeginChild(ctx, "##kit_manager_transport", 0, transport_h, 1, transport_flags) then
-      current = selected_row(rows, app.rs5k_manager.selected_slot)
-      r.ImGui_Separator(ctx)
-      local show_note_toggle = current and current.track and current.fx and current.fx >= 0
-      local row_w = select(1, r.ImGui_GetContentRegionAvail(ctx)) or 0
-      local gap = 8
-      local stop_w = 58
-      local rs5k_w = 58
-      local note_w = show_note_toggle and 78 or 0
-      local gaps = show_note_toggle and 3 or 2
-      local slider_w = math.max(80, row_w - stop_w - rs5k_w - note_w - (gap * gaps))
-
-      if Theme.ghost_button(ctx, "Stop##kit_manager_stop_preview", stop_w, 0) then
-        stop_track_audition(app.rs5k_manager, parent, lane_tracks)
-      end
-      if parent and r.ImGui_SliderDouble then
-        r.ImGui_SameLine(ctx, nil, gap)
-        local folder_vol = tonumber(r.GetMediaTrackInfo_Value(parent, "D_VOL") or 1.0) or 1.0
-        local folder_db = math.max(-60, math.min(12, linear_to_db(folder_vol)))
-        r.ImGui_SetNextItemWidth(ctx, slider_w)
-        local vol_changed, new_db = r.ImGui_SliderDouble(ctx, "##kit_manager_transport_volume", folder_db, -60, 12, "Rack %.1f dB")
-        if vol_changed then
-          r.SetMediaTrackInfo_Value(parent, "D_VOL", db_to_linear(new_db))
-        end
-      end
-      if show_note_toggle then
-        r.ImGui_SameLine(ctx, nil, gap)
-        local obey_note_off = rs5k_obeys_note_off(current.track, current.fx)
-        local toggled = false
-        if obey_note_off then
-          toggled = Theme.primary_button(ctx, "Note-off##kit_manager_row_obey", note_w, 0)
-        else
-          toggled = Theme.ghost_button(ctx, "Note-off##kit_manager_row_obey", note_w, 0)
-        end
-        if toggled then
-          r.Undo_BeginBlock()
-          r.PreventUIRefresh(1)
-          local ok = set_row_rs5k_obey_note_off(current, not obey_note_off)
-          r.PreventUIRefresh(-1)
-          r.TrackList_AdjustWindows(false)
-          r.UpdateArrange()
-          if ok then
-            r.Undo_EndBlock("TK Kit Maker: Set RS5K obey note-offs for pad", -1)
-          else
-            r.Undo_EndBlock("TK Kit Maker: Set RS5K obey note-offs for pad (failed)", -1)
-          end
-        end
-        if r.ImGui_IsItemHovered(ctx) then
-          r.ImGui_SetTooltip(ctx, "RS5K note-off instelling voor dit pad, ook gebruikt voor stop op mouse release")
-        end
-      end
-      r.ImGui_SameLine(ctx, nil, gap)
-      if Theme.ghost_button(ctx, "RS5K##kit_manager_open_rs5k", rs5k_w, 0) and current then
-        if current.track then
-          r.SetOnlyTrackSelected(current.track)
-        end
-        open_row_rs5k(current)
-      end
-      local playing_text = "Playing: -"
-      if manager.preview_path then
-        local leaf = manager.preview_path:match("([^/\\]+)$") or manager.preview_path
-        playing_text = "Playing: " .. leaf
-      end
-      local pushed = Theme.push_small(ctx)
-      Theme.label(ctx, playing_text)
-      Theme.pop_font(ctx, pushed)
-      r.ImGui_Separator(ctx)
-
-      local transport_min_x, transport_min_y = r.ImGui_GetWindowPos(ctx)
-      local transport_w, transport_h = r.ImGui_GetWindowSize(ctx)
-      local transport_max_x = transport_min_x + transport_w
-      local transport_max_y = transport_min_y + transport_h
-      local mx, my = global_mouse_pos(ctx)
-      if state.drag_sample_path and state.drag_release_seen and current and current.track and point_in_rect(mx, my, transport_min_x, transport_min_y, transport_max_x, transport_max_y) then
-        if load_sample_into_row(current, state.drag_sample_path, current.note or (DEFAULT_BASE_NOTE + ((current.grid_slot or 1) - 1))) then
-          state.drag_sample_path = nil
-          state.drag_release_seen = false
-          save(app)
-        end
-      end
-      if r.ImGui_BeginDragDropTarget and r.ImGui_AcceptDragDropPayload and current and current.track then
-        if r.ImGui_BeginDragDropTarget(ctx) then
-          local payload = accept_dropped_sample_path(ctx)
-          if payload and payload ~= "" then
-            if load_sample_into_row(current, payload, current.note or (DEFAULT_BASE_NOTE + ((current.grid_slot or 1) - 1))) then
-              save(app)
-            end
-          end
-          r.ImGui_EndDragDropTarget(ctx)
-        end
-      end
-      r.ImGui_EndChild(ctx)
-    end
-
-    Theme.pop_font(ctx, body_pushed)
-    r.ImGui_End(ctx)
-  end
-  if not open then
-    stop_track_audition(app.rs5k_manager)
-    stop_preview(app.rs5k_manager)
-    state.manager_visible = false
-    save(app)
-  end
-end
+-- What the Machine page shares with this window. Both show the same kit, and a
+-- second copy of "which sampler is pad 7" is how two windows end up disagreeing
+-- about it.
+M.model = {
+  accept_dropped_sample_path = accept_dropped_sample_path,
+  is_audio_file_path = is_audio_file_path,
+  apply_rack_colors = apply_rack_colors,
+  apply_rack_midi_input = apply_rack_midi_input,
+  audition = audition_selected_sample,
+  collect_rows = collect_rows,
+  create_empty_rack = create_empty_rack,
+  detect_grid_base_note = detect_grid_base_note,
+  draw_relink_modal = draw_relink_modal,
+  draw_rename_popup = draw_rename_popup,
+  flash_from_items = flash_pads_from_playing_items,
+  flash_from_midi = flash_pads_from_recent_midi,
+  global_mouse_pos = global_mouse_pos,
+  lane_tracks_from_rows = lane_tracks_from_rows,
+  load_sample_into_row = load_sample_into_row,
+  midi_input_options = midi_input_options,
+  open_rename_popup = open_rename_popup,
+  open_row_rs5k = open_row_rs5k,
+  point_in_rect = point_in_rect,
+  rack_all_armed = rack_all_armed,
+  rows_by_slot = rows_by_slot,
+  save_current_kit = save_current_kit,
+  scan_rack_missing = scan_rack_missing,
+  set_rack_arm_state = set_rack_arm_state,
+  set_row_note_off = set_row_rs5k_obey_note_off,
+  row_note_off = rs5k_obeys_note_off,
+  stop_audition = stop_track_audition,
+  strip_slot_prefix = strip_slot_prefix,
+  sync_bus = sync_manager_bus_routing,
+  sync_note_filters = sync_rack_note_filters,
+  sync_rename_state = sync_rename_state,
+  track_midi_input_value = track_midi_input_value,
+}
 
 return M

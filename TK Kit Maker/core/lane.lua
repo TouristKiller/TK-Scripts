@@ -2,7 +2,7 @@
 --
 -- A lane is a pad: a sampler, and somewhere for its MIDI to arrive. Today that
 -- is one track per pad under a folder, and the code says so everywhere -- about
--- a hundred places in ui/sequencer_view.lua alone read a lane as a track and
+-- a hundred places in the sequencer alone read a lane as a track and
 -- then go looking for the RS5K on it:
 --
 --     local lane_track = lane_tracks[lane]
@@ -36,6 +36,7 @@
 
 local r = reaper
 local RS5K = require("core.rs5k")
+local Drum = require("core.drum")
 
 local M = {}
 
@@ -52,6 +53,9 @@ M.CONTAINER_BASE = 0x2000000
 -- there is no way to supply it.
 function M.container_child_address(track, container_fx, child_index)
   if not track or not container_fx or not child_index then return -1 end
+  if Drum.is_engine(track, container_fx) then
+    return child_index >= 1 and child_index <= Drum.PADS and Drum.address(child_index) or -1
+  end
   local top = r.TrackFX_GetCount and r.TrackFX_GetCount(track) or 0
   return M.CONTAINER_BASE + (container_fx + 1) + (top + 1) * child_index
 end
@@ -74,6 +78,7 @@ end
 -- How many FX a container holds.
 function M.container_count(track, container_fx)
   if not track or not container_fx or not r.TrackFX_GetNamedConfigParm then return 0 end
+  if Drum.is_engine(track, container_fx) then return Drum.PADS end
   local ok, v = r.TrackFX_GetNamedConfigParm(track, M.CONTAINER_BASE + container_fx + 1, "container_count")
   if not ok then return 0 end
   return math.floor(tonumber(v) or 0)
@@ -99,7 +104,9 @@ function M.track_rack(tracks, parent)
   return tracks
 end
 
--- Tomorrow's: one track, one container, a pad per child.
+-- The other: one track with everything on it. That is the drum engine, or a
+-- container with a sampler per child. To whoever asks, the engine IS a container
+-- of sixteen: the questions are the same and the answers are its pad numbers.
 --
 -- The container is remembered by GUID rather than by index, and that is not
 -- belt and braces. The sequencer puts its engine JSFX at the TOP of this same
@@ -119,9 +126,29 @@ function M.container_rack(track, container_guid, pad_guids, count)
   return lanes
 end
 
+function M.external_rack(track, config, count)
+  local lanes = {
+    rack = { style = "external", track = track, config = config },
+  }
+  for i = 1, math.max(0, math.floor(tonumber(count) or 16)) do
+    lanes[i] = track or false
+  end
+  return lanes
+end
+
 function M.style(lanes)
   local rack = lanes and lanes.rack
   return (rack and rack.style) or "tracks"
+end
+
+function M.note(lanes, index, fallback)
+  local rack = lanes and lanes.rack
+  if rack and rack.style == "external" then
+    local notes = rack.config and rack.config.notes
+    local note = notes and (notes[index] ~= nil and notes[index] or notes[tostring(index)])
+    return math.max(0, math.min(127, math.floor(tonumber(note) or fallback or 0)))
+  end
+  return math.max(0, math.min(127, math.floor(tonumber(fallback) or 0)))
 end
 
 -- The sampler for lane `index`, resolved now. -1 when there is not one.
@@ -131,11 +158,13 @@ function M.fx(lanes, index)
   if not track then return -1 end
 
   local rack = lanes.rack
+  if rack and rack.style == "external" then return -1 end
   if rack and rack.style == "container" then
     -- Both halves resolved here and neither kept: where the container is now,
     -- and where its child sits given the chain as it is now.
     local ci = M.fx_index_by_guid(track, rack.guid)
     if ci < 0 then return -1 end
+    if Drum.is_engine(track, ci) then return M.container_child_address(track, ci, index) end
 
     local want = rack.pads and rack.pads[index]
     local addr = M.container_child_address(track, ci, index)
@@ -187,9 +216,7 @@ end
 -- offsets plays different notes, and those do not fight.
 --
 -- It lives here rather than in the sequencer because it is arithmetic over a
--- list and can be tested; ui/sequencer_view.lua cannot even be loaded without
--- ReaImGui, and it sits exactly on Lua's 200-local ceiling so it cannot afford
--- to require a module of its own for it.
+-- list and can be tested on its own.
 function M.separate_notes(events, gap)
   if type(events) ~= "table" or #events < 2 then return events end
   local g = tonumber(gap) or 0

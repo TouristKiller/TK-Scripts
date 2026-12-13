@@ -124,6 +124,23 @@ function M.write_slice(src, dest, start01, stop01)
   }
 end
 
+-- The same file without the silence at its end: up to the last frame louder than
+-- -80 dB, and a little after it so the end is not a click.
+function M.trim_tail(src, dest)
+  local fmt, data = read_wav(src)
+  if not fmt then return false, "not a readable WAV" end
+  if fmt.format ~= 3 or fmt.bits ~= 32 then return false, "unsupported WAV format" end
+  local frame_bytes = fmt.channels * 4
+  local frames = #data // frame_bytes
+  local unpack, last = string.unpack, 0
+  for at = frames * fmt.channels, 1, -1 do
+    local v = unpack("<f", data, at * 4 - 3)
+    if v > 0.0001 or v < -0.0001 then last = (at - 1) // fmt.channels + 1 break end
+  end
+  if last == 0 then return false, "There was nothing to hear" end
+  return M.write_slice(src, dest, 0, math.min(1, (last + fmt.rate * 0.01 + 0.5) / frames))
+end
+
 local SAMPLE_SPECS = {
   -- [format] = { [bits] = { pack_char, scale } }; 8-bit PCM is unsigned
   [1] = { [8] = { "B", nil }, [16] = { "i2", 32768 }, [24] = { "i3", 8388608 }, [32] = { "i4", 2147483648 } },

@@ -3,6 +3,22 @@ local r = reaper
 local M = {}
 
 local THEMES = {
+  -- The look the window was designed in, shared with TK GTR2MIDI and TK
+  -- ChordGun. The other palettes are the ones Kit Maker always had.
+  {
+    name = "Studio",
+    colors = {
+      window_bg = 0x161719FF, child_bg = 0x1D1F22FF, popup_bg = 0x1D1F22FF,
+      frame_bg = 0x202226FF, frame_hover = 0x2B2D31FF, frame_active = 0x34373CFF,
+      header = 0x2B2D31FF, header_hover = 0x34373CFF, separator = 0x2A2C30FF, border = 0x2E3135FF,
+      text = 0xEBE7DFFF, text_dim = 0x9A9CA1FF, text_faint = 0x76797FFF,
+      accent = 0xF0A43AFF, accent_hover = 0xFFB854FF, accent_soft = 0x4A3820FF, accent_dim = 0x33291BFF,
+      success = 0x8FD4A8FF, warning = 0xE0904AFF, danger = 0xE5484DFF,
+      card_bg = 0x1D1F22FF, card_border = 0x2A2C30FF,
+      bar = 0x131416FF, well = 0x121315FF, seg_on = 0x2B2D31FF,
+      step_a = 0x2A2C31FF, step_b = 0x222428FF, on_accent = 0x1A1306FF,
+    },
+  },
   {
     name = "Midnight",
     colors = {
@@ -101,79 +117,249 @@ local THEMES = {
   },
 }
 
+local function mix(a, b, t)
+  local out = 0
+  for _, shift in ipairs({ 24, 16, 8 }) do
+    local x, y = (a >> shift) & 0xFF, (b >> shift) & 0xFF
+    out = out | (math.floor(x + (y - x) * t + 0.5) << shift)
+  end
+  return out | 0xFF
+end
+M.mix = mix
+
+local function luma(c)
+  return 0.299 * ((c >> 24) & 0xFF) + 0.587 * ((c >> 16) & 0xFF) + 0.114 * ((c >> 8) & 0xFF)
+end
+
+-- The colours the Machine page asks for that the older palettes never named.
+-- Worked out from the ones they do have, so a palette written before any of
+-- this existed still gets a bar, a well and steps that belong to it.
+-- A colour per kind of drum, so a lane and its pad are found by eye.
+local FAMILY = { kick = 0xE5484DFF, snare = 0x9B8CF2FF, hat = 0x3FB7C9FF, tom = 0x8FD4A8FF, perc = 0x6E9BEAFF }
+
+local function complete(c)
+  local light = luma(c.window_bg) > 128
+  local ink = light and 0x000000FF or 0xFFFFFFFF
+  c.light = light
+  c.family = {}
+  for kind, colour in pairs(FAMILY) do c.family[kind] = light and mix(colour, 0x000000FF, 0.22) or colour end
+  c.bar = c.bar or mix(c.window_bg, 0x000000FF, light and 0.04 or 0.18)
+  c.well = c.well or (light and mix(c.card_bg, 0x000000FF, 0.06) or mix(c.window_bg, 0x000000FF, 0.22))
+  c.seg_on = c.seg_on or (light and mix(c.frame_bg, c.accent, 0.16) or mix(c.frame_bg, 0xFFFFFFFF, 0.08))
+  c.step_a = c.step_a or mix(c.card_bg, ink, light and 0.13 or 0.09)
+  c.step_b = c.step_b or mix(c.card_bg, ink, light and 0.07 or 0.04)
+  c.on_accent = c.on_accent or (luma(c.accent) > 130 and 0x14110AFF or 0xFFFFFFFF)
+  -- Text on a soft accent, which the Light palette keeps as dark as its accent.
+  c.on_soft = c.on_soft or (luma(c.accent_soft) > 130 and 0x14110AFF or 0xFFFFFFFF)
+  -- The loudest text: white on dark, near black on light.
+  c.bright = c.bright or (light and 0x101114FF or 0xFFFFFFFF)
+  return c
+end
+
+-- ---------------------------------------------------------------------------
+-- Following TK Theme
+--
+-- TK Theme writes the colours of the theme it just applied to
+-- Data/TK Theme/palette.txt and raises a revision number in ExtState. Reading
+-- the file again when that number moves is what makes the window change colour
+-- with REAPER while it is open.
+-- ---------------------------------------------------------------------------
+local FOLLOW = "TK Theme"
+local follow = { rev = nil, colors = nil }
+
+function M.parse_palette(text)
+  local roles = {}
+  for line in tostring(text or ""):gmatch("[^\r\n]+") do
+    local key, hex = line:match("^%s*(%w+)%s*=%s*#(%x%x%x%x%x%x)")
+    if key then
+      roles[key:lower()] = (tonumber(hex, 16) << 8) | 0xFF
+    else
+      local mode = line:match("^%s*mode%s*=%s*(%a+)")
+      if mode then roles.mode = mode:lower() end
+    end
+  end
+  if not (roles.panel and roles.base and roles.text and roles.accent) then return nil end
+  return roles
+end
+
+-- TK Theme's roles, put to work here: cards are its base, fields its glass and
+-- pills its raised.
+function M.colors_from_roles(p)
+  local light = p.mode == "light" or (p.mode == nil and luma(p.panel) > 128)
+  local ink = light and 0x000000FF or 0xFFFFFFFF
+  local card = light and mix(p.panel, 0xFFFFFFFF, 0.45) or p.base
+  local pill = p.raised or mix(p.panel, ink, 0.06)
+  local border = mix(pill, ink, light and 0.14 or 0.09)
+  local dim = p.soft or mix(p.text, card, 0.35)
+  return complete({
+    window_bg = p.panel, child_bg = card, popup_bg = mix(card, pill, 0.6),
+    frame_bg = pill, frame_hover = mix(pill, ink, 0.08), frame_active = mix(pill, ink, 0.14),
+    header = mix(pill, ink, 0.06), header_hover = mix(pill, ink, 0.12),
+    separator = mix(card, ink, 0.10), border = border,
+    text = p.text, text_dim = dim, text_faint = p.dim and mix(dim, p.dim, 0.6) or mix(dim, card, 0.4),
+    accent = p.accent, accent_hover = mix(p.accent, 0xFFFFFFFF, 0.18),
+    accent_soft = mix(card, p.accent, light and 0.30 or 0.26), accent_dim = mix(card, p.accent, 0.16),
+    success = light and 0x1F7A45FF or 0x8FD4A8FF, warning = p.warn or 0xE0904AFF, danger = p.danger or 0xE5484DFF,
+    card_bg = card, card_border = mix(card, ink, light and 0.12 or 0.08),
+    well = p.glass, bright = p.ink,
+  })
+end
+
+local function follow_colors()
+  local rev = r.GetExtState("TK Theme Palette", "rev")
+  if follow.rev == rev and follow.colors ~= nil then return follow.colors or nil end
+  follow.rev = rev
+  follow.colors = false
+  local dir = r.GetResourcePath and r.GetResourcePath() or ""
+  local f = io.open(dir .. "/Data/TK Theme/palette.txt", "r")
+  if f then
+    local roles = M.parse_palette(f:read("a"))
+    f:close()
+    if roles then follow.colors = M.colors_from_roles(roles) end
+  end
+  return follow.colors or nil
+end
+
 M.palettes = {}
 M.theme_names = {}
 for _, def in ipairs(THEMES) do
-  M.palettes[def.name] = def.colors
+  M.palettes[def.name] = complete(def.colors)
   M.theme_names[#M.theme_names + 1] = def.name
 end
+-- Second in the list, right after the look it stands in for when TK Theme is
+-- not installed.
+table.insert(M.theme_names, 2, FOLLOW)
 
 M.current = M.theme_names[1]
 M.colors = M.palettes[M.current]
 
 local EXT_SECTION = "TK_Kit_Maker"
 local EXT_KEY = "theme"
+-- Set once a theme was chosen, or kept, in the redrawn window.
+local LOOK_KEY = "look"
+
+local function apply(name)
+  M.current = name
+  M.colors = M.palettes[name] or follow_colors() or M.palettes["Studio"]
+end
 
 function M.set_theme(name)
-  if M.palettes[name] then
-    M.current = name
-    M.colors = M.palettes[name]
+  if M.palettes[name] or name == FOLLOW then
+    apply(name)
     r.SetExtState(EXT_SECTION, EXT_KEY, name, true)
   end
 end
 
 local function load_saved()
-  local saved = r.GetExtState(EXT_SECTION, EXT_KEY)
-  if saved ~= "" and M.palettes[saved] then
-    M.current = saved
-    M.colors = M.palettes[saved]
+  -- The redrawn window opens in the look it was drawn for, once. Whatever is
+  -- picked after that stays picked.
+  if r.GetExtState(EXT_SECTION, LOOK_KEY) ~= "2" then
+    r.SetExtState(EXT_SECTION, LOOK_KEY, "2", true)
+    M.set_theme("Studio")
+    return
   end
+  local saved = r.GetExtState(EXT_SECTION, EXT_KEY)
+  if M.palettes[saved] or saved == FOLLOW then apply(saved) end
 end
+
+-- ---------------------------------------------------------------------------
+-- Fonts
+--
+-- Shipped with the script (fonts/, SIL Open Font Licence) so the window is the
+-- same width on every machine. A missing file falls back to the system's own
+-- sans-serif rather than to no text.
+-- ---------------------------------------------------------------------------
+local FACES = {
+  body  = { "BarlowSemiCondensed-Medium.ttf",   15 },
+  bold  = { "BarlowSemiCondensed-SemiBold.ttf", 15 },
+  small = { "BarlowSemiCondensed-Medium.ttf",   13 },
+  tiny  = { "BarlowSemiCondensed-Medium.ttf",   11 },
+  cap   = { "BarlowSemiCondensed-SemiBold.ttf", 14 },
+  h1    = { "BarlowSemiCondensed-Bold.ttf",     22 },
+  h2    = { "BarlowSemiCondensed-Bold.ttf",     17 },
+  logo  = { "BarlowSemiCondensed-Bold.ttf",     18 },
+  mono  = { "JetBrainsMono-Medium.ttf",         11 },
+}
+
+-- Where the capitals sit in a line, as shares of its height: their middle, for
+-- centring, and the baseline, for lining up two sizes.
+local METRICS = {
+  Barlow    = { mid = (1000 - 350) / 1200, base = 1000 / 1200 },
+  JetBrains = { mid = (1020 - 365) / 1320, base = 1020 / 1320 },
+  other     = { mid = 0.5, base = 0.8 },
+}
 
 local fonts = { ctx = nil }
 
-local function make_font(ctx, size)
-  local ok, font = pcall(r.ImGui_CreateFont, "sans-serif", size)
-  if not ok or not font then return nil end
+-- ReaImGui 0.10 takes a font file through a function of its own; before that
+-- one function took either a file or a family name.
+local function load_font(ctx, file, size)
+  if not r.ImGui_CreateFont then return nil end
+  local path = (M.font_dir or "") .. file
+  local font, real
+  if M.font_dir and r.file_exists and r.file_exists(path) then
+    local ok
+    if r.ImGui_CreateFontFromFile then
+      ok, font = pcall(r.ImGui_CreateFontFromFile, path)
+    else
+      ok, font = pcall(r.ImGui_CreateFont, path, size)
+    end
+    if not ok then font = nil end
+    real = font ~= nil
+  end
+  if not font then
+    local ok
+    ok, font = pcall(r.ImGui_CreateFont, "sans-serif", size)
+    if not ok then return nil end
+  end
   if r.ImGui_Attach then pcall(r.ImGui_Attach, ctx, font) end
-  return font
+  return font, real and METRICS[file:match("^(Barlow)") or file:match("^(JetBrains)") or "other"] or METRICS.other
 end
 
 local function ensure_fonts(ctx)
   if fonts.ctx == ctx and fonts.attempted then return end
-  fonts.ctx = ctx
-  fonts.attempted = true
-  if not r.ImGui_CreateFont then return end
-  fonts.body  = make_font(ctx, 14)
-  fonts.h1    = make_font(ctx, 22)
-  fonts.h2    = make_font(ctx, 16)
-  fonts.small = make_font(ctx, 12)
+  fonts = { ctx = ctx, attempted = true }
+  local shared = {}
+  for key, def in pairs(FACES) do
+    -- From 0.10 on a font has no size of its own, so one object serves every
+    -- size its file is used at.
+    local id = r.ImGui_CreateFontFromFile and def[1] or (def[1] .. def[2])
+    if not shared[id] then
+      local font, metrics = load_font(ctx, def[1], def[2])
+      shared[id] = { font = font, metrics = metrics }
+    end
+    fonts[key] = { font = shared[id].font, size = def[2], metrics = shared[id].metrics or METRICS.other }
+  end
 end
 
-function M.init(ctx)
+function M.init(ctx, script_path)
+  if script_path and not M.font_dir then M.font_dir = script_path .. "fonts/" end
   ensure_fonts(ctx)
   if not M._loaded then
     load_saved()
     M._loaded = true
   end
+  if M.current == FOLLOW then M.colors = follow_colors() or M.palettes["Studio"] end
 end
 
-local function push_font(ctx, font, size)
-  if font and r.ImGui_PushFont then
-    local ok = pcall(r.ImGui_PushFont, ctx, font, size)
+local function push_font(ctx, key)
+  local f = fonts[key]
+  if f and f.font and r.ImGui_PushFont then
+    local ok = pcall(r.ImGui_PushFont, ctx, f.font, f.size)
     if ok then return true end
   end
   return false
 end
 
-function M.push_h1(ctx) return push_font(ctx, fonts.h1, 22) end
-function M.push_h2(ctx) return push_font(ctx, fonts.h2, 16) end
-function M.push_small(ctx) return push_font(ctx, fonts.small, 12) end
--- Smaller still, for text that labels something rather than says anything --
--- the version beside the logo. Same face as small, asked for at a lower size,
--- so it costs no extra font.
-function M.push_tiny(ctx) return push_font(ctx, fonts.small, 10) end
-function M.push_body(ctx) return push_font(ctx, fonts.body, 14) end
+-- What the drawing helpers in ui/studio.lua need to place text by hand.
+function M.font(key) return fonts[key] or fonts.body end
+M.push_face = push_font
+
+function M.push_h1(ctx) return push_font(ctx, "h1") end
+function M.push_h2(ctx) return push_font(ctx, "h2") end
+function M.push_small(ctx) return push_font(ctx, "small") end
+function M.push_tiny(ctx) return push_font(ctx, "tiny") end
+function M.push_body(ctx) return push_font(ctx, "body") end
 function M.pop_font(ctx, pushed)
   if pushed and r.ImGui_PopFont then pcall(r.ImGui_PopFont, ctx) end
 end
@@ -183,6 +369,8 @@ function M.push(ctx)
   r.ImGui_PushStyleColor(ctx, r.ImGui_Col_WindowBg(),        c.window_bg)
   r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ChildBg(),         c.child_bg)
   r.ImGui_PushStyleColor(ctx, r.ImGui_Col_PopupBg(),         c.popup_bg)
+  r.ImGui_PushStyleColor(ctx, r.ImGui_Col_TitleBg(),         c.popup_bg)
+  r.ImGui_PushStyleColor(ctx, r.ImGui_Col_TitleBgActive(),   c.popup_bg)
   r.ImGui_PushStyleColor(ctx, r.ImGui_Col_FrameBg(),         c.frame_bg)
   r.ImGui_PushStyleColor(ctx, r.ImGui_Col_FrameBgHovered(),  c.frame_hover)
   r.ImGui_PushStyleColor(ctx, r.ImGui_Col_FrameBgActive(),   c.frame_active)
@@ -238,7 +426,7 @@ function M.push(ctx)
     extra = 1
   end
 
-  return { colors = 27 + extra, vars = 14 }
+  return { colors = 29 + extra, vars = 14 }
 end
 
 function M.pop(ctx, stack)
@@ -256,7 +444,7 @@ function M.step_badge(ctx, n)
   r.ImGui_DrawList_AddCircleFilled(dl, x + size * 0.5, y + size * 0.5 + 1, size * 0.5, M.colors.accent_soft)
   r.ImGui_DrawList_AddCircle(dl, x + size * 0.5, y + size * 0.5 + 1, size * 0.5, M.colors.accent, 24, 1)
   local tw = r.ImGui_CalcTextSize(ctx, n)
-  r.ImGui_DrawList_AddText(dl, x + (size - tw) * 0.5, y + 2, 0xFFFFFFFF, n)
+  r.ImGui_DrawList_AddText(dl, x + (size - tw) * 0.5, y + 2, M.colors.on_soft, n)
   r.ImGui_Dummy(ctx, size + 6, size)
   r.ImGui_SameLine(ctx)
   r.ImGui_AlignTextToFramePadding(ctx)
@@ -292,9 +480,9 @@ end
 function M.primary_button(ctx, label, w, h)
   local c = M.colors
   r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), c.accent_soft)
-  r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), c.accent)
-  r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), c.accent_hover)
-  r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), 0xFFFFFFFF)
+  r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), mix(c.accent_soft, c.accent, 0.35))
+  r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), mix(c.accent_soft, c.accent, 0.55))
+  r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), c.on_soft)
   r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Border(), c.accent)
   local clicked = r.ImGui_Button(ctx, label, w or 0, h or 0)
   r.ImGui_PopStyleColor(ctx, 5)

@@ -39,7 +39,9 @@ pip install lupa
 | `test_seed.lua` | Seeded generation: reproducibility, the frozen sequence, and that neighbouring seeds are unrelated. |
 | `test_groovescan.lua` | Finding groove files: subfolders and their names, depth, built-ins, and that the extension is kept rather than assumed. |
 | `test_groove.lua` | Reading a groove out of a real MIDI file: swing, pushes, running status, refusals. |
-| `test_gmemmap.lua` | That the shared-memory map in sequencer_view.lua and the JSFX engine still agree. |
+| `test_gmemmap.lua` | That the shared-memory map in core/seq/engine.lua and the JSFX engine still agree. |
+| `test_transport.lua` | The beat that plays on while the sequencer is off screen, and that every name the sequencer files take from each other exists. |
+| `test_longpattern.lua` | Patterns of one to four bars, fills, When, and which step a recorded hit lands on. |
 | `test_groovesched.lua` | A model of the engine's groove scheduling, against block boundaries and buffer sizes. |
 | `test_slice.lua` | Slicing a loop across pads: seams, bar counts, truncation and the nudge limits. |
 | `test_rs5kparams.lua` | Finding RS5K parameters by name against its real list, including the two that collide. |
@@ -103,3 +105,31 @@ local Tags = require("core.tags")   -- picks up the replacement
 Say what the failure would cost, not what the code does — a check named
 *"a kit stuck in one corner projects into one cell"* explains itself when it
 goes red two years from now; *"test project 3"* does not.
+
+## The window itself
+
+`tests/window` opens the real main window on a stand-in for REAPER and
+ReaImGui. It is not part of `run_all.py`: it needs a `lua` on the path, the
+ReaImGui Python bindings ReaPack installs, and Python with Pillow and fontTools.
+
+```bash
+bash tests/window/run.sh clicks.lua                       # presses every button, checks what happened
+bash tests/window/run.sh fuzz.lua 1 1280 900 1500         # random clicks: seed, width, height, how many
+bash tests/window/run.sh clicks_engine.lua tracks         # the same for a kit on the drum engine, or: one
+bash tests/window/run.sh audition.lua tracks              # trying samples on a pad, sounds like, the level (also: one, rs5k)
+bash tests/window/run.sh slicer.lua tracks                # the slicer: its place, cuts by hand, onto the pads
+bash tests/window/run.sh clicks_extras.lua tracks         # bars, When, fills, humanize, recording, resampling
+bash tests/window/run.sh library.lua tracks               # the pads beside the Library
+bash tests/window/run.sh short_kit.lua                    # a kit with fewer than sixteen pads, and samples on the others
+bash tests/window/run.sh make_kits.lua x 1148 805     # every control of Explosion and Builder, at a size of your choice
+bash tests/window/run.sh make_shot.lua main.jsonl 1148 805 builder 2  # records those pages, filled in (page, tab)
+bash tests/window/run.sh extdrag.lua tracks               # samples dragged in from TK Workbench and TK Media Browser
+bash tests/window/run.sh convert.lua                      # moves an RS5k kit to the drum engine
+TK_ENGINE=one bash tests/window/run.sh fuzz.lua 1 1280 900 1500  # any of them on an engine kit: tracks or one
+bash tests/window/run.sh shot.lua main.jsonl 1280 900     # records a frame
+python tests/window/draw.py tests/window/main.jsonl main.png 1280 900  # ... and draws it
+```
+
+It checks what ReaImGui would punish: Begin without End, leftover styles, two
+items with one id, wrong arguments. It never writes to the disk. What it cannot
+tell is how anything sounds, or how fast it runs inside REAPER.

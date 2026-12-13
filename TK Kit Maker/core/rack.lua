@@ -12,6 +12,8 @@
 local r = reaper
 local Lane = require("core.lane")
 local RS5K = require("core.rs5k")
+local Drum = require("core.drum")
+local SeqBus = require("core.seq_bus")
 local Pads = require("core.padnames")
 local json = require("core.json")
 
@@ -68,7 +70,7 @@ function M.selected_parent()
 end
 
 -- ---------------------------------------------------------------------------
--- Container racks -- not built by anything yet
+-- Everything on one track: the drum engine, or a container of samplers
 -- ---------------------------------------------------------------------------
 
 -- The container that holds this track's pads, or -1.
@@ -222,12 +224,170 @@ function M.build_container(opts)
   return track, ci
 end
 
+-- Which sampler new kits get. The user's choice; "rs5k" or the engine.
+M.sampler = "engine"
+
+-- The engine has sixteen pads, and more parameters than REAPER 6 can show a
+-- plug-in to have.
+function M.use_engine(pads)
+  local version = tonumber(((r.GetAppVersion and r.GetAppVersion()) or ""):match("^%d+")) or 0
+  return M.sampler ~= "rs5k" and (pads or Drum.PADS) <= Drum.PADS and version >= 7
+end
+
+-- A kit on the drum engine.
+--
+--   opts.tracks   a track per pad under a folder, else everything on one track
+--   opts.pads     pad -> { sample_path, sample_name, range } for what goes on it
+--   opts.name, opts.index, opts.insert_after
+--
+-- Returns the kit's track, or nil and a reason. Like the one below it is
+-- checked as it goes, and whatever was made is taken away again when it fails:
+-- half a kit is worse than none.
+function M.build_engine(opts)
+  opts = opts or {}
+  local pads = opts.pads or {}
+  local index = opts.index
+  if index == nil then
+    local after = opts.insert_after
+    index = after and math.floor(r.GetMediaTrackInfo_Value(after, "IP_TRACKNUMBER") or 0) or r.CountTracks(0)
+  end
+
+  r.InsertTrackAtIndex(index, true)
+  local host = r.GetTrack(0, index)
+  if not host then return nil, "could not create a track for the kit" end
+  r.GetSetMediaTrackInfo_String(host, "P_NAME", opts.name or "Kit", true)
+
+  local made = { host }
+  local function fail(why)
+    for i = #made, 1, -1 do r.DeleteTrack(made[i]) end
+    return nil, why or "could not add the drum engine"
+  end
+
+  SeqBus.ensure_installed()
+  local player = host
+  if opts.tracks then
+    r.SetMediaTrackInfo_Value(host, "I_FOLDERDEPTH", 1)
+    for pad = 1, Drum.PADS do
+      r.InsertTrackAtIndex(index + pad, true)
+      local track = r.GetTrack(0, index + pad)
+      if not track then return fail("could not create the pad tracks") end
+      made[#made + 1] = track
+      local item = pads[pad]
+      r.GetSetMediaTrackInfo_String(track, "P_NAME", item and item.sample_name or string.format("Pad %02d", pad), true)
+      Drum.mark(track, pad)
+      r.SetMediaTrackInfo_Value(track, "I_FOLDERDEPTH", pad == Drum.PADS and -1 or 0)
+    end
+    player = SeqBus.create_bus(host)
+    if not player then return fail("could not create the kit's MIDI track") end
+    r.GetSetMediaTrackInfo_String(player, "P_NAME", "Drum engine", true)
+    r.SetMediaTrackInfo_Value(player, "D_VOL", 1) -- (whatever new tracks start at)
+    made[#made + 1] = player
+  end
+
+  SeqBus.add_fx_at(player, SeqBus.engine_id_for(host), 0)
+  local fx, why = Drum.add(player)
+  if fx < 0 then return fail(why) end
+  if not opts.tracks then M.mark_container(player, fx) end
+
+  local paths = {}
+  for pad = 1, Drum.PADS do
+    local item = pads[pad]
+    if item then
+      paths[pad] = item.sample_path
+      if item.range then
+        Drum.set(player, Drum.address(pad), "End", item.range[2])
+        Drum.set(player, Drum.address(pad), "Start", item.range[1])
+      end
+    end
+    if opts.tracks then Drum.set(player, Drum.address(pad), "Output", pad - 1) end
+  end
+  Drum.fill(player, paths)
+
+  if opts.tracks then
+    SeqBus.ensure_bus_sends(player, { table.unpack(made, 2, Drum.PADS + 1) })
+  else
+    M.set_pad_order(player, M.pad_guids(player, Drum.engine_fx(player)))
+    for pad = 1, Drum.PADS do
+      local item = pads[pad]
+      Pads.suggest(player, "pad" .. pad, item and item.sample_name or string.format("Pad %02d", pad))
+    end
+  end
+  return host
+end
+
+-- One more pad for a kit that has a track per pad: a track with an empty
+-- sampler, or with a pad of the engine when the folder plays through that.
+--
+-- It goes in front of the track `before`, or at the end of the folder. Where it
+-- goes matters: the sequencer counts the tracks of the folder to know which is
+-- which lane. Returns the track, or nil.
+function M.add_track_pad(host, pad, note, before)
+  local level = r.GetTrackDepth(host) + 1
+  local index, last
+  if before then
+    index = math.floor(r.GetMediaTrackInfo_Value(before, "IP_TRACKNUMBER")) - 1
+  else
+    index = math.floor(r.GetMediaTrackInfo_Value(host, "IP_TRACKNUMBER"))
+    while index < r.CountTracks(0) and r.GetTrackDepth(r.GetTrack(0, index)) >= level do
+      last = r.GetTrack(0, index)
+      index = index + 1
+    end
+    if not last then return nil end
+  end
+  local deep = last and r.GetTrackDepth(last)
+  r.InsertTrackAtIndex(index, true)
+  local track = r.GetTrack(0, index)
+  if not track then return nil end
+  if last then
+    -- The last track closes this folder, and maybe others around it. It goes on
+    -- closing what is inside this one; the rest is for the new last track.
+    local closes = r.GetMediaTrackInfo_Value(last, "I_FOLDERDEPTH")
+    r.SetMediaTrackInfo_Value(last, "I_FOLDERDEPTH", level - deep)
+    r.SetMediaTrackInfo_Value(track, "I_FOLDERDEPTH", closes - (level - deep))
+  end
+  r.GetSetMediaTrackInfo_String(track, "P_NAME", string.format("Pad %02d", pad), true)
+  local fx = RS5K.ensure(track, note)
+  if fx < 0 then
+    if last then r.SetMediaTrackInfo_Value(last, "I_FOLDERDEPTH", r.GetMediaTrackInfo_Value(track, "I_FOLDERDEPTH") + level - deep) end
+    r.DeleteTrack(track)
+    return nil
+  end
+  RS5K.set_note(track, fx, note)
+  return track
+end
+
+-- One more pad for a kit on one track: an empty sampler at the end of its
+-- container, written down as pad `pad`. Returns whether it is there.
+function M.add_container_pad(desc, pad, note)
+  local track, ci = desc.track, desc.container
+  if Drum.is_engine(track, ci) then return false end
+  local before = Lane.container_count(track, ci)
+  -- A kit from before the order was written down goes by position until now.
+  local order = M.pad_order(track)
+  if #order == 0 then order = M.pad_guids(track, ci) end
+  r.TrackFX_AddByName(track, RS5K.NAME, false, -1000 - Lane.container_child_address(track, ci, before + 1))
+  if Lane.container_count(track, ci) ~= before + 1 then return false end
+  local fx = Lane.container_child_address(track, ci, before + 1)
+  RS5K.set_note(track, fx, note)
+  local guid = r.TrackFX_GetFXGUID(track, fx)
+  for i = #order + 1, pad do order[i] = "" end
+  order[pad] = guid
+  M.set_pad_order(track, order)
+  Pads.suggest(track, guid, string.format("Pad %02d", pad))
+  return true
+end
+
 -- The FX GUIDs of a container rack's pads, in pad order. This is what pad names
 -- are keyed by, and what prunes the ones whose pad has gone.
 function M.pad_guids(track, container_fx)
   local out = {}
   if not track or not container_fx or container_fx < 0 then return out end
   if not r.TrackFX_GetFXGUID then return out end
+  if Drum.is_engine(track, container_fx) then
+    -- Pads of the engine cannot move, so their number is all the name they need.
+    for j = 1, Drum.PADS do out[j] = "pad" .. j end
+    return out
+  end
   for j = 1, Lane.container_count(track, container_fx) do
     out[j] = r.TrackFX_GetFXGUID(track, Lane.container_child_address(track, container_fx, j))
   end
@@ -265,9 +425,7 @@ end
 -- The stored name of each pad, in pad order, "" where none is stored.
 --
 -- Here rather than left to the caller because it is two lookups that belong
--- together -- the GUIDs, and then the names keyed by them -- and because the
--- Step sequencer sits one variable under Lua's ceiling of 200 locals and cannot
--- afford to require core/padnames.lua for a single call.
+-- together: the GUIDs, and then the names keyed by them.
 function M.pad_names(track, container_fx)
   local out = {}
   for j, guid in ipairs(M.pad_guids(track, container_fx)) do

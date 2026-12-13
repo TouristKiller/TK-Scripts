@@ -10,40 +10,13 @@ local Naming  = require("core.naming")
 local Bias    = require("core.bias")
 local Tags    = require("core.tags")
 local Character = require("ui.character")
-local Duration = require("core.duration")
+local Form    = require("ui.form")
 local Rng     = require("core.rng")
 
 local M = {}
 
 local function trim(s)
-  return tostring(s or ""):gsub("^%s+", ""):gsub("%s+$", "")
-end
-
-local function fit_w(ctx, want, reserve)
-  local avail = select(1, r.ImGui_GetContentRegionAvail(ctx))
-  return math.max(100, math.min(want, avail - (reserve or 0)))
-end
-
-local function as_number(v)
-  if type(v) == "number" then return v end
-  if type(v) == "string" then return tonumber(v) end
-  return nil
-end
-
-local function checkbox_width(ctx, label)
-  local caption = label:gsub("##.*$", "")
-  local tw = as_number(select(1, r.ImGui_CalcTextSize(ctx, caption))) or 60
-  return tw + 34
-end
-
-local function flow_same_line(ctx, next_w)
-  local last_x2 = as_number(select(1, r.ImGui_GetItemRectMax(ctx))) or 0
-  local win_x = as_number(select(1, r.ImGui_GetWindowPos(ctx))) or 0
-  local win_w = as_number(r.ImGui_GetWindowWidth(ctx)) or 9999
-  local visible_x2 = win_x + win_w - 16
-  if (last_x2 + 8 + next_w) < visible_x2 then
-    r.ImGui_SameLine(ctx, nil, 12)
-  end
+  return (tostring(s or ""):gsub("^%s+", ""):gsub("%s+$", ""))
 end
 
 local STEPS_PER_FRAME = 2
@@ -71,264 +44,105 @@ local function name_preview(app)
   return ok and name or nil
 end
 
-local function draw_naming_options(app)
+-- Kit-wide character and length. Individual slots can override the character
+-- (see the Char column in the slots table); this is the default they follow.
+local function pick_card(app)
   local ctx = app.ctx
-  local naming = app.kitdef.naming
+  local export = app.kitdef.export
+  export.tag_bias = export.tag_bias or Tags.new_bias_config()
+  export.length_bias = export.length_bias or Bias.new_config()
+  local analysed, total = Engine.tag_coverage(app.pools)
+  Character.draw(ctx, export.tag_bias, "export", { analysed = analysed, total = total })
+  Form.rule(ctx)
+  Form.length(ctx, export.length_bias, "export", export, true)
+end
 
-  Theme.section(ctx, "Naming")
+local function names_card(app)
+  local ctx = app.ctx
+  local kitdef = app.kitdef
 
-  r.ImGui_SetNextItemWidth(ctx, fit_w(ctx, 150, 110))
-  if r.ImGui_BeginCombo(ctx, "Number style##export_prefix_style", naming.prefix_style) then
+  Form.field(ctx, "Kit name", -91)
+  local changed, value = r.ImGui_InputTextWithHint(ctx, "##export_name_prefix", "Empty = a random name for every kit", kitdef.name_prefix or "")
+  if changed then kitdef.name_prefix = (value ~= "") and value or nil end
+  Form.tip(ctx, "What the name of every kit starts with.")
+  r.ImGui_SameLine(ctx)
+  local taken = kitdef.name_prefix ~= nil and kitdef.name_prefix ~= ""
+  r.ImGui_BeginDisabled(ctx, taken)
+  if r.ImGui_Button(ctx, "Generate##export_name_generate", 82) then
+    kitdef.name_prefix = Engine.suggest_kit_name(kitdef, app.pools, app.script_path, trim(kitdef.name_seed))
+  end
+  r.ImGui_EndDisabled(ctx)
+  if r.ImGui_IsItemHovered(ctx, r.ImGui_HoveredFlags_AllowWhenDisabled()) then
+    r.ImGui_SetTooltip(ctx, taken and "Only works when Kit name is empty."
+      or "Fills in a made-up kit name.\nWith a start word it builds around that word.")
+  end
+
+  Form.field(ctx, "Start word", 110)
+  changed, value = r.ImGui_InputTextWithHint(ctx, "##export_name_seed", "Optional", kitdef.name_seed or "")
+  if changed then kitdef.name_seed = trim(value) end
+  Form.tip(ctx, "The word a made-up name is built around.")
+  r.ImGui_SameLine(ctx, 0, 14)
+  Form.text(ctx, "Words")
+  r.ImGui_SameLine(ctx)
+  r.ImGui_SetNextItemWidth(ctx, -1)
+  Form.name_mode(ctx, kitdef, "export")
+end
+
+local function files_card(app)
+  local ctx = app.ctx
+  local export, naming = app.kitdef.export, app.kitdef.naming
+
+  Form.field(ctx, "Number", 76)
+  if r.ImGui_BeginCombo(ctx, "##export_prefix_style", naming.prefix_style) then
     for _, style in ipairs(PREFIX_STYLES) do
-      local selected = naming.prefix_style == style
-      if r.ImGui_Selectable(ctx, style .. "##prefix_" .. style, selected) then
+      if r.ImGui_Selectable(ctx, style .. "##prefix_" .. style, naming.prefix_style == style) then
         naming.prefix_style = style
       end
     end
     r.ImGui_EndCombo(ctx)
   end
+  Form.tip(ctx, "How the number at the start of a filename is written.")
+  r.ImGui_SameLine(ctx, 0, 14)
+  Form.text(ctx, "Note")
+  r.ImGui_SameLine(ctx)
+  r.ImGui_SetNextItemWidth(ctx, -1)
   local note_label = "None"
   for _, opt in ipairs(NOTE_STYLES) do
     if opt.id == naming.note_style then note_label = opt.label end
   end
-  flow_same_line(ctx, 270)
-  r.ImGui_SetNextItemWidth(ctx, fit_w(ctx, 190, 80))
-  if r.ImGui_BeginCombo(ctx, "Notation##export_note_style", note_label) then
+  if r.ImGui_BeginCombo(ctx, "##export_note_style", note_label) then
     for _, opt in ipairs(NOTE_STYLES) do
-      local selected = naming.note_style == opt.id
-      if r.ImGui_Selectable(ctx, opt.label .. "##note_style_" .. opt.id, selected) then
+      if r.ImGui_Selectable(ctx, opt.label .. "##note_style_" .. opt.id, naming.note_style == opt.id) then
         naming.note_style = opt.id
       end
     end
     r.ImGui_EndCombo(ctx)
   end
 
-  local inc_changed, inc_value = r.ImGui_Checkbox(ctx, "Alias in filename##export_include_type", naming.include_type)
-  if inc_changed then naming.include_type = inc_value end
-
-  flow_same_line(ctx, 130)
-  r.ImGui_SetNextItemWidth(ctx, 60)
-  local sep_changed, sep_value = r.ImGui_InputText(ctx, "Separator##export_separator", naming.separator)
-  if sep_changed then naming.separator = sep_value end
+  Form.field(ctx, "Separator", 76)
+  local changed, value = r.ImGui_InputText(ctx, "##export_separator", naming.separator)
+  if changed then naming.separator = value end
+  r.ImGui_SameLine(ctx, 0, 14)
+  changed, value = Form.check(ctx, "Pool name in filename##export_include_type", naming.include_type)
+  if changed then naming.include_type = value end
 
   local preview = name_preview(app)
-  if preview then
-    r.ImGui_AlignTextToFramePadding(ctx)
-    Theme.label(ctx, "Preview:")
-    r.ImGui_SameLine(ctx)
-    r.ImGui_TextColored(ctx, Theme.colors.accent, preview)
-  end
-end
+  Form.field(ctx, "Looks like")
+  Form.text(ctx, preview or "Add a slot to see a filename.", preview and Theme.colors.accent or Theme.colors.text_faint)
 
--- Kit-wide character. Individual slots can override it (see the Char column in
--- the slots table); this is the default every slot follows.
-local function draw_character(app)
-  local ctx = app.ctx
-  local export = app.kitdef.export
-  export.tag_bias = export.tag_bias or Tags.new_bias_config()
-
-  r.ImGui_Dummy(ctx, 0, 2)
-  Theme.section(ctx, "Character  \226\128\148  " .. Tags.bias_summary(export.tag_bias))
-  Theme.help(ctx, "Leans every slot towards a sound without narrowing it down: a batch of 50 kits still gives 50 different kits, they just all lean the same way. Individual slots can override this in the Char column.")
-
-  local analysed, total = Engine.tag_coverage(app.pools)
-  Character.draw(ctx, export.tag_bias, "export", { analysed = analysed, total = total })
-end
-
-local function draw_length_bias(app)
-  local ctx = app.ctx
-  local export = app.kitdef.export
-  export.length_bias = export.length_bias or Bias.new_config()
-  local cfg = export.length_bias
-
-  r.ImGui_Dummy(ctx, 0, 2)
-  Theme.section(ctx, "Length bias")
-  Theme.help(ctx, "Steers the random pick towards shorter or longer samples instead of picking flat random.")
-
-  local en_changed, en_value = r.ImGui_Checkbox(ctx, "Enable##export_bias_enable", cfg.enabled == true)
-  if en_changed then cfg.enabled = en_value end
-
-  r.ImGui_BeginDisabled(ctx, not cfg.enabled)
-
-  r.ImGui_AlignTextToFramePadding(ctx)
-  Theme.label(ctx, "Bias")
-  r.ImGui_SameLine(ctx)
-  r.ImGui_BeginDisabled(ctx, cfg.sweep == true)
-  r.ImGui_SetNextItemWidth(ctx, fit_w(ctx, 240, 60))
-  local ctr_changed, ctr_value = r.ImGui_SliderDouble(ctx, "##export_bias_center", cfg.center or 0.5, 0, 1, Bias.length_label(cfg.center or 0.5))
-  if ctr_changed then cfg.center = ctr_value end
-  r.ImGui_EndDisabled(ctx)
-  if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Left = shortest samples, right = longest samples.") end
-
-  r.ImGui_AlignTextToFramePadding(ctx)
-  Theme.label(ctx, "Focus")
-  r.ImGui_SameLine(ctx)
-  r.ImGui_SetNextItemWidth(ctx, fit_w(ctx, 240, 60))
-  local foc_changed, foc_value = r.ImGui_SliderInt(ctx, "##export_bias_focus", math.floor((cfg.focus or 0) * 100 + 0.5), 0, 100, "%d%%")
-  if foc_changed then cfg.focus = foc_value / 100 end
-  if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "0% = still fully random, 100% = only the samples right at the bias point.") end
-
-  local sw_changed, sw_value = r.ImGui_Checkbox(ctx, "Sweep over batch##export_bias_sweep", cfg.sweep == true)
-  if sw_changed then cfg.sweep = sw_value end
-  if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Kit 1 uses the shortest samples, the last kit the longest,\nwith every kit in between shifting one step further.") end
-
-  r.ImGui_EndDisabled(ctx)
-
-  if Theme.ghost_button(ctx, string.format("Clear length cache (%d)##export_bias_clear_cache", Duration.cache_size())) then
-    Duration.clear_cache()
-  end
-  if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Forgets all measured sample lengths.\nUse this after replacing or re-rendering files;\nthe next export re-analyzes them.") end
-end
-
--- First thing under Export, as in Explosion: where the kits land is the one
--- setting you must fill in, so it should not be buried among the batch options.
-local function draw_destination(app)
-  local ctx = app.ctx
-  local export = app.kitdef.export
-
-  local avail = select(1, r.ImGui_GetContentRegionAvail(ctx))
-  r.ImGui_SetNextItemWidth(ctx, (as_number(avail) or 300) - 92)
-  local dest_changed, dest_value = r.ImGui_InputTextWithHint(ctx, "##export_destination", "Where the kits should end up...", export.destination or "")
-  if dest_changed then export.destination = dest_value end
-  r.ImGui_SameLine(ctx)
-  if r.ImGui_Button(ctx, "Browse##export_dest_browse", 82) then
-    local folder = Dialogs.browse_folder("Select destination folder", export.destination, "destination")
-    if folder then export.destination = folder end
-  end
-end
-
-local function draw_batch_options(app)
-  local ctx = app.ctx
-  local kitdef = app.kitdef
-  local export = kitdef.export
-
-  r.ImGui_Dummy(ctx, 0, 2)
-  Theme.section(ctx, "Batch")
-
-  r.ImGui_SetNextItemWidth(ctx, fit_w(ctx, 200, 120))
-  local prefix_changed, prefix_value = r.ImGui_InputTextWithHint(ctx, "Kit name prefix##export_name_prefix", "empty = random", kitdef.name_prefix or "")
-  if prefix_changed then kitdef.name_prefix = (prefix_value ~= "") and prefix_value or nil end
-
-  r.ImGui_SetNextItemWidth(ctx, fit_w(ctx, 200, 120))
-  local seed_changed, seed_value = r.ImGui_InputTextWithHint(ctx, "Start word##export_name_seed", "optional", kitdef.name_seed or "")
-  if seed_changed then kitdef.name_seed = trim(seed_value) end
-
-  local name_mode = kitdef.name_mode == "three" and "three" or "variable"
-  local name_mode_label = name_mode == "three" and "Always 3 words" or "Variable: 2 or 3 words"
-  r.ImGui_SetNextItemWidth(ctx, fit_w(ctx, 240, 80))
-  if r.ImGui_BeginCombo(ctx, "Name structure##export_name_mode", name_mode_label) then
-    if r.ImGui_Selectable(ctx, "Variable: list 1 + optional list 2 + list 3", name_mode == "variable") then
-      kitdef.name_mode = "variable"
-    end
-    if r.ImGui_Selectable(ctx, "Always 3: list 1 + list 2 + list 3", name_mode == "three") then
-      kitdef.name_mode = "three"
-    end
-    r.ImGui_EndCombo(ctx)
-  end
-
-  local can_suggest = not kitdef.name_prefix or kitdef.name_prefix == ""
-  r.ImGui_BeginDisabled(ctx, not can_suggest)
-  if r.ImGui_Button(ctx, "Generate kit name##export_name_generate", 130, 0) then
-    kitdef.name_prefix = Engine.suggest_kit_name(kitdef, app.pools, app.script_path, trim(kitdef.name_seed))
-  end
-  r.ImGui_EndDisabled(ctx)
-  if r.ImGui_IsItemHovered(ctx) then
-    r.ImGui_SetTooltip(ctx, "Only works when Kit name prefix is empty.")
-  end
-
-
-  r.ImGui_SetNextItemWidth(ctx, fit_w(ctx, 240, 80))
-  local count_changed, count_value = r.ImGui_SliderInt(ctx, "Kit count##export_kit_count", export.kit_count or 1, 1, 200, "%d")
-  if count_changed then export.kit_count = count_value end
-
-  -- The seed, as in Explosion. It lives on the kitdef rather than on the
-  -- dialog, so a preset carries it: a saved Builder setup and its seed rebuild
-  -- the same kits together.
-  r.ImGui_AlignTextToFramePadding(ctx)
-  Theme.label(ctx, "Seed")
-  r.ImGui_SameLine(ctx)
-  r.ImGui_SetNextItemWidth(ctx, 110)
-  local sd_changed, sd_value = r.ImGui_InputInt(ctx, "##export_seed", math.floor(tonumber(kitdef.seed) or 0), 0, 0)
-  if sd_changed then
-    kitdef.seed = math.max(0, sd_value)
-    kitdef.seed_auto = false
-  end
-  if r.ImGui_IsItemHovered(ctx) then
-    r.ImGui_SetTooltip(ctx,
-      "The same seed over the same samples builds the same kits --\n"
-        .. "on any machine. A batch runs on consecutive seeds, so kit 34\n"
-        .. "of seed 84213 is simply seed 84246 on its own.")
-  end
-
-  r.ImGui_SameLine(ctx)
-  if Theme.ghost_button(ctx, "Roll##export_seed_roll", 54, 0) then
-    kitdef.seed = Rng.new_seed()
-    kitdef.seed_auto = false
-  end
-  if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Pick a new seed now.") end
-
-  r.ImGui_SameLine(ctx)
-  local sa_changed, sa_value = r.ImGui_Checkbox(ctx, "New seed each export##export_seed_auto", kitdef.seed_auto ~= false)
-  if sa_changed then kitdef.seed_auto = sa_value end
-  if r.ImGui_IsItemHovered(ctx) then
-    r.ImGui_SetTooltip(ctx,
-      "On: different kits every export, with the seed left here afterwards.\n"
-        .. "Off: the same kits every export, until you change the seed.")
-  end
-
-  local pack = Engine.pack_fingerprint(app.pools)
-  if pack then
-    local pushed_fp = Theme.push_small(ctx)
-    r.ImGui_TextColored(ctx, Theme.colors.text_faint, "pack " .. pack)
-    Theme.pop_font(ctx, pushed_fp)
-    if r.ImGui_IsItemHovered(ctx) then
-      r.ImGui_SetTooltip(ctx,
-        "Identifies the samples in your pools. A seed only rebuilds\n"
-          .. "the same kits for someone whose pools show this same code.")
-    end
-  end
-
-  r.ImGui_Dummy(ctx, 0, 1)
-  local midi_changed, midi_value = r.ImGui_Checkbox(ctx, "MIDI log##export_midilog", export.write_midilog)
-  if midi_changed then export.write_midilog = midi_value end
-  flow_same_line(ctx, checkbox_width(ctx, "Sources log"))
-  local src_changed, src_value = r.ImGui_Checkbox(ctx, "Sources log##export_sourcelog", export.write_sourcelog)
-  if src_changed then export.write_sourcelog = src_value end
-  flow_same_line(ctx, checkbox_width(ctx, "Used-samples log"))
-  local used_changed, used_value = r.ImGui_Checkbox(ctx, "Used-samples log##export_usedlog", export.write_usedlog)
-  if used_changed then export.write_usedlog = used_value end
-  if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Avoids repeats across sessions.") end
-  flow_same_line(ctx, checkbox_width(ctx, "Stitched WAV + cues"))
-  local st_changed, st_value = r.ImGui_Checkbox(ctx, "Stitched WAV + cues##export_stitched", export.write_stitched)
-  if st_changed then export.write_stitched = st_value end
-  if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Joins all samples into one WAV with embedded cue points per slice (for slicers).\nWAV sources only; other formats are skipped.") end
-
-  -- Beside the stitch rather than under Naming, because it only means anything
-  -- with the stitch on: it says what to do with the one-shots afterwards.
-  flow_same_line(ctx, checkbox_width(ctx, "Cue file only"))
-  r.ImGui_BeginDisabled(ctx, not export.write_stitched)
-  local so_changed, so_value = r.ImGui_Checkbox(ctx, "Cue file only##export_stitched_only", export.stitched_only == true)
-  if so_changed then export.stitched_only = so_value end
-  r.ImGui_EndDisabled(ctx)
-  if r.ImGui_IsItemHovered(ctx, r.ImGui_HoveredFlags_AllowWhenDisabled and r.ImGui_HoveredFlags_AllowWhenDisabled() or nil) then
-    r.ImGui_SetTooltip(ctx, export.write_stitched
-      and ("Keep the stitched WAV and its cue sheet, and delete the one-shots that went into it."
-        .. "\nA kit for a slicer is one file; the copies beside it are the same audio twice."
-        .. "\n\nAnything the stitcher skipped is kept and named in the result, so a sample"
-        .. "\nthat is not in the stitched file is never the one that gets deleted.")
-      or "Needs 'Stitched WAV + cues' -- it decides what happens to the one-shots after stitching.")
-  end
-
-  r.ImGui_AlignTextToFramePadding(ctx)
-  Theme.label(ctx, "Max sample length (s)")
-  r.ImGui_SameLine(ctx)
-  r.ImGui_SetNextItemWidth(ctx, 100)
-  local ml_changed, ml_value = r.ImGui_InputDouble(ctx, "##export_maxlen", export.max_sample_seconds or 0, 0, 0, "%.1f")
-  if ml_changed then export.max_sample_seconds = math.max(0, ml_value) end
-  if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Samples longer than this are never picked for a kit\n(and stay out of the stitched WAV). 0 = no limit.\nLocked samples are always used.") end
-
-  draw_length_bias(app)
-  draw_character(app)
+  Form.rule(ctx)
+  Form.field(ctx, "Also make")
+  Form.stitched(ctx, export, "write_stitched", "export")
+  Form.field(ctx, "Logs")
+  changed, value = Form.check(ctx, "MIDI##export_midilog", export.write_midilog)
+  if changed then export.write_midilog = value end
+  Form.flow(ctx, 80, 16)
+  changed, value = Form.check(ctx, "Sources##export_sourcelog", export.write_sourcelog)
+  if changed then export.write_sourcelog = value end
+  Form.flow(ctx, 120, 16)
+  changed, value = Form.check(ctx, "Used samples##export_usedlog", export.write_usedlog)
+  if changed then export.write_usedlog = value end
+  Form.tip(ctx, "Avoids repeats across sessions.")
 end
 
 -- Batch progress + result summary in a modal popup. Keeps stepping the batch
@@ -416,73 +230,82 @@ local function draw_progress_modal(app)
   r.ImGui_EndPopup(ctx)
 end
 
-function M.draw(app)
-  local ctx = app.ctx
-  local c = Theme.colors
-  r.ImGui_Dummy(ctx, 0, 2)
+-- Names, files and how to pick: what the Builder keeps behind its second tab.
+function M.cards(app, x, y, w, h)
+  local tag_bias = app.kitdef.export.tag_bias
+  Form.cards(app.ctx, "export", x, y, w, h, {
+    { { "export_pick", "Lean the pick", { note = tag_bias and Tags.bias_summary(tag_bias) or nil }, function() pick_card(app) end } },
+    { { "export_names", "Kit names", {}, function() names_card(app) end },
+      { "export_files", "Files", {}, function() files_card(app) end } },
+  })
+end
 
-  if app.export_batch then
-    Theme.section(ctx, "Export")
-    draw_progress_modal(app)
-    return
+local function export_now(app)
+  Engine.rescan_pools(app.pools, false)
+  -- Rolled before the run, so the field ends up showing the seed that built
+  -- the kits you have, not the one for the next press.
+  if app.kitdef.seed_auto ~= false or not tonumber(app.kitdef.seed) then
+    app.kitdef.seed = Rng.new_seed()
   end
+  -- Remembered here rather than when the batch finishes: a cancelled run has
+  -- still written the kits it got through, and that half-finished folder is
+  -- exactly the one you want to go and look at.
+  Dialogs.set_last_export_folder(app.kitdef.export.destination)
+  app.export_batch = Engine.new_batch(app.kitdef, app.pools, app.script_path)
+end
 
-  -- Not collapsible: the button that does the thing must not be foldable away.
-  Theme.step(ctx, "3", "Export")
-  r.ImGui_Indent(ctx, 6)
-
-  draw_destination(app)
-  draw_naming_options(app)
-  draw_batch_options(app)
-
-  r.ImGui_Dummy(ctx, 0, 4)
-
-  -- Readiness at a glance. A slot with no pool is silently skipped on export,
-  -- and finding those meant reading down the whole table.
+-- Readiness at a glance. A slot with no pool is silently skipped on export,
+-- and finding those meant reading down the whole table.
+local function standing(app)
+  local c = Theme.colors
   local slots = app.kitdef.slots or {}
   local no_pool = 0
   for _, slot in ipairs(slots) do
     if not slot.pool_id or not app.pools[slot.pool_id] then no_pool = no_pool + 1 end
   end
+  local dest = app.kitdef.export.destination
+  if #slots == 0 then return "Add slots first.", c.warning, false end
+  if not dest or dest == "" then return "Choose where to save the kits.", c.warning, false end
+  local many = #slots == 1 and "1 slot" or #slots .. " slots"
+  if no_pool > 0 then return string.format("%s, %d without a pool stay empty", many, no_pool), c.warning, true end
+  return many .. ", all linked to a pool", c.success, true
+end
 
-  local has_slots = #slots > 0
-  local has_destination = app.kitdef.export.destination and app.kitdef.export.destination ~= ""
-  local can_export = has_slots and has_destination
+M.bar_height = Form.bar_height
 
-  if has_slots then
-    r.ImGui_AlignTextToFramePadding(ctx)
-    if no_pool > 0 then
-      r.ImGui_TextColored(ctx, c.warning, string.format(
-        "%d slots, %d without a pool \226\128\148 those stay empty.", #slots, no_pool))
-    else
-      r.ImGui_TextColored(ctx, c.success, string.format("%d slots, all linked to a pool.", #slots))
-    end
-  end
-
-  if not can_export then
-    r.ImGui_AlignTextToFramePadding(ctx)
-    r.ImGui_TextColored(ctx, c.text_faint, has_slots
-      and "Pick a destination folder to export."
-      or "Add slots and pick a destination folder to export.")
-  end
-
-  local export_w = math.min(180, math.max(120, select(1, r.ImGui_GetContentRegionAvail(ctx))))
-  r.ImGui_BeginDisabled(ctx, not can_export)
-  if Theme.primary_button(ctx, "Batch export", export_w, 38) then
-    Engine.rescan_pools(app.pools, false)
-    -- Rolled before the run, so the field ends up showing the seed that built
-    -- the kits you have, not the one for the next press.
-    if app.kitdef.seed_auto ~= false or not tonumber(app.kitdef.seed) then
-      app.kitdef.seed = Rng.new_seed()
-    end
-    -- Remembered here rather than when the batch finishes: a cancelled run has
-    -- still written the kits it got through, and that half-finished folder is
-    -- exactly the one you want to go and look at.
-    Dialogs.set_last_export_folder(app.kitdef.export.destination)
-    app.export_batch = Engine.new_batch(app.kitdef, app.pools, app.script_path)
-  end
-  r.ImGui_EndDisabled(ctx)
-  r.ImGui_Unindent(ctx, 6)
+-- The bar at the foot of the Builder, and what opens once it is pressed.
+function M.bar(app, x, y, w)
+  local ctx = app.ctx
+  local kitdef = app.kitdef
+  local export = kitdef.export
+  local status, colour, ready = standing(app)
+  -- The seed lives on the kitdef rather than on the dialog, so a preset carries
+  -- it: a saved Builder setup and its seed rebuild the same kits together.
+  if Form.bar(ctx, x, y, w, {
+    id = "export", dest_id = "##export_destination", browse_id = "export_dest_browse",
+    dest = export.destination or "", hint = "Where the kits should end up",
+    set_dest = function(path) export.destination = path end,
+    extra_w = w < 560 and 84 or 150,
+    extra = function()
+      r.ImGui_SetNextItemWidth(ctx, -1)
+      local n = export.kit_count or 1
+      local changed, value = r.ImGui_SliderInt(ctx, "##export_kit_count", n, 1, 200, n == 1 and "%d kit" or "%d kits")
+      if changed then export.kit_count = value end
+      Form.tip(ctx, "How many different kits to make in one go.")
+    end,
+    seed = kitdef,
+    seed_tip = "The same seed over the same samples builds the same kits --\n"
+      .. "on any machine. A batch runs on consecutive seeds, so kit 34\n"
+      .. "of seed 84213 is simply seed 84246 on its own.",
+    auto_tip = "On: different kits every export, with the seed left here afterwards.\n"
+      .. "Off: the same kits every export, until you change the seed.",
+    pack = Engine.pack_fingerprint(app.pools),
+    pack_tip = "Identifies the samples in your pools. A seed only rebuilds\n"
+      .. "the same kits for someone whose pools show this same code.",
+    status = status, status_colour = colour,
+    button = "Batch export", ready = ready,
+  }) then export_now(app) end
+  if app.export_batch then draw_progress_modal(app) end
 end
 
 return M
