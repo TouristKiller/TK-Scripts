@@ -225,6 +225,10 @@ return {
       .. "(Shift: an octave), shown in the step. A step with a pitch has a small mark at its top. Shift, Flip, copy and > MIDI take it along." },
     { "i", "KEY", "After MIX. Lit: a step's PITCH counts tones of the project's key (Bit Key) instead of semitones, so a "
       .. "melody stays in the key when the key changes. A step at 0 keeps the row's note (drums stay as they are)." },
+    { "i", "GROOVE", "Beside KEY. Lit: the steps, their ratchets and their ends go along with the project's Groove (Inspector: one shuffle "
+      .. "for the whole song), so the pattern swings with your notes; Swing here comes on top. Dimmed orange: on, but the project's Groove is off now. New ones start lit, those in older "
+      .. "projects unlit. Notes that only pass through are left alone. REC and > MIDI take the groove into account. The accent of the Groove "
+      .. "makes the steps on its beats louder, whatever their swing or microtiming." },
     { "i", "Arrow", "The row's direction, at the end of the unlit set: forward, backward, back and forth or random "
       .. "(right-click: back). Conditions still count the rounds." },
     { "i", "REC", "While it plays, the notes you play go into the steps of their row (the nearest step, with their "
@@ -285,6 +289,8 @@ return {
     { "i", "Rate", "1/1 to 1/64; the three note keys after it: straight, dotted, triplet. The next key: shuffle (every second step later)." },
     { "i", "KEY", "Follow key: lit, a step's pitch counts tones of the project's key (Bit Key) instead of semitones: +2 is two "
       .. "tones of the scale up. A step at 0 keeps the note you hold." },
+    { "i", "GROOVE", "Follow groove: lit, the notes go along with the project's Groove (Inspector: one shuffle for the whole song), also "
+      .. "when this track has Groove off. With Groove on for the track keep it lit: the held notes come later then, and an arpeggiator on the straight grid misses short ones. The shuffle key here comes on top. The Groove's accent makes the steps on its beats louder. Dimmed orange: on, but the project's Groove is off now. New ones start lit, those in older projects unlit." },
     { "i", "steps", "How long the row is, 1 to 16 steps; the steps after it are dim." },
     { "k", "The keyboard lane", "Each step's pitch offset: drag up / down (along for more), double-click = 0. ±24 semitones." },
     { "k", "Step Skip", "Click a cross: that step rests (red). Drag along for more. With routing on, a click puts the modulator on that step's cross; right-click has its modulation." },
@@ -528,6 +534,78 @@ return {
       .. "once. Their knobs can be modulated themselves. The \u{00B1} beside a knob of Macro-4 or Macro-8: that macro's "
       .. "polarity (bipolar: its arc starts in the middle)." },
     { "i", "Button  Buttons", "On / off keys as sources (Buttons: A and B)." },
+  } },
+  { "Note Modulation", {
+    { "p", "Bitwig 6.2's Event Modulators, for MIDI notes and audio items: a note carries its own movement of a knob. One note opens the filter, "
+      .. "the next leaves it shut, a third sweeps it - without an automation lane, and it moves, copies and transposes with the note." },
+    { "h", "In three steps" },
+    { "i", "1  Switch it on", "The note with an arrow in the track strip, under the track's name (or right-click a knob > Modulate "
+      .. "with notes). The Note Modulation window opens, and every knob in the panel turns blue." },
+    { "i", "2  Select notes", "In that window (click, Ctrl+click, or draw a frame) or in REAPER's MIDI editor: it is the same selection." },
+    { "i", "3  Drag a knob", "Up or down: that is how far these notes move it. Its own setting stays. An on / off key: a click lets "
+      .. "the notes turn it over, a second click takes that back. Double-click a knob: these notes let go of it. Hold Alt for "
+      .. "the knob itself; Esc ends." },
+    { "h", "The window" },
+    { "i", "Above", "The notes. Those with modulation have a small arrow at their end (white: for the parameter in view), with its line "
+      .. "over them. Double-click a note: the MIDI editor. Wheel: up and down, Shift: sideways, Ctrl: zoom, Alt: taller notes." },
+    { "i", "Edit the notes", "Drag a note: in time and pitch, all selected ones go along; drag its end or its start: longer or "
+      .. "shorter. Double-click beside the notes: a new note, keep the button down to make it longer. Alt+click: delete. Right-click: "
+      .. "velocity and more. It snaps when the MIDI editor snaps, on its grid; Shift turns that round. The modulation stays with the note." },
+    { "i", "With the Groove", "The project's Groove moves the notes and their modulation together. This window shows the notes where they are written, "
+      .. "without the shuffle." },
+    { "i", "The zoom key", "Above the keyboard: from the first note to the last and from the lowest to the highest. Again: the whole "
+      .. "item. Shift: the selected notes. With audio: the selected items, again: all of the track." },
+    { "i", "Colours", "The MIDI editor's own: its background, keys, grid (the same spacing) and cursor, from your theme. Notes take the "
+      .. "item's or the track's colour when the editor's Color box is on Media item or Track; else a colour per pitch." },
+    { "i", "Below", "The curve of each note, from -100 to +100 % of the knob's range. Drag a point or a line; double-click: a new point, "
+      .. "or on a point: delete it; Alt+drag a line: bend it. Right-click a point: its value, Hold (no line to the next one) and "
+      .. "Spread (every time the note plays it lands somewhere in that range). Up to 16 points per note." },
+    { "i", "The row of keys", "Every parameter the notes move (up to 32 on a track): just drag the next knob and it joins. Click "
+      .. "one for its curves: the notes that move it get selected. (Do all selected notes move it already, then those stay; "
+      .. "click again for all. Ctrl: add its notes, Shift: leave the selection.) The others stay behind them as thin lines in the colour of their dot (the mouse on a key lights its "
+      .. "line). A filled dot: the selected notes move it. Right-click a key: remove it. The wheel moves the row when they don't all "
+      .. "fit; the list at the top has them too, with the device." },
+    { "i", "Under the MIDI editor", "The key beside the cross makes it a strip that sticks to the lower edge of REAPER's MIDI editor, "
+      .. "with only the curves: they follow its scroll and zoom, and the notes you select there. The wheel over the curves is the "
+      .. "editor's. Drag the strip's edge for its height. Without room below it on the screen, the editor gets that much lower; a "
+      .. "docked editor gets the strip over its lower part, where the CC lanes are. Close the editor and the window of its own is "
+      .. "back; the key again does that too. Needs js_ReaScriptAPI (ReaPack)." },
+    { "i", "Release", "How long the last note keeps its modulation after it ends, for the tail of the sound. Then the knobs go back." },
+    { "i", "On time", "On: the knob is in place when the note starts. For that the notes wait one audio block; REAPER makes up for it "
+      .. "in playback, but you feel it when you play live on this track. Off: no wait, and the knob follows up to a block later." },
+    { "k", "Keys", "9: Modulation on / off. Delete: the selected notes let go of this parameter; after a click in the piano roll it deletes the notes themselves. Ctrl+A, Ctrl+Z, Space." },
+    { "h", "Audio items" },
+    { "p", "The same for audio: an item carries its own movement of a knob. Select one or more audio items in the arrange, switch "
+      .. "Modulation on and drag the knob. The window shows the items of the track with their waveforms in place of the notes; a "
+      .. "click, Ctrl+click or a frame selects them, there and in the arrange. The curves work as with notes, up to 64 points per item." },
+    { "i", "Notes or audio", "The window follows what you select on the track. With both kinds selected, or the MIDI editor open "
+      .. "and no audio item selected, it shows the notes. (The strip under the MIDI editor is for notes only.)" },
+    { "i", "Retrigger", "The keys above the curves, for the parameter in view of the selected items (none selected: all of them). Item: the curve runs "
+      .. "once, over the whole item. Transients: it starts again at every hit in the sound. 1/4, 1/8, 1/16: at every such note of the "
+      .. "project, counted from the bar line, also after a tempo change. One parameter can follow the hits while another takes the whole item." },
+    { "i", "One curve, again and again", "A retriggered curve runs until the next trigger, which breaks it off; is it shorter, then its last value "
+      .. "stays until then. Draw it in any of the repetitions: they all follow. Points beyond a short repetition wait for a longer "
+      .. "one. The thin lines are the triggers. Too many of them in view: one block, Ctrl+wheel to zoom in." },
+    { "i", "Sensitivity", "Low, Mid or High, beside the keys with Transients: the same search as in Clip Edit (it starts with the sensitivity you have there), "
+      .. "kept with the curve. The triggers stay on the hits when you trim, split, slip or stretch the item, also with stretch markers." },
+    { "i", "Every hit another value", "With Spread on a point each trigger lands somewhere else in its range. For values of your own per hit: cut the item first "
+      .. "(Clip Edit > Slice at transients), then each piece has its own curve." },
+    { "i", "It stays with the sound", "Move, copy, split, trim, slip or stretch the item: the curve stays with the same place in the "
+      .. "audio, and a split item goes on where it was. Glue makes a new item, which has lost it." },
+    { "i", "Keep the panel open", "The Devices panel hands the changes to the track's device. Move or cut items with the panel "
+      .. "closed and the knobs still follow the old places, until you open it again. Playing, rendering and opening the project need no panel." },
+    { "i", "Overlaps", "Where items overlap, the one that started last moves the knob. After an item its last value stays for the Release "
+      .. "time, or until the next item. A playing MIDI note that moves the same knob goes before audio." },
+    { "h", "Good to know" },
+    { "i", "Chords", "A knob has one position for the whole plug-in. In a chord the note that has modulation for it decides, "
+      .. "whichever one that is; the others don't take it away, also when they start later. Do more notes move the same knob, "
+      .. "then the one that started last does, and of notes that start together the highest. Different notes can move "
+      .. "different knobs at the same time." },
+    { "i", "Where it is kept", "In the item, with the note (as a notation event with invisible text), so it follows copies, moves, "
+      .. "transpose and quantize, and is saved with the project. A copy on another track does nothing there: it "
+      .. "belongs to this track's devices. A duplicated track takes it along." },
+    { "i", "Limits", "32 parameters per track. Not the track's own volume, pan and sends, and not a knob another modulator already "
+      .. "moves. Splitting an item in the middle of a note: the second half loses it." },
   } },
   { "Containers", {
     { "p", "Bitwig's containers, made from REAPER 7's FX containers. Add one with a + between devices. Inside, "

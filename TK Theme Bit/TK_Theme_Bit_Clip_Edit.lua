@@ -4255,7 +4255,16 @@ local function frame()
   if H.queued then H.run_queued(); P.cache = {}; S.group = {} end
 end
 
+-- Bit's colours for the other TK scripts, kept right while this window is open
+local PAL
+do
+  local file = (debug.getinfo(1, "S").source:match("^@?(.*[\\/])") or "") .. "TK_Theme_Bit_Palette.lua"
+  local ok, p = pcall(dofile, file)
+  if ok and type(p) == "table" then PAL = p end
+end
+
 local function loop()
+  if PAL then PAL.watch() end
   r.ImGui_PushFont(ctx, font, 13)
   for _, c in ipairs(STYLE) do r.ImGui_PushStyleColor(ctx, c[1](), c[2]) end
   r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_WindowPadding(), 6, 3)

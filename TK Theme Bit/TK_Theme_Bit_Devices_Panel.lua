@@ -1532,6 +1532,35 @@ function kdeg(n, k) local(rel, oc, pc, i, idx, g, o2) (
 );
 ]]):gsub("KB", tostring(kb)):gsub("KT", tostring(kt))
 end
+-- Groove, the project's shuffle (TK_Theme_Bit_Groove.lua writes the sliders gsh and ggr: "Groove shuffle",
+-- "Groove grid"), for the devices that make their own notes; grv = Follow groove. gread() each block;
+-- gw(b): a place in quarters -> where the shuffle puts it (as TK Bit Groove does), gi(t): back again;
+-- gv(v, b): the velocity v of a note that belongs at b (before any swing), with the accent ("Groove accent",
+-- "Groove accent every") on it
+local GROOVE_EEL = [[
+function gread() (
+  gon = grv >= 0.5 && gsh > 0;
+  gst = ggr >= 0.5 ? 0.25 : 0.5;
+  gsw = 1 + 0.005 * max(0, min(100, gsh));
+);
+function gw(b) local(p, u) (
+  gon ? (
+    p = floor(b / (2 * gst)) * 2 * gst;  u = (b - p) / gst;
+    p + gst * (u < 1 ? u * gsw : gsw + (u - 1) * (2 - gsw));
+  ) : b;
+);
+function gi(t) local(p, u) (
+  gon ? (
+    p = floor(t / (2 * gst)) * 2 * gst;  u = (t - p) / gst;
+    p + gst * (u < gsw ? u / gsw : 1 + (u - gsw) / (2 - gsw));
+  ) : t;
+);
+function gv(v, b) local(a, x) (
+  a = gae < 0.5 ? 1 : gae < 1.5 ? 0.5 : gae < 2.5 ? 0.25 : gae < 3.5 ? 2 : 1;     // (3: beats 2 and 4, 4: the off-beats)
+  x = (b - (gae < 2.5 ? 0 : gae < 3.5 ? 1 : 0.5)) / a;
+  grv >= 0.5 && gac > 0 && abs(x - floor(x + 0.5)) * a < 0.03 ? min(127, floor(v + (127 - v) * gac / 100 + 0.5)) : v;
+);
+]]
 local STEPSEQ_SRC = [[
 desc:TK Bit Step Seq
 //tags: MIDI sequencer step drum
@@ -1553,6 +1582,11 @@ slider35:swp=0<0,75,0.1>Swing (%)
   return table.concat(t)
 end)() .. [[
 slider52:keyf=0<0,1,1{Off,On}>Follow key
+slider53:grv=0<0,1,1{Off,On}>Follow groove
+slider54:gsh=0<0,100,1>-Groove shuffle
+slider55:ggr=1<0,1,1{1/8,1/16}>-Groove grid
+slider56:gac=0<0,100,1>-Groove accent
+slider57:gae=0<0,4,1{1/4,1/8,1/16,2 and 4,Off-beat}>-Groove accent every
 options:gmem=TKBitSpec no_meter
 in_pin:none
 out_pin:none
@@ -1563,7 +1597,7 @@ VIEW = 4256;  BANK = 5000;  PS = 4096;  OLD = 40000;
 LASTK = 30000;  SC = 30100;  RING = 30200;  RP = 30400;  PQ = 31000;  EV = 34000;
 lastslot = -1;  myver = 0;  pub = 1;  clk = 0;  npq = 0;  lastb1 = -1000;
 i = 0; loop(16, LASTK[i] = -1000000000;  i += 1);
-]] .. KEY_EEL(4000000, 60000) .. [[
+]] .. KEY_EEL(4000000, 60000) .. GROOVE_EEL .. [[
 i = 0; loop(128, RING[i] = -1000000000;  i += 1);
 
 // the steps a row played lately (their times): a step plays once, also when two blocks overlap a
@@ -1649,7 +1683,7 @@ function recnote(n, v, tt, md) local(q, rr, f, p, sl, sw, ph, kk, kb, g, gb2, dd
     w -= floor(w / 256) * 256;
     mem[160 + rr * 64 + s] = v;
     mem[3232 + rr * 64 + s] = w + 256 * mi + 65536 * pp;
-    tb = (kk + mem[p + 6] + mi / 96 + ((kk & 1) ? sw * 0.5 : 0)) * sl;
+    tb = gw((kk + mem[p + 6] + mi / 96 + ((kk & 1) ? sw * 0.5 : 0)) * sl);
     hm > 0 ? tb += (hash(kk, rr, 2) - 0.5) * 2 * hm * 0.02 * tempo / 60;
     mark(rr, tb);
     memcpy(BANK + max(0, min(3, floor(mem[2] + 0.5))) * PS, 160, PS);
@@ -1722,6 +1756,7 @@ abs(b0 - lastb1) > 0.02 ? (                     // (a jump: loop, seek)
 );
 lastb1 = b1;
 swing = swp / 100;
+gread();
 
 // the chain: pattern after pattern, a round of the longest row each
 cl = max(0, min(8, floor(mem[139] + 0.5)));
@@ -1729,7 +1764,7 @@ playing && cl > 0 && bps > 0 ? (
   L = 0;  r = 0;
   loop(nr, L = max(L, max(1, floor(mem[8 + r * 8 + 2] + 0.5)) * rate_beats(mem[8 + r * 8 + 1]));  r += 1);
   L > 0 ? (
-    cyc = floor((b1 - 0.000001) / L);
+    cyc = floor(gi(b1 - 0.000001) / L);
     want = max(0, min(3, floor(mem[140 + (cyc - floor(cyc / cl) * cl)] + 0.5)));
     want != floor(mem[2] + 0.5) ? play_pattern(want);
   );
@@ -1741,10 +1776,10 @@ rec >= 0.5 && playing && bps > 0 ? (
   i = 0;
   nin = ne;
   loop(nin,
-    (EV[i * 4 + 1] & 0xF0) == 0x90 && EV[i * 4 + 3] > 0 ? recnote(EV[i * 4 + 2], EV[i * 4 + 3], b0 + EV[i * 4] * bps, rec);
+    (EV[i * 4 + 1] & 0xF0) == 0x90 && EV[i * 4 + 3] > 0 ? recnote(EV[i * 4 + 2], EV[i * 4 + 3], gi(b0 + EV[i * 4] * bps), rec);
     i += 1;
   );
-  gmem[gb + 6] != lpad ? recnote(floor(gmem[gb + 4] + 0.5), max(1, min(127, gmem[gb + 5])), b0, rec);
+  gmem[gb + 6] != lpad ? recnote(floor(gmem[gb + 4] + 0.5), max(1, min(127, gmem[gb + 5])), gi(b0), rec);
 );
 lpad = gmem[gb + 6];
 
@@ -1768,7 +1803,7 @@ playing && bps > 0 ? (
     on = mem[pb + 3] < 0.5 && (anysolo == 0 || mem[pb + 4] >= 0.5);
     sl = rate_beats(mem[pb + 1]);
     swr = mem[pb + 7] >= 0.5 ? mem[pb + 7] - 1 : swing;   // (the row's own swing, else the global one)
-    kk = floor(b0 / sl) - 2;  kend = ceil(b1 / sl) + 1;
+    kk = floor(gi(b0) / sl) - 2;  kend = ceil(gi(b1) / sl) + 1;
     xw = mem[148 + floor(r / 2)];
     xo = floor(xw / 65536);
     xw = floor(((r & 1) ? xo : xw - xo * 65536) + 0.5);
@@ -1789,7 +1824,8 @@ playing && bps > 0 ? (
       gi = floor(crm / 16);
       c = floor(crm - gi * 16 + 0.5);
       odd = kk - 2 * floor(kk / 2);
-      tb = (kk + mem[pb + 6] + mi / 96 + (odd ? swr * 0.5 : 0)) * sl;
+      ts = (kk + mem[pb + 6] + mi / 96 + (odd ? swr * 0.5 : 0)) * sl;
+      tb = gw(ts);
       hum > 0 ? tb += (hash(kk, r, 2) - 0.5) * 2 * hum * 0.02 * tempo / 60;   // (humanize: up to 20 ms either way)
       tb >= b0 && tb < b1 && !played(r, tb) ? (
         LASTK[r] < -100000000 ? ( SC[r] = cyc; );   // (the first round since play / a jump)
@@ -1826,12 +1862,19 @@ playing && bps > 0 ? (
           // the gate: half a step (0), 10-100 % (1-10), 2-4 steps (11-13); a ratchet's hits stay apart
           gl = gi < 0.5 ? 0.5 : gi < 10.5 ? gi / 10 : gi - 9;
           nl = hits > 1 ? hl * min(gl, 0.95) : hl * gl;
+          th = t0;
           j = 0;
           loop(hits,
+            // (the groove: each hit and its end on the curve)
+            gon ? (
+              ph = ts + j * sl / hits;
+              th = t0 + (gw(ph) - gw(ts)) / bps;
+              nl = (gw(ph + sl / hits * (hits > 1 ? min(gl, 0.95) : gl)) - gw(ph)) / bps;
+            ) : ( th = t0 + j * hl; );
             pn = kf && pit != 0 ? kdeg(note, pit) : max(0, min(127, note + pit));   // (Follow key: pitch in tones of the key)
-            cut(pn, t0 + j * hl);
-            push(t0 + j * hl, 0x90, pn, vel);
-            push(t0 + j * hl + max(1, nl), 0x80, pn, 0);
+            cut(pn, th);
+            push(th, 0x90, pn, gv(vel, (kk + mem[pb + 6] + j / hits) * sl));
+            push(th + max(1, nl), 0x80, pn, 0);
             j += 1;
           );
         );
@@ -3218,6 +3261,11 @@ slider10:ggate=100<1,200,0.1>Gate (%)
 end)() .. [[
 slider75:pos=-1<-1,15,1>-Position
 slider76:keyf=0<0,1,1{Off,On}>Follow key
+slider77:grv=0<0,1,1{Off,On}>Follow groove
+slider78:gsh=0<0,100,1>-Groove shuffle
+slider79:ggr=1<0,1,1{1/8,1/16}>-Groove grid
+slider80:gac=0<0,100,1>-Groove accent
+slider81:gae=0<0,4,1{1/4,1/8,1/16,2 and 4,Off-beat}>-Groove accent every
 options:no_meter gmem=TKBitKey
 in_pin:none
 out_pin:none
@@ -3226,7 +3274,7 @@ out_pin:none
 ext_noinit = 1;
 HN = 1000;  SN = 1200;  SQ = 1400;  PQ = 3000;  EV = 6000;
 nh = 0;  npq = 0;  clk = 0;  fb = 0;  lastt = -1000000000;  korig = 0;  apos = 0;  lastb1 = -1000;  rst = 1;  ch = 0;
-]] .. KEY_EEL(0, 9000) .. [[
+]] .. KEY_EEL(0, 9000) .. GROOVE_EEL .. [[
 
 function push(t, a, b, c) (
   npq < 500 ? ( PQ[npq * 4] = t;  PQ[npq * 4 + 1] = a;  PQ[npq * 4 + 2] = b;  PQ[npq * 4 + 3] = c;  npq += 1; );
@@ -3277,7 +3325,7 @@ function pick(p) local(m, per, i) (
 );
 function play1(n, v) local(pn, vv) (
   pn = kf && tsp != 0 ? kdeg(n, tsp) : max(0, min(127, n + tsp));   // (Follow key: step pitch in tones of the key)
-  vv = max(1, min(127, floor((keyvel >= 0.5 ? v : 127) * vs + 0.5)));
+  vv = gv(max(1, min(127, floor((keyvel >= 0.5 ? v : 127) * vs + 0.5))), kk * sl);
   cut(pn, t0);
   push(t0, 0x90 + ch, pn, vv);
   push(t0 + gl, 0x80 + ch, pn, 0);
@@ -3308,12 +3356,16 @@ b1 = b0 + samplesblock * bps;
 abs(b0 - lastb1) > 0.02 ? lastt = -1000000000;   // (a jump: loop, seek, play pressed)
 lastb1 = b1;  fb = b1;
 nh == 0 ? pos = -1;
+gread();
 bps > 0 ? (
-  kk = floor(b0 / sl) - 1;  kend = ceil(b1 / sl) + 1;
+  kk = floor(gi(b0) / sl) - 1;  kend = ceil(gi(b1) / sl) + 1;
   while (kk <= kend) (
     odd = kk - 2 * floor(kk / 2);
-    tb = (kk + (shuf >= 0.5 && odd ? 0.3 : 0)) * sl;
-    tb >= b0 && tb < b1 && tb > lastt + 0.00001 ? (
+    ts = (kk + (shuf >= 0.5 && odd ? 0.3 : 0)) * sl;
+    tb = gw(ts);
+    // (with the groove: in the block where TK Bit Groove, which rounds, sends the note held on that step)
+    to = gon ? floor((tb - b0) / bps + 0.5) : 0;
+    (gon ? to >= 0 && to < samplesblock : tb >= b0 && tb < b1) && tb > lastt + 0.00001 ? (
       lastt = tb;
       nh > 0 ? (
         rst ? ( retrig >= 0.5 ? korig = kk;  apos = 0;  rst = 0; );
@@ -3323,7 +3375,7 @@ bps > 0 ? (
         slider(27 + stp) < 0.5 ? (
           build();
           t0 = clk + (tb - b0) / bps;
-          gl = sl / bps * ggate / 100 * slider(59 + stp);
+          gl = gon ? (gw(ts + sl * ggate / 100 * slider(59 + stp)) - tb) / bps : sl / bps * ggate / 100 * slider(59 + stp);
           vs = gvel / 100 * slider(43 + stp);
           tsp = floor(slider(11 + stp) + 0.5);
           gl >= 1 && vs > 0 && nsq > 0 ? (
@@ -5603,6 +5655,7 @@ end
 function F.lset(tr, i, p, v) r.TrackFX_SetParam(tr, i, p, F.islog(tr, i, p) and math.log(v) or v) end
 -- double-click on a knob: its given reset, else the parameter's default; modulated, the baseline moves
 function D.kreset(tr, i, p, mi, mp, modded, reset)
+  if M.NM and M.NM.reset(tr, mi or i, mp or p) then return end
   reset = reset or F.pdef(tr, i, p)
   if not reset then return end
   if modded then F.base_set(tr, mi or i, mp or p, reset) else r.TrackFX_SetParamNormalized(tr, i, p, reset) end
@@ -5698,7 +5751,7 @@ function F.scan(tr, force)
   -- every LFO belongs to a device: the one stored in the track, else its first target's
   for i = 0, r.TrackFX_GetCount(tr) - 1 do
     local mk = F.mod_kind(tr, i)
-    if mk == "gsend" or mk == "grecv" or mk == "remap" then
+    if mk == "gsend" or mk == "grecv" or mk == "remap" or mk == "notemod" or mk == "groove" then
       S.hidden[r.TrackFX_GetFXGUID(tr, i)] = true
     elseif mk then
       local lg = r.TrackFX_GetFXGUID(tr, i)
@@ -6103,6 +6156,9 @@ function U.knob(dl, cx, cy, rad, base, cur, modded, hov, lo, hi, sty)
   end
   r.ImGui_DrawList_AddCircleFilled(dl, cx, cy, rad, C.k_edge, 32)
   U.knob_body(dl, cx, cy - 0.5, rad - 1.2, hov, light)
+  if M.NM and not light and M.NM.st.on and M.NM.st.nsel > 0 and M.NM.active() then      -- (Note Modulation: every knob is a target)
+    r.ImGui_DrawList_AddCircleFilled(dl, cx, cy - 0.5, rad - 1.2, (C.mod & 0xFFFFFF00) | (hov and 0x90 or 0x58), 32)
+  end
   local ca, sa = math.cos(ab), math.sin(ab)
   r.ImGui_DrawList_AddLine(dl, cx + ca * rad * 0.25, cy + sa * rad * 0.25, cx + ca * (rad - 2), cy + sa * (rad - 2),
     light and 0x1A1A1AFF or C.text, 2)
@@ -6996,7 +7052,7 @@ function M.add_mod(tr, owner, kind)
   local m = MODS[kind]
   if not M.install(kind) then H.say("could not write " .. m.file); return end
   local snap = m.first and M.links_snap(tr)
-  local pos = m.first and -1000 or -1
+  local pos = m.first and -1000 - M.first_pos(tr) or -1
   r.Undo_BeginBlock2(0)
   local li = r.TrackFX_AddByName(tr, "JS:TK Theme Bit/" .. m.file, false, pos)
   if li < 0 then li = r.TrackFX_AddByName(tr, "JS:" .. m.desc, false, pos) end
@@ -7518,6 +7574,8 @@ end
 -- the range an LFO sweeps on parameter p (0..1), for the knob's dim arc; nil when none
 function D.span(modded, tr, i, p, base)
   if not modded or (F.cfg(tr, i, p, "plink.active") or 0) == 0 then return nil end
+  local nl = M.NM and M.NM.lane(tr, i, p)
+  if nl then return M.NM.span(nl, base) end          -- (notes: what they do with it)
   local sc, off = F.cfg(tr, i, p, "plink.scale") or 0, F.cfg(tr, i, p, "plink.offset") or 0
   local a, b = base + sc * off, base + sc * (1 + off)
   return math.min(a, b), math.max(a, b)
@@ -7538,6 +7596,8 @@ function M.menu_items(tr, guid, p, modded)
     local mi, mp = F.mt(tr, na, p)
     if mi ~= na then ti, p = mi, mp end
   end
+  local nl = modded and M.NM and ti and M.NM.lane(tr, ti, p)
+  if nl then M.NM.menu(tr, ti, p, nl); return end
   local src = modded and M.psource(tr, ti, p) or nil
   if src and src >= 0 and src < r.TrackFX_GetCount(tr) then
     U.text_col(C.dim, "MODULATION ROUTINGS")
@@ -7553,6 +7613,7 @@ function M.menu_items(tr, guid, p, modded)
   else
     if modded then U.text_col(C.dim, "(modulated by REAPER's own LFO/ACS)") end
     if U.mi("Modulate with a new LFO") then M.mod_new(tr, guid, p0, na, function(o) return M.add_lfo(tr, o) end) end
+    if M.NM and not modded then M.NM.menu_new() end
   end
   -- the list of the empty tile's menu (Alain); on a modulated parameter the new one takes over
   if U.bm((modded and "Modulate with another" or "Modulate with a new") .. "##mw", true, U.i_mod) then
@@ -7952,7 +8013,71 @@ do
   M.KEY = (ok and type(v) == "table") and v or nil
   if M.KEY then MODS.bitkey = { label = "Bit Key", menu = "Bit Key", desc = M.KEY.DESC, file = M.KEY.FILE, src = M.KEY.SRC } end
 end
+-- Bit's colours for the other TK scripts (TK_Theme_Bit_Palette.lua), kept right while this panel is open
+do
+  local kdir = (({ r.get_action_context() })[2] or ""):match("^(.*)[/\\]") or "."
+  local ok, v = pcall(dofile, kdir .. "/TK_Theme_Bit_Palette.lua")
+  M.PAL = (ok and type(v) == "table") and v or nil
+end
+-- Groove (TK_Theme_Bit_Groove.lua): the project's shuffle and accent. Its JSFX is the first FX of a track
+-- that has it on, hidden here (the Inspector switches it); watch() keeps every one on the project's groove
+do
+  local kdir = (({ r.get_action_context() })[2] or ""):match("^(.*)[/\\]") or "."
+  local ok, v = pcall(dofile, kdir .. "/TK_Theme_Bit_Groove.lua")
+  M.GR = (ok and type(v) == "table") and v or nil
+  if M.GR then MODS.groove = { label = "Groove", menu = "Groove", desc = M.GR.DESC, file = M.GR.FILE, src = M.GR.SRC } end
+end
+-- the first place a device can have: after the Groove (it moves the notes, so all that hears them comes later)
+function M.first_pos(tr)
+  local i = M.GR and M.GR.find(tr)
+  return i and i + 1 or 0
+end
+-- after an FX chain came in (it may bring a Groove along): one Groove, and at the top
+function M.groove_tidy(tr)
+  if not M.GR then return end
+  local l = {}
+  for i = 0, r.TrackFX_GetCount(tr) - 1 do
+    if F.mod_kind(tr, i) == "groove" then l[#l + 1] = i end
+  end
+  if #l == 0 or #l == 1 and l[1] == 0 then return end
+  local snap = M.links_snap(tr)
+  for k = #l, 2, -1 do r.TrackFX_Delete(tr, l[k]) end
+  if l[1] > 0 then r.TrackFX_CopyToTrack(tr, l[1], tr, 0, true) end
+  M.links_fix(tr, snap)
+end
+-- a new device that makes its own notes follows the groove (its GROOVE key); one from an older project doesn't
+function M.groove_new(tr, fi, desc)
+  local p = M.GR and F.param_index(tr, fi, "Follow groove")
+  if not p then return end
+  r.TrackFX_SetParam(tr, fi, p, 1)
+  M.GR.apply(tr, fi, desc, M.GR.get(0))
+end
+-- the GROOVE key's colour while it is on: bright, or dimmed when the project's Groove is off (nothing to follow)
+function M.groove_col(bright, dim)
+  return M.GR and M.GR.get(0).on == 1 and bright or dim
+end
+function M.groove_tip(on)
+  local g = M.GR and M.GR.get(0)
+  if on and g and g.on == 0 then
+    return "Follow groove: on, but the project's Groove is off now (the notes icon in the transport)\nClick: its own timing"
+  end
+  return (on and "Follow groove: lit, its notes go along with the project's Groove\nClick: its own timing"
+    or "Its own timing\nClick: its notes go along with the project's Groove") .. "\nThe project's Groove is now: " .. (g and M.GR.label(g) or "?")
+end
+-- Note Modulation (TK_Theme_Bit_Note_Mod.lua): MIDI notes that carry their own modulation (Bitwig's
+-- Event Modulators); its JSFX is one of the hidden devices, first in the chain
+do
+  local kdir = (({ r.get_action_context() })[2] or ""):match("^(.*)[/\\]") or "."
+  local ok, v = pcall(dofile, kdir .. "/TK_Theme_Bit_Note_Mod.lua")
+  M.NM = (ok and type(v) == "table") and v or nil
+  if M.NM then
+    M.NM.init({ M = M, F = F, S = S, H = H, U = U, D = D, C = C, MODS = MODS,
+      ctx = function() return ctx end, font = function() return font end })
+  end
+end
 MODS.all = { "gsend", "grecv", "remap", "layermix", "splitin", "selector", "padin", "xyin", "notemerge", "notein", "smpfilter", "drumone" }
+if M.NM then MODS.all[#MODS.all + 1] = "notemod" end
+if M.GR then MODS.all[#MODS.all + 1] = "groove" end
 for _, k in ipairs(MODS.order) do MODS.all[#MODS.all + 1] = k end
 -- each modulator's page: { kind of control, the JSFX parameter's name, the label, (choices) }
 local PAGES = {
@@ -8133,7 +8258,7 @@ function M.mod_front(tr, lg)
     if not li or inst < 0 or li < inst then return end
     local snap = M.links_snap(tr)
     r.Undo_BeginBlock2(0)
-    r.TrackFX_CopyToTrack(tr, li, tr, 0, true)
+    r.TrackFX_CopyToTrack(tr, li, tr, M.first_pos(tr), true)
     M.links_fix(tr, snap)
     r.Undo_EndBlock2(0, "Devices: modulator before the instrument", -1)
     F.scan(tr, true)
@@ -8622,6 +8747,7 @@ function D.drag(tr, i, p, base, cur, modded, label)
   local _, dy = r.ImGui_GetMouseDelta(ctx)
   if dy == 0 then return base, cur end
   local k = dy / 160 * (H.mods() and 0.1 or 1)
+  if M.NM and M.NM.drag(tr, i, p, -k) then return base, cur end
   local li = S.route and F.index(tr, S.route)
   local ds, dout
   if li then ds, dout = M.psource(tr, i, p) end
@@ -8652,6 +8778,7 @@ function M.reaches(a, b, seen)
   return false
 end
 function D.route_hit(tr, i, p)
+  if M.NM and M.NM.hit(tr, i, p) then return true end        -- (Note Modulation's tool is on)
   if (S.route or S.route_src) and i >= 0x2000000 then
     local R, q = M.map_param(tr, i, p)
     if not R then H.say("REAPER could not map this parameter to its container"); return true end
@@ -10312,6 +10439,7 @@ end
 -- Ctrl+click or right-click keeps it on for more (Esc, or the key again, ends it)
 function D.route_off() S.route, S.route_out, S.route_src, S.route_once, S.route_last = nil, nil, nil, nil, nil end
 function D.route_arm(tr, lg, out, label, keep)
+  if M.NM then M.NM.tool(false) end
   S.route, S.route_out = lg, out
   S.route_src = { track = r.GetTrackGUID(tr), lg = lg, out = out, label = label }
   S.route_once, S.route_last = not keep, nil
@@ -13211,14 +13339,15 @@ end
 -- The onsets in a file (seconds): its peaks at 200/s, the rise against the last 20 ms (the same
 -- way as TK Bit Clip Edit finds transients), each put where its attack starts (8000/s around it).
 S.onsets = {}
-function M.smp_onsets(file, c, sens)
+-- from: where in the source to start (c.len counts from there)
+function M.smp_onsets(file, c, sens, from)
   local key = file .. "|" .. sens
   if S.onsets[key] then return S.onsets[key] end
   local R = 200
   local n = math.floor(c.len * R)
   if n < 8 then return {} end
   local buf = r.new_array(n * c.nch * 2)
-  local got = math.floor(r.PCM_Source_GetPeaks(c.src, R, 0, c.nch, n, 0, buf)) & 0xFFFFF
+  local got = math.floor(r.PCM_Source_GetPeaks(c.src, R, from or 0, c.nch, n, 0, buf)) & 0xFFFFF
   if got < 8 then return {} end
   local t = buf.table()
   local env, gmax = {}, 0
@@ -13252,7 +13381,7 @@ function M.smp_onsets(file, c, sens)
         local tt = (k - 1) / R
         local a = tt - W0
         if a > 0 then                           -- (the attack's start, finer)
-          local g2 = math.floor(r.PCM_Source_GetPeaks(c.src, FR, a, c.nch, wn, 0, wb)) & 0xFFFFF
+          local g2 = math.floor(r.PCM_Source_GetPeaks(c.src, FR, (from or 0) + a, c.nch, wn, 0, wb)) & 0xFFFFF
           if g2 > 0 then
             local w = wb.table()
             local amp, base, top = {}, 0, 0
@@ -14444,6 +14573,7 @@ function M.add_steps(tr, pos)
   if fi >= 0 then
     M.links_fix(tr, snap)
     r.TrackFX_SetNamedConfigParm(tr, fi, "renamed_name", "Bit Step Seq")
+    M.groove_new(tr, fi, "TK Bit Step Seq")
     r.TrackFX_Show(tr, fi, 2)
     local g = r.TrackFX_GetFXGUID(tr, fi)
     S.guid = g
@@ -14498,6 +14628,24 @@ function M.steps_render(tr, i, d)
   local qlen = 0
   for _, row in ipairs(d.rows) do qlen = math.max(qlen, row.len * st_rate_qn(row.rate)) end
   if qlen <= 0 then return end
+  -- the groove in the item: when the steps follow it and the track has none of its own; the track's Groove
+  -- moves the item's notes anyway, so steps that do not follow it go in the other way round
+  local gq, gacc = function(q) return q end, 0
+  local gr = M.GR and M.GR.get(0)
+  if gr and gr.on == 1 and (gr.amt > 0 or gr.acc > 0) then
+    local gp = F.param_index(tr, i, "Follow groove")
+    local dev, trk = gp and r.TrackFX_GetParam(tr, i, gp) >= 0.5 or false, M.GR.is_on(tr)
+    if dev and not trk then gacc = gr.acc / 100 end   -- (the accent too)
+    local st, sw = gr.grid == 1 and 0.25 or 0.5, 1 + 0.005 * gr.amt
+    if dev ~= trk then
+      gq = function(q)
+        local p = math.floor(q / (2 * st) + 1e-9) * 2 * st
+        local u = (q - p) / st
+        if dev then return p + st * (u < 1 and u * sw or sw + (u - 1) * (2 - sw)) end
+        return p + st * (u < sw and u / sw or 1 + (u - sw) / (2 - sw))
+      end
+    end
+  end
   local ts, te = r.GetSet_LoopTimeRange2(0, false, false, 0, 0, false)
   local t0 = te > ts and ts or r.GetCursorPosition()
   local q0 = r.TimeMap2_timeToQN(0, t0)
@@ -14535,9 +14683,10 @@ function M.steps_render(tr, i, d)
             local nl = hits > 1 and sl / hits * math.min(gl, 0.95) or sl * gl
             for j = 0, hits - 1 do
               local a = q0 + tb + j * sl / hits
-              local p0 = r.MIDI_GetPPQPosFromProjQN(take, a)
-              local p1 = r.MIDI_GetPPQPosFromProjQN(take, a + nl)
-              r.MIDI_InsertNote(take, false, false, p0, p1, 0, H.clamp(row.note + ((row.pitch or {})[s] or 0), 0, 127), vel, true)
+              local p0 = r.MIDI_GetPPQPosFromProjQN(take, gq(a))
+              local p1 = r.MIDI_GetPPQPosFromProjQN(take, gq(a + nl))
+              local va = gacc > 0 and M.GR.accented(gr.agrid, q0 + (k + (row.off or 0) + j / hits) * sl) and math.floor(vel + (127 - vel) * gacc + 0.5) or vel
+              r.MIDI_InsertNote(take, false, false, p0, p1, 0, H.clamp(row.note + ((row.pitch or {})[s] or 0), 0, 127), va, true)
               nn = nn + 1
             end
           end
@@ -14806,6 +14955,15 @@ function D.steps_body(tr, i, guid, x, y, w, h, dl)
       end
       D.tmark(tr, i, 51, "stkey", "Follow key", dl)
       hx = hx + 30
+    end
+    local _, gpn = r.TrackFX_GetParamName(tr, i, 52)  -- GROOVE: the steps along with the project's groove
+    if gpn == "Follow groove" then
+      local gf = r.TrackFX_GetParam(tr, i, 52) >= 0.5
+      if key("##stgrv", "GROOVE", gf, hx, hy, 48, 14, M.groove_tip(gf) .. "\nThe swing here comes on top of it", M.groove_col(0xF27A1EFF, 0x8A4A1CFF)) then
+        M.tset(tr, i, 52, gf and 0 or 1, "step seq follow groove")
+      end
+      D.tmark(tr, i, 52, "stgrv", "Follow groove", dl)
+      hx = hx + 50
     end
   end
   S.sthw = S.sthw or {}
@@ -15184,6 +15342,7 @@ function M.add_notefx(tr, pos, kind)
   if fi >= 0 then
     M.links_fix(tr, snap)
     r.TrackFX_SetNamedConfigParm(tr, fi, "renamed_name", nf[3])
+    if kind == "arp" then M.groove_new(tr, fi, file) end
     r.TrackFX_Show(tr, fi, 2)
     S.guid = r.TrackFX_GetFXGUID(tr, fi)
   else
@@ -15543,6 +15702,14 @@ function D.arp_body(tr, i, guid, x, y, w, h, dl)
       htxt(x + 295, "KEY", kf and OR or (khov2 and C.text or 0x6A6A6AFF))
       if kh2 then M.tset(tr, i, 75, kf and 0 or 1, "arp follow key") end
   D.tmark(tr, i, 75, "akey", "Follow key", dl)
+    end
+    local _, gpn = r.TrackFX_GetParamName(tr, i, 76)
+    if gpn == "Follow groove" then
+      local gf = r.TrackFX_GetParam(tr, i, 76) >= 0.5
+      local gh, ghov = D.nhit("##agrv", x + 320, hy, 50, hh, M.groove_tip(gf) .. "\nShuffle comes on top of it")
+      htxt(x + 322, "GROOVE", gf and M.groove_col(OR, ORD) or (ghov and C.text or 0x6A6A6AFF))
+      if gh then M.tset(tr, i, 76, gf and 0 or 1, "arp follow groove") end
+      D.tmark(tr, i, 76, "agrv", "Follow groove", dl)
     end
   end
   D.pfield(tr, i, 7, "##asteps", dl, x + w - 66, hy, 60, hh, ns .. " steps", function()
@@ -17031,7 +17198,7 @@ function BR.load()
       line = line:gsub("\r$", "")
       local p, d = line:match('^NAME%s+"([^"]+)"%s+"([^"]*)"')
       if not p then p, d = line:match('^NAME%s+(%S+)%s+"([^"]*)"') end
-      if p and not hidden[BR.jkey(p)] then
+      if p and not hidden[BR.jkey(p)] and not p:find("TK Bit Groove", 1, true) then   -- (that one: the Inspector's Groove switch)
         local parts = {}
         for seg in p:gmatch("[^/\\]+") do parts[#parts + 1] = seg end
         local folder = #parts > 2 and parts[#parts - 1] or nil
@@ -21458,7 +21625,7 @@ function M.chain_load(tr, t, add)
   r.Undo_BeginBlock2(0)
   local n0 = r.TrackFX_GetCount(tr)
   local at = top and math.min(t.pos, n0) or n0
-  M.add_dropped(tr, top and t or { kind = "top", pos = n0 }, { add })
+  M.add_dropped(tr, top and t or { kind = "top", pos = n0 }, { add }, true)
   local k = r.TrackFX_GetCount(tr) - n0
   if k > 0 then
     if meta then M.meta_apply(tr, path, at, k) end
@@ -21485,7 +21652,9 @@ function M.chain_load(tr, t, add)
       end
     end
   end
+  M.groove_tidy(tr)
   r.Undo_EndBlock2(0, "Devices: add FX chain", -1)
+  F.scan(tr, true)
 end
 -- the name and folder (in FXChains) for a new chain file; returns its path, folder, name (nil: cancelled)
 function M.chain_ask(name0)
@@ -24214,7 +24383,8 @@ function D.xy_body(tr, c, cg, ck, ls, bx, y, h, dl)
       -- (not through D.drag: there Shift means fine steps, and Shift is how Y was chosen)
       local oi, op = F.owner(tr, xf, xr.p)
       local _, ddy = r.ImGui_GetMouseDelta(ctx)
-      if ddy and ddy ~= 0 and (F.cfg(tr, oi, op, "plink.active") or 0) ~= 0 then
+      if M.NM and M.NM.active() then M.NM.drag(tr, oi, op, -(ddy or 0) / 160)
+      elseif ddy and ddy ~= 0 and (F.cfg(tr, oi, op, "plink.active") or 0) ~= 0 then
         F.set(tr, oi, op, "plink.scale", H.clamp((F.cfg(tr, oi, op, "plink.scale") or 0) - 2 * ddy / 160, -2, 2))
         S.drag = "XY modulation amount"
       end
@@ -25130,7 +25300,7 @@ function D.fx_drag(tr)
 end
 -- the dragged plug-ins (names) at target t: between the track's devices, into a chain or a layer
 -- at that place, or on a Drum Machine pad (an empty one gets its chain)
-function M.add_dropped(tr, t, names)
+function M.add_dropped(tr, t, names, keep)          -- (keep: M.chain_load looks after the Groove itself)
   r.Undo_BeginBlock2(0)
   r.PreventUIRefresh(1)
   for i, nm in ipairs(names) do
@@ -25149,6 +25319,7 @@ function M.add_dropped(tr, t, names)
       S.dsel[t.cg] = t.note
     end
   end
+  if not keep then M.groove_tidy(tr) end
   r.PreventUIRefresh(-1)
   M.sync_all(tr)
   r.Undo_EndBlock2(0, #names == 1 and ("Devices: add " .. names[1]) or "Devices: add plug-ins", -1)
@@ -25542,14 +25713,17 @@ function D.trackstrip(tr, x, y, h)
   local kind = D.track_kind(tr)
   U.tracktype(dl, x + sw / 2, y + 15, kind, C.text)
   local _, name = r.GetTrackName(tr)
-  U.vcenter(dl, x + sw / 2 - 4.5, y + 28, y + h - 34, name, C.text, 1.5, 1.6)
+  U.vcenter(dl, x + sw / 2 - 4.5, y + 28, y + h - (M.NM and 54 or 34), name, C.text, 1.5, 1.6)
   local nm = #(S.owned.TRACK or {})
+  if M.NM and D.sicon("##tnotemod", x + 2, y + h - 46, M.NM.icon, M.NM.st.open, "Note modulation: notes that move knobs,\neach note with its own amount or curve", dl) then
+    if M.NM.st.open then M.NM.tool(false); M.NM.st.open = false else M.NM.tool(true) end
+  end
   if D.sicon("##tmod", x + 2, y + h - 26, U.i_mod, S.vm.TRACK, (kind == "master" and "Project" or "Track")
     .. " modulators" .. (nm > 0 and (" (" .. nm .. ")") or "") .. "\n(route them to other tracks too)", dl) then
     S.vm.TRACK = not S.vm.TRACK
   end
   r.ImGui_SetCursorScreenPos(ctx, x, y)
-  r.ImGui_InvisibleButton(ctx, "##trackstrip", sw, math.max(1, h - 30))
+  r.ImGui_InvisibleButton(ctx, "##trackstrip", sw, math.max(1, h - (M.NM and 50 or 30)))
   if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, name .. "  (" .. (kind == "instrument" and "MIDI" or kind) .. " track)") end
 end
 
@@ -26121,8 +26295,10 @@ local function frame()
   if r.ImGui_IsKeyPressed(ctx, r.ImGui_Key_Escape(), false) then
     S.learn = nil
     D.route_off()
+    if M.NM then M.NM.tool(false) end
   end
   D.route_done(tr)
+  if M.NM then M.NM.tick(tr) end
   -- Ctrl+Z / Ctrl+Shift+Z: REAPER's undo and redo (while the panel, or a list of it, has the keys
   -- REAPER does not get them); typing in a field keeps its own
   if r.ImGui_IsKeyPressed(ctx, r.ImGui_Key_Z(), false) and select(2, H.mods()) and not r.ImGui_IsAnyItemActive(ctx)
@@ -26157,7 +26333,7 @@ local function frame()
   if not F.index(tr, S.guid) and r.TrackFX_GetCount(tr) > 0 then S.guid = r.TrackFX_GetFXGUID(tr, 0) end
   local _, tname = r.GetTrackName(tr)
   local note = S.msg and r.time_precise() - S.msg_t < 6 and S.msg
-  U.head(note and ("NOTE  -  " .. note) or (S.route or S.route_src) and ("ROUTING" .. (S.route_src and (" " .. (S.route_src.label or "")) or "")
+  U.head(note and ("NOTE  -  " .. note) or M.NM and M.NM.title() or (S.route or S.route_src) and ("ROUTING" .. (S.route_src and (" " .. (S.route_src.label or "")) or "")
       .. (S.route_once and "  -  click a parameter and drag for the amount; another track works too (Esc stops)"
         or "  -  stays on: click parameters and drag for the amount, also on other tracks (Esc ends)"))
     or S.learn and "LEARN  -  move a parameter in the plugin's window, or click one in the list (Esc stops)"
@@ -26207,8 +26383,11 @@ local function loop()
     if next(S.smpq) then M.smp_tick() end
     r.ImGui_End(ctx)
   end
+  if M.PAL then M.PAL.watch() end
+  if M.GR then M.GR.watch() end
   if M.KEY and M.KEY.watch() then S.gmem = nil end   -- (the project's key to gmem; the spectrum attaches its own again)
   D.kt_window()
+  if M.NM then M.NM.window() end
   D.help_window()
   BR.pp_tick()
   D.browser()
@@ -26252,6 +26431,8 @@ local function bloop()
   D.browser()
   H.run_later()
   if next(S.smpq) then M.smp_tick() end
+  if M.PAL then M.PAL.watch() end
+  if M.GR then M.GR.watch() end
   if M.KEY and M.KEY.watch() then S.gmem = nil end
   r.ImGui_PopStyleColor(ctx, #STYLE)
   r.ImGui_PopFont(ctx)
@@ -26270,6 +26451,7 @@ end
 r.atexit(function()
   BR.pv_exit()                                    -- (no preview track left behind, the track's sound back)
   pcall(M.rec_off)
+  if M.NM then pcall(M.NM.leave) end
   if cmd_id and cmd_id ~= 0 then
     r.SetToggleCommandState(section_id, cmd_id, 0)
     r.RefreshToolbar2(section_id, cmd_id)

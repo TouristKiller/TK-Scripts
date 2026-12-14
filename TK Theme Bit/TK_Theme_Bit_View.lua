@@ -197,7 +197,10 @@ function V.show(view)
   local a = set_param(PARAM, view)
   local b = set_param("bitDevOn", V.devices_open() and 1 or 0)
   local c = set_param("bitAudOn", V.audio_open() and 1 or 0)
-  if a or b or c then r.ThemeLayout_RefreshAll() end
+  -- the project's groove (TK_Theme_Bit_Groove.lua): its icon, also after a switch of project tab
+  local _, g = r.GetProjExtState(0, EXT, "groove")
+  local d = set_param("bitGrooveOn", g:find("on=1", 1, true) and 1 or 0)
+  if a or b or c or d then r.ThemeLayout_RefreshAll() end
 end
 
 function V.switch(view)

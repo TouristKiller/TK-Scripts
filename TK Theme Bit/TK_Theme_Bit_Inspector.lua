@@ -518,7 +518,7 @@ end
 -- the parts each context can hide, in the order they are drawn
 U.PARTS = {
   track = { { "colour", "Name and colour" }, { "mix", "Volume, pan and keys" }, { "io", "Input and output" },
-            { "key", "Key (Bit Key)" }, { "sends", "Sends" }, { "comment", "Comment" }, { "devices", "Devices" } },
+            { "key", "Key (Bit Key)" }, { "groove", "Groove" }, { "sends", "Sends" }, { "comment", "Comment" }, { "devices", "Devices" } },
   audio = { { "colour", "Name and colour" }, { "signature", "Signature" }, { "time", "Position and length" },
             { "loop", "Looping" }, { "fades", "Fades" }, { "state", "Muted and locked" },
             { "fx", "Item FX" }, { "event", "Audio event" } },
@@ -1039,6 +1039,41 @@ function U.key_row(tr, w)
   end
 end
 
+---------------------------------------------------------------- Groove
+-- The project's shuffle and accent (TK_Theme_Bit_Groove.lua, shared with the Groove popup): a box that
+-- opens the controls, and per track an On key: TK Bit Groove, first in the track's FX.
+do
+  local file = (debug.getinfo(1, "S").source:match("^@?(.*[\\/])") or "") .. "TK_Theme_Bit_Groove.lua"
+  if r.file_exists(file) then
+    local ok, g = pcall(dofile, file)
+    if ok and type(g) == "table" then U.GR = g end
+  end
+end
+function U.groove_row(tr, w)
+  local G = U.GR
+  local bw = math.max(1, w - 46)
+  if key("groove", U.fit(G.label(G.get(0)), bw - 8), false, bw, ROW_H) then r.ImGui_OpenPopup(ctx, "##groove") end
+  if r.ImGui_IsItemHovered(ctx) then
+    r.ImGui_SetTooltip(ctx, "The project's shuffle and accent, for every track with Groove on. Click to change it.")
+  end
+  r.ImGui_SameLine(ctx, 0, 2)
+  local on = G.is_on(tr)
+  if key("grooveon", on and "On" or "Off", on, 44, ROW_H) then
+    r.Undo_BeginBlock2(0)                          -- (adding the device makes a point of its own otherwise)
+    if on then G.off(tr) else G.add(tr) end
+    r.Undo_EndBlock2(0, on and "Inspector: groove off" or "Inspector: groove on", -1)
+  end
+  if r.ImGui_IsItemHovered(ctx) then
+    r.ImGui_SetTooltip(ctx, "This track's notes follow the project's groove:\nTK Bit Groove, first in the track's FX.")
+  end
+  if r.ImGui_BeginPopup(ctx, "##groove") then
+    text_col(C.dim, "Project groove")
+    G.controls({ ctx = ctx, w = 221, dim = C.dim, text = C.text, field = C.field, fill = 0x8A3A08FF,
+      key = function(id, text, lit, kw) return key(id, text, lit, kw, ROW_H) end })
+    r.ImGui_EndPopup(ctx)
+  end
+end
+
 -- the colour block: a chip in the current colour with the name beside it, then the
 -- palette. Returns the colour picked (0xRRGGBB, or false for none) or nil.
 -- the chip's dark glyph for the kind of selection: a note (note clip), a little wave
@@ -1355,6 +1390,11 @@ local function draw_track(tr)
     if not U.on("io") and U.any then sep() end
     U.any = true
     row("Key", function(w) U.key_row(tr, w) end)
+  end
+  if not master and U.GR and U.on("groove") then
+    if not U.on("io") and not (U.KEY and U.on("key")) and U.any then sep() end
+    U.any = true
+    row("Groove", function(w) U.groove_row(tr, w) end)
   end
 
   local sends = r.GetTrackNumSends(tr, 0)
@@ -2778,7 +2818,16 @@ for i = #STYLE, 1, -1 do                 -- only what this ReaImGui has
 end
 
 local beat_at = 0
+-- Bit's colours for the other TK scripts, kept right while this window is open
+local PAL
+do
+  local file = (debug.getinfo(1, "S").source:match("^@?(.*[\\/])") or "") .. "TK_Theme_Bit_Palette.lua"
+  local ok, p = pcall(dofile, file)
+  if ok and type(p) == "table" then PAL = p end
+end
+
 local function loop()
+  if PAL then PAL.watch() end
   local now = r.time_precise()          -- heartbeat for Clip Edit (see below)
   if now - beat_at > 0.5 then
     beat_at = now
@@ -2787,6 +2836,7 @@ local function loop()
   follow_selection()
   U.pick_poll()
   if U.KEY then U.KEY.watch() end
+  if U.GR then U.GR.watch() end
   r.ImGui_PushFont(ctx, font, 13)
   for _, c in ipairs(STYLE) do r.ImGui_PushStyleColor(ctx, c[1](), c[2]) end
   r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_WindowPadding(), 3, 3)

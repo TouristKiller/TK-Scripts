@@ -3887,7 +3887,16 @@ function U.sync_tcp()
 end
 U.sync_tcp()
 
+-- Bit's colours for the other TK scripts, kept right while this window is open
+local PAL
+do
+  local file = (debug.getinfo(1, "S").source:match("^@?(.*[\\/])") or "") .. "TK_Theme_Bit_Palette.lua"
+  local ok, p = pcall(dofile, file)
+  if ok and type(p) == "table" then PAL = p end
+end
+
 local function loop()
+  if PAL then PAL.watch() end
   E.update()
   if L.want_edit then
     local w = L.want_edit

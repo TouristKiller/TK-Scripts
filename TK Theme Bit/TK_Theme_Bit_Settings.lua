@@ -2214,6 +2214,17 @@ HELP.CHAPTERS = {
     { "k", "Block", "Notes outside the key are not played." },
     { "k", "On / Off", "Per track: puts TK Bit Key in the track's input FX, so what you play and what "
       .. "you record are both in the key. Off (chromatic) as the scale lets everything through." },
+    { "h", "Groove" },
+    { "p", "One shuffle and accent for the whole project, kept in the project. The Groove row under Key shows it; "
+      .. "click it to change it. The notes icon in the display, beside Key, is orange while it is on and opens the same controls at the mouse, "
+      .. "with a key for all instrument tracks at once." },
+    { "k", "Shuffle", "Every second 1/8 or 1/16 comes later, at 100 % by half a step, as the swing of REAPER's grid. "
+      .. "Notes between the steps move along. Only what you hear changes: the notes in the clip stay where they are." },
+    { "k", "Accent", "Makes notes louder: those on every 1/4, 1/8 or 1/16, on beats 2 and 4 (the backbeat, for songs in 4/4), or "
+      .. "on the off-beats, halfway between the beats. You hear it when the sound answers to velocity." },
+    { "k", "On / Off", "Per track: puts TK Bit Groove first in the track's FX. It works on MIDI; audio clips do not move. "
+      .. "While REAPER plays, notes you play between the beats come later too: switch it off for the track you "
+      .. "play live. When a track sends its MIDI to another one, switch it on for one of the two." },
   } },
   { "Clip Edit", {
     { "p", "The theme's own audio editor, like Bitwig's. It follows the selected audio clip; dock it at the "
@@ -2483,7 +2494,16 @@ function HELP.page_draw()
   end
 end
 
+-- Bit's colours for the other TK scripts, kept right while this window is open
+local PAL
+do
+  local file = (debug.getinfo(1, "S").source:match("^@?(.*[\\/])") or "") .. "TK_Theme_Bit_Palette.lua"
+  local ok, p = pcall(dofile, file)
+  if ok and type(p) == "table" then PAL = p end
+end
+
 local function loop()
+  if PAL then PAL.watch() end
   r.ImGui_PushFont(ctx, font, 13)
   r.ImGui_PushStyleColor(ctx, r.ImGui_Col_WindowBg(), C.bg)
   r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Border(), C.line)

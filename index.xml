@@ -859,7 +859,7 @@
 
  <category name="TK Theme Bit">
     <reapack name="TK_Theme_Bit" type="script" desc="TK Theme Bit">
-    <version name="0.9.15" author="TouristKiller" time="2026-12-13T19:21:07Z">
+    <version name="0.9.20" author="TouristKiller" time="2026-12-14T01:56:32Z">
      <source main="main" file="TK_Theme_Bit_Settings.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Settings.lua</source>
      <source main="main" file="TK_Theme_Bit_File_Menu.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_File_Menu.lua</source>
      <source main="main" file="TK_Theme_Bit_Add_Menu.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Add_Menu.lua</source>
@@ -878,6 +878,7 @@
      <source main="main" file="TK_Theme_Bit_Devices_Panel.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Devices_Panel.lua</source>
      <source main="main" file="TK_Theme_Bit_Launcher.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Launcher.lua</source>
      <source main="main" file="TK_Theme_Bit_Key_Popup.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Key_Popup.lua</source>
+     <source main="main" file="TK_Theme_Bit_Groove_Popup.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Groove_Popup.lua</source>
      <source main="main" file="TK_Theme_Bit_Browser.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Browser.lua</source>
      <source main="main" file="TK_Theme_Bit_Replace_Samples.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Replace_Samples.lua</source>
      <source file="TK_Theme_Bit_Menu.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Menu.lua</source>
@@ -885,6 +886,9 @@
      <source file="TK_Theme_Bit_Keys.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Keys.lua</source>
      <source file="TK_Theme_Bit_Devices_Help.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Devices_Help.lua</source>
      <source file="TK_Theme_Bit_Key.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Key.lua</source>
+     <source file="TK_Theme_Bit_Note_Mod.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Note_Mod.lua</source>
+     <source file="TK_Theme_Bit_Groove.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Groove.lua</source>
+     <source file="TK_Theme_Bit_Palette.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Palette.lua</source>
      <source file="TK_Theme_Bit_Stretch.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Stretch.lua</source>
      <source file="fonts/Lato-Regular.ttf">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/fonts/Lato-Regular.ttf</source>
      <source file="fonts/Lato-Semibold.ttf">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/fonts/Lato-Semibold.ttf</source>
@@ -892,19 +896,14 @@
      <source type="theme" file="TK Theme Bit.ReaperThemeZip">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK%20Theme%20Bit.ReaperThemeZip</source>
      <source type="theme" file="TK Theme Bit.ReaperTheme">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK%20Theme%20Bit.ReaperTheme</source>
      <changelog><![CDATA[
-+ Added: Bit Note Velocity, a note device: the velocity you play through a curve, between a lowest and a highest value, a little random or fixed
-+ Added: Bit Note Transpose, a note device: octaves and semitones, or with KEY lit tones of the project's key, so what you play in the key stays in the key (Bitwig's Note Transpose and Diatonic Transposer in one)
-+ Added: Bit Note Filter, a note device: only notes inside (or outside) a range of keys and velocities pass, and with KEY only notes in the project's key. One per layer of an Instrument Layer makes a keyboard split
-+ Added: LFO: the clock of the other modulators (Hz, kHz, pitch, hold, bars, dotted and triplet notes), Trigger (Free, Note, Sync), Tilt, Delay and Fade-in. LFOs in existing projects play as before. Requested by Alain
-+ Added: LFO and Steps: Swing, on the scale of REAPER's grid (-100 to +100 %). Right-click it to take the grid's swing. Requested by Alain
-+ Added: the on/off keys of the devices can be modulated (Multi-note's units, the Arpeggiator's Step Skip, Mute, Limit, Filter on and more): on above 50 %, off below. Requested by Alain
-+ Added: right-click a parameter: Modulate with a new now offers every modulator, a plug-in or a preset, not only an LFO. Requested by Alain
-+ Added: the action TK_Theme_Bit_Replace_Samples.lua puts one sample into every sampler on the selected tracks, BIT and RS5K, also in a Drum Machine. Each sampler keeps its own envelope, pitch, pan and modulation, and one undo brings the old samples back. The sample is the one selected in the Media Explorer, TK Media Browser (1.4.5) or Workbench's Media Browser (1.0.17). Requested by Alain
-+ Changed: routing: a click on a modulator's arrow is for one parameter and goes off by itself. Ctrl+click or right-click keeps it on for more. While it is on, the whole field of the arrow flashes, so it is easier to see. Requested by Alain
-+ Changed: the preset menu stays open with Next, Previous and Save preset, to hear one preset after the other. Requested by Alain
-+ Changed: Random: the trigger mode Gate is called Note now, as in Bitwig
-+ Fixed: Drum Machine: a pad copied with Ctrl+drag kept its modulation, but the modulated knobs started from 0 or another wrong value. Reported by Alain
-+ Fixed: KEY (Multi-note, Arpeggiator) did nothing when the device was added while the Devices panel had been open for a while
++ Added: Note Modulation, after Bitwig 6.2's Event Modulators: a MIDI note carries its own movement of a knob, with a curve and without an automation lane. Switch it on with the note key in the track strip of the Devices panel, select notes and drag any knob. It moves and copies with the note, and up to 32 parameters per track can take part
++ Added: Note Modulation works on audio items too: the curve belongs to the sound, so it stays in place when you move, trim, split or stretch the item. Retrigger starts it again at every transient or every 1/4, 1/8 or 1/16
++ Added: the Note Modulation window edits notes as well (move, length, add, delete, velocity), and it can stick to the lower edge of REAPER's MIDI editor (needs js_ReaScriptAPI)
++ Added: Groove: one shuffle and accent for the whole project, on 1/8 or 1/16. Switch it on per track in the Inspector, or for all instrument tracks at once with the new notes icon in the display (orange while it is on). The notes in your clips stay where they are
++ Added: Groove: the accent falls on every 1/4, 1/8 or 1/16, on beats 2 and 4, or on the off-beats
++ Added: Arpeggiator and Step Seq: GROOVE, their own notes follow the shuffle and accent of the project. New ones have it on, those in existing projects stay as they were
++ Added: the other TK scripts that follow TK Theme (Workbench, FX Browser, Media Browser and more) take Bit's colours while Bit is your theme. Open one of Bit's windows once after switching themes
++ Changed: an Arpeggiator or Step Seq from before this update gets the new keys after you restart REAPER
 ]]></changelog>
     </version>
     </reapack>
