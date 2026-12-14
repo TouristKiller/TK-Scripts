@@ -6046,7 +6046,7 @@ function D.settings_popup()
       local fo = SK.follow()
       if U.key("pskin", fo and "Follow TK Theme: on" or "Follow TK Theme: off", fo, 200, 20) then SK.set(not fo) end
       if r.ImGui_IsItemHovered(ctx) then
-        r.ImGui_SetTooltip(ctx, "On: with TK Theme Dark loaded, all Bit windows take its colours and accent.\nWith any other theme they keep Bit's own colours")
+        r.ImGui_SetTooltip(ctx, "On: with TK Theme Dark or Light loaded, all Bit windows take its colours and accent.\nWith any other theme they keep Bit's own colours")
       end
       r.ImGui_Dummy(ctx, 1, 2)
     end
@@ -6229,7 +6229,9 @@ function U.knob(dl, cx, cy, rad, base, cur, modded, hov, lo, hi, sty)
   local light = sty and sty.light
   local ra = rad + 3
   r.ImGui_DrawList_PathArcTo(dl, cx, cy, ra, A0, A1, 24)
-  r.ImGui_DrawList_PathStroke(dl, C.k_track, 0, 2.5)
+  local SK = r.TKBIT_SKIN
+  local lt = SK and SK.knob_light()              -- (on TK Theme Light: its own cap)
+  if lt then SK.knob_ring(dl, 2.5) else r.ImGui_DrawList_PathStroke(dl, C.k_track, 0, 2.5) end
   local ab = A0 + (A1 - A0) * base
   local ao = A0 + (A1 - A0) * org
   if math.abs(base - org) > 0.002 then
@@ -6248,14 +6250,20 @@ function U.knob(dl, cx, cy, rad, base, cur, modded, hov, lo, hi, sty)
     r.ImGui_DrawList_AddLine(dl, cx + math.cos(ta) * (ra - 1.5), cy + math.sin(ta) * (ra - 1.5),
       cx + math.cos(ta) * (ra + 2), cy + math.sin(ta) * (ra + 2), 0xE0262EFF, 2)
   end
-  r.ImGui_DrawList_AddCircleFilled(dl, cx, cy, rad, C.k_edge, 32)
-  U.knob_body(dl, cx, cy - 0.5, rad - 1.2, hov, light)
+  if lt then SK.knob_cap(dl, cx, cy, rad, hov)
+  else
+    r.ImGui_DrawList_AddCircleFilled(dl, cx, cy, rad, C.k_edge, 32)
+    U.knob_body(dl, cx, cy - 0.5, rad - 1.2, hov, light)
+  end
   if M.NM and not light and M.NM.st.on and M.NM.st.nsel > 0 and M.NM.active() then      -- (Note Modulation: every knob is a target)
     r.ImGui_DrawList_AddCircleFilled(dl, cx, cy - 0.5, rad - 1.2, (C.mod & 0xFFFFFF00) | (hov and 0x90 or 0x58), 32)
   end
   local ca, sa = math.cos(ab), math.sin(ab)
-  r.ImGui_DrawList_AddLine(dl, cx + ca * rad * 0.25, cy + sa * rad * 0.25, cx + ca * (rad - 2), cy + sa * (rad - 2),
-    light and 0x1A1A1AFF or C.text, 2)
+  if lt then SK.knob_hand(dl, cx, cy, rad, ab)
+  else
+    r.ImGui_DrawList_AddLine(dl, cx + ca * rad * 0.25, cy + sa * rad * 0.25, cx + ca * (rad - 2), cy + sa * (rad - 2),
+      light and 0x1A1A1AFF or C.text, 2)
+  end
   if modded then
     local ac = A0 + (A1 - A0) * cur
     if math.abs(ac - ab) > 0.01 then
@@ -16077,7 +16085,7 @@ function D.multi_body(tr, i, guid, x, y, w, h, dl)
     local function kc(p, white)
       if lit[p] then return LIT end
       if p == base then return 0x5FB8FFFF end
-      return white and (live and 0xC8C8C8FF or 0x8A8A8AFF) or 0x161616FF
+      return white and (live and 0xC8C8C7FF or 0x8A8A89FF) or 0x161617FF
     end
     for p = lo, lo + 47 do
       if wx[p] then
@@ -16280,13 +16288,13 @@ function D.latch_body(tr, i, guid, x, y, w, h, dl)
   for p = k0, k0 + 47 do
     if wx[p] then
       local kx = x0 + wx[p] * kw
-      r.ImGui_DrawList_AddRectFilled(dl, kx, ky0, kx + kw - 1, ky1, lit[p] and LIT or (live and 0xC8C8C8FF or 0x8A8A8AFF), 1)
+      r.ImGui_DrawList_AddRectFilled(dl, kx, ky0, kx + kw - 1, ky1, lit[p] and LIT or (live and 0xC8C8C7FF or 0x8A8A89FF), 1)
     end
   end
   for p = k0, k0 + 47 do
     if not wx[p] then
       local kx = x0 + wx[p - 1] * kw + kw - kw * 0.3
-      r.ImGui_DrawList_AddRectFilled(dl, kx, ky0, kx + kw * 0.6, ky0 + (ky1 - ky0) * 0.6, lit[p] and LIT or 0x161616FF, 1)
+      r.ImGui_DrawList_AddRectFilled(dl, kx, ky0, kx + kw * 0.6, ky0 + (ky1 - ky0) * 0.6, lit[p] and LIT or 0x161617FF, 1)
     end
   end
   local names = {}
@@ -16508,7 +16516,7 @@ function D.transp_body(tr, i, guid, x, y, w, h, dl)
     return o | 255
   end
   D.keybed(dl, x + 6, ry, x + w - 6, ky1, k0, n, function(p, bk)
-    local c = bk and 0x161616FF or (live and 0xC8C8C8FF or 0x8A8A8AFF)
+    local c = bk and 0x161617FF or (live and 0xC8C8C7FF or 0x8A8A89FF)
     if p == lo and li >= 0 then return mix(c, OR, 0.45 + 0.55 * fl) end
     if p == li then return mix(c, BL, 0.45 + 0.55 * fl) end
     return c
@@ -16587,9 +16595,9 @@ function D.nfilt_body(tr, i, guid, x, y, w, h, dl)
     elseif inv then pass = not pass end
     if pass and inkey and not inkey[p % 12] then pass = false end
     if p == V[6] and fl > 0.05 then return V[8] >= 1 and OR or RED end
-    if bk then return pass and not part and 0x161616FF or 0x2A2A2AFF end
+    if bk then return pass and not part and 0x161617FF or 0x2A2A29FF end
     if pass and part then return 0x8494ACFF end
-    return pass and (live and 0xD0D0D0FF or 0x9A9A9AFF) or 0x4A4A4AFF
+    return pass and (live and 0xD0D0CFFF or 0x9A9A99FF) or 0x4A4A49FF
   end)
   range("##nfkr", ky0, ky1, tokey, 0, 1, "keys", "All 128 keys: what passes is bright" .. (inv and (vlo > 1 or vhi < 127) and ", bluish: only at some velocities" or "") .. " (a note lights orange when it passes, red when it is stopped)\nDrag an end of the range")
   r.ImGui_DrawList_AddTextEx(dl, font, 11, x + 8, ky1 + 3, 0x9A9A9AFF, V[6] < 0 and "play a note" or ("%s, velocity %d: %s"):format(H.note(V[6]), V[7], V[8] >= 1 and "passes" or "stopped"))
@@ -16701,7 +16709,9 @@ function D.bwknob(tr, i, p, id, dl, cx, cy, rb, sty, label, tip, reset, bip, arc
   D.kmenu(tr, i, p, id, label, modded)
   local a0, a1 = math.rad(135), math.rad(405)
   r.ImGui_DrawList_PathArcTo(dl, cx, cy, rr - 1, a0, a1, 40)
-  r.ImGui_DrawList_PathStroke(dl, 0x1F1F1FFF, 0, 2.5)
+  local SK = r.TKBIT_SKIN
+  local lt = SK and SK.knob_light()
+  if lt then SK.knob_ring(dl, 2.5) else r.ImGui_DrawList_PathStroke(dl, 0x1F1F1FFF, 0, 2.5) end
   local lo, hi = D.span(modded, tr, mi, mp, base)
   if lo and hi > lo then
     r.ImGui_DrawList_PathArcTo(dl, cx, cy, rr - 1, a0 + (a1 - a0) * lo, a0 + (a1 - a0) * hi, 24)
@@ -16716,11 +16726,15 @@ function D.bwknob(tr, i, p, id, dl, cx, cy, rb, sty, label, tip, reset, bip, arc
   end
   if bip then r.ImGui_DrawList_AddLine(dl, cx, cy - rr - 0.5, cx, cy - rr + 2.5, 0xFF5500FF, 1.5) end
   local k = BWK[sty] or BWK.light
+  if lt then SK.knob_cap(dl, cx, cy, rb, hov or act)
+  else
   U.gball(dl, cx, cy, rb, (hov or act) and U.mixc(k[1], 0xFFFFFFFF, 0.08) or k[1], k[2])
   if sty == "dark" then r.ImGui_DrawList_PathArcTo(dl, cx, cy, rb - 0.5, math.rad(200), math.rad(340), 16); r.ImGui_DrawList_PathStroke(dl, 0x555555FF, 0, 1) end
+  end
   local an = a0 + (a1 - a0) * cur
   local ca, sa = math.cos(an), math.sin(an)
-  r.ImGui_DrawList_AddLine(dl, cx + ca * rb * 0.3, cy + sa * rb * 0.3, cx + ca * (rb - 2), cy + sa * (rb - 2), k[3], sty == "dark" and 3 or 2.5)
+  if lt then SK.knob_hand(dl, cx, cy, rb, an)
+  else r.ImGui_DrawList_AddLine(dl, cx + ca * rb * 0.3, cy + sa * rb * 0.3, cx + ca * (rb - 2), cy + sa * (rb - 2), k[3], sty == "dark" and 3 or 2.5) end
   if hov or act then r.ImGui_SetTooltip(ctx, tip() .. (modded and "\n(modulated)" or "") .. "\nDrag up / down (Shift: fine), double-click: default") end
   return hov or act
 end
@@ -19410,7 +19424,13 @@ local BR_TILE = {
   chain = { 0x5A5AA8FF, 0x404088FF }, tpl = { 0x4A8A56FF, 0x346A40FF }, recent = { 0x1C1C1CFF, 0x161616FF, 0x5A5A5AFF },
   bit = { 0xFF7A26FF, 0xE85A00FF }, mod = { 0x4A9AD8FF, 0x2E72AAFF }, bin = { 0x1C1C1CFF, 0x161616FF, 0x5A5A5AFF },
 }
-function U.i_tile(dl, x, y, s, k, dim)
+function U.i_tile(...)                             -- (its own colours, also on a light theme)
+  local SK = r.TKBIT_SKIN
+  if SK then SK.art(true) end
+  U.i_tile0(...)
+  if SK then SK.art(false) end
+end
+function U.i_tile0(dl, x, y, s, k, dim)
   local t = BR_TILE[k] or BR_TILE.all
   local rr = math.max(2, s * 0.14)
   local top, bot = t[1], t[2]

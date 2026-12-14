@@ -859,7 +859,7 @@
 
  <category name="TK Theme Bit">
     <reapack name="TK_Theme_Bit" type="script" desc="TK Theme Bit">
-    <version name="0.9.21" author="TouristKiller" time="2026-12-14T21:01:51Z">
+    <version name="0.9.22" author="TouristKiller" time="2026-12-14T21:50:15Z">
      <source main="main" file="TK_Theme_Bit_Settings.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Settings.lua</source>
      <source main="main" file="TK_Theme_Bit_File_Menu.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_File_Menu.lua</source>
      <source main="main" file="TK_Theme_Bit_Add_Menu.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Add_Menu.lua</source>
@@ -897,17 +897,8 @@
      <source type="theme" file="TK Theme Bit.ReaperThemeZip">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK%20Theme%20Bit.ReaperThemeZip</source>
      <source type="theme" file="TK Theme Bit.ReaperTheme">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK%20Theme%20Bit.ReaperTheme</source>
      <changelog><![CDATA[
-+ Added: note operators, after Bitwig's: Chance, Repeats, Occurrence and Recurrence on the notes of your MIDI items. Set them in the Inspector, under Operators; Chance is also the first key above the curves in the Note Modulation window. They move and copy with the note, and a render is what you heard
-+ Added: Bit Filter, the Sampler's filter as a device of its own: low, high or band pass, 12 or 24 dB, with an envelope, keytrack and velocity. Drag in its curve for cutoff and resonance
-+ Added: Follow TK Theme: with TK Theme Dark loaded, all Bit windows take its colours and your accent. Off by default: Settings > Window > Panel colours, or the "..." menu of the Devices panel
-+ Added: LFO: a reverse saw and a reverse square
-+ Added: Devices: move the row sideways by dragging with the middle mouse button; Shift+wheel goes faster
-+ Added: Devices: every device remembers whether its Remote Controls and Modulators are open, also in a saved project, and the track's own modulators stay open too
-+ Changed: Note Modulation under the MIDI editor is now a lane inside the editor: its height follows the lane's divider (needs js_ReaScriptAPI)
-+ Changed: the modulators' preset menu has a submenu per kind
-+ Changed: smoother modulation in the Compressor, the Limiter, the Split devices and the filter's resonance: no more steps with a fast LFO
-+ Fixed: "table index is nil" when you gave a note or a global modulator its first modulation on a device inside a container
-+ Fixed: Clip Edit could stop with an error while REAPER was starting up
++ Added: Follow TK Theme works with TK Theme Light too: all Bit windows take its light colours and your accent. The same switch as for Dark: Settings > Window > Panel colours, or the "..." menu of the Devices panel
++ Changed: with Follow TK Theme on, the notes in Clip Edit keep the colour of an orange track instead of turning into your accent
 ]]></changelog>
     </version>
     </reapack>

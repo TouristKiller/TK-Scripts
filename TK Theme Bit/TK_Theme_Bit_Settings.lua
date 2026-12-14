@@ -1210,9 +1210,8 @@ local function page_window()
         local p = segmented("skin", { "Bit", "Follow TK Theme" }, SK.follow() and 2 or 1)
         if p then SK.set(p == 2) end
       end)
-      note("Follow TK Theme: with TK Theme Dark loaded, Devices, Inspector, Clip Edit, the Launcher and Bit's "
-        .. "other windows take its colours and your accent, right away. With any other theme, TK Theme Light too, "
-        .. "they keep Bit's own colours.")
+      note("Follow TK Theme: with TK Theme Dark or Light loaded, Devices, Inspector, Clip Edit, the Launcher and "
+        .. "Bit's other windows take its colours and your accent, right away. With any other theme they keep Bit's own colours.")
     end)
   end
   if bit_active() then
@@ -2525,6 +2524,12 @@ local function loop()
   r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), C.text)
   r.ImGui_PushStyleColor(ctx, r.ImGui_Col_HeaderHovered(), 0x00000000)
   r.ImGui_PushStyleColor(ctx, r.ImGui_Col_HeaderActive(), 0x00000000)
+  local bars = r.TKBIT_SKIN and r.TKBIT_SKIN.on and 3 or 0      -- (the scroll bar, with TK Theme's colours)
+  if bars > 0 then
+    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ScrollbarBg(), 0x0E0E0EFF)
+    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ScrollbarGrab(), 0x444444FF)
+    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ScrollbarGrabHovered(), 0x5A5A5AFF)
+  end
   r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_WindowRounding(), 10)
   r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_WindowPadding(), 30, 22)
   r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_WindowBorderSize(), 1)
@@ -2576,7 +2581,7 @@ local function loop()
     r.ImGui_End(ctx)
   end
   r.ImGui_PopStyleVar(ctx, 3)
-  r.ImGui_PopStyleColor(ctx, 5)
+  r.ImGui_PopStyleColor(ctx, 5 + bars)
   r.ImGui_PopFont(ctx)
   if U.close then open = false end   -- a project was opened: off, as Bitwig's dashboard
   -- REAPER's shortcut dialog (modal) runs here, between frames; a context left unused

@@ -1897,7 +1897,7 @@ function NM.look()
   -- a theme with a light editor: dark text and lines
   local lum = ((T.ruler >> 24) & 255) * 0.3 + ((T.ruler >> 16) & 255) * 0.59 + ((T.ruler >> 8) & 255) * 0.11
   T.light = lum > 120
-  T.text = T.light and 0x303030FF or C.label
+  T.text = T.light and 0x2E3033FF or C.label
   T.zero = T.light and 0x00000090 or 0xFFFFFF50
   T.part = T.light and 0x00000022 or 0xFFFFFF12
   T.grid = st.tk and r.ValidatePtr(st.tk, "MediaItem_Take*") and r.MIDI_GetGrid(st.tk)
@@ -1920,6 +1920,7 @@ function NM.look()
       if T[k] and T[k] > 0xFF then SK.keep(T[k]) end
     end
     if T.note then SK.keep(lighter(T.note, 0x3D)) end
+    if T.light then SK.keep(T.text) end
   end
   return T
 end
