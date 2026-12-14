@@ -62,6 +62,7 @@ return {
     { "i", "Snapshots", "The magnifier in the search bar (as Bitwig): Save snapshot keeps the section, filters, open filter tab, search text and sort under a name; click a name to call it back, x deletes it. The device and the modulator browser each have their own." },
     { "i", "Smart collections", "In the magnifier's menu: Save smart collection, with a name and a colour. It becomes a source of its own in the left column (the section's tile with its colour dot). Its filters stay locked and it is worked out each time, so a new plug-in that fits is in it; the filter values offered are only those inside it. Delete it from the same menu while it is shown." },
     { "h", "The row" },
+    { "k", "Shift+wheel, or drag with the middle mouse button", "Move the row sideways." },
     { "i", "Track strip", "First in the row: the track's colour, its kind (audio, instrument, group, master) and "
       .. "its name. Its arrow icon shows the track's own modulators (on the master: the project's)." },
     { "i", "+ between devices", "Adds REAPER's FX browser's plug-in there, a container (see Containers), or a "
@@ -391,6 +392,18 @@ return {
     { "i", "KEY", "Lit: of those, only the notes in the project's key (Bit Key) pass." },
     { "p", "The last note lights orange on the keyboard when it passed and red when it was stopped. A note that passed always gets its end." },
   } },
+  { "Bit Filter", {
+    { "p", "A filter as a device of its own: + > Bit Filter, anywhere in the row or in a container. It is the Sampler's filter; right after a "
+      .. "Sampler it stays a device beside the Sampler's own. Every knob is a real parameter: drag it, route a modulator to it, learn it." },
+    { "i", "Low, High, Band", "Low pass keeps what lies under the cutoff, High pass what lies above it, Band pass only what lies around it. "
+      .. "12 or 24 dB: how steep it is (with 24 the resonance is stronger too)." },
+    { "i", "The curve", "Drag in it: left / right the cutoff, up / down the resonance (Shift: fine). Double-click: default. Right-click: modulate the cutoff. "
+      .. "White is where the knobs stand, blue where it is now when something moves it." },
+    { "i", "Env, Attack, Decay", "Each note opens the filter (Env to the right) or closes it (to the left), as many octaves as you set, and lets it fall back." },
+    { "i", "Key and Vel", "Higher notes or harder notes: a higher cutoff. Key at 100 % follows the keys exactly, from C4." },
+    { "i", "No notes?", "Env, Key and Vel follow the notes that reach this place in the row. On an audio track there are none, and some instruments "
+      .. "keep the notes to themselves: use a modulator on the cutoff there, such as the Envelope Follower or the LFO." },
+  } },
   { "Bit Compressor", {
     { "p", "After Bitwig's Compressor+: + > Bit Compressor. Every knob is a real parameter: drag it, route a modulator to it, learn it." },
     { "i", "Input", "The level going in (the left pane), with its meter; the blue marks are the threshold." },
@@ -447,7 +460,7 @@ return {
       .. "folds away). Right-click: its menu. Math, Select-4 and Mix have everything on the tile: a click selects it, a "
       .. "drag changes a value (its value shows while you drag)." },
     { "i", "Presets", "Right-click a tile > Save as preset...: the modulator as set (its kind and all its settings) under "
-      .. "a name. Saved presets show at the bottom of the modulators' + menu; click one to add it, right-click it to "
+      .. "a name. Saved presets show at the bottom of the modulators' + menu, in a submenu per kind; click one to add it, right-click it to "
       .. "rename or delete it. Its routes are not saved (they belong to a project). A plug-in as modulator is saved with "
       .. "its whole state and its outputs. In the modulator browser, right-click a preset > Rename... (its "
       .. "collections and Recent place go with it) or Delete.... A modulator added from a preset carries the preset's "
@@ -473,6 +486,8 @@ return {
     { "i", "Other tracks", "Keep routing on, select another track and click a parameter there: the modulation "
       .. "goes across (through a hidden Global effect on both tracks)." },
     { "i", "Loops", "A route that would go round in a loop through other modulators is refused (a note in the header)." },
+    { "i", "Speed", "A modulator moves its targets once per audio block: every 2.7 ms at a buffer of 128 samples, every "
+      .. "10.7 ms at 512 (at 48 kHz). Does a fast LFO or a short attack sound rough or stepped? Set a smaller buffer (64 or 128)." },
     { "h", "The list of routes" },
     { "p", "An option: right-click a tile > Show the number of routes on the tiles. The round key with the number "
       .. "opens the list of everything the modulator moves, on this track and on others (with the track's name)." },
@@ -491,7 +506,7 @@ return {
       .. "too) and Save, Rename, Delete." },
     { "i", "x", "Remove the route." },
     { "h", "The kinds" },
-    { "i", "LFO", "Shape, phase, curve, amount, bipolar, and the rate with the same clock as Random and Steps. Tilt moves the middle of the wave "
+    { "i", "LFO", "Shape (also a reverse saw and a reverse square), phase, curve, amount, bipolar, and the rate with the same clock as Random and Steps. Tilt moves the middle of the wave "
       .. "(a triangle to a saw, the width of a square). Trigger: Free (it runs on; in note values locked to the song), Note (from the start on every "
       .. "note) or Sync (from the start when the song starts). Delay: how long it waits after the note or the start; Fade-in: how long it takes to "
       .. "get to its full amount. For the notes it stands before the instrument; the panel moves it there when needed." },
@@ -565,21 +580,39 @@ return {
       .. "click again for all. Ctrl: add its notes, Shift: leave the selection.) The others stay behind them as thin lines in the colour of their dot (the mouse on a key lights its "
       .. "line). A filled dot: the selected notes move it. Right-click a key: remove it. The wheel moves the row when they don't all "
       .. "fit; the list at the top has them too, with the device." },
-    { "i", "Under the MIDI editor", "The key beside the cross makes it a strip that sticks to the lower edge of REAPER's MIDI editor, "
-      .. "with only the curves: they follow its scroll and zoom, and the notes you select there. The wheel over the curves is the "
-      .. "editor's. Drag the strip's edge for its height. Without room below it on the screen, the editor gets that much lower; a "
-      .. "docked editor gets the strip over its lower part, where the CC lanes are. Close the editor and the window of its own is "
-      .. "back; the key again does that too. Needs js_ReaScriptAPI (ReaPack)." },
+    { "i", "In the MIDI editor", "The key beside the cross puts it in REAPER's MIDI editor, as a lane at the bottom, under Velocity, "
+      .. "with only the curves: they follow the editor's scroll and zoom, and the notes you select there. The wheel over the curves "
+      .. "is the editor's. Drag the lane's divider, or a free place in the row of keys, for its height. Pushed low only the row of keys "
+      .. "is left; pushed shut it is gone, until you drag the divider up again. Close the editor and the window of its own is back; "
+      .. "the key again does that too. The editor has a CC119 lane for it, which goes out again when the strip or the editor closes. "
+      .. "Needs js_ReaScriptAPI (ReaPack)." },
     { "i", "Release", "How long the last note keeps its modulation after it ends, for the tail of the sound. Then the knobs go back." },
     { "i", "On time", "On: the knob is in place when the note starts. For that the notes wait one audio block; REAPER makes up for it "
       .. "in playback, but you feel it when you play live on this track. Off: no wait, and the knob follows up to a block later." },
     { "k", "Keys", "9: Modulation on / off. Delete: the selected notes let go of this parameter; after a click in the piano roll it deletes the notes themselves. Ctrl+A, Ctrl+Z, Space." },
+    { "h", "Operators" },
+    { "p", "Does a note play this time, and how often? These are Bitwig's note operators. You set them in TK Bit Inspector, under Operators, "
+      .. "for the notes selected in the MIDI editor (none selected, or the editor closed: all notes of the item). They sit on the notes, as the modulation does: "
+      .. "they go along with a move, a copy and the saved project. The track gets the Note Modulation device with them; it must stay before the instrument." },
+    { "i", "Chance", "How often the note plays. It falls the same way every time you play from the same place, so a render is what you heard. "
+      .. "New dice (below the rows) makes it fall differently each time you press play." },
+    { "i", "Repeats", "The note in pieces: drag up for 2, 3, 4 ... pieces, down for a hit every 1/2, 1/3, 1/4 ... note. Beside it the curve: closer together "
+      .. "at the start or at the end. Rep. vel: louder or softer towards the end." },
+    { "i", "Occurrence", "First: only in the clip's first round. Previous: only when the note before it did play. Previous key: the last one with the same key, "
+      .. "Previous channel: on the same MIDI channel. Fill: only with Fill on, the key below the rows (it counts for every track). Each also the other way round." },
+    { "i", "Recurrence", "In which rounds of the clip the note plays: 4 rounds with 1 and 3 lit is every first and third of four. A round is one pass of a "
+      .. "looped item, or of REAPER's own loop." },
+    { "i", "On and off", "The dot at the left of each switches it off for now; what you set stays." },
+    { "i", "In the Note Modulation window", "Chance, the first key above the curves, shows a bar for each note: drag it, a selected one takes the others along. "
+      .. "Double-click: always. Lines in a note are its repeats; a small corner means it has operators, and in taller rows you read which." },
+    { "i", "Good to know", "The rounds come from the items: keep the Inspector or the Devices panel open while you edit. Playing and rendering a saved project "
+      .. "needs neither. On a live input nothing changes: operators only work on notes in items." },
     { "h", "Audio items" },
     { "p", "The same for audio: an item carries its own movement of a knob. Select one or more audio items in the arrange, switch "
       .. "Modulation on and drag the knob. The window shows the items of the track with their waveforms in place of the notes; a "
       .. "click, Ctrl+click or a frame selects them, there and in the arrange. The curves work as with notes, up to 64 points per item." },
     { "i", "Notes or audio", "The window follows what you select on the track. With both kinds selected, or the MIDI editor open "
-      .. "and no audio item selected, it shows the notes. (The strip under the MIDI editor is for notes only.)" },
+      .. "and no audio item selected, it shows the notes. (The lane in the MIDI editor is for notes only.)" },
     { "i", "Retrigger", "The keys above the curves, for the parameter in view of the selected items (none selected: all of them). Item: the curve runs "
       .. "once, over the whole item. Transients: it starts again at every hit in the sound. 1/4, 1/8, 1/16: at every such note of the "
       .. "project, counted from the bar line, also after a tempo change. One parameter can follow the hits while another takes the whole item." },

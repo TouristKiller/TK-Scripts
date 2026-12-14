@@ -3,6 +3,8 @@
 -- track. It closes on a click elsewhere, Escape, or another click on its icon.
 
 local r = reaper
+-- Follow TK Theme: every colour drawn below goes through this (a missing file: Bit's own colours)
+pcall(dofile, (debug.getinfo(1, "S").source:match("^@?(.*[\\/])") or "") .. "TK_Theme_Bit_Skin.lua")
 local here = (debug.getinfo(1, "S").source:match("^@?(.*[\\/])") or "")
 local ok, GR = pcall(dofile, here .. "TK_Theme_Bit_Groove.lua")
 if not ok or type(GR) ~= "table" then

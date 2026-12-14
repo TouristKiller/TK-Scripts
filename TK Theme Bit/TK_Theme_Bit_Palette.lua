@@ -69,6 +69,8 @@ local function tk_theme_text(theme)
   })
 end
 
+PAL.theme_text = tk_theme_text                  -- (TK_Theme_Bit_Skin.lua: Bit's windows in those colours)
+
 -- Bit loaded: its colours go in the file. Another TK Theme loaded while the file still has
 -- Bit's: that theme's colours go in. Any other theme, or a file that is right: nothing.
 function PAL.sync()

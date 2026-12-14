@@ -27,6 +27,9 @@ desc:TK Bit Note Mod
 // Audio items send nothing to the effects, so for those it keeps a plan: which item moves which output
 // when. The panel writes it (gmem TKBitNM, the area of this track's Slot) when the items change; it is
 // saved in the project, so playing and rendering need no script.
+// A note can also carry operators (Bitwig's Chance, Repeats, Occurrence, Recurrence): whether it plays this
+// time, and how often within its length. For the round of a looped item, and a note's length (a note-on does
+// not say it), there is a second plan: the track's MIDI items and their notes with operators.
 // On time: a linked parameter gets its value one audio block later. With it on, the notes wait that
 // block too (REAPER compensates it when playing; live playing gets that much latency).
 OUTS
@@ -34,6 +37,8 @@ slider33:id=0<0,65535,1>-Id
 slider34:rel=0.3<0,5,0.001>Release (s)
 slider35:early=1<0,1,1{Off,On}>On time
 slider36:slot=0<0,100,1>-Slot
+slider37:dice=0<0,1,1{Same every time,New every play}>Dice
+slider38:fill=0<0,1,1{Off,On}>Fill
 in_pin:none
 out_pin:none
 options:no_meter gmem=TKBitNM
@@ -41,7 +46,7 @@ options:no_meter gmem=TKBitNM
 @init
 ext_noinit = 1;
 LN = 32;  MP = 16;  PS = 5;  LS = 1 + MP * PS;  HD = 8;  VS = HD + LN * LS;  NV = 16;
-raw = 0;  sym = 10000;  pend = 20000;  vox = 30000;  pt = 800000;  PN = 32;  PZ = 4 + LN * LS;  pwr = 0;  qa = 100000;  qb = 400000;  QMAX = 290000;
+raw = 0;  sym = 10000;  pend = 20000;  vox = 30000;  pt = 800000;  PN = 96;  OZ = 16;  PO = 4 + LN * LS;  PZ = PO + OZ;  pwr = 0;  qa = 100000;  qb = 400000;  QMAX = 290000;
 // the plan: aev[0] its stamp, [1] events; an event: start, end (project seconds), its size, outputs, then
 // per output: which, and its points as in a voice with the time in project seconds. awk: the same with
 // this pass's Spread; aon: which events play. An output of 100 and up (retrigger): its points count from a
@@ -50,6 +55,12 @@ raw = 0;  sym = 10000;  pend = 20000;  vox = 30000;  pt = 800000;  PN = 32;  PZ 
 // numbers of times follow here, the times (or the first one and the distance)
 aev = 1100000;  awk = 1200000;  aon = 1300000;  AMX = 90000;  asz = 0;  alt = -1;
 avl = 1310000;  avs = 1310100;
+// operators. opl: [0] items, then per item: start, how far its source is in there, the length of a round, end
+// (quarter notes), where its notes start in opl, how many; a note: start in the source, length, channel * 128 +
+// pitch. rv: the notes that repeat; hs: the notes left out, whose note-off is left out too
+opl = 1320000;  OMX = 8400;  hs = 1330000;  pvk = 1333000;  pvc = 1336000;  rv = 1337000;  RZ = 12;  NR = 32;  pop = 1338000;  tmp3 = 1338100;
+memset(rv, 0, RZ * NR);  memset(hs, 0, 2048);  memset(pvk, 0, 2048);  memset(pvc, 0, 16);
+bt = 0;  opsz = 0;  npass = 0;  lps = lpe = -1;  pva = 0;  dseed = 0;
 clock = 0;  beats = 0;  na = 0;  D = 0;  tie = 0.03;  wasplay = 0;
 // a voice: 0 used, 1 pitch, 2 channel, 3 start (samples), 4 start (beats), 5 held, 6 end (samples)
 memset(vox, 0, VS * NV);
@@ -66,14 +77,14 @@ function spread(v) local(i, q, k) (
     i += 1; );
 );
 // the event in raw (len bytes): for which note, and its points
-function parse(len, at) local(p, v, n, l, c, q, k, got, pch, ppi, i) (
+function parse(len, at) local(p, v, n, l, c, q, k, got, pch, ppi, i, mine, a, f) (
   raw[0] == 0xff && raw[1] == 0x0f && raw[2] == 'N' && raw[3] == 'O' && raw[4] == 'T' && raw[5] == 'E' ? (
     p = 7;  v = 0;
     while (p < len && raw[p] >= '0' && raw[p] <= '9') ( v = v * 10 + raw[p] - '0';  p += 1; );
     pch = v;  p += 1;  v = 0;
     while (p < len && raw[p] >= '0' && raw[p] <= '9') ( v = v * 10 + raw[p] - '0';  p += 1; );
     ppi = v;
-    memset(pend, 0, LN * LS);
+    memset(pend, 0, LN * LS);  memset(pop, 0, OZ);
     ns = 0;  got = 0;
     while (p < len - 2) (
       raw[p] == 0xe2 && raw[p + 1] == 0x80 && raw[p + 2] >= 0x8b && raw[p + 2] <= 0x8d ? ( sym[ns] = raw[p + 2] - 0x8b;  ns += 1;  p += 3; )
@@ -82,11 +93,21 @@ function parse(len, at) local(p, v, n, l, c, q, k, got, pch, ppi, i) (
     );
     ns >= 12 && sym[0] == 1 && sym[1] == 3 && sym[2] == 2 && sym[3] == 0 ? (
       sp = 4;
-      two(8) == floor(id + 0.5) ? (
-        got = 1;
+      mine = two(8) == floor(id + 0.5);                // (the operators count on any track)
+      got = mine;
         while (sp < ns) (
           l = two(3);  n = min(two(3), MP);
-          q = pend + (l < LN ? l : 0) * LS;  c = l < LN;  c ? q[0] = n;
+          l == 32 ? (
+            got = 1;  pop[0] = 1;  k = 0;
+            loop(n,
+              a = two(7);  v = two(5);  c = two(3);  f = two(3);
+              k == 0 ? ( pop[1] = c & 1 ? a / 100 : 100;  pop[2] = c & 4 ? v & 15 : 0;  pop[3] = c & 8 ? v >> 4 : 1;  pop[9] = c; )
+              : k == 1 ? ( pop[4] = a;  pop[5] = pop[9] & 2 ? v - 500 : 1; )
+              : k == 2 ? pop[8] = (a * 500 + v) / 960
+              : k == 3 ? ( pop[6] = (a - 100) / 100;  pop[7] = (v - 100) / 100; );
+              k += 1; );
+          ) : (
+          q = pend + (l < LN ? l : 0) * LS;  c = l < LN && mine;  c ? q[0] = n;
           k = 0;
           loop(n,
             v = two(7) / 128;   c ? q[1 + k * PS] = v;
@@ -95,8 +116,8 @@ function parse(len, at) local(p, v, n, l, c, q, k, got, pch, ppi, i) (
             v = two(3);  c ? ( q[4 + k * PS] = v >= 32;  q[5 + k * PS] = (v & 31) / 31; );
             k += 1;
           );
+          );
         );
-      );
     );
     got ? (
       c = 0;  i = 0;                                   // (its note was here already, on the same sample)
@@ -106,7 +127,7 @@ function parse(len, at) local(p, v, n, l, c, q, k, got, pch, ppi, i) (
       !c ? (
         q = pt + pwr * PZ;  pwr = (pwr + 1) % PN;
         q[0] = 1;  q[1] = ppi;  q[2] = pch;  q[3] = at;
-        memcpy(q + 4, pend, LN * LS);
+        memcpy(q + 4, pend, LN * LS);  memcpy(q + PO, pop, OZ);
       );
     );
   );
@@ -130,6 +151,125 @@ function note_off(ch, pi, at) local(i, v, b, o) (
   i = 0;  b = -1;  o = 10 ^ 30;
   loop(NV, v = vox + i * VS;  v[0] && v[5] && v[1] == pi && v[2] == ch && v[3] < o ? ( o = v[3];  b = v; );  i += 1; );
   b >= 0 ? ( b[5] = 0;  b[6] = at; );
+);
+// --- operators
+function hash(a, b, c) local(h) ( h = sin(a * 12.9898 + b * 78.233 + c * 37.719) * 43758.5453;  h - floor(h); );
+// which round of which item is the note at project beat qp in: orn (0 = the first, -1: in no item we know),
+// ost where it really starts and oln how long it is (when play started inside it; -1: not known)
+function locate(ch, pi, qp) local(i, p, b, s, u, ps, j, k, cov) (
+  orn = -1;  ost = qp;  oln = -1;  olate = 0;  b = -1;  s = -1000000;  i = 0;
+  loop(opsz > 0 ? opl[0] : 0,
+    p = opl + 1 + i * 6;
+    qp >= p[0] - 0.0005 && qp < p[3] - 0.0005 && p[0] > s && p[2] > 0 ? ( b = p;  s = p[0]; );
+    i += 1; );
+  b >= 0 ? (
+    u = qp - b[0] + b[1];
+    orn = floor(u / b[2] + 0.0005);
+    ps = u - orn * b[2];
+    s = -1;  k = ch * 128 + pi;  j = opl + b[4];
+    loop(b[5],
+      j[2] == k && j[0] <= ps + 0.002 && ps < j[0] + j[1] - 0.0005 && j[0] > s ? ( s = j[0];  oln = j[1]; );
+      j += 3; );
+    s >= 0 ? ( ost = qp - ps + s;  olate = max(0, ps - s); );
+    npass > 0 ? (                                      // (REAPER's loop came round: the count goes on)
+      cov = max(0, min(lpe, b[3]) - max(lps, b[0]));
+      orn += npass * ceil(cov / b[2] - 0.001);
+    );
+  );
+);
+// the event (len bytes at p) into the queue, for the sample ofs of this block
+function enq(ofs, p, len) (
+  qe - qa + len < QMAX ? ( qe[0] = clock + ofs + D;  qe[1] = len;  memcpy(qe + 2, p, len);  qe += 2 + len;  na += 1; )
+  : midisend_buf(ofs, p, len);
+);
+function enq3(ofs, a, b, c) ( tmp3[0] = a;  tmp3[1] = b;  tmp3[2] = c;  enq(ofs, tmp3, 3); );
+// where piece v[5] starts, in beats from the note's start
+function piece(v) local(t) (
+  t = v[6] > 1 ? v[5] / v[6] * v[9] : v[5] * 4 / -v[6];
+  v[7] != 0 && v[9] > 0 && t < v[9] ? (t / v[9]) ^ (2 ^ (-2 * v[7])) * v[9] : t;
+);
+// does this note play? Its repeats start too
+function op_on(ch, pi, vel, ofs) local(i, q, e, ok, rd, o, k, v) (
+  e = 0;  i = 0;  o = clock + ofs + D;
+  loop(PN, q = pt + i * PZ;
+    q[0] && q[PO] && q[1] == pi && q[2] == ch && abs(q[3] - o) < 2 ? e = q + PO;
+    i += 1; );
+  ok = 1;
+  e ? (
+    locate(ch, pi, beat_position + ofs * bpb);
+    rd = max(0, orn);  k = ch * 128 + pi;
+    e[1] < 100 ? ok = hash(floor(ost * 960 + 0.5), k + npass * 7.31, dseed) * 100 < e[1];
+    o = e[2];
+    o == 1 ? ( rd != 0 ? ok = 0; ) : o == 2 ? ( rd == 0 ? ok = 0; )
+    : o == 3 ? ( !pva ? ok = 0; ) : o == 4 ? ( pva ? ok = 0; )
+    : o == 5 ? ( !pvk[k] ? ok = 0; ) : o == 6 ? ( pvk[k] ? ok = 0; )
+    : o == 7 ? ( !pvc[ch] ? ok = 0; ) : o == 8 ? ( pvc[ch] ? ok = 0; )
+    : o == 9 ? ( !fillon ? ok = 0; ) : o == 10 ? ( fillon ? ok = 0; );
+    e[3] > 1 ? ( !(e[4] & (1 << (rd % e[3]))) ? ok = 0; );
+    ok && (e[5] > 1 || e[5] < -1) ? (
+      v = -1;  i = 0;
+      loop(NR, v < 0 && !rv[i * RZ] ? v = rv + i * RZ;  i += 1; );
+      v >= 0 ? (
+        // used, channel, pitch, velocity, start (bt), next piece, repeats, curve, velocity end, length
+        v[0] = 1;  v[1] = ch;  v[2] = pi;  v[3] = vel;
+        o = fresh ? olate : 0;                         // (play started inside the note: its repeats where they were)
+        v[4] = bt + ofs * bpb - o;  v[5] = 1;  v[6] = e[5];  v[7] = e[6];  v[8] = e[7];  v[9] = oln > 0 ? oln : e[8];
+        o > 0.002 ? while (v[5] < 10000 && piece(v) <= o) ( v[5] += 1; );
+      );
+    );
+  );
+  pva = ok;  pvk[ch * 128 + pi] = ok;  pvc[ch] = ok;
+  ok;
+);
+// the pieces that start before sample z of this block
+function pieces(z) local(i, v, t, o, go, vel) (
+  i = 0;
+  loop(NR, v = rv + i * RZ;
+    v[0] ? (
+      go = 1;
+      while (go) (
+        go = v[6] > 1 ? v[5] < v[6] : v[5] < 10000;
+        go ? (
+          t = piece(v);  o = ceil((v[4] + t - bt) / bpb - 0.01);
+          o < z ? (
+            o = max(0, o);
+            vel = v[3];
+            v[9] > 0 ? ( t = min(1, t / v[9]);  vel += t * (v[8] >= 0 ? (127 - vel) * v[8] : vel * v[8]); );
+            enq3(o, 0x80 + v[1], v[2], 0);  enq3(o, 0x90 + v[1], v[2], max(1, min(127, floor(vel + 0.5))));
+            v[5] += 1;
+          ) : go = 0;
+        );
+      );
+    );
+    i += 1; );
+);
+function op_off(ch, pi) local(i, v, k) (
+  k = ch * 128 + pi;
+  hs[k] ? ( hs[k] = 0;  0; )
+  : ( i = 0;  loop(NR, v = rv + i * RZ;  v[0] && v[1] == ch && v[2] == pi ? v[0] = 0;  i += 1; );  1; );
+);
+// once a block: play started or stopped, and whether REAPER's loop came round (the panel says where the loop
+// is, when it is open; else every jump back counts as that)
+function op_block() local(know) (
+  fillon = fill >= 0.5 || gmem[10] >= 0.5;
+  fresh = 0;
+  play && !wasplay ? (
+    npass = 0;  lps = lpe = -1;  fresh = 1;  pva = 0;  memset(pvk, 0, 2048);  memset(pvc, 0, 16);  memset(hs, 0, 2048);
+    dseed = dice >= 0.5 ? 1 + floor(rand(100000)) : 0;
+  );
+  !play && wasplay ? ( memset(rv, 0, RZ * NR);  memset(hs, 0, 2048); );
+  play && wasplay ? (
+    abs(play_position - nps) <= 0.001 ? bt += beat_position - nbp    // (the tempo changed inside the last block)
+    : (
+      fresh = 1;
+      know = gs > 0 && abs(time_precise() - gmem[11]) < 1;
+      play_position < nps && (!know || (gmem[14] && abs(nbp - gmem[13]) < 0.1)) ? (
+        abs(beat_position - lps) < 0.05 && abs(nbp - lpe) < 0.05 ? npass += 1 : npass = 1;
+        lps = beat_position;  lpe = nbp;
+      ) : ( npass = 0;  lps = lpe = -1; );
+    );
+  );
+  nps = play_position + samplesblock / srate;  nbp = beat_position + samplesblock * bpb;
 );
 function all_off(at) local(i, v) ( i = 0;  loop(NV, v = vox + i * VS;  v[0] && v[5] ? ( v[5] = 0;  v[6] = at; );  i += 1; ); );
 function bend(t, c) ( c >= 0 ? t ^ (8 ^ c) : 1 - (1 - t) ^ (8 ^ -c); );
@@ -215,20 +355,35 @@ bpb = tempo / 60 / srate;                            // beats per sample
 early >= 0.5 ? D = max(D, samplesblock) : D = 0;
 pdc_delay = D;  pdc_midi = 1;  pdc_bot_ch = 0;  pdc_top_ch = 0;
 play = play_state & 1;
+op_block();
 wasplay && !play ? all_off(clock + D);
 wasplay = play;
 // the events, kept until their time; a note's modulation with them
 qe = qa;  i = 0;  loop(na, qe += 2 + qe[1];  i += 1; );
+// (all of them first: in a chord a note can come before its own notation event)
+iq = qb;  ni = 0;
 while ((len = midirecv_buf(ofs, raw, 8192)) > 0) (
-  qe - qa + len < QMAX ? ( qe[0] = clock + ofs + D;  qe[1] = len;  memcpy(qe + 2, raw, len);  qe += 2 + len;  na += 1; )
-  : midisend_buf(ofs, raw, len);
-  raw[0] == 0xff ? parse(len, clock + ofs + D) : len == 3 ? (
-    st = raw[0] & 0xf0;  ch = raw[0] & 15;
-    st == 0x90 && raw[2] > 0 ? note_on(ch, raw[1], clock + ofs + D, beats + (ofs + D) * bpb)
-    : st == 0x80 || st == 0x90 ? note_off(ch, raw[1], clock + ofs + D)
-    : st == 0xb0 && (raw[1] == 123 || raw[1] == 120) ? all_off(clock + ofs + D);
-  );
+  iq - qb + len < QMAX ? (
+    iq[0] = ofs;  iq[1] = len;  memcpy(iq + 2, raw, len);  iq += 2 + len;  ni += 1;
+    raw[0] == 0xff ? parse(len, clock + ofs + D);
+  ) : midisend_buf(ofs, raw, len);
 );
+iq = qb;
+loop(ni,
+  ofs = iq[0];  len = iq[1];  m = iq + 2;  st = m[0] & 0xf0;  ch = m[0] & 15;
+  pieces(ofs);
+  len == 3 && st == 0x90 && m[2] > 0 ? (
+    op_on(ch, m[1], m[2], ofs) ? ( enq(ofs, m, len);  note_on(ch, m[1], clock + ofs + D, beats + (ofs + D) * bpb); )
+    : hs[ch * 128 + m[1]] = 1;
+  ) : len == 3 && (st == 0x80 || st == 0x90) ? (
+    op_off(ch, m[1]) ? ( enq(ofs, m, len);  note_off(ch, m[1], clock + ofs + D); );
+  ) : (
+    enq(ofs, m, len);
+    len == 3 && st == 0xb0 && (m[1] == 123 || m[1] == 120) ? ( all_off(clock + ofs + D);  memset(rv, 0, RZ * NR); );
+  );
+  iq += 2 + len;
+);
+pieces(samplesblock);
 q = qa;  w = qb;  nb = 0;  i = 0;
 loop(na,
   q[0] < clock + samplesblock ? midisend_buf(max(0, min(samplesblock - 1, q[0] - clock)), q + 2, q[1])
@@ -238,8 +393,11 @@ loop(na,
 q = qa;  qa = qb;  qb = q;  na = nb;
 // what the next block plays with (a linked parameter follows one block later)
 // the items' plan: a new one in gmem?
-gb = slot * 65536;
-slot > 0 ? (
+// (which area is this track's: gmem[200 + track]. Not in a project that is not in front)
+hfl = 0;  hcp = 0;  hti = get_host_placement(hcp, hfl);
+gs = hti >= 0 && hti < 60000 && (hfl & 7) == 0 ? gmem[200 + hti] : 0;
+gb = gs * 65536;
+gs > 0 ? (
   gq = gmem[gb];
   gq > 0 && gq != aseq && gmem[gb + 3] == floor(id + 0.5) ? (
     n = min(gmem[gb + 1], 65000);  i = 0;
@@ -247,6 +405,13 @@ slot > 0 ? (
     gmem[gb] == gq ? ( aseq = gq;  asz = n;  memset(aon, 0, 5000); );
   );
   gmem[gb + 4] = asz > 1 ? aev[0] : 0;                // (what it plays with: the panel checks)
+  // the plan for the operators
+  gb += 57100;  gq = gmem[gb];
+  gq > 0 && gq != oseq ? (
+    n = min(gmem[gb + 1], OMX);  i = 0;
+    loop(n, opl[i] = gmem[gb + 8 + i];  i += 1; );
+    gmem[gb] == gq ? ( oseq = gq;  opsz = n;  gmem[gb + 3] = gq; );
+  );
 );
 nxt = samplesblock / srate;
 audio(play ? play_position + (early >= 0.5 ? 0 : nxt) : -10);
@@ -273,13 +438,16 @@ loop(LN,
   put(0, l);
   l += 1;
 );
-clock += samplesblock;  beats += samplesblock * bpb;
+clock += samplesblock;  beats += samplesblock * bpb;  bt += samplesblock * bpb;
 
 @serialize
 file_var(0, asz);
 asz = min(asz, 65000);
 file_mem(0, aev, asz);
-file_avail(0) >= 0 ? ( memset(aon, 0, 5000);  aseq = 0; );   // (a step back: what gmem has now counts)
+file_avail(0) >= 0 ? ( memset(aon, 0, 5000);  aseq = 0;  oseq = 0; );   // (a step back: what gmem has now counts)
+file_var(0, opsz);
+opsz = max(0, min(opsz, OMX));
+file_mem(0, opl, opsz);
 ]==]
 do
   local t = {}
@@ -293,7 +461,7 @@ local Z = { [0] = "\u{200B}", "\u{200C}", "\u{200D}", "\u{2060}" }
 local ZB = { [Z[0]] = 0, [Z[1]] = 1, [Z[2]] = 2, [Z[3]] = 3 }
 local function clamp(v, a, b) return math.max(a, math.min(b, v)) end
 local function rnd(v) return math.floor(v + 0.5) end
-function NM.encode(id, lanes)
+function NM.encode(id, lanes, op)
   local o = { Z[1], Z[3], Z[2], Z[0] }
   local function put(v, n)
     for k = n - 1, 0, -1 do o[#o + 1] = Z[(v >> (2 * k)) & 3] end
@@ -301,7 +469,15 @@ function NM.encode(id, lanes)
   put(id, 8)
   local ks = {}
   for k, pts in pairs(lanes) do if #pts > 0 then ks[#ks + 1] = k end end
-  if #ks == 0 then return "" end
+  if #ks == 0 and not op then return "" end
+  if op then                                         -- (the operators, as output 33: four points with whole numbers)
+    local len = clamp(rnd((op.len or 0) * 960), 0, 8000000)
+    put(32, 3); put(4, 3)
+    for _, e in ipairs({ { rnd(op.ch * 100), op.occ + 16 * op.rl, op.on, 0 }, { op.rs, op.rp + 500, 0, 0 },
+      { len // 500, len % 500, 0, 0 }, { rnd(op.cu * 100) + 100, rnd(op.ve * 100) + 100, 0, 0 } }) do
+      put(e[1], 7); put(e[2], 5); put(e[3], 3); put(e[4], 3)
+    end
+  end
   table.sort(ks)
   for _, k in ipairs(ks) do
     local pts = lanes[k]
@@ -315,7 +491,7 @@ function NM.encode(id, lanes)
   end
   return table.concat(o)
 end
--- text -> id, lanes, and the text without the data
+-- text -> id, lanes (nil: only operators), the text without the data, the operators
 function NM.decode(s)
   local sy = {}
   local rest = s:gsub("\u{200B}", "\0"):gsub("\u{200C}", "\1"):gsub("\u{200D}", "\2"):gsub("\u{2060}", "\3")
@@ -326,18 +502,26 @@ function NM.decode(s)
   local plain = (rest:sub(1, a - 1) .. rest:sub(e)):gsub("[%z\1\2\3]", function(c) return Z[c:byte()] end)
   local sp = 5
   local function get(n) local v = 0 for _ = 1, n do v = v * 4 + (sy[sp] or 0); sp = sp + 1 end return v end
-  local id, lanes = get(8), {}
+  local id, lanes, op = get(8), {}, nil
   while sp + 5 <= #sy do
     local k, n = get(3) + 1, get(3)
     local pts = {}
+    if k == 33 and n >= 4 and sp + n * 18 - 1 <= #sy then
+      local e = {}
+      for q = 1, n do e[q] = { get(7), get(5), get(3), get(3) } end
+      op = { ch = e[1][1] / 100, occ = e[1][2] & 15, rl = math.max(1, e[1][2] >> 4), on = e[1][3], rs = e[2][1], rp = e[2][2] - 500,
+        len = (e[3][1] * 500 + e[3][2]) / 960, cu = (e[4][1] - 100) / 100, ve = (e[4][2] - 100) / 100 }
+      n = 0
+    end
     for _ = 1, n do
       if sp + 17 > #sy then break end
       local x, v, c, f = get(7) / 128, (get(5) - 500) / 500, (get(3) - 31) / 31, get(3)
       pts[#pts + 1] = { x = x, v = v, c = c, h = f >= 32, s = (f & 31) / 31 }
     end
-    if #pts > 0 then lanes[k] = pts end
+    if #pts > 0 and k <= NM.LANES then lanes[k] = pts end
   end
-  return id, lanes, plain
+  if op and not next(lanes) then lanes = nil end
+  return id, lanes, plain, op
 end
 -- a notation event as REAPER gives it ("NOTE 0 60 custom x articulation staccato"): its words
 function NM.split(m)
@@ -395,18 +579,23 @@ function NM.read(tk)
       local x = ev[s .. ":" .. ch .. ":" .. p]
       if x then
         n.ev, n.n = x[1], x[2]
-        if x[2].txt then n.id, n.lanes, n.txt = NM.decode(x[2].txt) end
+        if x[2].txt then n.id, n.lanes, n.txt, n.op = NM.decode(x[2].txt) end
       end
       out[#out + 1] = n
     end
   end
   return out
 end
+-- a note's data as text. n.kid: its lanes are another device's (they stay as they are)
+function NM.zip(n, id)
+  if n.op then n.op.len = n.len end
+  return (n.lanes or n.op) and NM.encode(n.kid or id, n.lanes or {}, n.op) or ""
+end
 -- the same for many notes at once: the take's whole event list in one go (one by one takes REAPER 1 ms each)
 function NM.write_many(tk, notes, id)
   local put, full = {}, 0
   for _, n in ipairs(notes) do
-    local z = n.lanes and NM.encode(id, n.lanes) or ""
+    local z = NM.zip(n, id)
     if #z > NM.MAXB - #(n.txt or "") then full = full + 1
     else
       local w = n.n
@@ -444,7 +633,7 @@ function NM.write(tk, notes, id)
   if #notes > 24 then return NM.write_many(tk, notes, id) end
   r.MIDI_DisableSort(tk)
   for _, n in ipairs(notes) do
-    local z = n.lanes and NM.encode(id, n.lanes) or ""
+    local z = NM.zip(n, id)
     if #z > NM.MAXB - #(n.txt or "") then full = full + 1
     else
       local w = n.n
@@ -594,8 +783,10 @@ function NM.lane(tr, i, p)
   return rnd(F.cfg(tr, i, p, "plink.param") or 0) + 1
 end
 -- the output for a parameter, made when it has none. Returns output, FX index, parameter (the place of
--- the link: a container's parameter for a plug-in inside one)
-function NM.lane_make(tr, i, p)
+-- the link: a container's parameter for a plug-in inside one). A track without the device gets it after
+-- the frame (adding one while the row is being drawn moves every address in it: "table index is nil",
+-- 2026-12-14): nothing is returned then, and go runs once the device is there
+function NM.lane_make(tr, i, p, go)
   if i >= 0x2000000 then
     local a, q = M.map_param(tr, i, p)
     if not a then H.say("REAPER could not map this parameter to its container"); return nil end
@@ -607,10 +798,19 @@ function NM.lane_make(tr, i, p)
     H.say("another modulator drives this parameter; remove that one first (right-click)")
     return nil
   end
-  local g = r.TrackFX_GetFXGUID(tr, i)
-  local li, id = NM.device_add(tr)
-  if not li then return nil end
-  i = F.index(tr, g)                                -- (the device came first: everything moved up one)
+  local li, id = NM.device(tr)
+  if not li then
+    if not st.adding then
+      st.adding = true
+      H.later(function()
+        st.adding = nil
+        if not r.ValidatePtr2(0, tr, "MediaTrack*") or not NM.device_add(tr) then return end
+        NM.refresh(tr, true)
+        if go then go() end
+      end)
+    end
+    return nil
+  end
   local u = {}
   for _, t in ipairs(NM.takes(tr)) do
     for _, n in ipairs(NM.read(t)) do
@@ -671,7 +871,11 @@ function NM.hit(tr, i, p)
     or "select the notes first, in the MIDI editor or in the Note Modulation window"); return true end
   if i < 0x2000000 and F.mod_kind(tr, i) == "notemod" then return true end
   if F.is_tog(tr, i, p) then                        -- an on / off key: these notes turn it over, or no longer
-    local k, a, q = NM.lane_make(tr, i, p)
+    local g = r.TrackFX_GetFXGUID(tr, i)
+    local k, a, q = NM.lane_make(tr, i, p, function()
+      local a2 = F.at(tr, g)
+      if a2 then NM.hit(tr, a2, p) end
+    end)
     if k then
       NM.refresh(tr, true)
       local v = (F.base_get(tr, a, q) or 0) >= 0.5 and -1 or 1
@@ -848,6 +1052,7 @@ function NM.tick(tr)
   if not st.updated and (st.li or st.li0 ~= tr) then st.li0 = tr; st.updated = NM.update() end
   if st.on or st.open or next(st.rng) or r.time_precise() - st.t > 1 or st.tr ~= tr then NM.refresh(tr) end
   NM.push()
+  if NM.op_push() then r.gmem_attach("TKBitSpec"); S.gmem = true end
   if st.dirty and not r.ImGui_IsMouseDown(ctxf(), 0) then
     r.Undo_OnStateChangeEx2(0, "Note modulation: " .. st.dirty, -1, -1)
     st.dirty, st.akey = nil, nil
@@ -1026,8 +1231,8 @@ function NM.plan(tr, id)
       P[b + 1], P[b + 2], P[b + 3], P[b + 4] = n.pos, n.pos + n.dur, 4, 0
       ne = ne + 1
     end
-    if #P > 64500 or ne >= 4900 then               -- (no room for this one and what comes after it)
-      if n.src and #P > 64500 then
+    if #P > 56500 or ne >= 4900 then               -- (no room for this one and what comes after it)
+      if n.src and #P > 56500 then
         while #P > size do P[#P] = nil end
         ne, nm = ne - 1, nm - 1
       end
@@ -1043,40 +1248,44 @@ function NM.plan(tr, id)
   P[1] = h + 1
   return P, nm
 end
+-- Each device has an area of its own in gmem: the first track with one has 1, the next 2 ... and gmem[200 + track]
+-- says it (the JSFX knows its track). Never a parameter for this: a written parameter is an undo point, which
+-- stops Undo halfway. Every script comes to the same numbers. Leaves "TKBitNM" attached
+function NM.slots()
+  local l = {}
+  r.gmem_attach("TKBitNM")
+  local nt = r.CountTracks(0)
+  for k = 0, math.min(nt, 60000) - 1 do
+    local tr = r.GetTrack(0, k)
+    local i = NM.op_dev(tr)
+    if i and #l < NM.SLOTS then l[#l + 1] = { tr = tr, i = i, s = #l + 1, k = k } end
+  end
+  local at = {}
+  for _, e in ipairs(l) do at[e.k] = e.s end
+  for k = 0, nt + 40 do
+    local s = at[k] or 0
+    if r.gmem_read(200 + k) ~= s then
+      if s > 0 then r.gmem_write(s * 65536, 0); r.gmem_write(s * 65536 + 57100, 0) end    -- (another track's plan)
+      r.gmem_write(200 + k, s)
+    end
+  end
+  return l
+end
 -- the plans to the devices, when the project changed (a moved, cut or muted item, an undo) or right after
 -- an own change (only = its track). Each device has a Slot of its own: its area in gmem
 function NM.push(only)
   local now, cnt, proj = r.time_precise(), r.GetProjectStateChangeCount(0), r.EnumProjects(-1)
   if proj ~= st.pproj then st.pproj, st.sent, st.pcnt = proj, {}, nil end
   if not only and (cnt == st.pcnt or now < (st.pdue or 0)) then return end
-  local list, used = {}, {}
-  for k = 0, r.CountTracks(0) - 1 do
-    local tr = r.GetTrack(0, k)
-    local i, id = NM.device(tr)
-    local sp = i and F.param_index(tr, i, "Slot")
-    if sp then
-      local s = rnd(r.TrackFX_GetParam(tr, i, sp))
-      if s > 0 and used[s] then s = 0 end             -- (a duplicated track)
-      if s > 0 then used[s] = true end
-      list[#list + 1] = { tr = tr, i = i, id = id, sp = sp, s = s }
-    end
-  end
-  local att
+  local list = NM.slots()
   for _, e in ipairs(list) do
-    if not only or only == e.tr then
-      local P, nm = NM.plan(e.tr, e.id)
-      if e.s == 0 and nm > 0 then
-        local s = 1
-        while used[s] do s = s + 1 end
-        if s <= NM.SLOTS then
-          r.TrackFX_SetParam(e.tr, e.i, e.sp, s)
-          used[s], e.s = true, s
-        end
-      end
+    local _, id = NM.device(e.tr)
+    e.id = id
+    if id and (not only or only == e.tr) then
+      local P = NM.plan(e.tr, e.id)
       local g = r.TrackFX_GetFXGUID(e.tr, e.i)
       local sent = e.s .. ":" .. P[1]
-      if e.s > 0 and st.sent[g] ~= sent then
-        if not att then r.gmem_attach("TKBitNM"); att = true end
+      if st.sent[g] ~= sent or r.gmem_read(e.s * 65536) ~= P[1] then
         local b = e.s * 65536
         r.gmem_write(b, 0)
         for q = 1, #P do r.gmem_write(b + 15 + q, P[q]) end
@@ -1089,17 +1298,299 @@ function NM.push(only)
       end
     end
   end
-  if att then r.gmem_attach("TKBitSpec"); S.gmem = true end
+  r.gmem_attach("TKBitSpec")
+  S.gmem = true
   if st.pend then st.pend = nil; st.pcnt, st.pdue = nil, now + 0.2; return end   -- (peaks on their way)
   if not only then st.pcnt = r.GetProjectStateChangeCount(0); st.pdue = now + math.max(0.1, (r.time_precise() - now) * 10) end
 end
 -- the panel closes: the devices have their plans (saved in the project); what gmem keeps could end up in
 -- another project with the same track
 function NM.leave()
+  NM.lane_clean()
+  NM.op_leave()
   if not next(st.slots or {}) then return end
   r.gmem_attach("TKBitNM")
   for s, stamp in pairs(st.slots) do
     if r.gmem_read(s * 65536 + 4) == stamp then r.gmem_write(s * 65536, 0) end
+  end
+end
+
+---------------------------------------------------------------- operators
+-- Bitwig's note operators: does a note play this time, and how often within its length. They are in the same
+-- text as the modulation (NM.encode) and count on any track with the device. This part needs nothing of the
+-- Devices panel: the Inspector uses it too.
+-- op = { ch = chance in %, occ = occurrence (0-10, below), rl = rounds (1 = off), rs = the rounds it plays (bits),
+--        rp = repeats (1 = off, 2 and up: pieces, -2 and down: every 1 / -rp note), cu, ve = -1..1 (curve, velocity at
+--        the end), on = bits: 1 chance, 2 repeats, 4 occurrence, 8 recurrence (off: bypassed) }; nil = a plain note
+NM.OCC = { [0] = "Always", "on First", "never First", "with Previous", "without Previous", "with Prev Key", "without Prev Key",
+  "with Prev Chan.", "without Prev Chan.", "Fill on", "Fill off" }
+function NM.op_new() return { ch = 100, occ = 0, rl = 1, rs = 255, rp = 1, cu = 0, ve = 0, on = 15 } end
+-- nil when it does nothing at all
+function NM.op_norm(o)
+  if o.ch >= 100 and o.occ == 0 and o.rl <= 1 and (o.rp == 1 or o.rp == 0 or o.rp == -1) and o.cu == 0 and o.ve == 0 and o.on == 15 then return nil end
+  return o
+end
+-- the steps of Repeats: ... 1/4 1/3 1/2 off 2 3 4 ... (each step one further)
+function NM.op_rep(rp, d)
+  local k = rp > 1 and rp - 1 or rp < -1 and rp + 1 or 0
+  k = clamp(k + d, -127, 127)
+  return k > 0 and k + 1 or k < 0 and k - 1 or 1
+end
+function NM.op_rtext(rp) return rp > 1 and tostring(rp) or rp < -1 and "1/" .. -rp or "Off" end
+function NM.op_rparse(s)
+  local a, b = s:match("(%d+)%s*/%s*(%d+)")
+  if a then return b and tonumber(b) > 1 and -clamp(tonumber(b), 2, 128) or 1 end
+  local v = tonumber(s:match("%d+"))
+  return v and (v > 1 and math.min(128, v) or 1) or s:lower():find("off") and 1 or nil
+end
+-- the track's device, found by its file or name
+function NM.op_dev(tr)
+  for i = 0, r.TrackFX_GetCount(tr) - 1 do
+    local ok, id = r.TrackFX_GetNamedConfigParm(tr, i, "fx_ident")
+    if ok and id:find(NM.FILE, 1, true) then return i end
+    if r.TrackFX_GetOffline(tr, i) and select(2, r.TrackFX_GetFXName(tr, i, "")):find(NM.DESC, 1, true) then return i end
+  end
+  return nil
+end
+function NM.op_par(tr, i, name)
+  for p = NM.LANES, r.TrackFX_GetNumParams(tr, i) - 1 do
+    if select(2, r.TrackFX_GetParamName(tr, i, p, "")) == name then return p end
+  end
+end
+-- the JSFX file as this version has it; devices in the project that are loaded already load it again
+function NM.op_install()
+  local dir = r.GetResourcePath() .. "/Effects/TK Theme Bit"
+  local f = io.open(dir .. "/" .. NM.FILE, "rb")
+  local cur = f and f:read("*a")
+  if f then f:close() end
+  if cur == NM.SRC then return true end
+  r.RecursiveCreateDirectory(dir, 0)
+  f = io.open(dir .. "/" .. NM.FILE, "wb")
+  if not f then return false end
+  f:write(NM.SRC)
+  f:close()
+  for k = 0, r.CountTracks(0) - 1 do
+    local t = r.GetTrack(0, k)
+    local i = NM.op_dev(t)
+    if i and not r.TrackFX_GetOffline(t, i) then r.TrackFX_SetOffline(t, i, true); r.TrackFX_SetOffline(t, i, false) end
+  end
+  return true
+end
+-- the track whose effects a take's notes go through: a launcher clip lies on a hidden track that sends to it
+function NM.op_track(tk)
+  local tr = r.GetMediaItemTake_Track(tk)
+  local _, tag = r.GetSetMediaTrackInfo_String(tr, "P_EXT:TK_BIT_LAUNCHER", "", false)
+  if tag ~= "" and r.GetTrackNumSends(tr, 0) > 0 then
+    local d = r.GetTrackSendInfo_Value(tr, 0, 0, "P_DESTTRACK")
+    if d and d ~= 0 then return d end
+  end
+  return tr
+end
+-- put the device on a track that has none: at the start of its effects (behind a Groove), as the Devices panel
+-- does it; links of parameters to effects after it move along. Makes no undo point. Never while the Devices
+-- panel draws its row (see NM.lane_make)
+function NM.op_add(tr)
+  local i = NM.op_dev(tr)
+  if i then return i end
+  if not NM.op_install() then return nil end
+  local at = 0
+  for k = 0, r.TrackFX_GetCount(tr) - 1 do
+    if select(2, r.TrackFX_GetFXName(tr, k, "")):find("TK Bit Groove", 1, true) then at = k + 1; break end
+  end
+  local links = {}
+  for k = 0, r.TrackFX_GetCount(tr) - 1 do
+    for p = 0, r.TrackFX_GetNumParams(tr, k) - 1 do
+      local key = "param." .. p .. ".plink."
+      local ok, v = r.TrackFX_GetNamedConfigParm(tr, k, key .. "active")
+      if ok and v ~= "0" then
+        local ok2, e = r.TrackFX_GetNamedConfigParm(tr, k, key .. "effect")
+        e = ok2 and tonumber(e)
+        if e and e >= 0 then links[#links + 1] = { r.TrackFX_GetFXGUID(tr, k), key .. "effect", r.TrackFX_GetFXGUID(tr, e) } end
+      end
+    end
+  end
+  i = r.TrackFX_AddByName(tr, "JS:TK Theme Bit/" .. NM.FILE, false, -1000 - at)
+  if i < 0 then i = r.TrackFX_AddByName(tr, "JS:" .. NM.DESC, false, -1000 - at) end
+  if i < 0 then return nil end
+  local by = {}
+  for k = 0, r.TrackFX_GetCount(tr) - 1 do by[r.TrackFX_GetFXGUID(tr, k)] = k end
+  for _, l in ipairs(links) do
+    if by[l[1]] and by[l[3]] then r.TrackFX_SetNamedConfigParm(tr, by[l[1]], l[2], tostring(by[l[3]])) end
+  end
+  r.GetSetMediaTrackInfo_String(tr, "P_EXT:TKBIT_MOD_" .. (r.TrackFX_GetFXGUID(tr, i):gsub("[{}]", "")), "TRACK", true)
+  r.TrackFX_Show(tr, i, 2)
+  local used = {}
+  for k = 0, r.CountTracks(0) - 1 do
+    local t = r.GetTrack(0, k)
+    local d = t ~= tr and NM.op_dev(t)
+    local p = d and NM.op_par(t, d, "Id")
+    if p then used[rnd(r.TrackFX_GetParam(t, d, p))] = true end
+  end
+  math.randomseed(math.floor(r.time_precise() * 1000) & 0x7FFFFFFF)
+  local id
+  repeat id = math.random(1, 65535) until not used[id]
+  local p = NM.op_par(tr, i, "Id")
+  if p then r.TrackFX_SetParam(tr, i, p, id) end
+  st.ocnt = nil
+  return i
+end
+-- the operators of a take's notes: { ["start:channel:pitch"] = op }. Read again when the take changed
+function NM.op_map(tk, force)
+  local ok, h = r.MIDI_GetHash(tk, false, "")
+  h = tostring(tk) .. (ok and h or "")
+  if st.omap and st.omap.h == h and not force then return st.omap.m end
+  local m = {}
+  for _, n in ipairs(NM.read(tk)) do if n.op then m[("%.0f:%d:%d"):format(n.s, n.ch, n.p)] = n.op end end
+  st.omap = { h = h, m = m }
+  return m
+end
+-- change the operators of these notes: keys = { ["start:channel:pitch"] = true }, f(op) changes one in place
+function NM.op_edit(tk, keys, f)
+  local l, any = {}, false
+  for _, n in ipairs(NM.read(tk)) do
+    if keys[("%.0f:%d:%d"):format(n.s, n.ch, n.p)] then
+      local o = n.op or NM.op_new()
+      f(o, n)
+      n.op = NM.op_norm(o)
+      n.kid = n.lanes and n.id or nil
+      any = any or n.op ~= nil
+      l[#l + 1] = n
+    end
+  end
+  if #l == 0 then return 0 end
+  if any and not st.oinst then st.oinst = true; NM.op_install() end    -- (a project with the JSFX of an older version)
+  local tr = NM.op_track(tk)
+  local i = any and NM.op_add(tr) or NM.op_dev(tr)
+  local p = i and NM.op_par(tr, i, "Id")
+  local full = NM.write(tk, l, p and rnd(r.TrackFX_GetParam(tr, i, p)) or 0)
+  st.omap, st.ocnt, st.t = nil, nil, 0
+  return full
+end
+-- the notes with operators of a take, for the plan: { start in its source, length (quarter notes), channel * 128 + pitch }
+local oscan, oscans = {}, 0
+local function op_notes(tk, rate)
+  local ok, h = r.MIDI_GetHash(tk, false, "")
+  h = ok and h .. ("|%.6f"):format(rate)
+  if h and oscan[h] then return oscan[h] end
+  local l = {}
+  local _, _, _, nt = r.MIDI_CountEvts(tk)
+  if nt > 0 then
+    local q0 = r.MIDI_GetProjQNFromPPQPos(tk, 0)
+    for _, n in ipairs(NM.read(tk)) do if n.op and not n.mute then l[#l + 1] = { n.q0 - q0, n.len, n.ch * 128 + n.p } end end
+  end
+  if h then
+    if oscans > 2000 then oscan, oscans = {}, 0 end
+    oscan[h], oscans = l, oscans + 1
+  end
+  return l
+end
+-- the MIDI items whose notes come through track tr: its own, those of tracks that send to it, and of the
+-- tracks in it when it is a folder
+local function op_items(tr, seen, out)
+  if seen[tr] then return end
+  seen[tr] = true
+  for k = 0, r.CountTrackMediaItems(tr) - 1 do
+    local it = r.GetTrackMediaItem(tr, k)
+    local tk = r.GetMediaItemInfo_Value(it, "B_MUTE") == 0 and r.GetActiveTake(it)
+    if tk and r.TakeIsMIDI(tk) then
+      local rate = math.max(0.01, r.GetMediaItemTakeInfo_Value(tk, "D_PLAYRATE"))
+      local l = op_notes(tk, rate)
+      if #l > 0 then out[#out + 1] = { it = it, tk = tk, rate = rate, l = l } end
+    end
+  end
+  for k = 0, r.GetTrackNumSends(tr, -1) - 1 do
+    local s = r.GetTrackSendInfo_Value(tr, -1, k, "P_SRCTRACK")
+    if s and s ~= 0 and r.GetTrackSendInfo_Value(tr, -1, k, "B_MUTE") == 0 and rnd(r.GetTrackSendInfo_Value(tr, -1, k, "I_MIDIFLAGS")) & 31 ~= 31 then
+      op_items(s, seen, out)
+    end
+  end
+  if r.GetMediaTrackInfo_Value(tr, "I_FOLDERDEPTH") == 1 then
+    local k, d = rnd(r.GetMediaTrackInfo_Value(tr, "IP_TRACKNUMBER")), 1
+    while d > 0 and k < r.CountTracks(0) do
+      local t = r.GetTrack(0, k)
+      if d == 1 and r.GetMediaTrackInfo_Value(t, "B_MAINSEND") == 1 then op_items(t, seen, out) end
+      d = d + r.GetMediaTrackInfo_Value(t, "I_FOLDERDEPTH")
+      k = k + 1
+    end
+  end
+end
+function NM.op_plan(tr)
+  local its = {}
+  op_items(tr, {}, its)
+  while #its > 1300 do table.remove(its) end
+  local P, at = { #its }, {}
+  for _, e in ipairs(its) do
+    local p = r.GetMediaItemInfo_Value(e.it, "D_POSITION")
+    local q0 = r.TimeMap2_timeToQN(0, p)
+    local src = r.GetMediaItemTake_Source(e.tk)
+    local L, inq = r.GetMediaSourceLength(src)
+    local b = #P
+    P[b + 1], P[b + 2] = q0, q0 - r.MIDI_GetProjQNFromPPQPos(e.tk, 0)
+    P[b + 3] = inq and L / e.rate or 1e6
+    P[b + 4] = r.TimeMap2_timeToQN(0, p + r.GetMediaItemInfo_Value(e.it, "D_LENGTH"))
+    P[b + 5], P[b + 6] = 0, 0
+    e.b = b
+  end
+  for _, e in ipairs(its) do
+    if not at[e.l] and #P + #e.l * 3 <= 8390 then    -- (no room: the length kept on the note itself counts)
+      at[e.l] = #P
+      for _, n in ipairs(e.l) do P[#P + 1], P[#P + 2], P[#P + 3] = n[1], n[2], n[3] end
+    end
+    if at[e.l] then P[e.b + 5], P[e.b + 6] = at[e.l], #e.l end
+  end
+  local h = 7
+  for k = 1, #P do h = (h * 31 + math.floor(P[k] * 20000 + 0.5)) % 2147483647 end
+  return P, h + 1
+end
+-- call it every frame: the plans to the devices when the project changed, and where REAPER's loop is. True: it
+-- attached the gmem "TKBitNM" (the caller attaches its own again)
+function NM.op_push()
+  local now, cnt, proj = r.time_precise(), r.GetProjectStateChangeCount(0), r.EnumProjects(-1)
+  if proj ~= st.oproj then st.oproj, st.osent, st.ocnt = proj, {}, nil end
+  local att = false
+  local function attach() if not att then r.gmem_attach("TKBitNM"); att = true end end
+  if cnt ~= st.ocnt and now >= (st.odue or 0) then
+    local list = NM.slots()
+    att = true
+    st.oany = false
+    for _, e in ipairs(list) do
+      local P, h = NM.op_plan(e.tr)
+      if P[1] > 0 then st.oany = true end
+      local g = r.TrackFX_GetFXGUID(e.tr, e.i)
+      if st.osent[g] ~= e.s .. ":" .. h or r.gmem_read(e.s * 65536 + 57100) ~= h then
+        local b = e.s * 65536 + 57100
+        r.gmem_write(b, 0)
+        for q = 1, #P do r.gmem_write(b + 7 + q, P[q]) end
+        r.gmem_write(b + 1, #P)
+        r.gmem_write(b, h)
+        st.osent[g] = e.s .. ":" .. h
+        st.oslots = st.oslots or {}
+        st.oslots[e.s] = h
+      end
+    end
+    st.ocnt = r.GetProjectStateChangeCount(0)
+    st.odue = now + math.max(0.05, (r.time_precise() - now) * 10)
+  end
+  if st.oany or st.ofill ~= st.ofillw then
+    attach()
+    local a, b = r.GetSet_LoopTimeRange(false, true, 0, 0, false)
+    r.gmem_write(12, r.TimeMap2_timeToQN(0, a))
+    r.gmem_write(13, r.TimeMap2_timeToQN(0, b))
+    r.gmem_write(14, r.GetSetRepeat(-1) == 1 and b > a and 1 or 0)
+    r.gmem_write(11, r.time_precise())
+    if st.ofill ~= st.ofillw then r.gmem_write(10, st.ofill and 1 or 0); st.ofillw = st.ofill end
+  end
+  return att
+end
+-- Fill: on for every track, as long as a window that holds it is open
+function NM.op_fill(on) st.ofill = on and true or nil end
+function NM.op_leave()
+  if not st.ofillw and not next(st.oslots or {}) then return end
+  r.gmem_attach("TKBitNM")
+  if st.ofillw then r.gmem_write(10, 0) end
+  for s, h in pairs(st.oslots or {}) do
+    local b = s * 65536 + 57100
+    if r.gmem_read(b + 3) == h then r.gmem_write(b, 0) end
   end
 end
 
@@ -1422,6 +1913,13 @@ function NM.look()
       local function f(v) return math.floor(v * 0.765 + 0.5) end      -- (as dark as the editor draws them)
       T.note = (f(R) << 24) | (f(G) << 16) | (f(B) << 8) | 0xFF
     end
+  end
+  local SK = r.TKBIT_SKIN                            -- (Follow TK Theme: these are the theme's already)
+  if SK and SK.on then
+    for _, k in ipairs({ "nat", "shp", "ruler", "rtext", "left", "bar", "k1", "k2", "k3", "cur", "meas", "beat", "sub", "oct", "row", "note" }) do
+      if T[k] and T[k] > 0xFF then SK.keep(T[k]) end
+    end
+    if T.note then SK.keep(lighter(T.note, 0x3D)) end
   end
   return T
 end
@@ -1805,6 +2303,156 @@ function NM.zoom_key(x, y, w, h)
     else st.refit = not (v.auto and v.fitn == "notes") and #st.notes > 0 and "notes" or true end
   end
 end
+---------------------------------------------------------------- operators in the window
+-- (set in the Inspector; here: marks on the notes, and Chance as a row of its own)
+local SHORT = { "1st", "not 1st", "prev", "no prev", "key", "no key", "chan", "no chan", "fill", "no fill" }
+function NM.op_short(o)
+  local t = {}
+  if o.on & 1 ~= 0 and o.ch < 100 then t[#t + 1] = ("%.0f%%"):format(o.ch) end
+  if o.on & 2 ~= 0 and (o.rp > 1 or o.rp < -1) then t[#t + 1] = o.rp > 1 and "x" .. o.rp or NM.op_rtext(o.rp) end
+  if o.on & 4 ~= 0 and o.occ > 0 then t[#t + 1] = SHORT[o.occ] end
+  if o.on & 8 ~= 0 and o.rl > 1 then
+    local s = ""
+    for q = 0, o.rl - 1 do s = s .. (o.rs & (1 << q) ~= 0 and q + 1 or "-") end
+    t[#t + 1] = s
+  end
+  return table.concat(t, " ")
+end
+-- where repeat k of note n starts, in quarter notes from its start (as the JSFX has it)
+function NM.op_piece(o, len, k)
+  local t = o.rp > 1 and k / o.rp * len or k * 4 / -o.rp
+  if o.cu ~= 0 and len > 0 and t < len then t = (t / len) ^ (2 ^ (-2 * o.cu)) * len end
+  return t
+end
+-- on a note in the piano roll: lines where it repeats, and the rest in short
+function NM.op_mark(dl, n, xa, ya, xb, yb, zx)
+  local o = n.op
+  local ic = 0x101010D0
+  if o.on & 2 ~= 0 and (o.rp > 1 or o.rp < -1) then
+    local px = xa
+    for k = 1, 200 do
+      local t = NM.op_piece(o, n.len, k)
+      if o.rp > 1 and k >= o.rp or t >= n.len - 1e-6 then break end
+      local q = xa + t * zx
+      if q - px >= 3 then r.ImGui_DrawList_AddLine(dl, q, ya + 1, q, yb - 1, ic, 1); px = q end
+    end
+  end
+  if yb - ya < 5 then return end
+  local s = NM.op_short(o)
+  if s == "" then                                    -- (all of it off for now)
+    return
+  elseif xb - xa > 16 and yb - ya >= 10 then
+    r.ImGui_DrawList_PushClipRect(dl, xa + 1, ya, xb - (n.lanes and 12 or 1), yb, true)
+    r.ImGui_DrawList_AddTextEx(dl, fontf(), 9, xa + 3, (ya + yb) / 2 - 6, 0x101010FF, s)
+    r.ImGui_DrawList_PopClipRect(dl)
+  else r.ImGui_DrawList_AddTriangleFilled(dl, xa, ya, xa + 5, ya, xa, ya + 5, 0x101010FF) end
+end
+-- Chance: a bar per note, as the MIDI editor's velocity lane
+function NM.chances(x, y, w, h, kw, dl)
+  local ctx, v = ctxf(), st.view
+  local rx, rw = x + kw, math.max(1, w - kw)
+  local top, bot = y + 12, y + h - 5
+  local T = NM.look()
+  local function X(q) return rx + (q - v.q0) * v.zx end
+  local function Yc(c) return bot - c / 100 * (bot - top) end
+  r.ImGui_DrawList_AddRectFilled(dl, x, y, x + w, y + h, T.ruler)
+  r.ImGui_DrawList_AddRectFilled(dl, x, y, rx, y + h, T.left)
+  for _, c in ipairs({ 100, 50, 0 }) do
+    if c ~= 50 or h > 60 then r.ImGui_DrawList_AddTextEx(dl, fontf(), 9, x + 5, Yc(c) - 6, T.rtext, c .. " %") end
+  end
+  r.ImGui_DrawList_PushClipRect(dl, rx, y, x + w, y + h, true)
+  NM.grid(rx, y, rw, h, dl)
+  for _, c in ipairs({ 100, 50, 0 }) do r.ImGui_DrawList_AddLine(dl, rx, Yc(c), x + w, Yc(c), c == 0 and T.zero or T.part, 1) end
+  local mx, my = r.ImGui_GetMousePos(ctx)
+  r.ImGui_SetCursorScreenPos(ctx, rx, y)
+  r.ImGui_InvisibleButton(ctx, "##nmchance", rw, h)
+  local hov, act = r.ImGui_IsItemHovered(ctx), r.ImGui_IsItemActive(ctx)
+  if r.ImGui_IsItemClicked(ctx, 0) then st.last = "lane" end
+  local best, hit = 1e9, nil
+  for pass = 1, 2 do                                 -- (the selected ones on top)
+    for _, n in ipairs(st.notes) do
+      local xa, xb = X(n.q0), math.max(X(n.q0) + 5, X(n.q0 + n.len) - 1)
+      if (pass == 2) == (n.sel or false) and xb >= rx and xa <= x + w then
+        local c = n.op and n.op.ch or 100
+        local off = n.op and n.op.on & 1 == 0
+        local live = n.sel or st.nsel == 0
+        local col, yc = ncol(n), Yc(c)
+        r.ImGui_DrawList_AddRectFilled(dl, xa, yc, xb, bot, al(col, off and 15 or live and 70 or 30))
+        r.ImGui_DrawList_AddRectFilled(dl, xa, yc - 1, xb, yc + 1, al(col, off and 90 or live and 255 or 130))
+        r.ImGui_DrawList_AddRectFilled(dl, xa - 1, yc - 3, xa + 5, yc + 3, al(col, live and 255 or 130), 3)
+        local s = n.op and NM.op_short(n.op) or ""
+        if s ~= "" and xb - xa > 14 then
+          r.ImGui_DrawList_PushClipRect(dl, xa, y, xb, y + h, true)
+          r.ImGui_DrawList_AddTextEx(dl, fontf(), 9, xa + 7, math.min(yc + 3, bot - 11), T.text, s)
+          r.ImGui_DrawList_PopClipRect(dl)
+        end
+        if mx >= xa - 2 and mx <= xb + 1 then
+          local d = math.abs(my - yc) + (n.sel and 0 or st.nsel > 0 and 12 or 0)
+          if d < best then best, hit = d, n end
+        end
+      end
+    end
+  end
+  local function put(l, what)
+    if #l == 0 then return end
+    local function go()
+      for _, n in ipairs(l) do n.op = NM.op_norm(n.op) end
+      st.ocnt, st.omap = nil, nil
+      NM.write(st.tk, l, st.id or 0)
+      NM.refresh(st.tr, true)
+      NM.undo(what)
+    end
+    if not NM.op_dev(st.tr) then                     -- (the device after the frame, see NM.lane_make)
+      local tr = st.tr
+      H.later(function()
+        if not r.ValidatePtr2(0, tr, "MediaTrack*") or NM.op_dev(tr) then return end
+        r.Undo_BeginBlock2(0)
+        NM.op_add(tr)
+        r.Undo_EndBlock2(0, "Note modulation: operators on this track", -1)
+        M.rescan(tr)
+        NM.refresh(tr, true)
+      end)
+    end
+    go()
+  end
+  if hov and r.ImGui_IsMouseDoubleClicked(ctx, 0) and hit then
+    st.cd = nil
+    local l = {}
+    for _, n in ipairs(st.notes) do
+      if n.op and n.op.ch < 100 and (n.i == hit.i or hit.sel and n.sel) then n.op.ch = 100; l[#l + 1] = n end
+    end
+    put(l, "note chance")
+  elseif r.ImGui_IsItemClicked(ctx, 0) and hit then
+    st.cd = { i = hit.i, all = hit.sel, c = hit.op and hit.op.ch or 100, my = my, set = nil }
+  end
+  local cd = st.cd
+  if cd and act then
+    local g = st.notes[cd.i + 1]
+    local to = clamp(rnd(cd.c - (my - cd.my) / math.max(1, bot - top) * 100), 0, 100)
+    if math.abs(my - cd.my) > 2 or cd.set then
+      local d = to - (g and g.op and g.op.ch or 100)
+      if g and d ~= 0 then
+        local l = {}
+        for _, n in ipairs(st.notes) do
+          if n.i == cd.i or cd.all and n.sel then
+            n.op = n.op or NM.op_new()
+            n.op.ch = clamp(n.op.ch + d, 0, 100)
+            l[#l + 1] = n
+          end
+        end
+        cd.set = true
+        put(l, "note chance")
+      end
+    end
+    r.ImGui_SetTooltip(ctx, to .. " %")
+  elseif cd and not r.ImGui_IsMouseDown(ctx, 0) then st.cd = nil end
+  if hov and hit and not act then
+    r.ImGui_SetTooltip(ctx, ("%s%d   chance %.0f %%"):format(NAMES[hit.p % 12 + 1], math.floor(hit.p / 12) - 1, hit.op and hit.op.ch or 100)
+      .. "\nDrag: how often the note plays (a selected one takes the others along). Double-click: always.\nRepeats, Occurrence and Recurrence are in the Inspector, under Operators")
+  end
+  r.ImGui_DrawList_PopClipRect(dl)
+  return hov
+end
 -- the notes: a piano roll to see and select them, with the modulation of the parameter over them
 function NM.roll(x, y, w, h, kw, dl)
   local ctx, v = ctxf(), st.view
@@ -1848,6 +2496,7 @@ function NM.roll(x, y, w, h, kw, dl)
         r.ImGui_DrawList_AddLine(dl, xb - 8, cy, xb - 4, cy, ic, 1)
         r.ImGui_DrawList_AddTriangleFilled(dl, xb - 2, cy, xb - 5, cy - 2.2, xb - 5, cy + 2.2, ic)
       end
+      if n.op and st.tk then NM.op_mark(dl, n, xa, ya, xb, yb, v.zx) end
       if hov and mx >= xa and mx <= xb + 3 and my >= ya and my <= yb then
         hit = n                                      -- (its last pixels: the end; of a long enough one the first: the start)
         local z = math.min(6, (xb - xa) / 3)
@@ -1931,6 +2580,8 @@ function NM.roll(x, y, w, h, kw, dl)
       local g = st.tg[k]
       t = t .. "\n" .. (g and (g.dev .. " > " .. g.name) or "(a parameter that is gone)") .. "   " .. pct(a[1].v) .. (#a > 1 and (", " .. #a .. " points") or "")
     end
+    local os = hit.op and NM.op_short(hit.op) or ""
+    if os ~= "" then t = t .. "\noperators: " .. os end
     if hit.other then t = t .. "\n(its modulation belongs to another track)" end
     r.ImGui_SetTooltip(ctx, t .. "\nDrag: move it, its ends: longer or shorter (Shift: snap the other way).\nAlt+click: delete. Right-click: velocity and more")
   end
@@ -2143,7 +2794,7 @@ local function lcol(k) return PAL[LORD[(k - 1) % 12 + 1]] end
 function NM.pick(k)
   local shift, ctrl = H.mods()
   local again = st.lane == k
-  st.lane, st.tablane = k, k
+  st.lane, st.tablane, st.chv = k, k, nil
   if shift or not st.use[k] then return end
   local function has(n) return n.lanes and n.lanes[k] ~= nil end
   if ctrl then choose(function(n) return n.sel or has(n) end); return end
@@ -2167,6 +2818,19 @@ function NM.tabs(tr, x, y, w, h, dl)
   table.sort(ks)
   for _, n in ipairs(st.notes) do
     if n.sel then for k in pairs(n.lanes or {}) do mine[k] = true end end
+  end
+  if not st.audio then                               -- (first: the notes' Chance)
+    local on = st.chv
+    local cw = r.ImGui_CalcTextSize(ctx, "Chance") + 16
+    r.ImGui_SetCursorScreenPos(ctx, x + 4, y + 2)
+    if r.ImGui_InvisibleButton(ctx, "##nmtabch", cw, h - 4) then st.chv = not on or nil end
+    local hv = r.ImGui_IsItemHovered(ctx)
+    if hv then r.ImGui_SetTooltip(ctx, "How often each note plays: drag the bars.\nClick again: back to the curves") end
+    r.ImGui_DrawList_AddRectFilled(dl, x + 4, y + 2, x + 4 + cw, y + h - 2, on and 0x4A4A4AFF or hv and 0x383838FF or 0x2A2A2AFF, 2)
+    if on then r.ImGui_DrawList_AddRectFilled(dl, x + 4, y + h - 4, x + 4 + cw, y + h - 2, C.accent, 1) end
+    r.ImGui_DrawList_AddText(dl, x + 12, y + 3, on and 0xFFFFFFFF or C.text, "Chance")
+    x, w = x + cw + 5, w - cw - 5
+    if w < 40 then return end
   end
   local tabs, tot = {}, 0
   for _, k in ipairs(ks) do
@@ -2197,7 +2861,7 @@ function NM.tabs(tr, x, y, w, h, dl)
     local a, b = x + 4 + t.x - off, x + 4 + t.x - off + t.w
     local va, vb = math.max(a, x + 4), math.min(b, x + w - 4)
     if vb - va > 2 then
-      local on, g, k = t.k == st.lane, st.tg[t.k], t.k
+      local on, g, k = t.k == st.lane and (not st.chv or st.audio), st.tg[t.k], t.k
       r.ImGui_SetCursorScreenPos(ctx, va, y + 2)
       if r.ImGui_InvisibleButton(ctx, "##nmtab" .. k, vb - va, h - 4) then NM.pick(k) end
       local hv = r.ImGui_IsItemHovered(ctx)
@@ -2617,7 +3281,7 @@ function NM.body(tr, x, y, w, h, dl)
     r.ImGui_DrawList_AddRectFilled(dl, kx, ky, x + w, ky + 20, NM.look().light and 0x1E1E1EFF or NM.look().bar)
     NM.rt_keys(tr, kx + 6, ky, x + w - kx, dl)
   end
-  local h2 = NM.curves(x, sy + 5 + TAB, w, lh, KW, dl)
+  local h2 = (st.chv and st.tk and NM.chances or NM.curves)(x, sy + 5 + TAB, w, lh, KW, dl)
   local function line(t, col)                        -- play and edit cursor
     local px = x + KW + (r.TimeMap2_timeToQN(0, t) - v.q0) * v.zx
     if px >= x + KW and px <= x + w then r.ImGui_DrawList_AddLine(dl, px, top, px, sy, col, 1); r.ImGui_DrawList_AddLine(dl, px, sy + 5 + TAB, px, sy + 5 + TAB + lh, col, 1) end
@@ -2663,6 +3327,10 @@ function NM.keys(tr)
   local del = key(r.ImGui_Key_Delete) or key(r.ImGui_Key_Backspace)
   if del and st.last == "roll" and st.tk and not st.instrip then          -- (clicked last above: the notes themselves)
     NM.note_del(function(n) return n.sel end)
+  elseif del and st.chv and st.tk then               -- (Chance in view: those notes always play again)
+    local l = {}
+    for _, n in ipairs(NM.sel()) do if n.op and n.op.ch < 100 then n.op.ch = 100; n.op = NM.op_norm(n.op); l[#l + 1] = n end end
+    if #l > 0 then NM.write(st.tk, l, st.id or 0); NM.refresh(tr, true); NM.undo("note chance") end
   elseif del and st.lane then
     if NM.clear(NM.sel(), st.lane) > 0 then NM.undo("remove from " .. one() .. "s") end
   end
@@ -2687,6 +3355,14 @@ function NM.valid()
   return st.audio and #st.notes > 0
 end
 function NM.window()
+  if st.open and not st.was then st.raise = true end
+  st.was, st.keep = st.open, nil
+  NM.win()
+  if not st.open then st.keep = nil end
+  if st.own and next(st.own) then NM.lane_clean(st.keep) end
+  if not st.keep then st.sd = nil end
+end
+function NM.win()
   if not st.open then return end
   local ctx = ctxf()
   local tr = F.track()
@@ -2725,13 +3401,83 @@ function NM.window()
   if not open or st.close then st.open, st.on, st.close = false, false, nil end
 end
 
----------------------------------------------------------------- as a strip on REAPER's MIDI editor
--- no window can dock inside the MIDI editor, so this one sticks to its lower edge and follows it: its
--- place, its scroll and its zoom. Needs js_ReaScriptAPI
+---------------------------------------------------------------- as a lane of REAPER's MIDI editor
+-- no window can dock inside the MIDI editor, so the editor gets a lane of its own for it, at the bottom (a
+-- CC that nothing uses), and this window covers exactly that lane: the lane's divider sets its height.
+-- What is known about lanes (VELLANE lines in the item's state, measured in REAPER 7.86): writing them
+-- makes no undo point, leaves the project unmarked and the notes alone, and the height changes while the
+-- divider is dragged. But an editor that closes with the lane still in its item gives it to new items, so
+-- it goes out again as soon as the strip leaves that take. Needs js_ReaScriptAPI
 local EXT = "TK Bit Devices"
+local GRIP, ABOVE = 9, 74          -- pixels: the divider on top of a lane; what the ruler and the notes always keep
 function NM.strip_on()
   if st.strip == nil then st.strip = r.GetExtState(EXT, "nm_strip") == "1" end
   return st.strip
+end
+-- where the take's part of the item's state begins
+local function take_part(c, tk)
+  local p = 1
+  for _ = 1, rnd(r.GetMediaItemTakeInfo_Value(tk, "IP_TAKENUMBER")) do p = (c:find("\nTAKE[ \r\n]", p) or 0) + 1 end
+  return p
+end
+-- the lanes of the take whose part begins at p: { type, height, first, last character }
+local function lanes_in(c, p, it)
+  local stop = r.CountTakes(it) > 1 and c:find("\nTAKE[ \r\n]", p) or #c + 1
+  local o, q = {}, c:find("\nVELLANE ", p, true)
+  while q and q < stop do
+    local a, b, ty, h = c:find("^\nVELLANE (%S+) (%S+)[^\r\n]*", q)
+    if not a then break end
+    o[#o + 1] = { ty = ty, h = tonumber(h) or 0, a = a, b = b }
+    q = c:find("\nVELLANE ", b, true)
+  end
+  return o
+end
+-- the lane we use for a take: the first of CC119..116 without events in it
+local function lane_kind(tk)
+  local has = {}
+  local _, _, n = r.MIDI_CountEvts(tk)
+  for i = 0, n - 1 do
+    local _, _, _, _, msg, _, cc = r.MIDI_GetCC(tk, i)
+    if msg == 176 and cc >= 116 and cc <= 119 then has[cc] = true end
+  end
+  for cc = 119, 116, -1 do if not has[cc] then return tostring(cc) end end
+end
+-- puts our lane in the take (h pixels high, at the bottom) or takes it out (h nil)
+function NM.lane_put(tk, ty, h)
+  local it = r.GetMediaItemTake_Item(tk)
+  if not it or r.GetPlayState() & 4 == 4 then return false end              -- (not while something records)
+  local t = r.time_precise()
+  local ok, c = r.GetItemStateChunk(it, "", false)
+  if not ok then return false end
+  local list = lanes_in(c, take_part(c, tk), it)
+  local last = list[#list]
+  if not last then return false end                  -- (never opened in an editor)
+  local out, from, hit = {}, 1, false
+  for _, l in ipairs(list) do
+    if l.ty == ty then
+      out[#out + 1] = c:sub(from, l.a - 1)
+      if h and not hit then out[#out + 1] = ("\nVELLANE %s %d"):format(ty, h) .. c:sub(l.a, l.b):match("^\nVELLANE %S+ %S+(.*)$") end
+      from, hit = l.b + 1, true
+    end
+  end
+  if not hit then
+    if not h then return true end
+    out[1] = c:sub(1, last.b) .. ("\nVELLANE %s %d 0 0 1"):format(ty, h)
+    from = last.b + 1
+  end
+  out[#out + 1] = c:sub(from)
+  ok = r.SetItemStateChunk(it, table.concat(out), false)
+  st.lcost = r.time_precise() - t
+  if st.ed then st.ed.due = 0 end
+  return ok
+end
+-- the strip is not (or no longer) on these takes: their lane goes out. keep: the take it is on
+function NM.lane_clean(keep)
+  for tk, o in pairs(st.own or {}) do
+    if tk ~= keep then
+      if not r.ValidatePtr2(o.proj, tk, "MediaItem_Take*") or NM.lane_put(tk, o.ty) then st.own[tk] = nil end
+    end
+  end
 end
 -- the piano roll of the MIDI editor in front: where it is (native pixels) and what it shows, or nil
 function NM.edview()
@@ -2746,18 +3492,22 @@ function NM.edview()
   local ok2, a1, b1, a2, b2 = r.JS_Window_GetClientRect(ed)
   if not ok or not ok2 or x2 - x1 < 60 or math.abs(y2 - y1) < 40 or x1 < -30000 then return nil end
   e.x1, e.y1, e.x2, e.y2, e.a1, e.b1, e.a2, e.b2 = x1, y1, x2, y2, a1, b1, a2, b2
-  -- its view is in the item's state; a big item takes longer to read, so then less often
+  e.lmb = r.JS_Mouse_GetState(1) == 1
+  -- its view and its lanes are in the item's state; a big item takes longer to read, so then less often
+  -- (but as it goes with the mouse button down in the editor: that may be a divider)
   local now = r.time_precise()
+  if e.lmb ~= e.lmb0 then e.lmb0, e.due = e.lmb, 0 end
   if e.tk ~= tk or now >= (e.due or 0) then
     local it = r.GetMediaItemTake_Item(tk)
     local good, c = r.GetItemStateChunk(it, "", false)
-    local p = 1
-    for _ = 1, rnd(r.GetMediaItemTakeInfo_Value(tk, "IP_TAKENUMBER")) do p = (c:find("\nTAKE[ \r\n]", p) or 0) + 1 end
+    local p = take_part(c, tk)
     local left, zoom = c:match("\nCFGEDITVIEW (%S+) (%S+)", p)
     left, zoom = tonumber(left), tonumber(zoom)
     local _, base = c:match("\nCFGEDIT %S+ %S+ %S+ %S+ %S+ %S+ %S+ %S+ (%S+) %S+ %S+ %S+ %S+ %S+ %S+ %S+ %S+ %S+ (%S+)", p)
     if not good or not left or not zoom or zoom <= 0 then return nil end
+    if e.tk ~= tk then e.ty = lane_kind(tk) end
     e.tk, e.dock = tk, r.DockIsChildOfDock(ed)
+    e.lanes = lanes_in(c, p, it)
     e.q0 = r.MIDI_GetProjQNFromPPQPos(tk, left)
     if base == "0" or base == "4" then              -- (beats: pixels per tick)
       e.zx = zoom * (r.MIDI_GetPPQPosFromProjQN(tk, e.q0 + 1) - left)
@@ -2767,9 +3517,56 @@ function NM.edview()
       e.zx = w / math.max(1e-6, r.TimeMap2_timeToQN(0, t + w / zoom) - e.q0)
     end
     local cost = r.time_precise() - now
-    e.due = now + (cost > 0.001 and math.min(0.5, cost * 15) or 0)
+    local drag = e.lmb and not r.ImGui_IsAnyItemActive(ctxf())
+    e.due = now + (cost > 0.001 and math.min(0.5, cost * (drag and 2 or 15)) or 0)
   end
   return e
+end
+-- the height to set for s pixels on the screen (with too little room REAPER shows every lane lower)
+local function to_lane(s, rest, room)
+  if rest + s <= room or s >= room then return rnd(s) end
+  return rnd(s * rest / (room - s))
+end
+-- our lane in that editor: its height as set, as shown, and what is shown under it (native pixels). nil: there
+-- is none yet (it comes now), false: it can't be had
+function NM.lane_now(e)
+  if not e.ty or #e.lanes == 0 then return false end
+  local vh = math.abs(e.y2 - e.y1)
+  local sum, under, L = 0, 0, nil
+  for _, l in ipairs(e.lanes) do
+    sum = sum + l.h
+    if L then under = under + l.h end
+    if l.ty == e.ty and not L then L = l end
+  end
+  local room = vh - ABOVE
+  local own = st.own or {}
+  st.own = own
+  local saved = clamp(tonumber(r.GetExtState(EXT, "nm_laneh")) or NM.strip_h(), 90, 700)
+  local rest = sum - (L and L.h or 0)
+  local want = math.floor(math.min(saved, math.max(90, room - rest - 60)))
+  if not L then
+    if st.shut and not st.raise then want = GRIP end
+    e.try = (e.try or 0) + 1
+    if e.try > 3 or not NM.lane_put(e.tk, e.ty, want) then return false end
+    own[e.tk] = { ty = e.ty, proj = r.EnumProjects(-1) }
+    st.raise = nil
+    return nil
+  end
+  e.try = nil
+  own[e.tk] = own[e.tk] or { ty = e.ty, proj = r.EnumProjects(-1) }
+  local k = sum > room and room / sum or 1           -- (too little room: REAPER shows all lanes that much lower)
+  if st.raise then                                   -- (just switched on, with the lane still pushed shut)
+    st.raise = nil
+    if L.h * k < 60 and NM.lane_put(e.tk, e.ty, want) then return nil end
+  end
+  if not e.lmb and not st.sd then
+    st.shut = L.h < 30
+    if not st.shut and L.h ~= st.lsaved then
+      st.lsaved = L.h
+      r.SetExtState(EXT, "nm_laneh", tostring(rnd(L.h * k)), true)
+    end
+  end
+  return { h = L.h, shown = L.h * k, under = under * k, rest = rest, room = room, most = math.max(room * 0.8, L.h * k) }
 end
 function NM.editor_open(it)
   H.later(function()
@@ -2778,24 +3575,16 @@ function NM.editor_open(it)
     r.Main_OnCommand(40153, 0)
   end)
 end
-function NM.strip_h()
-  return clamp(tonumber(st.sh or r.GetExtState(EXT, "nm_striph")) or 190, 90, 700)
+function NM.strip_h()                                 -- (the strip of before the lane had its height in here)
+  return clamp(tonumber(r.GetExtState(EXT, "nm_striph")) or 190, 90, 700)
 end
 function NM.strip_set(on)
   if on and not r.JS_Window_FindChildByID then H.say("this needs js_ReaScriptAPI (ReaPack)"); return end
   st.strip = on
   r.SetExtState(EXT, "nm_strip", on and "1" or "0", true)
   if not on then return end
-  local e = NM.edview()
-  if not e then
-    if st.tk and not r.MIDIEditor_GetActive() then NM.editor_open(r.GetMediaItemTake_Item(st.tk)) end
-  elseif e.dock < 0 and r.GetOS():find("Win") then
-    -- no room under it on this screen: the editor gets that much lower
-    local _, x1, y1, x2, y2 = r.JS_Window_GetRect(e.ed)
-    local _, _, _, sb = r.my_getViewport(0, 0, 0, 0, x1, y1, x2, y2, true)
-    local lack = y2 + NM.strip_h() - sb
-    if lack > 0 and y2 - y1 - lack >= 260 then r.JS_Window_Resize(e.ed, x2 - x1, y2 - y1 - lack) end
-  end
+  st.raise = true
+  if not NM.edview() and st.tk and not r.MIDIEditor_GetActive() then NM.editor_open(r.GetMediaItemTake_Item(st.tk)) end
 end
 -- the key for it, in both windows
 function NM.strip_key(x, y)
@@ -2805,85 +3594,128 @@ function NM.strip_key(x, y)
     r.ImGui_DrawList_AddRect(dl, cx - 6, cy - 5, cx + 6, cy + 5, col, 1, 0, 1)
     r.ImGui_DrawList_AddRectFilled(dl, cx - 6, cy + 1, cx + 6, cy + 5, col, 1)
   end, on, 22, 18, on and "A window of its own again"
-    or "As a strip on REAPER's MIDI editor: the curves stick to its lower edge and follow its scroll and zoom") then
+    or "As a lane of REAPER's MIDI editor: the curves get a lane at the bottom and follow the editor's scroll and zoom") then
     NM.strip_set(not on)
   end
 end
--- draws it; false: no MIDI editor to stick to (then the window of its own shows)
+-- the strip stays right above the editor: that can come to the front without being told (another item
+-- opened in it), and would hide it
+function NM.lift(e)
+  if not r.GetOS():find("Win") then return end
+  local me = st.hw
+  if not me or not r.JS_Window_IsWindow(me) or r.JS_Window_GetTitle(me) ~= "Note Modulation strip" then
+    me = r.JS_Window_Find("Note Modulation strip", true)
+    st.hw = me
+  end
+  if not me then return end
+  local top, main = e.ed, r.GetMainHwnd()
+  if e.dock >= 0 then                                 -- (docked: the window its docker is in)
+    while true do
+      local up = r.JS_Window_GetParent(top)
+      if not up or up == main then break end
+      top = up
+    end
+    if r.JS_Window_IsChild(main, top) then return end        -- (part of the main window, always under us)
+  end
+  local h, n = top, 0
+  while h and n < 2000 do
+    if h == me then return end
+    h, n = r.JS_Window_GetRelated(h, "PREV"), n + 1
+  end
+  -- (not with JS_Window_SetZOrder: that takes the focus too, and the editor lets go of a divider being dragged)
+  local ok, x1, y1, x2, y2 = r.JS_Window_GetRect(me)
+  if ok then r.JS_Window_SetPosition(me, x1, y1, x2 - x1, y2 - y1, "TOP", "NOACTIVATE,NOMOVE,NOSIZE") end
+end
+-- draws it; false: no MIDI editor to put it in (then the window of its own shows)
 function NM.stripwin(tr)
   local e = NM.edview()
   if not e then return false end
+  local L = NM.lane_now(e)
+  if L == false then return false end
+  st.keep = e.tk
+  if not L then return true end
   local ctx = ctxf()
   local function pt(x, y) return r.ImGui_PointConvertNative(ctx, x, y, false) end
-  local wx, yb = pt(e.a1, e.b2)
-  local wr = pt(e.a2, e.b2)
+  local wx = pt(e.a1, e.y2)
   local lx, my2 = pt(e.x1, e.y2)
   local lr, my1 = pt(e.x2, e.y1)
-  local h = NM.strip_h()
-  local over = e.dock >= 0                            -- (docked: over its lower part, where the CC lanes are)
-  if not over and r.GetOS():find("Win") then
-    local _, _, _, sb = r.my_getViewport(0, 0, 0, 0, e.a1, e.b1, e.a2, e.b2, true)
-    over = e.b2 + math.min(h, 120) > sb
-  end
-  local y0 = yb + 1
-  local w = wr - wx
-  if over then
-    h = math.min(h, math.max(90, my2 - my1 - 70))
-    y0, w = my2 - h, lr - wx
-  end
+  local px = math.abs(my2 - my1) / math.abs(e.y2 - e.y1)          -- (a native pixel here)
+  local w = lr - wx
   if w < 200 then return false end
+  -- its own upper edge is dragged: the window goes along at once, the lane as fast as it can be written
+  local sd = st.sd
+  if sd then
+    local _, my = r.GetMousePosition()
+    sd.to = clamp(sd.h + (sd.my - my) * (e.y2 > e.y1 and 1 or -1), GRIP, sd.most)
+  end
+  local yb = my2 - L.under * px
+  local y0 = yb - ((sd and sd.to or L.shown) - GRIP) * px
+  local h = yb - y0
+  -- by the lane's height: keys and curves, only the keys, or nothing until its divider is dragged up
+  if h < 20 and not sd then return true end
+  h = math.max(h, 4)
+  y0 = yb - h
   r.ImGui_SetNextWindowPos(ctx, wx, y0)
   r.ImGui_SetNextWindowSize(ctx, w, h)
   r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_WindowPadding(), 0, 0)
-  r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_WindowMinSize(), 100, 60)
+  r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_WindowMinSize(), 100, 4)
   r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_WindowRounding(), 0)
+  r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_WindowBorderSize(), 0)
   local fl = r.ImGui_WindowFlags_NoTitleBar() | r.ImGui_WindowFlags_NoResize() | r.ImGui_WindowFlags_NoMove()
     | r.ImGui_WindowFlags_NoDocking() | r.ImGui_WindowFlags_NoSavedSettings() | r.ImGui_WindowFlags_NoCollapse()
     | r.ImGui_WindowFlags_NoScrollbar() | r.ImGui_WindowFlags_NoScrollWithMouse() | r.ImGui_WindowFlags_NoFocusOnAppearing()
   -- (over a floating editor: a click on the editor would bring it in front)
-  if over and e.dock < 0 and r.JS_Window_GetForeground() == e.ed then fl = fl | r.ImGui_WindowFlags_TopMost() end
+  if e.dock < 0 and r.JS_Window_GetForeground() == e.ed then fl = fl | r.ImGui_WindowFlags_TopMost() end
   local vis = r.ImGui_Begin(ctx, "Note Modulation strip###tkbitnmstrip", nil, fl)
-  r.ImGui_PopStyleVar(ctx, 3)
+  r.ImGui_PopStyleVar(ctx, 4)
   if vis then
     local x, y = r.ImGui_GetCursorScreenPos(ctx)
     local dl = r.ImGui_GetWindowDrawList(ctx)
+    local ch = h - 24                                 -- (what is left for the curves)
     st.instrip = true
-    if over then y, h = y + 5, h - 5 else h = h - 5 end
-    -- the edge away from the notes: its height
-    local by = over and y - 5 or y + h
-    r.ImGui_SetCursorScreenPos(ctx, x, by)
-    r.ImGui_InvisibleButton(ctx, "##nmsh", w, 5)
-    local sh, sa = r.ImGui_IsItemHovered(ctx), r.ImGui_IsItemActive(ctx)
-    r.ImGui_DrawList_AddRectFilled(dl, x, by, x + w, by + 5, (sh or sa) and 0x4A4A4AFF or 0x161616FF)
-    if sh or sa then r.ImGui_SetMouseCursor(ctx, r.ImGui_MouseCursor_ResizeNS()) end
-    if sa then
-      -- (from where the mouse took it: over the editor the window moves along with its edge)
-      local _, my = r.ImGui_GetMousePos(ctx)
-      st.shd = st.shd or { my, h + 5 }
-      st.sh = clamp(st.shd[2] + (my - st.shd[1]) * (over and -1 or 1), 90, 700)
-    elseif st.shd then
-      st.shd = nil
-      r.SetExtState(EXT, "nm_striph", ("%.0f"):format(st.sh), true)
-    end
     NM.head(tr, x, y, w, dl)
+    -- every free place of that row drags the lane's height, as the divider just above it does
+    r.ImGui_SetCursorScreenPos(ctx, x, y)
+    r.ImGui_InvisibleButton(ctx, "##nmsh", w, 24)
+    local sh, sa = r.ImGui_IsItemHovered(ctx), r.ImGui_IsItemActive(ctx)
+    if sh or sa then
+      r.ImGui_SetMouseCursor(ctx, r.ImGui_MouseCursor_ResizeNS())
+      r.ImGui_DrawList_AddRectFilled(dl, x, y, x + w, y + 2, 0x6A6A6AFF)
+    end
+    if sa and not sd then
+      local _, my = r.GetMousePosition()
+      st.sd = { my = my, h = L.shown, to = L.shown, rest = L.rest, room = L.room, most = L.most }
+    elseif sd then
+      local to = sd.to == sd.h and L.h or to_lane(sd.to, sd.rest, sd.room)
+      local now = r.time_precise()
+      if not sa then
+        if to ~= L.h then NM.lane_put(e.tk, e.ty, to) end
+        st.sd = nil
+      elseif to ~= L.h and (st.lcost or 0) < 0.025 and now - (sd.t or 0) > 0.06 then
+        sd.t = now
+        NM.lane_put(e.tk, e.ty, to)
+      end
+    end
     local et = r.GetMediaItemTake_Track(e.tk)
-    if et ~= tr then
+    if ch < 36 then                                   -- (only the keys)
+      if ch > 0 then r.ImGui_DrawList_AddRectFilled(dl, x, y + 24, x + w, y + h, NM.look().left) end
+    elseif et ~= tr then
       r.ImGui_DrawList_AddRectFilled(dl, x, y + 24, x + w, y + h, 0x262626FF)
       local _, tn = r.GetTrackName(et)
       local msg = "The MIDI editor shows " .. tn .. ": click to select that track"
       r.ImGui_SetCursorScreenPos(ctx, x, y + 24)
-      if r.ImGui_InvisibleButton(ctx, "##nmgo", w, math.max(1, h - 24)) then H.later(function() r.SetOnlyTrackSelected(et) end) end
+      if r.ImGui_InvisibleButton(ctx, "##nmgo", w, ch) then H.later(function() r.SetOnlyTrackSelected(et) end) end
       local tw = r.ImGui_CalcTextSize(ctx, msg)
-      r.ImGui_DrawList_AddText(dl, x + (w - tw) / 2, y + 24 + (h - 24) / 2 - 7, r.ImGui_IsItemHovered(ctx) and C.text or C.label, msg)
+      r.ImGui_DrawList_AddText(dl, x + (w - tw) / 2, y + 24 + ch / 2 - 7, r.ImGui_IsItemHovered(ctx) and C.text or C.label, msg)
     elseif st.tk == e.tk then
       local keep = st.view
       st.view = { q0 = e.q0, zx = e.zx }
       local cw = math.min(w, lr - x)
-      local hov = NM.curves(x, y + 24, cw, h - 24, lx - x, dl)
+      local hov = (st.chv and NM.chances or NM.curves)(x, y + 24, cw, ch, lx - x, dl)
       if cw < w then r.ImGui_DrawList_AddRectFilled(dl, x + cw, y + 24, x + w, y + h, NM.look().left) end
       local function line(t, col)
-        local px = lx + (r.TimeMap2_timeToQN(0, t) - e.q0) * e.zx
-        if px >= lx and px <= lr then r.ImGui_DrawList_AddLine(dl, px, y + 24, px, y + h, col, 1) end
+        local cx = lx + (r.TimeMap2_timeToQN(0, t) - e.q0) * e.zx
+        if cx >= lx and cx <= lr then r.ImGui_DrawList_AddLine(dl, cx, y + 24, cx, y + h, col, 1) end
       end
       line(r.GetCursorPosition(), al(NM.look().cur, 200))
       if r.GetPlayState() & 1 == 1 then line(r.GetPlayPosition(), NM.look().cur) end
@@ -2895,6 +3727,7 @@ function NM.stripwin(tr)
     NM.keys(tr)
     st.instrip = false
     r.ImGui_End(ctx)
+    if not sd and not e.lmb then NM.lift(e) end
   end
   return true
 end

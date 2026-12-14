@@ -12,6 +12,8 @@
 -- Right-click a header bar: hide parts and add your own actions, per kind of selection.
 
 local r = reaper
+-- Follow TK Theme: every colour drawn below goes through this (a missing file: Bit's own colours)
+pcall(dofile, (debug.getinfo(1, "S").source:match("^@?(.*[\\/])") or "") .. "TK_Theme_Bit_Skin.lua")
 -- the interface font: Lato (Bitwig's own), shipped in fonts/ next to this script (SIL Open Font
 -- License, fonts/OFL.txt); Inter by name when the file is missing or ReaImGui is too old for it
 local function bit_font(bold)
@@ -524,7 +526,7 @@ U.PARTS = {
             { "fx", "Item FX" }, { "event", "Audio event" } },
   midi  = { { "colour", "Name and colour" }, { "signature", "Signature" }, { "time", "Position and length" },
             { "loop", "Looping" }, { "fades", "Fades" }, { "state", "Muted, locked, editor" },
-            { "fx", "Item FX" }, { "notes", "Notes" }, { "expr", "Expressions" } },
+            { "fx", "Item FX" }, { "notes", "Notes" }, { "ops", "Operators" }, { "expr", "Expressions" } },
   env   = { { "value", "Name and value" }, { "settings", "Lane settings" }, { "ai", "Automation items" },
             { "points", "Points" } },
   range = {},              -- its header is where the menu opens: always shown
@@ -1140,7 +1142,10 @@ local function colour_block(id, current, name, apply_name, shown, kind)
     if r.ImGui_InvisibleButton(ctx, "##pal" .. id .. i, s, s * 0.8) then picked = col end
     local h = s * 0.8
     if col then
+      local SK = r.TKBIT_SKIN                        -- (a swatch shows its real colour)
+      if SK then SK.off = true end
       r.ImGui_DrawList_AddRectFilled(dl, cx, cy, cx + s, cy + h, (col << 8) | 0xFF)
+      if SK then SK.off = false end
     else
       r.ImGui_DrawList_AddRectFilled(dl, cx, cy, cx + s, cy + h, C.field)
       r.ImGui_DrawList_AddLine(dl, cx + 2, cy + h - 2, cx + s - 2, cy + 2, C.dim, 1)
@@ -2231,6 +2236,181 @@ local function draw_notes(take)
   end)
 end
 
+---------------------------------------------------------------- operators
+-- Bitwig's note operators, for the same notes as NOTES above: Chance, Repeats, Occurrence, Recurrence. The data,
+-- the JSFX that plays them and the plan it needs are in TK_Theme_Bit_Note_Mod.lua (shared with the Devices panel)
+do
+  local file = (debug.getinfo(1, "S").source:match("^@?(.*[\\/])") or "") .. "TK_Theme_Bit_Note_Mod.lua"
+  if r.file_exists(file) then
+    local ok, m = pcall(dofile, file)
+    if ok and type(m) == "table" and m.op_push then U.NM = m end
+  end
+end
+function U.draw_ops(take)
+  local NM = U.NM
+  local notes = clip_notes(take)
+  if not NM or #notes == 0 then return end
+  local map, keys = NM.op_map(take), {}
+  local f, mixed, any, csum, fills = nil, {}, false, 0, false
+  for _, n in ipairs(notes) do
+    local k = ("%.0f:%d:%d"):format(n.s, n.chan, n.pitch)
+    keys[k] = true
+    local o = map[k]
+    any = any or o ~= nil
+    o = o or U.op0
+    if not o then U.op0 = NM.op_new(); o = U.op0 end
+    f = f or o
+    csum = csum + o.ch
+    fills = fills or o.occ >= 9
+    for _, p in ipairs({ "occ", "rl", "rs", "rp", "cu", "ve", "on" }) do if o[p] ~= f[p] then mixed[p] = true end end
+  end
+  head("OPERATORS")
+  local function edit_ops(fn, done)
+    r.PreventUIRefresh(1)
+    local tr = NM.op_track(take)
+    if not NM.op_dev(tr) then                        -- (the device goes on the track with it: one undo step)
+      r.Undo_BeginBlock2(0)
+      NM.op_edit(take, keys, fn)
+      r.Undo_EndBlock2(0, "Inspector: note operators", -1)
+    else NM.op_edit(take, keys, fn) end
+    r.PreventUIRefresh(-1)
+    if done then notes_undo(take, done) end
+  end
+  local function tip(s) if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, s) end end
+  -- the key at the left of each: off for now, what is set stays
+  local function power(bit, w)
+    local on = f.on & bit ~= 0
+    local x, y = r.ImGui_GetCursorScreenPos(ctx)
+    if key("opon" .. bit, "", false, 18, ROW_H) then
+      edit_ops(function(o) o.on = on and o.on & ~bit or o.on | bit end, "note operators")
+    end
+    tip(on and "Click: off for now (the settings stay)" or "Off for now. Click: on again")
+    local dl = r.ImGui_GetWindowDrawList(ctx)
+    r.ImGui_DrawList_AddCircleFilled(dl, x + 9, y + ROW_H / 2, 3.5, on and C.accent or 0x5A5A5AFF, 12)
+    r.ImGui_SameLine(ctx, 0, 2)
+    return math.max(1, w - 20), on
+  end
+  local DIM = 0x707070FF
+
+  row("Chance", function(w)
+    w = power(1, w)
+    local avg = csum / #notes
+    local t, moved, done = vbox("opch", avg / 100, ("%.0f %%"):format(avg), { w = w, default = 1,
+      parse = function(s) local v = num(s); return v and v / 100 end })
+    if moved and t ~= avg / 100 then
+      local d = t * 100 - avg
+      edit_ops(function(o) o.ch = math.max(0, math.min(100, o.ch + d)) end)
+    end
+    if done then notes_undo(take, "note chance") end
+    tip("How often these notes play. Right-click: always")
+  end)
+  row("Repeats", function(w)
+    w = power(2, w)
+    local half = math.floor((w - 4) / 2)
+    local txt = mixed.rp and "(mixed)" or NM.op_rtext(f.rp)
+    local st, typed, _, done = dragbox("oprp", txt, { w = half, step_px = 8, edit_text = NM.op_rtext(f.rp) })
+    local km = r.ImGui_GetKeyMods(ctx)
+    local wn = U.wheel()
+    if wn ~= 0 then st, done = st + wn, true end
+    if st ~= 0 then edit_ops(function(o) o.rp = NM.op_rep(o.rp, st) end) end
+    local v = typed and NM.op_rparse(typed)
+    if v then edit_ops(function(o) o.rp = v end) end
+    if done then notes_undo(take, "note repeats") end
+    if r.ImGui_IsItemClicked(ctx, 1) then r.ImGui_OpenPopup(ctx, "##oprpm") end
+    tip("Drag up: the note in 2, 3, 4 ... pieces. Drag down: a hit every 1/2, 1/3, 1/4 ... note.\nDouble-click: type 5 or 1/16. Right-click: the usual ones")
+    if r.ImGui_BeginPopup(ctx, "##oprpm") then
+      for _, q in ipairs({ 1, -4, -6, -8, -12, -16, -24, -32, 2, 3, 4, 6, 8 }) do
+        if q == 2 then r.ImGui_Separator(ctx) end
+        if r.ImGui_Selectable(ctx, (q > 1 and q .. " pieces" or NM.op_rtext(q)) .. "##oprp" .. q, q == f.rp) then
+          edit_ops(function(o) o.rp = q end, "note repeats")
+        end
+      end
+      r.ImGui_EndPopup(ctx)
+    end
+    r.ImGui_SameLine(ctx, 0, 4)
+    local t, moved, done2 = vbox("opcu", (f.cu + 1) / 2, ("%+.0f %%"):format(f.cu * 100), { w = w - half - 4, default = 0.5, centred = true,
+      parse = function(s) local x = num(s); return x and (x / 100 + 1) / 2 end })
+    if moved then edit_ops(function(o) o.cu = math.floor((t * 2 - 1) * 100 + 0.5) / 100 end) end
+    if done2 then notes_undo(take, "note repeats") end
+    tip("Curve of the repeats: to the left they are closer together at the start,\nto the right at the end. Right-click: even")
+  end)
+  row("Rep. vel", function(w)
+    r.ImGui_Dummy(ctx, 18, ROW_H)
+    r.ImGui_SameLine(ctx, 0, 2)
+    local t, moved, done = vbox("opve", (f.ve + 1) / 2, ("%+.0f %%"):format(f.ve * 100), { w = math.max(1, w - 20), default = 0.5, centred = true,
+      parse = function(s) local x = num(s); return x and (x / 100 + 1) / 2 end })
+    if moved then edit_ops(function(o) o.ve = math.floor((t * 2 - 1) * 100 + 0.5) / 100 end) end
+    if done then notes_undo(take, "note repeats") end
+    tip("Where the velocity of the repeats goes: louder (+) or softer (-) towards the end. Right-click: the same")
+  end)
+  row("Occurrence", function(w)
+    w = power(4, w)
+    local function set(v) edit_ops(function(o) o.occ = v end, "note occurrence") end
+    combo_box("opocc", mixed.occ and "(mixed)" or NM.OCC[f.occ], w, function()
+      for q = 0, #NM.OCC do
+        if r.ImGui_Selectable(ctx, NM.OCC[q] .. "##opocc" .. q, q == f.occ and not mixed.occ) then set(q) end
+      end
+    end, function(d) set(math.max(0, math.min(#NM.OCC, f.occ + d))) end)
+    tip("When the notes play: in the clip's first round or not in that one, only when the note before them\ndid (or did not) play, or only with Fill on (or off)")
+  end)
+  row("Recurrence", function(w)
+    w = power(8, w)
+    local st, typed, _, done = dragbox("oprl", mixed.rl and "(mixed)" or f.rl > 1 and f.rl .. " rounds" or "Off", { w = w, step_px = 14, edit_text = tostring(f.rl) })
+    local wn = U.wheel()
+    if wn ~= 0 then st, done = st + wn, true end
+    local v = typed and num(typed)
+    if st ~= 0 or v then
+      edit_ops(function(o)
+        o.rl = math.max(1, math.min(8, v and math.floor(v) or o.rl + st))
+        if o.rs & ((1 << o.rl) - 1) == 0 then o.rs = 255 end
+      end)
+    end
+    if done then notes_undo(take, "note recurrence") end
+    tip("Over how many rounds of the clip the notes count (drag, 1 to 8).\nBelow it: in which of those rounds they play")
+  end)
+  if f.rl > 1 then
+    row("", function(w)
+      r.ImGui_Dummy(ctx, 18, ROW_H)
+      w = math.max(1, w - 20)
+      local kw = math.max(4, (w - (f.rl - 1)) / f.rl)
+      for q = 1, f.rl do
+        r.ImGui_SameLine(ctx, 0, q == 1 and 2 or 1)
+        local on = f.rs & (1 << (q - 1)) ~= 0
+        if key("oprs" .. q, tostring(q), on, kw, ROW_H) then
+          edit_ops(function(o) o.rs = on and o.rs & ~(1 << (q - 1)) or o.rs | (1 << (q - 1)) end, "note recurrence")
+        end
+        tip("Round " .. q .. " of every " .. f.rl .. ": " .. (on and "plays" or "rests"))
+      end
+    end)
+  end
+  local tr = NM.op_track(take)
+  local dev = NM.op_dev(tr)
+  if any and not dev then                            -- (copied to a track without the device)
+    r.ImGui_Dummy(ctx, 0, 2)
+    if button("opadd", "Switch on for this track") then
+      r.Undo_BeginBlock2(0)
+      NM.op_add(tr)
+      r.Undo_EndBlock2(0, "Inspector: note operators on this track", -1)
+    end
+    tip("These notes have operators, but the track has no TK Bit Note Mod to play them")
+  elseif any then
+    local dice = NM.op_par(tr, dev, "Dice")
+    row("Play", function(w)
+      local kw = math.floor((w - 2) / 2)
+      local on = NM.st.ofill and true or false
+      if key("opfill", "Fill", on, kw, ROW_H) then NM.op_fill(not on) end
+      tip("Fill on or off, for the notes whose Occurrence is Fill on / Fill off, on every track" .. (fills and "" or "\n(none of these notes has that now)"))
+      r.ImGui_SameLine(ctx, 0, 2)
+      local nw = dice and r.TrackFX_GetParam(tr, dev, dice) >= 0.5
+      if key("opdice", "New dice", nw, w - kw - 2, ROW_H) and dice then
+        r.TrackFX_SetParam(tr, dev, dice, nw and 0 or 1)
+        undo("dice")
+      end
+      tip("Chance on this track. Off: every play gives the same result, and a render is what you heard.\nOn: it falls differently each time you press play")
+    end)
+  end
+end
+
 ---------------------------------------------------------------- expressions
 -- Bitwig's EXPRESSIONS block, with the one REAPER has per note: Pressure = polyphonic
 -- aftertouch (0xA0, its own lane in the MIDI editor). A note's pressure is the first poly
@@ -2837,6 +3017,7 @@ local function loop()
   U.pick_poll()
   if U.KEY then U.KEY.watch() end
   if U.GR then U.GR.watch() end
+  if U.NM then U.NM.op_push() end
   r.ImGui_PushFont(ctx, font, 13)
   for _, c in ipairs(STYLE) do r.ImGui_PushStyleColor(ctx, c[1](), c[2]) end
   r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_WindowPadding(), 3, 3)
@@ -2876,7 +3057,7 @@ local function loop()
       end
       local pts = env and U.on("points") and E.selected(env)
       if pts and #pts == 0 then pts = nil end
-      local bottom = pts or (take and (midi and (U.on("notes") or U.on("expr")) and select(2, r.MIDI_CountEvts(take)) > 0)
+      local bottom = pts or (take and (midi and (U.on("notes") or U.on("expr") or U.NM and U.on("ops")) and select(2, r.MIDI_CountEvts(take)) > 0)
         or (take and not midi and U.on("event")))
       if bottom then
         local _, avail_h = r.ImGui_GetContentRegionAvail(ctx)
@@ -2888,6 +3069,7 @@ local function loop()
             elseif midi then draw_notes(take) else draw_audio_event(item, take) end
           end)
         end
+        if midi and not pts and U.NM and U.on("ops") then block("##ops", function() U.draw_ops(take) end) end
         if midi and not pts and U.on("expr") then block("##expr", function() draw_expressions(take) end) end
         bottom_h = r.ImGui_GetCursorPosY(ctx) - y0
       end
@@ -2927,6 +3109,7 @@ theme_says_open(1)
 -- time every half second, so a crash (no atexit) does not leave it folded
 
 r.atexit(function()
+  if U.NM then pcall(U.NM.op_leave) end
   if U.pick then r.PromptForAction(-1, 0, U.pick.sec) end
   theme_says_open(0)
   r.DeleteExtState("TK Theme Bit", "inspector_open", false)

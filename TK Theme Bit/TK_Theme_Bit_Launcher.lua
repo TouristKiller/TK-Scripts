@@ -27,6 +27,8 @@
 -- Clips' launcher is a separate script and is never touched.
 
 local r = reaper
+-- Follow TK Theme: every colour drawn below goes through this (a missing file: Bit's own colours)
+pcall(dofile, (debug.getinfo(1, "S").source:match("^@?(.*[\\/])") or "") .. "TK_Theme_Bit_Skin.lua")
 -- the interface font: Lato (Bitwig's own), shipped in fonts/ next to this script (SIL Open Font
 -- License, fonts/OFL.txt); Inter by name when the file is missing or ReaImGui is too old for it
 local function bit_font(bold)

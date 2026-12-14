@@ -8,6 +8,8 @@
 -- the Bitwig look are set through SWS (SNM_*ConfigVar), as REAPER itself can only read them.
 
 local r = reaper
+-- Follow TK Theme: every colour drawn below goes through this (a missing file: Bit's own colours)
+pcall(dofile, (debug.getinfo(1, "S").source:match("^@?(.*[\\/])") or "") .. "TK_Theme_Bit_Skin.lua")
 -- the interface font: Lato (Bitwig's own), shipped in fonts/ next to this script (SIL Open Font
 -- License, fonts/OFL.txt); Inter by name when the file is missing or ReaImGui is too old for it
 local function bit_font(bold)
@@ -354,7 +356,8 @@ local function segmented(id, labels, current)
     r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), on and C.accent or C.seg)
     r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), on and C.accent_hi or C.seg_hi)
     r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), on and C.accent or C.field)
-    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), C.text)
+    local dark = on and r.TKBIT_SKIN and r.TKBIT_SKIN.on      -- (TK Theme's accents are lighter than Bit's orange)
+    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), dark and 0x0A0A0AFF or C.text)
     if r.ImGui_Button(ctx, label .. "##" .. id .. i, bw, 22) then picked = i end
     r.ImGui_PopStyleColor(ctx, 4)
   end
@@ -1200,6 +1203,18 @@ function ICONS.section()
 end
 
 local function page_window()
+  local SK = r.TKBIT_SKIN
+  if SK then
+    section("Bit's windows", function()
+      row("Panel colours", function()
+        local p = segmented("skin", { "Bit", "Follow TK Theme" }, SK.follow() and 2 or 1)
+        if p then SK.set(p == 2) end
+      end)
+      note("Follow TK Theme: with TK Theme Dark loaded, Devices, Inspector, Clip Edit, the Launcher and Bit's "
+        .. "other windows take its colours and your accent, right away. With any other theme, TK Theme Light too, "
+        .. "they keep Bit's own colours.")
+    end)
+  end
   if bit_active() then
     section("Scaling", function()
       row("Theme size", function()
