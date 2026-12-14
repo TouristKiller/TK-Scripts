@@ -1773,7 +1773,7 @@ local function layer_names(kind, root)
 end
 
 -- ---------------------------------------------------------------- without screw strips
--- The track panel's plate without its ears (Track panel page, Screw strips off; res 0.9.97):
+-- The track panel's plate without its ears (Track panel page, Screw strips off; 0.9.97):
 -- the fixed part at each side (screws and groove, 20 at 100%) taken off, the plate's edge put
 -- back. The image keeps WALTER's 1-pixel border, whose pink marks the fixed parts (left: the
 -- top row from the left; right: the bottom row from the right); they become the edge's few
@@ -2412,7 +2412,7 @@ end
 -- Style, an accent) shows as another checksum, and the group is drawn again
 -- the record arm chosen over a Keys part (Lamp, Glass, ...): its R isn't the keys' to draw. Nil
 -- with Cap, the keys' own R. The metal's colouring put the keys' R over the chosen one, and
--- again when Keys left Metal (res, 2026-12-03)
+-- again when Keys left Metal (2026-12-03)
 local function own_arm(part)
     local arm = E.parts.KEYS_RECARM and E.parts.KEYS_RECARM[part]
     if not arm then return nil end
@@ -3176,7 +3176,7 @@ function Forge.draw()
             local m, shown = Forge.get(d, id)
             local off = Forge.hw_nothing(G)
             E.row_label(G.label)
-            -- grey where the shapes chosen have no metal to colour (res, 2026-12-03); a metal set
+            -- grey where the shapes chosen have no metal to colour (2026-12-03); a metal set
             -- earlier stays, for when one that has it is chosen
             if off then r.ImGui_BeginDisabled(ctx, true) end
             local img = m and Forge.thumb(m)

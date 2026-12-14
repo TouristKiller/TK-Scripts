@@ -151,10 +151,14 @@ local UI = {}
 -- The palette for the other TK scripts (TK Workbench's "TK Theme" preset, and more to come):
 -- this window's own colours by role, in Data/TK Theme/palette.txt, written when they change,
 -- with a counter in an ExtState that they can watch cheaply. Only for TK Theme's looks.
-local PALETTE_SECTION, palette_written = "TK Theme Palette", nil
+-- TK Theme Bit writes its own colours in the same file (TK_Theme_Bit_Palette.lua), so this
+-- leaves it alone while Bit is loaded, and reads it again when something else wrote it.
+local palette_pub = { section = "TK Theme Palette" }   -- written: the file's text, rev: its counter
 local function publish_palette()
     local theme = (r.GetLastColorThemeFile() or ""):match("([^\\/]+)%.ReaperTheme") or ""
-    if not theme:find("TK Theme", 1, true) then return end
+    if not theme:find("TK Theme", 1, true) or theme:find("TK Theme Bit", 1, true) then return end
+    local rev = r.GetExtState(palette_pub.section, "rev")
+    if rev ~= palette_pub.rev then palette_pub.written, palette_pub.rev = nil, rev end
     local hex = function(c) return string.format("#%06x", c & 0xFFFFFF) end
     local p = UI.panel
     local lum = (((p >> 16) & 255) * 299 + ((p >> 8) & 255) * 587 + (p & 255) * 114) / 1000
@@ -165,19 +169,20 @@ local function publish_palette()
     lines[#lines + 1] = "danger=" .. hex(theme_rgb("col_vuclip", 0xFF3B6B))
     local text = table.concat(lines, "\n") .. "\n"
     local dir = r.GetResourcePath() .. "/Data/TK Theme"
-    if palette_written == nil then
+    if palette_pub.written == nil then
         local f = io.open(dir .. "/palette.txt", "rb")
-        palette_written = f and f:read("a") or ""
+        palette_pub.written = f and f:read("a") or ""
         if f then f:close() end
     end
-    if text == palette_written then return end
+    if text == palette_pub.written then return end
     r.RecursiveCreateDirectory(dir, 0)
     local f = io.open(dir .. "/palette.txt", "wb")
     if not f then return end
     f:write(text)
     f:close()
-    palette_written = text
-    r.SetExtState(PALETTE_SECTION, "rev", tostring(r.time_precise()), false)
+    palette_pub.written = text
+    palette_pub.rev = tostring(r.time_precise())
+    r.SetExtState(palette_pub.section, "rev", palette_pub.rev, false)
 end
 
 local function refresh_palette()
@@ -200,7 +205,7 @@ local function push_theme()
         FrameBg = UI.glass, FrameBgHovered = mix(UI.glass, UI.ink, 0.08), FrameBgActive = mix(UI.glass, UI.ink, 0.14),
         TitleBg = UI.panel, TitleBgActive = UI.panel, TitleBgCollapsed = UI.panel,
         Text = UI.text, TextDisabled = UI.soft,
-        -- the blinking cursor in a text field: white by default, lost on Light's fields (res, 2026-12-03)
+        -- the blinking cursor in a text field: white by default, lost on Light's fields (2026-12-03)
         InputTextCursor = UI.text,
         Button = UI.raised, ButtonHovered = mix(UI.raised, UI.ink, 0.15), ButtonActive = mix(UI.raised, UI.accent, 0.4),
         SliderGrab = UI.ink, SliderGrabActive = UI.accent,
@@ -574,13 +579,13 @@ local PAGES = {
             { kind = "part", part = "toolbar_blank", label = "Text buttons", choices = { { "plain", "Plain" }, { "cell", "Cell" } },
               hint = "A quiet cell behind toolbar buttons that show text." },
             { kind = "part", part = "toolbar_text", label = "Text size", choices = { { "small", "Small" }, { "normal", "Normal" }, { "large", "Large" } } },
-            -- (res, 2026-11-26) the window scrollbars are an image sheet, so choices, not a colour
+            -- (2026-11-26) the window scrollbars are an image sheet, so choices, not a colour
             { kind = "part", part = "scrollbar", label = "Scrollbars", choices = { { "own", "Auto" }, { "light", "Light" }, { "dark", "Dark" }, { "grey", "Grey" } },
               hint = "REAPER's scrollbars in the arrange, mixer and other windows. Auto: this look's own; Light or Dark: either look's; Grey: a neutral grey for both looks. A dragged scrollbar shows in your accent colour." },
             { kind = "part", part = "ruler_font", label = "Ruler and markers", choices = { { "inter", "Inter" }, { "arial", "Arial" } },
               hint = "The font of the ruler and the marker and region labels. Inter is the one REAPER ships with, as Default 7 uses. Arial: for when the ruler or the markers show wrong characters, which a copy of Inter you installed yourself can cause." },
         } },
-        -- (res's wish, 2026-12-05) the handles REAPER draws from the theme in its own windows
+        -- (2026-12-05) the handles REAPER draws from the theme in its own windows
         { "REAPER's windows", {
             { kind = "genthumb", label = "Slider handles",
               hint = "The handles of the sliders in REAPER's own windows: FX windows (JSFX and plug-ins without a look of their own, ReaEQ), Item properties and the routing window. Same as track panel: its slider handle, or its fader cap when it has a plate. The metal caps (Console, Chrome, Round top, Studio) take the metal chosen under Hardware on the Materials page (Fader caps). With a hardware cap the FX windows' small wet knob is a machined knob too (Knobs on the Materials page colours it)." },
@@ -638,7 +643,7 @@ local PAGES = {
             T("Layout button", "tkTcpLayBtn", nil, "Shows the track's layout (A, B, C); click for the next. Selected tracks go along."),
             Off(function() return global_value("tkTcpPlate") and global_value("tkWood") end, { kind = "choice", label = "Track number", param = "tkNumStyle", pic = "number", choices = { "Colour", "Stripe" },
               hint = "Colour fills the number column; Stripe is a thin line of the track colour." }),
-            -- (res, 2026-11-25) the column REAPER draws for track icons, beside the panel, and the
+            -- (2026-11-25) the column REAPER draws for track icons, beside the panel, and the
             -- envelope lanes' background
             { kind = "part", part = "icon_bg", label = "Icon background",
               choices = { { "own", "Auto" }, { "light", "Light" }, { "dark", "Dark" }, { "track", "Track colour" }, { "white", "White" }, { "grey", "Grey" }, { "black", "Black" } },
@@ -699,7 +704,7 @@ local PAGES = {
                 "With Meter in the plate (above): a track without room for it in the plate has no meter.")),
             Off(lay_on("tkNameOnly", "tkHideMeter"), S("Meter width", "tcpMeterWidth", THIS_LAYOUT,
                 "With Meter in the plate (above): only where the plate has no room for it.")),
-            -- on a plate, with the meter standing in its own window (res, 0.9.98)
+            -- on a plate, with the meter standing in its own window (0.9.98)
             Off(function() return not global_value("tkTcpPlate") or global_value("tkPlMeterIn") or lay_value("tkNameOnly") or lay_value("tkHideMeter") end,
                 T("Meter full height", "tkPlMeterFull", THIS_LAYOUT, "With a plate: the meter's window from the plate's top to its bottom.")),
             Off(function() return not global_value("tkTcpPlate") or lay_value("tkNameOnly") or lay_value("tkHideMeter") end,
@@ -742,7 +747,7 @@ local PAGES = {
             Off(global_on("tkMasterMeterOnly", "tkMasterHideMeter"), S("Meter width", "tkMasterMeterW", nil, "0: as the tracks on layout A.")),
         } },
         { "Envelope lanes", {
-            -- (res, 2026-11-25/26; in their own card since 2026-11-26, the user)
+            -- (2026-11-25/26; in their own card since 2026-11-26, the user)
             { kind = "choice", label = "Background", param = "tkEnvBg", choices = { "Auto", "Light", "Dark", "Track colour", "Plate" },
               after = function() patina.forge.ensure() end,
               hint = "The background of envelope lanes. Auto as the look has it (on a plate in Light with dark glass, Dark's); Track colour: the panel with the track colour in it; Plate: the track panel's plate, in its material (with a plate on). The lane's display stays as it is." },
@@ -1254,7 +1259,7 @@ local parts = { file = r.GetResourcePath() .. "/Data/TK Theme/parts.txt", chosen
         mcp_knob = { "mcp_vol_knob_stack", "mcp_pan_knob_stack", "mcp_wid_knob_stack" },
         -- the transport's rate knob on a plate (0.9.98)
         trans_knob = { "transRateKnob" },
-        -- the track icon column, track panel and mixer (0.9.99.3, res)
+        -- the track icon column, track panel and mixer (0.9.99.3)
         icon_bg = { "tcp_iconbg", "tcp_iconbgsel", "mcp_iconbg", "mcp_iconbgsel" },
         -- the plate's R / M / S in another style (0.9.98)
         tcp_keys = { "track_mute_off_ol", "track_mute_on", "track_solo_off_ol", "track_solo_on", "track_recarm_off_ol", "track_recarm_on_ol",
@@ -1353,7 +1358,7 @@ function parts.pack(zip, accent)
         parts.packs[path] = own and (common and Zip.merge_stored(common, own) or own) or false
         -- the FX, send and parameter lists' text in the accent, as the look has it for the play
         -- cursor (bright in Dark, darker in Light): one more line each in the accent's colour
-        -- lines. Dark kept the glass's ink for it, Light one blue (res and the user, 2026-11-25)
+        -- lines. Dark kept the glass's ink for it, Light one blue (2026-11-25)
         local pk = parts.packs[path]
         local keys = pk and pk["keys.txt"]
         local cursor = keys and (keys:match("[\r\n]playcursor_color=(%-?%d+)") or keys:match("^playcursor_color=(%-?%d+)"))
@@ -1412,14 +1417,14 @@ function parts.read(zip, accent, part, variant, file)
     -- the mixer's Lists under Light's dark glass (or the track LCDs on it): the slots as dark as
     -- the track panel's, from glass.zip. Writing and the in-place check both read through here,
     -- so the choice can't fight the glass. Before, the slots stayed light while the list text
-    -- went bright for the dark track panel (res, 2026-11-30)
+    -- went bright for the dark track panel (2026-11-30)
     -- Lists, Boxes on glass: Boxes' slots on Plain's background, so each glass and the track
     -- LCDs give theirs as below (a light background around dark boxes, 2026-12-01)
     if part == "mcp_extmixbg" and variant == "filled" and file ~= "preview.png" then
         variant = file == "mcp_extmixbg.png" and "plain" or "grid"
     end
     -- and under the track LCDs Like the transport: in the display's LCD, from its pack (extmix/),
-    -- as the track panel's lists are then (res, 2026-12-01). Boxes keeps the background behind
+    -- as the track panel's lists are then (2026-12-01). Boxes keeps the background behind
     -- them, so that one comes from below
     if part == "mcp_extmixbg" and file ~= "preview.png" and state.lcd_full() then
         local _, _, shown = parts.lcd_on()
@@ -1439,7 +1444,7 @@ function parts.read(zip, accent, part, variant, file)
         local data = parts.glass_get(zip, accent, "parts/light_glass/" .. variant .. "/" .. file)
         -- dark glass's FX, send and parameter list text: the accent, as Light has it for the play
         -- cursor (made for light grounds, and the lists are on both), not one blue for every
-        -- accent (res, 2026-11-25). The glass pack is the same for every accent
+        -- accent (2026-11-25). The glass pack is the same for every accent
         if data and file == "keys.txt" then     -- (light glass too: its own was a teal ink)
             local cursor = (pack["keys.txt"] or ""):match("[\r\n]playcursor_color=(%-?%d+)") or (pack["keys.txt"] or ""):match("^playcursor_color=(%-?%d+)")
             if cursor then
@@ -1472,7 +1477,7 @@ function state.gen_sync() parts.choose("gen_thumb", parts.gen_want()) end
 -- Basic R / M / S, the mixer's side keys and the track panel's lying fader cap. Each that
 -- differs from what its switches want, as { part, variant }. At opening, and after a theme
 -- code or preset set the switches: a code holds no side keys (they follow Hardware keys), so
--- res's Metal side keys only came at the next opening (2026-11-23)
+-- Metal side keys only came at the next opening (2026-11-23)
 function parts.switch_choices()
     local want = parts.basic_want()
     local list = {}
@@ -2156,7 +2161,7 @@ function parts.write(part, variant, zip, accent)
         if variant == parts.HW_OWN[part] then
             -- only this part goes back to the hardware's own: the others chosen over the
             -- hardware go on again. Skipping them all, Keys: Hardware also took the record arm
-            -- and the knobs back to the hardware's until the next opening (res, 2026-11-23)
+            -- and the knobs back to the hardware's until the next opening (2026-11-23)
             parts.recarm_skip = part
             local ok, err = parts.write(recarm_hw, hw, zip, accent)
             parts.recarm_skip = nil
@@ -2263,7 +2268,7 @@ function parts.write(part, variant, zip, accent)
         -- Dark: Basic's off images are the look's own as built, and the track LCDs (the
         -- display's keys, lists and meter well) go back over them. Without this a plate's
         -- Style or material (Silver to Black, which writes Basic off) left the look's own keys
-        -- and meter well until another accent was chosen (res, 2026-11-30)
+        -- and meter well until another accent was chosen (2026-11-30)
         parts.basic_now = "off"
         local ok, err = parts.write_display(parts.chosen.display or parts.default.display, zip, root, accent)
         parts.basic_now = nil
@@ -2491,7 +2496,7 @@ function parts.in_zip(part, variant, zip)
     end
     -- the track panel's Boxes under the track LCDs or Light's dark glass: those bring their own
     -- slots (parts.write puts them back). Compared with the look's own boxes it was never in
-    -- place, and white boxes went over the LCD's at every opening (res's code, 2026-11-23)
+    -- place, and white boxes went over the LCD's at every opening (2026-11-23)
     if part == "tcp_lists" and variant ~= "plain" and (parts.lcd_on() or parts.glass_dark(zip)) then return true end
     if part == "tcp_volcap" and variant == "off" then return true end
     if part == "track_lcd" and not parts.lcd_on() then return true end
@@ -2977,7 +2982,7 @@ function patina.set_style(kind, key)
     -- Basic's buttons and lists: on with a Basic track panel, or a Basic mixer beside a
     -- track panel without a plate; off goes first, on last
     -- (off only when it was on: written again, Basic off put the look's own images back over
-    -- the track LCDs, res 2026-11-30)
+    -- the track LCDs, 2026-11-30)
     local want = parts.basic_want()
     if want == "off" then
         if (parts.chosen.basic or parts.default.basic) ~= "off" then table.insert(list, 1, { "basic", "off" }) end
@@ -4434,7 +4439,7 @@ local COLOUR_GROUPS = {
     { "Arrange", {
         { "Empty area", { "col_arrangebg" } }, { "Empty area under the track panels", { "col_tracklistbg" } },
         { "Track lanes", { "col_tr1_bg", "col_tr2_bg" } },
-        -- (res, 2026-11-25; were only kept, as ARRANGE_EXTRA)
+        -- (2026-11-25; were only kept, as ARRANGE_EXTRA)
         { "Track lanes, selected", { "selcol_tr1_bg", "selcol_tr2_bg" } },
         { "Lines between tracks", { "col_tr1_divline", "col_tr2_divline" } },
         { "Grid, measures", { "col_gridlines2" } }, { "Grid, beats", { "col_gridlines3" } }, { "Grid, between beats", { "col_gridlines" } },
@@ -4449,13 +4454,13 @@ local COLOUR_GROUPS = {
         { "Markers", { "marker" } }, { "Regions", { "region" } },
         -- (a probe in REAPER, 2026-11-26: region_lane_bg is the ground of the marker AND region
         -- lanes, marker_lane_bg only the lines between them; they were named "Region lane" and
-        -- "Marker lane". The tempo lane is the strip above the timeline res asked for)
+        -- "Marker lane". The tempo lane is the strip above the timeline)
         { "Marker and region lanes", { "region_lane_bg" } }, { "Lines between the lanes", { "marker_lane_bg" } },
         { "Tempo lane", { "ts_lane_bg" } },
     } },
     { "Media items", {
         { "Items without a colour", { "col_mi_bg", "col_mi_bg2" } },
-        -- (res, 2026-11-23)
+        -- (2026-11-23)
         { "Items without a colour, selected", { "col_tr1_itembgsel", "col_tr2_itembgsel" } },
         { "Waveform", { "col_tr1_peaks", "col_tr2_peaks" } },
         { "Waveform when selected", { "col_tr1_ps2", "col_tr2_ps2" } },
@@ -4474,7 +4479,7 @@ local ARRANGE_EXTRA = { "selcol_tr1_bg", "selcol_tr2_bg", "arrange_vgrid", "col_
 
 -- The Advanced tab: every colour REAPER draws itself, with REAPER's own names
 -- (TK_Theme_ColourList.lua, written by tk_theme_colour_list.py). Not the ones a choice of
--- the theme sets (meters, light glass), which would fight it. res asked for one more colour
+-- the theme sets (meters, light glass), which would fight it. The request was one more colour
 -- at a time; the user wanted them all, behind a tab (2026-11-26)
 state.colour_list = dofile(here .. "TK_Theme_ColourList.lua")
 
@@ -4525,8 +4530,8 @@ local function repaint_after_colour()
     r.TrackList_AdjustWindows(false)
     r.ThemeLayout_RefreshAll()
     r.DockWindowRefresh()
-    -- an open MIDI editor has the new colours but isn't drawn again by any of these (res,
-    -- 2026-12-03; measured in a test REAPER). Its active row set to what it is draws the notes,
+    -- an open MIDI editor has the new colours but isn't drawn again by any of these
+    -- (2026-12-03; measured in a test REAPER). Its active row set to what it is draws the notes,
     -- ruler and piano keys again, and changes or moves nothing
     local editor = r.MIDIEditor_GetActive and r.MIDIEditor_GetActive()
     if editor then
@@ -4788,7 +4793,7 @@ function state.draw_colour_entry(entry, id)
     r.ImGui_PopID(ctx)
 end
 
--- The colours a search finds (TK_Theme_Search.lua; res, 2026-12-03): the Basic tab's by their
+-- The colours a search finds (TK_Theme_Search.lua; 2026-12-03): the Basic tab's by their
 -- name, group and key, then the Advanced list's, without the keys Basic already shows
 state.FOUND_MAX = 40
 function state.find_colours(words, hits)
@@ -6902,7 +6907,7 @@ end
 
 -- everything that waits for Apply, the Look page's and the Materials page's, or nil. The one
 -- Apply is in the bar at the bottom of the window (Search.footer), so it's there on every page:
--- below the Materials page it was missed (eddieC, res, 2026-12-02)
+-- below the Materials page it was missed (eddieC, 2026-12-02)
 function parts.waiting()
     if not look.current() then return nil end
     local names = {}
@@ -6944,7 +6949,7 @@ function parts.drop_waiting()
 end
 
 -- closing the window with something not applied: asked first, as the choice was lost without
--- a word (res, 2026-11-23: "the accent is forgotten on reopening")
+-- a word (2026-11-23: "the accent is forgotten on reopening")
 function parts.draw_close_ask()
     local id = "Not applied yet##closeask"
     if state.ask_close then
@@ -7565,7 +7570,7 @@ local function startup_checks()
     restore_my_colours()
     -- and the colours as they are now noted, however they were set: only the Colours page's
     -- Save noted them, so colours saved in REAPER's own colour editor were gone after an
-    -- update (res, 2026-12-01)
+    -- update (2026-12-01)
     if look.current() and not parts.colours_unsaved() then remember_colours() end
     if look.current() then parts.more_remember(parts.zip_path()) end
     -- tracks still on layouts of another theme: a notice with one click
