@@ -164,7 +164,7 @@ function M.role(path)
   if hit == nil then
     hit = false
     for _, id in ipairs(ROLE_ORDER) do
-      if Categories.matches(path, { category = id }) then hit = id break end
+      if Categories.has(path, id) then hit = id break end
     end
     role_cache[path] = hit
   end
@@ -174,7 +174,7 @@ end
 -- Whether a file counts as this kind of drum. "808" says which machine as often
 -- as which drum, so there the rest of the name decides: an 808 hat is a hat.
 function M.is(path, id)
-  return Categories.matches(path, { category = id }) and (id ~= "808" or M.role(path) == "808")
+  return Categories.has(path, id) and (id ~= "808" or M.role(path) == "808")
 end
 
 local function read_locks(track)
@@ -847,8 +847,13 @@ end
 -- Files that could take this pad's place: the same kind of drum from the chosen
 -- collection. A pad whose name says nothing gets a neighbour from its own
 -- folder, which is the best guess there is.
-local function candidates(app, pad, pools)
+--
+-- What was found for a kind is kept for as long as the collection is the same.
+local function candidates(app, pad)
   local files = app.browser.files or {}
+  local k = state_of(app)
+  if k.pools_of ~= files then k.pools_of, k.pools = files, {} end
+  local pools = k.pools
   local role = pad.role
   if role then
     if not pools[role] then
@@ -874,14 +879,14 @@ end
 function M.roll(app, only_slot)
   M.keep(app)
   local k = state_of(app)
-  local pools, changed, dry = {}, 0, 0
+  local changed, dry = 0, 0
   r.Undo_BeginBlock()
   r.PreventUIRefresh(1)
   for slot = 1, M.PADS do
     local pad = k.pads[slot]
     local wanted = only_slot and slot == only_slot or (not only_slot and not k.locks[slot])
     if wanted and pad and pad.row and pad.path then
-      local list = candidates(app, pad, pools)
+      local list = candidates(app, pad)
       local pick
       for _ = 1, 12 do
         pick = Picker.pick({ files = list })

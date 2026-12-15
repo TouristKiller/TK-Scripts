@@ -5,6 +5,7 @@
 -- apart is one number, and what counts most in it is what you hear first.
 
 local Tags = require("core.tags")
+local Sort = require("core.sortlist")
 
 local M = {}
 
@@ -44,8 +45,9 @@ end
 local function key_of(path) return (path:gsub("\\", "/")) end
 
 -- The files of `files` that were measured, nearest to `path` first, without
--- `path` itself. Nil when `path` could not be measured.
-function M.ranked(path, files)
+-- `path` itself. Nil when `path` could not be measured. `tick` is the one of
+-- core/steps.lua, for a long list.
+function M.ranked(path, files, tick)
   local ref = Tags.get(path)
   if not ref then return nil end
   local me = key_of(path)
@@ -56,12 +58,12 @@ function M.ranked(path, files)
       far[f] = M.distance(ref, m)
       out[#out + 1] = f
     end
+    if tick then tick() end
   end
-  table.sort(out, function(a, b)
+  return Sort.ordered(out, function(a, b)
     if far[a] ~= far[b] then return far[a] < far[b] end
     return a < b
-  end)
-  return out
+  end, tick)
 end
 
 -- The same list from another starting point: 0 begins with the most alike, 1

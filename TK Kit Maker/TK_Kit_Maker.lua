@@ -1,7 +1,17 @@
 -- @description TK Kit Maker
 -- @author TouristKiller & Flurmechanik
--- @version 2.0.1
+-- @version 2.0.2
 -- @changelog:
+--   2.0.2
+--   # A folder with a great many samples no longer holds the window and REAPER
+--     up. It is read, sorted and filtered a little at a time, the Library shows
+--     how far it is, and only the part of the list in view is drawn.
+--   # The same goes for the tag counts, the Kick, Snare and other buttons on the
+--     Machine page, Sounds like, and analysing with Loop or One-shot chosen.
+--   # New measurements are added to the file they are kept in, instead of that
+--     file being written again from the start every time.
+--   # Folders you opened in the Library stay open when you filter or sort.
+--
 --   2.0.1
 --   + The envelope of a pad is drawn over its sample, and the waveform shows
 --     what it leaves of the sound. Drag the points: attack, decay and sustain,

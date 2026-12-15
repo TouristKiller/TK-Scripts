@@ -10,6 +10,7 @@ local Theme = require("core.theme")
 local Duration = require("core.duration")
 local Tags = require("core.tags")
 local Similar = require("core.similar")
+local Steps = require("core.steps")
 local Browser = require("ui.browser_view")
 local S = require("ui.studio")
 local Kit = require("ui.machine.kit")
@@ -39,48 +40,55 @@ end
 
 local function leaf(path) return path:match("([^/\\]+)$") or path end
 
--- Worked out again only when the folder, the words or the kind changed.
+-- Goes on with something long. True while there is more to do.
+local function go_on(app, job, first)
+  return job:step(first and 30 or Steps.budget(app.sequencer and app.sequencer.playing))
+end
+
+-- Worked out again only when the folder, the words or the kind changed. In a
+-- folder with a great many samples the list grows while you look at it.
 local function matching(app)
   local st = state_of(app)
   local source = app.browser.files or {}
   if st.source == source and st.count == #source and st.seen_search == st.search and st.seen_kind == st.kind then
+    if st.finding and not go_on(app, st.finding) then st.finding = nil end
     return st.files
   end
-  local fresh = st.source ~= source or st.count ~= #source
+  if st.source ~= source or st.count ~= #source then st.by_kind = {} end
   st.source, st.count, st.seen_search, st.seen_kind = source, #source, st.search, st.kind
-  if fresh then st.by_kind = {} end
+  st.to_top = true
 
-  local ids = KINDS[st.kind].ids
-  local base = source
-  if ids then
-    if not st.by_kind[st.kind] then
-      local list = {}
-      for _, f in ipairs(source) do
-        for _, id in ipairs(ids) do
-          if Kit.is(f, id) then list[#list + 1] = f break end
-        end
-      end
-      st.by_kind[st.kind] = list
-    end
-    base = st.by_kind[st.kind]
-  end
-
+  local kind, ids = st.kind, KINDS[st.kind].ids
+  local base = ids and st.by_kind[kind] or (not ids and source) or nil
   local words = {}
   for w in st.search:lower():gmatch("%S+") do words[#words + 1] = w end
-  if #words == 0 then
-    st.files = base
-  else
-    local list = {}
-    for _, f in ipairs(base) do
-      local low, all = f:lower(), true
-      for _, w in ipairs(words) do
-        if not low:find(w, 1, true) then all = false break end
-      end
-      if all then list[#list + 1] = f end
-    end
-    st.files = list
+  if base and #words == 0 then
+    st.files, st.finding = base, nil
+    return st.files
   end
-  st.to_top = true
+
+  local list = {}
+  st.files = list
+  st.finding = Steps.new(function(tick)
+    for _, f in ipairs(base or source) do
+      local fits = base ~= nil
+      if not fits then
+        for _, id in ipairs(ids) do
+          if Kit.is(f, id) then fits = true break end
+        end
+      end
+      if fits and #words > 0 then
+        local low = f:lower()
+        for _, w in ipairs(words) do
+          if not low:find(w, 1, true) then fits = false break end
+        end
+      end
+      if fits then list[#list + 1] = f end
+      tick()
+    end
+    if ids and #words == 0 then st.by_kind[kind] = list end
+  end)
+  if not go_on(app, st.finding, true) then st.finding = nil end
   return st.files
 end
 
@@ -119,12 +127,25 @@ local function files(app)
   if not L then return base end
   if L.base ~= base then
     if L.job then L.job:cancel() end
-    L.base, L.job, L.ranked = base, Tags.new_job(base), nil
+    L.base, L.job, L.ranked, L.ranking, L.list, L.asked = base, nil, nil, nil, nil, false
   end
+  -- (there is no comparing with samples that are still being looked for)
+  if st.finding then return {} end
   local few = L.ranked and #L.ranked < 12
-  if not L.ranked or (L.fresh and now() - L.ranked_at > ((few or not L.job) and 0.2 or 1) and (few or not L.over) and not Kit.trial(app)) then
-    L.ranked, L.ranked_at, L.fresh, L.list = Similar.ranked(L.path, base) or {}, now(), false, nil
+  -- A long list takes a while to put in order, so that is done less often.
+  local rest = math.max((few or not L.job) and 0.2 or 1, (L.cost or 0) * 10)
+  local first = false
+  if not L.ranking and (not L.ranked or (L.fresh and now() - L.ranked_at > rest
+      and (few or not L.over) and not Kit.trial(app))) then
+    L.fresh, first = false, true
+    L.ranking = Steps.new(function(tick, job)
+      local ranked = Similar.ranked(L.path, base, tick) or {}
+      L.ranked, L.ranked_at, L.list, L.cost = ranked, now(), nil, job.spent
+      if not L.asked then L.asked, L.job = true, Tags.new_job(base, false, tick) end
+    end)
   end
+  if L.ranking and not go_on(app, L.ranking, first) then L.ranking = nil end
+  if not L.ranked then return {} end
   if not L.list or L.listed_at ~= L.at then
     if L.listed_at ~= L.at then st.to_top = true end
     L.list, L.listed_at = Similar.from(L.ranked, L.at), L.at
@@ -379,7 +400,11 @@ function M.draw(app, kit, x, y, w, h, can_hide)
   local found = files(app)
   if #found == 0 then
     local why
-    if not col then
+    if col and Browser.model.is_loading(app) then
+      why = Browser.model.loading_text(app)
+    elseif st.finding or (L and L.ranking) then
+      why = "Looking through the samples..."
+    elseif not col then
       why = "Choose a folder with samples above, or add one. It will be in the Library too."
     elseif #(app.browser.files or {}) == 0 then
       why = "There are no samples in this folder."

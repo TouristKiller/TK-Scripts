@@ -8,8 +8,8 @@ Prints a summary and exits non-zero if anything fails.
 
 **REAPER is not involved.** Each suite stubs the handful of REAPER functions it
 needs, so this runs with REAPER closed and never reads or writes your samples.
-The one exception is `test_stale.lua`, which writes a few dummy files to a
-folder under `%TEMP%`.
+The exceptions are `test_stale.lua` and `test_tagsave.lua`, which write a few
+dummy files to a folder under `%TEMP%`.
 
 ## Setup, once
 
@@ -52,6 +52,7 @@ pip install lupa
 | `test_subfolders.lua` | Adding a folder's subfolders as collections: audio counted through the subtree, non-pack folders skipped, and a second run offering only what is new. |
 | `test_colgroups.lua` | Grouping collections: one heading however it is spelled, pinned staying on top, and Move Up acting on what is on screen. |
 | `test_peaks.lua` | Transient detection: hits found once each, level independence, and that a steady tone is not sliced. |
+| `test_tagsave.lua` | How measurements are kept: new ones added to the file, the last one counting, and reading it in pieces. |
 | `test_stale.lua` | Detecting an edited sample, and that a cache without the stamp still loads. |
 | `test_catfolder.lua` | Which name a category filter reads: the file first, the folder only when the file names nothing, and plural folders. |
 | `test_cueonly.lua` | "Cue file only": that it removes exactly what the stitcher took in, and nothing it skipped. |
@@ -114,6 +115,8 @@ ReaImGui Python bindings ReaPack installs, and Python with Pillow and fontTools.
 
 ```bash
 bash tests/window/run.sh clicks.lua                       # presses every button, checks what happened
+bash tests/window/run.sh big_folder.lua tracks            # six thousand samples coming in while the window goes on (also: one)
+BIG=1 bash tests/window/run.sh fuzz.lua 1 1280 900 400 browser  # random clicks in a folder that is still being read
 bash tests/window/run.sh fuzz.lua 1 1280 900 1500         # random clicks: seed, width, height, how many
 bash tests/window/run.sh clicks_engine.lua tracks         # the same for a kit on the drum engine, or: one
 bash tests/window/run.sh audition.lua tracks              # trying samples on a pad, sounds like, the level (also: one, rs5k)

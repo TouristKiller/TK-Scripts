@@ -218,32 +218,63 @@ local function file_size(path)
 end
 M.file_size = file_size
 
-local function load_cache()
-  loaded = true
+-- Read a line at a time, so that a window that opens does not have to wait for
+-- all of it: see M.load(). Whoever asks for a measurement before that is done
+-- gets the rest read first.
+local next_line
+
+-- What was measured since the last time it was written, and how many lines the
+-- file has, or nothing when it cannot be added to. A sample that was measured
+-- twice is in there twice, and the last one counts.
+local unsaved, on_disk = {}, nil
+
+local function open_cache()
+  on_disk = nil
   local f = io.open(CACHE_PATH, "r")
   if not f then return end
   local tag = f:read("*l")
   local fields, size_field
   if tag == CACHE_TAG then
     fields, size_field = FIELDS, SIZE_FIELD
+    on_disk = 0
   elseif tag == "TKKM-TAGS-1" then
     fields, size_field = 19, 20
   else
     f:close()
     return
   end
-  for line in f:lines() do
+  return function()
+    local line = f:read("*l")
+    if not line then
+      f:close()
+      return false
+    end
     local path, value = parse_line(line, fields, size_field)
     if path then
+      if cache[path] == nil then entries = entries + 1 end
       cache[path] = value
-      entries = entries + 1
+      if on_disk then on_disk = on_disk + 1 end
     end
+    return true
   end
-  f:close()
 end
 
-local function ensure_loaded()
-  if not loaded then load_cache() end
+local function ensure_loaded(tick)
+  if loaded then return end
+  next_line = next_line or open_cache()
+  while next_line and next_line() do
+    if tick then
+      tick()
+      -- (somebody else could not wait)
+      if loaded then return end
+    end
+  end
+  next_line, loaded = nil, true
+end
+
+-- Reads what was measured before, in pieces. `tick` is the one of core/steps.lua.
+function M.load(tick)
+  ensure_loaded(tick)
 end
 
 local function serialize(m)
@@ -260,31 +291,56 @@ local function serialize(m)
     m.size or 0)
 end
 
+local function write_entry(f, path, value)
+  if value then
+    f:write(serialize(value), "\t", path, "\n")
+  else
+    f:write("-\t", path, "\n")
+  end
+end
+
 function M.flush()
   if not dirty then return end
   dirty = false
+  local fresh = unsaved
+  unsaved = {}
+  -- Added to what is there. Writing all of it again every time held everything
+  -- up for the better part of a second once there were some tens of thousands.
+  if on_disk and on_disk + #fresh <= math.min(MAX_ENTRIES, entries * 1.5 + FLUSH_EVERY) then
+    local f = io.open(CACHE_PATH, "a")
+    if f then
+      if f:seek("end") > 0 then
+        for _, path in ipairs(fresh) do
+          if cache[path] ~= nil then write_entry(f, path, cache[path]) end
+        end
+        f:close()
+        on_disk = on_disk + #fresh
+        return
+      end
+      f:close()
+    end
+  end
+
+  on_disk = nil
   r.RecursiveCreateDirectory(CACHE_DIR, 0)
   local f = io.open(CACHE_PATH, "w")
   if not f then return end
   f:write(CACHE_TAG, "\n")
   local written = 0
   for path, value in pairs(cache) do
-    if value then
-      f:write(serialize(value), "\t", path, "\n")
-    else
-      f:write("-\t", path, "\n")
-    end
+    write_entry(f, path, value)
     written = written + 1
     if written >= MAX_ENTRIES then break end
   end
   f:close()
+  on_disk = written
 end
 
 function M.clear_cache()
   cache = {}
   derived = {}
   entries = 0
-  loaded = false
+  loaded, next_line, unsaved, on_disk = false, nil, {}, nil
   dirty = false
   os.remove(CACHE_PATH)
 end
@@ -296,7 +352,7 @@ function M.reload()
   cache = {}
   derived = {}
   entries = 0
-  loaded = false
+  loaded, next_line, unsaved, on_disk = false, nil, {}, nil
 end
 
 function M.cache_size()
@@ -332,6 +388,7 @@ function M.ensure(path, force)
   if m then m.size = file_size(path) end
   if cache[k] == nil then entries = entries + 1 end
   cache[k] = m or false
+  unsaved[#unsaved + 1] = k
   derived[k] = nil
   dirty = true
   return m
@@ -359,6 +416,7 @@ function M.forget_if_stale(path)
   local k = key_of(path)
   cache[k] = nil
   derived[k] = nil
+  on_disk = nil -- (it has to go from the file too)
   entries = math.max(0, entries - 1)
   dirty = true
   return true
@@ -380,7 +438,7 @@ function M.stale_files(files)
 end
 
 -- How many of `files` already carry a measurement.
-function M.count_analyzed(files)
+function M.count_analyzed(files, tick)
   ensure_loaded()
   local n, seen = 0, {}
   for _, f in ipairs(files or {}) do
@@ -389,6 +447,7 @@ function M.count_analyzed(files)
       seen[k] = true
       if cache[k] ~= nil then n = n + 1 end
     end
+    if tick then tick() end
   end
   return n
 end
@@ -536,8 +595,10 @@ local function source_haystack(path)
   local tokens = {}
   for token in p:gmatch("[%w]+") do
     tokens[token] = true
-    local stripped = token:gsub("^%d+", ""):gsub("%d+$", "")
-    if stripped ~= "" then tokens[stripped] = true end
+    if token:find("%d") then
+      local stripped = token:gsub("^%d+", ""):gsub("%d+$", "")
+      if stripped ~= "" then tokens[stripped] = true end
+    end
   end
   return (p:gsub("[^%w]", "")), tokens
 end
@@ -578,13 +639,27 @@ end
 -- Kit") from decoration ("Acoustic Death Punch"). Folder matches are still used
 -- -- for acoustic and foley material the folder is usually the only place it is
 -- written down -- but the caller is told, so it can show a weak guess weakly.
+--
+-- Kept, because it is asked again for every count and a name does not change:
+-- 1 and up from the filename, -1 and down from the folders, 0 for nothing.
+local known_source, known_sources = {}, 0
+local MOST_KNOWN = 400000
+
 function M.source_of(path)
-  local leaf = tostring(path or ""):match("([^/\\]+)$") or ""
-  local from_file = best_source(leaf)
-  if from_file then return from_file, true end
-  local from_path = best_source(path)
-  if from_path then return from_path, false end
-  return nil
+  path = tostring(path or "")
+  local hit = known_source[path]
+  if not hit then
+    local from_file = best_source(path:match("([^/\\]+)$") or "")
+    local source = from_file or best_source(path)
+    hit = 0
+    for i, hint in ipairs(SOURCE_HINTS) do
+      if hint.source == source then hit = from_file and i or -i break end
+    end
+    if known_sources >= MOST_KNOWN then known_source, known_sources = {}, 0 end
+    known_source[path], known_sources = hit, known_sources + 1
+  end
+  if hit == 0 then return nil end
+  return SOURCE_HINTS[math.abs(hit)].source, hit > 0
 end
 
 -- The Kit Maker category (18 values, used everywhere else in the app) plus the
@@ -596,6 +671,12 @@ function M.function_of(path)
     end
   end
   return nil, nil
+end
+
+-- Works out what a name says, so whoever asks later has it at once.
+function M.learn_name(path)
+  Categories.categories_of(path)
+  M.source_of(path)
 end
 
 -- Everything the UI needs for one sample. Returns nil when it has no
@@ -914,12 +995,14 @@ end
 --
 -- Returns axis -> ordered list of { label, n }, plus how many files carry no
 -- measurement at all.
-function M.filter_facets(files, filter)
+function M.filter_facets(files, filter, tick)
   local facets, unmeasured = {}, 0
   local seen = {}
   -- Categories are counted in one pass at the end: core/categories.lua can
   -- score all eighteen for a file at once, which beats asking eighteen times.
   local category_candidates = {}
+  -- With nothing chosen every file passes, so there is nothing to ask.
+  local open = not M.filter_active(filter)
 
   for _, id in ipairs(M.FILTER_AXES) do facets[id] = {} end
 
@@ -934,7 +1017,7 @@ function M.filter_facets(files, filter)
       -- measured.
       for _, id in ipairs(M.FILTER_AXES) do
         if axes or NAME_DERIVED[id] then
-          if M.matches_filter(path, filter, id) then
+          if open or M.matches_filter(path, filter, id) then
             if MULTI_LABEL[id] then
               category_candidates[#category_candidates + 1] = path
             else
@@ -945,12 +1028,13 @@ function M.filter_facets(files, filter)
         end
       end
     end
+    if tick then tick() end
   end
 
   -- A sample counts towards every category it belongs to, so these totals add
   -- up to more than the number of files. That is what an open hihat also being
   -- a hihat looks like in a count.
-  local counts, uncategorised = Categories.count_all(category_candidates)
+  local counts, uncategorised = Categories.count_all(category_candidates, tick)
   for _, cat in ipairs(Categories.list) do
     local n = counts[cat.id] or 0
     if n > 0 then facets.category[cat.label] = n end
@@ -996,7 +1080,7 @@ end
 -- An interruptible analysis pass over `files`. Because every result is cached
 -- the moment it is measured, stopping loses nothing: a new job simply picks up
 -- the files that are still missing.
-function M.new_job(files, force)
+function M.new_job(files, force, tick)
   ensure_loaded()
   local todo, seen = {}, {}
   for _, f in ipairs(files or {}) do
@@ -1005,6 +1089,7 @@ function M.new_job(files, force)
       seen[k] = true
       if force or cache[k] == nil then todo[#todo + 1] = f end
     end
+    if tick then tick() end
   end
 
   return {

@@ -590,7 +590,12 @@ forgotten:
 - **Filter by filename** narrows the list. **Flat list** drops the folder
   grouping and shows every sample in one run — useful once a tag filter has cut
   the collection down to a handful spread over many folders. **Folders** puts
-  the grouping back, with **Expand / Collapse** for the headers.
+  the grouping back, with **Expand / Collapse** for the headers. The folders you
+  opened stay open while you filter and sort.
+
+  A folder may hold your whole collection. Reading tens of thousands of samples
+  takes a moment, more on a slow or a network drive, and the list says how far
+  it is. You can go on working meanwhile.
 - **Sort** — the button showing **A–Z** (or **Z–A**, **Short–Long**,
   **Long–Short**) orders the list by **Name** or by **Length**, either
   direction. It is labelled with the order you are looking at rather than with

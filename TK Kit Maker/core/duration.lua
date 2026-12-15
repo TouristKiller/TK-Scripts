@@ -89,7 +89,7 @@ end
 
 -- Stateful pre-scan so a big pool can be measured across UI frames instead of
 -- blocking the defer loop on the first pick.
-function M.new_prefetch(files)
+function M.new_prefetch(files, tick)
   ensure_loaded()
   local todo = {}
   local seen = {}
@@ -99,6 +99,7 @@ function M.new_prefetch(files)
       seen[k] = true
       todo[#todo + 1] = f
     end
+    if tick then tick() end
   end
   return {
     files = todo,

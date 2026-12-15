@@ -3,6 +3,10 @@ RIG_W,RIG_H=tonumber(arg[3]),tonumber(arg[4]) math.randomseed(tonumber(arg[2]))
 VIEW=arg[6]
 local L=dofile("./app.lua") local RIG,app=L.RIG,L.app
 L.go(10) app.browser.try_on_pad=os.getenv("TRY")~=nil if os.getenv("SLICE") then app.set_view("browser") app.browser.slicing=true app.browser.selected_file="C:/Samples/Loops/Drum Loop 01.wav" L.go(5) end if VIEW then dofile("./make_fill.lua")(L,VIEW) L.go(5) end
+-- BIG=1: in a folder that takes a while, so that it is still being read, sorted or counted
+if os.getenv("BIG") then local t=0 reaper.time_precise=function() t=t+0.002 return t end
+  for f=1,80 do for i=1,40 do local d="D:/Big/Pack "..f local p=string.format("%s/%s %d.wav",d,({"Kick","Snare","Hat","Loop"})[i%4+1],i) if RIG.files[d] then table.insert(RIG.files[d],p:match("[^/]+$")) else RIG.add_file(p) end end end
+  local B=app.browser B.collections[#B.collections+1]={id="big",name="Big",path="D:/Big",recursive=true} B.selected_id="big" B.sample_selected_id="big" require("ui.browser_view").model.refresh_collection(app,true) end
 local keys={"Space","Escape","Z","Y","UpArrow","DownArrow","Enter","Delete","A","Q","1","V"}
 local rnd=math.random
 local function target()

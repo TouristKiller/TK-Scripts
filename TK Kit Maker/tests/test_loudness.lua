@@ -88,4 +88,4 @@ ok("from the middle", Similar.from(list, 0.5)[1]:find("long") ~= nil and #Simila
 ok("nothing to compare with", Similar.ranked("C:/s/new.wav", all) == nil)
 
 print(string.format("loudness and similar: %d checks, %d failed", n, bad))
-os.exit(bad == 0 and 0 or 1)
+TEST_FAILED = bad

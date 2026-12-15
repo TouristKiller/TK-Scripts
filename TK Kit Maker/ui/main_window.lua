@@ -363,6 +363,7 @@ function M.frame(app)
   app.escape_used = false
 
   undo_now(app)
+  BrowserView.tick(app)
   local state = app.sequencer
   local shown = Kit.host(app)
   local kit, parent = Kit.open(app)

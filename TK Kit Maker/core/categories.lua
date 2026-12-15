@@ -97,9 +97,11 @@ local function tokens_of(haystack)
   local tokens = {}
   for token in haystack:gmatch("[%w]+") do
     add_token(tokens, token)
-    add_token(tokens, (token:gsub("%d+$", "")))
-    add_token(tokens, (token:gsub("^%d+", "")))
-    add_token(tokens, (token:gsub("^%d+", ""):gsub("%d+$", "")))
+    if token:find("%d") then
+      add_token(tokens, (token:gsub("%d+$", "")))
+      add_token(tokens, (token:gsub("^%d+", "")))
+      add_token(tokens, (token:gsub("^%d+", ""):gsub("%d+$", "")))
+    end
   end
   return tokens
 end
@@ -140,17 +142,40 @@ end
 -- what it looks for is routinely only in the path: "vinyl" over Vinyl Drums/
 -- kick.wav has to keep working, and kick.wav names itself, so the same rule
 -- would have quietly emptied it.
-local function category_haystack(path)
-  local name = name_of(path)
-  local collapsed = collapse(name)
-  local tokens = tokens_of(name)
+--
+-- The answer is one number with a bit for every category, and it is kept: the
+-- same question comes back for the pads, the counts, the filters and the kits,
+-- and a name does not change.
+local bit_of = {}
+for i, cat in ipairs(M.list) do bit_of[cat.id] = 1 << (i - 1) end
 
+local known, known_count = {}, 0
+local MOST_KNOWN = 400000
+
+local function hits(text)
+  local collapsed, tokens = collapse(text), tokens_of(text)
+  local set = 0
   for _, cat in ipairs(M.list) do
-    if hits_category(cat, collapsed, tokens) then return collapsed, tokens end
+    if hits_category(cat, collapsed, tokens) then set = set | bit_of[cat.id] end
   end
+  return set
+end
 
-  local full = haystack_of(path)
-  return collapse(full), tokens_of(full)
+local function categories_of(path)
+  path = tostring(path or "")
+  local set = known[path]
+  if set then return set end
+  set = hits(name_of(path))
+  if set == 0 then set = hits(haystack_of(path)) end
+  if known_count >= MOST_KNOWN then known, known_count = {}, 0 end
+  known[path], known_count = set, known_count + 1
+  return set
+end
+M.categories_of = categories_of
+
+-- Whether a file is of this kind, by its name.
+function M.has(path, id)
+  return categories_of(path) & (bit_of[id] or 0) ~= 0
 end
 
 -- spec: { category = "hihat" } or { keyword = "vinyl" } (keyword wins upstream)
@@ -165,8 +190,7 @@ function M.matches(path, spec)
   local cat = spec.category and by_id[spec.category]
   if not cat then return true end
 
-  local collapsed, tokens = category_haystack(path)
-  return hits_category(cat, collapsed, tokens)
+  return categories_of(path) & bit_of[cat.id] ~= 0
 end
 
 function M.match_count(files, spec)
@@ -181,31 +205,26 @@ end
 -- these are the files whose naming nothing here understands, and they are
 -- exactly the ones a user would want to find and rename.
 function M.matches_none(path)
-  local collapsed, tokens = category_haystack(path)
-  for _, cat in ipairs(M.list) do
-    if hits_category(cat, collapsed, tokens) then return false end
-  end
-  return true
+  return categories_of(path) == 0
 end
 
--- Counts every category in ONE pass over the file list: each filename is
--- collapsed/tokenised once instead of once per category. Returns id -> count,
+-- Counts every category in ONE pass over the file list. Returns id -> count,
 -- plus how many files matched nothing at all.
-function M.count_all(files)
+function M.count_all(files, tick)
   local counts = {}
   for _, cat in ipairs(M.list) do counts[cat.id] = 0 end
   local none = 0
 
   for _, path in ipairs(files or {}) do
-    local collapsed, tokens = category_haystack(path)
-    local any = false
-    for _, cat in ipairs(M.list) do
-      if hits_category(cat, collapsed, tokens) then
-        counts[cat.id] = counts[cat.id] + 1
-        any = true
+    local set = categories_of(path)
+    if set == 0 then
+      none = none + 1
+    else
+      for _, cat in ipairs(M.list) do
+        if set & bit_of[cat.id] ~= 0 then counts[cat.id] = counts[cat.id] + 1 end
       end
     end
-    if not any then none = none + 1 end
+    if tick then tick() end
   end
   return counts, none
 end

@@ -86,7 +86,7 @@ function M.build(files, opts)
   local placed, unanalysed = {}, 0
   local xs, ys = {}, {}
   for _, path in ipairs(files or {}) do
-    local d = Tags.derive(Tags.get(path))
+    local d = Tags.axes(path)
     if d then
       local n = #placed + 1
       placed[n] = { path = path, x = d[x_axis.key], y = d[y_axis.key], w = d[w_axis.key] }

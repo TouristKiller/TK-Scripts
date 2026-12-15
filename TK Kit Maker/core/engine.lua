@@ -353,7 +353,27 @@ end
 -- bias over an unanalysed pool is not an error -- every weight comes out equal
 -- and picking stays random -- but it does nothing, so the UI has to be able to
 -- say so instead of leaving the user wondering.
+--
+-- Asked for every frame by the pages that show it. So the answer stands until
+-- the lists are others, and while samples are being measured it is worked out
+-- again only as often as it is cheap to.
+local coverage = { lists = {} }
+
 function M.tag_coverage(pools)
+  local lists, same = {}, true
+  for id, pool in pairs(pools or {}) do
+    local of = pool.files
+    lists[id] = { of, of and #of or 0 }
+    local was = coverage.lists[id]
+    if not was or was[1] ~= of or was[2] ~= lists[id][2] then same = false end
+  end
+  for id in pairs(coverage.lists) do if not lists[id] then same = false end end
+  local at = os.clock()
+  if same and coverage.done and (coverage.measured == Tags.cache_size()
+      or at - coverage.at < coverage.cost * 20) then
+    return coverage.done, coverage.total
+  end
+
   local files, seen = {}, {}
   for _, pool in pairs(pools or {}) do
     for _, f in ipairs(pool.files or {}) do
@@ -363,7 +383,10 @@ function M.tag_coverage(pools)
       end
     end
   end
-  return Tags.count_analyzed(files), #files
+  coverage = { lists = lists, measured = Tags.cache_size(), at = at,
+    done = Tags.count_analyzed(files), total = #files }
+  coverage.cost = os.clock() - at
+  return coverage.done, coverage.total
 end
 
 -- Stateful batch runner: call runner:step() once (or a few times) per UI

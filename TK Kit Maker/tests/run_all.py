@@ -44,6 +44,9 @@ def run_suites():
         lua = LuaRuntime(unpack_returned_tuples=True)
         # How the suites find the modules they test, without a path baked in.
         lua.globals().TEST_DIR = HERE.replace("\\", "/")
+        # A suite that ends the program would take the ones after it along, and
+        # leave an exit code that says all is well.
+        lua.execute("os.exit = function() error('a suite may not call os.exit') end")
         try:
             lua.execute(open(path, encoding="utf-8").read())
         except Exception as exc:

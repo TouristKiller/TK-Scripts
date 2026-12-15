@@ -48,6 +48,46 @@ local function leaf_of(path)
 end
 M.leaf_of = leaf_of
 
+-- table.sort, or for a long list with a `tick` the same order in pieces: a block
+-- at a time, and then the blocks into each other. `lt` may not call two
+-- different entries equal, or the two could disagree.
+local BLOCK = 256
+
+function M.ordered(list, lt, tick)
+  local n = #list
+  if not tick or n <= BLOCK * 4 then
+    table.sort(list, lt)
+    return list
+  end
+  for from = 1, n, BLOCK do
+    local block = table.move(list, from, math.min(n, from + BLOCK - 1), 1, {})
+    table.sort(block, lt)
+    table.move(block, 1, #block, from, list)
+    tick(true)
+  end
+  local src, dst = list, {}
+  local width = BLOCK
+  while width < n do
+    for lo = 1, n, width * 2 do
+      local mid, hi = math.min(lo + width, n + 1), math.min(lo + width * 2, n + 1)
+      local a, b = lo, mid
+      for k = lo, hi - 1 do
+        if a < mid and (b >= hi or not lt(src[b], src[a])) then
+          dst[k] = src[a]
+          a = a + 1
+        else
+          dst[k] = src[b]
+          b = b + 1
+        end
+        tick()
+      end
+    end
+    src, dst = dst, src
+    width = width * 2
+  end
+  return src
+end
+
 -- Sorts a copy of `files`.
 --
 -- `duration_of` is called at most once per file and may return nil for a length
@@ -55,7 +95,7 @@ M.leaf_of = leaf_of
 -- length has not been read cannot be placed. Those go last in BOTH directions:
 -- treating "not known" as zero would park every unmeasured file at the top the
 -- moment you sorted longest-first, which reads as the sort having failed.
-function M.apply(files, mode, descending, value_of)
+function M.apply(files, mode, descending, value_of, tick)
   local out = {}
   for i = 1, #(files or {}) do out[i] = files[i] end
   if mode ~= "name" and not NUMERIC_MODES[mode] then return out end
@@ -70,6 +110,7 @@ function M.apply(files, mode, descending, value_of)
     if NUMERIC_MODES[mode] and value_of then
       values[f] = value_of(f)
     end
+    if tick then tick() end
   end
 
   -- The full path is always the last tie-break. table.sort is not stable, so
@@ -110,8 +151,7 @@ function M.apply(files, mode, descending, value_of)
     end
   end
 
-  table.sort(out, cmp)
-  return out
+  return M.ordered(out, cmp, tick)
 end
 
 -- What the sort button says. Short enough to sit in a crowded toolbar, and

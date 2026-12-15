@@ -20,6 +20,7 @@ local Duration = require("core.duration")
 local Sort = require("core.sortlist")
 local Groups = require("core.colgroups")
 local SampleShape = require("core.sample_shape")
+local Steps = require("core.steps")
 
 local M = {}
 
@@ -452,29 +453,136 @@ local function cached_sort_value(path, mode)
   return nil
 end
 
--- Builds the list you look at.
+-- Whether the list is shown by folder.
+local function by_folder(state, col)
+  return state.browser_mode == "packs" and col ~= nil and col.recursive ~= false and state.list_flat ~= true
+end
+
+-- The files of a list by the folder they are in, in the order the headings have.
+--
+-- Made once for every list, not while drawing it: going through a hundred
+-- thousand paths sixty times a second is what used to bring the window to a
+-- standstill.
+local function group_by_folder(items, base, mode, desc, tick)
+  base = (base or ""):gsub("\\", "/"):gsub("/+$", "")
+  local base_low = base:lower()
+  local groups, by_key, by_dir = {}, {}, {}
+  for _, f in ipairs(items) do
+    local dir = f:match("^(.*)[/\\][^/\\]*$") or ""
+    local group = by_dir[dir]
+    if not group then
+      local rel = dir:gsub("\\", "/")
+      if base ~= "" and rel:lower():sub(1, #base) == base_low then rel = rel:sub(#base + 1) end
+      rel = rel:gsub("^/", "")
+      if rel == "" then rel = "(Root)" end
+      local key = rel:lower()
+      group = by_key[key]
+      if not group then
+        group = { dir = rel, key = key, sort = Sort.natural_key(rel), files = {} }
+        by_key[key] = group
+        groups[#groups + 1] = group
+      end
+      by_dir[dir] = group
+    end
+    group.files[#group.files + 1] = f
+    if tick then tick() end
+  end
+
+  -- Folders follow the same ordering as the names inside them, so choosing
+  -- Z-A does not leave the headers running A-Z with reversed lists under
+  -- them. Natural order here too: "909" belongs after "808", not after
+  -- "1000". A length sort leaves the headers alone -- a folder has a name and
+  -- nothing else to sort by.
+  local down = desc and mode ~= "length"
+  return Sort.ordered(groups, function(a, b)
+    if a.sort == b.sort then return a.key < b.key end
+    if down then return a.sort > b.sort end
+    return a.sort < b.sort
+  end, tick)
+end
+
+-- What the order of the list depends on. The second is what trickles in while
+-- lengths or sounds are being measured.
+local function sort_keys(state, files)
+  local mode = state.sort_mode or "name"
+  local progress = (mode == "length") and math.floor(Duration.cache_size() / 128)
+    or ((mode == "transient" or mode == "frequency")
+      and (math.floor(Tags.cache_size() / 32) .. ":" .. tostring(state.analysis_job == nil)) or 0)
+  return table.concat({ mode, tostring(state.sort_desc == true), tostring(#files),
+    tostring(by_folder(state, selected_collection({ browser = state }))) }, "|"), tostring(progress)
+end
+
+-- The list you look at, and its folders when it shows those.
 --
 -- state.filtered_files keeps the scan order and is what the heatmap and the
 -- seeded pickers read; this is a sorted copy on the side. Keeping them apart is
 -- the whole point -- see the note at the top of core/sortlist.lua.
+local function sorted(state, col, files, all, tick)
+  local mode, desc = state.sort_mode or "name", state.sort_desc == true
+  local key, progress = sort_keys(state, files)
+  local list
+  if mode == "name" then
+    -- A part of the folder by name is the whole folder by name without the
+    -- rest, and that is a lot quicker than sorting at every letter you type.
+    local whole = state.by_name
+    if not whole or whole.files ~= all or whole.desc ~= desc then
+      whole = { files = all, desc = desc, list = Sort.apply(all, mode, desc, nil, tick) }
+      state.by_name = whole
+    end
+    list = whole.list
+    if #files < #all then
+      local wanted = {}
+      for _, f in ipairs(files) do
+        wanted[f] = true
+        if tick then tick() end
+      end
+      list = {}
+      for _, f in ipairs(whole.list) do
+        if wanted[f] then list[#list + 1] = f end
+        if tick then tick() end
+      end
+    end
+  else
+    list = Sort.apply(files, mode, desc, function(path) return cached_sort_value(path, mode) end, tick)
+  end
+  return { key = key, progress = progress, files = list,
+    groups = by_folder(state, col) and group_by_folder(list, col.path, mode, desc, tick) or nil }
+end
+
+local function show_sorted(state, result)
+  state.display_files, state.display_groups = result.files, result.groups
+  state.sort_key, state.sort_progress = result.key, result.progress
+  state.nav_cache = nil
+end
+
+local function begin_work(state, work)
+  if state.work then state.work:cancel() end
+  state.work = work
+  -- An ordinary folder is done before this returns.
+  if not work:step(30) and state.work == work then state.work = nil end
+end
+
 local function refresh_sort(app, force)
   local state = app.browser
+  -- (what is being worked on ends with sorting)
+  if state.work and not (force and state.work.only_sorts) then return end
   local files = state.filtered_files or {}
-  local mode = state.sort_mode or "name"
-  local desc = state.sort_desc == true
+  local key, progress = sort_keys(state, files)
+  if not force and state.sort_key == key then
+    if state.sort_progress == progress then return end
+    -- Measuring goes on for a while, and a long list is not put in order again
+    -- for every few files.
+    if r.time_precise() < (state.sort_again_at or 0) then return end
+  end
 
-  -- Sorting by length can only place a file whose length is known, and the
-  -- cache fills in the background. Counting the cache in blocks re-sorts as the
-  -- answers come in without redoing it on every single one.
-  local analysis_sort = mode == "transient" or mode == "frequency"
-  local progress = (mode == "length") and math.floor(Duration.cache_size() / 128)
-    or (analysis_sort and (math.floor(Tags.cache_size() / 32) .. ":" .. tostring(state.analysis_job == nil)) or 0)
-  local key = table.concat({ mode, tostring(desc), tostring(#files), tostring(progress) }, "|")
-  if not force and state.sort_key == key then return end
-
-  state.sort_key = key
-  state.display_files = Sort.apply(files, mode, desc,
-    mode ~= "name" and function(path) return cached_sort_value(path, mode) end or nil)
+  local col = selected_collection(app)
+  local work
+  work = Steps.new(function(tick)
+    show_sorted(state, sorted(state, col, files, state.files or {}, tick))
+    state.sort_again_at = r.time_precise() + (work and work.spent or 0) * 10
+  end)
+  work.only_sorts = true
+  begin_work(state, work)
 end
 
 -- Reads a few lengths per frame while length sorting is on, so a pack that has
@@ -486,12 +594,145 @@ local function step_duration_prefetch(app)
     state.duration_prefetch = nil
     return
   end
+  -- (another list is on its way)
+  if state.work and not state.work.only_sorts then return end
   local pf = state.duration_prefetch
   if not pf then
-    pf = Duration.new_prefetch(state.filtered_files or {})
-    state.duration_prefetch = pf
+    if not state.duration_job then
+      local files = state.filtered_files or {}
+      state.duration_job = Steps.new(function(tick)
+        state.duration_prefetch = Duration.new_prefetch(files, tick)
+      end)
+    end
+    if not state.duration_job:step(10) then state.duration_job = nil end
+    pf = state.duration_prefetch
+    if not pf then return end
   end
-  if pf.index < pf.total then pf:step(32) end
+  -- (a few at a time, and no longer than it may take: a file can be slow to open)
+  local ends = r.time_precise() + 0.012
+  for _ = 1, 8 do
+    if pf.index >= pf.total or not pf:step(4) or r.time_precise() > ends then break end
+  end
+end
+
+-- Reads the folder when that is needed, then filters and sorts it. A little at a
+-- time when there is a lot of it: until it is ready the list stays as it was, or
+-- empty for another folder.
+local function filter_work(app, col, rescan)
+  local state = app.browser
+  local key = collection_key(col)
+  local work
+  work = Steps.new(function(tick)
+    work.key = key
+    if rescan or not state.scan_cache[key] then
+      work.reading = {}
+      local found = Scanner.scan_pool({
+        folders = { col.path },
+        recursive = state.browser_mode == "packs" and (col.recursive ~= false) or false,
+        files = {},
+      }, tick, work.reading)
+      state.scan_cache[key] = found
+      state.filter_cache, state.filter_cached = {}, 0
+      work.reading = nil
+    end
+
+    local files = state.scan_cache[key]
+    local cache = state.filter_cache
+    local function keep(name, list)
+      -- Every word you type and every batch of measurements leaves one behind.
+      state.filter_cached = (state.filter_cached or 0) + 1
+      if state.filter_cached > 24 then
+        cache, state.filter_cached = {}, 1
+        state.filter_cache = cache
+      end
+      cache[name] = list
+      return list
+    end
+
+    Tags.load(tick)
+
+    local search = (state.search or ""):lower()
+    local tag_filter = state.tag_filter
+    local tag_key = Tags.filter_key(tag_filter)
+    local shape_mode = state.shape_mode or "all"
+
+    -- The name-filtered set is cached on its own key. The tag chips are counted
+    -- over it, so they describe what is actually in front of you instead of the
+    -- whole collection.
+    local nkey = key .. "|" .. search
+    local by_name = search == "" and files or cache[nkey]
+    if not by_name then
+      by_name = {}
+      for _, f in ipairs(files) do
+        local leaf = f:match("([^/\\]+)$") or f
+        if leaf:lower():find(search, 1, true) then
+          by_name[#by_name + 1] = f
+        end
+        tick()
+      end
+      keep(nkey, by_name)
+    end
+
+    -- Name first, tags second: the cheap test thins the list before the one that
+    -- has to look every file up.
+    local filtered = by_name
+    if tag_key ~= "" then
+      local fkey = nkey .. "|" .. tag_key
+      filtered = cache[fkey]
+      if not filtered then
+        filtered = {}
+        for _, f in ipairs(by_name) do
+          if Tags.matches_filter(f, tag_filter) then
+            filtered[#filtered + 1] = f
+          end
+          tick()
+        end
+        keep(fkey, filtered)
+      end
+    end
+
+    if shape_mode ~= "all" then
+      local fkey = nkey .. "|" .. tag_key .. "|shape:" .. shape_mode .. ":" .. tostring(Tags.cache_size())
+      local shaped = cache[fkey]
+      if not shaped then
+        shaped = {}
+        for _, f in ipairs(filtered) do
+          if SampleShape.matches(f, shape_mode, Tags.get(f), true) then shaped[#shaped + 1] = f end
+          tick()
+        end
+        keep(fkey, shaped)
+      end
+      filtered = shaped
+    end
+
+    local result = sorted(state, col, filtered, files, tick)
+    local analysed = Tags.count_analyzed(files, tick)
+    local selected = false
+    if state.selected_file then
+      local wanted = state.selected_file
+      for _, f in ipairs(filtered) do
+        if f == wanted then selected = true break end
+      end
+      -- (chosen while this was going on)
+      if state.selected_file ~= wanted then selected = true end
+    end
+
+    -- From here on it is there, all of it at once.
+    state.files, state.filtered_files, state.shown_key = files, filtered, key
+    state.duration_prefetch, state.duration_job = nil, nil
+    show_sorted(state, result)
+    state.last_scan_label = tostring(#filtered) .. " / " .. tostring(#files)
+    state.analysis_count = analysed
+    state.facet_files, state.facets_stale = by_name, true
+    if not selected then
+      -- The first row on screen, which under a sort is not the first file in the
+      -- scan order.
+      state.selected_file = state.display_files[1]
+    end
+    state.filter_again_at = r.time_precise() + work.spent * 10
+    state.names_job = nil
+  end)
+  return work
 end
 
 local function apply_filter(app)
@@ -504,91 +745,93 @@ local function apply_filter(app)
   state.duration_prefetch = nil
 
   if not col then
+    if state.work then state.work:cancel() end
+    state.work = nil
+    state.files = {}
     state.filtered_files = {}
     state.display_files = {}
+    state.display_groups = nil
+    state.nav_cache = nil
     state.sort_key = nil
     state.selected_file = nil
     state.last_scan_label = nil
     return
   end
 
-  local key = collection_key(col)
-  local files = state.scan_cache[key] or {}
-  state.files = files
+  -- While the folder is being read there is nothing to filter yet. What you
+  -- typed is looked at when there is.
+  if state.work and state.work.reading and state.work.key == collection_key(col) then return end
+  begin_work(state, filter_work(app, col, false))
+end
 
-  local search = (state.search or ""):lower()
-  local tag_key = Tags.filter_key(state.tag_filter)
-  local shape_mode = state.shape_mode or "all"
+-- What was started for this folder, finished now. For what has to have the list.
+local function finish_work(state)
+  local work = state.work
+  if not work then return end
+  work:finish()
+  if state.work == work then state.work = nil end
+end
 
-  -- The name-filtered set is cached on its own key. The tag chips are counted
-  -- over it, so they describe what is actually in front of you instead of the
-  -- whole collection.
-  local nkey = key .. "|" .. search
-  local by_name = state.filter_cache[nkey]
-  if not by_name then
-    if search == "" then
-      by_name = files
-    else
-      by_name = {}
+-- True while the list on screen is still to come.
+local function is_loading(state)
+  return state.work ~= nil and state.work.reading ~= nil or state.work ~= nil and #(state.files or {}) == 0
+end
+
+local function loading_text(state)
+  local n = state.work and state.work.reading and #state.work.reading or 0
+  if n == 0 then return "Reading the folder..." end
+  return string.format("Reading the folder: %d samples so far", n)
+end
+
+-- The tags that occur, with how many samples have each. Only the menu shows
+-- them, so they are counted when it is opened.
+local function count_tags(app)
+  local state = app.browser
+  if state.work then return end
+  -- What is being measured meanwhile counts too, but a long list is not gone
+  -- through for every few files.
+  if state.facets_measured ~= Tags.cache_size() and not state.facets_job
+      and r.time_precise() >= (state.facets_again_at or 0) then
+    state.facets_stale = true
+  end
+  if not state.facets_stale then return end
+  local files, filter = state.facet_files or {}, state.tag_filter
+  state.facets_stale, state.facets_measured = nil, Tags.cache_size()
+  state.facets_job = Steps.new(function(tick, job)
+    state.tag_facets, state.tag_unmeasured = Tags.filter_facets(files, filter, tick)
+    state.facets_again_at = r.time_precise() + math.max(1, job.spent * 10)
+  end)
+  if not state.facets_job:step(30) then state.facets_job = nil end
+end
+
+-- Every frame, on every page.
+function M.tick(app)
+  local state = app.browser
+  if not state then return end
+  local ms = Steps.budget(app.sequencer and app.sequencer.playing)
+  local work = state.work
+  if work then
+    if not work:step(ms) and state.work == work then state.work = nil end
+    return
+  end
+  if state.facets_job then
+    if not state.facets_job:step(ms) then state.facets_job = nil end
+    return
+  end
+  -- With nothing else to do: what kind of drum every name says it is, so that
+  -- the first press on Kick, Roll or Tags does not have to wait for it.
+  local files = state.files or {}
+  if state.names_of ~= files then
+    state.names_of = files
+    state.names_job = #files > 2000 and Steps.new(function(tick)
       for _, f in ipairs(files) do
-        local leaf = f:match("([^/\\]+)$") or f
-        if leaf:lower():find(search, 1, true) then
-          by_name[#by_name + 1] = f
-        end
+        Tags.learn_name(f)
+        tick()
       end
-    end
-    state.filter_cache[nkey] = by_name
+    end) or nil
   end
-
-  -- Name first, tags second: the cheap test thins the list before the one that
-  -- has to look every file up.
-  local filtered = by_name
-  if tag_key ~= "" then
-    local fkey = nkey .. "|" .. tag_key
-    filtered = state.filter_cache[fkey]
-    if not filtered then
-      filtered = {}
-      for _, f in ipairs(by_name) do
-        if Tags.matches_filter(f, state.tag_filter) then
-          filtered[#filtered + 1] = f
-        end
-      end
-      state.filter_cache[fkey] = filtered
-    end
-  end
-
-  if shape_mode ~= "all" then
-    local fkey = nkey .. "|" .. tag_key .. "|shape:" .. shape_mode .. ":" .. tostring(Tags.cache_size())
-    local shaped = state.filter_cache[fkey]
-    if not shaped then
-      shaped = {}
-      for _, f in ipairs(filtered) do
-        if SampleShape.matches(f, shape_mode, Tags.get(f), true) then shaped[#shaped + 1] = f end
-      end
-      state.filter_cache[fkey] = shaped
-    end
-    filtered = shaped
-  end
-
-  state.filtered_files = filtered
-  refresh_sort(app, true)
-  state.last_scan_label = tostring(#filtered) .. " / " .. tostring(#files)
-  state.analysis_count = Tags.count_analyzed(files)
-  state.tag_facets, state.tag_unmeasured = Tags.filter_facets(by_name, state.tag_filter)
-
-  local keep = false
-  if state.selected_file then
-    for _, f in ipairs(filtered) do
-      if f == state.selected_file then
-        keep = true
-        break
-      end
-    end
-  end
-  if not keep then
-    -- The first row on screen, which under a sort is not the first file in the
-    -- scan order.
-    state.selected_file = (state.display_files or filtered)[1]
+  if state.names_job and not state.analysis_job and not state.names_job:step(math.min(ms, 6)) then
+    state.names_job = nil
   end
 end
 
@@ -606,13 +849,7 @@ refresh_collection = function(app, force_scan)
 
   local col = selected_collection(app)
   if not col then
-    state.files = {}
-    state.filtered_files = {}
-    state.display_files = {}
-    state.sort_key = nil
-    state.duration_prefetch = nil
-    state.selected_file = nil
-    state.last_scan_label = nil
+    apply_filter(app)
     return
   end
 
@@ -631,17 +868,18 @@ refresh_collection = function(app, force_scan)
   end
 
   local key = collection_key(col)
-  if force_scan or not state.scan_cache[key] then
-    local pool = {
-      folders = { col.path },
-      recursive = state.browser_mode == "packs" and (col.recursive ~= false) or false,
-      files = {},
-    }
-    state.scan_cache[key] = Scanner.scan_pool(pool)
-    state.filter_cache = {}
+  -- Another folder: what is on screen is not in it.
+  if state.shown_key ~= key then
+    state.files, state.filtered_files = {}, {}
+    state.display_files, state.display_groups = {}, nil
+    state.nav_cache, state.sort_key, state.last_scan_label = nil, nil, nil
+    state.analysis_count, state.facet_files, state.facets_stale = 0, nil, true
+    state.tag_facets, state.tag_unmeasured, state.facets_job = nil, 0, nil
   end
-
-  apply_filter(app)
+  state.export_note, state.duration_prefetch = nil, nil
+  -- (reading it already, so that is for this one too)
+  if not force_scan and state.work and state.work.reading and state.work.key == key then return end
+  begin_work(state, filter_work(app, col, force_scan))
 end
 
 -- `from01` and `to01`: only that part of the file.
@@ -1473,6 +1711,7 @@ local function create_rs5k_drum_rack_from_collection(app, style)
   local scanned = state.scan_cache[key]
   if not scanned then
     refresh_collection(app, true)
+    finish_work(state)
     scanned = state.scan_cache[key]
   end
   if not scanned or #scanned == 0 then
@@ -2493,6 +2732,182 @@ sample_menu_items = function(app, file_path)
     end
 end
 
+-- What belongs to the heading that was just drawn: its whole name, and its menu.
+local function folder_heading_menu(app, col, group, i)
+  local ctx, state = app.ctx, app.browser
+  local base = (col.path or ""):gsub("\\", "/"):gsub("/+$", "")
+  if r.ImGui_IsItemHovered(ctx) and group.dir ~= "(Root)" then
+    r.ImGui_SetTooltip(ctx, group.dir)
+  end
+  if r.ImGui_BeginPopupContextItem(ctx, "##folder_group_ctx_" .. tostring(i)) then
+    local folder_path
+    if group.dir == "(Root)" then
+      folder_path = base
+    elseif base ~= "" then
+      folder_path = base .. "/" .. group.dir
+    else
+      folder_path = group.dir
+    end
+    folder_path = Scanner.normalize(folder_path)
+    local folder_alias = group.dir == "(Root)" and (col.name or file_leaf(folder_path)) or file_leaf(folder_path)
+
+    if r.ImGui_MenuItem(ctx, "Use for Explosion##folder_explosion_" .. tostring(i)) then
+      local ok = use_folder_as_explosion_source(app, folder_path, true)
+      if not ok then
+        state.preview_error = "Could not set that folder as the Explosion source."
+      end
+    end
+
+    r.ImGui_Separator(ctx)
+
+    if r.ImGui_MenuItem(ctx, "Add as Builder Pool##folder_pool_new_" .. tostring(i)) then
+      local ok = add_folder_as_pool(app, folder_path, folder_alias)
+      if ok then
+        state.preview_error = "Folder added as a new Builder pool: " .. tostring(folder_alias)
+      else
+        state.preview_error = "Could not add that folder as a pool."
+      end
+    end
+    if r.ImGui_IsItemHovered(ctx) then
+      r.ImGui_SetTooltip(ctx, "New pool, and open the Builder on it so you can rename it.")
+    end
+
+    if r.ImGui_MenuItem(ctx, "Add as Builder Pool (stay here)##folder_pool_stay_" .. tostring(i)) then
+      local ok = add_folder_as_pool(app, folder_path, folder_alias, true)
+      if ok then
+        state.preview_error = "Folder added as a new Builder pool: " .. tostring(folder_alias)
+      else
+        state.preview_error = "Could not add that folder as a pool."
+      end
+    end
+    if r.ImGui_IsItemHovered(ctx) then
+      r.ImGui_SetTooltip(ctx, "Same thing without the tab change, for adding several folders in a row.\nIt keeps the folder's name; rename it in the Builder later.")
+    end
+
+    -- Only offered while something is actually filtering. With no filter on
+    -- it would add exactly what the item above it adds, by a worse route:
+    -- a fixed list that cannot be rescanned, instead of the folder itself.
+    local filtering = (state.search or "") ~= "" or Tags.filter_active(state.tag_filter)
+    if filtering and #group.files > 0 then
+      local filtered_alias = folder_alias
+      if (state.search or "") ~= "" then filtered_alias = state.search end
+      if r.ImGui_MenuItem(ctx, string.format(
+          "Add %d filtered sample%s as Builder Pool##folder_pool_filtered_%d",
+          #group.files, #group.files == 1 and "" or "s", i)) then
+        local ok, pool = add_files_as_pool(app, group.files, filtered_alias,
+          string.format("%d samples from %s, as filtered in the Browser.",
+            #group.files, folder_alias), true)
+        state.preview_error = ok
+          and ("Added as a new Builder pool: " .. tostring(pool and pool.alias or filtered_alias))
+          or "Could not add those samples as a pool."
+      end
+      if r.ImGui_IsItemHovered(ctx) then
+        r.ImGui_SetTooltip(ctx,
+          "Just the samples this folder is showing, not the whole folder --"
+          .. "\nso a folder of snares, rims and claps gives you the claps alone."
+          .. "\n\nA fixed list, saved with the preset. It does not rescan, which is"
+          .. "\nthe point: a rescan would put the rest of the folder back.")
+      end
+    end
+
+    draw_existing_pool_menu(app, "grp_" .. tostring(i), folder_path)
+
+    r.ImGui_EndPopup(ctx)
+  end
+end
+
+-- The samples by folder. Only what is in sight is drawn; the rest is room.
+--
+-- Which folders are open is kept here and not left to ImGui, which forgets a
+-- heading it does not see and knows them by their place in the list, so a filter
+-- used to open other folders than the ones you had.
+local function draw_folders(app, col, groups)
+  local ctx, state = app.ctx, app.browser
+  state.folders_open = state.folders_open or {}
+  local key = collection_key(col)
+  local open = state.folders_open[key] or {}
+  state.folders_open[key] = open
+
+  local action = state.folder_header_action
+  if action then
+    for _, g in ipairs(groups) do open[g.key] = action == "expand" or nil end
+    state.folder_header_action, state.nav_cache = nil, nil
+  end
+
+  local head_h = as_number(r.ImGui_GetFrameHeightWithSpacing(ctx)) or 28
+  local row_h = as_number(r.ImGui_GetTextLineHeightWithSpacing(ctx)) or 18
+  local view_h = math.max(1, as_number(r.ImGui_GetWindowHeight(ctx)) or 200)
+
+  -- The arrows moved the selection: first to about where it is, and once it is
+  -- there the row itself does the rest.
+  if state.scroll_to_selected then
+    local at, found = 0, nil
+    for _, g in ipairs(groups) do
+      at = at + head_h
+      if open[g.key] then
+        for i, f in ipairs(g.files) do
+          if f == state.selected_file then found = at + (i - 0.5) * row_h break end
+        end
+        at = at + #g.files * row_h
+      end
+      if found then break end
+    end
+    if found then r.ImGui_SetScrollY(ctx, math.max(0, found - view_h * 0.5))
+    else state.scroll_to_selected = nil end
+  end
+
+  local top = as_number(r.ImGui_GetCursorPosY(ctx)) or 0
+  local from = (as_number(r.ImGui_GetScrollY(ctx)) or 0) - head_h
+  local to = from + view_h + head_h * 2
+  local at = top
+  for i, g in ipairs(groups) do
+    if at + head_h >= from and at <= to then
+      r.ImGui_SetCursorPosY(ctx, at)
+      r.ImGui_SetNextItemOpen(ctx, open[g.key] == true, r.ImGui_Cond_Always())
+      local is_open = r.ImGui_CollapsingHeader(ctx,
+        truncate_text(g.dir, 64) .. " (" .. #g.files .. ")##folder_group_" .. g.key)
+      if is_open ~= (open[g.key] == true) then
+        open[g.key] = is_open or nil
+        state.nav_cache = nil
+      end
+      folder_heading_menu(app, col, g, i)
+    end
+    at = at + head_h
+    if open[g.key] then
+      local n = #g.files
+      local first = math.max(1, math.floor((from - at) / row_h) + 1)
+      local last = math.min(n, math.ceil((to - at) / row_h))
+      if first <= last then
+        r.ImGui_SetCursorPosY(ctx, at + (first - 1) * row_h)
+        for k = first, last do draw_sample_row(app, g.files[k]) end
+      end
+      at = at + n * row_h
+    end
+  end
+  -- So the scrollbar knows how long it is.
+  r.ImGui_SetCursorPosY(ctx, math.max(top, at - 1))
+  r.ImGui_Dummy(ctx, 1, 1)
+end
+
+-- What the arrow keys walk: the list as it is on screen, so without the folders
+-- that are shut.
+local function walk_order(app)
+  local state = app.browser
+  local groups = state.display_groups
+  if not groups or not by_folder(state, selected_collection(app)) then
+    return state.display_files or {}
+  end
+  if not state.nav_cache then
+    local open = (state.folders_open or {})[state.shown_key or ""] or {}
+    local out = {}
+    for _, g in ipairs(groups) do
+      if open[g.key] then table.move(g.files, 1, #g.files, #out + 1, out) end
+    end
+    state.nav_cache = out
+  end
+  return state.nav_cache
+end
+
 local function draw_samples_list(app)
   local ctx = app.ctx
   local state = app.browser
@@ -2504,13 +2919,10 @@ local function draw_samples_list(app)
   local items = state.display_files or state.filtered_files or {}
   local col = selected_collection(app)
 
-  -- What the arrow keys walk. It cannot be the filtered list on its own: with
-  -- folder grouping the rows are ordered by folder and a collapsed folder shows
-  -- none of them, so stepping down would jump to something that is not on the
-  -- screen. Grouped mode therefore records what it actually drew; the flat list
-  -- is its own order and says so directly.
-  state.nav_order = nil
-
+  if #items == 0 and is_loading(state) then
+    Theme.label(ctx, loading_text(state))
+    return
+  end
   if #items == 0 then
     if col and col.path and col.path ~= "" and not Relink.dir_exists(col.path) then
       r.ImGui_TextColored(ctx, Theme.colors.danger or 0xFF7A5AFF, "Folder not found")
@@ -2557,148 +2969,12 @@ local function draw_samples_list(app)
     return
   end
 
-  if state.browser_mode == "packs" and col and col.recursive ~= false
-      and state.list_flat ~= true then
-    local base = (col.path or ""):gsub("\\", "/"):gsub("/+$", "")
-    local groups = {}
-    local order = {}
-    for _, f in ipairs(items) do
-      local fp = f:gsub("\\", "/")
-      local rel = fp
-      if base ~= "" then
-        local bl = base:lower()
-        if fp:lower():sub(1, #bl) == bl then
-          rel = fp:sub(#base + 1)
-        end
-      end
-      rel = rel:gsub("^/", "")
-      local dir = rel:match("^(.*)/[^/]+$") or "(Root)"
-      local key = dir:lower()
-      if not groups[key] then
-        groups[key] = { dir = dir, files = {} }
-        order[#order + 1] = key
-      end
-      groups[key].files[#groups[key].files + 1] = f
-    end
-
-    -- Folders follow the same ordering as the names inside them, so choosing
-    -- Z-A does not leave the headers running A-Z with reversed lists under
-    -- them. Natural order here too: "909" belongs after "808", not after
-    -- "1000". A length sort leaves the headers alone -- a folder has a name and
-    -- nothing else to sort by.
-    local dir_key = {}
-    for _, k in ipairs(order) do dir_key[k] = Sort.natural_key(groups[k].dir) end
-    local dirs_desc = state.sort_desc == true and state.sort_mode ~= "length"
-    table.sort(order, function(a, b)
-      local ka, kb = dir_key[a], dir_key[b]
-      if ka == kb then return a < b end
-      if dirs_desc then return ka > kb end
-      return ka < kb
-    end)
-
-    local force_action = state.folder_header_action
-    local can_force = r.ImGui_SetNextItemOpen and r.ImGui_Cond_Always
-
-    for i, key in ipairs(order) do
-      local group = groups[key]
-      local label = truncate_text(group.dir, 64) .. " (" .. tostring(#group.files) .. ")##folder_group_" .. tostring(i)
-      if can_force and force_action == "expand" then
-        r.ImGui_SetNextItemOpen(ctx, true, r.ImGui_Cond_Always())
-      elseif can_force and force_action == "collapse" then
-        r.ImGui_SetNextItemOpen(ctx, false, r.ImGui_Cond_Always())
-      end
-      local folder_open = r.ImGui_CollapsingHeader(ctx, label)
-      if folder_open then
-        state.nav_order = state.nav_order or {}
-        for _, f in ipairs(group.files) do
-          state.nav_order[#state.nav_order + 1] = f
-          draw_sample_row(app, f)
-        end
-      end
-      if r.ImGui_IsItemHovered(ctx) and group.dir ~= "(Root)" then
-        r.ImGui_SetTooltip(ctx, group.dir)
-      end
-      if r.ImGui_BeginPopupContextItem(ctx, "##folder_group_ctx_" .. tostring(i)) then
-        local folder_path
-        if group.dir == "(Root)" then
-          folder_path = base
-        elseif base ~= "" then
-          folder_path = base .. "/" .. group.dir
-        else
-          folder_path = group.dir
-        end
-        folder_path = Scanner.normalize(folder_path)
-        local folder_alias = group.dir == "(Root)" and (col.name or file_leaf(folder_path)) or file_leaf(folder_path)
-
-        if r.ImGui_MenuItem(ctx, "Use for Explosion##folder_explosion_" .. tostring(i)) then
-          local ok = use_folder_as_explosion_source(app, folder_path, true)
-          if not ok then
-            state.preview_error = "Could not set that folder as the Explosion source."
-          end
-        end
-
-        r.ImGui_Separator(ctx)
-
-        if r.ImGui_MenuItem(ctx, "Add as Builder Pool##folder_pool_new_" .. tostring(i)) then
-          local ok = add_folder_as_pool(app, folder_path, folder_alias)
-          if ok then
-            state.preview_error = "Folder added as a new Builder pool: " .. tostring(folder_alias)
-          else
-            state.preview_error = "Could not add that folder as a pool."
-          end
-        end
-        if r.ImGui_IsItemHovered(ctx) then
-          r.ImGui_SetTooltip(ctx, "New pool, and open the Builder on it so you can rename it.")
-        end
-
-        if r.ImGui_MenuItem(ctx, "Add as Builder Pool (stay here)##folder_pool_stay_" .. tostring(i)) then
-          local ok = add_folder_as_pool(app, folder_path, folder_alias, true)
-          if ok then
-            state.preview_error = "Folder added as a new Builder pool: " .. tostring(folder_alias)
-          else
-            state.preview_error = "Could not add that folder as a pool."
-          end
-        end
-        if r.ImGui_IsItemHovered(ctx) then
-          r.ImGui_SetTooltip(ctx, "Same thing without the tab change, for adding several folders in a row.\nIt keeps the folder's name; rename it in the Builder later.")
-        end
-
-        -- Only offered while something is actually filtering. With no filter on
-        -- it would add exactly what the item above it adds, by a worse route:
-        -- a fixed list that cannot be rescanned, instead of the folder itself.
-        local filtering = (state.search or "") ~= "" or Tags.filter_active(state.tag_filter)
-        if filtering and #group.files > 0 then
-          local filtered_alias = folder_alias
-          if (state.search or "") ~= "" then filtered_alias = state.search end
-          if r.ImGui_MenuItem(ctx, string.format(
-              "Add %d filtered sample%s as Builder Pool##folder_pool_filtered_%d",
-              #group.files, #group.files == 1 and "" or "s", i)) then
-            local ok, pool = add_files_as_pool(app, group.files, filtered_alias,
-              string.format("%d samples from %s, as filtered in the Browser.",
-                #group.files, folder_alias), true)
-            state.preview_error = ok
-              and ("Added as a new Builder pool: " .. tostring(pool and pool.alias or filtered_alias))
-              or "Could not add those samples as a pool."
-          end
-          if r.ImGui_IsItemHovered(ctx) then
-            r.ImGui_SetTooltip(ctx,
-              "Just the samples this folder is showing, not the whole folder --"
-              .. "\nso a folder of snares, rims and claps gives you the claps alone."
-              .. "\n\nA fixed list, saved with the preset. It does not rescan, which is"
-              .. "\nthe point: a rescan would put the rest of the folder back.")
-          end
-        end
-
-        draw_existing_pool_menu(app, "grp_" .. tostring(i), folder_path)
-
-        r.ImGui_EndPopup(ctx)
-      end
-    end
-    state.folder_header_action = nil
+  local groups = state.display_groups
+  if groups and by_folder(state, col) then
+    draw_folders(app, col, groups)
     return
   end
-
-  state.nav_order = items
+  state.folder_header_action = nil
 
   -- Centring the selection in a clipped list takes two passes, which is how TK
   -- Media Browser does it and why this is not one line.
@@ -2718,6 +2994,7 @@ local function draw_samples_list(app)
     for i = 1, #items do
       if items[i] == state.selected_file then idx = i break end
     end
+    if not idx then state.scroll_to_selected = nil end
     if idx then
       local view_h = math.max(1, as_number(r.ImGui_GetWindowHeight(ctx)) or 200)
       local row_h = as_number(r.ImGui_GetTextLineHeightWithSpacing(ctx)) or 18
@@ -3220,7 +3497,8 @@ local function step_analysis(app)
   local job = state.analysis_job
   if not job then return end
   local shape_batch = math.floor(Tags.cache_size() / 32)
-  if state.shape_mode ~= "all" and state.shape_analysis_batch ~= shape_batch then
+  if state.shape_mode ~= "all" and state.shape_analysis_batch ~= shape_batch
+      and not state.work and r.time_precise() >= (state.filter_again_at or 0) then
     state.shape_analysis_batch = shape_batch
     apply_filter(app)
   end
@@ -3484,6 +3762,7 @@ local function draw_tag_filter(app)
   end
   if not r.ImGui_BeginPopup(ctx, "##tag_filter_popup") then return end
 
+  count_tags(app)
   local facets = state.tag_facets or {}
   local any_offered = false
   local changed = false
@@ -3533,7 +3812,8 @@ local function draw_tag_filter(app)
   end
 
   if not any_offered then
-    Theme.label(ctx, "Nothing analysed in this collection yet.")
+    Theme.label(ctx, (state.facets_job or state.work) and "Counting the tags..."
+      or "Nothing analysed in this collection yet.")
   end
 
   -- Only worth saying when a MEASURED axis is on: a Source filter reads the
@@ -3734,15 +4014,15 @@ end
 local function ensure_grid(app)
   local state = app.browser
   -- Rebuilding walks every file, so it is keyed on everything that can change
-  -- the placement. While a job runs the key also ticks every 200 files, so the
-  -- grid fills in visibly as the collection is measured without being rebuilt
-  -- on every frame.
+  -- the placement. While a job runs the key also ticks every 200 files, or one
+  -- in fifty of a long list, so the grid fills in visibly as the collection is
+  -- measured without being rebuilt on every frame.
   local job = state.analysis_job
   local key = table.concat({
     tostring(state.selected_id), tostring(state.search), Tags.filter_key(state.tag_filter),
     tostring(state.grid_x), tostring(state.grid_y), tostring(state.grid_size),
     tostring(#(state.filtered_files or {})), tostring(state.analysis_count),
-    job and tostring(math.floor(job.index / 200)) or "-",
+    job and tostring(math.floor(job.index / math.max(200, #(state.filtered_files or {}) // 50))) or "-",
   }, "|")
 
   if state.grid_key ~= key then
@@ -4505,8 +4785,6 @@ end
 -- every field and every slider in the window.
 local function handle_list_keys(app)
   local state = app.browser
-  local order = state.nav_order
-  if not order or #order == 0 then return end
   if not r.ImGui_IsKeyPressed or not r.ImGui_Key_DownArrow then return end
 
   local ctx = app.ctx
@@ -4517,6 +4795,15 @@ local function handle_list_keys(app)
     end
   end
 
+  -- (a long list is only looked through when there is a key to look for)
+  local any = false
+  for _, key in ipairs({ r.ImGui_Key_DownArrow, r.ImGui_Key_UpArrow, r.ImGui_Key_PageDown,
+      r.ImGui_Key_PageUp, r.ImGui_Key_Home, r.ImGui_Key_End }) do
+    if r.ImGui_IsKeyPressed(ctx, key(), true) then any = true end
+  end
+  if not any then return end
+  local order = walk_order(app)
+  if #order == 0 then return end
   local at = nil
   for i = 1, #order do
     if order[i] == state.selected_file then at = i break end
@@ -4618,7 +4905,7 @@ local function draw_samples_panel(app)
   if state.last_scan_label then
     -- Just the figures: this row is crowded, and what they mean fits in a
     -- tooltip better than in a word repeated on every redraw.
-    Theme.label(ctx, state.last_scan_label)
+    Theme.label(ctx, state.work and not state.work.only_sorts and "..." or state.last_scan_label)
     if r.ImGui_IsItemHovered(ctx) then
       r.ImGui_SetTooltip(ctx, "Samples shown / samples in this collection")
     end
@@ -5197,14 +5484,17 @@ M.model = {
   end,
   play_preview = play_preview,
   refresh_collection = refresh_collection,
+  finish = function(app) finish_work(app.browser) end,
+  is_loading = function(app) return is_loading(app.browser) end,
+  loading_text = function(app) return loading_text(app.browser) end,
   reveal = reveal_in_explorer,
   select_collection = select_collection,
   selected_collection = selected_collection,
   slices_to_kit = slices_to_kit,
   step = function(app, by)
     -- (what the list shows, or all of it while its folders are shut)
-    local order, at = app.browser.nav_order, nil
-    if not order or #order == 0 then order = app.browser.filtered_files or {} end
+    local order, at = walk_order(app), nil
+    if #order == 0 then order = app.browser.filtered_files or {} end
     for i = 1, #order do if order[i] == app.browser.selected_file then at = i break end end
     local to = order[math.max(1, math.min(#order, (at or 0) + by))]
     if not to or to == app.browser.selected_file then return end
