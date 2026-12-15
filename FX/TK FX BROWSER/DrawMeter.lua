@@ -5,6 +5,8 @@ M.PALETTE = {
     well = 0x0F0F0FFF, well_border = 0x2A2A2AFF, readout = 0x0B0B0BFF, readout_border = 0x2E2E2EFF,
 }
 local P = M.PALETTE
+-- The Studio look (TKFXBStudio.lua), when the script that uses this meter has it.
+local function col(classic, role) return TKS and TKS.col(classic, role) or classic end
 -- tst
 function normalizePath(path)
     local sep = package.config:sub(1,1) 
@@ -149,14 +151,14 @@ local function drawModeSegments(r, ctx, config, avail_w)
         if selected then
             r.ImGui_DrawList_AddRectFilled(dl, x + 2, y0 + 2, x + w - 2, y0 + h - 2, P.accent_dark, 2)
         elseif hovered then
-            r.ImGui_DrawList_AddRectFilled(dl, x + 2, y0 + 2, x + w - 2, y0 + h - 2, 0x242424FF, 2)
+            r.ImGui_DrawList_AddRectFilled(dl, x + 2, y0 + 2, x + w - 2, y0 + h - 2, col(0x242424FF, "on"), 2)
         end
         if i > 1 and not selected and config.meter_type ~= i - 1 then
             r.ImGui_DrawList_AddLine(dl, x, y0 + 4, x, y0 + h - 4, P.readout_border)
         end
         local tw, th = r.ImGui_CalcTextSize(ctx, label)
         r.ImGui_DrawList_AddText(dl, x + (w - tw) * 0.5, y0 + (h - th) * 0.5,
-            selected and 0xFFFFFFFF or (hovered and 0xD8D8D8FF or 0x8A8A8AFF), label)
+            selected and col(0xFFFFFFFF, "accent") or (hovered and col(0xD8D8D8FF, "bright") or col(0x8A8A8AFF, "dim")), label)
         x = x + w
     end
     r.ImGui_DrawList_AddRect(dl, x - total, y0, x, y0 + h, P.readout_border, 3)
@@ -232,7 +234,7 @@ end
 -- Returns the top and bottom of the bars, for a fader beside them.
 local function drawVerticalBars(r, ctx, config, x, y, w, h, bars, tooltip)
     local dl = r.ImGui_GetWindowDrawList(ctx)
-    local text_color = r.ImGui_ColorConvertDouble4ToU32(config.text_gray/255, config.text_gray/255, config.text_gray/255, 1)
+    local text_color = col(r.ImGui_ColorConvertDouble4ToU32(config.text_gray/255, config.text_gray/255, config.text_gray/255, 1), "dim")
     local line_h = r.ImGui_GetTextLineHeight(ctx)
     local scale_w = 22
     local bar_w = math.max(6, math.min(26, math.floor((w - scale_w) / 2)))
@@ -276,7 +278,7 @@ local function drawVerticalBars(r, ctx, config, x, y, w, h, bars, tooltip)
         local over = bar.peak and bar.hold and bar.hold > 0
         local idle = txt == "-inf" or txt == "--"
         M.DrawReadout(r, ctx, bx - 3, y, bx + bar_w + 3, y + box_h, txt,
-            over and 0xFFFFFFFF or (idle and P.dim_text or 0xD8D8D8FF), over and 0xB3262BFF or nil)
+            over and 0xFFFFFFFF or (idle and P.dim_text or col(0xD8D8D8FF, "text")), over and 0xB3262BFF or nil)
         local lw = r.ImGui_CalcTextSize(ctx, bar.label)
         r.ImGui_DrawList_AddText(dl, bx + (bar_w - lw) * 0.5, bottom + 6, text_color, bar.label)
     end
@@ -294,7 +296,7 @@ local function drawVerticalBars(r, ctx, config, x, y, w, h, bars, tooltip)
         local ty = yOf(ref, v)
         local label = tostring(math.floor(v + 0.5))
         local tw = r.ImGui_CalcTextSize(ctx, label)
-        local col = v == 0 and 0xE0E0E0FF or text_color
+        local col = v == 0 and col(0xE0E0E0FF, "bright") or text_color
         r.ImGui_DrawList_AddLine(dl, x + bar_w + 1, ty, x + bar_w + 4, ty, col)
         r.ImGui_DrawList_AddLine(dl, x + bar_w + scale_w - 4, ty, x + bar_w + scale_w - 1, ty, col)
         if ty - line_h * 0.5 > top - 4 then
@@ -315,7 +317,7 @@ end
 -- value in a readout on the right.
 local function drawHorizontalBars(r, ctx, config, x, y, w, h, bars, tooltip)
     local dl = r.ImGui_GetWindowDrawList(ctx)
-    local text_color = r.ImGui_ColorConvertDouble4ToU32(config.text_gray/255, config.text_gray/255, config.text_gray/255, 1)
+    local text_color = col(r.ImGui_ColorConvertDouble4ToU32(config.text_gray/255, config.text_gray/255, config.text_gray/255, 1), "dim")
     local line_h = r.ImGui_GetTextLineHeight(ctx)
     local label_w, readout_w = M.H_LABEL_W, M.H_READOUT_W
     local scale_h = line_h + 2
@@ -360,7 +362,7 @@ local function drawHorizontalBars(r, ctx, config, x, y, w, h, bars, tooltip)
         local over = bar.peak and bar.hold and bar.hold > 0
         local idle = txt == "-inf" or txt == "--"
         M.DrawReadout(r, ctx, x + w - readout_w, by, x + w, by + bar_h, txt,
-            over and 0xFFFFFFFF or (idle and P.dim_text or 0xD8D8D8FF), over and 0xB3262BFF or nil)
+            over and 0xFFFFFFFF or (idle and P.dim_text or col(0xD8D8D8FF, "text")), over and 0xB3262BFF or nil)
     end
 
     local ref = bars[1]
@@ -376,7 +378,7 @@ local function drawHorizontalBars(r, ctx, config, x, y, w, h, bars, tooltip)
         local tx = xOf(ref, v)
         local label = tostring(math.floor(v + 0.5))
         local tw = r.ImGui_CalcTextSize(ctx, label)
-        local col = v == 0 and 0xE0E0E0FF or text_color
+        local col = v == 0 and col(0xE0E0E0FF, "bright") or text_color
         r.ImGui_DrawList_AddLine(dl, tx, sy1 + 1, tx, sy1 + 4, col)
         r.ImGui_DrawList_AddLine(dl, tx, sy2 - 4, tx, sy2 - 1, col)
         local lx = math.max(left - 2, math.min(right + 2 - tw, tx - tw * 0.5))
@@ -392,6 +394,7 @@ end
 
 function M.DrawMeter(r, ctx, config, TRACK, TinyFont, mix)
     if not TRACK then return end
+    if TKS then TKS.meter_palette(P) end
     local now = r.time_precise()
     -- Integrated values and LRA describe the run since play started. With the
     -- transport stopped they are shown empty ("--") instead of the last run's
@@ -446,7 +449,7 @@ function M.DrawMeter(r, ctx, config, TRACK, TinyFont, mix)
     local hmix_h = hmix and hmix.h or 0
     local child_flags = r.ImGui_WindowFlags_NoScrollbar() | r.ImGui_WindowFlags_NoScrollWithMouse()
     if not r.ImGui_BeginChild(ctx, "MeterSection", -1, M.GetHeight(config) + hmix_h, 0, child_flags) then return end
-    r.ImGui_PushFont(ctx, TinyFont, 9)
+    (TKS and TKS.push_font or r.ImGui_PushFont)(ctx, TinyFont, 9)
     drawModeSegments(r, ctx, config, r.ImGui_GetContentRegionAvail(ctx))
     local cx, cy = r.ImGui_GetCursorScreenPos(ctx)
     local avail_w, avail_h = r.ImGui_GetContentRegionAvail(ctx)

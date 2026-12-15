@@ -1,8 +1,14 @@
 -- @description TK FX BROWSER Mini
 -- @author TouristKiller
--- @version 1.2.31
+-- @version 1.3.0
 -- @changelog:
 --[[ 
+    v1.3.0:
+        + New look (as in TK FX BROWSER 3.3.0): Studio, the look of TK GTR2MIDI, TK ChordGun and TK Kit Maker, with its own colours, icons and font, for the Mini's windows and Settings. Everything works as before. Studio is on for everybody after this update. Prefer the old look? Settings > GUI > Look > Classic: your own colours and font are still there.
+        + Settings > GUI > Colours: Studio (with an accent colour of your choice), Own (made from your own grey values) or TK Theme (follows TK Theme live; this is the old Follow TK Theme checkbox, which stays where it was in Classic). Colours you gave to folders, plugins and headers stay as they are.
+        + Settings, in the Studio look: the tabs are in a panel on the left, every setting has its own row with the name on the left, and the window can be resized.
+        + Settings, in the Studio look: a search field (Ctrl+F) finds a setting on any tab and takes you to it.
+        + Settings, in the Studio look: a dot marks every setting that differs from its default. Click the dot to reset that one setting (menus only show the dot), or use Reset section for a whole block.
     v1.2.31:
         + No changes to the Mini itself. It moves up with the TK FX BROWSER package (3.2.35), whose Patchbay finds screenshots better.
     v1.2.30:
@@ -410,6 +416,7 @@ local script_thumbs_path    = script_path .. "ScriptThumbnails" .. os_separator
 local track_template_thumbs_path = script_path .. "TrackTemplateThumbnails" .. os_separator
 local custom_folder_icons_path = script_path .. "FolderIcons" .. os_separator
 StartBulkScreenshot         = function() end
+TKS                         = dofile(script_path .. "TKFXBStudio.lua")
 local DrawMeterModule       = dofile(script_path .. "DrawMeter.lua")
 dofile(script_path .. "TKFXBVariables.lua")
 dofile(script_path .. "TKFXBPatchbay.lua")
@@ -1412,6 +1419,9 @@ end
 -- CONFIG
 function SetDefaultConfig()
     return {
+        studio_look = true, -- false: the Classic look
+        studio_font = true,
+        studio_colors = "studio", -- or "own": from the grey values below
         srcx = 0,
         srcy = 27,
         capture_height_offset = 0,
@@ -5820,7 +5830,7 @@ function DrawCloseIcon(x, y, size, color)
     r.ImGui_DrawList_AddCircleFilled(draw_list, center_x, center_y, radius, color)
 end
 
-function DrawIconButton(icon_type, size, custom_color)
+function DrawIconButton(icon_type, size, custom_color, plain_plus)
     local cursor_x, cursor_y = r.ImGui_GetCursorScreenPos(ctx)
     
     r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), 0x00000000)
@@ -5832,6 +5842,10 @@ function DrawIconButton(icon_type, size, custom_color)
     local is_active = r.ImGui_IsItemActive(ctx)
     
     r.ImGui_PopStyleColor(ctx, 3)
+    if TKS.on() then
+        TKS.button_icon(r.ImGui_GetWindowDrawList(ctx), icon_type, cursor_x, cursor_y, size, is_hovered)
+        return clicked
+    end
     
     local icon_color
     if custom_color then
@@ -5983,14 +5997,14 @@ function UpdateFonts()
     end
 
     
-    NormalFont = r.ImGui_CreateFont(TKFXfonts[config.selected_font], config.font_size)
-    TinyFont = r.ImGui_CreateFont(TKFXfonts[config.selected_font], config.font_size - 2)
-    LargeFont = r.ImGui_CreateFont(TKFXfonts[config.selected_font], config.font_size + 4)
-    SettingsFont = r.ImGui_CreateFont(GetSettingsFontName(), 12)
-    SettingsLargeFont = r.ImGui_CreateFont(GetSettingsFontName(), 16)
+    NormalFont = TKS.make_font("medium", TKFXfonts[config.selected_font], config.font_size)
+    TinyFont = TKS.make_font("medium", TKFXfonts[config.selected_font], config.font_size - 2)
+    LargeFont = TKS.make_font("bold", TKFXfonts[config.selected_font], config.font_size + 4)
+    SettingsFont = TKS.make_font("medium", GetSettingsFontName(), 12, true)
+    SettingsLargeFont = TKS.make_font("bold", GetSettingsFontName(), 16, true)
     -- Custom folder font (can be independent size)
     local cfs = config.custom_folder_use_default_font and config.font_size or (config.custom_folder_font_size or config.font_size)
-    CustomFolderFont = r.ImGui_CreateFont(TKFXfonts[config.selected_font], cfs)
+    CustomFolderFont = TKS.make_font("medium", TKFXfonts[config.selected_font], cfs)
 
     r.ImGui_Attach(ctx, NormalFont)
     r.ImGui_Attach(ctx, TinyFont)
@@ -6000,12 +6014,12 @@ function UpdateFonts()
     r.ImGui_Attach(ctx, CustomFolderFont)
 end
 
-NormalFont = r.ImGui_CreateFont(TKFXfonts[config.selected_font], config.font_size)
-TinyFont = r.ImGui_CreateFont(TKFXfonts[config.selected_font], config.font_size - 2)
-LargeFont = r.ImGui_CreateFont(TKFXfonts[config.selected_font], config.font_size + 4)
-SettingsFont = r.ImGui_CreateFont(GetSettingsFontName(), 12)
-SettingsLargeFont = r.ImGui_CreateFont(GetSettingsFontName(), 16)
-CustomFolderFont = r.ImGui_CreateFont(TKFXfonts[config.selected_font], config.custom_folder_use_default_font and config.font_size or (config.custom_folder_font_size or config.font_size))
+NormalFont = TKS.make_font("medium", TKFXfonts[config.selected_font], config.font_size)
+TinyFont = TKS.make_font("medium", TKFXfonts[config.selected_font], config.font_size - 2)
+LargeFont = TKS.make_font("bold", TKFXfonts[config.selected_font], config.font_size + 4)
+SettingsFont = TKS.make_font("medium", GetSettingsFontName(), 12, true)
+SettingsLargeFont = TKS.make_font("bold", GetSettingsFontName(), 16, true)
+CustomFolderFont = TKS.make_font("medium", TKFXfonts[config.selected_font], config.custom_folder_use_default_font and config.font_size or (config.custom_folder_font_size or config.font_size))
 
 r.ImGui_Attach(ctx, NormalFont)
 r.ImGui_Attach(ctx, LargeFont)
@@ -7047,6 +7061,12 @@ function TKThemeGrayColors()
 end
 
 function TKThemeApply(force)
+    if TKS.on() then
+        TKS.apply()
+        -- the Classic look starts from its own colours again
+        TKThemePal.started, TKThemePal.on, TKThemePal.rev = true, true, nil
+        return
+    end
     if not TKThemePal.started then
         TKThemePal.started = true
         -- colours saved while following: your own again when it's off
@@ -7225,10 +7245,12 @@ function ResetThemeToDefaults()
     SaveConfig()
 end
 
+TKS.SETTINGS_INDEX = {{"GUI", "GUI:", "Look"}, {"GUI", "GUI:", "Colours"}, {"GUI", "GUI:", "Follow TK Theme", "Colours"}, {"GUI", "GUI:", "Background"}, {"GUI", "GUI:", "Transparency"}, {"GUI", "GUI:", "Border Size"}, {"GUI", "GUI:", "Border Color"}, {"GUI", "GUI:", "Text"}, {"GUI", "GUI:", "Dropdown BG"}, {"GUI", "GUI:", "Button BG"}, {"GUI", "GUI:", "Button Hover"}, {"GUI", "GUI:", "Frame BG"}, {"GUI", "GUI:", "Frame Hover"}, {"GUI", "GUI:", "Frame Active"}, {"GUI", "GUI:", "Dropdown Length"}, {"GUI", "GUI:", "Submenu Width"}, {"GUI", "GUI:", "FX List Width"}, {"GUI", "GUI:", "Tab Color"}, {"GUI", "GUI:", "Tab Hovered"}, {"GUI", "GUI:", "Slider Grab"}, {"GUI", "GUI:", "Slider Active"}, {"GUI", "GUI:", "Font"}, {"GUI", "GUI:", "Size"}, {"GUI", "GUI:", "Use global font size for custom folders"}, {"GUI", "GUI:", "Import TK Media Brws"}, {"GUI", "GUI:", "Reset Theme"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Force Uppercase"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Indentation"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Folder Colors"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Folder Color Overrides..."}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Folder Icon Overrides..."}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Tab Icon Size"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Show as Tabs above Screenshots"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Tabs Show Subfolders"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Breadcrumb Nested Tabs"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Keep Parent Tabs Open"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Show Plugin Count on Tabs"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Tabs Overflow Scroll"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Show 'All' Tab"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Show 'Favorites' Tab"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Show 'Recent' Tab"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Enable Screenshot Shortcuts"}, {"GUI", "FX CHAIN BUILDER:", "Color"}, {"GUI", "FX CHAIN BUILDER:", "Darkness"}, {"GUI", "FX CHAIN BUILDER:", "Save"}, {"GUI", "FX CHAIN BUILDER:", "Close"}, {"GUI", "FX CHAIN BUILDER:", "Reset"}, {"VIEW", "OVERALL VIEW OPTIONS:", "All Plugins"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Developer"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Folders"}, {"VIEW", "OVERALL VIEW OPTIONS:", "FX Chains"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Track Templates"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Category"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Container"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Video Processor"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Favorites"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Projects"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Sends/Receives"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Actions"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Scripts"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Custom Folders"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Show Tooltips"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Show Notes"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Add instruments at top"}, {"VIEW", "OVERALL VIEW OPTIONS:", "FX Chain Builder"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Clear Search on Toggle"}, {"VIEW", "SCREENSHOT WINDOW:", "Show Names"}, {"VIEW", "SCREENSHOT WINDOW:", "Clean Plugin Names"}, {"VIEW", "SCREENSHOT WINDOW:", "Hide Developer"}, {"VIEW", "SCREENSHOT WINDOW:", "FX List Keep Ratio"}, {"VIEW", "SCREENSHOT WINDOW:", "Flicker Guard"}, {"VIEW", "SCREENSHOT WINDOW:", "Pinned On Top"}, {"VIEW", "SCREENSHOT WINDOW:", "Favorites On Top"}, {"VIEW", "SCREENSHOT WINDOW:", "FX List Name Below"}, {"VIEW", "SCREENSHOT WINDOW:", "Respect Plugin Manager Search Exclusions"}, {"VIEW", "SCREENSHOT WINDOW:", "Add on Double Click"}, {"VIEW", "SCREENSHOT WINDOW:", "Default Folder"}, {"VIEW", "SCREENSHOT WINDOW:", "Type Priority"}, {"VIEW", "BROWSER PANEL SECTIONS:", "Favorites"}, {"VIEW", "BROWSER PANEL SECTIONS:", "Custom Folders"}, {"VIEW", "BROWSER PANEL SECTIONS:", "Categories"}, {"VIEW", "BROWSER PANEL SECTIONS:", "Utilities"}, {"VIEW", "BROWSER PANEL SECTIONS:", "Save"}, {"VIEW", "BROWSER PANEL SECTIONS:", "Close"}, {"VIEW", "BROWSER PANEL SECTIONS:", "Reset"}, {"SCREENSHOTS", "SETTINGS:", "X Offset"}, {"SCREENSHOTS", "SETTINGS:", "Y Offset"}, {"SCREENSHOTS", "SETTINGS:", "Height Offset"}, {"SCREENSHOTS", "SETTINGS:", "Screenshot Size"}, {"SCREENSHOTS", "SETTINGS:", "Display Size"}, {"SCREENSHOTS", "CUSTOM IMAGES:", "Use Custom Images"}, {"SCREENSHOTS", "CUSTOM IMAGES:", "Max Width"}, {"SCREENSHOTS", "CUSTOM IMAGES:", "Open Custom Images Folder"}, {"SCREENSHOTS", "CUSTOM IMAGES:", "Rescan Custom Images"}, {"SCREENSHOTS", "PERFORMANCE:", "Max Textures/Frame"}, {"SCREENSHOTS", "PERFORMANCE:", "Max Cached Textures"}, {"SCREENSHOTS", "PERFORMANCE:", "Min Cached Textures"}, {"SCREENSHOTS", "PERFORMANCE:", "Texture Reload Delay"}, {"SCREENSHOTS", "PERFORMANCE:", "Screenshot Delay"}, {"SCREENSHOTS", "PERFORMANCE:", "Reset Performance Defaults"}, {"SCREENSHOTS", "BULK:", "VST Plugins"}, {"SCREENSHOTS", "BULK:", "VSTi Plugins"}, {"SCREENSHOTS", "BULK:", "VST3 Plugins"}, {"SCREENSHOTS", "BULK:", "VST3i Plugins"}, {"SCREENSHOTS", "BULK:", "AU Plugins"}, {"SCREENSHOTS", "BULK:", "AUi Plugins"}, {"SCREENSHOTS", "BULK:", "LV2 Plugins"}, {"SCREENSHOTS", "BULK:", "LV2i Plugins"}, {"SCREENSHOTS", "BULK:", "JS Plugins"}, {"SCREENSHOTS", "BULK:", "CLAP Plugins"}, {"SCREENSHOTS", "BULK:", "CLAPi Plugins"}, {"SCREENSHOTS", "BULK:", "Default Only"}, {"SCREENSHOTS", "BULK:", "Bulk Folder"}, {"SCREENSHOTS", "BULK:", "Clear"}, {"SCREENSHOTS", "BULK:", "Close script after adding FX"}, {"SCREENSHOTS", "BULK:", "Open FX floating after adding"}, {"SCREENSHOTS", "BULK:", "Hide browser after inserting FX"}, {"SCREENSHOTS", "BULK:", "BULK Screenshots"}, {"SCREENSHOTS", "BULK:", "Clear Log File"}, {"SCREENSHOTS", "BULK:", "Save"}, {"SCREENSHOTS", "BULK:", "Close"}, {"SCREENSHOTS", "BULK:", "Reset"}, {"ROUTING", "SENDS:", "Create sends in folder"}, {"ROUTING", "SENDS:", "Sends folder name"}, {"ROUTING", "SENDS:", "Send track naming"}, {"ROUTING", "SENDS:", "Custom suffix"}, {"ROUTING", "PATCHBAY:", "Node width"}, {"ROUTING", "PATCHBAY:", "Save"}, {"ROUTING", "PATCHBAY:", "Close"}, {"ROUTING", "PATCHBAY:", "Reset"}, {"SLOTS", "AUTO SLOT ASSIGN:", "Enable auto slot assign"}, {"SLOTS", "AUTO SLOT ASSIGN:", "slot"}, {"SLOTS", "AUTO SLOT ASSIGN:", "X"}, {"SLOTS", "AUTO SLOT ASSIGN:", "+ Add rule"}, {"SLOTS", "AUTO SLOT ASSIGN:", "Save"}, {"SLOTS", "AUTO SLOT ASSIGN:", "Close"}, {"SLOTS", "AUTO SLOT ASSIGN:", "Reset"}, {"PATHS", "FX CHAINS:", "custom FXChain folder"}, {"PATHS", "FX CHAINS:", "Browse…"}, {"PATHS", "FX CHAINS:", "Reset"}, {"PATHS", "FX CHAINS:", "FX Chains path"}, {"PATHS", "TRACK TEMPLATES:", "custom TT Folder"}, {"PATHS", "TRACK TEMPLATES:", "Browse…"}, {"PATHS", "TRACK TEMPLATES:", "Reset"}, {"PATHS", "TRACK TEMPLATES:", "Track Templates path"}, {"PATHS", "TRACK TEMPLATES:", "Save"}, {"PATHS", "TRACK TEMPLATES:", "Close"}}
 function ShowConfigWindow()
     local function NewSection(title)
+        if TKS.settings_section(ctx, title) then return end
         r.ImGui_Dummy(ctx, 0, 10)
-        r.ImGui_PushFont(ctx, SettingsFont, 12)
+        TKS.push_font(ctx, SettingsFont, 12)
         r.ImGui_Text(ctx, title)
         r.ImGui_PopFont(ctx)
         r.ImGui_Separator(ctx)
@@ -7238,7 +7260,7 @@ function ShowConfigWindow()
     
     local font_scale = 1
     local window_width = math.floor(640 * font_scale)
-    local base_height = 700
+    local base_height = 748
     local window_height = font_scale > 1.0 and math.floor(base_height * font_scale) or base_height
 
     local column1_width = math.floor(10 * font_scale)
@@ -7247,14 +7269,14 @@ function ShowConfigWindow()
     local column4_width = math.floor(490 * font_scale)
     local slider_width = math.floor(140 * font_scale)
     
-    r.ImGui_SetNextWindowSize(ctx, window_width, window_height, r.ImGui_Cond_Always())
-    r.ImGui_SetNextWindowSizeConstraints(ctx, window_width, window_height, window_width, window_height)
-    local visible, open = r.ImGui_Begin(ctx, "Settings", true, window_flags | r.ImGui_WindowFlags_NoResize())
+    local visible, open = TKS.settings_window(ctx, window_width, window_height, window_flags)
     r.ImGui_PushStyleColor(ctx, r.ImGui_Col_SliderGrab(), 0x666666FF)  -- normale staat
     r.ImGui_PushStyleColor(ctx, r.ImGui_Col_SliderGrabActive(), 0x888888FF)  -- actieve staat
     if visible then
-        r.ImGui_PushFont(ctx, SettingsFont, 12)
-        r.ImGui_PushFont(ctx, SettingsLargeFont, 16)
+        TKS.push_font(ctx, SettingsFont, 12)
+        local pad_x, pad_y = r.ImGui_GetStyleVar(ctx, r.ImGui_StyleVar_FramePadding())
+        r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_FramePadding(), pad_x, TKS.font_on() and 1.5 or pad_y)
+        TKS.push_font(ctx, SettingsLargeFont, 16)
         r.ImGui_Text(ctx, "TK FX BROWSER MINI SETTINGS  v" .. GetScriptVersion())
         if r.ImGui_ValidatePtr(ctx, 'ImGui_Context*') then
             r.ImGui_PopFont(ctx)
@@ -7267,39 +7289,41 @@ function ShowConfigWindow()
             local avail_w = select(1, r.ImGui_GetContentRegionAvail(ctx))
             local spacing = 4
             local btn_w = (avail_w - spacing*(#_tabs-1)) / #_tabs
-            for i, _tname in ipairs(_tabs) do
+            for i, _tname in ipairs(TKS.settings_tabs(_tabs)) do
                 if i > 1 then r.ImGui_SameLine(ctx, nil, spacing) end
                 local _active = (_G.settings_active_tab == _tname)
                 if _active then
-                    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), 0x4A6FA5FF)
-                    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), 0x5A7FB5FF)
-                    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), 0x6A8FC5FF)
+                    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), TKS.col(0x4A6FA5FF, "soft"))
+                    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), TKS.col(0x5A7FB5FF, "soft"))
+                    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), TKS.col(0x6A8FC5FF, "press"))
                 end
                 if r.ImGui_Button(ctx, _tname, btn_w, 24) then _G.settings_active_tab = _tname end
                 if _active then r.ImGui_PopStyleColor(ctx, 3) end
             end
         end
         r.ImGui_Spacing(ctx)
+        TKS.settings_body_begin(ctx, _G.settings_active_tab)
         if _G.settings_active_tab == "GUI" then
             NewSection("GUI:")
+            TKS.settings_row(ctx, column1_width, column2_width, column3_width, column4_width, slider_width)
             r.ImGui_Dummy(ctx, 0, 6)
-            r.ImGui_SetCursorPosX(ctx, column1_width)
-            r.ImGui_Text(ctx, "Background")
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, column2_width)
-            r.ImGui_PushItemWidth(ctx, slider_width)
-            local changed, new_gray = r.ImGui_SliderInt(ctx, "##Background", config.background_gray, 0, 255)
+            TKS.row_at(ctx, 1, column1_width, "L")
+            TKS.mark(nil, "Background", "f", TKS.row_name(ctx, "Background"))
+            TKS.same(ctx)
+            TKS.row_at(ctx, 2, column2_width, "C")
+            r.ImGui_PushItemWidth(ctx, TKS.item_w(slider_width))
+            local changed, new_gray = TKS.mark("background_gray", nil, "g", TKS.grey_slider(ctx, "##Background", config.background_gray, 0, 255))
             if changed then
                 config.background_gray = new_gray
                 config.background_color = r.ImGui_ColorConvertDouble4ToU32(new_gray/255, new_gray/255, new_gray/255, config.window_alpha)
             end
             r.ImGui_PopItemWidth(ctx)
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, column3_width)
-            r.ImGui_Text(ctx, "Transparency")
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, column4_width)
-            r.ImGui_PushItemWidth(ctx, slider_width)
+            TKS.same(ctx)
+            TKS.row_at(ctx, 3, column3_width, "L")
+            TKS.mark(nil, "Transparency", "f", TKS.row_name(ctx, "Transparency"))
+            TKS.same(ctx)
+            TKS.row_at(ctx, 4, column4_width, "C")
+            r.ImGui_PushItemWidth(ctx, TKS.item_w(slider_width))
             local changed_alpha, new_alpha_int = r.ImGui_SliderInt(ctx, "##Transparency", window_alpha_int, 0, 100, "%d%%")
             if changed_alpha then
                 window_alpha_int = new_alpha_int
@@ -7307,174 +7331,174 @@ function ShowConfigWindow()
                 config.background_color = r.ImGui_ColorConvertDouble4ToU32(config.background_gray/255, config.background_gray/255, config.background_gray/255, config.window_alpha)
             end
             r.ImGui_PopItemWidth(ctx)
-            r.ImGui_SetCursorPosX(ctx, column1_width)
-            r.ImGui_Text(ctx, "Border Size")
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, column2_width)
-            r.ImGui_PushItemWidth(ctx, slider_width)
-            local changed_border_size, new_border_size = r.ImGui_SliderInt(ctx, "##BorderSize", config.window_border_size, 0, 5)
+            TKS.row_at(ctx, 1, column1_width, "L")
+            TKS.mark(nil, "Border Size", "f", TKS.row_name(ctx, "Border Size"))
+            TKS.same(ctx)
+            TKS.row_at(ctx, 2, column2_width, "C")
+            r.ImGui_PushItemWidth(ctx, TKS.item_w(slider_width))
+            local changed_border_size, new_border_size = TKS.mark("window_border_size", nil, "f", r.ImGui_SliderInt(ctx, "##BorderSize", config.window_border_size, 0, 5))
             if changed_border_size then
                 config.window_border_size = new_border_size
             end
             r.ImGui_PopItemWidth(ctx)
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, column3_width)
-            r.ImGui_Text(ctx, "Border Color")
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, column4_width)
-            r.ImGui_PushItemWidth(ctx, slider_width)
-            local changed_border_color, new_border_gray = r.ImGui_SliderInt(ctx, "##BorderColor", config.window_border_gray, 0, 255)
+            TKS.same(ctx)
+            TKS.row_at(ctx, 3, column3_width, "L")
+            TKS.mark(nil, "Border Color", "f", TKS.row_name(ctx, "Border Color"))
+            TKS.same(ctx)
+            TKS.row_at(ctx, 4, column4_width, "C")
+            r.ImGui_PushItemWidth(ctx, TKS.item_w(slider_width))
+            local changed_border_color, new_border_gray = TKS.mark("window_border_gray", nil, "g", TKS.grey_slider(ctx, "##BorderColor", config.window_border_gray, 0, 255))
             if changed_border_color then
                 config.window_border_gray = new_border_gray
             end
-            r.ImGui_SetCursorPosX(ctx, column1_width)
-            r.ImGui_Text(ctx, "Text")
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, column2_width)
-            r.ImGui_PushItemWidth(ctx, slider_width)
-            local changed_text, new_text_gray = r.ImGui_SliderInt(ctx, "##Text", config.text_gray, 0, 255)
+            TKS.row_at(ctx, 1, column1_width, "L")
+            TKS.mark(nil, "Text", "f", TKS.row_name(ctx, "Text"))
+            TKS.same(ctx)
+            TKS.row_at(ctx, 2, column2_width, "C")
+            r.ImGui_PushItemWidth(ctx, TKS.item_w(slider_width))
+            local changed_text, new_text_gray = TKS.mark("text_gray", nil, "g", TKS.grey_slider(ctx, "##Text", config.text_gray, 0, 255))
             if changed_text then
                 config.text_gray = new_text_gray
                 config.text_color = r.ImGui_ColorConvertDouble4ToU32(new_text_gray/255, new_text_gray/255, new_text_gray/255, 1)
             end
             r.ImGui_PopItemWidth(ctx)
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, column3_width)
-            r.ImGui_Text(ctx, "Dropdown BG")
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, column4_width)
-            r.ImGui_PushItemWidth(ctx, slider_width)
-            local changed_dropdown, new_dropdown_gray = r.ImGui_SliderInt(ctx, "##Dropdown BG", config.dropdown_bg_gray, 0, 255)
+            TKS.same(ctx)
+            TKS.row_at(ctx, 3, column3_width, "L")
+            TKS.mark(nil, "Dropdown BG", "f", TKS.row_name(ctx, "Dropdown BG"))
+            TKS.same(ctx)
+            TKS.row_at(ctx, 4, column4_width, "C")
+            r.ImGui_PushItemWidth(ctx, TKS.item_w(slider_width))
+            local changed_dropdown, new_dropdown_gray = TKS.mark("dropdown_bg_gray", nil, "g", TKS.grey_slider(ctx, "##Dropdown BG", config.dropdown_bg_gray, 0, 255))
             if changed_dropdown then
                 config.dropdown_bg_gray = new_dropdown_gray
                 config.dropdown_bg_color = r.ImGui_ColorConvertDouble4ToU32(new_dropdown_gray/255, new_dropdown_gray/255, new_dropdown_gray/255, 1)
             end
             r.ImGui_PopItemWidth(ctx)
-            r.ImGui_SetCursorPosX(ctx, column1_width)
-            r.ImGui_Text(ctx, "Button BG")
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, column2_width)
-            r.ImGui_PushItemWidth(ctx, slider_width)
-            local changed_button_bg, new_button_bg_gray = r.ImGui_SliderInt(ctx, "##Button BG", config.button_background_gray, 0, 255)
+            TKS.row_at(ctx, 1, column1_width, "L")
+            TKS.mark(nil, "Button BG", "f", TKS.row_name(ctx, "Button BG"))
+            TKS.same(ctx)
+            TKS.row_at(ctx, 2, column2_width, "C")
+            r.ImGui_PushItemWidth(ctx, TKS.item_w(slider_width))
+            local changed_button_bg, new_button_bg_gray = TKS.mark("button_background_gray", nil, "g", TKS.grey_slider(ctx, "##Button BG", config.button_background_gray, 0, 255))
             if changed_button_bg then
                 config.button_background_gray = new_button_bg_gray
                 config.button_background_color = r.ImGui_ColorConvertDouble4ToU32(new_button_bg_gray/255, new_button_bg_gray/255, new_button_bg_gray/255, 1)
             end
             r.ImGui_PopItemWidth(ctx)
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, column3_width)
-            r.ImGui_Text(ctx, "Button Hover")
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, column4_width)
-            r.ImGui_PushItemWidth(ctx, slider_width)
-            local changed_hover, new_hover_gray = r.ImGui_SliderInt(ctx, "##Button Hover", config.button_hover_gray, 0, 255)
+            TKS.same(ctx)
+            TKS.row_at(ctx, 3, column3_width, "L")
+            TKS.mark(nil, "Button Hover", "f", TKS.row_name(ctx, "Button Hover"))
+            TKS.same(ctx)
+            TKS.row_at(ctx, 4, column4_width, "C")
+            r.ImGui_PushItemWidth(ctx, TKS.item_w(slider_width))
+            local changed_hover, new_hover_gray = TKS.mark("button_hover_gray", nil, "g", TKS.grey_slider(ctx, "##Button Hover", config.button_hover_gray, 0, 255))
             if changed_hover then
                 config.button_hover_gray = new_hover_gray
                 config.button_hover_color = r.ImGui_ColorConvertDouble4ToU32(new_hover_gray/255, new_hover_gray/255, new_hover_gray/255, 1)
             end
             r.ImGui_PopItemWidth(ctx)
-            r.ImGui_SetCursorPosX(ctx, column1_width)
-            r.ImGui_Text(ctx, "Frame BG")
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, column2_width)
-            r.ImGui_PushItemWidth(ctx, slider_width)
-            local changed_frame_bg, new_frame_bg_gray = r.ImGui_SliderInt(ctx, "##Frame BG", config.frame_bg_gray, 0, 255)
+            TKS.row_at(ctx, 1, column1_width, "L")
+            TKS.mark(nil, "Frame BG", "f", TKS.row_name(ctx, "Frame BG"))
+            TKS.same(ctx)
+            TKS.row_at(ctx, 2, column2_width, "C")
+            r.ImGui_PushItemWidth(ctx, TKS.item_w(slider_width))
+            local changed_frame_bg, new_frame_bg_gray = TKS.mark("frame_bg_gray", nil, "g", TKS.grey_slider(ctx, "##Frame BG", config.frame_bg_gray, 0, 255))
             if changed_frame_bg then
                 config.frame_bg_gray = new_frame_bg_gray
                 config.frame_bg_color = r.ImGui_ColorConvertDouble4ToU32(new_frame_bg_gray/255, new_frame_bg_gray/255, new_frame_bg_gray/255, 1)
             end
             r.ImGui_PopItemWidth(ctx)
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, column3_width)
-            r.ImGui_Text(ctx, "Frame Hover")
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, column4_width)
-            r.ImGui_PushItemWidth(ctx, slider_width)
-            local changed_frame_hover, new_frame_hover_gray = r.ImGui_SliderInt(ctx, "##Frame Hover", config.frame_bg_hover_gray, 0, 255)
+            TKS.same(ctx)
+            TKS.row_at(ctx, 3, column3_width, "L")
+            TKS.mark(nil, "Frame Hover", "f", TKS.row_name(ctx, "Frame Hover"))
+            TKS.same(ctx)
+            TKS.row_at(ctx, 4, column4_width, "C")
+            r.ImGui_PushItemWidth(ctx, TKS.item_w(slider_width))
+            local changed_frame_hover, new_frame_hover_gray = TKS.mark("frame_bg_hover_gray", nil, "g", TKS.grey_slider(ctx, "##Frame Hover", config.frame_bg_hover_gray, 0, 255))
             if changed_frame_hover then
                 config.frame_bg_hover_gray = new_frame_hover_gray
                 config.frame_bg_hover_color = r.ImGui_ColorConvertDouble4ToU32(new_frame_hover_gray/255, new_frame_hover_gray/255, new_frame_hover_gray/255, 1)
             end
             r.ImGui_PopItemWidth(ctx)
-            r.ImGui_SetCursorPosX(ctx, column1_width)
-            r.ImGui_Text(ctx, "Frame Active")
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, column2_width)
-            r.ImGui_PushItemWidth(ctx, slider_width)
-            local changed_frame_active, new_frame_active_gray = r.ImGui_SliderInt(ctx, "##Frame Active", config.frame_bg_active_gray, 0, 255)
+            TKS.row_at(ctx, 1, column1_width, "L")
+            TKS.mark(nil, "Frame Active", "f", TKS.row_name(ctx, "Frame Active"))
+            TKS.same(ctx)
+            TKS.row_at(ctx, 2, column2_width, "C")
+            r.ImGui_PushItemWidth(ctx, TKS.item_w(slider_width))
+            local changed_frame_active, new_frame_active_gray = TKS.mark("frame_bg_active_gray", nil, "g", TKS.grey_slider(ctx, "##Frame Active", config.frame_bg_active_gray, 0, 255))
             if changed_frame_active then
                 config.frame_bg_active_gray = new_frame_active_gray
                 config.frame_bg_active_color = r.ImGui_ColorConvertDouble4ToU32(new_frame_active_gray/255, new_frame_active_gray/255, new_frame_active_gray/255, 1)
             end
             r.ImGui_PopItemWidth(ctx)
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, column3_width)
-            r.ImGui_Text(ctx, "Dropdown Length")
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, column4_width)
-            r.ImGui_PushItemWidth(ctx, slider_width)
-            _, config.dropdown_menu_length = r.ImGui_SliderInt(ctx, "##Dropdown Length", config.dropdown_menu_length, 5, 75)
+            TKS.same(ctx)
+            TKS.row_at(ctx, 3, column3_width, "L")
+            TKS.mark(nil, "Dropdown Length", "f", TKS.row_name(ctx, "Dropdown Length"))
+            TKS.same(ctx)
+            TKS.row_at(ctx, 4, column4_width, "C")
+            r.ImGui_PushItemWidth(ctx, TKS.item_w(slider_width))
+            _, config.dropdown_menu_length = TKS.mark("dropdown_menu_length", nil, "f", r.ImGui_SliderInt(ctx, "##Dropdown Length", config.dropdown_menu_length, 5, 75))
             r.ImGui_PopItemWidth(ctx)
             
-            r.ImGui_SetCursorPosX(ctx, column1_width)
-            r.ImGui_Text(ctx, "Submenu Width")
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, column2_width)
-            r.ImGui_PushItemWidth(ctx, slider_width)
-            local changed_submenu, new_submenu = r.ImGui_SliderInt(ctx, "##SubmenuWidth", config.submenu_width or 160, 100, 300)
+            TKS.row_at(ctx, 1, column1_width, "L")
+            TKS.mark(nil, "Submenu Width", "f", TKS.row_name(ctx, "Submenu Width"))
+            TKS.same(ctx)
+            TKS.row_at(ctx, 2, column2_width, "C")
+            r.ImGui_PushItemWidth(ctx, TKS.item_w(slider_width))
+            local changed_submenu, new_submenu = TKS.mark("submenu_width", nil, "f", r.ImGui_SliderInt(ctx, "##SubmenuWidth", config.submenu_width or 160, 100, 300))
             if changed_submenu then config.submenu_width = new_submenu end
             r.ImGui_PopItemWidth(ctx)
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, column3_width)
-            r.ImGui_Text(ctx, "FX List Width")
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, column4_width)
-            r.ImGui_PushItemWidth(ctx, slider_width)
-            local changed_fxlist, new_fxlist = r.ImGui_SliderInt(ctx, "##FXListWidth", config.fx_list_width or 280, 150, 500)
+            TKS.same(ctx)
+            TKS.row_at(ctx, 3, column3_width, "L")
+            TKS.mark(nil, "FX List Width", "f", TKS.row_name(ctx, "FX List Width"))
+            TKS.same(ctx)
+            TKS.row_at(ctx, 4, column4_width, "C")
+            r.ImGui_PushItemWidth(ctx, TKS.item_w(slider_width))
+            local changed_fxlist, new_fxlist = TKS.mark("fx_list_width", nil, "f", r.ImGui_SliderInt(ctx, "##FXListWidth", config.fx_list_width or 280, 150, 500))
             if changed_fxlist then config.fx_list_width = new_fxlist end
             r.ImGui_PopItemWidth(ctx)
             
-            r.ImGui_SetCursorPosX(ctx, column1_width)
-            r.ImGui_Text(ctx, "Tab Color")
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, column2_width)
-            r.ImGui_PushItemWidth(ctx, slider_width)
-            local changed_tab, new_tab_gray = r.ImGui_SliderInt(ctx, "##Tab Color", config.tab_gray, 0, 255)
+            TKS.row_at(ctx, 1, column1_width, "L")
+            TKS.mark(nil, "Tab Color", "f", TKS.row_name(ctx, "Tab Color"))
+            TKS.same(ctx)
+            TKS.row_at(ctx, 2, column2_width, "C")
+            r.ImGui_PushItemWidth(ctx, TKS.item_w(slider_width))
+            local changed_tab, new_tab_gray = TKS.mark("tab_gray", nil, "g", TKS.grey_slider(ctx, "##Tab Color", config.tab_gray, 0, 255))
             if changed_tab then
                 config.tab_gray = new_tab_gray
                 config.tab_color = r.ImGui_ColorConvertDouble4ToU32(new_tab_gray/255, new_tab_gray/255, new_tab_gray/255, 1)
             end
             r.ImGui_PopItemWidth(ctx)
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, column3_width)
-            r.ImGui_Text(ctx, "Tab Hovered")
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, column4_width)
-            r.ImGui_PushItemWidth(ctx, slider_width)
-            local changed_tab_hovered, new_tab_hovered_gray = r.ImGui_SliderInt(ctx, "##Tab Hovered", config.tab_hovered_gray, 0, 255)
+            TKS.same(ctx)
+            TKS.row_at(ctx, 3, column3_width, "L")
+            TKS.mark(nil, "Tab Hovered", "f", TKS.row_name(ctx, "Tab Hovered"))
+            TKS.same(ctx)
+            TKS.row_at(ctx, 4, column4_width, "C")
+            r.ImGui_PushItemWidth(ctx, TKS.item_w(slider_width))
+            local changed_tab_hovered, new_tab_hovered_gray = TKS.mark("tab_hovered_gray", nil, "g", TKS.grey_slider(ctx, "##Tab Hovered", config.tab_hovered_gray, 0, 255))
             if changed_tab_hovered then
                 config.tab_hovered_gray = new_tab_hovered_gray
                 config.tab_hovered_color = r.ImGui_ColorConvertDouble4ToU32(new_tab_hovered_gray/255, new_tab_hovered_gray/255, new_tab_hovered_gray/255, 1)
             end
-            r.ImGui_SetCursorPosX(ctx, column1_width)
-            r.ImGui_Text(ctx, "Slider Grab")
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, column2_width)
-            r.ImGui_PushItemWidth(ctx, slider_width)
-            local changed_slider, new_slider_gray = r.ImGui_SliderInt(ctx, "##Slider Grab", config.slider_grab_gray, 0, 255)
+            TKS.row_at(ctx, 1, column1_width, "L")
+            TKS.mark(nil, "Slider Grab", "f", TKS.row_name(ctx, "Slider Grab"))
+            TKS.same(ctx)
+            TKS.row_at(ctx, 2, column2_width, "C")
+            r.ImGui_PushItemWidth(ctx, TKS.item_w(slider_width))
+            local changed_slider, new_slider_gray = TKS.mark("slider_grab_gray", nil, "g", TKS.grey_slider(ctx, "##Slider Grab", config.slider_grab_gray, 0, 255))
             if changed_slider then
                 config.slider_grab_gray = new_slider_gray
                 config.slider_grab_color = r.ImGui_ColorConvertDouble4ToU32(new_slider_gray/255, new_slider_gray/255, new_slider_gray/255, 1)
             end
             r.ImGui_PopItemWidth(ctx)
 
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, column3_width)
-            r.ImGui_Text(ctx, "Slider Active")
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, column4_width)
-            r.ImGui_PushItemWidth(ctx, slider_width)
-            local changed_slider_active, new_slider_active_gray = r.ImGui_SliderInt(ctx, "##Slider Active", config.slider_active_gray, 0, 255)
+            TKS.same(ctx)
+            TKS.row_at(ctx, 3, column3_width, "L")
+            TKS.mark(nil, "Slider Active", "f", TKS.row_name(ctx, "Slider Active"))
+            TKS.same(ctx)
+            TKS.row_at(ctx, 4, column4_width, "C")
+            r.ImGui_PushItemWidth(ctx, TKS.item_w(slider_width))
+            local changed_slider_active, new_slider_active_gray = TKS.mark("slider_active_gray", nil, "g", TKS.grey_slider(ctx, "##Slider Active", config.slider_active_gray, 0, 255))
             if changed_slider_active then
                 config.slider_active_gray = new_slider_active_gray
                 config.slider_active_color = r.ImGui_ColorConvertDouble4ToU32(new_slider_active_gray/255, new_slider_active_gray/255, new_slider_active_gray/255, 1)
@@ -7482,14 +7506,16 @@ function ShowConfigWindow()
             r.ImGui_PopItemWidth(ctx)
             
             r.ImGui_Dummy(ctx, 0, 10)
-            r.ImGui_SetCursorPosX(ctx, column1_width)
-            r.ImGui_Text(ctx, "Font:")
-            r.ImGui_SameLine(ctx, 0, 10)
-            if r.ImGui_BeginCombo(ctx, "##Font", TKFXfonts[config.selected_font]) then
+            TKS.row_at(ctx, 1, column1_width, "T")
+            TKS.mark(nil, "Font", "f", TKS.row_name(ctx, "Font:"))
+            TKS.after_label(ctx, 0, 10)
+            if r.ImGui_BeginCombo(ctx, "##Font", TKS.font_name(TKFXfonts[config.selected_font])) then
+                TKS.font_choice(ctx)
                 for i, font_name in ipairs(TKFXfonts) do
-                    local is_selected = (config.selected_font == i)
+                    local is_selected = (config.selected_font == i) and not TKS.font_on()
                     if r.ImGui_Selectable(ctx, font_name, is_selected) then
                         config.selected_font = i
+                        if TKS.on() then config.studio_font = false end
                         needs_font_update = true
                         SaveConfig()
                     end
@@ -7497,13 +7523,13 @@ function ShowConfigWindow()
                 r.ImGui_EndCombo(ctx)
             end
             
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, column3_width)
-            r.ImGui_Text(ctx, "Size:")
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, column4_width)
-            r.ImGui_PushItemWidth(ctx, slider_width)
-            if r.ImGui_BeginCombo(ctx, "##FontSize", tostring(config.font_size)) then
+            TKS.same(ctx)
+            TKS.row_at(ctx, 3, column3_width, "L")
+            TKS.mark(nil, "Size", "f", TKS.row_name(ctx, "Size:"))
+            TKS.same(ctx)
+            TKS.row_at(ctx, 4, column4_width, "C")
+            r.ImGui_PushItemWidth(ctx, TKS.item_w(slider_width))
+            if TKS.mark("font_size", nil, "d", r.ImGui_BeginCombo(ctx, "##FontSize", tostring(config.font_size))) then
                 for size = 9, 18 do
                     local is_selected = (config.font_size == size)
                     if r.ImGui_Selectable(ctx, tostring(size), is_selected) then
@@ -7517,30 +7543,30 @@ function ShowConfigWindow()
             r.ImGui_PopItemWidth(ctx)
             
             -- Custom folder font option
-            r.ImGui_SetCursorPosX(ctx, column1_width)
-            local changed_use_default, new_use_default = r.ImGui_Checkbox(ctx, "Use global font size for custom folders", config.custom_folder_use_default_font)
+            TKS.row_at(ctx, 1, column1_width, "N")
+            local changed_use_default, new_use_default = TKS.mark("custom_folder_use_default_font", "Use global font size for custom folders", "f", TKS.checkbox(ctx, "Use global font size for custom folders", config.custom_folder_use_default_font))
             if changed_use_default then
                 config.custom_folder_use_default_font = new_use_default
                 needs_font_update = true
                 SaveConfig()
             end
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, column3_width)
-            if r.ImGui_Button(ctx, "Import TK Media Brws") then
+            TKS.same(ctx)
+            TKS.row_at(ctx, 3, column3_width, "N")
+            if TKS.mark(nil, "Import TK Media Brws", "f", r.ImGui_Button(ctx, "Import TK Media Brws")) then
                 if not ImportThemeFromMediaBrowser() then
                     r.ShowMessageBox("TK_media_browser_options.txt not found or invalid.", "Import failed", 0)
                 end
             end
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, column4_width)
-            if r.ImGui_Button(ctx, "Reset Theme") then
+            TKS.same(ctx)
+            TKS.row_at(ctx, 4, column4_width, "B")
+            if TKS.mark(nil, "Reset Theme", "f", r.ImGui_Button(ctx, "Reset Theme")) then
                 ResetThemeToDefaults()
             end
             if not config.custom_folder_use_default_font then
-                r.ImGui_SameLine(ctx)
-                r.ImGui_SetCursorPosX(ctx, column4_width)
-                r.ImGui_PushItemWidth(ctx, slider_width)
-                if r.ImGui_BeginCombo(ctx, "##CustomFolderSize", tostring(config.custom_folder_font_size)) then
+                TKS.same(ctx)
+                TKS.row_at(ctx, 4, column4_width, "U", "Folder font size")
+                r.ImGui_PushItemWidth(ctx, TKS.item_w(slider_width))
+                if TKS.mark("custom_folder_font_size", nil, "d", r.ImGui_BeginCombo(ctx, "##CustomFolderSize", tostring(config.custom_folder_font_size))) then
                     for size = 9, 18 do
                         local is_selected = (config.custom_folder_font_size == size)
                         if r.ImGui_Selectable(ctx, tostring(size), is_selected) then
@@ -7554,8 +7580,9 @@ function ShowConfigWindow()
                 r.ImGui_PopItemWidth(ctx)
             end
 
-            r.ImGui_SetCursorPosX(ctx, column1_width)
-            local tk_changed, tk_on = r.ImGui_Checkbox(ctx, "Follow TK Theme", config.follow_tk_theme == true)
+            if not TKS.on() then
+            TKS.row_at(ctx, 1, column1_width, "N")
+            local tk_changed, tk_on = TKS.mark("follow_tk_theme", "Follow TK Theme", "f", TKS.checkbox(ctx, "Follow TK Theme", config.follow_tk_theme == true))
             if tk_changed then
                 config.follow_tk_theme = tk_on
                 TKThemeApply(true)
@@ -7564,25 +7591,26 @@ function ShowConfigWindow()
             if r.ImGui_IsItemHovered(ctx) then
                 r.ImGui_SetTooltip(ctx, "Take the colours of TK Theme (0.9.41 or newer): its look, accent and colour setting, live.\nOff: your own colours below again.")
             end
+            end
 
             -- NEW SECTION FOR CUSTOM FOLDERS APPEARANCE
             NewSection("CUSTOM FOLDERS APPEARANCE:")
-            r.ImGui_SetCursorPosX(ctx, column1_width)
-            local changed_upper, new_upper = r.ImGui_Checkbox(ctx, "Force Uppercase", config.custom_folder_force_uppercase)
+            TKS.row_at(ctx, 1, column1_width, "N")
+            local changed_upper, new_upper = TKS.mark("custom_folder_force_uppercase", "Force Uppercase", "f", TKS.checkbox(ctx, "Force Uppercase", config.custom_folder_force_uppercase))
             if changed_upper then config.custom_folder_force_uppercase = new_upper; SaveConfig() end
             
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, column3_width)
-            r.ImGui_Text(ctx, "Indentation")
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, column4_width)
-            r.ImGui_PushItemWidth(ctx, slider_width)
-            local changed_indent, new_indent = r.ImGui_SliderInt(ctx, "##Indent", config.custom_folder_indent, 0, 50)
+            TKS.same(ctx)
+            TKS.row_at(ctx, 3, column3_width, "L")
+            TKS.mark(nil, "Indentation", "f", TKS.row_name(ctx, "Indentation"))
+            TKS.same(ctx)
+            TKS.row_at(ctx, 4, column4_width, "C")
+            r.ImGui_PushItemWidth(ctx, TKS.item_w(slider_width))
+            local changed_indent, new_indent = TKS.mark("custom_folder_indent", nil, "f", r.ImGui_SliderInt(ctx, "##Indent", config.custom_folder_indent, 0, 50))
             if changed_indent then config.custom_folder_indent = new_indent; SaveConfig() end
             r.ImGui_PopItemWidth(ctx)
 
-            r.ImGui_SetCursorPosX(ctx, column1_width)
-            r.ImGui_Text(ctx, "Folder Colors")
+            TKS.row_at(ctx, 1, column1_width, "L")
+            TKS.mark(nil, "Folder Colors", "f", TKS.row_name(ctx, "Folder Colors"))
             
             -- Ensure level colors table exists
             config.custom_folder_level_colors = config.custom_folder_level_colors or {
@@ -7593,8 +7621,8 @@ function ShowConfigWindow()
                 r.ImGui_ColorConvertDouble4ToU32(0.5, 0.5, 0.5, 1)
             }
 
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, column2_width)
+            TKS.same(ctx)
+            TKS.row_at(ctx, 2, column2_width, "C")
             local flags = r.ImGui_ColorEditFlags_NoInputs() | r.ImGui_ColorEditFlags_NoLabel()
             
             -- Level 1
@@ -7631,102 +7659,102 @@ function ShowConfigWindow()
             if changed5 then config.custom_folder_level_colors[5] = new_col5; SaveConfig() end
             if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Level 5+ Folder Color") end
 
-            r.ImGui_SetCursorPosX(ctx, column1_width)
-            if r.ImGui_Button(ctx, "Folder Color Overrides...") then
+            TKS.row_at(ctx, 1, column1_width, "N")
+            if TKS.mark(nil, "Folder Color Overrides...", "f", r.ImGui_Button(ctx, "Folder Color Overrides...")) then
                 show_custom_folder_colors_window = true
             end
             if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Open individual custom folder color settings") end
 
             r.ImGui_SameLine(ctx)
-            if r.ImGui_Button(ctx, "Folder Icon Overrides...") then
+            if TKS.mark(nil, "Folder Icon Overrides...", "f", r.ImGui_Button(ctx, "Folder Icon Overrides...")) then
                 show_custom_folder_icons_window = true
                 custom_folder_icon_files_cache_dirty = true
             end
             if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Open individual custom folder PNG icon settings") end
 
-            r.ImGui_SetCursorPosX(ctx, column1_width)
-            r.ImGui_Text(ctx, "Tab Icon Size")
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, column2_width)
-            r.ImGui_PushItemWidth(ctx, slider_width)
-            local tab_icon_changed, tab_icon_size = r.ImGui_SliderInt(ctx, "##CustomFolderTabIconSize", config.custom_folder_tab_icon_size or 18, 13, 32)
+            TKS.row_at(ctx, 1, column1_width, "L")
+            TKS.mark(nil, "Tab Icon Size", "f", TKS.row_name(ctx, "Tab Icon Size"))
+            TKS.same(ctx)
+            TKS.row_at(ctx, 2, column2_width, "C")
+            r.ImGui_PushItemWidth(ctx, TKS.item_w(slider_width))
+            local tab_icon_changed, tab_icon_size = TKS.mark("custom_folder_tab_icon_size", nil, "f", r.ImGui_SliderInt(ctx, "##CustomFolderTabIconSize", config.custom_folder_tab_icon_size or 18, 13, 32))
             if tab_icon_changed then config.custom_folder_tab_icon_size = tab_icon_size; SaveConfig() end
             r.ImGui_PopItemWidth(ctx)
 
-            r.ImGui_SetCursorPosX(ctx, column1_width)
-            local cft_changed, cft_new = r.ImGui_Checkbox(ctx, "Show as Tabs above Screenshots", config.show_custom_folder_tabs)
+            TKS.row_at(ctx, 1, column1_width, "N")
+            local cft_changed, cft_new = TKS.mark("show_custom_folder_tabs", "Show as Tabs above Screenshots", "f", TKS.checkbox(ctx, "Show as Tabs above Screenshots", config.show_custom_folder_tabs))
             if cft_changed then config.show_custom_folder_tabs = cft_new; SaveConfig() end
             if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Show top-level custom folders as clickable tabs above the screenshot area") end
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, column3_width)
-            local cftn_changed, cftn_new = r.ImGui_Checkbox(ctx, "Tabs Show Subfolders", config.custom_folder_tabs_show_nested)
+            TKS.same(ctx)
+            TKS.row_at(ctx, 3, column3_width, "N")
+            local cftn_changed, cftn_new = TKS.mark("custom_folder_tabs_show_nested", "Tabs Show Subfolders", "f", TKS.checkbox(ctx, "Tabs Show Subfolders", config.custom_folder_tabs_show_nested))
             if cftn_changed then config.custom_folder_tabs_show_nested = cftn_new; SaveConfig() end
             if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "When a top-level folder is selected, show its subfolders as a second row of tabs") end
 
-            r.ImGui_SetCursorPosX(ctx, column1_width)
-            local cfbc_changed, cfbc_new = r.ImGui_Checkbox(ctx, "Breadcrumb Nested Tabs", config.custom_folder_tabs_breadcrumb)
+            TKS.row_at(ctx, 1, column1_width, "N")
+            local cfbc_changed, cfbc_new = TKS.mark("custom_folder_tabs_breadcrumb", "Breadcrumb Nested Tabs", "f", TKS.checkbox(ctx, "Breadcrumb Nested Tabs", config.custom_folder_tabs_breadcrumb))
             if cfbc_changed then config.custom_folder_tabs_breadcrumb = cfbc_new; SaveConfig() end
             if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Show nested folder hierarchy as a single breadcrumb row (Top > Sub > SubSub) instead of multiple rows") end
 
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, column3_width)
-            local cfkp_changed, cfkp_new = r.ImGui_Checkbox(ctx, "Keep Parent Tabs Open", config.custom_folder_tabs_keep_parent_visible)
+            TKS.same(ctx)
+            TKS.row_at(ctx, 3, column3_width, "N")
+            local cfkp_changed, cfkp_new = TKS.mark("custom_folder_tabs_keep_parent_visible", "Keep Parent Tabs Open", "f", TKS.checkbox(ctx, "Keep Parent Tabs Open", config.custom_folder_tabs_keep_parent_visible))
             if cfkp_changed then config.custom_folder_tabs_keep_parent_visible = cfkp_new; SaveConfig() end
             if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Keep parent custom folder tabs selected and visible when navigating back through nested tabs") end
 
-            r.ImGui_SetCursorPosX(ctx, column1_width)
-            local tpc_changed, tpc_new = r.ImGui_Checkbox(ctx, "Show Plugin Count on Tabs", config.show_tab_plugin_count)
+            TKS.row_at(ctx, 1, column1_width, "N")
+            local tpc_changed, tpc_new = TKS.mark("show_tab_plugin_count", "Show Plugin Count on Tabs", "f", TKS.checkbox(ctx, "Show Plugin Count on Tabs", config.show_tab_plugin_count))
             if tpc_changed then config.show_tab_plugin_count = tpc_new; SaveConfig() end
             if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Show the number of plugins inside each folder as a badge on the tab") end
 
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, column3_width)
-            local cfto_changed, cfto_new = r.ImGui_Checkbox(ctx, "Tabs Overflow Scroll", config.custom_folder_tabs_overflow_scroll)
+            TKS.same(ctx)
+            TKS.row_at(ctx, 3, column3_width, "N")
+            local cfto_changed, cfto_new = TKS.mark("custom_folder_tabs_overflow_scroll", "Tabs Overflow Scroll", "f", TKS.checkbox(ctx, "Tabs Overflow Scroll", config.custom_folder_tabs_overflow_scroll))
             if cfto_changed then config.custom_folder_tabs_overflow_scroll = cfto_new; SaveConfig() end
             if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "When tabs don't fit: scroll horizontally with arrow buttons instead of wrapping to a new line") end
 
-            r.ImGui_SetCursorPosX(ctx, column1_width)
-            local sta_changed, sta_new = r.ImGui_Checkbox(ctx, "Show 'All' Tab", config.show_tab_all)
+            TKS.row_at(ctx, 1, column1_width, "N")
+            local sta_changed, sta_new = TKS.mark("show_tab_all", "Show 'All' Tab", "f", TKS.checkbox(ctx, "Show 'All' Tab", config.show_tab_all))
             if sta_changed then config.show_tab_all = sta_new; SaveConfig() end
             if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Show an 'All' button at the start of the tab row with all custom folder plugins") end
 
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, column2_width)
-            local stf_changed, stf_new = r.ImGui_Checkbox(ctx, "Show 'Favorites' Tab", config.show_tab_favorites)
+            TKS.same(ctx)
+            TKS.row_at(ctx, 2, column2_width, "N")
+            local stf_changed, stf_new = TKS.mark("show_tab_favorites", "Show 'Favorites' Tab", "f", TKS.checkbox(ctx, "Show 'Favorites' Tab", config.show_tab_favorites))
             if stf_changed then config.show_tab_favorites = stf_new; SaveConfig() end
             if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Show a virtual 'Favorites' tab containing all favorite plugins") end
 
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, column3_width)
-            local str_changed, str_new = r.ImGui_Checkbox(ctx, "Show 'Recent' Tab", config.show_tab_recent)
+            TKS.same(ctx)
+            TKS.row_at(ctx, 3, column3_width, "N")
+            local str_changed, str_new = TKS.mark("show_tab_recent", "Show 'Recent' Tab", "f", TKS.checkbox(ctx, "Show 'Recent' Tab", config.show_tab_recent))
             if str_changed then config.show_tab_recent = str_new; SaveConfig() end
             if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Show a virtual 'Recent' tab containing recently added plugins") end
 
-            r.ImGui_SetCursorPosX(ctx, column1_width)
-            local sks_changed, sks_new = r.ImGui_Checkbox(ctx, "Enable Screenshot Shortcuts", config.show_screenshot_shortcuts)
+            TKS.row_at(ctx, 1, column1_width, "N")
+            local sks_changed, sks_new = TKS.mark("show_screenshot_shortcuts", "Enable Screenshot Shortcuts", "f", TKS.checkbox(ctx, "Enable Screenshot Shortcuts", config.show_screenshot_shortcuts))
             if sks_changed then config.show_screenshot_shortcuts = sks_new; SaveConfig() end
             if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Show keyboard shortcut badges (1-9, 0, Q-M) on visible screenshots in custom folders / Favorites / Recent.\nPress the displayed key to instantly add the plugin to the target track.\nDisabled while the search box is focused.") end
 
 
             NewSection("FX CHAIN BUILDER:")
-            r.ImGui_SetCursorPosX(ctx, column1_width)
-            r.ImGui_Text(ctx, "Color")
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, column2_width)
+            TKS.row_at(ctx, 1, column1_width, "L")
+            TKS.mark(nil, "Color", "f", TKS.row_name(ctx, "Color"))
+            TKS.same(ctx)
+            TKS.row_at(ctx, 2, column2_width, "C")
             local cb_flags = r.ImGui_ColorEditFlags_NoInputs() | r.ImGui_ColorEditFlags_NoLabel()
-            local cb_changed, cb_new_col = r.ImGui_ColorEdit4(ctx, "##ChainBuilderColor", config.chain_builder_color or 0x00FF88FF, cb_flags)
+            local cb_changed, cb_new_col = TKS.mark("chain_builder_color", nil, "f", r.ImGui_ColorEdit4(ctx, "##ChainBuilderColor", config.chain_builder_color or 0x00FF88FF, cb_flags))
             if cb_changed then
                 config.chain_builder_color = cb_new_col
                 SaveConfig()
             end
             if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "FX Chain Builder accent color") end
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, column3_width)
-            r.ImGui_Text(ctx, "Darkness")
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, column4_width)
-            r.ImGui_PushItemWidth(ctx, slider_width)
-            local dk_changed, dk_new = r.ImGui_SliderDouble(ctx, "##ChainDarkness", config.chain_builder_darkness or 0.10, 0.02, 0.5, "%.2f")
+            TKS.same(ctx)
+            TKS.row_at(ctx, 3, column3_width, "L")
+            TKS.mark(nil, "Darkness", "f", TKS.row_name(ctx, "Darkness"))
+            TKS.same(ctx)
+            TKS.row_at(ctx, 4, column4_width, "C")
+            r.ImGui_PushItemWidth(ctx, TKS.item_w(slider_width))
+            local dk_changed, dk_new = TKS.mark("chain_builder_darkness", nil, "f", r.ImGui_SliderDouble(ctx, "##ChainDarkness", config.chain_builder_darkness or 0.10, 0.02, 0.5, "%.2f"))
             if dk_changed then
                 config.chain_builder_darkness = dk_new
                 SaveConfig()
@@ -7734,108 +7762,108 @@ function ShowConfigWindow()
             r.ImGui_PopItemWidth(ctx)
             if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Background darkness intensity for chain builder") end
 
-            r.ImGui_SetCursorPosY(ctx, window_height - 30)
+            TKS.settings_footer(ctx, window_height - 30)
             r.ImGui_Separator(ctx)
-            local button_width = (window_width - 20) / 3
-            if r.ImGui_Button(ctx, "Save", button_width, 20) then
+            local button_width = TKS.settings_button_width(window_width)
+            if TKS.mark(nil, "Save", "f", r.ImGui_Button(ctx, "Save", button_width, 20)) then
                 SaveConfig()
             end
             r.ImGui_SameLine(ctx)
-            if r.ImGui_Button(ctx, "Close", button_width, 20) then
+            if TKS.mark(nil, "Close", "f", r.ImGui_Button(ctx, "Close", button_width, 20)) then
                 config_open = false
             end
             r.ImGui_SameLine(ctx)
-            if r.ImGui_Button(ctx, "Reset", button_width, 20) then
+            if TKS.mark(nil, "Reset", "f", r.ImGui_Button(ctx, "Reset", button_width, 20)) then
                 ResetConfig()
             end
             
         elseif _G.settings_active_tab == "VIEW" then
             NewSection("OVERALL VIEW OPTIONS:")
             local changed, new_value
-            r.ImGui_SetCursorPosX(ctx, column1_width)
-            changed, new_value = r.ImGui_Checkbox(ctx, "All Plugins", config.show_all_plugins)
+            TKS.row_at(ctx, 1, column1_width, "N")
+            changed, new_value = TKS.mark("show_all_plugins", "All Plugins", "f", TKS.checkbox(ctx, "All Plugins", config.show_all_plugins))
             if changed then config.show_all_plugins = new_value end
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, column2_width)
-            changed, new_value = r.ImGui_Checkbox(ctx, "Developer", config.show_developer)
+            TKS.same(ctx)
+            TKS.row_at(ctx, 2, column2_width, "N")
+            changed, new_value = TKS.mark("show_developer", "Developer", "f", TKS.checkbox(ctx, "Developer", config.show_developer))
             if changed then config.show_developer = new_value end
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, column3_width)
-            changed, new_value = r.ImGui_Checkbox(ctx, "Folders", config.show_folders)
+            TKS.same(ctx)
+            TKS.row_at(ctx, 3, column3_width, "N")
+            changed, new_value = TKS.mark("show_folders", "Folders", "f", TKS.checkbox(ctx, "Folders", config.show_folders))
             if changed then config.show_folders = new_value end
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, column4_width)
-            changed, new_value = r.ImGui_Checkbox(ctx, "FX Chains", config.show_fx_chains)
+            TKS.same(ctx)
+            TKS.row_at(ctx, 4, column4_width, "N")
+            changed, new_value = TKS.mark("show_fx_chains", "FX Chains", "f", TKS.checkbox(ctx, "FX Chains", config.show_fx_chains))
             if changed then config.show_fx_chains = new_value end
-            r.ImGui_SetCursorPosX(ctx, column1_width)
-            changed, new_value = r.ImGui_Checkbox(ctx, "Track Templates", config.show_track_templates)
+            TKS.row_at(ctx, 1, column1_width, "N")
+            changed, new_value = TKS.mark("show_track_templates", "Track Templates", "f", TKS.checkbox(ctx, "Track Templates", config.show_track_templates))
             if changed then config.show_track_templates = new_value end
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, column2_width)
-            changed, new_value = r.ImGui_Checkbox(ctx, "Category", config.show_category)
+            TKS.same(ctx)
+            TKS.row_at(ctx, 2, column2_width, "N")
+            changed, new_value = TKS.mark("show_category", "Category", "f", TKS.checkbox(ctx, "Category", config.show_category))
             if changed then config.show_category = new_value end
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, column3_width)
-            changed, new_value = r.ImGui_Checkbox(ctx, "Container", config.show_container)
+            TKS.same(ctx)
+            TKS.row_at(ctx, 3, column3_width, "N")
+            changed, new_value = TKS.mark("show_container", "Container", "f", TKS.checkbox(ctx, "Container", config.show_container))
             if changed then config.show_container = new_value end
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, column4_width)
-            changed, new_value = r.ImGui_Checkbox(ctx, "Video Processor", config.show_video_processor)
+            TKS.same(ctx)
+            TKS.row_at(ctx, 4, column4_width, "N")
+            changed, new_value = TKS.mark("show_video_processor", "Video Processor", "f", TKS.checkbox(ctx, "Video Processor", config.show_video_processor))
             if changed then config.show_video_processor = new_value end
-            r.ImGui_SetCursorPosX(ctx, column1_width)
-            changed, new_value = r.ImGui_Checkbox(ctx, "Favorites", config.show_favorites)
+            TKS.row_at(ctx, 1, column1_width, "N")
+            changed, new_value = TKS.mark("show_favorites", "Favorites", "f", TKS.checkbox(ctx, "Favorites", config.show_favorites))
             if changed then config.show_favorites = new_value end
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, column2_width)
-            changed, new_value = r.ImGui_Checkbox(ctx, "Projects", config.show_projects)
+            TKS.same(ctx)
+            TKS.row_at(ctx, 2, column2_width, "N")
+            changed, new_value = TKS.mark("show_projects", "Projects", "f", TKS.checkbox(ctx, "Projects", config.show_projects))
             if changed then config.show_projects = new_value end
 
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, column3_width)
-            changed, new_value = r.ImGui_Checkbox(ctx, "Sends/Receives", config.show_sends)
+            TKS.same(ctx)
+            TKS.row_at(ctx, 3, column3_width, "N")
+            changed, new_value = TKS.mark("show_sends", "Sends/Receives", "f", TKS.checkbox(ctx, "Sends/Receives", config.show_sends))
             if changed then config.show_sends = new_value end
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, column4_width)
-            changed, new_value = r.ImGui_Checkbox(ctx, "Actions", config.show_actions)
+            TKS.same(ctx)
+            TKS.row_at(ctx, 4, column4_width, "N")
+            changed, new_value = TKS.mark("show_actions", "Actions", "f", TKS.checkbox(ctx, "Actions", config.show_actions))
             if changed then config.show_actions = new_value end
-            r.ImGui_SetCursorPosX(ctx, column1_width)
-            changed, new_value = r.ImGui_Checkbox(ctx, "Scripts", config.show_scripts)
+            TKS.row_at(ctx, 1, column1_width, "N")
+            changed, new_value = TKS.mark("show_scripts", "Scripts", "f", TKS.checkbox(ctx, "Scripts", config.show_scripts))
             if changed then config.show_scripts = new_value end
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, column2_width)
-            _, config.show_custom_folders = r.ImGui_Checkbox(ctx, "Custom Folders", config.show_custom_folders)
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, column3_width)
-            _, config.show_tooltips = r.ImGui_Checkbox(ctx, "Show Tooltips", config.show_tooltips)
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, column4_width)
-            _, config.show_notes_widget = r.ImGui_Checkbox(ctx, "Show Notes", config.show_notes_widget)
+            TKS.same(ctx)
+            TKS.row_at(ctx, 2, column2_width, "N")
+            _, config.show_custom_folders = TKS.mark("show_custom_folders", "Custom Folders", "f", TKS.checkbox(ctx, "Custom Folders", config.show_custom_folders))
+            TKS.same(ctx)
+            TKS.row_at(ctx, 3, column3_width, "N")
+            _, config.show_tooltips = TKS.mark("show_tooltips", "Show Tooltips", "f", TKS.checkbox(ctx, "Show Tooltips", config.show_tooltips))
+            TKS.same(ctx)
+            TKS.row_at(ctx, 4, column4_width, "N")
+            _, config.show_notes_widget = TKS.mark("show_notes_widget", "Show Notes", "f", TKS.checkbox(ctx, "Show Notes", config.show_notes_widget))
 
-            r.ImGui_SetCursorPosX(ctx, column1_width)
-            _, config.add_instruments_on_top = r.ImGui_Checkbox(ctx, "Add instruments at top", config.add_instruments_on_top)
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, column2_width)
-            _, config.show_chain_builder_button = r.ImGui_Checkbox(ctx, "FX Chain Builder", config.show_chain_builder_button)
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, column3_width)
-            _, config.clear_search_on_toggle = r.ImGui_Checkbox(ctx, "Clear Search on Toggle", config.clear_search_on_toggle)
+            TKS.row_at(ctx, 1, column1_width, "N")
+            _, config.add_instruments_on_top = TKS.mark("add_instruments_on_top", "Add instruments at top", "f", TKS.checkbox(ctx, "Add instruments at top", config.add_instruments_on_top))
+            TKS.same(ctx)
+            TKS.row_at(ctx, 2, column2_width, "N")
+            _, config.show_chain_builder_button = TKS.mark("show_chain_builder_button", "FX Chain Builder", "f", TKS.checkbox(ctx, "FX Chain Builder", config.show_chain_builder_button))
+            TKS.same(ctx)
+            TKS.row_at(ctx, 3, column3_width, "N")
+            _, config.clear_search_on_toggle = TKS.mark("clear_search_on_toggle", "Clear Search on Toggle", "f", TKS.checkbox(ctx, "Clear Search on Toggle", config.clear_search_on_toggle))
             r.ImGui_Dummy(ctx, 0, 5)
 
 
             NewSection("SCREENSHOT WINDOW:")
-            r.ImGui_SetCursorPosX(ctx, column1_width)
-            _, config.show_name_in_screenshot_window = r.ImGui_Checkbox(ctx, "Show Names", config.show_name_in_screenshot_window)
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, column2_width)
-            _, config.clean_plugin_names = r.ImGui_Checkbox(ctx, "Clean Plugin Names", config.clean_plugin_names)
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, column3_width)
-            _, config.remove_manufacturer_names = r.ImGui_Checkbox(ctx, "Hide Developer", config.remove_manufacturer_names)
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, column4_width)
-            _, config.info_fxlist_keep_aspect_ratio = r.ImGui_Checkbox(ctx, "FX List Keep Ratio", config.info_fxlist_keep_aspect_ratio)
-            r.ImGui_SetCursorPosX(ctx, column1_width)
-            local fg_changed, fg_val = r.ImGui_Checkbox(ctx, "Flicker Guard", config.flicker_guard_enabled)
+            TKS.row_at(ctx, 1, column1_width, "N")
+            _, config.show_name_in_screenshot_window = TKS.mark("show_name_in_screenshot_window", "Show Names", "f", TKS.checkbox(ctx, "Show Names", config.show_name_in_screenshot_window))
+            TKS.same(ctx)
+            TKS.row_at(ctx, 2, column2_width, "N")
+            _, config.clean_plugin_names = TKS.mark("clean_plugin_names", "Clean Plugin Names", "f", TKS.checkbox(ctx, "Clean Plugin Names", config.clean_plugin_names))
+            TKS.same(ctx)
+            TKS.row_at(ctx, 3, column3_width, "N")
+            _, config.remove_manufacturer_names = TKS.mark("remove_manufacturer_names", "Hide Developer", "f", TKS.checkbox(ctx, "Hide Developer", config.remove_manufacturer_names))
+            TKS.same(ctx)
+            TKS.row_at(ctx, 4, column4_width, "N")
+            _, config.info_fxlist_keep_aspect_ratio = TKS.mark("info_fxlist_keep_aspect_ratio", "FX List Keep Ratio", "f", TKS.checkbox(ctx, "FX List Keep Ratio", config.info_fxlist_keep_aspect_ratio))
+            TKS.row_at(ctx, 1, column1_width, "N")
+            local fg_changed, fg_val = TKS.mark("flicker_guard_enabled", "Flicker Guard", "f", TKS.checkbox(ctx, "Flicker Guard", config.flicker_guard_enabled))
             if fg_changed then
                 config.flicker_guard_enabled = fg_val
                 RequestClearScreenshotCache()
@@ -7844,15 +7872,15 @@ function ShowConfigWindow()
             if config.show_tooltips and r.ImGui_IsItemHovered(ctx) then
                 r.ImGui_SetTooltip(ctx, "Reduces flicker by clearing/rebuilding caches only on real state changes and by debouncing typing.")
             end
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, column2_width)
-            _, config.show_pinned_on_top = r.ImGui_Checkbox(ctx, "Pinned On Top", config.show_pinned_on_top)
-            r.ImGui_SameLine(ctx)
-             r.ImGui_SetCursorPosX(ctx, column3_width)
-            _, config.show_favorites_on_top = r.ImGui_Checkbox(ctx, "Favorites On Top", config.show_favorites_on_top)
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, column4_width)
-            local snbs_ch, snbs_v = r.ImGui_Checkbox(ctx, "FX List Name Below", config.show_name_below_screenshot)
+            TKS.same(ctx)
+            TKS.row_at(ctx, 2, column2_width, "N")
+            _, config.show_pinned_on_top = TKS.mark("show_pinned_on_top", "Pinned On Top", "f", TKS.checkbox(ctx, "Pinned On Top", config.show_pinned_on_top))
+            TKS.same(ctx)
+             TKS.row_at(ctx, 3, column3_width, "N")
+            _, config.show_favorites_on_top = TKS.mark("show_favorites_on_top", "Favorites On Top", "f", TKS.checkbox(ctx, "Favorites On Top", config.show_favorites_on_top))
+            TKS.same(ctx)
+            TKS.row_at(ctx, 4, column4_width, "N")
+            local snbs_ch, snbs_v = TKS.mark("show_name_below_screenshot", "FX List Name Below", "f", TKS.checkbox(ctx, "FX List Name Below", config.show_name_below_screenshot))
             if snbs_ch then config.show_name_below_screenshot = snbs_v; SaveConfig() end
             if config.show_tooltips and r.ImGui_IsItemHovered(ctx) then
                 r.ImGui_SetTooltip(ctx, "Show plugin name below Track/Item/Input FX thumbnails in the info panel instead of as an overlay.")
@@ -7860,8 +7888,8 @@ function ShowConfigWindow()
 
 
 
-            r.ImGui_SetCursorPosX(ctx, column1_width)
-            local rses_changed, rses_val = r.ImGui_Checkbox(ctx, "Respect Plugin Manager Search Exclusions", config.respect_search_exclusions_in_screenshots)
+            TKS.row_at(ctx, 1, column1_width, "N")
+            local rses_changed, rses_val = TKS.mark("respect_search_exclusions_in_screenshots", "Respect Plugin Manager Search Exclusions", "f", TKS.checkbox(ctx, "Respect Plugin Manager Search Exclusions", config.respect_search_exclusions_in_screenshots))
             if rses_changed then
                 config.respect_search_exclusions_in_screenshots = rses_val
                 RequestClearScreenshotCache()
@@ -7870,9 +7898,9 @@ function ShowConfigWindow()
             if config.show_tooltips and r.ImGui_IsItemHovered(ctx) then
                 r.ImGui_SetTooltip(ctx, "When enabled, plugins you excluded from search in Plugin Manager won't appear in the screenshot window.")
             end
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, column4_width)
-            local dc_changed, dc_val = r.ImGui_Checkbox(ctx, "Add on Double Click", config.add_fx_with_double_click)
+            TKS.same(ctx)
+            TKS.row_at(ctx, 4, column4_width, "N")
+            local dc_changed, dc_val = TKS.mark("add_fx_with_double_click", "Add on Double Click", "f", TKS.checkbox(ctx, "Add on Double Click", config.add_fx_with_double_click))
             if dc_changed then
                 config.add_fx_with_double_click = dc_val
                 SaveConfig()
@@ -7882,7 +7910,7 @@ function ShowConfigWindow()
             end
 
             r.ImGui_Dummy(ctx, 0, 5)
-            r.ImGui_SetCursorPosX(ctx, column1_width)
+            TKS.row_at(ctx, 1, column1_width, "T")
 
             local function RefreshAfterTypePriorityChange()
                 RequestClearScreenshotCache()
@@ -7957,9 +7985,9 @@ function ShowConfigWindow()
                 new_search_performed = true
             end
 
-            r.ImGui_Text(ctx, "Default Folder:")
-            r.ImGui_SameLine(ctx, 0, 10)
-            r.ImGui_PushItemWidth(ctx, slider_width)
+            TKS.mark(nil, "Default Folder", "f", TKS.row_name(ctx, "Default Folder:"))
+            TKS.after_label(ctx, 0, 10)
+            r.ImGui_PushItemWidth(ctx, TKS.item_w(slider_width))
             r.ImGui_SetNextWindowSizeConstraints(ctx, 0, 0, FLT_MAX, config.dropdown_menu_length * r.ImGui_GetTextLineHeightWithSpacing(ctx))
             local current_default_label = config.default_folder
             if current_default_label == LAST_OPENED_SENTINEL then current_default_label = "Last opened folder" end
@@ -8025,8 +8053,8 @@ function ShowConfigWindow()
 
             r.ImGui_PopItemWidth(ctx)
 
-            r.ImGui_SameLine(ctx, 0, 15)
-            local ap_changed, ap_val = r.ImGui_Checkbox(ctx, "Type Priority", config.apply_type_priority)
+            TKS.new_row(ctx, 0, 15)
+            local ap_changed, ap_val = TKS.mark("apply_type_priority", "Type Priority", "f", TKS.checkbox(ctx, "Type Priority", config.apply_type_priority))
             if ap_changed then
                 config.apply_type_priority = ap_val
                 SaveConfig()
@@ -8064,137 +8092,137 @@ function ShowConfigWindow()
 
             
             NewSection("BROWSER PANEL SECTIONS:")
-            r.ImGui_SetCursorPosX(ctx, column1_width)
-            _, config.browser_segment_favorites_enabled = r.ImGui_Checkbox(ctx, "Favorites##bp", config.browser_segment_favorites_enabled)
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, column2_width)
-            _, config.browser_segment_custom_folders_enabled = r.ImGui_Checkbox(ctx, "Custom Folders##bp", config.browser_segment_custom_folders_enabled)
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, column3_width)
-            _, config.browser_segment_main_categories_enabled = r.ImGui_Checkbox(ctx, "Categories##bp", config.browser_segment_main_categories_enabled)
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, column4_width)
-            _, config.browser_segment_utilities_enabled = r.ImGui_Checkbox(ctx, "Utilities##bp", config.browser_segment_utilities_enabled)
+            TKS.row_at(ctx, 1, column1_width, "N")
+            _, config.browser_segment_favorites_enabled = TKS.mark("browser_segment_favorites_enabled", "Favorites", "f", TKS.checkbox(ctx, "Favorites##bp", config.browser_segment_favorites_enabled))
+            TKS.same(ctx)
+            TKS.row_at(ctx, 2, column2_width, "N")
+            _, config.browser_segment_custom_folders_enabled = TKS.mark("browser_segment_custom_folders_enabled", "Custom Folders", "f", TKS.checkbox(ctx, "Custom Folders##bp", config.browser_segment_custom_folders_enabled))
+            TKS.same(ctx)
+            TKS.row_at(ctx, 3, column3_width, "N")
+            _, config.browser_segment_main_categories_enabled = TKS.mark("browser_segment_main_categories_enabled", "Categories", "f", TKS.checkbox(ctx, "Categories##bp", config.browser_segment_main_categories_enabled))
+            TKS.same(ctx)
+            TKS.row_at(ctx, 4, column4_width, "N")
+            _, config.browser_segment_utilities_enabled = TKS.mark("browser_segment_utilities_enabled", "Utilities", "f", TKS.checkbox(ctx, "Utilities##bp", config.browser_segment_utilities_enabled))
 
-            r.ImGui_SetCursorPosY(ctx, window_height - 30)
+            TKS.settings_footer(ctx, window_height - 30)
             r.ImGui_Separator(ctx)
-            local button_width = (window_width - 20) / 3
-            if r.ImGui_Button(ctx, "Save", button_width, 20) then
+            local button_width = TKS.settings_button_width(window_width)
+            if TKS.mark(nil, "Save", "f", r.ImGui_Button(ctx, "Save", button_width, 20)) then
                 SaveConfig()
             end
             r.ImGui_SameLine(ctx)
-            if r.ImGui_Button(ctx, "Close", button_width, 20) then
+            if TKS.mark(nil, "Close", "f", r.ImGui_Button(ctx, "Close", button_width, 20)) then
                 config_open = false
             end
             r.ImGui_SameLine(ctx)
-            if r.ImGui_Button(ctx, "Reset", button_width, 20) then
+            if TKS.mark(nil, "Reset", "f", r.ImGui_Button(ctx, "Reset", button_width, 20)) then
                 ResetConfig()
             end
         elseif _G.settings_active_tab == "SCREENSHOTS" then
             NewSection("SETTINGS:")
-            r.ImGui_SetCursorPosX(ctx, column1_width)
-            r.ImGui_Text(ctx, "X Offset")
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, column2_width)
-            r.ImGui_PushItemWidth(ctx, slider_width)
-            _, config.srcx = r.ImGui_SliderInt(ctx, "##X Offset", config.srcx, 0, 500)
+            TKS.row_at(ctx, 1, column1_width, "L")
+            TKS.mark(nil, "X Offset", "f", TKS.row_name(ctx, "X Offset"))
+            TKS.same(ctx)
+            TKS.row_at(ctx, 2, column2_width, "C")
+            r.ImGui_PushItemWidth(ctx, TKS.item_w(slider_width))
+            _, config.srcx = TKS.mark("srcx", nil, "f", r.ImGui_SliderInt(ctx, "##X Offset", config.srcx, 0, 500))
             r.ImGui_PopItemWidth(ctx)
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, column3_width)
-            r.ImGui_Text(ctx, "Y Offset")
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, column4_width)
-            r.ImGui_PushItemWidth(ctx, slider_width)
-            _, config.srcy = r.ImGui_SliderInt(ctx, "##Y Offset", config.srcy, 0, 500)
+            TKS.same(ctx)
+            TKS.row_at(ctx, 3, column3_width, "L")
+            TKS.mark(nil, "Y Offset", "f", TKS.row_name(ctx, "Y Offset"))
+            TKS.same(ctx)
+            TKS.row_at(ctx, 4, column4_width, "C")
+            r.ImGui_PushItemWidth(ctx, TKS.item_w(slider_width))
+            _, config.srcy = TKS.mark("srcy", nil, "f", r.ImGui_SliderInt(ctx, "##Y Offset", config.srcy, 0, 500))
             r.ImGui_PopItemWidth(ctx)
-            r.ImGui_SetCursorPosX(ctx, column1_width)
-            r.ImGui_Text(ctx, "Height Offset")
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, column2_width)
-            r.ImGui_PushItemWidth(ctx, slider_width)
-            _, config.capture_height_offset = r.ImGui_SliderInt(ctx, "##Height Offset", config.capture_height_offset, 0, 500)
+            TKS.row_at(ctx, 1, column1_width, "L")
+            TKS.mark(nil, "Height Offset", "f", TKS.row_name(ctx, "Height Offset"))
+            TKS.same(ctx)
+            TKS.row_at(ctx, 2, column2_width, "C")
+            r.ImGui_PushItemWidth(ctx, TKS.item_w(slider_width))
+            _, config.capture_height_offset = TKS.mark("capture_height_offset", nil, "f", r.ImGui_SliderInt(ctx, "##Height Offset", config.capture_height_offset, 0, 500))
             r.ImGui_PopItemWidth(ctx)
-            r.ImGui_SetCursorPosX(ctx, column1_width)
-            r.ImGui_Text(ctx, "Screenshot Size:")
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, column2_width)
-            r.ImGui_PushItemWidth(ctx, slider_width)
+            TKS.row_at(ctx, 1, column1_width, "L")
+            TKS.mark(nil, "Screenshot Size", "f", TKS.row_name(ctx, "Screenshot Size:"))
+            TKS.same(ctx)
+            TKS.row_at(ctx, 2, column2_width, "C")
+            r.ImGui_PushItemWidth(ctx, TKS.item_w(slider_width))
             local size_options = "128x128 (TrackIcon\0 500x(Scale)\0Original\0\0"
             _, config.screenshot_size_option = r.ImGui_Combo(ctx, "##Size Option", config.screenshot_size_option - 1, size_options)
             config.screenshot_size_option = config.screenshot_size_option + 1
             r.ImGui_PopItemWidth(ctx)
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, column3_width)
-            r.ImGui_Text(ctx, "Display Size")
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, column4_width)
-            r.ImGui_PushItemWidth(ctx, slider_width)
-            _, config.screenshot_display_size = r.ImGui_SliderInt(ctx, "##Display Size", config.screenshot_display_size, 100, 500)
+            TKS.same(ctx)
+            TKS.row_at(ctx, 3, column3_width, "L")
+            TKS.mark(nil, "Display Size", "f", TKS.row_name(ctx, "Display Size"))
+            TKS.same(ctx)
+            TKS.row_at(ctx, 4, column4_width, "C")
+            r.ImGui_PushItemWidth(ctx, TKS.item_w(slider_width))
+            _, config.screenshot_display_size = TKS.mark("screenshot_display_size", nil, "f", r.ImGui_SliderInt(ctx, "##Display Size", config.screenshot_display_size, 100, 500))
             r.ImGui_PopItemWidth(ctx)
             NewSection("CUSTOM IMAGES:")
-            r.ImGui_SetCursorPosX(ctx, column1_width)
+            TKS.row_at(ctx, 1, column1_width, "N")
             local ci_changed
-            ci_changed, config.use_custom_images = r.ImGui_Checkbox(ctx, "Use Custom Images", config.use_custom_images ~= false)
+            ci_changed, config.use_custom_images = TKS.mark(nil, "Use Custom Images", "f", TKS.checkbox(ctx, "Use Custom Images", config.use_custom_images ~= false))
             if ci_changed then InvalidateCustomImageCaches(); ClearScreenshotCache(); folder_changed = true end
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, column3_width)
-            r.ImGui_Text(ctx, "Max Width")
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, column4_width)
-            r.ImGui_PushItemWidth(ctx, slider_width)
-            _, config.custom_image_max_width = r.ImGui_SliderInt(ctx, "##Custom Image Max Width", config.custom_image_max_width or 500, 200, 1000)
+            TKS.same(ctx)
+            TKS.row_at(ctx, 3, column3_width, "L")
+            TKS.mark(nil, "Max Width", "f", TKS.row_name(ctx, "Max Width"))
+            TKS.same(ctx)
+            TKS.row_at(ctx, 4, column4_width, "C")
+            r.ImGui_PushItemWidth(ctx, TKS.item_w(slider_width))
+            _, config.custom_image_max_width = TKS.mark("custom_image_max_width", nil, "f", r.ImGui_SliderInt(ctx, "##Custom Image Max Width", config.custom_image_max_width or 500, 200, 1000))
             r.ImGui_PopItemWidth(ctx)
-            r.ImGui_SetCursorPosX(ctx, column1_width)
-            if r.ImGui_Button(ctx, "Open Custom Images Folder", slider_width * 2) then
+            TKS.row_at(ctx, 1, column1_width, "N")
+            if TKS.mark(nil, "Open Custom Images Folder", "f", r.ImGui_Button(ctx, "Open Custom Images Folder", slider_width * 2)) then
                 OpenCustomImagesFolder()
             end
             r.ImGui_SameLine(ctx)
-            if r.ImGui_Button(ctx, "Rescan Custom Images", slider_width) then
+            if TKS.mark(nil, "Rescan Custom Images", "f", r.ImGui_Button(ctx, "Rescan Custom Images", slider_width)) then
                 InvalidateCustomImageCaches()
                 ClearScreenshotCache()
                 folder_changed = true
             end
             NewSection("PERFORMANCE:")
-            r.ImGui_SetCursorPosX(ctx, column1_width)
-            r.ImGui_Text(ctx, "Max Textures/Frame")
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, column2_width)
-            r.ImGui_PushItemWidth(ctx, slider_width)
-            _, config.max_textures_per_frame = r.ImGui_SliderInt(ctx, "##Max Textures/Frame", config.max_textures_per_frame, 1, 60)
+            TKS.row_at(ctx, 1, column1_width, "L")
+            TKS.mark(nil, "Max Textures/Frame", "f", TKS.row_name(ctx, "Max Textures/Frame"))
+            TKS.same(ctx)
+            TKS.row_at(ctx, 2, column2_width, "C")
+            r.ImGui_PushItemWidth(ctx, TKS.item_w(slider_width))
+            _, config.max_textures_per_frame = TKS.mark("max_textures_per_frame", nil, "f", r.ImGui_SliderInt(ctx, "##Max Textures/Frame", config.max_textures_per_frame, 1, 60))
             r.ImGui_PopItemWidth(ctx)
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, column3_width)
-            r.ImGui_Text(ctx, "Max Cached Textures")
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, column4_width)
-            r.ImGui_PushItemWidth(ctx, slider_width)
-            _, config.max_cached_search_textures = r.ImGui_SliderInt(ctx, "##Max Cached Textures", config.max_cached_search_textures, 10, 200)
+            TKS.same(ctx)
+            TKS.row_at(ctx, 3, column3_width, "L")
+            TKS.mark(nil, "Max Cached Textures", "f", TKS.row_name(ctx, "Max Cached Textures"))
+            TKS.same(ctx)
+            TKS.row_at(ctx, 4, column4_width, "C")
+            r.ImGui_PushItemWidth(ctx, TKS.item_w(slider_width))
+            _, config.max_cached_search_textures = TKS.mark("max_cached_search_textures", nil, "f", r.ImGui_SliderInt(ctx, "##Max Cached Textures", config.max_cached_search_textures, 10, 200))
             r.ImGui_PopItemWidth(ctx)
-            r.ImGui_SetCursorPosX(ctx, column1_width)
-            r.ImGui_Text(ctx, "Min Cached Textures")
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, column2_width)
-            r.ImGui_PushItemWidth(ctx, slider_width)
-            _, config.min_cached_textures = r.ImGui_SliderInt(ctx, "##Min Cached Textures", config.min_cached_textures, 5, 50)
+            TKS.row_at(ctx, 1, column1_width, "L")
+            TKS.mark(nil, "Min Cached Textures", "f", TKS.row_name(ctx, "Min Cached Textures"))
+            TKS.same(ctx)
+            TKS.row_at(ctx, 2, column2_width, "C")
+            r.ImGui_PushItemWidth(ctx, TKS.item_w(slider_width))
+            _, config.min_cached_textures = TKS.mark("min_cached_textures", nil, "f", r.ImGui_SliderInt(ctx, "##Min Cached Textures", config.min_cached_textures, 5, 50))
             r.ImGui_PopItemWidth(ctx)
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, column3_width)
-            r.ImGui_Text(ctx, "Texture Reload Delay")
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, column4_width)
-            r.ImGui_PushItemWidth(ctx, slider_width)
-            _, config.texture_reload_delay = r.ImGui_SliderInt(ctx, "##Texture Reload Delay", config.texture_reload_delay or 2, 1, 10)
+            TKS.same(ctx)
+            TKS.row_at(ctx, 3, column3_width, "L")
+            TKS.mark(nil, "Texture Reload Delay", "f", TKS.row_name(ctx, "Texture Reload Delay"))
+            TKS.same(ctx)
+            TKS.row_at(ctx, 4, column4_width, "C")
+            r.ImGui_PushItemWidth(ctx, TKS.item_w(slider_width))
+            _, config.texture_reload_delay = TKS.mark("texture_reload_delay", nil, "f", r.ImGui_SliderInt(ctx, "##Texture Reload Delay", config.texture_reload_delay or 2, 1, 10))
             r.ImGui_PopItemWidth(ctx)
-            r.ImGui_SetCursorPosX(ctx, column1_width)
-            r.ImGui_Text(ctx, "Screenshot Delay")
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, column2_width)
-            r.ImGui_PushItemWidth(ctx, slider_width)
-            _, config.screenshot_delay = r.ImGui_SliderDouble(ctx, "##Screenshot Delay", config.screenshot_delay, 0.5, 5.0, "%.1f sec")
+            TKS.row_at(ctx, 1, column1_width, "L")
+            TKS.mark(nil, "Screenshot Delay", "f", TKS.row_name(ctx, "Screenshot Delay"))
+            TKS.same(ctx)
+            TKS.row_at(ctx, 2, column2_width, "C")
+            r.ImGui_PushItemWidth(ctx, TKS.item_w(slider_width))
+            _, config.screenshot_delay = TKS.mark("screenshot_delay", nil, "f", r.ImGui_SliderDouble(ctx, "##Screenshot Delay", config.screenshot_delay, 0.5, 5.0, "%.1f sec"))
             r.ImGui_PopItemWidth(ctx)
             r.ImGui_Dummy(ctx, 0, 3)
-            r.ImGui_SetCursorPosX(ctx, column1_width)
-            if r.ImGui_Button(ctx, "Reset Performance Defaults") then
+            TKS.row_at(ctx, 1, column1_width, "N")
+            if TKS.mark(nil, "Reset Performance Defaults", "f", r.ImGui_Button(ctx, "Reset Performance Defaults")) then
                 config.max_textures_per_frame      = 25
                 config.max_cached_search_textures  = 100
                 config.min_cached_textures         = 25
@@ -8202,46 +8230,46 @@ function ShowConfigWindow()
                 config.screenshot_delay            = 0.5
             end
             NewSection("BULK:")
-            r.ImGui_SetCursorPosX(ctx, column1_width)
-            changed, config.bulk_screenshot_vst = r.ImGui_Checkbox(ctx, "VST Plugins", config.bulk_screenshot_vst)
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, column2_width)
-            changed, config.bulk_screenshot_vsti = r.ImGui_Checkbox(ctx, "VSTi Plugins", config.bulk_screenshot_vsti)
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, column3_width)
-            changed, config.bulk_screenshot_vst3 = r.ImGui_Checkbox(ctx, "VST3 Plugins", config.bulk_screenshot_vst3)
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, column4_width)
-            changed, config.bulk_screenshot_vst3i = r.ImGui_Checkbox(ctx, "VST3i Plugins", config.bulk_screenshot_vst3i)
-            r.ImGui_SetCursorPosX(ctx, column4_width)            
-            r.ImGui_SetCursorPosX(ctx, column1_width)
-            changed, config.bulk_screenshot_au = r.ImGui_Checkbox(ctx, "AU Plugins", config.bulk_screenshot_au)
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, column2_width)
-            changed, config.bulk_screenshot_aui = r.ImGui_Checkbox(ctx, "AUi Plugins", config.bulk_screenshot_aui)
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, column3_width)
-            changed, config.bulk_screenshot_lv2 = r.ImGui_Checkbox(ctx, "LV2 Plugins", config.bulk_screenshot_lv2)
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, column4_width)
-            changed, config.bulk_screenshot_lv2i = r.ImGui_Checkbox(ctx, "LV2i Plugins", config.bulk_screenshot_lv2i)        
-            r.ImGui_SetCursorPosX(ctx, column1_width)
-            changed, config.bulk_screenshot_js = r.ImGui_Checkbox(ctx, "JS Plugins", config.bulk_screenshot_js)
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, column2_width)
-            changed, config.bulk_screenshot_clap = r.ImGui_Checkbox(ctx, "CLAP Plugins", config.bulk_screenshot_clap)
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, column3_width)
-            changed, config.bulk_screenshot_clapi = r.ImGui_Checkbox(ctx, "CLAPi Plugins", config.bulk_screenshot_clapi)
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, column4_width)
-            _, config.screenshot_default_folder_only = r.ImGui_Checkbox(ctx, "Default Only", config.screenshot_default_folder_only)
+            TKS.row_at(ctx, 1, column1_width, "N")
+            changed, config.bulk_screenshot_vst = TKS.mark("bulk_screenshot_vst", "VST Plugins", "f", TKS.checkbox(ctx, "VST Plugins", config.bulk_screenshot_vst))
+            TKS.same(ctx)
+            TKS.row_at(ctx, 2, column2_width, "N")
+            changed, config.bulk_screenshot_vsti = TKS.mark("bulk_screenshot_vsti", "VSTi Plugins", "f", TKS.checkbox(ctx, "VSTi Plugins", config.bulk_screenshot_vsti))
+            TKS.same(ctx)
+            TKS.row_at(ctx, 3, column3_width, "N")
+            changed, config.bulk_screenshot_vst3 = TKS.mark("bulk_screenshot_vst3", "VST3 Plugins", "f", TKS.checkbox(ctx, "VST3 Plugins", config.bulk_screenshot_vst3))
+            TKS.same(ctx)
+            TKS.row_at(ctx, 4, column4_width, "N")
+            changed, config.bulk_screenshot_vst3i = TKS.mark("bulk_screenshot_vst3i", "VST3i Plugins", "f", TKS.checkbox(ctx, "VST3i Plugins", config.bulk_screenshot_vst3i))
+            TKS.row_at(ctx, 4, column4_width, "N")
+            TKS.row_at(ctx, 1, column1_width, "N")
+            changed, config.bulk_screenshot_au = TKS.mark("bulk_screenshot_au", "AU Plugins", "f", TKS.checkbox(ctx, "AU Plugins", config.bulk_screenshot_au))
+            TKS.same(ctx)
+            TKS.row_at(ctx, 2, column2_width, "N")
+            changed, config.bulk_screenshot_aui = TKS.mark("bulk_screenshot_aui", "AUi Plugins", "f", TKS.checkbox(ctx, "AUi Plugins", config.bulk_screenshot_aui))
+            TKS.same(ctx)
+            TKS.row_at(ctx, 3, column3_width, "N")
+            changed, config.bulk_screenshot_lv2 = TKS.mark("bulk_screenshot_lv2", "LV2 Plugins", "f", TKS.checkbox(ctx, "LV2 Plugins", config.bulk_screenshot_lv2))
+            TKS.same(ctx)
+            TKS.row_at(ctx, 4, column4_width, "N")
+            changed, config.bulk_screenshot_lv2i = TKS.mark("bulk_screenshot_lv2i", "LV2i Plugins", "f", TKS.checkbox(ctx, "LV2i Plugins", config.bulk_screenshot_lv2i))        
+            TKS.row_at(ctx, 1, column1_width, "N")
+            changed, config.bulk_screenshot_js = TKS.mark("bulk_screenshot_js", "JS Plugins", "f", TKS.checkbox(ctx, "JS Plugins", config.bulk_screenshot_js))
+            TKS.same(ctx)
+            TKS.row_at(ctx, 2, column2_width, "N")
+            changed, config.bulk_screenshot_clap = TKS.mark("bulk_screenshot_clap", "CLAP Plugins", "f", TKS.checkbox(ctx, "CLAP Plugins", config.bulk_screenshot_clap))
+            TKS.same(ctx)
+            TKS.row_at(ctx, 3, column3_width, "N")
+            changed, config.bulk_screenshot_clapi = TKS.mark("bulk_screenshot_clapi", "CLAPi Plugins", "f", TKS.checkbox(ctx, "CLAPi Plugins", config.bulk_screenshot_clapi))
+            TKS.same(ctx)
+            TKS.row_at(ctx, 4, column4_width, "N")
+            _, config.screenshot_default_folder_only = TKS.mark("screenshot_default_folder_only", "Default Only", "f", TKS.checkbox(ctx, "Default Only", config.screenshot_default_folder_only))
             r.ImGui_Dummy(ctx, 0, 5)
             r.ImGui_Separator(ctx)
-            r.ImGui_SetCursorPosX(ctx, column1_width)
-            r.ImGui_Text(ctx, "Bulk Folder")
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, column2_width)
+            TKS.row_at(ctx, 1, column1_width, "L")
+            TKS.mark(nil, "Bulk Folder", "f", TKS.row_name(ctx, "Bulk Folder"))
+            TKS.same(ctx)
+            TKS.row_at(ctx, 2, column2_width, "C")
             r.ImGui_PushItemWidth(ctx, slider_width * 2)
             local current_label
             do
@@ -8352,28 +8380,28 @@ function ShowConfigWindow()
             end
             r.ImGui_PopItemWidth(ctx)
             if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Limit bulk screenshots to this (sub)folder. Custom folder paths are supported.") end
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, column4_width)
+            TKS.same(ctx)
+            TKS.row_at(ctx, 4, column4_width, config.bulk_selected_folder and "B" or "-")
             if config.bulk_selected_folder then
-                if r.ImGui_Button(ctx, "Clear##BulkFolderClear", 60, 20) then
+                if TKS.mark(nil, "Clear", "f", r.ImGui_Button(ctx, "Clear##BulkFolderClear", 60, 20)) then
                     config.bulk_selected_folder = nil
                 end
             end
             r.ImGui_Separator(ctx)
-            r.ImGui_SetCursorPosX(ctx, column1_width)
-            _, config.close_after_adding_fx = r.ImGui_Checkbox(ctx, "Close script after adding FX", config.close_after_adding_fx)
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, column3_width)
-            _, config.open_floating_after_adding = r.ImGui_Checkbox(ctx, "Open FX floating after adding", config.open_floating_after_adding)
-            r.ImGui_SetCursorPosX(ctx, column1_width)
-            _, config.hide_after_insert = r.ImGui_Checkbox(ctx, "Hide browser after inserting FX", config.hide_after_insert)
+            TKS.row_at(ctx, 1, column1_width, "N")
+            _, config.close_after_adding_fx = TKS.mark("close_after_adding_fx", "Close script after adding FX", "f", TKS.checkbox(ctx, "Close script after adding FX", config.close_after_adding_fx))
+            TKS.same(ctx)
+            TKS.row_at(ctx, 3, column3_width, "N")
+            _, config.open_floating_after_adding = TKS.mark("open_floating_after_adding", "Open FX floating after adding", "f", TKS.checkbox(ctx, "Open FX floating after adding", config.open_floating_after_adding))
+            TKS.row_at(ctx, 1, column1_width, "N")
+            _, config.hide_after_insert = TKS.mark("hide_after_insert", "Hide browser after inserting FX", "f", TKS.checkbox(ctx, "Hide browser after inserting FX", config.hide_after_insert))
             r.ImGui_Separator(ctx)
             r.ImGui_Dummy(ctx, 0, 5)
 
             local button_width = (window_width - 20) / 2
             local button_color = (START or PROCESS) and 0xFF0000FF or config.button_background_color
             r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), button_color)
-            if r.ImGui_Button(ctx, "BULK Screenshots", button_width, 20) then
+            TKS.inset(ctx) if TKS.mark(nil, "BULK Screenshots", "f", r.ImGui_Button(ctx, "BULK Screenshots", button_width, 20)) then
                 if START or PROCESS then
                     STOP_REQUESTED = true
                     START = false
@@ -8389,45 +8417,45 @@ function ShowConfigWindow()
             if reaper.ImGui_Button(ctx, "Show Screenshots Folder", button_width, 20) then
                 OpenScreenshotsFolder()
             end
-            if reaper.ImGui_Button(ctx, "Empty Screenshots Folder", button_width, 20) then
+            TKS.inset(ctx) if reaper.ImGui_Button(ctx, "Empty Screenshots Folder", button_width, 20) then
                 show_confirm_clear = true
             end
             r.ImGui_SameLine(ctx)
-            if r.ImGui_Button(ctx, "Clear Log File", button_width, 20) then
+            if TKS.mark(nil, "Clear Log File", "f", r.ImGui_Button(ctx, "Clear Log File", button_width, 20)) then
                 local log_file = io.open(log_file_path, "w")
                 if log_file then
                     log_file:close()
                 end
             end
-            r.ImGui_SetCursorPosY(ctx, window_height - 30)
-            local button_width = (window_width - 20) / 3
-            if r.ImGui_Button(ctx, "Save", button_width, 20) then
+            TKS.settings_footer(ctx, window_height - 30)
+            local button_width = TKS.settings_button_width(window_width)
+            if TKS.mark(nil, "Save", "f", r.ImGui_Button(ctx, "Save", button_width, 20)) then
                 SaveConfig()
             end
             r.ImGui_SameLine(ctx)
-            if r.ImGui_Button(ctx, "Close", button_width, 20) then
+            if TKS.mark(nil, "Close", "f", r.ImGui_Button(ctx, "Close", button_width, 20)) then
                 config_open = false
             end
             r.ImGui_SameLine(ctx)
-            if r.ImGui_Button(ctx, "Reset", button_width, 20) then
+            if TKS.mark(nil, "Reset", "f", r.ImGui_Button(ctx, "Reset", button_width, 20)) then
                 ResetConfig()
             end
         elseif _G.settings_active_tab == "PLUGIN MGR" then
             ShowPluginManagerTab()
         elseif _G.settings_active_tab == "ROUTING" then
             NewSection("SENDS:")
-            r.ImGui_SetCursorPosX(ctx, column1_width)
-            local ch_folder, v_folder = r.ImGui_Checkbox(ctx, "Create sends in folder", config.create_sends_folder)
+            TKS.row_at(ctx, 1, column1_width, "N")
+            local ch_folder, v_folder = TKS.mark("create_sends_folder", "Create sends in folder", "f", TKS.checkbox(ctx, "Create sends in folder", config.create_sends_folder))
             if ch_folder then
                 config.create_sends_folder = v_folder
                 SaveConfig()
             end
 
-            r.ImGui_SetCursorPosX(ctx, column1_width)
-            r.ImGui_Text(ctx, "Sends folder name")
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, column2_width)
-            r.ImGui_PushItemWidth(ctx, 180)
+            TKS.row_at(ctx, 1, column1_width, "L")
+            TKS.mark(nil, "Sends folder name", "f", TKS.row_name(ctx, "Sends folder name"))
+            TKS.same(ctx)
+            TKS.row_at(ctx, 2, column2_width, "C")
+            r.ImGui_PushItemWidth(ctx, TKS.item_w(180))
             local ch_name, v_name = r.ImGui_InputText(ctx, "##sends_folder_name", config.sends_folder_name or "SEND TRACK")
             if ch_name then config.sends_folder_name = v_name end
             r.ImGui_PopItemWidth(ctx)
@@ -8436,11 +8464,11 @@ function ShowConfigWindow()
                 r.ImGui_SetTooltip(ctx, "Name of the folder/bus track that groups send tracks. Match this to your SWS Auto Color/Icon/Layout rule for automatic styling.")
             end
 
-            r.ImGui_SetCursorPosX(ctx, column1_width)
-            r.ImGui_Text(ctx, "Send track naming")
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, column2_width)
-            r.ImGui_PushItemWidth(ctx, 180)
+            TKS.row_at(ctx, 1, column1_width, "L")
+            TKS.mark(nil, "Send track naming", "f", TKS.row_name(ctx, "Send track naming"))
+            TKS.same(ctx)
+            TKS.row_at(ctx, 2, column2_width, "C")
+            r.ImGui_PushItemWidth(ctx, TKS.item_w(180))
             local _send_modes = {"prompt", "auto", "custom"}
             local _send_mode_labels = { prompt = "Prompt for name", auto = 'Auto ("<plugin> Send")', custom = "Custom suffix" }
             local cur_mode = config.sends_track_name_mode or "prompt"
@@ -8456,12 +8484,12 @@ function ShowConfigWindow()
             r.ImGui_PopItemWidth(ctx)
 
             if cur_mode == "custom" then
-                r.ImGui_SetCursorPosX(ctx, column1_width)
-                r.ImGui_Text(ctx, "Custom suffix")
-                r.ImGui_SameLine(ctx)
-                r.ImGui_SetCursorPosX(ctx, column2_width)
-                r.ImGui_PushItemWidth(ctx, 180)
-                local ch_sfx, v_sfx = r.ImGui_InputText(ctx, "##sends_track_name_custom", config.sends_track_name_custom or "Send")
+                TKS.row_at(ctx, 1, column1_width, "L")
+                TKS.mark(nil, "Custom suffix", "f", TKS.row_name(ctx, "Custom suffix"))
+                TKS.same(ctx)
+                TKS.row_at(ctx, 2, column2_width, "C")
+                r.ImGui_PushItemWidth(ctx, TKS.item_w(180))
+                local ch_sfx, v_sfx = TKS.mark("sends_track_name_custom", nil, "f", r.ImGui_InputText(ctx, "##sends_track_name_custom", config.sends_track_name_custom or "Send"))
                 if ch_sfx then config.sends_track_name_custom = v_sfx end
                 r.ImGui_PopItemWidth(ctx)
                 if r.ImGui_IsItemDeactivatedAfterEdit and r.ImGui_IsItemDeactivatedAfterEdit(ctx) then SaveConfig() end
@@ -8470,43 +8498,43 @@ function ShowConfigWindow()
             end
 
             NewSection("PATCHBAY:")
-            r.ImGui_SetCursorPosX(ctx, column1_width)
-            r.ImGui_Text(ctx, "Node width")
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, column2_width)
-            r.ImGui_PushItemWidth(ctx, 180)
-            local ch_nw, v_nw = r.ImGui_SliderInt(ctx, "##patchbay_node_width", config.patchbay_node_width or 180, 80, 400)
+            TKS.row_at(ctx, 1, column1_width, "L")
+            TKS.mark(nil, "Node width", "f", TKS.row_name(ctx, "Node width"))
+            TKS.same(ctx)
+            TKS.row_at(ctx, 2, column2_width, "C")
+            r.ImGui_PushItemWidth(ctx, TKS.item_w(180))
+            local ch_nw, v_nw = TKS.mark("patchbay_node_width", nil, "f", r.ImGui_SliderInt(ctx, "##patchbay_node_width", config.patchbay_node_width or 180, 80, 400))
             if ch_nw then
                 config.patchbay_node_width = v_nw
                 SaveConfig()
             end
             r.ImGui_PopItemWidth(ctx)
 
-            r.ImGui_SetCursorPosY(ctx, window_height - 30)
+            TKS.settings_footer(ctx, window_height - 30)
             r.ImGui_Separator(ctx)
-            local button_width = (window_width - 20) / 3
-            if r.ImGui_Button(ctx, "Save", button_width, 20) then
+            local button_width = TKS.settings_button_width(window_width)
+            if TKS.mark(nil, "Save", "f", r.ImGui_Button(ctx, "Save", button_width, 20)) then
                 SaveConfig()
             end
             r.ImGui_SameLine(ctx)
-            if r.ImGui_Button(ctx, "Close", button_width, 20) then
+            if TKS.mark(nil, "Close", "f", r.ImGui_Button(ctx, "Close", button_width, 20)) then
                 config_open = false
             end
             r.ImGui_SameLine(ctx)
-            if r.ImGui_Button(ctx, "Reset", button_width, 20) then
+            if TKS.mark(nil, "Reset", "f", r.ImGui_Button(ctx, "Reset", button_width, 20)) then
                 ResetConfig()
             end
         elseif _G.settings_active_tab == "SLOTS" then
             NewSection("AUTO SLOT ASSIGN:")
-            r.ImGui_SetCursorPosX(ctx, column1_width)
-            local ch_en, v_en = r.ImGui_Checkbox(ctx, "Enable auto slot assign", config.auto_slot_enabled)
+            TKS.row_at(ctx, 1, column1_width, "N")
+            local ch_en, v_en = TKS.mark("auto_slot_enabled", "Enable auto slot assign", "f", TKS.checkbox(ctx, "Enable auto slot assign", config.auto_slot_enabled))
             if ch_en then config.auto_slot_enabled = v_en; SaveConfig() end
             if r.ImGui_IsItemHovered(ctx) then
                 r.ImGui_SetTooltip(ctx, "When enabled, plugins whose name matches a rule below are inserted on a fixed slot\n(REAPER 7 empty-slots) instead of at the end of the chain.")
             end
 
             r.ImGui_Dummy(ctx, 0, 4)
-            r.ImGui_SetCursorPosX(ctx, column1_width)
+            TKS.row_at(ctx, 1, column1_width, "N")
             r.ImGui_TextColored(ctx, 0xAAAAAAFF, "Rules (first matching rule wins)")
             r.ImGui_Dummy(ctx, 0, 2)
 
@@ -8515,9 +8543,9 @@ function ShowConfigWindow()
             local delete_idx = nil
             for i, rule in ipairs(rules) do
                 r.ImGui_PushID(ctx, "auto_slot_rule_" .. i)
-                r.ImGui_SetCursorPosX(ctx, column1_width)
+                TKS.row_at(ctx, 1, column1_width, "N")
 
-                local ce, ve = r.ImGui_Checkbox(ctx, "##en", rule.enabled ~= false)
+                local ce, ve = TKS.checkbox(ctx, "##en", rule.enabled ~= false)
                 if ce then rule.enabled = ve; SaveConfig() end
                 r.ImGui_SameLine(ctx)
 
@@ -8579,7 +8607,7 @@ function ShowConfigWindow()
                 end
                 r.ImGui_SameLine(ctx)
 
-                r.ImGui_Text(ctx, "slot")
+                TKS.mark(nil, "slot", "f", r.ImGui_Text(ctx, "slot"))
                 r.ImGui_SameLine(ctx)
                 r.ImGui_SetNextItemWidth(ctx, 68)
                 local cs, vs = r.ImGui_InputInt(ctx, "##slot", math.floor(tonumber(rule.slot) or 1))
@@ -8588,7 +8616,7 @@ function ShowConfigWindow()
 
                 r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), 0x8B2E2EFF)
                 r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), 0xA53E3EFF)
-                if r.ImGui_Button(ctx, "X##del") then delete_idx = i end
+                if TKS.mark(nil, "X", "f", r.ImGui_Button(ctx, "X##del")) then delete_idx = i end
                 r.ImGui_PopStyleColor(ctx, 2)
 
                 r.ImGui_PopID(ctx)
@@ -8600,8 +8628,8 @@ function ShowConfigWindow()
             end
 
             r.ImGui_Dummy(ctx, 0, 4)
-            r.ImGui_SetCursorPosX(ctx, column1_width)
-            if r.ImGui_Button(ctx, "+ Add rule", 120, 22) then
+            TKS.row_at(ctx, 1, column1_width, "N")
+            if TKS.mark(nil, "+ Add rule", "f", r.ImGui_Button(ctx, "+ Add rule", 120, 22)) then
                 rules[#rules + 1] = { keyword = "", match = "contains", slot = (#rules + 1), type = "any", enabled = true }
                 SaveConfig()
             end
@@ -8609,18 +8637,18 @@ function ShowConfigWindow()
                 r.ImGui_SetTooltip(ctx, "Add a new keyword -> slot rule")
             end
 
-            r.ImGui_SetCursorPosY(ctx, window_height - 30)
+            TKS.settings_footer(ctx, window_height - 30)
             r.ImGui_Separator(ctx)
-            local button_width = (window_width - 20) / 3
-            if r.ImGui_Button(ctx, "Save", button_width, 20) then SaveConfig() end
+            local button_width = TKS.settings_button_width(window_width)
+            if TKS.mark(nil, "Save", "f", r.ImGui_Button(ctx, "Save", button_width, 20)) then SaveConfig() end
             r.ImGui_SameLine(ctx)
-            if r.ImGui_Button(ctx, "Close", button_width, 20) then config_open = false end
+            if TKS.mark(nil, "Close", "f", r.ImGui_Button(ctx, "Close", button_width, 20)) then config_open = false end
             r.ImGui_SameLine(ctx)
-            if r.ImGui_Button(ctx, "Reset", button_width, 20) then ResetConfig() end
+            if TKS.mark(nil, "Reset", "f", r.ImGui_Button(ctx, "Reset", button_width, 20)) then ResetConfig() end
         elseif _G.settings_active_tab == "PATHS" then
             NewSection("FX CHAINS:")
-            r.ImGui_SetCursorPosX(ctx, column1_width)
-            local changed_fx_use, use_fx_custom = r.ImGui_Checkbox(ctx, "custom FXChain folder", config.use_custom_fxchain_dir)
+            TKS.row_at(ctx, 1, column1_width, "N")
+            local changed_fx_use, use_fx_custom = TKS.mark("use_custom_fxchain_dir", "custom FXChain folder", "f", TKS.checkbox(ctx, "custom FXChain folder", config.use_custom_fxchain_dir))
             if changed_fx_use then
                 config.use_custom_fxchain_dir = use_fx_custom; SaveConfig()
             end
@@ -8631,14 +8659,14 @@ function ShowConfigWindow()
             if changed_fx_dir then config.custom_fxchain_dir = new_fx_dir end
             r.ImGui_PopItemWidth(ctx)
             r.ImGui_SameLine(ctx)
-            if r.ImGui_Button(ctx, "Browse…##fxchain") then
+            if TKS.mark(nil, "Browse…", "f", r.ImGui_Button(ctx, "Browse…##fxchain")) then
                 local rv, path = r.JS_Dialog_BrowseForFolder("Select FX Chains folder", ResolveFxChainsRoot())
                 if rv == 1 and path and path ~= '' then
                     config.custom_fxchain_dir = path; SaveConfig()
                 end
             end
             r.ImGui_SameLine(ctx)
-            if r.ImGui_Button(ctx, "Reset##fxchain_reset") then
+            if TKS.mark(nil, "Reset", "f", r.ImGui_Button(ctx, "Reset##fxchain_reset")) then
                 config.use_custom_fxchain_dir = false
                 config.custom_fxchain_dir = ""
                 SaveConfig()
@@ -8650,8 +8678,8 @@ function ShowConfigWindow()
                 local fx_root = ResolveFxChainsRoot()
                 local exists = PathExists(fx_root)
                 local color = exists and 0x55CC55FF or 0xFF5A5AFF
-                r.ImGui_SetCursorPosX(ctx, column1_width)
-                r.ImGui_Text(ctx, "FX Chains path:")
+                TKS.row_at(ctx, 1, column1_width, "N")
+                TKS.mark(nil, "FX Chains path", "f", r.ImGui_Text(ctx, "FX Chains path:"))
                 r.ImGui_SameLine(ctx)
                 r.ImGui_TextColored(ctx, color, exists and "OK" or "Not found")
                 r.ImGui_SameLine(ctx)
@@ -8659,8 +8687,8 @@ function ShowConfigWindow()
             end
 
             NewSection("TRACK TEMPLATES:")
-            r.ImGui_SetCursorPosX(ctx, column1_width)
-            local changed_tt_use, use_tt_custom = r.ImGui_Checkbox(ctx, "custom TT Folder", config.use_custom_template_dir)
+            TKS.row_at(ctx, 1, column1_width, "N")
+            local changed_tt_use, use_tt_custom = TKS.mark("use_custom_template_dir", "custom TT Folder", "f", TKS.checkbox(ctx, "custom TT Folder", config.use_custom_template_dir))
             if changed_tt_use then
                 config.use_custom_template_dir = use_tt_custom; SaveConfig()
             end
@@ -8671,14 +8699,14 @@ function ShowConfigWindow()
             if changed_tt_dir then config.custom_template_dir = new_tt_dir end
             r.ImGui_PopItemWidth(ctx)
             r.ImGui_SameLine(ctx)
-            if r.ImGui_Button(ctx, "Browse…##templ") then
+            if TKS.mark(nil, "Browse…", "f", r.ImGui_Button(ctx, "Browse…##templ")) then
                 local rv, path = r.JS_Dialog_BrowseForFolder("Select Track Templates folder", ResolveTrackTemplatesRoot())
                 if rv == 1 and path and path ~= '' then
                     config.custom_template_dir = path; SaveConfig()
                 end
             end
             r.ImGui_SameLine(ctx)
-            if r.ImGui_Button(ctx, "Reset##templ_reset") then
+            if TKS.mark(nil, "Reset", "f", r.ImGui_Button(ctx, "Reset##templ_reset")) then
                 config.use_custom_template_dir = false
                 config.custom_template_dir = ""
                 SaveConfig()
@@ -8690,30 +8718,32 @@ function ShowConfigWindow()
                 local tt_root = ResolveTrackTemplatesRoot()
                 local exists = PathExists(tt_root)
                 local color = exists and 0x55CC55FF or 0xFF5A5AFF
-                r.ImGui_SetCursorPosX(ctx, column1_width)
-                r.ImGui_Text(ctx, "Track Templates path:")
+                TKS.row_at(ctx, 1, column1_width, "N")
+                TKS.mark(nil, "Track Templates path", "f", r.ImGui_Text(ctx, "Track Templates path:"))
                 r.ImGui_SameLine(ctx)
                 r.ImGui_TextColored(ctx, color, exists and "OK" or "Not found")
                 r.ImGui_SameLine(ctx)
                 r.ImGui_Text(ctx, tt_root)
             end
 
-            r.ImGui_SetCursorPosY(ctx, window_height - 30)
+            TKS.settings_footer(ctx, window_height - 30)
             r.ImGui_Separator(ctx)
-            local button_width = (window_width - 20) / 3
-            if r.ImGui_Button(ctx, "Save", button_width, 20) then
+            local button_width = TKS.settings_button_width(window_width)
+            if TKS.mark(nil, "Save", "f", r.ImGui_Button(ctx, "Save", button_width, 20)) then
                 SaveConfig()
             end
             r.ImGui_SameLine(ctx)
-            if r.ImGui_Button(ctx, "Close", button_width, 20) then
+            if TKS.mark(nil, "Close", "f", r.ImGui_Button(ctx, "Close", button_width, 20)) then
                 config_open = false
             end
             r.ImGui_SameLine(ctx)
-            if r.ImGui_Button(ctx, "Reset", button_width, 20) then
+            if TKS.mark(nil, "Reset", "f", r.ImGui_Button(ctx, "Reset", button_width, 20)) then
                 ResetConfig()
             end
         end
 
+TKS.settings_body_end(ctx)
+r.ImGui_PopStyleVar(ctx)
 r.ImGui_PopFont(ctx)
 r.ImGui_PopStyleColor(ctx, 2)
 r.ImGui_End(ctx)
@@ -9084,7 +9114,7 @@ function DrawCollapseHeader(label, is_expanded, tooltip_show, tooltip_hide)
     local dl = r.ImGui_GetWindowDrawList(ctx)
     local avail_w = r.ImGui_GetContentRegionAvail(ctx)
     local screen_x, screen_y = r.ImGui_GetCursorScreenPos(ctx)
-    local header_h = 20
+    local header_h = TKS.header_height()
     local text_w, text_h = r.ImGui_CalcTextSize(ctx, label)
     local rounding = 3
     
@@ -9121,17 +9151,21 @@ function DrawCollapseHeader(label, is_expanded, tooltip_show, tooltip_hide)
     local hover_text_b = math.min(255, text_b + 40)
     local text_color = is_hovered and ((hover_text_r << 24) | (hover_text_g << 16) | (hover_text_b << 8) | 0xFF) or base_text
     
-    r.ImGui_DrawList_AddRectFilledMultiColor(dl, 
-        screen_x, screen_y, 
-        screen_x + avail_w, screen_y + header_h,
-        top_color, top_color, bottom_color, bottom_color)
-    
-    r.ImGui_DrawList_AddRect(dl, screen_x, screen_y, screen_x + avail_w, screen_y + header_h, border_color, rounding)
-    
-    local text_x = screen_x + (avail_w - text_w) / 2
-    local text_y = screen_y + (header_h - text_h) / 2
-    
-    r.ImGui_DrawList_AddText(dl, text_x, text_y, text_color, label)
+    if TKS.on() then
+        TKS.section(ctx, dl, screen_x, screen_y, avail_w, header_h, label, is_expanded, is_hovered)
+    else
+        r.ImGui_DrawList_AddRectFilledMultiColor(dl, 
+            screen_x, screen_y, 
+            screen_x + avail_w, screen_y + header_h,
+            top_color, top_color, bottom_color, bottom_color)
+        
+        r.ImGui_DrawList_AddRect(dl, screen_x, screen_y, screen_x + avail_w, screen_y + header_h, border_color, rounding)
+        
+        local text_x = screen_x + (avail_w - text_w) / 2
+        local text_y = screen_y + (header_h - text_h) / 2
+        
+        r.ImGui_DrawList_AddText(dl, text_x, text_y, text_color, label)
+    end
     
     r.ImGui_Dummy(ctx, avail_w, header_h + 2)
     
@@ -9185,7 +9219,9 @@ function DrawBrowserMainHeader(category_name, label)
     local color_key = GetBrowserItemColorKey("MAIN", category_name)
     local color = config.browser_item_colors and config.browser_item_colors[color_key]
     if type(color) == "number" then r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), color) end
+    local quiet = TKS.quiet_header(ctx, type(color) == "number")
     local is_open = r.ImGui_CollapsingHeader(ctx, label)
+    if quiet then r.ImGui_PopStyleColor(ctx, quiet) end
     if type(color) == "number" then r.ImGui_PopStyleColor(ctx) end
     if MissingShots.enabled() and type(CAT_TEST) == "table" then
         for _, cat in ipairs(CAT_TEST) do
@@ -15462,7 +15498,9 @@ function ShowScreenshotControls()
                 r.ImGui_SetKeyboardFocusHere(ctx)
                 screenshot_search_focus_requested = false
             end
-            local changed, new_search = r.ImGui_InputTextWithHint(ctx, "##ScreenshotSearch", "Search...", browser_search_term, search_input_flags)
+            TKS.search_begin(ctx)
+            local changed, new_search = r.ImGui_InputTextWithHint(ctx, "##ScreenshotSearch", TKS.on() and "Search" or "Search...", browser_search_term, search_input_flags)
+            TKS.search_end(ctx)
             if screenshot_search_autoselect and r.ImGui_IsItemActive(ctx) then
                 screenshot_search_autoselect = false
             end
@@ -15668,7 +15706,9 @@ function ShowScreenshotControls()
                 r.ImGui_SetKeyboardFocusHere(ctx)
                 screenshot_search_focus_requested = false
             end
-            local changed, new_search = r.ImGui_InputTextWithHint(ctx, "##ScreenshotSearch", "Search...", browser_search_term, search_input_flags)
+            TKS.search_begin(ctx)
+            local changed, new_search = r.ImGui_InputTextWithHint(ctx, "##ScreenshotSearch", TKS.on() and "Search" or "Search...", browser_search_term, search_input_flags)
+            TKS.search_end(ctx)
             if screenshot_search_autoselect and r.ImGui_IsItemActive(ctx) then
                 screenshot_search_autoselect = false
             end
@@ -15883,7 +15923,7 @@ function ShowScreenshotControls()
 
     if r.ImGui_BeginPopup(ctx, "ScreenshotControlsMenu") then
         -- Version header for the screenshot window settings
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), 0x808080FF)
+        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), TKS.col(0x808080FF, "faint"))
         r.ImGui_Text(ctx, "TK FX BROWSER MINI  v" .. GetScriptVersion())
         r.ImGui_PopStyleColor(ctx)
         r.ImGui_Separator(ctx)
@@ -16939,7 +16979,7 @@ function DrawBrowserItems(tbl, main_cat_name)
                 local x,y = r.ImGui_GetCursorScreenPos(ctx)
                 local avail_w = r.ImGui_GetContentRegionAvail(ctx)
                 local line_h = r.ImGui_GetTextLineHeightWithSpacing(ctx)
-                r.ImGui_DrawList_AddRectFilled(dl, x-2, y, x + avail_w, y + line_h, 0xFF704030, 3)
+                r.ImGui_DrawList_AddRectFilled(dl, x-2, y, x + avail_w, y + line_h, TKS.col(0xFF704030, "sel"), 3)
             end
             local item_color_key = GetBrowserItemColorKey(main_cat_name, subgroup_name)
             local item_color = config.browser_item_colors and config.browser_item_colors[item_color_key]
@@ -17217,8 +17257,8 @@ function DisplayCustomFoldersInBrowser(folders, path_prefix)
             r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_ItemInnerSpacing(), 0, 0)
             r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_FramePadding(), 1, 1)
             r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Header(), 0x00000000)
-            r.ImGui_PushStyleColor(ctx, r.ImGui_Col_HeaderHovered(), 0x3F3F3F3F)
-            r.ImGui_PushStyleColor(ctx, r.ImGui_Col_HeaderActive(), 0x3F3F3F3F)
+            r.ImGui_PushStyleColor(ctx, r.ImGui_Col_HeaderHovered(), TKS.col(0x3F3F3F3F, "on"))
+            r.ImGui_PushStyleColor(ctx, r.ImGui_Col_HeaderActive(), TKS.col(0x3F3F3F3F, "on"))
             local tree_is_selected = (selected_folder == full_path) and (selected_folder_kind == "custom")
             local tree_flags = r.ImGui_TreeNodeFlags_Framed() | r.ImGui_TreeNodeFlags_SpanAvailWidth() | r.ImGui_TreeNodeFlags_FramePadding() | r.ImGui_TreeNodeFlags_OpenOnArrow() | r.ImGui_TreeNodeFlags_OpenOnDoubleClick()
             if tree_is_selected then
@@ -17227,7 +17267,7 @@ function DisplayCustomFoldersInBrowser(folders, path_prefix)
                 local x,y = r.ImGui_GetCursorScreenPos(ctx)
                 local avail_w = r.ImGui_GetContentRegionAvail(ctx)
                 local line_h = r.ImGui_GetTextLineHeightWithSpacing(ctx)
-                r.ImGui_DrawList_AddRectFilled(dl, x, y, x + avail_w, y + line_h, 0xFF704030, 3)
+                r.ImGui_DrawList_AddRectFilled(dl, x, y, x + avail_w, y + line_h, TKS.col(0xFF704030, "sel"), 3)
             end
             local folder_label_text = config.custom_folder_force_uppercase and folder_name:upper() or folder_name
             local display_label = ((IsCustomPinned(full_path) and "\xF0\x9F\x93\x8C ") or "") .. folder_label_text
@@ -17260,7 +17300,7 @@ function DisplayCustomFoldersInBrowser(folders, path_prefix)
             local draw_list = r.ImGui_GetWindowDrawList(ctx)
             local orig_sx, orig_sy = r.ImGui_GetCursorScreenPos(ctx)
             local font_to_use = CustomFolderFont or NormalFont
-            r.ImGui_PushFont(ctx, font_to_use, (config.custom_folder_use_default_font and config.font_size) or (config.custom_folder_font_size or config.font_size))
+            TKS.push_font(ctx, font_to_use, (config.custom_folder_use_default_font and config.font_size) or (config.custom_folder_font_size or config.font_size))
             if HasCustomFolderIcon(full_path) then
                 local icon_size = GetCustomFolderIconSize()
                 DrawCustomFolderIconAt(full_path, text_x, item_min_y + (line_h - icon_size) * 0.5 + 2)
@@ -17437,9 +17477,9 @@ function DisplayCustomFoldersInBrowser(folders, path_prefix)
 
             -- Apply consistent hover color for root level selectables
             if path_prefix == "" then
-                r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Header(), 0x3F3F3F3F)
-                r.ImGui_PushStyleColor(ctx, r.ImGui_Col_HeaderHovered(), 0x3F3F3F3F)
-                r.ImGui_PushStyleColor(ctx, r.ImGui_Col_HeaderActive(), 0x3F3F3F3F)
+                r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Header(), TKS.col(0x3F3F3F3F, "on"))
+                r.ImGui_PushStyleColor(ctx, r.ImGui_Col_HeaderHovered(), TKS.col(0x3F3F3F3F, "on"))
+                r.ImGui_PushStyleColor(ctx, r.ImGui_Col_HeaderActive(), TKS.col(0x3F3F3F3F, "on"))
             end
             
             local is_selected = (selected_folder == full_path) and (selected_folder_kind == "custom")
@@ -17451,13 +17491,13 @@ function DisplayCustomFoldersInBrowser(folders, path_prefix)
                 local text_w = r.ImGui_CalcTextSize(ctx, folder_label_text)
                 local avail_w = r.ImGui_GetContentRegionAvail(ctx)
                 local line_h = r.ImGui_GetTextLineHeightWithSpacing(ctx)
-                r.ImGui_DrawList_AddRectFilled(dl, x-2, y, x + avail_w, y + line_h, 0xFF704030, 3)
+                r.ImGui_DrawList_AddRectFilled(dl, x-2, y, x + avail_w, y + line_h, TKS.col(0xFF704030, "sel"), 3)
             end
             local label = GetCustomFolderIconLabel(full_path, (is_pinned and "\xF0\x9F\x93\x8C " or "") .. folder_label_text)
             
             -- Apply custom folder font
             local font_to_use = CustomFolderFont or NormalFont
-            r.ImGui_PushFont(ctx, font_to_use, (config.custom_folder_use_default_font and config.font_size) or (config.custom_folder_font_size or config.font_size))
+            TKS.push_font(ctx, font_to_use, (config.custom_folder_use_default_font and config.font_size) or (config.custom_folder_font_size or config.font_size))
             
             r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), text_col)
             if r.ImGui_Selectable(ctx, label, is_selected) then
@@ -17699,12 +17739,13 @@ function ShowBrowserPanel()
         local bt_track_num = r.GetMediaTrackInfo_Value(TRACK, "IP_TRACKNUMBER") or 0
         local bt_color, bt_text_color = GetTrackColorAndTextColor(TRACK)
         local bt_h = 22
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ChildBg(), bt_color)
+        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ChildBg(), TKS.col(bt_color, "card"))
         local bt_open = r.ImGui_BeginChild(ctx, "BrowserTrackHeader", -1, bt_h)
         r.ImGui_PopStyleColor(ctx, 1)
         local bt_text_hovered = false
         if bt_open then
-            r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), bt_text_color)
+            if TKS.on() then TKS.strip(ctx, bt_color) end
+            r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), TKS.col(bt_text_color, "text"))
             local _, bt_tn = r.GetTrackName(TRACK)
             local bt_name = bt_tn or "Master Track"
             local bt_num_str
@@ -17902,8 +17943,8 @@ function ShowBrowserPanel()
         if config.browser_segment_favorites_visible then
             r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_FramePadding(), 1, 1)
             r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Header(), 0x00000000)
-            r.ImGui_PushStyleColor(ctx, r.ImGui_Col_HeaderHovered(), 0x3F3F3F3F)
-            r.ImGui_PushStyleColor(ctx, r.ImGui_Col_HeaderActive(), 0x3F3F3F3F)
+            r.ImGui_PushStyleColor(ctx, r.ImGui_Col_HeaderHovered(), TKS.col(0x3F3F3F3F, "on"))
+            r.ImGui_PushStyleColor(ctx, r.ImGui_Col_HeaderActive(), TKS.col(0x3F3F3F3F, "on"))
             
             if config.show_favorites then
             local fav_is_selected = (selected_folder == "Favorites")
@@ -17912,7 +17953,7 @@ function ShowBrowserPanel()
                 local x,y = r.ImGui_GetCursorScreenPos(ctx)
                 local avail_w = r.ImGui_GetContentRegionAvail(ctx)
                 local line_h = r.ImGui_GetTextLineHeightWithSpacing(ctx)
-                r.ImGui_DrawList_AddRectFilled(dl, x-2, y, x + avail_w, y + line_h, 0xFF704030, 3)
+                r.ImGui_DrawList_AddRectFilled(dl, x-2, y, x + avail_w, y + line_h, TKS.col(0xFF704030, "sel"), 3)
             end
             r.ImGui_Selectable(ctx, "FAVORITES", fav_is_selected)
             if r.ImGui_IsItemClicked(ctx, 1) then
@@ -17963,7 +18004,7 @@ function ShowBrowserPanel()
             local x,y = r.ImGui_GetCursorScreenPos(ctx)
             local avail_w = r.ImGui_GetContentRegionAvail(ctx)
             local line_h = r.ImGui_GetTextLineHeightWithSpacing(ctx)
-            r.ImGui_DrawList_AddRectFilled(dl, x-2, y, x + avail_w, y + line_h, 0xFF704030, 3)
+            r.ImGui_DrawList_AddRectFilled(dl, x-2, y, x + avail_w, y + line_h, TKS.col(0xFF704030, "sel"), 3)
         end
     r.ImGui_Selectable(ctx, "CURRENT TRACK FX", ctrack_selected)
     if r.ImGui_IsItemClicked(ctx, 0) then
@@ -17985,7 +18026,7 @@ function ShowBrowserPanel()
             local x,y = r.ImGui_GetCursorScreenPos(ctx)
             local avail_w = r.ImGui_GetContentRegionAvail(ctx)
             local line_h = r.ImGui_GetTextLineHeightWithSpacing(ctx)
-            r.ImGui_DrawList_AddRectFilled(dl, x-2, y, x + avail_w, y + line_h, 0xFF704030, 3)
+            r.ImGui_DrawList_AddRectFilled(dl, x-2, y, x + avail_w, y + line_h, TKS.col(0xFF704030, "sel"), 3)
         end
     r.ImGui_Selectable(ctx, "CURRENT PROJECT FX", cproj_selected)
     if r.ImGui_IsItemClicked(ctx, 0) then
@@ -18021,8 +18062,8 @@ function ShowBrowserPanel()
                 DisplayCustomFoldersInBrowser(config.custom_folders)
                 
                 r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), 0x00000000)
-                r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), 0x3F3F3F3F)
-                r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), 0x5F5F5F5F)
+                r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), TKS.col(0x3F3F3F3F, "on"))
+                r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), TKS.col(0x5F5F5F5F, "press"))
                 local button_clicked = r.ImGui_Button(ctx, "+", -1, 18)
                 r.ImGui_PopStyleColor(ctx, 3)
                 if button_clicked then
@@ -18062,8 +18103,8 @@ function ShowBrowserPanel()
                 if (category_name == "ALL PLUGINS" and config.show_all_plugins) then
                 r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_FramePadding(), 1, 1)
                 r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Header(), 0x00000000)
-                r.ImGui_PushStyleColor(ctx, r.ImGui_Col_HeaderHovered(), 0x3F3F3F3F)
-                r.ImGui_PushStyleColor(ctx, r.ImGui_Col_HeaderActive(), 0x3F3F3F3F)
+                r.ImGui_PushStyleColor(ctx, r.ImGui_Col_HeaderHovered(), TKS.col(0x3F3F3F3F, "on"))
+                r.ImGui_PushStyleColor(ctx, r.ImGui_Col_HeaderActive(), TKS.col(0x3F3F3F3F, "on"))
                 local header_label = "ALL PLUGINS"
                
                 local all_has_selected = false
@@ -18075,7 +18116,7 @@ function ShowBrowserPanel()
                     local x,y = r.ImGui_GetCursorScreenPos(ctx)
                     local avail_w = r.ImGui_GetContentRegionAvail(ctx)
                     local line_h = r.ImGui_GetTextLineHeightWithSpacing(ctx)
-                    r.ImGui_DrawList_AddRectFilled(dl, x-2, y, x + avail_w, y + line_h, 0xFF704030, 3)
+                    r.ImGui_DrawList_AddRectFilled(dl, x-2, y, x + avail_w, y + line_h, TKS.col(0xFF704030, "sel"), 3)
                 end
                 if (not initial_header_auto_expand_done) and all_has_selected then
                     r.ImGui_SetNextItemOpen(ctx, true)
@@ -18090,8 +18131,8 @@ function ShowBrowserPanel()
                 if (category_name == "DEVELOPER" and config.show_developer) then
                 r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_FramePadding(), 1, 1)
                 r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Header(), 0x00000000)
-                r.ImGui_PushStyleColor(ctx, r.ImGui_Col_HeaderHovered(), 0x3F3F3F3F)
-                r.ImGui_PushStyleColor(ctx, r.ImGui_Col_HeaderActive(), 0x3F3F3F3F)
+                r.ImGui_PushStyleColor(ctx, r.ImGui_Col_HeaderHovered(), TKS.col(0x3F3F3F3F, "on"))
+                r.ImGui_PushStyleColor(ctx, r.ImGui_Col_HeaderActive(), TKS.col(0x3F3F3F3F, "on"))
                 local developer_has_selected = false
                 for j = 1, #CAT_TEST[i].list do
                     if CAT_TEST[i].list[j].name == browser_panel_selected then developer_has_selected = true break end
@@ -18101,7 +18142,7 @@ function ShowBrowserPanel()
                     local x,y = r.ImGui_GetCursorScreenPos(ctx)
                     local avail_w = r.ImGui_GetContentRegionAvail(ctx)
                     local line_h = r.ImGui_GetTextLineHeightWithSpacing(ctx)
-                    r.ImGui_DrawList_AddRectFilled(dl, x-2, y, x + avail_w, y + line_h, 0xFF704030, 3)
+                    r.ImGui_DrawList_AddRectFilled(dl, x-2, y, x + avail_w, y + line_h, TKS.col(0xFF704030, "sel"), 3)
                 end
                 if (not initial_header_auto_expand_done) and developer_has_selected then
                     r.ImGui_SetNextItemOpen(ctx, true)
@@ -18116,8 +18157,8 @@ function ShowBrowserPanel()
                 if (category_name == "CATEGORY" and config.show_category) then
                 r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_FramePadding(), 1, 1)
                 r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Header(), 0x00000000)
-                r.ImGui_PushStyleColor(ctx, r.ImGui_Col_HeaderHovered(), 0x3F3F3F3F)
-                r.ImGui_PushStyleColor(ctx, r.ImGui_Col_HeaderActive(), 0x3F3F3F3F)
+                r.ImGui_PushStyleColor(ctx, r.ImGui_Col_HeaderHovered(), TKS.col(0x3F3F3F3F, "on"))
+                r.ImGui_PushStyleColor(ctx, r.ImGui_Col_HeaderActive(), TKS.col(0x3F3F3F3F, "on"))
                 local category_has_selected = false
                 for j = 1, #CAT_TEST[i].list do
                     if CAT_TEST[i].list[j].name == browser_panel_selected then category_has_selected = true break end
@@ -18127,7 +18168,7 @@ function ShowBrowserPanel()
                     local x,y = r.ImGui_GetCursorScreenPos(ctx)
                     local avail_w = r.ImGui_GetContentRegionAvail(ctx)
                     local line_h = r.ImGui_GetTextLineHeightWithSpacing(ctx)
-                    r.ImGui_DrawList_AddRectFilled(dl, x-2, y, x + avail_w, y + line_h, 0xFF704030, 3)
+                    r.ImGui_DrawList_AddRectFilled(dl, x-2, y, x + avail_w, y + line_h, TKS.col(0xFF704030, "sel"), 3)
                 end
                 if (not initial_header_auto_expand_done) and category_has_selected then
                     r.ImGui_SetNextItemOpen(ctx, true)
@@ -18142,8 +18183,8 @@ function ShowBrowserPanel()
                 if (category_name == "FOLDERS" and config.show_folders) then
                 r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_FramePadding(), 1, 1)
                 r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Header(), 0x00000000)
-                r.ImGui_PushStyleColor(ctx, r.ImGui_Col_HeaderHovered(), 0x3F3F3F3F)
-                r.ImGui_PushStyleColor(ctx, r.ImGui_Col_HeaderActive(), 0x3F3F3F3F)
+                r.ImGui_PushStyleColor(ctx, r.ImGui_Col_HeaderHovered(), TKS.col(0x3F3F3F3F, "on"))
+                r.ImGui_PushStyleColor(ctx, r.ImGui_Col_HeaderActive(), TKS.col(0x3F3F3F3F, "on"))
                 local folders_has_selected = false
                 for j = 1, #CAT_TEST[i].list do
                     if CAT_TEST[i].list[j].name == selected_folder then folders_has_selected = true break end
@@ -18153,7 +18194,7 @@ function ShowBrowserPanel()
                     local x,y = r.ImGui_GetCursorScreenPos(ctx)
                     local avail_w = r.ImGui_GetContentRegionAvail(ctx)
                     local line_h = r.ImGui_GetTextLineHeightWithSpacing(ctx)
-                    r.ImGui_DrawList_AddRectFilled(dl, x-2, y, x + avail_w, y + line_h, 0xFF704030, 3)
+                    r.ImGui_DrawList_AddRectFilled(dl, x-2, y, x + avail_w, y + line_h, TKS.col(0xFF704030, "sel"), 3)
                 end
                 if (not initial_header_auto_expand_done) and folders_has_selected then
                     r.ImGui_SetNextItemOpen(ctx, true)
@@ -18230,7 +18271,7 @@ function ShowBrowserPanel()
                                 local x,y = r.ImGui_GetCursorScreenPos(ctx)
                                 local avail_w = r.ImGui_GetContentRegionAvail(ctx)
                                 local line_h = r.ImGui_GetTextLineHeightWithSpacing(ctx)
-                                r.ImGui_DrawList_AddRectFilled(dl, x-2, y, x + avail_w, y + line_h, 0xFF704030, 3)
+                                r.ImGui_DrawList_AddRectFilled(dl, x-2, y, x + avail_w, y + line_h, TKS.col(0xFF704030, "sel"), 3)
                             end
                             local folder_color_key = GetBrowserItemColorKey("FOLDERS", folder_name)
                             local folder_color = config.browser_item_colors and config.browser_item_colors[folder_color_key]
@@ -18406,8 +18447,8 @@ function ShowBrowserPanel()
                 if (category_name == "FX CHAINS" and config.show_fx_chains) then
                 r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_FramePadding(), 1, 1)
                 r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Header(), 0x00000000)
-                r.ImGui_PushStyleColor(ctx, r.ImGui_Col_HeaderHovered(), 0x3F3F3F3F)
-                r.ImGui_PushStyleColor(ctx, r.ImGui_Col_HeaderActive(), 0x3F3F3F3F)
+                r.ImGui_PushStyleColor(ctx, r.ImGui_Col_HeaderHovered(), TKS.col(0x3F3F3F3F, "on"))
+                r.ImGui_PushStyleColor(ctx, r.ImGui_Col_HeaderActive(), TKS.col(0x3F3F3F3F, "on"))
                 local header_is_open = r.ImGui_CollapsingHeader(ctx, "FX CHAINS")
                 
                 -- Only log when header state changes (from closed to open)
@@ -18438,8 +18479,8 @@ function ShowBrowserPanel()
                 if (category_name == "TRACK TEMPLATES" and config.show_track_templates) then
                 r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_FramePadding(), 1, 1)
                 r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Header(), 0x00000000)
-                r.ImGui_PushStyleColor(ctx, r.ImGui_Col_HeaderHovered(), 0x3F3F3F3F)
-                r.ImGui_PushStyleColor(ctx, r.ImGui_Col_HeaderActive(), 0x3F3F3F3F)
+                r.ImGui_PushStyleColor(ctx, r.ImGui_Col_HeaderHovered(), TKS.col(0x3F3F3F3F, "on"))
+                r.ImGui_PushStyleColor(ctx, r.ImGui_Col_HeaderActive(), TKS.col(0x3F3F3F3F, "on"))
                 local header_is_open = r.ImGui_CollapsingHeader(ctx, "TRACK TEMPLATES")
                 
                 -- Only log when header state changes (from closed to open)
@@ -18539,7 +18580,7 @@ function ShowBrowserPanel()
                 local x,y = r.ImGui_GetCursorScreenPos(ctx)
                 local avail_w = r.ImGui_GetContentRegionAvail(ctx)
                 local line_h = r.ImGui_GetTextLineHeightWithSpacing(ctx)
-                r.ImGui_DrawList_AddRectFilled(dl, x-2, y, x + avail_w, y + line_h, 0xFF704030, 3)
+                r.ImGui_DrawList_AddRectFilled(dl, x-2, y, x + avail_w, y + line_h, TKS.col(0xFF704030, "sel"), 3)
             end
         if r.ImGui_Selectable(ctx, show_media_browser and "PROJECTS ●" or "PROJECTS", is_sel) then
                 if not show_media_browser then
@@ -18568,7 +18609,7 @@ function ShowBrowserPanel()
                 local x,y = r.ImGui_GetCursorScreenPos(ctx)
                 local avail_w = r.ImGui_GetContentRegionAvail(ctx)
                 local line_h = r.ImGui_GetTextLineHeightWithSpacing(ctx)
-                r.ImGui_DrawList_AddRectFilled(dl, x-2, y, x + avail_w, y + line_h, 0xFF704030, 3)
+                r.ImGui_DrawList_AddRectFilled(dl, x-2, y, x + avail_w, y + line_h, TKS.col(0xFF704030, "sel"), 3)
             end
         if r.ImGui_Selectable(ctx, show_sends_window and "SEND/RECEIVE ●" or "SEND/RECEIVE", is_sel) then
                 if not show_sends_window then
@@ -18596,7 +18637,7 @@ function ShowBrowserPanel()
                 local x,y = r.ImGui_GetCursorScreenPos(ctx)
                 local avail_w = r.ImGui_GetContentRegionAvail(ctx)
                 local line_h = r.ImGui_GetTextLineHeightWithSpacing(ctx)
-                r.ImGui_DrawList_AddRectFilled(dl, x-2, y, x + avail_w, y + line_h, 0xFF704030, 3)
+                r.ImGui_DrawList_AddRectFilled(dl, x-2, y, x + avail_w, y + line_h, TKS.col(0xFF704030, "sel"), 3)
             end
         if r.ImGui_Selectable(ctx, show_action_browser and "ACTIONS ●" or "ACTIONS", is_sel) then
                 if not show_action_browser then
@@ -18625,7 +18666,7 @@ function ShowBrowserPanel()
         if config.show_chain_builder_button then
         local chain_is_active = config.show_chain_builder
         if chain_is_active then
-            r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), 0x00FF88FF)
+            r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), TKS.col(0x00FF88FF, "good"))
         end
         local fcb_label_bp = config.show_chain_builder and "FX CHAIN BUILDER ●" or "FX CHAIN BUILDER"
         if r.ImGui_Selectable(ctx, fcb_label_bp, config.show_chain_builder) then
@@ -18643,7 +18684,7 @@ function ShowBrowserPanel()
                         local x,y = r.ImGui_GetCursorScreenPos(ctx)
                         local avail_w = r.ImGui_GetContentRegionAvail(ctx)
                         local line_h = r.ImGui_GetTextLineHeightWithSpacing(ctx)
-                        r.ImGui_DrawList_AddRectFilled(dl, x-2, y, x + avail_w, y + line_h, 0xFF704030, 3)
+                        r.ImGui_DrawList_AddRectFilled(dl, x-2, y, x + avail_w, y + line_h, TKS.col(0xFF704030, "sel"), 3)
                     end
             if r.ImGui_Selectable(ctx, show_scripts_browser and "SCRIPTS ●" or "SCRIPTS", is_sel) then
                         if not show_scripts_browser then
@@ -18908,11 +18949,11 @@ function ShowBrowserPanel()
                 r.ImGui_Dummy(ctx, 0, 6)
                 r.ImGui_Separator(ctx)
                 
-                local slider_track_color = GetTrackColorAndTextColor(TRACK) or 0x808080FF
+                local slider_track_color = GetTrackColorAndTextColor(TRACK) or TKS.col(0x808080FF, "faint")
                 local sr, sg, sb = r.ImGui_ColorConvertU32ToDouble4(slider_track_color)
                 local slider_rail_color = slider_track_color
                 if sr + sg + sb > 2.7 then
-                    slider_rail_color = 0x808080FF
+                    slider_rail_color = TKS.col(0x808080FF, "faint")
                 end
                 
                 local vol = r.GetMediaTrackInfo_Value(TRACK, "D_VOL")
@@ -18970,7 +19011,7 @@ function ShowBrowserPanel()
                                 r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), 0xFF4444AA)
                                 tfx_color_count = 1
                             elseif tfx_bypassed then
-                                r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), 0xFFBB33FF)
+                                r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), TKS.col(0xFFBB33FF, "warn"))
                                 tfx_color_count = 1
                             end
 
@@ -18994,7 +19035,7 @@ function ShowBrowserPanel()
                                 local line_h = r.ImGui_GetTextLineHeight(ctx)
                                 local bar_h = line_h + 4
                                 local bar_y = cy + thumb_h - bar_h
-                                local tfx_name_col = tfx_bypassed and 0xFFBB33FF or 0xFFFFFFFF
+                                local tfx_name_col = tfx_bypassed and TKS.col(0xFFBB33FF, "warn") or 0xFFFFFFFF
                                 if not config.show_name_below_screenshot then
                                     r.ImGui_DrawList_AddRectFilled(dl, cx, bar_y, cx + thumb_avail_w, cy + thumb_h, 0x000000B0)
                                     local name_w = r.ImGui_CalcTextSize(ctx, fx_name)
@@ -19004,7 +19045,7 @@ function ShowBrowserPanel()
                                 local slot_label = tostring(i + 1)
                                 local slot_tw = r.ImGui_CalcTextSize(ctx, slot_label)
                                 r.ImGui_DrawList_AddRectFilled(dl, cx, cy, cx + slot_tw + 6, cy + 14, 0x000000B0, 3)
-                                r.ImGui_DrawList_AddText(dl, cx + 3, cy + 1, 0x00FF88FF, slot_label)
+                                r.ImGui_DrawList_AddText(dl, cx + 3, cy + 1, TKS.col(0x00FF88FF, "good"), slot_label)
                                 local tfx_ab = GetABInfo(TRACK, i, false, nil)
                                 if tfx_ab and tfx_ab.active then
                                     local ab_label = string.upper(tfx_ab.active)
@@ -19051,7 +19092,7 @@ function ShowBrowserPanel()
                                     local bname_w = r.ImGui_CalcTextSize(ctx, fx_name)
                                     local indent = math.floor((thumb_avail_w - bname_w) * 0.5)
                                     if indent > 0 then r.ImGui_SetCursorPosX(ctx, r.ImGui_GetCursorPosX(ctx) + indent) end
-                                    if tfx_bypassed then r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), 0xFFBB33FF) end
+                                    if tfx_bypassed then r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), TKS.col(0xFFBB33FF, "warn")) end
                                     r.ImGui_Text(ctx, fx_name)
                                     if tfx_bypassed then r.ImGui_PopStyleColor(ctx) end
                                 end
@@ -19128,7 +19169,7 @@ function ShowBrowserPanel()
                 local half_w = (avail_w - 4) * 0.5
                 r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), 0x3A3A3AFF)
                 r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), 0x5A5A5AFF)
-                r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), 0x7A7A7AFF)
+                r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), TKS.col(0x7A7A7AFF, "faint"))
                 if r.ImGui_Button(ctx, "Track FX##info_goto_trackfx", half_w, 0) then
                     if selected_folder == "Current Track FX" and info_btn_prev_folder then
                         SelectFolderExclusive(info_btn_prev_folder)
@@ -19190,7 +19231,7 @@ function ShowBrowserPanel()
                 end
                 local byp_bg = all_bypassed and 0xCC8800FF or 0x3A3A3AFF
                 local byp_hover = all_bypassed and 0xDDA020FF or 0x5A5A5AFF
-                local byp_active = all_bypassed and 0xEEB030FF or 0x7A7A7AFF
+                local byp_active = all_bypassed and 0xEEB030FF or TKS.col(0x7A7A7AFF, "faint")
                 r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), byp_bg)
                 r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), byp_hover)
                 r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), byp_active)
@@ -19207,7 +19248,7 @@ function ShowBrowserPanel()
                 r.ImGui_SameLine(ctx)
                 r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), 0x3A3A3AFF)
                 r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), 0x5A5A5AFF)
-                r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), 0x7A7A7AFF)
+                r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), TKS.col(0x7A7A7AFF, "faint"))
                 if r.ImGui_Button(ctx, "Make Chain##info_mkchain", half_w, 0) then
                     if fx_count > 0 then
                         local _, chunk = r.GetTrackStateChunk(TRACK, "", false)
@@ -19263,7 +19304,7 @@ function ShowBrowserPanel()
                                     r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), 0xFF4444AA)
                                     ifx_color_count = 1
                                 elseif ifx_bypassed then
-                                    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), 0xFFBB33FF)
+                                    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), TKS.col(0xFFBB33FF, "warn"))
                                     ifx_color_count = 1
                                 end
 
@@ -19287,7 +19328,7 @@ function ShowBrowserPanel()
                                     local line_h = r.ImGui_GetTextLineHeight(ctx)
                                     local bar_h = line_h + 4
                                     local bar_y = cy + thumb_h - bar_h
-                                    local ifx_name_col = ifx_bypassed and 0xFFBB33FF or 0xFFFFFFFF
+                                    local ifx_name_col = ifx_bypassed and TKS.col(0xFFBB33FF, "warn") or 0xFFFFFFFF
                                     if not config.show_name_below_screenshot then
                                         r.ImGui_DrawList_AddRectFilled(dl, cx, bar_y, cx + ifx_avail_w, cy + thumb_h, 0x000000B0)
                                         local name_w = r.ImGui_CalcTextSize(ctx, ifx_name)
@@ -19297,7 +19338,7 @@ function ShowBrowserPanel()
                                     local slot_label = tostring(i + 1)
                                     local slot_tw = r.ImGui_CalcTextSize(ctx, slot_label)
                                     r.ImGui_DrawList_AddRectFilled(dl, cx, cy, cx + slot_tw + 6, cy + 14, 0x000000B0, 3)
-                                    r.ImGui_DrawList_AddText(dl, cx + 3, cy + 1, 0x00FF88FF, slot_label)
+                                    r.ImGui_DrawList_AddText(dl, cx + 3, cy + 1, TKS.col(0x00FF88FF, "good"), slot_label)
                                     local ifx_ab = GetABInfo(nil, i, true, take)
                                     if ifx_ab and ifx_ab.active then
                                         local ab_label = string.upper(ifx_ab.active)
@@ -19343,7 +19384,7 @@ function ShowBrowserPanel()
                                         local bname_w = r.ImGui_CalcTextSize(ctx, ifx_name)
                                         local indent = math.floor((ifx_avail_w - bname_w) * 0.5)
                                         if indent > 0 then r.ImGui_SetCursorPosX(ctx, r.ImGui_GetCursorPosX(ctx) + indent) end
-                                        if ifx_bypassed then r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), 0xFFBB33FF) end
+                                        if ifx_bypassed then r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), TKS.col(0xFFBB33FF, "warn")) end
                                         r.ImGui_Text(ctx, ifx_name)
                                         if ifx_bypassed then r.ImGui_PopStyleColor(ctx) end
                                     end
@@ -19506,7 +19547,7 @@ function ShowBrowserPanel()
                             local rfx_bypassed = not r.TrackFX_GetEnabled(TRACK, rfx_idx)
                             local rfx_color_count = 0
                             if rfx_bypassed then
-                                r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), 0xFFBB33FF)
+                                r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), TKS.col(0xFFBB33FF, "warn"))
                                 rfx_color_count = 1
                             end
                             local rfx_thumb_tex = config.show_input_fx_thumbnails and LoadInfoFxScreenshot(rfx_name_raw) or nil
@@ -19529,7 +19570,7 @@ function ShowBrowserPanel()
                                 local line_h = r.ImGui_GetTextLineHeight(ctx)
                                 local bar_h = line_h + 4
                                 local bar_y = cy + thumb_h - bar_h
-                                local rfx_name_col = rfx_bypassed and 0xFFBB33FF or 0xFFFFFFFF
+                                local rfx_name_col = rfx_bypassed and TKS.col(0xFFBB33FF, "warn") or 0xFFFFFFFF
                                 if not config.show_name_below_screenshot then
                                     r.ImGui_DrawList_AddRectFilled(dl, cx, bar_y, cx + rfx_avail_w, cy + thumb_h, 0x000000B0)
                                     local name_w = r.ImGui_CalcTextSize(ctx, rfx_name)
@@ -19539,7 +19580,7 @@ function ShowBrowserPanel()
                                 local slot_label = "I" .. tostring(i + 1)
                                 local slot_tw = r.ImGui_CalcTextSize(ctx, slot_label)
                                 r.ImGui_DrawList_AddRectFilled(dl, cx, cy, cx + slot_tw + 6, cy + 14, 0x000000B0, 3)
-                                r.ImGui_DrawList_AddText(dl, cx + 3, cy + 1, 0x00FF88FF, slot_label)
+                                r.ImGui_DrawList_AddText(dl, cx + 3, cy + 1, TKS.col(0x00FF88FF, "good"), slot_label)
                                 if r.ImGui_BeginDragDropSource(ctx, r.ImGui_DragDropFlags_None()) then
                                     r.ImGui_SetDragDropPayload(ctx, "INFO_INPUTFX_DRAG", tostring(i))
                                     r.ImGui_Text(ctx, rfx_name)
@@ -19576,7 +19617,7 @@ function ShowBrowserPanel()
                                     local bname_w = r.ImGui_CalcTextSize(ctx, rfx_name)
                                     local indent = math.floor((rfx_avail_w - bname_w) * 0.5)
                                     if indent > 0 then r.ImGui_SetCursorPosX(ctx, r.ImGui_GetCursorPosX(ctx) + indent) end
-                                    if rfx_bypassed then r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), 0xFFBB33FF) end
+                                    if rfx_bypassed then r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), TKS.col(0xFFBB33FF, "warn")) end
                                     r.ImGui_Text(ctx, rfx_name)
                                     if rfx_bypassed then r.ImGui_PopStyleColor(ctx) end
                                 end
@@ -19697,7 +19738,7 @@ function ShowBrowserPanel()
         else
             r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), 0x3A3A3AFF)
             r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), 0x5A5A5AFF)
-            r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), 0x7A7A7AFF)
+            r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), TKS.col(0x7A7A7AFF, "faint"))
         end
         if r.ImGui_Button(ctx, "Arm##info_arm", btn_w, 20) then
             r.SetMediaTrackInfo_Value(TRACK, "I_RECARM", is_armed and 0 or 1)
@@ -19712,7 +19753,7 @@ function ShowBrowserPanel()
         else
             r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), 0x3A3A3AFF)
             r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), 0x5A5A5AFF)
-            r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), 0x7A7A7AFF)
+            r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), TKS.col(0x7A7A7AFF, "faint"))
         end
         if r.ImGui_Button(ctx, "Mute##info_mute", btn_w, 20) then
             r.SetMediaTrackInfo_Value(TRACK, "B_MUTE", is_muted and 0 or 1)
@@ -19727,7 +19768,7 @@ function ShowBrowserPanel()
         else
             r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), 0x3A3A3AFF)
             r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), 0x5A5A5AFF)
-            r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), 0x7A7A7AFF)
+            r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), TKS.col(0x7A7A7AFF, "faint"))
         end
         if r.ImGui_Button(ctx, "Solo##info_solo", btn_w, 20) then
             r.SetMediaTrackInfo_Value(TRACK, "I_SOLO", is_soloed and 0 or 2)
@@ -19737,7 +19778,7 @@ function ShowBrowserPanel()
 
     local toggle_label = browser_panel_show_info and "BROWSER" or "INFO"
     local toggle_has_track_color = false
-    if TRACK and r.ValidatePtr(TRACK, "MediaTrack*") then
+    if not TKS.on() and TRACK and r.ValidatePtr(TRACK, "MediaTrack*") then
         local tc_u32, tt_u32 = GetTrackColorAndTextColor(TRACK)
         local tr = ((tc_u32 >> 24) & 0xFF)
         local tg = ((tc_u32 >> 16) & 0xFF)
@@ -19750,7 +19791,7 @@ function ShowBrowserPanel()
         r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), tt_u32)
         toggle_has_track_color = true
     end
-    if r.ImGui_Button(ctx, toggle_label, -1, 20) then
+    if r.ImGui_Button(ctx, TKS.label(toggle_label, browser_panel_show_info and "Browser" or "Track info"), -1, 20) then
         browser_panel_show_info = not browser_panel_show_info
     end
     if toggle_has_track_color then
@@ -19859,14 +19900,14 @@ function RenderListViewItems(plugin_list, id_prefix, opts)
         if is_search then
             local fx = raw_entry
             if fx.is_message then
-                r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), 0xFFFF00FF)
+                r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), TKS.col(0xFFFF00FF, "accent"))
                 r.ImGui_TextWrapped(ctx, GetDisplayPluginName(fx.name))
                 r.ImGui_PopStyleColor(ctx)
                 goto list_continue
             elseif fx.is_separator then
                 if fx.kind == 'chain_divider' and fx.label then
                     r.ImGui_Separator(ctx)
-                    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), 0x7AA2F7FF)
+                    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), TKS.col(0x7AA2F7FF, "accent"))
                     r.ImGui_Text(ctx, "\xF0\x9F\x94\x97 " .. fx.label)
                     r.ImGui_PopStyleColor(ctx)
                     if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Right-click for options") end
@@ -19876,7 +19917,7 @@ function RenderListViewItems(plugin_list, id_prefix, opts)
                     if ShowChainDividerContextMenu then ShowChainDividerContextMenu("chain_div_list_" .. id_prefix .. "_" .. i, fx) end
                 else
                     local label = (fx.kind == 'pinned_end') and "--- Pinned End ---" or "--- Favorites End ---"
-                    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), 0x808080FF)
+                    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), TKS.col(0x808080FF, "faint"))
                     r.ImGui_Text(ctx, label)
                     r.ImGui_PopStyleColor(ctx)
                 end
@@ -19887,12 +19928,12 @@ function RenderListViewItems(plugin_list, id_prefix, opts)
             end
         else
             if raw_entry == "--Favorites End--" then
-                r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), 0x808080FF)
+                r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), TKS.col(0x808080FF, "faint"))
                 r.ImGui_Text(ctx, "--- Favorites End ---")
                 r.ImGui_PopStyleColor(ctx)
                 goto list_continue
             elseif raw_entry == "--Pinned End--" then
-                r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), 0x808080FF)
+                r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), TKS.col(0x808080FF, "faint"))
                 r.ImGui_Text(ctx, "--- Pinned End ---")
                 r.ImGui_PopStyleColor(ctx)
                 goto list_continue
@@ -20030,7 +20071,7 @@ function DrawModernCardForeground(x, y, width, height)
         x + width + border_offset + 1, y + height + border_offset + 1, 
         outer_glow, rounding + 1, 0, 3)
     
-    local border_color = 0x707070FF
+    local border_color = TKS.col(0x707070FF, "border")
     r.ImGui_DrawList_AddRect(dl, 
         x - border_offset, y - border_offset, 
         x + width + border_offset, y + height + border_offset, 
@@ -20051,7 +20092,7 @@ function DrawPinnedOverlayAt(tlx, tly, w, h)
     local y2 = tly + h - pad
     local x2 = x1 + size
     local y1 = y2 - size
-    local head_col = 0xFFD700FF
+    local head_col = TKS.col(0xFFD700FF, "accent")
     local shadow_col = 0x00000088
     r.ImGui_DrawList_AddRectFilled(dl, x1+1, y1+1, x2+1, y2+1, shadow_col, 2)
     r.ImGui_DrawList_AddRectFilled(dl, x1,   y1,   x2,   y2,   head_col, 2)
@@ -20075,7 +20116,8 @@ function DrawFavoriteOverlayAt(tlx, tly, w, h)
     local y2 = tly + h - pad
     local x1 = x2 - size
     local y1 = y2 - size
-    local badge_col = 0xFFD700FF 
+    if TKS.on() then return TKS.favourite(dl, x1, y1, size) end
+    local badge_col = TKS.col(0xFFD700FF, "accent") 
     local shadow_col = 0x00000088
     local rounding = math.floor(size * 0.5)
     r.ImGui_DrawList_AddRectFilled(dl, x1+1, y1+1, x2+1, y2+1, shadow_col, rounding)
@@ -20096,14 +20138,16 @@ function DrawNameOnScreenshot(tlx, tly, w, h, name)
     local lines = (rating > 0) and 2 or 1
     local bar_h = line_h * lines + pad_y * 2 + (rating > 0 and 2 or 0)
     local bar_y = tly + h - bar_h
+    if TKS.on() then TKS.shade(dl, tlx, bar_y, w, tly + h - bar_y) else
     r.ImGui_DrawList_AddRectFilled(dl, tlx, bar_y, tlx + w, tly + h, 0x000000B0, 0)
+    end
     local name_w = r.ImGui_CalcTextSize(ctx, display_name)
     local name_x = tlx + math.floor((w - name_w) * 0.5)
     r.ImGui_DrawList_AddText(dl, name_x, bar_y + pad_y, 0xFFFFFFFF, display_name)
     if rating > 0 then
         local stars_w = r.ImGui_CalcTextSize(ctx, stars)
         local stars_x = tlx + math.floor((w - stars_w) * 0.5)
-        r.ImGui_DrawList_AddText(dl, stars_x, bar_y + pad_y + line_h + 2, 0xFFD700FF, stars)
+        r.ImGui_DrawList_AddText(dl, stars_x, bar_y + pad_y + line_h + 2, TKS.col(0xFFD700FF, "accent"), stars)
     end
 end
 
@@ -20142,7 +20186,7 @@ function DrawHorizontalSeparatorBar(thickness, color)
     local x1 = sx + 2
     local x2 = sx + math.max(0, avail_w - 2)
     local t = thickness or ((config and config.compact_screenshots) and 2 or 3)
-    local col = color or 0x606060FF
+    local col = color or TKS.col(0x606060FF, "faint")
     r.ImGui_DrawList_AddRectFilled(dl, x1, sy, x2, sy + t, col, 2)
     r.ImGui_Dummy(ctx, 0, t + ((config and config.compact_screenshots) and 4 or 8))
 end
@@ -20166,9 +20210,9 @@ function DrawNavSelectionBorder(i, min_x, min_y, max_x, max_y)
     if is_cursor or is_multi then
         local dl = r.ImGui_GetWindowDrawList(ctx)
         if is_multi then
-            r.ImGui_DrawList_AddRectFilled(dl, min_x, min_y, max_x, max_y, 0x00BFFF30, 3)
+            r.ImGui_DrawList_AddRectFilled(dl, min_x, min_y, max_x, max_y, TKS.col(0x00BFFF30, "sel"), 3)
         end
-        local border_col = is_cursor and 0x00BFFFFF or 0x00BFFF99
+        local border_col = is_cursor and TKS.col(0x00BFFFFF, "accent") or TKS.col(0x00BFFF99, "accent")
         local border_thick = is_cursor and 2.5 or 1.5
         r.ImGui_DrawList_AddRect(dl, min_x - 2, min_y - 2, max_x + 2, max_y + 2, border_col, 3, 0, border_thick)
     end
@@ -20528,11 +20572,11 @@ function DrawMasonryLayout(screenshots, top_offset)
             local x1 = sx + 2
             local x2 = sx + math.max(0, avail_w - 2)
             local thickness = (config.compact_screenshots and 2) or 3
-            local col = 0x606060FF
+            local col = TKS.col(0x606060FF, "faint")
             r.ImGui_DrawList_AddRectFilled(dl, x1, sy, x2, sy + thickness, col, 2)
             if fx.kind == 'chain_divider' and fx.label then
                 r.ImGui_SetCursorPos(ctx, padding + 4, max_h + thickness + 2)
-                r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), 0x7AA2F7FF)
+                r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), TKS.col(0x7AA2F7FF, "accent"))
                 r.ImGui_Text(ctx, "\xF0\x9F\x94\x97 " .. fx.label)
                 r.ImGui_PopStyleColor(ctx)
                 if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Right-click for options") end
@@ -20546,7 +20590,7 @@ function DrawMasonryLayout(screenshots, top_offset)
             elseif fx.kind == 'pinned_end' or fx.kind == 'favorites_end' then
                 local glyph = (fx.kind == 'pinned_end') and '📌' or '★'
                 r.ImGui_SetCursorPos(ctx, padding + 4, max_h - (config.compact_screenshots and 0 or 2))
-                r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), 0x808080FF)
+                r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), TKS.col(0x808080FF, "faint"))
                 r.ImGui_Text(ctx, glyph)
                 r.ImGui_PopStyleColor(ctx)
                 local sep_height = thickness + (config.compact_screenshots and 8 or 14)
@@ -20558,7 +20602,7 @@ function DrawMasonryLayout(screenshots, top_offset)
             goto continue
         end
         if fx.is_message then
-            r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), 0xFFFF00FF)
+            r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), TKS.col(0xFFFF00FF, "accent"))
             local display_name = GetDisplayPluginName(fx.name)
             r.ImGui_TextWrapped(ctx, display_name)
             r.ImGui_PopStyleColor(ctx)
@@ -20697,7 +20741,7 @@ end
 local showcase_type_colors = {
     VST3 = 0x4FC1E9FF, VST = 0x48CFADFF, CLAP = 0xAC92ECFF,
     JS   = 0xFFCE54FF, AU  = 0xED5565FF, LV2  = 0xA0D468FF,
-    OTHER = 0x888888FF
+    OTHER = TKS.col(0x888888FF, "dim")
 }
 
 function DrawRatingOverlay(dl, x, y, w, h, plugin_name)
@@ -20714,7 +20758,7 @@ function DrawRatingOverlay(dl, x, y, w, h, plugin_name)
     local by = y + pad
     r.ImGui_DrawList_AddRectFilled(dl, bx, by, bx + tw + px * 2 + 1, by + line_h + py * 2 + 1, 0x000000AA, 3)
     r.ImGui_DrawList_AddRectFilled(dl, bx, by, bx + tw + px * 2, by + line_h + py * 2, 0x000000B0, 3)
-    r.ImGui_DrawList_AddText(dl, bx + px, by + py, 0xFFD700FF, stars)
+    r.ImGui_DrawList_AddText(dl, bx + px, by + py, TKS.col(0xFFD700FF, "accent"), stars)
 end
 
 function DrawTypeBadgeOverlay(dl, x, y, w, h, plugin_name)
@@ -20728,6 +20772,7 @@ function DrawTypeBadgeOverlay(dl, x, y, w, h, plugin_name)
     local by = y + pad
     local line_h = r.ImGui_GetTextLineHeight(ctx)
     local badge_col = showcase_type_colors[p_type] or showcase_type_colors.OTHER
+    if TKS.on() then return TKS.badge(dl, bx, by, badge_tw + px * 2, line_h + py * 2, badge_col, badge_text) end
     r.ImGui_DrawList_AddRectFilled(dl, bx, by, bx + badge_tw + px * 2, by + line_h + py * 2, badge_col, 4)
     r.ImGui_DrawList_AddText(dl, bx + px, by + py, 0x000000DD, badge_text)
 end
@@ -20759,11 +20804,11 @@ function DrawShowcaseLayout(screenshots, top_offset)
             local x1 = sx + 2
             local x2 = sx + m_max(0, available_width - 2)
             local thickness = config.compact_screenshots and 2 or 3
-            r.ImGui_DrawList_AddRectFilled(dl2, x1, sy, x2, sy + thickness, 0x606060FF, 2)
+            r.ImGui_DrawList_AddRectFilled(dl2, x1, sy, x2, sy + thickness, TKS.col(0x606060FF, "faint"), 2)
             if fx.kind == 'chain_divider' and fx.label then
                 r.ImGui_SetCursorPosX(ctx, r.ImGui_GetCursorPosX(ctx) + 4)
                 r.ImGui_Dummy(ctx, 0, 2)
-                r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), 0x7AA2F7FF)
+                r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), TKS.col(0x7AA2F7FF, "accent"))
                 r.ImGui_Text(ctx, "\xF0\x9F\x94\x97 " .. fx.label)
                 r.ImGui_PopStyleColor(ctx)
                 if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Right-click for options") end
@@ -20775,7 +20820,7 @@ function DrawShowcaseLayout(screenshots, top_offset)
             elseif fx.kind == 'pinned_end' or fx.kind == 'favorites_end' then
                 local glyph = (fx.kind == 'pinned_end') and "\xF0\x9F\x93\x8C" or "\xE2\x98\x85"
                 r.ImGui_SetCursorPosX(ctx, r.ImGui_GetCursorPosX(ctx) + 4)
-                r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), 0x808080FF)
+                r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), TKS.col(0x808080FF, "faint"))
                 r.ImGui_Text(ctx, glyph)
                 r.ImGui_PopStyleColor(ctx)
                 r.ImGui_Dummy(ctx, 0, thickness + (config.compact_screenshots and 4 or 8))
@@ -20785,7 +20830,7 @@ function DrawShowcaseLayout(screenshots, top_offset)
             goto showcase_continue
         end
         if fx.is_message then
-            r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), 0xFFFF00FF)
+            r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), TKS.col(0xFFFF00FF, "accent"))
             r.ImGui_TextWrapped(ctx, GetDisplayPluginName(fx.name))
             r.ImGui_PopStyleColor(ctx)
             goto showcase_continue
@@ -20844,7 +20889,7 @@ function DrawShowcaseLayout(screenshots, top_offset)
                 r.ImGui_DrawList_AddRectFilled(dl, img_x, img_y, img_x + img_w, img_y + img_h, 0x303050FF, 3)
                 local no_img_text = "No Image"
                 local tw = r.ImGui_CalcTextSize(ctx, no_img_text)
-                r.ImGui_DrawList_AddText(dl, img_x + (img_w - tw) * 0.5, img_y + (img_h - line_h) * 0.5, 0x808080FF, no_img_text)
+                r.ImGui_DrawList_AddText(dl, img_x + (img_w - tw) * 0.5, img_y + (img_h - line_h) * 0.5, TKS.col(0x808080FF, "faint"), no_img_text)
             end
 
             if IsPluginPinned and IsPluginPinned(plugin_name) then
@@ -20893,7 +20938,7 @@ function DrawShowcaseLayout(screenshots, top_offset)
             local stars = GetStarsString(plugin_name)
             if stars and stars ~= "" then
                 local stars_y = badge_y + line_h + badge_py * 2 + 4
-                r.ImGui_DrawList_AddText(dl, info_x, stars_y, 0xFFD700FF, stars)
+                r.ImGui_DrawList_AddText(dl, info_x, stars_y, TKS.col(0xFFD700FF, "accent"), stars)
             end
 
             r.ImGui_SetCursorScreenPos(ctx, cursor_sx, cursor_sy)
@@ -21004,11 +21049,11 @@ function DrawPolaroidLayout(screenshots, top_offset)
             local x1 = sx + 2
             local x2 = sx + m_max(0, available_width - 2)
             local thickness = config.compact_screenshots and 2 or 3
-            r.ImGui_DrawList_AddRectFilled(dl, x1, sy, x2, sy + thickness, 0x606060FF, 2)
+            r.ImGui_DrawList_AddRectFilled(dl, x1, sy, x2, sy + thickness, TKS.col(0x606060FF, "faint"), 2)
             if fx.kind == 'chain_divider' and fx.label then
                 r.ImGui_SetCursorPosX(ctx, r.ImGui_GetCursorPosX(ctx) + 4)
                 r.ImGui_SetCursorPosY(ctx, base_cy + max_h + thickness + 2)
-                r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), 0x7AA2F7FF)
+                r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), TKS.col(0x7AA2F7FF, "accent"))
                 r.ImGui_Text(ctx, "\xF0\x9F\x94\x97 " .. fx.label)
                 r.ImGui_PopStyleColor(ctx)
                 if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Right-click for options") end
@@ -21022,7 +21067,7 @@ function DrawPolaroidLayout(screenshots, top_offset)
             elseif fx.kind == 'pinned_end' or fx.kind == 'favorites_end' then
                 local glyph = (fx.kind == 'pinned_end') and "\xF0\x9F\x93\x8C" or "\xE2\x98\x85"
                 r.ImGui_SetCursorPosX(ctx, r.ImGui_GetCursorPosX(ctx) + 4)
-                r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), 0x808080FF)
+                r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), TKS.col(0x808080FF, "faint"))
                 r.ImGui_Text(ctx, glyph)
                 r.ImGui_PopStyleColor(ctx)
                 local sep_h = thickness + (config.compact_screenshots and 6 or 12)
@@ -21037,7 +21082,7 @@ function DrawPolaroidLayout(screenshots, top_offset)
             local max_h = 0
             for c = 1, num_columns do if column_heights[c] > max_h then max_h = column_heights[c] end end
             r.ImGui_SetCursorPosY(ctx, base_cy + max_h)
-            r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), 0xFFFF00FF)
+            r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), TKS.col(0xFFFF00FF, "accent"))
             r.ImGui_TextWrapped(ctx, GetDisplayPluginName(fx.name))
             r.ImGui_PopStyleColor(ctx)
             local msg_h = r.ImGui_GetCursorPosY(ctx) - (base_cy + max_h)
@@ -21249,10 +21294,10 @@ function DrawUniformLayout(screenshots, top_offset)
         bi = math.min(255, math.floor(bi * bright + 0.5))
         return (ri << 24) | (gi << 16) | (bi << 8) | ai
     end
-    local u_bg = apply_brightness(config.uniform_bg_color or 0x000000FF)
-    local u_border = apply_brightness(config.uniform_border_color or 0x505050FF)
-    local u_hover = apply_brightness(config.uniform_hover_color or 0x4FC1E9FF)
-    local u_name = apply_brightness(config.tk_name_color or config.uniform_name_color or 0xC0C0C0FF)
+    local u_bg = apply_brightness(TKS.dflt(config.uniform_bg_color, 0x000000FF, "well"))
+    local u_border = apply_brightness(TKS.dflt(config.uniform_border_color, 0x505050FF, "line"))
+    local u_hover = apply_brightness(TKS.dflt(config.uniform_hover_color, 0x4FC1E9FF, "accent"))
+    local u_name = apply_brightness(TKS.uniform_name())
 
     if top_offset > 0 then r.ImGui_Dummy(ctx, 0, top_offset) end
     if not top_screenshot_spacing_applied then
@@ -21274,11 +21319,11 @@ function DrawUniformLayout(screenshots, top_offset)
             r.ImGui_SetCursorPosY(ctx, base_cy + max_h)
             local sx, sy = r.ImGui_GetCursorScreenPos(ctx)
             local thickness = config.compact_screenshots and 2 or 3
-            r.ImGui_DrawList_AddRectFilled(dl, sx + 2, sy, sx + available_width - 2, sy + thickness, 0x606060FF, 2)
+            r.ImGui_DrawList_AddRectFilled(dl, sx + 2, sy, sx + available_width - 2, sy + thickness, TKS.col(0x606060FF, "faint"), 2)
             if fx.kind == 'chain_divider' and fx.label then
                 r.ImGui_SetCursorPosX(ctx, r.ImGui_GetCursorPosX(ctx) + 4)
                 r.ImGui_SetCursorPosY(ctx, base_cy + max_h + thickness + 2)
-                r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), 0x7AA2F7FF)
+                r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), TKS.col(0x7AA2F7FF, "accent"))
                 r.ImGui_Text(ctx, "\xF0\x9F\x94\x97 " .. fx.label)
                 r.ImGui_PopStyleColor(ctx)
                 if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Right-click for options") end
@@ -21289,7 +21334,7 @@ function DrawUniformLayout(screenshots, top_offset)
             elseif fx.kind == 'pinned_end' or fx.kind == 'favorites_end' then
                 local glyph = (fx.kind == 'pinned_end') and "\xF0\x9F\x93\x8C" or "\xE2\x98\x85"
                 r.ImGui_SetCursorPosX(ctx, r.ImGui_GetCursorPosX(ctx) + 4)
-                r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), 0x808080FF)
+                r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), TKS.col(0x808080FF, "faint"))
                 r.ImGui_Text(ctx, glyph)
                 r.ImGui_PopStyleColor(ctx)
                 local sep_h = thickness + (config.compact_screenshots and 6 or 12)
@@ -21304,7 +21349,7 @@ function DrawUniformLayout(screenshots, top_offset)
             local max_h = 0
             for c = 1, num_columns do if column_heights[c] > max_h then max_h = column_heights[c] end end
             r.ImGui_SetCursorPosY(ctx, base_cy + max_h)
-            r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), 0xFFFF00FF)
+            r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), TKS.col(0xFFFF00FF, "accent"))
             r.ImGui_TextWrapped(ctx, GetDisplayPluginName(fx.name))
             r.ImGui_PopStyleColor(ctx)
             local msg_h = r.ImGui_GetCursorPosY(ctx) - (base_cy + max_h)
@@ -21377,7 +21422,7 @@ function DrawUniformLayout(screenshots, top_offset)
             else
                 local no_txt = "No Image"
                 local ntw = r.ImGui_CalcTextSize(ctx, no_txt)
-                r.ImGui_DrawList_AddText(dl, sx_cell + (cell_w - ntw) * 0.5, sy_cell + (cell_h - line_h) * 0.5, 0x606060FF, no_txt)
+                r.ImGui_DrawList_AddText(dl, sx_cell + (cell_w - ntw) * 0.5, sy_cell + (cell_h - line_h) * 0.5, TKS.col(0x606060FF, "faint"), no_txt)
             end
 
             if IsPluginPinned and IsPluginPinned(plugin_name) then
@@ -21476,7 +21521,7 @@ local neon_type_colors = {
     JS    = {border = 0xF5A623FF, glow = 0xF5A62360, bg = 0x1A140AFF},
     AU    = {border = 0xE96DBFFF, glow = 0xE96DBF60, bg = 0x1A0A16FF},
     LV2   = {border = 0x7ECFC0FF, glow = 0x7ECFC060, bg = 0x0A1A17FF},
-    OTHER = {border = 0x7AA2F7FF, glow = 0x7AA2F760, bg = 0x0E0E1AFF},
+    OTHER = {border = TKS.col(0x7AA2F7FF, "accent"), glow = 0x7AA2F760, bg = 0x0E0E1AFF},
 }
 
 function DrawNeonLayout(screenshots, top_offset)
@@ -21980,7 +22025,7 @@ function RenderTrackTemplatesSection(popped_view_stylevars)
                         y = y + cell_h + spacing + 34
                     end
                     r.ImGui_SetCursorPos(ctx, start_x, y)
-                    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), 0x888888FF)
+                    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), TKS.col(0x888888FF, "dim"))
                     r.ImGui_Text(ctx, item.folder or "Root")
                     r.ImGui_PopStyleColor(ctx)
                     r.ImGui_Separator(ctx)
@@ -22028,10 +22073,10 @@ function RenderTrackTemplatesSection(popped_view_stylevars)
                     local mx, my = r.ImGui_GetMousePos(ctx)
                     local hovered = r.ImGui_IsItemHovered(ctx)
                     badge_hit = hovered and ((mx - (bx + 12)) ^ 2 + (my - (by + 12)) ^ 2) <= 100
-                    local disc = playing and 0x7AA2F7FF or (badge_hit and 0x000000EE or 0x000000AA)
+                    local disc = playing and TKS.col(0x7AA2F7FF, "accent") or (badge_hit and 0x000000EE or 0x000000AA)
                     r.ImGui_DrawList_AddCircleFilled(dl, bx + 12, by + 12, 8, disc, 16)
                     if badge_hit or playing then
-                        r.ImGui_DrawList_AddCircle(dl, bx + 12, by + 12, 8, 0x7AA2F7FF, 16, 1.5)
+                        r.ImGui_DrawList_AddCircle(dl, bx + 12, by + 12, 8, TKS.col(0x7AA2F7FF, "accent"), 16, 1.5)
                     end
                     if playing then
                         r.ImGui_DrawList_AddRectFilled(dl, bx + 8, by + 8, bx + 10, by + 16, 0x111111FF)
@@ -22253,7 +22298,7 @@ function RenderScriptsLauncherSection(popped_view_stylevars)
             for _, lbl in ipairs(label_order) do
                 local items = label_groups[lbl]
                 local display_label = lbl == "__NO_LABEL__" and "No Label" or lbl
-                r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), 0x888888FF)
+                r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), TKS.col(0x888888FF, "dim"))
                 r.ImGui_Text(ctx, display_label)
                 r.ImGui_PopStyleColor(ctx)
                 r.ImGui_Separator(ctx)
@@ -22521,7 +22566,7 @@ function ShowDebugWindow()
             if msg.message:find("ERROR") then
                 color = 0xFF0000FF -- Red for errors
             elseif msg.message:find("WARNING") then
-                color = 0xFFFF00FF -- Yellow for warnings
+                color = TKS.col(0xFFFF00FF, "accent") -- Yellow for warnings
             end
             
             r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), color)
@@ -22692,7 +22737,7 @@ function ShowScreenshotWindow()
     r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_ScrollbarSize(), config.show_screenshot_scrollbar and 14 or 1)
     r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_WindowPadding(), 5, 0)
         local popped_view_stylevars = false
-        r.ImGui_PushFont(ctx, NormalFont, config.font_size)
+        TKS.push_font(ctx, NormalFont, config.font_size)
     
         if show_media_browser and not popped_view_stylevars then
             r.ImGui_PopStyleVar(ctx, 2); popped_view_stylevars = true
@@ -22724,7 +22769,7 @@ function ShowScreenshotWindow()
             local msg = "Loading Projects..."
             local tw, th = r.ImGui_CalcTextSize(ctx, msg)
             r.ImGui_SetCursorPos(ctx, (aw - tw) * 0.5, ah * 0.45)
-            r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), 0x7AA2F7FF)
+            r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), TKS.col(0x7AA2F7FF, "accent"))
             r.ImGui_Text(ctx, msg)
             r.ImGui_PopStyleColor(ctx)
             local dots = string.rep(".", math.floor(r.time_precise() * 3) % 4)
@@ -23184,7 +23229,7 @@ function ShowScreenshotWindow()
 
                     r.ImGui_TableNextColumn(ctx)
                     if has_cover then
-                        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), 0x7AA2F7FF)
+                        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), TKS.col(0x7AA2F7FF, "accent"))
                         r.ImGui_Text(ctx, "Yes")
                     else
                         r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), 0x555555FF)
@@ -23197,7 +23242,7 @@ function ShowScreenshotWindow()
                         if not project.cached_size then
                             project.cached_size = GetFileSize(project.path)
                         end
-                        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), 0x999999FF)
+                        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), TKS.col(0x999999FF, "dim"))
                         r.ImGui_Text(ctx, FormatFileSize(project.cached_size))
                         r.ImGui_PopStyleColor(ctx)
                     end
@@ -23217,7 +23262,7 @@ function ShowScreenshotWindow()
                                 project.cached_length = 0
                             end
                         end
-                        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), 0x999999FF)
+                        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), TKS.col(0x999999FF, "dim"))
                         r.ImGui_Text(ctx, FormatDuration(project.cached_length))
                         r.ImGui_PopStyleColor(ctx)
                     end
@@ -23227,14 +23272,14 @@ function ShowScreenshotWindow()
                         if not project.cached_media then
                             project.cached_media = CountProjectFolderFiles(project.path)
                         end
-                        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), 0x999999FF)
+                        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), TKS.col(0x999999FF, "dim"))
                         r.ImGui_Text(ctx, tostring(project.cached_media))
                         r.ImGui_PopStyleColor(ctx)
                     end
 
                     if config.show_project_col_paths then
                         r.ImGui_TableNextColumn(ctx)
-                        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), 0x999999FF)
+                        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), TKS.col(0x999999FF, "dim"))
                         r.ImGui_Text(ctx, project.path)
                         r.ImGui_PopStyleColor(ctx)
                     end
@@ -23246,19 +23291,19 @@ function ShowScreenshotWindow()
                         local ri = project.cached_rpp_info
                         if config.show_project_col_bpm then
                             r.ImGui_TableNextColumn(ctx)
-                            r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), 0x999999FF)
+                            r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), TKS.col(0x999999FF, "dim"))
                             r.ImGui_Text(ctx, ri.bpm and tostring(ri.bpm) or "-")
                             r.ImGui_PopStyleColor(ctx)
                         end
                         if config.show_project_col_samplerate then
                             r.ImGui_TableNextColumn(ctx)
-                            r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), 0x999999FF)
+                            r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), TKS.col(0x999999FF, "dim"))
                             r.ImGui_Text(ctx, ri.samplerate and tostring(ri.samplerate) or "-")
                             r.ImGui_PopStyleColor(ctx)
                         end
                         if config.show_project_col_tracks then
                             r.ImGui_TableNextColumn(ctx)
-                            r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), 0x999999FF)
+                            r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), TKS.col(0x999999FF, "dim"))
                             r.ImGui_Text(ctx, ri.track_count and ri.track_count > 0 and tostring(ri.track_count) or "-")
                             r.ImGui_PopStyleColor(ctx)
                         end
@@ -23275,7 +23320,7 @@ function ShowScreenshotWindow()
                             end
                         end
                         if project.cached_date ~= "" then
-                            r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), 0x999999FF)
+                            r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), TKS.col(0x999999FF, "dim"))
                             r.ImGui_Text(ctx, project.cached_date)
                             r.ImGui_PopStyleColor(ctx)
                         end
@@ -23309,10 +23354,10 @@ function ShowScreenshotWindow()
                         if config.show_project_col_status then
                             r.ImGui_TableNextColumn(ctx)
                             local status_colors = {
-                                Idea = 0x7AA2F7FF, Tracking = 0xE0AF68FF, Mixing = 0xBB9AF7FF,
+                                Idea = TKS.col(0x7AA2F7FF, "accent"), Tracking = 0xE0AF68FF, Mixing = 0xBB9AF7FF,
                                 Mastering = 0xF7768EFF, Released = 0x9ECE6AFF,
                             }
-                            local col = status_colors[md.status] or 0x999999FF
+                            local col = status_colors[md.status] or TKS.col(0x999999FF, "dim")
                             r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), col)
                             r.ImGui_Text(ctx, md.status ~= "" and md.status or "-")
                             r.ImGui_PopStyleColor(ctx)
@@ -23348,31 +23393,31 @@ function ShowScreenshotWindow()
                         end
                         if config.show_project_col_genre then
                             r.ImGui_TableNextColumn(ctx)
-                            r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), 0x999999FF)
+                            r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), TKS.col(0x999999FF, "dim"))
                             r.ImGui_Text(ctx, md.genre ~= "" and md.genre or "-")
                             r.ImGui_PopStyleColor(ctx)
                         end
                         if config.show_project_col_year then
                             r.ImGui_TableNextColumn(ctx)
-                            r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), 0x999999FF)
+                            r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), TKS.col(0x999999FF, "dim"))
                             r.ImGui_Text(ctx, md.year ~= "" and md.year or "-")
                             r.ImGui_PopStyleColor(ctx)
                         end
                         if config.show_project_col_client then
                             r.ImGui_TableNextColumn(ctx)
-                            r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), 0x999999FF)
+                            r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), TKS.col(0x999999FF, "dim"))
                             r.ImGui_Text(ctx, md.client ~= "" and md.client or "-")
                             r.ImGui_PopStyleColor(ctx)
                         end
                         if config.show_project_col_deadline then
                             r.ImGui_TableNextColumn(ctx)
-                            r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), 0x999999FF)
+                            r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), TKS.col(0x999999FF, "dim"))
                             r.ImGui_Text(ctx, md.deadline ~= "" and md.deadline or "-")
                             r.ImGui_PopStyleColor(ctx)
                         end
                         if config.show_project_col_tags then
                             r.ImGui_TableNextColumn(ctx)
-                            r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), 0x7AA2F7FF)
+                            r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), TKS.col(0x7AA2F7FF, "accent"))
                             if md.tags and #md.tags > 0 then
                                 local parts = {}
                                 for _, t in ipairs(md.tags) do parts[#parts + 1] = "#" .. t end
@@ -23623,7 +23668,7 @@ function ShowScreenshotWindow()
 
                     if meta.status ~= "" or meta.rating > 0 or meta.project_type ~= "" then
                         local status_colors = {
-                            Idea      = 0x7AA2F7FF,
+                            Idea      = TKS.col(0x7AA2F7FF, "accent"),
                             Tracking  = 0xE0AF68FF,
                             Mixing    = 0xBB9AF7FF,
                             Mastering = 0xF7768EFF,
@@ -23641,7 +23686,7 @@ function ShowScreenshotWindow()
                         end
                         if meta.status ~= "" then
                             sep()
-                            local col = status_colors[meta.status] or 0xAAAAAAFF
+                            local col = status_colors[meta.status] or TKS.col(0xAAAAAAFF, "dim")
                             r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), col)
                             r.ImGui_Text(ctx, meta.status)
                             r.ImGui_PopStyleColor(ctx)
@@ -23671,7 +23716,7 @@ function ShowScreenshotWindow()
                     end
 
                     if meta.album ~= "" or meta.year ~= "" or meta.genre ~= "" then
-                        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), 0x888888FF)
+                        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), TKS.col(0x888888FF, "dim"))
                         local parts = {}
                         if meta.album ~= "" then parts[#parts + 1] = meta.album end
                         if meta.year  ~= "" then parts[#parts + 1] = meta.year end
@@ -23681,12 +23726,12 @@ function ShowScreenshotWindow()
                     end
 
                     if meta.tags and #meta.tags > 0 then
-                        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), 0x7AA2F7FF)
+                        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), TKS.col(0x7AA2F7FF, "accent"))
                         r.ImGui_Text(ctx, "#" .. table.concat(meta.tags, " #"))
                         r.ImGui_PopStyleColor(ctx)
                     end
 
-                    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), 0x888888FF)
+                    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), TKS.col(0x888888FF, "dim"))
                     do
                         local parts = { FormatFileSize(current_project_info.size) }
                         if current_project_info.has_preview then
@@ -23790,7 +23835,7 @@ function ShowScreenshotWindow()
                         local txt = "No Image"
                         local tw, th = r.ImGui_CalcTextSize(ctx, txt)
                         r.ImGui_SetCursorPos(ctx, cover_x + math.floor((cover_w - tw) / 2), 4 + math.floor((cover_h - th) / 2))
-                        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), 0x888888FF)
+                        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), TKS.col(0x888888FF, "dim"))
                         r.ImGui_Text(ctx, txt)
                         r.ImGui_PopStyleColor(ctx)
                     end
@@ -23953,7 +23998,7 @@ function ShowScreenshotWindow()
         local column_width = available_width / num_columns 
         
         if search_warning_message then
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), 0xFFFF00FF) -- Gele tekst
+        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), TKS.col(0xFFFF00FF, "accent")) -- Gele tekst
         r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ChildBg(), 0x444400FF) -- Donkere achtergrond
             TKSafeBeginChild(ctx, "SearchWarning", -1, 25)
             local text_width = r.ImGui_CalcTextSize(ctx, search_warning_message)
@@ -24013,7 +24058,7 @@ function ShowScreenshotWindow()
     local chain_builder_h = 0
     chain_builder_hovered = false
     if config.show_chain_builder and #chain_builder_plugins >= 0 then
-        local cb_base = config.chain_builder_color or 0x00FF88FF
+        local cb_base = config.chain_builder_color or TKS.col(0x00FF88FF, "good")
         local cb_dark = config.chain_builder_darkness or 0.10
         local cb_r, cb_g, cb_b = r.ImGui_ColorConvertU32ToDouble4(cb_base)
         local function cb_col(mult, alpha)
@@ -24175,7 +24220,7 @@ function ShowScreenshotWindow()
                     local name_w = r.ImGui_CalcTextSize(ctx, trunc_name)
                     local name_offset = (thumb_w - name_w) * 0.5
                     if name_offset > 0 then r.ImGui_SetCursorPosX(ctx, r.ImGui_GetCursorPosX(ctx) + name_offset) end
-                    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), is_empty and 0x888888FF or 0xCCCCCCFF)
+                    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), is_empty and TKS.col(0x888888FF, "dim") or 0xCCCCCCFF)
                     r.ImGui_Text(ctx, trunc_name)
                     r.ImGui_PopStyleColor(ctx)
                     r.ImGui_EndGroup(ctx)
@@ -24574,14 +24619,14 @@ function ShowScreenshotWindow()
             local spacing = 4
             local tab_icon_size = GetCustomFolderTabIconSize()
             r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_ItemSpacing(), spacing, spacing)
-            r.ImGui_PushFont(ctx, CustomFolderFont or NormalFont, (config.custom_folder_use_default_font and config.font_size) or (config.custom_folder_font_size or config.font_size))
+            TKS.push_font(ctx, CustomFolderFont or NormalFont, (config.custom_folder_use_default_font and config.font_size) or (config.custom_folder_font_size or config.font_size))
             local tab_frame_h = math.max(r.ImGui_GetFrameHeight(ctx), tab_icon_size + 6)
 
             local function DrawPlus()
                 local plus_w = 22
                 r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), 0x00000000)
-                r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), 0x3F3F3F3F)
-                r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), 0x5F5F5F5F)
+                r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), TKS.col(0x3F3F3F3F, "on"))
+                r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), TKS.col(0x5F5F5F5F, "press"))
                 if r.ImGui_Button(ctx, "+##cftab_add_root", plus_w, tab_frame_h) then
                     show_add_root_folder_popup = true
                     new_root_folder_name = ""
@@ -24610,9 +24655,9 @@ function ShowScreenshotWindow()
                     first = false
                     local is_active = (selected_folder == target)
                     if is_active then
-                        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), 0x4A6FA5FF)
-                        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), 0x5A7FB5FF)
-                        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), 0x3A5F95FF)
+                        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), TKS.col(0x4A6FA5FF, "soft"))
+                        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), TKS.col(0x5A7FB5FF, "soft_on"))
+                        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), TKS.col(0x3A5F95FF, "press"))
                     end
                     local txt_w = r.ImGui_CalcTextSize(ctx, label)
                     local btn_w = txt_w + 16
@@ -24695,13 +24740,13 @@ function ShowScreenshotWindow()
                 local txt_col = GetCustomFolderTextColor(full_path, depth, default_text)
                 r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), txt_col)
                 if is_sel then
-                    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), 0x4A6FA5FF)
-                    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), 0x5A7FB5FF)
-                    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), 0x3A5F95FF)
+                    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), TKS.col(0x4A6FA5FF, "soft"))
+                    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), TKS.col(0x5A7FB5FF, "soft_on"))
+                    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), TKS.col(0x3A5F95FF, "press"))
                 elseif is_ancestor then
-                    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), 0x35507AFF)
-                    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), 0x456088FF)
-                    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), 0x2A4068FF)
+                    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), TKS.col(0x35507AFF, "soft_dim"))
+                    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), TKS.col(0x456088FF, "soft"))
+                    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), TKS.col(0x2A4068FF, "soft_dim"))
                 end
                 if r.ImGui_Button(ctx, btn_label, btn_w, tab_frame_h) then
                     if is_sel then
@@ -24747,8 +24792,8 @@ function ShowScreenshotWindow()
                     r.ImGui_SameLine(ctx)
                 end
                 r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), 0x00000000)
-                r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), 0x3F3F3F3F)
-                r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), 0x5F5F5F5F)
+                r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), TKS.col(0x3F3F3F3F, "on"))
+                r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), TKS.col(0x5F5F5F5F, "press"))
                 if r.ImGui_Button(ctx, "<##" .. child_id, arrow_w, btn_h) then
                     cftab_scroll_pending[child_id] = (cftab_scroll_pending[child_id] or 0) - 100
                 end
@@ -24773,8 +24818,8 @@ function ShowScreenshotWindow()
                 end
                 r.ImGui_SameLine(ctx)
                 r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), 0x00000000)
-                r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), 0x3F3F3F3F)
-                r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), 0x5F5F5F5F)
+                r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), TKS.col(0x3F3F3F3F, "on"))
+                r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), TKS.col(0x5F5F5F5F, "press"))
                 if r.ImGui_Button(ctx, ">##" .. child_id, arrow_w, btn_h) then
                     cftab_scroll_pending[child_id] = (cftab_scroll_pending[child_id] or 0) + 100
                 end
@@ -24809,7 +24854,7 @@ function ShowScreenshotWindow()
                         end
                         if #segments >= 2 then
                             r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_ItemSpacing(), 4, 4)
-                            r.ImGui_PushFont(ctx, CustomFolderFont or NormalFont, (config.custom_folder_use_default_font and config.font_size) or (config.custom_folder_font_size or config.font_size))
+                            TKS.push_font(ctx, CustomFolderFont or NormalFont, (config.custom_folder_use_default_font and config.font_size) or (config.custom_folder_font_size or config.font_size))
                             local tab_icon_size = GetCustomFolderTabIconSize()
                             local tab_frame_h = math.max(r.ImGui_GetFrameHeight(ctx), tab_icon_size + 6)
                             local accum_path = ""
@@ -24828,9 +24873,9 @@ function ShowScreenshotWindow()
                                 end
                                 r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), txt_col)
                                 if is_last then
-                                    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), 0x4A6FA5FF)
-                                    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), 0x5A7FB5FF)
-                                    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), 0x3A5F95FF)
+                                    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), TKS.col(0x4A6FA5FF, "soft"))
+                                    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), TKS.col(0x5A7FB5FF, "soft_on"))
+                                    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), TKS.col(0x3A5F95FF, "press"))
                                 end
                                 local bc_w = r.ImGui_CalcTextSize(ctx, seg_label) + 16 + GetCustomFolderIconReservedWidth(accum_path, tab_icon_size)
                                 if r.ImGui_Button(ctx, GetCustomFolderIconLabel(accum_path, seg_label, tab_icon_size) .. "##bc_" .. i, bc_w, tab_frame_h) then
@@ -25020,7 +25065,7 @@ function ShowScreenshotWindow()
                             ApplyTopScreenshotSpacing()
                             for i, plugin_name in ipairs(with_shot) do
                                 if plugin_name == "--Favorites End--" or plugin_name == "--Pinned End--" then
-                                    DrawHorizontalSeparatorBar((config.compact_screenshots and 2 or 3), 0x606060FF)
+                                    DrawHorizontalSeparatorBar((config.compact_screenshots and 2 or 3), TKS.col(0x606060FF, "faint"))
                                     r.ImGui_Dummy(ctx, 0, (config.compact_screenshots and 6 or 10))
                                 else
                                     local column = (i - 1) % num_columns
@@ -25254,7 +25299,7 @@ function ShowScreenshotWindow()
                             ScreenshotNavReset()
                             for i, plugin_name in ipairs(with_shot) do
                                 if plugin_name == "--Favorites End--" or plugin_name == "--Pinned End--" then
-                                    DrawHorizontalSeparatorBar((config.compact_screenshots and 2 or 3), 0x606060FF)
+                                    DrawHorizontalSeparatorBar((config.compact_screenshots and 2 or 3), TKS.col(0x606060FF, "faint"))
                                     r.ImGui_Dummy(ctx, 0, (config.compact_screenshots and 6 or 10))
                                 else
                                     local column = (i - 1) % num_columns
@@ -26020,7 +26065,7 @@ function ShowScreenshotWindow()
                                 ScreenshotNavReset()
                                 for i, plugin_name in ipairs(with_shot) do
                                     if plugin_name == "--Favorites End--" or plugin_name == "--Pinned End--" then
-                                        DrawHorizontalSeparatorBar((config.compact_screenshots and 2 or 3), 0x606060FF)
+                                        DrawHorizontalSeparatorBar((config.compact_screenshots and 2 or 3), TKS.col(0x606060FF, "faint"))
                                         -- Extra breathing room below the divider in grid view for Folders
                                         r.ImGui_Dummy(ctx, 0, (config.compact_screenshots and 6 or 10))
                                     else
@@ -26217,7 +26262,7 @@ function ShowScreenshotWindow()
                         end
                         local with_shot, missing = SplitPluginsByScreenshot(plain_names)
                         for _, msg in ipairs(messages) do
-                            r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), 0xFFFF00FF)
+                            r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), TKS.col(0xFFFF00FF, "accent"))
                             local display_name = GetDisplayPluginName(msg.name)
                             r.ImGui_TextWrapped(ctx, display_name)
                             r.ImGui_PopStyleColor(ctx)
@@ -26232,8 +26277,8 @@ function ShowScreenshotWindow()
                         for i, plugin_name in ipairs(with_shot) do
                             local chain_label = plugin_name:match("^%-%-Chain:(.+)%-%-$")
                             if chain_label then
-                                DrawHorizontalSeparatorBar((config.compact_screenshots and 2 or 3), 0x606060FF)
-                                r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), 0x7AA2F7FF)
+                                DrawHorizontalSeparatorBar((config.compact_screenshots and 2 or 3), TKS.col(0x606060FF, "faint"))
+                                r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), TKS.col(0x7AA2F7FF, "accent"))
                                 r.ImGui_Text(ctx, "\xF0\x9F\x94\x97 " .. chain_label)
                                 r.ImGui_PopStyleColor(ctx)
                                 if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Right-click for options") end
@@ -26249,7 +26294,7 @@ function ShowScreenshotWindow()
                                 if sep_fx then ShowChainDividerContextMenu("chain_div_grid_" .. i, sep_fx) end
                                 r.ImGui_Dummy(ctx, 0, (config.compact_screenshots and 4 or 8))
                             elseif plugin_name == "--Favorites End--" or plugin_name == "--Pinned End--" then
-                                DrawHorizontalSeparatorBar((config.compact_screenshots and 2 or 3), 0x606060FF)
+                                DrawHorizontalSeparatorBar((config.compact_screenshots and 2 or 3), TKS.col(0x606060FF, "faint"))
                                 r.ImGui_Dummy(ctx, 0, (config.compact_screenshots and 6 or 10))
                             else
                             local is_fx_chain_item = false
@@ -27371,12 +27416,14 @@ function FilterBox()
     end
     
     r.ImGui_PushItemWidth(ctx, search_width)
+    TKS.search_begin(ctx)
     local input_flags = 0
     if should_focus_main_search and FILTER ~= "" then
         input_flags = r.ImGui_InputTextFlags_AutoSelectAll()
     end
     local changed
-    changed, FILTER = r.ImGui_InputTextWithHint(ctx, '##input', "SEARCH FX", FILTER, input_flags)
+    changed, FILTER = r.ImGui_InputTextWithHint(ctx, '##input', TKS.on() and "Search FX" or "SEARCH FX", FILTER, input_flags)
+    TKS.search_end(ctx)
     if changed then
     new_search_performed = true
     end
@@ -28218,26 +28265,26 @@ function DrawBottomButtons()
             r.ImGui_PopItemWidth(ctx)
         end
     end
-    r.ImGui_PushFont(ctx, NormalFont, config.font_size - 1)
+    TKS.push_font(ctx, NormalFont, config.font_size - 1)
     r.ImGui_SetCursorPosY(ctx, windowHeight - buttonHeight)
     -- Eerste rij knoppen
     local num_buttons_row1 = 3
     local button_width_row1 = CalculateButtonWidths(track_info_width, num_buttons_row1, button_spacing)
-    if r.ImGui_Button(ctx, "FXCH", button_width_row1) then
+    if r.ImGui_Button(ctx, TKS.label("FXCH", track_info_width < 200 and "Chain" or "Save chain"), button_width_row1) then
         CreateFXChain()
     end
     if config.show_tooltips and r.ImGui_IsItemHovered(ctx) then
         r.ImGui_SetTooltip(ctx, "Make FXChain from Plugins on selected Track")
     end
     r.ImGui_SameLine(ctx, 0, button_spacing)
-    if r.ImGui_Button(ctx, "COPY", button_width_row1) then
+    if r.ImGui_Button(ctx, TKS.label("COPY", "Copy"), button_width_row1) then
         r.Main_OnCommand(r.NamedCommandLookup("_S&M_SMART_CPY_FXCHAIN"), 0)
     end
     if config.show_tooltips and r.ImGui_IsItemHovered(ctx) then
         r.ImGui_SetTooltip(ctx, "Copy All FX on the Selected Track")
     end
     r.ImGui_SameLine(ctx, 0, button_spacing)
-    if r.ImGui_Button(ctx, "PASTE", button_width_row1) then
+    if r.ImGui_Button(ctx, TKS.label("PASTE", "Paste"), button_width_row1) then
         r.Main_OnCommand(r.NamedCommandLookup("_S&M_SMART_PST_FXCHAIN"), 0)
     end
     if config.show_tooltips and r.ImGui_IsItemHovered(ctx) then
@@ -28248,8 +28295,8 @@ function DrawBottomButtons()
     local num_buttons_row2 = 3
     local button_width_row2 = CalculateButtonWidths(track_info_width, num_buttons_row2, button_spacing)
     local bypass_state = r.GetMediaTrackInfo_Value(TRACK, "I_FXEN") == 0
-    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), bypass_state and 0x0080FFFF or config.button_background_color)
-    if r.ImGui_Button(ctx, "BYPASS", button_width_row2) then
+    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), bypass_state and TKS.lit(0x0080FFFF, "warn") or config.button_background_color)
+    if r.ImGui_Button(ctx, TKS.label("BYPASS", "Bypass"), button_width_row2) then
         local new_state = bypass_state and 1 or 0
         r.SetMediaTrackInfo_Value(TRACK, "I_FXEN", new_state)
     end
@@ -28258,7 +28305,7 @@ function DrawBottomButtons()
         r.ImGui_SetTooltip(ctx, "ByPass All FX on the selected Track")
     end
     r.ImGui_SameLine(ctx, 0, button_spacing)
-    if r.ImGui_Button(ctx, "SNAP", button_width_row2) then
+    if r.ImGui_Button(ctx, TKS.label("SNAP", "Snap"), button_width_row2) then
         r.ImGui_OpenPopup(ctx, "SnapConfirmation")
     end
     if r.ImGui_BeginPopup(ctx, "SnapConfirmation") then
@@ -28282,11 +28329,11 @@ function DrawBottomButtons()
     r.ImGui_SameLine(ctx, 0, button_spacing)
     local vkb_active = r.GetToggleCommandStateEx(0, 40377)
     if vkb_active == 1 then
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), 0x0080FFFF)
+        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), TKS.lit(0x0080FFFF, "accent"))
     else
         r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), config.button_background_color)
     end
-    if r.ImGui_Button(ctx, "VKB", button_width_row2) then
+    if r.ImGui_Button(ctx, TKS.label("VKB", "Keys"), button_width_row2) then
         r.Main_OnCommand(40377, 0)
     end
     r.ImGui_PopStyleColor(ctx)
@@ -28297,8 +28344,8 @@ function DrawBottomButtons()
     -- Derde rij knoppen
     local num_buttons_row3 = 3
     local button_width_row3 = CalculateButtonWidths(track_info_width, num_buttons_row3, button_spacing)
-    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), IsMuted(TRACK) and 0xFF0000FF or config.button_background_color)
-    if r.ImGui_Button(ctx, "MUTE", button_width_row3) then
+    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), IsMuted(TRACK) and TKS.lit(0xFF0000FF, "bad") or config.button_background_color)
+    if r.ImGui_Button(ctx, TKS.label("MUTE", "Mute"), button_width_row3) then
     ToggleMute(TRACK)
     end
     r.ImGui_PopStyleColor(ctx)
@@ -28306,8 +28353,8 @@ function DrawBottomButtons()
         r.ImGui_SetTooltip(ctx, "Mute selected Track")
     end
     r.ImGui_SameLine(ctx, 0, button_spacing)
-    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), IsSoloed(TRACK) and 0xFFFF00FF or config.button_background_color)
-    if r.ImGui_Button(ctx, "SOLO", button_width_row3) then
+    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), IsSoloed(TRACK) and TKS.lit(0xFFFF00FF, "accent") or config.button_background_color)
+    if r.ImGui_Button(ctx, TKS.label("SOLO", "Solo"), button_width_row3) then
     ToggleSolo(TRACK)
     end
     r.ImGui_PopStyleColor(ctx)
@@ -28315,8 +28362,8 @@ function DrawBottomButtons()
         r.ImGui_SetTooltip(ctx, "Solo selected Track")
     end
     r.ImGui_SameLine(ctx, 0, button_spacing)
-    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), IsArmed(TRACK) and 0xFF0000FF or config.button_background_color)
-    if r.ImGui_Button(ctx, "ARM", button_width_row3) then
+    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), IsArmed(TRACK) and TKS.lit(0xFF0000FF, "bad") or config.button_background_color)
+    if r.ImGui_Button(ctx, TKS.label("ARM", "Arm"), button_width_row3) then
     ToggleArm(TRACK)
     end
     r.ImGui_PopFont(ctx)
@@ -29183,9 +29230,9 @@ function InitializeImGuiContext()
     if not ctx then
         ctx = r.ImGui_CreateContext('TK FX Browser')
         
-        NormalFont = r.ImGui_CreateFont(TKFXfonts[config.selected_font], 11)
-        TinyFont = r.ImGui_CreateFont(TKFXfonts[config.selected_font], 9)
-        LargeFont = r.ImGui_CreateFont(TKFXfonts[config.selected_font], 15)
+        NormalFont = TKS.make_font("medium", TKFXfonts[config.selected_font], 11)
+        TinyFont = TKS.make_font("medium", TKFXfonts[config.selected_font], 9)
+        LargeFont = TKS.make_font("bold", TKFXfonts[config.selected_font], 15)
 
         r.ImGui_Attach(ctx, NormalFont)
         r.ImGui_Attach(ctx, TinyFont)
@@ -29592,7 +29639,8 @@ function Main()
             r.ImGui_PushStyleColor(ctx, r.ImGui_Col_SliderGrabActive(), config.slider_active_color)
             r.ImGui_PushStyleColor(ctx, r.ImGui_Col_PopupBg(), config.dropdown_bg_color)
             r.ImGui_PushStyleColor(ctx, r.ImGui_Col_CheckMark(), config.checkmark_color or r.ImGui_ColorConvertDouble4ToU32(0.7, 0.7, 0.7, 1.0))
-            r.ImGui_PushFont(ctx, NormalFont, config.font_size)
+            TKS.push(ctx)
+            TKS.push_font(ctx, NormalFont, config.font_size)
             r.ImGui_SetNextWindowBgAlpha(ctx, config.window_alpha)
         else
             pushed_main_styles = false
@@ -29605,6 +29653,7 @@ function Main()
         -- Pop styles om fout te voorkomen
         if pushed_main_styles then
             r.ImGui_PopFont(ctx)
+            TKS.pop(ctx)
             r.ImGui_PopStyleColor(ctx, 13) -- 13 StyleColors
             r.ImGui_PopStyleVar(ctx, 6)    -- 6 StyleVars
             pushed_main_styles = false     -- Reset flag
@@ -29665,6 +29714,7 @@ if not general_visibility then
     -- Clean up any pushed styles before creating hidden window
     if pushed_main_styles then
         r.ImGui_PopFont(ctx)
+        TKS.pop(ctx)
         r.ImGui_PopStyleColor(ctx, 13) -- 13 StyleColors
         r.ImGui_PopStyleVar(ctx, 6)    -- 6 StyleVars
         pushed_main_styles = false     -- Reset flag om dubbels te voorkomen
@@ -29774,8 +29824,8 @@ if not should_show_main_window then
     if r.ImGui_BeginPopupModal(ctx, "Add to slot", false, slot_popup_flags) then
         local slot_header_font_pushed = false
         if LargeFont then
-            local ok = pcall(r.ImGui_PushFont, ctx, LargeFont, (config.font_size or 11) + 4)
-            if not ok then ok = pcall(r.ImGui_PushFont, ctx, LargeFont) end
+            local ok = pcall(TKS.push_font, ctx, LargeFont, (config.font_size or 11) + 4)
+            if not ok then ok = pcall(TKS.push_font, ctx, LargeFont) end
             slot_header_font_pushed = ok
         end
         r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), 0x7AA2F7FF)
@@ -29879,6 +29929,7 @@ if not should_show_main_window then
     
     if pushed_main_styles then
         r.ImGui_PopFont(ctx)
+        TKS.pop(ctx)
         r.ImGui_PopStyleColor(ctx, 13) -- 13 StyleColors
         r.ImGui_PopStyleVar(ctx, 6)    -- 6 StyleVars
     end

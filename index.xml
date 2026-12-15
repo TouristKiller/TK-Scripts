@@ -1667,8 +1667,13 @@
 
  <category name="FX">
     <reapack name="TK_FX_BROWSER.lua" type="script" desc="TK FX BROWSER">
-    <version name="3.2.35" author="TouristKiller" time="2026-12-11T13:10:00Z">
+    <version name="3.3.0" author="TouristKiller" time="2026-12-15T14:45:00Z">
     <source main="main">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/TK_FX_BROWSER.lua</source>
+    <source file="TKFXBStudio.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/TKFXBStudio.lua</source>
+    <source file="fonts/BarlowSemiCondensed-Medium-TKFXB.ttf">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/fonts/BarlowSemiCondensed-Medium-TKFXB.ttf</source>
+    <source file="fonts/BarlowSemiCondensed-SemiBold-TKFXB.ttf">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/fonts/BarlowSemiCondensed-SemiBold-TKFXB.ttf</source>
+    <source file="fonts/OFL-Barlow.txt">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/fonts/OFL-Barlow.txt</source>
+    <source file="fonts/README.txt">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/fonts/README.txt</source>
     <source file="DrawMeter.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/DrawMeter.lua</source>
     <source file="TKFXBVariables.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/TKFXBVariables.lua</source>
     <source file="TKFXBProjectMeta.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/TKFXBProjectMeta.lua</source>
@@ -1684,9 +1689,13 @@
     <source main="main" file="TK_Notes_Toggle_focus.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/TK_Notes_Toggle_focus.lua</source>
     <source main="main" file="TK_FX_BROWSER_SnapshotFX.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/TK_FX_BROWSER_SnapshotFX.lua</source>
                 <changelog><![CDATA[
-                v3.2.35:
-                + Patchbay: plugin nodes find TK FX Browser's screenshots the way the browser itself does. Inside TK FX Browser the Patchbay asks the browser first, so your own pictures (CustomImages) and the browser's name matching count. Case, punctuation, the plugin type and the maker in brackets no longer matter, so an AU plugin on macOS finds the screenshot of its VST3 version. A renamed FX still finds its screenshot, and a screenshot taken while the Patchbay is open shows up within ten seconds instead of only after a restart. Reported by Alain.
-                + TK FX BROWSER Mini 1.2.31: moves up with the package.
+                v3.3.0:
+                + New look: Studio, the look of TK GTR2MIDI, TK ChordGun and TK Kit Maker, with its own colours, icons and font, for the main window, the screenshot window and Settings. Everything works as before. Studio is on for everybody after this update. Prefer the old look? Settings > GUI > Look > Classic: your own colours and font are still there.
+                + Settings > GUI > Colours: Studio (with an accent colour of your choice), Own (made from your own grey values) or TK Theme (follows TK Theme live; this is the old Follow TK Theme checkbox, which stays where it was in Classic). Colours you gave to folders, plugins and headers stay as they are.
+                + Settings, in the Studio look: the tabs are in a panel on the left, every setting has its own row with the name on the left, and the window can be resized.
+                + Settings, in the Studio look: a search field (Ctrl+F) finds a setting on any tab and takes you to it.
+                + Settings, in the Studio look: a dot marks every setting that differs from its default. Click the dot to reset that one setting (menus only show the dot), or use Reset section for a whole block.
+                + TK FX BROWSER Mini 1.3.0: the same look and the same Settings window.
 ]]></changelog>
     </version>
     </reapack>
