@@ -332,6 +332,13 @@ local function pitch_rand_choices(cfg, level)
   return offsets, Bias.weights(#offsets, center, focus)
 end
 
+-- The number a lane draws by chance with, when it is not its own: it came from
+-- another pad and goes on as it was there. Nil for every other lane.
+function M.normalize_rand_lane(value)
+  local n = math.floor(tonumber(value) or 0)
+  return n >= 1 and n <= 16 and n or nil
+end
+
 local function pitch_rand_apply(cfg, lane, step, base, level)
   level = level or pitch_rand_level_of(cfg)
   if level <= 0 then return base end
@@ -339,6 +346,7 @@ local function pitch_rand_apply(cfg, lane, step, base, level)
   local n = #offsets
   if n < 2 then return base end
   local seed = math.max(0, math.floor(tonumber(cfg.pitch_rand_seed) or 0))
+  lane = cfg.rand_lane or lane
   local u = (euclid_rand_unit(lane, step, 2, seed) + 1) * 0.5
   if u >= 1 then u = 0.999999 elseif u < 0 then u = 0 end
   local idx = weights and Bias.pick_weighted(weights, u) or (1 + math.floor(u * n))

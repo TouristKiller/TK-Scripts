@@ -86,8 +86,10 @@ name of the sample, and the steps use the same colour.
   Library, from Windows, or from TK Workbench and TK Media Browser. The name of
   a lane takes one too. An older kit may have fewer than sixteen pads: what is
   missing up to the pad you drop on is added.
+- **Drag a pad onto another** and the two change places. With **Ctrl** held it
+  is copied. See *Moving and copying pads* below.
 - **Right-click** for the sample selected in the browser, a new sound, the lock,
-  the file in its folder, or to empty the pad.
+  moving and copying, the file in its folder, or to empty the pad.
 - The **speaker** button puts the pads under your MIDI keyboard; which one is in
   the kit menu under **MIDI keyboard**.
 - The **keys of your computer** play them too, four rows of four: **Z X C V** is
@@ -97,6 +99,28 @@ name of the sample, and the steps use the same colour.
 - The **arrow** beside it puts the pads away, so the steps get their room. A
   narrow strip stays, to bring them back. Click the name of a lane to choose a
   pad meanwhile. The Library remembers this separately.
+
+### Moving and copying pads
+
+Drag a pad onto another one. While you drag, the pad under the mouse shows what
+will happen; **Esc** gives it up. The **Move** button under the pads and the menu
+of a pad have the same as two lists, **Move to** and **Copy to**.
+
+- **Move** swaps the two pads; onto an empty pad it simply moves. Everything
+  goes along: the sample, its name and settings, the fader, effects and sends of
+  its track, the lock, mute and solo, and the steps and Euclid ring in all four
+  patterns. The beat sounds the same as before. What changes is the place of the
+  pad and the note that plays it.
+- **Copy** puts the sound, with its settings and effects, over what is on the
+  other pad. The steps of that pad stay, and the copy is not locked.
+
+Either one is a single undo point, and both work while the beat plays.
+
+Two things stay as they were. Presets you saved keep their steps where they are;
+the kit you are working in gets its own changed copy. And notes already in an
+item on the track of the kit, or on the **Drum engine** track, keep playing the
+pad number they played. Only in an RS5k kit with a track for every pad do the
+notes on the track of a pad move along with it.
 
 ### New sounds
 

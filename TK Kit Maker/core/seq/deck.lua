@@ -22,6 +22,7 @@ local GRV = require("core.seq.grooves")
 local Engine = require("core.seq.engine")
 local Fills = require("core.seq.fills")
 local Record = require("core.seq.record")
+local LaneSwap = require("core.seq.lane_swap")
 
 local M = {}
 
@@ -54,6 +55,7 @@ end
 -- finished. Once a frame, for the kit the transport belongs to.
 function M.keep_history(state, parent, busy)
   if not parent then return end
+  LaneSwap.follow(state, parent)
   local what = History.status(parent)
   if what == "external" then
     local guid = Util.track_guid(parent)

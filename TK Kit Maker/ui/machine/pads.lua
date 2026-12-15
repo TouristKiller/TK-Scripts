@@ -223,6 +223,28 @@ function M.resample_menu(app, D, kit)
   end
 end
 
+-- "Move to" and "Copy to", for the menu of a pad and for the button under them.
+-- `from` is part of the ids: the two can be open on the same pad.
+local function move_menus(app, kit, slot, id)
+  local ctx = app.ctx
+  local function list(title, says, copy)
+    if not r.ImGui_BeginMenu(ctx, title .. "##" .. id .. title) then return end
+    r.ImGui_TextDisabled(ctx, says)
+    r.ImGui_Separator(ctx)
+    for n = 1, Kit.PADS do
+      if n ~= slot then
+        local other = kit.pads[n]
+        if r.ImGui_MenuItem(ctx, n .. "  " .. (other.empty and "empty" or other.name) .. "##" .. id .. n) then
+          Kit.move(app, slot, n, copy)
+        end
+      end
+    end
+    r.ImGui_EndMenu(ctx)
+  end
+  list("Move to", "The steps go along. What is there comes to pad " .. slot .. ".", false)
+  list("Copy to", "It replaces what is there. The steps stay.", true)
+end
+
 local function pad_menu(app, D, kit, slot)
   local ctx = app.ctx
   if not r.ImGui_BeginPopup(ctx, "##pad_menu_" .. slot) then return end
@@ -246,6 +268,8 @@ local function pad_menu(app, D, kit, slot)
     target_list(app, D, kit, slot, slot)
     r.ImGui_EndMenu(ctx)
   end
+  r.ImGui_Separator(ctx)
+  move_menus(app, kit, slot, "pm_")
   r.ImGui_Separator(ctx)
   if r.ImGui_MenuItem(ctx, "Show the file in its folder##pm_show") then Browser.model.reveal(pad.path) end
   r.ImGui_EndDisabled(ctx)
@@ -323,7 +347,15 @@ local function draw_pad(app, D, kit, slot, x, y, w, h, hot)
   if r.ImGui_IsItemActivated(app.ctx) then
     Kit.strike(app, D, slot)
   end
-  if r.ImGui_IsItemDeactivated(app.ctx) then Kit.release(app, slot) end
+  -- Held and pulled off its place, it goes to another one.
+  if act and not app.pad_drag and Kit.can_move(app, slot) then
+    local mx, my = r.ImGui_GetMousePos(app.ctx)
+    if not Model.point_in_rect(mx, my, x - 2, y - 2, x + w + 2, y + h + 2) then app.pad_drag = { from = slot } end
+  end
+  if r.ImGui_IsItemDeactivated(app.ctx) then
+    Kit.release(app, slot)
+    if app.pad_drag and app.pad_drag.from == slot then app.pad_drag.let_go = true end
+  end
   if S.right_clicked() then
     Kit.select(app, slot)
     r.ImGui_OpenPopup(app.ctx, "##pad_menu_" .. slot)
@@ -370,6 +402,41 @@ local function draw_pad(app, D, kit, slot, x, y, w, h, hot)
   if w >= 58 then S.text(key, x + w - m - S.tw(key, note), ny, C.text_faint, note) end
 end
 
+-- A pad that is being dragged: shows where it would go, and takes it there.
+-- `places` has the rectangles of the pads as they were just drawn.
+local function drag_pad(app, kit, places)
+  local ctx, C, drag = app.ctx, Theme.colors, app.pad_drag
+  if not drag then return end
+  local mx, my = r.ImGui_GetMousePos(ctx)
+  local over
+  for slot, p in ipairs(places) do
+    if slot ~= drag.from and Model.point_in_rect(mx, my, p[1], p[2], p[1] + p[3], p[2] + p[4]) then over = slot break end
+  end
+  if r.ImGui_IsKeyPressed(ctx, r.ImGui_Key_Escape(), false) then drag.off, app.escape_used = true, true end
+  local copy = (r.ImGui_GetKeyMods(ctx) & r.ImGui_Mod_Ctrl()) ~= 0
+  if drag.let_go or not r.ImGui_IsMouseDown(ctx, 0) then
+    app.pad_drag = nil
+    if over and not drag.off and drag.let_go then Kit.move(app, drag.from, over, copy) end
+    return
+  end
+  if drag.off then return end
+  local from = places[drag.from]
+  S.rect(from[1], from[2], from[1] + from[3], from[2] + from[4], S.fade(C.card_bg, copy and 0 or 0.55), 7)
+  local name = kit.pads[drag.from].name
+  local text
+  if over then
+    local p, there = places[over], kit.pads[over]
+    S.rect(p[1], p[2], p[1] + p[3], p[2] + p[4], S.fade(C.accent, 0.18), 7)
+    S.frame(p[1], p[2], p[1] + p[3], p[2] + p[4], C.accent, 7, 2)
+    if copy then text = "Copy " .. name .. " to pad " .. over .. (there.empty and "" or ", in place of " .. there.name)
+    elseif there.empty then text = "Move " .. name .. " to pad " .. over
+    else text = "Swap " .. name .. " and " .. there.name end
+  else
+    text = name
+  end
+  r.ImGui_SetTooltip(ctx, text .. (copy and "" or "\nCtrl: copy"))
+end
+
 local function grid(app, D, kit, x, y, w, h)
   local gap = w > 420 and 10 or 6
   local pw, ph = (w - gap * 3) / 4, (h - gap * 3) / 4
@@ -381,6 +448,7 @@ local function grid(app, D, kit, x, y, w, h)
     pattern = seq and seq.pattern
   end
   local solo, any = D and Deck.solo_map(D) or {}, D and Deck.any_solo(D)
+  local places = {}
   for slot = 1, Kit.PADS do
     -- Pad 1 sits bottom left, as on the hardware these sixteen come from.
     local col, line = (slot - 1) % 4, 3 - math.floor((slot - 1) / 4)
@@ -390,8 +458,10 @@ local function grid(app, D, kit, x, y, w, h)
       hot = at ~= nil and pattern[slot] ~= nil and pattern[slot][at] == 1
     end
     local px, py = math.floor(x + col * (pw + gap)), math.floor(y + line * (ph + gap))
+    places[slot] = { px, py, math.floor(pw), math.floor(ph) }
     draw_pad(app, D, kit, slot, px, py, math.floor(pw), math.floor(ph), hot)
   end
+  drag_pad(app, kit, places)
 end
 
 -- The left of a computer keyboard is a block of four by four, so it is the pads:
@@ -470,14 +540,24 @@ local function dice(app, kit, x, y, w, h)
   end
   cy = cy + 40
   if h >= 74 then
-    local half = math.floor((w - 6) / 2)
+    local side = 76
+    local half = w - side * 2 - 12
     if S.pill("##roll_one", x, cy, half, 28, "Only this pad", not pad.path and "off" or nil, "Another sound for " .. pad.name, "small") then
       rolled(app, Kit.roll(app, slot))
     end
     local locked = Kit.locked(app, slot)
-    if S.pill("##lock_one", x + half + 6, cy, w - half - 6, 28, locked and "Unlock this pad" or "Lock this pad", locked and "on" or nil,
+    if S.pill("##lock_one", x + half + 6, cy, side, 28, locked and "Locked" or "Lock", locked and "on" or nil,
         "A locked pad keeps its sound when you roll", "small") then
       Kit.lock(app, slot, not locked)
+    end
+    local mx, can = x + half + side + 12, Kit.can_move(app, slot)
+    if S.pill("##move_one", mx, cy, side, 28, "Move", not can and "off" or nil,
+        "Takes " .. pad.name .. " to another pad, or puts a copy there.\nOr drag a pad onto another one; with Ctrl it is a copy.", "small") and can then
+      r.ImGui_OpenPopup(app.ctx, "##move_one_list")
+    end
+    if S.drop_list("##move_one", mx, cy, side, 28) then
+      move_menus(app, kit, slot, "mo_")
+      r.ImGui_EndPopup(app.ctx)
     end
     cy = cy + 34
   end

@@ -1,7 +1,16 @@
 -- @description TK Kit Maker
 -- @author TouristKiller & Flurmechanik
--- @version 2.0.3
+-- @version 2.1.0
 -- @changelog:
+--   2.1.0
+--   + Pads can be moved, swapped and copied. Drag a pad onto another one and the
+--     two change places; on an empty pad it moves there. Hold Ctrl to copy. The
+--     new Move button and the menu of a pad do the same.
+--   + A pad that moves takes its sound, settings, effects, lock, solo, steps and
+--     Euclid ring along, so the beat sounds the same. One undo puts it back.
+--   # In an RS5k kit on one track, the names of the pads follow the pads, also
+--     when the samplers stand in another order in the container.
+--
 --   2.0.3
 --   # Sorting a big library by length no longer slows everything down, also not
 --     on an external or other slow drive. Lengths are read one file at a time,

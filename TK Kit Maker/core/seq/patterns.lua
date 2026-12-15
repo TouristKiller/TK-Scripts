@@ -175,6 +175,7 @@ local function clean_lane(src, total)
     pitch_scale = Scales.normalize(src.pitch_scale),
     pitch_bias = clamp(tonumber(src.pitch_bias) or 0, -1, 1),
     pitch_bias_focus = clamp(tonumber(src.pitch_bias_focus) or 0, 0, 1),
+    rand_lane = LaneOptions.normalize_rand_lane(src.rand_lane),
   }
   for name, field in pairs(STEP_FIELDS) do out[name] = clean_field(src[name], field, total) end
   return out

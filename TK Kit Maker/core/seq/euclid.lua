@@ -248,6 +248,7 @@ local function euclid_sanitize(data)
           mode = tostring(s.mode or "gate") == "oneshot" and "oneshot" or "gate",
           retrigger = s.retrigger ~= false,
           muted = s.muted == true,
+          rand_lane = LaneOptions.normalize_rand_lane(s.rand_lane),
         }
       end
     end
@@ -372,8 +373,8 @@ local function euclid_build_seq(edata)
       local step_pan = pan
       local step_probability = probability
       if is_on then
-        local rv = euclid_rand_unit(lane, step, 1, vel_rand_seed)
-        local rdb = euclid_rand_unit(lane, step, 3, volume_rand_seed)
+        local rv = euclid_rand_unit(L.rand_lane or lane, step, 1, vel_rand_seed)
+        local rdb = euclid_rand_unit(L.rand_lane or lane, step, 3, volume_rand_seed)
         local vel_offset = math.floor((rv * vel_rand_range) + ((rv >= 0) and 0.5 or -0.5))
         vel = clamp(velocity + vel_offset, 1, 127)
         step_pitch = pitch_rand_apply(L, lane, step, pitch, pitch_rand_level)

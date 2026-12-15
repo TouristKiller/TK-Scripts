@@ -144,6 +144,13 @@ function R.GetCursorPositionEx() return 0 end
 function R.GetPlayPosition() return RIG.now end
 function R.GetProjectTimeSignature2() return 92,4 end
 function R.CountTrackMediaItems() return 0 end
+-- (moves what is selected to just before track `at`; which track closes a folder stays with the track, as it may in REAPER)
+function R.ReorderSelectedTracks(at) local sel,rest,put={}, {}, nil at=math.floor(at)
+  for i,t in ipairs(tracks) do if i-1==at then put=#rest end if t.val.I_SELECTED==1 then sel[#sel+1]=t else rest[#rest+1]=t end end put=put or #rest
+  for i,t in ipairs(sel) do table.insert(rest,put+i,t) end for i=1,#tracks do tracks[i]=rest[i] end psc=psc+1 return true end
+function R.TrackFX_CopyToTrack(a,i,b,j,move) local f=clone(fx(a,i)) gn=gn+1 f.guid="{C"..gn.."}" table.insert(b.fx,math.min(j,#b.fx)+1,f) if move then table.remove(a.fx,i+1) end psc=psc+1 end
+function R.SetTrackMIDINoteNameEx(_,t,n,_,v) t.ext["note"..math.floor(n)]=v~="" and v or nil return true end
+function R.GetTrackMIDINoteNameEx(_,t,n) return t.ext["note"..n] end
 function R.GetTouchedOrFocusedFX() return false end
 local sends={}
 function R.GetTrackNumSends(t,c) return c==0 and sends[t] and #sends[t] or 0 end
@@ -165,7 +172,7 @@ function R.GetMIDIInputName() return true,"Pads USB" end
 function R.ColorToNative(a,b,c) return math.floor(a+b*256+c*65536) end
 function R.GetMousePosition() return math.floor(RIG.mx),math.floor(RIG.my) end
 function R.GetTrackFromPoint() return nil end
-for _,k in ipairs{"MIDI_Sort","DeleteTrackMediaItem","PreventUIRefresh","UpdateArrange","TrackList_AdjustWindows","defer","ShowMessageBox","SetTrackMIDINoteNameEx","UpdateItemInProject","MarkProjectDirty","CF_ShellExecute","TrackFX_SetEnabled","SetProjExtState","Undo_OnStateChange2","Main_OnCommand"} do R[k]=function() return 0 end end
+for _,k in ipairs{"MIDI_Sort","DeleteTrackMediaItem","PreventUIRefresh","UpdateArrange","TrackList_AdjustWindows","defer","ShowMessageBox","UpdateItemInProject","MarkProjectDirty","CF_ShellExecute","TrackFX_SetEnabled","SetProjExtState","Undo_OnStateChange2","Main_OnCommand"} do R[k]=function() return 0 end end
 -- nothing the window does here may touch the real disk
 local real_open=io.open RIG.writes={}
 local function mine(p) return tostring(p):find("%.jsonl$") end

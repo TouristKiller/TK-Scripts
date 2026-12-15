@@ -125,6 +125,7 @@ bash tests/window/run.sh slicer.lua tracks                # the slicer: its plac
 bash tests/window/run.sh clicks_extras.lua tracks         # bars, When, fills, humanize, recording, resampling
 bash tests/window/run.sh library.lua tracks               # the pads beside the Library
 bash tests/window/run.sh envelope.lua tracks              # the envelope over the sample (also: one, rs5k)
+bash tests/window/run.sh moves.lua tracks                 # moving, swapping and copying pads (also: one, rs5k)
 bash tests/window/run.sh short_kit.lua                    # a kit with fewer than sixteen pads, and samples on the others
 bash tests/window/run.sh make_kits.lua x 1148 805     # every control of Explosion and Builder, at a size of your choice
 bash tests/window/run.sh make_shot.lua main.jsonl 1148 805 builder 2  # records those pages, filled in (page, tab)

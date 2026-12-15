@@ -23,6 +23,8 @@ local Resample = require("core.resample")
 local Duration = require("core.duration")
 local Loudness = require("core.loudness")
 local PadNames = require("core.padnames")
+local PadMove = require("core.pad_move")
+local LaneSwap = require("core.seq.lane_swap")
 local EngineFile = require("data.drum_engine_jsfx")
 local Manager = require("ui.rs5k_manager_view")
 local Browser = require("ui.browser_view")
@@ -396,6 +398,7 @@ function M.tick(app)
   local k = state_of(app)
   M.resample_now(app)
   M.trial_tick(app)
+  M.move_now(app)
   light_struck_pads(app, k)
   local state = app.browser
   if not k.preview_end or not state then return end
@@ -831,13 +834,86 @@ end
 
 function M.locked(app, slot) return state_of(app).locks[slot] == true end
 
-function M.lock(app, slot, on)
-  local k = state_of(app)
-  k.locks[slot] = on or nil
+local function write_locks(k)
   local list = {}
   for n = 1, M.PADS do if k.locks[n] then list[#list + 1] = n end end
   r.GetSetMediaTrackInfo_String(k.track, LOCK_KEY, #list > 0 and json.encode(list) or "", true)
+end
+
+function M.lock(app, slot, on)
+  local k = state_of(app)
+  k.locks[slot] = on or nil
+  write_locks(k)
   History.note(k.track, "Kit Maker: lock pad")
+end
+
+-- ---------------------------------------------------------------------------
+-- Pads that change places, and copies
+-- ---------------------------------------------------------------------------
+
+-- Asked for now and done as soon as no sample is on its way any more: until
+-- then a pad is not yet what it is going to be. `copy`: what is on `from` goes
+-- on `to` as well, else the two change places and their steps go along.
+function M.move(app, from, to, copy)
+  if from == to then return end
+  M.keep(app)
+  state_of(app).move = { track = state_of(app).track, from = from, to = to, copy = copy == true }
+  M.move_now(app)
+end
+
+-- Whether there is anything on this pad to move or copy.
+function M.can_move(app, slot)
+  local pad = state_of(app).pads[slot]
+  return pad ~= nil and exists(pad) and not pad.empty
+end
+
+function M.move_now(app)
+  local k = state_of(app)
+  local job = k.move
+  if not job or Drum.loading() then return end
+  k.move = nil
+  if not valid(job.track) or job.track ~= k.track then return end
+  k.stale = true
+  refresh(app, k.track)
+  local function say(text) app.foot_note, app.foot_note_at = text, now() end
+  if not M.can_move(app, job.from) then return end
+
+  r.Undo_BeginBlock()
+  local a, b = k.pads[job.from], make(app, job.to)
+  local why = not b and "Could not make pad " .. job.to or (job.copy and PadMove.why_no_copy or PadMove.why_not)(a, b)
+  if why then
+    r.Undo_EndBlock("TK Kit Maker: Add pad " .. job.to, b and -1 or 0)
+    return say(why)
+  end
+  -- (making a pad can have moved the others)
+  a = k.pads[job.from]
+  local swapped = not b.empty
+  local what = job.copy and "Copy pad " .. job.from .. " to " .. job.to
+    or (swapped and "Swap pads " .. job.from .. " and " .. job.to or "Move pad " .. job.from .. " to " .. job.to)
+
+  -- What still sounds would not hear that its note ends.
+  Player.stop_notes(app.sequencer)
+  M.release(app, job.from)
+  local function done()
+    if not job.copy then
+      k.locks[job.from], k.locks[job.to] = k.locks[job.to], k.locks[job.from]
+      write_locks(k)
+      LaneSwap.swap(app.sequencer, k.track, job.from, job.to)
+    end
+    app.rs5k_manager.selected_slot = job.to
+    r.SetOnlyTrackSelected((job.copy and b or a).row.track)
+    k.stale = true
+  end
+  if job.copy then
+    PadMove.copy(k.track, a, b, app.sequencer.playing == true, done)
+  else
+    PadMove.swap(k.track, a, b, done)
+  end
+  Drum.end_block("TK Kit Maker: " .. what)
+  k.stale = true
+  if job.copy then say("Pad " .. job.from .. " is on pad " .. job.to .. " too")
+  elseif swapped then say("Pads " .. job.from .. " and " .. job.to .. " changed places, and their steps too")
+  else say("Pad " .. job.from .. " is pad " .. job.to .. " now, steps and all") end
 end
 
 -- ---------------------------------------------------------------------------

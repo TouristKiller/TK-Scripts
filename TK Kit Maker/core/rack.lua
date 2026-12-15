@@ -428,7 +428,10 @@ end
 -- together: the GUIDs, and then the names keyed by them.
 function M.pad_names(track, container_fx)
   local out = {}
-  for j, guid in ipairs(M.pad_guids(track, container_fx)) do
+  -- Which sampler is which pad is written down; where it sits in the container
+  -- only says so for a kit from before that was done.
+  local order = M.pad_order(track)
+  for j, guid in ipairs(#order > 0 and order or M.pad_guids(track, container_fx)) do
     out[j] = Pads.get(track, guid)
   end
   return out
