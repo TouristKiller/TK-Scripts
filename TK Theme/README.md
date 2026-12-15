@@ -102,7 +102,9 @@ lists, menus and borders. That takes effect after a restart.
 - **Layouts:** A, B and C can each leave out or move parts of the track panel and mixer
   strip. Name only turns a track into a divider, and a track's height can be set and locked.
   A layout button in the track panel and the mixer shows the layout and goes to the next.
-- **Mixer:** five fader handles to choose from by their picture, handles for pan and width or knobs, a sidebar with 1 to 4 columns, and settings for the
+- **VCA, Bus and Return:** mixer layouts for those tracks, each with a fader cap in its own colour
+  (green, blue and red), without record arm and input, the VCA also without a meter and pan.
+- **Mixer:** six fader handles to choose from by their picture, handles for pan and width or knobs, a sidebar with 1 to 4 columns, and settings for the
   normal, intermediate and narrow strip. The master can be a narrow side column beside its FX
   list, for a master docked on its own with embedded plugins.
 - **Envelope lanes, media items, MIDI editor, inline MIDI editor:** all redrawn.

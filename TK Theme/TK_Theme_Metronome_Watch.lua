@@ -6,7 +6,8 @@
 -- tkCountInOn (TK_Theme_Count.lua), and
 -- tkGridV, tkGridA and tkSnapOn for the grid box. It also keeps the grid box's
 -- adaptive grid in step with the zoom, and switches between Light and Dark by the
--- time of day when that's on (TK_Theme_Auto.lua). Started by the metronome button,
+-- time of day when that's on (TK_Theme_Auto.lua), and passes a newly loaded theme's
+-- colours on to the other TK scripts (TK_Theme_Palette.lua). Started by the metronome button,
 -- the grid box and the snap button; run it from __startup.lua to have them right
 -- from the start.
 local r = reaper
@@ -17,6 +18,7 @@ local Auto = dofile(here .. "TK_Theme_Auto.lua")
 -- the count-in button (0.9.99.2), as tkCountInOn; an older theme has no such parameter
 local Count = dofile(here .. "TK_Theme_Count.lua")
 local count_shown
+local Palette = dofile(here .. "TK_Theme_Palette.lua")
 
 -- running this again replaces the running copy, without REAPER's dialog
 if r.set_action_options then r.set_action_options(3) end
@@ -89,6 +91,7 @@ local function loop()
             end
         end
     end
+    Palette.watch()
     Grid.adapt()
     Grid.show(Grid.read())
     r.defer(loop)

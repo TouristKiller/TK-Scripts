@@ -148,55 +148,13 @@ end
 
 local UI = {}
 
--- The palette for the other TK scripts (TK Workbench's "TK Theme" preset, and more to come):
--- this window's own colours by role, in Data/TK Theme/palette.txt, written when they change,
--- with a counter in an ExtState that they can watch cheaply. Only for TK Theme's looks.
--- TK Theme Bit writes its own colours in the same file (TK_Theme_Bit_Palette.lua), so this
--- leaves it alone while Bit is loaded, and reads it again when something else wrote it.
-local palette_pub = { section = "TK Theme Palette" }   -- written: the file's text, rev: its counter
-local function publish_palette()
-    local theme = (r.GetLastColorThemeFile() or ""):match("([^\\/]+)%.ReaperTheme") or ""
-    if not theme:find("TK Theme", 1, true) or theme:find("TK Theme Bit", 1, true) then return end
-    local rev = r.GetExtState(palette_pub.section, "rev")
-    if rev ~= palette_pub.rev then palette_pub.written, palette_pub.rev = nil, rev end
-    local hex = function(c) return string.format("#%06x", c & 0xFFFFFF) end
-    local p = UI.panel
-    local lum = (((p >> 16) & 255) * 299 + ((p >> 8) & 255) * 587 + (p & 255) * 114) / 1000
-    local lines = { "theme=" .. theme, "mode=" .. (lum > 128 and "light" or "dark") }
-    for _, k in ipairs({ "panel", "base", "raised", "glass", "ink", "text", "dim", "soft", "accent", "warn" }) do
-        lines[#lines + 1] = k .. "=" .. hex(UI[k])
-    end
-    lines[#lines + 1] = "danger=" .. hex(theme_rgb("col_vuclip", 0xFF3B6B))
-    local text = table.concat(lines, "\n") .. "\n"
-    local dir = r.GetResourcePath() .. "/Data/TK Theme"
-    if palette_pub.written == nil then
-        local f = io.open(dir .. "/palette.txt", "rb")
-        palette_pub.written = f and f:read("a") or ""
-        if f then f:close() end
-    end
-    if text == palette_pub.written then return end
-    r.RecursiveCreateDirectory(dir, 0)
-    local f = io.open(dir .. "/palette.txt", "wb")
-    if not f then return end
-    f:write(text)
-    f:close()
-    palette_pub.written = text
-    palette_pub.rev = tostring(r.time_precise())
-    r.SetExtState(palette_pub.section, "rev", palette_pub.rev, false)
-end
+-- this window's own colours by role, from the loaded theme, also written for the other TK
+-- scripts that follow TK Theme (TK_Theme_Palette.lua)
+local Palette = dofile(here .. "TK_Theme_Palette.lua")
 
 local function refresh_palette()
-    UI.panel = theme_rgb("col_main_bg2", 0x252930)
-    UI.base = theme_rgb("col_tracklistbg", 0x16191E)
-    UI.raised = theme_rgb("col_seltrack", 0x2F343C)
-    UI.glass = theme_rgb("col_main_editbk", 0x0A1115)
-    UI.ink = theme_rgb("genlist_selfg", 0xC6F1FF)
-    UI.text = theme_rgb("genlist_fg", 0xA3CAD8)
-    UI.dim = theme_rgb("col_tl_fg2", 0x3A5662)
-    UI.accent = theme_rgb("genlist_hilite", 0x36B9FF)
-    UI.soft = mix(UI.dim, UI.ink, 0.45)
-    UI.warn = 0xFFB22E
-    publish_palette()
+    for k, v in pairs(Palette.roles()) do UI[k] = v end
+    Palette.publish(UI)
 end
 
 local function push_theme()
@@ -255,15 +213,14 @@ local function load_params()
     end
 end
 
--- the track panel page sets one layout at a time, chosen at the top of that page
+-- the track panel and mixer pages set one layout at a time, chosen at the top of the page
 local THIS_LAYOUT = "*"
 local tcp_layout = "A"
 
 local function expand(param, layouts, also)
     if not layouts then return { param } end
-    if layouts == THIS_LAYOUT then layouts = tcp_layout end
     local out = {}
-    for lay in layouts:gmatch(".") do
+    for lay in (layouts == THIS_LAYOUT and tcp_layout or layouts):gmatch(layouts == THIS_LAYOUT and ".+" or ".") do
         out[#out + 1] = "Layout" .. lay .. "-" .. param
         for _, more in ipairs(also or {}) do out[#out + 1] = "Layout" .. lay .. "-" .. more end
     end
@@ -271,6 +228,11 @@ local function expand(param, layouts, also)
 end
 
 local state = { page = 1, restart = false, msg = nil, confirm = nil, factory_dark = false }
+
+-- the layouts: A, B and C in the track panel and the mixer; VCA, Bus and Return (2026-12-15)
+-- only in the mixer, each with a fader cap in its own colour
+state.LAYOUTS = { "A", "B", "C" }
+state.MIXER_LAYOUTS = { "A", "B", "C", "VCA", "Bus", "Return" }
 
 -- the next item beside the last one when w fits there, else on a new row at x left
 function state.next_to(w, gap, left)
@@ -802,7 +764,7 @@ local PAGES = {
             Off(function() return not global_value("tkMcpPlate") end, { kind = "see_materials", label = "Wear and paint" }),
         } },
         { "Handles", {
-            Off(function() return global_value("tkMcpPlate") end, { kind = "handle", label = "Fader", hint = "For all layouts." }),
+            Off(function() return global_value("tkMcpPlate") end, { kind = "handle", label = "Fader", hint = "For layouts A, B and C. VCA, Bus and Return have a cap of their own." }),
             { kind = "choice", label = "Fader line", param = "tkMcFadThin", choices = { "Normal", "Thin" },
               hint = "The fader's line (on a plate its slot) thinner." },
             Off(function() return not global_value("tkMcpPlate") end, { kind = "part", part = "mcp_volthumb", label = "Fader cap",
@@ -821,7 +783,7 @@ local PAGES = {
             state.See("The track panel's lists", "Track panel", "Per layout"),
         } },
         { "All strips", {
-            T("Layout key", "tkMcpLayBtn", nil, "Shows the strip's layout (A, B, C); click for the next. Selected tracks go along."),
+            T("Layout key", "tkMcpLayBtn", nil, "Shows the strip's layout (A, B, C); click for the next. Selected tracks go along. VCA, Bus and Return have no key."),
             Off(function() return global_value("tkMcpPlate") and global_value("tkMcpWood") end, { kind = "choice", label = "Track number", param = "tkMcpNumStyle", pic = "number", choices = { "Colour", "Stripe" },
               hint = "Colour fills the number; Stripe is a thin line of the track colour." }),
             S("Folder indent", "mcpfolderIndentSize"),
@@ -829,7 +791,7 @@ local PAGES = {
               S("Window margins", "tkMcpGlassM", nil, "Space between the windows and the strip's edges.")),
         } },
         { "Per layout", {
-            { kind = "layout", label = "Layout", hint = "For the strips on this layout: A standard, B narrow, C with a sidebar. Set it in a track's right-click menu." },
+            { kind = "layout", label = "Layout", hint = "For the strips on this layout: A standard, B narrow, C with a sidebar. VCA, Bus and Return are for those tracks, each with a fader cap in its own colour: green, blue and red. Set it in a track's right-click menu, or select tracks and use the button here." },
             T("Name only", "tkMcpNameOnly", THIS_LAYOUT, "Just the name, large: a divider. In a narrow strip (Width) it stands upright."),
             Off(lay_on("tkMcpNameOnly"), T("Name across the strip", "tkMcNameW", THIS_LAYOUT, "The name's window across the whole strip, 2 from its sides, so a long name shows more of itself.")),
             Off(function() return lay_value("tkMcpNameOnly") or not global_value("tkMcpPlate") end,
@@ -844,6 +806,9 @@ local PAGES = {
             Grow("Wider per channel", "mcpNchanGrow", { "mcpNchanGrowSel", "mcpNchanGrowRecarm" }),
             S("Name size", "mcpLabelSize", THIS_LAYOUT),
             T("More values", "verboseMcp", THIS_LAYOUT, "Such as the volume in dB above the fader."),
+            Off(lay_on("tkMcpNameOnly"), T("Record arm and input", "tkMcNoArm", THIS_LAYOUT, "Off: no record arm, monitor or input, for tracks you never record on.", true)),
+            Off(lay_on("tkMcpNameOnly"), T("Meter", "tkMcNoMtr", THIS_LAYOUT, "Off: the fader alone, in the middle. A VCA has no sound of its own to show.", true)),
+            Off(lay_on("tkMcpNameOnly"), T("Pan and width", "tkMcNoPan", THIS_LAYOUT, nil, true)),
         } },
         { "Sidebar", {
             T("Sidebar", "mcpSidebar", THIS_LAYOUT, "The FX and send lists beside the strip instead of above it."),
@@ -909,7 +874,7 @@ local PAGES = {
             { kind = "toggle", label = "Grid box", param = "tkGridBox", after = function(on) if on then start_watcher() end end,
               hint = "The grid on the display: click it to choose the grid, or an adaptive one." },
             { kind = "startup", label = "Metronome and grid at startup",
-              hint = "Shows the metronome's and the grid's state from the start, and keeps Day and night running." },
+              hint = "Shows the metronome's and the grid's state from the start, and keeps Day and night running and the colours of the other TK scripts up to date." },
         } },
         { "Time display", {
             { kind = "timefont", label = "Font" },
@@ -1171,42 +1136,40 @@ local function draw_button_row(item, id)
     end
 end
 
--- the mixer's fader handle is chosen by layout: images can't follow a parameter
--- so each of A, B and C has a twin with the dot, and tracks set to a layout of their
--- own move to the matching one
-local DOT_LAYOUT = "A Dot"
-local function handle_is_dot()
-    local ok, name = r.ThemeLayout_GetLayout("mcp", -1)
-    return ok and name == DOT_LAYOUT
-end
-
-local function sync_track_handles(dot)
-    local project_index = 0
-    while true do
-        local project = r.EnumProjects(project_index)
-        if not project then break end
-        for i = 0, r.CountTracks(project) - 1 do
-            local track = r.GetTrack(project, i)
-            local _, name = r.GetSetMediaTrackInfo_String(track, "P_MCP_LAYOUT", "", false)
-            local lay = name:match("^([ABC])$") or name:match("^([ABC]) Dot$")
-            local wanted = lay and (dot and lay .. " Dot" or lay)
-            if wanted and wanted ~= name then
-                r.GetSetMediaTrackInfo_String(track, "P_MCP_LAYOUT", wanted, true)
-            end
+-- Up to 1.0.2 the mixer's dot was a layout of its own: A, B and C each had a twin, "A Dot" and so
+-- on. Now it is a fader handle as the others are (the part mcp_volthumb) and those layouts are
+-- gone. REAPER still has their names in its own setting and in projects: both go to the plain
+-- one. state.undot_tracks: the tracks of one project; returns how many
+function state.undot_tracks(project)
+    local moved = 0
+    for i = -1, r.CountTracks(project) - 1 do
+        local track = i < 0 and r.GetMasterTrack(project) or r.GetTrack(project, i)
+        local _, name = r.GetSetMediaTrackInfo_String(track, "P_MCP_LAYOUT", "", false)
+        local plain = (name or ""):match("^(.*[ABC]) Dot$")
+        if plain then
+            r.GetSetMediaTrackInfo_String(track, "P_MCP_LAYOUT", plain, true)
+            moved = moved + 1
         end
-        project_index = project_index + 1
     end
+    return moved
 end
 
-local function set_handle(dot)
-    r.ThemeLayout_SetLayout("mcp", dot and DOT_LAYOUT or "A")
-    r.ThemeLayout_SetLayout("master_mcp", dot and DOT_LAYOUT or "A")
-    sync_track_handles(dot)
-    r.ThemeLayout_RefreshAll()
+-- REAPER's own setting; returns whether the mixer had the dot
+function state.undot_default()
+    local had = false
+    for _, section in ipairs({ "mcp", "master_mcp" }) do
+        local ok, name = r.ThemeLayout_GetLayout(section, -1)
+        local plain = ok and (name or ""):match("^(.*[ABC]) Dot$")
+        if plain then
+            r.ThemeLayout_SetLayout(section, plain)
+            had = had or section == "mcp"
+        end
+    end
+    return had
 end
 
 -- the mixer's plate brings hardware handles (fader, pan and width) and keeps the ones chosen
--- before, the Dot layouts included, to give them back with Standard
+-- before, to give them back with Standard
 local MIXER_HANDLES = "mixer_handles_before_plate"
 -- the hardware caps a plate can have (Mixer page, Fader cap): Console and the six more
 local function is_hw_cap(v) return (v or ""):sub(1, 2) == "hw" end
@@ -1215,10 +1178,9 @@ local function mixer_plate_handles(parts, i)
     local now = parts.chosen.mcp_volthumb or ""
     if i > 1 then
         if not is_hw_cap(now) then
-            local vol = handle_is_dot() and "dot" or (parts.chosen.mcp_volthumb or parts.default.mcp_volthumb)
+            local vol = parts.chosen.mcp_volthumb or parts.default.mcp_volthumb
             r.SetExtState("TK Theme", MIXER_HANDLES, vol .. "|" .. (parts.chosen.mcp_pan or parts.default.mcp_pan), true)
         end
-        if handle_is_dot() then set_handle(false) end
         -- the hardware cap chosen last (Console the first time)
         local cap = is_hw_cap(now) and now or r.GetExtState("TK Theme", HW_CAP_KEPT)
         return { { "mcp_volthumb", is_hw_cap(cap) and cap or "hw" }, { "mcp_pan", "hw" } }
@@ -1228,10 +1190,6 @@ local function mixer_plate_handles(parts, i)
     if saved == "" and not is_hw_cap(now) then return {} end
     r.DeleteExtState("TK Theme", MIXER_HANDLES, true)
     local vol, pan = saved:match("^([^|]*)|(.*)$")
-    if vol == "dot" then
-        set_handle(true)
-        vol = nil
-    end
     return { { "mcp_volthumb", (vol and vol ~= "" and not is_hw_cap(vol)) and vol or parts.default.mcp_volthumb },
              { "mcp_pan", (pan and pan ~= "" and pan ~= "hw") and pan or parts.default.mcp_pan } }
 end
@@ -1242,7 +1200,7 @@ end
 local Zip = dofile(here .. "TK_Theme_Zip.lua")
 Zip.pause = busy.pause      -- (a frame now and then in a long rebuild)
 local parts = { file = r.GetResourcePath() .. "/Data/TK Theme/parts.txt", chosen = {}, images = {},
-    default = { basic = "off", midi_keys = "accent", items = "classic", tcp_hw = "standard", mcp_hw = "standard", mcp_volthumb = "cap", meter = "segment", meter_lying = "same", display_light = "off", light_glass = "light", tcp_thumb = "dot", mcp_pan = "dot", accent = "blue", display = "standard", mcp_extmixbg = "grid", tcp_lists = "boxes", toolbar_blank = "plain", toolbar_text = "normal", send_tint = "off", shade = "standard", tcp_recarm = "cap", mcp_recarm = "cap", tcp_knob = "classic", mcp_knob = "classic", trans_knob = "classic", tcp_keys = "own", mcp_keys = "own", mcp_side = "off", fly = "v0", tcp_volcap = "off", track_lcd = "own", time_font = "standard", ruler_font = "inter", icon_bg = "own", scrollbar = "own", gen_thumb = "dot", gen_knob = "own" },
+    default = { basic = "off", midi_keys = "accent", items = "classic", tcp_hw = "standard", mcp_hw = "standard", mcp_volthumb = "cap", mcp_kinds = "flat", meter = "segment", meter_lying = "same", display_light = "off", light_glass = "light", tcp_thumb = "dot", mcp_pan = "dot", accent = "blue", display = "standard", mcp_extmixbg = "grid", tcp_lists = "boxes", toolbar_blank = "plain", toolbar_text = "normal", send_tint = "off", shade = "standard", tcp_recarm = "cap", mcp_recarm = "cap", tcp_knob = "classic", mcp_knob = "classic", trans_knob = "classic", tcp_keys = "own", mcp_keys = "own", mcp_side = "off", fly = "v0", tcp_volcap = "off", track_lcd = "own", time_font = "standard", ruler_font = "inter", icon_bg = "own", scrollbar = "own", gen_thumb = "dot", gen_knob = "own" },
     images_of = { tcp_thumb = { "tcp_volthumb", "tcp_panthumb", "tcp_widththumb", "envcp_fader" }, mcp_pan = { "mcp_panthumb", "mcp_widththumb" },
         -- the track panel's list slots (Lists: Boxes or Plain; its FX slots its own since 0.9.97)
         tcp_lists = { "tcp_fxlist_norm", "tcp_fxlist_byp", "tcp_fxlist_off", "tcp_fxlist_empty", "tcp_sendlist_norm",
@@ -1278,6 +1236,9 @@ local parts = { file = r.GetResourcePath() .. "/Data/TK Theme/parts.txt", chosen
         -- the track panel's fader on a plate (0.9.99): the mixer's cap, lying. Not chosen by hand:
         -- it follows the plate and the mixer's cap (parts.volcap_want); off is the slider handle's
         tcp_volcap = { "tcp_volthumb" },
+        -- the caps of the mixer's VCA, Bus and Return layouts (2026-12-15), each in the image folder
+        -- of its layout: flat, or hardware on a plate. Not chosen by hand (parts.kinds_want)
+        mcp_kinds = { "_tk_vca/mcp_volthumb", "_tk_bus/mcp_volthumb", "_tk_return/mcp_volthumb" },
         -- the slider handles in REAPER's own windows (2026-12-05): FX windows, Item properties,
         -- routing. Not chosen by hand: it follows tkGenThumb (parts.gen_want)
         gen_thumb = { "gen_volthumb_horz", "gen_panthumb_horz", "gen_volthumb_vert" },
@@ -1495,6 +1456,8 @@ function parts.switch_choices()
     if (parts.chosen.mcp_side or parts.default.mcp_side) ~= sw then list[#list + 1] = { "mcp_side", sw } end
     local cw = parts.volcap_want()
     if (parts.chosen.tcp_volcap or parts.default.tcp_volcap) ~= cw then list[#list + 1] = { "tcp_volcap", cw } end
+    local nw = parts.kinds_want()
+    if (parts.chosen.mcp_kinds or parts.default.mcp_kinds) ~= nw then list[#list + 1] = { "mcp_kinds", nw } end
     local gw = parts.gen_want(cw)
     if (parts.chosen.gen_thumb or parts.default.gen_thumb) ~= gw then list[#list + 1] = { "gen_thumb", gw } end
     local kw = parts.gen_knob_want(gw)
@@ -1513,6 +1476,11 @@ function parts.volcap_want()
     local own = P.tkTcpCap and state.TCP_CAPS[math.floor(P.tkTcpCap.value)]
     if own then return own end
     return parts.volcap_mixer()
+end
+-- the VCA, Bus and Return caps: hardware while the mixer has a plate
+function parts.kinds_want()
+    local hw = parts.chosen.mcp_hw or parts.default.mcp_hw
+    return (hw == "silver" or hw == "black") and "hw" or "flat"
 end
 -- Same as mixer: the mixer's hardware cap, Console where it has none
 function parts.volcap_mixer()
@@ -2328,7 +2296,7 @@ function parts.expected(zip)
         end
     end
     -- what shares nothing with another part
-    for _, part in ipairs({ "midi_keys", "toolbar_blank", "scrollbar", "icon_bg", "fly", "trans_knob", "mcp_volthumb", "mcp_pan", "tcp_thumb", "gen_thumb", "gen_knob" }) do put(part) end
+    for _, part in ipairs({ "midi_keys", "toolbar_blank", "scrollbar", "icon_bg", "fly", "trans_knob", "mcp_volthumb", "mcp_kinds", "mcp_pan", "tcp_thumb", "gen_thumb", "gen_knob" }) do put(part) end
     put("tcp_lists", "boxes")
     -- the panels' hardware where it is not a plate's, with the display's keys for Standard's
     for _, hw in ipairs({ "tcp_hw", "mcp_hw" }) do
@@ -2729,6 +2697,13 @@ function parts.write_choices(choices, zip)
             if parts.write("tcp_volcap", cw, zip) then parts.chosen.tcp_volcap = cw made = made + 1 end
         end
     end
+    -- the VCA, Bus and Return caps follow the mixer's plate
+    if look.current() then
+        local nw = parts.kinds_want()
+        if nw ~= (parts.chosen.mcp_kinds or parts.default.mcp_kinds) or not parts.in_zip("mcp_kinds", nw, zip) then
+            if parts.write("mcp_kinds", nw, zip) then parts.chosen.mcp_kinds = nw made = made + 1 end
+        end
+    end
     -- the handles in REAPER's own windows follow the track panel's (or their own choice)
     local gen_given = false
     for _, choice in ipairs(choices) do if choice[1] == "gen_thumb" then gen_given = true end end
@@ -2990,6 +2965,34 @@ function patina.set_style(kind, key)
         list[#list + 1] = { "basic", want }
     end
     parts.choose_many(list)
+end
+
+-- REAPER keeps the Style (a parameter) per theme, parts.txt holds one set of parts for both
+-- looks. A look loaded from REAPER's own menu, or put back by an update, could so have a plate
+-- with the other look's flat knobs and caps, or the hardware ones without a plate (2026-12-15).
+-- The Style counts: the hardware and the mixer's handles are chosen to go with it. Nothing is
+-- written here; returns whether a choice changed
+function patina.match_plates()
+    local changed = false
+    for _, kind in ipairs({ "tcp", "mcp" }) do
+        local item = patina.plate_item(kind)
+        if item and P[item.param] then
+            local S = patina.STYLE[patina.style_of(item)]
+            if (parts.chosen[item.part] or parts.default[item.part]) ~= S.part then
+                parts.chosen[item.part] = S.part
+                if item.mixer_plate then
+                    for _, more in ipairs(parts.mixer_plate_handles(S.handles)) do parts.chosen[more[1]] = more[2] end
+                end
+                changed = true
+            end
+        end
+    end
+    -- what follows the hardware (side keys, lying cap, VCA caps, REAPER's sliders, and those each
+    -- other) with it, so it is all in one write and one reload
+    for _ = 1, changed and 2 or 0 do
+        for _, c in ipairs(parts.switch_choices()) do parts.chosen[c[1]] = c[2] end
+    end
+    return changed
 end
 
 patina.STYLE_NAMES = { { "standard", "Standard" }, { "basic", "Basic" }, { "material", "Material" } }
@@ -3292,7 +3295,11 @@ function look.apply_saved(text, with_mood)
         if entry.theme == theme then target = entry end
     end
     local choices, pending = {}, {}
+    -- one from 1.0.2 or older with the dot, then a layout: now the fader handle
+    local was_dot = text:find("[\r\n]handle=dot") ~= nil
+    if was_dot and not text:find("[\r\n]part:mcp_volthumb=") then text = text .. "\npart:mcp_volthumb=dot\n" end
     for part, variant in text:gmatch("[\r\n]part:([%w_]+)=([%w_]+)") do
+        if was_dot and part == "mcp_volthumb" and not is_hw_cap(variant) then variant = "dot" end
         if (pending[part] or parts.chosen[part] or parts.default[part]) ~= variant then
             choices[#choices + 1] = { part, variant }
             pending[part] = variant
@@ -3545,13 +3552,8 @@ end
 local function draw_handle(item, id)
     if not look.current() then return end
     row_label(item.label)
-    local current = parts.chosen[HANDLE_PART] or parts.default[HANDLE_PART]
-    local picked = parts.buttons(id, HANDLE_PART, HANDLES, handle_is_dot() and "dot" or current)
-    if picked == "dot" then
-        set_handle(true)
-    elseif picked and (picked == current or parts.choose(HANDLE_PART, picked)) then
-        set_handle(false)
-    end
+    local picked = parts.buttons(id, HANDLE_PART, HANDLES, parts.chosen[HANDLE_PART] or parts.default[HANDLE_PART])
+    if picked then parts.choose(HANDLE_PART, picked) end
 end
 
 local METERS = { { "segment", "Segment" }, { "colour", "Colour" }, { "led", "LED" }, { "solid", "Solid" }, { "mono", "Mono" }, { "heat", "Heat" } }
@@ -3609,7 +3611,7 @@ end
 local function draw_layout_choice(item, id)
     row_label(item.label)
     r.ImGui_PushID(ctx, id)
-    for i, lay in ipairs({ "A", "B", "C" }) do
+    for i, lay in ipairs(state.layouts_of(PAGES[state.page])) do
         if i > 1 then r.ImGui_SameLine(ctx, 0, 2) end
         local active = tcp_layout == lay
         if active then
@@ -3737,6 +3739,10 @@ function state.check_layouts()
     state.layout_proj = r.EnumProjects(-1)
     state.layout_notice = nil
     if not look.current() then return end
+    if state.undot_tracks(state.layout_proj) > 0 then
+        r.ThemeLayout_RefreshAll()
+        r.TrackList_AdjustWindows(false)
+    end
     local tracks, found = state.foreign_layouts(false, state.layout_proj)
     if tracks == 0 then return end
     local key = state.layout_key(found)
@@ -4341,6 +4347,30 @@ function state.draw_tabs(page)
     return open
 end
 
+-- the mixer's layouts, also from here: the selected tracks' strips on the layout shown
+function state.draw_put_on_layout()
+    local n = r.CountSelectedTracks(0)
+    local text = n == 1 and "Put the selected track on " or "Put the selected tracks on "
+    state.next_to(r.ImGui_CalcTextSize(ctx, text .. tcp_layout) + 24, 12, 0)
+    if n == 0 then r.ImGui_BeginDisabled(ctx, true) end
+    if r.ImGui_Button(ctx, text .. tcp_layout .. "##putlayout") then
+        r.Undo_BeginBlock()
+        for i = 0, n - 1 do
+            r.GetSetMediaTrackInfo_String(r.GetSelectedTrack(0, i), "P_MCP_LAYOUT", tcp_layout, true)
+        end
+        r.Undo_EndBlock("TK Theme: mixer layout " .. tcp_layout, -1)
+        r.TrackList_AdjustWindows(false)
+        state.msg = n .. (n == 1 and " track" or " tracks") .. " on mixer layout " .. tcp_layout .. "."
+    end
+    if n == 0 then r.ImGui_EndDisabled(ctx) end
+end
+
+-- the layouts a page offers (the mixer's own only when the loaded theme has them: one from
+-- before them can still be loaded beside these scripts)
+function state.layouts_of(page)
+    return page and page.title == "Mixer" and P["LayoutVCA-mcpWidth"] and state.MIXER_LAYOUTS or state.LAYOUTS
+end
+
 -- on top of a per-layout tab: which layout the settings under it are for
 function state.draw_layout_switch(page)
     local hint
@@ -4352,7 +4382,7 @@ function state.draw_layout_switch(page)
     r.ImGui_Dummy(ctx, 0, 2)
     r.ImGui_AlignTextToFramePadding(ctx)
     r.ImGui_Text(ctx, "Settings for layout")
-    for _, lay in ipairs({ "A", "B", "C" }) do
+    for _, lay in ipairs(state.layouts_of(page)) do
         r.ImGui_SameLine(ctx, 0, lay == "A" and 12 or 2)
         local active = tcp_layout == lay
         r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), rgba(active and UI.accent or UI.raised))
@@ -4360,11 +4390,14 @@ function state.draw_layout_switch(page)
         if r.ImGui_Button(ctx, lay .. "##layswitch", 56, 0) then tcp_layout = lay end
         r.ImGui_PopStyleColor(ctx, 2)
     end
+    if page.title == "Mixer" then state.draw_put_on_layout() end
     hint_text(hint)
     r.ImGui_Dummy(ctx, 0, 4)
 end
 
 local function draw_param_page(page)
+    -- VCA, Bus and Return are the mixer's only
+    if #tcp_layout > 1 and #state.layouts_of(page) == 3 then tcp_layout = "A" end
     -- Only changed: the settings not at the theme's default, the cards without one left out
     local n_changed = 0
     for _, card in ipairs(page.cards) do
@@ -5195,7 +5228,6 @@ local function save_undo()
         local name, _, value = r.ThemeLayout_GetParameter(id)
         if name then lines[#lines + 1] = "processing:" .. id .. "=" .. tostring(math.floor(value)) end
     end
-    lines[#lines + 1] = "handle=" .. (handle_is_dot() and "dot" or "cap")
     look.save_lines(lines)
     lines[#lines + 1] = "startup=" .. (startup.on and "1" or "0")
     local path = theme_file()
@@ -5261,7 +5293,6 @@ local function undo_reset()
     end
     look.own_colours()
     r.ThemeLayout_RefreshAll()
-    if values.handle then set_handle(values.handle == "dot") end
     if (values.startup == "1") ~= startup.on then set_startup(values.startup == "1") end
     local dm, colours = values.win32_darkmode, values.win32_darkmode_colors
     if dm ~= ini_get("win32_darkmode") or colours ~= ini_get("win32_darkmode_colors") then
@@ -5300,7 +5331,6 @@ local function factory_reset()
     r.ThemeLayout_RefreshAll()
     clear_buttons_and_lists()
     if startup.on then set_startup(false) end
-    set_handle(false)
     local choices = {}
     for part, default in pairs(parts.default) do
         if (parts.chosen[part] or default) ~= default then choices[#choices + 1] = { part, default } end
@@ -5374,7 +5404,6 @@ local function save_preset(name, with_dark)
         local name, _, value = r.ThemeLayout_GetParameter(id)
         if name then lines[#lines + 1] = "processing:" .. id .. "=" .. tostring(math.floor(value)) end
     end
-    lines[#lines + 1] = "handle=" .. (handle_is_dot() and "dot" or "cap")
     look.save_lines(lines)
     if with_dark and ini_get("win32_darkmode_colors") then
         lines[#lines + 1] = "win32_darkmode_colors=" .. ini_get("win32_darkmode_colors")
@@ -5431,7 +5460,6 @@ local function load_preset(name, with_dark)
     end
     look.own_colours()
     r.ThemeLayout_RefreshAll()
-    if values.handle then set_handle(values.handle == "dot") end
     local notes = {}
     changed_colours = {}
     -- a colour the preset doesn't hold (one from before it was kept: ARRANGE_EXTRA, the
@@ -5483,7 +5511,7 @@ local function code_data()
     end
     for part, def in pairs(parts.default) do
         local v = parts.chosen[part] or def
-        if v ~= def and part ~= "mcp_side" and part ~= "tcp_volcap" then data.parts[part] = v end
+        if v ~= def and part ~= "mcp_side" and part ~= "tcp_volcap" and part ~= "mcp_kinds" then data.parts[part] = v end
     end
     colour_keys(function(key)
         local now, fac = r.GetThemeColor(key, 0), factory_colour(key)
@@ -5493,7 +5521,9 @@ local function code_data()
         local name, _, value, def = r.ThemeLayout_GetParameter(id)
         if name and math.floor(value) ~= math.floor(def) then data.processing[id] = math.floor(value) end
     end
-    data.handle = handle_is_dot() and "dot" or "cap"
+    -- the dot goes in a code as it always did, so a version from 1.0.2 or older knows it too
+    data.handle = data.parts.mcp_volthumb == "dot" and "dot" or "cap"
+    if data.handle == "dot" then data.parts.mcp_volthumb = nil end
     if P.tkPlateLogo and math.floor(P.tkPlateLogo.value) == 5 then
         plate_name.load()
         data.plate = { top = plate_name.top, name = plate_name.name }
@@ -5518,6 +5548,7 @@ local function apply_code(code)
         return
     end
     local unknown = data.unknown or 0
+    if data.handle == "dot" and not is_hw_cap(data.parts.mcp_volthumb) then data.parts.mcp_volthumb = "dot" end
     local lines = { "" }
     if data.look then lines[#lines + 1] = "look=" .. data.look end
     for part, def in pairs(parts.default) do lines[#lines + 1] = "part:" .. part .. "=" .. (data.parts[part] or def) end
@@ -5548,7 +5579,6 @@ local function apply_code(code)
         end
         look.own_colours()
         r.ThemeLayout_RefreshAll()
-        if data.handle then set_handle(data.handle == "dot") end
         changed_colours = {}
         colour_keys(function(key)
             local native = data.colours[key] and file_to_native(data.colours[key]) or factory_colour(key)
@@ -5628,7 +5658,7 @@ end
 -- widths, what shows where, the transport buttons' actions; and these parts, KEEP).
 local ready = { list = dofile(here .. "TK_Theme_Looks.lua"), tile_w = 0 }
 ready.KEEP = { toolbar_text = true, ruler_font = true, items = true, midi_keys = true, fly = true,
-    mcp_side = true, tcp_volcap = true, gen_thumb = true, gen_knob = true }      -- (the last four follow the switches)
+    mcp_side = true, tcp_volcap = true, mcp_kinds = true, gen_thumb = true, gen_knob = true }      -- (the last five follow the switches)
 -- the style switches a look sets: what it doesn't name goes to its default
 ready.PARAMS = { "tkTransPlate", "tkPlateLogo", "tkRateKnob", "tkTransScrews", "tkTcpPlate", "tkMcpPlate", "tkTcpNoEars",
     "tkMcpNoEars", "tkEnvNoEars", "tkWood", "tkMcpWood", "tkRailRight", "tkTcpBasic", "tkMcpBasic", "tkMcHwKeys",
@@ -5685,7 +5715,6 @@ function ready.apply(L)
         if not ready.KEEP[part] then lines[#lines + 1] = "part:" .. part .. "=" .. (L.parts[part] or def) end
     end
     local notes = {}
-    if handle_is_dot() then set_handle(false) end      -- the mixer's handle by layout, else a cap won't show
     -- the hardware's metal is drawn once, by Forge.ensure at the end, for the parts and metals
     -- this look ends with: drawn after each step it was drawn up to four times (in the old metal
     -- first), a minute and a half of a look's four minutes
@@ -5749,7 +5778,6 @@ function ready.apply(L)
         end)
         if wrote then parts.reload() end
     end
-    if L.handle == "dot" then set_handle(true) end
     local entry, mood = look.current(), look.mood_named(L.mood or "Standard")
     if entry and mood then look.apply_mood(entry, mood) end
     r.SetExtState(SCRIPT, "ready_look", L.id, true)
@@ -6012,8 +6040,8 @@ function dice.look(roll)
         end
         p.tcp_thumb, p.mcp_pan = h.thumb, h.pan
     end
-    local dot = pn.style == "basic" or (pn.style == "standard" and h.handle == "dot")
-    return { id = "dice", look = roll.theme, mood = c.mood, handle = dot and "dot" or "cap",
+    if pn.style == "basic" or (pn.style == "standard" and h.handle == "dot") then p.mcp_volthumb = "dot" end
+    return { id = "dice", look = roll.theme, mood = c.mood,
         parts = p, params = q, materials = mat,
         -- its metals saved under one name, not a new one at every roll
         mat_label = "Surprise" }
@@ -6115,7 +6143,7 @@ function dice.items(roll, key)
             if L.materials.hw_knobs then add({ finish = h.metal, label = h.metal }) end
         else
             add({ part = "tcp_thumb", v = p.tcp_thumb, label = "Track" })
-            add({ part = "mcp_volthumb", v = L.handle == "dot" and "dot" or p.mcp_volthumb, label = "Fader" })
+            add({ part = "mcp_volthumb", v = p.mcp_volthumb, label = "Fader" })
             add({ part = "mcp_pan", v = p.mcp_pan, label = "Pan" })
             if pn.trans > 0 then add({ part = "trans_knob", v = h.knob, label = "Rate" }) end
         end
@@ -6443,7 +6471,6 @@ function look.switch(entry, forced, choices, own_colours)
             if ok and name ~= "" then layouts[section] = name end
         end
     end
-    local dot = handle_is_dot()
 
     r.PreventUIRefresh(1)
     r.OpenColorThemeFile(read_all(loose) and loose or zip)
@@ -6453,7 +6480,6 @@ function look.switch(entry, forced, choices, own_colours)
     for id, v in pairs(processing) do r.ThemeLayout_SetParameter(id, v, true) end
     for section, name in pairs(layouts) do r.ThemeLayout_SetLayout(section, name) end
     look.own_colours()
-    if on_look then set_handle(dot) end
     r.PreventUIRefresh(-1)
     load_params()
     refresh_palette()
@@ -7259,7 +7285,7 @@ local GUIDE = {
     { "Mixer", {
         "Style on the Mixer page works as in the track panel, on its own. On a plate the fader, pan and width are slots with hardware handles; the handles you chose come back with Standard or Basic. Wood adds an armrest with the numbers on it, and folders hang on rack rails under their strips.",
         "Basic's keys and lists are images the track panel and the mixer share: a Basic mixer beside a track panel without a plate gives that track panel Basic's keys too.",
-        "Choose the fader handle on the Mixer page, for all layouts. In the track's layout menu, each layout has a twin with the word Dot; this switch moves tracks between them. A project opened later follows the next time this window opens.",
+        "Choose the fader handle on the Mixer page, for layouts A, B and C. VCA, Bus and Return are mixer layouts for those tracks, with a cap of their own whatever you choose: green, blue and red, flat or hardware with the plate. A VCA strip has no record arm, input, meter or pan, a bus and a return no record arm and input; each has its own settings under Per layout. Put a track on one in its right-click menu, or with the button on that page.",
         "The handles of the pan and width sliders have their own choice there, and the Track panel page has one for its volume, pan and width sliders. Layouts A, B and C each have their own settings. The width decides the form: a narrow strip under 52, an intermediate one under 88, a normal one from 88. What doesn't count for the current form shows grey. A sidebar puts the FX and send lists beside the strip.",
         "Turn on the FX and send lists by right-clicking the mixer. An FX's embedded UI shows in that list when the strip is tall enough.",
     } },
@@ -7507,6 +7533,22 @@ local function startup_checks()
     -- write and ONE reload (each did its own: two reloads, some 30 s, the user 2026-11-22)
     local fresh = look.current() and parts.more_fresh(parts.zip_path())
     parts.together(function()
+        -- the dot from 1.0.2 or older, when it was a layout: the fader handle now (a plate has its own)
+        if look.current() and state.undot_default() then
+            parts.load()        -- (restore reads them too, but this is before it)
+            if not is_hw_cap(parts.chosen.mcp_volthumb) then
+                parts.chosen.mcp_volthumb = "dot"
+                parts.save()
+            end
+        end
+        -- the hardware as the loaded look's plates want it, before it is written
+        if look.current() then
+            parts.load()
+            if patina.match_plates() then
+                parts.save()
+                state.log("the hardware matched to the plates")
+            end
+        end
         parts.restore()
         state.log("parts.restore done")
         -- the fonts and blend modes from REAPER's own theme editor, after the parts' own lines
@@ -7575,7 +7617,6 @@ local function startup_checks()
     if look.current() then parts.more_remember(parts.zip_path()) end
     -- tracks still on layouts of another theme: a notice with one click
     state.check_layouts()
-    if handle_is_dot() then sync_track_handles(true) end
     refresh_palette()
     state.log("checks end")
     if P.tkGridBox and P.tkGridBox.value ~= 0 or Auto.on() then start_watcher() end
