@@ -4904,14 +4904,16 @@ slider12:model=0<0,2,1{Clean,Ladder,MS-20}>Model
 slider13:drive=0<0,36,0.1>Drive (dB)
 slider14:shl=0<-5,5,0.01>Left (oct)
 slider15:shr=0<-5,5,0.01>Right (oct)
+slider16:sslot=0<0,2000,1>-Spec Slot
+slider17:spec=1<0,1,1{Off,On}>Spectrum
 in_pin:L
 in_pin:R
 out_pin:L
 out_pin:R
-options:no_meter
+options:no_meter gmem=TKBitSpec
 
 @init
-]] .. FLT.init .. [[
+]] .. FLT.init .. SPEC.init .. [[
 // Ladder and MS-20: the circuits' own equations, solved (trapezoid, Newton) at twice the sample rate.
 // Ladder, Moog's transistor ladder: every stage a transistor pair, dy/dt = w (tanh(stage before) - tanh(y)), the
 // last one back to the input k times (4 = it sings); in units of 2 VT. High and band: the stages mixed.
@@ -5057,6 +5059,8 @@ ml_dt = 10 ^ (drive / 20);
 env_ai = 16 / max(1, fatt * 0.001 * srate);
 env_dc = exp(-4.6 * 16 / max(1, fdec * 0.001 * srate));
 modo = flt_mod;
+]] .. SPEC.block .. [[
+spec < 0.5 ? watching = 0;
 
 @sample
 flt_cnt <= 0 ? (
@@ -5108,7 +5112,9 @@ model < 0.5 && split ? (
   split ? ( ml_g = ml_gr; );
   spl1 = ml_mono ? spl0 : flt_aR.ml_run(spl1 * ml_i + ml_v) * ml_q;
 );
-]]
+// the spectrum (of what comes out), only while the panel shows it
+spec_in = (spl0 + spl1) * 0.5;
+]] .. SPEC.sample
 NFX_SRC.sampler = [[
 desc:TK Bit Sampler
 //tags: instrument sampler
@@ -16309,12 +16315,12 @@ function M.st_par(tr, i, what, k)
   local _, nm = r.TrackFX_GetParamName(tr, i, 57)
   return nm == "Pitch 1" and M.ST_PAR[what] + k or nil
 end
--- where that parameter stands (a modulated one: where its knob is, not the modulator)
-function M.st_parv(tr, i, what, k)
+-- where that parameter stands (a modulated one: where its knob is; now: where the modulator has it)
+function M.st_parv(tr, i, what, k, now)
   local p = M.st_par(tr, i, what, k)
   if not p then return what == "gate" and 100 or 0 end
   local mi, mp = F.mt(tr, i, p)
-  local n = (S.mods[r.TrackFX_GetFXGUID(tr, i)] or {})[p] and F.base_get(tr, mi, mp)
+  local n = (S.mods[r.TrackFX_GetFXGUID(tr, i)] or {})[p] and (now and F.played(tr, i, p) or F.base_get(tr, mi, mp))
   local v, lo, hi = r.TrackFX_GetParam(tr, i, p)
   return n and lo + n * (hi - lo) or v
 end
@@ -16770,14 +16776,17 @@ function D.steps_body(tr, i, guid, x, y, w, h, dl)
     if haspt then
       local pv, gv2 = math.floor(M.st_parv(tr, i, "pitch", k) + 0.5), math.floor(M.st_parv(tr, i, "gate", k) + 0.5)
       local tv = math.floor(M.st_parv(tr, i, "time", k) + 0.5)
+      -- (the boxes show them as they play: modulated they move)
+      local pn, gn = math.floor(M.st_parv(tr, i, "pitch", k, true) + 0.5), math.floor(M.st_parv(tr, i, "gate", k, true) + 0.5)
+      local tn = math.floor(M.st_parv(tr, i, "time", k, true) + 0.5)
       local more = "\nRead at every step: put a modulator on it (an LFO, Random) and each step gets its own"
-      D.pfield(tr, i, M.st_par(tr, i, "pitch", k), "##stpp" .. k, dl, rx + 50, cy, 34, 14, "P " .. (pv == 0 and "0" or ("%+d"):format(pv)), function()
+      D.pfield(tr, i, M.st_par(tr, i, "pitch", k), "##stpp" .. k, dl, rx + 50, cy, 34, 14, "P " .. (pn == 0 and "0" or ("%+d"):format(pn)), function()
         return ("Pitch: the whole row %+d semitones (with KEY lit: tones of the key), on top of the steps' PITCH%s"):format(pv, more)
-          .. (pads and "\nIn front of a Drum Machine it plays other pads" or "") end, 0.5, pv ~= 0 and col or 0x808080FF)
-      D.pfield(tr, i, M.st_par(tr, i, "gate", k), "##stgp" .. k, dl, rx + 87, cy, 46, 14, "G " .. gv2 .. "%", function()
-        return ("Gate: the length of the row's notes, times %d %%%s"):format(gv2, more) end, 0.5, gv2 ~= 100 and col or 0x808080FF)
-      D.pfield(tr, i, M.st_par(tr, i, "time", k), "##sttp" .. k, dl, rx + 136, cy, 46, 14, "T " .. (tv == 0 and "0" or ("%+d"):format(tv)) .. "%", function()
-        return ("Timing: the row %s by %d %% of a step%s"):format(tv >= 0 and "later" or "earlier", math.abs(tv), more) end, 0.5, tv ~= 0 and col or 0x808080FF)
+          .. (pads and "\nIn front of a Drum Machine it plays other pads" or "") end, 0.5, pv ~= 0 and col or 0x808080FF, nil, nil, "step seq pitch")
+      D.pfield(tr, i, M.st_par(tr, i, "gate", k), "##stgp" .. k, dl, rx + 87, cy, 46, 14, "G " .. gn .. "%", function()
+        return ("Gate: the length of the row's notes, times %d %%%s"):format(gv2, more) end, 0.5, gv2 ~= 100 and col or 0x808080FF, nil, nil, "step seq gate")
+      D.pfield(tr, i, M.st_par(tr, i, "time", k), "##sttp" .. k, dl, rx + 136, cy, 46, 14, "T " .. (tn == 0 and "0" or ("%+d"):format(tn)) .. "%", function()
+        return ("Timing: the row %s by %d %% of a step%s"):format(tv >= 0 and "later" or "earlier", math.abs(tv), more) end, 0.5, tv ~= 0 and col or 0x808080FF, nil, nil, "step seq timing")
       rx = rx + 72
     else
     local ov = math.floor((row.off or 0) * 100 + 0.5)
@@ -19173,7 +19182,7 @@ end
 -- stand; the blue one shows where modulation, envelope, key and velocity have it now.
 -- params: 0 type, 1 cutoff, 2 resonance, 3 slope, 4 env amount, 5 attack, 6 decay, 7 keytrack, 8 velocity,
 -- 9 how far 4 to 8 move it now (octaves, an output), 10 loop, 11 model, 12 drive (dB), 13 left, 14 right (octaves)
-M.FILTW = 486
+M.FILTW = 336
 M.NFXW.grains = 560
 M.GR_DIV = { [0] = "1/1", "1/2", "1/4", "1/8", "1/8 T", "1/16", "1/16 T", "1/32", "1/64" }
 function M.lg(n, lo, hi) return lo * (hi / lo) ^ H.clamp(n, 0, 1) end        -- (a log slider: position <-> value)
@@ -19559,6 +19568,8 @@ function M.afilt_db(ty, f, fc, res, sl, sr, md)
   local m = (ty == 0 and 1 or ty == 1 and w * w or k * w) / math.max(d, 1e-9)
   return 20 * math.log(math.max(m, 1e-6), 10) * (sl == 1 and 2 or 1)
 end
+-- (a Bit Filter from before the spectrum has no parameter for it)
+function M.afilt_spec(tr, i) return (select(2, r.TrackFX_GetParamName(tr, i, 15, ""))) == "Spec Slot" end
 function D.afilt_body(tr, i, guid, x, y, w, h, dl)
   if not S.afilt_inst then S.afilt_inst = true; M.install("afilt") end
   local OR = 0xF27A1EFF
@@ -19574,23 +19585,23 @@ function D.afilt_body(tr, i, guid, x, y, w, h, dl)
   local OLD = "Save and reopen the project to get this: this filter still runs its older version"
   -- type and slope
   local ry = y + 5
-  local p = D.segkeys(dl, "##afty", x + 6, ry, 18, { { "Low", 40, "Low pass: what lies under the cutoff stays" },
-    { "High", 40, "High pass: what lies above the cutoff stays" }, { "Band", 40, "Band pass: only what lies around the cutoff stays" } }, ty, live and OR or 0x9A9A9AFF)
+  local p = D.segkeys(dl, "##afty", x + 6, ry, 18, { { "Low", 32, "Low pass: what lies under the cutoff stays" },
+    { "High", 32, "High pass: what lies above the cutoff stays" }, { "Band", 32, "Band pass: only what lies around the cutoff stays" } }, ty, live and OR or 0x9A9A9AFF)
   if p then M.nset(tr, i, 0, p, "filter type") end
-  p = D.segkeys(dl, "##afmd", x + 146, ry, 18, {
-    { "Clean", 44, "Clean: the filter as it was, no distortion" },
-    { "Ladder", 48, full and "Ladder: Moog's transistor ladder. Warm, it gets thinner in the bass as Resonance goes up,\nand from about 91 % Resonance it sings by itself. Drive pushes it" or OLD },
-    { "MS-20", 46, full and "MS-20: Korg's filter, with the diodes in its feedback. Rough and loud in the resonance,\nand from about 91 % Resonance it sings by itself. Drive pushes it.\nAs in the MS-20: low pass 12 dB, high pass 6 dB per octave" or OLD } }, md, live and OR or 0x9A9A9AFF)
+  p = D.segkeys(dl, "##afmd", x + 114, ry, 18, {
+    { "Clean", 40, "Clean: the filter as it was, no distortion" },
+    { "Ladder", 45, full and "Ladder: Moog's transistor ladder. Warm, it gets thinner in the bass as Resonance goes up,\nand from about 91 % Resonance it sings by itself. Drive pushes it" or OLD },
+    { "MS-20", 42, full and "MS-20: Korg's filter, with the diodes in its feedback. Rough and loud in the resonance,\nand from about 91 % Resonance it sings by itself. Drive pushes it.\nAs in the MS-20: low pass 12 dB, high pass 6 dB per octave" or OLD } }, md, live and OR or 0x9A9A9AFF)
   if p and full then M.tset(tr, i, 11, p, "filter model") end
   if md == 2 then
     local t = ty == 0 and "12 dB" or "6 dB"
-    D.nbtn(dl, "##afsl0", x + w - 106, ry, 100, 18, t, false, 0xC8C8C8FF, "The MS-20 has one slope: 12 dB per octave for the low pass, 6 dB for the high pass\nand 6 dB on either side for the band pass")
+    D.nbtn(dl, "##afsl0", x + w - 80, ry, 74, 18, t, false, 0xC8C8C8FF, "The MS-20 has one slope: 12 dB per octave for the low pass, 6 dB for the high pass\nand 6 dB on either side for the band pass")
   else
-    p = D.segkeys(dl, "##afsl", x + w - 106, ry, 18, { { "12 dB", 49, "12 dB per octave: gentle" }, { "24 dB", 49, md == 1 and "24 dB per octave: all four stages of the ladder" or "24 dB per octave: steep, and the resonance is stronger" } }, sl, 0xC8C8C8FF)
+    p = D.segkeys(dl, "##afsl", x + w - 80, ry, 18, { { "12 dB", 36, "12 dB per octave: gentle" }, { "24 dB", 36, md == 1 and "24 dB per octave: all four stages of the ladder" or "24 dB per octave: steep, and the resonance is stronger" } }, sl, 0xC8C8C8FF)
     if p then M.nset(tr, i, 3, p, "filter slope") end
   end
   -- the graph
-  local gx0, gx1, gy0, gy1 = x + 6, x + w - 6, ry + 23, y + h - 62
+  local gx0, gx1, gy0, gy1 = x + 6, x + w - 6, ry + 23, y + h - 93
   local gw, gh = gx1 - gx0, math.max(24, gy1 - gy0)
   gy1 = gy0 + gh
   local TOP, BOT = 30, -42
@@ -19605,8 +19616,12 @@ function D.afilt_body(tr, i, guid, x, y, w, h, dl)
   for _, d in ipairs({ 24, 12, 0, -12, -24, -36 }) do
     r.ImGui_DrawList_AddLine(dl, gx0, dy(d), gx1, dy(d), d == 0 and 0x303030FF or 0x1A1A1AFF, 1)
   end
+  -- the spectrum of what comes out (only measured while this shows it)
+  local hasspec = M.afilt_spec(tr, i)
+  local spon = hasspec and pv(tr, i, 16) >= 0.5
+  if spon then D.spectrum(dl, guid, M.eq_slot(tr, i, guid, 15), gx0, gx1, gy0, gy1) end
   for _, e in ipairs({ { 100, "100" }, { 1000, "1k" }, { 10000, "10k" } }) do
-    r.ImGui_DrawList_AddTextEx(dl, font, 10, fx(e[1]) + 2, gy1 - 12, 0x5A5A5AFF, e[2])
+    r.ImGui_DrawList_AddTextEx(dl, font, 10, fx(e[1]) + 2, gy1 - 12, spon and 0x8A8A8AFF or 0x5A5A5AFF, e[2])
   end
   local sr = tonumber((select(2, r.GetAudioDeviceInfo("SRATE", "")))) or 48000
   if sr < 8000 then sr = 48000 end
@@ -19680,9 +19695,9 @@ function D.afilt_body(tr, i, guid, x, y, w, h, dl)
     r.ImGui_SetTooltip(ctx, ("Cutoff %s   Resonance %.0f %%"):format(U.fmt_hz(hz), rs * 100) .. (moved and "\nNow " .. U.fmt_hz(fcn) .. " (the blue curve)" or "")
       .. "\nDrag: left / right the cutoff, up / down the resonance (Shift: fine)\nDouble-click: default. Right-click: modulate the cutoff")
   end
-  -- the knobs
-  local ky, lx = y + h - 37, gx0 + 23
-  local step = (gw - 46) / 10
+  -- the knobs: the filter's own, under them what moves it
+  local ky, lx = y + h - 74, gx0 + 27
+  local step = (gw - 54) / 5
   local NOTES = "\n(it follows the notes that reach this place in the row)"
   local function ms(q)                              -- (a ":log" parameter: REAPER's own text has the value)
     local v = tonumber((select(2, r.TrackFX_GetFormattedParamValue(tr, i, q, ""))):match("[%d%.]+")) or 0
@@ -19690,7 +19705,7 @@ function D.afilt_body(tr, i, guid, x, y, w, h, dl)
   end
   local function knob(q, id, label, sty, tip, reset, bip)
     D.bwknob(tr, i, q, id, dl, lx, ky, 11, sty, "filter " .. label:lower(), tip, reset, bip)
-    D.bwlabel(dl, lx, ky + 19, label, mods[q] and C.mod or 0xB4B4B4FF)
+    D.bwlabel(dl, lx, ky + 14, label, mods[q] and C.mod or 0xB4B4B4FF)
     lx = lx + step
   end
   knob(1, "##afcut", "Cutoff", "light", function() return "Cutoff " .. U.fmt_hz(hz) end, M.eq_hzn(2000))
@@ -19703,6 +19718,12 @@ function D.afilt_body(tr, i, guid, x, y, w, h, dl)
     knob(13, "##afl", "Left", "dark", function() return "Left: the filter of the left side, " .. side(pv(tr, i, 13)) .. "\nA stereo LFO on Left or Right: one drag sets both sides" end, 0.5, true)
     knob(14, "##afr", "Right", "dark", function() return "Right: the filter of the right side, " .. side(pv(tr, i, 14)) .. "\nA stereo LFO on Left or Right: one drag sets both sides" end, 0.5, true)
   else lx = lx + 3 * step end
+  if D.nbtn(dl, "##afsp", lx - 19, ky - 9, 38, 18, "SPEC", spon, OR, not hasspec and OLD or spon
+    and "The spectrum of what comes out of the filter, behind the curve\n(only measured while you see it)\nClick: off"
+    or "Click: the spectrum of what comes out of the filter, behind the curve") and hasspec then
+    M.tset(tr, i, 16, spon and 0 or 1, "filter spectrum")
+  end
+  ky, lx = y + h - 30, gx0 + 27
   knob(4, "##afenv", "Env", "dark", function() return ("Envelope %+.2f octaves: how far it moves the cutoff"):format(pv(tr, i, 4)) .. (loop and "" or NOTES) end, 0.5, true)
   knob(5, "##afatt", "Attack", "dark", function() return "Envelope attack " .. ms(5) .. NOTES end)
   knob(6, "##afdec", "Decay", "dark", function() return "Envelope decay " .. ms(6) .. NOTES end)
@@ -23306,6 +23327,8 @@ function M.slot_scan()
         elseif F.mod_kind(tr, a) == "splitin" then
           local p = F.param_index_c(tr, a, "Spec Slot")
           if p then hold("spec", math.floor(r.TrackFX_GetParam(tr, a, p) + 0.5), g) end
+        elseif M.devkind(tr, a) == "afilt" and M.afilt_spec(tr, a) then
+          hold("spec", math.floor(r.TrackFX_GetParam(tr, a, 15) + 0.5), g)
         end
       end
       for i = 0, r.TrackFX_GetCount(tr) - 1 do visit(i, 0) end
@@ -25443,7 +25466,7 @@ end
 -- parameter p as a small box with its value (txt), for tight rows: drag up / down, double-click
 -- resets, it learns and takes modulation as a knob does; modulated, the text turns blue and a bar
 -- under it shows the range
-function D.pfield(tr, i, p, id, dl, x, y, w, h, txt, tip, reset, col, align, bg)
+function D.pfield(tr, i, p, id, dl, x, y, w, h, txt, tip, reset, col, align, bg, un)
   local g = r.TrackFX_GetFXGUID(tr, i)
   local modded = (S.mods[g] or {})[p]
   local mi, mp = F.mt(tr, i, p)
@@ -25459,7 +25482,7 @@ function D.pfield(tr, i, p, id, dl, x, y, w, h, txt, tip, reset, col, align, bg)
     elseif learning then D.learn_hit(tr, i, p)
     else D.route_hit(tr, i, p) end
   end
-  if act and not learning then base, cur = D.drag(tr, mi, mp, base, cur, modded, txt) end
+  if act and not learning then base, cur = D.drag(tr, mi, mp, base, cur, modded, un or txt) end
   if r.ImGui_IsItemDeactivated(ctx) and S.drag then
     r.Undo_OnStateChangeEx2(0, "Devices: " .. S.drag, 2, -1)
     S.drag = nil
@@ -25470,6 +25493,8 @@ function D.pfield(tr, i, p, id, dl, x, y, w, h, txt, tip, reset, col, align, bg)
   local lo, hi = D.span(modded, tr, mi, mp, base)
   if lo then
     r.ImGui_DrawList_AddRectFilled(dl, x + 1 + (w - 2) * lo, y + h - 2, x + 1 + (w - 2) * hi, y + h, C.mod)
+    local nx = x + 1 + (w - 3) * H.clamp(cur, 0, 1)  -- (where it is now)
+    r.ImGui_DrawList_AddRectFilled(dl, nx - 0.5, y + h - 3, nx + 1.5, y + h, 0xFFFFFFFF)
   end
   local tw = r.ImGui_CalcTextSize(ctx, txt) * 10 / 11
   local tx = align == "r" and (x + w - tw - 5) or align == "l" and (x + 3) or (x + (w - tw) / 2)
@@ -29135,6 +29160,7 @@ function D.row_scroll()
   end
   S.rowsx, S.rowto = sx, to
 end
+M.ROWMIN = 200                     -- the devices' lowest height
 function D.row(tr)
   local x0, y = r.ImGui_GetCursorScreenPos(ctx)
   local aw, ah = r.ImGui_GetContentRegionAvail(ctx)
@@ -29148,7 +29174,8 @@ function D.row(tr)
   local full = ah + (r.ImGui_GetScrollMaxX(ctx) > 0 and 16 or 0)
   D.row_scroll()
   y = y + MARGIN
-  local h = math.max(120, full - MARGIN - 16 - 1)
+  -- (never lower than their contents need: a lower window, in a docker, scrolls up and down)
+  local h = math.max(M.ROWMIN, full - MARGIN - 16 - 1)
   S.drop_hit = nil
   S.padrects, S.fxslots, S.eqslots, S.smprects = {}, {}, {}, {}
   if not S.eq_inst then S.eq_inst = true; M.install("eq") end
@@ -29397,6 +29424,8 @@ local function loop()
   r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_ItemSpacing(), 4, 2)
   r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_ScrollbarSize(), 8)
   r.ImGui_SetNextWindowSize(ctx, 1200, 300, r.ImGui_Cond_FirstUseEver())
+  -- (a window of its own is never too low for the devices; in a docker REAPER sets the height)
+  if not S.docked then r.ImGui_SetNextWindowSizeConstraints(ctx, 260, M.ROWMIN + 52, 16000, 16000) end
   if S.dock_to then
     r.ImGui_SetNextWindowDockID(ctx, S.dock_to)
     S.dock_to = nil

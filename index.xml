@@ -851,7 +851,7 @@
 
  <category name="TK Theme Bit">
     <reapack name="TK_Theme_Bit" type="script" desc="TK Theme Bit">
-    <version name="0.9.24" author="TouristKiller" time="2026-12-15T17:07:32Z">
+    <version name="0.9.25" author="TouristKiller" time="2026-12-16T00:13:27Z">
      <source main="main" file="TK_Theme_Bit_Settings.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Settings.lua</source>
      <source main="main" file="TK_Theme_Bit_File_Menu.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_File_Menu.lua</source>
      <source main="main" file="TK_Theme_Bit_Add_Menu.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Add_Menu.lua</source>
@@ -894,20 +894,11 @@
      <source type="theme" file="TK Theme Bit.ReaperThemeZip">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK%20Theme%20Bit.ReaperThemeZip</source>
      <source type="theme" file="TK Theme Bit.ReaperTheme">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK%20Theme%20Bit.ReaperTheme</source>
      <changelog><![CDATA[
-+ Added: Bit Delay, after Bitwig's Delay+: Mono, Stereo and Ping-pong, beat or time, filters, detune, Blur, ducking and Forever
-+ Added: Bit Grains: a granular effect with a live picture of the sound and its grains, beat sync, pitch in steps (also the project's key), reverse, feedback and Freeze
-+ Added: Bit Filter: two more models, Ladder (Moog style) and MS-20, with Drive
-+ Added: Bit Filter: LOOP, the envelope starts again after its decay, also without notes
-+ Added: Bit Filter: Left and Right, a cutoff offset per side
-+ Added: LFO: Stereo, a second output up to 180 degrees ahead
-+ Added: Settings > Transport > MIDI editor opens: use REAPER's MIDI editor or any other action. For the MIDI editor icon, the launcher, the inspector and Clip Edit; a key in the launcher and an action switch between the two
-+ Added: Clip Launcher: a project that was saved while clips played is repaired when you open it. This uses one line in Scripts/__startup.lua, which the launcher adds; switch it off in the Q menu
-+ Changed: Clip Launcher: a scene and the global stop now take every track, as in Bitwig. Tracks without a clip in the scene go silent
-+ Changed: Clip Launcher: + with items of several tracks selected puts each on its own track, in the same scene
-+ Changed: Clip Launcher: after saving while clips play it asks you to save once more when they have stopped
-+ Fixed: Clip Launcher: launching and stopping froze REAPER in projects with many items
-+ Fixed: Clip Launcher: clips from files REAPER had not seen before showed no waveform
-+ Fixed: Clip Launcher: opening another project in the same tab left the previous project's clips in the launcher
++ Added: Bit Filter: a spectrum analyzer behind the curve, of what comes out of the filter. SPEC switches it off per filter. A filter in an open project gets it after saving and reopening the project
++ Changed: Bit Filter: more compact, 336 wide instead of 486, with the knobs in two rows
++ Changed: Step Seq, MIX page: each row's Pitch, Gate and Timing now move with their modulation. A white mark on the blue bar shows where a modulated value is now
++ Changed: Devices panel: a lowest height, so the devices are no longer squeezed. A floating window stops there, a lower docker gets a vertical scrollbar
++ Changed: the other TK scripts now also get Bit's colours while all of Bit's windows are closed. This uses the line in Scripts/__startup.lua that the Clip Launcher adds for its project repair
 ]]></changelog>
     </version>
     </reapack>

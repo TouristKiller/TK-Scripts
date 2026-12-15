@@ -241,7 +241,7 @@ return {
     { "i", "P  G  T", "The whole row higher or lower (semitones, or tones of the key with KEY lit), its notes longer or shorter (0 to 200 % of "
       .. "each step's gate), and a bit later (+) or earlier (-), up to half a step: a laid-back snare, a pushed hat. They come on top "
       .. "of what you set per step. Real parameters, read at every step: put an LFO, Random or Steps on one and every step gets its own "
-      .. "pitch, length or timing. In front of a Drum Machine, P plays other pads. > MIDI writes them as the boxes stand, without the modulation." },
+      .. "pitch, length or timing, and the boxes show it as it plays. In front of a Drum Machine, P plays other pads. > MIDI writes them as the boxes stand, without the modulation." },
     { "i", "PITCH", "Melodic steps: with PITCH lit the wheel on a step sets its pitch, in semitones from the row's note "
       .. "(Shift: an octave), shown in the step. A step with a pitch has a small mark at its top. Shift, Flip, copy and > MIDI take it along." },
     { "i", "KEY", "After MIX. Lit: a step's PITCH counts tones of the project's key (Bit Key) instead of semitones, so a "
@@ -470,6 +470,7 @@ return {
       .. "over 0): the other side gets the LFO's other output, and one drag sets both. In the graph blue is left and yellow is right." },
     { "i", "The curve", "Drag in it: left / right the cutoff, up / down the resonance (Shift: fine). Double-click: default. Right-click: modulate the cutoff. "
       .. "White is where the knobs stand, blue where it is now when something moves it." },
+    { "i", "SPEC", "The grey spectrum behind the curve: what comes out of the filter. It is only measured while you look at it." },
     { "i", "Env, Attack, Decay", "Each note opens the filter (Env to the right) or closes it (to the left), as many octaves as you set, and lets it fall back." },
     { "i", "LOOP", "After the decay the envelope starts again, also without notes, so it works on an audio track too: once around takes Attack + Decay. A note, or the start of the song, starts it anew." },
     { "i", "Key and Vel", "Higher notes or harder notes: a higher cutoff. Key at 100 % follows the keys exactly, from C4." },

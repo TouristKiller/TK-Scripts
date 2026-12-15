@@ -3619,7 +3619,7 @@ function U.toolbar(dl, x, y, w)
       r.SetExtState("TK Theme Bit", "launcher_repair", guard and "0" or "1", true)
       H.guard_line()
     end
-    U.tip("When REAPER opens such a project, also with the launcher closed.\nUses one line in Scripts/__startup.lua")
+    U.tip("When REAPER opens such a project, also with the launcher closed.\nAlso gives the other TK scripts Bit's colours while all of Bit's windows are closed.\nUses one line in Scripts/__startup.lua")
     r.ImGui_TextDisabled(ctx, "ALT (Alt-click)")
     U.pick_menu("ALT launch Q", "q", L.def.aq, false, function(v) L.def.aq = v end)
     U.pick_menu("ALT play mode", "mode", L.def.amode, false, function(v) L.def.amode = v end)

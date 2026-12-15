@@ -3,8 +3,11 @@
 -- a project right when it is opened, also when the launcher itself stays closed.
 --
 -- Loaded by Scripts/__startup.lua (the launcher adds that line; its Q menu switches it off).
--- It looks at one small value of the active project twice a second and does nothing else. While
--- the launcher is open it keeps out of the way: the launcher looks after its own project.
+-- It looks at one small value of the active project twice a second. While the launcher is open
+-- it keeps out of the way: the launcher looks after its own project.
+--
+-- It also keeps Bit's colours for the other TK scripts right while Bit's windows are closed
+-- (TK_Theme_Bit_Palette.lua): they do it themselves while one is open.
 
 local r = reaper
 if TK_BIT_LAUNCHER_REPAIR then return end
@@ -69,11 +72,18 @@ local function repair(restore)
   r.UpdateArrange()
 end
 
+local PAL
+do
+  local ok, v = pcall(dofile, (debug.getinfo(1, "S").source:match("^@?(.*[\\/])") or "") .. "TK_Theme_Bit_Palette.lua")
+  PAL = ok and type(v) == "table" and v or nil
+end
+
 local at, dirty = 0, nil
 local function watch()
   local t = r.time_precise()
   if t - at > 0.5 then
     at = t
+    if PAL then PAL.watch() end
     if r.GetExtState("TK Theme Bit", "launcher_open") ~= "1" then
       local _, running = r.GetProjExtState(0, EXT, "running")
       local _, restore = r.GetProjExtState(0, EXT, "restore")

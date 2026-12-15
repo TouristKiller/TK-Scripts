@@ -2,8 +2,9 @@
 -- TK Theme Bit's colours for the other TK scripts. Those with "Follow TK Theme" on read
 -- Data/TK Theme/palette.txt (colours by role) and look again when an ExtState counter moves.
 -- TK Theme's settings window writes that file for its own looks; this does it for Bit.
--- Used by Bit's windows: PAL.watch() every frame, which only does something when another
--- theme is loaded or the file was rewritten.
+-- Used by Bit's windows, and by TK_Theme_Bit_Launcher_Repair.lua in the background while they
+-- are closed: PAL.watch(), which only does something when another theme is loaded or the file
+-- was rewritten.
 local r = reaper
 local PAL = {}
 
@@ -43,7 +44,7 @@ local function text_of(theme, mode, roles)
 end
 
 -- TK Theme Dark / Light: their colours as TK Theme's settings window works them out
--- (publish_palette and refresh_palette in TK_Theme_Settings.lua: keep the two the same)
+-- (TK_Theme_Palette.lua there: keep the two the same)
 local function tk_theme_text(theme)
   local function rgb(key, fallback)
     local c = r.GetThemeColor(key, 0)
