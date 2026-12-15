@@ -1258,7 +1258,8 @@ local function page_window()
         local p = segmented("menubar", { "Shown", "Hidden" }, shown and 1 or 2)
         if p and (p == 1) ~= shown then r.TK_SetMainMenuVisible(p == 1) end
       end)
-      note("Bitwig has no menu bar: FILE, ADD and EDIT in the transport hold what you need most.")
+      note("Bitwig has no menu bar: FILE, PLAY, ADD and EDIT in the transport hold what you need most. "
+        .. "The same switch is at the bottom of the FILE menu, and as an action you can give a key.")
     else
       note("Hiding the menu bar needs TK Native Helper 1.1.0 or newer (install it with ReaPack, then restart REAPER).")
     end
@@ -2178,6 +2179,8 @@ HELP.CHAPTERS = {
   { "Transport", {
     { "i", "FILE  ADD  EDIT", "Menus with what you need most, each with its icon and your own shortcut. "
       .. "They replace REAPER's menu bar, which you can hide (Settings > Window)." },
+    { "i", "PLAY", "How REAPER records and plays: punch in/out, pre-roll, metronome, loop, follow, and whether "
+      .. "automation moves with its clips. A switch leaves the menu open. Count-in is in its last entry." },
     { "i", "Play  Stop  Record", "Bitwig's three keys. Settings > Transport adds rewind, pause and forward." },
     { "i", "Display", "Position, tempo and time signature. The time selection shows as Start, End and "
       .. "Length, stacked. Optional: play rate (Settings > Transport)." },

@@ -36,7 +36,7 @@ end
 GR.DEF = { on = 0, amt = 50, grid = 1, acc = 0, agrid = 0 }
 GR.MAX = { on = 1, amt = 100, grid = 1, acc = 100, agrid = 4 }
 GR.ORDER = { "on", "amt", "grid", "acc", "agrid" }
-GR.USERS = { "TK Bit Arpeggiator", "TK Bit Step Seq" }
+GR.USERS = { "TK Bit Arpeggiator", "TK Bit Step Seq", "TK Bit Note Quantize" }
 
 local function clampv(k, v) return math.max(0, math.min(GR.MAX[k], math.floor(v + 0.5))) end
 function GR.parse(s)

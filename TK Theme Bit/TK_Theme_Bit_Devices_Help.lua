@@ -64,7 +64,19 @@ return {
     { "h", "The row" },
     { "k", "Shift+wheel, or drag with the middle mouse button", "Move the row sideways." },
     { "i", "Track strip", "First in the row: the track's colour, its kind (audio, instrument, group, master) and "
-      .. "its name. Its arrow icon shows the track's own modulators (on the master: the project's)." },
+      .. "its name. Its arrow icon shows the track's own modulators (on the master: the project's), its knob icon the remotes." },
+    { "h", "Remotes: eight knobs per track, eight for the project" },
+    { "i", "What they are", "The round knob icon in the track strip opens them beside it. Track: the eight knobs of this track. "
+      .. "Project: the same eight on every track (they live on the master track). A remote can drive parameters of any device, "
+      .. "also inside containers and on other tracks." },
+    { "i", "Put a parameter on a knob", "Click an empty knob, then click a parameter: the knob takes it over and starts where the "
+      .. "parameter is. The two are one from then on: turn either one. Or drag the parameter instead of clicking it, for an amount of your own." },
+    { "i", "More parameters on one knob", "Click the small arrow at the knob, then drag the next parameter up or down for its amount. "
+      .. "Right-click or Ctrl+click the arrow: it stays on, to do several. The number at the knob opens the list of its "
+      .. "parameters: amount, invert, off, curve, remove." },
+    { "i", "Names", "A knob is called after its first parameter. Double-click the name for your own; make it empty to go back." },
+    { "i", "Right-click a knob", "Automation lane shows its envelope in REAPER, so you can draw or record it. Let go of its parameters "
+      .. "takes everything off it. Below that: modulate the knob itself, as any other (a project knob: select the master track first)." },
     { "i", "+ between devices", "Adds REAPER's FX browser's plug-in there, a container (see Containers), or a "
       .. "Drum Machine from a kit." },
     { "i", "Drag in a plug-in", "From TK FX Browser, its Mini or Workbench's plug-in browser: drop it on any + "
@@ -79,6 +91,10 @@ return {
       .. "device until you clear it or search on another one." },
     { "k", "Click the name", "Select the device." },
     { "k", "Double-click the name", "Fold it to its strip, or unfold it." },
+    { "k", "Double-click a knob", "Back to its default. Bit's devices and JSFX know theirs; a VST, AU or CLAP does not tell REAPER, so there you set it yourself (below)." },
+    { "i", "Defaults of a plug-in", "Right-click a knob: Set to the middle (a pan), or Use this value as its default. For all its knobs at once: right-click the "
+      .. "device's name > Use all values as defaults, best on a fresh one. It holds for every instance of that plug-in, in all projects; "
+      .. "Forget its default(s) takes it back." },
     { "k", "Drag the name", "Move the device. The orange line shows where it lands: between devices, into a "
       .. "container's chain or layer, or out again. Its modulation goes along." },
     { "k", "Right-click the name", "Its menu: Active, Group into Chain, Rename, cut / copy / paste / duplicate / "
@@ -219,9 +235,13 @@ return {
       .. "has a bar into the next steps. A ratchet's hits keep a gap between them." },
     { "k", "TIME", "Microtiming: one step a little earlier or later, up to half a step (Shift: fine, in 96ths of a step). "
       .. "A dark line in the step shows where it falls; while TIME is lit every step shows its line. For a laid-back snare "
-      .. "on one beat only, where Timing % moves the whole row." },
+      .. "on one beat only, where MIX's T moves the whole row." },
     { "i", "MIX", "The rows' end shows one of two sets, to keep the device narrow: unlit, shift / Flip / dice and "
-      .. "Euclid; lit, each row's Level, Timing %, swing (SW) and humanize (HU)." },
+      .. "Euclid; lit, each row's Level, Pitch (P), Gate (G), Timing (T), swing (SW) and humanize (HU)." },
+    { "i", "P  G  T", "The whole row higher or lower (semitones, or tones of the key with KEY lit), its notes longer or shorter (0 to 200 % of "
+      .. "each step's gate), and a bit later (+) or earlier (-), up to half a step: a laid-back snare, a pushed hat. They come on top "
+      .. "of what you set per step. Real parameters, read at every step: put an LFO, Random or Steps on one and every step gets its own "
+      .. "pitch, length or timing. In front of a Drum Machine, P plays other pads. > MIDI writes them as the boxes stand, without the modulation." },
     { "i", "PITCH", "Melodic steps: with PITCH lit the wheel on a step sets its pitch, in semitones from the row's note "
       .. "(Shift: an octave), shown in the step. A step with a pitch has a small mark at its top. Shift, Flip, copy and > MIDI take it along." },
     { "i", "KEY", "After MIX. Lit: a step's PITCH counts tones of the project's key (Bit Key) instead of semitones, so a "
@@ -237,7 +257,6 @@ return {
       .. "Machine's pads record too. A note without a row gets one (up to 16). Right-click: on the grid, or with your timing." },
     { "i", "HU", "Humanize: each step a little early or late (up to 20 ms at 100 %) and louder or softer." },
     { "i", "Level", "The row's velocity, times this (drag up / down). A real parameter: route a modulator to it, automate it." },
-    { "i", "Timing %", "The whole row a bit later (+) or earlier (-), up to half a step: a laid-back snare, a pushed hat." },
     { "i", "SW", "The row's own swing: G follows the header's SWING; drag up for its own amount (a swung hat over a "
       .. "straight kick). Right-click: back to G." },
     { "i", "SWING", "Every second step later (0 to 75 %), for all rows that follow it (G). A real parameter: route a modulator to it, automate it." },
@@ -383,6 +402,50 @@ return {
       .. "in C major turns C into E and D into F. Off: semitones." },
     { "p", "The keyboard shows the last note you played in blue and what it became in orange. Notes outside MIDI's range are silent." },
   } },
+  { "Bit Note Harmonizer", {
+    { "p", "Bitwig's Harmonize: + > Bit Note Harmonizer, before an instrument. What you play goes to the tones of a chord, so a line "
+      .. "fits whatever the harmony does." },
+    { "i", "Chord: Fixed", "The chord you set in the two boxes: its root and its kind. A click on the keyboard sets the root. Both can be "
+      .. "modulated or automated: the Steps modulator on the root makes a progression." },
+    { "i", "Chord: Track", "The chord of another track. Pick that track; the panel makes a MIDI send from it, on a MIDI bus of its own, so "
+      .. "instruments here do not play the chords themselves. What counts is its MIDI items and what you play on it, before its "
+      .. "devices. Do not mute it: turn its volume down if you only want its chords." },
+    { "i", "Others", "Notes that are not in the chord go to the nearest tone, up or down to the next one, or are left out (Remove)." },
+    { "i", "ROOT", "The line moves along with the chord first. Play it as if the chord were the root of Bit Key (C when the key is off): "
+      .. "over F it starts on F. Good for a bass line or an arpeggio." },
+    { "i", "HOLD", "Keeps the last chord when the chord track is silent. Off: without a chord your notes pass as they are." },
+    { "i", "RETUNE", "Held notes are struck again when the chord changes, in the new chord. Off: they keep their pitch until they end." },
+    { "p", "On the keyboard yellow is the chord (its root the brightest), blue the last note you played and orange what it became. Below it the "
+      .. "chord's name. Moved or copied the device to another track? Pick the chord track again there." },
+  } },
+  { "Bit Note Quantize", {
+    { "p", "Bitwig's Quantize: + > Bit Note Quantize, before an instrument. It puts what you play live on the grid while you play. "
+      .. "A note that comes before a line waits for it. Nothing can sound before you play it, so a late note cannot go back: that is what Forgiveness is for. "
+      .. "It works while the project plays; standing still, notes pass at once." },
+    { "i", "Grid", "The usual steps as keys; the box after them has them all, 1/1 to 1/64, dotted (.) and triplets (T)." },
+    { "i", "Amount", "How far a note goes to the next line: 100 % is on it, 50 % half the way, so some of your own timing stays." },
+    { "i", "Forgiveness", "The part after each line in which a note still plays at once. A later one waits for the next line. At 0 % every "
+      .. "note that is not on a line waits, also one that is only just late. Try it behind the Arpeggiator too: with a coarse grid it makes new rhythms." },
+    { "i", "Ends", "Length: a note that waits also ends later. As played: it ends when you let go. Grid: it ends on a line too." },
+    { "i", "GROOVE", "Lit: the grid swings along with the project's Groove, so swung notes are not made straight." },
+    { "p", "The picture is one step of the grid: in the blue part a note plays at once. The blue ring is where your last note came, the orange dot "
+      .. "where it plays. Two presses of one key for the same line become one note. Recording takes what you play, not what comes out of it." },
+  } },
+  { "Bit Ricochet", {
+    { "p", "Bitwig's Ricochet: + > Bit Ricochet, before an instrument. Every note you play becomes a ball that flies from the middle of a room. "
+      .. "Each time it hits a wall or another ball, its note sounds again, as loud as the ball is still fast. Hold the key and it bounces on; "
+      .. "the sustain pedal holds it too. Every box is a real parameter: drag it, route a modulator to it, learn it." },
+    { "i", "Launch", "Which way a new ball goes. Random: any way. Bar: the way follows where you are in the bar (the start of the bar is "
+      .. "straight up), so a part played again bounces the same way. Manual: the way of Angle; with Manual, a click in the room sets it." },
+    { "i", "Sides", "3 to 8 walls; values in between make a crooked room. Turn turns the room, Spin keeps turning it, in turns per bar." },
+    { "i", "Speed", "How fast a ball flies at velocity 127; softer notes go slower. Radius: the size of the balls (big balls meet each other more)." },
+    { "i", "Damping", "How much speed a ball loses at every hit. Once a hit would be too soft to hear, the ball is gone." },
+    { "i", "Length", "How long every hit sounds (shorter if the same ball hits again)." },
+    { "i", "FIRST NOTE", "Lit: the note you play sounds too, then the hits. Off: only the hits (nice on a second layer)." },
+    { "i", "BOUNCE ON", "Lit: a ball bounces on after you let go, until it dies out (stopping the project ends it). Off: it goes when you let go." },
+    { "p", "Up to 12 balls at a time; a thirteenth note takes the place of the oldest. Bitwig also moves the pan and timbre of each note "
+      .. "with its ball; REAPER has no such expression per note outside MPE, so that part is left out." },
+  } },
   { "Bit Note Filter", {
     { "p", "Bitwig's Note Filter, with the key added: + > Bit Note Filter, before an instrument. Only the notes inside its ranges pass. In an "
       .. "Instrument Layer, one per layer makes a keyboard split or velocity layers." },
@@ -473,7 +536,8 @@ return {
       .. "remote control pages and its window key; right-click: its outputs, or back to an ordinary plug-in." },
     { "h", "Routing" },
     { "k", "Click the arrow", "Routing is on for one parameter (the arrow's field flashes, the header says so): it goes off by "
-      .. "itself once you have set the amount." },
+      .. "itself when you let go of the mouse. A click without a drag assigns it with amount 0: click the arrow again and drag the same "
+      .. "parameter for the amount, or set it in the modulator's list of routes." },
     { "k", "Ctrl+click or right-click the arrow", "Routing stays on, for as many parameters as you like, until Esc or a click on the arrow." },
     { "k", "Click a parameter", "A knob, a row in the list, a layer's volume, a container's Mix, a knob of another "
       .. "modulator: it gets this modulator." },

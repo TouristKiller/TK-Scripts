@@ -19,6 +19,9 @@
 -- Click a tile for its editor. The track strip has the track's own modulators (on the master:
 -- the project's).
 --
+-- Remotes (Bitwig's track and project remotes): eight knobs per track and eight for the project,
+-- beside the track strip. Click an empty one, then a parameter on any track: the knob takes it over.
+--
 -- Containers: "+" between devices > FX Layer makes Bitwig's FX Layer on a REAPER 7 container: its
 -- layers (sub-containers, in parallel) each end in a small mixer (volume, pan, mute, solo). Click a
 -- layer for its devices, framed in its colour; "+" there opens a plug-in picker.
@@ -1513,8 +1516,10 @@ on >= 0.5 ? (
 -- A-D keep their steps at 5000 + p * 4096. gmem[base] version, [+1] answer, [+2] FILL held in the
 -- panel, [+3] recording (1 on the grid, 2 with the timing), [+4..6] a pad clicked: note, velocity,
 -- counter, [+16 + r] playing.
--- The save starts with a format word (1004; 1003: swing and the rows' levels were no
--- parameters yet, they come over from the view); a save without one is the older layout, moved.
+-- The save starts with a format word (1005; 1004: the rows' timing was no parameter yet; 1003: swing and
+-- the levels neither: they come over from the view); a save without one is the older layout, moved.
+-- Pitch, Gate and Timing per row are parameters read at every step, so a modulator gives each step its own.
+-- The timing is kept from half a step before the step (tmod): one that moves on would play it twice or never.
 -- Bit Key in a JSFX (TK_Theme_Bit_Key.lua writes the key): kb = where in its gmem (TKBitKey: 0;
 -- the mirror in TKBitSpec: 4000000), kt = free memory for the key's tones in a row.
 -- kread() each block; kdeg(n, k): note n moved k tones of the key (off the key: from the tone below)
@@ -1592,6 +1597,13 @@ slider54:gsh=0<0,100,1>-Groove shuffle
 slider55:ggr=1<0,1,1{1/8,1/16}>-Groove grid
 slider56:gac=0<0,100,1>-Groove accent
 slider57:gae=0<0,4,1{1/4,1/8,1/16,2 and 4,Off-beat}>-Groove accent every
+]] .. (function()            -- (per row, on top of what the steps have: pitch, gate, timing)
+  local t = {}
+  for q, f in ipairs({ "slider%d:spt%d=0<-24,24,1>Pitch %d\n", "slider%d:sgt%d=100<0,200,0.1>Gate %d\n", "slider%d:stm%d=0<-50,50,0.1>Timing %d\n" }) do
+    for r = 1, 16 do t[#t + 1] = f:format(41 + q * 16 + r, r, r) end
+  end
+  return table.concat(t)
+end)() .. [[
 options:gmem=TKBitSpec no_meter
 in_pin:none
 out_pin:none
@@ -1599,12 +1611,18 @@ out_pin:none
 @init
 ext_noinit = 1;
 VIEW = 4256;  BANK = 5000;  PS = 4096;  OLD = 40000;
-LASTK = 30000;  SC = 30100;  RING = 30200;  RP = 30400;  PQ = 31000;  EV = 34000;
+LASTK = 30000;  SC = 30100;  RING = 30200;  RP = 30400;  PQ = 31000;  EV = 34000;  TLK = 36100;  TLV = 36300;
 lastslot = -1;  myver = 0;  pub = 1;  clk = 0;  npq = 0;  lastb1 = -1000;
 i = 0; loop(16, LASTK[i] = -1000000000;  i += 1);
 ]] .. KEY_EEL(4000000, 60000) .. GROOVE_EEL .. [[
-i = 0; loop(128, RING[i] = -1000000000;  i += 1);
+i = 0; loop(128, RING[i] = -1000000000;  TLK[i] = -1000000000;  i += 1);
 
+// row rr's Timing for its step kk, in steps: read once, when the step is due within half a step
+function tmod(rr, kk, due) local(q) (
+  q = rr * 8 + kk - 8 * floor(kk / 8);
+  TLK[q] != kk && due ? ( TLK[q] = kk;  TLV[q] = slider(90 + rr) * 0.01; );
+  TLK[q] == kk ? TLV[q] : -1000;                   // (not yet: far away, so it does not play)
+);
 // the steps a row played lately (their times): a step plays once, also when two blocks overlap a
 // hair; no order is assumed, so microtiming and swing may move a step past its neighbour
 function played(rr, t) local(j, f) (
@@ -1656,6 +1674,7 @@ function recnote(n, v, tt, md) local(q, rr, f, p, sl, sw, ph, kk, kb, g, gb2, dd
     mem[p] = n;  mem[p + 1] = 1;  mem[p + 2] = 16;  mem[p + 3] = 0;  mem[p + 4] = 0;  mem[p + 5] = 1;  mem[p + 6] = 0;  mem[p + 7] = 0;
     memset(160 + rr * 64, 0, 64);  memset(1184 + rr * 64, 0, 64);  memset(2208 + rr * 64, 0, 64);  memset(3232 + rr * 64, 0, 64);
     slider(36 + rr) = 100;  sliderchange(2 ^ (35 + rr));
+    slider(58 + rr) = 0;  slider(74 + rr) = 100;  slider(90 + rr) = 0;
     w = mem[148 + floor(rr / 2)];  xo = floor(w / 65536);
     mem[148 + floor(rr / 2)] = (rr & 1) ? w - xo * 65536 : xo * 65536;
     nr += 1;  mem[0] = nr;
@@ -1665,7 +1684,7 @@ function recnote(n, v, tt, md) local(q, rr, f, p, sl, sw, ph, kk, kb, g, gb2, dd
     sl = rate_beats(mem[p + 1]);
     len = max(1, min(64, floor(mem[p + 2] + 0.5)));
     sw = mem[p + 7] >= 0.5 ? mem[p + 7] - 1 : swing;
-    ph = tt / sl - mem[p + 6];
+    ph = tt / sl - slider(90 + rr) * 0.01;
     kb = floor(ph + 0.5);  bd = 1000;  kk = kb;  gb2 = kb;
     q = -1;
     loop(3,
@@ -1688,7 +1707,7 @@ function recnote(n, v, tt, md) local(q, rr, f, p, sl, sw, ph, kk, kb, g, gb2, dd
     w -= floor(w / 256) * 256;
     mem[160 + rr * 64 + s] = v;
     mem[3232 + rr * 64 + s] = w + 256 * mi + 65536 * pp;
-    tb = gw((kk + mem[p + 6] + mi / 96 + ((kk & 1) ? sw * 0.5 : 0)) * sl);
+    tb = gw((kk + tmod(rr, kk, 1) + mi / 96 + ((kk & 1) ? sw * 0.5 : 0)) * sl);
     hm > 0 ? tb += (hash(kk, rr, 2) - 0.5) * 2 * hm * 0.02 * tempo / 60;
     mark(rr, tb);
     memcpy(BANK + max(0, min(3, floor(mem[2] + 0.5))) * PS, 160, PS);
@@ -1697,9 +1716,10 @@ function recnote(n, v, tt, md) local(q, rr, f, p, sl, sw, ph, kk, kb, g, gb2, dd
 );
 
 @serialize
-fmt = 1004;
+fmt = 1005;
 file_var(0, fmt);
 fmt < 1004 ? mig = 1;
+fmt < 1005 ? mig2 = 1;
 fmt >= 1000 ? (
   file_mem(0, 0, VIEW);
   file_mem(0, BANK, 4 * PS);
@@ -1727,6 +1747,10 @@ mig ? (
   swp = max(0, min(75, mem[1] * 100));
   i = 0;  loop(16, slider(36 + i) = i < mem[0] ? max(0, min(100, mem[8 + i * 8 + 5] * 100)) : 100;  i += 1);
   i = 34;  loop(17, sliderchange(2 ^ i);  i += 1);
+);
+mig2 ? (                                         // (and the rows' timing)
+  mig2 = 0;
+  i = 0;  loop(16, slider(90 + i) = i < mem[0] ? max(-50, min(50, mem[8 + i * 8 + 6] * 100)) : 0;  i += 1);
 );
 !pub && gmem[gb] != myver ? (
   i = 0; loop(VIEW, mem[i] = gmem[gb + 40 + i];  i += 1);
@@ -1756,7 +1780,7 @@ nr = min(mem[0], 16);
 b0 = beat_position;  b1 = b0 + samplesblock * bps;
 abs(b0 - lastb1) > 0.02 ? (                     // (a jump: loop, seek)
   i = 0; loop(16, LASTK[i] = -1000000000;  i += 1);
-  i = 0; loop(128, RING[i] = -1000000000;  i += 1);
+  i = 0; loop(128, RING[i] = -1000000000;  TLK[i] = -1000000000;  i += 1);
   sdz = floor(rand(1000));
 );
 lastb1 = b1;
@@ -1829,7 +1853,9 @@ playing && bps > 0 ? (
       gi = floor(crm / 16);
       c = floor(crm - gi * 16 + 0.5);
       odd = kk - 2 * floor(kk / 2);
-      ts = (kk + mem[pb + 6] + mi / 96 + (odd ? swr * 0.5 : 0)) * sl;
+      ts = (kk + mi / 96 + (odd ? swr * 0.5 : 0)) * sl;
+      tm = tmod(r, kk, gi(b1) >= ts - 0.5 * sl);
+      ts += tm * sl;
       tb = gw(ts);
       hum > 0 ? tb += (hash(kk, r, 2) - 0.5) * 2 * hum * 0.02 * tempo / 60;   // (humanize: up to 20 ms either way)
       tb >= b0 && tb < b1 && !played(r, tb) ? (
@@ -1866,6 +1892,8 @@ playing && bps > 0 ? (
           hl = sl / hits / bps;
           // the gate: half a step (0), 10-100 % (1-10), 2-4 steps (11-13); a ratchet's hits stay apart
           gl = gi < 0.5 ? 0.5 : gi < 10.5 ? gi / 10 : gi - 9;
+          gl = max(0.02, gl * slider(74 + r) * 0.01);
+          pit += floor(slider(58 + r) + 0.5);
           nl = hits > 1 ? hl * min(gl, 0.95) : hl * gl;
           th = t0;
           j = 0;
@@ -1878,7 +1906,7 @@ playing && bps > 0 ? (
             ) : ( th = t0 + j * hl; );
             pn = kf && pit != 0 ? kdeg(note, pit) : max(0, min(127, note + pit));   // (Follow key: pitch in tones of the key)
             cut(pn, th);
-            push(th, 0x90, pn, gv(vel, (kk + mem[pb + 6] + j / hits) * sl));
+            push(th, 0x90, pn, gv(vel, (kk + tm + j / hits) * sl));
             push(th + max(1, nl), 0x80, pn, 0);
             j += 1;
           );
@@ -1890,7 +1918,7 @@ playing && bps > 0 ? (
   );
 ) : (
   i = 0; loop(16, gmem[gb + 16 + i] = -1;  LASTK[i] = -1000000000;  i += 1);
-  i = 0; loop(128, RING[i] = -1000000000;  i += 1);
+  i = 0; loop(128, RING[i] = -1000000000;  TLK[i] = -1000000000;  i += 1);
   i = 0; loop(npq, PQ[i * 4 + 1] == 0x80 ? ev(0, 0x80, PQ[i * 4 + 2], 0);  i += 1);
   npq = 0;
 );
@@ -3252,6 +3280,561 @@ while (midirecv(o, m1, m2, m3)) (
   );
 );
 ]]
+
+-- Note Harmonizer (Bitwig's Harmonize): the notes played go to tones of a chord, which is set in the device or
+-- comes from another track: that track's notes arrive here on a MIDI bus of their own (a send, made by the panel).
+-- A note's end goes where its start went, also when the chord changes while it is held
+NFX_SRC.harm = [[
+desc:TK Bit Note Harmonizer
+//tags: MIDI harmonize chord
+// Written by TK_Theme_Bit_Devices_Panel.lua (TK Theme Bit): Bitwig's Harmonize; the Devices panel
+// draws it. The chord track's notes come in on the MIDI bus "Chord bus" and pass through there.
+slider1:src=0<0,1,1{Fixed,Track}>Chords from
+slider2:root=0<0,11,1{C,C#,D,D#,E,F,F#,G,G#,A,A#,B}>Chord root
+slider3:ctype=0<0,17,1{Major,Minor,Dim,Aug,Sus2,Sus4,7,Maj7,m7,m7b5,Dim7,6,m6,Add9,9,m9,Power,Octave}>Chord type
+slider4:fit=0<0,3,1{Nearest,Up,Down,Remove}>Other notes
+slider5:follow=0<0,1,1{Off,On}>Follow root
+slider6:hold=1<0,1,1{Off,On}>Hold chord
+slider7:retune=0<0,1,1{Off,On}>Retune held notes
+slider8:cbus=16<2,16,1>-Chord bus
+slider9:omask=0<0,4095,1>-Chord tones
+slider10:oroot=-1<-1,11,1>-Chord root found
+slider11:lastin=-1<-1,127,1>-Last in
+slider12:lastout=-1<-1,127,1>-Last out
+slider13:nsent=0<0,1000000,1>-Notes sent
+options:no_meter gmem=TKBitKey
+in_pin:none
+out_pin:none
+
+@init
+ext_noinit = 1;
+ext_midi_bus = 1;
+// per key held (channel * 128 + pitch): OUT the pitch it sounds (-1: not held, -2: silent), VEL how hard it
+// was played. CNT: how many keys hold an output pitch (its note-off only when none does)
+OUT = 1000;  CNT = 4000;  VEL = 7000;
+// the chord track's keys: CH down, CT when it went down, CS in the chord
+CH = 10000;  CT = 10200;  CS = 10400;  PC = 10600;  TY = 10700;
+EV = 20000;                                      // this block's events: when, bus, 3 bytes
+i = 0;  loop(2048, OUT[i] = -1;  i += 1);
+lon = -1000000000;  gs = lon;  clk = 0;  sig = -1;  cn = 0;  croot = -1;
+// the chord types, as 12 bits from the root up
+TY[0] = 145;  TY[1] = 137;  TY[2] = 73;  TY[3] = 273;  TY[4] = 133;  TY[5] = 161;  TY[6] = 1169;  TY[7] = 2193;
+TY[8] = 1161;  TY[9] = 1097;  TY[10] = 585;  TY[11] = 657;  TY[12] = 649;  TY[13] = 149;  TY[14] = 1173;  TY[15] = 1165;
+TY[16] = 129;  TY[17] = 1;
+]] .. KEY_EEL(0, 12000) .. [[
+function p12(x) ( x - 12 * floor(x / 12) );
+// which tone of the chord is its root: the one with its fifth and third above it, else the lowest
+function findroot(bass) local(k, s, best, bs) (
+  best = -1;  bs = -1;  k = 0;
+  loop(12,
+    PC[k] ? (
+      s = (PC[p12(k + 7)] ? 3 : 0) + (PC[p12(k + 4)] || PC[p12(k + 3)] ? 2 : 0) + (PC[p12(k + 10)] || PC[p12(k + 11)] ? 0.5 : 0) + (k == bass ? 1 : 0);
+      s > bs ? ( bs = s;  best = k; );
+    );
+    k += 1;
+  );
+  best;
+);
+function chord() local(k, b, m, t) (
+  cn = 0;  k = 0;  loop(12, PC[k] = 0;  k += 1);
+  src >= 0.5 ? (
+    b = -1;  k = 0;
+    loop(128, CS[k] ? ( b < 0 ? ( b = k; );  !PC[p12(k)] ? ( cn += 1; );  PC[p12(k)] = 1; );  k += 1);
+    croot = cn > 0 ? findroot(p12(b)) : -1;
+  ) : (
+    croot = max(0, min(11, floor(root + 0.5)));
+    t = TY[max(0, min(17, floor(ctype + 0.5)))];  k = 0;
+    loop(12, (t & (2 ^ k)) ? ( PC[p12(croot + k)] = 1;  cn += 1; );  k += 1);
+  );
+  m = 0;  k = 0;  loop(12, PC[k] ? ( m += 2 ^ k; );  k += 1);
+  (m != omask || croot != oroot) ? ( omask = m;  oroot = croot;  sliderchange(2 ^ 8 + 2 ^ 9); );
+);
+// where key n goes: with the root's way (at most 6 semitones), then to a tone of the chord
+function to(n) local(q, d, f, hit) (
+  cn < 1 ? n : (
+    q = n;
+    follow >= 0.5 ? q += p12(croot - (kon ? kroot : 0) + 5) - 5;
+    f = floor(fit + 0.5);
+    hit = PC[p12(q)] && q >= 0 && q <= 127 ? q : -2;
+    hit < 0 && f < 2.5 ? (
+      d = 1;
+      while (hit < 0 && d <= 24) (
+        f != 1 && q - d >= 0 && q - d <= 127 && PC[p12(q - d)] ? ( hit = q - d; )
+          : f != 2 && q + d >= 0 && q + d <= 127 && PC[p12(q + d)] ? ( hit = q + d; );
+        d += 1;
+      );
+    );
+    hit;
+  );
+);
+function let(key, t) local(c, q) (               // (the note of this key ends)
+  c = floor(key / 128) * 128;  q = OUT[key];
+  q >= 0 ? (
+    CNT[c + q] -= 1;
+    CNT[c + q] <= 0 ? ( CNT[c + q] = 0;  midisend(t, 0x80 + floor(key / 128), q, 0); );
+  );
+  OUT[key] = -1;
+);
+function strike(key, q, t) local(c) (
+  c = floor(key / 128) * 128;
+  OUT[key] = q;
+  q >= 0 ? (
+    CNT[c + q] > 0 ? midisend(t, 0x80 + floor(key / 128), q, 0);      // (two keys on one pitch: struck again)
+    CNT[c + q] += 1;
+    midisend(t, 0x90 + floor(key / 128), q, VEL[key]);
+    nsent = nsent >= 999999 ? 1 : nsent + 1;
+  );
+);
+// the chord changed: the notes still held go along (first every end, then the new starts)
+function regrip(t) local(k, q) (
+  midi_bus = 0;
+  k = 0;
+  loop(2048,
+    OUT[k] != -1 ? ( q = to(k & 127);  q != OUT[k] ? ( let(k, t);  OUT[k] = -3 - max(-1, q); ); );
+    k += 1;
+  );
+  k = 0;
+  loop(2048,
+    OUT[k] < -2.5 ? ( q = -3 - OUT[k];  strike(k, q, t);  lastin = k & 127;  lastout = q; );
+    k += 1;
+  );
+  sliderchange(2 ^ 10 + 2 ^ 11 + 2 ^ 12);
+);
+// a key of the chord track. A new chord starts when nothing went down for 60 ms: then what was let go is out.
+// Letting go of the newest chord's own keys keeps them in it (Hold), older ones always go
+function ckey(p, on, t) local(k) (
+  on ? (
+    t - lon > 0.06 * srate ? ( gs = t;  k = 0;  loop(128, CS[k] = CH[k];  k += 1); );
+    lon = t;  CH[p] = 1;  CT[p] = t;  CS[p] = 1;
+  ) : (
+    CH[p] = 0;
+    hold < 0.5 || CT[p] < gs ? CS[p] = 0;
+  );
+  dirty = 1;
+);
+
+@block
+kread();
+ne = 0;
+while (ne < 8000 && midirecv(o, m1, m2, m3)) (
+  e = EV + ne * 5;  e[0] = o;  e[1] = midi_bus;  e[2] = m1;  e[3] = m2;  e[4] = m3;  ne += 1;
+);
+cb = floor(cbus + 0.5) - 1;
+// Hold switched off: what nobody holds is out
+hold < 0.5 && washold >= 0.5 ? ( k = 0;  loop(128, CS[k] = CH[k];  k += 1); );
+washold = hold;
+chord();
+s = omask + 4096 * (croot + 1) + 65536 * (floor(fit + 0.5) + 4 * (follow >= 0.5) + 8 * (kon ? kroot : 0));
+s != sig ? ( sig >= 0 && retune >= 0.5 ? regrip(0);  sig = s; );
+i = 0;
+while (i < ne) (
+  o = EV[i * 5];
+  // everything at this moment: the chord first, then the ends, then the starts
+  j = i;  while (j < ne && EV[j * 5] == o) ( j += 1; );
+  dirty = 0;
+  k = i;
+  while (k < j) (
+    e = EV + k * 5;
+    e[1] == cb && cb > 0 ? (
+      stat = e[2] & 0xF0;
+      stat == 0x90 && e[4] > 0 ? ckey(e[3], 1, clk + o)
+        : stat == 0x80 || stat == 0x90 ? ckey(e[3], 0, clk + o)
+        : stat == 0xB0 && (e[3] == 120 || e[3] == 123) ? (
+          k2 = 0;  loop(128, CH[k2] = 0;  hold < 0.5 ? CS[k2] = 0;  k2 += 1);  dirty = 1;
+        );
+    );
+    e[1] != 0 ? ( midi_bus = e[1];  midisend(o, e[2], e[3], e[4]); );
+    k += 1;
+  );
+  dirty ? (
+    chord();
+    s = omask + 4096 * (croot + 1) + 65536 * (floor(fit + 0.5) + 4 * (follow >= 0.5) + 8 * (kon ? kroot : 0));
+  );
+  midi_bus = 0;
+  k = i;
+  while (k < j) (                                // (what is no new note)
+    e = EV + k * 5;
+    e[1] == 0 ? (
+      m1 = e[2];  m2 = e[3];  m3 = e[4];  stat = m1 & 0xF0;  key = (m1 & 15) * 128 + m2;
+      stat == 0x90 && m3 > 0 ? 0
+      : stat == 0x80 || stat == 0x90 ? ( OUT[key] == -1 ? midisend(o, m1, m2, m3) : let(key, o); )
+      : stat == 0xA0 ? ( OUT[key] != -2 ? midisend(o, m1, OUT[key] >= 0 ? OUT[key] : m2, m3); )
+      : (
+        stat == 0xB0 && (m2 == 120 || m2 == 123) ? ( k2 = 0;  loop(2048, OUT[k2] = -1;  CNT[k2] = 0;  k2 += 1); );
+        midisend(o, m1, m2, m3);
+      );
+    );
+    k += 1;
+  );
+  s != sig ? ( retune >= 0.5 ? regrip(o);  sig = s; );
+  k = i;
+  while (k < j) (
+    e = EV + k * 5;
+    e[1] == 0 && (e[2] & 0xF0) == 0x90 && e[4] > 0 ? (
+      key = (e[2] & 15) * 128 + e[3];
+      let(key, o);
+      VEL[key] = e[4];
+      q = to(e[3]);
+      strike(key, q, o);
+      lastin = e[3];  lastout = q < 0 ? -1 : q;
+      sliderchange(2 ^ 10 + 2 ^ 11 + 2 ^ 12);
+    );
+    k += 1;
+  );
+  i = j;
+);
+clk += samplesblock;
+]]
+
+-- Note Quantize (Bitwig's Quantize): what comes in between two grid lines waits for the next one. Nothing
+-- can sound before it is played, so a note that is a little late passes (Forgiveness) instead
+NFX_SRC.quant = [[
+desc:TK Bit Note Quantize
+//tags: MIDI quantize grid timing
+// Written by TK_Theme_Bit_Devices_Panel.lua (TK Theme Bit): Bitwig's Quantize, for notes as they are
+// played; the Devices panel draws it. A note waits for the next line of the grid, or part of the way there
+// (Amount); one that comes just after a line passes at once (Forgiveness). While the project plays.
+slider1:grid=9<0,12,1{1/1,1/2,1/2.,1/4,1/4.,1/4T,1/8,1/8.,1/8T,1/16,1/16T,1/32,1/64}>Grid
+slider2:amt=100<0,100,0.1>Amount (%)
+slider3:forg=25<0,100,0.1>Forgiveness (%)
+slider4:ends=0<0,2,1{Length,As played,Grid}>Note ends
+slider5:grv=0<0,1,1{Off,On}>Follow groove
+slider6:gsh=0<0,100,1>-Groove shuffle
+slider7:ggr=1<0,1,1{1/8,1/16}>-Groove grid
+slider8:lin=0<0,1,0.0001>-Last in
+slider9:lout=0<0,1,0.0001>-Last out
+slider10:ncnt=0<0,1000000,1>-Notes
+options:no_meter
+in_pin:none
+out_pin:none
+
+@init
+ext_noinit = 1;
+// all places in quarters. Q: what waits { place, key, velocity (0: an end), which press }; per key (channel *
+// 128 + pitch): HI its press being held (0: none), HT when that came, HB where it goes; SI the press sounding
+Q = 1000;  HI = 10000;  HT = 13000;  HB = 16000;  SI = 19000;  EV = 22000;  DV = 30000;
+DV[0] = 4;  DV[1] = 2;  DV[2] = 3;  DV[3] = 1;  DV[4] = 1.5;  DV[5] = 2 / 3;  DV[6] = 0.5;  DV[7] = 0.75;
+DV[8] = 1 / 3;  DV[9] = 0.25;  DV[10] = 1 / 6;  DV[11] = 0.125;  DV[12] = 0.0625;
+nq = 0;  id = 0;  vb = 0;  was = 0;  etime = -1;
+
+]] .. GROOVE_EEL .. [[
+function ev(o, a, b, c) (
+  ne < 1500 ? ( EV[ne * 4] = o;  EV[ne * 4 + 1] = a;  EV[ne * 4 + 2] = b;  EV[ne * 4 + 3] = c;  ne += 1; );
+);
+function ison(x) ( (EV[x * 4 + 1] & 0xF0) == 0x90 && EV[x * 4 + 3] > 0 );
+function note(o, key, v) ( ev(o, (v > 0 ? 0x90 : 0x80) + floor(key / 128), key & 127, v) );
+function drop(j) ( nq -= 1;  memcpy(Q + j * 4, Q + nq * 4, 4) );
+// now: key's press n starts or ends, at offset o
+function go(o, key, v, n) (
+  v > 0 ? ( SI[key] ? note(o, key, 0);  SI[key] = n;  note(o, key, v); )
+    : SI[key] == n ? ( SI[key] = 0;  note(o, key, 0); );
+);
+function push(b, key, v, n) ( nq < 2000 ? ( Q[nq * 4] = b;  Q[nq * 4 + 1] = key;  Q[nq * 4 + 2] = v;  Q[nq * 4 + 3] = n;  nq += 1; ) );
+// the grid around place t: ga the line at or before it, gb the next one
+function around(t) local(k) (
+  k = floor(gi(t) / st + 0.000001);  ga = gw(k * st);  gb = gw((k + 1) * st);
+);
+// how long a note that comes at t waits
+function wait(t) local(p, d) (
+  around(t);  p = (t - ga) / (gb - ga);
+  d = t - ga <= eps || p <= forg / 100 ? 0 : (gb - t) * max(0, min(100, amt)) / 100;
+  lin = max(0, min(1, p));  lout = max(0, min(1, p + d / (gb - ga)));
+  ncnt = ncnt >= 999999 ? 1 : ncnt + 1;
+  d;
+);
+function press(t, key, v) local(b, j, dup) (
+  b = t + (play ? wait(t) : 0);
+  id += 1;
+  // the same key is on its way to the same line already: one note, the loudest of the two
+  j = 0;  dup = -1;
+  loop(nq, Q[j * 4 + 1] == key && Q[j * 4 + 2] > 0 && abs(Q[j * 4] - b) < 0.004 ? dup = j;  j += 1);
+  dup >= 0 ? ( Q[dup * 4 + 2] = max(Q[dup * 4 + 2], v);  Q[dup * 4 + 3] = id; ) : push(b, key, v, id);
+  HI[key] = id;  HT[key] = t;  HB[key] = b;
+);
+function release(t, key) local(e, b) (
+  b = HB[key];
+  e = t + b - HT[key];                                // its own length
+  ends >= 0.5 && ends < 1.5 ? ( t > b + 0.01 ? e = t )      // where you let go (let go before it began: its length)
+  : ends >= 1.5 && play ? ( around(t);  e = t - ga <= eps ? t : gb;  e <= b + 0.01 ? ( around(b + eps * 2);  e = gb ) );
+  push(max(e, b + 0.004), key, 0, HI[key]);
+  HI[key] = 0;
+);
+
+@block
+gread();
+st = DV[max(0, min(12, floor(grid + 0.5)))];
+play = play_state & 1;
+bps = max(tempo, 1) / 60 / srate;
+eps = 0.002 + 2 * bps;                                // on the line: an item's notes are never a step late
+// the clock: the project's while it plays, our own while it stands. A jump (a loop, a click on the ruler, start):
+// what waits moves along, so it comes as much later as it would have
+(play && (!was || (abs(beat_position - vb) > 0.002 && abs(play_position - etime) > 0.0005))) ? (
+  d = beat_position - vb;
+  i = 0;  loop(nq, Q[i * 4] += d;  i += 1);
+  i = 0;  loop(2048, HI[i] ? ( HT[i] += d;  HB[i] += d; );  i += 1);
+);
+play ? vb = beat_position;
+ne = 0;
+// stop: what had not begun does not begin, what sounds and was let go ends
+was && !play ? (
+  i = 0;  loop(nq, Q[i * 4 + 2] == 0 ? go(0, Q[i * 4 + 1], 0, Q[i * 4 + 3]);  i += 1);
+  nq = 0;
+  i = 0;  loop(2048, HI[i] ? HB[i] = HT[i];  i += 1);
+);
+while (midirecv(o, m1, m2, m3)) (
+  stat = m1 & 0xF0;  key = (m1 & 15) * 128 + m2;  t = vb + o * bps;
+  stat == 0x90 && m3 > 0 ? (
+    HI[key] ? release(t, key);
+    press(t, key, m3);
+  ) : stat == 0x80 || stat == 0x90 ? (
+    HI[key] ? release(t, key) : SI[key] == 0 ? ev(o, m1, m2, m3);     // (an end of a note we never had passes)
+  ) : stat == 0xB0 && (m2 == 120 || m2 == 123) ? (
+    i = 0;  loop(2048, SI[i] ? note(o, i, 0);  SI[i] = HI[i] = 0;  i += 1);
+    nq = 0;
+    ev(o, m1, m2, m3);
+  ) : ev(o, m1, m2, m3);
+);
+// what is due in this block, the earliest first; at one moment ends before starts
+end = vb + samplesblock * bps;
+while (
+  best = -1;  i = 0;
+  loop(nq, Q[i * 4] < end && (best < 0 || Q[i * 4] < Q[best * 4] - 0.0000001
+    || (Q[i * 4] < Q[best * 4] + 0.0000001 && Q[i * 4 + 2] == 0 && Q[best * 4 + 2] > 0)) ? best = i;  i += 1);
+  best >= 0 ? (
+    o = max(0, min(samplesblock - 1, floor((Q[best * 4] - vb) / bps + 0.5)));
+    key = Q[best * 4 + 1];  v = Q[best * 4 + 2];  n = Q[best * 4 + 3];
+    drop(best);
+    go(o, key, v, n);
+  );
+  best >= 0;
+);
+vb = end;  was = play;  etime = play_position + samplesblock / srate;
+sliderchange(2 ^ 7 + 2 ^ 8 + 2 ^ 9);
+// in time order, an end before a start at the same moment
+i = 1;
+while (i < ne) (
+  j = i;
+  while (j > 0 && EV[(j - 1) * 4] * 2 + ison(j - 1) > EV[j * 4] * 2 + ison(j)) (
+    k = 0;  loop(4, x = EV[j * 4 + k];  EV[j * 4 + k] = EV[(j - 1) * 4 + k];  EV[(j - 1) * 4 + k] = x;  k += 1);
+    j -= 1;
+  );
+  i += 1;
+);
+i = 0;  loop(ne, midisend(EV[i * 4], EV[i * 4 + 1], EV[i * 4 + 2], EV[i * 4 + 3]);  i += 1);
+]]
+
+-- Ricochet (Bitwig's Ricochet): every note you play is a ball in a room of 3 to 8 walls; each time it hits a
+-- wall or another ball its note sounds again, as loud as the ball is still fast
+NFX_SRC.rico = [=[
+desc:TK Bit Ricochet
+//tags: MIDI generative bounce
+// Written by TK_Theme_Bit_Devices_Panel.lua (TK Theme Bit): Bitwig's Ricochet; the Devices panel draws the room.
+// A note sends a ball from the middle; every hit plays the note again, softer as the ball slows down.
+slider1:spd=2<0.1,8,0.01>Ball speed
+slider2:rad=0.08<0.02,0.3,0.001>Ball radius
+slider3:damp=10<0,100,0.1>Ball damping (%)
+slider4:lmode=0<0,2,1{Random,Bar sync,Manual}>Launch mode
+slider5:lang=0<-180,180,0.1>Launch angle
+slider6:sides=4<3,8,0.01>Room sides
+slider7:orient=0<-180,180,0.1>Room orientation
+slider8:spin=0<-2,2,0.01>Room spin (turns per bar)
+slider9:initn=1<0,1,1{Off,On}>Sound on initial notes
+slider10:nlen=100<5,2000,1>Note length (ms)
+slider11:after=0<0,1,1{Stop,Bounce on}>After release
+slider12:nb=0<0,12,1>-Balls
+slider13:rang=0<-180,180,0.0001>-Room angle
+]=] .. (function()
+  local t = {}
+  for k = 1, 12 do
+    local s = 10 + k * 4
+    t[#t + 1] = ("slider%d:b%dx=0<-1,1,0.0001>-Ball %d x\nslider%d:b%dy=0<-1,1,0.0001>-Ball %d y\nslider%d:b%dk=-1<-1,2047,1>-Ball %d key\nslider%d:b%dh=2000<0,2000,1>-Ball %d hit (ms ago)\n")
+      :format(s, k, k, s + 1, k, k, s + 2, k, k, s + 3, k, k)
+  end
+  return table.concat(t)
+end)() .. [=[
+options:no_meter
+in_pin:none
+out_pin:none
+
+@init
+ext_noinit = 1;
+// BL: the balls, 12 numbers each: 0 x, 1 y, 2 vx, 3 vy (room: corners at distance 1, speeds per beat), 4 key
+// (channel * 128 + pitch, -1: no ball), 5 held (2: by the sustain pedal), 6 samples since its last hit, 7 when it
+// came; per key SN sounding, OT when it ends (on clk); SL the keys sounding
+BL = 1000;  SN = 2000;  OT = 5000;  EV = 8000;  VX = 12000;  VN = 12100;
+SL = 20000;  LH = 24000;  nsl = 0;  MAXB = 12;  PI = 3.14159265358979;
+i = 0;  loop(MAXB, BL[i * 12 + 4] = -1;  i += 1);
+clk = 0;  rot = 0;  ord = 0;  ped = 0;  was = 0;
+
+function ev(o, a, b, c) (
+  ne < 1500 ? ( EV[ne * 4] = o;  EV[ne * 4 + 1] = a;  EV[ne * 4 + 2] = b;  EV[ne * 4 + 3] = c;  ne += 1; );
+);
+function ison(x) ( (EV[x * 4 + 1] & 0xF0) == 0x90 && EV[x * 4 + 3] > 0 );
+// key sounds now (at o) as loud as v, for the note length
+function hit(o, key, v) (
+  LH[key] == clk + o + 1 ? 0 : (                       // (two hits at one moment: one note)
+  LH[key] = clk + o + 1;
+  SN[key] ? ev(o, 0x80 + floor(key / 128), key & 127, 0);
+  ev(o, 0x90 + floor(key / 128), key & 127, max(1, min(127, floor(v + 0.5))));
+  !SN[key] && nsl < 1000 ? ( SL[nsl] = key;  nsl += 1; );
+  SN[key] = 1;  OT[key] = clk + o + max(5, nlen) * srate / 1000;
+  );
+);
+function sqr(x) ( x * x );
+function gone(b) ( BL[b * 12 + 4] = -1 );
+// ball b hit something at o: its note, as loud as it is fast; too slow to hear (velocity under 3) and it is gone
+function bounce(o, b) local(v) (
+  BL[b * 12 + 2] *= 1 - damp / 100;  BL[b * 12 + 3] *= 1 - damp / 100;
+  v = 127 * sqrt(sqr(BL[b * 12 + 2]) + sqr(BL[b * 12 + 3])) / max(spd, 0.01);
+  v >= 3 ? ( hit(o, BL[b * 12 + 4], v);  BL[b * 12 + 6] = 0; ) : gone(b);
+);
+function launch(o, key, vel) local(b, k, a, s) (
+  b = -1;  k = 0;
+  loop(MAXB, BL[k * 12 + 4] == key ? b = k;  k += 1);
+  b < 0 ? ( k = 0;  loop(MAXB, b < 0 && BL[k * 12 + 4] < 0 ? b = k;  k += 1); );
+  b < 0 ? ( b = 0;  k = 1;  loop(MAXB - 1, BL[k * 12 + 7] < BL[b * 12 + 7] ? b = k;  k += 1); );   // full: the oldest goes
+  a = lmode < 0.5 ? rand() * 2 * PI : lmode < 1.5 ? 2 * PI * barpos : lang * PI / 180;
+  s = spd * vel / 127;
+  BL[b * 12] = 0;  BL[b * 12 + 1] = 0;  BL[b * 12 + 2] = s * sin(a);  BL[b * 12 + 3] = s * cos(a);
+  BL[b * 12 + 4] = key;  BL[b * 12 + 5] = 1;  BL[b * 12 + 6] = 0;  ord += 1;  BL[b * 12 + 7] = ord;
+  initn >= 0.5 ? hit(o, key, vel);
+);
+function letgo(key) local(k) (
+  k = 0;
+  loop(MAXB, BL[k * 12 + 4] == key && BL[k * 12 + 5] == 1 ? ( ped ? BL[k * 12 + 5] = 2 : after < 0.5 ? gone(k) : BL[k * 12 + 5] = 0; );  k += 1);
+);
+// the walls now: corner k at angle rot + k * 2 pi / sides (0: straight up, clockwise); a part of a side
+// left over closes the room with a shorter wall. VX: corners, VN: the inward normals
+function walls() local(k, a, ex, ey, nx, ny, l) (
+  nw = ceil(max(3, min(8, sides)) - 0.0001);
+  k = 0;  loop(nw, a = rot + k * 2 * PI / max(3, min(8, sides));  VX[k * 2] = sin(a);  VX[k * 2 + 1] = cos(a);  k += 1);
+  k = 0;
+  loop(nw,
+    ex = VX[((k + 1) % nw) * 2] - VX[k * 2];  ey = VX[((k + 1) % nw) * 2 + 1] - VX[k * 2 + 1];
+    nx = -ey;  ny = ex;  l = sqrt(nx * nx + ny * ny);  nx /= l;  ny /= l;
+    nx * VX[k * 2] + ny * VX[k * 2 + 1] > 0 ? ( nx = -nx;  ny = -ny; );
+    VN[k * 2] = nx;  VN[k * 2 + 1] = ny;
+    k += 1;
+  );
+);
+// one step of dt beats; hits sound at o
+function step(t0, o, dt) local(b, c, k, d, w, dx, dy, dd, ux, uy, pa, pb) (
+  b = 0;
+  loop(MAXB,
+    BL[b * 12 + 4] >= 0 ? (
+      BL[b * 12] += BL[b * 12 + 2] * dt;  BL[b * 12 + 1] += BL[b * 12 + 3] * dt;
+      k = 0;
+      loop(nw,
+        BL[b * 12 + 4] >= 0 ? (
+          d = (BL[b * 12] - VX[k * 2]) * VN[k * 2] + (BL[b * 12 + 1] - VX[k * 2 + 1]) * VN[k * 2 + 1];
+          d < rad ? (
+            // moving into it: mirrored at the wall, and the note at the moment it touched; a turning
+            // room that pushes it only moves it
+            w = BL[b * 12 + 2] * VN[k * 2] + BL[b * 12 + 3] * VN[k * 2 + 1];
+            w < 0 ? (
+              BL[b * 12] += 2 * (rad - d) * VN[k * 2];  BL[b * 12 + 1] += 2 * (rad - d) * VN[k * 2 + 1];
+              BL[b * 12 + 2] -= 2 * w * VN[k * 2];  BL[b * 12 + 3] -= 2 * w * VN[k * 2 + 1];
+              bounce(max(t0, floor(o - (rad - d) / -w * spb + 0.5)), b);
+            ) : ( BL[b * 12] += (rad - d) * VN[k * 2];  BL[b * 12 + 1] += (rad - d) * VN[k * 2 + 1]; );
+          );
+        );
+        k += 1;
+      );
+    );
+    b += 1;
+  );
+  // ball on ball: they swap what they move along the line between them
+  b = 0;
+  loop(MAXB - 1,
+    c = b + 1;
+    loop(MAXB - 1 - b,
+      BL[b * 12 + 4] >= 0 && BL[c * 12 + 4] >= 0 ? (
+        dx = BL[c * 12] - BL[b * 12];  dy = BL[c * 12 + 1] - BL[b * 12 + 1];  dd = sqrt(dx * dx + dy * dy);
+        dd > 0.000001 && dd < 2 * rad ? (
+          ux = dx / dd;  uy = dy / dd;
+          pa = BL[b * 12 + 2] * ux + BL[b * 12 + 3] * uy;  pb = BL[c * 12 + 2] * ux + BL[c * 12 + 3] * uy;
+          pa > pb ? (
+            BL[b * 12 + 2] += (pb - pa) * ux;  BL[b * 12 + 3] += (pb - pa) * uy;
+            BL[c * 12 + 2] += (pa - pb) * ux;  BL[c * 12 + 3] += (pa - pb) * uy;
+            bounce(o, b);  bounce(o, c);
+          );
+        );
+      );
+      c += 1;
+    );
+    b += 1;
+  );
+);
+
+@block
+ne = 0;
+spb = srate * 60 / max(tempo, 1);
+bar = max(0.25, ts_num * 4 / max(ts_denom, 1));
+play = play_state & 1;
+qpos = play ? beat_position : qpos + samplesblock / spb;
+// stopping the project: what still bounces after its key was let go stops
+was && !play ? ( k = 0;  loop(MAXB, BL[k * 12 + 5] == 0 ? gone(k);  k += 1); );
+was = play;
+MQ = 16000;  nm = 0;
+while (midirecv(o, m1, m2, m3)) ( MQ[nm * 4] = o;  MQ[nm * 4 + 1] = m1;  MQ[nm * 4 + 2] = m2;  MQ[nm * 4 + 3] = m3;  nm < 900 ? nm += 1; );
+j = 0;  t = 0;
+while (t < samplesblock) (
+  n = min(32, samplesblock - t);
+  // what came before the end of this little step
+  while (j < nm && MQ[j * 4] < t + n) (
+    o = MQ[j * 4];  m1 = MQ[j * 4 + 1];  m2 = MQ[j * 4 + 2];  m3 = MQ[j * 4 + 3];  j += 1;
+    stat = m1 & 0xF0;  key = (m1 & 15) * 128 + m2;
+    barpos = (qpos + o / spb) / bar;  barpos -= floor(barpos);
+    stat == 0x90 && m3 > 0 ? launch(o, key, m3)
+    : stat == 0x80 || stat == 0x90 ? letgo(key)
+    : stat == 0xB0 && m2 == 64 ? (
+      ped = m3 >= 64;
+      !ped ? ( k = 0;  loop(MAXB, BL[k * 12 + 5] == 2 ? ( after < 0.5 ? gone(k) : BL[k * 12 + 5] = 0; );  k += 1); );
+      ev(o, m1, m2, m3);
+    ) : stat == 0xB0 && (m2 == 120 || m2 == 123) ? (
+      k = 0;  loop(MAXB, gone(k);  k += 1);
+      k = 0;  loop(nsl, SN[SL[k]] ? ev(o, 0x80 + floor(SL[k] / 128), SL[k] & 127, 0);  SN[SL[k]] = 0;  k += 1);  nsl = 0;
+      ev(o, m1, m2, m3);
+    ) : ev(o, m1, m2, m3);
+  );
+  rot = (orient + 360 * spin * (qpos + (t + n) / spb) / bar) * PI / 180;
+  walls();
+  step(t, min(samplesblock - 1, t + n), n / spb);
+  t += n;
+);
+// the notes that end in this block
+k = 0;
+while (k < nsl) (
+  x = SL[k];
+  !SN[x] || OT[x] < clk + samplesblock ? (
+    SN[x] ? ev(max(0, floor(OT[x] - clk)), 0x80 + floor(x / 128), x & 127, 0);
+    SN[x] = 0;  nsl -= 1;  SL[k] = SL[nsl];
+  ) : k += 1;
+);
+clk += samplesblock;
+// for the panel
+nb = 0;  rang = rot * 180 / PI;  rang -= 360 * floor((rang + 180) / 360);
+k = 0;
+loop(MAXB,
+  BL[k * 12 + 4] >= 0 ? nb += 1;
+  BL[k * 12 + 6] += samplesblock;
+  slider(14 + k * 4) = BL[k * 12];  slider(15 + k * 4) = BL[k * 12 + 1];  slider(16 + k * 4) = BL[k * 12 + 4];
+  slider(17 + k * 4) = min(2000, floor(BL[k * 12 + 6] * 1000 / srate));
+  k += 1;
+);
+k = 12;  loop(50, sliderchange(2 ^ (k - 1));  k += 1);
+// in time order, an end before a start at the same moment
+i = 1;
+while (i < ne) (
+  j = i;
+  while (j > 0 && EV[(j - 1) * 4] * 2 + ison(j - 1) > EV[j * 4] * 2 + ison(j)) (
+    k = 0;  loop(4, x = EV[j * 4 + k];  EV[j * 4 + k] = EV[(j - 1) * 4 + k];  EV[(j - 1) * 4 + k] = x;  k += 1);
+    j -= 1;
+  );
+  i += 1;
+);
+i = 0;  loop(ne, midisend(EV[i * 4], EV[i * 4 + 1], EV[i * 4 + 2], EV[i * 4 + 3]);  i += 1);
+]=]
 
 -- Bit Arpeggiator (Bitwig's Arpeggiator): the notes held play one after the other at Rate, in
 -- Mode's order over Octaves; up to 16 steps give each its pitch offset, a skip, a velocity and a
@@ -5353,6 +5936,9 @@ local MODS = {
   notelength = { label = "Note Length", menu = "Note Length", desc = "TK Bit Note Length", file = "TK Bit Note Length.jsfx", src = NFX_SRC.length },
   notevel = { label = "Note Velocity", menu = "Note Velocity", desc = "TK Bit Note Velocity", file = "TK Bit Note Velocity.jsfx", src = NFX_SRC.veloc },
   notetrans = { label = "Note Transpose", menu = "Note Transpose", desc = "TK Bit Note Transpose", file = "TK Bit Note Transpose.jsfx", src = NFX_SRC.transp },
+  harmonizer = { label = "Note Harmonizer", menu = "Note Harmonizer", desc = "TK Bit Note Harmonizer", file = "TK Bit Note Harmonizer.jsfx", src = NFX_SRC.harm },
+  notequant = { label = "Note Quantize", menu = "Note Quantize", desc = "TK Bit Note Quantize", file = "TK Bit Note Quantize.jsfx", src = NFX_SRC.quant },
+  ricochet = { label = "Ricochet", menu = "Ricochet", desc = "TK Bit Ricochet", file = "TK Bit Ricochet.jsfx", src = NFX_SRC.rico },
   notefilt = { label = "Note Filter", menu = "Note Filter", desc = "TK Bit Note Filter", file = "TK Bit Note Filter.jsfx", src = NFX_SRC.nfilt },
   arp = { label = "Arpeggiator", menu = "Arpeggiator", desc = "TK Bit Arpeggiator", file = "TK Bit Arpeggiator.jsfx", src = ARP_SRC },
   comp = { label = "Compressor", menu = "Compressor", desc = "TK Bit Compressor", file = "TK Bit Compressor.jsfx", src = COMP_SRC },
@@ -5369,6 +5955,11 @@ local MODS = {
     src = (MACRO4_SRC:gsub("Macro%-4", "Macro-8"):gsub("four knobs", "eight knobs")
       :gsub("slider5:bipolar", "slider5:mc5=0<0,1,0.001>Macro 5\nslider6:mc6=0<0,1,0.001>Macro 6\nslider7:mc7=0<0,1,0.001>Macro 7\n"
         .. "slider8:mc8=0<0,1,0.001>Macro 8\nslider9:bipolar")) },
+  -- (not in MODS.order: the eight knobs beside the track strip, see D.rempane)
+  remotes = { label = "Remotes", menu = "Remotes", desc = "TK Bit Remotes", file = "TK Bit Remotes.jsfx",
+    src = (MACRO4_SRC:gsub("Macro%-4", "Remotes"):gsub("four knobs", "the remotes of a track (on the master: of the project), eight knobs"):gsub("0%.001>Macro (%d)", "0.0001>Remote %1")
+      :gsub("slider5:bipolar=0<0,1,1{Off,On}>", "slider5:mc5=0<0,1,0.0001>Remote 5\nslider6:mc6=0<0,1,0.0001>Remote 6\nslider7:mc7=0<0,1,0.0001>Remote 7\n"
+        .. "slider8:mc8=0<0,1,0.0001>Remote 8\nslider9:bipolar=0<0,1,1{Off,On}>-")) },
   button = { label = "Button", menu = "Button", desc = "TK Bit Button", file = "TK Bit Button.jsfx", src = BUTTON_SRC },
   buttons = { label = "Buttons", menu = "Buttons", desc = "TK Bit Buttons", file = "TK Bit Buttons.jsfx", src = BUTTONS_SRC },
   -- a plug-in of any kind used as a modulator, its parameters as outputs (marked in the track, not
@@ -5575,6 +6166,7 @@ end
 ---------------------------------------------------------------- FX
 function F.track()
   local tr = r.GetSelectedTrack(0, 0)
+  if not tr and r.IsTrackSelected(r.GetMasterTrack(0)) then tr = r.GetMasterTrack(0) end   -- (that call skips it)
   return tr
 end
 function F.index(tr, guid)
@@ -5617,7 +6209,12 @@ end
 function F.is_lfo(tr, i) return F.mod_kind(tr, i) ~= nil end      -- any of our modulators
 function F.cfg(tr, i, p, key)
   local ok, v = r.TrackFX_GetNamedConfigParm(tr, i, "param." .. p .. "." .. key)
-  return ok and tonumber(v) or nil
+  v = ok and tonumber(v) or nil
+  -- REAPER calls every parameter with an envelope "modulated" (measured 2026-12-15): only with a link, an
+  -- LFO or ACS of REAPER's on it, it is; else its knob would set a baseline that does nothing
+  if key == "mod.active" and (v or 0) ~= 0 and (F.cfg(tr, i, p, "plink.active") or 0) == 0
+    and (F.cfg(tr, i, p, "lfo.active") or 0) == 0 and (F.cfg(tr, i, p, "acs.active") or 0) == 0 then return 0 end
+  return v
 end
 function F.set(tr, i, p, key, v)
   return r.TrackFX_SetNamedConfigParm(tr, i, "param." .. p .. "." .. key, tostring(v))
@@ -5656,13 +6253,26 @@ function F.n2v(tr, i, p, n)
   if zero then return n < 0.5 and mn * (1 - 2 * n) or mx * (2 * n - 1) end
   return mn + n * (mx - mn)
 end
-function F.base_get(tr, i, p)
+-- (a parameter that a remote has taken over, 100 % from base 0, is that remote: read and set there, so
+-- a drag on the device's own knob moves the remote; base_raw / base_put are the baseline itself)
+function F.base_raw(tr, i, p)
   local b = F.cfg(tr, i, p, "mod.baseline")
   if not b then return nil end
   return F.v2n(tr, i, p, b)
 end
-function F.base_set(tr, i, p, t)
+function F.base_put(tr, i, p, t)
   return F.set(tr, i, p, "mod.baseline", F.n2v(tr, i, p, t))
+end
+function F.base_get(tr, i, p)
+  local t, li, q = M.rem_taken(tr, i, p)
+  if not t then return F.base_raw(tr, i, p) end
+  return (F.cfg(t, li, q, "mod.active") or 0) ~= 0 and F.base_raw(t, li, q) or r.TrackFX_GetParamNormalized(t, li, q)
+end
+function F.base_set(tr, i, p, v)
+  local t, li, q = M.rem_taken(tr, i, p)
+  if not t then return F.base_put(tr, i, p, v) end
+  if (F.cfg(t, li, q, "mod.active") or 0) ~= 0 then return F.base_put(t, li, q, v) end
+  return r.TrackFX_SetParamNormalized(t, li, q, v)
 end
 -- a parameter's default, 0..1 (Alain: double-click resets every knob). A JSFX (every Bit device and
 -- modulator) says it in its slider lines, "sliderN:var=default<min,max..>", the parameters in
@@ -5702,7 +6312,7 @@ function F.jsspec(tr, i, p)                       -- { default, min, max, "log" 
 end
 function F.pdef(tr, i, p)
   local e = F.jsspec(tr, i, p)
-  if not e then return nil end
+  if not e then return F.udef(tr, i, p) end          -- (a VST, AU, CLAP: the one you set)
   local v, lo, hi, shape, mid = table.unpack(e, 1, 5)
   local mn, mx = F.range(tr, i, p)
   local function near(a, b) return math.abs(a - b) < 1e-3 * math.max(1, math.abs(b)) end
@@ -5742,8 +6352,13 @@ function F.lset(tr, i, p, v) r.TrackFX_SetParam(tr, i, p, F.islog(tr, i, p) and 
 function D.kreset(tr, i, p, mi, mp, modded, reset)
   if M.NM and M.NM.reset(tr, mi or i, mp or p) then return end
   reset = reset or F.pdef(tr, i, p)
-  if not reset then return end
-  if modded then F.base_set(tr, mi or i, mp or p, reset) else r.TrackFX_SetParamNormalized(tr, i, p, reset) end
+  if not reset then
+    if M.def_can(tr, i) then H.say("REAPER does not know this one's default: right-click it to set one, or for the middle") end
+    return
+  end
+  if modded then F.base_set(tr, mi or i, mp or p, reset)
+  elseif i >= 0x2000000 then F.set_norm(tr, i, p, reset)      -- (inside a container: at its owner)
+  else r.TrackFX_SetParamNormalized(tr, i, p, reset) end
   r.Undo_OnStateChangeEx2(0, "Devices: reset", 2, -1)
 end
 -- right-click on a knob of a device's own face: the modulation menu, as on the list's rows (Alain:
@@ -5838,6 +6453,9 @@ function F.scan(tr, force)
     local mk = F.mod_kind(tr, i)
     if mk == "gsend" or mk == "grecv" or mk == "remap" or mk == "notemod" or mk == "groove" then
       S.hidden[r.TrackFX_GetFXGUID(tr, i)] = true
+    elseif mk == "remotes" then
+      local lg = r.TrackFX_GetFXGUID(tr, i)
+      S.hidden[lg], S.lfo_owner[lg] = true, "TRACK"      -- (what modulates a remote goes with the track's own)
     elseif mk then
       local lg = r.TrackFX_GetFXGUID(tr, i)
       local _, owner = r.GetSetMediaTrackInfo_String(tr, M.key(lg), "", false)
@@ -6426,6 +7044,90 @@ function RC.save()
   f:close()
   S.rcres = {}
 end
+---------------------------------------------------------------- defaults you set
+-- REAPER does not tell a script the default of a VST, AU or CLAP parameter. So you set one yourself
+-- (right-click a knob, or all at once from the device's menu) for every instance of that plug-in, in
+-- Data/TK Theme Bit/param_defaults.json: { "version": 1, "plugins": { "<name>": { "<n>|<parameter>": 0..1 } } }
+RC.dfile = r.GetResourcePath() .. "/Data/TK Theme Bit/param_defaults.json"
+function RC.defs()
+  if RC.ddata then return RC.ddata end
+  local d
+  local f = io.open(RC.dfile, "rb")
+  if f then
+    local text = f:read("*a")
+    f:close()
+    local ok, v = pcall(J.dec, text)
+    if ok and type(v) == "table" then d = v
+    else H.say("could not read " .. RC.dfile); RC.dbad = true end      -- (never written over then)
+  end
+  d = d or {}
+  d.version, d.plugins = d.version or 1, d.plugins or {}
+  RC.ddata = d
+  return d
+end
+function RC.defs_save()
+  if RC.dbad then H.say("not saved: " .. RC.dfile .. " could not be read"); return end
+  r.RecursiveCreateDirectory(RC.dfile:match("^(.*)/"), 0)
+  local f = io.open(RC.dfile, "wb")
+  if not f then H.say("could not write " .. RC.dfile); return end
+  f:write(J.enc(RC.ddata), "\n")
+  f:close()
+end
+function RC.dkey(tr, i, p) return ("%d|%s"):format(p, (select(2, r.TrackFX_GetParamName(tr, i, p, "")))) end
+-- the default you gave parameter p, or nil
+function F.udef(tr, i, p)
+  local pl = RC.defs().plugins[RC.key(tr, i)]
+  return pl and tonumber(pl[RC.dkey(tr, i, p)]) or nil
+end
+function RC.def_set(tr, i, p, v)                   -- (v nil: forget it)
+  local d, k = RC.defs(), RC.key(tr, i)
+  if k == "" then return end
+  local pl = d.plugins[k] or {}
+  pl[RC.dkey(tr, i, p)] = v
+  d.plugins[k] = next(pl) and pl or nil
+  RC.defs_save()
+end
+-- every parameter as it is now (a modulated one: its own value); all = false: forget them all
+function RC.def_all(tr, i, all)
+  local d, k = RC.defs(), RC.key(tr, i)
+  if k == "" then return end
+  local pl
+  if all then
+    pl = {}
+    for p = 0, r.TrackFX_GetNumParams(tr, i) - 1 do pl[RC.dkey(tr, i, p)] = F.get_norm(tr, i, p) end
+  end
+  d.plugins[k] = pl
+  RC.defs_save()
+end
+-- whether defaults are yours to set here: not for a JSFX (its file says them) or a container
+function M.def_can(tr, i)
+  local ok, id = r.TrackFX_GetNamedConfigParm(tr, i, "fx_ident")
+  return not F.ccount(tr, i) and F.mod_kind(tr, i) == nil and not (ok and (F.jsspec(tr, i, 0) or id:lower():find("%.jsfx$")))
+end
+-- in a parameter's right-click menu
+function M.def_items(tr, guid, p)
+  local i = F.index(tr, guid) or F.find(tr, guid)
+  if not i or not M.def_can(tr, i) then return end
+  local function txt(v)
+    local ok, s = r.TrackFX_FormatParamValueNormalized(tr, i, p, v, "")
+    return ok and s ~= "" and s or ("%.0f %%"):format(v * 100)
+  end
+  local function put(v)
+    local mi, mp = F.mt(tr, i, p)
+    D.kreset(tr, i, p, mi, mp, (F.cfg(tr, mi, mp, "mod.active") or 0) ~= 0, v)
+  end
+  local u = F.udef(tr, i, p)
+  r.ImGui_Separator(ctx)
+  if U.mi("Set to the middle", txt(0.5)) then put(0.5) end
+  if u and U.mi("Reset to its default", txt(u)) then put(u) end
+  local now = F.get_norm(tr, i, p)
+  if U.mi("Use this value as its default", txt(now)) then
+    RC.def_set(tr, i, p, now)
+    H.say("double-click this knob to come back to " .. txt(now) .. ", in every instance of this plug-in")
+  end
+  if u and U.mi("Forget its default") then RC.def_set(tr, i, p, nil) end
+end
+
 ---------------------------------------------------------------- modulator presets
 -- A modulator as set (its kind and every parameter by name, but its output), saved under a name
 -- in Data/TK Theme Bit/mod_presets.json: { "version": 1, "presets": [ { "name", "kind",
@@ -7218,7 +7920,7 @@ function M.route(tr, li, ti, p, scale, quiet, outp)
   local base = r.TrackFX_GetParamNormalized(tr, ti, p)
   if (F.cfg(tr, ti, p, "mod.active") or 0) ~= 0 then base = F.base_get(tr, ti, p) or base end
   F.set(tr, ti, p, "mod.active", 1)
-  F.base_set(tr, ti, p, base)
+  F.base_put(tr, ti, p, base)
   F.set(tr, ti, p, "plink.active", 1)
   F.set(tr, ti, p, "plink.effect", li)
   F.set(tr, ti, p, "plink.param", out)
@@ -7705,6 +8407,7 @@ function D.span(modded, tr, i, p, base)
   if not modded or (F.cfg(tr, i, p, "plink.active") or 0) == 0 then return nil end
   local nl = M.NM and M.NM.lane(tr, i, p)
   if nl then return M.NM.span(nl, base) end          -- (notes: what they do with it)
+  if M.rem_taken(tr, i, p) then return 0, base end   -- (a remote's own parameter: up to where it is)
   local sc, off = F.cfg(tr, i, p, "plink.scale") or 0, F.cfg(tr, i, p, "plink.offset") or 0
   local a, b = base + sc * off, base + sc * (1 + off)
   return math.min(a, b), math.max(a, b)
@@ -7732,7 +8435,9 @@ function M.menu_items(tr, guid, p, modded)
     U.text_col(C.dim, "MODULATION ROUTINGS")
     local d = F.cfg(tr, ti, p, "plink.scale") or 0
     local sname = F.name(tr, src)
-    if F.mod_kind(tr, src) == "grecv" then
+    local rname = M.rem_srcname(tr, src, (select(2, M.psource(tr, ti, p))))
+    if rname then sname = rname
+    elseif F.mod_kind(tr, src) == "grecv" then
       local sp = F.param_index_c(tr, src, "Slot")
       sname = "Global: " .. M.gslot_label(sp and math.floor(r.TrackFX_GetParam(tr, src, sp) + 0.5) or 1)
     end
@@ -7757,6 +8462,7 @@ function M.menu_items(tr, guid, p, modded)
     D.mp_items(function(pr) M.mod_new(tr, guid, p0, na, function(o) return MP.add(tr, o, pr) end) end)
     r.ImGui_EndMenu(ctx)
   end
+  M.def_items(tr, guid, p0)
 end
 -- a new modulator (make(owner) adds it and returns its index) on parameter p of FX guid. After the
 -- frame: a new FX on the track changes the address of everything inside a container, and the rest of
@@ -8205,7 +8911,7 @@ do
       ctx = function() return ctx end, font = function() return font end })
   end
 end
-MODS.all = { "gsend", "grecv", "remap", "layermix", "splitin", "selector", "padin", "xyin", "notemerge", "notein", "smpfilter", "drumone" }
+MODS.all = { "gsend", "grecv", "remap", "layermix", "splitin", "selector", "padin", "xyin", "notemerge", "notein", "smpfilter", "drumone", "remotes" }
 if M.NM then MODS.all[#MODS.all + 1] = "notemod" end
 if M.GR then MODS.all[#MODS.all + 1] = "groove" end
 for _, k in ipairs(MODS.order) do MODS.all[#MODS.all + 1] = k end
@@ -8917,14 +9623,14 @@ function D.route_hit(tr, i, p)
     i, p = R, q
   end
   local src = S.route_src
-  local tg = r.TrackFX_GetFXGUID(tr, i)
+  local tg, v0 = r.TrackFX_GetFXGUID(tr, i), src and src.rem and r.TrackFX_GetParamNormalized(tr, i, p)
   if src and not S.route and src.track ~= r.GetTrackGUID(tr) then   -- a modulator on another track
     H.later(function()                               -- (it may add a device: after the frame, see H.later)
       local ti = r.ValidatePtr2(0, tr, "MediaTrack*") and F.index(tr, tg)
       local rg = ti and S.route_src == src and M.route_global(src, tr, ti, p)
       if not rg then return end
       S.route, S.route_out = rg, nil
-      S.route_last = { t = r.GetTrackGUID(tr), g = tg, p = p }
+      S.route_last = { t = r.GetTrackGUID(tr), g = tg, p = p, v0 = v0 }
       ti = F.index(tr, tg)
       if ti and F.is_tog(tr, ti, p) then M.tog_set(tr, ti, p, 1) end
     end)
@@ -8945,7 +9651,7 @@ function D.route_hit(tr, i, p)
     M.route(tr, li, i, p, 0, nil, out)
     if F.is_tog(tr, i, p) then M.tog_set(tr, i, p, 1) end
   end
-  S.route_last = { t = r.GetTrackGUID(tr), g = tg, p = p }
+  S.route_last = { t = r.GetTrackGUID(tr), g = tg, p = p, v0 = not same and v0 or nil }
   return true
 end
 -- an on/off parameter (two states) as a target: REAPER rounds what it gets, so with 100 % and the base
@@ -8958,7 +9664,7 @@ end
 function M.tog_set(tr, i, p, sc)
   local bi = (F.cfg(tr, i, p, "plink.offset") or 0) < -0.25
   if sc then F.set(tr, i, p, "plink.scale", sc) else sc = M.ramt(tr, i, p) end
-  F.base_set(tr, i, p, bi and 0.5 or sc < 0 and 1 or 0)
+  F.base_put(tr, i, p, bi and 0.5 or sc < 0 and 1 or 0)
 end
 -- a click on an on/off key of a device's own face: while routing it is assigned; a modulated one is the
 -- modulator's; else it is set
@@ -9050,6 +9756,10 @@ function D.joker(tr, i, guid, x, y, w, dl)
   end
   if r.ImGui_IsItemClicked(ctx, 1) then
     S.menu_p = { fx = guid, p = p, name = e[2], modded = (S.mods[guid] or {})[p], open = true }
+  end
+  if hov and r.ImGui_IsMouseDoubleClicked(ctx, 0) and not S.route and not S.learn then
+    local mi, mp = F.mt(tr, i, p)
+    D.kreset(tr, i, p, mi, mp, (S.mods[guid] or {})[p])
   end
   D.prow(tr, i, guid, p, e[2], x, y, w, hov and not act, act and not (S.learn and S.learn.guid == guid), dl)
 end
@@ -10068,7 +10778,7 @@ function D.adsr_editor(tr, li, x, y, w, h, dl)
     r.ImGui_DrawList_AddCircleFilled(dl, hx, hy, (hov or act) and 7.5 or 6.5, C.env, 16)
     local tw2, th2 = r.ImGui_CalcTextSize(ctx, letter)
     r.ImGui_DrawList_AddTextEx(dl, font_bold, 11, hx - tw2 / 2 + 0.5, hy - th2 / 2 + 1, C.env_text, letter)
-    if hov and not act then r.ImGui_SetTooltip(ctx, select(2, r.TrackFX_GetFormattedParamValue(tr, li,
+    if hov or act then r.ImGui_SetTooltip(ctx, select(2, r.TrackFX_GetFormattedParamValue(tr, li,
       ({ A = pa, D = pd, S = ps, R = pr })[letter], ""))) end
   end
   local function put(p, v)                    -- a real, finite change only, normalized
@@ -10233,7 +10943,11 @@ function D.macro4_editor(tr, li, lg, x0, y, w0, h, dl, n)   -- (n: 4, or 8 in tw
       end
       local lo, hi = D.span(modded, tr, li, p, base)
       U.knob(dl, cx, cy, rad, base, v, modded, hov, lo, hi, bip and { org = 0.5 } or nil)   -- (bipolar: the arc from the middle)
-      if hov and not act then r.ImGui_SetTooltip(ctx, ("%d %%"):format(math.floor(v * 100 + 0.5)) .. (modded and "\n(modulated)" or "")) end
+      if hov or act then                            -- (also while you drag: to land on an exact value)
+        local amt = act and S.drag == "modulation amount" and M.ramt(tr, li, p)
+        r.ImGui_SetTooltip(ctx, amt and ("modulation %+.1f %%"):format(amt * 100)
+          or ("%.1f %%"):format(base * 100) .. (modded and ("\n(modulated, now %.1f %%)"):format(v * 100) or "") .. (act and "\nShift: fine" or ""))
+      end
       -- the name
       local name = M.macro_name(tr, lg, k)
       local nm = H.fit(name, w - 6)
@@ -10599,14 +11313,17 @@ function D.route_mark(dl, x0, y0, x1, y1, cx, cy, routing, hov)
   U.i_mod(dl, cx, cy, lit and 0x141414FF or C.accent)
   return lit
 end
--- once a frame: assigning one parameter is done when the mouse is up again and it has an amount (a
--- click without a drag leaves it on, so the amount can still be set)
+-- once a frame: assigning one parameter is done when the mouse is up again, also after a click without
+-- a drag (Alain: it stayed on then, as after Ctrl+click); the amount is 0 then, said in the header
 function D.route_done(tr)
   local l = S.route_last
   if not (S.route_once and l) or r.ImGui_IsMouseDown(ctx, 0) or r.ImGui_IsMouseReleased(ctx, 0) then return end
   S.route_last = nil
   local ti = l.t == r.GetTrackGUID(tr) and F.index(tr, l.g)
-  if ti and math.abs(F.cfg(tr, ti, l.p, "plink.scale") or 0) > 0.0005 then D.route_off() end
+  if ti and math.abs(F.cfg(tr, ti, l.p, "plink.scale") or 0) <= 0.0005 then
+    H.say("assigned with amount 0: click the arrow again and drag the same parameter to set it")
+  end
+  D.route_off()
 end
 -- a routing arrow button for one source (out = its parameter, nil = Output)
 function D.route_btn(id, lg, out, cx, cy, dl, tip, tr, label, hh)   -- (hh: its height, where they stand close)
@@ -11310,7 +12027,7 @@ function D.route_knob(tr, ti, p, amt, byp, pts)       -- (pts: its curve, which 
   r.ImGui_InvisibleButton(ctx, "##rk", 34, 36)
   local hov, act = r.ImGui_IsItemHovered(ctx), r.ImGui_IsItemActive(ctx)
   local cur = r.TrackFX_GetParamNormalized(tr, ti, p)
-  local base = F.base_get(tr, ti, p) or cur
+  local base = F.base_raw(tr, ti, p) or cur
   -- (own drag, not D.drag: with routing on that one sets the amount; here the knob is always the base.
   -- It goes on from its own value: a stepped parameter would lose the small moves)
   if r.ImGui_IsItemActivated(ctx) then S.rkv = base end
@@ -11318,7 +12035,7 @@ function D.route_knob(tr, ti, p, amt, byp, pts)       -- (pts: its curve, which 
     local _, dy = r.ImGui_GetMouseDelta(ctx)
     if dy ~= 0 then
       S.rkv = H.clamp(S.rkv - dy / 160 * (H.mods() and 0.1 or 1), 0, 1)
-      F.base_set(tr, ti, p, S.rkv)
+      F.base_put(tr, ti, p, S.rkv)
       S.rkmoved = true
     end
     base = S.rkv
@@ -11341,7 +12058,7 @@ function D.route_knob(tr, ti, p, amt, byp, pts)       -- (pts: its curve, which 
 end
 -- the number of a modulator's routes in a small round key (an option); a click lists them, each
 -- with its amount to drag, its device to select and a cross to remove it
-function D.route_badge(tr, lg, cx, cy, n, dl)
+function D.route_badge(tr, lg, cx, cy, n, dl, list)      -- (list: only these, a remote's)
   r.ImGui_SetCursorScreenPos(ctx, cx - 8, cy - 8)
   if r.ImGui_InvisibleButton(ctx, "##rbadge", 16, 16) then r.ImGui_OpenPopup(ctx, "##rlist") end
   local hov = r.ImGui_IsItemHovered(ctx)
@@ -11353,7 +12070,7 @@ function D.route_badge(tr, lg, cx, cy, n, dl)
   if hov then r.ImGui_SetTooltip(ctx, n .. (n == 1 and " route" or " routes") .. "\nClick: the list (amounts, invert, bypass, remove)") end
   if r.ImGui_BeginPopup(ctx, "##rlist") then
     U.text_col(C.dim, "ROUTES")
-    for k, rt in ipairs(M.routes_all(tr, lg)) do
+    for k, rt in ipairs(list or M.routes_all(tr, lg)) do
       local rtr = rt.t or tr                        -- (another track: through a Global)
       local ti = F.index(rtr, rt.tgt)
       if ti then
@@ -12808,7 +13525,7 @@ function M.smp_swap(tr, g, to_own, yes, o)
     s.zero = S.rng[k2] and S.rng[k2][3]
     if env then s.env = M.smp_env_read(env) end
     if (F.cfg(tr, o, s.q, "mod.active") or 0) ~= 0 then
-      local b = F.base_get(tr, o, s.q)
+      local b = F.base_raw(tr, o, s.q)
       if b and s.key and uo[s.key] then
         b = tidy(s.key, b)
         old[s.key] = uo[s.key][1](b)
@@ -12995,7 +13712,7 @@ function M.smp_swap(tr, g, to_own, yes, o)
           end
           if v then F.set(tr, o, q, k, v) end
         end
-        F.base_set(tr, o, q, f(b0))
+        F.base_put(tr, o, q, f(b0))
         if s.byp then M.rbyp_set(tr, og, q, amount(s.byp, tonumber(s.mod["plink.offset"]) or 0)) end
       end
       if s.env then
@@ -14781,6 +15498,22 @@ function M.steps_render(tr, i, d)
       end
     end
   end
+  -- KEY lit: a pitch counts tones of the project's key (as kdeg in the JSFX)
+  local kdeg
+  local kp = F.param_index(tr, i, "Follow key")
+  if M.KEY and kp and r.TrackFX_GetParam(tr, i, kp) >= 0.5 then
+    local root, si = M.KEY.get()
+    local tn = si and si ~= M.KEY.CHROMATIC and M.KEY.SCALES[si + 1].tones
+    if tn and #tn > 0 and #tn < 12 then
+      kdeg = function(n, k)
+        local oc, pc, idx = (n - root) // 12, (n - root) % 12, nil
+        for q, t in ipairs(tn) do if t <= pc then idx = q - 1 end end
+        if not idx then oc, idx = oc - 1, #tn - 1 end
+        local g = oc * #tn + idx + k
+        return root + g // #tn * 12 + tn[g % #tn + 1]
+      end
+    end
+  end
   local ts, te = r.GetSet_LoopTimeRange2(0, false, false, 0, 0, false)
   local t0 = te > ts and ts or r.GetCursorPosition()
   local q0 = r.TimeMap2_timeToQN(0, t0)
@@ -14797,6 +15530,7 @@ function M.steps_render(tr, i, d)
         local sl = st_rate_qn(row.rate)
         local ri = 0
         for q, rr in ipairs(d.rows) do if rr == row then ri = q end end
+        local rpit, rgate = math.floor(M.st_parv(tr, i, "pitch", ri) + 0.5), M.st_parv(tr, i, "gate", ri) / 100
         local eh = math.min(row.len, math.floor(r.TrackFX_GetParam(tr, i, 1 + (ri - 1) * 2) + 0.5))
         local epat = eh > 0 and M.euclid(eh, row.len, math.floor(r.TrackFX_GetParam(tr, i, 2 + (ri - 1) * 2) + 0.5))
         local k = 0
@@ -14814,14 +15548,16 @@ function M.steps_render(tr, i, d)
               tb = math.max(0, tb + (math.random() - 0.5) * 2 * hum * 0.02 * bpm / 60)
             end
             local vel = H.clamp(math.floor(v * row.level * (1 + (math.random() - 0.5) * 2 * hum * 0.3) + 0.5), 1, 127)
-            local gl = M.st_glen((row.gate or {})[s] or 0)
+            local gl = math.max(0.02, M.st_glen((row.gate or {})[s] or 0) * rgate)
+            local pit = ((row.pitch or {})[s] or 0) + rpit
+            local pn = H.clamp(pit ~= 0 and kdeg and kdeg(row.note, pit) or row.note + pit, 0, 127)
             local nl = hits > 1 and sl / hits * math.min(gl, 0.95) or sl * gl
             for j = 0, hits - 1 do
               local a = q0 + tb + j * sl / hits
               local p0 = r.MIDI_GetPPQPosFromProjQN(take, gq(a))
               local p1 = r.MIDI_GetPPQPosFromProjQN(take, gq(a + nl))
               local va = gacc > 0 and M.GR.accented(gr.agrid, q0 + (k + (row.off or 0) + j / hits) * sl) and math.floor(vel + (127 - vel) * gacc + 0.5) or vel
-              r.MIDI_InsertNote(take, false, false, p0, p1, 0, H.clamp(row.note + ((row.pitch or {})[s] or 0), 0, 127), va, true)
+              r.MIDI_InsertNote(take, false, false, p0, p1, 0, pn, va, true)
               nn = nn + 1
             end
           end
@@ -14836,6 +15572,21 @@ function M.steps_render(tr, i, d)
   r.UpdateArrange()
   H.say(("a MIDI item with %d notes; Bit Step Seq is switched off (switch it on to play it again)"):format(nn))
 end
+-- Pitch, Gate and Timing of row k (1..16): their parameters, or nil in a Step Seq from before them
+M.ST_PAR = { pitch = 56, gate = 72, time = 88 }
+function M.st_par(tr, i, what, k)
+  local _, nm = r.TrackFX_GetParamName(tr, i, 57)
+  return nm == "Pitch 1" and M.ST_PAR[what] + k or nil
+end
+-- where that parameter stands (a modulated one: where its knob is, not the modulator)
+function M.st_parv(tr, i, what, k)
+  local p = M.st_par(tr, i, what, k)
+  if not p then return what == "gate" and 100 or 0 end
+  local mi, mp = F.mt(tr, i, p)
+  local n = (S.mods[r.TrackFX_GetFXGUID(tr, i)] or {})[p] and F.base_get(tr, mi, mp)
+  local v, lo, hi = r.TrackFX_GetParam(tr, i, p)
+  return n and lo + n * (hi - lo) or v
+end
 -- the device's width: the longest row's steps
 function M.steps_w(tr, i, g)
   local slot = math.floor(r.TrackFX_GetParam(tr, i, 0) + 0.5)
@@ -14846,7 +15597,7 @@ function M.steps_w(tr, i, g)
   local cs = S.stw[g] or 16
   -- (the rows' end: EDIT or MIX, one at a time, so the device stays narrow; the header: as wide as
   -- it was last drawn)
-  return math.max(156 + n * (cs + 2) + 218, 704, S.sthw and S.sthw[g] or 0)
+  return math.max(156 + n * (cs + 2) + (S.strp and S.strp[g] == "mix" and 296 or 218), 704, S.sthw and S.sthw[g] or 0)
 end
 function D.steps_body(tr, i, guid, x, y, w, h, dl)
   if not S.st_inst then S.st_inst = true; M.install("stepseq") end   -- (the JSFX file as this panel has it)
@@ -14884,6 +15635,8 @@ function D.steps_body(tr, i, guid, x, y, w, h, dl)
     d.swing = r.TrackFX_GetParam(tr, i, 34) / 100
     for q, rw in ipairs(d.rows) do rw.level = r.TrackFX_GetParam(tr, i, 34 + q) / 100 end
   end
+  local haspt = M.st_par(tr, i, "pitch", 1) ~= nil   -- (and the rows' pitch, gate and timing)
+  if haspt then for q, rw in ipairs(d.rows) do rw.off = M.st_parv(tr, i, "time", q) / 100 end end
   local rowh = H.clamp(math.floor((h - 28) / math.max(n, 6)), 12, 22)
   local cs = rowh - 4
   S.stw = S.stw or {}
@@ -14940,6 +15693,9 @@ function D.steps_body(tr, i, guid, x, y, w, h, dl)
     end
     d.rows[#d.rows + 1] = st_row(note)
     if haspar then r.TrackFX_SetParam(tr, i, 34 + #d.rows, 100) end
+    if haspt then
+      for what, p in pairs(M.ST_PAR) do r.TrackFX_SetParam(tr, i, p + #d.rows, what == "gate" and 100 or 0) end
+    end
     changed("add row")
   end
   hx = hx + 52
@@ -15073,7 +15829,7 @@ function D.steps_body(tr, i, guid, x, y, w, h, dl)
   -- the rows' end: EDIT (shift, flip, dice, Euclid) or MIX (level, timing, swing)
   local page = S.strp and S.strp[guid] or "edit"
   if key("##stpage", "MIX", page == "mix", hx, hy, 28, 14,
-    "The rows' end: MIX (lit) shows each row's level, timing and swing;\nunlit: shift, flip, dice and Euclid") then
+    "The rows' end: MIX (lit) shows each row's level, pitch, gate, timing, swing and humanize;\nunlit: shift, flip, dice and Euclid") then
     S.strp = S.strp or {}
     page = page == "mix" and "edit" or "mix"
     S.strp[guid] = page
@@ -15279,11 +16035,26 @@ function D.steps_body(tr, i, guid, x, y, w, h, dl)
     r.ImGui_DrawList_AddRectFilled(dl, rx, cy + 13 - 12 * row.level, rx + 3, cy + 13, col)
     r.ImGui_DrawList_AddTextEx(dl, font, 11, rx + 7, cy + 1, lvh and C.text or col, lv .. " %")
     end
+    local mx0 = rx                               -- (the row's swing and humanize follow at rx + 116)
+    if haspt then
+      local pv, gv2 = math.floor(M.st_parv(tr, i, "pitch", k) + 0.5), math.floor(M.st_parv(tr, i, "gate", k) + 0.5)
+      local tv = math.floor(M.st_parv(tr, i, "time", k) + 0.5)
+      local more = "\nRead at every step: put a modulator on it (an LFO, Random) and each step gets its own"
+      D.pfield(tr, i, M.st_par(tr, i, "pitch", k), "##stpp" .. k, dl, rx + 50, cy, 34, 14, "P " .. (pv == 0 and "0" or ("%+d"):format(pv)), function()
+        return ("Pitch: the whole row %+d semitones (with KEY lit: tones of the key), on top of the steps' PITCH%s"):format(pv, more)
+          .. (pads and "\nIn front of a Drum Machine it plays other pads" or "") end, 0.5, pv ~= 0 and col or 0x808080FF)
+      D.pfield(tr, i, M.st_par(tr, i, "gate", k), "##stgp" .. k, dl, rx + 87, cy, 46, 14, "G " .. gv2 .. "%", function()
+        return ("Gate: the length of the row's notes, times %d %%%s"):format(gv2, more) end, 0.5, gv2 ~= 100 and col or 0x808080FF)
+      D.pfield(tr, i, M.st_par(tr, i, "time", k), "##sttp" .. k, dl, rx + 136, cy, 46, 14, "T " .. (tv == 0 and "0" or ("%+d"):format(tv)) .. "%", function()
+        return ("Timing: the row %s by %d %% of a step%s"):format(tv >= 0 and "later" or "earlier", math.abs(tv), more) end, 0.5, tv ~= 0 and col or 0x808080FF)
+      rx = rx + 72
+    else
     local ov = math.floor((row.off or 0) * 100 + 0.5)
     local oh = drag_num("##sto" .. k, rx + 54, cy, 58, 14, ov, -50, 50, 3, function(v) row.off = v / 100 end,
       "Timing: the row " .. (ov >= 0 and "later" or "earlier") .. " by " .. math.abs(ov) .. " % of a step")
     r.ImGui_DrawList_AddLine(dl, rx + 56, cy + 7 - 6 * ov / 50, rx + 56, cy + 7, ov ~= 0 and col or 0x505050FF, 2)
     r.ImGui_DrawList_AddTextEx(dl, font, 11, rx + 60, cy + 1, oh and C.text or (ov ~= 0 and col or 0x808080FF), ("%+d %%"):format(ov))
+    end
     -- the row's own swing (G: the header's); right-click: back to G
     local own = (row.sw or 0) >= 0.5
     local rsv = own and math.floor((row.sw - 1) * 100 + 0.5) or -1
@@ -15407,6 +16178,13 @@ function D.steps_body(tr, i, guid, x, y, w, h, dl)
             r.TrackFX_SetParam(tr, i, 34 + rr, rr < ST_ROWS and r.TrackFX_GetParam(tr, i, 35 + rr) or 100)
           end
         end
+        if haspt then
+          for what, p in pairs(M.ST_PAR) do
+            for rr = S.strow, ST_ROWS do
+              r.TrackFX_SetParam(tr, i, p + rr, rr < ST_ROWS and r.TrackFX_GetParam(tr, i, p + rr + 1) or what == "gate" and 100 or 0)
+            end
+          end
+        end
         for rr = S.strow, ST_ROWS - 1 do
           for e = 1, 2 do
             r.TrackFX_SetParam(tr, i, e + (rr - 1) * 2, rr < ST_ROWS and r.TrackFX_GetParam(tr, i, e + rr * 2) or 0)
@@ -15451,6 +16229,9 @@ function M.devkind(tr, i)
       or (on:sub(-18) == "TK Bit Note Length" or id:find("TK Bit Note Length.jsfx", 1, true)) and "length"
       or (on:sub(-20) == "TK Bit Note Velocity" or id:find("TK Bit Note Velocity.jsfx", 1, true)) and "veloc"
       or (on:sub(-21) == "TK Bit Note Transpose" or id:find("TK Bit Note Transpose.jsfx", 1, true)) and "transp"
+      or (on:sub(-22) == "TK Bit Note Harmonizer" or id:find("TK Bit Note Harmonizer.jsfx", 1, true)) and "harm"
+      or (on:sub(-20) == "TK Bit Note Quantize" or id:find("TK Bit Note Quantize.jsfx", 1, true)) and "quant"
+      or (on:sub(-15) == "TK Bit Ricochet" or id:find("TK Bit Ricochet.jsfx", 1, true)) and "rico"
       or (on:sub(-18) == "TK Bit Note Filter" or id:find("TK Bit Note Filter.jsfx", 1, true)) and "nfilt"
       or (on:sub(-17) == "TK Bit Compressor" or id:find("TK Bit Compressor.jsfx", 1, true)) and "comp"
       or (on:sub(-14) == "TK Bit Limiter" or id:find("TK Bit Limiter.jsfx", 1, true)) and "lim"
@@ -15466,6 +16247,9 @@ local NOTEFX = { echo = { "notecho", "TK Bit Note Echo", "Echo", "Note Echo" }, 
   veloc = { "notevel", "TK Bit Note Velocity", "Note Velocity", "Note Velocity" },
   transp = { "notetrans", "TK Bit Note Transpose", "Transpose", "Note Transpose" },
   nfilt = { "notefilt", "TK Bit Note Filter", "Note Filter", "Note Filter" },
+  rico = { "ricochet", "TK Bit Ricochet", "Ricochet", "Ricochet" },
+  quant = { "notequant", "TK Bit Note Quantize", "Quantize", "Note Quantize" },
+  harm = { "harmonizer", "TK Bit Note Harmonizer", "Harmonizer", "Note Harmonizer" },
   comp = { "comp", "TK Bit Compressor", "Compressor", "Compressor" }, lim = { "lim", "TK Bit Limiter", "Peak Limiter", "Limiter" },
   afilt = { "afilt", "TK Bit Audio Filter", "Filter", "Bit Filter" } }
 function M.add_notefx(tr, pos, kind)
@@ -15479,7 +16263,7 @@ function M.add_notefx(tr, pos, kind)
   if fi >= 0 then
     M.links_fix(tr, snap)
     r.TrackFX_SetNamedConfigParm(tr, fi, "renamed_name", nf[3])
-    if kind == "arp" then M.groove_new(tr, fi, file) end
+    if kind == "arp" or kind == "quant" then M.groove_new(tr, fi, file) end
     r.TrackFX_Show(tr, fi, 2)
     S.guid = r.TrackFX_GetFXGUID(tr, fi)
   else
@@ -16601,6 +17385,422 @@ function D.nfilt_body(tr, i, guid, x, y, w, h, dl)
   end)
   range("##nfkr", ky0, ky1, tokey, 0, 1, "keys", "All 128 keys: what passes is bright" .. (inv and (vlo > 1 or vhi < 127) and ", bluish: only at some velocities" or "") .. " (a note lights orange when it passes, red when it is stopped)\nDrag an end of the range")
   r.ImGui_DrawList_AddTextEx(dl, font, 11, x + 8, ky1 + 3, 0x9A9A9AFF, V[6] < 0 and "play a note" or ("%s, velocity %d: %s"):format(H.note(V[6]), V[7], V[8] >= 1 and "passes" or "stopped"))
+end
+
+---------------------------------------------------------------- Note Harmonizer (Bitwig's Harmonize)
+-- params: 0 chords from (fixed, track), 1 root, 2 type, 3 other notes (nearest, up, down, remove), 4 follow
+-- root, 5 hold chord, 6 retune held notes, 7 chord bus, 8 chord tones (12 bits), 9 the chord's root (-1 none),
+-- 10 last in, 11 last out, 12 notes
+-- A chord track's notes come through a MIDI send of its own, on a MIDI bus instruments do not listen to
+-- (16, 15, ..); the send is marked P_EXT:TKBIT_HARM, so a deleted device can take it along
+M.NFXW.harm = 320
+M.HARM_T = { [0] = "major", "minor", "dim", "aug", "sus2", "sus4", "7", "maj7", "m7", "m7b5", "dim7", "6", "m6", "add9", "9", "m9", "power (5)", "root only" }
+local HARM_S = { [0] = "", "m", "dim", "aug", "sus2", "sus4", "7", "maj7", "m7", "m7b5", "dim7", "6", "m6", "add9", "9", "m9", "5", "" }
+local HARM_M = { [0] = 145, 137, 73, 273, 133, 161, 1169, 2193, 1161, 1097, 585, 657, 649, 149, 1173, 1165, 129, 1 }
+local HARM_N = { [0] = "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" }
+-- the chord's name, from its tones (12 bits) and its root
+function M.harm_name(mask, root)
+  if mask == 0 or root < 0 then return nil end
+  local rel = ((mask >> root) | (mask << (12 - root))) & 4095
+  for k = 0, 17 do if HARM_M[k] == rel then return HARM_N[root] .. HARM_S[k] end end
+  local t = {}
+  for k = 0, 11 do if rel & (1 << k) ~= 0 then t[#t + 1] = HARM_N[(root + k) % 12] end end
+  return table.concat(t, " ")
+end
+-- every Harmonizer on the track, also inside containers: the buses they listen to; nil when one is offline
+function M.harm_buses(tr, but)
+  local bus, off = {}, false
+  local function walk(a)
+    if M.devkind(tr, a) == "harm" and r.TrackFX_GetFXGUID(tr, a) ~= but then
+      if r.TrackFX_GetOffline(tr, a) then off = true else bus[math.floor(r.TrackFX_GetParam(tr, a, 7) + 0.5)] = true end
+    end
+    for k = 0, (F.ccount(tr, a) or 0) - 1 do local b = F.citem(tr, a, k); if b then walk(b) end end
+  end
+  for i = 0, r.TrackFX_GetCount(tr) - 1 do walk(i) end
+  return bus, off
+end
+-- the track that sends to MIDI bus b of tr, and the receive's index
+function M.harm_src(tr, b)
+  for k = 0, r.GetTrackNumSends(tr, -1) - 1 do
+    local fl = math.floor(r.GetTrackSendInfo_Value(tr, -1, k, "I_MIDIFLAGS"))
+    if (fl >> 22) & 255 == b and fl & 31 ~= 31 then return r.GetTrackSendInfo_Value(tr, -1, k, "P_SRCTRACK"), k end
+  end
+end
+local function harm_mark(tr, k, v) return select(2, r.GetSetTrackSendInfo_String(tr, -1, k, "P_EXT:TKBIT_HARM", v or "", v ~= nil)) end
+-- our chord sends that no Harmonizer on this track listens to any more (no undo step of its own)
+function M.harm_tidy(tr)
+  local bus, off = M.harm_buses(tr)
+  if off then return end
+  for k = r.GetTrackNumSends(tr, -1) - 1, 0, -1 do
+    local b = (math.floor(r.GetTrackSendInfo_Value(tr, -1, k, "I_MIDIFLAGS")) >> 22) & 255
+    if harm_mark(tr, k) == "1" and not bus[b] then r.RemoveTrackSend(tr, -1, k) end
+  end
+end
+-- does what plays on track a reach track b (through sends and folders)? Then b cannot give a its chords
+function M.harm_reaches(a, b, seen)
+  seen = seen or {}
+  if a == b then return true end
+  if seen[a] then return false end
+  seen[a] = true
+  for k = 0, r.GetTrackNumSends(a, 0) - 1 do
+    local d = r.GetTrackSendInfo_Value(a, 0, k, "P_DESTTRACK")
+    if d and M.harm_reaches(d, b, seen) then return true end
+  end
+  local par = r.GetMediaTrackInfo_Value(a, "B_MAINSEND") >= 0.5 and r.GetParentTrack(a)
+  return par and M.harm_reaches(par, b, seen) or false
+end
+-- the Harmonizer g on tr takes its chords from track src
+function M.harm_set(tr, g, src)
+  local i = F.at(tr, g)
+  if not i or not r.ValidatePtr2(0, src, "MediaTrack*") then return end
+  local others = M.harm_buses(tr, g)
+  local b = math.floor(r.TrackFX_GetParam(tr, i, 7) + 0.5)
+  r.Undo_BeginBlock2(0)
+  -- a chord send from that track that is there already (another Harmonizer's) does for this one too
+  local have
+  for k = 0, r.GetTrackNumSends(tr, -1) - 1 do
+    if harm_mark(tr, k) == "1" and r.GetTrackSendInfo_Value(tr, -1, k, "P_SRCTRACK") == src then
+      have = (math.floor(r.GetTrackSendInfo_Value(tr, -1, k, "I_MIDIFLAGS")) >> 22) & 255
+    end
+  end
+  if have then b = have
+  else
+    -- a bus of its own: the one it has, unless another one or somebody else's send is on it
+    local cur, k = M.harm_src(tr, b)
+    if cur and harm_mark(tr, k) == "1" and not others[b] then r.RemoveTrackSend(tr, -1, k); cur = nil end
+    if cur or others[b] then
+      b = nil
+      for q = 16, 2, -1 do if not others[q] and not M.harm_src(tr, q) then b = q; break end end
+    end
+    local si = b and r.CreateTrackSend(src, tr) or -1
+    if si < 0 then
+      r.Undo_EndBlock2(0, "Devices: harmonizer chord track", -1)
+      H.say(b and "could not send that track to this one" or "every MIDI bus of this track is in use")
+      return
+    end
+    r.SetTrackSendInfo_Value(src, 0, si, "I_SRCCHAN", -1)                  -- (no audio)
+    r.SetTrackSendInfo_Value(src, 0, si, "I_SENDMODE", 1)                  -- (before its devices: the chords as they are in its items)
+    r.SetTrackSendInfo_Value(src, 0, si, "I_MIDIFLAGS", (1 << 14) | (b << 22))
+    for k2 = 0, r.GetTrackNumSends(tr, -1) - 1 do
+      if r.GetTrackSendInfo_Value(tr, -1, k2, "P_SRCTRACK") == src
+        and math.floor(r.GetTrackSendInfo_Value(tr, -1, k2, "I_MIDIFLAGS")) == (1 << 14) | (b << 22) then harm_mark(tr, k2, "1") end
+    end
+  end
+  r.TrackFX_SetParam(tr, i, 7, b)
+  r.TrackFX_SetParam(tr, i, 0, 1)
+  M.harm_tidy(tr)
+  r.Undo_EndBlock2(0, "Devices: harmonizer chord track", -1)
+end
+local function harm_tname(t)
+  local _, nm = r.GetTrackName(t)
+  local n = math.floor(r.GetMediaTrackInfo_Value(t, "IP_TRACKNUMBER"))
+  return nm == "Track " .. n and nm or n .. ": " .. nm
+end
+function D.harm_body(tr, i, guid, x, y, w, h, dl)
+  if not S.harm_inst then S.harm_inst = true; M.install("harmonizer") end
+  local OR, BL, YE = 0xF27A1EFF, 0x5A9CE8FF, 0xE0B030FF
+  local live = r.TrackFX_GetEnabled(tr, i)
+  local V = {}
+  for p = 0, 12 do V[p] = math.floor(pv(tr, i, p) + 0.5) end
+  local fl = D.nflash(guid, V[12])
+  local rh, ry = 18, y + 5
+  local function lbl(t, px, py, col) r.ImGui_DrawList_AddTextEx(dl, font_bold, 11, px, py + 3, live and col or 0x9A9A9AFF, t) end
+  local function fit(t, mw)
+    if r.ImGui_CalcTextSize(ctx, t) <= mw then return t end
+    while #t > 1 and r.ImGui_CalcTextSize(ctx, t .. "..") > mw do t = t:sub(1, (utf8.offset(t, -1) or #t) - 1) end
+    return t .. ".."
+  end
+  -- where the chord comes from
+  local name = M.harm_name(V[8], V[9])
+  lbl("Chord", x + 8, ry, YE)
+  local pick = D.segkeys(dl, "##hzsr", x + 52, ry, rh, { { "Fixed", 44, "The chord you set here (put a modulator on it and it changes by itself)" },
+    { "Track", 44, "The chord that sounds on another track: pick that track in the box after it" } }, V[0] >= 1 and 1 or 0, YE)
+  if pick then M.tset(tr, i, 0, pick, "harmonizer chords from") end
+  D.tmark(tr, i, 0, "hzsr", "Chords from", dl)
+  local bx, bw = x + 150, w - 158
+  local src = V[0] >= 1 and M.harm_src(tr, V[7])
+  if V[0] < 1 then
+    local hw = (bw - 4) * 0.42
+    D.pfield(tr, i, 1, "##hzrt", dl, bx, ry, hw, rh, HARM_N[V[1]], function() return "The chord's root: " .. HARM_N[V[1]] .. "\nOr click a key on the keyboard" end, 0, YE, "c", 0x1E1E1EFF)
+    D.pfield(tr, i, 2, "##hzty", dl, bx + hw + 4, ry, bw - hw - 4, rh, M.HARM_T[V[2]] or "?", function()
+      return "The kind of chord: " .. (M.HARM_T[V[2]] or "?") .. "\nDrag for another one" end, 0, YE, "c", 0x1E1E1EFF)
+  else
+    local hit, hov = D.nhit("##hztk", bx, ry, bw, rh, src and "Chords from: " .. harm_tname(src) .. "\nWhat is in its MIDI items (or played on it) sounds here as the chord, through a MIDI send"
+      .. "\nMute that track and the chords stop. To keep its sound out, turn its volume down" or "Pick the track with the chords")
+    r.ImGui_DrawList_AddRectFilled(dl, bx, ry, bx + bw, ry + rh, hov and 0x3A3A3AFF or 0x1E1E1EFF, 2)
+    local tx = bx + 6
+    local tc = src and r.GetTrackColor(src) or 0
+    if tc ~= 0 then
+      local cr, cg, cb = r.ColorFromNative(tc & 0xFFFFFF)
+      r.ImGui_DrawList_AddRectFilled(dl, bx + 3, ry + 3, bx + 6, ry + rh - 3, (cr << 24) | (cg << 16) | (cb << 8) | 255, 1)
+      tx = bx + 10
+    end
+    r.ImGui_DrawList_AddTextEx(dl, font_bold, 11, tx, ry + 3, live and (src and YE or 0xE0402FFF) or 0x9A9A9AFF, fit(src and harm_tname(src) or "pick a track", bx + bw - 14 - tx))
+    r.ImGui_DrawList_AddTriangleFilled(dl, bx + bw - 11, ry + 7, bx + bw - 5, ry + 7, bx + bw - 8, ry + 11, 0x9A9A9AFF)
+    if hit then r.ImGui_OpenPopup(ctx, "##hztracks") end
+    r.ImGui_SetNextWindowSizeConstraints(ctx, 160, 40, 420, 420)
+    if r.ImGui_BeginPopup(ctx, "##hztracks") then
+      U.mhead("Chords from")
+      local n = 0
+      for k = 0, r.CountTracks(0) - 1 do
+        local t = r.GetTrack(0, k)
+        if t ~= tr then
+          local loop = M.harm_reaches(tr, t)
+          n = n + 1
+          if U.mi(("  "):rep(r.GetTrackDepth(t)) .. harm_tname(t) .. (loop and "  (this track plays into it)" or "") .. "##hzt" .. k, nil, t == src, not loop) then
+            H.later(function() M.harm_set(tr, guid, t) end)
+          end
+        end
+      end
+      if n == 0 then U.text_col(C.dim, "there is no other track yet") end
+      r.ImGui_EndPopup(ctx)
+    end
+  end
+  -- what happens to the notes that are not in it
+  ry = ry + rh + 6
+  lbl("Others", x + 8, ry, OR)
+  pick = D.segkeys(dl, "##hzft", x + 52, ry, rh, { { "Nearest", 58, "Notes outside the chord go to its nearest tone (equally far: down)" },
+    { "Up", 34, "Notes outside the chord go up to its next tone" }, { "Down", 42, "Notes outside the chord go down to its next tone" },
+    { "Remove", 56, "Notes outside the chord are left out" } }, V[3], OR)
+  if pick then M.tset(tr, i, 3, pick, "harmonizer other notes") end
+  D.tmark(tr, i, 3, "hzft", "Other notes", dl)
+  -- the three switches
+  ry = ry + rh + 6
+  local kroot, ksi = 0, nil
+  if M.KEY then kroot, ksi = M.KEY.get() end
+  local kon = ksi and ksi ~= M.KEY.CHROMATIC
+  local kn = HARM_N[kon and kroot or 0]
+  local sx = x + 52
+  local function sw(t, bw2, p, id, label, tip)
+    local on = V[p] >= 1
+    if D.nbtn(dl, id, sx, ry, bw2, rh, t, on, BL, tip .. (on and "\nOn - click: off" or "\nOff - click: on")) then M.tset(tr, i, p, on and 0 or 1, "harmonizer " .. label:lower()) end
+    D.tmark(tr, i, p, id:sub(3), label, dl)
+    sx = sx + bw2 + 5
+  end
+  sw("ROOT", 48, 4, "##hzro", "Follow root", "Follow the root: your line moves along with the chord first. Play it as if the chord were " .. kn
+    .. (kon and " (the root of Bit Key)" or "") .. "; over F it starts on F. Good for bass lines and arpeggios")
+  sw("HOLD", 48, 5, "##hzho", "Hold chord", "Keep the last chord when the chord track is silent. Off: without a chord the notes pass as you play them")
+  sw("RETUNE", 60, 6, "##hzre", "Retune held notes", "Notes that are still held when the chord changes are struck again in the new chord. Off: they keep their pitch until they end")
+  -- the keys: the chord (yellow), what came in (blue) and what went out (orange)
+  ry = ry + rh + 8
+  local ky1 = y + h - 20
+  if ky1 - ry < 14 then return end
+  local li, lo = V[10], V[11]
+  local a, b = li, lo
+  if a < 0 then a, b = 60, 60 end
+  if b < 0 then b = a end
+  local k0 = 12 * math.floor(math.min(a, b) / 12)
+  if k0 >= 12 and math.max(a, b) - k0 < 36 then k0 = k0 - 12 end
+  k0 = H.clamp(k0, 0, 72)
+  local function mix(c1, c2, t)
+    local o = 0
+    for s = 8, 24, 8 do local u, v = (c1 >> s) & 255, (c2 >> s) & 255; o = o | (math.floor(u + (v - u) * t + 0.5) << s) end
+    return o | 255
+  end
+  local tokey = D.keybed(dl, x + 6, ry, x + w - 6, ky1, k0, 48, function(p, bk)
+    local c = bk and 0x161617FF or (live and 0xC8C8C7FF or 0x8A8A89FF)
+    if li >= 0 and p == lo then return mix(c, OR, 0.45 + 0.55 * fl) end   -- (not over the yellow: a theme's accent is found by its hue)
+    if p == li then return mix(c, BL, 0.45 + 0.55 * fl) end
+    if live and V[8] & (1 << (p % 12)) ~= 0 then c = mix(c, YE, p % 12 == V[9] and 0.85 or 0.5) end
+    return c
+  end)
+  local hit = D.nhit("##hzkb", x + 6, ry, w - 12, ky1 - ry, "Yellow: the chord's tones (its root the brightest)\nBlue: the last note you played, orange: what it became"
+    .. (V[0] < 1 and "\nClick a key: the chord's root" or ""))
+  if hit and V[0] < 1 then M.tset(tr, i, 1, tokey((r.ImGui_GetMousePos(ctx))) % 12, "harmonizer root") end
+  r.ImGui_DrawList_AddTextEx(dl, font, 11, x + 8, ky1 + 3, 0x9A9A9AFF, li < 0 and "play a note" or H.note(li) .. "  >  " .. (lo < 0 and "left out" or H.note(lo)))
+  local ct = name or (V[0] >= 1 and not src and "no chord track" or "no chord yet")
+  local tw = r.ImGui_CalcTextSize(ctx, ct)
+  r.ImGui_DrawList_AddTextEx(dl, font_bold, 11, x + w - 8 - tw, ky1 + 3, live and name and YE or 0x9A9A9AFF, ct)
+end
+
+---------------------------------------------------------------- Note Quantize (Bitwig's Quantize)
+-- params: 0 grid (as Note Length's), 1 amount, 2 forgiveness, 3 note ends (length, as played, grid), 4 follow
+-- groove, 5 groove shuffle, 6 groove grid, 7 where in its step the last note came, 8 where it went, 9 notes
+M.NFXW.quant = 320
+function D.quant_body(tr, i, guid, x, y, w, h, dl)
+  if not S.quant_inst then S.quant_inst = true; M.install("notequant") end
+  local OR, BL, YE = 0xF27A1EFF, 0x5A9CE8FF, 0xE0B030FF
+  local live = r.TrackFX_GetEnabled(tr, i)
+  local grid = math.floor(pv(tr, i, 0) + 0.5)
+  local amt, forg, ends, gf = pv(tr, i, 1), pv(tr, i, 2), math.floor(pv(tr, i, 3) + 0.5), pv(tr, i, 4) >= 0.5
+  local fl = D.nflash(guid, pv(tr, i, 9))
+  local bpm = r.Master_GetTempo()
+  local ms = (M.LEN_QN[grid] or 0.25) * 60000 / bpm
+  local rh, ry = 18, y + 5
+  local function lbl(t, px, py, col) r.ImGui_DrawList_AddTextEx(dl, font_bold, 11, px, py + 3, live and col or 0x9A9A9AFF, t) end
+  -- the grid: the usual ones as keys, any of them in the box
+  lbl("Grid", x + 8, ry, OR)
+  local KEYS, cur, items = { 3, 6, 8, 9, 10, 11 }, -1, {}
+  for k, v in ipairs(KEYS) do
+    if v == grid then cur = k - 1 end
+    items[k] = { M.LEN_DIV[v], 34, "Notes wait for the next " .. M.LEN_DIV[v] .. (M.LEN_DIV[v]:sub(-1) == "T" and " (a triplet)" or "") }
+  end
+  local pick = D.segkeys(dl, "##nqgr", x + 44, ry, rh, items, cur, OR)
+  if pick then M.tset(tr, i, 0, KEYS[pick + 1], "note quantize grid") end
+  D.pfield(tr, i, 0, "##nqgb", dl, x + w - 56, ry, 48, rh, M.LEN_DIV[grid] or "?", function()
+    return "Grid: " .. (M.LEN_DIV[grid] or "?") .. (" = %.0f ms at %g BPM"):format(ms, math.floor(bpm * 10 + 0.5) / 10) .. "\nDrag: 1/1 to 1/64, dotted and triplets too" end, 9 / 12, OR, "r", 0x1E1E1EFF)
+  -- how far, and what may pass
+  ry = ry + rh + 6
+  lbl("Amount", x + 8, ry, OR)
+  D.pfield(tr, i, 1, "##nqam", dl, x + 54, ry, 48, rh, ("%.0f %%"):format(amt), function()
+    return ("Amount: a note goes %.0f %% of the way to the next line"):format(amt) .. "\n(100 %: on it, 0 %: nothing happens)" end, 1, OR, "r", 0x1E1E1EFF)
+  lbl("Forgiveness", x + 112, ry, BL)
+  D.pfield(tr, i, 2, "##nqfo", dl, x + 182, ry, 48, rh, ("%.0f %%"):format(forg), function()
+    return ("Forgiveness: a note up to %.0f ms after a line (%.0f %% of the step) plays at once"):format(ms * forg / 100, forg)
+      .. "\nA later one waits for the next line. Nothing can sound before you play it,\nso with 0 % a note that is only just late comes a whole step later" end, 0.25, BL, "r", 0x1E1E1EFF)
+  if D.nbtn(dl, "##nqgv", x + w - 70, ry, 62, rh, "GROOVE", gf, M.groove_col(OR, 0x8A4A1CFF), M.groove_tip(gf) .. "\nLit: the grid itself swings, so swung notes stay where they are") then
+    M.tset(tr, i, 4, gf and 0 or 1, "note quantize follow groove")
+  end
+  D.tmark(tr, i, 4, "nqgv", "Follow groove", dl)
+  -- the ends
+  ry = ry + rh + 6
+  lbl("Ends", x + 8, ry, YE)
+  pick = D.segkeys(dl, "##nqen", x + 54, ry, rh, { { "Length", 60, "A note that waits ends as much later: it keeps its length" },
+    { "As played", 70, "A note ends when you let go (let go before it began: it keeps its length)" },
+    { "Grid", 50, "A note ends on the next line of the grid after you let go" } }, ends, YE)
+  if pick then M.tset(tr, i, 3, pick, "note quantize ends") end
+  D.tmark(tr, i, 3, "nqen", "Note ends", dl)
+  -- one step of the grid: blue passes, the rest waits; the last note, where it came and where it went
+  local x0, x1, y0, y1 = x + 8, x + w - 8, ry + rh + 8, y + h - 18
+  if y1 - y0 < 16 then return end
+  r.ImGui_DrawList_AddRectFilled(dl, x0, y0, x1, y1, 0x161616FF, 3)
+  local a, b = x0 + 12, x1 - 12
+  local zx = a + (b - a) * H.clamp(forg / 100, 0, 1)
+  if zx > a + 1 then r.ImGui_DrawList_AddRectFilled(dl, a, y0 + 1, zx, y1 - 1, live and 0x5A9CE838 or 0x9A9A9A30) end
+  for _, lx in ipairs({ a, b }) do r.ImGui_DrawList_AddLine(dl, lx, y0, lx, y1, live and OR or 0x8A8A8AFF, 2) end
+  local cy = (y0 + y1) / 2
+  if (y1 - y0) > 38 then
+    local function cap(t, l, rr, col, t2)
+      local tw = r.ImGui_CalcTextSize(ctx, t)
+      if t2 and rr - l <= tw + 8 then t = t2; tw = r.ImGui_CalcTextSize(ctx, t) end
+      if rr - l > tw + 8 then r.ImGui_DrawList_AddTextEx(dl, font, 11, (l + rr - tw) / 2, y0 + 3, col, t) end
+    end
+    cap("plays at once", a, zx, 0x7A7A7AFF)
+    cap(amt >= 99.5 and "waits for the next line" or amt < 0.5 and "nothing moves" or ("waits, %.0f %% of the way"):format(amt), zx, b, 0x7A7A7AFF, amt >= 0.5 and "waits")
+    cy = y0 + 16 + (y1 - y0 - 16) / 2
+  end
+  if pv(tr, i, 9) >= 0.5 then
+    local ix, ox = a + (b - a) * pv(tr, i, 7), a + (b - a) * pv(tr, i, 8)
+    local al = math.floor(90 + 165 * fl)
+    if ox - ix > 12 then
+      local lc = 0x9A9A9A00 | al
+      r.ImGui_DrawList_AddLine(dl, ix + 5, cy, ox - 7, cy, lc, 1.5)
+      r.ImGui_DrawList_AddTriangleFilled(dl, ox - 6, cy, ox - 11, cy - 3, ox - 11, cy + 3, lc)
+    end
+    r.ImGui_DrawList_AddCircle(dl, ix, cy, 4.5, ((live and BL or 0x9A9A9AFF) & 0xFFFFFF00) | al, 16, 1.8)
+    r.ImGui_DrawList_AddCircleFilled(dl, ox, cy, ox - ix > 12 and 5 or 2.6, ((live and OR or 0x9A9A9AFF) & 0xFFFFFF00) | al, 16)
+  end
+  local t = r.GetPlayState() & 1 == 1 and ("a step is %.0f ms, up to %.0f ms late plays at once"):format(ms, ms * forg / 100) or "works while the project plays"
+  r.ImGui_DrawList_AddTextEx(dl, font, 11, x0, y1 + 3, 0x7A7A7AFF, t)
+  D.nhit("##nqpic", x0, y0, x1 - x0, y1 - y0, "One step of the grid. Blue ring: where your last note came; orange: where it plays.\nIn the blue part it plays at once, after it it waits for the next line")
+end
+
+---------------------------------------------------------------- Ricochet (Bitwig's Ricochet)
+-- params: 0 speed, 1 radius, 2 damping, 3 launch mode, 4 launch angle, 5 sides, 6 orientation, 7 spin, 8 sound
+-- on initial notes, 9 note length, 10 after release, 11 balls, 12 the room's angle now; per ball k (1-12) at
+-- 9 + k * 4: x, y, key (-1: none), ms since its last hit
+M.NFXW.rico = 470
+M.RICO_COL = { 0xF27A1EFF, 0x5A9CE8FF, 0xE0B030FF, 0x6CC070FF, 0xC070D0FF, 0x50C8C8FF }
+function D.rico_body(tr, i, guid, x, y, w, h, dl)
+  if not S.rico_inst then S.rico_inst = true; M.install("ricochet") end
+  local OR, BL, YE = 0xF27A1EFF, 0x5A9CE8FF, 0xE0B030FF
+  local live = r.TrackFX_GetEnabled(tr, i)
+  local V = {}
+  for p = 0, 12 do V[p] = pv(tr, i, p) end
+  local lmode = math.floor(V[3] + 0.5)
+  local sides = H.clamp(V[5], 3, 8)
+  -- the room, a square at the left
+  local s = math.max(60, math.min(h - 10, 240))
+  local x0, y0 = x + 6, y + 5
+  r.ImGui_DrawList_AddRectFilled(dl, x0, y0, x0 + s, y0 + s, 0x161616FF, 3)
+  local cx, cy, R = x0 + s / 2, y0 + s / 2, s / 2 - 6
+  local rot = V[12] * math.pi / 180
+  local nw = math.ceil(sides - 0.0001)
+  local px, py = {}, {}
+  for k = 0, nw - 1 do
+    local a = rot + k * 2 * math.pi / sides
+    px[k], py[k] = cx + R * math.sin(a), cy - R * math.cos(a)
+  end
+  local wc = live and 0xB4B4B4FF or 0x6A6A6AFF
+  for k = 0, nw - 1 do
+    local k2 = (k + 1) % nw
+    r.ImGui_DrawList_AddLine(dl, px[k], py[k], px[k2], py[k2], wc, 2)
+  end
+  -- where a new ball goes: up and turning with the bar, a random way, or the angle set
+  local la = lmode == 2 and V[4] * math.pi / 180 or nil
+  if la then
+    local ax, ay = math.sin(la), -math.cos(la)
+    r.ImGui_DrawList_AddLine(dl, cx, cy, cx + ax * R * 0.45, cy + ay * R * 0.45, live and 0x5A9CE8C0 or 0x7A7A7AC0, 1.5)
+    r.ImGui_DrawList_AddCircleFilled(dl, cx + ax * R * 0.45, cy + ay * R * 0.45, 2.5, live and BL or 0x7A7A7AFF, 8)
+  end
+  r.ImGui_DrawList_AddCircle(dl, cx, cy, 2.5, 0x5A5A5AFF, 8, 1)
+  -- the balls, lit when they hit something
+  local nb = 0
+  for k = 1, 12 do
+    local p = 9 + k * 4
+    local key = math.floor(pv(tr, i, p + 2) + 0.5)
+    if key >= 0 then
+      nb = nb + 1
+      local bx, by = cx + pv(tr, i, p) * R, cy - pv(tr, i, p + 1) * R
+      local col = M.RICO_COL[(key % 128) % #M.RICO_COL + 1]
+      if not live then col = 0x8A8A8AFF end
+      local fl = H.clamp(1 - pv(tr, i, p + 3) / 250, 0, 1)
+      local br = math.max(2.5, V[1] * R)
+      r.ImGui_DrawList_AddCircleFilled(dl, bx, by, br, (col & 0xFFFFFF00) | math.floor(110 + 145 * fl), 20)
+      if fl > 0 then r.ImGui_DrawList_AddCircle(dl, bx, by, br + 2 + 3 * (1 - fl), (col & 0xFFFFFF00) | math.floor(255 * fl), 20, 1.5) end
+    end
+  end
+  local hit, hov = D.nhit("##rcroom", x0, y0, s, s, function()
+    r.ImGui_SetTooltip(ctx, "The room: every note you play is a ball from the middle. Each time it hits a wall or another ball,\n"
+      .. "its note sounds again, softer as the ball slows down (Damping).\n"
+      .. (lmode == 2 and "Click: the way new balls go (Launch angle)" or "Launch is " .. (lmode == 0 and "Random" or "Bar sync") .. "; with Manual a click here sets the way new balls go")
+      .. (nb > 0 and ("\n%d ball%s now"):format(nb, nb == 1 and "" or "s") or ""))
+  end)
+  if hit and lmode == 2 then
+    local mx, my = r.ImGui_GetMousePos(ctx)
+    if math.abs(mx - cx) + math.abs(my - cy) > 3 then M.tset(tr, i, 4, math.deg(math.atan(mx - cx, -(my - cy))), "ricochet launch angle") end
+  end
+  -- the settings, right of the room
+  local tight = h < 150                            -- (a low window: the six rows closer together)
+  local rh, gap, ry = tight and 16 or 18, tight and 2 or 5, y + (tight and 3 or 5)
+  local bx0 = x0 + s + 10
+  local cw = x + w - 8 - bx0
+  local fw = math.floor((cw - 8) / 2 - 46)
+  local function lbl(t, px2, py2, col) r.ImGui_DrawList_AddTextEx(dl, font_bold, 11, px2, py2 + (tight and 2 or 3), live and col or 0x9A9A9AFF, t) end
+  local function field(col, t, p, id, txt, tip, reset, c)
+    local fx = bx0 + col * (fw + 54)
+    lbl(t, fx, ry, c)
+    D.pfield(tr, i, p, id, dl, fx + 46, ry, fw, rh, txt, function() return tip end, reset, c, "r", 0x1E1E1EFF)
+  end
+  lbl("Launch", bx0, ry, BL)
+  local kw = math.floor((cw - 46 - 4) / 3)
+  local pick = D.segkeys(dl, "##rclm", bx0 + 46, ry, rh, { { "Random", kw, "Launch: every new ball goes a random way" },
+    { "Bar", kw, "Launch: Bar sync, the way follows where you are in the bar (start and end of the bar: straight up)\nThe same part played again bounces the same way" },
+    { "Manual", kw, "Launch: every new ball goes the way of Angle (or click in the room)" } }, lmode, BL)
+  if pick then M.tset(tr, i, 3, pick, "ricochet launch mode") end
+  D.tmark(tr, i, 3, "rclm", "Launch mode", dl)
+  ry = ry + rh + gap
+  field(0, "Angle", 4, "##rcla", ("%.0f"):format(V[4]), ("Launch angle: %.0f degrees, 0 is straight up"):format(V[4])
+    .. (lmode == 2 and "" or "\n(only with Launch on Manual)"), 0.5, lmode == 2 and BL or 0x7A7A7AFF)
+  field(1, "Sides", 5, "##rcsd", ("%.2f"):format(sides):gsub("%.?0+$", ""), ("Room sides: %.2f\n3 to 8; in between gives a crooked room"):format(sides), 0.2, OR)
+  ry = ry + rh + gap
+  field(0, "Speed", 0, "##rcsp", ("%.2f"):format(V[0]), ("Ball speed: %.2f room widths per beat at velocity 127\nSofter notes go slower"):format(V[0] / 2), (2 - 0.1) / 7.9, OR)
+  field(1, "Radius", 1, "##rcrd", ("%.2f"):format(V[1]), ("Ball radius: %.2f of the room\nBigger balls hit each other more often"):format(V[1]), (0.08 - 0.02) / 0.28, OR)
+  ry = ry + rh + gap
+  field(0, "Damping", 2, "##rcdm", ("%.0f %%"):format(V[2]), ("Ball damping: a ball loses %.0f %% of its speed at every hit\nToo soft to hear and it is gone"):format(V[2]), 0.1, YE)
+  field(1, "Length", 9, "##rcln", ("%d ms"):format(math.floor(V[9] + 0.5)), ("Note length: every hit sounds %d ms\n(or until the same ball hits again)"):format(math.floor(V[9] + 0.5)), 95 / 1995, YE)
+  ry = ry + rh + gap
+  field(0, "Turn", 6, "##rcor", ("%.0f"):format(V[6]), ("Room orientation: turned %.0f degrees\nPut a modulator on it to move the walls"):format(V[6]), 0.5, OR)
+  field(1, "Spin", 7, "##rcsn", ("%.2f"):format(V[7]), ("Room spin: %.2f turns per bar%s"):format(V[7], math.abs(V[7]) < 0.005 and " (it stands still)" or V[7] > 0 and ", clockwise" or ", anticlockwise"), 0.5, OR)
+  ry = ry + rh + gap
+  local bw2 = math.floor((cw - 6) / 2)
+  local init, ring = V[8] >= 0.5, V[10] >= 0.5
+  if D.nbtn(dl, "##rcin", bx0, ry, bw2, rh, "FIRST NOTE", init, OR, init and "Sound on initial notes: the note you play sounds too, then the hits\nClick: only the hits"
+    or "Only the hits sound, not the note you play\nClick: the note you play sounds too") then M.tset(tr, i, 8, init and 0 or 1, "ricochet initial notes") end
+  D.tmark(tr, i, 8, "rcin", "Sound on initial notes", dl)
+  if D.nbtn(dl, "##rcaf", bx0 + bw2 + 6, ry, cw - bw2 - 6, rh, "BOUNCE ON", ring, OR, ring and "Let go of a key and its ball bounces on until it is too slow to hear\n(stopping the project ends them)\nClick: the ball goes when you let go"
+    or "Let go of a key and its ball is gone (the sustain pedal keeps it)\nClick: it bounces on until it dies out") then M.tset(tr, i, 10, ring and 0 or 1, "ricochet after release") end
+  D.tmark(tr, i, 10, "rcaf", "After release", dl)
 end
 
 ---------------------------------------------------------------- Bit Compressor (Bitwig's Compressor+)
@@ -19264,6 +20464,9 @@ function BR.bitdevs(tr)
   add("Bit Note Length", "note", "Length", "Every note gets one length, at a fixed or played velocity (Bitwig's Note Length)", function(p) M.add_notefx(tr, p, "length") end)
   add("Bit Note Velocity", "note", "Velocity", "The velocity you play through a curve, between two limits, fixed or a little random", function(p) M.add_notefx(tr, p, "veloc") end)
   add("Bit Note Transpose", "note", "Pitch", "Octaves and semitones, or tones of the project's key (Bitwig's Note Transpose and Diatonic Transposer)", function(p) M.add_notefx(tr, p, "transp") end)
+  add("Bit Note Harmonizer", "note", "Pitch", "Your notes on the tones of a chord: one you set, or the chords of another track (Bitwig's Harmonize)", function(p) M.add_notefx(tr, p, "harm") end)
+  add("Bit Note Quantize", "note", "Timing", "Notes you play wait for the next line of the grid, with Forgiveness for the late ones (Bitwig's Quantize)", function(p) M.add_notefx(tr, p, "quant") end)
+  add("Bit Ricochet", "note", "Generative", "Every note a ball in a room: each hit on a wall or another ball plays it again (Bitwig's Ricochet)", function(p) M.add_notefx(tr, p, "rico") end)
   add("Bit Note Filter", "note", "Filter", "Lets through a range of keys and velocities: splits, velocity layers, only notes in key (Bitwig's Note Filter)", function(p) M.add_notefx(tr, p, "nfilt") end)
   add("FX Layer", "fx", "Container", "Parallel layers of effects", function(p) M.add_fxlayer(tr, p) end)
   add("Chain", "fx", "Container", "A serial chain in one box, with Mix", function(p) M.add_chain(tr, p) end)
@@ -22026,7 +23229,7 @@ function M.dev_save(tr, g)
           if (F.cfg(tr, k, p, "plink.active") or 0) ~= 0 then
             local e = F.cfg(tr, k, p, "plink.effect") or -1
             local mk = e >= 0 and e < n and F.mod_kind(tr, e)
-            if mk and mk ~= "gsend" and mk ~= "grecv" and not set[e] then set[e] = true; grew = true end
+            if mk and mk ~= "gsend" and mk ~= "grecv" and mk ~= "remotes" and not set[e] then set[e] = true; grew = true end
           end
         end
       end
@@ -25372,7 +26575,7 @@ function M.move_fx(tr, g, t)
         if lg then
           carry[#carry + 1] = { child = mp.child, p = mp.fp, lg = lg, out = F.cfg(tr, R, mp.q, "plink.param"),
             scale = M.ramt(tr, R, mp.q), off = F.cfg(tr, R, mp.q, "plink.offset") or 0,
-            base = F.base_get(tr, R, mp.q) }
+            base = F.base_raw(tr, R, mp.q) }
         end
         M.unroute(tr, R, mp.q, true)
         r.TrackFX_GetNamedConfigParm(tr, R, "param." .. mp.q .. ".container_map.delete")
@@ -25393,7 +26596,7 @@ function M.move_fx(tr, g, t)
         if lg then
           carry[#carry + 1] = { p = p, lg = lg, out = F.cfg(tr, src, p, "plink.param"),
             scale = M.ramt(tr, src, p), off = F.cfg(tr, src, p, "plink.offset") or 0,
-            base = F.base_get(tr, src, p) }
+            base = F.base_raw(tr, src, p) }
         end
       end
     end
@@ -25449,7 +26652,7 @@ function M.move_fx(tr, g, t)
       if R then
         M.route(tr, li, R, q, cy.scale, true, cy.out)
         F.set(tr, R, q, "plink.offset", cy.off)
-        if cy.base then F.base_set(tr, R, q, cy.base) end
+        if cy.base then F.base_put(tr, R, q, cy.base) end
       end
     end
   end
@@ -25731,6 +26934,7 @@ function M.delete_fx(tr, g)
   local a = F.find(tr, g)
   if a then r.TrackFX_Delete(tr, a) end
   M.links_fix(tr, snap)
+  M.harm_tidy(tr)
   M.sync_all(tr)
   r.Undo_EndBlock2(0, "Devices: delete device", -1)
   if S.guid == g then S.guid = nil end
@@ -25832,6 +27036,16 @@ function D.devmenu(tr, i, g, name, ct, nested)
     if item("replace", "Replace...", false, nil) then
       local t = M.after(tr, g)                       -- (right after it: the new one, then the old one goes)
       if t then M.browse(tr, t, { replace = g, name = name }) end
+    end
+    if not ct and M.def_can(tr, i) then
+      if item("defall", "Use all values as defaults", false, nil) then
+        RC.def_all(tr, i, true)
+        H.say("double-click a knob of " .. name .. " to come back to the values as they are now")
+      end
+      if r.ImGui_IsItemHovered(ctx) then
+        r.ImGui_SetTooltip(ctx, "Double-click on any of its knobs goes back to the value it has now, in every instance\nof this plug-in (REAPER does not know a plug-in's own defaults). Best on a fresh one.")
+      end
+      if RC.defs().plugins[RC.key(tr, i)] and item("defno", "Forget its defaults", false, nil) then RC.def_all(tr, i, false) end
     end
     -- (a plug-in of any kind: from now on a modulator among the track's own, the strip's arrow)
     if not ct and not nested and item("asmod", "Use as modulator", false, nil) then
@@ -26009,6 +27223,315 @@ function D.trackcol(tr)
   end
   return C.track
 end
+---------------------------------------------------------------- remotes: eight knobs per track and for the project
+-- (Bitwig's track and project remotes.) One hidden "TK Bit Remotes" JSFX at the end of the track's chain,
+-- the project's on the master track; its parameters go to their targets as any modulator does, to other
+-- tracks through a Global. A click on a target lets the knob take it over (base 0, 100 %, the knob where
+-- the parameter was); a drag gives it an amount instead. Names: the track's P_EXT TKBIT_RNAME_<n>.
+S.rem = { open = r.GetExtState("TK Bit Devices", "track_remotes") == "1", tab = r.GetExtState("TK Bit Devices", "remote_tab") == "p" and "p" or "t",
+  c = {} }
+function M.rem_find(t)
+  for i = r.TrackFX_GetCount(t) - 1, 0, -1 do
+    if F.mod_kind(t, i) == "remotes" then return i, r.TrackFX_GetFXGUID(t, i) end
+  end
+end
+function M.rem_master(t) return t == r.GetMasterTrack(0) end
+-- the track's remotes, made when there are none yet (never while the row is drawn: H.later)
+function M.rem_make(t)
+  local li, lg = M.rem_find(t)
+  if li then return li, lg end
+  r.Undo_BeginBlock2(0)
+  li = M.add_fx(t, "remotes")
+  if li then
+    r.TrackFX_SetNamedConfigParm(t, li, "renamed_name", M.rem_master(t) and "Project remotes" or "Track remotes")
+    lg = r.TrackFX_GetFXGUID(t, li)
+  else
+    H.say("could not add TK Bit Remotes")
+  end
+  r.Undo_EndBlock2(0, "Devices: add remotes", -1)
+  M.rescan(t)
+  return li, lg
+end
+-- per knob (parameter 0..7) the routes it has: { t (another track, or nil), tgt, p, out }
+function M.rem_routes(t, lg, force)
+  local now, key = r.time_precise(), r.GetTrackGUID(t) .. lg
+  local cnt = r.GetProjectStateChangeCount(0)
+  local c = S.rem.c[key]
+  local shown = t == F.track()
+  if c and not force and (S.drag or now - c.at < (shown and 0.2 or 1) or not shown and c.cnt == cnt) then return c.l end
+  local list = {}
+  if shown then
+    list = M.routes_all(t, lg)
+  else
+    local li, nfx = F.index(t, lg), r.TrackFX_GetCount(t)
+    for i = 0, nfx - 1 do
+      local mk = F.mod_kind(t, i)
+      if i ~= li and mk ~= "gsend" and mk ~= "remap" then
+        for p = 0, r.TrackFX_GetNumParams(t, i) - 1 do
+          local s, o = M.psource(t, i, p)
+          if s == li then list[#list + 1] = { t = t, tgt = r.TrackFX_GetFXGUID(t, i), p = p, out = o } end
+        end
+      end
+    end
+    for _, rt in ipairs(M.global_routes()[r.GetTrackGUID(t) .. "|" .. lg] or {}) do list[#list + 1] = rt end
+  end
+  local out = {}
+  for _, rt in ipairs(list) do
+    if not rt.t or r.ValidatePtr2(0, rt.t, "MediaTrack*") then
+      local k = math.floor(rt.out or -1)
+      out[k] = out[k] or {}
+      table.insert(out[k], rt)
+    end
+  end
+  S.rem.c[key] = { l = out, at = now, cnt = cnt }
+  return out
+end
+function M.rem_name(t, k, v)
+  local _, n = r.GetSetMediaTrackInfo_String(t, "P_EXT:TKBIT_RNAME_" .. k, v or "", v ~= nil)
+  return n ~= "" and n or nil
+end
+-- a route's target: track, plug-in and parameter (of one inside a container: that plug-in itself)
+function M.rem_leaf(t, rt)
+  local rtr = rt.t or t
+  local ti = r.ValidatePtr2(0, rtr, "MediaTrack*") and F.index(rtr, rt.tgt)
+  if not ti then return nil end
+  local a, p = M.map_leaf(rtr, ti, rt.p)
+  return rtr, a, p
+end
+-- what a knob is called: its own name, else its (first) parameter's
+function M.rem_label(t, k, rts)
+  local n = M.rem_name(t, k)
+  if n then return n end
+  local rt = rts and rts[1]
+  if rt then
+    local rtr, a, p = M.rem_leaf(t, rt)
+    if rtr then n = select(2, r.TrackFX_GetParamName(rtr, a, p, "")) end
+  end
+  return n and n ~= "" and n or ("Remote " .. k)
+end
+-- whether the source (FX src, parameter out) of something on tr is a remote: "Track remote: name"
+function M.rem_srcname(tr, src, out)
+  local mk = F.mod_kind(tr, src)
+  if mk == "remotes" then
+    local k = math.floor(out or 0) + 1
+    return (M.rem_master(tr) and "Project remote " or "Track remote ") .. k .. (M.rem_name(tr, k) and (": " .. M.rem_name(tr, k)) or "")
+  elseif mk == "grecv" then
+    local sp = F.param_index_c(tr, src, "Slot")
+    local _, v = r.GetProjExtState(0, GS, "slot" .. (sp and math.floor(r.TrackFX_GetParam(tr, src, sp) + 0.5) or 0))
+    local tg, lg, o = v:match("^(.-)|(.-)|(.-)|")
+    local st = tg and H.track_by_guid(tg)
+    local si = st and F.index(st, lg)
+    if si and F.mod_kind(st, si) == "remotes" then return M.rem_srcname(st, si, tonumber(o)) end
+  end
+end
+-- the remote that parameter p of FX i is: 100 %, from base 0, no curve. Returns its track, FX and parameter
+function M.rem_taken(tr, i, p)
+  if not i or i < 0 or F.cfg(tr, i, p, "plink.scale") ~= 1 or (F.cfg(tr, i, p, "plink.active") or 0) == 0
+    or (F.cfg(tr, i, p, "plink.offset") or 0) ~= 0 or math.abs(F.base_raw(tr, i, p) or 1) > 1e-6 then return nil end
+  local e = F.cfg(tr, i, p, "plink.effect") or -1
+  if e < 0 or e >= r.TrackFX_GetCount(tr) then return nil end
+  local mk = F.mod_kind(tr, e)
+  if mk == "remotes" then return tr, e, math.floor(F.cfg(tr, i, p, "plink.param") or 0) end
+  if mk ~= "grecv" then return nil end
+  local sp = F.param_index_c(tr, e, "Slot")
+  local _, v = r.GetProjExtState(0, GS, "slot" .. (sp and math.floor(r.TrackFX_GetParam(tr, e, sp) + 0.5) or 0))
+  local tg, lg, o = v:match("^(.-)|(.-)|(.-)|")
+  local st = tg and H.track_by_guid(tg)
+  local si = st and F.index(st, lg)
+  if si and F.mod_kind(st, si) == "remotes" then return st, si, tonumber(o) or 0 end
+end
+-- once a frame, before D.route_done: a click on a target without a drag gives it to the knob
+function D.rem_done(tr)
+  local l, src = S.route_last, S.route_src
+  if not (l and src and src.rem) or l.seen or r.ImGui_IsMouseDown(ctx, 0) or r.ImGui_IsMouseReleased(ctx, 0) then return end
+  l.seen = true
+  local st = H.track_by_guid(src.track)
+  local li = st and F.index(st, src.lg)
+  local ti = l.t == r.GetTrackGUID(tr) and F.index(tr, l.g)
+  if not (li and ti and l.v0) then return end
+  local tog = F.is_tog(tr, ti, l.p)
+  if not tog and math.abs(F.cfg(tr, ti, l.p, "plink.scale") or 0) > 0.0005 then return end   -- (dragged)
+  S.gr = nil
+  if #(M.rem_routes(st, src.lg, true)[src.out] or {}) ~= 1 then
+    if not tog then H.say("this knob has a parameter already: drag this one to give it an amount") end
+    return
+  end
+  r.Undo_BeginBlock2(0)
+  r.TrackFX_SetParamNormalized(st, li, src.out, H.clamp(l.v0, 0, 1))
+  F.base_put(tr, ti, l.p, 0)
+  F.set(tr, ti, l.p, "plink.scale", 1)
+  r.Undo_EndBlock2(0, "Devices: remote takes over a parameter", -1)
+end
+-- the routing key of knob k on (or off): its JSFX is made first when there is none
+function D.rem_arm(t, k, keep)
+  local src = S.route_src
+  local _, lg = M.rem_find(t)
+  if src and src.rem and src.lg == lg and src.out == k - 1 then
+    if keep and S.route_once then S.route_once = false else D.route_off() end
+    return
+  end
+  H.later(function()
+    if not r.ValidatePtr2(0, t, "MediaTrack*") then return end
+    local _, g = M.rem_make(t)
+    if not g then return end
+    D.route_arm(t, g, k - 1, (M.rem_master(t) and "Project remote " or "Track remote ") .. k, keep)
+    S.route_src.rem = true
+    if t ~= F.track() then S.route, S.route_out = nil, nil end
+  end)
+end
+function D.rem_tip(t, rts)
+  local o = {}
+  for n, rt in ipairs(rts) do
+    if n > 8 then o[#o + 1] = ("and %d more"):format(#rts - 8) break end
+    local rtr, a, p = M.rem_leaf(t, rt)
+    if rtr then
+      o[#o + 1] = (rt.t and rt.t ~= F.track() and (select(2, r.GetTrackName(rt.t)) .. ": ") or "") .. F.name(rtr, a) .. " / "
+        .. select(2, r.TrackFX_GetParamName(rtr, a, p, "")) .. "   " .. select(2, r.TrackFX_GetFormattedParamValue(rtr, a, p, ""))
+    end
+  end
+  return table.concat(o, "\n")
+end
+-- one knob in its cell (w x h)
+function D.rem_cell(t, li, lg, k, x, y, w, h, rts, dl)
+  local p, src = k - 1, S.route_src
+  local arm = src and src.rem and lg and src.lg == lg and src.out == p
+  local small = h < 54
+  local cx, cy, rad = x + w / 2, y + (small and 16 or 23), small and 8 or 12
+  local ny = small and y + h - 14 or cy + 17
+  -- the routing key and the number of its routes first: of two overlapping items the first one wins
+  local key
+  if #rts > 0 or arm then
+    local hit, hov = D.nhit("##ra" .. k, x + w - 17, y + 1, 16, 14, arm
+      and "On: click a parameter (on any track); the knob takes it over.\nOr drag it, for an amount.\nClick here (or Esc) to stop"
+      or "Another parameter on this knob: click, then drag that parameter for its amount\nRight-click or Ctrl+click: it stays on, for more")
+    local _, ctrl = H.mods()
+    key = hit and (ctrl and "keep" or "once") or r.ImGui_IsItemClicked(ctx, 1) and "keep" or nil
+    D.route_mark(dl, x + w - 17, y + 1, x + w - 1, y + 15, x + w - 10, y + 8, arm, hov)
+    if #rts > 0 then D.route_badge(t, lg, x + 9, y + 9, #rts, dl, rts) end
+  end
+  if #rts == 0 then                                -- nothing on it yet: the whole cell is its routing key
+    local hit, hov = D.nhit("##rk" .. k, x + 1, y, w - 2, h - 1, arm and "Now click a parameter of a device, on this or another track:\nthe knob takes it over. Or drag it, for an amount. Esc stops"
+      or "Click, then click a parameter: this knob takes it over\n(or drag the parameter, for an amount)")
+    local _, ctrl = H.mods()
+    key = key or hit and (ctrl and "keep" or "once") or r.ImGui_IsItemClicked(ctx, 1) and "keep" or nil
+    if hov and not arm then r.ImGui_DrawList_AddRectFilled(dl, x + 1, y, x + w - 1, y + h - 2, C.hover, 3) end
+    if not arm then U.i_wifi(dl, cx, cy, hov and C.text or C.mod) end
+    local s = H.fit(M.rem_name(t, k) or (arm and "..." or tostring(k)), w - 4)
+    r.ImGui_DrawList_AddText(dl, cx - r.ImGui_CalcTextSize(ctx, s) / 2, ny, C.dim, s)
+    if key then D.rem_arm(t, k, key == "keep") end
+    return
+  end
+  if key then D.rem_arm(t, k, key == "keep") end
+  local shown = t == F.track()
+  local name = M.rem_label(t, k, rts)
+  local edit = S.rem.edit
+  local editing = edit and edit.lg == lg and edit.k == k
+  if not editing then
+    local _, nhov = D.nhit("##rn" .. k, x + 1, ny - 1, w - 2, 15, name .. "\nDouble-click: rename")
+    if nhov and r.ImGui_IsMouseDoubleClicked(ctx, 0) then S.rem.edit = { lg = lg, k = k, buf = name, old = name, first = true } end
+  end
+  r.ImGui_SetCursorScreenPos(ctx, x + 1, y)
+  r.ImGui_InvisibleButton(ctx, "##rk" .. k, math.max(1, w - 2), math.max(1, ny - y - 1))
+  local hov, act = r.ImGui_IsItemHovered(ctx), r.ImGui_IsItemActive(ctx)
+  local modded = (F.cfg(t, li, p, "mod.active") or 0) ~= 0
+  local v = r.TrackFX_GetParamNormalized(t, li, p)
+  local base = modded and (F.base_get(t, li, p) or v) or v
+  if r.ImGui_IsItemActivated(ctx) then
+    if shown then D.route_hit(t, li, p)
+    elseif src and not (src.rem and src.lg == lg) then H.say("to modulate a project remote, select the master track first") end
+  end
+  if act then base, v = D.drag(t, li, p, base, v, modded, M.rem_master(t) and "project remote" or "track remote") end
+  if r.ImGui_IsItemDeactivated(ctx) and S.drag then
+    r.Undo_OnStateChangeEx2(0, "Devices: " .. S.drag, 2, -1)
+    S.drag = nil
+  end
+  if hov and r.ImGui_IsMouseDoubleClicked(ctx, 0) and not S.route then D.kreset(t, li, p, li, p, modded, 0) end
+  if r.ImGui_IsItemClicked(ctx, 1) then r.ImGui_OpenPopup(ctx, "##rmenu" .. k) end
+  local lo, hi = D.span(modded, t, li, p, base)
+  U.knob(dl, cx, cy, rad, base, v, modded, hov, lo, hi)
+  if hov or act then
+    r.ImGui_SetTooltip(ctx, ("%s   %.1f %%"):format(name, base * 100) .. "\n" .. D.rem_tip(t, rts) .. (act and "\nShift: fine" or ""))
+  end
+  if editing then
+    r.ImGui_SetCursorScreenPos(ctx, x + 1, ny - 2)
+    r.ImGui_SetNextItemWidth(ctx, w - 2)
+    if edit.first then r.ImGui_SetKeyboardFocusHere(ctx) end
+    local ch, buf = r.ImGui_InputText(ctx, "##rne" .. k, edit.buf, r.ImGui_InputTextFlags_AutoSelectAll())
+    if ch then edit.buf = buf end
+    if not edit.first and not r.ImGui_IsItemActive(ctx) then
+      local nn = edit.buf:gsub("^%s+", ""):gsub("%s+$", "")
+      if nn ~= edit.old and not r.ImGui_IsKeyPressed(ctx, r.ImGui_Key_Escape(), false) then   -- (empty: the parameter's name again)
+        M.rem_name(t, k, nn)
+        r.Undo_OnStateChangeEx2(0, "Devices: rename remote", 1, -1)
+      end
+      S.rem.edit = nil
+    end
+    edit.first = false
+  else
+    local s = H.fit(name, w - 4)
+    r.ImGui_DrawList_AddText(dl, cx - r.ImGui_CalcTextSize(ctx, s) / 2, ny, modded and C.mod or C.label, s)
+  end
+  if r.ImGui_BeginPopup(ctx, "##rmenu" .. k) then
+    U.mhead(name)
+    if U.mi("Rename") then S.rem.edit = { lg = lg, k = k, buf = name, old = name, first = true } end
+    if U.mi("Automation lane") then
+      r.GetFXEnvelope(t, li, p, true)
+      r.TrackList_AdjustWindows(false)
+      r.Undo_OnStateChangeEx2(0, "Devices: remote automation lane", -1, -1)
+    end
+    if U.mi("Let go of its parameters") then H.later(function() D.rem_clear(t, rts) end) end
+    r.ImGui_Separator(ctx)
+    if shown then M.menu_items(t, lg, p, modded)
+    elseif U.mi("Go to the master track (to modulate it)") then H.later(function() r.SetOnlyTrackSelected(r.GetMasterTrack(0)) end) end
+    r.ImGui_EndPopup(ctx)
+  end
+end
+function D.rem_clear(t, rts)
+  r.Undo_BeginBlock2(0)
+  for _, rt in ipairs(rts) do
+    local rtr = rt.t or t
+    local ti = r.ValidatePtr2(0, rtr, "MediaTrack*") and F.index(rtr, rt.tgt)
+    if ti then M.unroute(rtr, ti, rt.p, true) end
+  end
+  r.Undo_EndBlock2(0, "Devices: remote lets go of its parameters", -1)
+  S.rem.c = {}
+  M.rescan(F.track() or t)
+  M.remap_tidy(t)
+end
+-- the pane beside the track strip; returns its width
+D.REMW = 4 * 52 + 12
+function D.rempane(tr, x, y, h)
+  local dl, w = r.ImGui_GetWindowDrawList(ctx), D.REMW
+  local mas = M.rem_master(tr)
+  local tab = mas and "p" or S.rem.tab
+  local t = tab == "p" and r.GetMasterTrack(0) or tr
+  r.ImGui_PushID(ctx, "remotes")
+  r.ImGui_DrawList_AddRectFilled(dl, x + 3, y, x + w + 5, y + h, C.dev, 6)
+  D.pane(dl, x + 6, y + 27, x + w + 2, y + h - 3)
+  local kw = mas and w - 4 or math.floor((w - 8) / 2)
+  local function key(id, text, kx, tip)
+    r.ImGui_SetCursorScreenPos(ctx, kx, y + 4)
+    if U.key("rem" .. id, text, tab == id, kw, 20, tip) and S.rem.tab ~= id and not mas then
+      S.rem.tab, S.rem.edit = id, nil
+      r.SetExtState("TK Bit Devices", "remote_tab", id, true)
+    end
+  end
+  if not mas then key("t", "Track", x + 6, "This track's eight knobs") end
+  key("p", "Project", mas and x + 6 or x + 10 + kw, "The project's eight knobs: the same on every track")
+  local li, lg = M.rem_find(t)
+  local rts = lg and M.rem_routes(t, lg) or {}
+  local ch = math.min(84, (h - 34) / 2)
+  local y0 = y + 29 + (h - 33 - 2 * ch) / 2
+  for k = 1, 8 do
+    r.ImGui_PushID(ctx, tab .. k)
+    D.rem_cell(t, li, lg, k, x + 8 + ((k - 1) % 4) * 52, y0 + ((k - 1) // 4) * ch, 52, ch, rts[k - 1] or {}, dl)
+    r.ImGui_PopID(ctx)
+  end
+  r.ImGui_DrawList_AddRect(dl, x + 3, y, x + w + 5, y + h, C.dev_edge, 6, 0, 1.5)
+  r.ImGui_PopID(ctx)
+  return w + 6
+end
+
 function D.trackstrip(tr, x, y, h)
   local dl = r.ImGui_GetWindowDrawList(ctx)
   local col = D.trackcol(tr)
@@ -26020,8 +27543,12 @@ function D.trackstrip(tr, x, y, h)
   local kind = D.track_kind(tr)
   U.tracktype(dl, x + sw / 2, y + 15, kind, C.text)
   local _, name = r.GetTrackName(tr)
-  U.vcenter(dl, x + sw / 2 - 4.5, y + 28, y + h - (M.NM and 54 or 34), name, C.text, 1.5, 1.6)
+  U.vcenter(dl, x + sw / 2 - 4.5, y + 28, y + h - (M.NM and 74 or 54), name, C.text, 1.5, 1.6)
   local nm = #(S.owned.TRACK or {})
+  if D.sicon("##trem", x + 2, y + h - (M.NM and 66 or 46), U.i_remote, S.rem.open, "Remotes: eight knobs for this track,\neight for the whole project", dl) then
+    S.rem.open = not S.rem.open
+    r.SetExtState("TK Bit Devices", "track_remotes", S.rem.open and "1" or "0", true)
+  end
   if M.NM and D.sicon("##tnotemod", x + 2, y + h - 46, M.NM.icon, M.NM.st.open, "Note modulation: notes that move knobs,\neach note with its own amount or curve", dl) then
     if M.NM.st.open then M.NM.tool(false); M.NM.st.open = false else M.NM.tool(true) end
   end
@@ -26030,7 +27557,7 @@ function D.trackstrip(tr, x, y, h)
     S.vm.TRACK = not S.vm.TRACK
   end
   r.ImGui_SetCursorScreenPos(ctx, x, y)
-  r.ImGui_InvisibleButton(ctx, "##trackstrip", sw, math.max(1, h - (M.NM and 50 or 30)))
+  r.ImGui_InvisibleButton(ctx, "##trackstrip", sw, math.max(1, h - (M.NM and 70 or 50)))
   if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, name .. "  (" .. (kind == "instrument" and "MIDI" or kind) .. " track)") end
 end
 
@@ -26402,6 +27929,9 @@ function D.add_items(tr, t)
   add("Bit Note Length", function(p) M.add_notefx(tr, p, "length") end)
   add("Bit Note Velocity", function(p) M.add_notefx(tr, p, "veloc") end)
   add("Bit Note Transpose", function(p) M.add_notefx(tr, p, "transp") end)
+  add("Bit Note Harmonizer", function(p) M.add_notefx(tr, p, "harm") end)
+  add("Bit Note Quantize", function(p) M.add_notefx(tr, p, "quant") end)
+  add("Bit Ricochet", function(p) M.add_notefx(tr, p, "rico") end)
   add("Bit Note Filter", function(p) M.add_notefx(tr, p, "nfilt") end)
   r.ImGui_Separator(ctx)
   U.text_col(C.accent, "CONTAINERS")
@@ -26471,6 +28001,7 @@ function D.row(tr)
   if not S.eq_inst then S.eq_inst = true; M.install("eq") end
   D.trackstrip(tr, x0, y, h)
   local x = x0 + STRIP + 4
+  if S.rem.open then x = x + D.rempane(tr, x, y, h) end
   if S.vm.TRACK then                          -- the track's own modulators, beside its strip
     local dl = r.ImGui_GetWindowDrawList(ctx)
     local tw = D.modpanes_w(tr, "TRACK")
@@ -26632,6 +28163,7 @@ local function frame()
     D.route_off()
     if M.NM then M.NM.tool(false) end
   end
+  D.rem_done(tr)
   D.route_done(tr)
   local tm = S.vm.TRACK and "1" or "0"              -- (the track's modulators: open or closed next time too)
   if tm ~= S.tm_saved then
@@ -26674,9 +28206,11 @@ local function frame()
   local _, tname = r.GetTrackName(tr)
   local note = S.msg and r.time_precise() - S.msg_t < 6 and S.msg
   U.head(note and ("NOTE  -  " .. note) or M.NM and M.NM.title() or (S.route or S.route_src) and ("ROUTING" .. (S.route_src and (" " .. (S.route_src.label or "")) or "")
-      .. (S.route_once and "  -  click a parameter and drag for the amount; another track works too (Esc stops)"
+      .. (S.route_once and S.route_src and S.route_src.rem and "  -  click a parameter: the knob takes it over; or drag it for an amount. Another track works too (Esc stops)"
+        or S.route_once and "  -  click a parameter and drag for the amount; another track works too (Esc stops)"
         or "  -  stays on: click parameters and drag for the amount, also on other tracks (Esc ends)"))
     or S.learn and "LEARN  -  move a parameter in the plugin's window, or click one in the list (Esc stops)"
+    or tr == r.GetMasterTrack(0) and "Master: what is here works on the whole project"
     or (math.floor(r.GetMediaTrackInfo_Value(tr, "IP_TRACKNUMBER")) .. ": " .. tname))
   -- the device row's scrollbar a good deal thicker than the rest (8): easy to grab and drag
   r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_ScrollbarSize(), 16)

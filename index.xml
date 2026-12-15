@@ -851,11 +851,12 @@
 
  <category name="TK Theme Bit">
     <reapack name="TK_Theme_Bit" type="script" desc="TK Theme Bit">
-    <version name="0.9.22" author="TouristKiller" time="2026-12-14T21:50:15Z">
+    <version name="0.9.23" author="TouristKiller" time="2026-12-15T02:09:24Z">
      <source main="main" file="TK_Theme_Bit_Settings.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Settings.lua</source>
      <source main="main" file="TK_Theme_Bit_File_Menu.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_File_Menu.lua</source>
      <source main="main" file="TK_Theme_Bit_Add_Menu.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Add_Menu.lua</source>
      <source main="main" file="TK_Theme_Bit_Edit_Menu.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Edit_Menu.lua</source>
+     <source main="main" file="TK_Theme_Bit_Play_Menu.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Play_Menu.lua</source>
      <source main="main" file="TK_Theme_Bit_Tracks_Minus10.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Tracks_Minus10.lua</source>
      <source main="main" file="TK_Theme_Bit_Strip_Minus10.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Strip_Minus10.lua</source>
      <source main="main" file="TK_Theme_Bit_Strip_Browser.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Strip_Browser.lua</source>
@@ -873,6 +874,7 @@
      <source main="main" file="TK_Theme_Bit_Groove_Popup.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Groove_Popup.lua</source>
      <source main="main" file="TK_Theme_Bit_Browser.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Browser.lua</source>
      <source main="main" file="TK_Theme_Bit_Replace_Samples.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Replace_Samples.lua</source>
+     <source main="main" file="TK_Theme_Bit_Menu_Bar.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Menu_Bar.lua</source>
      <source file="TK_Theme_Bit_Menu.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Menu.lua</source>
      <source file="TK_Theme_Bit_View.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_View.lua</source>
      <source file="TK_Theme_Bit_Keys.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Keys.lua</source>
@@ -889,8 +891,20 @@
      <source type="theme" file="TK Theme Bit.ReaperThemeZip">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK%20Theme%20Bit.ReaperThemeZip</source>
      <source type="theme" file="TK Theme Bit.ReaperTheme">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK%20Theme%20Bit.ReaperTheme</source>
      <changelog><![CDATA[
-+ Added: Follow TK Theme works with TK Theme Light too: all Bit windows take its light colours and your accent. The same switch as for Dark: Settings > Window > Panel colours, or the "..." menu of the Devices panel
-+ Changed: with Follow TK Theme on, the notes in Clip Edit keep the colour of an orange track instead of turning into your accent
++ Added: Note Harmonizer: fits the notes you play to the chord another track plays, as Bitwig's Note Harmonizer
++ Added: Note Quantize: pulls the notes you play onto the grid while you play, with Amount, Forgiveness, note ends and the project's Groove. It works while the project plays; a live note can only move later, and Forgiveness lets slightly late notes play at once
++ Added: Ricochet: every note you play becomes a ball that bounces around and plays a note each time it hits a wall. Up to 12 balls; no pan or timbre per ball, as REAPER has no per-note expression outside MPE
++ Added: Remote controls for a track and for the whole project: knobs that take over any parameter, with your own names
++ Added: Defaults for plug-in parameters: right-click a knob to use its value as its default, reset it, or set it to the middle. Kept per plug-in
++ Added: Step Seq: Pitch, Gate and Timing per row, as parameters, so a modulator gives every step its own value
++ Added: PLAY menu next to FILE, as in Bitwig: punch in/out, pre-roll, metronome, loop, follow, and whether automation moves with its clips. A switch leaves the menu open
++ Added: FILE menu: New Project Tab, Recent Projects, Save New Version, Export MIDI and Close Project
++ Added: FILE menu: a switch for REAPER's menu bar (Windows, TK Native Helper), also as an action you can give a key
++ Changed: Macro-4 and Macro-8 knobs and the ADSR handles show their value while you drag them
++ Changed: the Devices panel follows the master track when only that one is selected
++ Fixed: a click on a parameter while assigning, without a drag, left assigning switched on
++ Fixed: Step Seq's > MIDI ignored KEY
++ Fixed: knobs of automated parameters looked modulated and could not be dragged
 ]]></changelog>
     </version>
     </reapack>
