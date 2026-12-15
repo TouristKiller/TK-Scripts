@@ -1,8 +1,14 @@
 -- @description TK_Trackname_in_Arrange
 -- @author TouristKiller
--- @version 2.5.0
+-- @version 2.5.1
 -- @changelog
 --[[
+v2.5.1:
++ Fixed: Items: the name background could end up inside the item, under REAPER's own label, so the name was there twice. It happened after changing the track height or the place of the labels, when the track had more items outside the view. Reported by Rutgerus
++ Fixed: Items: with free item positioning, the name background now also finds its place when only a lower item is in view
++ Improved: Envelopes: point values are up to ten times faster on lanes with a lot of points. On very crowded lanes another point can get the value label
++ Improved: Grid & BG: the overlay grid with "Avoid items" is about three times faster in projects with a lot of items
+
 v2.5.0:
 + Added: Grid & BG: "Above track colors" draws the overlay grid over the track colors instead of under them, so it stays visible at high color opacity. Off by default. Suggested by OLSHALOM
 + Added: Labels: "Bold" draws the labels in the bold version of the font. Idea and first patch by OLSHALOM
@@ -1292,6 +1298,63 @@ function UpdateArrangeBG()
     reaper.UpdateArrange()
 end
 
+-- The tracks in view with items on them, from top to bottom: { y_top, y_bot, at = 1, { from, to }, ... }.
+-- The spans are in order and do not overlap.
+GridItemLengths = {}   -- longest item per track, as long as the project does not change
+function GridItemRows(WY, viewport_start, viewport_end)
+    local rows = {}
+    local change = r.GetProjectStateChangeCount(0)
+    local project = r.EnumProjects(-1)
+    if GridItemLengths.change ~= change or GridItemLengths.project ~= project then
+        GridItemLengths = { change = change, project = project }
+    end
+    local low_edge = BOT - scroll_size
+    for i = 0, r.CountTracks(0) - 1 do
+        local track = r.GetTrack(0, i)
+        local y = WY + r.GetMediaTrackInfo_Value(track, "I_TCPY") / screen_scale
+        local h = r.GetMediaTrackInfo_Value(track, "I_TCPH") / screen_scale
+        local count = h > 0 and y + h > WY and y < low_edge and r.CountTrackMediaItems(track) or 0
+        if count > 0 then
+            local known = GridItemLengths[track]
+            if not known or known.count ~= count then
+                known = { count = count, longest = 0 }
+                for k = 0, count - 1 do
+                    known.longest = math.max(known.longest, r.GetMediaItemInfo_Value(r.GetTrackMediaItem(track, k), "D_LENGTH"))
+                end
+                GridItemLengths[track] = known
+            end
+            -- the items are in order of position: start at the first one that can reach into view
+            local first, last = 0, count
+            while first < last do
+                local mid = (first + last) // 2
+                if r.GetMediaItemInfo_Value(r.GetTrackMediaItem(track, mid), "D_POSITION") < viewport_start - known.longest then
+                    first = mid + 1
+                else
+                    last = mid
+                end
+            end
+            local row = { at = 1, y_top = math.max(y, WY), y_bot = math.min(y + h, low_edge) }
+            for k = first, count - 1 do
+                local item = r.GetTrackMediaItem(track, k)
+                local from = r.GetMediaItemInfo_Value(item, "D_POSITION")
+                if from >= viewport_end then break end
+                local to = from + r.GetMediaItemInfo_Value(item, "D_LENGTH")
+                if to > viewport_start then
+                    local span = row[#row]
+                    if span and from <= span.to then
+                        span.from, span.to = math.min(span.from, from), math.max(span.to, to)
+                    else
+                        row[#row + 1] = { from = from, to = to }
+                    end
+                end
+            end
+            if #row > 0 then rows[#rows + 1] = row end
+        end
+    end
+    table.sort(rows, function(a, b) return a.y_top < b.y_top end)
+    return rows
+end
+
 function DrawOverlayGrid(draw_list, WY)
     if not settings.overlay_grid_enabled then return end
     
@@ -1302,34 +1365,7 @@ function DrawOverlayGrid(draw_list, WY)
     local alpha = math.floor(settings.overlay_grid_opacity * 255)
     local h_color = (settings.overlay_grid_color & 0xFFFFFF00) | alpha
     
-    local item_regions = {}
-    if settings.overlay_grid_avoid_items then
-        local num_items = r.CountMediaItems(0)
-        for i = 0, num_items - 1 do
-            local item = r.GetMediaItem(0, i)
-            local item_pos = r.GetMediaItemInfo_Value(item, "D_POSITION")
-            local item_len = r.GetMediaItemInfo_Value(item, "D_LENGTH")
-            local item_end = item_pos + item_len
-            
-            if item_end > viewport_start and item_pos < viewport_end then
-                local track = r.GetMediaItem_Track(item)
-                local track_y = r.GetMediaTrackInfo_Value(track, "I_TCPY") / screen_scale
-                local track_h = r.GetMediaTrackInfo_Value(track, "I_TCPH") / screen_scale
-                
-                local item_y_top = WY + track_y
-                local item_y_bot = WY + track_y + track_h
-                
-                if item_y_bot > WY and item_y_top < BOT - scroll_size then
-                    table.insert(item_regions, {
-                        x_start = item_pos,
-                        x_end = item_end,
-                        y_top = math.max(item_y_top, WY),
-                        y_bot = math.min(item_y_bot, BOT - scroll_size)
-                    })
-                end
-            end
-        end
-    end
+    local item_rows = settings.overlay_grid_avoid_items and GridItemRows(WY, viewport_start, viewport_end) or {}
     
     if settings.overlay_grid_horizontal then
         local num_tracks = r.CountTracks(0)
@@ -1459,22 +1495,18 @@ function DrawOverlayGrid(draw_list, WY)
                 
                 local color = base_color | alpha
                 
-                if settings.overlay_grid_avoid_items and #item_regions > 0 then
-                    local blocked = {}
-                    for _, region in ipairs(item_regions) do
-                        if time >= region.x_start and time <= region.x_end then
-                            table.insert(blocked, { y_top = region.y_top, y_bot = region.y_bot })
-                        end
-                    end
-                    
-                    table.sort(blocked, function(a, b) return a.y_top < b.y_top end)
-                    
+                if #item_rows > 0 then
                     local y_cursor = WY
-                    for _, block in ipairs(blocked) do
-                        if block.y_top > y_cursor then
-                            r.ImGui_DrawList_AddLine(draw_list, screen_x, y_cursor, screen_x, block.y_top, color, thickness)
+                    for _, row in ipairs(item_rows) do
+                        -- the lines come from left to right, so every row only has to look ahead
+                        while row.at <= #row and row[row.at].to < time do row.at = row.at + 1 end
+                        local span = row[row.at]
+                        if span and span.from <= time then
+                            if row.y_top > y_cursor then
+                                r.ImGui_DrawList_AddLine(draw_list, screen_x, y_cursor, screen_x, row.y_top, color, thickness)
+                            end
+                            y_cursor = math.max(y_cursor, row.y_bot)
                         end
-                        y_cursor = math.max(y_cursor, block.y_bot)
                     end
                     if y_cursor < BOT - scroll_size then
                         r.ImGui_DrawList_AddLine(draw_list, screen_x, y_cursor, screen_x, BOT - scroll_size, color, thickness)
@@ -3812,17 +3844,25 @@ function FormatEnvelopePointValue(env, env_name, value)
     return string.format("%.2f", display_value)
 end
 
+-- SWS reads every point of the envelope to answer this, so it is asked once per envelope
+-- for as long as the project does not change
+EnvelopeRanges = {}
 function GetEnvelopePointValueRange(env)
     if not (r.BR_EnvAlloc and r.BR_EnvGetProperties and r.BR_EnvFree) then return nil end
-    local br_env = r.BR_EnvAlloc(env, false)
-    if not br_env then return nil end
-    local _, _, _, _, _, _, min_value, max_value, _, _, fader_scaling = r.BR_EnvGetProperties(br_env)
-    r.BR_EnvFree(br_env, false)
-    local scaling_mode = nil
-    if fader_scaling then
-        scaling_mode = r.GetEnvelopeScalingMode(env)
+    local change, project = r.GetProjectStateChangeCount(0), r.EnumProjects(-1)
+    if EnvelopeRanges.change ~= change or EnvelopeRanges.project ~= project then
+        EnvelopeRanges = { change = change, project = project }
     end
-    return min_value, max_value, scaling_mode
+    local range = EnvelopeRanges[env]
+    if not range then
+        local br_env = r.BR_EnvAlloc(env, false)
+        if not br_env then return nil end
+        local _, _, _, _, _, _, min_value, max_value, _, _, fader_scaling = r.BR_EnvGetProperties(br_env)
+        r.BR_EnvFree(br_env, false)
+        range = { min = min_value, max = max_value, fader = fader_scaling }
+        EnvelopeRanges[env] = range
+    end
+    return range.min, range.max, range.fader and r.GetEnvelopeScalingMode(env) or nil
 end
 
 function GetEnvelopePointLabelY(value, env_height, min_value, max_value, scaling_mode)
@@ -3922,11 +3962,41 @@ function DrawEnvelopePointValueSet(draw_list, env, env_name, autoitem_idx, drawn
             low = mid + 1
         end
     end
-    for point_idx = start_idx, point_count - 1 do
+    -- the ends of the lane are the same for every point
+    if scaling_mode and min_value and max_value then
+        min_value = r.ScaleToEnvelopeMode(scaling_mode, min_value)
+        max_value = r.ScaleToEnvelopeMode(scaling_mode, max_value)
+    end
+    scaling_mode = nil
+    -- With more points than there is room for, one point per 2 pixels is looked at. Not when
+    -- only selected points get a value: one of those could be skipped.
+    local jump
+    if r.GetEnvelopePointByTimeEx and ShouldDrawEnvelopePointValue(false, env_selected, autoitem_selected) then
+        local in_view = r.GetEnvelopePointByTimeEx(env, autoitem_idx, viewport_end) - start_idx
+        if in_view > arrange_width / 2 then jump = 2 * (viewport_end - viewport_start) / arrange_width end
+    end
+    -- from here on a label could end up left of its point, so its width has to be known
+    local right_zone = RIGHT - scroll_size - text_size * 14
+    local next_idx = start_idx
+    while next_idx < point_count do
+        local point_idx = next_idx
         local _, point_time, point_value, _, _, point_selected = r.GetEnvelopePointEx(env, autoitem_idx, point_idx)
         if point_time > viewport_end then break end
-        if ShouldDrawEnvelopePointValue(point_selected, env_selected, autoitem_selected) then
-            local x = LEFT + arrange_width * (point_time - viewport_start) / (viewport_end - viewport_start)
+        next_idx = point_idx + 1
+        if jump then
+            next_idx = math.max(next_idx, r.GetEnvelopePointByTimeEx(env, autoitem_idx, point_time + jump))
+        end
+        local wanted = ShouldDrawEnvelopePointValue(point_selected, env_selected, autoitem_selected)
+        local x = LEFT + arrange_width * (point_time - viewport_start) / (viewport_end - viewport_start)
+        if wanted and x < right_zone then
+            -- no room where the label would start: no need to make it
+            local label_y = GetEnvelopePointLabelY(point_value, env_used_height, min_value, max_value, scaling_mode)
+            local text_y = label_y and (WY + track_y + env_y + label_y)
+            if not text_y or EnvelopePointLabelOverlaps(drawn_labels, x + 4, text_y, x + 4, text_y + text_size) then
+                wanted = false
+            end
+        end
+        if wanted then
             local label = FormatEnvelopePointValue(env, env_name, point_value)
             local text_width = r.ImGui_CalcTextSize(ctx, label)
             local text_x = x + 4

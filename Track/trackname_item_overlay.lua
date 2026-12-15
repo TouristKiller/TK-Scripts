@@ -28,10 +28,9 @@ local LABEL_H = 16             -- height REAPER's own label needs inside an item
 -- REAPER puts the first lane of items 4 px below the top of the track, and about
 -- 15 px below it when the labels are drawn above the items (the label font decides)
 local ABOVE_MIN, ABOVE_MAX = 9, 30
--- in fixed lanes every lane keeps that room above its items, 16 px (measured in 7.86);
--- the last value measured on a fixed-lane track is used where it cannot be measured
-local FIXED_ROOM = 16
-local fixed_room = nil
+-- every lane keeps that room above its items: 15 px, in fixed lanes 16 (measured in
+-- 7.86). Per I_FREEMODE; the last value measured is used where it cannot be measured
+local seen_room = { [0] = 15, [1] = 16, [2] = 16 }
 -- REAPER's item buttons (lock, mute, FX ...) sit at the start of its label, one per
 -- 15 px (the button images are 14 px in every theme looked at); measured in REAPER 7.86
 local BUTTON_W = 15
@@ -357,21 +356,7 @@ local function scan_track(L)
     end
     L.entries, L.maxlen, L.sorted = out, sc.maxlen, sc.sorted
     L.gen, L.scanned_total, L.read_at = sc.gen, sc.total, F.now
-    -- room REAPER keeps above each item for its label; 0 = the label is inside the item
-    local scale = F.env.scale
-    local room = 0
-    if F.labels_above then
-        local fixed = r.GetMediaTrackInfo_Value(L.track, "I_FREEMODE") == 2
-        if sc.top >= ABOVE_MIN * scale and sc.top <= ABOVE_MAX * scale then
-            room = sc.top
-            if fixed then fixed_room = sc.top / scale end
-        elseif fixed and sc.top < math.huge then
-            -- fixed lanes with nothing in the top lane (comping on before the first comp):
-            -- the first item sits lower, but REAPER keeps the same room above every lane
-            room = math.floor((fixed_room or FIXED_ROOM) * scale + 0.5)
-        end
-    end
-    L.label_h = room
+    L.scan_top = sc.top
     L.scan, L.stale = nil, nil
 end
 
@@ -638,13 +623,53 @@ local function draw_border(x1, y1, x2, y2, line)
     end
 end
 
+-- Room REAPER keeps above each item of this track for its label; 0 = the label is
+-- inside the item. e: the highest item in view. REAPER only keeps I_LASTY up to date
+-- for items in view, so the other ones (L.scan_top) can still have the place they had
+-- at another track height: they only count when the items in view leave it open.
+local function label_room(L, e, row_h)
+    local scale, y, h = F.env.scale, e.y, e.h
+    if y < ABOVE_MIN * scale then return 0 end
+    local mode = r.GetMediaTrackInfo_Value(L.track, "I_FREEMODE")
+    local low = L.scan_top < ABOVE_MIN * scale
+    local top_lane = y <= ABOVE_MAX * scale
+    if mode == 0 then
+        -- a lower lane of a low track with the labels inside: lanes without room in between
+        local rest = y - 4 * scale
+        local n = h > 0 and math.floor(rest / h + 0.5) or 0
+        if top_lane and low and n >= 1 and math.abs(rest - n * h) <= n then return 0 end
+    else
+        local at = r.GetMediaItemInfo_Value(e.item, "F_FREEMODE_Y") or 0
+        if at > 0.001 then
+            if mode == 1 then
+                -- free positioning: what is left without the item's own place in the track
+                local room = math.floor(y - at * (row_h - 4 * scale) + 0.5)
+                return room >= ABOVE_MIN * scale and room <= ABOVE_MAX * scale and room or 0
+            end
+            top_lane = false
+        end
+    end
+    if top_lane then
+        seen_room[mode] = y / scale
+        return y
+    end
+    -- only lower lanes in view: does it sit where a lane with room above it would be?
+    local room = math.floor((seen_room[mode] or 15) * scale + 0.5)
+    local step = h + room + (mode == 2 and scale or 0)
+    local n = math.floor((y - room) / step + 0.5)
+    if math.abs(y - room - n * step) <= n + 1 then return room end
+    if low then return 0 end
+    if mode == 2 then return room end
+    return L.scan_top <= ABOVE_MAX * scale and L.scan_top or 0
+end
+
 -- One track. track_y: top of the track in the arrange (ImGui pixels);
 -- clip_top: height at the top that belongs to pinned tracks (0 for a pinned track)
 function IO.draw_track(track, track_y, clip_top)
     if not F then return end
     local L = lists[track]
     if not L then
-        L = { track = track, entries = {}, maxlen = 0, sorted = true, gen = -1, read_at = 0, row_h = 0, label_h = 0 }
+        L = { track = track, entries = {}, maxlen = 0, sorted = true, gen = -1, read_at = 0, row_h = 0, label_h = 0, scan_top = math.huge }
         lists[track] = L
     end
     L.total = r.CountTrackMediaItems(track)
@@ -675,7 +700,6 @@ function IO.draw_track(track, track_y, clip_top)
 
     -- another track height means other item heights
     local row_h = r.GetMediaTrackInfo_Value(track, "I_TCPH")
-    if F.label_place and row_h ~= L.row_h then L.stale = true end   -- labels can move in or out of the items
     local read = row_h ~= L.row_h or (F.now - L.read_at >= F.read_every and F.read_left > 0)
     if read then L.read_at, L.row_h = F.now, row_h end
 
@@ -692,6 +716,22 @@ function IO.draw_track(track, track_y, clip_top)
         native = r.GetThemeColor(odd and "col_tr1_itembgsel" or "col_tr2_itembgsel", 0)
         L.theme_sel = native >= 0 and rgb_of_native(native) or L.theme_rgb
     end
+    if read then
+        local highest
+        for i = first, n do
+            local e = entries[i]
+            if e.key > F.ve and L.sorted then break end
+            if e.pos + e.len >= F.vs and e.pos <= F.ve then
+                e.ok = read_entry(L, e)
+                if e.ok and e.h > 0 and (not highest or e.y < highest.y) then highest = e end
+            end
+        end
+        if not F.labels_above then
+            L.label_h = 0
+        elseif highest then
+            L.label_h = label_room(L, highest, row_h)
+        end
+    end
     local above = F.labels_above and L.label_h / scale or 0
     local border_up = F.border_label and above or 0
     -- pending run of marks thinner than a pixel
@@ -701,9 +741,7 @@ function IO.draw_track(track, track_y, clip_top)
         if e.key > F.ve and L.sorted then break end
         if e.pos + e.len >= F.vs and e.pos <= F.ve then
             count = count + 1
-            local ok = true
-            if read then ok = read_entry(L, e) end
-            if not ok then
+            if e.ok == false then
                 L.stale = true
             elseif e.sel and (e.h or 0) > 0 then
                 local x1 = env.left + (e.pos - F.vs) * F.zoom
