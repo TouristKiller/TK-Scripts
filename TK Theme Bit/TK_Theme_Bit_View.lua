@@ -4,7 +4,8 @@
 --
 --   ARRANGE  the arrange alone: the mixer and the MIDI editor are closed
 --   MIX      the mixer shown, the MIDI editor closed
---   EDIT     the selected MIDI item in the MIDI editor, the mixer closed
+--   EDIT     the selected MIDI item in the MIDI editor (REAPER's, or the one chosen in the
+--            settings: TK_Theme_Bit_Midi.lua), the mixer closed
 --
 -- The theme can't see which view is up, so a small background loop passes it on as the
 -- theme parameter bitView (0 / 1 / 2): the MIDI editor open = EDIT, else the mixer shown
@@ -15,7 +16,7 @@
 local r = reaper
 local V = {}
 local MIXER = 40078                 -- View: Toggle mixer visible
-local OPEN_MIDI = 40153             -- Item: Open in built-in MIDI editor
+local MIDI = dofile((debug.getinfo(1, "S").source:match("^@?(.*[\\/])") or "") .. "TK_Theme_Bit_Midi.lua")
 local PARAM, EXT = "bitView", "TK Theme Bit"
 
 local function mixer_shown() return r.GetToggleCommandState(MIXER) == 1 end
@@ -157,21 +158,8 @@ local function close_devices()
   if V.devices_open() then r.Main_OnCommand(V.devices_command(), 0) end
 end
 
-local function close_midi_editor()
-  local ed = r.MIDIEditor_GetActive()
-  if ed then r.MIDIEditor_OnCommand(ed, 2) end     -- File: Close window
-end
-
-local function selected_midi_item()
-  for i = 0, r.CountSelectedMediaItems(0) - 1 do
-    local take = r.GetActiveTake(r.GetSelectedMediaItem(0, i))
-    if take and r.TakeIsMIDI(take) then return true end
-  end
-  return false
-end
-
 function V.current()
-  if r.MIDIEditor_GetActive() then return 2 end
+  if MIDI.is_open() then return 2 end
   if mixer_shown() then return 1 end
   return 0
 end
@@ -206,15 +194,15 @@ end
 function V.switch(view)
   close_devices()
   if view == 0 then
-    close_midi_editor()
+    MIDI.close()
     if mixer_shown() then r.Main_OnCommand(MIXER, 0) end
   elseif view == 1 then
-    close_midi_editor()
+    MIDI.close()
     if not mixer_shown() then r.Main_OnCommand(MIXER, 0) end
   else
-    if not r.MIDIEditor_GetActive() then
-      if selected_midi_item() then
-        r.Main_OnCommand(OPEN_MIDI, 0)
+    if not MIDI.is_open() then
+      if MIDI.selected_midi() then
+        MIDI.open()
       else
         local x, y = r.GetMousePosition()
         r.TrackCtl_SetToolTip("EDIT: select a MIDI item first", x + 10, y + 10, true)

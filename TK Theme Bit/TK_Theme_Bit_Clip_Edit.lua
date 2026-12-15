@@ -81,8 +81,7 @@ local C = {
 local ROW_H, RULER_H, OVER_H, BAR_H, HEAD_H, TOOLS_W = 18, 22, 22, 14, 13, 30
 local EXT = "TK Bit Clip Edit"
 local CMD = { remove = 40006, duplicate = 41295, split_sel = 40061, split_cur = 40757, trim = 40508, reverse = 41051, normalize = 40108,
-  play = 40044, undo = 40029, redo = 40030, unselect = 40289, vol_env = 40693, reduce = 40887, ai_props = 42090,
-  midi_editor = 40153 }
+  play = 40044, undo = 40029, redo = 40030, unselect = 40289, vol_env = 40693, reduce = 40887, ai_props = 42090, }
 
 -- what the panel shows and how: kept between runs
 local function ext(k, def)
@@ -196,6 +195,13 @@ end
 -- REAPER actions on the event run at the end of the frame: split, trim and the like
 -- can delete or replace the item, and this frame still draws with its take
 function H.run(cmd) H.queued = cmd end
+-- the MIDI editor: REAPER's, or the one chosen in the settings
+H.MED = dofile((debug.getinfo(1, "S").source:match("^@?(.*[\\/])") or "") .. "TK_Theme_Bit_Midi.lua")
+function H.open_midi()
+  if not S.item or not r.ValidatePtr2(0, S.item, "MediaItem*") then return end
+  if not r.IsMediaItemSelected(S.item) then H.select(S.item) end
+  H.MED.open()
+end
 function H.run_queued()
   local cmd = H.queued
   H.queued = nil
@@ -2514,8 +2520,8 @@ function M.press(h, mx, my, alt, shift, right, double)
   M.t0 = V.snap(V.T(mx), shift)
   if k == "head" or k == "body" or k == "edge_l" or k == "edge_r" then S.pfocus = false end   -- Delete: events
   if double and not right and (k == "head" or k == "body") and h.e and h.e.midi then
-    S.item, S.take = h.e.item, h.e.take            -- a MIDI event: REAPER's MIDI editor
-    H.run(CMD.midi_editor)
+    S.item, S.take = h.e.item, h.e.take            -- a MIDI event: the MIDI editor
+    H.run(H.open_midi)
     return
   end
   if k == "seg" and not right and not alt then
@@ -3017,7 +3023,7 @@ function M.menu()
   end
   if r.ImGui_MenuItem(ctx, "Trim to time selection", nil, false, a ~= nil) then H.run(CMD.trim) end
   if K.midi then
-    if r.ImGui_MenuItem(ctx, "Open in MIDI editor") then H.run(CMD.midi_editor) end
+    if r.ImGui_MenuItem(ctx, "Open in MIDI editor") then H.run(H.open_midi) end
   else
   if r.ImGui_MenuItem(ctx, "Reverse") then H.run(CMD.reverse) end
   if r.ImGui_MenuItem(ctx, "Normalize") then H.run(CMD.normalize) end
@@ -3846,8 +3852,8 @@ function D.left()
       r.SetMediaItemInfo_Value(item, "B_MUTE", K.mute and 0 or 1); H.undo("clip mute")
     end
     if K.midi then
-      if U.key("medit", "MIDI editor", false, half * 2 + 2, ROW_H, "Open the event in REAPER's MIDI editor (or double-click it)") then
-        H.run(CMD.midi_editor)
+      if U.key("medit", "MIDI editor", false, half * 2 + 2, ROW_H, "Open the event in the MIDI editor (or double-click it)") then
+        H.run(H.open_midi)
       end
     elseif U.key("lrev", "Reverse", K.reversed, half * 2 + 2, ROW_H, "Reverse the event") then
       H.run(CMD.reverse)

@@ -104,7 +104,7 @@ desc:TK Bit LFO
 //tags: modulation
 // Written by TK_Theme_Bit_Devices_Panel.lua (TK Theme Bit). A modulator for REAPER's parameter
 // linking: Output (0..1) is the source; the panel links it to a parameter with param.N.plink.*.
-// Audio and MIDI pass through untouched. Trigger: Free (in note values locked to the song), Note
+// Output R is the same wave, Stereo degrees further on. Audio and MIDI pass through untouched. Trigger: Free (in note values locked to the song), Note
 // (from the start on each note) or Sync (from the start when the song starts).
 slider1:out=0.5<0,1,0.0001>Output
 slider2:rate=1<0.02,20,0.01:log>Rate (Hz)
@@ -121,10 +121,12 @@ slider12:tilt=0<-1,1,0.01>Tilt
 slider13:dpos=0<0,1,0.001>Delay
 slider14:fpos=0<0,1,0.001>Fade-in
 slider15:swing=0<-1,1,0.01>Swing
+slider16:outr=0.5<0,1,0.0001>Output R
+slider17:stereo=0<0,180,1>Stereo
 options:no_meter
 
 @init
-ph = 0;  held = rand(1);  lastcyc = 0;  since = 1000000;  lastn = 69;  wasplay = 0;
+ph = 0;  held = rand(1);  nexth = rand(1);  lastcyc = 0;  since = 1000000;  lastn = 69;  wasplay = 0;
 // the clock, as Random's: -1 = Mode / Timebase as before; 0 Hz, 1 kHz, 2 bar, 3-7 1/2-1/32, 8-12 dotted,
 // 13-17 triplets, 18 the pitch of the latest note, 19 hold. In note values the rate scales it
 function clockf() local(c, b) (
@@ -140,6 +142,24 @@ function clockf() local(c, b) (
 );
 // tilt: the middle of the cycle earlier or later (a triangle to a saw, a square's width)
 function warp(x) ( x -= floor(x);  x < tmid ? 0.5 * x / tmid : 0.5 + 0.5 * (x - tmid) / (1 - tmid); );
+// the wave at p (cycles), h what Random holds there
+function wave(p, h) local(v) (
+  p -= floor(p);
+  abs(tilt) > 0.001 ? ( p = shape == 0 ? warp(p + 0.25) - 0.25 : warp(p); );
+  shape == 0 ? ( v = 0.5 + 0.5 * sin(2 * $pi * p); ) :
+  shape == 1 ? ( v = p < 0.5 ? 2 * p : 2 - 2 * p; ) :
+  shape == 2 ? ( v = p; ) :
+  shape == 3 ? ( v = p < 0.5 ? 1 : 0; ) :
+  shape == 5 ? ( v = 1 - p; ) :
+  shape == 6 ? ( v = p < 0.5 ? 0 : 1; ) :
+  ( v = h; );
+  // curve bends the shape: > 0 holds it low longer, < 0 high
+  curve > 0.001 ? ( v = v ^ (1 + 3 * curve); );
+  curve < -0.001 ? ( v = 1 - (1 - v) ^ (1 - 3 * curve); );
+  v;
+);
+// bipolar: around 0.5 (the routes' offset is -0.5); unipolar: up from 0 (offset 0)
+function level(v) ( bipolar >= 0.5 ? 0.5 + (v - 0.5) * amount * env : v * amount * env; );
 
 @block
 gate = 0;
@@ -154,7 +174,7 @@ began = pl && !wasplay;
 wasplay = pl;
 tg = floor(trig + 0.5);
 again = tg == 1 ? gate : tg == 2 ? began : 0;
-again ? ( ph = 0;  lastph = 0;  lastcyc = 0;  held = rand(1); );
+again ? ( ph = 0;  lastph = 0;  lastcyc = 0;  held = nexth;  nexth = rand(1); );
 again || (tg == 0 && gate) ? ( since = 0; );       // (Free: a note starts Delay and Fade-in, not the wave)
 dly = 10 * dpos ^ 3;  fd = 10 * fpos ^ 3;
 csync && tg == 0 && pl ? ( ph = beat_position / cbeats; )
@@ -163,26 +183,17 @@ ph -= 2 * floor(ph / 2);                           // (two cycles: Swing moves t
 u = ph;
 csync && abs(swing) > 0.001 ? ( sw = 1 + 0.5 * swing;  u = ph < sw ? ph / sw : 1 + (ph - sw) / (2 - sw); );
 cyc = u >= 1;
-cyc != lastcyc || ph < lastph ? ( held = rand(1); );
+cyc != lastcyc || ph < lastph ? ( held = nexth;  nexth = rand(1); );
 lastcyc = cyc;  lastph = ph;
-p = u - cyc + phase0;
-p -= floor(p);
-abs(tilt) > 0.001 ? ( tmid = 0.5 + 0.49 * tilt;  p = shape == 0 ? warp(p + 0.25) - 0.25 : warp(p); );
-shape == 0 ? ( v = 0.5 + 0.5 * sin(2 * $pi * p); ) :
-shape == 1 ? ( v = p < 0.5 ? 2 * p : 2 - 2 * p; ) :
-shape == 2 ? ( v = p; ) :
-shape == 3 ? ( v = p < 0.5 ? 1 : 0; ) :
-shape == 5 ? ( v = 1 - p; ) :
-shape == 6 ? ( v = p < 0.5 ? 0 : 1; ) :
-( v = held; );
-// curve bends the shape: > 0 holds it low longer, < 0 high
-curve > 0.001 ? ( v = v ^ (1 + 3 * curve); );
-curve < -0.001 ? ( v = 1 - (1 - v) ^ (1 - 3 * curve); );
+p = u - cyc;                                       // (how far this cycle is)
+st = stereo / 360;
+tmid = 0.5 + 0.49 * tilt;
 env = since < dly ? 0 : fd > 0.0005 ? min(1, (since - dly) / fd) : 1;
 since += dt;
-// bipolar: around 0.5 (the routes' offset is -0.5); unipolar: up from 0 (offset 0)
-out = bipolar >= 0.5 ? 0.5 + (v - 0.5) * amount * env : v * amount * env;
+out = level(wave(p + phase0, held));
+outr = st > 0 ? level(wave(p + phase0 + st, p + st >= 1 ? nexth : held)) : out;   // (Random: the next value, sooner)
 sliderchange(1);
+sliderchange(2 ^ 15);
 ]]
 
 -- the other modulators: the same build as the LFO (Output = slider1 = the plink source, Amount,
@@ -4380,6 +4391,497 @@ gmin = min(gmin, g);
 
 -- the Bit Sampler's own engine (2026-12-12; a Bit Sampler from before is an RS5k and stays one).
 -- gmem TKBitSpec, 1000000 + slot * 2400 (the layout is at its @gfx; the panel's side: M.smp_slot)
+-- Bit Delay (axtronaut's wish, 2026-12-15): a delay after Bitwig's Delay+. The parameters: 0 pattern, 1 sync, 2 time
+-- (ms), 3 sixteenths, 4 offset (%), 5 feedback, 6 level mode, 7 level, 8 low cut, 9 high cut, 10 detune, 11 its rate,
+-- 12 stereo detune, 13 width, 14 pan, 15 cross, 16 blur, 17 ducking, 18 mix, 19 forever, 20 time change, 21 glide,
+-- 22 clear, 23 / 24 the echoes' level, 25 how much they are ducked, 26 the time now (ms)
+NFX_SRC.delay = [[
+desc:TK Bit Delay
+//tags: delay echo
+// Written by TK_Theme_Bit_Devices_Panel.lua (TK Theme Bit): a delay after Bitwig's Delay+; the Devices
+// panel draws it.
+slider1:pattern=1<0,3,1{Mono,Stereo,Ping L,Ping R}>Pattern
+slider2:sync=1<0,1,1{Time,Beats}>Sync
+slider3:dtime=250<1,5000,0.1:log=70.7107>Time (ms)
+slider4:beats=3<1,16,1>Sixteenths
+slider5:offs=0<-50,50,0.01>Offset (%)
+slider6:fbk=45<0,122,0.1>Feedback (%)
+slider7:lmode=0<0,2,1{Soft Clip,Hard Clip,Comp}>Level Mode
+slider8:lthr=0<-36,12,0.1>Level (dB)
+slider9:locut=100<20,20000,1:log=632.456>Low Cut
+slider10:hicut=8000<20,20000,1:log=632.456>High Cut
+slider11:det=0<0,10,0.01>Detune (ms)
+slider12:drate=0.5<0.01,10,0.01:log=0.316228>Detune Rate (Hz)
+slider13:sdet=1<0,1,1{Off,On}>Stereo Detune
+slider14:wid=100<0,100,0.1>Width (%)
+slider15:pann=0<-100,100,0.1>Pan (%)
+slider16:crs=0<0,100,0.1>Cross (%)
+slider17:blur=0<0,5,1{Off,Soft,Wide,Still,Space,Reverse}>Blur
+slider18:duck=0<0,100,0.1>Ducking (%)
+slider19:wmix=35<0,100,0.1>Mix (%)
+slider20:forev=0<0,1,1{Off,On}>Forever
+slider21:tmode=0<0,1,1{Repitch,Fade}>Time Change
+slider22:glide=100<5,2000,1:log=100>Glide (ms)
+slider23:wipe=0<0,1,1>-Clear
+slider24:mwl=-90<-90,36,0.01>-Echo L
+slider25:mwr=-90<-90,36,0.01>-Echo R
+slider26:mgr=0<-90,0,0.01>-Ducked
+slider27:nowms=0<0,20000,0.01>-Now (ms)
+in_pin:L
+in_pin:R
+out_pin:L
+out_pin:R
+options:no_meter
+
+@init
+ext_noinit = 1;                                      // (the echoes go on when the song starts or stops)
+// two lines of 10.5 s or more, then twelve all-passes of 16384
+sz = 1;  while (sz < srate * 10.5) ( sz *= 2; );
+msk = sz - 1;
+BL = 0;  BR = sz;  AP = 2 * sz;
+memset(0, 0, 2 * sz + 12 * 16384);
+wp = 0;  wa = 0;  dc = 0;  fading = 0;  xf = 0;  ph = 0;
+kind = -1;  sw = 0;  sdir = 1;  sumM = 0;  nst = 0;  wantclr = 0;
+fz = 0;  cnt = 0;  ce = 0;  de = 0;  dg = 1;  dgt = 1;  fresh = 1;
+rp = 0;  rl = 1000;  rlp = 1000;
+pkl = pkr = 0;  gmin = 1;  mht = 0;
+lcl = lch = 0;
+
+// the line b, d samples back (d a whole number: the sample itself, so Forever loses nothing)
+function rd(b, d) local(p, i, f, y0, y1, y2, y3, c1, c2, c3) (
+  p = wp - d + 4 * sz;  i = floor(p);  f = p - i;
+  f < 0.000001 ? b[i & msk] : (
+    y0 = b[(i - 1) & msk];  y1 = b[i & msk];  y2 = b[(i + 1) & msk];  y3 = b[(i + 2) & msk];
+    c1 = 0.5 * (y2 - y0);  c2 = y0 - 2.5 * y1 + 2 * y2 - 0.5 * y3;  c3 = 0.5 * (y3 - y0) + 1.5 * (y1 - y2);
+    ((c3 * f + c2) * f + c1) * f + y1;
+  );
+);
+// Blur: all-passes, so every echo spreads out in time and keeps its tone
+function ap_set(k, ms) instance(o, n) ( o = AP + k * 16384;  n = max(8, floor(ms * srate / 1000)); );
+function ap_run(x, md) instance(o, n) local(p, i, f, d, v, y0, y2, y3) (
+  p = wa - n - md + 65536;  i = floor(p);  f = p - i;
+  d = o[i & 16383];
+  f > 0 ? (
+    y0 = o[(i - 1) & 16383];  y2 = o[(i + 1) & 16383];  y3 = o[(i + 2) & 16383];
+    d += f * 0.5 * (y2 - y0 + f * (2 * y0 - 5 * d + 4 * y2 - y3 + f * (3 * (d - y2) + y3 - y0)));
+  );
+  v = x - 0.6 * d;
+  o[wa & 16383] = v;
+  d + 0.6 * v;
+);
+function ap_six(m1, m2, m3, m4, m5, m6) instance(a1, a2, a3, a4, a5, a6) (
+  a1.ap_set(apk, m1);  a2.ap_set(apk + 1, m2);  a3.ap_set(apk + 2, m3);
+  a4.ap_set(apk + 3, m4);  a5.ap_set(apk + 4, m5);  a6.ap_set(apk + 5, m6);
+  sumM = a1.n + a2.n + a3.n + a4.n + (nst > 4 ? a5.n + a6.n : 0);
+);
+function blur_set(k) (
+  kind = k;
+  nst = k == 0 || k == 5 ? 0 : k < 3 ? 4 : 6;
+  apk = 6;
+  k == 1 ? dR.ap_six(3.1, 5.3, 7.9, 11.3, 1, 1) :
+  k == 2 ? dR.ap_six(3.4, 4.7, 8.6, 10.9, 1, 1) :
+  k == 3 ? dR.ap_six(13, 19, 29, 41, 53, 61) : dR.ap_six(19, 27, 47, 53, 73, 83);
+  apk = 0;
+  k < 3 ? dL.ap_six(3.1, 5.3, 7.9, 11.3, 1, 1) :
+  k == 3 ? dL.ap_six(13, 19, 29, 41, 53, 61) : dL.ap_six(17, 29, 43, 59, 71, 83);
+  nst == 0 ? sumM = 0;
+  memset(AP, 0, 12 * 16384);
+);
+// a 12 dB/oct low and high pass without a peak
+function lc_run(x) instance(s1, s2) local(v1, v2, v3) (   // (the high pass: Low Cut)
+  v3 = x - s2;  v1 = la1 * s1 + la2 * v3;  v2 = s2 + la2 * s1 + la3 * v3;
+  s1 = 2 * v1 - s1;  s2 = 2 * v2 - s2;
+  x - 1.41421356 * v1 - v2;
+);
+function hc_run(x) instance(s1, s2) local(v1, v2, v3) (   // (the low pass: High Cut)
+  v3 = x - s2;  v1 = ha1 * s1 + ha2 * v3;  v2 = s2 + ha2 * s1 + ha3 * v3;
+  s1 = 2 * v1 - s1;  s2 = 2 * v2 - s2;
+  v2;
+);
+function zero() instance(s1, s2) ( s1 = s2 = 0; );
+function th(x) ( x > 9 ? 1 : x < -9 ? -1 : ( x = exp(2 * x);  (x - 1) / (x + 1); ); );
+function lvl(x) ( lmode < 0.5 ? thr * th(x / thr) : lmode < 1.5 ? max(-thr, min(thr, x)) : max(-2 * thr, min(2 * thr, x * cg)); );
+function near(v, t) ( abs(v - t) < 0.00001 ? t : v + (t - v) * k5; );
+function wave01(v) ( 0.5 - 0.5 * cos($pi * v); );
+
+@block
+spb = 60 / max(tempo, 1) * srate;
+dmax = floor(sz * 0.95);
+dt = sync >= 0.5 ? beats * 0.25 * spb * (1 + offs / 100) : dtime * srate / 1000;
+dt = max(8, min(dmax, floor(dt + 0.5)));
+dc <= 0 ? ( dc = dt;  rl = rlp = dt; );
+nowms = dt / srate * 1000;
+g = play_state & 1;
+rvs = g && (!playing || abs(beat_position - bp) > 0.02);      // (the song started or jumped: Reverse starts anew)
+playing = g;
+bp = beat_position;  bpi = 1 / spb;
+thr = 10 ^ (lthr / 20);
+k5 = 1 - exp(-1 / (0.008 * srate));                  // (patterns and switches: 8 ms)
+gk = 1 - exp(-1 / (glide / 3000 * srate));           // (Glide: 95 % there after that long)
+fxs = 1 / max(64, glide / 1000 * srate);
+crel = exp(-1 / (0.12 * srate));
+dat = 1 - exp(-1 / (0.005 * srate));  drl = 1 - exp(-1 / (0.25 * srate));
+phi = 2 * $pi * drate / srate;
+// the pattern: how the input goes in (to L from l and r, to R from l and r), what comes back to its own side (S)
+// and to the other (X)
+pm = floor(pattern + 0.5);
+tLL = pm == 1 ? 1 : pm == 3 ? 0 : 0.5;  tLR = pm == 1 || pm == 3 ? 0 : 0.5;
+tRL = pm == 1 || pm == 2 ? 0 : 0.5;     tRR = pm == 1 ? 1 : pm == 2 ? 0 : 0.5;
+tX = pm == 1 ? crs / 100 : pm >= 2 ? 1 : 0;  tS = 1 - tX;  tZ = pm >= 2;
+// Width narrows the echoes, Pan (Mono) moves them
+tW = pm == 0 ? 1 : wid / 100;
+tPL = pm == 0 ? min(1, 1 - pann / 100) : 1;  tPR = pm == 0 ? min(1, 1 + pann / 100) : 1;
+// these move in a straight line over the block: a modulator gives one value per block
+tfb = fbk / 100;  tdw = cos(wmix * $pi / 200);  wmix >= 99.99 ? tdw = 0;  tww = sin(wmix * $pi / 200);
+tdt = det * srate / 1000;
+fresh ? ( fresh = 0;  fb = tfb;  dw = tdw;  ww = tww;  dp = tdt;  lcl = log(locut);  lch = log(hicut);
+  iLL = tLL;  iLR = tLR;  iRL = tRL;  iRR = tRR;  fX = tX;  fzx = tZ;  wdt = tW;  gPL = tPL;  gPR = tPR; );
+n1 = 1 / samplesblock;
+fbd = (tfb - fb) * n1;  dwd = (tdw - dw) * n1;  wwd = (tww - ww) * n1;  dpd = (tdt - dp) * n1;
+kt = floor(blur + 0.5);
+kind < 0 ? ( blur_set(kt);  sw = 1; );
+wipe >= 0.5 ? ( wantclr = 1;  wipe = 0;  sliderchange(2 ^ 22); );
+(kt != kind || wantclr) ? sdir = -1;
+ext_tail_size = min(60, (forev >= 0.5 || fbk >= 99 ? 60 : dt / srate * (2 + log(0.001) / log(max(fbk, 1) / 100)))) * srate;
+// the meters, held 50 ms for the panel
+mht += samplesblock / srate;
+vl = pkl > 0.0000316 ? 20 * log10(pkl) : -90;  vr = pkr > 0.0000316 ? 20 * log10(pkr) : -90;
+vg = gmin < 1 ? max(-90, 20 * log10(max(gmin, 0.0000316))) : 0;
+mht > 0.05 ? ( mht = 0;  mwl = vl;  mwr = vr;  mgr = vg; ) : ( mwl = max(mwl, vl);  mwr = max(mwr, vr);  mgr = min(mgr, vg); );
+sliderchange(2 ^ 23 + 2 ^ 24 + 2 ^ 25 + 2 ^ 26);
+pkl = pkr = 0;  gmin = 1;
+
+@sample
+inl = spl0;  inr = spl1;
+fb += fbd;  dw += dwd;  ww += wwd;  dp += dpd;
+iLL = near(iLL, tLL);  iLR = near(iLR, tLR);  iRL = near(iRL, tRL);  iRR = near(iRR, tRR);
+fX = near(fX, tX);  fzx = near(fzx, tZ);  wdt = near(wdt, tW);  gPL = near(gPL, tPL);  gPR = near(gPR, tPR);
+// every 16 samples: the filters, and Ducking (from -50 dB on, all the way at -14 dB)
+de += (max(abs(inl), abs(inr)) - de) * (max(abs(inl), abs(inr)) > de ? dat : drl);
+cnt <= 0 ? (
+  cnt = 16;
+  lcl += (log(max(locut, 20)) - lcl) * 0.2;  lch += (log(max(hicut, 20)) - lch) * 0.2;
+  g = tan($pi * min(0.49, exp(lcl) / srate));  la1 = 1 / (1 + g * (g + 1.41421356));  la2 = g * la1;  la3 = g * la2;
+  g = tan($pi * min(0.49, exp(lch) / srate));  ha1 = 1 / (1 + g * (g + 1.41421356));  ha2 = g * ha1;  ha3 = g * ha2;
+  dgt = duck > 0 ? 1 - duck / 100 * max(0, min(1, (20 * log10(max(de, 0.000001)) + 50) / 36)) : 1;
+);
+cnt -= 1;
+dg = near(dg, dgt);
+// the time: Repitch glides there (the pitch bends along), Fade plays both for a while
+fading ? (
+  xf += fxs;
+  xf >= 1 ? ( fading = 0;  dc = dn; );
+) : dc != dt ? (
+  tmode >= 0.5 ? ( fading = 1;  xf = 0;  dn = dt; ) : (
+    g = max(-3, min(0.75, (dt - dc) * gk));
+    dc += g;
+    abs(dt - dc) < 0.01 ? dc = dt;
+  );
+);
+// the switch of Blur and Clear: 6 ms down, switch, 6 ms up
+sdir < 0 ? (
+  sw -= 1 / (0.006 * srate);
+  sw <= 0 ? (
+    sw = 0;  sdir = 1;
+    wantclr ? ( wantclr = 0;  memset(0, 0, 2 * sz);  hL.zero();  hR.zero();  cL.zero();  cR.zero();  ce = 0; );
+    blur_set(kt);
+  );
+) : sw < 1 ? sw = min(1, sw + 1 / (0.006 * srate));
+// Detune
+ph += phi;  ph > 2 * $pi ? ph -= 2 * $pi;
+dp > 0.000001 ? ( m1 = dp * (1 + sin(ph));  m2 = sdet >= 0.5 ? dp * (1 - sin(ph)) : m1;  mc = dp; ) : ( m1 = m2 = mc = 0; );
+kind == 5 ? (
+  // Reverse: the last stretch, as long as the delay, played back to front; the stretches start on the beat
+  (rp >= rl || rvs) ? (
+    rlp = max(64, rp);  rp = 0;  rvs = 0;
+    rt = min(dc, sz / 3.3);
+    sync >= 0.5 && playing ? ( g = bp / (rt * bpi);  g -= floor(g);  rl = rt * (g < 0.98 ? 1 - g : 2 - g); ) : rl = rt;
+    rl = max(64, rl);
+  );
+  rx = min(0.01 * srate, min(rl, rlp) * 0.25);
+  g = 2 * rp + 4;
+  xl = rd(BL, g + m1);  xr = rd(BR, g + m2);
+  rp < rx ? (
+    a = wave01(rp / rx);  g = 2 * (rp + rlp) + 4;
+    xl = xl * a + rd(BL, g + m1) * (1 - a);  xr = xr * a + rd(BR, g + m2) * (1 - a);
+  );
+  rp += 1;
+) : (
+  // (Blur takes time itself, sumM on average: the echo leaves the line that much sooner, so it stays on the beat)
+  g = max(4, dc - min(sumM, floor(dc * 0.5)) - mc);
+  xl = rd(BL, g + m1);  xr = rd(BR, g + m2);
+  fading ? (
+    a = wave01(xf);  g = max(4, dn - min(sumM, floor(dn * 0.5)) - mc);
+    xl = xl * (1 - a) + rd(BL, g + m1) * a;  xr = xr * (1 - a) + rd(BR, g + m2) * a;
+  );
+);
+bp += bpi;
+nst > 0 ? (
+  kind == 2 || kind == 4 ? (
+    // Wide and Space: each side its own, slowly moving, and turned into each other and back
+    pw += 4.1 / srate;  pw > 2 * $pi ? pw -= 2 * $pi;
+    w1 = 0.00035 * srate * (1 + sin(pw));  w2 = 0.00035 * srate * (1 + cos(pw));
+    xl = dL.a2.ap_run(dL.a1.ap_run(xl, w1), 0);  xr = dR.a2.ap_run(dR.a1.ap_run(xr, w2), 0);
+    g = 0.906308 * xl - 0.422618 * xr;  xr = 0.422618 * xl + 0.906308 * xr;  xl = g;
+    xl = dL.a4.ap_run(dL.a3.ap_run(xl, w2), 0);  xr = dR.a4.ap_run(dR.a3.ap_run(xr, w1), 0);
+    nst > 4 ? ( xl = dL.a6.ap_run(dL.a5.ap_run(xl, 0), w1);  xr = dR.a6.ap_run(dR.a5.ap_run(xr, 0), w2); );
+    g = 0.906308 * xl + 0.422618 * xr;  xr = 0.906308 * xr - 0.422618 * xl;  xl = g;
+  ) : (
+    xl = dL.a4.ap_run(dL.a3.ap_run(dL.a2.ap_run(dL.a1.ap_run(xl, 0), 0), 0), 0);
+    xr = dR.a4.ap_run(dR.a3.ap_run(dR.a2.ap_run(dR.a1.ap_run(xr, 0), 0), 0), 0);
+    nst > 4 ? ( xl = dL.a6.ap_run(dL.a5.ap_run(xl, 0), 0);  xr = dR.a6.ap_run(dR.a5.ap_run(xr, 0), 0); );
+  );
+  wa = (wa + 1) & 16383;
+);
+sw < 1 ? ( xl *= sw;  xr *= sw; );
+xl = hL.hc_run(cL.lc_run(xl));  xr = hR.hc_run(cR.lc_run(xr));
+// Forever: what is in the line goes round unchanged, nothing new comes in
+forev >= 0.5 ? ( fz < 1 ? fz = min(1, fz + 1 / (0.02 * srate)); ) : fz > 0 ? fz = max(0, fz - 1 / (0.02 * srate));
+fz < 1 ? (
+  yl = xl * fb * dg;  yr = xr * fb * dg;
+  lmode > 1.5 ? ( ce = max(max(abs(yl), abs(yr)), ce * crel);  cg = ce > thr ? thr / ce : 1; );
+  yl = lvl(yl);  yr = lvl(yr);
+  nl = iLL * inl + iLR * inr + (1 - fX) * yl + fX * yr;
+  nr = iRL * inl + iRR * inr + (1 - fX) * yr + fX * yl;
+);
+fz > 0 ? (
+  a = rd(BL, dc);  g = rd(BR, dc);
+  yl = a + (g - a) * fzx;  yr = g + (a - g) * fzx;
+  fz < 1 ? ( nl += (yl - nl) * fz;  nr += (yr - nr) * fz; ) : ( nl = yl;  nr = yr; );
+);
+BL[wp] = nl;  BR[wp] = nr;
+wp = (wp + 1) & msk;
+// out
+g = (xl + xr) * 0.5;  a = (xl - xr) * 0.5 * wdt;
+xl = (g + a) * gPL * dg * ww;  xr = (g - a) * gPR * dg * ww;
+pkl = max(pkl, abs(xl));  pkr = max(pkr, abs(xr));  gmin = min(gmin, dg);
+spl0 = inl * dw + xl;  spl1 = inr * dw + xr;
+]]
+-- Bit Grains (axtronaut's wish, 2026-12-15): a granular effect. The parameters: 0 size, 1 density, 2 sync, 3 beat,
+-- 4 jitter, 5 position, 6 spray, 7 pitch, 8 its random, 9 pitch steps, 10 reverse, 11 spread, 12 level random, 13 shape,
+-- 14 feedback, 15 low cut, 16 high cut, 17 mix, 18 freeze, 19 clear, 20 / 21 the level, 22 the place of its picture in gmem
+NFX_SRC.grains = [[
+desc:TK Bit Grains
+//tags: granular delay
+// Written by TK_Theme_Bit_Devices_Panel.lua (TK Theme Bit): a granular effect; the Devices panel draws it.
+slider1:gsize=150<5,1000,0.1:log=70.7107>Size (ms)
+slider2:dens=15<0.5,100,0.01:log=7.07107>Density (per s)
+slider3:tsync=0<0,1,1{Free,Beat}>Sync
+slider4:gdiv=5<0,8,1{1/1,1/2,1/4,1/8,1/8 T,1/16,1/16 T,1/32,1/64}>Beat
+slider5:jit=50<0,100,0.1>Jitter (%)
+slider6:gpos=100<1,5000,0.1:log=70.7107>Position (ms)
+slider7:spr=100<1,3000,0.1:log=54.7723>Spray (ms)
+slider8:pit=0<-24,24,0.01>Pitch (st)
+slider9:prnd=0<0,24,0.01>Pitch Random (st)
+slider10:pscl=2<0,4,1{Free,Semitones,Octaves,Fifths,Key}>Pitch Steps
+slider11:rvc=0<0,100,0.1>Reverse (%)
+slider12:pspr=50<0,100,0.1>Spread (%)
+slider13:lrnd=0<0,100,0.1>Level Random (%)
+slider14:shp=0<0,3,1{Round,Flat,Pluck,Swell}>Shape
+slider15:fbk=0<0,100,0.1>Feedback (%)
+slider16:locut=60<20,20000,1:log=632.456>Low Cut
+slider17:hicut=16000<20,20000,1:log=632.456>High Cut
+slider18:wmix=50<0,100,0.1>Mix (%)
+slider19:frz=0<0,1,1{Off,On}>Freeze
+slider20:wipe=0<0,1,1>-Clear
+slider21:mwl=-90<-90,36,0.01>-Grains L
+slider22:mwr=-90<-90,36,0.01>-Grains R
+slider23:vslot=0<0,255,1>-View
+in_pin:L
+in_pin:R
+out_pin:L
+out_pin:R
+options:no_meter gmem=TKBitSpec
+
+@init
+ext_noinit = 1;
+// the sound that came in, 10.5 s or more; the shapes; the grains playing (64, 10 words each)
+sz = 1;  while (sz < srate * 10.5) ( sz *= 2; );
+msk = sz - 1;
+BL = 0;  BR = sz;  SH = 2 * sz;  GV = SH + 4200;  NV = 64;
+memset(0, 0, 2 * sz + 8192);
+// the picture, for the panel: gmem 5000000 + place * 1400 (a free place, taken while this plays): [0] whose,
+// [1] when it last wrote, [2] columns of 10 ms so far, [3] seconds written after Freeze, [4] grains,
+// from [10] on three each (seconds back, level, pan), from [300] on 1024 columns
+GB = 5000000;  KB = 4000000;  slot = 0;
+tok = 1 + floor(time_precise() * 1000000) % 1000000000 + rand(1000);
+wc = 2 * sz;  nact = 0;  nxt = 0;  pq = -1;  bp = 0;  tk = -1;  cnt = 0;  fresh = 1;  sw = 1;  sdir = 1;
+frzd = 0;  wrt = 1;  wg = 1;  wpf = 0;  stopat = 0;  colp = 0;  coln = 0;  colc = 0;  vt = 0;
+pkl = pkr = 0;  mht = 0;  fl = fr = 0;
+function wave01(v) ( 0.5 - 0.5 * cos($pi * v); );
+function shape(k, u) ( k == 0 ? wave01(2 * u) : k == 1 ? ( u < 0.1 ? wave01(u * 10) : u > 0.9 ? wave01((1 - u) * 10) : 1; ) :
+  k == 2 ? ( (u < 0.02 ? wave01(u * 50) : 1) * exp(-4 * u) * (1 - u) ) : ( (u > 0.98 ? wave01((1 - u) * 50) : 1) * exp(-4 * (1 - u)) * u ); );
+// (and of each shape its mean and mean square: how loud many of them together are)
+k = 0;  loop(4, a = b = i = 0;
+  loop(1024, v = shape(k, i / 1024);  SH[k * 1030 + i] = v;  a += v;  b += v * v;  i += 1; );
+  SH[k * 1030 + 1024] = shape(k, 1);
+  SH[k * 1030 + 1026] = a / 1024;  SH[k * 1030 + 1027] = b / 1024;  k += 1; );
+
+function lc_run(x) instance(s1, s2) local(v1, v2, v3) (
+  v3 = x - s2;  v1 = la1 * s1 + la2 * v3;  v2 = s2 + la2 * s1 + la3 * v3;
+  s1 = 2 * v1 - s1;  s2 = 2 * v2 - s2;
+  x - 1.41421356 * v1 - v2;
+);
+function hc_run(x) instance(s1, s2) local(v1, v2, v3) (
+  v3 = x - s2;  v1 = ha1 * s1 + ha2 * v3;  v2 = s2 + ha2 * s1 + ha3 * v3;
+  s1 = 2 * v1 - s1;  s2 = 2 * v2 - s2;
+  v2;
+);
+function zero() instance(s1, s2) ( s1 = s2 = 0; );
+function th(x) ( x > 9 ? 1 : x < -9 ? -1 : ( x = exp(2 * x);  (x - 1) / (x + 1); ); );
+// the random step of the pitch, to what Pitch Steps allows (the whole, so Pitch 5 with Octaves is 5, 17, -7 ...;
+// Key: the steps of the project's key, counted from its root)
+function steps(p, q) local(m, o, n, i, b) (
+  m = floor(pscl + 0.5);
+  m == 0 ? p + q : m == 1 ? p + floor(q + 0.5) : m == 2 ? p + 12 * floor(q / 12 + 0.5) :
+  m == 3 ? ( o = 12 * floor(q / 12);  n = q - o;  p + o + (n < 3.5 ? 0 : n < 9.5 ? 7 : 12); ) : (
+    n = floor(p + q + 0.5);  i = 0;  b = 99;
+    loop(7,
+      o = n + i;  b > 90 && gmem[KB + 4 + o - 12 * floor(o / 12)] >= 0.5 ? b = o;
+      o = n - i;  b > 90 && gmem[KB + 4 + o - 12 * floor(o / 12)] >= 0.5 ? b = o;
+      i += 1;
+    );
+    b > 90 ? n : b;
+  );
+);
+// a new grain
+function grain() local(st, rt, n, d, v, rv, lo, hi, q, ref) (
+  nact < NV ? (
+    st = max(-36, min(36, steps(pit, prnd * (rand(2) - 1))));
+    rt = abs(st) < 0.0001 ? 1 : 2 ^ (st / 12);
+    n = max(32, min(gsize * srate / 1000, sz * 0.4 / (1 + rt)));
+    rv = rand(100) < rvc;
+    ref = frzd ? wpf : wc;
+    // (it may not read past what came in, nor further back than there is)
+    lo = rv ? 4 : frzd ? rt * n + 4 : max(0, rt - 1) * n + 4;
+    hi = sz * 0.9 - (1 + rt) * n;
+    d = gpos * srate / 1000 + (spr > 1.001 ? rand(spr * srate / 1000) : 0);
+    v = GV + nact * 10;  nact += 1;
+    v[0] = ref - floor(max(lo, min(hi, d)));
+    v[1] = rv ? -rt : rt;
+    v[2] = 0;  v[3] = 1024 / n;
+    q = 0.25 * $pi * (1 + pspr / 100 * (rand(2) - 1));
+    v[4] = 1 - lrnd / 100 * rand(1);
+    v[5] = cos(q) * 1.41421356;  v[6] = sin(q) * 1.41421356;
+    v[7] = SH + 1030 * floor(shp + 0.5);
+  );
+);
+
+@block
+now = time_precise();
+// the place for the picture: a free one, its own after 0.2 s without another taking it
+slot > 0 && gmem[GB + slot * 1400] != tok ? slot = 0;
+slot < 1 ? (
+  k = 1;
+  while (k < 255 && gmem[GB + k * 1400] != 0 && abs(now - gmem[GB + k * 1400 + 1]) < 3) ( k += 1; );
+  slot = k;  vb = GB + k * 1400;  gmem[vb] = tok;  vage = now;  vslot = 0;
+);
+gmem[vb + 1] = now;
+now - vage > 0.2 && vslot != slot ? ( vslot = slot;  sliderchange(2 ^ 22); );
+kon = gmem[KB] > 0;
+spb = 60 / max(tempo, 1) * srate;
+g = play_state & 1;  g ? bp = beat_position;         // (stopped: it goes on counting by itself)
+bpi = 1 / spb;
+k = floor(gdiv + 0.5);
+div = k == 0 ? 4 : k == 1 ? 2 : k == 2 ? 1 : k == 3 ? 0.5 : k == 4 ? 1 / 3 : k == 5 ? 0.25 : k == 6 ? 1 / 6 : k == 7 ? 0.125 : 0.0625;
+iv = tsync >= 0.5 ? div * spb : srate / max(0.1, dens);
+nxt = min(nxt, 2 * iv);
+// how loud: many grains of one and the same place add up, scattered ones less so
+k = SH + 1030 * floor(shp + 0.5);
+a = min(NV, gsize * srate / 1000 / iv);
+b = min(1, (spr - 1) / 10 + abs(pit) + prnd + rvc / 100);
+tgn = max(1, a * k[1026]) ^ (b - 1) * max(1, sqrt(a * k[1027])) ^ -b;
+tfb = fbk / 100;  tdw = wmix >= 99.99 ? 0 : cos(wmix * $pi / 200);  tww = sin(wmix * $pi / 200);
+fresh ? ( fresh = 0;  fb = tfb;  dw = tdw;  ww = tww;  gn = tgn;  lcl = log(locut);  lch = log(hicut); );
+n1 = 1 / samplesblock;
+fbd = (tfb - fb) * n1;  dwd = (tdw - dw) * n1;  wwd = (tww - ww) * n1;
+k5 = 1 - exp(-1 / (0.02 * srate));
+wipe >= 0.5 ? ( sdir = -1;  wipe = 0;  sliderchange(2 ^ 19); );
+// Freeze: the grains look at what came in until now; the line itself stops once the grains that were playing are done
+frz >= 0.5 && !frzd ? (
+  frzd = 1;  wpf = wc;  a = 0;  k = GV;
+  loop(nact, a = max(a, (1024 - k[2]) / k[3]);  k += 10; );
+  stopat = wc + a + 0.02 * srate;
+) : frz < 0.5 && frzd ? ( frzd = 0; );
+ext_tail_size = min(60, frz >= 0.5 || fbk >= 99 ? 60 : (gpos + spr + gsize * 4) / 1000 * (1 + (fbk > 0 ? log(0.001) / log(fbk / 100) : 0))) * srate;
+// the picture and the meters
+now - vt > 0.012 ? (
+  vt = now;  k = GV;  a = vb + 10;  b = frzd ? wpf : wc;
+  loop(nact, gmem[a] = (b - k[0]) / srate;
+    gmem[a + 1] = k[7][floor(k[2])] * k[4];  gmem[a + 2] = k[6] - k[5];  a += 3;  k += 10; );
+  gmem[vb + 4] = nact;  gmem[vb + 2] = coln;  gmem[vb + 3] = frzd ? (wc - wpf) / srate : 0;
+);
+mht += samplesblock / srate;
+vl = pkl > 0.0000316 ? 20 * log10(pkl) : -90;  vr = pkr > 0.0000316 ? 20 * log10(pkr) : -90;
+mht > 0.05 ? ( mht = 0;  mwl = vl;  mwr = vr; ) : ( mwl = max(mwl, vl);  mwr = max(mwr, vr); );
+sliderchange(2 ^ 20 + 2 ^ 21);
+pkl = pkr = 0;
+
+@sample
+inl = spl0;  inr = spl1;
+fb += fbd;  dw += dwd;  ww += wwd;  gn += (tgn - gn) * k5;
+cnt <= 0 ? (
+  cnt = 16;
+  lcl += (log(max(locut, 20)) - lcl) * 0.2;  lch += (log(max(hicut, 20)) - lch) * 0.2;
+  g = tan($pi * min(0.49, exp(lcl) / srate));  la1 = 1 / (1 + g * (g + 1.41421356));  la2 = g * la1;  la3 = g * la2;
+  g = tan($pi * min(0.49, exp(lch) / srate));  ha1 = 1 / (1 + g * (g + 1.41421356));  ha2 = g * ha1;  ha3 = g * ha2;
+);
+cnt -= 1;
+// Clear: 6 ms down, empty, 6 ms up
+sdir < 0 ? (
+  sw -= 1 / (0.006 * srate);
+  sw <= 0 ? ( sw = 0;  sdir = 1;  memset(0, 0, 2 * sz);  nact = 0;  hL.zero();  hR.zero();  cL.zero();  cR.zero();  fl = fr = 0;
+    k = 0;  loop(1024, gmem[vb + 300 + k] = 0;  k += 1; ); );
+) : sw < 1 ? sw = min(1, sw + 1 / (0.006 * srate));
+// what comes in, with Feedback
+!frzd || wc < stopat ? (
+  wrt ? 0 : ( wrt = 1;  wg = 0; );                    // (after Freeze: it starts softly)
+  wg < 1 ? wg = min(1, wg + 1 / (0.005 * srate));
+  g = frzd ? min(wg, (stopat - wc) / (0.005 * srate)) : wg;
+  a = inl;  b = inr;
+  fb > 0 ? ( a += th(fl * fb);  b += th(fr * fb); );
+  a *= g;  b *= g;
+  k = wc & msk;  BL[k] = a;  BR[k] = b;
+  wc += 1;
+  colp = max(colp, max(abs(a), abs(b)));  colc += 1;
+  colc >= srate * 0.01 ? ( colc -= srate * 0.01;  gmem[vb + 300 + (coln & 1023)] = colp;  coln += 1;  colp = 0; );
+) : wrt = 0;
+// when the next grain starts
+tsync >= 0.5 ? (
+  g = floor(bp / div + 0.000001);
+  g != tk ? ( tk = g;  pq >= 0 ? grain();  pq = jit > 0 ? floor(rand(jit / 200 * iv)) : 0; );
+  pq >= 0 ? ( pq == 0 ? grain();  pq -= 1; );
+) : (
+  nxt -= 1;
+  nxt <= 0 ? ( grain();  nxt = max(1, nxt + iv * (1 + jit / 100 * (rand(2) - 1))); );
+);
+bp += bpi;
+// the grains
+xl = xr = 0;  v = GV;  k = 0;
+while (k < nact) (
+  p = v[0];  i = floor(p);  f = p - i;  u = v[2];  q = floor(u);
+  g = v[7] + q;  g = (g[0] + (g[1] - g[0]) * (u - q)) * v[4];
+  f < 0.000001 ? ( i &= msk;  a = BL[i];  b = BR[i]; ) : (
+    i0 = (i - 1) & msk;  i1 = i & msk;  i2 = (i + 1) & msk;  i3 = (i + 2) & msk;
+    y0 = BL[i0];  y1 = BL[i1];  y2 = BL[i2];  y3 = BL[i3];
+    a = y1 + f * 0.5 * (y2 - y0 + f * (2 * y0 - 5 * y1 + 4 * y2 - y3 + f * (3 * (y1 - y2) + y3 - y0)));
+    y0 = BR[i0];  y1 = BR[i1];  y2 = BR[i2];  y3 = BR[i3];
+    b = y1 + f * 0.5 * (y2 - y0 + f * (2 * y0 - 5 * y1 + 4 * y2 - y3 + f * (3 * (y1 - y2) + y3 - y0)));
+  );
+  xl += a * g * v[5];  xr += b * g * v[6];
+  v[0] = p + v[1];  u += v[3];
+  u >= 1024 ? (                                      // (done: the last one takes its place)
+    nact -= 1;
+    k < nact ? memcpy(v, GV + nact * 10, 10);
+  ) : ( v[2] = u;  k += 1;  v += 10; );
+);
+xl *= gn * sw;  xr *= gn * sw;
+xl = hL.hc_run(cL.lc_run(xl));  xr = hR.hc_run(cR.lc_run(xr));
+fl = xl;  fr = xr;
+xl *= ww;  xr *= ww;
+pkl = max(pkl, abs(xl));  pkr = max(pkr, abs(xr));
+spl0 = inl * dw + xl;  spl1 = inr * dw + xr;
+]]
 -- Bit Filter (St2's wish, 2026-12-14): the Sampler's filter (FLT) as a device of its own. A JSFX with its own
 -- name, so a filter put right after a Sampler is never taken for that Sampler's own ("TK Bit Filter",
 -- M.smp_tail). slider10: how far envelope, key and velocity move the cutoff now (octaves), for the panel
@@ -4397,6 +4899,11 @@ slider7:fdec=300<1,5000,1:log=500>Env Decay (ms)
 slider8:kt=0<0,1,0.01>Keytrack
 slider9:velamt=0<0,6,0.01>Velocity (oct)
 slider10:modo=0<-20,20,0.001>-Moving (oct)
+slider11:envloop=0<0,1,1{Off,On}>Loop
+slider12:model=0<0,2,1{Clean,Ladder,MS-20}>Model
+slider13:drive=0<0,36,0.1>Drive (dB)
+slider14:shl=0<-5,5,0.01>Left (oct)
+slider15:shr=0<-5,5,0.01>Right (oct)
 in_pin:L
 in_pin:R
 out_pin:L
@@ -4405,7 +4912,132 @@ options:no_meter
 
 @init
 ]] .. FLT.init .. [[
-lastnote = 60;  lastvel = 0;  env = 0;  env_st = 0;
+// Ladder and MS-20: the circuits' own equations, solved (trapezoid, Newton) at twice the sample rate.
+// Ladder, Moog's transistor ladder: every stage a transistor pair, dy/dt = w (tanh(stage before) - tanh(y)), the
+// last one back to the input k times (4 = it sings); in units of 2 VT. High and band: the stages mixed.
+// MS-20, the later filter (two OTAs) with the values of its circuit as T. E. Stinchcombe's study has them: the OTAs
+// after 10k / 10k / 220 ohm, and in the feedback an amplifier (10k / 3.3k) with three diodes each way over it.
+// High pass and band pass: the sound goes in at the second or the first capacitor (as in the MS-20: high is 6 dB/oct).
+ML_A = 0.4122;                                     // (an OTA: tanh(A * volts) / A)
+// what the diodes leave over the 10k, for 0 to 32 V at the amplifier (memory 0 to 4096)
+ml_i = 0;
+loop(4097,
+  ml_c = ml_i / 128 / 3300;
+  ml_q = ml_c / 0.00000000504;
+  ml_v = min(ml_c * 10000, 0.1358676 * log(ml_q + sqrt(ml_q * ml_q + 1)));
+  loop(30,
+    ml_q = exp(ml_v / 0.1358676);
+    ml_v -= (ml_v / 10000 + 0.00000000252 * (ml_q - 1 / ml_q) - ml_c) / (0.0001 + 0.000000018547468 * (ml_q + 1 / ml_q));
+  );
+  ml_i[0] = ml_v;
+  ml_i += 1;
+);
+function ml_th(x) local(q) (
+  q = x * x;
+  x > 4.97 ? 1 : x < -4.97 ? -1 : x * (135135 + q * (17325 + q * (378 + q))) / (135135 + q * (62370 + q * (3150 + 28 * q)));
+);
+function ld_step(v) instance(y1, y2, y3, y4, s1, s2, s3, s4, o1, o2, o3, o4) local(t0, t1, t2, t3, t4, d0, d1, d2, d3, d4, a1, a2, a3, a4, b1, b2, b3, b4, p1, p4, q, n) (
+  // the first guess: straight on from the last two
+  q = y1;  y1 += y1 - o1;  o1 = q;  q = y2;  y2 += y2 - o2;  o2 = q;
+  q = y3;  y3 += y3 - o3;  o3 = q;  q = y4;  y4 += y4 - o4;  o4 = q;
+  n = 0;
+  while (
+    p1 = y1;  p4 = y4;
+    t0 = ml_th(v - ml_k * y4);  d0 = 1 - t0 * t0;
+    t1 = ml_th(y1);  d1 = 1 - t1 * t1;  t2 = ml_th(y2);  d2 = 1 - t2 * t2;
+    t3 = ml_th(y3);  d3 = 1 - t3 * t3;  t4 = ml_th(y4);  d4 = 1 - t4 * t4;
+    q = 1 / (1 + ml_g * d1);  a1 = (s1 + ml_g * (t0 + d0 * ml_k * y4 - t1 + d1 * y1)) * q;  b1 = -ml_g * d0 * ml_k * q;
+    q = 1 / (1 + ml_g * d2);  a2 = (s2 + ml_g * (t1 - d1 * y1 + d1 * a1 - t2 + d2 * y2)) * q;  b2 = ml_g * d1 * b1 * q;
+    q = 1 / (1 + ml_g * d3);  a3 = (s3 + ml_g * (t2 - d2 * y2 + d2 * a2 - t3 + d3 * y3)) * q;  b3 = ml_g * d2 * b2 * q;
+    q = 1 / (1 + ml_g * d4);  a4 = (s4 + ml_g * (t3 - d3 * y3 + d3 * a3 - t4 + d4 * y4)) * q;  b4 = ml_g * d3 * b3 * q;
+    y4 = a4 / (1 - b4);  y1 = a1 + b1 * y4;  y2 = a2 + b2 * y4;  y3 = a3 + b3 * y4;
+    n += 1;
+    n < 8 && (abs(y4 - p4) > 0.003 || abs(y1 - p1) > 0.003);
+  );
+  s1 = 2 * y1 - s1;  s2 = 2 * y2 - s2;  s3 = 2 * y3 - s3;  s4 = 2 * y4 - s4;
+  ml_m0 * (v - ml_k * y4) + ml_m1 * y1 + ml_m2 * y2 + ml_m3 * y3 + ml_m4 * y4;
+);
+function ms_step(v) instance(y1, y2, s1, s2, o1, o2) local(v2, v3, z, w, dw, az, i, df, t1, t2, d1, d2, r1, r2, ja, jb, jc, jd, de, e1, e2, n) (
+  e1 = y1;  y1 += y1 - o1;  o1 = e1;  e1 = y2;  y2 += y2 - o2;  o2 = e1;
+  n = 0;
+  while (
+    v3 = y2 + ml_hi * v;  z = ml_k * v3;
+    az = abs(z) * 128;  i = min(floor(az), 4095);
+    dw = i[1] - i[0];  w = i[0] + dw * (az - i);
+    z < 0 ? w = -w;
+    df = ml_k * (1 + dw * 128);
+    v2 = y1 + z + w + ml_bp * v;
+    t1 = ml_th(ML_A * (ml_lo * v - v2));  d1 = 1 - t1 * t1;
+    t2 = ml_th(ML_A * (v2 - v3));  d2 = 1 - t2 * t2;
+    r1 = y1 - s1 - ml_g * t1 / ML_A;  r2 = y2 - s2 - ml_g * t2 / ML_A;
+    ja = 1 + ml_g * d1;  jb = ml_g * d1 * df;  jc = -ml_g * d2;  jd = 1 - ml_g * d2 * (df - 1);
+    de = 1 / (ja * jd - jb * jc);
+    e1 = (r1 * jd - r2 * jb) * de;  e2 = (r2 * ja - r1 * jc) * de;
+    y1 -= e1;  y2 -= e2;
+    n += 1;
+    n < 8 && (abs(e1) > 0.003 || abs(e2) > 0.003);
+  );
+  s1 = 2 * y1 - s1;  s2 = 2 * y2 - s2;
+  y2 + ml_hi * v;
+);
+function ml_zero() instance(y1, y2, y3, y4, s1, s2, s3, s4, o1, o2, o3, o4) ( y1 = y2 = y3 = y4 = s1 = s2 = s3 = s4 = o1 = o2 = o3 = o4 = 0; );
+// a half-band filter up and down: eight all-pass sections, two branches
+function hb_a(v, c) instance(xx, yy) local(o) ( o = (v - yy) * c + xx;  xx = v;  yy = o; );
+function ml_run(v) instance(u1, u2, u3, u4, u5, u6, u7, u8, w1, w2, w3, w4, w5, w6, w7, w8, y1, y2) local(p, q) (
+  ml_os ? (
+    p = u7.hb_a(u5.hb_a(u3.hb_a(u1.hb_a(v, 0.040633460924), 0.300757055992), 0.609524314896), 0.849223810392);
+    q = u8.hb_a(u6.hb_a(u4.hb_a(u2.hb_a(v, 0.150505129023), 0.460774504961), 0.738503841119), 0.949742783705);
+    ml_mdl < 1.5 ? ( p = this.ld_step(p);  q = this.ld_step(q); ) : ( p = this.ms_step(p);  q = this.ms_step(q); );
+    v = 0.5 * (w7.hb_a(w5.hb_a(w3.hb_a(w1.hb_a(q, 0.040633460924), 0.300757055992), 0.609524314896), 0.849223810392)
+      + w8.hb_a(w6.hb_a(w4.hb_a(w2.hb_a(p, 0.150505129023), 0.460774504961), 0.738503841119), 0.949742783705));
+  ) : ( v = ml_mdl < 1.5 ? this.ld_step(v) : this.ms_step(v); );
+  !(abs(y1) + abs(y2) < 1000000) ? ( this.ml_zero();  v = 0; );
+  v;
+);
+// the right side as the left one (while both get the same sound, only the left one is worked out)
+function ml_same() (
+  flt_aR.y1 = flt_aL.y1;  flt_aR.y2 = flt_aL.y2;  flt_aR.y3 = flt_aL.y3;  flt_aR.y4 = flt_aL.y4;
+  flt_aR.s1 = flt_aL.s1;  flt_aR.s2 = flt_aL.s2;  flt_aR.s3 = flt_aL.s3;  flt_aR.s4 = flt_aL.s4;
+  flt_aR.o1 = flt_aL.o1;  flt_aR.o2 = flt_aL.o2;  flt_aR.o3 = flt_aL.o3;  flt_aR.o4 = flt_aL.o4;
+  flt_aR.u1.xx = flt_aL.u1.xx;  flt_aR.u1.yy = flt_aL.u1.yy;
+  flt_aR.u2.xx = flt_aL.u2.xx;  flt_aR.u2.yy = flt_aL.u2.yy;
+  flt_aR.u3.xx = flt_aL.u3.xx;  flt_aR.u3.yy = flt_aL.u3.yy;
+  flt_aR.u4.xx = flt_aL.u4.xx;  flt_aR.u4.yy = flt_aL.u4.yy;
+  flt_aR.u5.xx = flt_aL.u5.xx;  flt_aR.u5.yy = flt_aL.u5.yy;
+  flt_aR.u6.xx = flt_aL.u6.xx;  flt_aR.u6.yy = flt_aL.u6.yy;
+  flt_aR.u7.xx = flt_aL.u7.xx;  flt_aR.u7.yy = flt_aL.u7.yy;
+  flt_aR.u8.xx = flt_aL.u8.xx;  flt_aR.u8.yy = flt_aL.u8.yy;
+  flt_aR.w1.xx = flt_aL.w1.xx;  flt_aR.w1.yy = flt_aL.w1.yy;
+  flt_aR.w2.xx = flt_aL.w2.xx;  flt_aR.w2.yy = flt_aL.w2.yy;
+  flt_aR.w3.xx = flt_aL.w3.xx;  flt_aR.w3.yy = flt_aL.w3.yy;
+  flt_aR.w4.xx = flt_aL.w4.xx;  flt_aR.w4.yy = flt_aL.w4.yy;
+  flt_aR.w5.xx = flt_aL.w5.xx;  flt_aR.w5.yy = flt_aL.w5.yy;
+  flt_aR.w6.xx = flt_aL.w6.xx;  flt_aR.w6.yy = flt_aL.w6.yy;
+  flt_aR.w7.xx = flt_aL.w7.xx;  flt_aR.w7.yy = flt_aL.w7.yy;
+  flt_aR.w8.xx = flt_aL.w8.xx;  flt_aR.w8.yy = flt_aL.w8.yy;
+);
+function ml_coef() local(f, hi, bd, st) (
+  f = min(max(exp(flt_lc + flt_mod * 0.693147), 20), srate * 0.45);
+  ml_g = tan($pi * f / (ml_os ? 2 * srate : srate));
+  ml_mdl = model;
+  hi = type > 0.5 && type < 1.5;  bd = type >= 1.5;  st = slope >= 0.5;
+  ml_mdl < 1.5 ? (
+    ml_k = 4.4 * min(max(flt_rs, 0), 1);
+    ml_m0 = hi ? 1 : 0;
+    ml_m1 = hi ? (st ? -4 : -2) : bd && !st ? 2 : 0;
+    ml_m2 = hi ? (st ? 6 : 1) : bd ? (st ? 4 : -2) : st ? 0 : 1;
+    ml_m3 = st ? (hi ? -4 : bd ? -8 : 0) : 0;
+    ml_m4 = st ? (hi ? 1 : bd ? 4 : 1) : 0;
+    ml_in = 1;  ml_out = 1;
+  ) : (
+    ml_k = 10 / 18.2 * min(max(flt_rs, 0), 1);
+    ml_lo = !hi && !bd;  ml_hi = hi;  ml_bp = bd;
+    ml_in = 2.5;  ml_out = bd ? 0.8 : 0.4;         // (0 dB = 2.5 V)
+  );
+);
+ml_os = srate < 88000;
+ml_mdl = -1;  ml_mono = 0;  ml_dr = 10 ^ (drive / 20);  ml_k = 0;  ml_g = 0;
+lastnote = 60;  lastvel = 0;  env = 0;  env_st = 0;  flt_sl = shl;  flt_sr = shr;  split = 0;  wasplay = 0;  ml_was = model;
 
 @block
 // the notes that reach this place (they pass on): a note-on starts the envelope, keytrack and
@@ -4414,6 +5046,14 @@ while (midirecv(ofs, m1, m2, m3)) (
   (m1 & 0xF0) == 0x90 && m3 > 0 ? ( lastnote = m2;  lastvel = m3 / 127;  env_st = 1; );
   midisend(ofs, m1, m2, m3);
 );
+// Loop: at the end of the decay the envelope starts again, also without notes; from the start when the song starts
+envloop >= 0.5 ? (
+  (play_state & 1) && !wasplay ? ( env = 0;  env_st = 1; );
+  env_st == 0 ? ( env_st = 1; );
+);
+wasplay = play_state & 1;
+model != ml_was ? ( ml_was = model;  flt_cnt = 0;  flt_aL.ml_zero();  flt_aR.ml_zero();  ml_same();  ml_mono = 1;  model >= 0.5 ? ml_coef(); );
+ml_dt = 10 ^ (drive / 20);
 env_ai = 16 / max(1, fatt * 0.001 * srate);
 env_dc = exp(-4.6 * 16 / max(1, fdec * 0.001 * srate));
 modo = flt_mod;
@@ -4421,12 +5061,53 @@ modo = flt_mod;
 @sample
 flt_cnt <= 0 ? (
   env_st == 1 ? ( env += env_ai;  env >= 1 ? ( env = 1;  env_st = 2; ); )
-  : env_st == 2 ? ( env *= env_dc;  env < 0.0001 ? ( env = 0;  env_st = 0; ); );
+  : env_st == 2 ? ( env *= env_dc;  envloop >= 0.5 ? ( env < 0.01 ? env_st = 1; ) : env < 0.0001 ? ( env = 0;  env_st = 0; ); );
   flt_mod = envamt * env + kt * (lastnote - 60) / 12 + velamt * lastvel;
+  // Left and Right: the cutoff of one side that much higher or lower
+  flt_sl += (shl - flt_sl) * 0.2;  abs(flt_sl - shl) < 0.0005 ? flt_sl = shl;
+  flt_sr += (shr - flt_sr) * 0.2;  abs(flt_sr - shr) < 0.0005 ? flt_sr = shr;
+  split = flt_sl != 0 || flt_sr != 0;
 );
-flt_l = spl0;  flt_r = spl1;
+model < 0.5 && split ? (
+  flt_cnt <= 0 ? (
+    flt_cnt = 16;
+    flt_lc += (log(max(cut, 20)) - flt_lc) * 0.2;  flt_rs += (res - flt_rs) * 0.2;
+    both = flt_mod;
+    flt_mod = both + flt_sr;  flt_coef();  sr1 = flt_a1;  sr2 = flt_a2;  sr3 = flt_a3;
+    flt_mod = both + flt_sl;  flt_coef();  sl1 = flt_a1;  sl2 = flt_a2;  sl3 = flt_a3;
+    flt_mod = both;
+  );
+  flt_cnt -= 1;
+  flt_a1 = sl1;  flt_a2 = sl2;  flt_a3 = sl3;
+  spl0 = flt_aL.flt_svf(spl0);  slope >= 0.5 ? spl0 = flt_bL.flt_svf(spl0);
+  flt_a1 = sr1;  flt_a2 = sr2;  flt_a3 = sr3;
+  spl1 = flt_aR.flt_svf(spl1);  slope >= 0.5 ? spl1 = flt_bR.flt_svf(spl1);
+) : model < 0.5 ? (
+  flt_l = spl0;  flt_r = spl1;
 ]] .. FLT.sample .. [[
-spl0 = flt_l;  spl1 = flt_r;
+  spl0 = flt_l;  spl1 = flt_r;
+) : (
+  flt_cnt <= 0 ? (
+    flt_cnt = 16;
+    flt_lc += (log(max(cut, 20)) - flt_lc) * 0.2;  flt_rs += (res - flt_rs) * 0.2;
+    ml_coef();
+    split ? (
+      both = flt_mod;
+      flt_mod = both + flt_sr;  ml_coef();  ml_gr = ml_g;
+      flt_mod = both + flt_sl;  ml_coef();  ml_gl = ml_g;
+      flt_mod = both;
+    );
+  );
+  flt_cnt -= 1;
+  ml_dr += (ml_dt - ml_dr) * 0.002;
+  ml_i = ml_dr * ml_in;  ml_q = ml_out / ml_dr;
+  ml_v = (rand(2) - 1) * 0.000000001;              // (a whisper of noise, as a circuit has: without it nothing starts to sing)
+  ml_mono && (spl0 != spl1 || split) ? ( ml_mono = 0;  ml_same(); );
+  split ? ( ml_g = ml_gl; );
+  spl0 = flt_aL.ml_run(spl0 * ml_i + ml_v) * ml_q;
+  split ? ( ml_g = ml_gr; );
+  spl1 = ml_mono ? spl0 : flt_aR.ml_run(spl1 * ml_i + ml_v) * ml_q;
+);
 ]]
 NFX_SRC.sampler = [[
 desc:TK Bit Sampler
@@ -5945,6 +6626,8 @@ local MODS = {
   sampler = { label = "Bit Sampler", menu = "Bit Sampler", desc = "TK Bit Sampler", file = "TK Bit Sampler.jsfx", src = NFX_SRC.sampler },
   drumone = { label = "Drum Engine", menu = "Drum Engine", desc = "TK Bit Drum Engine", file = "TK Bit Drum Engine.jsfx", src = NFX_SRC.one },
   afilt = { label = "Bit Filter", menu = "Bit Filter", desc = "TK Bit Audio Filter", file = "TK Bit Audio Filter.jsfx", src = NFX_SRC.afilt },   -- (a device; "smpfilter" is the Sampler's)
+  delay = { label = "Bit Delay", menu = "Bit Delay", desc = "TK Bit Delay", file = "TK Bit Delay.jsfx", src = NFX_SRC.delay },
+  grains = { label = "Bit Grains", menu = "Bit Grains", desc = "TK Bit Grains", file = "TK Bit Grains.jsfx", src = NFX_SRC.grains },
   lim = { label = "Limiter", menu = "Limiter", desc = "TK Bit Limiter", file = "TK Bit Limiter.jsfx", src = LIM_SRC },
   adsr = { label = "ADSR", menu = "ADSR", desc = "TK Bit ADSR", file = "TK Bit ADSR.jsfx", src = ADSR_SRC, first = true },
   midi = { label = "MIDI", menu = "MIDI", desc = "TK Bit MIDI", file = "TK Bit MIDI.jsfx", src = MIDI_SRC, first = true },
@@ -7156,7 +7839,7 @@ function MP.save()
   f:write(J.enc(MP.data), "\n")
   f:close()
 end
-local MP_SKIP = { Wet = true, Bypass = true, Delta = true, Output = true }
+local MP_SKIP = { Wet = true, Bypass = true, Delta = true, Output = true, ["Output R"] = true }
 -- a plug-in as modulator: its whole state, as REAPER keeps it in the track's FX chain (the li-th FX of
 -- it), without what belongs to this project: its id, modulation and automation
 function MP.state(tr, li)
@@ -7277,7 +7960,7 @@ function MP.defaults(kind)
   MP.defc[kind] = out
   return out
 end
-MP.NEW = { Trigger = true, Tilt = true, Delay = true, ["Fade-in"] = true, Swing = true }
+MP.NEW = { Trigger = true, Tilt = true, Delay = true, ["Fade-in"] = true, Swing = true, Stereo = true }
 -- pr.default: back to the kind's own settings and name
 function MP.apply(tr, li, pr)
   r.Undo_BeginBlock2(0)
@@ -8785,7 +9468,7 @@ function D.mknob(tr, li, p, label, x, y, dl, txt, tip, items)   -- (txt: its val
   end
   if r.ImGui_IsItemHovered(ctx) and r.ImGui_IsMouseDoubleClicked(ctx, 0) and not S.route then
     local def = ({ Phase = 0, Curve = 0.5, Amount = 1, Smooth = 0, Gain = 0.5, Value = 0, Glide = 0, Velocity = 0.5,
-      Tilt = 0.5, Swing = 0.5, Delay = 0, ["Fade-in"] = 0, Sustain = 0.6, ["Macro 1"] = 0, ["Macro 2"] = 0, ["Macro 3"] = 0, ["Macro 4"] = 0 })[label]
+      Tilt = 0.5, Swing = 0.5, Stereo = 0, Delay = 0, ["Fade-in"] = 0, Sustain = 0.6, ["Macro 1"] = 0, ["Macro 2"] = 0, ["Macro 3"] = 0, ["Macro 4"] = 0 })[label]
     D.kreset(tr, li, p, li, p, modded, def)
   end
   if r.ImGui_IsItemClicked(ctx, 1) then r.ImGui_OpenPopup(ctx, "##mkmenu" .. p) end
@@ -8919,7 +9602,8 @@ for _, k in ipairs(MODS.order) do MODS.all[#MODS.all + 1] = k end
 local PAGES = {
   lfo = { { "wave", "Shape", "Waveform" }, { "knob", "Rate (Hz)", "Rate" }, { "clock" }, { "trig", "Trigger", "Trigger", { "Free", "Note", "Sync" } },
     { "time", "Delay", "Delay" }, { "time", "Fade-in", "Fade-in" },
-    { "knob", "Phase", "Phase" }, { "knob", "Tilt", "Tilt" }, { "knob", "Curve", "Curve" }, { "swing", "Swing", "Swing" }, { "bip" }, { "knob", "Amount", "Amount" } },
+    { "knob", "Phase", "Phase" }, { "knob", "Tilt", "Tilt" }, { "knob", "Curve", "Curve" }, { "swing", "Swing", "Swing" }, { "bip" }, { "knob", "Amount", "Amount" },
+    { "stereo", "Stereo", "Stereo" } },
   steps = { { "knob", "Steps", "Steps" }, { "srate", "Rate", "Rate" }, { "clockbip" }, { "knob", "Smooth", "Smooth" }, { "swing", "Swing", "Swing" } },
   random = { { "knob", "Rate (Hz)", "Rate" }, { "clock" }, { "knob", "Smooth", "Smooth" }, { "knob", "Feedback", "FB" },
     { "choose", "Trigger", "Mode", { "Free", "Note", "Sync" } }, { "bip" }, { "knob", "Amount", "Amount" } },
@@ -8950,6 +9634,11 @@ local PAGES = {
 M.PAGES = PAGES                    -- (for the remote controls' list of pages, above)
 -- (a Steps still open from before its clock, until the project is reopened)
 M.STEPS_OLD = { { "knob", "Steps", "Steps" }, { "choose", "Timebase", "Timebase", TBASE }, { "knob", "Smooth", "Smooth" }, { "bip" } }
+-- (four wide, on a remote controls page: Timebase and Bipolar share a place, so it stays three rows)
+M.LFO_NARROW = {}
+for _, it in ipairs(PAGES.lfo) do
+  if it[1] ~= "bip" then M.LFO_NARROW[#M.LFO_NARROW + 1] = it[1] == "clock" and { "clockbip" } or it end
+end
 M.LFO_OLD = { { "knob", "Rate (Hz)", "Rate" }, { "choose", "Mode", "Mode", { "Free", "Sync" } }, { "choose", "Timebase", "Timebase", TBASE },
   { "knob", "Phase", "Phase" }, { "wave", "Shape", "Waveform" }, { "bip" }, { "knob", "Curve", "Curve" }, { "knob", "Amount", "Amount" } }
 -- an LFO or Steps that was loaded before its newest parameters: loaded again, once (it keeps its
@@ -8960,7 +9649,7 @@ function M.mod_fresh(tr, li, lg, kind)
   S.mfresh[lg] = true
   local sh = kind == "lfo" and F.param_index(tr, li, "Shape")      -- (an LFO without the reverse shapes: older too)
   local old = sh and select(3, r.TrackFX_GetParam(tr, li, sh)) < #SHAPES - 1
-  if F.param_index(tr, li, "Swing") and not old or not M.install(kind) then return end
+  if F.param_index(tr, li, kind == "lfo" and "Stereo" or "Swing") and not old or not M.install(kind) then return end
   H.later(function()
     local a = F.index(tr, lg)
     if not a then return end
@@ -8997,14 +9686,14 @@ function D.modpage(tr, lg, x, y, w, dl)
   if not li then return end
   local kind = F.mod_kind(tr, li) or "lfo"
   M.mod_fresh(tr, li, lg, kind)
-  local nc = math.max(4, math.min(kind == "lfo" and 6 or kind == "steps" and 5 or 4, math.floor(w / SLOT)))   -- (columns: 4 on a remote page, more in its own editor)
+  local nc = math.max(4, math.min(kind == "lfo" and 7 or kind == "steps" and 5 or 4, math.floor(w / SLOT)))   -- (columns: 4 on a remote page, more in its own editor)
   local sx = x + (w - nc * SLOT) / 2
   local function at(k) return sx + ((k - 1) % nc) * SLOT, y + ((k - 1) // nc) * (SH + 2) end
   local mode = F.param_index_c(tr, li, "Mode")
   local synced = mode and r.TrackFX_GetParam(tr, li, mode) >= 0.5
   local list = PAGES[kind]
   if kind == "steps" and not F.param_index_c(tr, li, "Clock") then list = M.STEPS_OLD end
-  if kind == "lfo" and not F.param_index_c(tr, li, "Clock") then list = M.LFO_OLD end
+  if kind == "lfo" and not F.param_index_c(tr, li, "Clock") then list = M.LFO_OLD elseif kind == "lfo" and nc < 7 then list = M.LFO_NARROW end
   local narrow = kind == "steps" and nc < 5         -- (Swing goes beside the steps)
   for k, it in ipairs(list) do
     local cx, cy = at(k)
@@ -9057,6 +9746,9 @@ function D.modpage(tr, lg, x, y, w, dl)
       D.mknob(tr, li, p, it[3], cx, cy, dl, M.pct(r.TrackFX_GetParam(tr, li, p)),
         "Swing: every second " .. (kind == "lfo" and "cycle" or "step") .. " later (+) or earlier (-), as the swing of REAPER's grid\nOnly with a note value as timebase",
         { { "Take the swing of REAPER's grid  (" .. (g and M.pct(g) or "off") .. ")", function() M.nset(tr, li, p, g or 0, "swing from the grid") end } })
+    elseif it[1] == "stereo" then
+      D.mknob(tr, li, p, it[3], cx, cy, dl, ("%d\u{00B0}"):format(math.floor(r.TrackFX_GetParam(tr, li, p) + 0.5)),
+        "Stereo: a second output, R, with the same wave this far ahead (180\u{00B0}: the opposite)\nThe tile then has two routing keys, L and R. On Left or Right of a Bit Filter one drag sets both")
     elseif it[1] == "trig" then
       D.mchoose(tr, li, p, it[3], cx, cy, it[4], nil, dl, "Free: it runs on (with a note value: locked to the song)\nNote: from the start on every note\nSync: from the start when the song starts",
         function(v) if v == 1 then M.mod_front(tr, lg) end end)
@@ -9592,6 +10284,8 @@ function D.drag(tr, i, p, base, cur, modded, label)
   if li and ds == li and dout == (S.route_out or F.param_index_cached(tr, li)) then
     M.rbyp_clear(tr, i, p)
     F.set(tr, i, p, "plink.scale", H.clamp((F.cfg(tr, i, p, "plink.scale") or 0) - 2 * k, -2, 2))
+    local q, _, has = M.lr_pair(tr, i, p, li, dout)
+    if has then M.rbyp_clear(tr, i, q); F.set(tr, i, q, "plink.scale", F.cfg(tr, i, p, "plink.scale") or 0) end
     S.drag = "modulation amount"
     return base, cur
   end
@@ -9602,6 +10296,18 @@ function D.drag(tr, i, p, base, cur, modded, label)
   S.dacc = { key = key, v = nv, t = now }
   S.drag = label
   return nv, modded and cur or nv
+end
+-- Left and Right of a Bit Filter belong to the two outputs of a stereo LFO: routing one of them routes the
+-- other one too, and the drag sets both. The partner's parameter and output, or nil
+function M.lr_pair(tr, i, p, li, out)
+  if (p ~= 13 and p ~= 14) or i >= 0x2000000 or not li or F.mod_kind(tr, li) ~= "lfo" or M.devkind(tr, i) ~= "afilt" then return end
+  if select(2, r.TrackFX_GetParamName(tr, i, 14, "")) ~= "Right (oct)" then return end
+  local a, b, st = F.param_index_cached(tr, li), F.param_index_c(tr, li, "Output R"), F.param_index_c(tr, li, "Stereo")
+  if not b or not st or r.TrackFX_GetParam(tr, li, st) < 0.5 or out ~= a and out ~= b then return end
+  local q = 27 - p
+  local qs = M.psource(tr, i, q)
+  if qs and qs ~= li then return end                 -- (another modulator has it: left alone)
+  return q, out == a and b or a, qs ~= nil
 end
 -- a click on a parameter while a routing button is on: route that LFO to it (amount 0, the
 -- drag sets it). Returns true when it was a routing click.
@@ -9648,6 +10354,8 @@ function D.route_hit(tr, i, p)
   local ps, pout = M.psource(tr, i, p)
   local same = ps == li and pout == out
   if not same then
+    local q, qout = M.lr_pair(tr, i, p, li, out)
+    if q then M.route(tr, li, i, q, 0, true, qout) end    -- (first, so both are one undo step)
     M.route(tr, li, i, p, 0, nil, out)
     if F.is_tog(tr, i, p) then M.tog_set(tr, i, p, 1) end
   end
@@ -10010,7 +10718,7 @@ local EXTRA = {
   buttons = { { "choose", "Mode", "Mode", { "Toggle", "Momentary" } }, { "bip" } },
   segments = { { "choose", "Single", "Single trigger", { "Off", "On" } }, { "knob", "Amount", "Amount" } },
 }
-local EXW = { lfo = 6 * SLOT + 16, steps = 5 * SLOT + 16, random = 140, sh = 140, segments = 180, adsr = 4 * SLOT + 18, midi = 196, macro4 = 78, macro8 = 152, ext = RPW }   -- the editor's width (else 4 x SLOT)
+local EXW = { lfo = 7 * SLOT + 16, steps = 5 * SLOT + 16, random = 140, sh = 140, segments = 180, adsr = 4 * SLOT + 18, midi = 196, macro4 = 78, macro8 = 152, ext = RPW }   -- the editor's width (else 4 x SLOT)
 
 -- extra settings as plain controls (in a popup)
 function D.extra_items(tr, li, lg, list)
@@ -11727,7 +12435,14 @@ function D.tile(tr, lg, x, y, w, th, dl, owner)
   local on = r.TrackFX_GetEnabled(tr, li)
   local out = F.param_index_cached(tr, li)
   local v = r.TrackFX_GetParamNormalized(tr, li, out)
-  local routing = S.route == lg
+  -- (a stereo LFO: a second output; its key stays while something is routed to it)
+  local por = kind == "lfo" and F.param_index_c(tr, li, "Output R") or nil
+  local pst = por and F.param_index_c(tr, li, "Stereo")
+  local ster = pst and r.TrackFX_GetParam(tr, li, pst) or 0
+  local two = ster >= 0.5
+  if por and not two then for _, rt in ipairs(S.routes[lg] or {}) do if rt.out == por then two = true end end end
+  local routr = two and S.route == lg and S.route_out == por
+  local routing = S.route == lg and not routr
   local shown = S.mexp[owner] == lg
   local vp = kind == "macro" and F.param_index_c(tr, li, "Value")
   if kind == "math" or kind == "sel4" or kind == "mix" then return D.tile_mod2(tr, li, lg, kind, x, y, w, th, dl, owner, on, shown) end
@@ -11773,6 +12488,13 @@ function D.tile(tr, lg, x, y, w, th, dl, owner)
   M.mod_fresh(tr, li, lg, kind)
   if kind == "lfo" then
     shape, curve, tilt = M.look(tr, li)
+    if ster >= 0.5 then                               -- (the right side, behind it)
+      for k = 0, 32 do
+        local t = k / 32
+        r.ImGui_DrawList_PathLineTo(dl, cx0 + t * cw, cy0 + (1 - M.shape(shape, (t + ster / 360) % 1, curve, tilt)) * ch)
+      end
+      r.ImGui_DrawList_PathStroke(dl, on and 0xE8C547B0 or C.dim, 0, 1.4)
+    end
     for k = 0, 32 do
       local t = k / 32
       r.ImGui_DrawList_PathLineTo(dl, cx0 + t * cw, cy0 + (1 - M.shape(shape, t, curve, tilt)) * ch)
@@ -11853,7 +12575,7 @@ function D.tile(tr, lg, x, y, w, th, dl, owner)
   U.arrow(dl, x + w - 5, y + (th - 22) / 2, 1, shown and C.text or C.dim)   -- Bitwig's ">"
   local nrt = #M.routes_all(tr, lg)
   local badge = S.rbadge and nrt > 0
-  r.ImGui_DrawList_AddText(dl, x + 26, y + th - 19, C.dim, H.fit(MP.title(tr, li, kind), w - (badge and 50 or 30)))
+  if not two then r.ImGui_DrawList_AddText(dl, x + 26, y + th - 19, C.dim, H.fit(MP.title(tr, li, kind), w - (badge and 50 or 30))) end
   if badge then D.route_badge(tr, lg, x + w - 12, y + th - 12, nrt, dl) end
   if hov and not act then
     local n = nrt
@@ -11864,12 +12586,21 @@ function D.tile(tr, lg, x, y, w, th, dl, owner)
   -- the routing button
   local by = y + th - 22
   r.ImGui_SetCursorScreenPos(ctx, x + 2, by)
-  local rx1 = x + w - (badge and 24 or 2)           -- (while it is on, the name's field is the key too)
-  local rhit = r.ImGui_InvisibleButton(ctx, "##route", routing and math.max(22, rx1 - x - 2) or 22, 18)
+  local rx1 = two and x + 27 or x + w - (badge and 24 or 2)           -- (while it is on, the name's field is the key too)
+  local rhit = r.ImGui_InvisibleButton(ctx, "##route", (routing or two) and math.max(22, rx1 - x - 2) or 22, 18)
   local rh = r.ImGui_IsItemHovered(ctx)
-  local rtip = D.route_key(tr, lg, nil, MODS[kind].label, routing, rhit, "Routing: click, then click a parameter and drag")
-  local lit = D.route_mark(dl, x + 2, by, rx1, by + 19, x + 14, by + 9, routing, rh)
-  if routing then r.ImGui_DrawList_AddText(dl, x + 26, y + th - 19, lit and 0x141414FF or C.accent, H.fit(MP.title(tr, li, kind), w - (badge and 50 or 30))) end
+  local rtip = D.route_key(tr, lg, nil, MODS[kind].label, routing, rhit, (two and "Left output" or "Routing") .. ": click, then click a parameter and drag")
+  local lit = D.route_mark(dl, x + 2, by, rx1, by + 19, x + (two and 10 or 14), by + 9, routing, rh)
+  if two then                                         -- (L and R, each its key)
+    r.ImGui_DrawList_AddTextEx(dl, font_bold, 11, x + 19, by + 3, lit and 0x141414FF or C.label, "L")
+    r.ImGui_SetCursorScreenPos(ctx, x + 28, by)
+    local hit2 = r.ImGui_InvisibleButton(ctx, "##router", 26, 18)
+    local rh2 = r.ImGui_IsItemHovered(ctx)
+    local tip2 = D.route_key(tr, lg, por, "LFO R", routr, hit2, ("Right output, %d\u{00B0} ahead: click, then click a parameter and drag"):format(math.floor(ster + 0.5)))
+    local lit2 = D.route_mark(dl, x + 28, by, x + 54, by + 19, x + 36, by + 9, routr, rh2)
+    r.ImGui_DrawList_AddTextEx(dl, font_bold, 11, x + 45, by + 3, lit2 and 0x141414FF or C.label, "R")
+    if rh2 then r.ImGui_SetTooltip(ctx, tip2) end
+  elseif routing then r.ImGui_DrawList_AddText(dl, x + 26, y + th - 19, lit and 0x141414FF or C.accent, H.fit(MP.title(tr, li, kind), w - (badge and 50 or 30))) end
   if rh then r.ImGui_SetTooltip(ctx, rtip) end
   D.tile_menu(tr, li, lg, kind, on, shape, open_page, owner)
 end
@@ -16234,6 +16965,8 @@ function M.devkind(tr, i)
       or (on:sub(-15) == "TK Bit Ricochet" or id:find("TK Bit Ricochet.jsfx", 1, true)) and "rico"
       or (on:sub(-18) == "TK Bit Note Filter" or id:find("TK Bit Note Filter.jsfx", 1, true)) and "nfilt"
       or (on:sub(-17) == "TK Bit Compressor" or id:find("TK Bit Compressor.jsfx", 1, true)) and "comp"
+      or (on:sub(-12) == "TK Bit Delay" or id:find("TK Bit Delay.jsfx", 1, true)) and "delay"
+      or (on:sub(-13) == "TK Bit Grains" or id:find("TK Bit Grains.jsfx", 1, true)) and "grains"
       or (on:sub(-14) == "TK Bit Limiter" or id:find("TK Bit Limiter.jsfx", 1, true)) and "lim"
       or (on:sub(-19) == "TK Bit Audio Filter" or id:find("TK Bit Audio Filter.jsfx", 1, true)) and "afilt" or false
     S.ndk[g] = c
@@ -16251,6 +16984,8 @@ local NOTEFX = { echo = { "notecho", "TK Bit Note Echo", "Echo", "Note Echo" }, 
   quant = { "notequant", "TK Bit Note Quantize", "Quantize", "Note Quantize" },
   harm = { "harmonizer", "TK Bit Note Harmonizer", "Harmonizer", "Note Harmonizer" },
   comp = { "comp", "TK Bit Compressor", "Compressor", "Compressor" }, lim = { "lim", "TK Bit Limiter", "Peak Limiter", "Limiter" },
+  delay = { "delay", "TK Bit Delay", "Delay", "Bit Delay" },
+  grains = { "grains", "TK Bit Grains", "Grains", "Bit Grains" },
   afilt = { "afilt", "TK Bit Audio Filter", "Filter", "Bit Filter" } }
 function M.add_notefx(tr, pos, kind)
   local nf = NOTEFX[kind]
@@ -18437,11 +19172,387 @@ end
 -- The type and slope, the curve (drag: cutoff and resonance) and the knobs. The white curve is where the knobs
 -- stand; the blue one shows where modulation, envelope, key and velocity have it now.
 -- params: 0 type, 1 cutoff, 2 resonance, 3 slope, 4 env amount, 5 attack, 6 decay, 7 keytrack, 8 velocity,
--- 9 how far 4 to 8 move it now (octaves, an output)
-M.FILTW = 336
+-- 9 how far 4 to 8 move it now (octaves, an output), 10 loop, 11 model, 12 drive (dB), 13 left, 14 right (octaves)
+M.FILTW = 486
+M.NFXW.grains = 560
+M.GR_DIV = { [0] = "1/1", "1/2", "1/4", "1/8", "1/8 T", "1/16", "1/16 T", "1/32", "1/64" }
+function M.lg(n, lo, hi) return lo * (hi / lo) ^ H.clamp(n, 0, 1) end        -- (a log slider: position <-> value)
+function M.lgn(v, lo, hi) return math.log(H.clamp(v, lo, hi) / lo) / math.log(hi / lo) end
+-- where the picture of this Bit Grains is in gmem, or nil (it is not running)
+function M.gr_view(tr, i)
+  if not r.gmem_read then return nil end
+  local k = math.floor(pv(tr, i, 22) + 0.5)
+  if k < 1 then return nil end
+  if not S.gmem then r.gmem_attach("TKBitSpec"); S.gmem = true end
+  local b = 5000000 + k * 1400
+  if r.gmem_read(b) == 0 or math.abs(r.time_precise() - r.gmem_read(b + 1)) > 1 then return nil end
+  return b
+end
+function D.grains_body(tr, i, guid, x, y, w, h, dl)
+  if not S.grains_inst then S.grains_inst = true; M.install("grains") end
+  local OR, BLUE, GREY = 0xF27A1EFF, 0x5DB0F2FF, 0xC8C8C8FF
+  local live = r.TrackFX_GetEnabled(tr, i)
+  local LIT = live and OR or 0x9A9A9AFF
+  local mods = S.mods[guid] or {}
+  local function sw(p) return math.floor(pv(tr, i, p) + 0.5) end
+  local sync, div, scl, shp, frz = sw(2), sw(3), sw(9), sw(13), sw(18) == 1
+  local size = M.lg(F.get_norm(tr, i, 0), 5, 1000)
+  local pos, spr = M.lg(F.get_norm(tr, i, 5), 1, 5000), M.lg(F.get_norm(tr, i, 6), 1, 3000)
+  if spr < 1.005 then spr = 0 end
+  -- the shape, Pitch Steps, Freeze and Clear
+  local ry = y + 5
+  local p = D.segkeys(dl, "##grs", x + 6, ry, 18, { { "Round", 42, "Round: every grain fades in and out" },
+    { "Flat", 32, "Flat: full for nearly all of its length" },
+    { "Pluck", 38, "Pluck: each grain starts at once and dies away" },
+    { "Swell", 38, "Swell: each grain grows and stops at once" } }, shp, LIT)
+  if p then M.tset(tr, i, 13, p, "grain shape") end
+  r.ImGui_DrawList_AddTextEx(dl, font, 11, x + 178, ry + 3, 0x9A9A9AFF, "Pitch steps")
+  local kroot, ksi = 0, nil
+  if scl == 4 and M.KEY then kroot, ksi = M.KEY.get() end
+  p = D.segkeys(dl, "##grp", x + 238, ry, 18, { { "Free", 32, "Random pitch: anything in between" },
+    { "Semi", 34, "Random pitch: in semitones" }, { "Oct", 28, "Random pitch: in octaves only" }, { "5th", 28, "Random pitch: octaves and fifths" },
+    { "Key", 28, "Random pitch: the steps of the project's key" .. (ksi and " (" .. (M.KEY.label(kroot, ksi) or "?") .. ")" or "")
+      .. ",\ncounted from its root: it fits best on a sound that plays the root" } }, scl, GREY)
+  if p then M.tset(tr, i, 9, p, "grain pitch steps") end
+  if D.nbtn(dl, "##grf", x + w - 108, ry, 56, 18, "FREEZE", frz, BLUE, frz and "Freeze is on: the grains play from what came in until then\nClick: let go"
+    or "Freeze: keep the sound of now, nothing new comes in;\nPosition then goes through it") then
+    M.tset(tr, i, 18, frz and 0 or 1, "grains freeze")
+  end
+  if D.nbtn(dl, "##grc", x + w - 50, ry, 44, 18, "CLEAR", false, GREY, "Empty it at once") then r.TrackFX_SetParam(tr, i, 19, 1) end
+  -- the picture: what came in (now on the right), where the grains start, and the grains
+  local ky2, ky1 = y + h - 37, y + h - 88
+  local gx0, gx1, gy0, gy1 = x + 6, x + w - 30, ry + 23, ky1 - 23
+  local gw, gh = gx1 - gx0, math.max(24, gy1 - gy0)
+  gy1 = gy0 + gh
+  local mid, half = gy0 + gh / 2, gh / 2 - 3
+  local span = S.grd and S.grd.g == guid and S.grd.span
+  if not span then
+    span = 0.5
+    while span < 8 and span < (pos + spr + size) / 1000 * 1.1 do span = span * 2 end
+  end
+  local zw = gw - 8
+  local function tx(sec) return gx0 + zw - zw * sec / span end
+  r.ImGui_DrawList_AddRectFilled(dl, gx0, gy0, gx1, gy1, 0x0B0B0BFF, 2)
+  r.ImGui_DrawList_PushClipRect(dl, gx0, gy0, gx1, gy1, true)
+  for k = 0, 7 do r.ImGui_DrawList_AddLine(dl, tx(span * k / 8), gy0, tx(span * k / 8), gy1, k % 4 == 0 and 0x2A2A2AFF or 0x1A1A1AFF, 1) end
+  -- (as it is now: a modulator moves them)
+  local posn, sprn = M.lg(F.played(tr, i, 5), 1, 5000), M.lg(F.played(tr, i, 6), 1, 3000)
+  local xa, xb = tx((posn + (sprn < 1.005 and 0 or sprn)) / 1000), tx(posn / 1000)
+  local zc = not live and 0x8A8A8AFF or frz and BLUE or OR
+  if xb - xa > 1 then r.ImGui_DrawList_AddRectFilled(dl, xa, gy0, xb, gy1, (zc & 0xFFFFFF00) | 0x26) end
+  local gb = live and M.gr_view(tr, i)
+  local ng = 0
+  if gb then
+    local n, late = math.floor(r.gmem_read(gb + 2)), r.gmem_read(gb + 3)
+    local cols = math.floor(zw / 2)
+    local per = span * 100 / cols                     -- (columns of 10 ms in one of 2 pixels)
+    for c = 0, cols - 1 do
+      local a = c * per + late * 100
+      local v = 0
+      for q = math.floor(a), math.max(math.floor(a), math.ceil(a + per) - 1) do
+        if q < 1023 and q < n then v = math.max(v, r.gmem_read(gb + 300 + ((n - 1 - q) & 1023))) end
+      end
+      if v > 0.0005 then
+        local hh = half * math.min(1, v) ^ 0.5
+        local px = gx0 + zw - c * 2
+        r.ImGui_DrawList_AddRectFilled(dl, px - 2, mid - hh, px, mid + hh, frz and 0x3E5A72FF or 0x4A4A4AFF)
+      end
+    end
+  end
+  r.ImGui_DrawList_AddLine(dl, gx0, mid, gx1, mid, 0x303030FF, 1)
+  r.ImGui_DrawList_AddLine(dl, xb, gy0, xb, gy1, zc, 1.5)
+  if gb then
+    ng = math.min(64, math.floor(r.gmem_read(gb + 4)))
+    for k = 0, ng - 1 do
+      local q = gb + 10 + k * 3
+      local lv = r.gmem_read(q + 1)
+      if lv > 0.01 then
+        r.ImGui_DrawList_AddCircleFilled(dl, tx(r.gmem_read(q)), mid + (half - 5) * H.clamp(r.gmem_read(q + 2) / 1.42, -1, 1), 1.5 + 3 * lv, 0xFFFFFFE0, 12)
+      end
+    end
+  end
+  local function ms(v) return M.dl_fmt(v) end
+  r.ImGui_DrawList_AddTextEx(dl, font_bold, 12, gx0 + 6, gy0 + 3, 0xC8C8C8FF, frz and "Frozen" or ("%g s"):format(span))
+  r.ImGui_SetCursorScreenPos(ctx, gx0, gy0)
+  r.ImGui_InvisibleButton(ctx, "##grg", gw, gh)
+  local hov, act = r.ImGui_IsItemHovered(ctx), r.ImGui_IsItemActive(ctx)
+  r.ImGui_DrawList_PopClipRect(dl)
+  if act then
+    local dx, dyy = r.ImGui_GetMouseDelta(ctx)
+    if dx ~= 0 or dyy ~= 0 then
+      local a = S.grd
+      if not a or a.g ~= guid then a = { g = guid, span = span, p = pos, s = spr }; S.grd = a end
+      local k = (H.mods() and 0.1 or 1) * span * 1000
+      a.p, a.s = H.clamp(a.p - dx / zw * k, 1, 5000), H.clamp(a.s - dyy / gh * k * 0.5, 0, 3000)
+      if dx ~= 0 then F.set_norm(tr, i, 5, M.lgn(a.p, 1, 5000)) end
+      if dyy ~= 0 then F.set_norm(tr, i, 6, M.lgn(a.s, 1, 3000)) end
+      S.drag = "grain position and spray"
+    end
+  end
+  if r.ImGui_IsItemDeactivated(ctx) then
+    if S.drag then r.Undo_OnStateChangeEx2(0, "Devices: " .. S.drag, 2, -1); S.drag = nil end
+    S.grd = nil
+  end
+  D.kmenu(tr, i, 5, "##grg", "Position", mods[5])
+  if hov or act then
+    r.ImGui_SetTooltip(ctx, ("Position %s back, Spray %s   %d grains now"):format(ms(pos), ms(spr), ng)
+      .. "\nDrag: left / right the position, up / down the spray (Shift: fine)\nRight-click: modulate the position")
+  end
+  -- the meter: the grains going out
+  local mx = x + w - 23
+  U.mbar(dl, mx, gy0, mx + 8, gy1, M.mfall(guid .. "grl", pv(tr, i, 20)), 48, guid .. "grl")
+  U.mbar(dl, mx + 9, gy0, mx + 17, gy1, M.mfall(guid .. "grr", pv(tr, i, 21)), 48, guid .. "grr")
+  -- the knobs: nine places in two rows
+  local step = (w - 12) / 9
+  local function cx(c) return x + 6 + step * (c - 0.5) end
+  local function knob(q, id, label, sty, c, ky, tip, reset, bip)
+    D.bwknob(tr, i, q, id, dl, cx(c), ky, 11, sty, "grain " .. label:lower(), tip, reset, bip)
+    D.bwlabel(dl, cx(c), ky + 19, label, mods[q] and C.mod or 0xB4B4B4FF)
+  end
+  for k, it in ipairs({ { "FREE", "The grains start at their own pace: Density" }, { "BEAT", "The grains start on the song's beats" } }) do
+    if D.nbtn(dl, "##gry" .. k, cx(1) - 20, ky1 - 14 + (k - 1) * 17, 40, 16, it[1], sync == k - 1, LIT, it[2]) and sync ~= k - 1 then
+      M.tset(tr, i, 2, k - 1, "grain sync")
+    end
+  end
+  if sync == 1 then
+    knob(3, "##grd", M.GR_DIV[div] or "?", "light", 2, ky1, function() return "A grain every " .. (M.GR_DIV[div] or "?") end, 5 / 8)
+  else
+    knob(1, "##grd", "Density", "light", 2, ky1, function() return ("Density: %.1f grains a second"):format(M.lg(F.get_norm(tr, i, 1), 0.5, 100)) end, M.lgn(15, 0.5, 100))
+  end
+  knob(0, "##grz", "Size", "light", 3, ky1, function() return "Size " .. ms(size) .. ": how long a grain is" end, M.lgn(150, 5, 1000))
+  knob(4, "##grj", "Jitter", "dark", 4, ky1, function() return ("Jitter %.0f %%: how much the grains start early or late"):format(pv(tr, i, 4)) end, 0.5)
+  knob(5, "##gro", "Position", "light", 5, ky1, function() return "Position " .. ms(pos) .. ": how far back the grains come from" end, M.lgn(100, 1, 5000))
+  knob(6, "##gra", "Spray", "dark", 6, ky1, function() return "Spray " .. ms(spr) .. ": each grain up to that much further back" end, M.lgn(100, 1, 3000))
+  knob(7, "##grt", "Pitch", "light", 7, ky1, function() return ("Pitch %+.2f semitones"):format(pv(tr, i, 7)) end, 0.5, true)
+  knob(8, "##grr", "Random", "dark", 8, ky1, function()
+    local v = pv(tr, i, 8)
+    return ("Random pitch: up to %.1f semitones up or down, in the steps chosen above"):format(v)
+      .. (scl == 2 and v > 0 and v < 6 and "\n(Oct: nothing happens below 6)" or scl == 3 and v > 0 and v < 2.5 and "\n(5th: nothing happens below 2.5)" or "") end, 0)
+  knob(10, "##grv", "Reverse", "dark", 9, ky1, function() return ("Reverse: %.0f %% of the grains play backwards"):format(pv(tr, i, 10)) end, 0)
+  local nt = live and tostring(ng) or "-"
+  local tw = r.ImGui_CalcTextSize(ctx, nt)
+  r.ImGui_DrawList_AddTextEx(dl, font_bold, 13, cx(1) - tw / 2, ky2 - 7, ng > 0 and 0xE6E6E6FF or 0x6A6A6AFF, nt)
+  D.bwlabel(dl, cx(1), ky2 + 19, "Grains", 0x7A7A7AFF)
+  knob(11, "##grw", "Spread", "dark", 2, ky2, function() return ("Spread %.0f %%: how far the grains lie to the left and right"):format(pv(tr, i, 11)) end, 0.5)
+  knob(12, "##grl", "Level", "dark", 3, ky2, function() return ("Random level %.0f %%: how much softer a grain may be"):format(pv(tr, i, 12)) end, 0)
+  knob(14, "##grb", "Feedback", "light", 5, ky2, function() return ("Feedback %.0f %%: the grains go in again, so they make grains too"):format(pv(tr, i, 14)) end, 0)
+  knob(15, "##grlo", "Lo cut", "dark", 7, ky2, function() return "Low cut " .. U.fmt_hz(M.eq_hz(F.get_norm(tr, i, 15))) .. " on the grains" end, M.eq_hzn(60))
+  knob(16, "##grhi", "Hi cut", "dark", 8, ky2, function() return "High cut " .. U.fmt_hz(M.eq_hz(F.get_norm(tr, i, 16))) .. " on the grains" end, M.eq_hzn(16000))
+  knob(17, "##grm", "Mix", "light", 9, ky2, function() return ("Mix %.0f %%: the grains against the sound itself"):format(pv(tr, i, 17)) end, 0.5)
+end
+M.NFXW.delay = 560
+function M.dl_ms(n) return 5000 ^ H.clamp(n, 0, 1) end           -- (the log sliders: position <-> value)
+function M.dl_msn(ms) return math.log(H.clamp(ms, 1, 5000)) / math.log(5000) end
+function M.dl_gl(n) return 5 * 400 ^ H.clamp(n, 0, 1) end
+function M.dl_fmt(ms) return ms < 10 and ("%.1f ms"):format(ms) or ms < 1000 and ("%.0f ms"):format(ms) or ("%.2f s"):format(ms / 1000) end
+-- n sixteenths, offset in %: "3/16", "1/8 T", "1/4 D" or "1/8 +12 %"
+function M.dl_beat(n, off)
+  local a, b = n, 16
+  while a % 2 == 0 and b > 1 do a, b = a // 2, b // 2 end
+  local t = a .. "/" .. b
+  if math.abs(off) < 0.05 then return t end
+  if math.abs(off + 33.33) < 0.05 then return t .. " T" end
+  if math.abs(off - 50) < 0.05 then return t .. " D" end
+  return ("%s %+.1f %%"):format(t, off)
+end
+function D.delay_body(tr, i, guid, x, y, w, h, dl)
+  if not S.delay_inst then S.delay_inst = true; M.install("delay") end
+  local OR, BLUE, GREY = 0xF27A1EFF, 0x5DB0F2FF, 0xC8C8C8FF
+  local live = r.TrackFX_GetEnabled(tr, i)
+  local LIT = live and OR or 0x9A9A9AFF
+  local mods = S.mods[guid] or {}
+  local function sw(p) return math.floor(pv(tr, i, p) + 0.5) end
+  local pat, sync, lm, blur, frz, tm = sw(0), sw(1), sw(6), sw(16), sw(19) == 1, sw(20)
+  local n16, off, fb = sw(3), pv(tr, i, 4), pv(tr, i, 5)
+  local nown = F.played(tr, i, 5) * 122
+  local now = pv(tr, i, 26)
+  if now <= 0 then now = M.dl_ms(F.get_norm(tr, i, 2)) end
+  -- the pattern, Blur, Forever and Clear
+  local ry = y + 5
+  local p = D.segkeys(dl, "##dlp", x + 6, ry, 18, { { "Mono", 42, "Mono: both sides as one; Pan places the echoes" },
+    { "Stereo", 46, "Stereo: left and right each have their own echoes; Cross lets them run into each other" },
+    { "Ping L", 44, "Ping-pong: the echoes jump from side to side, the first one left" },
+    { "Ping R", 44, "Ping-pong: the echoes jump from side to side, the first one right" } }, pat, LIT)
+  if p then M.tset(tr, i, 0, p, "delay pattern") end
+  r.ImGui_DrawList_AddTextEx(dl, font, 11, x + 200, ry + 3, 0x9A9A9AFF, "Blur")
+  p = D.segkeys(dl, "##dlb", x + 226, ry, 18, { { "Off", 28, "Blur off: the echoes stay sharp" },
+    { "Soft", 34, "Soft: each echo a little spread out in time" },
+    { "Wide", 36, "Wide: as Soft, moving, and it fills the stereo field" },
+    { "Still", 34, "Still: each echo far spread out, towards a reverb" },
+    { "Space", 42, "Space: as Still, moving, and it fills the stereo field" },
+    { "Rev", 32, "Reverse: the echoes play backwards" } }, blur, GREY)
+  if p then M.tset(tr, i, 16, p, "delay blur") end
+  if D.nbtn(dl, "##dlf", x + w - 112, ry, 60, 18, "FOREVER", frz, BLUE, frz and "Forever is on: what is in the delay goes round, nothing new comes in\nClick: let go"
+    or "Forever: keep what is in the delay going round, nothing new comes in") then
+    M.tset(tr, i, 19, frz and 0 or 1, "delay forever")
+  end
+  if D.nbtn(dl, "##dlc", x + w - 50, ry, 44, 18, "CLEAR", false, GREY, "Empty the delay at once") then r.TrackFX_SetParam(tr, i, 22, 1) end
+  -- the graph: the echoes over time, left up and right down
+  local ky2, ky1 = y + h - 37, y + h - 88
+  local gx0, gx1, gy0, gy1 = x + 6, x + w - 30, ry + 23, ky1 - 23
+  local gw, gh = gx1 - gx0, math.max(24, gy1 - gy0)
+  gy1 = gy0 + gh
+  local mid, half = gy0 + gh / 2, gh / 2 - 4
+  local span, grid = 250, nil
+  if sync == 1 then
+    local beat = 60000 / math.max(1, r.Master_GetTempo())
+    local nb = 1
+    while nb < 64 and nb * beat < now * 4.2 do nb = nb * 2 end
+    span, grid = nb * beat, nb > 16 and 4 * beat or nb > 2 and beat or beat / 4
+  else
+    while span < now * 4.2 do span = span * 2 end
+    grid = span / 8
+  end
+  r.ImGui_DrawList_AddRectFilled(dl, gx0, gy0, gx1, gy1, 0x0B0B0BFF, 2)
+  r.ImGui_DrawList_PushClipRect(dl, gx0, gy0, gx1, gy1, true)
+  local function tx(ms) return gx0 + 8 + (gw - 8) * ms / span end
+  for k = 0, math.floor(span / grid + 0.01) do
+    r.ImGui_DrawList_AddLine(dl, tx(k * grid), gy0, tx(k * grid), gy1, k % 4 == 0 and 0x2A2A2AFF or 0x1A1A1AFF, 1)
+  end
+  r.ImGui_DrawList_AddLine(dl, gx0, mid, gx1, mid, 0x303030FF, 1)
+  r.ImGui_DrawList_AddRectFilled(dl, tx(0) - 1, mid - half, tx(0) + 2, mid + half, 0x6A6A6AFF)      -- (the sound itself)
+  local ecol = not live and 0x707070FF or frz and BLUE or OR
+  local pan = pat == 0 and pv(tr, i, 14) / 100 or 0
+  local wid = pat == 0 and 1 or pv(tr, i, 13) / 100
+  local lvl = math.max(0.15, math.min(1.15, 10 ^ (pv(tr, i, 7) / 20)))
+  local g = 1
+  for k = 1, 64 do
+    local t = k * now
+    if t > span or g < 0.004 then break end
+    local a, b = 1, 1
+    if pat >= 2 then
+      local left = (pat == 2) == (k % 2 == 1)
+      a, b = left and 1 or 0, left and 0 or 1
+      a, b = (a + b) / 2 + (a - b) / 2 * wid, (a + b) / 2 - (a - b) / 2 * wid
+    end
+    a, b = a * math.min(1, 1 - pan), b * math.min(1, 1 + pan)
+    -- (its height: the cube root, so the soft ones can be seen too)
+    local ha, hb = half * math.min(1, (a * g) ^ (1 / 3)), half * math.min(1, (b * g) ^ (1 / 3))
+    local ex = tx(t)
+    local bw = (blur == 0 and 0 or blur < 3 and 30 or blur < 5 and 130 or now) * (gw - 8) / span
+    if blur == 5 then                                -- (backwards: it swells up to its place)
+      bw = math.min(bw, (gw - 8) * now / span) * 0.8
+      if ha > 0.5 then r.ImGui_DrawList_AddTriangleFilled(dl, ex - bw, mid, ex, mid, ex, mid - ha, (ecol & 0xFFFFFF00) | 0x80) end
+      if hb > 0.5 then r.ImGui_DrawList_AddTriangleFilled(dl, ex - bw, mid, ex, mid + hb, ex, mid, (ecol & 0xFFFFFF00) | 0x80) end
+    elseif bw > 0 then
+      bw = bw * math.sqrt(k)
+      if ha > 0.5 then r.ImGui_DrawList_AddTriangleFilled(dl, ex - bw, mid, ex + bw, mid, ex, mid - ha, (ecol & 0xFFFFFF00) | 0x60) end
+      if hb > 0.5 then r.ImGui_DrawList_AddTriangleFilled(dl, ex - bw, mid, ex, mid + hb, ex + bw, mid, (ecol & 0xFFFFFF00) | 0x60) end
+    end
+    if blur == 0 or blur == 5 then
+      r.ImGui_DrawList_AddRectFilled(dl, ex - 1.5, mid - ha, ex + 1.5, mid + hb, ecol, 1)
+    end
+    g = frz and 1 or math.min(g * nown / 100, math.max(lvl, math.min(g, 1)))
+  end
+  local head = sync == 1 and M.dl_beat(n16, off) .. "   " .. M.dl_fmt(now) or M.dl_fmt(now)
+  r.ImGui_DrawList_AddTextEx(dl, font_bold, 12, gx0 + 14, gy0 + 3, 0xC8C8C8FF, head)
+  r.ImGui_DrawList_AddTextEx(dl, font, 10, gx0 + 1, gy0 + 1, 0x6A6A6AFF, "L")
+  r.ImGui_DrawList_AddTextEx(dl, font, 10, gx0 + 1, gy1 - 12, 0x6A6A6AFF, "R")
+  r.ImGui_SetCursorScreenPos(ctx, gx0, gy0)
+  r.ImGui_InvisibleButton(ctx, "##dlg", gw, gh)
+  local hov, act = r.ImGui_IsItemHovered(ctx), r.ImGui_IsItemActive(ctx)
+  r.ImGui_DrawList_PopClipRect(dl)
+  local tp = sync == 1 and 3 or 2
+  if act then
+    local dx, dyy = r.ImGui_GetMouseDelta(ctx)
+    if dx ~= 0 or dyy ~= 0 then
+      local a = S.dld
+      if not a or a.g ~= guid then a = { g = guid, t = F.get_norm(tr, i, tp), f = F.get_norm(tr, i, 5) }; S.dld = a end
+      local k = H.mods() and 0.1 or 1                -- (its own unsnapped values, as in Bit Filter's graph)
+      a.t, a.f = H.clamp(a.t + dx / gw * k, 0, 1), H.clamp(a.f - dyy / gh * k, 0, 1)
+      if dx ~= 0 then F.set_norm(tr, i, tp, a.t) end
+      if dyy ~= 0 then F.set_norm(tr, i, 5, a.f) end
+      S.drag = "delay time and feedback"
+    end
+  end
+  if r.ImGui_IsItemDeactivated(ctx) then
+    if S.drag then r.Undo_OnStateChangeEx2(0, "Devices: " .. S.drag, 2, -1); S.drag = nil end
+    S.dld = nil
+  end
+  D.kmenu(tr, i, tp, "##dlg", "Time", mods[tp])
+  if hov or act then
+    r.ImGui_SetTooltip(ctx, ("%s   Feedback %.0f %%"):format(head, fb) .. "\nDrag: left / right the time, up / down the feedback (Shift: fine)\nRight-click: modulate the time")
+  end
+  -- the meter: the echoes going out; blue from the top: Ducking
+  local mx = x + w - 23
+  U.mbar(dl, mx, gy0, mx + 8, gy1, M.mfall(guid .. "dll", pv(tr, i, 23)), 48, guid .. "dll")
+  U.mbar(dl, mx + 9, gy0, mx + 17, gy1, M.mfall(guid .. "dlr", pv(tr, i, 24)), 48, guid .. "dlr")
+  local gr = M.mfall(guid .. "dlg", -pv(tr, i, 25))
+  if gr > 0.1 then r.ImGui_DrawList_AddRectFilled(dl, mx, gy0, mx + 17, gy0 + gh * math.min(1, gr / 48), 0x3586E5A0) end
+  -- the knobs: nine places in two rows
+  local step = (w - 12) / 9
+  local function cx(c) return x + 6 + step * (c - 0.5) end
+  local function knob(q, id, label, sty, c, ky, tip, reset, bip)
+    D.bwknob(tr, i, q, id, dl, cx(c), ky, 11, sty, "delay " .. label:lower(), tip, reset, bip)
+    D.bwlabel(dl, cx(c), ky + 19, label, mods[q] and C.mod or 0xB4B4B4FF)
+  end
+  local function keys(id, q, c, bw, items, cur, col, desc, set)      -- (a column of two or three keys)
+    for k, it in ipairs(items) do
+      if D.nbtn(dl, id .. k, cx(c) - bw / 2, ky1 - 18 + (k - 1) * 17 + (#items == 2 and 4 or 0), bw, 16, it[1], cur == k - 1, col, it[2]) and cur ~= k - 1 then
+        if set then set(k) else M.tset(tr, i, q, k - 1, desc) end
+      end
+    end
+  end
+  keys("##dls", 1, 1, 40, { { "TIME", "The time in milliseconds" }, { "BEAT", "The time in sixteenths of the song, so it follows the tempo" } }, sync, LIT, "delay sync")
+  if sync == 1 then
+    knob(3, "##dlt", M.dl_beat(n16, 0), "light", 2, ky1, function() return ("Time %s: %d sixteenths, %s now"):format(M.dl_beat(n16, 0), n16, M.dl_fmt(now)) end, 2 / 15)
+    knob(4, "##dlo", "Offset", "dark", 3, ky1, function() return ("Offset %+.2f %%: the time that much longer or shorter\n-33.33 %% is a triplet, +50 %% is dotted"):format(off) end, 0.5, true)
+    local cur = math.abs(off) < 0.05 and 0 or math.abs(off + 33.33) < 0.05 and 1 or math.abs(off - 50) < 0.05 and 2 or -1
+    keys("##dld", 4, 4, 26, { { "=", "Straight" }, { "T", "Triplet: two thirds of the time" }, { "D", "Dotted: one and a half times the time" } }, cur, GREY, "delay offset",
+      function(k) M.nset(tr, i, 4, ({ 0, -33.33, 50 })[k], "delay offset") end)
+  else
+    local ms = M.dl_ms(F.get_norm(tr, i, 2))
+    knob(2, "##dlt", "Time", "light", 2, ky1, function() return "Time " .. M.dl_fmt(ms) end, M.dl_msn(250))
+  end
+  knob(5, "##dlfb", "Feedback", "light", 5, ky1, function() return ("Feedback %.1f %%: what goes round again"):format(fb) .. (fb > 100 and "\nOver 100 %: it grows until Level stops it" or "") end, 45 / 122)
+  knob(7, "##dll", "Level", "dark", 6, ky1, function() return ("Level %+.1f dB: the highest level of what goes round"):format(pv(tr, i, 7)) end, 0.75)
+  keys("##dlm", 6, 7, 40, { { "SOFT", "Soft Clip: over the Level it saturates" }, { "HARD", "Hard Clip: over the Level it is cut off" },
+    { "COMP", "Compressor: over the Level it is turned down" } }, lm, GREY, "delay level mode")
+  knob(21, "##dlgl", "Glide", "dark", 8, ky1, function() return "Glide " .. M.dl_fmt(M.dl_gl(F.get_norm(tr, i, 21))) .. ": how long a change of the time takes" end, 0.5)
+  keys("##dltm", 20, 9, 42, { { "PITCH", "A change of the time bends the pitch along, as on a tape echo" }, { "FADE", "A change of the time: the old echo fades into the new one, the pitch stays" } },
+    tm, GREY, "delay time change")
+  knob(8, "##dllo", "Lo cut", "dark", 1, ky2, function() return "Low cut " .. U.fmt_hz(M.eq_hz(F.get_norm(tr, i, 8))) .. ": the lows under it go, at every echo again" end, M.eq_hzn(100))
+  knob(9, "##dlhi", "Hi cut", "dark", 2, ky2, function() return "High cut " .. U.fmt_hz(M.eq_hz(F.get_norm(tr, i, 9))) .. ": the highs above it go, at every echo again" end, M.eq_hzn(8000))
+  knob(10, "##dldt", "Detune", "dark", 3, ky2, function() return ("Detune %.2f ms: how far the pitch wavers"):format(pv(tr, i, 10)) end, 0)
+  knob(11, "##dlrt", "Rate", "dark", 4, ky2, function() return ("Rate %.2f Hz: how fast Detune wavers"):format(0.01 * 1000 ^ F.get_norm(tr, i, 11)) end, math.log(50) / math.log(1000))
+  local sd = sw(12) == 1
+  if D.nbtn(dl, "##dlsd", cx(5) - 24, ky2 - 9, 48, 18, "STEREO", sd, GREY, sd and "Stereo Detune is on: left and right waver opposite ways\nClick: the same way"
+    or "Detune moves both sides the same way\nClick: opposite ways") then M.tset(tr, i, 12, sd and 0 or 1, "delay stereo detune") end
+  if pat == 0 then
+    knob(14, "##dlpn", "Pan", "dark", 6, ky2, function()
+      local v = pv(tr, i, 14)
+      return "Pan " .. (math.abs(v) < 0.05 and "centre" or ("%.0f %% %s"):format(math.abs(v), v < 0 and "left" or "right")) .. ": where the echoes are" end, 0.5, true)
+  else
+    knob(13, "##dlwd", "Width", "dark", 6, ky2, function() return ("Width %.0f %%: how wide the echoes are"):format(pv(tr, i, 13)) end, 1)
+  end
+  if pat == 1 then
+    knob(15, "##dlcr", "Cross", "dark", 7, ky2, function() return ("Cross %.0f %%: how much of left goes round to right, and the other way"):format(pv(tr, i, 15)) end, 0)
+  end
+  knob(17, "##dldk", "Ducking", "dark", 8, ky2, function() return ("Ducking %.0f %%: the echoes get that much softer while sound comes in"):format(pv(tr, i, 17)) end, 0)
+  knob(18, "##dlmx", "Mix", "light", 9, ky2, function() return ("Mix %.0f %%: the echoes against the sound itself"):format(pv(tr, i, 18)) end, 0.35)
+end
 S.afcv = {}
--- the gain at f (dB), as the JSFX has it: w is the frequency against the cutoff after the bilinear warp
-function M.afilt_db(ty, f, fc, res, sl, sr)
+-- the gain at f (dB), as the JSFX has it: w is the frequency against the cutoff after the bilinear warp (md 1 Ladder,
+-- 2 MS-20: their circuits for a soft sound; they run at twice the sample rate)
+function M.afilt_db(ty, f, fc, res, sl, sr, md)
+  if md and md > 0 then
+    local s2 = sr < 88000 and 2 * sr or sr
+    local w = math.tan(math.pi * math.min(f, sr * 0.499) / s2) / math.tan(math.pi * H.clamp(fc, 20, sr * 0.45) / s2)
+    res = H.clamp(res, 0, 1)
+    local a2, b2 = 1 - w * w, 2 * w                 -- (1 + jw) squared
+    local num, dr, di
+    if md == 1 then
+      dr, di = a2 * a2 - b2 * b2 + 4.4 * res, 2 * a2 * b2
+      local p2 = 1 + w * w
+      if ty == 0 then num = sl == 1 and 1 or p2
+      elseif ty == 1 then num = sl == 1 and w ^ 4 or w * w * p2
+      else num = sl == 1 and 4 * w * w or 2 * w * p2 end
+    else
+      dr, di = a2, b2 - 10 / 18.2 * (1 + 10 / 3.3) * res * w
+      num = ty == 0 and 1 or ty == 1 and w * math.sqrt(1 + w * w) or 2 * w
+    end
+    return 20 * math.log(math.max(num / math.max(math.sqrt(dr * dr + di * di), 1e-9), 1e-6), 10)
+  end
   local w = math.tan(math.pi * math.min(f, sr * 0.499) / sr) / math.tan(math.pi * H.clamp(fc, 20, sr * 0.45) / sr)
   local k = 2 - 1.95 * H.clamp(res, 0, 1)
   local d = math.sqrt((1 - w * w) ^ 2 + (k * w) ^ 2)
@@ -18456,13 +19567,28 @@ function D.afilt_body(tr, i, guid, x, y, w, h, dl)
   local hz, rs = M.eq_hz(F.get_norm(tr, i, 1)), F.get_norm(tr, i, 2)
   local hzn, rsn, mo = M.eq_hz(F.played(tr, i, 1)), F.played(tr, i, 2), pv(tr, i, 9)
   local mods = S.mods[guid] or {}
+  -- (a Bit Filter from before Loop, Model and Drive runs its older JSFX until the project is opened again)
+  local full = select(2, r.TrackFX_GetParamName(tr, i, 14, "")) == "Right (oct)"
+  local md = full and math.floor(pv(tr, i, 11) + 0.5) or 0
+  local loop = full and pv(tr, i, 10) >= 0.5
+  local OLD = "Save and reopen the project to get this: this filter still runs its older version"
   -- type and slope
   local ry = y + 5
-  local p = D.segkeys(dl, "##afty", x + 6, ry, 18, { { "Low", 46, "Low pass: what lies under the cutoff stays" },
-    { "High", 46, "High pass: what lies above the cutoff stays" }, { "Band", 46, "Band pass: only what lies around the cutoff stays" } }, ty, live and OR or 0x9A9A9AFF)
+  local p = D.segkeys(dl, "##afty", x + 6, ry, 18, { { "Low", 40, "Low pass: what lies under the cutoff stays" },
+    { "High", 40, "High pass: what lies above the cutoff stays" }, { "Band", 40, "Band pass: only what lies around the cutoff stays" } }, ty, live and OR or 0x9A9A9AFF)
   if p then M.nset(tr, i, 0, p, "filter type") end
-  p = D.segkeys(dl, "##afsl", x + w - 110, ry, 18, { { "12 dB", 51, "12 dB per octave: gentle" }, { "24 dB", 51, "24 dB per octave: steep, and the resonance is stronger" } }, sl, 0xC8C8C8FF)
-  if p then M.nset(tr, i, 3, p, "filter slope") end
+  p = D.segkeys(dl, "##afmd", x + 146, ry, 18, {
+    { "Clean", 44, "Clean: the filter as it was, no distortion" },
+    { "Ladder", 48, full and "Ladder: Moog's transistor ladder. Warm, it gets thinner in the bass as Resonance goes up,\nand from about 91 % Resonance it sings by itself. Drive pushes it" or OLD },
+    { "MS-20", 46, full and "MS-20: Korg's filter, with the diodes in its feedback. Rough and loud in the resonance,\nand from about 91 % Resonance it sings by itself. Drive pushes it.\nAs in the MS-20: low pass 12 dB, high pass 6 dB per octave" or OLD } }, md, live and OR or 0x9A9A9AFF)
+  if p and full then M.tset(tr, i, 11, p, "filter model") end
+  if md == 2 then
+    local t = ty == 0 and "12 dB" or "6 dB"
+    D.nbtn(dl, "##afsl0", x + w - 106, ry, 100, 18, t, false, 0xC8C8C8FF, "The MS-20 has one slope: 12 dB per octave for the low pass, 6 dB for the high pass\nand 6 dB on either side for the band pass")
+  else
+    p = D.segkeys(dl, "##afsl", x + w - 106, ry, 18, { { "12 dB", 49, "12 dB per octave: gentle" }, { "24 dB", 49, md == 1 and "24 dB per octave: all four stages of the ladder" or "24 dB per octave: steep, and the resonance is stronger" } }, sl, 0xC8C8C8FF)
+    if p then M.nset(tr, i, 3, p, "filter slope") end
+  end
   -- the graph
   local gx0, gx1, gy0, gy1 = x + 6, x + w - 6, ry + 23, y + h - 62
   local gw, gh = gx1 - gx0, math.max(24, gy1 - gy0)
@@ -18487,11 +19613,11 @@ function D.afilt_body(tr, i, guid, x, y, w, h, dl)
   local np = math.max(2, math.floor(gw / 3))
   -- (a curve is worked out again only when a value or the size changed)
   local function curve(key, fc, q)
-    local sig = ("%d|%d|%.1f|%.3f|%d|%d"):format(ty, sl, fc, q, np, sr)
+    local sig = ("%d|%d|%d|%.1f|%.3f|%d|%d"):format(ty, sl, md, fc, q, np, sr)
     local c = S.afcv[guid .. key]
     if not c or c.sig ~= sig then
       c = { sig = sig }
-      for k = 0, np do c[k] = M.afilt_db(ty, 20 * 1000 ^ (k / np), fc, q, sl, sr) end
+      for k = 0, np do c[k] = M.afilt_db(ty, 20 * 1000 ^ (k / np), fc, q, sl, sr, md) end
       S.afcv[guid .. key] = c
     end
     return c
@@ -18509,9 +19635,18 @@ function D.afilt_body(tr, i, guid, x, y, w, h, dl)
   local moved = live and (math.abs(math.log(fcn / hz, 2)) > 0.02 or math.abs(rsn - rs) > 0.005)
   local base = curve("b", hz, rs)
   draw(base, live and 0xE6E6E6FF or 0x707070FF, 2, live and (moved and 0xFFFFFF0A or 0xF27A1E30) or 0xFFFFFF0A)
-  if moved then draw(curve("n", fcn, rsn), C.mod, 1.5, 0x3586E530) end
+  -- Left or Right moved: a curve for each side, as it sounds now
+  local ol, orr = full and pv(tr, i, 13) or 0, full and pv(tr, i, 14) or 0
+  if live and (ol ~= 0 or orr ~= 0 or mods[13] or mods[14]) then
+    for k, o in ipairs({ orr, ol }) do
+      local f1 = H.clamp(fcn * 2 ^ o, 20, 20000)
+      local col = k == 1 and 0xE8C547FF or C.mod
+      draw(curve(k == 1 and "r" or "l", f1, rsn), col, 1.5)
+      r.ImGui_DrawList_AddTextEx(dl, font_bold, 10, H.clamp(fx(f1) - 3, gx0 + 2, gx1 - 10), gy0 + (k == 1 and 1 or 11), col, k == 1 and "R" or "L")
+    end
+  elseif moved then draw(curve("n", fcn, rsn), C.mod, 1.5, 0x3586E530) end
   local nx = H.clamp(fx(hz), gx0, gx1)
-  local ny = H.clamp(dy(M.afilt_db(ty, hz, hz, rs, sl, sr)), gy0 + 7, gy1 - 7)
+  local ny = H.clamp(dy(M.afilt_db(ty, hz, hz, rs, sl, sr, md)), gy0 + 7, gy1 - 7)
   r.ImGui_DrawList_AddLine(dl, nx, gy0, nx, gy1, 0xFFFFFF28, 1)
   r.ImGui_SetCursorScreenPos(ctx, gx0, gy0)
   r.ImGui_InvisibleButton(ctx, "##afg", gw, gh)
@@ -18547,7 +19682,7 @@ function D.afilt_body(tr, i, guid, x, y, w, h, dl)
   end
   -- the knobs
   local ky, lx = y + h - 37, gx0 + 23
-  local step = (gw - 46) / 6
+  local step = (gw - 46) / 10
   local NOTES = "\n(it follows the notes that reach this place in the row)"
   local function ms(q)                              -- (a ":log" parameter: REAPER's own text has the value)
     local v = tonumber((select(2, r.TrackFX_GetFormattedParamValue(tr, i, q, ""))):match("[%d%.]+")) or 0
@@ -18560,9 +19695,23 @@ function D.afilt_body(tr, i, guid, x, y, w, h, dl)
   end
   knob(1, "##afcut", "Cutoff", "light", function() return "Cutoff " .. U.fmt_hz(hz) end, M.eq_hzn(2000))
   knob(2, "##afres", "Res", "light", function() return ("Resonance %.0f %%"):format(rs * 100) end, 0.2)
-  knob(4, "##afenv", "Env", "dark", function() return ("Envelope %+.2f octaves: how far each note moves the cutoff"):format(pv(tr, i, 4)) .. NOTES end, 0.5, true)
+  if full then
+    knob(12, "##afdrv", "Drive", "light", function()
+      return ("Drive %.1f dB: how hard the sound goes into the circuit (it comes out as much softer again)"):format(pv(tr, i, 12))
+        .. (md == 0 and "\nOnly for Ladder and MS-20" or "") end, 0)
+    local function side(v) return v == 0 and "as the cutoff" or ("%+.2f octaves from the cutoff"):format(v) end
+    knob(13, "##afl", "Left", "dark", function() return "Left: the filter of the left side, " .. side(pv(tr, i, 13)) .. "\nA stereo LFO on Left or Right: one drag sets both sides" end, 0.5, true)
+    knob(14, "##afr", "Right", "dark", function() return "Right: the filter of the right side, " .. side(pv(tr, i, 14)) .. "\nA stereo LFO on Left or Right: one drag sets both sides" end, 0.5, true)
+  else lx = lx + 3 * step end
+  knob(4, "##afenv", "Env", "dark", function() return ("Envelope %+.2f octaves: how far it moves the cutoff"):format(pv(tr, i, 4)) .. (loop and "" or NOTES) end, 0.5, true)
   knob(5, "##afatt", "Attack", "dark", function() return "Envelope attack " .. ms(5) .. NOTES end)
   knob(6, "##afdec", "Decay", "dark", function() return "Envelope decay " .. ms(6) .. NOTES end)
+  if D.nbtn(dl, "##aflp", lx - 19, ky - 9, 38, 18, "LOOP", loop, OR, not full and OLD or loop
+    and "Loop: after the decay the envelope starts again, also without notes\n(once around = Attack + Decay; a note or the start of the song starts it anew)\nClick: once per note"
+    or "The envelope runs once per note\nClick: loop it, also without notes (once around = Attack + Decay)") and full then
+    M.tset(tr, i, 10, loop and 0 or 1, "filter envelope loop")
+  end
+  lx = lx + step
   knob(7, "##afkt", "Key", "dark", function() return ("Keytrack %.0f %%: higher notes, a higher cutoff (from C4)"):format(pv(tr, i, 7) * 100) .. NOTES end, 0)
   knob(8, "##afvel", "Vel", "dark", function() return ("Velocity %.2f octaves: harder notes, a higher cutoff"):format(pv(tr, i, 8)) .. NOTES end, 0)
 end
@@ -20451,7 +21600,9 @@ function BR.bitdevs(tr)
       nl = (label .. " tk theme bit"):lower(), loc = "Devices", box = catg == "Container", key = "bit:" .. label }
   end
   add("Bit EQ", "fx", "EQ", "An EQ of eight bands with the spectrum behind it (Bitwig's EQ+)", function(p) M.add_eq(tr, p) end)
-  add("Bit Filter", "fx", "Filter", "Low, high or band pass, with an envelope, keytrack and velocity (Bitwig's Filter)", function(p) M.add_notefx(tr, p, "afilt") end)
+  add("Bit Filter", "fx", "Filter", "Low, high or band pass: clean, Moog-style ladder or MS-20 style, with drive, left and right apart, a looping envelope, keytrack and velocity", function(p) M.add_notefx(tr, p, "afilt") end)
+  add("Bit Delay", "fx", "Delay", "Echoes: in time, as ping-pong, blurred into a reverb or backwards, with ducking and Forever (Bitwig's Delay+)", function(p) M.add_notefx(tr, p, "delay") end)
+  add("Bit Grains", "fx", "Granular", "Plays small pieces of the sound: clouds, shimmer, stutters and frozen pads, with pitch steps in the project's key", function(p) M.add_notefx(tr, p, "grains") end)
   add("Bit Compressor", "fx", "Dynamics", "Compressor with characters, colours, sidechain and its curve (Bitwig's Compressor+)", function(p) M.add_notefx(tr, p, "comp") end)
   add("Bit Limiter", "fx", "Dynamics", "A look-ahead brickwall limiter (Bitwig's Peak Limiter)", function(p) M.add_notefx(tr, p, "lim") end)
   add("Bit Sampler", "inst", "Sampler", "Plays a sample on the keys: its wave, loop, pitch, filter and envelope", function(p) M.add_sampler(tr, p) end)
@@ -20487,7 +21638,7 @@ end
 -- our modulators (Bit only): added to the track's own modulators, under the track strip's arrow
 -- the modulators' groups (Bitwig's) and what each one is
 BR.MODINFO = {
-  lfo = { "LFO", "A wave that moves: shape, rate (free or synced), phase, curve" },
+  lfo = { "LFO", "A wave that moves: shape, rate (free or synced), phase, curve; Stereo: a second output for the right side" },
   random = { "LFO", "Random values per step: Sample & Hold, Perlin, Sine or Lorenz, with Smooth and Feedback" },
   steps = { "Sequence", "16 steps of values, synced to the project" },
   sh = { "Modifier", "Holds its Input at each step (route another modulator to it)" },
@@ -27917,6 +29068,8 @@ function D.add_items(tr, t)
   end
   add("Bit EQ", function(p) M.add_eq(tr, p) end)
   add("Bit Filter", function(p) M.add_notefx(tr, p, "afilt") end)
+  add("Bit Delay", function(p) M.add_notefx(tr, p, "delay") end)
+  add("Bit Grains", function(p) M.add_notefx(tr, p, "grains") end)
   add("Bit Compressor", function(p) M.add_notefx(tr, p, "comp") end)
   add("Bit Limiter", function(p) M.add_notefx(tr, p, "lim") end)
   add("Bit Sampler", function(p) M.add_sampler(tr, p) end)

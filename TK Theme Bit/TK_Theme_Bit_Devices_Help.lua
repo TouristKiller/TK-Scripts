@@ -456,13 +456,22 @@ return {
     { "p", "The last note lights orange on the keyboard when it passed and red when it was stopped. A note that passed always gets its end." },
   } },
   { "Bit Filter", {
-    { "p", "A filter as a device of its own: + > Bit Filter, anywhere in the row or in a container. It is the Sampler's filter; right after a "
+    { "p", "A filter as a device of its own: + > Bit Filter, anywhere in the row or in a container. It is the Sampler's filter, with two more models; right after a "
       .. "Sampler it stays a device beside the Sampler's own. Every knob is a real parameter: drag it, route a modulator to it, learn it." },
     { "i", "Low, High, Band", "Low pass keeps what lies under the cutoff, High pass what lies above it, Band pass only what lies around it. "
       .. "12 or 24 dB: how steep it is (with 24 the resonance is stronger too)." },
+    { "i", "Clean, Ladder, MS-20", "The model. Clean is the Sampler's filter: no distortion. Ladder is a Moog-style transistor ladder: warm, with less bass as the "
+      .. "resonance goes up. MS-20 is Korg's filter with the diodes in its feedback: rough, with a loud resonance; it has one slope (low pass 12 dB, high pass 6 dB, "
+      .. "as the real one). Both follow the equations of the circuits and take more CPU than Clean. From about 91 % Res they sing by themselves, also without any sound coming in: "
+      .. "turn Res down to make them quiet." },
+    { "i", "Drive", "For Ladder and MS-20: how hard the sound goes into the circuit. It comes out as much softer again, so you hear the colour and not the level; "
+      .. "the resonance, which the circuit makes itself, gets softer beside it. The curve shows the filter for a soft sound." },
+    { "i", "Left and Right", "The cutoff of one side, up to 5 octaves higher or lower than Cutoff: a mono sound gets wide. Put a stereo LFO on one of them (its Stereo knob "
+      .. "over 0): the other side gets the LFO's other output, and one drag sets both. In the graph blue is left and yellow is right." },
     { "i", "The curve", "Drag in it: left / right the cutoff, up / down the resonance (Shift: fine). Double-click: default. Right-click: modulate the cutoff. "
       .. "White is where the knobs stand, blue where it is now when something moves it." },
     { "i", "Env, Attack, Decay", "Each note opens the filter (Env to the right) or closes it (to the left), as many octaves as you set, and lets it fall back." },
+    { "i", "LOOP", "After the decay the envelope starts again, also without notes, so it works on an audio track too: once around takes Attack + Decay. A note, or the start of the song, starts it anew." },
     { "i", "Key and Vel", "Higher notes or harder notes: a higher cutoff. Key at 100 % follows the keys exactly, from C4." },
     { "i", "No notes?", "Env, Key and Vel follow the notes that reach this place in the row. On an audio track there are none, and some instruments "
       .. "keep the notes to themselves: use a modulator on the cutoff there, such as the Envelope Follower or the LFO." },
@@ -498,6 +507,45 @@ return {
     { "i", "Color (the round key)", "How the compressed sound is coloured: Clear (not), Prism (a blend of two-band and "
       .. "full-band compression), Transistor (a low bump and softer highs as it compresses) or Saturate (tape-like warmth, "
       .. "a mid bump as it compresses)." },
+  } },
+  { "Bit Delay", {
+    { "p", "After Bitwig's Delay+: + > Bit Delay. Echoes of what goes in, each one through the filters, Blur and Detune again." },
+    { "i", "Mono, Stereo, Ping L, Ping R", "Mono: both sides as one, Pan places the echoes. Stereo: left and right each their own, Cross lets them run into each other. "
+      .. "Ping L and Ping R: the echoes jump from side to side, the first one left or right. Width makes them narrower." },
+    { "i", "BEAT / TIME", "BEAT: the time in sixteenths of the song (1 to 16); = / T / D is straight, triplet or dotted, and Offset goes anywhere in between. "
+      .. "TIME: in milliseconds." },
+    { "i", "Glide, PITCH / FADE", "What you hear when the time changes. PITCH: it slides there and the pitch bends along, as on a tape echo. FADE: the old time fades into "
+      .. "the new one. Glide is how long that takes." },
+    { "i", "Feedback", "How much of each echo goes round again: 100 % stays, above that it grows until Level stops it." },
+    { "i", "Level, SOFT / HARD / COMP", "The highest level of what goes round. SOFT saturates, HARD clips, COMP turns it down as a compressor does." },
+    { "i", "Lo cut, Hi cut", "Take off the lows and the highs, at every echo again: each one is thinner and darker than the one before." },
+    { "i", "Detune, Rate, STEREO", "The pitch wavers, at Rate. STEREO: left and right go opposite ways, which makes it wide." },
+    { "i", "Blur", "Spreads every echo out in time. Soft and Wide: a little, Wide also moves and fills the stereo field. Still and Space: a lot, with some feedback it "
+      .. "becomes a reverb. Rev: every echo plays backwards (with BEAT the stretches start on the beat while the song plays)." },
+    { "i", "Ducking", "The echoes get softer while you play and come back when you stop: the sound stays clear." },
+    { "i", "FOREVER", "What is in the delay now goes round and round and nothing new comes in. It is not saved with the project: after loading the delay is empty." },
+    { "i", "CLEAR", "Empties the delay at once." },
+    { "i", "The graph", "The echoes over time, left up and right down. Drag in it: left / right the time, up / down the feedback (Shift: fine). On the right the "
+      .. "level of the echoes; blue from the top is the ducking." },
+  } },
+  { "Bit Grains", {
+    { "p", "+ > Bit Grains. A granular effect: it keeps the last 10 seconds of what comes in and plays small pieces of it, the grains, many at a time. From a little "
+      .. "shimmer to clouds, stutters and frozen pads." },
+    { "i", "The picture", "What came in, now on the right. The line is Position, the coloured band Spray, the dots are the grains playing (high: left, low: right). Drag: left / "
+      .. "right the position, up / down the spray (Shift: fine)." },
+    { "i", "FREE / BEAT", "FREE: Density says how many grains start every second. BEAT: one grain on every 1/1 to 1/64 of the song, for stutters." },
+    { "i", "Size", "How long a grain is, 5 ms to 1 s. Short: rough and buzzing. Long: smooth, with many at a time." },
+    { "i", "Jitter", "How much the grains start early or late. At 0 % they are regular, which short grains turn into a tone." },
+    { "i", "Position, Spray", "How far back the grains come from, and how much further back each one may be. A little Spray already makes it wide and soft." },
+    { "i", "Pitch, Random, Pitch steps", "Pitch moves all grains. Random gives each grain its own pitch, in the steps chosen: Free, Semi, Oct, 5th or Key (the project's key, "
+      .. "counted from its root). Oct does something from 6 semitones on." },
+    { "i", "Reverse", "How many of the grains play backwards." },
+    { "i", "Round, Flat, Pluck, Swell", "How a grain starts and ends: softly, hard, hard and dying away, or growing." },
+    { "i", "Spread, Level", "Each grain its own place between left and right, and its own level." },
+    { "i", "Feedback", "The grains go in again and make new grains: with a Pitch of +12 everything keeps climbing." },
+    { "i", "FREEZE", "Keeps the sound of that moment: nothing new comes in and Position goes through it. Put an LFO on Position. It is not saved with the project." },
+    { "i", "CLEAR", "Empties it at once." },
+    { "i", "CPU", "At most 64 grains play at a time. Long grains at a high Density are the heaviest." },
   } },
   { "Bit Limiter", {
     { "p", "After Bitwig's Peak Limiter: + > Bit Limiter. A brickwall: nothing goes over the Ceiling. It looks 1.5 ms "
@@ -574,6 +622,9 @@ return {
       .. "(a triangle to a saw, the width of a square). Trigger: Free (it runs on; in note values locked to the song), Note (from the start on every "
       .. "note) or Sync (from the start when the song starts). Delay: how long it waits after the note or the start; Fade-in: how long it takes to "
       .. "get to its full amount. For the notes it stands before the instrument; the panel moves it there when needed." },
+    { "i", "Stereo (LFO)", "A second output, R: the same wave, 0 to 180 degrees ahead (180: the opposite). The LFO's tile then shows both waves and has two routing "
+      .. "arrows, L and R. A parameter in REAPER has one value for both sides, so you need one parameter per side: Left and Right of a Bit Filter (one drag sets both), or "
+      .. "a Stereo Split with a plug-in in each half. Made for a mono sound that should move in stereo." },
     { "i", "Swing (LFO, Steps)", "Every second cycle or step later (or earlier), on the scale of the swing of REAPER's grid: -100 to +100 %. "
       .. "With a note value as timebase. Right-click: take the swing of REAPER's grid." },
     { "i", "Steps", "Up to 16 steps to draw. The rate with its clock: Hz, kHz, Bar, or a note value, also dotted and triplet. "

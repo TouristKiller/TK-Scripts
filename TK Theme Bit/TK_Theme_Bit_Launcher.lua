@@ -98,6 +98,7 @@ local K = {
 -- project ext state: Ctrl+Z then brings back the launcher's slots together with their items
 K.grid = "P_EXT:TK_BIT_LAUNCHER_GRID"
 K.dir = (({ r.get_action_context() })[2] or ""):match("^(.*)[\\/]") or ""   -- this script's folder
+K.MED = dofile(K.dir .. "/TK_Theme_Bit_Midi.lua")      -- which MIDI editor opens
 local QUANT = {
   { 0, "Off" }, { -0.25, "1/16" }, { -0.5, "1/8" }, { -1, "1/4" }, { -2, "1/2" },
   { 1, "1 bar" }, { 2, "2 bars" }, { 4, "4 bars" }, { 8, "8 bars" },
@@ -209,10 +210,51 @@ local U = {}               -- drawing
 
 function H.valid_item(item) return item ~= nil and r.ValidatePtr2(0, item, "MediaItem*") end
 function H.valid_track(track) return track ~= nil and r.ValidatePtr2(0, track, "MediaTrack*") end
+-- An item by its GUID. SWS walks the whole project for every question (0.6 ms in a project of
+-- 6000 items, measured), so the pointer found is kept and only checked the next time.
+H.known = {}
 function H.item(guid)
   if not guid or guid == "" then return nil end
-  local item = r.BR_GetMediaItemByGUID(0, guid)
-  return H.valid_item(item) and item or nil
+  local item = H.seen_item(guid)
+  if item then return item end
+  item = r.BR_GetMediaItemByGUID(0, guid)
+  item = H.valid_item(item) and item or nil
+  H.known[guid] = item
+  return item
+end
+function H.seen_item(guid)
+  local item = H.known[guid]
+  if item and H.valid_item(item) and r.BR_GetMediaItemGUID(item) == guid then return item end
+end
+-- A whole list of { guid = } entries: calls fn(item, entry) for every item that still exists.
+-- The unknown ones are looked up in one walk over the track, then one over the project, never
+-- one search per item (that froze REAPER for seconds in a project with thousands of items).
+function H.each_item(list, track, fn)
+  local found, lost = {}, false
+  local function look()
+    lost = false
+    for i, e in ipairs(list) do
+      if not found[i] then found[i] = H.seen_item(e.guid) or false lost = lost or not found[i] end
+    end
+  end
+  look()
+  if lost and H.valid_track(track) then
+    for i = 0, r.CountTrackMediaItems(track) - 1 do
+      local item = r.GetTrackMediaItem(track, i)
+      H.known[r.BR_GetMediaItemGUID(item)] = item
+    end
+    look()
+  end
+  if lost then
+    for i = 0, r.CountMediaItems(0) - 1 do
+      local item = r.GetMediaItem(0, i)
+      H.known[r.BR_GetMediaItemGUID(item)] = item
+    end
+    look()
+  end
+  for i, e in ipairs(list) do
+    if found[i] then fn(found[i], e) end
+  end
 end
 function H.track(guid)
   if not guid or guid == "" then return nil end
@@ -438,6 +480,7 @@ end
 
 function H.load()
   L.lanes, L.scenes, L.peaks, L.notes, L.sel = {}, {}, {}, {}, nil
+  H.known, L.building, L.built, L.running = {}, nil, {}, nil
   E.repair_restore()
   local _, s = r.GetSetMediaTrackInfo_String(r.GetMasterTrack(0), K.grid, "", false)
   local from_master = s and s ~= ""
@@ -963,7 +1006,16 @@ end
 -- engine: who plays a track (arranger or launcher) and the crash mirror
 ----------------------------------------------------------------------------------------------
 
+-- Between E.hold and E.unhold the mirror is written once, at the end (a scene hands over many
+-- tracks in one go, and each write goes over every muted item of the project)
+function E.hold() L.held_saves = (L.held_saves or 0) + 1 end
+function E.unhold()
+  L.held_saves = math.max(0, (L.held_saves or 1) - 1)
+  if L.held_saves == 0 and L.save_due then E.save_restore() end
+end
 function E.save_restore()
+  if (L.held_saves or 0) > 0 then L.save_due = true return end
+  L.save_due = nil
   local merged, order = {}, {}
   local _, s = r.GetProjExtState(0, K.ext, "restore")
   for _, e in ipairs(H.deser(s) or {}) do
@@ -984,12 +1036,85 @@ function E.save_restore()
   r.SetProjExtState(0, K.ext, "restore", #list > 0 and H.ser(list) or "")
 end
 
-function E.repair_restore()
-  local _, s = r.GetProjExtState(0, K.ext, "restore")
-  for _, e in ipairs(H.deser(s) or {}) do
-    local item = H.item(e.guid)
-    if item then r.SetMediaItemInfo_Value(item, "B_MUTE", tonumber(e.mute) or 0) end
+-- A project saved while the launcher holds tracks gets its mutes and sounding clips into the
+-- file. "running" marks that in the project (so also in the file); E.settle runs once all is
+-- back, and when the file on disk was written in between, the project counts as changed, so
+-- REAPER offers to save it. TK_Theme_Bit_Launcher_Repair.lua repairs the file if it is
+-- opened as it is.
+function E.mark()
+  if L.running then return end
+  -- a value of its own each time: tells this project from another one opened in the same tab
+  L.running = { file = E.file_stamp(), id = r.genGuid("") }
+  r.SetProjExtState(0, K.ext, "running", L.running.id)
+end
+-- the first line of the project file carries the time of its last save
+function E.file_stamp()
+  local _, path = r.EnumProjects(-1)
+  local f = path and path ~= "" and io.open(path, "rb")
+  if not f then return path or "" end
+  local line, size = f:read("l"), f:seek("end")
+  f:close()
+  return path .. "|" .. tostring(line) .. "|" .. tostring(size)
+end
+-- The sounding automation clips, as { tg = track, pool = automation item pool }: REAPER does not
+-- give their name back after loading (measured), so a repair goes by this list.
+function E.write_voices()
+  L.voices_due = nil
+  local list = {}
+  for tg, lane in pairs(L.lanes) do
+    for _, ez in pairs(lane.envs or {}) do
+      local hs = { ez.cur or false, ez.pend or false }
+      for _, h in ipairs(ez.retired or {}) do hs[#hs + 1] = h end
+      for _, h in ipairs(hs) do if h then list[#list + 1] = { tg = tg, pool = h.pool } end end
+    end
   end
+  r.SetProjExtState(0, K.ext, "voices", #list > 0 and H.ser(list) or "")
+end
+function E.sweep_voices()
+  local _, s = r.GetProjExtState(0, K.ext, "voices")
+  if s == "" then return end
+  local on = {}
+  for _, e in ipairs(H.deser(s) or {}) do
+    if e.tg and tonumber(e.pool) then on[e.tg] = on[e.tg] or {} table.insert(on[e.tg], e.pool) end
+  end
+  for t = -1, r.CountTracks(0) - 1 do
+    local track = t < 0 and r.GetMasterTrack(0) or r.GetTrack(0, t)
+    for _, pool in ipairs(on[r.GetTrackGUID(track)] or {}) do
+      for e = 0, r.CountTrackEnvelopes(track) - 1 do
+        E.ai_delete({ env = r.GetTrackEnvelope(track, e), pool = pool })
+      end
+    end
+  end
+  r.SetProjExtState(0, K.ext, "voices", "")
+end
+function E.settle()
+  local run = L.running
+  if not run then return end
+  L.running, L.voices_due = nil, nil
+  local _, here = r.GetProjExtState(0, K.ext, "running")
+  if here ~= run.id then return end           -- another project was opened in this tab
+  r.SetProjExtState(0, K.ext, "running", "")
+  r.SetProjExtState(0, K.ext, "voices", "")
+  if E.file_stamp() ~= run.file then
+    r.MarkProjectDirty(0)
+    L.status = "Saved while clips played: save once more"
+    L.save_again = L.status
+  end
+end
+
+function E.repair_restore()
+  local _, left = r.GetProjExtState(0, K.ext, "running")
+  local _, s = r.GetProjExtState(0, K.ext, "restore")
+  if left ~= "" or s ~= "" then
+    E.sweep_voices()
+    r.SetProjExtState(0, K.ext, "running", "")
+    -- the file on disk still has what is repaired here; REAPER clears the mark again just
+    -- after loading, so it is set a little later
+    L.dirty_due = { path = select(2, r.EnumProjects(-1)), at = r.time_precise() + 1 }
+  end
+  H.each_item(H.deser(s) or {}, nil, function(item, e)
+    r.SetMediaItemInfo_Value(item, "B_MUTE", tonumber(e.mute) or 0)
+  end)
   r.SetProjExtState(0, K.ext, "restore", "")
   L.restored = {}
 end
@@ -1009,12 +1134,11 @@ function E.undo_pre_apply(lane)
   local sw = lane.switch
   if not sw then return end
   local muted_now = lane.owner == "launcher"
-  for _, e in ipairs(lane.origin or {}) do
-    local item = H.item(e.guid)
-    if item and not E.straddles(item, sw.at) then
+  H.each_item(lane.origin or {}, H.track(lane.track_guid), function(item, e)
+    if not E.straddles(item, sw.at) then
       r.SetMediaItemInfo_Value(item, "B_MUTE", muted_now and 1 or e.mute)
     end
-  end
+  end)
   lane.switch = nil
 end
 
@@ -1023,6 +1147,7 @@ end
 function E.schedule_owner(lane, to, time)
   local target = H.track(lane.track_guid)
   if not target then return end
+  if to == "launcher" then E.mark() end
   if lane.switch then E.undo_pre_apply(lane) end
   if lane.owner == to then return end
   if to == "launcher" and not lane.origin then
@@ -1031,23 +1156,22 @@ function E.schedule_owner(lane, to, time)
       local item = r.GetTrackMediaItem(target, i)
       -- an item the user muted stays out of it, so giving the track back cannot unmute it
       if r.GetMediaItemInfo_Value(item, "B_MUTE") < 0.5 then
-        lane.origin[#lane.origin + 1] = { guid = H.item_guid(item), mute = 0 }
+        local guid = H.item_guid(item)
+        H.known[guid] = item
+        lane.origin[#lane.origin + 1] = { guid = guid, mute = 0 }
       end
     end
     E.save_restore()
   end
   local pending = {}
-  for _, e in ipairs(lane.origin or {}) do
-    local item = H.item(e.guid)
-    if item then
-      local value = to == "launcher" and 1 or E.restored(e)
-      if E.straddles(item, time) then
-        pending[#pending + 1] = { guid = e.guid, value = value }
-      else
-        r.SetMediaItemInfo_Value(item, "B_MUTE", value)
-      end
+  H.each_item(lane.origin or {}, target, function(item, e)
+    local value = to == "launcher" and 1 or E.restored(e)
+    if E.straddles(item, time) then
+      pending[#pending + 1] = { guid = e.guid, value = value }
+    else
+      r.SetMediaItemInfo_Value(item, "B_MUTE", value)
     end
-  end
+  end)
   lane.switch = { to = to, at = time, pending = pending }
 end
 
@@ -1069,10 +1193,9 @@ end
 function E.release_now(lane)
   lane.switch = nil
   if lane.origin then
-    for _, e in ipairs(lane.origin) do
-      local item = H.item(e.guid)
-      if item then r.SetMediaItemInfo_Value(item, "B_MUTE", E.restored(e)) end
-    end
+    H.each_item(lane.origin, H.track(lane.track_guid), function(item, e)
+      r.SetMediaItemInfo_Value(item, "B_MUTE", E.restored(e))
+    end)
     lane.origin = nil
     E.save_restore()
   end
@@ -1327,6 +1450,7 @@ end
 -- launches that waited for the loop to come round
 function E.run_queued()
   local ls = E.loop_region()
+  E.hold()
   for _, lane in pairs(L.lanes) do
     local q = lane.queued
     lane.queued = nil
@@ -1340,6 +1464,7 @@ function E.run_queued()
       end
     end
   end
+  E.unhold()
 end
 
 -- replaced voices go once the play cursor you hear has passed them
@@ -1429,12 +1554,24 @@ function E.stop_all()
   local now = E.schedule_pos()
   local time = now and E.boundary_after(now, false)
   r.PreventUIRefresh(1)
-  for _, lane in pairs(L.lanes) do
-    if lane.current or lane.pending or not now then E.stop_lane(lane, time) end
+  E.hold()
+  if now then                              -- Bitwig: every track, also those the arranger plays
+    for t = 0, r.CountTracks(0) - 1 do E.claim(r.GetTrack(0, t)) end
   end
+  for _, lane in pairs(L.lanes) do E.stop_lane(lane, time) end
+  E.unhold()
   r.PreventUIRefresh(-1)
   r.UpdateArrange()
-  L.status = now and "All clips stop on the next line" or "Stopped"
+  L.status = now and "Every track stops on the next line" or "Stopped"
+end
+
+-- the lane of a track that a scene or the global stop takes from the arranger: one is made
+-- when the track has items of its own. Never our hidden tracks, nor TK Project Clips' ones.
+function E.claim(track)
+  if H.is_lane_track(track) then return nil end
+  local _, other = r.GetSetMediaTrackInfo_String(track, K.other_tag, "", false)
+  if other == "1" then return nil end
+  return H.lane_of(track, r.CountTrackMediaItems(track) > 0)
 end
 
 -- Bitwig's return arrow: straight back to the arranger, not quantized
@@ -1458,7 +1595,9 @@ end
 
 function E.back_all()
   r.PreventUIRefresh(1)
+  E.hold()
   for _, lane in pairs(L.lanes) do E.back_to_arrangement(lane) end
+  E.unhold()
   r.PreventUIRefresh(-1)
   r.UpdateArrange()
   L.status = "Every track plays the arrangement again"
@@ -1468,23 +1607,31 @@ end
 function E.launch_scene(row)
   local time, roll, at_wrap = E.launch_time(L.quantize)
   local launched = 0
+  -- Bitwig: a scene takes every track, so the arranger's items stop on tracks without a clip
+  -- in it too. Only an empty scene with the transport stopped has nothing to do.
+  local take = E.schedule_pos() ~= nil
+  for _, lane in pairs(L.lanes) do
+    if lane.slots[row] then take = true end
+    for _, ez in pairs(lane.envs or {}) do if ez.slots[row] then take = true end end
+  end
   r.PreventUIRefresh(1)
+  E.hold()
   for t = 0, r.CountTracks(0) - 1 do
     local track = r.GetTrack(0, t)
-    if not H.is_lane_track(track) then
-      local lane = H.lane_of(track, false)
-      local slot = lane and lane.slots[row]
+    local lane = take and E.claim(track)
+    if lane then
+      local slot = lane.slots[row]
       if at_wrap then
-        if lane and (slot or lane.current or lane.pending) then lane.queued = slot and { row = row } or { stop = true } end
+        lane.queued = slot and { row = row } or { stop = true }
       elseif slot and not slot.missing then
         if E.commit(lane, row, time, E.setting(slot, false, "mode")) then launched = launched + 1 end
-      elseif lane and (lane.current or lane.pending) then
+      else                                 -- no clip here (or it is gone)
         E.cancel_pending(lane)
         E.close_voice_at(lane.current, time)
         if lane.current then lane.stop_at = time end
         E.schedule_owner(lane, "launcher", time)
       end
-      if lane and not at_wrap then
+      if not at_wrap then
         for name, ez in pairs(lane.envs or {}) do
           if not ez.slots[row] then
             E.env_stop(ez, E.schedule_pos() and time or nil)
@@ -1495,6 +1642,7 @@ function E.launch_scene(row)
       end
     end
   end
+  E.unhold()
   r.PreventUIRefresh(-1)
   if launched > 0 and roll then E.roll_transport(time) end
   r.UpdateArrange()
@@ -1503,7 +1651,9 @@ end
 
 -- everything back at once: the panel closing, the transport stopping, a project switch
 function E.release_all()
+  L.held_saves = nil                       -- also when an error left one behind
   r.PreventUIRefresh(1)
+  E.hold()
   for _, lane in pairs(L.lanes) do
     E.kill_voice(lane.current)
     E.kill_voice(lane.pending)
@@ -1513,6 +1663,8 @@ function E.release_all()
     E.env_release(lane)
     E.release_now(lane)
   end
+  E.unhold()
+  E.settle()
   r.PreventUIRefresh(-1)
   r.UpdateArrange()
 end
@@ -1653,20 +1805,47 @@ end
 function E.add_selected(track, row)
   local n = r.CountSelectedMediaItems(0)
   if n == 0 then L.status = "Select one or more items in the arrange first" return end
-  local items = {}
-  for i = 0, n - 1 do items[#items + 1] = r.GetSelectedMediaItem(0, i) end
-  local lane = H.lane_of(track, true)
+  -- items of one track fill the slots from here; items of several tracks each go to their own
+  -- track, side by side in the same scenes, so they can play together
+  local sources, by = {}, {}
+  for i = 0, n - 1 do
+    local item = r.GetSelectedMediaItem(0, i)
+    local from = r.GetMediaItemTrack(item)
+    if by[from] == nil then
+      by[from] = not H.is_lane_track(from) and { track = from, items = {} } or false
+      if by[from] then sources[#sources + 1] = by[from] end
+    end
+    if by[from] then by[from].items[#by[from].items + 1] = item end
+  end
+  if #sources == 0 then L.status = "Select one or more items in the arrange first" return end
+  if #sources == 1 then
+    sources[1].track = track
+  else                                     -- the first scene from here where nothing is replaced
+    local free
+    repeat
+      free = true
+      for _, src in ipairs(sources) do
+        local lane = H.lane_of(src.track, false)
+        for i = 1, #src.items do if lane and lane.slots[row + i - 1] then free = false end end
+      end
+      if not free then row = row + 1 end
+    until free
+  end
   H.begin()
   r.PreventUIRefresh(1)
   local added = 0
-  for i, item in ipairs(items) do
-    if not H.is_lane_track(r.GetMediaItemTrack(item)) and E.assign_item(lane, row + i - 1, item) then added = added + 1 end
+  for _, src in ipairs(sources) do
+    local lane = H.lane_of(src.track, true)
+    for i, item in ipairs(src.items) do
+      if E.assign_item(lane, row + i - 1, item) then added = added + 1 end
+    end
   end
   r.PreventUIRefresh(-1)
   H.finish("Launcher: add clips")
   r.UpdateArrange()
   H.save()
-  L.status = added == 1 and "Added 1 clip" or ("Added " .. added .. " clips")
+  L.status = added == 1 and "Added 1 clip" or ("Added " .. added .. " clips"
+    .. (#sources > 1 and (" on their own tracks, from " .. H.scene_name(row)) or ""))
 end
 
 -- one pass of the clip into the arrange at the edit cursor, on the clip's own track
@@ -1692,11 +1871,12 @@ function E.to_arrangement(lane, row)
 end
 
 ----------------------------------------------------------------------------------------------
--- editing a clip: MIDI in REAPER's MIDI editor, audio in TK Bit Clip Edit. The clip itself
+-- editing a clip: MIDI in REAPER's MIDI editor or the one you chose, audio in TK Bit Clip Edit. The clip itself
 -- (the library item on the hidden track) is what gets edited, so every later launch plays the
 -- edit. An action will not touch an item on a hidden track, so the track shows while editing.
 -- Clip Edit takes items that touch as one clip, and the library sits stacked at zero, so an
--- audio clip moves to empty ground on its track for as long as it is open.
+-- audio clip moves to empty ground on its track for as long as it is open. So does a MIDI clip
+-- for an editor of your own, as that may show every clip of the track.
 ----------------------------------------------------------------------------------------------
 
 function E.edit(lane, row)
@@ -1713,7 +1893,7 @@ function E.edit(lane, row)
   for i = 0, r.CountSelectedMediaItems(0) - 1 do ed.kept[#ed.kept + 1] = r.GetSelectedMediaItem(0, i) end
   r.PreventUIRefresh(1)
   if hidden then r.SetMediaTrackInfo_Value(track, "B_SHOWINTCP", 1) end
-  if not ed.midi then
+  if not ed.midi or K.MED.command() then
     local clear = 0
     for i = 0, r.CountTrackMediaItems(track) - 1 do
       local it = r.GetTrackMediaItem(track, i)
@@ -1729,7 +1909,8 @@ function E.edit(lane, row)
   r.UpdateArrange()
   L.editing = ed
   if ed.midi then
-    r.Main_OnCommand(40153, 0)                     -- Item: open in built-in MIDI editor
+    K.MED.open()
+    ed.own = K.MED.command()
     ed.hash = select(2, r.MIDI_GetHash(take, false, ""))
     L.status = "Editing " .. (slot.name or "clip") .. " in the MIDI editor"
   else
@@ -1779,7 +1960,25 @@ function E.edit_watch(t)
   if not H.valid_item(ed.item) then L.editing = nil return end
   if t - ed.at < 0.6 then return end                -- the editor is still opening
   if ed.midi then
-    if not r.MIDIEditor_GetActive() then E.edit_end() return end
+    if ed.own ~= K.MED.command() then              -- switched to the other editor: it is opening
+      ed.own, ed.at, ed.seen, ed.shut, ed.manual = K.MED.command(), t, nil, nil, nil
+      return
+    end
+    if not ed.own then
+      if not r.MIDIEditor_GetActive() then E.edit_end() return end
+    else
+      -- your own editor: over when it says it is closed, or when a clip elsewhere is selected.
+      -- One that never says whether it is open (manual): the Done key in the status line
+      local st = K.MED.state()
+      ed.manual = st < 0 and not ed.seen
+      if st == 1 then ed.seen, ed.shut = true, nil
+      elseif ed.seen then
+        ed.shut = ed.shut or t
+        if t - ed.shut > 0.3 then E.edit_end() return end
+      elseif st == 0 and t - ed.at > 5 then E.edit_end() return end
+      local sel = r.GetSelectedMediaItem(0, 0)
+      if sel and sel ~= ed.item and r.GetMediaItemTrack(sel) ~= ed.track then E.edit_end() return end
+    end
     if t - (ed.checked or 0) < 0.2 then return end
     ed.checked = t
     local take = r.GetActiveTake(ed.item)
@@ -2262,6 +2461,8 @@ function E.env_commit(lane, name, env, row, time)
   if not clip or not env then return false end
   E.env_cancel(ez)
   if ez.cur then E.ai_trim(ez.cur, time) end
+  E.mark()
+  L.voices_due = true
   local pool, clip_len = E.ai_put(env, clip, time, K.voice_length, K.ai_voice)
   if not pool then return false end
   ez.pend = { env = env, pool = pool, at = time, row = row, len = clip_len }
@@ -2287,6 +2488,7 @@ end
 -- already lies in the right place stays, cut to the stretch that was heard and renamed so
 -- the crash sweep leaves it alone: that is the performance's automation.
 function E.ai_done(h)
+  L.voices_due = true
   local i = h and h.keep_from and E.ai_index(h)
   if not i then E.ai_delete(h) return end
   local pos = r.GetSetAutomationItemInfo(h.env, i, "D_POSITION", 0, false)
@@ -2406,11 +2608,25 @@ function E.ai_sweep()
 end
 
 function E.update()
-  local proj = r.EnumProjects(-1)
-  if proj ~= L.proj then
+  local proj, path = r.EnumProjects(-1)
+  local same = proj == L.proj
+  -- another project (or the same file again) opened in this tab keeps the tab's pointer: the
+  -- path, the grid on the master or a leftover "running" gives it away. Not while we hold tracks.
+  if same and not L.running and not E.schedule_pos() then
+    local _, s = r.GetSetMediaTrackInfo_String(r.GetMasterTrack(0), K.grid, "", false)
+    local _, left = r.GetProjExtState(0, K.ext, "running")
+    same = path == L.path and left == "" and not (s == "" and L.seen_str and L.seen_str ~= "")
+  end
+  if not same then
     L.proj = proj
     H.load()
   end
+  L.path = path
+  if L.dirty_due and r.time_precise() > L.dirty_due.at then
+    if L.dirty_due.path == path then r.MarkProjectDirty(0) end
+    L.dirty_due = nil
+  end
+  if L.voices_due and L.running then E.write_voices() end
   if r.CountTracks(0) ~= L.track_count then
     L.track_count = r.CountTracks(0)
     L.tidy = true
@@ -2446,7 +2662,7 @@ function E.update()
         if lane.current or lane.pending or lane.owner == "launcher" or lane.switch then any = true break end
         for _, ez in pairs(lane.envs or {}) do if ez.cur or ez.pend or #ez.retired > 0 then any = true end end
       end
-      if any then E.release_all() end
+      if any or L.running then E.release_all() end
       if #L.perf_spans > 0 then E.perf_write() end
     end
     L.last_heard = nil
@@ -2503,11 +2719,15 @@ function U.peaks(slot, n)
   local key = slot.guid .. ":" .. n
   local cached = L.peaks[key]
   local t = r.time_precise()
-  if cached and (cached.ok or t - cached.at < 1) then return cached.ok and cached end
+  if cached and (cached.ok or t - cached.at < 1) then
+    if not cached.ok and not L.building and not (L.built or {})[slot.guid] then L.building = { guid = slot.guid } end
+    return cached.ok and cached
+  end
   local item = H.item(slot.guid)
   local take = item and r.GetActiveTake(item)
   if not take or r.TakeIsMIDI(take) then return nil end
   local len = r.GetMediaItemInfo_Value(item, "D_LENGTH")
+  n = math.min(n, math.max(2, math.floor(len * 200)))   -- above ~200 a second REAPER answers zeros
   local buf = r.new_array(n * 2)
   local ret = r.GetMediaItemTake_Peaks(take, n / math.max(0.01, len), r.GetMediaItemInfo_Value(item, "D_POSITION"), 1, n, 0, buf)
   local count = math.floor(ret or 0) & 0xFFFFF
@@ -2517,7 +2737,44 @@ function U.peaks(slot, n)
     for i = 1, count do entry.max[i], entry.min[i] = v[i], v[count + i] end
   end
   L.peaks[key] = entry
+  if not entry.ok and not L.building and not (L.built or {})[slot.guid] then L.building = { guid = slot.guid } end
   return entry.ok and entry
+end
+
+-- A file REAPER has not seen before has no peaks yet, and a script has to ask for them: one
+-- clip at a time, a few milliseconds per frame, so a long file never holds up REAPER.
+function U.build_peaks()
+  local b = L.building
+  if not b then return end
+  local function done()
+    L.building = nil
+    L.built = L.built or {}
+    L.built[b.guid] = true
+    for key in pairs(L.peaks) do if key:find(b.guid, 1, true) == 1 then L.peaks[key] = nil end end
+  end
+  local item = H.item(b.guid)
+  local take = item and r.GetActiveTake(item)
+  local src = take and r.GetMediaItemTake_Source(take)
+  while src do                                   -- a section or reversed clip: the file under it
+    local parent = r.GetMediaSourceParent(src)
+    if not parent then break end
+    src = parent
+  end
+  if not src or (b.src and b.src ~= src) then L.building = nil return end   -- the clip went or changed
+  if not b.src then
+    b.src = src
+    if r.PCM_Source_BuildPeaks(src, 0) == 0 then done() end
+    return
+  end
+  local t = r.time_precise()
+  repeat
+    if r.PCM_Source_BuildPeaks(src, 1) == 0 then
+      r.PCM_Source_BuildPeaks(src, 2)
+      done()
+      r.UpdateArrange()
+      return
+    end
+  until r.time_precise() - t > 0.006
 end
 
 -- MIDI: the notes as small bars, re-read when the take's notes change
@@ -2602,6 +2859,10 @@ function U.key(id, x, y, w, h, text, on, on_col)
   elseif text == "eye" then                         -- an eye: the hidden tracks shown or not
     r.ImGui_DrawList_AddEllipse(dl, x + w / 2, y + h / 2, 5.5, 3.2, ink, 0, 0, 1.2)
     r.ImGui_DrawList_AddCircleFilled(dl, x + w / 2, y + h / 2, 1.7, ink)
+  elseif text == "notes" then                       -- a piano roll: three notes
+    r.ImGui_DrawList_AddRectFilled(dl, x + 3, y + 9.5, x + 7, y + 12, ink)
+    r.ImGui_DrawList_AddRectFilled(dl, x + 6, y + 6.5, x + 10, y + 9, ink)
+    r.ImGui_DrawList_AddRectFilled(dl, x + 9, y + 3.5, x + 13, y + 6, ink)
   elseif text == "tcp" then                         -- a track panel: a frame, rows at its left
     r.ImGui_DrawList_AddRect(dl, x + 3, y + 4, x + w - 3, y + h - 4, ink, 1, 0, 1)
     for k = 0, 2 do
@@ -3330,7 +3591,10 @@ function U.toolbar(dl, x, y, w)
   local qlabel = "Q: ?"
   for _, q in ipairs(QUANT) do if q[1] == L.quantize then qlabel = q[2] end end
   -- the Q field takes what the three keys at the right leave over, so nothing overlaps
-  r.ImGui_SetNextItemWidth(ctx, math.max(40, math.min(64, w - 101)))
+  -- (four, with an editor of your own chosen in the settings)
+  local own = K.MED.action() ~= ""
+  local qw = math.max(40, math.min(64, w - (own and 120 or 101)))
+  r.ImGui_SetNextItemWidth(ctx, qw)
   -- the drop-down opens at its full height, so every setting shows without scrolling
   if r.ImGui_BeginCombo(ctx, "##q", qlabel, r.ImGui_ComboFlags_NoArrowButton() | r.ImGui_ComboFlags_HeightLargest()) then
     for _, q in ipairs(QUANT) do
@@ -3350,6 +3614,12 @@ function U.toolbar(dl, x, y, w)
       r.SetExtState("TK Theme Bit", "launcher_hide_tcp", L.hide_tcp and "1" or "0", true)
       U.sync_tcp()
     end
+    local guard = H.guard_on()
+    if r.ImGui_MenuItem(ctx, "Repair projects saved while clips played", nil, guard) then
+      r.SetExtState("TK Theme Bit", "launcher_repair", guard and "0" or "1", true)
+      H.guard_line()
+    end
+    U.tip("When REAPER opens such a project, also with the launcher closed.\nUses one line in Scripts/__startup.lua")
     r.ImGui_TextDisabled(ctx, "ALT (Alt-click)")
     U.pick_menu("ALT launch Q", "q", L.def.aq, false, function(v) L.def.aq = v end)
     U.pick_menu("ALT play mode", "mode", L.def.amode, false, function(v) L.def.amode = v end)
@@ -3359,13 +3629,22 @@ function U.toolbar(dl, x, y, w)
   U.tip("Launch Q: the grid launches and stops land on")
   -- REAPER's own track panel on / off (View: Toggle show TCP area, 43185), right of Q
   local tcp_on = r.GetToggleCommandState(43185) == 1
-  if U.key("##tcp", x + 6 + math.max(40, math.min(64, w - 101)), y + 4, 16, 16, "tcp", tcp_on, C.accent) then
+  if U.key("##tcp", x + 6 + qw, y + 4, 16, 16, "tcp", tcp_on, C.accent) then
     r.Main_OnCommand(43185, 0)
     -- hidden here: shown again when the launcher closes; shown here: left as it is
     L.tcp_hidden = tcp_on or nil
   end
   U.tip(tcp_on and "Hide REAPER's track panel" or "Show REAPER's track panel")
   local bx = x + w - 54
+  if own then
+    local mine = K.MED.command()
+    if U.key("##med", bx - 38, y + 4, 16, 16, "notes", mine ~= nil, C.accent) then
+      local now = K.MED.switch()
+      L.status = now and "MIDI clips open in " .. now or "REAPER doesn't know your MIDI editor's action: see the settings"
+    end
+    U.tip(mine and "MIDI clips open in " .. K.MED.name(mine) .. "\nClick for REAPER's MIDI editor"
+      or "MIDI clips open in REAPER's MIDI editor\nClick for your own: " .. K.MED.name(K.MED.resolve(K.MED.action())))
+  end
   if U.key("##perf", bx - 19, y + 4, 16, 16, "rec", L.perf, C.arm) then E.perf_toggle() end
   U.tip(L.perf and "Writing the launcher into the arrangement: click to stop (clips land when the transport stops)"
     or "Record the launcher performance into the arrangement")
@@ -3595,9 +3874,14 @@ function U.panel()
   r.ImGui_DrawList_PopClipRect(dl)
   -- status line at the bottom
   if L.status ~= "" or L.other then
-    local msg = L.other and "TK Project Clips' launcher is also in this project: keep them on different tracks" or L.status
-    r.ImGui_DrawList_AddRectFilled(dl, wx, wy + wh - 18, wx + ww, wy + wh, 0x000000CC)
-    r.ImGui_DrawList_AddText(dl, wx + 6, wy + wh - 16, L.other and C.solo or C.dim, msg)
+    local warn = L.save_again and L.status == L.save_again      -- this one must not be missed
+    local msg = L.other and not warn and "TK Project Clips' launcher is also in this project: keep them on different tracks" or L.status
+    r.ImGui_DrawList_AddRectFilled(dl, wx, wy + wh - 18, wx + ww, wy + wh, warn and C.accent or 0x000000CC)
+    r.ImGui_DrawList_AddText(dl, wx + 6, wy + wh - 16, warn and 0x000000FF or (L.other and C.solo or C.dim), msg)
+    if L.editing and L.editing.manual then
+      if U.key("##done", wx + ww - 46, wy + wh - 17, 42, 16, "Done", true, C.accent) then E.edit_end() L.status = "" end
+      U.tip("This editor doesn't say when it is closed: click when you are done with the clip")
+    end
   end
   -- wheel: scroll the arrange's tracks (as if over the track panel); Shift: the scenes
   if r.ImGui_IsWindowHovered(ctx) then
@@ -3900,6 +4184,7 @@ end
 local function loop()
   if PAL then PAL.watch() end
   E.update()
+  U.build_peaks()
   if L.want_edit then
     local w = L.want_edit
     L.want_edit = nil
@@ -3980,7 +4265,54 @@ function U.theme_says_open(v)
 end
 U.theme_says_open(1)
 
+-- Scripts/__startup.lua starts the repair with REAPER: one marked line, put there (or taken
+-- out) here and nothing else in that file touched. The new text is written beside it and read
+-- back first, so a full disk cannot cost the user their start-up file.
+function H.guard_on() return r.GetExtState("TK Theme Bit", "launcher_repair") ~= "0" end
+function H.guard_line()
+  local mark = "-- TK Theme Bit: launcher repair"
+  local path = r.GetResourcePath() .. "/Scripts/__startup.lua"
+  local function read(p)
+    local f = io.open(p, "rb")
+    if not f then return nil end
+    local s = f:read("a")
+    f:close()
+    return s
+  end
+  local old = read(path)
+  if not old and r.file_exists(path) then return end      -- there, but not readable: hands off
+  old = old or ""
+  local eol = old:find("\r\n", 1, true) and "\r\n" or "\n"
+  local file = K.dir:gsub("\\", "/") .. "/TK_Theme_Bit_Launcher_Repair.lua"
+  local line = "do local f = [[" .. file .. "]] if reaper.file_exists(f) then dofile(f) end end " .. mark
+  local want = H.guard_on() and r.file_exists(file)
+  if want and old:find(line, 1, true) then return end
+  local new = {}
+  for l in old:gmatch("[^\n]*\n?") do if not l:find(mark, 1, true) then new[#new + 1] = l end end
+  new = table.concat(new)
+  if want then
+    if new ~= "" and new:sub(-1) ~= "\n" then new = new .. eol end
+    new = new .. line .. eol
+  end
+  if new == old then return end
+  if load(old) and not load(new) then return end           -- e.g. a file that ends in "return"
+  local tmp = path .. ".tkbit"
+  local f = io.open(tmp, "wb")
+  if not f then return end
+  f:write(new)
+  f:close()
+  if read(tmp) == new then
+    f = io.open(path, "wb")
+    if f then f:write(new) f:close() end
+    if read(path) ~= new then return end                   -- the good copy stays beside it
+  end
+  os.remove(tmp)
+end
+H.guard_line()
+r.SetExtState("TK Theme Bit", "launcher_open", "1", false)
+
 r.atexit(function()
+  r.DeleteExtState("TK Theme Bit", "launcher_open", false)
   E.edit_end()
   U.theme_says_open(0)
   if L.tcp_hidden and r.GetToggleCommandState(43185) == 0 then r.Main_OnCommand(43185, 0) end

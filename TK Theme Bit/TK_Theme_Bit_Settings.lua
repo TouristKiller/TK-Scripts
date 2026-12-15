@@ -170,6 +170,7 @@ end
 -- when a theme update or rebuild replaces that file (checked when this window opens).
 local EXT = "TK Theme Bit"
 local AUD = {}          -- the audio editor row: "Other action" chosen, the ID being typed
+AUD.midi = dofile(dir .. "/TK_Theme_Bit_Midi.lua")      -- the same for the MIDI editor
 local LOOK_DEFAULT = { timeline = 100, grid_white = 0, grid_lines = 100, headers = 0 }
 -- mi_font, Inter: small 10 px / 500 as the theme ships, large 13 px / 600 (LOGFONT hex)
 local MI_FONT = {
@@ -493,6 +494,58 @@ end
 -- the Other action choice before an ID is typed, and the ID being typed
 local devices_other, devices_typed
 
+-- the MIDI editor: REAPER's, or any action, typed or picked in REAPER's action list
+function AUD.midi_rows()
+  local M = AUD.midi
+  local other = r.GetExtState(EXT, "midi_choice") == "other"
+  r.ImGui_Spacing(ctx)
+  row("MIDI editor opens", function()
+    local p = segmented("midiwhat", { "REAPER", "Other action" }, other and 2 or 1)
+    if p and (p == 2) ~= other then M.set_choice(p == 2 and "other" or "") end
+  end)
+  if not other then
+    note("MIDI clips open in REAPER's own MIDI editor. Other action: a script or extension with its own piano roll.")
+    return
+  end
+  row("Action ID", function()
+    local pick = r.PromptForAction ~= nil
+    r.ImGui_SetNextItemWidth(ctx, math.max(80, math.min(260, r.ImGui_GetContentRegionAvail(ctx) - (pick and 98 or 0))))
+    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_FrameBg(), C.field)
+    local _, s = r.ImGui_InputTextWithHint(ctx, "##midid", "_RS... or a number", AUD.mtyped or M.action())
+    if r.ImGui_IsItemActive(ctx) then AUD.mtyped = s end
+    if r.ImGui_IsItemDeactivatedAfterEdit(ctx) then
+      M.set_action((s:gsub("^%s+", ""):gsub("%s+$", "")))
+    end
+    if not r.ImGui_IsItemActive(ctx) then AUD.mtyped = nil end
+    r.ImGui_PopStyleColor(ctx)
+    if pick then
+      r.ImGui_SameLine(ctx, 0, 8)
+      if action_button(AUD.picking and "Cancel" or "Choose...", 90) then
+        r.PromptForAction(AUD.picking and -1 or 1, 0, 0)
+        AUD.picking = not AUD.picking
+      end
+    end
+  end)
+  local cmd = M.resolve(M.action())
+  if AUD.picking then note("Pick the action in REAPER's action list.")
+  elseif M.action() == "" then note("Choose the action that opens your MIDI editor. Until then REAPER's own opens.")
+  elseif not cmd then note("REAPER doesn't know this action, so its own MIDI editor opens.")
+  elseif M.circular(cmd) then note("That is one of this theme's own keys, so REAPER's own MIDI editor opens.")
+  else
+    note("Opens: " .. M.name(cmd) .. ". For the MIDI editor icon, the launcher, the inspector and Clip Edit. It works best "
+      .. "with an editor that follows the selected item and reports whether it is open. The launcher has a key to switch "
+      .. "between the two; the action TK_Theme_Bit_Midi_Switch does the same.")
+  end
+end
+function AUD.midi_poll()
+  if not AUD.picking then return end
+  local id = r.PromptForAction(0, 0, 0)
+  if id == 0 then return end
+  if id > 0 then AUD.midi.set_action(id) end
+  r.PromptForAction(-1, 0, 0)
+  AUD.picking = nil
+end
+
 ---------------------------------------------------------------- pages
 local function page_transport()
   section(nil, function()                        -- (the page is Transport: no title column)
@@ -540,6 +593,7 @@ local function page_transport()
           .. "item in the MIDI editor. One at a time, orange while open; click the orange one again to close it. "
           .. "They hide on a bar too narrow for them.")
       end
+      AUD.midi_rows()
       -- the inspector: its key in the transport, and a button to open / close it here
       local iidx, ivalue = theme_param("bitTransInsp")
       if iidx then
@@ -2191,7 +2245,7 @@ HELP.CHAPTERS = {
     { "p", "Like Bitwig's panel icons. Orange means open; click an orange one again to close it." },
     { "i", "Devices", "Opens the device panel: TK Bit Devices, Saxmand's FX Modulator Linking, or an action you choose." },
     { "i", "Audio editor", "Opens Clip Edit for the selected audio clip (or SneakPeak, or an action you choose)." },
-    { "i", "MIDI editor", "Opens the selected MIDI clip. One view at a time: it closes the mixer." },
+    { "i", "MIDI editor", "Opens the selected MIDI clip, in REAPER's MIDI editor or your own (Settings > Transport > MIDI editor opens). One view at a time: it closes the mixer." },
     { "i", "Mixer", "Shows the mixer and closes the MIDI editor." },
     { "i", "Inspector", "Opens the inspector panel (after the line)." },
     { "i", "Clip launcher", "Opens the clip launcher (see that chapter)." },
@@ -2247,7 +2301,7 @@ HELP.CHAPTERS = {
     { "p", "The theme's own audio editor, like Bitwig's. It follows the selected audio clip; dock it at the "
       .. "bottom. Open it with the audio editor icon or the E key (Bitwig shortcuts)." },
     { "i", "MIDI clips", "Shown too, their notes as blocks. Double-click one (or the MIDI editor key) to edit "
-      .. "the notes in REAPER's MIDI editor. Moving, trimming, splitting, fades, gain and the lanes work as "
+      .. "the notes in the MIDI editor. Moving, trimming, splitting, fades, gain and the lanes work as "
       .. "for audio; stretch markers, transients, reverse and pitch are audio only. A clip made straight "
       .. "from a .mid file shows no notes: REAPER's scripts cannot read those." },
     { "i", "Clip | Track", "Clip: the clips on that track that touch each other, each one an event. "
@@ -2347,12 +2401,13 @@ HELP.CHAPTERS = {
     { "i", "Next Action", "Clip menu. After 1 to 16 loops: stop, back to the arrangement or the last clip, or "
       .. "play the next, previous, first, last, a random, another, or round-robin. A small arrow marks the clip." },
     { "h", "Scenes" },
-    { "i", "Scene button", "Launches every clip in that column. Tracks without a clip there stop." },
+    { "i", "Scene button", "Launches every clip in that column. Tracks without a clip there stop, the arrangement's items too." },
     { "i", "Right-click", "Rename, insert a scene before it, or delete it with its clips." },
     { "k", "Shift+wheel", "Scroll the scenes when they don't all fit." },
     { "h", "Adding clips" },
     { "i", "+ in an empty slot", "Hover an empty slot: the + adds the arrange's selected items from here "
-      .. "(several fill the next slots), or opens a file dialog when nothing is selected." },
+      .. "(several fill the next slots; items of several tracks each go to their own track, in the same scene), "
+      .. "or opens a file dialog when nothing is selected." },
     { "i", "Drop a file", "From Windows Explorer, REAPER's Media Explorer, or TK Media Browser / Workbench." },
     { "i", "Tempo", "Audio files follow the project tempo, read from the file, its name (\"120bpm\") or "
       .. "guessed. Per clip in its menu; for all files in the Q menu. Clips from the arrange keep their speed." },
@@ -2365,6 +2420,9 @@ HELP.CHAPTERS = {
     { "h", "Editing a clip" },
     { "k", "Double-click a clip", "MIDI opens in the MIDI editor (changes are heard while it plays). Audio "
       .. "opens in Clip Edit (changes are heard from the next launch)." },
+    { "p", "With a MIDI editor of your own (Settings > Transport > MIDI editor opens), the notes key in the launcher's "
+      .. "top bar switches between that one and REAPER's. An editor that doesn't report when it closes gives a Done "
+      .. "key at the bottom: click it when you are finished." },
     { "i", "Inspector", "Click a clip and the inspector shows it; changes there go to the clip. Colours "
       .. "are shared: set in either place, they show in both." },
     { "i", "Clip menu", "Right-click: launch, launch with ALT, edit, rename, colour, Main and ALT settings, "
@@ -2387,6 +2445,9 @@ HELP.CHAPTERS = {
       .. "release on Return (the default) it stays." },
     { "i", "Safety", "Muted arrange items come back when the launcher closes, when the transport stops, and "
       .. "after a crash the next time it opens." },
+    { "i", "Saving while clips play", "The file then holds those mutes. After the stop the launcher asks you to "
+      .. "save once more, and REAPER asks too when you close. If you don't, the project is repaired when you open "
+      .. "it, also with the launcher closed: one line in Scripts/__startup.lua does that (Q menu to switch it off)." },
     { "i", "Undo", "Launcher changes are normal undo steps (\"Launcher: ...\")." },
     { "h", "Mouse and keys" },
     { "k", "Click the triangle", "Launch. Alt+click: with ALT settings." },
@@ -2600,7 +2661,8 @@ local function loop()
       KEYS.clipper = nil
     end
   end
-  if open then r.defer(loop) end
+  AUD.midi_poll()
+  if open then r.defer(loop) elseif AUD.picking then r.PromptForAction(-1, 0, 0) end
 end
 
 look_restore()

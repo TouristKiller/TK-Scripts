@@ -815,6 +815,9 @@ function U.pick_poll()
   U.pick = nil
 end
 
+-- which MIDI editor opens: REAPER's, or the one chosen in the settings
+U.MED = dofile((debug.getinfo(1, "S").source:match("^@?(.*[\\/])") or "") .. "TK_Theme_Bit_Midi.lua")
+
 function U.run(a)
   local id = U.id(a)
   if id == 0 then return end
@@ -1811,7 +1814,7 @@ local function draw_clip(item)
   end)
   if midi then
     r.ImGui_Dummy(ctx, 0, 2)
-    if button("openmidi", "Open in editor") then r.Main_OnCommand(40153, 0) end
+    if button("openmidi", "Open in editor") then U.MED.open() end
   end
 end
 
