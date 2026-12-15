@@ -1,7 +1,17 @@
 -- @description TK Kit Maker
 -- @author TouristKiller & Flurmechanik
--- @version 2.0.2
+-- @version 2.0.3
 -- @changelog:
+--   2.0.3
+--   # Sorting a big library by length no longer slows everything down, also not
+--     on an external or other slow drive. Lengths are read one file at a time,
+--     by folder only for the folders you open, and not while you scroll.
+--   # Lengths are kept as they are read. They used to be saved only when the
+--     whole library was done, so closing Kit Maker before that started it over.
+--   # The waveforms in the sample list on the Machine page are read when you
+--     stop scrolling.
+--   # Drawing a library with thousands of folders takes much less time.
+--
 --   2.0.2
 --   # A folder with a great many samples no longer holds the window and REAPER
 --     up. It is read, sorted and filtered a little at a time, the Library shows

@@ -20,7 +20,7 @@ function M.new(body)
   local deadline, rounds = 0, 0
   local function tick(slow)
     rounds = rounds + 1
-    if slow or rounds >= 64 then
+    if slow or rounds >= 16 then
       rounds = 0
       if now() >= deadline then coroutine.yield() end
     end

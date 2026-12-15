@@ -11,7 +11,7 @@ local ticks=reaper.time_precise() reaper.time_precise=function() ticks=ticks+0.0
 
 local kinds={"Kick","Snare","clap","Closed Hat","Perc","Synth Loop","Vox","bass","FX Riser","Tom"}
 local ROOT,count="D:/All Samples",0
-for f=1,120 do for i=1,50 do local d=string.format("%s/%s %d/Pack %d",ROOT,f%2==0 and "vendor" or "Vendor",f%7,f) local p=string.format("%s/%s %d.wav",d,kinds[(i+f)%#kinds+1],(i*37)%101) count=count+1 if not RIG.files[d] then RIG.add_file(p) else table.insert(RIG.files[d],p:match("[^/]+$")) end end end
+for f=1,120 do for i=1,50 do local d=string.format("%s/%s %d/Pack %d",ROOT,f%2==0 and "vendor" or "Vendor",f%7,f) local p=string.format("%s/%s %d.wav",d,kinds[(i+f)%#kinds+1],(i*37)%101) count=count+1 if not RIG.files[d] then RIG.add_file(p) else table.insert(RIG.files[d],p:match("[^/]+$")) RIG.isfile[p]=true end end end
 local function same(a,b) if #a~=#b then return false,#a.." and "..#b end for i=1,#a do if a[i]~=b[i] then return false,i..": "..a[i].." and "..b[i] end end return true end
 local function go(till,most) local k=0 while not till() and k<(most or 4000) do L.go(1) k=k+1 end return k end
 local function ready() return not B.work end
@@ -39,7 +39,7 @@ B.selected_file=groups[1].files[1] B.auto_audition=false model.step(app,1) ok("t
 B.selected_file,B.scroll_to_selected=groups[1].files[1],true L.go(4) L.press(first,.5) L.go(2) ok("and shuts",next(B.folders_open[B.shown_key])==nil)
 B.folder_header_action="expand" L.go(3) local h,s=rows() ok("all open, few drawn",h+s<120,h+s) model.step(app,1) B.selected_file=groups[90].files[25] B.scroll_to_selected=true L.go(4) ok("found by the arrows, far down",B.scroll_to_selected~=true) model.step(app,1) ok("goes on from there",B.selected_file==groups[90].files[26],B.selected_file)
 B.folder_header_action="collapse" L.go(3) ok("all shut",next(B.folders_open[B.shown_key])==nil)
-B.folders_open[B.shown_key][groups[40].key]=true
+B.folders_open[B.shown_key][groups[40].key]=true B.folders_rev=(B.folders_rev or 0)+1
 
 -- looking for something while it is still at it
 local dir40=groups[40].key local function search(t) B.search=t model.refresh_collection(app,false) end
@@ -48,6 +48,20 @@ ok("the last word counts",same(B.filtered_files,want)) ok("and in order",same(B.
 search("") go(ready) ok("all back",#B.display_files==count)
 B.sort_desc=true L.go(1) go(ready) ok("Z to A",same(B.display_files,Sort.apply(whole,"name",true))) ok("folders too",B.display_groups[1].key==groups[120].key) B.sort_desc=false L.go(1) go(ready)
 B.list_flat=true L.go(1) go(ready) L.go(1) ok("flat",B.display_groups==nil) B.list_flat=false L.go(1) go(ready) ok("by folder again",B.display_groups~=nil and #B.display_groups==120)
+
+-- by length: only what is in an open folder is read, and what is in view first
+do local Duration=require("core.duration") local real,read=reaper.PCM_Source_CreateFromFile,{} reaper.PCM_Source_CreateFromFile=function(p) read[#read+1]=p return real(p) end
+  local function at_rest() return ready() and not B.lengths_busy and not B.lengths_fresh and B.sort_progress==math.floor(Duration.cache_size()/128)..":"..(B.lengths_done or 0) end
+  local function in_order(list) for i=2,#list do if (Duration.seconds(list[i-1]) or 0)>(Duration.seconds(list[i]) or 0) then return false end end return true end
+  B.folder_header_action="collapse" L.go(2) Duration.clear_cache() read={} B.sort_mode="length" L.go(60) ok("all shut: nothing read",#read==0,#read)
+  local g=B.display_groups[1] local key=g.key B.folders_open[B.shown_key][key]=true B.folders_rev=B.folders_rev+1 L.go(2) go(function() return #read>=50 and at_rest() end) L.go(30) go(at_rest)
+  local inside=true for _,p in ipairs(read) do if not p:lower():gsub("\\","/"):find(key,1,true) then inside=false end end ok("one open: that one",#read==50 and inside,#read) ok("and in order",in_order(B.display_groups[1].files) and B.display_groups[1].key==key)
+  local last=B.display_groups[120] read={} B.folder_header_action="expand" L.go(1) B.selected_file=last.files[25] B.scroll_to_selected=true L.go(6) local seen=#read L.go(40) local near=0 for i=seen+1,#read do if read[i]:lower():gsub("\\","/"):find(last.key,1,true) then near=near+1 end end ok("what is in view goes first",near>5,near.." of "..(#read-seen))
+  local most=0 for _=1,50 do local a=#read L.go(1) most=math.max(most,#read-a) end ok("a few a frame",most<=5,most)
+  RIG.down[0]=true L.go(1) local held=#read L.go(5) ok("not with a button down",#read==held,#read-held) RIG.down[0]=nil
+  B.list_flat=true B.search="tom 1" model.refresh_collection(app,false) go(ready) local few=#B.filtered_files local function known() local k=0 for _,f in ipairs(B.filtered_files) do if Duration.is_cached(f) then k=k+1 end end return k end
+  for _=1,40 do L.go(25) if known()==few and at_rest() then break end end L.go(30) go(at_rest) ok("flat: all of them",few>20 and known()==few,known().." of "..few) ok("in order too",in_order(B.display_files) and #B.display_files==few) B.search="" model.refresh_collection(app,false) go(ready)
+  B.list_flat=false B.folder_header_action="collapse" B.sort_mode="name" L.go(1) go(ready) L.go(2) reaper.PCM_Source_CreateFromFile=real end
 
 -- tags are counted when asked for
 ok("not counted yet",B.tag_facets==nil) L.press("##tag_filter_btn") go(function() return B.tag_facets~=nil and not B.facets_job end) L.go(2)

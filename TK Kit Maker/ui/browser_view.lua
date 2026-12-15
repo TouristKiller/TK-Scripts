@@ -433,7 +433,7 @@ end
 
 -- Only lengths already in the cache. Duration.seconds would go and read the
 -- file, and asking it for ten thousand files in one frame would lock the window
--- up -- the prefetch below fills the cache a few at a time instead, and the
+-- up -- step_lengths below fills the cache a few at a time instead, and the
 -- order settles as the answers arrive.
 local function cached_seconds(path)
   if Duration.is_cached(path) then return Duration.seconds(path) end
@@ -505,7 +505,7 @@ end
 -- lengths or sounds are being measured.
 local function sort_keys(state, files)
   local mode = state.sort_mode or "name"
-  local progress = (mode == "length") and math.floor(Duration.cache_size() / 128)
+  local progress = (mode == "length") and math.floor(Duration.cache_size() / 128) .. ":" .. (state.lengths_done or 0)
     or ((mode == "transient" or mode == "frequency")
       and (math.floor(Tags.cache_size() / 32) .. ":" .. tostring(state.analysis_job == nil)) or 0)
   return table.concat({ mode, tostring(state.sort_desc == true), tostring(#files),
@@ -568,7 +568,8 @@ local function refresh_sort(app, force)
   if state.work and not (force and state.work.only_sorts) then return end
   local files = state.filtered_files or {}
   local key, progress = sort_keys(state, files)
-  if not force and state.sort_key == key then
+  local settling = not force and state.sort_key == key
+  if settling then
     if state.sort_progress == progress then return end
     -- Measuring goes on for a while, and a long list is not put in order again
     -- for every few files.
@@ -581,38 +582,118 @@ local function refresh_sort(app, force)
     show_sorted(state, sorted(state, col, files, state.files or {}, tick))
     state.sort_again_at = r.time_precise() + (work and work.spent or 0) * 10
   end)
-  work.only_sorts = true
+  work.only_sorts, work.settling = true, settling
   begin_work(state, work)
 end
 
--- Reads a few lengths per frame while length sorting is on, so a pack that has
--- never been measured settles into order over a second or two instead of
--- freezing the window while it is measured in one go.
-local function step_duration_prefetch(app)
-  local state = app.browser
-  if state.sort_mode ~= "length" then
-    state.duration_prefetch = nil
-    return
+-- The next file of a list whose length is not known yet. `place` remembers how
+-- far that list is. Nil at its end, or with true when it is time to stop looking.
+local function next_unmeasured(place, files, ends)
+  local at = place.read_at or 0
+  while at < #files do
+    at = at + 1
+    if not Duration.is_cached(files[at]) then
+      place.read_at, place.measured = at, true
+      return files[at]
+    end
+    if at % 64 == 0 and r.time_precise() >= ends then
+      place.read_at = at
+      return nil, true
+    end
   end
+  place.read_at = at
+  return nil
+end
+
+-- What is measured first: the folders in view that are open, then the other open
+-- ones. What is in a folder that is shut has no order anybody can see, and on a
+-- hard disk a big library takes many minutes, so that waits until you open it.
+local function next_length(state, ends)
+  local function from(place, files)
+    local file, stop = next_unmeasured(place, files, ends)
+    if not file and not stop and place.measured then
+      -- All of this list is there: the order can be made final.
+      place.measured = nil
+      state.lengths_done = (state.lengths_done or 0) + 1
+    end
+    return file, stop
+  end
+
+  if not (state.display_groups and by_folder(state, selected_collection({ browser = state }))) then
+    local files = state.filtered_files or {}
+    if not state.flat_place or state.flat_place.files ~= files then state.flat_place = { files = files } end
+    return from(state.flat_place, files)
+  end
+  local open = (state.folders_open or {})[state.shown_key or ""] or {}
+  local function wanted(g)
+    return open[g.key] and ((g.read_at or 0) < #g.files or g.measured)
+  end
+  for _, g in ipairs(state.folders_in_view or {}) do
+    if wanted(g) then
+      local file, stop = from(g, g.files)
+      if file or stop then return file, stop end
+    end
+  end
+  -- (and on from where it was, as long as the same folders are open)
+  local groups = state.display_groups
+  if not groups.read_group or groups.read_rev ~= state.folders_rev then groups.read_rev, groups.read_group = state.folders_rev, 1 end
+  for i = groups.read_group, #groups do
+    groups.read_group = i
+    local g = groups[i]
+    if wanted(g) then
+      local file, stop = from(g, g.files)
+      if file or stop then return file, stop end
+    end
+  end
+  groups.read_group = #groups + 1
+  return nil
+end
+
+-- Reads lengths while length sorting is on, so a pack that has never been
+-- measured settles into order by itself.
+--
+-- Opening a file that is not in memory takes a hard disk ten to a hundred
+-- milliseconds, and the window stands still meanwhile. So it is one at a time,
+-- with a rest after it that is longer than it took, and not while you are
+-- scrolling or have a button down.
+local function step_lengths(app)
+  local state = app.browser
+  if state.sort_mode ~= "length" then return end
   -- (another list is on its way)
   if state.work and not state.work.only_sorts then return end
-  local pf = state.duration_prefetch
-  if not pf then
-    if not state.duration_job then
-      local files = state.filtered_files or {}
-      state.duration_job = Steps.new(function(tick)
-        state.duration_prefetch = Duration.new_prefetch(files, tick)
-      end)
+  local ctx = app.ctx
+  local now = r.time_precise()
+  if r.ImGui_IsMouseDown(ctx, 0) or (as_number(r.ImGui_GetMouseWheel(ctx)) or 0) ~= 0 then
+    state.lengths_at = now + 0.25
+    return
+  end
+  if now < (state.lengths_at or 0) then return end
+  local playing = r.GetPlayState and r.GetPlayState() or 0
+  if playing & 4 == 4 then return end
+
+  local from, ends = now, now + 0.005
+  repeat
+    local file, more = next_length(state, ends)
+    state.lengths_busy = file ~= nil or more == true
+    if not file then
+      -- (all there: a look now and then is enough)
+      if not more then
+        state.lengths_at = now + 0.15
+        -- What came in while the list was being sorted is not in that order yet.
+        if state.lengths_fresh then
+          state.lengths_fresh = nil
+          state.lengths_done = (state.lengths_done or 0) + 1
+        end
+      end
+      return
     end
-    if not state.duration_job:step(10) then state.duration_job = nil end
-    pf = state.duration_prefetch
-    if not pf then return end
-  end
-  -- (a few at a time, and no longer than it may take: a file can be slow to open)
-  local ends = r.time_precise() + 0.012
-  for _ = 1, 8 do
-    if pf.index >= pf.total or not pf:step(4) or r.time_precise() > ends then break end
-  end
+    Duration.seconds(file)
+    state.lengths_fresh = true
+    now = r.time_precise()
+  until now >= ends
+  -- What is playing may well come from the same disk.
+  local rest = (playing & 1 == 1 or now < (state.preview_at or 0) + 2) and 6 or 1.5
+  state.lengths_at = now + (now - from) * rest
 end
 
 -- Reads the folder when that is needed, then filters and sorts it. A little at a
@@ -719,7 +800,6 @@ local function filter_work(app, col, rescan)
 
     -- From here on it is there, all of it at once.
     state.files, state.filtered_files, state.shown_key = files, filtered, key
-    state.duration_prefetch, state.duration_job = nil, nil
     show_sorted(state, result)
     state.last_scan_label = tostring(#filtered) .. " / " .. tostring(#files)
     state.analysis_count = analysed
@@ -740,9 +820,6 @@ local function apply_filter(app)
   local col = selected_collection(app)
   -- The export note names a count from the set that is about to change.
   state.export_note = nil
-  -- The set is about to change, so what was measured for the old one no longer
-  -- describes it.
-  state.duration_prefetch = nil
 
   if not col then
     if state.work then state.work:cancel() end
@@ -811,6 +888,8 @@ function M.tick(app)
   local ms = Steps.budget(app.sequencer and app.sequencer.playing)
   local work = state.work
   if work then
+    -- (the order that settles while lengths come in is in no hurry)
+    if work.settling then ms = math.min(ms, 8) end
     if not work:step(ms) and state.work == work then state.work = nil end
     return
   end
@@ -826,7 +905,7 @@ function M.tick(app)
     state.names_job = #files > 2000 and Steps.new(function(tick)
       for _, f in ipairs(files) do
         Tags.learn_name(f)
-        tick()
+        tick(true)
       end
     end) or nil
   end
@@ -876,7 +955,7 @@ refresh_collection = function(app, force_scan)
     state.analysis_count, state.facet_files, state.facets_stale = 0, nil, true
     state.tag_facets, state.tag_unmeasured, state.facets_job = nil, 0, nil
   end
-  state.export_note, state.duration_prefetch = nil, nil
+  state.export_note = nil
   -- (reading it already, so that is for this one too)
   if not force_scan and state.work and state.work.reading and state.work.key == key then return end
   begin_work(state, filter_work(app, col, force_scan))
@@ -936,6 +1015,7 @@ local function play_preview(app, path, from01, to01)
   r.CF_Preview_Play(preview)
 
   state.preview = preview
+  state.preview_at = r.time_precise()
   state.preview_source = source
   state.preview_path = path
   state.preview_range = from01 and { from01, to01 or 1 } or nil
@@ -2732,6 +2812,33 @@ sample_menu_items = function(app, file_path)
     end
 end
 
+-- Where every heading of the list is, counted from the top of the first. Kept
+-- until a folder opens or shuts: with thousands of folders, going past all of
+-- them in every frame is most of what drawing the list costs.
+local function folder_tops(state, groups, open, head_h, row_h)
+  local kept = groups.layout
+  if kept and kept.rev == state.folders_rev and kept.head_h == head_h and kept.row_h == row_h then return kept end
+  kept = { rev = state.folders_rev, head_h = head_h, row_h = row_h }
+  local at = 0
+  for i, g in ipairs(groups) do
+    kept[i] = at
+    at = at + head_h + (open[g.key] and #g.files * row_h or 0)
+  end
+  kept.bottom = at
+  groups.layout = kept
+  return kept
+end
+
+-- The last heading at or above `y`.
+local function heading_at(tops, y)
+  local lo, hi = 1, #tops
+  while lo < hi do
+    local mid = (lo + hi + 1) // 2
+    if tops[mid] <= y then lo = mid else hi = mid - 1 end
+  end
+  return lo
+end
+
 -- What belongs to the heading that was just drawn: its whole name, and its menu.
 local function folder_heading_menu(app, col, group, i)
   local ctx, state = app.ctx, app.browser
@@ -2832,23 +2939,23 @@ local function draw_folders(app, col, groups)
   if action then
     for _, g in ipairs(groups) do open[g.key] = action == "expand" or nil end
     state.folder_header_action, state.nav_cache = nil, nil
+    state.folders_rev = (state.folders_rev or 0) + 1
   end
 
   local head_h = as_number(r.ImGui_GetFrameHeightWithSpacing(ctx)) or 28
   local row_h = as_number(r.ImGui_GetTextLineHeightWithSpacing(ctx)) or 18
   local view_h = math.max(1, as_number(r.ImGui_GetWindowHeight(ctx)) or 200)
+  local tops = folder_tops(state, groups, open, head_h, row_h)
 
   -- The arrows moved the selection: first to about where it is, and once it is
   -- there the row itself does the rest.
   if state.scroll_to_selected then
-    local at, found = 0, nil
-    for _, g in ipairs(groups) do
-      at = at + head_h
+    local found
+    for k, g in ipairs(groups) do
       if open[g.key] then
         for i, f in ipairs(g.files) do
-          if f == state.selected_file then found = at + (i - 0.5) * row_h break end
+          if f == state.selected_file then found = tops[k] + head_h + (i - 0.5) * row_h break end
         end
-        at = at + #g.files * row_h
       end
       if found then break end
     end
@@ -2859,9 +2966,12 @@ local function draw_folders(app, col, groups)
   local top = as_number(r.ImGui_GetCursorPosY(ctx)) or 0
   local from = (as_number(r.ImGui_GetScrollY(ctx)) or 0) - head_h
   local to = from + view_h + head_h * 2
-  local at = top
-  for i, g in ipairs(groups) do
-    if at + head_h >= from and at <= to then
+  local in_view = {}
+  state.folders_in_view = in_view
+  for i = heading_at(tops, from - top), #groups do
+    local g, at = groups[i], top + tops[i]
+    if at > to then break end
+    if at + head_h >= from then
       r.ImGui_SetCursorPosY(ctx, at)
       r.ImGui_SetNextItemOpen(ctx, open[g.key] == true, r.ImGui_Cond_Always())
       local is_open = r.ImGui_CollapsingHeader(ctx,
@@ -2869,6 +2979,7 @@ local function draw_folders(app, col, groups)
       if is_open ~= (open[g.key] == true) then
         open[g.key] = is_open or nil
         state.nav_cache = nil
+        state.folders_rev = (state.folders_rev or 0) + 1
       end
       folder_heading_menu(app, col, g, i)
     end
@@ -2878,14 +2989,14 @@ local function draw_folders(app, col, groups)
       local first = math.max(1, math.floor((from - at) / row_h) + 1)
       local last = math.min(n, math.ceil((to - at) / row_h))
       if first <= last then
+        in_view[#in_view + 1] = g
         r.ImGui_SetCursorPosY(ctx, at + (first - 1) * row_h)
         for k = first, last do draw_sample_row(app, g.files[k]) end
       end
-      at = at + n * row_h
     end
   end
   -- So the scrollbar knows how long it is.
-  r.ImGui_SetCursorPosY(ctx, math.max(top, at - 1))
+  r.ImGui_SetCursorPosY(ctx, math.max(top, top + tops.bottom - 1))
   r.ImGui_Dummy(ctx, 1, 1)
 end
 
@@ -2914,7 +3025,7 @@ local function draw_samples_list(app)
   -- The sorted copy, not the scan order. refresh_sort only does work when
   -- something it depends on has moved, so calling it every frame is what keeps
   -- a length sort settling as the measurements come in.
-  step_duration_prefetch(app)
+  step_lengths(app)
   refresh_sort(app)
   local items = state.display_files or state.filtered_files or {}
   local col = selected_collection(app)
@@ -4971,9 +5082,8 @@ local function draw_samples_panel(app)
       end
       if r.ImGui_IsItemHovered(ctx) then
         local tip = "How the sample list is ordered."
-        local pf = state.duration_prefetch
-        if state.sort_mode == "length" and pf and pf.total > 0 and pf.index < pf.total then
-          tip = tip .. string.format("\nReading lengths: %d / %d", pf.index, pf.total)
+        if state.sort_mode == "length" and state.lengths_busy then
+          tip = tip .. string.format("\nStill reading lengths: %d known so far.", Duration.cache_size())
         end
         r.ImGui_SetTooltip(ctx, tip)
       end
@@ -5514,6 +5624,7 @@ function M.ensure_stopped(app)
   -- job itself only advances while the Browser is on screen. Flushing a clean
   -- cache is free.
   Tags.flush()
+  Duration.flush()
 end
 
 function M.init(app)
@@ -5594,7 +5705,6 @@ function M.init(app)
     sort_desc = loaded.sort_desc == true,
     display_files = {},
     sort_key = nil,
-    duration_prefetch = nil,
     grid_x = loaded.grid_x or "tone",
     grid_y = loaded.grid_y or "decay",
     grid_size = loaded.grid_size or 4,

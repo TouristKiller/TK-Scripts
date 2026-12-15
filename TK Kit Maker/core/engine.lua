@@ -423,7 +423,7 @@ function M.new_batch(kitdef, pools, script_path)
     step = function(self)
       if self.done then return false end
       if self.prefetch then
-        if self.prefetch:step(96) then return true end
+        if self.prefetch:step(96, 40) then return true end
         self.prefetch = nil
         return true
       end

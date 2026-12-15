@@ -156,8 +156,11 @@ end
 local function measure(app)
   local L = state_of(app).like
   if not L or not L.job then return end
-  -- One file a frame, and fewer while a beat plays.
+  -- One file a frame, and fewer while a beat plays or when they are slow to read.
+  local began = now()
+  if began < (L.rest_until or 0) then return end
   if not L.job:step(Tags.frame_budget() > 0 and 1 or 0) then L.job = nil end
+  L.rest_until = now() + (now() - began)
   L.fresh = true
 end
 
@@ -275,6 +278,9 @@ local function list(app, kit, x, y, w, h)
 
   if st.like then st.like.over = r.ImGui_IsWindowHovered(ctx) end
   local scroll = r.ImGui_GetScrollY(ctx)
+  -- What only passes by is not read from disk to draw its waveform.
+  if scroll ~= st.scroll_was then st.scroll_was, st.scrolled_at = scroll, now() end
+  local passing = now() - st.scrolled_at < 0.12
   local ox, oy = r.ImGui_GetCursorScreenPos(ctx)
   local bar = #found * ROW_H > h and 12 or 0
   local rw = w - bar
@@ -311,7 +317,7 @@ local function list(app, kit, x, y, w, h)
 
     if is_sel then S.rect(ox, ry, ox + rw, ry + ROW_H - 1, C.frame_bg, 5)
     elseif hov then S.rect(ox, ry, ox + rw, ry + ROW_H - 1, S.fade(C.frame_bg, 0.6), 5) end
-    local points = Pads.outline(path, 18)
+    local points = Pads.outline(path, 18, nil, nil, passing)
     S.wave(points, 18, ox + 6, ry + 7, 54, 20, is_sel and C.accent or C.text_faint)
     local time = seconds(path, points)
     local tw = S.tw("tiny", time)

@@ -8,8 +8,8 @@ Prints a summary and exits non-zero if anything fails.
 
 **REAPER is not involved.** Each suite stubs the handful of REAPER functions it
 needs, so this runs with REAPER closed and never reads or writes your samples.
-The exceptions are `test_stale.lua` and `test_tagsave.lua`, which write a few
-dummy files to a folder under `%TEMP%`.
+The exceptions are `test_stale.lua`, `test_tagsave.lua` and `test_lengths.lua`,
+which write a few dummy files to a folder under `%TEMP%`.
 
 ## Setup, once
 
@@ -52,6 +52,7 @@ pip install lupa
 | `test_subfolders.lua` | Adding a folder's subfolders as collections: audio counted through the subtree, non-pack folders skipped, and a second run offering only what is new. |
 | `test_colgroups.lua` | Grouping collections: one heading however it is spelled, pinned staying on top, and Move Up acting on what is on screen. |
 | `test_peaks.lua` | Transient detection: hits found once each, level independence, and that a steady tone is not sliced. |
+| `test_lengths.lua` | How long a sample is: from the start of a plain WAV, from REAPER for the rest, and kept while the measuring goes on. |
 | `test_tagsave.lua` | How measurements are kept: new ones added to the file, the last one counting, and reading it in pieces. |
 | `test_stale.lua` | Detecting an edited sample, and that a cache without the stamp still loads. |
 | `test_catfolder.lua` | Which name a category filter reads: the file first, the folder only when the file names nothing, and plural folders. |

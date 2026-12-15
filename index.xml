@@ -1931,7 +1931,7 @@
 
 <category name="TK Kit Maker">
     <reapack name="TK_Kit_Maker.lua" type="script" desc="TK Kit Maker">
-        <version name="2.0.2" author="TouristKiller &amp; Flurmechanik" time="2026-12-15T18:43:00Z">
+        <version name="2.0.3" author="TouristKiller &amp; Flurmechanik" time="2026-12-15T20:58:00Z">
             <source main="main">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Kit%20Maker/TK_Kit_Maker.lua</source>
             <source file="core/analyzer.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Kit%20Maker/core/analyzer.lua</source>
             <source file="core/bias.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Kit%20Maker/core/bias.lua</source>
@@ -2036,11 +2036,11 @@
             <source file="ui/transport_bar.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Kit%20Maker/ui/transport_bar.lua</source>
             <source file="USER_GUIDE.pdf">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Kit%20Maker/USER_GUIDE.pdf</source>
             <changelog><![CDATA[
-v2.0.2
-# A folder with a great many samples no longer holds the window and REAPER up. It is read, sorted and filtered a little at a time, the Library shows how far it is, and only the part of the list in view is drawn.
-# The same goes for the tag counts, the Kick, Snare and other buttons on the Machine page, Sounds like, and analysing with Loop or One-shot chosen.
-# New measurements are added to the file they are kept in, instead of that file being written again from the start every time.
-# Folders you opened in the Library stay open when you filter or sort.
+v2.0.3
+# Sorting a big library by length no longer slows everything down, also not on an external or other slow drive. Lengths are read one file at a time, by folder only for the folders you open, and not while you scroll.
+# Lengths are kept as they are read. They used to be saved only when the whole library was done, so closing Kit Maker before that started it over.
+# The waveforms in the sample list on the Machine page are read when you stop scrolling.
+# Drawing a library with thousands of folders takes much less time.
 ]]></changelog>
         </version>
     </reapack>

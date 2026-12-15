@@ -606,10 +606,13 @@ forgotten:
   *909* sits after *808*. Sorted alphabetically, 10 lands in the middle of the
   ones and the sort looks broken.
 
-  Sorting by **Length** reads the lengths a few files at a time while you watch
-  — measuring a large pack in one go would freeze the window. Files not measured
-  yet wait at the end of the list, in either direction, rather than pretending
-  to be the shortest. Hover the button to see how far it has got.
+  Sorting by **Length** reads the lengths one file at a time while you work —
+  measuring a large pack in one go would freeze the window. By folder, only the
+  folders you open are read, the ones in view first; in a **Flat list** it is
+  every sample, which can take minutes for a big library on an external drive.
+  Files not measured yet wait at the end of the list, in either direction,
+  rather than pretending to be the shortest. Every length is read once and then
+  kept. Hover the button to see whether it is still reading.
 
 > **The sort is for the list only.** Seeds pick samples by their position in the
 > scan order, so the sorted list is a copy kept on the side. If it were not, the

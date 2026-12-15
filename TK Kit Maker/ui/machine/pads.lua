@@ -169,21 +169,28 @@ end
 -- A pad
 -- ---------------------------------------------------------------------------
 
--- Reading a file to draw it takes time, so only a few new ones a frame.
-local budget = 0
-local function outline(path, buckets, from, to)
+-- Reading a file to draw it takes time, so only a few new ones a frame, and
+-- after a slow one (a hard disk that has to look for it) a rest that is longer
+-- than it took. `later`: only when it was read before.
+local budget, rest_until = 0, 0
+local function outline(path, buckets, from, to, later)
   if not path then return nil end
   M.seen = M.seen or {}
   local key = path .. "|" .. buckets -- (one read serves every part of a file)
   if not M.seen[key] then
-    if budget <= 0 then return nil end
+    if budget <= 0 or later then return nil end
     budget = budget - 1
     M.seen[key] = true
+    local began = r.time_precise()
+    local points = Peaks.outline(path, buckets, from, to)
+    local now = r.time_precise()
+    if now - began > 0.005 then budget, rest_until = 0, now + (now - began) * 1.5 end
+    return points
   end
   return Peaks.outline(path, buckets, from, to)
 end
 M.outline = outline
-function M.new_frame() budget = 2 end
+function M.new_frame() budget = r.time_precise() >= rest_until and 2 or 0 end
 
 -- The pads to put a resampled sound on. `first` is a pad that goes on top.
 local function target_list(app, D, kit, from, first)

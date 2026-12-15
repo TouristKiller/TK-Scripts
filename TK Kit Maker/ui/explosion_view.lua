@@ -364,7 +364,9 @@ function M.draw(app, x, y, w, h)
     if r.ImGui_BeginPopupModal(ctx, "Detonating###expl_progress", nil, r.ImGui_WindowFlags_AlwaysAutoResize()) then
       for _ = 1, DETONATE_STEPS_PER_FRAME do
         if batch.done then break end
+        local reading = batch.prefetch ~= nil
         batch:step()
+        if reading then break end   -- (that takes its time by itself)
       end
 
       local pf = batch.prefetch
