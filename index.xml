@@ -2466,13 +2466,13 @@ v2.2.0
 
 <category name="Track">
     <reapack name="TK_Trackname_in_Arrange.lua" type="script" desc="TK_Trackname_in_Arrange">
-        <version name="2.5.1" author="TouristKiller" time="2026-12-15T18:03:43Z">
+        <version name="2.5.2" author="TouristKiller" time="2026-12-16T23:22:35Z">
             <changelog><![CDATA[
-            v2.5.1:
-            + Fixed: Items: the name background could end up inside the item, under REAPER's own label, so the name was there twice. It happened after changing the track height or the place of the labels, when the track had more items outside the view. Reported by Rutgerus
-            + Fixed: Items: with free item positioning, the name background now also finds its place when only a lower item is in view
-            + Improved: Envelopes: point values are up to ten times faster on lanes with a lot of points. On very crowded lanes another point can get the value label
-            + Improved: Grid & BG: the overlay grid with "Avoid items" is about three times faster in projects with a lot of items
+            v2.5.2:
+            + Improved: Items: in projects with a lot of items the item markings and names appear much sooner, and the script does far less reading. It now looks at position and length first, and at the rest only for the items in view. Idea by OLSHALOM
+            + Improved: Grid & BG: the overlay grid with "Avoid items" is much lighter, and the short hitch after every edit in big projects is mostly gone
+            + Fixed: Items: with a lot of items in view, the lower tracks could stay without item markings
+            + Fixed: Grid & BG: with "Avoid items", the overlay grid also left out the items hidden under a pinned master or pinned tracks, so their outline showed there
             ]]></changelog>
             <source main="main">https://github.com/TouristKiller/TK-Scripts/raw/master/Track/TK_Trackname_in_Arrange.lua</source>
             <source main="main" file="TK_Trackname_Overlay_Toggle.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Track/TK_Trackname_Overlay_Toggle.lua</source>

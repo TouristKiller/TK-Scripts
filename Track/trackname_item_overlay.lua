@@ -2,13 +2,18 @@
 -- Item overlay of TK_Trackname_in_Arrange: marks selected items, or every item
 -- that passes a set of filters, on the same overlay window as the track names.
 --
--- How it stays cheap:
+-- How it stays cheap (the way of reading items is an idea of Oliver, OLSHALOM, who
+-- does it like this in his extension version of this script):
 --  * off, or "selected items" with nothing selected: nothing is done at all
---  * the filters run once per item and only again when the project changed, per
---    track, only for tracks on screen, and at most SCAN_BUDGET seconds per frame
---  * per track a binary search finds the first item in view; only items in view
---    are read again: every frame while a mouse button is held (so marks follow a
---    drag, which REAPER's change counter does not count), else ten times a second
+--  * of a track only a list is made: which items, where, how long. That is made
+--    again after a change of the project, not every few seconds, and takes at most
+--    SCAN_BUDGET seconds per frame; tracks without a list go first
+--  * a binary search in that list finds the items in view. Only those are looked up
+--    (filters, color, takes, name, buttons), at most LOOK_BUDGET seconds per frame.
+--    What was found stays with the item, so it is drawn while it is looked up again
+--  * items in view are read again (place, size, selection) every frame while REAPER
+--    says they are edited with the mouse (its change counter does not count that),
+--    ten times a second just after a change, and less often when nothing happens
 --  * with a lot of items in view those reads are spread over several frames, and
 --    marks thinner than a pixel are drawn as one
 --
@@ -18,10 +23,17 @@
 local r = reaper
 local IO = {}
 
-local SCAN_BUDGET = 0.002      -- seconds of filter work per frame
-local FALLBACK_RESCAN = 3.0    -- some script edits make no undo point: look again anyway
-local DRAG_RESCAN = 0.2        -- same, while a mouse button is held
-local READ_EVERY = 0.1         -- items in view are read again this often when nothing happens
+local SCAN_BUDGET = 0.002      -- seconds per frame for making lists of items
+local LOOK_BUDGET = 0.002      -- and for looking up items in view
+local AGAIN_SHARE = 0.5        -- of both, for what is on screen already and is only done again
+local LOOK_AGAIN = 3.0         -- some script edits make no undo point: look the items in view up again anyway
+local DRAG_RESCAN = 0.2        -- new lists while items are edited with the mouse, for items dragged into view
+local READ_EVERY = 0.1         -- items in view are read again this often just after a change,
+local READ_IDLE = 1.0          -- and at least this often when nothing happens
+local READ_IDLE_FULL = 60      -- up to this many items in view it stays at READ_EVERY
+local WATCH = 0.5              -- "just after" in seconds: REAPER draws a moment after a change
+local FRESH = 0.1              -- an item that comes into view is read every frame this long: it can still
+                               -- have the place of its last time in view
 local LIVE_MAX = 300           -- items read again in one frame; more are spread over frames
 local MIN_NAME_W = 18          -- narrower items get no name
 local LABEL_H = 16             -- height REAPER's own label needs inside an item
@@ -108,22 +120,30 @@ for k in pairs(IO.defaults) do
     if k:match("^item_filter_") then MATCH_KEYS[#MATCH_KEYS + 1] = k end
 end
 
-local lists = {}          -- [track] = list of matching items, sorted by position
-local generation = 0      -- goes up when the lists have to be made again
+local lists = {}          -- [track] = its items in track order, and what is known of those in view
+local list_gen = 0        -- goes up when the lists have to be made again
+local look_gen = 0        -- goes up when the items in view have to be looked up again
+local read_gen = 0        -- goes up when all items in view have to be read again
+local frame_no = 0
 local last_count = nil    -- project state change count of this generation
 local last_match = {}     -- values of MATCH_KEYS of this generation
 local last_labels = nil   -- REAPER's item label setting of this generation
 local last_strip = nil    -- whether this generation has a name background
 local last_icons = nil    -- REAPER's item button setting of this generation
-local last_rescan = 0
+local last_look = 0
+local last_lists = 0
 local last_project = nil
-local last_selected = 0
-local in_view, in_view_last = 0, 0
+local last_sel_n, last_sel_a, last_sel_b = 0, nil, nil
+local was_editing = false
+local held_moving = false -- items moved while a mouse button was held and REAPER did not call it an edit
+local in_view, in_view_last = 0, 0       -- marks: items in view that match
+local in_reach, in_reach_last = 0, 0     -- items in view that are read
+local total_last, total = 0, 0           -- items on the tracks on screen
 local midi_cache = {}     -- [take hash] = { notes, lowest, highest velocity }
 local midi_cache_n = 0
 local F = nil             -- what draw_track needs this frame; nil = draw nothing
 
-IO.stats = { scanned = 0, drawn = 0, in_view = 0 }   -- for the dev tests
+IO.stats = { scanned = 0, looked = 0, read = 0, drawn = 0, in_view = 0 }   -- for the dev tests
 
 -- ---------------------------------------------------------------- filters
 
@@ -250,17 +270,25 @@ end
 
 -- ---------------------------------------------------------------- lists per track
 
--- Reads what can change without the project change counter moving. False when
--- the item is no longer where the list says.
-local function read_entry(L, e)
-    local item = r.GetTrackMediaItem(L.track, e.idx)
-    if item ~= e.item then return false end
+-- Whether the track still has this item at this place (idx from 0). An item that
+-- is gone is not drawn, and the list is made again
+local function still_there(L, e, idx)
+    if r.GetTrackMediaItem(L.track, idx) == e.item then
+        e.gone = nil
+        return true
+    end
+    e.gone, L.stale = true, true
+    return false
+end
+
+-- Reads what can change without the project change counter moving
+local function read_entry(e)
+    local item = e.item
+    IO.stats.read = IO.stats.read + 1
     if F.filter then
-        e.sel = true
-        e.lit = F.item_strip and r.IsMediaItemSelected(item)
+        if F.item_strip or F.want_picked then e.lit = r.IsMediaItemSelected(item) end
     else
-        e.sel = r.IsMediaItemSelected(item)
-        e.lit = e.sel
+        e.lit = r.IsMediaItemSelected(item)
     end
     e.pos = r.GetMediaItemInfo_Value(item, "D_POSITION")
     e.len = r.GetMediaItemInfo_Value(item, "D_LENGTH")
@@ -272,15 +300,11 @@ local function read_entry(L, e)
         e.ty = take and r.GetMediaItemTakeInfo_Value(take, "I_LASTY") or 0
         e.th = take and r.GetMediaItemTakeInfo_Value(take, "I_LASTH") or 0
     end
-    return true
+    e.read_at, e.due = F.now, nil
 end
 
 local function start_scan(L)
-    L.scan = { i = 0, total = L.total, out = {}, maxlen = 0, last = -math.huge, sorted = true, gen = generation, top = math.huge }
-    if F.S.item_overlay_mode == 2 and F.S.item_filter_track then
-        local _, name = r.GetTrackName(L.track)
-        L.scan.track_name = name
-    end
+    L.scan = { i = 0, total = L.total, items = {}, pos = {}, len = {}, maxlen = 0, last = -math.huge, sorted = true, gen = list_gen }
 end
 
 -- How many buttons REAPER draws at the start of this item's label. bits: its
@@ -323,48 +347,84 @@ local function count_buttons(bits, item, take)
     return n
 end
 
--- Goes on with the scan of this track until the time of this frame is used up
+-- Goes on with the list of this track until the time of this frame is used up
 local function scan_track(L)
-    local sc, S = L.scan, F.S
-    local filter = S.item_overlay_mode == 2
-    local out = sc.out
-    while sc.i < sc.total do
-        local item = r.GetTrackMediaItem(L.track, sc.i)
+    local again = #L.items > 0
+    local left = again and math.min(F.scan_left, F.scan_again) or F.scan_left
+    if left <= 0 then return end
+    local from = r.time_precise()
+    local sc = L.scan
+    local items, pos, len = sc.items, sc.pos, sc.len
+    local i, last, maxlen = sc.i, sc.last, sc.maxlen
+    local done = true
+    while i < sc.total do
+        local item = r.GetTrackMediaItem(L.track, i)
         if not item then break end
-        local take = r.GetActiveTake(item)
-        if not filter or item_matches(S, item, take, sc.track_name or "") then
-            local e = { item = item, idx = sc.i }
-            if F.strip and r.CountTakes(item) > 1 then e.lanes = true end
-            read_entry(L, e)
-            e.key = e.pos   -- stays as it is while the item is dragged: the search relies on it
-            if F.item_color then e.native = r.GetDisplayedMediaItemColor(item) end
-            if F.names then e.name = take and r.GetTakeName(take) or "" end
-            if F.icons then e.buttons = count_buttons(F.icons, item, take) end
-            out[#out + 1] = e
-            local pos, len = e.pos, e.len
-            if len > sc.maxlen then sc.maxlen = len end
-            if pos < sc.last then sc.sorted = false end
-            sc.last = pos
-            if e.h > 0 and e.y < sc.top then sc.top = e.y end
-        elseif F.labels_above then
-            local y = r.GetMediaItemInfo_Value(item, "I_LASTY")
-            if y < sc.top and r.GetMediaItemInfo_Value(item, "I_LASTH") > 0 then sc.top = y end
+        i = i + 1
+        local p, l = r.GetMediaItemInfo_Value(item, "D_POSITION"), r.GetMediaItemInfo_Value(item, "D_LENGTH")
+        items[i], pos[i], len[i] = item, p, l
+        if l > maxlen then maxlen = l end
+        if p < last then sc.sorted = false end
+        last = p
+        if i % 16 == 0 and r.time_precise() - from >= left then
+            done = i >= sc.total
+            break
         end
-        sc.i = sc.i + 1
-        IO.stats.scanned = IO.stats.scanned + 1
-        if sc.i % 8 == 0 and r.time_precise() >= F.scan_until then return end
     end
-    L.entries, L.maxlen, L.sorted = out, sc.maxlen, sc.sorted
-    L.gen, L.scanned_total, L.read_at = sc.gen, sc.total, F.now
-    L.scan_top = sc.top
-    L.scan, L.stale = nil, nil
+    IO.stats.scanned = IO.stats.scanned + i - sc.i
+    sc.i, sc.last, sc.maxlen = i, last, maxlen
+    if done then
+        L.items, L.pos, L.len = items, pos, len
+        L.maxlen, L.sorted, L.gen, L.scanned_total = maxlen, sc.sorted, sc.gen, sc.total
+        L.id = (L.id or 0) + 1
+        L.scan = nil
+        -- only what is on screen is kept of the items that were looked up
+        for item, e in pairs(L.known) do
+            if e.seen < frame_no - 1 then L.known[item] = nil end
+        end
+    end
+    local spent = r.time_precise() - from
+    F.scan_left = F.scan_left - spent
+    if again then F.scan_again = F.scan_again - spent end
+end
+
+-- What the mark depends on: filters, takes and color. label: also the name and
+-- REAPER's buttons, only asked for an item wide enough to show them. False when
+-- this frame has no time left for it
+local function look_up(L, e, idx, mark, label)
+    local again = not ((mark and not e.look) or (label and not e.label))
+    if (again and math.min(F.look_left, F.look_again) or F.look_left) <= 0 then return false end
+    if not still_there(L, e, idx) then return false end
+    local from = r.time_precise()
+    local item = e.item
+    local take = r.GetActiveTake(item)
+    IO.stats.looked = IO.stats.looked + 1
+    if mark then
+        e.look = look_gen
+        e.match = not F.filter or item_matches(F.S, item, take, L.name or "")
+        if e.match then
+            local lanes = F.strip and r.CountTakes(item) > 1 or nil
+            if lanes and not e.lanes then e.due = true end   -- its lane has not been read yet
+            e.lanes = lanes
+            if F.item_color then e.native = r.GetDisplayedMediaItemColor(item) end
+        end
+    end
+    if label and e.match then
+        e.label = look_gen
+        if F.names then e.name = take and r.GetTakeName(take) or "" end
+        e.buttons = F.icons and count_buttons(F.icons, item, take) or nil
+    end
+    local spent = r.time_precise() - from
+    F.look_left = F.look_left - spent
+    if again then F.look_again = F.look_again - spent end
+    return true
 end
 
 -- ---------------------------------------------------------------- frame
 
 function IO.clear()
     lists = {}
-    generation = generation + 1
+    list_gen, look_gen = list_gen + 1, look_gen + 1
 end
 
 -- Once per frame, before the tracks. env: draw_list, ctx, font, left, right, top, bottom (screen, of the visible arrange), scale
@@ -377,7 +437,7 @@ function IO.begin_frame(S, env)
     local filter = S.item_overlay_mode == 2
     local selected = filter and 0 or r.CountSelectedMediaItems(0)
     if not filter and selected == 0 then
-        last_selected = 0
+        last_sel_n = 0
         return
     end
 
@@ -428,24 +488,51 @@ function IO.begin_frame(S, env)
     else
         last_icons = nil
     end
+    frame_no = frame_no + 1
+    -- which items are selected: another number, first or last one
+    local read_all = dirty
+    if not filter or (strip and S.item_overlay_name_bg_mode == 2) then
+        local n = filter and r.CountSelectedMediaItems(0) or selected
+        local a = n > 0 and r.GetSelectedMediaItem(0, 0) or nil
+        local b = n > 1 and r.GetSelectedMediaItem(0, n - 1) or a
+        if n ~= last_sel_n or a ~= last_sel_a or b ~= last_sel_b then
+            last_sel_n, last_sel_a, last_sel_b = n, a, b
+            read_all = true
+        end
+    end
+    -- items being moved, resized, faded or slipped with the mouse: REAPER only counts
+    -- that as a change when the button is released
     local held = r.JS_Mouse_GetState and r.JS_Mouse_GetState(1) ~= 0
-    local live = held or dirty or selected ~= last_selected
-    last_selected = selected
-    if not dirty then
-        dirty = now - last_rescan >= (held and DRAG_RESCAN or FALLBACK_RESCAN)
+    if not held then held_moving = false end
+    local _, _, flags = r.GetItemEditingTime2()
+    local editing = held_moving or (flags or 0) ~= 0
+    if editing ~= was_editing then
+        -- also when it ends: an edit given up with Escape is no project change
+        was_editing, read_all = editing, true
     end
     if dirty then
-        generation = generation + 1
-        last_count, last_rescan = count, now
+        list_gen, look_gen = list_gen + 1, look_gen + 1
+        last_count, last_look, last_lists = count, now, now
+    else
+        if now - last_look >= math.max(LOOK_AGAIN, in_view / 300) then
+            look_gen, last_look = look_gen + 1, now
+        end
+        -- new lists without a reason: the more items, the less often
+        if now - last_lists >= (editing and math.max(DRAG_RESCAN, total / 10000) or math.min(math.max(LOOK_AGAIN, total / 700), 60)) then
+            list_gen, last_lists = list_gen + 1, now
+        end
     end
+    if read_all then read_gen = read_gen + 1 end
 
     local vs, ve = r.GetSet_ArrangeView2(0, false, 0, 0)
     local zoom = r.GetHZoomLevel() / env.scale
     if ve <= vs or zoom <= 0 or env.right <= env.left then return end
 
     in_view_last, in_view = in_view, 0
+    in_reach_last, in_reach = in_reach, 0
+    total_last, total = total, 0
     IO.stats.drawn, IO.stats.in_view = 0, in_view_last
-    local many = in_view_last > LIVE_MAX
+    local many, crowd = in_view_last > LIVE_MAX, in_reach_last > LIVE_MAX
     local line_alpha = math.floor(S.item_overlay_border_alpha * 255 + 0.5)
     -- "same as mark" follows the color setting of the mark
     local border_mode = S.item_overlay_border_mode
@@ -453,7 +540,9 @@ function IO.begin_frame(S, env)
     F = {
         S = S, env = env, dl = env.draw_list, filter = filter, now = now,
         vs = vs, ve = ve, zoom = zoom,
-        scan_until = now + SCAN_BUDGET,
+        scan_left = SCAN_BUDGET, scan_again = SCAN_BUDGET * AGAIN_SHARE,
+        look_left = LOOK_BUDGET, look_again = LOOK_BUDGET * AGAIN_SHARE,
+        changed = dirty, held = held, editing = editing,
         item_color = S.item_overlay_color_mode == 2 or border_mode == 3 or (strip and S.item_overlay_name_bg_mode == 2)
             or (S.item_overlay_names and S.item_overlay_text_source == 2) or false,
         item_text = S.item_overlay_names and S.item_overlay_text_source == 2,
@@ -467,9 +556,13 @@ function IO.begin_frame(S, env)
         border = border,
         border_label = border and S.item_overlay_border_around == 2,
         text = (S.item_overlay_text_color & 0xFFFFFF00) | math.floor(S.item_overlay_text_opacity * 255 + 0.5),
-        -- with a lot in view each track is read again less often, a few per frame
-        read_every = many and math.max(READ_EVERY, in_view_last / LIVE_MAX / 20) or (live and 0 or READ_EVERY),
-        read_left = LIVE_MAX,
+        -- with a lot in view each track is read again less often, a few per frame;
+        -- during an edit the selected items are then still read every frame
+        read_watch = crowd and math.max(READ_EVERY, in_reach_last / LIVE_MAX / 20) or READ_EVERY,
+        read_every = not editing and math.max(READ_EVERY, math.min(READ_EVERY * in_reach_last / READ_IDLE_FULL, READ_IDLE))
+            or crowd and math.max(READ_EVERY, in_reach_last / LIVE_MAX / 20) or 0,
+        want_picked = editing and crowd,
+        read_left = LIVE_MAX, alone_left = LIVE_MAX,   -- for whole tracks, and for items one by one
         border_from = many and 16 or 6,   -- narrower marks are drawn without a border
         strip = strip,
         item_strip = strip and S.item_overlay_name_bg_mode == 2,
@@ -478,7 +571,7 @@ function IO.begin_frame(S, env)
         label_place = label_place,
         labels_above = label_place and labels & 8 ~= 0,
         icons = icons, icons_min = icons_min, srate = srate,
-        tinted = {}, text_tinted = {},
+        tinted = {}, text_tinted = {}, shown = {},
     }
 end
 
@@ -625,19 +718,19 @@ end
 
 -- Room REAPER keeps above each item of this track for its label; 0 = the label is
 -- inside the item. e: the highest item in view. REAPER only keeps I_LASTY up to date
--- for items in view, so the other ones (L.scan_top) can still have the place they had
--- at another track height: they only count when the items in view leave it open.
+-- for items in view, so only those count. L.top: the highest place seen in view since
+-- the last change of the track.
 local function label_room(L, e, row_h)
     local scale, y, h = F.env.scale, e.y, e.h
     if y < ABOVE_MIN * scale then return 0 end
     local mode = r.GetMediaTrackInfo_Value(L.track, "I_FREEMODE")
-    local low = L.scan_top < ABOVE_MIN * scale
+    local low = L.top < ABOVE_MIN * scale
     local top_lane = y <= ABOVE_MAX * scale
     if mode == 0 then
         -- a lower lane of a low track with the labels inside: lanes without room in between
         local rest = y - 4 * scale
         local n = h > 0 and math.floor(rest / h + 0.5) or 0
-        if top_lane and low and n >= 1 and math.abs(rest - n * h) <= n then return 0 end
+        if top_lane and n >= 1 and math.abs(rest - n * h) <= n then return 0 end
     else
         local at = r.GetMediaItemInfo_Value(e.item, "F_FREEMODE_Y") or 0
         if at > 0.001 then
@@ -660,7 +753,7 @@ local function label_room(L, e, row_h)
     if math.abs(y - room - n * step) <= n + 1 then return room end
     if low then return 0 end
     if mode == 2 then return room end
-    return L.scan_top <= ABOVE_MAX * scale and L.scan_top or 0
+    return L.top <= ABOVE_MAX * scale and L.top or 0
 end
 
 -- One track. track_y: top of the track in the arrange (ImGui pixels);
@@ -669,22 +762,25 @@ function IO.draw_track(track, track_y, clip_top)
     if not F then return end
     local L = lists[track]
     if not L then
-        L = { track = track, entries = {}, maxlen = 0, sorted = true, gen = -1, read_at = 0, row_h = 0, label_h = 0, scan_top = math.huge }
+        L = { track = track, items = {}, pos = {}, len = {}, known = {}, maxlen = 0, sorted = true, gen = -1,
+            read_at = 0, read_gen = -1, look_gen = -1, watch_until = 0, row_h = 0, label_h = 0, top = math.huge }
         lists[track] = L
     end
     L.total = r.CountTrackMediaItems(track)
+    total = total + L.total
     if L.total == 0 then
-        L.entries, L.scan, L.gen, L.scanned_total = {}, nil, generation, 0
+        if #L.items > 0 then L.items, L.pos, L.len, L.known = {}, {}, {}, {} end
+        L.scan, L.gen, L.scanned_total = nil, list_gen, 0
         return
     end
-    if not L.scan and (L.gen ~= generation or L.scanned_total ~= L.total or L.stale) then
+    if not L.scan and (L.gen ~= list_gen or L.scanned_total ~= L.total or L.stale) then
         L.stale = nil
         start_scan(L)
     end
-    if L.scan and r.time_precise() < F.scan_until then scan_track(L) end
+    if L.scan then scan_track(L) end
 
-    local entries, env = L.entries, F.env
-    local n = #entries
+    local items, poss, lens, known, env = L.items, L.pos, L.len, L.known, F.env
+    local n = #items
     if n == 0 then return end
 
     -- first item that can reach into view
@@ -693,17 +789,30 @@ function IO.draw_track(track, track_y, clip_top)
         local lo, hi, from = 1, n + 1, F.vs - L.maxlen
         while lo < hi do
             local mid = (lo + hi) // 2
-            if entries[mid].key < from then lo = mid + 1 else hi = mid end
+            if poss[mid] < from then lo = mid + 1 else hi = mid end
         end
         first = lo
     end
 
-    -- another track height means other item heights
-    local row_h = r.GetMediaTrackInfo_Value(track, "I_TCPH")
-    local read = row_h ~= L.row_h or (F.now - L.read_at >= F.read_every and F.read_left > 0)
-    if read then L.read_at, L.row_h = F.now, row_h end
+    local S, scale, now = F.S, env.scale, F.now
+    if F.filter and S.item_filter_track and L.look_gen ~= look_gen then
+        local _, name = r.GetTrackName(track)
+        L.name = name
+    end
+    L.look_gen = look_gen
 
-    local S, scale = F.S, env.scale
+    -- another track height means other item heights; REAPER lays the items out a moment later
+    local row_h = r.GetMediaTrackInfo_Value(track, "I_TCPH")
+    local resized = row_h ~= L.row_h
+    if resized or F.changed then L.watch_until, L.row_h = now + WATCH, row_h end
+    local watching = now < L.watch_until
+    local read = resized or (L.watched and not watching)
+        or ((L.read_gen ~= read_gen or now - L.read_at >= (watching and F.read_watch or F.read_every)) and F.read_left > 0)
+    L.watched = watching
+    if read then L.read_at, L.read_gen = now, read_gen end
+    -- until then one item is read every frame, and when that one has moved the others too
+    local probe = watching and not read
+
     local top, bottom = env.top + clip_top, env.bottom
     local base_y = env.top + track_y
     local count = 0
@@ -716,79 +825,148 @@ function IO.draw_track(track, track_y, clip_top)
         native = r.GetThemeColor(odd and "col_tr1_itembgsel" or "col_tr2_itembgsel", 0)
         L.theme_sel = native >= 0 and rgb_of_native(native) or L.theme_rgb
     end
-    if read then
-        local highest
-        for i = first, n do
-            local e = entries[i]
-            if e.key > F.ve and L.sorted then break end
-            if e.pos + e.len >= F.vs and e.pos <= F.ve then
-                e.ok = read_entry(L, e)
-                if e.ok and e.h > 0 and (not highest or e.y < highest.y) then highest = e end
+
+    -- the items in view: looked up as far as there is time, and read when that is due
+    local shown, shown_n, reads = F.shown, 0, 0
+    local highest, highest_fresh
+    for i = first, n do
+        if poss[i] > F.ve and L.sorted then break end
+        local e = known[items[i]]
+        if e and e.list ~= L.id then
+            -- a new list: that knows better where it is
+            e.list, e.gone = L.id, nil
+            if not F.editing then e.pos, e.len = poss[i], lens[i] end
+        end
+        local p, l = poss[i], lens[i]
+        if e then p, l = e.pos, e.len end
+        if p + l >= F.vs and p <= F.ve then
+            if not e then
+                e = { item = items[i], list = L.id, pos = p, len = l, seen = -1 }
+                known[items[i]] = e
+            end
+            if e.seen ~= frame_no - 1 then
+                -- it comes into view: what REAPER says of it can be of long ago
+                e.fresh, e.watch, e.due = now + FRESH, now + WATCH, true
+            end
+            e.seen = frame_no
+            local width = l * F.zoom
+            local label = (F.icons and width >= F.strip_from) or (F.names and width >= MIN_NAME_W) or false
+            if F.filter and (e.look ~= look_gen or (label and e.match and e.label ~= look_gen)) then
+                look_up(L, e, i - 1, e.look ~= look_gen, label and e.label ~= look_gen)
+            end
+            if not F.filter or e.match or F.labels_above then
+                reads = reads + 1
+                local alone = not read and F.alone_left > 0 and (e.due or now < e.fresh or (F.want_picked and e.lit)
+                    or (now < e.watch and now - e.read_at >= READ_EVERY))
+                if alone then F.alone_left = F.alone_left - 1 end
+                if (read or alone or probe) and still_there(L, e, i - 1) then
+                    local was, y, h = e.read_at, e.y, e.h
+                    read_entry(e)
+                    local moved = was and (e.pos ~= p or e.len ~= l)
+                    if probe then
+                        probe = false
+                        if was and (moved or e.y ~= y or e.h ~= h) then
+                            read = true
+                            L.read_at, L.read_gen = now, read_gen
+                        end
+                    end
+                    if moved and not F.editing then
+                        if F.held then
+                            held_moving = true
+                        elseif L.gen == list_gen and not L.scan then
+                            L.stale = true      -- a script moved it without an undo point
+                        end
+                    end
+                end
+                if not e.gone and (e.h or 0) > 0 then
+                    if now < e.fresh then
+                        if not highest_fresh or e.y < highest_fresh.y then highest_fresh = e end
+                    elseif not highest or e.y < highest.y then
+                        highest = e
+                    end
+                end
+            end
+            if not F.filter then
+                -- "selected items": only those are looked up
+                e.sel = e.lit
+                if e.sel and not e.gone and (e.look ~= look_gen or (label and e.label ~= look_gen)) then
+                    look_up(L, e, i - 1, e.look ~= look_gen, label and e.label ~= look_gen)
+                    if e.due and not e.gone then read_entry(e) end
+                end
+                count = count + 1
+            else
+                e.sel = e.match
+                if e.match then count = count + 1 end
+            end
+            if e.sel and e.look and not e.gone and (e.h or 0) > 0 then
+                shown_n = shown_n + 1
+                shown[shown_n] = e
+                e.ready = not label or e.label ~= nil
             end
         end
-        if not F.labels_above then
-            L.label_h = 0
-        elseif highest then
-            L.label_h = label_room(L, highest, row_h)
+    end
+    in_reach = in_reach + reads
+    if read then F.read_left = F.read_left - reads end
+    if not F.labels_above then
+        L.label_h = 0
+    else
+        highest = highest or highest_fresh
+        if highest then
+            if read or watching or highest.y < L.top then L.top = highest.y end
+            if read or L.label_of ~= highest or L.label_y ~= highest.y then
+                L.label_of, L.label_y = highest, highest.y
+                L.label_h = label_room(L, highest, row_h)
+            end
         end
     end
     local above = F.labels_above and L.label_h / scale or 0
     local border_up = F.border_label and above or 0
     -- pending run of marks thinner than a pixel
     local px1, px2, py1, py2, pfill, pline
-    for i = first, n do
-        local e = entries[i]
-        if e.key > F.ve and L.sorted then break end
-        if e.pos + e.len >= F.vs and e.pos <= F.ve then
-            count = count + 1
-            if e.ok == false then
-                L.stale = true
-            elseif e.sel and (e.h or 0) > 0 then
-                local x1 = env.left + (e.pos - F.vs) * F.zoom
-                local x2 = x1 + e.len * F.zoom
-                local y1 = base_y + e.y / scale
-                local y2 = y1 + e.h / scale
-                local cx1, cx2 = math.max(x1, env.left), math.min(x2, env.right)
-                local cy1, cy2 = math.max(y1, top), math.min(y2, bottom)
-                if cx2 > cx1 and cy2 <= cy1 and above > 0 and y2 > top and y1 - above < bottom then
-                    -- only the label above the item is in view
-                    if strip and x2 - x1 >= F.strip_from then
+    for i = 1, shown_n do
+        local e = shown[i]
+        local x1 = env.left + (e.pos - F.vs) * F.zoom
+        local x2 = x1 + e.len * F.zoom
+        local y1 = base_y + e.y / scale
+        local y2 = y1 + e.h / scale
+        local cx1, cx2 = math.max(x1, env.left), math.min(x2, env.right)
+        local cy1, cy2 = math.max(y1, top), math.min(y2, bottom)
+        if cx2 > cx1 and cy2 <= cy1 and above > 0 and y2 > top and y1 - above < bottom then
+            -- only the label above the item is in view
+            if strip and e.ready and x2 - x1 >= F.strip_from then
+                draw_strip(L, e, cx1, cx2, y1, y2, top, bottom, strip)
+            end
+            if border_up > 0 then
+                local _, line = colours_of(e)
+                draw_border(cx1, math.max(y1 - border_up, top), cx2, bottom, line)
+            end
+        elseif cx2 > cx1 and cy2 > cy1 then
+            local fill, line = colours_of(e)
+            if x2 - x1 < 1.5 then
+                if px1 and fill == pfill and line == pline and cy1 == py1 and cy2 == py2 and cx1 <= px2 + 0.5 then
+                    px2 = math.max(px2, cx2, cx1 + 1)
+                else
+                    if px1 then draw_mark(px1, py1, px2, py2, pfill, pline) end
+                    px1, px2, py1, py2, pfill, pline = cx1, math.max(cx2, cx1 + 1), cy1, cy2, fill, line
+                end
+            else
+                draw_mark(cx1, cy1, cx2, cy2, fill, line)
+                if strip then
+                    if e.ready and x2 - x1 >= F.strip_from then
                         draw_strip(L, e, cx1, cx2, y1, y2, top, bottom, strip)
                     end
-                    if border_up > 0 then
-                        local _, line = colours_of(e)
-                        draw_border(cx1, math.max(y1 - border_up, top), cx2, bottom, line)
-                    end
-                elseif cx2 > cx1 and cy2 > cy1 then
-                    local fill, line = colours_of(e)
-                    if x2 - x1 < 1.5 then
-                        if px1 and fill == pfill and line == pline and cy1 == py1 and cy2 == py2 and cx1 <= px2 + 0.5 then
-                            px2 = math.max(px2, cx2, cx1 + 1)
-                        else
-                            if px1 then draw_mark(px1, py1, px2, py2, pfill, pline) end
-                            px1, px2, py1, py2, pfill, pline = cx1, math.max(cx2, cx1 + 1), cy1, cy2, fill, line
-                        end
-                    else
-                        draw_mark(cx1, cy1, cx2, cy2, fill, line)
-                        if strip then
-                            if x2 - x1 >= F.strip_from then
-                                draw_strip(L, e, cx1, cx2, y1, y2, top, bottom, strip)
-                            end
-                        end
-                        draw_border(cx1, math.max(y1 - border_up, top), cx2, cy2, line)
-                        if not strip and F.names and e.name and e.name ~= "" and cx2 - cx1 >= MIN_NAME_W
-                            and cy2 - cy1 >= S.item_overlay_text_size then
-                            r.ImGui_DrawList_AddTextEx(F.dl, env.font, S.item_overlay_text_size, cx1 + 3, y1 + 2,
-                                F.item_text and name_colour(L, e) or F.text, e.name, 0, cx1, cy1, cx2 - 1, cy2)
-                        end
-                    end
+                end
+                draw_border(cx1, math.max(y1 - border_up, top), cx2, cy2, line)
+                if not strip and F.names and e.name and e.name ~= "" and cx2 - cx1 >= MIN_NAME_W
+                    and cy2 - cy1 >= S.item_overlay_text_size then
+                    r.ImGui_DrawList_AddTextEx(F.dl, env.font, S.item_overlay_text_size, cx1 + 3, y1 + 2,
+                        F.item_text and name_colour(L, e) or F.text, e.name, 0, cx1, cy1, cx2 - 1, cy2)
                 end
             end
         end
     end
     if px1 then draw_mark(px1, py1, px2, py2, pfill, pline) end
     in_view = in_view + count
-    if read then F.read_left = F.read_left - count end
 end
 
 return IO

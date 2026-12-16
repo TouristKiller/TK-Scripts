@@ -1,8 +1,14 @@
 -- @description TK_Trackname_in_Arrange
 -- @author TouristKiller
--- @version 2.5.1
+-- @version 2.5.2
 -- @changelog
 --[[
+v2.5.2:
++ Improved: Items: in projects with a lot of items the item markings and names appear much sooner, and the script does far less reading. It now looks at position and length first, and at the rest only for the items in view. Idea by OLSHALOM
++ Improved: Grid & BG: the overlay grid with "Avoid items" is much lighter, and the short hitch after every edit in big projects is mostly gone
++ Fixed: Items: with a lot of items in view, the lower tracks could stay without item markings
++ Fixed: Grid & BG: with "Avoid items", the overlay grid also left out the items hidden under a pinned master or pinned tracks, so their outline showed there
+
 v2.5.1:
 + Fixed: Items: the name background could end up inside the item, under REAPER's own label, so the name was there twice. It happened after changing the track height or the place of the labels, when the track had more items outside the view. Reported by Rutgerus
 + Fixed: Items: with free item positioning, the name background now also finds its place when only a lower item is in view
@@ -1298,42 +1304,91 @@ function UpdateArrangeBG()
     reaper.UpdateArrange()
 end
 
--- The tracks in view with items on them, from top to bottom: { y_top, y_bot, at = 1, { from, to }, ... }.
--- The spans are in order and do not overlap.
-GridItemLengths = {}   -- longest item per track, as long as the project does not change
-function GridItemRows(WY, viewport_start, viewport_end)
-    local rows = {}
+-- The tracks in view with items on them, from top to bottom: { y_top, y_bot, { from, to }, ... }.
+-- The spans are in order and do not overlap. at, from and to: the span the drawing has got to.
+function GridRowSpan(row, at)
+    local span = row[at]
+    row.at, row.from, row.to = at, span and span.from or math.huge, span and span.to or math.huge
+end
+GridItemLengths = {}   -- [track] = the longest item on it
+GridItemCache = {}     -- the rows of the last time, used again as long as nothing changes
+
+-- The longest item of a track. After a change of the project it is looked for again, at most
+-- 2 ms per frame for all tracks; until that is done the answer is the one of before.
+function GridLongestItem(track, count, change)
+    local known = GridItemLengths[track]
+    if not known then
+        known = { longest = 0 }
+        GridItemLengths[track] = known
+    end
+    if known.change == change and known.count == count then return known.longest end
+    if GridItemCache.time_left <= 0 then
+        GridItemCache.busy = true
+        return known.longest
+    end
+    local from = r.time_precise()
+    local scan = known.scan or { i = 0, longest = 0, change = change }
+    known.scan = scan
+    while scan.i < count do
+        scan.longest = math.max(scan.longest, r.GetMediaItemInfo_Value(r.GetTrackMediaItem(track, scan.i), "D_LENGTH"))
+        scan.i = scan.i + 1
+        if scan.i % 32 == 0 and r.time_precise() - from >= GridItemCache.time_left then break end
+    end
+    if scan.i >= count then
+        known.longest, known.change, known.count, known.scan = scan.longest, scan.change, count, nil
+    elseif not known.change then
+        known.longest = scan.longest
+    end
+    if known.change ~= change then GridItemCache.busy = true end
+    GridItemCache.time_left = GridItemCache.time_left - (r.time_precise() - from)
+    return known.longest
+end
+
+-- pinned_y: where the pinned tracks end; items that scroll away under them do not count.
+function GridItemRows(WY, viewport_start, viewport_end, pinned_y, pinned)
+    local rows = { pieces = {} }
     local change = r.GetProjectStateChangeCount(0)
     local project = r.EnumProjects(-1)
-    if GridItemLengths.change ~= change or GridItemLengths.project ~= project then
-        GridItemLengths = { change = change, project = project }
-    end
     local low_edge = BOT - scroll_size
-    for i = 0, r.CountTracks(0) - 1 do
+    local num_tracks = r.CountTracks(0)
+    if num_tracks == 0 then return rows end
+
+    -- the same view and nothing edited: the rows of the last time, for a tenth of a second and
+    -- with a lot of items up to a second (a script can move items without a change of the project)
+    local cache, now = GridItemCache, r.time_precise()
+    local first_track, last_track = r.GetTrack(0, 0), r.GetTrack(0, num_tracks - 1)
+    local key = table.concat({ change, viewport_start, viewport_end, WY, low_edge, pinned_y, screen_scale, num_tracks,
+        r.GetMediaTrackInfo_Value(first_track, "I_TCPY"), r.GetMediaTrackInfo_Value(last_track, "I_TCPY"),
+        r.GetMediaTrackInfo_Value(last_track, "I_TCPH") }, "|")
+    local held = r.JS_Mouse_GetState and r.JS_Mouse_GetState(1) ~= 0
+    if cache.rows and cache.key == key and cache.project == project and not held and not cache.busy and now < cache.till then
+        for _, row in ipairs(cache.rows) do GridRowSpan(row, 1) end
+        return cache.rows
+    end
+    if cache.project ~= project then GridItemLengths = {} end
+    cache.rows, cache.key, cache.project = rows, key, project
+    local spans = 0
+    cache.busy, cache.time_left = false, 0.002
+
+    for i = 0, num_tracks - 1 do
         local track = r.GetTrack(0, i)
         local y = WY + r.GetMediaTrackInfo_Value(track, "I_TCPY") / screen_scale
         local h = r.GetMediaTrackInfo_Value(track, "I_TCPH") / screen_scale
-        local count = h > 0 and y + h > WY and y < low_edge and r.CountTrackMediaItems(track) or 0
+        local from_y = pinned[i] and WY or pinned_y
+        local count = h > 0 and y + h > from_y and y < low_edge and r.CountTrackMediaItems(track) or 0
         if count > 0 then
-            local known = GridItemLengths[track]
-            if not known or known.count ~= count then
-                known = { count = count, longest = 0 }
-                for k = 0, count - 1 do
-                    known.longest = math.max(known.longest, r.GetMediaItemInfo_Value(r.GetTrackMediaItem(track, k), "D_LENGTH"))
-                end
-                GridItemLengths[track] = known
-            end
+            local longest = GridLongestItem(track, count, change)
             -- the items are in order of position: start at the first one that can reach into view
             local first, last = 0, count
             while first < last do
                 local mid = (first + last) // 2
-                if r.GetMediaItemInfo_Value(r.GetTrackMediaItem(track, mid), "D_POSITION") < viewport_start - known.longest then
+                if r.GetMediaItemInfo_Value(r.GetTrackMediaItem(track, mid), "D_POSITION") < viewport_start - longest then
                     first = mid + 1
                 else
                     last = mid
                 end
             end
-            local row = { at = 1, y_top = math.max(y, WY), y_bot = math.min(y + h, low_edge) }
+            local row = { y_top = math.max(y, from_y), y_bot = math.min(y + h, low_edge) }
             for k = first, count - 1 do
                 local item = r.GetTrackMediaItem(track, k)
                 local from = r.GetMediaItemInfo_Value(item, "D_POSITION")
@@ -1348,10 +1403,15 @@ function GridItemRows(WY, viewport_start, viewport_end)
                     end
                 end
             end
-            if #row > 0 then rows[#rows + 1] = row end
+            if #row > 0 then
+                GridRowSpan(row, 1)
+                rows[#rows + 1] = row
+                spans = spans + #row
+            end
         end
     end
     table.sort(rows, function(a, b) return a.y_top < b.y_top end)
+    cache.till = now + math.max(0.1, math.min(spans / 500, 1))
     return rows
 end
 
@@ -1365,7 +1425,9 @@ function DrawOverlayGrid(draw_list, WY)
     local alpha = math.floor(settings.overlay_grid_opacity * 255)
     local h_color = (settings.overlay_grid_color & 0xFFFFFF00) | alpha
     
-    local item_rows = settings.overlay_grid_avoid_items and GridItemRows(WY, viewport_start, viewport_end) or {}
+    local pinned_height, pinned = PinnedArea(r.CountTracks(0))
+    local pinned_y = WY + (pinned_height > 0 and pinned_height + (layout_gaps.divider or 8) or 0)
+    local item_rows = settings.overlay_grid_avoid_items and GridItemRows(WY, viewport_start, viewport_end, pinned_y, pinned) or {}
     
     if settings.overlay_grid_horizontal then
         local num_tracks = r.CountTracks(0)
@@ -1374,7 +1436,7 @@ function DrawOverlayGrid(draw_list, WY)
             local y = r.GetMediaTrackInfo_Value(track, "I_TCPY") / screen_scale
             local h = r.GetMediaTrackInfo_Value(track, "I_TCPH") / screen_scale
             local line_y = WY + y + h
-            if line_y >= WY and line_y <= BOT - scroll_size then
+            if line_y >= (pinned[i] and WY or pinned_y) and line_y <= BOT - scroll_size then
                 r.ImGui_DrawList_AddLine(draw_list,
                     LEFT, line_y,
                     RIGHT - scroll_size, line_y,
@@ -1496,20 +1558,31 @@ function DrawOverlayGrid(draw_list, WY)
                 local color = base_color | alpha
                 
                 if #item_rows > 0 then
-                    local y_cursor = WY
-                    for _, row in ipairs(item_rows) do
-                        -- the lines come from left to right, so every row only has to look ahead
-                        while row.at <= #row and row[row.at].to < time do row.at = row.at + 1 end
-                        local span = row[row.at]
-                        if span and span.from <= time then
-                            if row.y_top > y_cursor then
-                                r.ImGui_DrawList_AddLine(draw_list, screen_x, y_cursor, screen_x, row.y_top, color, thickness)
+                    -- the pieces of this line between the items, kept as long as the rows are the same
+                    local pieces = item_rows.pieces[time]
+                    if not pieces then
+                        pieces = {}
+                        item_rows.pieces[time] = pieces
+                        local y_cursor = WY
+                        for k = 1, #item_rows do
+                            local row = item_rows[k]
+                            -- the lines come from left to right, so every row only has to look ahead
+                            while row.to < time do GridRowSpan(row, row.at + 1) end
+                            if row.from <= time then
+                                if row.y_top > y_cursor then
+                                    pieces[#pieces + 1] = y_cursor
+                                    pieces[#pieces + 1] = row.y_top
+                                end
+                                y_cursor = math.max(y_cursor, row.y_bot)
                             end
-                            y_cursor = math.max(y_cursor, row.y_bot)
+                        end
+                        if y_cursor < BOT - scroll_size then
+                            pieces[#pieces + 1] = y_cursor
+                            pieces[#pieces + 1] = BOT - scroll_size
                         end
                     end
-                    if y_cursor < BOT - scroll_size then
-                        r.ImGui_DrawList_AddLine(draw_list, screen_x, y_cursor, screen_x, BOT - scroll_size, color, thickness)
+                    for k = 1, #pieces, 2 do
+                        r.ImGui_DrawList_AddLine(draw_list, screen_x, pieces[k], screen_x, pieces[k + 1], color, thickness)
                     end
                 else
                     r.ImGui_DrawList_AddLine(
@@ -5118,6 +5191,28 @@ end
 -- REAPER leaves a gap below the master and a divider below the pinned tracks; their size depends
 -- on the version and the scale. Both are measured twice a second while the track list is scrolled
 -- to the top, and kept for when it is not. Until then the old fixed 8 px is used. Idea by OLSHALOM.
+-- Height of the pinned tracks at the top of the arrange (without the divider REAPER draws
+-- below them, 0 = nothing pinned), and which tracks those are: [-1] the master, [0] and up the tracks
+function PinnedArea(track_count)
+    local height, status = 0, { [-1] = false }
+    for i = 0, track_count - 1 do status[i] = false end
+    if r.GetToggleCommandState(42595) == 1 then return height, status end   -- REAPER shows the pinned tracks as ordinary ones
+
+    local master_track = r.GetMasterTrack(0)
+    if r.GetMasterTrackVisibility() & 1 ~= 0 and r.GetMediaTrackInfo_Value(master_track, "B_TCPPIN") == 1 then
+        status[-1] = true
+        height = r.GetMediaTrackInfo_Value(master_track, "I_WNDH") / screen_scale
+    end
+    for i = 0, track_count - 1 do
+        local track = r.GetTrack(0, i)
+        if track and r.GetMediaTrackInfo_Value(track, "B_TCPPIN") == 1 then
+            status[i] = true
+            height = math.max(height, (r.GetMediaTrackInfo_Value(track, "I_TCPY") + r.GetMediaTrackInfo_Value(track, "I_WNDH")) / screen_scale)
+        end
+    end
+    return height, status
+end
+
 layout_gaps = { master = nil, divider = nil, scale = nil, next_check = 0 }
 function MeasureLayoutGaps(pinned_bottom)
     local G = layout_gaps
@@ -5435,8 +5530,6 @@ function loop()
         DrawOverlayGrid(draw_list, WY)
         layer(2)
 
-        local pinned_override = r.GetToggleCommandState(42595) == 1
-        
         local _, view_height = GetArrangeViewBounds()
         local overlay_view_height = BOT - TOP
         local view_bottom = (overlay_view_height > 0) and overlay_view_height or (view_height / screen_scale)
@@ -5444,40 +5537,10 @@ function loop()
         if first_visible_idx < 0 then first_visible_idx = 0 end
         if last_visible_idx < 0 then last_visible_idx = track_count - 1 end
 
-        local pinned_tracks_height = 0  
-        local pinned_status = {}  
-        
-        for i = 0, track_count - 1 do
-            pinned_status[i] = false
-        end
-        
-        pinned_status[-1] = false  
-        if pinned_override then
-            MeasureLayoutGaps(0)
-        else
-            local master_track = r.GetMasterTrack(0)
-            local master_visible = r.GetMasterTrackVisibility() & (1<<0) ~= 0
-            
-            if master_visible and r.GetMediaTrackInfo_Value(master_track, "B_TCPPIN") == 1 then
-                local master_height = r.GetMediaTrackInfo_Value(master_track, "I_WNDH") / screen_scale
-                pinned_status[-1] = true
-                pinned_tracks_height = master_height
-            end
-            
-            for i = 0, track_count - 1 do
-                local track = r.GetTrack(0, i)
-                if track and r.GetMediaTrackInfo_Value(track, "B_TCPPIN") == 1 then
-                    local track_y = r.GetMediaTrackInfo_Value(track, "I_TCPY") / screen_scale
-                    local track_height = r.GetMediaTrackInfo_Value(track, "I_WNDH") / screen_scale
-                    pinned_status[i] = true
-                    pinned_tracks_height = math.max(pinned_tracks_height, track_y + track_height)
-                end
-            end
-            
-            MeasureLayoutGaps(pinned_tracks_height)
-            if pinned_tracks_height > 0 then
-                pinned_tracks_height = pinned_tracks_height + (layout_gaps.divider or 8)
-            end
+        local pinned_tracks_height, pinned_status = PinnedArea(track_count)
+        MeasureLayoutGaps(pinned_tracks_height)
+        if pinned_tracks_height > 0 then
+            pinned_tracks_height = pinned_tracks_height + (layout_gaps.divider or 8)
         end
 
         ItemOverlay.begin_frame(settings, {
