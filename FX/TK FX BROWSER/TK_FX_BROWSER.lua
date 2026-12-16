@@ -1,8 +1,13 @@
 -- @description TK FX BROWSER
 -- @author TouristKiller
--- @version 3.3.0
+-- @version 3.3.1
 -- @changelog:
 --[[
+    v3.3.1:
+        + Main window: the meter and the buttons stay at the bottom, also when everything is open in a low window or docker, and also when no FX list is open. The sections above them scroll when they do not fit: use the mouse wheel or the thin bar on the right. If there is hardly any room, everything under the track header scrolls. Works in Studio and Classic. Reported by Rutgerus.
+        + Main window: the last row of buttons no longer falls a few pixels outside the window.
+        + Studio look: names with rating stars, a pin or another small sign are now in the Studio font too. Barlow has no such signs, so the whole line switched to your own font; they have been added to the font that comes with the script.
+        + TK FX BROWSER Mini 1.3.1: the same signs in the Studio font.
     v3.3.0:
         + New look: Studio, the look of TK GTR2MIDI, TK ChordGun and TK Kit Maker, with its own colours, icons and font, for the main window, the screenshot window and Settings. Everything works as before. Studio is on for everybody after this update. Prefer the old look? Settings > GUI > Look > Classic: your own colours and font are still there.
         + Settings > GUI > Colours: Studio (with an accent colour of your choice), Own (made from your own grey values) or TK Theme (follows TK Theme live; this is the old Follow TK Theme checkbox, which stays where it was in Classic). Colours you gave to folders, plugins and headers stay as they are.
@@ -17945,6 +17950,108 @@ end
 -- resize (optional): { height, min, max, default, set = fn(h) } puts a grip
 -- at the right end of the header that drags the section's height (up when
 -- the FX list above gives way, otherwise down); a click there does not fold.
+-- The main window's sections between the track header and the meter. When they need more
+-- room than there is, they scroll behind the meter and the buttons, which keep their place at
+-- the bottom. While everything fits nothing here does anything. No child window: the sections
+-- and their popups stay in the main window, only moved up and clipped.
+MainScroll = { pos = 0, on = false, frame = -1 }
+
+function MainScroll.begin()
+    local M = MainScroll
+    local win_h = r.ImGui_GetWindowHeight(ctx)
+    M.top = r.ImGui_GetCursorPosY(ctx)
+    M.win_h = win_h
+    local seen = M.frame == r.ImGui_GetFrameCount(ctx) - 1
+    M.frame = r.ImGui_GetFrameCount(ctx)
+    M.list_h, M.wheel_off, M.moved = nil, nil, false
+    -- last frame's sizes: how high the sections are at least, and what comes below them
+    local below = seen and M.below or 0
+    -- a docker too low to keep the meter and the buttons in view: they scroll along
+    M.pinned = win_h - M.top - below >= 120
+    M.room = math.max(0, win_h - M.top - (M.pinned and below or 0))
+    local need = seen and M.need and (M.need + (M.pinned and 0 or below)) or 0
+    M.max = math.max(0, math.floor(need - M.room + 0.5))
+    M.on = M.max > 0
+    if not M.on then M.pos = 0 return end
+    M.pos = math.max(0, math.min(M.max, M.pos))
+    local wx, wy = r.ImGui_GetWindowPos(ctx)
+    M.x1, M.x2, M.y1, M.y2 = wx, wx + r.ImGui_GetWindowWidth(ctx), wy + M.top, wy + M.top + M.room
+    r.ImGui_PushClipRect(ctx, M.x1, M.y1, M.x2, M.y2, true)
+    r.ImGui_SetCursorPosY(ctx, M.top - M.pos)
+end
+
+-- The headers look at the mouse themselves: not where they are clipped away.
+function MainScroll.inside(y)
+    local M = MainScroll
+    return not (M.on and M.open) or (y >= M.y1 and y < M.y2)
+end
+
+-- The end of what scrolls: before the meter, or after the buttons when they scroll along.
+function MainScroll.finish()
+    local M = MainScroll
+    if not M.on then return end
+    r.ImGui_PopClipRect(ctx)
+    local mx, my = r.ImGui_GetMousePos(ctx)
+    local over = mx >= M.x1 and mx < M.x2 and my >= M.y1 and my < M.y2
+    if over and not (M.wheel_off and my >= M.wheel_off[1] and my < M.wheel_off[2]) and r.ImGui_IsWindowHovered(ctx, r.ImGui_HoveredFlags_ChildWindows()) then
+        local wheel = r.ImGui_GetMouseWheel(ctx)
+        if wheel ~= 0 then M.pos = math.max(0, math.min(M.max, M.pos - wheel * 45)) end
+    end
+    -- a thin bar in the window's margin; it can be dragged
+    local len = math.max(24, M.room * M.room / (M.room + M.max))
+    local x, way = M.x2 - 5, M.room - len
+    local keep_x, keep_y = r.ImGui_GetCursorScreenPos(ctx)
+    r.ImGui_PushClipRect(ctx, M.x1, M.y1, M.x2, M.y2, false)
+    r.ImGui_SetCursorScreenPos(ctx, x, M.y1)
+    r.ImGui_InvisibleButton(ctx, "##main_scroll", 5, math.max(1, M.room))
+    local active = r.ImGui_IsItemActive(ctx)
+    local hovered = r.ImGui_IsItemHovered(ctx)
+    if r.ImGui_IsItemActivated(ctx) then
+        local y = M.y1 + way * M.pos / M.max
+        M.grab = (my >= y and my < y + len) and my - y or len / 2
+    end
+    if active and way > 0 then M.pos = math.max(0, math.min(M.max, (my - (M.grab or 0) - M.y1) / way * M.max)) end
+    local y = M.y1 + way * M.pos / M.max
+    r.ImGui_DrawList_AddRectFilled(r.ImGui_GetWindowDrawList(ctx), x + 1, y, x + 4, y + len, (hovered or active) and TKS.col(0xAAAAAAFF, "dim") or TKS.col(0x777777AA, "faint"), 1.5)
+    r.ImGui_PopClipRect(ctx)
+    r.ImGui_SetCursorScreenPos(ctx, keep_x, keep_y)
+end
+
+-- After the sections, before the meter.
+function MainScroll.sections_end()
+    local M = MainScroll
+    local y = r.ImGui_GetCursorPosY(ctx)
+    local height = y - M.top + (M.on and M.pos or 0)
+    -- the FX list takes what is left over: count it at its lowest
+    M.need = height - (M.list_h and M.list_h - MainScroll.LIST_MIN or 0)
+    if M.on and M.pinned then
+        M.finish()
+        M.open = false
+        r.ImGui_SetCursorPosY(ctx, M.win_h - M.below)
+    end
+    if not M.on and not M.list_h and M.below and M.pinned then
+        -- no FX list open to fill the room: the meter and the buttons stay at the bottom all the same
+        local free = M.win_h - M.below - y
+        if free > 0 then
+            r.ImGui_SetCursorPosY(ctx, M.win_h - M.below)
+            MainFXPanelHeight, MainFXPanelFrame = free, r.ImGui_GetFrameCount(ctx) -- the meter's grip grows upwards
+            M.moved = true
+        end
+    end
+    M.below_y = r.ImGui_GetCursorPosY(ctx)
+end
+
+-- After the buttons.
+function MainScroll.bottom_end()
+    local M = MainScroll
+    local _, spacing = r.ImGui_GetStyleVar(ctx, r.ImGui_StyleVar_ItemSpacing())
+    M.below = r.ImGui_GetCursorPosY(ctx) - M.below_y - spacing + 4
+    if M.on and not M.pinned then M.finish() end
+    if M.on or M.moved then r.ImGui_Dummy(ctx, 0, 0) end -- ImGui wants an item after a moved cursor
+    M.open = false
+end
+MainScroll.LIST_MIN = 50
+
 function DrawCollapseHeader(label, is_expanded, tooltip_show, tooltip_hide, resize)
     local dl = r.ImGui_GetWindowDrawList(ctx)
     local avail_w = r.ImGui_GetContentRegionAvail(ctx)
@@ -17954,6 +18061,7 @@ function DrawCollapseHeader(label, is_expanded, tooltip_show, tooltip_hide, resi
     local rounding = 3
 
     local mouse_x, mouse_y = r.ImGui_GetMousePos(ctx)
+    if not MainScroll.inside(mouse_y) then mouse_x, mouse_y = -1e6, -1e6 end
     local is_hovered = mouse_x >= screen_x and mouse_x <= screen_x + avail_w and
                        mouse_y >= screen_y and mouse_y <= screen_y + header_h
     local grip_w = resize and 26 or 0
@@ -18191,6 +18299,7 @@ function DrawCollapseHeaderHalf(label, is_expanded, tooltip_show, tooltip_hide, 
     local rounding = 3
 
     local mouse_x, mouse_y = r.ImGui_GetMousePos(ctx)
+    if not MainScroll.inside(mouse_y) then mouse_x, mouse_y = -1e6, -1e6 end
     local is_hovered = mouse_x >= screen_x and mouse_x <= screen_x + header_w and
                        mouse_y >= screen_y and mouse_y <= screen_y + header_h
     local is_clicked = is_hovered and r.ImGui_IsMouseClicked(ctx, 0)
@@ -18289,6 +18398,7 @@ function DrawCollapseHeaderThird(label, is_expanded, tooltip_show, tooltip_hide,
     local rounding = 3
 
     local mouse_x, mouse_y = r.ImGui_GetMousePos(ctx)
+    if not MainScroll.inside(mouse_y) then mouse_x, mouse_y = -1e6, -1e6 end
     local is_hovered = mouse_x >= screen_x and mouse_x <= screen_x + header_w and
                        mouse_y >= screen_y and mouse_y <= screen_y + header_h
     local is_clicked = is_hovered and r.ImGui_IsMouseClicked(ctx, 0)
@@ -27197,6 +27307,11 @@ function FilterBox()
     
     local total_ui_elements = top_buttons_height + tags_height + meter_height + meter_spacing + bottom_buttons_height + volume_slider_height
     local search_results_max_height = window_height - total_ui_elements - 100
+    -- no higher than the room between the track header and the meter
+    if MainScroll.open and MainScroll.pinned and MainScroll.below then
+        local above = r.ImGui_GetCursorPosY(ctx) - MainScroll.top + (MainScroll.on and MainScroll.pos or 0)
+        search_results_max_height = math.min(search_results_max_height, math.max(120, MainScroll.room - above - r.ImGui_GetFrameHeightWithSpacing(ctx) - 8))
+    end
     local should_focus_main_search = (main_search_focus_requested or r.ImGui_IsWindowAppearing(ctx)) and not config.show_screenshot_window
     if should_focus_main_search then
         r.ImGui_SetKeyboardFocusHere(ctx)
@@ -27602,7 +27717,7 @@ end
                 current_hovered_plugin = nil
             end
         end
-        r.ImGui_EndChild(ctx)
+        if popupp_open then r.ImGui_EndChild(ctx) end
     
     
         if r.ImGui_IsKeyPressed(ctx, r.ImGui_Key_Enter()) or r.ImGui_IsKeyPressed(ctx, r.ImGui_Key_KeypadEnter()) then
@@ -30666,13 +30781,20 @@ function DrawMainTrackFXPanel(fx_mode)
     local current_y = r.ImGui_GetCursorPosY(ctx)
     local window_h = r.ImGui_GetWindowHeight(ctx)
     local available_height = window_h - current_y - below_h
-    if available_height < 50 then available_height = 50 end
-    MainFXPanelHeight, MainFXPanelFrame = available_height, r.ImGui_GetFrameCount(ctx)
+    -- measured last frame: the sum above comes out a few pixels short, which cut the last buttons
+    if MainScroll.below and MainScroll.win_h == window_h then
+        local _, spacing = r.ImGui_GetStyleVar(ctx, r.ImGui_StyleVar_ItemSpacing())
+        available_height = window_h - current_y - MainScroll.below - spacing
+    end
+    if available_height < MainScroll.LIST_MIN or MainScroll.on then available_height = MainScroll.LIST_MIN end
+    MainScroll.list_h = available_height
+    MainFXPanelHeight, MainFXPanelFrame = MainScroll.on and MainScroll.pinned and MainScroll.room or available_height, r.ImGui_GetFrameCount(ctx)
 
     local child_id = show_input_fx and "MainInputFXPanel" or (show_item_fx and "MainItemFXPanel" or "MainTrackFXPanel")
     local thumbnail_view = (show_input_fx and config.main_inputfx_thumbnail_view) or (show_item_fx and config.main_itemfx_thumbnail_view) or ((not show_input_fx and not show_item_fx) and config.main_trackfx_thumbnail_view)
     local child_flags = r.ImGui_WindowFlags_NoNavInputs()
     if thumbnail_view then child_flags = child_flags | r.ImGui_WindowFlags_AlwaysVerticalScrollbar() end
+    local list_scrolls = false
     local popupp3_open = r.ImGui_BeginChild(ctx, child_id, -1, available_height, 0, child_flags)
     if popupp3_open then
         if show_input_fx then
@@ -30694,7 +30816,13 @@ function DrawMainTrackFXPanel(fx_mode)
                 ShowTrackFXContent()
             end
         end
+        list_scrolls = r.ImGui_GetScrollMaxY(ctx) > 0
         r.ImGui_EndChild(ctx)
+    end
+    if popupp3_open and list_scrolls then
+        local _, y1 = r.ImGui_GetItemRectMin(ctx)
+        local _, y2 = r.ImGui_GetItemRectMax(ctx)
+        MainScroll.wheel_off = { y1, y2 }
     end
     if not show_item_fx and not show_input_fx then FXDrag.update() end
     if not r.ImGui_IsAnyItemHovered(ctx) then
@@ -31744,6 +31872,8 @@ if visible then
             r.ImGui_PopStyleColor(ctx)
             if config.show_header_track_icon ~= false then DrawMainTrackIconArea(TRACK, track_info_width) end
             
+            MainScroll.begin()
+            MainScroll.open = true
             if config.main_section_tags_enabled then
             if DrawCollapseHeader("TAGS", config.main_segment_tags_visible, "Show Tags", "Hide Tags") then
                 config.main_segment_tags_visible = not config.main_segment_tags_visible
@@ -32643,6 +32773,7 @@ if visible then
                 DrawMainTrackFXPanel("input")
             end
             end
+            MainScroll.sections_end()
             if config.main_section_meter_enabled then
             local meter_resize = (config.meter_vertical and config.main_segment_meter_visible) and {
                 height = DrawMeterModule.GetHeight(config),
@@ -32667,6 +32798,7 @@ if visible then
                 DrawBottomButtons()
             end
             end
+            MainScroll.bottom_end()
         else
             r.ImGui_Text(ctx, "NO TRACK SELECTED")
             if DrawIconButton("gear", 20) then

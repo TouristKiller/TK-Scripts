@@ -199,7 +199,8 @@ end
 -- smaller than the system faces, so a size asked for is drawn a little larger.
 -- ---------------------------------------------------------------------------
 -- The -TKFXB copies have their line box moved down (_dev/facelift/make_fonts.py): as it
--- comes, Barlow sits 1.5 pixels low in every button ReaImGui centres.
+-- comes, Barlow sits 1.5 pixels low in every button ReaImGui centres. They also have a few signs
+-- Barlow lacks and the script puts next to names: stars, pin, dots, triangles, square, arrow.
 local FACE = { medium = "BarlowSemiCondensed-Medium-TKFXB.ttf", bold = "BarlowSemiCondensed-SemiBold-TKFXB.ttf" }
 local GROW = 1.17
 local ours = setmetatable({}, { __mode = "k" })
@@ -237,8 +238,8 @@ end
 local COVERED = { 160,275,278,299,301,305,307,311,313,318,320,328,330,333,335,382,399,399,402,402,416,417,431,432,461,462,468,468,485,485,487,487,489,489,495,495,511,511,
     536,539,543,543,552,553,567,567,601,601,658,658,699,700,710,711,713,713,728,733,768,772,774,780,786,787,795,795,803,803,806,808,821,824,916,916,937,937,956,956,960,960,
     7808,7813,7840,7929,8208,8208,8211,8212,8216,8218,8220,8222,8224,8226,8230,8230,8240,8240,8242,8243,8249,8250,8260,8260,8308,8313,8355,8355,8364,8364,8378,8378,8381,8381,
-    8467,8467,8482,8482,8486,8486,8494,8494,8539,8542,8706,8706,8710,8710,8719,8719,8721,8722,8725,8725,8729,8730,8734,8734,8747,8747,8776,8776,8800,8800,8804,8805,9674,9674,
-    10217,10217,64257,64258 }
+    8467,8467,8482,8482,8486,8486,8494,8494,8539,8542,8594,8594,8706,8706,8710,8710,8719,8719,8721,8722,8725,8725,8729,8730,8734,8734,8747,8747,8776,8776,8800,8800,8804,8805,9632,9632,9654,9654,9660,9660,9674,9675,9679,9679,9733,9734,
+    10217,10217,64257,64258, 128204,128204 }
 local known, known_n = {}, 0
 
 local function lacks(s)

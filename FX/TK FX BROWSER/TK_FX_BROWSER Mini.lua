@@ -1,8 +1,10 @@
 -- @description TK FX BROWSER Mini
 -- @author TouristKiller
--- @version 1.3.0
+-- @version 1.3.1
 -- @changelog:
 --[[ 
+    v1.3.1:
+        + Studio look (as in TK FX BROWSER 3.3.1): names with rating stars, a pin or another small sign are now in the Studio font too. Barlow has no such signs, so the whole line switched to your own font; they have been added to the font that comes with the script.
     v1.3.0:
         + New look (as in TK FX BROWSER 3.3.0): Studio, the look of TK GTR2MIDI, TK ChordGun and TK Kit Maker, with its own colours, icons and font, for the Mini's windows and Settings. Everything works as before. Studio is on for everybody after this update. Prefer the old look? Settings > GUI > Look > Classic: your own colours and font are still there.
         + Settings > GUI > Colours: Studio (with an accent colour of your choice), Own (made from your own grey values) or TK Theme (follows TK Theme live; this is the old Follow TK Theme checkbox, which stays where it was in Classic). Colours you gave to folders, plugins and headers stay as they are.
