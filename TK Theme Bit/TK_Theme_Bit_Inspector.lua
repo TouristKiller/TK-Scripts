@@ -816,6 +816,10 @@ function U.pick_poll()
 end
 
 -- which MIDI editor opens: REAPER's, or the one chosen in the settings
+do                                       -- a launcher clip's length; without the file: as any item
+  local ok, m = pcall(dofile, (debug.getinfo(1, "S").source:match("^@?(.*[\\/])") or "") .. "TK_Theme_Bit_Clip_Length.lua")
+  U.LEN = ok and m or nil
+end
 U.MED = dofile((debug.getinfo(1, "S").source:match("^@?(.*[\\/])") or "") .. "TK_Theme_Bit_Midi.lua")
 
 function U.run(a)
@@ -1744,17 +1748,31 @@ local function draw_clip(item)
     if done then undo("clip position") end
   end)
   row("Length", function()
-    local steps, typed, _, done = dragbox("clen", r.format_timestr_len(len, "", pos, 2))
+    -- A clip of the launcher: the clip itself gets longer or shorter (an item's own length
+    -- would only repeat it). It counts from the project's start.
+    local clip = U.LEN and U.LEN.is_clip(item)
+    local at = clip and 0 or pos
+    local steps, typed, _, done = dragbox("clen", r.format_timestr_len(len, "", at, 2))
+    local function clip_len(it, l)
+      local from = r.TimeMap2_timeToQN(0, 0)
+      U.LEN.set(it, math.max(0.25, r.TimeMap2_timeToQN(0, math.max(0, l)) - from))
+    end
     if steps ~= 0 then
       local db = steps * step()
       for_items(function(it)
         local p = r.GetMediaItemInfo_Value(it, "D_POSITION")
         local l = r.GetMediaItemInfo_Value(it, "D_LENGTH")
-        r.SetMediaItemInfo_Value(it, "D_LENGTH", math.max(0.01, move_beats(p + l, db) - p))
+        if U.LEN and U.LEN.is_clip(it) then clip_len(it, move_beats(l, db))
+        else r.SetMediaItemInfo_Value(it, "D_LENGTH", math.max(0.01, move_beats(p + l, db) - p)) end
       end)
     end
-    local l = typed and r.parse_timestr_len(typed, pos, 2)
-    if l and l > 0 then for_items(function(it) r.SetMediaItemInfo_Value(it, "D_LENGTH", l) end) end
+    local l = typed and r.parse_timestr_len(typed, at, 2)
+    if l and l > 0 then
+      for_items(function(it)
+        if U.LEN and U.LEN.is_clip(it) then clip_len(it, l)
+        else r.SetMediaItemInfo_Value(it, "D_LENGTH", l) end
+      end)
+    end
     if done then undo("clip length") end
   end)
   if take then

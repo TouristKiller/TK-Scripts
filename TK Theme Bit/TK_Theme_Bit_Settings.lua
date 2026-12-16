@@ -2413,9 +2413,11 @@ HELP.CHAPTERS = {
     { "i", "Drop a file", "From Windows Explorer, REAPER's Media Explorer, or TK Media Browser / Workbench." },
     { "i", "Tempo", "Audio files follow the project tempo, read from the file, its name (\"120bpm\") or "
       .. "guessed. Per clip in its menu; for all files in the Q menu. Clips from the arrange keep their speed." },
-    { "p", "A click on an empty slot stops the track, or starts recording when the track is armed." },
+    { "i", "Double-click an empty slot", "Makes an empty MIDI clip and opens it in the MIDI editor. One bar, or what "
+      .. "Q menu > New MIDI clip says." },
+    { "i", "Square in an empty slot", "Stops the track. On an armed track it's a dot: that starts recording." },
     { "h", "Recording into a slot" },
-    { "p", "Arm the track and click an empty slot (it shows a dot). Recording starts on the next Launch Q "
+    { "p", "Arm the track and click the dot in an empty slot. Recording starts on the next Launch Q "
       .. "line; a stopped transport starts. Click the slot again, or its stop square, to stop on the nearest "
       .. "line. The clip is cut from the take and plays at once; the take leaves the arrangement." },
     { "p", "REAPER records every armed track: other armed tracks record into the arrangement as usual." },
@@ -2425,6 +2427,9 @@ HELP.CHAPTERS = {
     { "p", "With a MIDI editor of your own (Settings > Transport > MIDI editor opens), the notes key in the launcher's "
       .. "top bar switches between that one and REAPER's. An editor that doesn't report when it closes gives a Done "
       .. "key at the bottom: click it when you are finished." },
+    { "i", "Length", "A clip's menu: 1 to 16 bars. Or any length in the inspector. Longer adds empty room (audio: "
+      .. "what the file has there, then silence); shorter keeps what is past the end, so it comes back when you make it "
+      .. "longer again. Speed and pitch stay the same. A playing clip starts again on the next Launch Q line." },
     { "i", "Inspector", "Click a clip and the inspector shows it; changes there go to the clip. Colours "
       .. "are shared: set in either place, they show in both." },
     { "i", "Clip menu", "Right-click: launch, launch with ALT, edit, rename, colour, Main and ALT settings, "
@@ -2438,6 +2443,8 @@ HELP.CHAPTERS = {
     { "h", "Into the arrangement" },
     { "i", "REC (red dot)", "While it's on, every clip and automation clip that plays is written onto its "
       .. "track when the transport stops or REC goes off. Existing items stay; the new ones lie on top." },
+    { "i", "Drag a clip", "Out of the launcher onto a track in the arrange: one pass of the clip lands there, and "
+      .. "the launcher keeps its own. Follows REAPER's snap; hold Shift for no snap. Needs js_ReaScriptAPI." },
     { "i", "Copy to arrangement", "Clip menu: one pass of the clip at the edit cursor." },
     { "h", "Behind the scenes" },
     { "i", "Bit Launcher tracks", "One hidden track per track with clips. It holds the clips and sends into "
@@ -2454,7 +2461,8 @@ HELP.CHAPTERS = {
     { "h", "Mouse and keys" },
     { "k", "Click the triangle", "Launch. Alt+click: with ALT settings." },
     { "k", "Click a clip", "Select it (inspector)." },
-    { "k", "Drag a clip", "Move it to another slot. Hold Ctrl when you let go to copy it." },
+    { "k", "Drag a clip", "Move it to another slot (hold Ctrl when you let go to copy it), or copy it into the arrange." },
+    { "k", "Double-click an empty slot", "New MIDI clip." },
     { "k", "Wheel", "Scroll the tracks. Shift+wheel: the scenes." },
     { "k", "Enter / Delete", "Launch / delete the selected clip." },
     { "k", "Space / Ctrl+Z / Ctrl+Y", "Play / undo / redo, while the launcher has focus." },

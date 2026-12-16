@@ -99,6 +99,10 @@ local K = {
 K.grid = "P_EXT:TK_BIT_LAUNCHER_GRID"
 K.dir = (({ r.get_action_context() })[2] or ""):match("^(.*)[\\/]") or ""   -- this script's folder
 K.MED = dofile(K.dir .. "/TK_Theme_Bit_Midi.lua")      -- which MIDI editor opens
+do                                                      -- a clip's length (shared with the inspector)
+  local ok, m = pcall(dofile, K.dir .. "/TK_Theme_Bit_Clip_Length.lua")
+  K.LEN = ok and m or nil
+end
 local QUANT = {
   { 0, "Off" }, { -0.25, "1/16" }, { -0.5, "1/8" }, { -1, "1/4" }, { -2, "1/2" },
   { 1, "1 bar" }, { 2, "2 bars" }, { 4, "4 bars" }, { 8, "8 bars" },
@@ -424,6 +428,7 @@ function H.apply_grid(str)
   L.quantize = tonumber(data.quantize) or L.quantize
   if data.headers ~= nil then L.headers = data.headers and true or false end
   if data.sync ~= nil then L.sync = data.sync and true or false end
+  if not (data.def and data.def.bars) then L.def.bars = nil end
   for k, v in pairs(data.def or {}) do L.def[k] = v end
   L.scenes = {}
   for i, sc in pairs(data.scenes or {}) do
@@ -481,6 +486,7 @@ end
 function H.load()
   L.lanes, L.scenes, L.peaks, L.notes, L.sel = {}, {}, {}, {}, nil
   H.known, L.building, L.built, L.running = {}, nil, {}, nil
+  L.def.bars = nil                   -- the project's own, one bar when it has none
   E.repair_restore()
   local _, s = r.GetSetMediaTrackInfo_String(r.GetMasterTrack(0), K.grid, "", false)
   local from_master = s and s ~= ""
@@ -492,6 +498,7 @@ function H.load()
   if data then
     L.quantize = tonumber(data.quantize) or 1
     if data.headers ~= nil then L.headers = data.headers and true or false end
+    if not (data.def and data.def.bars) then L.def.bars = nil end
     for k, v in pairs(data.def or {}) do L.def[k] = v end
     if data.sync ~= nil then L.sync = data.sync and true or false end
     for i, sc in pairs(data.scenes or {}) do
@@ -985,6 +992,71 @@ function E.assign_path(lane, row, path)
   return true
 end
 
+-- a bar in quarter notes, by the time signature at the play or edit cursor
+function E.bar_qn()
+  local num, denom = r.TimeMap_GetTimeSigAtTime(0, E.heard_pos() or r.GetCursorPosition())
+  return num * 4 / denom
+end
+
+-- a clip's length in bars; nil without TK_Theme_Bit_Clip_Length.lua
+function E.midi_bars(slot)
+  local qn = K.LEN and K.LEN.qn(H.item(slot.guid))
+  return qn and qn / E.bar_qn() or nil
+end
+function E.set_midi_bars(lane, row, bars)
+  local slot = lane.slots[row]
+  local item = slot and H.item(slot.guid)
+  if not item or not K.LEN then return false end
+  H.begin()
+  local ok = K.LEN.set(item, bars * E.bar_qn())
+  if not ok then L.status = "The length of this clip can't be changed here" end
+  H.finish("Launcher: clip length")
+  L.notes[slot.guid] = nil
+  -- a playing clip starts again on the next launch line, with its new length
+  local v = lane.current
+  if ok and v and v.slot_guid == slot.guid and not lane.stop_at and E.schedule_pos() then E.launch(lane, row) end
+  return ok
+end
+
+-- the same when the length was changed elsewhere (the inspector, a MIDI editor): once it has
+-- been the same for two looks, so not at every step of a drag
+function E.length_watch()
+  if not K.LEN or not E.schedule_pos() then return end
+  for _, lane in pairs(L.lanes) do
+    local v = lane.current
+    local item = v and v.span and v.started and not lane.pending and not lane.queued and not lane.stop_at and H.item(v.slot_guid)
+    local span = item and K.LEN.span(item)
+    if span and math.abs(span - v.span) > 0.001 then
+      if v.span_seen == span then
+        v.span = span
+        E.launch(lane, v.row)
+      else
+        v.span_seen = span
+      end
+    end
+  end
+end
+
+-- an empty MIDI clip (L.def.bars, one bar unless the Q menu says more), open in the MIDI editor
+function E.new_midi(track, row)
+  H.begin()
+  local lane = H.lane_of(track, true)
+  local lane_track = E.ensure_lane_track(lane)
+  local from = r.TimeMap2_timeToQN(0, 0)
+  local item = lane_track and r.CreateNewMIDIItemInProj(lane_track, from, from + E.bar_qn() * (L.def.bars or 1), true)
+  if item then
+    E.clear_slot(lane, row)
+    r.SetMediaItemSelected(item, false)
+    E.finish_library(lane, row, item, "MIDI", nil)
+    r.GetSetMediaItemTakeInfo_String(r.GetActiveTake(item), "P_NAME", "MIDI", true)
+    L.sel = { lane = lane, row = row }
+    L.want_edit = { lane = lane, row = row }
+  else
+    L.status = "Could not make a clip here"
+  end
+  H.finish("Launcher: new MIDI clip")
+end
+
 function E.slot_lengths(slot)
   local item = H.item(slot.guid)
   local take = item and r.GetActiveTake(item)
@@ -1314,7 +1386,7 @@ function E.commit(lane, row, time, mode)
   r.SetMediaItemInfo_Value(voice, "D_FADEOUTLEN_AUTO", -1)
   r.UpdateItemInProject(voice)
   lane.pending = { item = voice, row = row, at = time, length = loop_len, offset = offset, slot_guid = slot.guid,
-    restore = restore, track_guid = lane.track_guid }
+    span = K.LEN and K.LEN.span(library), restore = restore, track_guid = lane.track_guid }
   E.env_with(lane, row, time)
   lane.stop_at, lane.run = nil, nil
   E.schedule_owner(lane, "launcher", time)
@@ -1849,18 +1921,25 @@ function E.add_selected(track, row)
 end
 
 -- one pass of the clip into the arrange at the edit cursor, on the clip's own track
-function E.to_arrangement(lane, row)
+function E.to_arrangement(lane, row, to_track, pos)
   local slot = lane.slots[row]
   local library = slot and H.item(slot.guid)
-  local target = H.track(lane.track_guid)
+  local target = to_track or H.track(lane.track_guid)
   if not library or not target then return end
+  pos = pos or r.GetCursorPosition()
   H.begin()
   local _, period = E.slot_lengths(slot)
-  local item = E.copy_item(library, target, r.GetCursorPosition())
+  if slot.midi then                  -- beats, so the length is right where the tempo differs
+    local beats = r.TimeMap2_timeToQN(0, period) - r.TimeMap2_timeToQN(0, 0)
+    period = r.TimeMap2_QNToTime(0, r.TimeMap2_timeToQN(0, pos) + beats) - pos
+  end
+  local item = E.copy_item(library, target, pos)
+  lane = H.lane_of(target)           -- from here on: the track it lands on
   if item then
     r.SetMediaItemInfo_Value(item, "B_MUTE", 0)
+    if K.LEN then r.GetSetMediaItemInfo_String(item, K.LEN.cut, "", true) end
     r.SetMediaItemInfo_Value(item, "D_LENGTH", period > 0 and period or r.GetMediaItemInfo_Value(item, "D_LENGTH"))
-    if E.launcher_owns(lane) and lane.origin then           -- the launcher is silencing this track
+    if lane and E.launcher_owns(lane) and lane.origin then  -- the launcher is silencing this track
       lane.origin[#lane.origin + 1] = { guid = H.item_guid(item), mute = 0 }
       r.SetMediaItemInfo_Value(item, "B_MUTE", 1)
       E.save_restore()
@@ -1868,6 +1947,7 @@ function E.to_arrangement(lane, row)
   end
   H.finish("Launcher: clip to arrangement")
   r.UpdateArrange()
+  return item
 end
 
 ----------------------------------------------------------------------------------------------
@@ -1989,7 +2069,9 @@ function E.edit_watch(t)
       if ok then
         for _, lane in pairs(L.lanes) do
           for _, v in ipairs({ lane.current, lane.pending }) do
-            if v and v.slot_guid == ed.guid then
+            -- another length: E.length_watch launches it again, with the new notes
+            local same = v and not (v.span and math.abs(K.LEN.span(ed.item) - v.span) > 0.001)
+            if v and same and v.slot_guid == ed.guid then
               for _, it in ipairs({ v.item, v.wrap }) do
                 local vt = H.valid_item(it) and r.GetActiveTake(it)
                 if vt then r.MIDI_SetAllEvts(vt, buf) end
@@ -2652,6 +2734,7 @@ function E.update()
     L.checked = t
     for _, lane in pairs(L.lanes) do E.sync_gates(lane) end
     E.tempo_watch()
+    E.length_watch()
   end
   local now = E.schedule_pos()
   if not now then
@@ -2719,6 +2802,11 @@ function U.peaks(slot, n)
   local key = slot.guid .. ":" .. n
   local cached = L.peaks[key]
   local t = r.time_precise()
+  local now = H.item(slot.guid)
+  if cached and now and cached.len ~= r.GetMediaItemInfo_Value(now, "D_LENGTH") then    -- another length
+    cached = nil
+    if L.built then L.built[slot.guid] = nil end
+  end
   if cached and (cached.ok or t - cached.at < 1) then
     if not cached.ok and not L.building and not (L.built or {})[slot.guid] then L.building = { guid = slot.guid } end
     return cached.ok and cached
@@ -2731,10 +2819,13 @@ function U.peaks(slot, n)
   local buf = r.new_array(n * 2)
   local ret = r.GetMediaItemTake_Peaks(take, n / math.max(0.01, len), r.GetMediaItemInfo_Value(item, "D_POSITION"), 1, n, 0, buf)
   local count = math.floor(ret or 0) & 0xFFFFF
-  local entry = { at = t, ok = count > 0, max = {}, min = {}, n = count }
+  local entry = { at = t, len = len, ok = count > 0, max = {}, min = {}, n = count }
   if count > 0 then
     local v = buf.table()
     for i = 1, count do entry.max[i], entry.min[i] = v[i], v[count + i] end
+    -- a clip longer than its file: the peaks end with the file, the rest is silence
+    for i = count + 1, n do entry.max[i], entry.min[i] = 0, 0 end
+    entry.n = math.max(count, n)
   end
   L.peaks[key] = entry
   if not entry.ok and not L.building and not (L.built or {})[slot.guid] then L.building = { guid = slot.guid } end
@@ -2785,7 +2876,7 @@ function U.notes(slot)
   local cached = L.notes[slot.guid]
   if cached and cached.cnt == L.state_cnt then return cached end
   local _, hash = r.MIDI_GetHash(take, true, "")
-  if cached and cached.hash == hash then cached.cnt = L.state_cnt return cached end
+  if cached and cached.hash == hash and cached.len == r.GetMediaItemInfo_Value(item, "D_LENGTH") then cached.cnt = L.state_cnt return cached end
   local entry = { hash = hash, cnt = L.state_cnt, list = {}, lo = 127, hi = 0, len = r.GetMediaItemInfo_Value(item, "D_LENGTH") }
   local pos0 = r.GetMediaItemInfo_Value(item, "D_POSITION")
   local _, count = r.MIDI_CountEvts(take)
@@ -3147,9 +3238,11 @@ function U.slot(dl, track, lane, row, x, y, w, h, y_lo, y_hi)
     -- as Bitwig: every empty slot shows the stop square, or a round record button (same grey)
     -- on an armed track; lighter under the mouse
     local on_plus = hov and mx > x + w - 22
-    local mark = (hov and not on_plus) and C.square_hi or C.square
+    -- only the square (or the record dot) stops or records: the rest is for a double-click
+    local on_mark = hov and not on_plus and mx < x + 18
+    local mark = on_mark and C.square_hi or C.square
     if armed then
-      r.ImGui_DrawList_AddCircleFilled(dl, x + 9, cy, 3.5, (hov and not on_plus) and C.square_hi or 0x7A7A7AFF)
+      r.ImGui_DrawList_AddCircleFilled(dl, x + 9, cy, 3.5, on_mark and C.square_hi or 0x7A7A7AFF)
     else
       r.ImGui_DrawList_AddRectFilled(dl, x + 6, cy - 3, x + 12, cy + 3, mark)
     end
@@ -3161,16 +3254,18 @@ function U.slot(dl, track, lane, row, x, y, w, h, y_lo, y_hi)
       r.ImGui_DrawList_AddLine(dl, px, cy - 4, px, cy + 4, pc, 1.5)
       if on_plus then
         U.tip(r.CountSelectedMediaItems(0) > 0 and "Add the selected item(s) from here" or "Add a file")
+      elseif on_mark then
+        U.tip(armed and "Record here" or "Stop this track")
       end
     end
     if hov and r.ImGui_IsMouseClicked(ctx, 0) then
       if on_plus then
         if r.CountSelectedMediaItems(0) > 0 then E.add_selected(track, row)
         else L.want_file = { track = track, row = row } end
-      elseif armed then
-        E.rec_start(track, row)
-      else
-        E.stop_track(track)
+      elseif on_mark then
+        if armed then E.rec_start(track, row) else E.stop_track(track) end
+      elseif r.ImGui_IsMouseDoubleClicked(ctx, 0) then
+        E.new_midi(track, row)
       end
     end
   end
@@ -3178,7 +3273,7 @@ function U.slot(dl, track, lane, row, x, y, w, h, y_lo, y_hi)
   if hov and r.ImGui_IsMouseClicked(ctx, 1) then L.menu = { kind = slot and "slot" or "empty", track = track, lane = lane, row = row } end
   if hov and slot then
     U.tip((slot.name or "Clip") .. (slot.missing and "\n(gone from the project)" or "")
-      .. "\nTriangle: launch   Body: select / drag (Ctrl: copy)   Right-click: menu")
+      .. "\nTriangle: launch   Body: select / drag (Ctrl: copy; also into the arrange)   Right-click: menu")
   end
   r.ImGui_DrawList_AddRectFilled(dl, x + w - 1, cy1, x + w, cy2, C.seam)
 end
@@ -3604,6 +3699,15 @@ function U.toolbar(dl, x, y, w)
     r.ImGui_TextDisabled(ctx, "Project defaults")
     U.pick_menu("Play mode", "mode", L.def.mode, false, function(v) L.def.mode = v end)
     U.pick_menu("Release", "rel", L.def.rel, false, function(v) L.def.rel = v end)
+    if r.ImGui_BeginMenu(ctx, "New MIDI clip") then
+      for _, n in ipairs({ 1, 2, 4, 8 }) do
+        if r.ImGui_MenuItem(ctx, n == 1 and "1 bar" or (n .. " bars"), nil, (L.def.bars or 1) == n) then
+          L.def.bars = n > 1 and n or nil
+          H.save()
+        end
+      end
+      r.ImGui_EndMenu(ctx)
+    end
     r.ImGui_Separator(ctx)
     if r.ImGui_MenuItem(ctx, "Audio files follow the project tempo", nil, L.sync ~= false) then
       L.sync = L.sync == false
@@ -3922,6 +4026,31 @@ function U.cell_at(x, y)
 end
 
 -- dragging a clip from one slot to another inside the panel
+-- the track and time under the mouse in the arrange, or nil; second value: why not
+function U.arrange_at(mx, my)
+  local wx, wy = r.ImGui_GetWindowPos(ctx)
+  local ww, wh = r.ImGui_GetWindowSize(ctx)
+  if mx >= wx and mx < wx + ww and my >= wy and my < wy + wh then return nil end    -- over the launcher
+  U.arrange_geometry()
+  if not L.arrange_hwnd then return nil end
+  local ok, left, top, right, bottom = r.JS_Window_GetClientRect(L.arrange_hwnd)
+  local x, y = r.GetMousePosition()
+  if not ok or x < left or x >= right or y < math.min(top, bottom) or y >= math.max(top, bottom) then return nil end
+  -- by the tracks' own places (with their envelope rows), so no window on top can hide them
+  local track, ry = nil, math.abs(y - top)
+  for _, t in ipairs(U.layout().tracks) do
+    local ty = r.GetMediaTrackInfo_Value(t, "I_TCPY")
+    if ry >= ty and ry < ty + r.GetMediaTrackInfo_Value(t, "I_WNDH") then track = t break end
+  end
+  if not track then return nil, "Drop it on a track" end
+  local pos = r.GetSet_ArrangeView2(0, false, x, x + 1)
+  -- REAPER's own snap setting; Shift: no snap, as when dragging an item
+  if r.GetToggleCommandState(1157) == 1 and (r.ImGui_GetKeyMods(ctx) & r.ImGui_Mod_Shift()) == 0 then
+    pos = r.SnapToGrid(0, pos)
+  end
+  return { track = track, pos = math.max(0, pos) }
+end
+
 function U.drag(dl)
   local d = L.drag
   if not d then return end
@@ -3936,12 +4065,33 @@ function U.drag(dl)
         r.ImGui_DrawList_AddRectFilled(dl, mx + 8, my + 4, mx + 90, my + 20, H.slot_colour(d.lane, slot))
         r.ImGui_DrawList_AddText(dl, mx + 12, my + 5, 0x1A1A1AFF, slot.name or "Clip")
       end
+      -- outside the launcher: where it would land, next to the mouse
+      local a, why
+      if not c then a, why = U.arrange_at(mx, my) end
+      if slot and (a or why) then
+        r.ImGui_SetTooltip(ctx, (slot.name or "Clip") .. "\n"
+          .. (a and H.track_name(a.track) .. "   " .. r.format_timestr_pos(a.pos, "", 2) or why))
+      end
     end
     return
   end
   L.drag = nil
   if not d.moving then return end
   local c = U.cell_at(mx, my)
+  if not c then
+    local a = U.arrange_at(mx, my)
+    if a then
+      L.dragged = true
+      local item = E.to_arrangement(d.lane, d.row, a.track, a.pos)
+      L.status = item and "Clip copied to the arrangement" or "That clip is gone from the project"
+      if item then
+        H.unselect_items()
+        r.SetMediaItemSelected(item, true)
+        r.UpdateArrange()
+      end
+    end
+    return
+  end
   local to_lane = c and H.lane_of(c.track, true)
   -- let go on its own slot (a click that wobbled a few pixels): a click, not a drag, so the
   -- inspector still gets the clip (see the check after U.drag in U.panel)
@@ -4008,6 +4158,15 @@ function U.menus()
         U.pick_menu("Release", "rel", slot.arel, true, function(v) slot.arel = v end)
         r.ImGui_EndMenu(ctx)
       end
+      if K.LEN and K.LEN.is_clip(H.item(slot.guid)) and r.ImGui_BeginMenu(ctx, "Length") then
+        local now = E.midi_bars(slot)
+        for _, n in ipairs({ 1, 2, 4, 8, 16 }) do
+          if r.ImGui_MenuItem(ctx, n == 1 and "1 bar" or (n .. " bars"), nil, now ~= nil and math.abs(now - n) < 0.001) then
+            E.set_midi_bars(lane, row, n)
+          end
+        end
+        r.ImGui_EndMenu(ctx)
+      end
       if r.ImGui_BeginMenu(ctx, "Next Action") then
         if r.ImGui_MenuItem(ctx, "Off", nil, slot.na == nil) then slot.na = nil H.save() end
         for _, e in ipairs(LISTS.next) do
@@ -4057,6 +4216,7 @@ function U.menus()
       if r.ImGui_MenuItem(ctx, n > 1 and ("Add " .. n .. " selected items from here") or "Add selected item here", nil, false, n > 0) then
         E.add_selected(m.track, m.row)
       end
+      if r.ImGui_MenuItem(ctx, "New MIDI clip") then E.new_midi(m.track, m.row) end
       if r.ImGui_MenuItem(ctx, "Add file...") then L.want_file = { track = m.track, row = m.row } end
       if r.ImGui_MenuItem(ctx, "Stop this track") then E.stop_track(m.track) end
     elseif m.kind == "scene" and L.scenes[m.row] then
