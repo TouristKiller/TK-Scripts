@@ -1920,6 +1920,17 @@ function NM.look()
       if T[k] and T[k] > 0xFF then SK.keep(T[k]) end
     end
     if T.note then SK.keep(lighter(T.note, 0x3D)) end
+    if SK.other then                                 -- (any theme: text that reads on what is behind it)
+      local function on_bg(c, bg)
+        local function l(v) return ((v >> 24) & 255) * 0.3 + ((v >> 16) & 255) * 0.59 + ((v >> 8) & 255) * 0.11 end
+        if math.abs(l(c) - l(bg)) >= 90 then return c end
+        return l(bg) > 120 and 0x26282AFF or 0xC8CACCFF
+      end
+      T.text, T.rtext, T.ltext = on_bg(T.text, T.ruler), on_bg(T.rtext, T.ruler), on_bg(T.rtext, T.left)
+      T.text = T.text ~ 0x100                        -- (a shade of its own: only this text is kept, not every label)
+      T.bar = SK.panel
+      for _, k in ipairs({ "text", "rtext", "ltext", "bar" }) do SK.keep(T[k]) end
+    end
     if T.light then SK.keep(T.text) end
   end
   return T
@@ -2359,7 +2370,7 @@ function NM.chances(x, y, w, h, kw, dl)
   r.ImGui_DrawList_AddRectFilled(dl, x, y, x + w, y + h, T.ruler)
   r.ImGui_DrawList_AddRectFilled(dl, x, y, rx, y + h, T.left)
   for _, c in ipairs({ 100, 50, 0 }) do
-    if c ~= 50 or h > 60 then r.ImGui_DrawList_AddTextEx(dl, fontf(), 9, x + 5, Yc(c) - 6, T.rtext, c .. " %") end
+    if c ~= 50 or h > 60 then r.ImGui_DrawList_AddTextEx(dl, fontf(), 9, x + 5, Yc(c) - 6, T.ltext or T.rtext, c .. " %") end
   end
   r.ImGui_DrawList_PushClipRect(dl, rx, y, x + w, y + h, true)
   NM.grid(rx, y, rw, h, dl)
@@ -2773,7 +2784,7 @@ function NM.waves(x, y, w, h, kw, dl)
   if hov and hit and r.ImGui_IsMouseDoubleClicked(ctx, 0) then st.refit = true end
   r.ImGui_DrawList_PopClipRect(dl)
   r.ImGui_DrawList_AddRectFilled(dl, x, y, rx, y + h, T.left)
-  r.ImGui_DrawList_AddTextEx(dl, fontf(), 9, x + 5, mid - 6, T.rtext, "AUDIO")
+  r.ImGui_DrawList_AddTextEx(dl, fontf(), 9, x + 5, mid - 6, T.ltext or T.rtext, "AUDIO")
   r.ImGui_DrawList_PopClipRect(dl)
   return hov
 end
@@ -2898,7 +2909,7 @@ function NM.curves(x, y, w, h, kw, dl)
   r.ImGui_DrawList_AddRectFilled(dl, x, y, x + w, y + h, T.ruler)
   r.ImGui_DrawList_AddRectFilled(dl, x, y, rx, y + h, T.left)
   for _, e in ipairs({ { 1, "+100 %" }, { 0, "0" }, { -1, "-100 %" } }) do
-    r.ImGui_DrawList_AddTextEx(dl, fontf(), 9, x + 5, Yv(e[1]) - 6, T.rtext, e[2])
+    r.ImGui_DrawList_AddTextEx(dl, fontf(), 9, x + 5, Yv(e[1]) - 6, T.ltext or T.rtext, e[2])
   end
   r.ImGui_DrawList_PushClipRect(dl, rx, y, x + w, y + h, true)
   NM.grid(rx, y, rw, h, dl)

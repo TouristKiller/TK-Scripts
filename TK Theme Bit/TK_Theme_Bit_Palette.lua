@@ -70,6 +70,67 @@ local function tk_theme_text(theme)
   })
 end
 
+-- Any other REAPER theme. Its own colours are only a hint: many themes leave the list and text
+-- colours at something nobody sees, so the panel's grey and tint and the accent come from the
+-- theme, and the steps between them are ours, always far enough apart to read.
+local function any_theme_text(theme)
+  local function get(key)
+    local c = r.GetThemeColor(key, 0)
+    if not c or c == -1 then return nil end
+    return { r.ColorFromNative(c & 0xFFFFFF) }
+  end
+  local function lum(c) return (c[1] * 299 + c[2] * 587 + c[3] * 114) / 1000 end
+  local function mix(a, b, t) return { a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t, a[3] + (b[3] - a[3]) * t } end
+  local K, W = { 0, 0, 0 }, { 255, 255, 255 }
+  -- a colour at a certain brightness, its tint kept
+  local function at(c, l)
+    local now = lum(c)
+    if now > l then return mix(K, c, l / math.max(now, 1)) end
+    return mix(c, W, (l - now) / math.max(255 - now, 1))
+  end
+  local function sat(c) local mx = math.max(c[1], c[2], c[3]) return mx > 0 and (mx - math.min(c[1], c[2], c[3])) / mx or 0 end
+  local panel = get("col_main_bg2") or { 0x33, 0x33, 0x33 }
+  local l = lum(panel)
+  local light = l > 128
+  if l > 100 and l < 160 then                                -- (a middle grey: the arrange view decides)
+    light = lum(get("col_arrangebg") or panel) > 128
+  end
+  if light then panel = at(panel, math.max(l, 196))          -- (a middle grey leaves no room for text)
+  else panel = at(panel, math.min(math.max(l, 24), 66)) end
+  l = lum(panel)
+  -- the accent: the first of these with a real colour
+  local accent
+  for _, k in ipairs { "col_toolbar_text_on", "genlist_selbg", "col_cursor", "playcursor_color", "col_tl_bgsel" } do
+    local c = get(k)
+    if c and sat(c) >= 0.4 and math.max(c[1], c[2], c[3]) >= 90 then accent = c break end
+  end
+  accent = accent or { 0xFF, 0x6A, 0x10 }
+  if sat(accent) > 0.9 and math.max(accent[1], accent[2], accent[3]) > 240 and lum(accent) > 149 then   -- (neon: too loud on whole keys)
+    local g = lum(accent)
+    accent = mix(mix(accent, { g, g, g }, 0.4), K, 0.14)
+  end
+  if light then accent = at(accent, math.min(lum(accent), 125)) else accent = at(accent, math.max(lum(accent), l + 70)) end
+  local tint = get("col_main_text2") or W
+  local text = light and at(tint, 46) or at(tint, 200)
+  local ink = light and at(tint, 18) or at(tint, 240)
+  local dim = mix(panel, text, light and 0.34 or 0.22)
+  local base = get("col_tracklistbg") or panel
+  if light then base = mix(panel, K, 0.06)
+  elseif lum(base) > l * 0.8 or lum(base) < l * 0.4 then base = mix(K, panel, 0.64) end
+  local function hex(c)
+    local v = 0
+    for i = 1, 3 do v = v << 8 | math.max(0, math.min(255, math.floor(c[i] + 0.5))) end
+    return v
+  end
+  return text_of(theme, light and "light" or "dark", {
+    { "panel", hex(panel) }, { "base", hex(base) }, { "raised", hex(mix(panel, W, light and 0.5 or 0.1)) },
+    { "glass", hex(light and mix(panel, W, 0.6) or mix(K, base, 0.6)) }, { "ink", hex(ink) }, { "text", hex(text) },
+    { "dim", hex(dim) }, { "soft", hex(mix(dim, ink, 0.45)) }, { "accent", hex(accent) },
+    { "warn", 0xFFB22E }, { "danger", 0xFF3B6B },
+  })
+end
+PAL.any_text = any_theme_text
+
 PAL.theme_text = tk_theme_text                  -- (TK_Theme_Bit_Skin.lua: Bit's windows in those colours)
 
 -- Bit loaded: its colours go in the file. Another TK Theme loaded while the file still has

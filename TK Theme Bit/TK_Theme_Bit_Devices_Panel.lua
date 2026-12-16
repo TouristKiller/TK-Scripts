@@ -7350,10 +7350,13 @@ function D.settings_popup()
     r.ImGui_Dummy(ctx, 1, 2)
     local SK = r.TKBIT_SKIN
     if SK then
-      local fo = SK.follow()
-      if U.key("pskin", fo and "Follow TK Theme: on" or "Follow TK Theme: off", fo, 200, 20) then SK.set(not fo) end
-      if r.ImGui_IsItemHovered(ctx) then
-        r.ImGui_SetTooltip(ctx, "On: with TK Theme Dark or Light loaded, all Bit windows take its colours and accent.\nWith any other theme they keep Bit's own colours")
+      U.text_col(C.dim, "Colours of all Bit windows")
+      for k, o in ipairs({ { "bit", "Bit", 46, "Bit's own colours, with every theme" },
+        { "follow", "TK Theme", 76, "With TK Theme Dark or Light loaded: its colours and accent.\nWith any other theme: Bit's own" },
+        { "any", "Any theme", 76, "The colours of the REAPER theme you use, whichever it is.\nA theme without a clear accent colour gets Bit's orange" } }) do
+        if k > 1 then r.ImGui_SameLine(ctx, 0, 1) end
+        if U.key("pskin" .. k, o[2], SK.mode() == o[1], o[3], 20) then SK.set(o[1]) end
+        if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, o[4]) end
       end
       r.ImGui_Dummy(ctx, 1, 2)
     end

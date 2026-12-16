@@ -1,9 +1,9 @@
 -- @noindex
--- TK Theme Bit: its windows in the colours of TK Theme Dark or Light (Settings > Window > Panel colours:
--- "Follow TK Theme", off by default). One layer between the scripts and ImGui's drawing: Bit's greys
+-- TK Theme Bit: its windows in the colours of TK Theme Dark or Light, or of any REAPER theme (Settings >
+-- Window > Panel colours: "Follow TK Theme" or "Any theme"; Bit's own by default). One layer between the scripts and ImGui's drawing: Bit's greys
 -- go along the theme's roles, Bit's orange becomes the theme's accent, colours with a meaning of
--- their own (blue = modulation, a track's colour) stay. With Bit's own theme or any other theme
--- nothing changes. Every Bit window loads this right after "local r = reaper".
+-- their own (blue = modulation, a track's colour) stay. With Bit's own theme, or a
+-- theme that is not followed, nothing changes. Every Bit window loads this right after "local r = reaper".
 local r = reaper
 if r.TKBIT_SKIN then return r.TKBIT_SKIN end
 local SK = { EXT = "TK Theme Bit", KEY = "panel_colours", on = false, light = false, off = false }
@@ -162,6 +162,7 @@ function SK.load(text)
   for k, v in text:gmatch("(%w+)=#(%x%x%x%x%x%x)") do P[k] = rgb(v) end
   local K, W = { 0, 0, 0 }, { 255, 255, 255 }
   SK.light = text:find("mode=light", 1, true) ~= nil
+  SK.panel = pack(P.panel, 255)
   if SK.light then
     curve = { { 0, mix(P.panel, K, 0.08) }, { 14, mix(P.panel, K, 0.03) }, { 23, mix(P.panel, W, 0.2) }, { 36, mix(P.panel, W, 0.45) },
       { 54, mix(P.panel, W, 0.75) }, { 68, mix(P.panel, K, 0.18) }, { 94, mix(P.dim, P.soft, 0.3) }, { 154, mix(P.soft, P.text, 0.35) },
@@ -172,23 +173,31 @@ function SK.load(text)
   forget()
 end
 
--- twice a second: is following on, and is a TK Theme loaded (its accent may have changed)
+-- twice a second: is following on, and which theme is loaded (its colours may have changed)
 local next_at, seen, busy = 0, nil, false
-function SK.follow() return r.GetExtState(SK.EXT, SK.KEY) == "follow" end
-function SK.set(on) r.SetExtState(SK.EXT, SK.KEY, on and "follow" or "bit", true); next_at = 0 end
+function SK.any() return r.GetExtState(SK.EXT, SK.KEY) == "any" end
+function SK.follow() return r.GetExtState(SK.EXT, SK.KEY) == "follow" or SK.any() end
+function SK.mode() return SK.any() and "any" or SK.follow() and "follow" or "bit" end
+function SK.set(mode) r.SetExtState(SK.EXT, SK.KEY, mode, true); next_at = 0 end       -- "bit", "follow" or "any"
 function SK.watch()
   local now = r.time_precise()
   if now < next_at then return end
   next_at = now + 0.5
   local text
+  local other = false
   if PAL and SK.follow() then
     local theme = (r.GetLastColorThemeFile() or ""):match("([^\\/]+)%.ReaperTheme") or ""
     if theme:find("TK Theme", 1, true) and not theme:find(PAL.NAME, 1, true) then
       busy = true
       text = PAL.theme_text(theme)
       busy = false
+    elseif SK.any() and not theme:find(PAL.NAME, 1, true) then
+      busy = true
+      text, other = PAL.any_text(theme), true
+      busy = false
     end
   end
+  SK.other = other                                   -- (a theme that is no TK Theme is followed)
   if text == seen then return end
   seen = text
   if text then SK.load(text) end

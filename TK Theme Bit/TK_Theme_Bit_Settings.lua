@@ -1261,11 +1261,13 @@ local function page_window()
   if SK then
     section("Bit's windows", function()
       row("Panel colours", function()
-        local p = segmented("skin", { "Bit", "Follow TK Theme" }, SK.follow() and 2 or 1)
-        if p then SK.set(p == 2) end
+        local p = segmented("skin", { "Bit", "Follow TK Theme", "Any theme" }, SK.any() and 3 or SK.follow() and 2 or 1)
+        if p then SK.set(({ "bit", "follow", "any" })[p]) end
       end)
       note("Follow TK Theme: with TK Theme Dark or Light loaded, Devices, Inspector, Clip Edit, the Launcher and "
         .. "Bit's other windows take its colours and your accent, right away. With any other theme they keep Bit's own colours.")
+      note("Any theme: the same, and with every other REAPER theme they take its grey and its accent too. Text and shades "
+        .. "are worked out from those, so it stays readable. A theme without a clear accent colour gets Bit's orange.")
     end)
   end
   if bit_active() then
