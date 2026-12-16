@@ -186,6 +186,25 @@ local function toggle_auto_name(D)
   Deck.save(D)
 end
 
+-- What stands side by side: as many bars as fit, or one, or all of them.
+local BARS_SHOWN = {
+  { "fit", "As many as fit", "A wider window shows more bars at once" },
+  { "one", "One at a time" },
+  { "all", "All of them", "Also when the steps get narrow" },
+}
+
+local function bars_shown_menu(app)
+  local ctx = app.ctx
+  r.ImGui_TextDisabled(ctx, "Bars side by side")
+  for _, c in ipairs(BARS_SHOWN) do
+    if r.ImGui_MenuItem(ctx, c[2] .. "##bars_" .. c[1], nil, (app.bars_shown or "fit") == c[1]) then
+      app.bars_shown = c[1]
+      app.save()
+    end
+    if c[3] and r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, c[3]) end
+  end
+end
+
 local function page_menu(app, D)
   local ctx, state = app.ctx, D.state
   if not r.ImGui_BeginPopup(ctx, "##deck_page") then return end
@@ -203,6 +222,8 @@ local function page_menu(app, D)
         Deck.set_length(D, bars * BAR)
       end
     end
+    r.ImGui_Separator(ctx)
+    bars_shown_menu(app)
     r.ImGui_EndMenu(ctx)
   end
   if r.ImGui_BeginMenu(ctx, "Shade the steps per##deck_shade") then
@@ -228,6 +249,14 @@ local function header(app, D, x, y, w)
   -- Steps or Euclid. Two patterns side by side on one kit, not two views of one.
   local modes = { { label = "Steps", tip = "The step sequencer" }, { label = "Euclid", tip = "The rings: patterns made from a number of hits over a number of steps" } }
   local mode_w = 4 + S.tw("bold", "Steps") + S.tw("bold", "Euclid") + 48
+  -- (the same button on the Euclid page, in ui/machine/page.lua)
+  if app.steps_can_hide then
+    if S.iconbtn("##steps_away", x + w - 30, y, 30, "steps", false, "Put the steps away. The beat goes on.") then
+      app.steps_hidden = true
+      app.save()
+    end
+    w = w - 34
+  end
   local picked = S.seg("##deck_mode", math.floor(x + w - mode_w), y, h, modes, 1)
 
   local page_items = {}
@@ -311,7 +340,26 @@ end
 -- ---------------------------------------------------------------------------
 
 local STRIP_H = 22
+local TAIL = 12 -- room for the length handle at the end of a full lane
+local FIT = 20  -- a step is at least this wide before another bar comes beside it
 local function label_width(w) return math.floor(clamp(w * 0.25, 112, 168)) end
+
+-- How many of the bars stand side by side.
+local function bars_shown(app, D, w)
+  local bars = D.steps // BAR
+  if app.bars_shown == "one" then return 1 end
+  if app.bars_shown == "all" then return bars end
+  local fit = math.floor((w - label_width(w) - TAIL) / (BAR * FIT))
+  -- (three of four would leave one behind)
+  if bars == 4 and fit == 3 then fit = 2 end
+  return clamp(fit, 1, bars)
+end
+
+-- The first of the bars on screen: they turn like pages, and the last page is
+-- full as well.
+local function first_bar(bar, shown, bars)
+  return math.min((bar - 1) // shown * shown + 1, bars - shown + 1)
+end
 
 -- Which bar is on screen. While it plays the screen goes along, unless you chose
 -- a bar yourself, and never while you are drawing.
@@ -339,12 +387,12 @@ local function bar_menu(app, D, bar)
 end
 
 -- All the bars in small, above the one you see in full.
-local function bar_strip(app, D, kit, x, y, w)
+local function bar_strip(app, D, kit, x, y, w, shown)
   local ctx, C, state = app.ctx, Theme.colors, D.state
   local label_w = label_width(w)
   local bars = D.steps // BAR
   local h = STRIP_H
-  local follow_w = bars > 1 and math.ceil(S.tw("small", "Follow")) + 14 or 0
+  local follow_w = bars > shown and math.ceil(S.tw("small", "Follow")) + 14 or 0
   local drop_w = label_w - 10 - (follow_w > 0 and follow_w + 5 or 0)
   S.drop("##deck_length", x, y, drop_w, h, bars == 1 and "1 bar" or bars .. (drop_w >= 72 and " bars" or ""), "How long this pattern is.\nLonger: what there is plays again in the new bars, for you to change.", "small")
   if S.drop_list("##deck_length", x, y, drop_w, h) then
@@ -353,8 +401,11 @@ local function bar_strip(app, D, kit, x, y, w)
         Deck.set_length(D, n * BAR)
       end
     end
+    r.ImGui_Separator(ctx)
+    bars_shown_menu(app)
     r.ImGui_EndPopup(ctx)
     bars = D.steps // BAR
+    shown = math.min(shown, bars)
   end
   if follow_w > 0 and S.pill("##bar_follow", x + label_w - 10 - follow_w, y, follow_w, h, "Follow", state.follow_bars and "on" or "dim",
       "Shows the bar that plays.\nClicking a bar keeps that one in view.", "small") then
@@ -367,13 +418,14 @@ local function bar_strip(app, D, kit, x, y, w)
   local cw = (bw - (add_w > 0 and add_w + gap or 0) - gap * (bars - 1)) / bars
   local at = Deck.position(D)
   at = at and at % D.steps
-  local shown = math.min(state.bar or 1, bars)
+  local first = first_bar(math.min(state.bar or 1, bars), shown, bars)
   for bar = 1, bars do
     local cx = math.floor(bx + (bar - 1) * (cw + gap))
     local cx2 = math.floor(bx + (bar - 1) * (cw + gap) + cw)
     local clicked, hov = S.hit("##bar_" .. bar, cx, y, cx2 - cx, h)
-    local here = bar == shown and bars > 1
+    local here = bar >= first and bar < first + shown and bars > shown
     S.rect(cx, y, cx2, y + h, here and C.frame_bg or C.well, 4)
+    local full = here or bars == shown
     local from = (bar - 1) * BAR
     local sw = (cx2 - cx - 22) / BAR
     for lane = 1, LANES do
@@ -383,7 +435,7 @@ local function bar_strip(app, D, kit, x, y, w)
       for i = 1, BAR do
         if row[from + i] == 1 and from + i <= cycle then
           local px = cx + 18 + (i - 1) * sw
-          S.rect(px, y + 3 + (lane - 1), px + math.max(1, sw - 1), y + 4 + (lane - 1), here and colour or S.fade(colour, 0.6), 0)
+          S.rect(px, y + 3 + (lane - 1), px + math.max(1, sw - 1), y + 4 + (lane - 1), full and colour or S.fade(colour, 0.6), 0)
         end
       end
     end
@@ -394,7 +446,7 @@ local function bar_strip(app, D, kit, x, y, w)
       S.line(px, y + 2, px, y + h - 2, C.bright, 1)
     end
     S.tip(bars > 1 and "Bar " .. bar .. ". Right-click to copy, paste or clear it." or "Right-click to copy, paste or clear this bar.")
-    if clicked and bars > 1 then
+    if clicked and bars > shown then
       state.bar, state.follow_bars = bar, false
     end
     if S.right_clicked() then r.ImGui_OpenPopup(ctx, "##bar_menu_" .. bar) end
@@ -403,7 +455,8 @@ local function bar_strip(app, D, kit, x, y, w)
   if add_w > 0 then
     if S.pill("##bar_add", bx + bw - add_w, y, add_w, h, "", "dim", "One bar more", nil, "plus") then
       Deck.set_length(D, (bars + 1) * BAR)
-      state.bar, state.follow_bars = bars + 1, not D.playing and state.follow_bars
+      state.bar = bars + 1
+      if bars + 1 > shown then state.follow_bars = not D.playing and state.follow_bars end
     end
   end
 end
@@ -487,14 +540,14 @@ local function hear_step(app, D, kit, lane, step, cfg)
     fx >= 0 and Params.rs5k_obeys_note_off(track, fx) or false, D.steps)
 end
 
-local function rows(app, D, kit, x, y, w, lane_h, from)
+-- `from` is the step before the first one on screen, `span` how many there are.
+local function rows(app, D, kit, x, y, w, lane_h, from, span)
   local ctx, C, state = app.ctx, Theme.colors, D.state
   local total = D.steps
   local label_w = label_width(w)
-  local tail = 12 -- room for the length handle at the end of a full lane
-  local gx, gw = x + label_w, w - label_w - tail
-  local pitch = gw / BAR
-  local gap = pitch >= 22 and 3 or 2
+  local gx, gw = x + label_w, w - label_w - TAIL
+  local pitch = gw / span
+  local gap = pitch >= 22 and 3 or (pitch >= 12 and 2 or 1)
   local pad_y = lane_h >= 24 and 2.5 or 1.5
   local selected = Kit.selected(app)
   local solo, any_solo = Deck.solo_map(D), Deck.any_solo(D)
@@ -504,21 +557,23 @@ local function rows(app, D, kit, x, y, w, lane_h, from)
   local cfgs = {}
 
   -- The length handles come first: where they overlap the steps, they win.
+  -- With narrow steps they keep off the last one, or it could not be clicked.
+  local reach = clamp(math.floor(pitch / 4) - 1, 0, 4)
   for lane = 1, LANES do
     local cfg = Deck.lane_cfg(D, lane)
     cfgs[lane] = cfg
     local ly = y + (lane - 1) * lane_h
     local cycle = clamp(math.floor(tonumber(cfg.cycle_steps) or total), 1, total)
     -- (only where it is in sight: the lane may end in another bar)
-    if cycle >= from and cycle <= from + BAR then
+    if cycle >= from and cycle <= from + span then
     local hx = gx + (cycle - from) * pitch - gap / 2
-    local _, hov, act = S.hit("##cycle_" .. lane, hx - 4, ly, 9, lane_h)
+    local _, hov, act = S.hit("##cycle_" .. lane, hx - reach, ly, 5 + reach, lane_h)
     if hov or act then
       r.ImGui_SetMouseCursor(ctx, r.ImGui_MouseCursor_ResizeEW())
       r.ImGui_SetTooltip(ctx, cycle .. (cycle == 1 and " step" or " steps") .. "\nDrag to change how long this lane is")
     end
     if act then
-      local want = clamp(from + math.floor((mx - gx) / pitch + 0.5), math.max(1, from), from + BAR)
+      local want = clamp(from + math.floor((mx - gx) / pitch + 0.5), math.max(1, from), from + span)
       if want ~= cycle then
         cfg.cycle_steps = want
         cycle = want
@@ -531,11 +586,11 @@ local function rows(app, D, kit, x, y, w, lane_h, from)
   end
 
   -- One button for all the steps, so a line of them can be drawn in one go.
-  S.hit("##steps", gx, y, pitch * BAR, lane_h * LANES)
+  S.hit("##steps", gx, y, pitch * span, lane_h * LANES)
   local grid_hov, grid_act = r.ImGui_IsItemHovered(ctx), r.ImGui_IsItemActive(ctx)
   local ulane = math.floor((my - y) / lane_h) + 1
   local ustep = from + math.floor((mx - gx) / pitch) + 1
-  local over = ulane >= 1 and ulane <= LANES and ustep > from and ustep <= from + BAR
+  local over = ulane >= 1 and ulane <= LANES and ustep > from and ustep <= from + span
   if over and not (ustep <= (cfgs[ulane].cycle_steps or total)) then over = false end
   if not grid_act then paint.on, paint.lane, paint.step = nil, nil, nil end
   if grid_act and over then
@@ -609,7 +664,7 @@ local function rows(app, D, kit, x, y, w, lane_h, from)
     local row = D.seq.pattern[lane]
     local cycle = clamp(math.floor(tonumber(cfg.cycle_steps) or total), 1, total)
     local at = playing and playing[lane] or nil
-    for step = from + 1, from + BAR do
+    for step = from + 1, from + span do
       local cx1 = math.floor(gx + (step - from - 1) * pitch + 0.5)
       local cx2 = math.floor(gx + (step - from) * pitch - gap + 0.5)
       local cy1, cy2 = ly + pad_y, ly + lane_h - pad_y
@@ -657,12 +712,17 @@ local function rows(app, D, kit, x, y, w, lane_h, from)
         end
         local chance = cfg.step_probability[step] or 100
         if chance < 100 then
-          S.rect(cx1 + 3, cy2 - 4, cx2 - 3, cy2 - 2, S.fade(C.card_bg, 0.45), 0)
-          S.rect(cx1 + 3, cy2 - 4, cx1 + 3 + (cx2 - cx1 - 6) * chance / 100, cy2 - 2, C.bright, 0)
+          local in_ = cx2 - cx1 >= 12 and 3 or 1
+          S.rect(cx1 + in_, cy2 - 4, cx2 - in_, cy2 - 2, S.fade(C.card_bg, 0.45), 0)
+          S.rect(cx1 + in_, cy2 - 4, cx1 + in_ + (cx2 - cx1 - in_ * 2) * chance / 100, cy2 - 2, C.bright, 0)
         end
       end
       if at == step and inside and row[step] == 1 then S.frame(cx1, cy1, cx2, cy2, C.bright, 4, 1.5) end
     end
+  end
+  for i = BAR, span - BAR, BAR do
+    local lx = math.floor(gx + i * pitch - gap / 2) + 0.5
+    S.line(lx, y, lx, y + lane_h * LANES, C.text_faint, 1)
   end
   return gx, pitch, gap
 end
@@ -671,7 +731,7 @@ end
 -- One value per step
 -- ---------------------------------------------------------------------------
 
-local function per_step(app, D, kit, x, y, w, h, gx, pitch, gap, from)
+local function per_step(app, D, kit, x, y, w, h, gx, pitch, gap, from, span)
   local ctx, C = app.ctx, Theme.colors
   local lane = Kit.selected(app)
   local cfg = Deck.lane_cfg(D, lane)
@@ -712,20 +772,20 @@ local function per_step(app, D, kit, x, y, w, h, gx, pitch, gap, from)
 
   local values = cfg[p.field]
   local cycle = clamp(math.floor(tonumber(cfg.cycle_steps) or D.steps), 1, D.steps)
-  local bw = pitch * BAR
+  local bw = pitch * span
   S.hit("##step_bars", bar_x, y, bw, h)
   local hov, act = r.ImGui_IsItemHovered(ctx), r.ImGui_IsItemActive(ctx)
   local mx, my = r.ImGui_GetMousePos(ctx)
-  local step = from + clamp(math.floor((mx - bar_x) / pitch) + 1, 1, BAR)
-  local span = p.hi - p.lo
+  local step = from + clamp(math.floor((mx - bar_x) / pitch) + 1, 1, span)
+  local range = p.hi - p.lo
   if (hov or act) and step <= cycle then
     local v = values[step]
     if hov and r.ImGui_IsMouseDoubleClicked(ctx, 0) then
       v, paint.reset = p.reset, true
     elseif act and not paint.reset then
-      v = math.floor(p.lo + clamp(1 - (my - y - 3) / math.max(1, h - 6), 0, 1) * span + 0.5)
+      v = math.floor(p.lo + clamp(1 - (my - y - 3) / math.max(1, h - 6), 0, 1) * range + 0.5)
       -- Nobody lands on the exact middle of a 48-step scale by hand.
-      if p.zero and math.abs(v - p.zero) <= span * 0.02 then v = p.zero end
+      if p.zero and math.abs(v - p.zero) <= range * 0.02 then v = p.zero end
     elseif hov and not act then
       local wheel = tonumber((r.ImGui_GetMouseWheel(ctx))) or 0
       if wheel ~= 0 then v = clamp(v + (wheel > 0 and 1 or -1), p.lo, p.hi) end
@@ -747,25 +807,26 @@ local function per_step(app, D, kit, x, y, w, h, gx, pitch, gap, from)
   end
   if not act then paint.reset, paint.bar, paint.bar_value = false, nil, nil end
 
-  for i = from + 1, from + BAR do
+  for i = from + 1, from + span do
     local x1 = math.floor(bar_x + (i - from - 1) * pitch + 0.5)
     local x2 = math.floor(bar_x + (i - from) * pitch - gap + 0.5)
     S.rect(x1, y, x2, y + h, i <= cycle and C.well or S.fade(C.well, 0.4), 4)
     if i <= cycle then
       local on = D.seq.pattern[lane][i] == 1
       local c = on and colour or S.mix(C.well, colour, 0.28)
-      local function pos(v) return y + 3 + (1 - (v - p.lo) / span) * (h - 6) end
+      local function pos(v) return y + 3 + (1 - (v - p.lo) / range) * (h - 6) end
       local top, bottom = pos(values[i]), p.zero and pos(p.zero) or y + h - 3
       if top > bottom then top, bottom = bottom, top end
-      S.rect(x1 + 3, top, x2 - 3, math.max(bottom, top + 2), c, 2)
-      if p.id == "when" and values[i] > 0 and on then
+      local in_ = x2 - x1 >= 12 and 3 or 1
+      S.rect(x1 + in_, top, x2 - in_, math.max(bottom, top + 2), c, 2)
+      if p.id == "when" and values[i] > 0 and on and x2 - x1 >= 12 then
         S.centre("tiny", x1, y + h - 20, x2 - x1, 16, C.text, (values[i] == 2 and "no " or "") .. LaneOptions.WHEN[values[i]][2])
       end
       if step == i and (hov or act) then S.frame(x1, y, x2, y + h, S.mix(C.border, C.text, 0.3), 4) end
     end
   end
   if p.zero then
-    local zy = math.floor(y + 3 + (1 - (p.zero - p.lo) / span) * (h - 6)) + 0.5
+    local zy = math.floor(y + 3 + (1 - (p.zero - p.lo) / range) * (h - 6)) + 0.5
     S.line(bar_x, zy, bar_x + bw - gap, zy, S.fade(C.text_faint, 0.35), 1)
   end
 end
@@ -806,13 +867,16 @@ function M.draw(app, D, kit, x, y, w, h)
     cy = cy + 22
   end
 
-  local bar = bar_in_view(app, D)
+  local bar, bars = bar_in_view(app, D)
+  local shown = bars_shown(app, D, iw)
   if y + h - pad - cy >= 16 * 17 + STRIP_H + 8 then
-    bar_strip(app, D, kit, ix, cy, iw)
+    bar_strip(app, D, kit, ix, cy, iw, shown)
     cy = cy + STRIP_H + 6
-    bar = clamp(state.bar, 1, D.steps // BAR)
+    -- (the pattern may have another length by now)
+    bars = D.steps // BAR
+    bar, shown = clamp(state.bar, 1, bars), bars_shown(app, D, iw)
   end
-  local from = (bar - 1) * BAR
+  local from, span = (first_bar(bar, shown, bars) - 1) * BAR, shown * BAR
   local left = y + h - pad - cy
   local panel = left >= 16 * 20 + 98 and clamp(math.floor(left * 0.2), 86, 130) or 56
   if left < 16 * 17 + 70 then panel = 0 end
@@ -836,7 +900,7 @@ function M.draw(app, D, kit, x, y, w, h)
     S.use(ctx)
     local ox, oy = r.ImGui_GetCursorScreenPos(ctx)
     local scroll_w = lane_h * LANES > room and 10 or 0
-    gx, pitch, gap = rows(app, D, kit, ox + 4, oy, iw - scroll_w, lane_h, from)
+    gx, pitch, gap = rows(app, D, kit, ox + 4, oy, iw - scroll_w, lane_h, from, span)
     S.finish(ox, oy + lane_h * LANES - 1, 1, 1)
     r.ImGui_EndChild(ctx)
   end
@@ -845,7 +909,7 @@ function M.draw(app, D, kit, x, y, w, h)
   if panel > 0 then
     local py = cy + lane_h * LANES + 7
     S.line(ix, py, ix + iw, py, C.separator, 1)
-    per_step(app, D, kit, ix, py + 8, iw, y + h - pad - py - 8, gx, pitch, gap, from)
+    per_step(app, D, kit, ix, py + 8, iw, y + h - pad - py - 8, gx, pitch, gap, from, span)
   end
   -- Asked for from the menu of a lane: the only way in when the window is low.
   if state.want_lane_settings then

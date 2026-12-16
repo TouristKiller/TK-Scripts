@@ -60,6 +60,8 @@ local function save(app)
   b.big_pads = app.big_pads == true
   b.library_pads_hidden = app.library_pads_hidden == true
   b.machine_pads_hidden = app.machine_pads_hidden == true
+  b.steps_hidden = app.steps_hidden == true
+  b.bars_shown = app.bars_shown or "fit"
   b.on_top = app.on_top == true
   b.kit_sampler = Rack.sampler
   b.pad_auto_name = app.pad_auto_name == true
@@ -77,6 +79,8 @@ function M.init(app)
   app.big_pads = loaded.big_pads == true
   app.library_pads_hidden = loaded.library_pads_hidden == true
   app.machine_pads_hidden = loaded.machine_pads_hidden == true
+  app.steps_hidden = loaded.steps_hidden == true
+  app.bars_shown = loaded.bars_shown or "fit"
   app.on_top = loaded.on_top == true
   Rack.sampler = loaded.kit_sampler or "engine"
   app.pad_auto_name = loaded.pad_auto_name == true
@@ -315,7 +319,7 @@ local function keys(app, D, popup_was_open)
   if Kit.trial_keys(app, enter, r.ImGui_IsKeyPressed(ctx, r.ImGui_Key_Escape(), false)) then return end
   if r.ImGui_IsKeyPressed(ctx, r.ImGui_Key_Escape()) and not app.escape_used then
     app.request_close = true
-  elseif D and app.view == "machine" and r.ImGui_IsKeyPressed(ctx, r.ImGui_Key_Space(), false) then
+  elseif D and r.ImGui_IsKeyPressed(ctx, r.ImGui_Key_Space(), false) then
     TransportBar.toggle(app, D)
   elseif D and app.view == "machine" and Pads.keys(app, D) then
     return
@@ -323,6 +327,24 @@ local function keys(app, D, popup_was_open)
     undo(app, (r.ImGui_GetKeyMods(ctx) & r.ImGui_Mod_Shift()) ~= 0)
   elseif ctrl(ctx) and r.ImGui_IsKeyPressed(ctx, r.ImGui_Key_Y()) then
     undo(app, true)
+  end
+end
+
+-- The action "TK Kit Maker: Play/stop the beat" leaves a word here, so that it
+-- also works while another window has the keyboard.
+local SECTION = "TK_Kit_Maker"
+local function listen_to_action(app, owner)
+  local now = r.time_precise()
+  if not app.alive_at or now - app.alive_at > 0.5 then
+    app.alive_at = now
+    r.SetExtState(SECTION, "alive", tostring(now), false)
+  end
+  if r.GetExtState(SECTION, "command") == "" then return end
+  r.DeleteExtState(SECTION, "command", false)
+  if owner then
+    TransportBar.toggle(app, Deck.open(app.sequencer, owner))
+  else
+    r.Main_OnCommand(40044, 0) -- Transport: Play/stop
   end
 end
 
@@ -372,6 +394,7 @@ function M.frame(app)
   -- on with the kit it was started on, whatever gets selected meanwhile.
   local owner = app.view == "machine" and shown or Deck.host(state, shown)
   if state.playing and not owner then SequencerView.ensure_stopped(app) end
+  listen_to_action(app, owner)
 
   local theme_stack = Theme.push(ctx)
   local flags = r.ImGui_WindowFlags_NoTitleBar() | r.ImGui_WindowFlags_NoScrollbar()
@@ -438,6 +461,7 @@ function M.frame(app)
     SequencerView.ensure_stopped(app)
     open = false
   end
+  if open == false then r.DeleteExtState(SECTION, "alive", false) end
   return open
 end
 

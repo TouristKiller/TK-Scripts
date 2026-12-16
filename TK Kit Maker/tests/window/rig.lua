@@ -150,6 +150,8 @@ function R.ReorderSelectedTracks(at) local sel,rest,put={}, {}, nil at=math.floo
   for i,t in ipairs(sel) do table.insert(rest,put+i,t) end for i=1,#tracks do tracks[i]=rest[i] end psc=psc+1 return true end
 function R.TrackFX_CopyToTrack(a,i,b,j,move) local f=clone(fx(a,i)) gn=gn+1 f.guid="{C"..gn.."}" table.insert(b.fx,math.min(j,#b.fx)+1,f) if move then table.remove(a.fx,i+1) end psc=psc+1 end
 function R.SetTrackMIDINoteNameEx(_,t,n,_,v) t.ext["note"..math.floor(n)]=v~="" and v or nil return true end
+function R.TrackFX_GetPinMappings(t,i,out,pin) local f=fx(t,i) f.pins=f.pins or {} return f.pins[out..":"..pin] or (pin<2 and 1<<pin or 0),0 end
+function R.TrackFX_SetPinMappings(t,i,out,pin,lo) local f=fx(t,i) f.pins=f.pins or {} f.pins[out..":"..pin]=lo return true end
 function R.GetTrackMIDINoteNameEx(_,t,n) return t.ext["note"..n] end
 function R.GetTouchedOrFocusedFX() return false end
 local sends={}

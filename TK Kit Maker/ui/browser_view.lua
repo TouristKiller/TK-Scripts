@@ -5654,6 +5654,8 @@ function M.init(app)
     big_pads = loaded.big_pads,
     library_pads_hidden = loaded.library_pads_hidden,
     machine_pads_hidden = loaded.machine_pads_hidden,
+    steps_hidden = loaded.steps_hidden,
+    bars_shown = loaded.bars_shown,
     on_top = loaded.on_top,
     files = {},
     filtered_files = {},

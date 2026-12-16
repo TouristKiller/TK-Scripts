@@ -473,6 +473,15 @@ local function euclid_knob(ctx, state, id, value, vmin, vmax, size, col, fmt, re
   local ix, iy = cx + math.cos(av) * (radius - 2), cy + math.sin(av) * (radius - 2)
   r.ImGui_DrawList_AddCircleFilled(dl, ix, iy, 3, 0xFFFFFFFF, 16)
   local text = fmt and fmt(newv) or tostring(newv)
+  -- What does not fit inside the ring goes without its unit, for every value of
+  -- the knob alike. Pointing at it tells the whole of it.
+  local inner = (radius - 5) * 2
+  local widest = math.max((r.ImGui_CalcTextSize(ctx, fmt and fmt(vmin) or tostring(vmin))),
+    (r.ImGui_CalcTextSize(ctx, fmt and fmt(vmax) or tostring(vmax))))
+  if widest > inner then
+    if hovered or active then r.ImGui_SetTooltip(ctx, text) end
+    text = text:gsub("[%a%%]+$", function(unit) return #unit < #text and unit ~= "x" and "" or unit end)
+  end
   local tw, th = r.ImGui_CalcTextSize(ctx, text)
   local tx = cx - (tw * 0.5)
   local ty = cy - (th * 0.5)

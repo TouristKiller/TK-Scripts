@@ -237,6 +237,10 @@ function S.icon(name, x, y, size, c)
     for gy = 0, 1 do for gx = 0, 1 do
       S.frame(x + (4 + 9 * gx) * k, y + (4 + 9 * gy) * k, x + (11 + 9 * gx) * k, y + (11 + 9 * gy) * k, c, 1.5 * k, th)
     end end
+  elseif name == "steps" then -- four lanes of steps
+    for i = 0, 2 do for j = 0, 3 do
+      S.rect(x + (3 + j * 4.8) * k, y + (5 + i * 5.2) * k, x + (6.4 + j * 4.8) * k, y + (8.6 + i * 5.2) * k, c, 0.8 * k)
+    end end
   elseif name == "panel" then -- a window with its right-hand column
     S.frame(x + 3 * k, y + 4 * k, x + 21 * k, y + 20 * k, c, 2 * k, th) L(14, 4, 14, 20)
   elseif name == "stop" then S.rect(x + 5 * k, y + 5 * k, x + 19 * k, y + 19 * k, c, 1.5 * k)

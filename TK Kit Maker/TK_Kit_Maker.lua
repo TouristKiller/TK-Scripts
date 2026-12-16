@@ -1,7 +1,20 @@
 -- @description TK Kit Maker
 -- @author TouristKiller & Flurmechanik
--- @version 2.1.0
+-- @version 2.2.0
 -- @changelog:
+--   2.2.0
+--   + The bars of a longer pattern stand side by side: as many as fit in the
+--     window, or all of them in any window. Choose it in the list where you set
+--     the number of bars.
+--   + The steps can be put away, with the button beside Steps and Euclid. The pads
+--     and the samples then share the room, and the beat goes on.
+--   + In a kit with everything on one track, a pad can come out on a track of its
+--     own, or a few pads together on one. Choose it under Out, next to Reverse.
+--   + Space plays and stops on every page. The new action
+--     TK_Kit_Maker_PlayStop.lua does the same while another window has the
+--     keyboard.
+--   # The numbers in the knobs on the Euclid page ran through the ring.
+--
 --   2.1.0
 --   + Pads can be moved, swapped and copied. Drag a pad onto another one and the
 --     two change places; on an empty pad it moves there. Hold Ctrl to copy. The

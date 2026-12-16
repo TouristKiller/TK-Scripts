@@ -25,7 +25,16 @@ whichever page you go to.
   pad as loud with another sample**, this manual, and the two folders Kit Maker uses. They are not the same place: the
   script is installed under `Scripts`, while presets and the tag cache are
   written next to REAPER's own data.
-- **Esc** closes the window, **Space** plays and stops on the Machine page.
+- **Esc** closes the window, **Space** plays and stops the beat, on every page.
+
+**Space** goes to the window you clicked last, as everywhere in REAPER. Click in
+the arrange view and it starts the project; click in Kit Maker and it starts the
+beat. To play and stop the beat from anywhere, give the action
+**Script: TK_Kit_Maker_PlayStop.lua** a key in REAPER's Action List. When Kit Maker is not open, that action
+plays and stops the project, so it can have the space bar itself.
+
+**Free**, at the bottom, plays only what is in Kit Maker. With **Follow REAPER**
+the two run together, and then Play starts the project as well.
 
 The window can be any size. From about 1040 pixels wide you see pads, steps and
 samples side by side; narrower, they take turns behind a small switch. The
@@ -220,7 +229,22 @@ plugin. There are two shapes, and everything on the Machine page works on both.
 | | |
 |---|---|
 | **A track for every pad** | A folder with a track for each pad, so every one has its own fader, effects and sends in REAPER. The plugin is on the first track in the folder, **Drum engine**; the notes go there too. |
-| **Everything on one track** | Keeps the project small. The pads are mixed in Kit Maker. |
+| **Everything on one track** | Keeps the project small. The pads are mixed in Kit Maker, and a pad can get a track of its own when it needs one. |
+
+In a kit on one track, **Out**, next to **Reverse**, says where a pad comes out.
+Choose **A new track for this pad** and a track appears under the kit, with its own
+fader and effects. Other pads can go to that track too, so all the hats can share
+one. The menu of a pad has the same under **Output**. There is room for fifteen
+of these tracks.
+
+- The fader of the kit still turns the pad up and down. The effects on the track
+  of the kit do not reach it.
+- When you delete the track, the pad is silent until you choose another one.
+  **Out** gets a red edge to tell you.
+- Resampling leaves out the effects on these tracks.
+
+In a kit with a track for every pad you use the faders, effects and sends of
+those tracks in REAPER.
 
 **Kits you already have** keep playing through RS5k and sound as they did. They
 have no filter, drive, reverse or choke, and steps set the sampler's knobs while
@@ -263,11 +287,21 @@ The row above the lanes shows the bars of the pattern. Choose **1 to 4 bars** at
 its left, or press **+** for one more. What there is plays again in the new bars,
 for you to change. Making it shorter puts the last bars out of use.
 
-- Click a bar to see it. With **Follow** on, the bar that plays comes into view
-  by itself.
+- As many bars as fit stand side by side. Make the window wider, or put the pads
+  or the samples away, to see more of them. In the list at the left of the row you
+  can also choose **One at a time**, or **All of them**, whatever the window.
+- When they do not all fit, click a bar to see it. With **Follow** on, the bar
+  that plays comes into view by itself.
 - **Right-click** a bar to copy, paste or clear it.
 - A lane may be shorter than the pattern: **Steps** in the lane settings, or drag
   the line at the end of the lane.
+
+### Without the steps
+
+The button beside **Steps** and **Euclid** puts the sequencer away. The pads get
+bigger and the list of samples wider, and the sound of the pad stays below them.
+The beat goes on. The same button, in the narrow strip that is left, brings the
+steps back. It works from about 650 pixels wide.
 
 ### Recording
 

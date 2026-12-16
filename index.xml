@@ -1922,8 +1922,9 @@
 
 <category name="TK Kit Maker">
     <reapack name="TK_Kit_Maker.lua" type="script" desc="TK Kit Maker">
-        <version name="2.1.0" author="TouristKiller &amp; Flurmechanik" time="2026-12-15T22:11:00Z">
+        <version name="2.2.0" author="TouristKiller &amp; Flurmechanik" time="2026-12-16T20:22:00Z">
             <source main="main">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Kit%20Maker/TK_Kit_Maker.lua</source>
+            <source main="main" file="TK_Kit_Maker_PlayStop.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Kit%20Maker/TK_Kit_Maker_PlayStop.lua</source>
             <source file="core/analyzer.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Kit%20Maker/core/analyzer.lua</source>
             <source file="core/bias.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Kit%20Maker/core/bias.lua</source>
             <source file="core/browser_store.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Kit%20Maker/core/browser_store.lua</source>
@@ -1943,6 +1944,7 @@
             <source file="core/loudness.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Kit%20Maker/core/loudness.lua</source>
             <source file="core/naming.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Kit%20Maker/core/naming.lua</source>
             <source file="core/pad_move.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Kit%20Maker/core/pad_move.lua</source>
+            <source file="core/pad_output.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Kit%20Maker/core/pad_output.lua</source>
             <source file="core/padnames.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Kit%20Maker/core/padnames.lua</source>
             <source file="core/peaks.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Kit%20Maker/core/peaks.lua</source>
             <source file="core/picker.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Kit%20Maker/core/picker.lua</source>
@@ -2029,10 +2031,12 @@
             <source file="ui/transport_bar.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Kit%20Maker/ui/transport_bar.lua</source>
             <source file="USER_GUIDE.pdf">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Kit%20Maker/USER_GUIDE.pdf</source>
             <changelog><![CDATA[
-v2.1.0
-+ Pads can be moved, swapped and copied. Drag a pad onto another one and the two change places; on an empty pad it moves there. Hold Ctrl to copy. The new Move button and the menu of a pad do the same.
-+ A pad that moves takes its sound, settings, effects, lock, solo, steps and Euclid ring along, so the beat sounds the same. One undo puts it back.
-# In an RS5k kit on one track, the names of the pads follow the pads, also when the samplers stand in another order in the container.
+v2.2.0
++ The bars of a longer pattern stand side by side: as many as fit in the window, or all of them in any window. Choose it in the list where you set the number of bars.
++ The steps can be put away, with the button beside Steps and Euclid. The pads and the samples then share the room, and the beat goes on.
++ In a kit with everything on one track, a pad can come out on a track of its own, or a few pads together on one. Choose it under Out, next to Reverse.
++ Space plays and stops on every page. The new action TK_Kit_Maker_PlayStop.lua does the same while another window has the keyboard.
+# The numbers in the knobs on the Euclid page ran through the ring.
 ]]></changelog>
         </version>
     </reapack>

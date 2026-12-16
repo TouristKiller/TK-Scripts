@@ -24,6 +24,7 @@ local Duration = require("core.duration")
 local Loudness = require("core.loudness")
 local PadNames = require("core.padnames")
 local PadMove = require("core.pad_move")
+local PadOutput = require("core.pad_output")
 local LaneSwap = require("core.seq.lane_swap")
 local EngineFile = require("data.drum_engine_jsfx")
 local Manager = require("ui.rs5k_manager_view")
@@ -865,6 +866,28 @@ end
 function M.can_move(app, slot)
   local pad = state_of(app).pads[slot]
   return pad ~= nil and exists(pad) and not pad.empty
+end
+
+-- Where a pad of a kit on one track comes out: `pair` 0 is the track of the kit,
+-- "new" makes a track for it.
+function M.output(app, slot, pair)
+  local k = state_of(app)
+  local pad = k.pads[slot]
+  if not pad or not PadOutput.can(pad.row) then return end
+  M.keep(app)
+  r.Undo_BeginBlock()
+  if pair == "new" then
+    local taken = {}
+    for _, other in ipairs(k.pads) do if PadOutput.can(other.row) then taken[PadOutput.of(other.row)] = true end end
+    r.PreventUIRefresh(1)
+    local track = PadOutput.new_track(pad.row, pad.empty and "Pad " .. slot or pad.name, taken)
+    r.PreventUIRefresh(-1)
+    if not track then app.foot_note, app.foot_note_at = "All fifteen outputs are in use", now() end
+  else
+    PadOutput.set(pad.row, pair)
+  end
+  Drum.end_block("TK Kit Maker: Output of pad " .. slot)
+  k.stale = true
 end
 
 function M.move_now(app)

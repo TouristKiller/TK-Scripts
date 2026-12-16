@@ -44,6 +44,10 @@ local function euclid(app, x, y, w, h)
   local ctx = app.ctx
   S.card(x, y, w, h)
   local picked = S.seg("##deck_mode", x + 12, y + 12, 30, { { label = "Steps" }, { label = "Euclid" } }, 2)
+  if app.steps_can_hide and S.iconbtn("##steps_away", x + w - 42, y + 12, 30, "steps", false, "Put the rings away. The beat goes on.") then
+    app.steps_hidden = true
+    app.save()
+  end
   r.ImGui_SetCursorScreenPos(ctx, x + 12, y + 50)
   r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_WindowPadding(), 0, 0)
   r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ChildBg(), 0)
@@ -74,6 +78,43 @@ function M.drop_nowhere(app)
   end
 end
 
+-- What is left of the steps when they are put away.
+local function steps_rail(app, x, y, h)
+  local C = Theme.colors
+  S.card(x, y, Pads.RAIL, h)
+  if S.iconbtn("##steps_back", x + (Pads.RAIL - 28) / 2, y + 12, 28, "steps", false, "Show the steps", C.text_dim) then
+    app.steps_hidden = false
+    app.save()
+  end
+end
+
+-- Without the steps: the pads and the samples share the room. Two of them fit
+-- where the three would not, so this works in a small window too.
+local LEAST_WITHOUT = 620
+local function without_steps(app, D, kit, parent, x, y, w, h)
+  local away, no_strip = app.machine_pads_hidden == true, app.strip_hidden == true
+  local rail = Pads.RAIL
+  local room = w - (rail + GAP) - (away and rail + GAP or 0) - (no_strip and rail + GAP or 0)
+  local pw = away and 0 or (no_strip and room or math.floor(S.clamp((room - GAP) * 0.6, 300, 760)))
+  local cx = x
+  app.pads_in_view = not away
+  if away then
+    Pads.rail(app, kit, cx, y, h, Pads.MACHINE)
+    cx = cx + rail + GAP
+  else
+    -- (putting these away as well would leave nothing)
+    Pads.draw(app, D, kit, parent, cx, y, pw, h, false, not no_strip and Pads.MACHINE or nil)
+    cx = cx + pw + GAP
+  end
+  steps_rail(app, cx, y, h)
+  cx = cx + rail + GAP
+  if no_strip then
+    Strip.rail(app, x + w - rail, y, rail, h)
+  else
+    Strip.draw(app, kit, cx, y, x + w - cx, h, not away)
+  end
+end
+
 function M.draw(app, D, kit, parent, x, y, w, h)
   if not D then return empty(app, x, y, w, h) end
   Pads.new_frame()
@@ -82,6 +123,17 @@ function M.draw(app, D, kit, parent, x, y, w, h)
   if app.big_pads then
     if D.mode == "euclid" then Transport.tick(app.sequencer) else Deck.run(D) end
     Pads.draw(app, D, kit, parent, x, y, w, h, true)
+    M.drop_nowhere(app)
+    return
+  end
+
+  app.steps_can_hide = w >= LEAST_WITHOUT and not (app.machine_pads_hidden and app.strip_hidden)
+  if app.steps_hidden and app.steps_can_hide then
+    local edit_h = h >= 612 and PadEditor.HEIGHT or 0
+    local top_h = h - (edit_h > 0 and edit_h + GAP or 0)
+    without_steps(app, D, kit, parent, x, y, w, top_h)
+    if D.mode == "step" then Deck.run(D) else Transport.tick(app.sequencer) end
+    if edit_h > 0 then PadEditor.draw(app, D, kit, x, y + top_h + GAP, w, edit_h) end
     M.drop_nowhere(app)
     return
   end

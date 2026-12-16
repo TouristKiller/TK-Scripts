@@ -9,6 +9,8 @@ local History = require("core.seq.history")
 local Peaks = require("core.peaks")
 local S = require("ui.studio")
 local Kit = require("ui.machine.kit")
+local Pads = require("ui.machine.pads")
+local PadOutput = require("core.pad_output")
 
 local M = {}
 
@@ -511,6 +513,22 @@ local function choke_group(app, pad, x, y, w)
   end
 end
 
+-- Beside Reverse, for a kit on one track. Returns how much of the line it took.
+local OUT_W = 136
+local function output(app, pad, right, y, room)
+  if not PadOutput.can(pad.row) or room < OUT_W then return 0 end
+  local label, fine = Pads.output_label(pad)
+  local x = right - OUT_W
+  S.drop("##pad_output", x, y, OUT_W, 24, "Out: " .. label, fine and "Where this pad comes out: on the track of the kit with the rest,\nor on a track of its own, with its own fader and effects"
+    or "The track this pad came out on is gone, so you do not hear it.\nChoose another one.", "small", PadOutput.of(pad.row) == 0)
+  if not fine then S.frame(x, y, x + OUT_W, y + 24, Theme.colors.danger, 6, 1.5) end
+  if S.drop_list("##pad_output", x, y, OUT_W, 24) then
+    Pads.output_items(app, pad, "po_")
+    r.ImGui_EndPopup(app.ctx)
+  end
+  return OUT_W + 6
+end
+
 local function how_it_ends(_, pad, x, y)
   local track, fx = pad.row.track, pad.row.fx
   local gate = Drum.obeys_note_off(track, fx)
@@ -567,7 +585,7 @@ local function engine_sections(app, D, pad, ix, iy, iw, y, h, colour)
     end
     local ww, rw = iw - ALL_W - SECTION_GAP, reverse_width()
     reverse(pad, ix + ww - rw, iy + 1)
-    return ww, rw
+    return ww, rw + output(app, pad, ix + ww - rw - 6, iy + 1, ww - rw - 200)
   end
   -- No room for all three: one at a time.
   local at = clamp(app.pad_section or 1, 1, #SECTIONS)
@@ -589,6 +607,7 @@ local function engine_sections(app, D, pad, ix, iy, iw, y, h, colour)
     if ww >= taken + rw + 6 then
       taken = taken + rw + 6
       reverse(pad, ix + ww - taken, iy + 1)
+      taken = taken + output(app, pad, ix + ww - taken - 6, iy + 1, ww - taken - 160)
     else
       reverse(pad, sx + s.knobs * KNOB_W, ky + 7)
     end

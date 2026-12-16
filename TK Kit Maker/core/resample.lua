@@ -13,6 +13,7 @@ local Stitcher = require("core.stitcher")
 local Drum = require("core.drum")
 local RS5K = require("core.rs5k")
 local Rack = require("core.rack")
+local PadOutput = require("core.pad_output")
 local Export = require("core.seq.export")
 local Engine = require("core.seq.engine")
 
@@ -223,6 +224,15 @@ function M.render(o)
     for i = 0, r.CountTracks(0) - 1 do set_value(L, r.GetTrack(0, i), "I_SOLO", 0) end
     for _, track in ipairs(tracks) do rest_envelopes(L, track) end
     neutral(L, o.track)
+    -- Only the kit's own track is rendered, so pads that go to another one come
+    -- out here for as long as it takes.
+    for _, row in ipairs(o.rows) do
+      local pair = PadOutput.can(row) and PadOutput.of(row) or 0
+      if pair > 0 then
+        Drum.set(row.track, row.fx, "Output", 0)
+        L.add(function() if valid(row.track) then Drum.set(row.track, row.fx, "Output", pair) end end)
+      end
+    end
     for _, track in ipairs(o.neutral or {}) do if valid(track) and track ~= o.track then neutral(L, track) end end
 
     local selected = {}

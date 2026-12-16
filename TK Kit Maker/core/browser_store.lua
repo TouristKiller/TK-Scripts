@@ -58,6 +58,8 @@ local function default_state()
     big_pads = false,
     library_pads_hidden = false,
     machine_pads_hidden = false,
+    steps_hidden = false,
+    bars_shown = "fit",
     on_top = false,
     kit_sampler = "engine",
     pad_auto_name = false,
@@ -129,6 +131,8 @@ local function sanitize(state)
   out.big_pads = state.big_pads == true
   out.library_pads_hidden = state.library_pads_hidden == true
   out.machine_pads_hidden = state.machine_pads_hidden == true
+  out.steps_hidden = state.steps_hidden == true
+  if state.bars_shown == "one" or state.bars_shown == "all" then out.bars_shown = state.bars_shown end
   out.on_top = state.on_top == true
   out.kit_sampler = state.kit_sampler == "rs5k" and "rs5k" or "engine"
   out.pad_auto_name = state.pad_auto_name == true

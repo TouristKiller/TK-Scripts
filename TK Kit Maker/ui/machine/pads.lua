@@ -10,6 +10,7 @@ local Browser = require("ui.browser_view")
 local S = require("ui.studio")
 local Kit = require("ui.machine.kit")
 local Drum = require("core.drum")
+local PadOutput = require("core.pad_output")
 local Drag = require("core.drag_in")
 local ConvertDialog = require("ui.machine.convert_dialog")
 
@@ -245,6 +246,31 @@ local function move_menus(app, kit, slot, id)
   list("Copy to", "It replaces what is there. The steps stay.", true)
 end
 
+-- Where the sound of this pad goes, for its menu and for the editor. Only a kit
+-- of the drum engine on one track has this to choose: the others have a track
+-- for every pad already.
+function M.output_label(pad)
+  local pair = PadOutput.of(pad.row)
+  if pair == 0 then return "kit", true end
+  local track = PadOutput.tracks(pad.row.track)[pair]
+  return track and PadOutput.name(track) or "gone", track ~= nil
+end
+
+function M.output_items(app, pad, id)
+  local ctx = app.ctx
+  local now = PadOutput.of(pad.row)
+  local tracks = PadOutput.tracks(pad.row.track)
+  if r.ImGui_MenuItem(ctx, "The track of the kit##" .. id .. "0", nil, now == 0) then Kit.output(app, pad.slot, 0) end
+  for pair = 1, 15 do
+    if tracks[pair] or pair == now then
+      local label = tracks[pair] and PadOutput.name(tracks[pair]) or "Its track is gone"
+      if r.ImGui_MenuItem(ctx, label .. "##" .. id .. pair, nil, pair == now) and pair ~= now then Kit.output(app, pad.slot, pair) end
+    end
+  end
+  r.ImGui_Separator(ctx)
+  if r.ImGui_MenuItem(ctx, "A new track for this pad##" .. id .. "new") then Kit.output(app, pad.slot, "new") end
+end
+
 local function pad_menu(app, D, kit, slot)
   local ctx = app.ctx
   if not r.ImGui_BeginPopup(ctx, "##pad_menu_" .. slot) then return end
@@ -270,6 +296,10 @@ local function pad_menu(app, D, kit, slot)
   end
   r.ImGui_Separator(ctx)
   move_menus(app, kit, slot, "pm_")
+  if PadOutput.can(pad.row) and r.ImGui_BeginMenu(ctx, "Output##pm_output") then
+    M.output_items(app, pad, "pmo_")
+    r.ImGui_EndMenu(ctx)
+  end
   r.ImGui_Separator(ctx)
   if r.ImGui_MenuItem(ctx, "Show the file in its folder##pm_show") then Browser.model.reveal(pad.path) end
   r.ImGui_EndDisabled(ctx)
