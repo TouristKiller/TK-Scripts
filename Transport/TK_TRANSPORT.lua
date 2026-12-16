@@ -1,8 +1,12 @@
 ﻿-- @description TK_TRANSPORT
 -- @author TouristKiller
--- @version 2.4.1
+-- @version 2.4.2
 -- @changelog
 --[[
+    v2.4.2:
+    + Fixed: After a click in the transport REAPER's keyboard shortcuts did not work until you clicked in REAPER again, because the transport window kept the keyboard. It now gives the keyboard back to the arrange or the track list right after the click, so the space bar and your other shortcuts keep working. With js_ReaScriptAPI installed, the MIDI editor or an FX window gets it back if you were working there. Text fields, menus, the Quick FX results, the Settings window and edit mode keep the keyboard while you use them. Reported by Holzwurm
+    + Added: Return keyboard (Settings > Window) switches this off. It is on by default, also for existing presets
+
     v2.4.1:
     + Added: Icon buttons can be rectangular. An icon that is wider or higher than a square keeps its own shape instead of being squeezed, with its three states (normal, hover, on). The new Keep proportions option (Properties > Image and shape) is switched on when you pick an icon; existing buttons stay as they are until you switch it on or pick another icon. Requested by todoublez
     + Added: Buttons with an icon or image can have a size of their own: Button width and Button height set the whole button, and Align puts the picture and its text at the left, in the center or at the right. So a row of buttons can have one width, with the icons neatly at the left. 0 is automatic: as large as the picture and text need, as it was
@@ -386,7 +390,7 @@ do
 end
 
 
-local script_version = "2.4.1"
+local script_version = "2.4.2"
 do
     local info = debug.getinfo(1, 'S')
     if info and info.source then
@@ -806,6 +810,7 @@ local default_settings = {
  lock_window_size = false,
  lock_window_position = false,
  window_topmost = true,
+ return_keyboard = true, -- after a click here the keyboard goes back to REAPER
  snap_to_reaper_transport = false,
  snap_to_reaper_tcp = false,
  snap_offset_x = 0,
@@ -6019,6 +6024,9 @@ function ShowScalingSettings(ctx, main_window_width, main_window_height)
   if rvb then MarkTransportPresetChanged() end
   SettingsUI.row(ctx, "Always on top")
   rvb, settings.window_topmost = r.ImGui_Checkbox(ctx, "##topmost", settings.window_topmost ~= false)
+  if rvb then MarkTransportPresetChanged() end
+  SettingsUI.row(ctx, "Return keyboard", "After a click in the transport the keyboard goes back to REAPER, so your shortcuts keep working.\nText fields, menus and the Settings window keep the keyboard while you use them.")
+  rvb, settings.return_keyboard = r.ImGui_Checkbox(ctx, "##return_keyboard", settings.return_keyboard ~= false)
   if rvb then MarkTransportPresetChanged() end
   SettingsUI.end_card(ctx)
  end
@@ -13070,6 +13078,76 @@ local function RenderAlignmentGuides()
  end
 end
 
+-- A ReaImGui window with the focus keeps every shortcut that is not global, so after a click
+-- on Play the space bar did nothing (Holzwurm). The window gives the keyboard back to where it
+-- was as soon as nothing here needs it: no mouse button or modifier down, no text field in use,
+-- no menu open, no Quick FX results to walk through, not in edit mode. A window that an action
+-- opened has taken the focus by then, and ImGui no longer says it is ours: that one keeps it.
+KeyboardReturn = { still = 0, tries = 0 }
+
+-- Where the keyboard is while it is not here
+function KeyboardReturn.look()
+ KeyboardReturn.context = r.GetCursorContext() -- 0 tracks, 1 arrange, 2 envelope, -1 another window
+ local hwnd = r.JS_Window_GetFocus and r.JS_Window_GetFocus()
+ if hwnd then KeyboardReturn.hwnd = hwnd end
+end
+
+function KeyboardReturn.other_window()
+ local hwnd = KeyboardReturn.hwnd
+ if not (hwnd and r.JS_Window_IsWindow and r.JS_Window_SetFocus and r.JS_Window_IsWindow(hwnd)) then return nil end
+ if r.JS_Window_IsVisible and not r.JS_Window_IsVisible(hwnd) then return nil end
+ -- another script's window would swallow the shortcuts just the same
+ if r.JS_Window_GetClassName(hwnd) == "reaper_imgui_context" then return nil end
+ return hwnd
+end
+
+function KeyboardReturn.give()
+ if KeyboardReturn.context == -1 then
+  local hwnd = KeyboardReturn.other_window()
+  if hwnd then -- the MIDI editor, an FX window
+   local root = hwnd
+   for _ = 1, 16 do
+    local parent = r.JS_Window_GetParent(root)
+    if not parent or not r.JS_Window_IsChild(parent, root) then break end -- an owner is not a parent
+    root = parent
+   end
+   r.JS_Window_SetForeground(root)
+   r.JS_Window_SetFocus(hwnd)
+   return
+  end
+  -- without js_ReaScriptAPI the MIDI editor cannot get it back; do not send its keys to the arrange
+  if not r.JS_Window_SetFocus and r.MIDIEditor_GetActive() then return end
+ end
+ local context = r.GetCursorContext2(true)
+ local envelope = context == 2 and r.GetSelectedEnvelope(0) or nil
+ if context < 0 or (context == 2 and not envelope) then context = 1 end
+ r.SetCursorContext(context, envelope)
+end
+
+-- Called inside the transport window, at its end
+function KeyboardReturn.update()
+ if not r.ImGui_IsWindowFocused(ctx, r.ImGui_FocusedFlags_AnyWindow()) then
+  KeyboardReturn.look()
+  KeyboardReturn.still, KeyboardReturn.tries = 0, 0
+  return
+ end
+ local clicked = r.ImGui_IsMouseDown(ctx, 0) or r.ImGui_IsMouseDown(ctx, 1) or r.ImGui_IsMouseDown(ctx, 2)
+ if clicked then KeyboardReturn.tries = 0 end
+ if settings.return_keyboard == false or settings.edit_mode or clicked
+ or not r.ImGui_IsWindowFocused(ctx, r.ImGui_FocusedFlags_RootAndChildWindows())
+ or r.ImGui_GetKeyMods(ctx) ~= 0 or r.ImGui_IsAnyItemActive(ctx)
+ or r.ImGui_IsPopupOpen(ctx, "", r.ImGui_PopupFlags_AnyPopup())
+ or (quick_fx.result_window_open and #quick_fx.results > 0) then
+  KeyboardReturn.still = 0
+  return
+ end
+ -- a few frames, so a menu or text field that is about to open gets there first
+ KeyboardReturn.still = KeyboardReturn.still + 1
+ if KeyboardReturn.still < 4 or KeyboardReturn.tries >= 3 then return end
+ KeyboardReturn.still, KeyboardReturn.tries = 0, KeyboardReturn.tries + 1
+ KeyboardReturn.give()
+end
+
 function Main()
  local styles_pushed = false
  local font_pushed = false
@@ -13402,6 +13480,7 @@ function Main()
  
  end
  
+ KeyboardReturn.update()
  r.ImGui_End(ctx)
  end
  
@@ -13486,5 +13565,6 @@ function Main()
  end
 end
 
+KeyboardReturn.look() -- before the window opens and takes the focus
 r.defer(Main)
 

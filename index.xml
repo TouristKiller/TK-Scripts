@@ -2045,7 +2045,7 @@ v2.1.0
 
 <category name="Transport">
     <reapack name="TK_TRANSPORT.lua" type="script" desc="TK_TRANSPORT">
-        <version name="2.4.1" author="TouristKiller" time="2026-12-13T13:39:00Z">
+        <version name="2.4.2" author="TouristKiller" time="2026-12-16T18:47:00Z">
             <source main="main">https://github.com/TouristKiller/TK-Scripts/raw/master/Transport/TK_TRANSPORT.lua</source>
             <source file="json.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Transport/json.lua</source>
             <source file="button_editor.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Transport/button_editor.lua</source>
@@ -2077,11 +2077,9 @@ v2.1.0
             <source file="transport_sets/sticker/loop.png">https://github.com/TouristKiller/TK-Scripts/raw/master/Transport/transport_sets/sticker/loop.png</source>
             <source file="transport_sets/sticker/forward.png">https://github.com/TouristKiller/TK-Scripts/raw/master/Transport/transport_sets/sticker/forward.png</source>
             <changelog><![CDATA[
-            v2.4.1:
-            + Added: Icon buttons can be rectangular. An icon that is wider or higher than a square keeps its own shape instead of being squeezed, with its three states (normal, hover, on). The new Keep proportions option (Properties > Image and shape) is switched on when you pick an icon; existing buttons stay as they are until you switch it on or pick another icon. Requested by todoublez
-            + Added: Buttons with an icon or image can have a size of their own: Button width and Button height set the whole button, and Align puts the picture and its text at the left, in the center or at the right. So a row of buttons can have one width, with the icons neatly at the left. 0 is automatic: as large as the picture and text need, as it was
-            + Changed: For buttons with an icon or image, Width is now called Icon size or Image size, which is what it always set
-            + Changed: The Icon Browser shows rectangular icons in their own shape
+            v2.4.2:
+            + Fixed: After a click in the transport REAPER's keyboard shortcuts did not work until you clicked in REAPER again, because the transport window kept the keyboard. It now gives the keyboard back to the arrange or the track list right after the click, so the space bar and your other shortcuts keep working. With js_ReaScriptAPI installed, the MIDI editor or an FX window gets it back if you were working there. Text fields, menus, the Quick FX results, the Settings window and edit mode keep the keyboard while you use them. Reported by Holzwurm
+            + Added: Return keyboard (Settings > Window) switches this off. It is on by default, also for existing presets
             ]]></changelog>
         </version>
     </reapack>
