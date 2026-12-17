@@ -99,11 +99,17 @@ local function any_theme_text(theme)
   else panel = at(panel, math.min(math.max(l, 24), 66)) end
   l = lum(panel)
   -- the accent: the first of these with a real colour
-  local accent
+  local accent, grey, tinted
   for _, k in ipairs { "col_toolbar_text_on", "genlist_selbg", "col_cursor", "playcursor_color", "col_tl_bgsel" } do
     local c = get(k)
     if c and sat(c) >= 0.4 and math.max(c[1], c[2], c[3]) >= 90 then accent = c break end
+    if c and math.max(c[1], c[2], c[3]) >= 90 then
+      grey = grey or c
+      if sat(c) >= 0.2 then tinted = true end
+    end
   end
+  -- a theme of greys only: a grey of its own, light on dark and dark on light. Else Bit's orange
+  if not accent and grey and not tinted then accent = at(grey, light and 84 or 196) end
   accent = accent or { 0xFF, 0x6A, 0x10 }
   if sat(accent) > 0.9 and math.max(accent[1], accent[2], accent[3]) > 240 and lum(accent) > 149 then   -- (neon: too loud on whole keys)
     local g = lum(accent)

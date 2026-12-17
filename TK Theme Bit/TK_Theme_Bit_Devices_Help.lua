@@ -200,7 +200,8 @@ return {
       .. "(Atk, Dec, and Env: how many octaves it moves the cutoff, also downwards), Key (keytrack: the cutoff "
       .. "follows the notes, from C4) and Vel (higher velocity, a higher cutoff)." },
     { "i", "Envelope", "A D S R knobs. GATED: the sample stops when the note ends (with the release); ONE-SHOT: "
-      .. "it plays to its end. NR: a release of its own for when the note ends (click NR to use it)." },
+      .. "it plays to its end. R also fades out the last part of the sample, up to the End flag (not in a loop), on BIT as on RS5K."
+      .. " NR: a release of its own for when the note ends (click NR to use it)." },
     { "i", "Out", "Pan, Vel (the gain at the lowest velocity; new samplers, pads and slices start at -30 dB, so they feel the velocity), VEL RANGE (the lowest and highest velocity that "
       .. "plays) and the big Out knob (the sampler's volume)." },
     { "i", "List icon", "All of the sampler's parameters; the wave icon there brings the sampler view back." },
@@ -773,7 +774,7 @@ return {
       .. "channels too. (Only for an FX Layer right on the track.)" },
     { "i", "Chain", "Devices in series in one box, with Wet Gain and Mix. The CHAIN key shows or hides them. "
       .. "Group into Chain (device menu) puts a device in a new one." },
-    { "i", "Mid-Side Split", "Two chains: Mid and Side. Click a key to see that chain; each has a volume and S." },
+    { "i", "Mid-Side Split", "Two chains: Mid and Side. Click a key to see that chain (its name is in front of it); each has a volume and S." },
     { "i", "Stereo Split", "The same with Left and Right." },
     { "i", "Multiband FX-2 / FX-3", "Two or three bands, split by crossovers you drag (they add up flat again), "
       .. "each band its own chain with a volume and S (FX-3: S and M). FX-3's view shows the input's spectrum "
@@ -817,6 +818,13 @@ return {
     { "i", "BIT / RS5K", "In the mixer, for a pad with a sample: which engine plays it, BIT (the panel's own, with Stretch, ping-pong and "
       .. "QUALITY) or RS5K (REAPER's ReaSamplOmatic5000). The sample, its settings, automation and modulation go along. ALL PADS: every pad on "
       .. "the engine of this one; lit when they all are. Both are in the pad's menu too (Sampler engine), and one undo brings the old ones back." },
+    { "i", "TRK", "A mixer track of its own for the selected pad, beside the drum track and together with it in a folder (Drums): "
+      .. "with its own fader, effects, sends and automation. Click again for back to the drum track. Right-click a pad > Mixer track "
+      .. "for all pads at once, or to go to its track. The track follows the pad's name and colour; a name you give the track "
+      .. "itself stays. Deleting a pad deletes its track (not when there are items on it). Another kit goes on on the same tracks." },
+    { "i", "TRK, good to know", "Keep the pads' own volume at 0 dB and mix on the tracks. The drum track's fader and mute work on all pads; "
+      .. "effects after the Drum Machine on the drum track only hear the pads that are still there. Up to 31 pads can have a track. "
+      .. "With ONE on, such a pad keeps its own plug-in. Not for a Drum Machine inside another container or on a folder track." },
     { "i", "ONE", "All pads in one plug-in: the same sound for 2 to 3 times less CPU than BIT, and over 10 times less than RS5K. The pads, their "
       .. "settings and the mixer stay as they are. Loops, Unison and the filter play in it too. A pad with other devices, modulation, automation, Stretch (or on RS5K) "
       .. "keeps a plug-in of its own, by itself, and goes back when that is gone. Hover ONE to see which and why (the key is brown when the "

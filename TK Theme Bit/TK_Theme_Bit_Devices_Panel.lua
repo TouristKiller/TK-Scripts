@@ -5163,7 +5163,8 @@ out_pin:right
 // (frames), 3 rate, 4 gain, 5 envelope, 6 direction, 7 age, 8 looped, 9 pitch now, 10 pitch step,
 // 11 pitch steps left, 12 / 13 the release's factor and step, 14 its samples left, 15 held by the pedal, 16 ending,
 // 17 - 19 the release's length, its level and what the decay does, 20 its part of Detune (-1..1), 21 its place
-// in the Width (-1..1), 22 the first voice of its note (the lowest one of a Unison: it lasts longest)
+// in the Width (-1..1), 22 the first voice of its note (the lowest one of a Unison: it lasts longest), 23 how far
+// the release before the end is (1: not begun)
 VO = 350000;  VS = 24;  NV = 160;  ZR = 1700;  HC = 1800;  LB = 1900;  LN = 1920;  TMP = 2000;
 OL = 70000;  OR = 140000;  SC = 210000;  PH = 4096;  SMP = 360000;
 // Stretch, a voice: 0 place of the grain that goes, 1 of the one that plays, 2 / 3 how far it is and how
@@ -5209,6 +5210,7 @@ function ld_stop() ( ldh > 0 ? file_close(ldh);  ldh = 0; );
 // file (dz 1) but does not keep it in memory. It wakes by itself when it is played, or when the panel asks.
 function ld_open() local(h, n) (
   ld_stop();
+  !dz ? freembuf(__memtop() - 1);                // (a sleeping one's freembuf may still have to come: not now)
   frames = 0;  fl = 0;  nlv = 0;  mlv = 0;  nons = 0;  onq = 0;  gen += 1;  status = 0;
   strcpy(#loaded, #path);  pver += 1;
   strlen(#path) > 0 ? (
@@ -5529,7 +5531,7 @@ function stretch(v, gv, i, n, pos, dir, rate, dr, env, em, ea, g, gr) local(m, k
   spos = pos;  sdir = dir;  senv = env;
 );
 // voice v from sample a to b of the block
-function voice(v, a, b) local(i, n, m, pos, rate, dr, tr, env, em, ea, g, dir, mar, bound, k, pm, rm, dm, gr, p, f, q, c0, c1, c2, c3, x, o, st, ed, xg, l, r, w) (
+function voice(v, a, b) local(sp, fz, ff, penv, x1, i, n, m, pos, rate, dr, tr, env, em, ea, g, dir, mar, bound, k, pm, rm, dm, gr, p, f, q, c0, c1, c2, c3, x, o, st, ed, xg, l, r, w) (
   i = a;  g = gr = v[4];
   while(i < b && v[0] > 0) (
     n = b - i;  st = v[0];  env = v[5];  ed = v[16];  wr = v[8];  dir = v[6];  pos = v[2];
@@ -5544,6 +5546,16 @@ function voice(v, a, b) local(i, n, m, pos, rate, dr, tr, env, em, ea, g, dir, m
     );
     tr = min(tr, 512);
     rate = v[3] < 0 ? tr : v[3];
+    // the release ends at the end as well, as RS5k's: the last R ms of the sample fade out, along its own
+    // time (a note an octave up gets through them twice as fast); not in a loop
+    sp = lp || rel < 1 ? 0 : rel * 0.001 * fsr * (play ? speed * 0.01 : 1);
+    x = play ? speed * 0.01 * fsr / srate : max(rate, tr);  bound = en - pos;  fz = 0;
+    v[23] < 0 ? v[23] = sp > 0 ? max(0, min(1, bound / sp)) : 1;
+    !ed ? (
+      bound <= 0 ? ( v[23] < 1 ? ( env *= v[23];  v[5] = env;  v[18] *= v[23];  v[23] = 1; ); )
+      : (sp > 0 && bound < sp) || v[23] < 1 ? ( fz = 1;  st == 2 && abs(env - sus) < 0.00001 && v[3] == tr ? 0 : n = min(n, 64);  sp > 0 ? n = min(n, ceil(bound / x)); )
+      : sp > 0 ? n = min(n, max(1, ceil((bound - sp) / x)));
+    );
     // the envelope: env = env * em + ea, for at most n samples
     st == 1 ? (
       ainc >= 1 ? ( env = 1;  st = 2; ) : ( em = 1;  ea = ainc;  n = min(n, max(1, ceil((1 - env) / ainc))); );
@@ -5555,6 +5567,13 @@ function voice(v, a, b) local(i, n, m, pos, rate, dr, tr, env, em, ea, g, dir, m
       v[19] ? v[18] = sus + (v[18] - sus) * dco ^ n;
       em = 1;  ea = (v[18] * (v[14] - n) / v[17] - env) / n;
     ) : st > 3 ? ( em = v[12];  ea = v[13];  n = min(n, v[14]); );
+    // (in there: a straight line from where it is now to where it is n samples on; 64 at most, unless it is one)
+    fz ? (
+      x1 = speed * 0.01 * fsr / srate;
+      ff = sp > 0 ? max(0, min(1, (bound - (play ? x1 : (rate + tr) * 0.5) * n) / sp)) : 1;
+      em === 1 ? penv = env + ea * n : ( x = em ^ n;  penv = env * x + ea * (1 - x) / (1 - em); );
+      env *= v[23];  ea = (penv * ff - env) / n;  em = 1;
+    );
     dr = (tr - rate) / n;
     // which rate of the sample: from about 5 semitones up its half, and so on
     w = log(max(rate, tr)) * 1.4426950408889634;
@@ -5656,6 +5675,7 @@ function voice(v, a, b) local(i, n, m, pos, rate, dr, tr, env, em, ea, g, dir, m
         );
       );
     );
+    fz ? ( !ed ? ( env = penv;  v[23] = ff; ) : sp > 0 ? v[0] = 0; );
     v[0] > 0 ? (
       v[2] = pos;  v[3] = rate;  v[5] = env;  v[6] = dir;  v[8] = wr;  v[16] = ed;
       st == 1 ? ( v[0] = env >= 0.9999999 ? ( v[5] = 1;  2 ) : 1; )
@@ -5704,7 +5724,7 @@ function note_on(n, vel) local(k, v, f, cnt, old, oa, un, u, mx, x) (
       v[21] = (min(u, un - 1 - u) & 1) ? -v[20] : v[20];
       // (not at even distances: they would all meet again and again)
       v[20] = sign(v[20]) * (abs(v[20]) ^ 1.3);
-      v[22] = u == 0;
+      v[22] = u == 0;  v[23] = -1;
       glide > 0 && lastp > -999 && keys ? (
         v[11] = max(1, floor(glide * 0.001 * srate));  v[9] = lastp;  v[10] = (n - lastp) / v[11];
       );
@@ -5853,7 +5873,7 @@ gmem[gb + 2] = status;  gmem[gb + 3] = nch;  gmem[gb + 4] = fsr;  gmem[gb + 5] =
 gmem[gb + 23] = dz ? 1 : frames > 0 && fl >= frames ? 2 : 0;
 gmem[gb + 20] = nlv;
 // the engine's version, with its owner's number: a panel that has a newer one loads the device again
-gmem[gb + 22] = 5;  gmem[gb + 21] = mynr;
+gmem[gb + 22] = 7;  gmem[gb + 21] = mynr;
 );
 ]]
 
@@ -5881,14 +5901,15 @@ GD = 80;                                           // silence round a sample, so
 // a voice: 0 stage (0 off, 1 attack, 2 decay, 3 release, 4 the last ms of a cut, 5 the last ms at the end), 1 pad,
 // 2 place (frames), 3 rate, 4 velocity gain, 5 envelope, 7 age, 8 record, 12 / 13 the cut's factor and step,
 // 14 samples left, 15 held by the pedal, 16 past its end, 17 / 18 / 19 the release's length, its level and
-// whether the decay goes on, 21 / 22 gain now; a loop: 6 direction, 23 it has been round; Unison: 9 its part of
+// whether the decay goes on, 21 / 22 gain now; a loop: 6 direction, 23 it has been round; 20 how far the release
+// before the end is (1: not begun); Unison: 9 its part of
 // Detune, 10 its place in the Width (-1..1), 11 the first voice of its note
 // RAW, a pad (a row of 48): 0 on, 1 / 2 gain left and right, 3 pitch (st), 4 gain at the lowest velocity (dB), 5 attack,
 // 6 decay (ms), 7 sustain (dB), 8 release (ms), 9 start, 10 end, 11 listens to note-off, 12 voices, 13 / 14
 // velocities, 15 bend range, 16 High quality, 17 choke group, 18..25 the pads that cut it (16 to a number),
 // 26 loop (2 ping-pong), 27 its start, 28 its crossfade (ms), 29 Unison, 30 Detune (ct), 31 Width (%), 32 filter on,
 // 33 type, 34 cutoff, 35 resonance, 36 24 dB, 37 envelope (oct), 38 / 39 its attack and decay (ms), 40 keytrack,
-// 41 velocity (oct); 42 anything cuts it
+// 41 velocity (oct); 42 anything cuts it, 43 the release before the end (ms; 8 can be NR's)
 // FST, a pad's filter (a row of 24): 0 samples to its next step, 1 log of the cutoff now, 2 envelope, 3 what that does,
 // 4 velocity, 5..8 a1 a2 a3 k, 9..16 what the four filters remember, 17 begun
 // PTB, the same for the engine: 2 pitch, 5 attack step, 6 decay factor, 7 sustain, 8 release, 10 gain at velocity 1
@@ -6062,7 +6083,7 @@ function let_go(v, s, st) (
   v[13] = -(1 - v[12]) * v[5] * 0.0100518 / 0.9899482;  v[14] = s;
 );
 // voice v from sample a to b of the block
-function voice(v, a, b) local(i, n, pad, rw, q, st, env, em, ea, pos, rate, tr, dr, w, lv, lf, base, c, k, x, pm, rm, dm,
+function voice(v, a, b) local(sp, fz, ff, penv, i, n, pad, rw, q, st, env, em, ea, pos, rate, tr, dr, w, lv, lf, base, c, k, x, pm, rm, dm,
   p, f, o, j, c0, c1, c2, c3, gl, gr, tl, tv, dl, dv, bound, l, r, ed, en, tb, jl, jr) (
   pad = PTB + v[1] * 32;  rw = RAW + v[1] * RS;  q = v[8];  i = a;  c = q[2];
   tl = rw[1] * v[4];  tv = rw[2] * v[4];
@@ -6073,6 +6094,16 @@ function voice(v, a, b) local(i, n, pad, rw, q, st, env, em, ea, pos, rate, tr, 
   while(i < b && v[0] > 0) (
     n = b - i;  st = v[0];  env = v[5];  pos = v[2];  ed = v[16];
     rate = v[3] < 0 ? tr : v[3];
+    // the release ends at the end as well, as RS5k's: the last R ms of the sample fade out, along its own
+    // time (a note an octave up gets through them twice as fast); not in a loop
+    sp = rw[43] < 1 ? 0 : rw[43] * 0.001 * q[3];
+    x = max(rate, tr);  bound = en - pos;  fz = 0;
+    v[20] < 0 ? v[20] = sp > 0 ? max(0, min(1, bound / sp)) : 1;
+    !ed ? (
+      bound <= 0 ? ( v[20] < 1 ? ( env *= v[20];  v[5] = env;  v[18] *= v[20];  v[20] = 1; ); )
+      : (sp > 0 && bound < sp) || v[20] < 1 ? ( fz = 1;  st == 2 && abs(env - pad[7]) < 0.00001 && v[3] == tr ? 0 : n = min(n, 64);  sp > 0 ? n = min(n, ceil(bound / x)); )
+      : sp > 0 ? n = min(n, max(1, ceil((bound - sp) / x)));
+    );
     // the envelope: env = env * em + ea, for at most n samples
     st == 1 ? (
       pad[5] >= 1 ? ( env = 1;  st = 2; ) : ( em = 1;  ea = pad[5];  n = min(n, max(1, ceil((1 - env) / ea))); );
@@ -6087,9 +6118,15 @@ function voice(v, a, b) local(i, n, pad, rw, q, st, env, em, ea, pos, rate, tr, 
     x = max(rate, tr);
     bound = (ed ? q[1] + 4 : en) - pos;
     n = min(n, max(1, ceil(bound / x)));
+    // (in there: a straight line from where it is now to where it is n samples on; 64 at most, unless it is one)
+    fz ? (
+      ff = sp > 0 ? max(0, min(1, (bound - (rate + tr) * 0.5 * n) / sp)) : 1;
+      em === 1 ? penv = env + ea * n : ( x = em ^ n;  penv = env * x + ea * (1 - x) / (1 - em); );
+      env *= v[20];  ea = (penv * ff - env) / n;  em = 1;
+    );
     dr = (tr - rate) / n;
     // from about 5 semitones up it plays a lower rate, and so on, so nothing folds back
-    w = log(x) * 1.4426950408889634;
+    w = log(max(rate, tr)) * 1.4426950408889634;
     lv = w <= 0.4 ? 0 : max(0, min(q[4] - 1, floor(w + 0.6)));  lf = 1 / (1 << lv);
     base = q[5 + lv];
     pm = pos * lf;  rm = rate * lf;  dm = dr * lf;
@@ -6180,11 +6217,13 @@ function voice(v, a, b) local(i, n, pad, rw, q, st, env, em, ea, pos, rate, tr, 
     x = 0;  k = base + floor(pos * lf) * c;  l = max(1, floor((pm - pos * lf) / 8));
     loop(min(8, ceil(n / 8)), x = max(x, max(abs(k[0]), abs(k[c - 1])));  k += l * c);
     x *= env * max(gl, gr);  x > PKS[v[1]] ? PKS[v[1]] = x;
+    fz ? ( env = penv;  v[20] = ff; );
     i += n;  pos = pm / lf;  v[2] = pos;  v[3] = tr;  v[5] = env;  v[21] = gl;  v[22] = gr;
     st == 1 ? ( env >= 0.9999999 ? ( v[5] = 1;  v[0] = 2; ); )
     : st == 2 ? v[0] = 2
     : ( v[14] -= n;  v[14] <= 0 ? v[0] = 0; );
     ed ? ( pos >= q[1] + 4 ? v[0] = 0; );
+    fz && sp > 0 && pos >= en ? v[0] = 0;
     !ed && v[0] > 0 && pos >= en ? (
       // the end: a millisecond more to fade, so a cut never clicks
       v[16] = 1;
@@ -6224,7 +6263,7 @@ function voice_l(v, a, b) local(i, n, m, pos, rate, dr, tr, env, em, ea, dir, ma
   v[10] != 0 ? ( x = (v[10] * rw[31] * 0.01 + 1) * $pi * 0.25;  tl *= sqrt(2) * cos(x);  tv *= sqrt(2) * sin(x); );
   v[21] < 0 ? ( v[21] = tl;  v[22] = tv; );
   tr = min(512, 2 ^ ((pad[2] + pbend * rw[15] + v[9] * rw[30] * 0.01) / 12) * rc[3] / srate);
-  pk = 0;
+  pk = 0;  v[20] = 1;
   while(i < b && v[0] > 0) (
     n = b - i;  st = v[0];  env = v[5];  wr = v[23];  dir = v[6];  pos = v[2];
     rate = v[3] < 0 ? tr : v[3];
@@ -6413,7 +6452,7 @@ function note_on(p, vel) local(q, v, k, cnt, old, oa, s, n, rw, o, g, un, u, mx)
       v[1] = p;  v[2] = min(floor(rw[9] * q[1] + 0.5), q[1] - 1);  v[3] = -1;
       v[4] = (rw[4] <= -59.95 ? (vel - 1) / 126 : PTB[p * 32 + 10] + (1 - PTB[p * 32 + 10]) * (vel - 1) / 126) * (un > 1 ? un ^ (-0.65) : 1);
       v[5] = 0;  v[7] = age;  v[8] = q;  v[15] = 0;  v[16] = 0;  v[21] = -1;
-      v[6] = 1;  v[23] = 0;
+      v[6] = 1;  v[23] = 0;  v[20] = -1;
       // (Unison spread as the Bit Sampler does it)
       v[9] = un > 1 ? 2 * u / (un - 1) - 1 : 0;
       v[10] = (min(u, un - 1 - u) & 1) ? -v[9] : v[9];
@@ -6481,7 +6520,7 @@ spl0 = OL[si];  spl1 = OR[si];  si += 1;
 
 @serialize
 // (numbers are saved in 32 bits: start and end in two parts)
-sver = 2;  file_var(0, sver);  file_var(0, dslot);
+sver = 3;  file_var(0, sver);  file_var(0, dslot);
 zrd = file_avail(0) >= 0;
 zrd ? ( memset(RAW, 0, NP * RS);  zp = 0;  loop(NP, strcpy(#tmp, 100 + zp);  strcpy(500 + zp, #tmp);  strcpy(100 + zp, "");  zp += 1); ) : pads_list();
 zn = nonl;  file_var(0, zn);
@@ -6490,13 +6529,14 @@ loop(min(zn, NP),
   zp = ONL[zk];  file_var(0, zp);  zp = max(0, min(NP - 1, zp));  zd = RAW + zp * RS;
   zrd && sver < 2 ? ( zd[29] = 1;  zd[30] = 20;  zd[31] = 100;  zd[34] = 2000;  zd[38] = 5;  zd[39] = 300; );
   zi = 1;
-  loop(sver < 2 ? 25 : 41,
+  loop(sver < 2 ? 25 : sver < 3 ? 41 : 42,
     zi == 9 || zi == 10 || zi == 27 ? (
       za = floor(zd[zi] * 65536);  zb = zd[zi] * 65536 - za;  file_var(0, za);  file_var(0, zb);
       zrd ? zd[zi] = (za + zb) / 65536;
-    ) : file_var(0, zd[zi]);
+    ) : file_var(0, zd[zi == 42 ? 43 : zi]);
     zi += 1;
   );
+  zrd && sver < 3 ? zd[43] = zd[8];
   file_string(0, 100 + zp);
   zrd ? ( zd[0] = 1;  zd[42] = zd[17] + zd[18] + zd[19] + zd[20] + zd[21] + zd[22] + zd[23] + zd[24] + zd[25] > 0;  pad_read(zp); );
   zk += 1;
@@ -6540,7 +6580,7 @@ function ui() local(k, x, p, g, v, now, n, f, d, i, e) (
     );
   );
   slot > 0 ? (
-    gmem[gb] = now;  gmem[gb + 2] = 2;  gmem[gb + 7] = sgen;
+    gmem[gb] = now;  gmem[gb + 2] = 3;  gmem[gb + 7] = sgen;
     id != slot ? ( id = slot;  sliderchange(id); );
     // what the panel wants: [5] a new number, [8] how many pads, [9] the Drum Machine's slot, [10..] a pad: its
     // note, 1 its values + 2 a file + 4 no longer here; [6] answers
@@ -6551,7 +6591,7 @@ function ui() local(k, x, p, g, v, now, n, f, d, i, e) (
         f & 4 ? ( d[0] = 0;  d[32] = 0;  strcpy(100 + p, "");  PND[p] = 1; );
         f & 1 ? (
           i = 1;  x = 0;  loop(41, d[i] = gmem[g];  i >= 17 && i <= 25 ? x += d[i];  g += 1;  i += 1);
-          d[42] = x > 0;  pad_read(p);
+          d[43] = gmem[g];  g += 1;  d[42] = x > 0;  pad_read(p);
         );
         f & 2 ? (
           n = min(1023, gmem[g]);  g += 1;  strcpy(#in, "");  k = 0;
@@ -23869,6 +23909,312 @@ function M.pads(tr, ls)
   end
   return out
 end
+-- Pads on tracks of their own (2026-12-17): a pad's chain writes to a channel pair of its own (5/6, 7/8 ...)
+-- in place of 1/2, and a track beside the drum track receives only that pair; both sit in a folder.
+-- The pad's chain is found back through P_EXT:TKBIT_PADTRACK (its GUID) on that track. Measured: the sum is
+-- bit for bit the machine's own. The machine's effects after it on the drum track hear only the pads on 1/2.
+M.PT = { tag = "P_EXT:TKBIT_PADTRACK", bus = "P_EXT:TKBIT_DRUMBUS", name = "P_EXT:TKBIT_PADNAME", col = "P_EXT:TKBIT_PADCOL", max = 32, cnt = {} }
+function M.PT.ext(t, k, v)
+  local _, s = r.GetSetMediaTrackInfo_String(t, k, v or "", v ~= nil)
+  return s
+end
+function M.PT.bit(b) if b < 32 then return 1 << b, 0 end return 0, 1 << (b - 32) end
+-- the pair a pad's chain writes to: 0 = 1/2, 1 = 3/4 ... (nil: not one pair side by side)
+function M.pad_pair(tr, la)
+  local l1, h1 = r.TrackFX_GetPinMappings(tr, la, 1, 0)
+  local l2, h2 = r.TrackFX_GetPinMappings(tr, la, 1, 1)
+  l1, h1, l2, h2 = (l1 or 0) & 0xFFFFFFFF, (h1 or 0) & 0xFFFFFFFF, (l2 or 0) & 0xFFFFFFFF, (h2 or 0) & 0xFFFFFFFF
+  for p = 0, M.PT.max - 1 do
+    local a, b = M.PT.bit(2 * p)
+    if l1 == a and h1 == b then
+      a, b = M.PT.bit(2 * p + 1)
+      return l2 == a and h2 == b and p or nil
+    end
+  end
+end
+-- the track of pad chain la, and the send to it
+function M.pad_track(tr, la)
+  local g = r.TrackFX_GetFXGUID(tr, la)
+  for k = 0, r.GetTrackNumSends(tr, 0) - 1 do
+    local t = r.GetTrackSendInfo_Value(tr, 0, k, "P_DESTTRACK")
+    if t and M.PT.ext(t, M.PT.tag) == g then return t, k end
+  end
+end
+function M.PT.pins(tr, a, used)                    -- (the pairs FX a reads or writes on the track)
+  local _, ni, no = r.TrackFX_GetIOSize(tr, a)
+  for d = 0, 1 do
+    for p = 0, (d == 0 and ni or no) - 1 do
+      local lo, hi = r.TrackFX_GetPinMappings(tr, a, d, p)
+      for b = 0, 31 do
+        if ((lo or 0) >> b) & 1 == 1 then used[b // 2] = true end
+        if ((hi or 0) >> b) & 1 == 1 then used[16 + b // 2] = true end
+      end
+    end
+  end
+end
+function M.PT.range(v)                             -- (a send's channels, as pairs: first, last; nil: no audio)
+  v = math.floor(v)
+  if v < 0 then return nil end
+  local n = v >> 10
+  n = n == 0 and 2 or n == 1 and 1 or 2 * n
+  return (v & 1023) // 2, ((v & 1023) + n - 1) // 2
+end
+-- the pairs that are in use: other FX on the track, receives, sends, the machine's inputs and its pads
+function M.PT.used(tr, c)
+  local used = { [0] = true }
+  for a = 0, r.TrackFX_GetCount(tr) - 1 do if a ~= c then M.PT.pins(tr, a, used) end end
+  for _, l in ipairs(M.layers(tr, c)) do used[M.pad_pair(tr, l.addr) or 0] = true end
+  for _, e in ipairs({ { -1, "I_DSTCHAN" }, { 0, "I_SRCCHAN" }, { 1, "I_SRCCHAN" } }) do
+    for k = 0, r.GetTrackNumSends(tr, e[1]) - 1 do
+      local a, b = M.PT.range(r.GetTrackSendInfo_Value(tr, e[1], k, e[2]))
+      if e[1] == -1 and a then                     -- (as many as it sends)
+        local s0, s1 = M.PT.range(r.GetTrackSendInfo_Value(tr, -1, k, "I_SRCCHAN"))
+        a = s0 and (math.floor(r.GetTrackSendInfo_Value(tr, -1, k, "I_DSTCHAN")) & 1023) // 2
+        b = a and a + s1 - s0
+      end
+      for p = a or 0, b or 0 do used[p] = true end
+    end
+  end
+  return used
+end
+-- does anything take pair p from the track: a send, a hardware output, another FX, the parent?
+function M.PT.heard(tr, c, p)
+  for cat = 0, 1 do
+    for k = 0, r.GetTrackNumSends(tr, cat) - 1 do
+      local a, b = M.PT.range(r.GetTrackSendInfo_Value(tr, cat, k, "I_SRCCHAN"))
+      if a and p >= a and p <= b then return true end
+    end
+  end
+  local used = {}
+  for a = 0, r.TrackFX_GetCount(tr) - 1 do if a ~= c then M.PT.pins(tr, a, used) end end
+  if used[p] then return true end
+  local n = r.GetMediaTrackInfo_Value(tr, "C_MAINSEND_NCH")
+  local up = r.GetParentTrack(tr) or r.GetMasterTrack(0)
+  return r.GetMediaTrackInfo_Value(tr, "B_MAINSEND") >= 0.5 and (n == 0 or n > 2 * p) and r.GetMediaTrackInfo_Value(up, "I_NCHAN") > 2 * p
+end
+function M.PT.touch(tr, a)                         -- (pins alone make no undo point: the name marks the FX changed)
+  local _, nm = r.TrackFX_GetNamedConfigParm(tr, a, "renamed_name")
+  r.TrackFX_SetNamedConfigParm(tr, a, "renamed_name", nm or "")
+end
+-- chain la to pair p, with channels enough in the machine and on the track
+function M.PT.put(tr, c, la, p)
+  local need = 2 * (p + 1)
+  if p > 0 then
+    if r.GetMediaTrackInfo_Value(tr, "I_NCHAN") < need then r.SetMediaTrackInfo_Value(tr, "I_NCHAN", need) end
+    for _, k in ipairs({ "container_nch", "container_nch_out" }) do
+      local _, v = r.TrackFX_GetNamedConfigParm(tr, c, k)
+      v = tonumber(v) or 2
+      if v < need then
+        r.TrackFX_SetNamedConfigParm(tr, c, k, tostring(need))
+        if k == "container_nch_out" then for q = v, need - 1 do r.TrackFX_SetPinMappings(tr, c, 1, q, M.PT.bit(q)) end end
+      end
+    end
+  end
+  r.TrackFX_SetPinMappings(tr, la, 1, 0, M.PT.bit(2 * p))
+  r.TrackFX_SetPinMappings(tr, la, 1, 1, M.PT.bit(2 * p + 1))
+  M.PT.touch(tr, la)
+end
+-- the machine's audio input: off while a pad has its own track (with no pad left on 1/2 what comes into the
+-- track would go on past the machine; the pads do not use it)
+function M.PT.input(tr, c, on)
+  local ch
+  for q = 0, 1 do
+    local want = on and 1 << q or 0
+    if r.TrackFX_GetPinMappings(tr, c, 0, q) ~= want then r.TrackFX_SetPinMappings(tr, c, 0, q, want, 0); ch = true end
+  end
+  if ch then M.PT.touch(tr, c) end
+end
+-- name and colour from the pad, when the pad's changed (a name you give the track itself stays)
+function M.PT.look(t, l, note, col)
+  local nm = D.pad_name(l, note)
+  if M.PT.ext(t, M.PT.name) ~= nm then
+    M.PT.ext(t, "P_NAME", nm); M.PT.ext(t, M.PT.name, nm)
+  end
+  local cs = col and ("%08X"):format(col) or ""
+  if col ~= false and M.PT.ext(t, M.PT.col) ~= cs then
+    r.SetMediaTrackInfo_Value(t, "I_CUSTOMCOLOR", col and r.ColorToNative((col >> 24) & 255, (col >> 16) & 255, (col >> 8) & 255) | 0x1000000 or 0)
+    M.PT.ext(t, M.PT.col, cs)
+  end
+end
+-- pad track t goes; it stays (without the pad's sound) when there is more on it: items, tracks in it, another receive
+function M.PT.drop(tr, t)
+  local other = r.CountTrackMediaItems(t) > 0 or r.GetMediaTrackInfo_Value(t, "I_FOLDERDEPTH") == 1
+  for k = 0, r.GetTrackNumSends(t, -1) - 1 do
+    if r.GetTrackSendInfo_Value(t, -1, k, "P_SRCTRACK") ~= tr then other = true end
+  end
+  if other then
+    for k = r.GetTrackNumSends(tr, 0) - 1, 0, -1 do
+      if r.GetTrackSendInfo_Value(tr, 0, k, "P_DESTTRACK") == t then r.RemoveTrackSend(tr, 0, k) end
+    end
+    if r.GetTrackNumSends(t, -1) == 0 then M.PT.ext(t, M.PT.tag, "") end
+    return
+  end
+  local d = r.GetMediaTrackInfo_Value(t, "I_FOLDERDEPTH")
+  local pv = r.GetTrack(0, math.floor(r.GetMediaTrackInfo_Value(t, "IP_TRACKNUMBER")) - 2)
+  if d < 0 and pv then r.SetMediaTrackInfo_Value(pv, "I_FOLDERDEPTH", r.GetMediaTrackInfo_Value(pv, "I_FOLDERDEPTH") + d) end
+  r.DeleteTrack(t)
+end
+-- the folder this made goes too, when only the drum track is left in it and nothing was done with it
+function M.PT.unfold(tr)
+  local f = r.GetParentTrack(tr)
+  if not f or M.PT.ext(f, M.PT.bus) == "" then return end
+  local ix = math.floor(r.GetMediaTrackInfo_Value(f, "IP_TRACKNUMBER")) - 1
+  if r.GetTrack(0, ix + 1) ~= tr or r.GetMediaTrackInfo_Value(tr, "I_FOLDERDEPTH") >= 0 then return end
+  if r.TrackFX_GetCount(f) > 0 or r.CountTrackMediaItems(f) > 0 or r.CountTrackEnvelopes(f) > 0 or r.GetTrackNumSends(f, 0) > 0
+    or r.GetTrackNumSends(f, -1) > 0 or r.GetTrackNumSends(f, 1) > 0 or M.PT.ext(f, "P_NAME") ~= "Drums"
+    or math.abs(r.GetMediaTrackInfo_Value(f, "D_VOL") - 1) > 0.0001 or math.abs(r.GetMediaTrackInfo_Value(f, "D_PAN")) > 0.0001 then return end
+  local n = tonumber(M.PT.ext(f, M.PT.bus):match("^n(%d+)")) or 0
+  r.SetMediaTrackInfo_Value(tr, "C_MAINSEND_NCH", n)
+  r.SetMediaTrackInfo_Value(tr, "I_FOLDERDEPTH", r.GetMediaTrackInfo_Value(tr, "I_FOLDERDEPTH") + 1)
+  r.DeleteTrack(f)
+end
+-- a track for the pad, in the folder (made when there is none yet), after the pads' tracks that are there
+function M.PT.make(tr, c, l, note, col, p)
+  local ix = math.floor(r.GetMediaTrackInfo_Value(tr, "IP_TRACKNUMBER")) - 1
+  local f = r.GetParentTrack(tr)
+  if not f or M.PT.ext(f, M.PT.bus) == "" then
+    r.InsertTrackAtIndex(ix, false)
+    f = r.GetTrack(0, ix)
+    M.PT.ext(f, "P_NAME", "Drums")
+    M.PT.ext(f, M.PT.bus, ("n%d"):format(r.GetMediaTrackInfo_Value(tr, "C_MAINSEND_NCH")))
+    r.SetMediaTrackInfo_Value(f, "I_FOLDERDEPTH", 1)
+    r.SetMediaTrackInfo_Value(tr, "I_FOLDERDEPTH", r.GetMediaTrackInfo_Value(tr, "I_FOLDERDEPTH") - 1)
+    r.SetMediaTrackInfo_Value(tr, "C_MAINSEND_NCH", 2)     -- (the pads' pairs go to their own tracks only)
+    ix = ix + 1
+  end
+  local last = tr
+  while r.GetMediaTrackInfo_Value(last, "I_FOLDERDEPTH") >= 0 do
+    local nx = r.GetTrack(0, ix + 1)
+    if not nx or M.PT.ext(nx, M.PT.tag) == "" or r.GetMediaTrackInfo_Value(nx, "I_FOLDERDEPTH") == 1 then break end
+    last, ix = nx, ix + 1
+  end
+  local d = r.GetMediaTrackInfo_Value(last, "I_FOLDERDEPTH")
+  r.InsertTrackAtIndex(ix + 1, false)
+  local t = r.GetTrack(0, ix + 1)
+  r.SetMediaTrackInfo_Value(last, "I_FOLDERDEPTH", 0)
+  r.SetMediaTrackInfo_Value(t, "I_FOLDERDEPTH", d)
+  M.PT.ext(t, M.PT.tag, r.TrackFX_GetFXGUID(tr, l.addr))
+  M.PT.look(t, l, note, col)
+  M.PT.put(tr, c, l.addr, p)
+  local s = r.CreateTrackSend(tr, t)
+  for k, v in pairs({ I_SRCCHAN = 2 * p, I_DSTCHAN = 0, I_MIDIFLAGS = 31, I_SENDMODE = 0, D_VOL = 1, D_PAN = 0, B_MUTE = 0 }) do
+    r.SetTrackSendInfo_Value(tr, 0, s, k, v)
+  end
+  return t
+end
+-- pads to tracks of their own (on), or back to 1/2: pad `note`, or every pad
+function M.pad_split(tr, cg, note, on)
+  local c = F.at(tr, cg)
+  if not c then return end
+  if on then
+    if c >= 0x2000000 then H.say("Own track: only for a Drum Machine right on the track (not inside another container)"); return end
+    if tr == r.GetMasterTrack(0) then H.say("Own track: not on the master track"); return end
+    if r.GetMediaTrackInfo_Value(tr, "I_FOLDERDEPTH") == 1 then H.say("Own track: the Drum Machine is on a folder track. Put it on a track inside the folder first"); return end
+  end
+  local pads = M.pads(tr, M.layers(tr, c))
+  local todo = {}
+  for n, p in pairs(pads) do
+    local t = M.pad_track(tr, p.l.addr)
+    if (note == nil or n == note) and (t ~= nil) ~= on then todo[#todo + 1] = { n, p, t } end
+  end
+  if #todo == 0 then return end
+  table.sort(todo, function(a, b) return a[1] < b[1] end)
+  local used, full = on and M.PT.used(tr, c), 0
+  r.Undo_BeginBlock2(0)
+  r.PreventUIRefresh(1)
+  for _, e in ipairs(todo) do
+    if on then
+      local pair                                   -- (3/4 last: what comes after may have its sidechain there)
+      for k = 2, M.PT.max do
+        local q = k == M.PT.max and 1 or k
+        if not used[q] then pair = q break end
+      end
+      if pair then used[pair] = true; M.PT.make(tr, c, e[2].l, e[1], e[2].col, pair) else full = full + 1 end
+    else
+      M.PT.put(tr, c, e[2].l.addr, 0)
+      M.PT.drop(tr, e[3])
+    end
+  end
+  if not on then
+    local any
+    for _, p in pairs(pads) do any = any or M.pad_track(tr, p.l.addr) end
+    if not any then M.PT.unfold(tr) end
+  end
+  r.TrackList_AdjustWindows(false)
+  M.sync_all(tr)
+  r.PreventUIRefresh(-1)
+  r.Undo_EndBlock2(0, "Devices: " .. (note and (on and "pad to its own track" or "pad back to the drum track")
+    or (on and "all pads to their own tracks" or "all pads back to the drum track")), -1)
+  F.scan(tr, true)
+  if full > 0 then H.say(("%d pad%s stay%s on the drum track: no free channels left (31 pads can have their own)"):format(full, full == 1 and "" or "s", full == 1 and "s" or "")) end
+end
+-- the pads' tracks kept right: names and colours, the input, and a pad whose sound goes nowhere (its track was
+-- deleted, the machine was copied to another track) plays on the drum track again. all: inside an undo step;
+-- else now and then, as the view draws (never while a redo is possible: that would end it)
+function M.PT.sync(tr, cg, c, pads, all)
+  if not all then
+    local cnt = r.GetProjectStateChangeCount(0)
+    if M.PT.cnt[cg] == cnt then return end
+    M.PT.cnt[cg] = cnt
+    if r.Undo_CanRedo2(0) then return end
+  end
+  local lost, any = {}, false
+  for note, p in pairs(pads) do
+    local q = M.pad_pair(tr, p.l.addr)
+    if q and q > 0 then
+      local t = c < 0x2000000 and M.pad_track(tr, p.l.addr)
+      if t then any = true; M.PT.look(t, p.l, note, p.col)
+      elseif c < 0x2000000 and not M.PT.heard(tr, c, q) or c >= 0x2000000 and all then lost[#lost + 1] = p.l.addr end
+    end
+  end
+  if any then M.PT.input(tr, c, false) elseif r.TrackFX_GetPinMappings(tr, c, 0, 0) == 0 and all then M.PT.input(tr, c, true) end
+  if #lost == 0 then return end
+  if not all then r.Undo_BeginBlock2(0) end
+  for _, la in ipairs(lost) do M.PT.put(tr, c, la, 0) end
+  if not any then M.PT.input(tr, c, true) end
+  if not all then r.Undo_EndBlock2(0, "Devices: pad back to the drum track", -1); H.say("a pad had no track any more: it plays on the drum track again") end
+end
+-- after a change on track tr: the tracks of pads that are gone go too
+function M.PT.orphans(tr)
+  local gone
+  for k = r.GetTrackNumSends(tr, 0) - 1, 0, -1 do
+    local t = r.GetTrackSendInfo_Value(tr, 0, k, "P_DESTTRACK")
+    local g = t and M.PT.ext(t, M.PT.tag) or ""
+    if g ~= "" then
+      local keep = F.find(tr, g) ~= nil
+      for q = 0, r.GetTrackNumSends(t, -1) - 1 do
+        local s = r.GetTrackSendInfo_Value(t, -1, q, "P_SRCTRACK")
+        if not keep and s and s ~= tr and F.find(s, g) then keep = true end
+      end
+      if not keep then M.PT.drop(tr, t); gone = true end
+    end
+  end
+  if not gone then return end
+  for k = 0, r.GetTrackNumSends(tr, 0) - 1 do
+    if M.PT.ext(r.GetTrackSendInfo_Value(tr, 0, k, "P_DESTTRACK"), M.PT.tag) ~= "" then return end
+  end
+  M.PT.unfold(tr)
+  r.TrackList_AdjustWindows(false)
+end
+-- another kit in place of machine `old`: the pads' tracks go on with the new kit's pads on the same notes
+function M.PT.take(tr, old)
+  local c, out = F.at(tr, old), {}
+  for note, p in pairs(c and M.pads(tr, M.layers(tr, c)) or {}) do
+    local t = M.pad_track(tr, p.l.addr)
+    if t then out[note] = { t, M.pad_pair(tr, p.l.addr) } end
+  end
+  return out
+end
+function M.PT.give(tr, g, list)
+  local c = F.at(tr, g)
+  for note, p in pairs(c and M.pads(tr, M.layers(tr, c)) or {}) do
+    local e = list[note]
+    M.PT.put(tr, c, p.l.addr, e and e[2] or 0)
+    if e then M.PT.ext(e[1], M.PT.tag, r.TrackFX_GetFXGUID(tr, p.l.addr)) end
+  end
+end
+M.PT.tip = "A mixer track of its own for this pad, beside the drum track: with its own fader, effects, sends and automation."
+  .. "\nThe pad plays there and no longer in the drum track's own effects. Click again: back to the drum track"
 -- pad colours (Bitwig's palette, roughly): 1-16; 0 = none
 M.PAD_COLS = { 0xD9534AFF, 0xE8822FFF, 0xF2C94CFF, 0xB5CC4AFF, 0x58B030FF, 0x3FA88AFF, 0x3FC8D8FF, 0x5A9CE8FF,
   0x7A6CE8FF, 0xB070E8FF, 0xE070C0FF, 0xC8A27AFF, 0x9A6A4AFF, 0xA0A0A0FF, 0x6A8A9AFF, 0xE8E8E8FF }
@@ -23922,6 +24268,7 @@ end
 function M.pad_set_col(tr, sin, v)
   r.Undo_BeginBlock2(0)
   r.TrackFX_SetParam(tr, sin, 6, v)
+  M.sync_all(tr)
   r.Undo_EndBlock2(0, "Devices: pad colour", -1)
 end
 -- a pad's chain for note (Drum Machine cg), with plug-in fxname on it when given; its index
@@ -24465,6 +24812,10 @@ function M.kit_save(tr, cg)
   local body
   if tmp then
     r.TrackFX_CopyToTrack(tr, c, tmp, 0, false)
+    for _, l in ipairs(M.layers(tmp, 0)) do        -- (a kit is without tracks: every pad on 1/2)
+      if l.sin and (M.pad_pair(tmp, l.addr) or 0) > 0 then M.PT.put(tmp, 0, l.addr, 0) end
+    end
+    M.PT.input(tmp, 0, true)
     local _, chunk = r.GetTrackStateChunk(tmp, "", false)
     body = chunk and M.chunk_fxchain(chunk)
     r.DeleteTrack(tmp)
@@ -24492,6 +24843,7 @@ function M.kit_load(tr, pos, file, replace)
     S.ctc[g] = "drum"
     S.dsel[g], S.dview[g] = 36, 9
     if replace then
+      M.PT.give(tr, g, M.PT.take(tr, replace))
       local old = F.index(tr, replace)
       if old then r.TrackFX_Delete(tr, old) end
     end
@@ -24549,6 +24901,8 @@ function D.drum_menu(tr, c, cg)
   local e1 = S.one[cg] ~= nil
   if U.mi("All pads in one plug-in (ONE)", nil, e1) then H.later(function() M.one_set(tr, cg, not e1) end) end
   if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, M.one_tip(cg)) end
+  if U.mi("All pads to their own mixer tracks") then H.later(function() M.pad_split(tr, cg, nil, true) end) end
+  if U.mi("All pads back to the drum track") then H.later(function() M.pad_split(tr, cg, nil, false) end) end
   local fo = M.drum_follow(tr, cg)
   if U.mi("Select the pad you play", nil, fo) then M.drum_follow(tr, cg, not fo) end
   r.ImGui_EndPopup(ctx)
@@ -24628,6 +24982,7 @@ function M.pad_move(tr, cg, from, to, copy)
       local la = c and F.citem(tr, c, n)
       if la then
         if n > 0 then r.TrackFX_SetNamedConfigParm(tr, la, "parallel", "1") end
+        if M.pad_pair(tr, la) ~= 0 then M.PT.put(tr, c, la, 0) end    -- (the copy plays on the drum track)
         local pf = F.citem(tr, la, 0)
         if pf and F.mod_kind(tr, pf) == "padin" then r.TrackFX_SetParam(tr, pf, 0, to) end
         M.pad_root_move(tr, la, from, to)
@@ -25543,8 +25898,22 @@ local BAND_COL = { 0xE0262EFF, 0xE8C547FF, 0x3F8FD9FF }        -- Bitwig's low, 
 -- (a dB knob as Bitwig shows it: 0 dB at the top, the cut below it, the boost above - as REAPER's own 0..1 has it)
 local K_VOL = { org = 0.5, light = true, tick = true }   -- a band / channel volume
 local K_WET = { org = 0.5, tick = true }                  -- Wet Gain
+-- (Mid has the accent, Side teal; with a theme whose accent is green, teal or blue itself Side is
+-- yellow, as the two would look the same: asked for on the forum, 2026-12-17)
+function D.side_col()
+  local sk = r.TKBIT_SKIN
+  local a = sk and sk.map and sk.map(C.accent) or C.accent
+  if S.sidec and S.sidec.a == a then return S.sidec.c end
+  local R, G, B = (a >> 24) & 255, (a >> 16) & 255, (a >> 8) & 255
+  local mx, mn = math.max(R, G, B), math.min(R, G, B)
+  local d, hue = mx - mn, 0
+  if d > 0 then hue = 60 * (mx == R and ((G - B) / d) % 6 or mx == G and (B - R) / d + 2 or (R - G) / d + 4) end
+  local near = mx > 0 and d / mx >= 0.2 and hue > 100 and hue < 240
+  S.sidec = { a = a, c = near and 0xE8C547FF or 0x2FB3A6FF }
+  return S.sidec.c
+end
 function D.split_cols(ck)
-  if ck == "midside" then return { C.accent, 0x2FB3A6FF } end
+  if ck == "midside" then return { C.accent, D.side_col() } end
   if ck == "mb2" then return { BAND_COL[1], BAND_COL[3] } end
   if ck == "mb3" then return BAND_COL end
   return { 0xE6E6E6FF, 0xE0262EFF }
@@ -25644,6 +26013,18 @@ function D.chain_bar(dl, fx0, cx, y, col, empty)
   r.ImGui_DrawList_AddRectFilled(dl, fx0 + 2, by, cx, by + 3, col)
   r.ImGui_DrawList_AddRectFilled(dl, fx0 + 2, by, fx0 + 4, y - 1, col)
   r.ImGui_DrawList_AddRectFilled(dl, cx - 2, by, cx, y - 1, col)
+end
+
+-- which channel of a split the open chain is: its name from top to bottom in the margin, above the
+-- first "+" (only its first letter when there is no room)
+function D.chain_tag(dl, x, y, h, name, col)
+  name = name:upper()
+  if #name * 9 + 6 > h / 2 - 10 then name = name:sub(1, 1) end
+  for k = 1, #name do
+    local s = name:sub(k, k)
+    local tw = r.ImGui_CalcTextSize(ctx, s) * 10 / r.ImGui_GetFontSize(ctx)
+    r.ImGui_DrawList_AddTextEx(dl, font_bold, 10, x + GAP / 2 - tw / 2, y + 2 + (k - 1) * 9, col, s)
+  end
 end
 
 -- Multiband FX-2 / FX-3, as Bitwig draws them. A band's key (its colour on top; a click shows
@@ -26067,6 +26448,7 @@ function D.pad(tr, c, cg, note, p, x, y, ph, sel, dl)
       end
       if #cuts > 0 then ck = ck .. "\nCuts: " .. names(cuts) end
       if #by > 0 then ck = ck .. "\nCut by: " .. names(by) end
+      if M.pad_track(tr, l.addr) then ck = ck .. "\nPlays on its own track" end
     end
     r.ImGui_SetTooltip(ctx, (l and (D.pad_name(l, note) .. "  (" .. H.note(note) .. ")" .. ck) or H.note(note))
       .. (l and "\nClick: show its chain, double-click: rename, right-click: menu\nDrag onto another pad: move (Ctrl: copy)"
@@ -26089,6 +26471,7 @@ function D.pad(tr, c, cg, note, p, x, y, ph, sel, dl)
     r.ImGui_DrawList_AddTextEx(dl, sel and font_bold or font, 11, x + (pcol and 6 or 4), y + 4, muted and C.dim or C.text,
       H.fit(D.pad_name(l, note), PADW - (pcol and 10 or 8)))
     if bh >= 30 then r.ImGui_DrawList_AddTextEx(dl, font, 10, x + 4, y + bh - 13, 0x7A7A7AFF, H.note(note)) end
+    if bh >= 30 and (M.pad_pair(tr, l.addr) or 0) > 0 then r.ImGui_DrawList_AddTextEx(dl, font, 9, x + PADW - 19, y + bh - 12, C.accent, "TRK") end
   else
     local t = H.note(note)
     local tw = r.ImGui_CalcTextSize(ctx, t)
@@ -26122,7 +26505,17 @@ end
 -- for every pad of the machine. Returns where the rest of the strip may begin
 function D.pad_engine(tr, c, cg, note, l, x, y, h, dl)
   local a = l and M.rs5k_in(tr, l.addr)
-  if l and not a then return y end                -- (another instrument on this pad)
+  local function trk(kx, kw)
+    local on = (M.pad_pair(tr, l.addr) or 0) > 0 and M.pad_track(tr, l.addr) ~= nil
+    if D.dkey("##detrk", "TRK", on, kx, y, kw, 15, C.accent, M.PT.tip, dl) then
+      H.later(function() M.pad_split(tr, cg, note, not on) end)
+    end
+  end
+  if l and not a then                             -- (another instrument on this pad)
+    if h < 140 then return y end
+    trk(x + 5, 52)
+    return y + 18
+  end
   local own
   if a then own = M.smp_own(tr, a) else own = M.smp_engine() == "bit" end
   local function k(id, txt, me, kx, kw, tip)
@@ -26150,9 +26543,10 @@ function D.pad_engine(tr, c, cg, note, l, x, y, h, dl)
   end
   if a and h >= 172 then
     local e = S.one[cg]
-    if D.dkey("##deone", "ONE", e ~= nil, x + 5, y, 52, 15, not e and C.accent or e.on[note] and C.accent or 0x8A6A3AFF, M.one_tip(cg), dl) then
+    if D.dkey("##deone", "ONE", e ~= nil, x + 5, y, 25, 15, not e and C.accent or e.on[note] and C.accent or 0x8A6A3AFF, M.one_tip(cg), dl) then
       H.later(function() M.one_set(tr, cg, e == nil) end)
     end
+    trk(x + 32, 25)
     y = y + 18
   end
   return y
@@ -26249,7 +26643,11 @@ function M.ct_sync(tr, cg)
   if kind == "selector" or kind == "instselector" or kind == "noteselector" then M.sel_sync(tr, c, cg, ls) end
   if kind == "notelayer" or kind == "noteselector" then M.note_sync(tr, ls, cg) end
   if kind == "xyfx" or kind == "xyinst" then M.xy_sync(tr, c, cg, ls) end
-  if kind == "drum" then M.one_sync(tr, cg, c, M.drum_sync(tr, cg, M.pads(tr, ls)), true) end
+  if kind == "drum" then
+    local pads = M.drum_sync(tr, cg, M.pads(tr, ls))
+    M.PT.sync(tr, cg, c, pads, true)
+    M.one_sync(tr, cg, c, pads, true)
+  end
 end
 -- every container on the track, at any depth: before an undo step that changed containers ends
 function M.sync_all(tr)
@@ -26266,6 +26664,7 @@ function M.sync_all(tr)
     end
   end
   for i = 0, r.TrackFX_GetCount(tr) - 1 do walk(i, 0) end
+  M.PT.orphans(tr)
   for _, g in ipairs(gs) do M.ct_sync(tr, g) end   -- (by GUID: a sync may not move things, but be safe)
 end
 function M.drum_sync(tr, cg, pads)
@@ -26357,6 +26756,7 @@ function M.one_vals(tr, note, p, mapped)
       else return nil, "has " .. (F.mod_kind(tr, b) == "smpfilter" and "a Filter in another place" or F.name(tr, b)) end
     end
   end
+  if M.pad_pair(tr, l.addr) ~= 0 then return nil, "plays on its own track" end
   if mapped[p.k] then return nil, "has modulation, automation or a remote knob" end
   if M.one_off(tr, r.TrackFX_GetFXGUID(tr, l.addr)) then return nil, "its chain was switched off" end
   local g, mg = r.TrackFX_GetFXGUID(tr, a), r.TrackFX_GetFXGUID(tr, l.mix)
@@ -26401,6 +26801,7 @@ function M.one_vals(tr, note, p, mapped)
       t[32 + k] = u and u(r.TrackFX_GetParamNormalized(tr, flt, k)) or (r.TrackFX_GetParam(tr, flt, k))
     end
   end
+  t[42] = ms("release")                            -- (the fade to the End flag: NR has no say in it)
   return t, file
 end
 -- a pad's chain on or off (through its Bypass parameter: REAPER keeps that with the edit of a knob in
@@ -26430,17 +26831,17 @@ end
 function M.one_push(tr, e, a, dslot)
   if not next(e.todo) and e.dslot == dslot then return end
   local b = e.b
-  if b and r.gmem_read(b + 2) < 2 then return end    -- (an engine of before 41 values: M.one_fresh loads it again)
+  if b and r.gmem_read(b + 2) < 3 then return end    -- (an engine of before 42 values: M.one_fresh loads it again)
   if not b or r.gmem_read(b + 5) ~= r.gmem_read(b + 6) then return end
   local w, n = b + 10, 0
   for note, t in pairs(e.todo) do
     local f = type(t) == "table" and t[2]
-    if w + 46 + (f and #f + 1 or 0) > b + 2990 then break end
+    if w + 47 + (f and #f + 1 or 0) > b + 2990 then break end
     r.gmem_write(w, note)
     r.gmem_write(w + 1, t == "off" and 4 or (t[1] and 1 or 0) + (f and 2 or 0))
     w = w + 2
     if t ~= "off" then
-      if t[1] then for k = 1, 41 do r.gmem_write(w, t[1][k]) w = w + 1 end end
+      if t[1] then for k = 1, 42 do r.gmem_write(w, t[1][k]) w = w + 1 end end
       if f then
         r.gmem_write(w, #f)
         for k = 1, #f do r.gmem_write(w + k, f:byte(k)) end
@@ -26455,7 +26856,7 @@ function M.one_push(tr, e, a, dslot)
 end
 -- an engine that was loaded before this panel's version goes on as it was: loaded again (its state stays)
 function M.one_fresh(tr, e, a)
-  if not e.b or e.ver ~= 1 or e.again or r.Undo_CanRedo2(0) then return end
+  if not e.b or e.ver < 1 or e.ver > 2 or e.again or r.Undo_CanRedo2(0) then return end
   e.again = true
   r.Undo_BeginBlock2(0)
   r.TrackFX_SetOffline(tr, a, true); r.TrackFX_SetOffline(tr, a, false)
@@ -26726,6 +27127,7 @@ end
 function D.drum_body(tr, c, cg, ls, bx, y, h, dl)
   if not S.pad_inst then S.pad_inst = true; M.install("padin") end
   local pads = M.drum_sync(tr, cg, M.pads(tr, ls))
+  M.PT.sync(tr, cg, c, pads)
   M.one_sync(tr, cg, c, pads)
   S.dpads = pads                                 -- (for the pads' tooltips: their chokes)
   -- the names for the MIDI editor, when they changed
@@ -26858,6 +27260,18 @@ function D.drum_body(tr, c, cg, ls, bx, y, h, dl)
         if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, M.one_tip(cg)) end
         r.ImGui_EndMenu(ctx)
       end
+      if U.bm("Mixer track") then
+        local t = M.pad_track(tr, l.addr)
+        if U.mi("Own track for this pad", nil, t ~= nil) then H.later(function() M.pad_split(tr, cg, note, t == nil) end) end
+        if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, M.PT.tip) end
+        if U.mi("Go to its track", nil, false, t ~= nil) then
+          H.later(function() r.SetOnlyTrackSelected(t); r.Main_OnCommand(40913, 0) end)
+        end
+        r.ImGui_Separator(ctx)
+        if U.mi("All pads to their own tracks") then H.later(function() M.pad_split(tr, cg, nil, true) end) end
+        if U.mi("All pads back to the drum track") then H.later(function() M.pad_split(tr, cg, nil, false) end) end
+        r.ImGui_EndMenu(ctx)
+      end
       if U.bm("Choke group") then
         local cur = math.floor(r.TrackFX_GetParam(tr, l.sin, 2) + 0.5)
         for g = 0, 8 do
@@ -26946,8 +27360,10 @@ function D.drum_body(tr, c, cg, ls, bx, y, h, dl)
       if chg then m.buf = buf end
       if r.ImGui_IsItemDeactivatedAfterEdit(ctx) or r.ImGui_IsKeyPressed(ctx, r.ImGui_Key_Enter(), false) then
         if m.buf ~= "" then
+          r.Undo_BeginBlock2(0)
           r.TrackFX_SetNamedConfigParm(tr, m.addr, "renamed_name", m.buf)
-          r.Undo_OnStateChangeEx2(0, "Devices: rename pad", 2, -1)
+          M.sync_all(tr)
+          r.Undo_EndBlock2(0, "Devices: rename pad", -1)
         end
         r.ImGui_CloseCurrentPopup(ctx)
       end
@@ -27443,6 +27859,7 @@ function D.fxlayer(tr, c, x, y, h)
     D.lplus(tr, cg, ok, #chain, cx, iy, ih)
     cx = cx + GAP
     D.chain_bar(dl, fx0, cx, y, col, #chain == 0)
+    if bodyw and not fxshow and ls[ok + 1] then D.chain_tag(dl, fx0, y, h, ls[ok + 1].name, col) end
     w = cx - x
   end
   r.ImGui_PopID(ctx)

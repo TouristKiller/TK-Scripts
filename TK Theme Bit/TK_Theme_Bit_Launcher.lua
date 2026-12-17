@@ -1957,7 +1957,57 @@ end
 -- Clip Edit takes items that touch as one clip, and the library sits stacked at zero, so an
 -- audio clip moves to empty ground on its track for as long as it is open. So does a MIDI clip
 -- for an editor of your own, as that may show every clip of the track.
+-- REAPER's MIDI editor opens with this clip alone, whatever its settings say, and in the
+-- clip's own beats (timebase: source). In project time it would scroll along with the
+-- transport, away from the clip. While the clip plays it lies under its voice, muted, so the
+-- play line runs through it.
 ----------------------------------------------------------------------------------------------
+
+function E.open_alone()
+  local cfg = r.SNM_GetIntConfigVar and r.SNM_GetIntConfigVar("midieditor", -1) or -1
+  -- one editor window; not the track's other clips (4), all selected (16) or what it had (64)
+  if cfg >= 0 then r.SNM_SetIntConfigVar("midieditor", (cfg & ~(2 | 4 | 16 | 64)) | 1) end
+  K.MED.open()
+  if cfg >= 0 then r.SNM_SetIntConfigVar("midieditor", cfg) end
+  return r.MIDIEditor_GetActive()
+end
+-- The clip remembers this view itself. REAPER also writes it down as the view for new items:
+-- that one is put back at once, so your own items keep opening the way you left them.
+function E.source_beats(ed)
+  if not ed.me or not r.BR_Win32_WritePrivateProfileString or not r.BR_Win32_GetPrivateProfileString then return end
+  if r.GetToggleCommandStateEx(32060, 40470) == 1 then return end
+  local ini = r.get_ini_file()
+  local _, old = r.BR_Win32_GetPrivateProfileString("midiedit", "lasttimebase", "0", ini)
+  r.MIDIEditor_OnCommand(ed.me, 40470)                        -- Timebase: Beats (source)
+  r.BR_Win32_WritePrivateProfileString("midiedit", "lasttimebase", old, ini)
+end
+-- another item took over the editor window: a new one would inherit the clip's view
+function E.own_beats(ed)
+  if not ed.me or r.MIDIEditor_GetMode(ed.me) < 0 or not r.BR_Win32_GetPrivateProfileString then return end
+  local _, old = r.BR_Win32_GetPrivateProfileString("midiedit", "lasttimebase", "0", r.get_ini_file())
+  local cmd = ({ ["0"] = 40459, ["1"] = 40461, ["2"] = 40460 })[old]
+  if cmd and r.MIDIEditor_GetActive() == ed.me and r.GetToggleCommandStateEx(32060, 40470) == 1 then
+    r.MIDIEditor_OnCommand(ed.me, cmd)
+  end
+end
+-- where the edited clip lies: under what is heard of it, else at home. Only with one tempo
+-- (a length in beats depends on the place) and not during a mouse drag in the editor
+function E.edit_follow(ed)
+  if not ed.me or r.CountTempoTimeSigMarkers(0) > 1 or not r.JS_Mouse_GetState then return end
+  if r.JS_Mouse_GetState(1) ~= 0 then return end
+  local want, heard = 0, E.heard_pos()
+  for _, lane in pairs(L.lanes) do
+    local v = lane.current
+    if heard and v and v.started and v.slot_guid == ed.guid and not lane.stop_at and v.length and v.length > 0 then
+      want = math.max(0, heard - ((heard - v.at + (v.offset or 0)) % v.length))
+    end
+  end
+  if math.abs(r.GetMediaItemInfo_Value(ed.item, "D_POSITION") - want) > 0.002 then
+    ed.home = 0
+    r.SetMediaItemInfo_Value(ed.item, "D_POSITION", want)
+    r.UpdateItemInProject(ed.item)
+  end
+end
 
 function E.edit(lane, row)
   L.lay = nil                        -- the track layout changes: read it again
@@ -1989,8 +2039,12 @@ function E.edit(lane, row)
   r.UpdateArrange()
   L.editing = ed
   if ed.midi then
-    K.MED.open()
     ed.own = K.MED.command()
+    if ed.own then K.MED.open()
+    else
+      ed.me = E.open_alone()
+      E.source_beats(ed)
+    end
     ed.hash = select(2, r.MIDI_GetHash(take, false, ""))
     L.status = "Editing " .. (slot.name or "clip") .. " in the MIDI editor"
   else
@@ -2045,7 +2099,17 @@ function E.edit_watch(t)
       return
     end
     if not ed.own then
-      if not r.MIDIEditor_GetActive() then E.edit_end() return end
+      -- closed, or on to another item (double-clicked in the arrange)
+      local me = ed.me or r.MIDIEditor_GetActive()
+      local open = me and r.MIDIEditor_GetMode(me) >= 0
+      if not open then E.edit_end() return end
+      if r.MIDIEditor_GetTake(me) ~= r.GetActiveTake(ed.item) then
+        E.edit_end()
+        E.own_beats(ed)
+        return
+      end
+      ed.me = me
+      E.edit_follow(ed)
     else
       -- your own editor: over when it says it is closed, or when a clip elsewhere is selected.
       -- One that never says whether it is open (manual): the Done key in the status line
@@ -2724,7 +2788,14 @@ function E.update()
       if str ~= L.saved_str then H.apply_grid(str) end
     end
     for _, lane in pairs(L.lanes) do
-      for _, slot in pairs(lane.slots) do slot.missing = H.item(slot.guid) == nil or nil end
+      for _, slot in pairs(lane.slots) do
+        local item = H.item(slot.guid)
+        slot.missing = item == nil or nil
+        -- saved or undone while it was being edited: back home
+        if item and not (L.editing and L.editing.item == item) and r.GetMediaItemInfo_Value(item, "D_POSITION") ~= 0 then
+          r.SetMediaItemInfo_Value(item, "D_POSITION", 0)
+        end
+      end
       E.sync_colours(lane)
     end
   end

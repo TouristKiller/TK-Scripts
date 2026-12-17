@@ -856,7 +856,7 @@
 
  <category name="TK Theme Bit">
     <reapack name="TK_Theme_Bit" type="script" desc="TK Theme Bit">
-    <version name="0.9.27" author="TouristKiller" time="2026-12-16T23:43:31Z">
+    <version name="0.9.28" author="TouristKiller" time="2026-12-17T13:02:58Z">
      <source main="main" file="TK_Theme_Bit_Settings.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Settings.lua</source>
      <source main="main" file="TK_Theme_Bit_File_Menu.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_File_Menu.lua</source>
      <source main="main" file="TK_Theme_Bit_Add_Menu.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Add_Menu.lua</source>
@@ -900,12 +900,16 @@
      <source type="theme" file="TK Theme Bit.ReaperThemeZip">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK%20Theme%20Bit.ReaperThemeZip</source>
      <source type="theme" file="TK Theme Bit.ReaperTheme">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK%20Theme%20Bit.ReaperTheme</source>
      <changelog><![CDATA[
-+ Added: Clip Launcher: double-click an empty slot for a new MIDI clip. It opens in the MIDI editor you chose. Also in the slot's right-click menu. Q menu > New MIDI clip sets its length: 1, 2, 4 or 8 bars
-+ Added: Clip Launcher: drag a clip out of the launcher onto a track in the arrange. A copy lands there and the launcher keeps its own. It follows REAPER's snap, Shift ignores it (needs js_ReaScriptAPI)
-+ Added: Clip Launcher: clip length, for MIDI and audio: right-click a clip > Length, 1 to 16 bars. MIDI notes past the end of a shorter clip are kept and come back when the clip gets longer. Audio keeps its speed and pitch, and the file is never changed (audio needs SWS)
-+ Changed: Inspector: Length on a launcher clip now sets the clip's own length, down to 1/4 beat. Before, it only repeated the clip. Ordinary items work as before
-+ Changed: Clip Launcher: in an empty slot only the small square stops the track, and only the dot records on an armed track. Before, a click anywhere in the slot did that
-+ Changed: Clip Launcher: a MIDI clip copied to a place with another tempo keeps its length in beats
++ Added: Drum Machine: TRK gives a pad a mixer track of its own, with its own fader, effects, sends and automation. Also for all pads at once: right-click a pad > Mixer track, or the kit menu. Up to 31 pads
++ Added: Track panel: embedded FX displays now show, right under the pan and volume fields (tracks and master). On lower tracks the input and output rows make room for them
++ Changed: Bit Sampler and Drum Machine (BIT): Release now also fades out the end of the sample, up to the End flag, as RS5K does. Sounds with a long Release can sound different in existing projects
++ Changed: Panel colours > Any theme: a theme with only greys now gets a grey accent instead of Bit's orange
++ Fixed: Drum Machine: switching ONE off could cut the pads' samples short until the project was reopened
++ Fixed: Clip Launcher: a MIDI clip opened while the project plays showed an empty editor. REAPER's MIDI editor now stays on the clip, with the play line running through it (needs SWS and js_ReaScriptAPI)
++ Fixed: Clip Launcher: with some MIDI editor settings the other clips of the track showed through the one you edit
++ Fixed: Mid-Side Split: Mid and Side keep different colours with every theme accent. The open chain of a split now shows its channel's name
++ Fixed: Track panel: the dB value is right-aligned again at 125 %, 150 % and 200 %
++ Fixed: Transport: the tempo is centred above the time signature again at 200 %
 ]]></changelog>
     </version>
     </reapack>
