@@ -2053,7 +2053,7 @@ v2.2.0
 
 <category name="Transport">
     <reapack name="TK_TRANSPORT.lua" type="script" desc="TK_TRANSPORT">
-        <version name="2.4.2" author="TouristKiller" time="2026-12-16T18:47:00Z">
+        <version name="2.4.3" author="TouristKiller" time="2026-12-18T12:02:00Z">
             <source main="main">https://github.com/TouristKiller/TK-Scripts/raw/master/Transport/TK_TRANSPORT.lua</source>
             <source file="json.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Transport/json.lua</source>
             <source file="button_editor.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Transport/button_editor.lua</source>
@@ -2085,9 +2085,8 @@ v2.2.0
             <source file="transport_sets/sticker/loop.png">https://github.com/TouristKiller/TK-Scripts/raw/master/Transport/transport_sets/sticker/loop.png</source>
             <source file="transport_sets/sticker/forward.png">https://github.com/TouristKiller/TK-Scripts/raw/master/Transport/transport_sets/sticker/forward.png</source>
             <changelog><![CDATA[
-            v2.4.2:
-            + Fixed: After a click in the transport REAPER's keyboard shortcuts did not work until you clicked in REAPER again, because the transport window kept the keyboard. It now gives the keyboard back to the arrange or the track list right after the click, so the space bar and your other shortcuts keep working. With js_ReaScriptAPI installed, the MIDI editor or an FX window gets it back if you were working there. Text fields, menus, the Quick FX results, the Settings window and edit mode keep the keyboard while you use them. Reported by Holzwurm
-            + Added: Return keyboard (Settings > Window) switches this off. It is on by default, also for existing presets
+            v2.4.3:
+            + Added: Lock Position and Lock Size in the right-click menu of the transport, so you can lock and unlock the window without opening Settings. They are the same settings as in Settings > Window. Requested by dna598
             ]]></changelog>
         </version>
     </reapack>

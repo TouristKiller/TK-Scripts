@@ -1,8 +1,11 @@
 ﻿-- @description TK_TRANSPORT
 -- @author TouristKiller
--- @version 2.4.2
+-- @version 2.4.3
 -- @changelog
 --[[
+    v2.4.3:
+    + Added: Lock Position and Lock Size in the right-click menu of the transport, so you can lock and unlock the window without opening Settings. They are the same settings as in Settings > Window. Requested by dna598
+
     v2.4.2:
     + Fixed: After a click in the transport REAPER's keyboard shortcuts did not work until you clicked in REAPER again, because the transport window kept the keyboard. It now gives the keyboard back to the arrange or the track list right after the click, so the space bar and your other shortcuts keep working. With js_ReaScriptAPI installed, the MIDI editor or an FX window gets it back if you were working there. Text fields, menus, the Quick FX results, the Settings window and edit mode keep the keyboard while you use them. Reported by Holzwurm
     + Added: Return keyboard (Settings > Window) switches this off. It is on by default, also for existing presets
@@ -390,7 +393,7 @@ do
 end
 
 
-local script_version = "2.4.2"
+local script_version = "2.4.3"
 do
     local info = debug.getinfo(1, 'S')
     if info and info.source then
@@ -13448,6 +13451,16 @@ function Main()
  r.ImGui_Separator(ctx)
  if r.ImGui_MenuItem(ctx, "Show Settings") then
  show_settings = true
+ end
+ -- 2.4.3 (dna598): the two locks of Settings > Window, without opening Settings. Saved at once
+ -- like the other items here, unless the preset already has changes: then it is only marked,
+ -- so those are not saved behind your back.
+ for _, lock in ipairs({ { "Lock Position", "lock_window_position" }, { "Lock Size", "lock_window_size" } }) do
+ local picked, on = r.ImGui_MenuItem(ctx, lock[1], nil, settings[lock[2]] or false)
+ if picked then
+ settings[lock[2]] = on
+ if transport_preset_has_unsaved_changes then MarkTransportPresetChanged() else SaveSettings() end
+ end
  end
  r.ImGui_Separator(ctx)
  if r.ImGui_MenuItem(ctx, "Instance Manager") then
