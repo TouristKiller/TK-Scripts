@@ -1,5 +1,6 @@
 local r = reaper
 local json = require("core.json")
+local SettingsFile = require("core.settings_file")
 
 local M = {}
 
@@ -253,20 +254,19 @@ local function sanitize(state)
   return out
 end
 
+-- In a file of its own: with a few hundred folders it gets longer than REAPER's
+-- settings can keep (see core/settings_file.lua).
+local FILE = "library"
+local OLD = { EXT_SECTION, EXT_KEY }
+
 function M.load()
-  local raw = r.GetExtState(EXT_SECTION, EXT_KEY)
-  if raw == "" then return default_state() end
-  local ok, data = pcall(json.decode, raw)
-  if not ok then return default_state() end
+  local data = SettingsFile.read(FILE, OLD)
+  if not data then return default_state() end
   return sanitize(data)
 end
 
 function M.save(state)
-  local payload = sanitize(state)
-  local ok, encoded = pcall(json.encode, payload)
-  if ok and encoded then
-    r.SetExtState(EXT_SECTION, EXT_KEY, encoded, true)
-  end
+  SettingsFile.write(FILE, sanitize(state), OLD)
 end
 
 return M

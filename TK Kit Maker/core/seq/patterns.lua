@@ -3,6 +3,7 @@
 
 local r = reaper
 local json = require("core.json")
+local SettingsFile = require("core.settings_file")
 local Scales = require("core.scales")
 local Const = require("core.seq.const")
 local Util = require("core.seq.util")
@@ -418,27 +419,23 @@ local function normalize_global_patterns(raw)
   return out
 end
 
+-- In a file: a few presets are longer than REAPER's settings can keep.
+local PATTERN_FILE = "pattern_presets"
+local PATTERN_OLD = { GLOBAL_PATTERN_SECTION, GLOBAL_PATTERN_KEY }
+
 local function load_global_patterns()
-  if not r.GetExtState then return {} end
-  local raw = r.GetExtState(GLOBAL_PATTERN_SECTION, GLOBAL_PATTERN_KEY)
-  if not raw or raw == "" then return {} end
-  local ok, decoded = pcall(json.decode, raw)
-  if not ok or type(decoded) ~= "table" then return {} end
+  local decoded = SettingsFile.read(PATTERN_FILE, PATTERN_OLD)
+  if type(decoded) ~= "table" then return {} end
   local source = type(decoded.presets) == "table" and decoded.presets or (type(decoded.patterns) == "table" and decoded.patterns or decoded)
   return normalize_global_patterns(source)
 end
 
 local function save_global_patterns(patterns)
-  if not r.SetExtState then return false end
   local presets = normalize_global_patterns(patterns)
   for _, item in ipairs(presets) do
     for slot = 1, PATTERN_SLOTS do item.patterns[slot] = compact(item.patterns[slot]) end
   end
-  local payload = { presets = presets }
-  local ok, encoded = pcall(json.encode, payload)
-  if not ok or not encoded then return false end
-  r.SetExtState(GLOBAL_PATTERN_SECTION, GLOBAL_PATTERN_KEY, encoded, true)
-  return true
+  return SettingsFile.write(PATTERN_FILE, { presets = presets }, PATTERN_OLD)
 end
 
 local function resolve_pattern_slot_for_save(state, guid, patterns, selected_idx, slot_idx, current_slot, current_seq)

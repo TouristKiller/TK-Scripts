@@ -3,6 +3,7 @@
 
 local r = reaper
 local json = require("core.json")
+local SettingsFile = require("core.settings_file")
 local Scales = require("core.scales")
 local Const = require("core.seq.const")
 local Util = require("core.seq.util")
@@ -437,23 +438,19 @@ local function euclid_normalize_library(raw)
   return out
 end
 
+-- In a file, for the same reason as the pattern presets (core/settings_file.lua).
+local EUCLID_FILE = "euclid_presets"
+local EUCLID_OLD = { GLOBAL_PATTERN_SECTION, EUCLID_PRESET_KEY }
+
 local function euclid_load_library()
-  if not r.GetExtState then return {} end
-  local raw = r.GetExtState(GLOBAL_PATTERN_SECTION, EUCLID_PRESET_KEY)
-  if not raw or raw == "" then return {} end
-  local ok, dec = pcall(json.decode, raw)
-  if not ok or type(dec) ~= "table" then return {} end
+  local dec = SettingsFile.read(EUCLID_FILE, EUCLID_OLD)
+  if type(dec) ~= "table" then return {} end
   local src = type(dec.presets) == "table" and dec.presets or dec
   return euclid_normalize_library(src)
 end
 
 local function euclid_save_library(patterns)
-  if not r.SetExtState then return false end
-  local payload = { presets = euclid_normalize_library(patterns) }
-  local ok, encoded = pcall(json.encode, payload)
-  if not ok or not encoded then return false end
-  r.SetExtState(GLOBAL_PATTERN_SECTION, EUCLID_PRESET_KEY, encoded, true)
-  return true
+  return SettingsFile.write(EUCLID_FILE, { presets = euclid_normalize_library(patterns) }, EUCLID_OLD)
 end
 
 local function euclid_speed_index(speed)

@@ -1,7 +1,16 @@
 -- @description TK Kit Maker
 -- @author TouristKiller & Flurmechanik
--- @version 2.2.0
+-- @version 2.2.1
 -- @changelog:
+--   2.2.1
+--   # The folders in the Library could be gone after a restart, and saved
+--     patterns and Euclid presets too. REAPER does not keep a setting longer
+--     than 65536 characters safely, and a few hundred folders or presets are
+--     longer than that. They are kept in files now, in REAPER's TK_Kit_Maker
+--     folder. What could still be read from the old setting is brought back.
+--   # When an install did not finish, TK Kit Maker says how to mend it
+--     instead of showing a Lua error.
+--
 --   2.2.0
 --   + The bars of a longer pattern stand side by side: as many as fit in the
 --     window, or all of them in any window. Choose it in the list where you set
@@ -938,7 +947,21 @@ package.path = script_path .. "?.lua;" .. script_path .. "?" .. sep .. "init.lua
 
 math.randomseed(os.time() + math.floor((r.time_precise and r.time_precise() or os.clock()) * 1000))
 
-local MainWindow = require("ui.main_window")
+-- A file that is not there means an install that did not finish: ReaPack read an
+-- old list of files and fetched today's versions of them. Say how to mend it
+-- rather than show a page of Lua search paths.
+local found, MainWindow = pcall(require, "ui.main_window")
+if not found then
+  local missing = tostring(MainWindow):match("module '([^']+)' not found")
+  if missing then
+    r.ShowMessageBox("TK Kit Maker is missing one of its files:\n" .. missing:gsub("%.", "/") .. ".lua\n\n"
+      .. "The install did not finish. In REAPER choose Extensions > ReaPack > Synchronize packages, "
+      .. "then start TK Kit Maker again. If that does not help, uninstall TK Kit Maker in ReaPack "
+      .. "and install it once more.", SCRIPT_NAME, 0)
+    return
+  end
+  error(MainWindow, 0)
+end
 
 local ctx = r.ImGui_CreateContext(SCRIPT_NAME)
 

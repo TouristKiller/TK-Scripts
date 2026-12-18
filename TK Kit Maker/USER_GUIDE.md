@@ -23,8 +23,8 @@ whichever page you go to.
 - The **pin** keeps the window on top of others.
 - The **sliders** button holds the colours, **Auto name on the pads**, **Keep a
   pad as loud with another sample**, this manual, and the two folders Kit Maker uses. They are not the same place: the
-  script is installed under `Scripts`, while presets and the tag cache are
-  written next to REAPER's own data.
+  script is installed under `Scripts`, while your Library folders, presets and
+  the tag cache are written next to REAPER's own data, in `TK_Kit_Maker`.
 - **Esc** closes the window, **Space** plays and stops the beat, on every page.
 
 **Space** goes to the window you clicked last, as everywhere in REAPER. Click in
@@ -1284,7 +1284,7 @@ find your way back to the source file later.
   one export engine, so a kit made one way behaves the same everywhere.
 - Both sequencers store their patterns on the kit track itself, so each rack
   carries its own sequences.
-- Presets, logs, the pattern library and the analysis cache live under
+- Your Library folders, presets, logs, the pattern library and the analysis cache live under
   `.../REAPER/TK_Kit_Maker/` alongside the script's data.
 - Analysis is stored per file path, so the same sample is only ever measured
   once no matter how many collections point at it.
