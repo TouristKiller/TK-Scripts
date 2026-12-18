@@ -1,8 +1,10 @@
 -- @description TK FX BROWSER Mini
 -- @author TouristKiller
--- @version 1.3.1
+-- @version 1.3.2
 -- @changelog:
 --[[ 
+    v1.3.2:
+        + Settings > GUI > Font (as in TK FX BROWSER 3.3.2): any font installed on your computer can be chosen. Click Show system fonts... under the list, then search or scroll. The list is kept, so the scan runs only once; Rescan system fonts picks up fonts you installed later. Works on Windows (also fonts installed for one user only), macOS and Linux, in Studio and Classic.
     v1.3.1:
         + Studio look (as in TK FX BROWSER 3.3.1): names with rating stars, a pin or another small sign are now in the Studio font too. Barlow has no such signs, so the whole line switched to your own font; they have been added to the font that comes with the script.
     v1.3.0:
@@ -1600,6 +1602,7 @@ function SetDefaultConfig()
         patchbay_node_width = 180,
         patchbay_snap_to_grid = false,
         patchbay_prevent_overlap = true,
+        system_font = "", -- a font installed on the computer; "" = the fixed list
         selected_font = 1,  -- 1 = Arial (eerste in de fonts array)
         font_size = 11,  -- Default font size
         -- Custom folder font settings
@@ -5999,14 +6002,14 @@ function UpdateFonts()
     end
 
     
-    NormalFont = TKS.make_font("medium", TKFXfonts[config.selected_font], config.font_size)
-    TinyFont = TKS.make_font("medium", TKFXfonts[config.selected_font], config.font_size - 2)
-    LargeFont = TKS.make_font("bold", TKFXfonts[config.selected_font], config.font_size + 4)
+    NormalFont = TKS.make_font("medium", TKS.font_face(TKFXfonts), config.font_size)
+    TinyFont = TKS.make_font("medium", TKS.font_face(TKFXfonts), config.font_size - 2)
+    LargeFont = TKS.make_font("bold", TKS.font_face(TKFXfonts), config.font_size + 4)
     SettingsFont = TKS.make_font("medium", GetSettingsFontName(), 12, true)
     SettingsLargeFont = TKS.make_font("bold", GetSettingsFontName(), 16, true)
     -- Custom folder font (can be independent size)
     local cfs = config.custom_folder_use_default_font and config.font_size or (config.custom_folder_font_size or config.font_size)
-    CustomFolderFont = TKS.make_font("medium", TKFXfonts[config.selected_font], cfs)
+    CustomFolderFont = TKS.make_font("medium", TKS.font_face(TKFXfonts), cfs)
 
     r.ImGui_Attach(ctx, NormalFont)
     r.ImGui_Attach(ctx, TinyFont)
@@ -6016,12 +6019,12 @@ function UpdateFonts()
     r.ImGui_Attach(ctx, CustomFolderFont)
 end
 
-NormalFont = TKS.make_font("medium", TKFXfonts[config.selected_font], config.font_size)
-TinyFont = TKS.make_font("medium", TKFXfonts[config.selected_font], config.font_size - 2)
-LargeFont = TKS.make_font("bold", TKFXfonts[config.selected_font], config.font_size + 4)
+NormalFont = TKS.make_font("medium", TKS.font_face(TKFXfonts), config.font_size)
+TinyFont = TKS.make_font("medium", TKS.font_face(TKFXfonts), config.font_size - 2)
+LargeFont = TKS.make_font("bold", TKS.font_face(TKFXfonts), config.font_size + 4)
 SettingsFont = TKS.make_font("medium", GetSettingsFontName(), 12, true)
 SettingsLargeFont = TKS.make_font("bold", GetSettingsFontName(), 16, true)
-CustomFolderFont = TKS.make_font("medium", TKFXfonts[config.selected_font], config.custom_folder_use_default_font and config.font_size or (config.custom_folder_font_size or config.font_size))
+CustomFolderFont = TKS.make_font("medium", TKS.font_face(TKFXfonts), config.custom_folder_use_default_font and config.font_size or (config.custom_folder_font_size or config.font_size))
 
 r.ImGui_Attach(ctx, NormalFont)
 r.ImGui_Attach(ctx, LargeFont)
@@ -7195,6 +7198,7 @@ function ImportThemeFromMediaBrowser()
         for i, font_name in ipairs(TKFXfonts) do
             if font_name == options.selected_font then
                 config.selected_font = i
+                config.system_font = ""
                 needs_font_update = true
                 break
             end
@@ -7234,6 +7238,7 @@ function ResetThemeToDefaults()
         "tab_hovered_gray",
         "tab_hovered_color",
         "selected_font",
+        "system_font",
         "font_size",
         "custom_folder_use_default_font",
         "custom_folder_font_size",
@@ -7511,17 +7516,8 @@ function ShowConfigWindow()
             TKS.row_at(ctx, 1, column1_width, "T")
             TKS.mark(nil, "Font", "f", TKS.row_name(ctx, "Font:"))
             TKS.after_label(ctx, 0, 10)
-            if r.ImGui_BeginCombo(ctx, "##Font", TKS.font_name(TKFXfonts[config.selected_font])) then
-                TKS.font_choice(ctx)
-                for i, font_name in ipairs(TKFXfonts) do
-                    local is_selected = (config.selected_font == i) and not TKS.font_on()
-                    if r.ImGui_Selectable(ctx, font_name, is_selected) then
-                        config.selected_font = i
-                        if TKS.on() then config.studio_font = false end
-                        needs_font_update = true
-                        SaveConfig()
-                    end
-                end
+            if r.ImGui_BeginCombo(ctx, "##Font", TKS.font_name(TKS.font_face(TKFXfonts)), r.ImGui_ComboFlags_HeightLargest()) then
+                TKS.font_items(ctx, TKFXfonts)
                 r.ImGui_EndCombo(ctx)
             end
             
@@ -29232,9 +29228,9 @@ function InitializeImGuiContext()
     if not ctx then
         ctx = r.ImGui_CreateContext('TK FX Browser')
         
-        NormalFont = TKS.make_font("medium", TKFXfonts[config.selected_font], 11)
-        TinyFont = TKS.make_font("medium", TKFXfonts[config.selected_font], 9)
-        LargeFont = TKS.make_font("bold", TKFXfonts[config.selected_font], 15)
+        NormalFont = TKS.make_font("medium", TKS.font_face(TKFXfonts), 11)
+        TinyFont = TKS.make_font("medium", TKS.font_face(TKFXfonts), 9)
+        LargeFont = TKS.make_font("bold", TKS.font_face(TKFXfonts), 15)
 
         r.ImGui_Attach(ctx, NormalFont)
         r.ImGui_Attach(ctx, TinyFont)

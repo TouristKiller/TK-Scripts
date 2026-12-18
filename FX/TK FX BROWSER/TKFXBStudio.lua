@@ -1078,6 +1078,153 @@ function S.font_choice(ctx)
     end
 end
 
+-- ---------------------------------------------------------------------------
+-- System fonts: any font installed on the computer, next to the fixed list. The names
+-- come from the registry (Windows), system_profiler (macOS) or fc-list (Linux), the way
+-- TK Transport finds them, and are kept between sessions until Rescan.
+-- ---------------------------------------------------------------------------
+local sysf = { list = nil, query = "", focus = false }
+local STYLE = { "bold", "italic", "oblique", "regular", "normal", "book", "roman", "thin", "hairline",
+    "light", "medium", "semibold", "demibold", "extrabold", "ultrabold", "heavy", "black", "extralight",
+    "ultralight", "semilight", "demilight", "extrablack", "ultrablack" }
+table.sort(STYLE, function(a, b) return #a < #b end) -- longest last, tried first
+
+-- "Segoe UI Semibold Italic (TrueType)" -> "Segoe UI"; "Cambria & Cambria Math" -> both.
+local function family_names(raw, add)
+    raw = raw:gsub("%s*%((.-)%)%s*$", "")
+    for name in (raw .. " & "):gmatch("(.-)%s+&%s+") do
+        local words = {}
+        for w in name:gmatch("%S+") do words[#words + 1] = w end
+        local function style(w) -- "BoldItalic", "SemiBold", "Light" ...
+            w = w:lower():gsub("[%-_]", "")
+            repeat
+                local hit = false
+                for i = #STYLE, 1, -1 do
+                    if w:sub(1, #STYLE[i]) == STYLE[i] then w, hit = w:sub(#STYLE[i] + 1), true break end
+                end
+            until not hit or w == ""
+            return w == ""
+        end
+        while #words > 1 and style(words[#words]) do words[#words] = nil end
+        local last = words[#words] -- "Academico-BoldItalic"
+        local stem, tail = last:match("^(.-)%-(%a+)$")
+        if stem and stem ~= "" and style(tail) then words[#words] = stem end
+        add(table.concat(words, " "))
+    end
+end
+
+local function run(cmd)
+    if r.GetOS():match("Win") and r.ExecProcess then
+        -- ExecProcess shows no console window, unlike io.popen, but stalls on long output:
+        -- the list goes through a file instead.
+        local tmp = dir .. "system_fonts.tmp"
+        r.ExecProcess('cmd.exe /C ' .. cmd .. ' > "' .. tmp .. '"', 15000)
+        local f = io.open(tmp, "r")
+        if not f then return "" end
+        local out = f:read("*a") or ""
+        f:close()
+        os.remove(tmp)
+        return out
+    end
+    local p = io.popen(cmd .. " 2>/dev/null")
+    if not p then return "" end
+    local out = p:read("*a") or ""
+    p:close()
+    return out
+end
+
+function S.scan_system_fonts()
+    local list, seen = {}, {}
+    local function add(name)
+        name = (name or ""):match("^%s*(.-)%s*$")
+        if #name > 1 and not name:match("^%.") and not seen[name:lower()] then
+            seen[name:lower()] = true
+            list[#list + 1] = name
+        end
+    end
+    local os_name = r.GetOS()
+    if os_name:match("Win") then
+        for _, hive in ipairs { "HKLM", "HKCU" } do -- fonts installed for one user sit under HKCU
+            local out = run('reg query "' .. hive .. '\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Fonts"')
+            for line in out:gmatch("[^\r\n]+") do
+                local raw, file = line:match("^%s+(.-)%s+REG_[%u_]+%s*(.-)%s*$")
+                if raw and not (file or ""):lower():match("%.fon$") then family_names(raw, add) end -- .fon: bitmap, ImGui cannot draw it
+            end
+        end
+    elseif os_name:match("OSX") or os_name:match("mac") then
+        for line in run('system_profiler SPFontsDataType | grep "Family:"'):gmatch("[^\n]+") do
+            add(line:match("Family:%s*(.-)%s*$"))
+        end
+    end
+    if #list == 0 then
+        for line in run("fc-list : family"):gmatch("[^\n]+") do
+            for part in line:gmatch("[^,]+") do add(part) end
+        end
+    end
+    table.sort(list, function(a, b) return a:lower() < b:lower() end)
+    sysf.list = list
+    r.SetExtState("TK_FX_BROWSER", "system_fonts", table.concat(list, "|"), true)
+    return list
+end
+
+local function system_fonts()
+    if not sysf.list then
+        local saved = r.GetExtState("TK_FX_BROWSER", "system_fonts")
+        if saved ~= "" then
+            sysf.list = {}
+            for name in saved:gmatch("[^|]+") do sysf.list[#sysf.list + 1] = name end
+        end
+    end
+    return sysf.list
+end
+
+-- The font the windows use when Barlow is off: a system font, or one of the fixed list.
+function S.font_face(list)
+    local sys = config and config.system_font
+    if type(sys) == "string" and sys ~= "" then return sys end
+    return list[config and config.selected_font or 1] or list[1]
+end
+
+local function choose(index, sys)
+    config.selected_font, config.system_font = index or config.selected_font, sys or ""
+    if S.on() then config.studio_font = false end
+    needs_font_update = true
+    SaveConfig()
+end
+
+local function keep_open() -- the name changed in ReaImGui 0.10
+    local f = r.ImGui_SelectableFlags_NoAutoClosePopups or r.ImGui_SelectableFlags_DontClosePopups
+    return f and f() or 0
+end
+
+-- Everything inside the Font combo: Barlow, the fixed list, then the system fonts.
+function S.font_items(ctx, list)
+    local sys_now = config.system_font or ""
+    S.font_choice(ctx)
+    for i, name in ipairs(list) do
+        if r.ImGui_Selectable(ctx, name, config.selected_font == i and sys_now == "" and not S.font_on()) then choose(i, "") end
+    end
+    r.ImGui_Separator(ctx)
+    local fonts = system_fonts()
+    if not fonts then
+        if r.ImGui_Selectable(ctx, "Show system fonts...", false, keep_open()) then S.scan_system_fonts() sysf.focus = true end
+        if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Lists every font installed on this computer (takes a moment the first time)") end
+        return
+    end
+    if sysf.focus then r.ImGui_SetKeyboardFocusHere(ctx) sysf.focus = false end -- just scanned: straight into the search field
+    r.ImGui_SetNextItemWidth(ctx, -1)
+    local _, q = r.ImGui_InputTextWithHint(ctx, "##sysfontsearch", "Search " .. #fonts .. " system fonts", sysf.query)
+    sysf.query = q
+    local needle = q:lower()
+    for _, name in ipairs(fonts) do
+        if needle == "" or name:lower():find(needle, 1, true) then
+            if r.ImGui_Selectable(ctx, name .. "##sys", sys_now == name and not S.font_on()) then choose(nil, name) end
+        end
+    end
+    r.ImGui_Separator(ctx)
+    if r.ImGui_Selectable(ctx, "Rescan system fonts", false, keep_open()) then S.scan_system_fonts() end
+end
+
 function S.settings_row(ctx, x1, x2, x3, x4, w)
     local function tip(t) if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, t) end end
     S.row_at(ctx, 1, x1, "L")
