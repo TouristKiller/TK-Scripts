@@ -915,6 +915,75 @@
     </reapack>
  </category>
 
+  <category name="TK Theme Pro">
+    <reapack name="TK_Theme_Pro" type="script" desc="TK Theme Pro">
+    <version name="0.1.0" author="TouristKiller" time="2026-12-19T14:30:01Z">
+      <changelog><![CDATA[+ First alpha of TK Theme Pro: a REAPER theme in the look of Studio Pro
++ Track panel, mixer and transport rebuilt after the original, with real faders for volume and pan
++ Optional: inserts and sends under the track controls (settings > Tracks and mixer)
++ Tool bar (own window): tools (arrow, range, split, eraser, pencil, mute, bend, listen), quantize, snap, follow, zoom, scratch pad and more
++ Start page: recent projects, templates, project details and notes, settings and help
++ Scratch Pad: try out ideas next to the arrangement, each pad with its own loop
++ Quantize panel, Studio Pro layout (and back to your own), Appearance: hue, saturation, luminance, contrast, dark and light
++ Settings window (ReaImGui); the i and folder keys can open TK Theme Bit's Inspector, TK Media Browser or TK Workbench
+# Needs ReaImGui and js_ReaScriptAPI; SWS recommended; REAPER's menu bar in the theme's colours needs TK Native Helper (Windows)
+# Tested on Windows only]]></changelog>
+      <source main="main" file="TK_Theme_Pro_Settings.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/TK_Theme_Pro_Settings.lua</source>
+      <source main="main" file="TK_Theme_Pro_Toolbar.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/TK_Theme_Pro_Toolbar.lua</source>
+      <source main="main" file="tools/TK_Theme_Pro_Start.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/tools/TK_Theme_Pro_Start.lua</source>
+      <source main="main" file="tools/TK_Theme_Pro_Scratch.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/tools/TK_Theme_Pro_Scratch.lua</source>
+      <source main="main" file="tools/TK_Theme_Pro_Quantize.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/tools/TK_Theme_Pro_Quantize.lua</source>
+      <source main="main" file="tools/TK_Theme_Pro_Quantize_Now.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/tools/TK_Theme_Pro_Quantize_Now.lua</source>
+      <source main="main" file="tools/TK_Theme_Pro_Quantize_50.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/tools/TK_Theme_Pro_Quantize_50.lua</source>
+      <source main="main" file="tools/TK_Theme_Pro_Restore_Timing.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/tools/TK_Theme_Pro_Restore_Timing.lua</source>
+      <source main="main" file="tools/TK_Theme_Pro_Toggle_Zoom.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/tools/TK_Theme_Pro_Toggle_Zoom.lua</source>
+      <source main="main" file="tools/TK_Theme_Pro_Store_Zoom.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/tools/TK_Theme_Pro_Store_Zoom.lua</source>
+      <source main="main" file="tools/TK_Theme_Pro_Layout.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/tools/TK_Theme_Pro_Layout.lua</source>
+      <source main="main" file="tools/TK_Theme_Pro_Layout_Back.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/tools/TK_Theme_Pro_Layout_Back.lua</source>
+      <source main="main" file="tools/TK_Theme_Pro_Info.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/tools/TK_Theme_Pro_Info.lua</source>
+      <source main="main" file="tools/TK_Theme_Pro_Media.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/tools/TK_Theme_Pro_Media.lua</source>
+      <source main="main" file="tools/TK_Theme_Pro_Tool_Arrow.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/tools/TK_Theme_Pro_Tool_Arrow.lua</source>
+      <source main="main" file="tools/TK_Theme_Pro_Tool_Range.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/tools/TK_Theme_Pro_Tool_Range.lua</source>
+      <source main="main" file="tools/TK_Theme_Pro_Tool_Split.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/tools/TK_Theme_Pro_Tool_Split.lua</source>
+      <source main="main" file="tools/TK_Theme_Pro_Tool_Eraser.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/tools/TK_Theme_Pro_Tool_Eraser.lua</source>
+      <source main="main" file="tools/TK_Theme_Pro_Tool_Pencil.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/tools/TK_Theme_Pro_Tool_Pencil.lua</source>
+      <source main="main" file="tools/TK_Theme_Pro_Tool_Mute.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/tools/TK_Theme_Pro_Tool_Mute.lua</source>
+      <source main="main" file="tools/TK_Theme_Pro_Tool_Bend.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/tools/TK_Theme_Pro_Tool_Bend.lua</source>
+      <source main="main" file="tools/TK_Theme_Pro_Tool_Listen.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/tools/TK_Theme_Pro_Tool_Listen.lua</source>
+      <source file="TK_Theme_Pro_Palette.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/TK_Theme_Pro_Palette.lua</source>
+      <source file="TK_Theme_Pro_State.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/TK_Theme_Pro_State.lua</source>
+      <source file="TK_Theme_Pro_Watch.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/TK_Theme_Pro_Watch.lua</source>
+      <source file="tools/TK_Theme_Pro_Menu.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/tools/TK_Theme_Pro_Menu.lua</source>
+      <source file="tools/TK_Theme_Pro_Tool_Click.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/tools/TK_Theme_Pro_Tool_Click.lua</source>
+      <source file="tools/grid.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/tools/grid.lua</source>
+      <source file="tools/look.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/tools/look.lua</source>
+      <source file="tools/look_keys.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/tools/look_keys.lua</source>
+      <source file="tools/scratch.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/tools/scratch.lua</source>
+      <source file="tools/tools.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/tools/tools.lua</source>
+      <source file="tools/view.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/tools/view.lua</source>
+      <source file="toolbar/100.png">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/toolbar/100.png</source>
+      <source file="toolbar/100box.png">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/toolbar/100box.png</source>
+      <source file="toolbar/100ink.png">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/toolbar/100ink.png</source>
+      <source file="toolbar/100lightbox.png">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/toolbar/100lightbox.png</source>
+      <source file="toolbar/125.png">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/toolbar/125.png</source>
+      <source file="toolbar/125box.png">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/toolbar/125box.png</source>
+      <source file="toolbar/125ink.png">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/toolbar/125ink.png</source>
+      <source file="toolbar/125lightbox.png">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/toolbar/125lightbox.png</source>
+      <source file="toolbar/150.png">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/toolbar/150.png</source>
+      <source file="toolbar/150box.png">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/toolbar/150box.png</source>
+      <source file="toolbar/150ink.png">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/toolbar/150ink.png</source>
+      <source file="toolbar/150lightbox.png">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/toolbar/150lightbox.png</source>
+      <source file="toolbar/200.png">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/toolbar/200.png</source>
+      <source file="toolbar/200box.png">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/toolbar/200box.png</source>
+      <source file="toolbar/200ink.png">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/toolbar/200ink.png</source>
+      <source file="toolbar/200lightbox.png">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/toolbar/200lightbox.png</source>
+      <source file="toolbar/map.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/toolbar/map.lua</source>
+      <source file="colours.zip">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/colours.zip</source>
+      <source type="theme" file="TK Theme Pro.ReaperThemeZip">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/TK%20Theme%20Pro.ReaperThemeZip</source>
+      <source type="theme" file="TK Theme Pro.ReaperTheme">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/TK%20Theme%20Pro.ReaperTheme</source>
+    </version>
+    </reapack>
+  </category>
  <category name="TK Toolbar Icons">
     <reapack name="TK_Toolbar_Icons" type="script" desc="TK Toolbar Icons">
     <version name="1.0.0" author="TouristKiller" time="2026-11-24T12:32:28Z">
