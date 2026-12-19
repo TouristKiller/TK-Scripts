@@ -1,0 +1,57 @@
+# TK Theme Pro (alpha)
+
+A REAPER theme in the look of Studio Pro, with its own tool bar, Start page, Scratch Pad,
+Quantize panel and a settings window. Made by TouristKiller. Not affiliated with Fender or PreSonus.
+
+![TK Theme Pro](images/overview.png)
+
+## Install
+
+1. In ReaPack, add the TK Scripts repository if you don't have it yet:
+   `https://raw.githubusercontent.com/TouristKiller/TK-Scripts/master/index.xml`
+2. Install **TK Theme Pro** (category *TK Theme Pro*).
+3. Choose the theme: *Options > Themes > TK Theme Pro*.
+4. Click the gear in the transport, or run the action *Script: TK_Theme_Pro_Settings.lua*.
+   From there you can show the tool bar, set the Studio Pro layout and change the look.
+
+## What is in it
+
+- **Theme**: track panel, mixer and transport rebuilt after the original, with real faders for
+  volume and pan. Optional: inserts and sends under the track controls (*Tracks and mixer*).
+- **Tool bar** (its own window, docks on top): arrow, range, split, eraser, pencil, mute, bend and
+  listen tools, quantize, snap, follow and zoom, the Scratch Pad and more. Right-click a key for
+  more options.
+- **Start page**: recent projects, projects and templates, details and notes of a project,
+  audio and MIDI setup, settings and help.
+- **Scratch Pad**: try out ideas next to the arrangement; each pad has its own loop.
+- **Quantize panel**, **Studio Pro layout** (and back to your own layout).
+- **Appearance**: hue, saturation, luminance and contrast, dark and light.
+- The i and folder keys of the transport can open TK Theme Bit's Inspector, TK Media Browser or
+  TK Workbench when those are installed.
+
+![Start page](images/start.png) ![Settings](images/settings.png)
+
+## Needs
+
+- REAPER 7
+- **ReaImGui** and **js_ReaScriptAPI** (both through ReaPack, ReaTeam Extensions)
+- Recommended: **SWS** (some snap options, opening web pages and folders)
+- REAPER's menu bar in the theme's colours: **TK Native Helper 1.1.0+** (Windows only)
+
+## Known limitations (alpha)
+
+- Tested on Windows only. Mac and Linux should load the theme, but the scripts are untested there.
+- The transport keys light up for what is on (mixer, metronome, ...) through a small script.
+  Turn on *Also when this window is closed* in the settings to have it start with REAPER.
+- After an update of the scripts, restart REAPER: a script that runs in the background keeps its
+  old code until then.
+- A theme cannot see if a track is MIDI, mono or stereo: every track gets the same icon.
+- The split between inserts and sends in the mixer is the same for all strips.
+- The Scratch Pad plays with its own play key, not with REAPER's transport.
+- No snap to zero crossings and no groove quantize: REAPER has no such snap.
+- The tool bar assigns no keyboard shortcuts; the tools are actions you can give keys yourself.
+- With the Studio Pro layout the right docker can end up next to the tool bar (REAPER's docker
+  order).
+- At 150 % and more the left block of the tool bar drops out when the bar is too narrow.
+
+Feedback is welcome in the forum thread.
