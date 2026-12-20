@@ -42,6 +42,13 @@ local function grey(v)
   return curve[#curve][2]
 end
 local function orange(h, s) return h >= 17.5 and h <= 27.5 and s >= 0.5 end
+-- a colour turned round the colour wheel by deg degrees (the accent's hue setting)
+local function turn(c, deg)
+  local h, s, v = hsv(c[1], c[2], c[3])
+  h = (h + deg) % 360
+  local k = function(n) local q = (n + h / 60) % 6 return v * 255 * (1 - s * math.max(0, math.min(q, 4 - q, 1))) end
+  return { k(5), k(3), k(1) }
+end
 
 local function forget() caches, ncache = { {}, {}, {}, {} }, 0 end
 local function lum(c) return (c[1] * 299 + c[2] * 587 + c[3] * 114) / 1000 end
@@ -108,7 +115,9 @@ local function calc(c, kind)
   return pack(o, A)
 end
 local function map(c, kind)
-  if not SK.on or SK.off or not c then return c end
+  if not c then return c end
+  if SK.modc and (math.floor(c) >> 8 & 0xFFFFFF) == 0x5FB8FF then c = SK.modc << 8 | (math.floor(c) & 255) end   -- (modulation's own colour)
+  if not SK.on or SK.off then return c end
   kind = kind or 1
   local m = caches[kind][c]
   if not m then
@@ -160,6 +169,7 @@ end
 function SK.load(text)
   P, kept = {}, {}
   for k, v in text:gmatch("(%w+)=#(%x%x%x%x%x%x)") do P[k] = rgb(v) end
+  if P.accent and (SK.hue or 0) ~= 0 then P.accent = turn(P.accent, SK.hue) end
   local K, W = { 0, 0, 0 }, { 255, 255, 255 }
   SK.light = text:find("mode=light", 1, true) ~= nil
   SK.panel = pack(P.panel, 255)
@@ -198,10 +208,34 @@ function SK.watch()
     end
   end
   SK.other = other                                   -- (a theme that is no TK Theme is followed)
-  if text == seen then return end
-  seen = text
+  local hue = tonumber(r.GetExtState(SK.EXT, "accent_hue")) or 0
+  local mc = r.GetExtState(SK.EXT, "mod_colour")
+  local key = (text or "") .. "|" .. hue .. "|" .. mc
+  if key == seen then return end
+  seen = key
+  SK.hue = hue
   if text then SK.load(text) end
   SK.on = text ~= nil
+  SK.modc = SK.mod_for(mc)
+  forget()
+end
+-- modulation's colour (forum, tonalstates 2026-12-18: with a blue accent the two looked alike).
+-- Auto: Bitwig's blue, or orange when the accent itself is blue-ish
+SK.MODS = { "auto", "blue", "orange", "green", "purple", "pink", "yellow" }
+SK.MODC = { blue = false, orange = 0xF0A040, green = 0x4FD1A0, purple = 0xB48CFF, pink = 0xFF70B8, yellow = 0xE8C547 }
+function SK.mod_for(mc)
+  if SK.MODC[mc] ~= nil then return SK.MODC[mc] or nil end
+  if not (SK.on and P and P.accent) then return nil end
+  local h, s = hsv(P.accent[1], P.accent[2], P.accent[3])
+  local d = math.abs(h - 206)
+  if d > 180 then d = 360 - d end
+  return (s > 0.25 and d < 40) and 0xF0A040 or nil
+end
+function SK.mod_sel() local v = r.GetExtState(SK.EXT, "mod_colour") return v ~= "" and v or "auto" end
+-- key: "mod_colour" or "accent_hue"; keep = false while a slider is dragged (not written to disk each frame)
+function SK.set_look(key, v, keep)
+  r.SetExtState(SK.EXT, key, tostring(v), keep ~= false)
+  next_at = 0
 end
 
 -- the drawing calls, with their colour's place

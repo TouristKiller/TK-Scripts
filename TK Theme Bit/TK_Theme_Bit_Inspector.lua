@@ -42,7 +42,7 @@ end
 if r.set_action_options then r.set_action_options(1 | 4) end
 local _, _, section_id, cmd_id = r.get_action_context()
 
-local ctx = r.ImGui_CreateContext("TK Theme Bit inspector")
+local ctx = r.ImGui_CreateContext(TKBIT_OPS and "TK Theme Bit operators" or "TK Theme Bit inspector")
 -- a very narrow panel (docked and dragged small) leaves widths of 0 or less, and ImGui
 -- stops the script on a zero-size InvisibleButton: every one is at least 1 x 1 (this
 -- changes the function for this script only)
@@ -182,6 +182,8 @@ local want_close = false
 -- parts hidden through the header's right-click menu, and an ACTIONS block of their own
 -- actions. ctx_key: the context drawn now; any: something drawn since the main header.
 local U = { ctx_key = "track", any = false, hidden = {}, actions = {} }
+U.OPS = TKBIT_OPS            -- started by TK_Theme_Bit_Operators.lua: only the OPERATORS, in a small window
+U.WHAT = U.OPS and "operators" or "inspector"
 local function head(title, main)
   if not main then r.ImGui_Dummy(ctx, 0, 4) end
   if main then U.any = false end
@@ -209,7 +211,7 @@ local function head(title, main)
     r.ImGui_DrawList_AddRect(dl, x + w - 35, y + 5, x + w - 25, y + 14, ic, 1)
     if docked then r.ImGui_DrawList_AddRectFilled(dl, x + w - 35, y + 5, x + w - 32, y + 14, C.accent) end
     if hov then
-      r.ImGui_SetTooltip(ctx, docked and "Float the inspector"
+      r.ImGui_SetTooltip(ctx, docked and "Float the " .. U.WHAT or U.OPS and "Dock the operators (in REAPER's first docker)"
         or "Dock the inspector (in REAPER's first docker; set that docker to the left for Bitwig's place)")
     end
     r.ImGui_SetCursorScreenPos(ctx, x + w - 19, y + 2)
@@ -218,7 +220,7 @@ local function head(title, main)
     ic = hov and C.text or C.dim
     r.ImGui_DrawList_AddLine(dl, x + w - 15, y + 6, x + w - 8, y + 13, ic, 1.4)
     r.ImGui_DrawList_AddLine(dl, x + w - 8, y + 6, x + w - 15, y + 13, ic, 1.4)
-    if hov then r.ImGui_SetTooltip(ctx, "Close the inspector") end
+    if hov then r.ImGui_SetTooltip(ctx, "Close the " .. U.WHAT) end
     r.ImGui_SetCursorScreenPos(ctx, x, y)
   end
   r.ImGui_Dummy(ctx, w, 22)
@@ -2267,6 +2269,92 @@ do
     if ok and type(m) == "table" and m.op_push then U.NM = m end
   end
 end
+-- the key at the right of OPERATORS: the same in a window of its own (forum, Alain 2026-12-18)
+function U.ops_key(x, y)
+  local bx, by = r.ImGui_GetCursorPos(ctx)
+  r.ImGui_SetCursorScreenPos(ctx, x, y)
+  local hit = r.ImGui_InvisibleButton(ctx, "##opswin", 16, 16)
+  local hov = r.ImGui_IsItemHovered(ctx)
+  local dl, col = r.ImGui_GetWindowDrawList(ctx), hov and C.text or C.dim
+  r.ImGui_DrawList_AddRect(dl, x + 2, y + 5, x + 10, y + 13, col, 1)
+  r.ImGui_DrawList_AddRectFilled(dl, x + 6, y + 2, x + 14, y + 9, C.headbar)
+  r.ImGui_DrawList_AddRect(dl, x + 6, y + 2, x + 14, y + 9, col, 1)
+  if hov then r.ImGui_SetTooltip(ctx, "Operators in a window of their own, also for over a maximized MIDI editor.\nAs an action: TK_Theme_Bit_Operators, after the first click in the Main\nand the MIDI Editor section of the action list (give it a key)") end
+  if hit then
+    local file = (debug.getinfo(1, "S").source:match("^@?(.*[\\/])") or "") .. "TK_Theme_Bit_Operators.lua"
+    -- (an action in Main and in the MIDI editor's section, so it can have a key in both)
+    local there = r.file_exists(file)
+    if there then r.AddRemoveReaScript(true, 32060, file, false) end
+    local cmd = there and r.AddRemoveReaScript(true, 0, file, true) or 0
+    if cmd > 0 then r.Main_OnCommand(cmd, 0) end
+  end
+  r.ImGui_SetCursorPos(ctx, bx, by)
+  r.ImGui_Dummy(ctx, 0, 0)
+end
+-- the own window: its bar says which notes it works on, with a pin at the left
+function U.ops_head(take, count)
+  local x, y = r.ImGui_GetCursorScreenPos(ctx)
+  local ed = r.MIDIEditor_GetActive()
+  local sel = take and ed and r.MIDIEditor_GetTake(ed) == take and r.MIDI_EnumSelNotes(take, -1) ~= -1
+  head(count == 0 and "OPERATORS" or ("OPERATORS (%s%d %s)"):format(sel and "" or "ALL ", count, count == 1 and "NOTE" or "NOTES"), true)
+  local cx, cy = r.ImGui_GetCursorPos(ctx)
+  r.ImGui_SetCursorScreenPos(ctx, x - 2, y + 2)
+  if r.ImGui_InvisibleButton(ctx, "##pin", 16, 16) then
+    U.ops_pin = not U.ops_pin
+    r.SetExtState(U.EXT, "ops_pin", U.ops_pin and "1" or "0", true)
+  end
+  local hov = r.ImGui_IsItemHovered(ctx)
+  local dl, col = r.ImGui_GetWindowDrawList(ctx), U.ops_pin and C.accent or hov and C.text or C.dim
+  r.ImGui_DrawList_AddRectFilled(dl, x + 3, y + 5, x + 9, y + 10, col, 1)
+  r.ImGui_DrawList_AddRectFilled(dl, x + 1, y + 10, x + 11, y + 12, col)
+  r.ImGui_DrawList_AddLine(dl, x + 6, y + 12, x + 6, y + 17, col, 1.4)
+  if hov then r.ImGui_SetTooltip(ctx, U.ops_pin and "Pinned: stays in front of other windows. Click: let go" or "Click: keep it in front of other windows") end
+  r.ImGui_SetCursorPos(ctx, cx, cy)
+  r.ImGui_Dummy(ctx, 0, 0)
+end
+-- what it works on: the take in the MIDI editor, else the first selected MIDI item
+function U.ops_take()
+  local ed = r.MIDIEditor_GetActive()
+  local take = ed and r.MIDIEditor_GetTake(ed)
+  if take and r.ValidatePtr2(0, take, "MediaItem_Take*") then return take end
+  for i = 0, r.CountSelectedMediaItems(0) - 1 do
+    take = r.GetActiveTake(r.GetSelectedMediaItem(0, i))
+    if take and r.TakeIsMIDI(take) then return take end
+  end
+end
+-- a moment after the last click the keyboard goes back to the MIDI editor (or the arrange), so its
+-- shortcuts and Space keep working. Not while typing or in a menu, and not for a loose window (it would
+-- go behind the editor)
+function U.ops_focus()
+  if r.ImGui_IsAnyMouseDown(ctx) or r.ImGui_IsAnyItemActive(ctx) or r.ImGui_GetKeyMods(ctx) ~= 0
+    or r.ImGui_IsPopupOpen(ctx, "", r.ImGui_PopupFlags_AnyPopup()) then
+    U.ops_busy = r.time_precise()
+    return
+  end
+  if r.time_precise() - (U.ops_busy or 0) < 0.6 or not (U.ops_pin or r.ImGui_IsWindowDocked(ctx))
+    or not r.ImGui_IsWindowFocused(ctx, r.ImGui_FocusedFlags_AnyWindow()) then return end
+  U.ops_busy = r.time_precise()
+  local ed = r.MIDIEditor_GetActive()
+  if not ed then
+    r.SetCursorContext(r.GetCursorContext2(true) == 0 and 0 or 1)
+    local f = r.JS_Window_SetFocus and r.JS_Window_GetFocus()
+    local arr = f and r.JS_Window_GetClassName(f) == "reaper_imgui_context" and r.JS_Window_FindChildByID(r.GetMainHwnd(), 1000)
+    if arr then                                      -- (that did not reach the arrange: with js)
+      r.JS_Window_SetForeground(r.GetMainHwnd())
+      r.JS_Window_SetFocus(arr)
+    end
+    return
+  end
+  if not r.JS_Window_SetFocus then return end
+  local root = ed
+  for _ = 1, 16 do
+    local up = r.JS_Window_GetParent(root)
+    if not up or not r.JS_Window_IsChild(up, root) then break end
+    root = up
+  end
+  r.JS_Window_SetForeground(root)
+  r.JS_Window_SetFocus(ed)
+end
 function U.draw_ops(take)
   local NM = U.NM
   local notes = clip_notes(take)
@@ -2285,7 +2373,13 @@ function U.draw_ops(take)
     fills = fills or o.occ >= 9
     for _, p in ipairs({ "occ", "rl", "rs", "rp", "cu", "ve", "on" }) do if o[p] ~= f[p] then mixed[p] = true end end
   end
-  head("OPERATORS")
+  if U.OPS then U.ops_head(take, #notes)
+  else
+    local hx, hy = r.ImGui_GetCursorScreenPos(ctx)
+    local hw = r.ImGui_GetContentRegionAvail(ctx)
+    head("OPERATORS")
+    U.ops_key(hx + hw - 18, hy + 6)
+  end
   local function edit_ops(fn, done)
     r.PreventUIRefresh(1)
     local tr = NM.op_track(take)
@@ -3109,6 +3203,55 @@ local function loop()
   if open then r.defer(loop) end
 end
 
+-- the OPERATORS window: as wide as you make it, as high as its rows
+function U.ops_loop()
+  if PAL then PAL.watch() end
+  local now = r.time_precise()
+  if now - beat_at > 0.3 then
+    beat_at = now
+    r.SetExtState(U.EXT, "ops_open", ("%.3f"):format(now), false)
+  end
+  if r.GetExtState(U.EXT, "ops_close") ~= "" then return end           -- (run again from the other section)
+  if U.NM then U.NM.op_push() end
+  r.ImGui_PushFont(ctx, font, 13)
+  for _, c in ipairs(STYLE) do r.ImGui_PushStyleColor(ctx, c[1](), c[2]) end
+  r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_WindowPadding(), 3, 3)
+  r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_FrameRounding(), 2)
+  if not U.ops_docked then r.ImGui_SetNextWindowSize(ctx, math.max(200, U.ops_w), 0) end
+  if dock_to then
+    r.ImGui_SetNextWindowDockID(ctx, dock_to)
+    dock_to = nil
+  end
+  local flags = r.ImGui_WindowFlags_NoCollapse() | r.ImGui_WindowFlags_NoTitleBar() | (U.ops_pin and r.ImGui_WindowFlags_TopMost() or 0)
+  local visible, open = r.ImGui_Begin(ctx, "Operators", true, flags)
+  if visible then
+    U.ops_docked = r.ImGui_IsWindowDocked(ctx)
+    local w = r.ImGui_GetWindowWidth(ctx)
+    if not U.ops_docked and w ~= U.ops_w then
+      U.ops_w = w
+      r.SetExtState(U.EXT, "ops_w", ("%d"):format(w), true)
+    end
+    U.want_menu = nil
+    block("##opsown", function()
+      local take = U.ops_take()
+      if take and U.NM and select(2, r.MIDI_CountEvts(take)) > 0 then U.draw_ops(take)
+      else
+        U.ops_head(nil, 0)
+        text_col(C.dim, not U.NM and "TK_Theme_Bit_Note_Mod.lua is missing" or take and "No notes in this item" or "Select notes in the MIDI editor")
+      end
+    end)
+    U.want_menu = nil
+    U.wheel_frame()
+    U.ops_focus()
+    r.ImGui_End(ctx)
+  end
+  if want_close then open = false end
+  r.ImGui_PopStyleVar(ctx, 2)
+  r.ImGui_PopStyleColor(ctx, #STYLE)
+  r.ImGui_PopFont(ctx)
+  if open then r.defer(U.ops_loop) end
+end
+
 -- the inspector key in the transport is orange while this runs: theme parameter bitInspOn
 local function theme_says_open(v)
   local i = 0
@@ -3125,18 +3268,28 @@ local function theme_says_open(v)
     i = i + 1
   end
 end
-theme_says_open(1)
+if not U.OPS then theme_says_open(1) end
 -- Clip Edit folds its own value column while the inspector runs: the loop writes the
 -- time every half second, so a crash (no atexit) does not leave it folded
 
 r.atexit(function()
   if U.NM then pcall(U.NM.op_leave) end
   if U.pick then r.PromptForAction(-1, 0, U.pick.sec) end
-  theme_says_open(0)
-  r.DeleteExtState("TK Theme Bit", "inspector_open", false)
+  if U.OPS then
+    r.DeleteExtState(U.EXT, "ops_open", false)
+    r.DeleteExtState(U.EXT, "ops_close", false)
+  else
+    theme_says_open(0)
+    r.DeleteExtState("TK Theme Bit", "inspector_open", false)
+  end
   if cmd_id and cmd_id ~= 0 then
     r.SetToggleCommandState(section_id, cmd_id, 0)
     r.RefreshToolbar2(section_id, cmd_id)
   end
 end)
-r.defer(loop)
+if U.OPS then
+  U.ops_pin = r.GetExtState(U.EXT, "ops_pin") ~= "0"
+  U.ops_w = tonumber(r.GetExtState(U.EXT, "ops_w")) or 260
+  r.DeleteExtState(U.EXT, "ops_close", false)
+end
+r.defer(U.OPS and U.ops_loop or loop)

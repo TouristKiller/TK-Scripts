@@ -1268,6 +1268,32 @@ local function page_window()
         .. "Bit's other windows take its colours and your accent, right away. With any other theme they keep Bit's own colours.")
       note("Any theme: the same, and with every other REAPER theme they take its grey and its accent too. Text and shades "
         .. "are worked out from those, so it stays readable. A theme without a clear accent colour gets Bit's orange.")
+      row("Modulation colour", function()
+        local names = { "Auto", "Blue", "Orange", "Green", "Purple", "Pink", "Yellow" }
+        local cur = 1
+        for k, m in ipairs(SK.MODS) do if m == SK.mod_sel() then cur = k end end
+        local p = segmented("modc", names, cur)
+        if p then SK.set_look("mod_colour", SK.MODS[p]) end
+      end)
+      note("Knobs, rings and names that are modulated. Auto: Bitwig's blue, or orange when your accent is blue-ish itself.")
+      if SK.follow() then
+        row("Accent hue", function()
+          local hue = tonumber(r.GetExtState(SK.EXT, "accent_hue")) or 0
+          r.ImGui_SetNextItemWidth(ctx, 220)
+          r.ImGui_PushStyleColor(ctx, r.ImGui_Col_FrameBg(), C.field)
+          r.ImGui_PushStyleColor(ctx, r.ImGui_Col_FrameBgHovered(), C.seg_hi)
+          r.ImGui_PushStyleColor(ctx, r.ImGui_Col_FrameBgActive(), C.seg_hi)
+          r.ImGui_PushStyleColor(ctx, r.ImGui_Col_SliderGrab(), C.accent)
+          r.ImGui_PushStyleColor(ctx, r.ImGui_Col_SliderGrabActive(), C.accent_hi)
+          local ch, v = r.ImGui_SliderInt(ctx, "##ahue", math.floor(hue), -180, 180, "%d\u{00B0}")
+          r.ImGui_PopStyleColor(ctx, 5)
+          if ch then SK.set_look("accent_hue", v, false) end
+          if r.ImGui_IsItemDeactivatedAfterEdit(ctx) then SK.set_look("accent_hue", v) end
+          r.ImGui_SameLine(ctx)
+          if segmented("ahue0", { "0" }, hue == 0 and 1 or 0) then SK.set_look("accent_hue", 0) end
+        end)
+        note("Turns the theme's accent round the colour wheel, for Bit's windows only. 0 = the theme's own.")
+      end
     end)
   end
   if bit_active() then

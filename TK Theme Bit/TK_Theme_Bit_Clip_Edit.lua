@@ -92,7 +92,7 @@ end
 local S = {
   tool = ext("tool", "pointer"),
   scope = ext("scope", "clip"),           -- "clip" (the touching items) or "track" (all)
-  ltab = ext("ltab", "general"),          -- the left column's tab: "general", "warp" or "fx"
+  ltab = ext("ltab", "general"),          -- the left column's tab: "general", "warp", "fx" or "colour"
   snap = ext("snap", "1") ~= "0",
   show_env = ext("show_env", "1") ~= "0",
   show_sm = ext("show_sm", "1") ~= "0",
@@ -278,6 +278,26 @@ function U.sep()
 end
 
 -- a row: the label right-aligned in the left column, then draw(width) in the right one
+-- a fade's shape keys after its length box: linear, S-curve and all seven (as the Inspector's)
+U.FADES = { "Linear", "Fast start", "Fast end", "Fast start (steep)", "Fast end (steep)", "Slow start/end", "Slow start/end (steep)" }
+function U.fade_shape(item, id, key)
+  local shape = math.floor(r.GetMediaItemInfo_Value(item, key))
+  local function put(v) r.SetMediaItemInfo_Value(item, key, v); H.undo("fade shape") end
+  r.ImGui_SameLine(ctx, 0, 2)
+  if U.key(id .. "lin", "/", shape == 0, 21, ROW_H, "Linear") then put(0) end
+  r.ImGui_SameLine(ctx, 0, 1)
+  if U.key(id .. "s", "S", shape == 5, 21, ROW_H, "S-curve") then put(5) end
+  r.ImGui_SameLine(ctx, 0, 1)
+  if U.key(id .. "more", function(dl, cx, cy, ink) r.ImGui_DrawList_AddTriangleFilled(dl, cx - 3.5, cy - 2, cx + 3.5, cy - 2, cx, cy + 2.5, ink) end, shape ~= 0 and shape ~= 5, 15, ROW_H, (U.FADES[shape + 1] or "Shape") .. ". Click for all shapes.") then
+    r.ImGui_OpenPopup(ctx, "##shapes" .. id)
+  end
+  if r.ImGui_BeginPopup(ctx, "##shapes" .. id) then
+    for k, nm in ipairs(U.FADES) do
+      if r.ImGui_Selectable(ctx, nm, shape == k - 1) then put(k - 1) end
+    end
+    r.ImGui_EndPopup(ctx)
+  end
+end
 function U.row(text, draw)
   local cw = 70
   local x0 = r.ImGui_GetCursorPosX(ctx)
@@ -2505,6 +2525,26 @@ function M.slip_source(e)
     loop = r.GetMediaItemInfo_Value(e.item, "B_LOOPSRC") ~= 0 }
 end
 
+-- REAPER's item lock holds here too: the mouse changes nothing on a locked event (its place, edges, contents,
+-- fades, gain, stretch markers, a cut), as in the arrange, where REAPER's own actions refuse it as well
+function M.locked(item)
+  return item ~= nil and r.ValidatePtr2(0, item, "MediaItem*") and (math.floor(r.GetMediaItemInfo_Value(item, "C_LOCK")) & 1) ~= 0
+end
+-- whether a press on h would change a locked event
+function M.lock_stops(h, alt, right, double)
+  local k = h.kind
+  if k == "fin" or k == "fout" or k == "gain" then return M.locked(S.item) end
+  if k == "sm" or k == "onset" then return M.locked(S.item) end
+  if right then return false end                -- (its menu opens)
+  if k == "edge_l" or k == "edge_r" then return M.locked(h.e.item) end
+  if k == "body" or k == "head" then
+    if not (h.e and M.locked(h.e.item)) then return false end
+    if S.tool == "knife" or S.tool == "stretch" and k == "body" and not h.e.midi then return true end
+    if double and k == "head" and h.e.item == S.item and S.show_sm and not K.midi then return true end
+    return alt and S.tool == "pointer" and not h.e.midi
+  end
+  return false
+end
 function M.press(h, mx, my, alt, shift, right, double)
   local k = h.kind
   -- REAPER's cursor context, which the TK Bit inspector follows: a lane or automation item
@@ -2519,6 +2559,11 @@ function M.press(h, mx, my, alt, shift, right, double)
   M.x0, M.y0, M.moved, M.idx, M.L, M.added = mx, my, false, h.idx, h.L, false
   M.t0 = V.snap(V.T(mx), shift)
   if k == "head" or k == "body" or k == "edge_l" or k == "edge_r" then S.pfocus = false end   -- Delete: events
+  if M.lock_stops(h, alt, right, double) then
+    if h.e and h.e.item ~= S.item then H.select(h.e.item) end
+    M.kind = "locked"                            -- (nothing moves; the tooltip says why)
+    return
+  end
   if double and not right and (k == "head" or k == "body") and h.e and h.e.midi then
     S.item, S.take = h.e.item, h.e.take            -- a MIDI event: the MIDI editor
     H.run(H.open_midi)
@@ -2904,7 +2949,8 @@ function M.release()
     if M.L and M.L.env then E.sort(M.L) end
     H.undo((M.L and M.L.kind.name:lower() or "take") .. " envelope drawn")
   elseif k == "move" then
-    if M.moved then H.undo(#(M.movers or {}) > 1 and "move events" or "move event")
+    if M.moved then
+      if #(M.movers or {}) > 0 then H.undo(#M.movers > 1 and "move events" or "move event") end
     else
       r.SetEditCurPos(M.t0, false, false)
       if #(M.movers or {}) > 1 and M.grab then H.select(M.grab) end    -- a click: that one alone
@@ -2975,7 +3021,7 @@ end
 function M.quantize_events()
   r.Undo_BeginBlock2(0)
   for _, e in ipairs(S.group) do
-    if M.in_range(e.pos) then r.SetMediaItemInfo_Value(e.item, "D_POSITION", math.max(0, M.toward_grid(e.pos))) end
+    if M.in_range(e.pos) and not M.locked(e.item) then r.SetMediaItemInfo_Value(e.item, "D_POSITION", math.max(0, M.toward_grid(e.pos))) end
   end
   r.Undo_EndBlock2(0, "Clip Edit: quantize events", -1)
   r.UpdateArrange()
@@ -3009,8 +3055,10 @@ function M.start_move(e)
   M.kind, M.pos0, M.grab = "move", e.pos, e.item
   M.movers = {}
   for _, g in ipairs(S.group) do
-    if g.item == e.item or r.IsMediaItemSelected(g.item) then M.movers[#M.movers + 1] = { g.item, g.pos } end
+    if (g.item == e.item or r.IsMediaItemSelected(g.item)) and not M.locked(g.item) then M.movers[#M.movers + 1] = { g.item, g.pos } end
   end
+  M.held = M.locked(e.item)                      -- (a locked one: a click still works, a drag moves nothing)
+  if M.held then M.movers = {} end
 end
 
 -- right-click: the edits
@@ -3018,20 +3066,22 @@ function M.menu()
   if not S.take then return end              -- no audio: there is no event to act on
   if not r.ImGui_BeginPopup(ctx, "##menu") then return end
   local a = H.time_sel()
-  if r.ImGui_MenuItem(ctx, a and "Split at time selection" or "Split at edit cursor", "S") then
+  local free = not M.locked(S.item)
+  if not free then r.ImGui_TextDisabled(ctx, "Locked (General > Locked)"); r.ImGui_Separator(ctx) end
+  if r.ImGui_MenuItem(ctx, a and "Split at time selection" or "Split at edit cursor", "S", false, free) then
     H.run(a and CMD.split_sel or CMD.split_cur)
   end
-  if r.ImGui_MenuItem(ctx, "Trim to time selection", nil, false, a ~= nil) then H.run(CMD.trim) end
+  if r.ImGui_MenuItem(ctx, "Trim to time selection", nil, false, a ~= nil and free) then H.run(CMD.trim) end
   if K.midi then
     if r.ImGui_MenuItem(ctx, "Open in MIDI editor") then H.run(H.open_midi) end
   else
-  if r.ImGui_MenuItem(ctx, "Reverse") then H.run(CMD.reverse) end
+  if r.ImGui_MenuItem(ctx, "Reverse", nil, false, free) then H.run(CMD.reverse) end
   if r.ImGui_MenuItem(ctx, "Normalize") then H.run(CMD.normalize) end
   end
   r.ImGui_Separator(ctx)
   if not K.midi then
-  if r.ImGui_MenuItem(ctx, "Slice at transients") then M.slice() end
-  if r.ImGui_MenuItem(ctx, "Stretch markers on transients") then
+  if r.ImGui_MenuItem(ctx, "Slice at transients", nil, false, free) then M.slice() end
+  if r.ImGui_MenuItem(ctx, "Stretch markers on transients", nil, false, free) then
     O.get()
     local have = {}
     for i = 0, r.GetTakeNumStretchMarkers(S.take) - 1 do have[#have + 1] = select(2, r.GetTakeStretchMarker(S.take, i)) end
@@ -3055,7 +3105,7 @@ function M.menu()
   end
   local where = a and " (time selection)" or ""
   if r.ImGui_MenuItem(ctx, "Quantize events" .. where, nil, false, #S.group > 0) then M.quantize_events() end
-  if not K.midi and r.ImGui_MenuItem(ctx, "Quantize stretch markers" .. where, nil, false, r.GetTakeNumStretchMarkers(S.take) > 0) then
+  if not K.midi and r.ImGui_MenuItem(ctx, "Quantize stretch markers" .. where, nil, false, free and r.GetTakeNumStretchMarkers(S.take) > 0) then
     M.quantize_markers()
   end
   if r.ImGui_BeginMenu(ctx, "Quantize strength: " .. S.qstr .. "%") then
@@ -3065,7 +3115,7 @@ function M.menu()
     r.ImGui_EndMenu(ctx)
   end
   r.ImGui_Separator(ctx)
-  if not K.midi and r.ImGui_MenuItem(ctx, "Remove all stretch markers", nil, false, r.GetTakeNumStretchMarkers(S.take) > 0) then
+  if not K.midi and r.ImGui_MenuItem(ctx, "Remove all stretch markers", nil, false, free and r.GetTakeNumStretchMarkers(S.take) > 0) then
     r.DeleteTakeStretchMarkers(S.take, 0, r.GetTakeNumStretchMarkers(S.take))
     H.undo("remove stretch markers")
   end
@@ -3075,7 +3125,7 @@ function M.menu()
   end
   r.ImGui_Separator(ctx)
   for i, name in ipairs(H.FADE_NAMES) do
-    if r.ImGui_MenuItem(ctx, "Fades: " .. name, nil, K.fin_shape == i - 1 and K.fout_shape == i - 1) then
+    if r.ImGui_MenuItem(ctx, "Fades: " .. name, nil, K.fin_shape == i - 1 and K.fout_shape == i - 1, free) then
       r.SetMediaItemInfo_Value(S.item, "C_FADEINSHAPE", i - 1)
       r.SetMediaItemInfo_Value(S.item, "C_FADEOUTSHAPE", i - 1)
       H.undo("fade shape")
@@ -3666,6 +3716,12 @@ function D.canvas(w, h)
   r.ImGui_DrawList_PopClipRect(dl)
 
   local hh = hov and not M.kind and M.hit(mx, my, ry1, oy0)
+  if M.kind == "locked" or M.kind == "move" and M.held and M.moved then
+    r.ImGui_SetTooltip(ctx, "This event is locked: unlock it with Locked in the General tab")
+    r.ImGui_SetMouseCursor(ctx, r.ImGui_MouseCursor_NotAllowed())
+  elseif hh and hh.e and M.locked(hh.e.item) and (hh.kind == "body" or hh.kind == "head" or hh.kind == "edge_l" or hh.kind == "edge_r") then
+    hh = nil                                     -- (no move or resize cursor over a locked one)
+  end
   -- the value of the point under the mouse or being dragged, in a label beside it
   local lab = ((M.kind == "pt" or M.kind == "pts" or M.kind == "draw") and M.L and M.idx) and { L = M.L, i = M.idx }
     or (hh and hh.kind == "pt" and { L = hh.L, i = hh.idx })
@@ -3806,11 +3862,12 @@ function D.left()
   r.ImGui_PopClipRect(ctx)
   U.sep()
 
-  -- the tabs (Alain): General | Warp | FX, so the column stays short
+  -- the tabs (Alain): General | Warp | FX | Colour, so the column stays short
   local tab = S.ltab
   local pick = U.tabs("ltab", { { "general", "General", "Gain, fades, loop, mute, reverse, the source" },
     { "warp", "Warp", "Pitch, rate (x2, /2) and time-stretch" },
-    { "fx", "FX" .. (r.TakeFX_GetCount(take) > 0 and (" " .. r.TakeFX_GetCount(take)) or ""), "The event's take FX" } },
+    { "fx", "FX" .. (r.TakeFX_GetCount(take) > 0 and (" " .. r.TakeFX_GetCount(take)) or ""), "The event's take FX" },
+    { "colour", "Colour", "The event's colour" } },
     tab, cw, ROW_H + 2)
   if pick and pick ~= tab then S.ltab = pick; save(); tab = pick end
   r.ImGui_Dummy(ctx, 0, 2)
@@ -3823,12 +3880,26 @@ function D.left()
       if moved then r.SetMediaItemTakeInfo_Value(take, "D_VOL", t <= 0 and 0 or 10 ^ (r.SLIDER2DB(t * 1000) / 20)) end
       if done then H.undo("clip gain") end
     end)
+    -- Pan (forum, Alain 2026-12-18), as the Inspector's
+    U.row("Pan", function()
+      local pan = r.GetMediaItemTakeInfo_Value(take, "D_PAN")
+      local a = math.floor(math.abs(pan) * 100 + 0.5)
+      local t, moved, done = U.vbox("pan", (pan + 1) / 2, a == 0 and "C" or (a .. "% " .. (pan < 0 and "L" or "R")), { default = 0.5,
+        parse = function(s)
+          local v = H.num(s)
+          if not v then return s:upper():find("C") and 0.5 or nil end
+          if s:upper():find("L") then v = -math.abs(v) end
+          return (H.clamp(v / 100, -1, 1) + 1) / 2
+        end })
+      if moved then r.SetMediaItemTakeInfo_Value(take, "D_PAN", t * 2 - 1) end
+      if done then H.undo("clip pan") end
+    end)
     local fmax = math.max(0.001, math.min(K.len, 10))
-    for _, f in ipairs({ { "Fade in", "fin", "D_FADEINLEN" }, { "Fade out", "fout", "D_FADEOUTLEN" } }) do
-      U.row(f[1], function()
+    for _, f in ipairs({ { "Fade in", "fin", "D_FADEINLEN", "C_FADEINSHAPE" }, { "Fade out", "fout", "D_FADEOUTLEN", "C_FADEOUTSHAPE" } }) do
+      U.row(f[1], function(w)
         local v = K[f[2]]
         local text = v < 1 and string.format("%.0f ms", v * 1000) or string.format("%.2f s", v)
-        local t, moved, done = U.vbox(f[2], math.min(1, v / fmax), text, { default = 0,
+        local t, moved, done = U.vbox(f[2], math.min(1, v / fmax), text, { default = 0, w = w - 62,
           parse = function(s)
             local n = H.num(s)
             if not n then return nil end
@@ -3839,6 +3910,7 @@ function D.left()
           r.SetMediaItemInfo_Value(item, f[3], t * fmax)
         end
         if done then H.undo(f[1]:lower()) end
+        U.fade_shape(item, f[2], f[4])            -- (Alain: the Inspector's shape keys)
       end)
     end
     U.sep()
@@ -3850,6 +3922,15 @@ function D.left()
     r.ImGui_SameLine(ctx, 0, 2)
     if U.key("mute", "Mute", K.mute, half, ROW_H, "Mute the event") then
       r.SetMediaItemInfo_Value(item, "B_MUTE", K.mute and 0 or 1); H.undo("clip mute")
+    end
+    -- (Alain 2026-12-18) REAPER's Normalize dialog and the lock, as the Inspector's
+    local lock = (math.floor(r.GetMediaItemInfo_Value(item, "C_LOCK")) & 1) ~= 0
+    if not K.midi then
+      if U.key("norm", "Normalize...", false, half, ROW_H, "REAPER's Normalize (peak, RMS or LUFS) for this event") then H.run(42460) end
+      r.ImGui_SameLine(ctx, 0, 2)
+    end
+    if U.key("lock", "Locked", lock, K.midi and (half * 2 + 2) or half, ROW_H, "Lock the event (REAPER's item lock): the mouse can't move, trim, cut or stretch it, here or in the arrange") then
+      r.SetMediaItemInfo_Value(item, "C_LOCK", lock and 0 or 1); H.undo("clip lock")
     end
     if K.midi then
       if U.key("medit", "MIDI editor", false, half * 2 + 2, ROW_H, "Open the event in the MIDI editor (or double-click it)") then
@@ -3887,9 +3968,17 @@ function D.left()
       end
       if done then H.undo("clip pitch") end
     end)
+    -- -12 -1 +1 +12 (Alain 2026-12-18), as the Inspector's
+    local qw = (r.ImGui_GetContentRegionAvail(ctx) - 6) / 4
+    for k, st in ipairs({ -12, -1, 1, 12 }) do
+      if k > 1 then r.ImGui_SameLine(ctx, 0, 2) end
+      if U.key("pst" .. k, (st > 0 and "+" or "") .. st, false, qw, ROW_H, ("Pitch %+d semitone%s"):format(st, math.abs(st) == 1 and "" or "s")) then
+        r.SetMediaItemTakeInfo_Value(take, "D_PITCH", r.GetMediaItemTakeInfo_Value(take, "D_PITCH") + st); H.undo("clip pitch")
+      end
+    end
     end
     U.row("Rate", function()
-      local LO, SPAN = 0.25, math.log(16)
+      local LO, SPAN = 0.1, math.log(100)            -- (0.1x to 10x; Alain asked for more than 0.25x to 4x)
       local t, moved, done = U.vbox("rate", math.log(K.rate / LO) / SPAN, string.format("%.3fx", K.rate), {
         default = math.log(1 / LO) / SPAN,
         parse = function(s) local v = H.num(s); return v and v > 0 and math.log(v / LO) / SPAN end })
@@ -3948,9 +4037,80 @@ function D.left()
       end)
     end
     end
+  elseif tab == "colour" then
+    D.colour_tab(item)
   else
     D.fx_list(take)
   end
+end
+
+-- the event's colour (Alain 2026-12-18): the Inspector's palette, any other colour, or the track's. With
+-- more events selected they all get it. A colour on the take itself hides the item's: it goes.
+D.PALETTE = {
+  0x3A3A3A, 0x5A5A5A, 0x7E7E7E, 0x5C6B8A, 0x8A6A4A, 0xB08A5A, 0x5450B0, 0x7B5AD0,
+  0xD12E2E, 0xE8451C, 0xF07A1A, 0xD99D10, 0x7A8A1C, 0x2A8A3E, 0x1AA28C, 0x2E7FD1,
+  0xE0606A, 0xF08A70, 0xF5A850, 0xE8C34A, 0xA6C040, 0x5CC05C, 0x4CC8C0, false,
+}
+function D.colour_set(item, native)                -- native = 0: the track's
+  if not r.ValidatePtr2(0, item, "MediaItem*") then return end
+  local list = { item }
+  if r.IsMediaItemSelected(item) then
+    list = {}
+    for i = 0, r.CountSelectedMediaItems(0) - 1 do list[#list + 1] = r.GetSelectedMediaItem(0, i) end
+  end
+  for _, it in ipairs(list) do
+    r.SetMediaItemInfo_Value(it, "I_CUSTOMCOLOR", native)
+    local tk = r.GetActiveTake(it)
+    if tk and r.GetMediaItemTakeInfo_Value(tk, "I_CUSTOMCOLOR") ~= 0 then r.SetMediaItemTakeInfo_Value(tk, "I_CUSTOMCOLOR", 0) end
+  end
+  H.undo("clip colour")
+end
+function D.colour_tab(item)
+  local own = H.native_rgb(math.floor(r.GetMediaItemInfo_Value(item, "I_CUSTOMCOLOR")))
+  local dl = r.ImGui_GetWindowDrawList(ctx)
+  local x, y = r.ImGui_GetCursorScreenPos(ctx)
+  local w = r.ImGui_GetContentRegionAvail(ctx)
+  local s = math.max(4, math.floor((w - 7) / 8))
+  local h = math.max(4, math.floor(s * 0.8))
+  local known = own == nil
+  local SK = r.TKBIT_SKIN
+  for i, col in ipairs(D.PALETTE) do
+    local cx, cy = x + (i - 1) % 8 * (s + 1), y + (i - 1) // 8 * (h + 1)
+    r.ImGui_SetCursorScreenPos(ctx, cx, cy)
+    if r.ImGui_InvisibleButton(ctx, "##col" .. i, s, h) then
+      local native = col and r.ColorToNative(col >> 16 & 255, col >> 8 & 255, col & 255) | 0x1000000 or 0
+      H.run(function() D.colour_set(item, native) end)
+    end
+    if SK then SK.off = true end                   -- (a swatch shows its real colour)
+    if col then r.ImGui_DrawList_AddRectFilled(dl, cx, cy, cx + s, cy + h, col << 8 | 0xFF)
+    else
+      r.ImGui_DrawList_AddRectFilled(dl, cx, cy, cx + s, cy + h, C.field)
+      r.ImGui_DrawList_AddLine(dl, cx + 2, cy + h - 2, cx + s - 2, cy + 2, C.dim, 1)
+    end
+    if (col or nil) == own then
+      known = true
+      r.ImGui_DrawList_AddRect(dl, cx + 0.5, cy + 0.5, cx + s - 0.5, cy + h - 0.5, 0xFFFFFFFF, 0, 0, 1.5)
+    end
+    if SK then SK.off = false end
+    if not col and r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "No colour of its own: the track's") end
+  end
+  r.ImGui_SetCursorScreenPos(ctx, x, y + 3 * (h + 1) + 3)
+  local half = math.floor((w - 2) / 2)
+  if U.key("ccustom", "Custom...", own ~= nil and not known, half, ROW_H, "Any colour, in REAPER's colour window") then
+    local rgb = K.rgb
+    H.run(function() D.colour_window(item, rgb) end)
+  end
+  r.ImGui_SameLine(ctx, 0, 2)
+  if U.key("ctrack", "Track's", own == nil, half, ROW_H, "The track's colour: the event has none of its own") then
+    H.run(function() D.colour_set(item, 0) end)
+  end
+  local n = r.IsMediaItemSelected(item) and r.CountSelectedMediaItems(0) or 1
+  if n > 1 then U.text_col(C.dim, "For the " .. n .. " selected events") end
+end
+-- REAPER's colour window waits for you: opened after the frame, not while the window is drawn
+function D.colour_window(item, rgb)
+  local ok, native = r.GR_SelectColor(r.GetMainHwnd(), r.ColorToNative(rgb >> 16 & 255, rgb >> 8 & 255, rgb & 255))
+  if ok ~= 0 then D.colour_set(item, native | 0x1000000) end
 end
 
 -- the event's take FX (Alain, as the Ableton-style script): one row per plug-in. The power key

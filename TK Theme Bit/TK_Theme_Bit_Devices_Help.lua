@@ -101,6 +101,15 @@ return {
       .. "delete, which panes to show, the plug-in window. After a cut or copy, every + (also inside containers) "
       .. "has Paste at the top: it goes exactly there. A pasted container keeps its kind and remote pages." },
     { "k", "Ctrl+G", "Group the selected device into a new Chain (while the panel has the keys)." },
+    { "k", "Space", "REAPER's play / stop while the panel has the keys (or what you put on Space in REAPER's actions list)." },
+    { "k", "Alt+drag a modulated knob", "Its modulation amount, also afterwards, without the routing key. Below 0 it goes the other way." },
+    { "k", "Dragging a knob", "The mouse hides and stays put, so you never run out of screen (needs js_ReaScriptAPI). "
+      .. "A modulated parameter in the list shows where the knob itself lands." },
+    { "k", "Colours", "\"...\" menu: the modulation colour (Auto turns it orange when your accent is blue), and with TK Theme or "
+      .. "Any theme the accent's hue." },
+    { "k", "Delta solo", "In the name's menu, under Active: you hear only what the device changes. While it is on, a lit triangle "
+      .. "stands on the strip; click it to switch it off." },
+    { "k", "Right-click a knob", "Also REAPER's own: Show in track controls, Show track envelope and MIDI learn for that parameter." },
     { "k", "Ctrl+Z / Ctrl+Shift+Z", "REAPER's undo and redo, while the panel has the keys (typing in a field keeps its own)." },
     { "i", "Offline", "A device that is offline (the Inspector's Active: Off, or REAPER's own) shows its strip and an "
       .. "Activate key; with the whole track off, Activate brings all of its devices back." },
@@ -620,10 +629,14 @@ return {
       .. "too) and Save, Rename, Delete." },
     { "i", "x", "Remove the route." },
     { "h", "The kinds" },
+    { "i", "Notes after the note effects", "A modulator that listens to notes (MIDI, ADSR, Keytrack+, Segments; LFO, Random and Sample and Hold "
+      .. "on a note) stands right before the instrument. So it hears the notes as the instrument gets them: after Note Velocity, the Arpeggiator, "
+      .. "Bit Step Seq and the other note effects. The note key with FX, at the top left of its editor, is lit then. Click it: it hears the track's own "
+      .. "notes, before the note effects. A modulator from an older project stays as it was until you click the key." },
     { "i", "LFO", "Shape (also a reverse saw and a reverse square), phase, curve, amount, bipolar, and the rate with the same clock as Random and Steps. Tilt moves the middle of the wave "
       .. "(a triangle to a saw, the width of a square). Trigger: Free (it runs on; in note values locked to the song), Note (from the start on every "
       .. "note) or Sync (from the start when the song starts). Delay: how long it waits after the note or the start; Fade-in: how long it takes to "
-      .. "get to its full amount. For the notes it stands before the instrument; the panel moves it there when needed." },
+      .. "get to its full amount. Offset moves the whole wave up or down (a floor that is not 0). For the notes it stands before the instrument; the panel moves it there when needed." },
     { "i", "Stereo (LFO)", "A second output, R: the same wave, 0 to 180 degrees ahead (180: the opposite). The LFO's tile then shows both waves and has two routing "
       .. "arrows, L and R. A parameter in REAPER has one value for both sides, so you need one parameter per side: Left and Right of a Bit Filter (one drag sets both), or "
       .. "a Stereo Split with a plug-in in each half. Made for a mono sound that should move in stereo." },
@@ -711,6 +724,8 @@ return {
     { "p", "Does a note play this time, and how often? These are Bitwig's note operators. You set them in TK Bit Inspector, under Operators, "
       .. "for the notes selected in the MIDI editor (none selected, or the editor closed: all notes of the item). They sit on the notes, as the modulation does: "
       .. "they go along with a move, a copy and the saved project. The track gets the Note Modulation device with them; it must stay before the instrument." },
+    { "i", "In a window of their own", "The small key at the right of OPERATORS in the Inspector, or the action TK_Theme_Bit_Operators: give it a key or a "
+      .. "toolbar button, also in the MIDI editor. The pin keeps it in front of a MIDI editor that fills the screen. Run it again to close it." },
     { "i", "Chance", "How often the note plays. It falls the same way every time you play from the same place, so a render is what you heard. "
       .. "New dice (below the rows) makes it fall differently each time you press play." },
     { "i", "Repeats", "The note in pieces: drag up for 2, 3, 4 ... pieces, down for a hit every 1/2, 1/3, 1/4 ... note. Beside it the curve: closer together "
@@ -775,6 +790,9 @@ return {
     { "i", "Chain", "Devices in series in one box, with Wet Gain and Mix. The CHAIN key shows or hides them. "
       .. "Group into Chain (device menu) puts a device in a new one." },
     { "i", "Mid-Side Split", "Two chains: Mid and Side. Click a key to see that chain (its name is in front of it); each has a volume and S." },
+    { "i", "SC (sidechain)", "On a Chain, Split, Multiband, FX Layer or FX Selector right on the track: on, the track's "
+      .. "channels 3/4 go into every layer too, so a compressor inside can use them as its sidechain (set its "
+      .. "detector to the auxiliary input). New layers get them as well." },
     { "i", "Stereo Split", "The same with Left and Right." },
     { "i", "Multiband FX-2 / FX-3", "Two or three bands, split by crossovers you drag (they add up flat again), "
       .. "each band its own chain with a volume and S (FX-3: S and M). FX-3's view shows the input's spectrum "
@@ -782,7 +800,10 @@ return {
     { "i", "FX Selector", "Layers of which one plays. The head shows it; its arrows step through them."
       .. " The Mode button picks how: Manual (the Index, which you can automate or modulate), Round-robin, "
       .. "Free-robin, Free Voice, Random, Random Other, Keyswitches, CC, Program Change. The link icon: on, the "
-      .. "layer shown follows the one that plays and a click on a row chooses it." },
+      .. "layer shown follows the one that plays and a click on a row chooses it. PRE / POST: Post cuts a layer at its "
+      .. "end when another one is chosen; Pre closes its input instead, so a reverb's or delay's tail rings out." },
+    { "i", "Layer order", "In an FX Layer, Instrument Layer and the selectors, drag a layer up or down, or use the arrows "
+      .. "beside \"+\" under the layers for the selected one; its devices and their modulation go along." },
     { "i", "Instrument Layer", "Instruments side by side on the same notes. The FX key shows an FX chain after "
       .. "the layers, which gets their sum. Gain at the bottom." },
     { "i", "Instrument Selector", "One instrument per note, chosen in the same nine modes. Tails ring on." },
