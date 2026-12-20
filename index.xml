@@ -917,17 +917,12 @@
 
   <category name="TK Theme Pro">
     <reapack name="TK_Theme_Pro" type="script" desc="TK Theme Pro">
-    <version name="0.1.0" author="TouristKiller" time="2026-12-19T14:30:01Z">
-      <changelog><![CDATA[+ First alpha of TK Theme Pro: a REAPER theme in the look of Studio Pro
-+ Track panel, mixer and transport rebuilt after the original, with real faders for volume and pan
-+ Optional: inserts and sends under the track controls (settings > Tracks and mixer)
-+ Tool bar (own window): tools (arrow, range, split, eraser, pencil, mute, bend, listen), quantize, snap, follow, zoom, scratch pad and more
-+ Start page: recent projects, templates, project details and notes, settings and help
-+ Scratch Pad: try out ideas next to the arrangement, each pad with its own loop
-+ Quantize panel, Studio Pro layout (and back to your own), Appearance: hue, saturation, luminance, contrast, dark and light
-+ Settings window (ReaImGui); the i and folder keys can open TK Theme Bit's Inspector, TK Media Browser or TK Workbench
-# Needs ReaImGui and js_ReaScriptAPI; SWS recommended; REAPER's menu bar in the theme's colours needs TK Native Helper (Windows)
-# Tested on Windows only]]></changelog>
+    <version name="0.1.1" author="TouristKiller" time="2026-12-20T11:51:22Z">
+      <changelog><![CDATA[+ Mixer: the faders and meters can be higher. Drag the dark bar above the pan (double-click: as it was) or use the slider in the settings
++ Track panel: inserts and sends can also be at the right of the controls, a column for each (settings > Tracks). In a panel too narrow for them they go under the controls
++ Settings window in tabs (Tracks, Transport, Workspace, Appearance); Back to defaults works per tab
+# Dragging the bar needs js_ReaScriptAPI
+# After the update: restart REAPER once]]></changelog>
       <source main="main" file="TK_Theme_Pro_Settings.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/TK_Theme_Pro_Settings.lua</source>
       <source main="main" file="TK_Theme_Pro_Toolbar.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/TK_Theme_Pro_Toolbar.lua</source>
       <source main="main" file="tools/TK_Theme_Pro_Start.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/tools/TK_Theme_Pro_Start.lua</source>

@@ -3,7 +3,8 @@
 -- the units of the transport's position and the sample rate. Passed on to TK Theme Pro as three
 -- theme parameters, so that its transport lights the right keys. Not kept with the theme
 -- (SetParameter without persist): without this script the keys are simply never lit.
--- Also the bar between the inserts and the sends in the mixer, that can be dragged (SPLIT below).
+-- Also the two bars in the mixer that can be dragged: between the inserts and the sends, and above the
+-- pan (SPLIT and TALL below).
 -- Used through PAL.watch() in TK_Theme_Pro_Palette.lua.
 local r = reaper
 local STATE = {}
@@ -82,8 +83,8 @@ function param(name)
     end
     index[name] = i
   end
-  local _, _, value = r.ThemeLayout_GetParameter(i)
-  return i, value
+  local _, _, value, _, least, most = r.ThemeLayout_GetParameter(i)
+  return i, value, least, most
 end
 
 -- ---------------------------------------------------------------- inserts / sends in the mixer
@@ -91,7 +92,7 @@ end
 -- see it. So all strips get the same one: the theme parameter proSends (0.1 %), by which the theme
 -- places the header of the sends. The bar above that header is dragged here; that takes
 -- js_ReaScriptAPI (without it: the slider in the settings).
-local SPLIT = { want = 500, drag = nil, down = false, at = -9, hand = false }
+local SPLIT = { want = 500, drag = nil, down = false, at = -9, tall_at = -9, hand = false }
 local KEY = "F_MCP_SENDRGN_SCALE"
 
 local function rect(tr, what)
@@ -242,6 +243,31 @@ function SPLIT.set(v, keep)
   SPLIT.apply(keep)
 end
 
+-- ---------------------------------------------------------------- the height of the faders
+-- The bar above the pan: the theme parameter proFader (px on 100 %, 0 = as in the original). The theme
+-- itself takes care that the headers above it stay in view; here a drag stops there too.
+local TALL = {}
+
+-- how much higher the faders of this strip are now, how much they can be, its scale
+function TALL.of(tr)
+  local _, y, w, h = rect(tr, "size")
+  local _, bar = rect(tr, "custom.proGapA")
+  if not (y and bar) then return end
+  local s = w / 87
+  return (y + h - bar) / s - 290, h / s - 359, s                  -- MCP_LOW, n1 + 19 in tk_pro_gen.py
+end
+
+function TALL.set(v, keep)
+  local i, old, least, most = param("proFader")
+  if not i then return end
+  v = math.floor(math.max(least, math.min(most, v)) + 0.5)
+  if keep then r.ThemeLayout_SetParameter(i, v, true) end
+  if v == old and not keep then return end
+  r.ThemeLayout_SetParameter(i, v, false)
+  r.ThemeLayout_RefreshAll()
+  SPLIT.apply()                                                   -- the lists are higher or lower now
+end
+
 local function hand() r.JS_Mouse_SetCursor(r.JS_Mouse_LoadCursor(32645)) end    -- up / down arrows
 
 function SPLIT.mouse(now)
@@ -254,19 +280,32 @@ function SPLIT.mouse(now)
     if down then
       if y ~= D.y then
         D.y, D.moved = y, true
-        SPLIT.set(D.from + (D.y0 - y) / D.h * 1000)
+        if D.tall then
+          D.now = math.max(0, math.min(D.most, D.tall + (D.y0 - y) / D.s))
+          TALL.set(D.now)
+        else SPLIT.set(D.from + (D.y0 - y) / D.h * 1000) end
       end
     else
       SPLIT.drag = nil
-      if D.moved then SPLIT.set(SPLIT.last, true) end
+      if D.moved then
+        if D.tall then TALL.set(D.now, true) else SPLIT.set(SPLIT.last, true) end
+      end
     end
   elseif x ~= SPLIT.x or y ~= SPLIT.y or down ~= SPLIT.down then
     SPLIT.hand = false
     if down == SPLIT.down and down then SPLIT.x, SPLIT.y = x, y return end
     local tr, info = r.GetThingFromPoint(x, y)
-    local on_strip, top, high = tr and (info or ""):sub(1, 3) == "mcp", nil, nil
+    local on_strip, top, high, pan, thick = tr and (info or ""):sub(1, 3) == "mcp", nil, nil, nil, nil
     if on_strip then local _ _, top, _, high = rect(tr, "custom.proMidA") end
-    if top and y >= top and y < top + high then
+    if on_strip then local _ _, pan, _, thick = rect(tr, "custom.proGapA") end
+    if pan and y >= pan and y < pan + thick then
+      SPLIT.hand = true
+      if down and not SPLIT.down then
+        local tall, most, s = TALL.of(tr)
+        if now - SPLIT.tall_at < 0.5 then TALL.set(0, true) SPLIT.tall_at = -9
+        elseif tall then SPLIT.drag, SPLIT.tall_at = { y = y, y0 = y, tall = math.max(0, tall), most = math.max(0, most), s = s }, now end
+      end
+    elseif top and y >= top and y < top + high then
       SPLIT.hand = true
       if down and not SPLIT.down then
         local h, s = lists(tr)
@@ -385,7 +424,7 @@ end
 -- bar). After an update one of them may still run the old code until REAPER restarts; two that see
 -- things differently make a key blink. So one of them does it: the newest version, and of those the
 -- one that has it (it says so ten times a second; the others take over when it stops).
-local REV, ARB = 2, "TK Theme Pro State"
+local REV, ARB = 3, "TK Theme Pro State"
 local ID = tostring({}):match("%x+$") .. ("%d"):format(math.floor(r.time_precise() * 1000 % 1e6))
 local function newest(now)
   local top, who, at = r.GetExtState(ARB, "rev"):match("^(%d+) (%S+) ([%d.]+)$")

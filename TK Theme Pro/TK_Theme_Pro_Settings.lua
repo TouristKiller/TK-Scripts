@@ -1,6 +1,6 @@
 -- @description TK Theme Pro - settings
 -- @author TouristKiller
--- @version 0.1.0
+-- @version 0.1.1
 -- TK Theme Pro's settings: the switches the theme itself has (WALTER parameters), other background
 -- colours (tools/look.lua), and its colours for the other TK scripts (TK_Theme_Pro_Palette.lua).
 -- The theme works without it.
@@ -360,12 +360,12 @@ for key, k in pairs(TOOLS.KEYS) do
   AVAIL[key] = {}
   for i, c in ipairs(k) do AVAIL[key][i] = TOOLS.available(c) end
 end
-local function chooser(key, about)
+-- a choice of some: items = { { label }, ... }, get() and set(i) its number, has(i): it can be chosen
+local function pick(key, items, get, set, about, has)
   return function(dl, right, y)
-    local k = TOOLS.KEYS[key]
-    local p = P[k.param]
-    if not p then return end
-    local now = k[math.floor(p.value) + 1] or k[1]
+    local at = get()
+    if not at then return end
+    local now = items[at] or items[1]
     local x, cy = right - CTRL, y + ROW / 2
     r.ImGui_SetCursorScreenPos(ctx, x, cy - 11)
     if r.ImGui_InvisibleButton(ctx, "choose" .. key, CTRL, 22) then r.ImGui_OpenPopup(ctx, "choice" .. key) end
@@ -375,16 +375,20 @@ local function chooser(key, about)
     r.ImGui_DrawList_AddText(dl, x + 10, cy - 7, C.ink, now[1])
     r.ImGui_DrawList_AddTriangleFilled(dl, right - 16, cy - 2, right - 8, cy - 2, right - 12, cy + 3, C.dim)
     if r.ImGui_BeginPopup(ctx, "choice" .. key) then
-      for i, c in ipairs(k) do
-        local label = c[1] .. (AVAIL[key][i] and "" or "  (not installed)")
-        if r.ImGui_MenuItem(ctx, label .. "##" .. i, nil, now == c, AVAIL[key][i]) then
-          if TOOLS.set_key_by(key, i) then p.value = i - 1
-          else msg = { "Could not change the key.", C.bad } end
-        end
+      for i, c in ipairs(items) do
+        local can = not has or has(i)
+        if r.ImGui_MenuItem(ctx, c[1] .. (can and "" or "  (not installed)") .. "##" .. i, nil, now == c, can) then set(i) end
       end
       r.ImGui_EndPopup(ctx)
     end
   end
+end
+local function chooser(key, about)
+  local k = TOOLS.KEYS[key]
+  return pick(key, k, function() return P[k.param] and math.floor(P[k.param].value) + 1 end, function(i)
+    if TOOLS.set_key_by(key, i) then P[k.param].value = i - 1
+    else msg = { "Could not change the key.", C.bad } end
+  end, about, function(i) return AVAIL[key][i] end)
 end
 -- a key in a row: does something
 local function row_key(id, label, act, about, can)
@@ -429,11 +433,12 @@ local WINDOW = { { label = "Menu bar", draw = HELPER and switch("menubar", funct
     local text = "needs TK Native Helper 1.1.0+ (ReaPack)"
     r.ImGui_DrawList_AddText(dl, right - r.ImGui_CalcTextSize(ctx, text), y + (ROW - 13) / 2, C.dim, text)
   end } }
--- inserts and sends in the track panel: the theme's switch, and REAPER's own two options that let a
--- theme show them; off again: only those this switch turned on
+-- inserts and sends in the track panel: where the theme puts them (0 nowhere, 1 under the controls, 2 at
+-- their right), and REAPER's own two options that let a theme show them; off again: only those this turned on
 local TCP_OPTIONS = { 40302, 40677 }                          -- Options: Show FX inserts / sends in TCP (when size permits)
-local function tcp_lists(on)
-  set_param("proTcpLists", on and 1 or 0, true)
+local function tcp_lists(where)
+  local on = where > 0
+  set_param("proTcpLists", where, true)
   local ours = {}
   for id in r.GetExtState("TK Theme Pro", "tcp_options"):gmatch("%d+") do ours[tonumber(id)] = true end
   for _, id in ipairs(TCP_OPTIONS) do
@@ -453,8 +458,13 @@ local TRACKS = {
     return function(...) return (look.light == 1 and P.proTintL and light or dark)(...) end
   end)() },
   { label = "Folder indent", draw = slider("proIndent", " px", "How far a track in a folder moves to the right, per level") },
-  { label = "Inserts and sends in the track panel", draw = switch("proTcpLists", function() return P.proTcpLists and P.proTcpLists.value > 0 end, tcp_lists, "The inserts and the sends under the track controls, in the place of the Effects and Routing fields.\nAs many rows as the track is high: make a track taller to see more of them.\nTurns on REAPER's own options Show FX inserts / sends in TCP (off again with this switch)") },
-  { label = "Mixer: room for the sends", draw = slider("proSends", "%", "The share of the sends in the lists of a mixer strip; the inserts get the rest.\nOr drag the dark bar above the sends (with js_ReaScriptAPI)", 10) },
+  { label = "Inserts and sends in tracks", draw = pick("proTcpLists", { { "Off" }, { "Under the controls" }, { "Right of the controls" } },
+    function() return P.proTcpLists and math.floor(P.proTcpLists.value) + 1 end, function(i) tcp_lists(i - 1) end,
+    "The inserts and the sends in the track panel, as many rows as the track is high.\nUnder the controls: in the place of the Effects and Routing fields.\nRight of the controls: a column for each, in a panel that is wide enough (about 350 px on 100%);\nin a narrower one they go under the controls.\nTurns on REAPER's own options Show FX inserts / sends in TCP (and off again)") },
+}
+local MIXER = {
+  { label = "Higher faders", draw = slider("proFader", " px", "How much higher the faders and meters are than in the original. The lists get less room\n(as far as there is any: the headers of the inserts and the sends stay in view).\nOr drag the dark bar above the pan (with js_ReaScriptAPI)") },
+  { label = "Room for the sends", draw = slider("proSends", "%", "The share of the sends in the lists of a mixer strip; the inserts get the rest.\nOr drag the dark bar above the sends (with js_ReaScriptAPI)", 10) },
 }
 local TRANSPORT = {
   { label = "Play rate", draw = param_switch("proTransRate", "The play rate box in the transport") },
@@ -469,65 +479,97 @@ local SCRIPTS = {
 }
 
 local PASSED = { proState = true, proUnits = true, proRate = true }   -- TK_Theme_Pro_State.lua sets these
-local tab = "General"
-local function body()
-  with(18, true, function() r.ImGui_TextColored(ctx, C.ink, TITLE) end)
+-- the tabs. A new setting gets a row in the card it belongs to, or a card of its own in one of these:
+-- so the window stays low. The last one used comes back
+local TABS = { "Tracks", "Transport", "Workspace", "Appearance" }
+local TAB_W = (W - 2 * PAD - (#TABS - 1)) // #TABS
+local tab = TABS[1]
+for _, name in ipairs(TABS) do if name == r.GetExtState("TK Theme Pro", "tab") then tab = name end end
+
+-- the theme's switches of one tab back to what they were
+local IN_TRANSPORT = { proInfoBy = true, proMediaBy = true }
+local function defaults(transport)
+  if not button("Back to defaults", 130) then return end
+  for name, p in pairs(P) do
+    local there = name:find("^proTrans") ~= nil or IN_TRANSPORT[name] == true
+    if name:find("^pro") and not PASSED[name] and there == transport then
+      if name == "proTcpLists" then tcp_lists(p.def) else set_param(name, p.def, true) end
+    end
+  end
+end
+
+local function footer(text)
+  if not (text or msg) then return end
+  with(12, false, function()
+    r.ImGui_PushTextWrapPos(ctx, W - PAD)
+    if text then r.ImGui_TextColored(ctx, C.dim, text) end
+    if msg then r.ImGui_TextColored(ctx, msg[2], msg[1]) end
+    r.ImGui_PopTextWrapPos(ctx)
+  end)
+end
+
+local function not_loaded()
   r.ImGui_Dummy(ctx, 1, 2)
-  for i, name in ipairs({ "General", "Appearance" }) do
-    if i > 1 then r.ImGui_SameLine(ctx, 0, 1) end
-    local x, y = r.ImGui_GetCursorScreenPos(ctx)
-    if r.ImGui_InvisibleButton(ctx, name, 104, 26) then tab = name end
-    local dl = r.ImGui_GetWindowDrawList(ctx)
-    r.ImGui_DrawList_AddRectFilled(dl, x, y, x + 104, y + 26, tab == name and C.blue or r.ImGui_IsItemHovered(ctx) and C.key_hot or C.key, 3)
-    r.ImGui_DrawList_AddText(dl, x + (104 - r.ImGui_CalcTextSize(ctx, name)) / 2, y + 6, tab == name and C.white or C.text, name)
-  end
-  if PAL.loaded() and tab == "Appearance" then
-    card("THEME", BASE)
-    card("BACKGROUND", BACKGROUND)
-    card("ARRANGEMENT", ARRANGEMENT)
-    if button("Store Preset", 110) then later = store end
-    r.ImGui_SameLine(ctx, 0, 8)
-    if button("Load Preset", 110) then r.ImGui_OpenPopup(ctx, "presets") end
-    presets()
-    r.ImGui_SameLine(ctx, W - PAD - 90)
-    if button("Reset", 90) then look = LOOK.read("0 0 0 0 0 0 " .. look.light) changed() end
-    tip("All sliders to 0; dark stays dark, light stays light")
-    with(12, false, function()
-      r.ImGui_PushTextWrapPos(ctx, W - PAD)
-      r.ImGui_TextColored(ctx, C.dim, "This window shows the colours at once, REAPER when you let go. What has a colour of its own "
-        .. "(buttons that are on, meters, faders, clips) keeps it.")
-      if msg then r.ImGui_TextColored(ctx, msg[2], msg[1]) end
-      r.ImGui_PopTextWrapPos(ctx)
-    end)
-    return
-  end
-  if PAL.loaded() then
-    card("TRACKS AND MIXER", TRACKS)
-    card("TRANSPORT", TRANSPORT)
-    if button("Back to defaults", 130) then
-      for name, p in pairs(P) do if name:find("^pro") and not PASSED[name] then set_param(name, p.def, true) end end
-    end
+  r.ImGui_TextColored(ctx, C.text, "TK Theme Pro is not the loaded theme.")
+  local file = r.GetResourcePath() .. "/ColorThemes/" .. PAL.NAME .. ".ReaperTheme"
+  if r.file_exists(file) then
+    if button("Load TK Theme Pro", 140) then r.OpenColorThemeFile(file) end
   else
-    r.ImGui_Dummy(ctx, 1, 2)
-    r.ImGui_TextColored(ctx, C.text, "TK Theme Pro is not the loaded theme.")
-    local file = r.GetResourcePath() .. "/ColorThemes/" .. PAL.NAME .. ".ReaperTheme"
-    if r.file_exists(file) then
-      if button("Load TK Theme Pro", 140) then r.OpenColorThemeFile(file) end
-    else
-      r.ImGui_TextColored(ctx, C.dim, "It is not in REAPER's ColorThemes folder either.")
-    end
+    r.ImGui_TextColored(ctx, C.dim, "It is not in REAPER's ColorThemes folder either.")
   end
+end
+
+local PAGE = {}
+function PAGE.Tracks()
+  card("TRACK PANEL", TRACKS)
+  card("MIXER", MIXER)
+  defaults(false)
+  footer()
+end
+function PAGE.Transport()
+  card("TRANSPORT", TRANSPORT)
+  defaults(true)
+  footer()
+end
+function PAGE.Workspace()
   card("LAYOUT", LAYOUT)
   card("TOOL BAR", TOOLBAR)
   if WINDOWS then card("REAPER WINDOW", WINDOW) end
   card("LIT TRANSPORT KEYS AND COLOURS FOR OTHER TK SCRIPTS", SCRIPTS)
-  with(12, false, function()
-    r.ImGui_PushTextWrapPos(ctx, W - PAD)
-    r.ImGui_TextColored(ctx, C.dim, PAL.loaded() and "TK scripts with Follow TK Theme on now use Pro's colours."
-      or "With Pro loaded, TK scripts with Follow TK Theme on use its colours.")
-    if msg then r.ImGui_TextColored(ctx, msg[2], msg[1]) end
-    r.ImGui_PopTextWrapPos(ctx)
-  end)
+  footer(PAL.loaded() and "TK scripts with Follow TK Theme on now use Pro's colours."
+    or "With Pro loaded, TK scripts with Follow TK Theme on use its colours.")
+end
+function PAGE.Appearance()
+  card("THEME", BASE)
+  card("BACKGROUND", BACKGROUND)
+  card("ARRANGEMENT", ARRANGEMENT)
+  if button("Store Preset", 110) then later = store end
+  r.ImGui_SameLine(ctx, 0, 8)
+  if button("Load Preset", 110) then r.ImGui_OpenPopup(ctx, "presets") end
+  presets()
+  r.ImGui_SameLine(ctx, W - PAD - 90)
+  if button("Reset", 90) then look = LOOK.read("0 0 0 0 0 0 " .. look.light) changed() end
+  tip("All sliders to 0; dark stays dark, light stays light")
+  footer("This window shows the colours at once, REAPER when you let go. What has a colour of its own "
+    .. "(buttons that are on, meters, faders, clips) keeps it.")
+end
+
+local function body()
+  with(18, true, function() r.ImGui_TextColored(ctx, C.ink, TITLE) end)
+  r.ImGui_Dummy(ctx, 1, 2)
+  for i, name in ipairs(TABS) do
+    if i > 1 then r.ImGui_SameLine(ctx, 0, 1) end
+    local x, y = r.ImGui_GetCursorScreenPos(ctx)
+    if r.ImGui_InvisibleButton(ctx, name, TAB_W, 26) and tab ~= name then
+      tab, msg = name, nil
+      r.SetExtState("TK Theme Pro", "tab", name, true)
+    end
+    local dl = r.ImGui_GetWindowDrawList(ctx)
+    r.ImGui_DrawList_AddRectFilled(dl, x, y, x + TAB_W, y + 26, tab == name and C.blue or r.ImGui_IsItemHovered(ctx) and C.key_hot or C.key, 3)
+    r.ImGui_DrawList_AddText(dl, x + (TAB_W - r.ImGui_CalcTextSize(ctx, name)) / 2, y + 6, tab == name and C.white or C.text, name)
+  end
+  -- (the tool bar and the layout also work with another theme)
+  if tab == "Workspace" or PAL.loaded() then PAGE[tab]() else not_loaded() footer() end
 end
 
 local COLOURS = { WindowBg = "bg", TitleBg = "line", TitleBgActive = "line", Border = "line", Text = "text", PopupBg = "card" }

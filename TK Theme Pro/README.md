@@ -17,13 +17,16 @@ Quantize panel and a settings window. Made by TouristKiller. Not affiliated with
 ## What is in it
 
 - **Theme**: track panel, mixer and transport rebuilt after the original, with real faders for
-  volume and pan. Optional: inserts and sends under the track controls (*Tracks and mixer*).
+  volume and pan. Optional: inserts and sends under or at the right of the track controls.
+- **Mixer**: drag the dark bar above the pan for higher faders, and the one above the sends for
+  more or less room for them.
 - **Tool bar** (its own window, docks on top): arrow, range, split, eraser, pencil, mute, bend and
   listen tools, quantize, snap, follow and zoom, the Scratch Pad and more. Right-click a key for
   more options.
 - **Start page**: recent projects, projects and templates, details and notes of a project,
   audio and MIDI setup, settings and help.
 - **Scratch Pad**: try out ideas next to the arrangement; each pad has its own loop.
+- **Settings** in tabs: Tracks, Transport, Workspace and Appearance.
 - **Quantize panel**, **Studio Pro layout** (and back to your own layout).
 - **Appearance**: hue, saturation, luminance and contrast, dark and light.
 - The i and folder keys of the transport can open TK Theme Bit's Inspector, TK Media Browser or
@@ -46,7 +49,8 @@ Quantize panel and a settings window. Made by TouristKiller. Not affiliated with
 - After an update of the scripts, restart REAPER: a script that runs in the background keeps its
   old code until then.
 - A theme cannot see if a track is MIDI, mono or stereo: every track gets the same icon.
-- The split between inserts and sends in the mixer is the same for all strips.
+- The split between inserts and sends and the height of the faders are the same for all mixer strips.
+- The meter's dB scale is REAPER's, evenly spaced; it does not run along with the fader's.
 - The Scratch Pad plays with its own play key, not with REAPER's transport.
 - No snap to zero crossings and no groove quantize: REAPER has no such snap.
 - The tool bar assigns no keyboard shortcuts; the tools are actions you can give keys yourself.
