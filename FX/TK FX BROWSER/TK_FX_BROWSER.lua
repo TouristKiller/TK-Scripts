@@ -1,8 +1,12 @@
 -- @description TK FX BROWSER
 -- @author TouristKiller
--- @version 3.3.2
+-- @version 3.3.3
 -- @changelog:
 --[[
+    v3.3.3:
+        + Not in a folder: an extra entry at the top of FOLDERS with every plugin that is in none of REAPER's own FX folders, and how many there are. Add one to a native folder and it leaves the list right away. Smart folders do not count as a folder. If one format of a plugin is in a folder, its other formats are not listed. REAPER's folders are not changed by it. Do not need it? Settings > View > Not in a folder. Requested by jalcam.
+        + Update Plugin List (Plugin Manager) now also picks up folder changes you made in REAPER itself.
+        + TK FX BROWSER Mini 1.3.3: the same.
     v3.3.2:
         + Settings > GUI > Font: any font installed on your computer can be chosen. Click Show system fonts... under the list, then search or scroll. The list is kept, so the scan runs only once; Rescan system fonts picks up fonts you installed later. Works on Windows (also fonts installed for one user only), macOS and Linux, in Studio and Classic. Requested by Rutgerus.
         + Track templates and FX chains: the folder check now works like the Mini's. In some set-ups the browser decided the folder did not exist and showed no templates, while the Mini did. Reported by nso.
@@ -1325,6 +1329,67 @@ if r.file_exists(fx_browser) then
 else
     error("Sexan FX Browser Parser not found. Please run the script again to install dependencies.")
 end
+
+--------------------------------------------------------------------------
+-- NOT IN A FOLDER: the plug-ins that are in none of REAPER's own FX folders, as one more
+-- entry at the top of FOLDERS. Smart folders fill themselves and do not count. Another
+-- format of the same plug-in does. Nothing is written to reaper-fxfolders.ini.
+--------------------------------------------------------------------------
+Unfiled = { NAME = "Not in a folder", count = 0 }
+
+local function unfiled_key(name) return (name:lower():gsub("^%w+:%s*", "")) end
+
+function Unfiled.is(name) return name == Unfiled.NAME and Unfiled.entry ~= nil end
+
+function Unfiled.label(name) return Unfiled.is(name) and (name .. " (" .. Unfiled.count .. ")") or name end
+
+function Unfiled.update(cat)
+    Unfiled.entry, Unfiled.count = nil, 0
+    _folder_count_cache = {} -- the bar under the screenshots counts again
+    local folders, all
+    for _, c in ipairs(cat or {}) do
+        if c.name == "FOLDERS" then folders = c.list elseif c.name == "ALL PLUGINS" then all = c.list end
+    end
+    if not folders then return end
+    for i = #folders, 1, -1 do if folders[i].unfiled then table.remove(folders, i) end end
+    if not all or not config or config.show_unfiled_folder == false or not ParseNativeFoldersINI then return end
+    local names, data = ParseNativeFoldersINI()
+    if not next(data or {}) then return end
+    for _, name in pairs(names) do if name == Unfiled.NAME then return end end -- your own folder of that name wins
+    local filed = {}
+    for _, fd in pairs(data) do
+        for i = 0, (fd.nb or 0) - 1 do
+            local kind = tostring(fd.types[i] or "")
+            if kind ~= "1048576" and kind ~= "1000" then
+                local name = ResolveNativeFolderItem(fd.items[i])
+                if name then filed[unfiled_key(name)] = true end
+            end
+        end
+    end
+    local fx, seen = {}, {}
+    for _, group in ipairs(all) do
+        for _, name in ipairs(group.fx or {}) do
+            if not seen[name] and not filed[unfiled_key(name)] and (not config.plugin_visibility or config.plugin_visibility[name] ~= false) then
+                seen[name] = true
+                fx[#fx + 1] = name
+            end
+        end
+    end
+    table.sort(fx, function(a, b) return a:lower() < b:lower() end)
+    Unfiled.entry = { name = Unfiled.NAME, fx = fx, unfiled = true }
+    Unfiled.count = #(GetPluginsForFolder and DedupeByTypePriority and DedupeByTypePriority(fx) or fx)
+    table.insert(folders, 1, Unfiled.entry)
+end
+
+do -- every rebuild of the plug-in list brings the entry back
+    local make = MakeFXFiles
+    function MakeFXFiles()
+        local list, cat, dev = make()
+        if Unfiled.forget then Unfiled.forget() end -- folders or plug-ins may have changed in REAPER itself
+        Unfiled.update(cat)
+        return list, cat, dev
+    end
+end
 --------------------------------------------------------------------------
 
 --------------------------------------------------------------------------
@@ -1505,6 +1570,7 @@ function SetDefaultConfig()
         show_all_plugins = true,
         show_developer = true,
         show_folders = true,
+        show_unfiled_folder = true, -- FOLDERS > Not in a folder
         show_fx_chains = true,
         show_track_templates = true,
         show_category = true,
@@ -4826,6 +4892,7 @@ local function InvalidateNativeFolderCache()
     native_fx_normalized_lookup = nil
     native_fx_identifier_lookup = nil
 end
+Unfiled.forget = InvalidateNativeFolderCache
 
 local function AddNativeFxLookupKey(map, key, name)
     if not key or key == "" or not name or name == "" then return end
@@ -5304,6 +5371,13 @@ function RefreshAfterNativeFolderChange()
     FX_LIST_TEST, CAT_TEST, FX_DEV_LIST_FILE = MakeFXFiles()
     PLUGIN_LIST = old_plugin_list or FX_LIST_TEST
     initFoldersCategory()
+    if Unfiled.is(selected_folder) and selected_folder_kind ~= "custom" then
+        current_filtered_fx = GetPluginsForFolder(selected_folder, "map") or {}
+        if screenshot_search_results and (browser_search_term or "") == "" then
+            screenshot_search_results = {}
+            for i, name in ipairs(current_filtered_fx) do screenshot_search_results[i] = { name = name } end
+        end
+    end
 end
 
 show_native_folder_create_popup = show_native_folder_create_popup or false
@@ -6840,6 +6914,7 @@ function initFoldersCategory()
             folders_category[#folders_category + 1] = { name = entry.name, fx = resolved_fx }
         end
     end
+    Unfiled.update(CAT_TEST)
 end
 initFoldersCategory()
 
@@ -7652,7 +7727,7 @@ function ResetThemeToDefaults()
     SaveConfig()
 end
 
-TKS.SETTINGS_INDEX = {{"GUI", "GUI:", "Look"}, {"GUI", "GUI:", "Colours"}, {"GUI", "GUI:", "Follow TK Theme", "Colours"}, {"GUI", "GUI:", "Background"}, {"GUI", "GUI:", "Transparency"}, {"GUI", "GUI:", "Border Size"}, {"GUI", "GUI:", "Border Color"}, {"GUI", "GUI:", "Text"}, {"GUI", "GUI:", "Dropdown BG"}, {"GUI", "GUI:", "Button BG"}, {"GUI", "GUI:", "Button Hover"}, {"GUI", "GUI:", "Frame BG"}, {"GUI", "GUI:", "Frame Hover"}, {"GUI", "GUI:", "Frame Active"}, {"GUI", "GUI:", "Dropdown Length"}, {"GUI", "GUI:", "Submenu Width"}, {"GUI", "GUI:", "FX List Width"}, {"GUI", "GUI:", "Tab Color"}, {"GUI", "GUI:", "Tab Hovered"}, {"GUI", "GUI:", "Slider Grab"}, {"GUI", "GUI:", "Slider Active"}, {"GUI", "GUI:", "Font"}, {"GUI", "GUI:", "Size"}, {"GUI", "GUI:", "Use global font size for custom folders"}, {"GUI", "GUI:", "Import TK Media Brws"}, {"GUI", "GUI:", "Reset Theme"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Force Uppercase"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Indentation"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Folder Colors"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Folder Color Overrides..."}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Folder Icon Overrides..."}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Tab Icon Size"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Show as Tabs above Screenshots"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Tabs Show Subfolders"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Breadcrumb Nested Tabs"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Keep Parent Tabs Open"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Show Plugin Count on Tabs"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Tabs Overflow Scroll"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Show 'All' Tab"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Show 'Favorites' Tab"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Show 'Recent' Tab"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Enable Screenshot Shortcuts"}, {"GUI", "FX CHAIN BUILDER:", "Color"}, {"GUI", "FX CHAIN BUILDER:", "Darkness"}, {"GUI", "FX CHAIN BUILDER:", "Save"}, {"GUI", "FX CHAIN BUILDER:", "Close"}, {"GUI", "FX CHAIN BUILDER:", "Reset"}, {"VIEW", "OVERALL VIEW OPTIONS:", "All Plugins"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Developer"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Folders"}, {"VIEW", "OVERALL VIEW OPTIONS:", "FX Chains"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Track Templates"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Category"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Container"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Video Processor"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Favorites"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Projects"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Sends/Receives"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Actions"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Scripts"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Custom Folders"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Show Tooltips"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Show Notes"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Add instruments at top"}, {"VIEW", "OVERALL VIEW OPTIONS:", "FX Chain Builder"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Clear Search on Toggle"}, {"VIEW", "SCREENSHOT WINDOW:", "Show Window"}, {"VIEW", "SCREENSHOT WINDOW:", "Dock"}, {"VIEW", "SCREENSHOT WINDOW:", "Dock Left"}, {"VIEW", "SCREENSHOT WINDOW:", "Add on Double Click"}, {"VIEW", "SCREENSHOT WINDOW:", "Show Names"}, {"VIEW", "SCREENSHOT WINDOW:", "Clean Plugin Names"}, {"VIEW", "SCREENSHOT WINDOW:", "Hide Developer"}, {"VIEW", "SCREENSHOT WINDOW:", "FX List Keep Ratio"}, {"VIEW", "SCREENSHOT WINDOW:", "Flicker Guard"}, {"VIEW", "SCREENSHOT WINDOW:", "Pinned On Top"}, {"VIEW", "SCREENSHOT WINDOW:", "Favorites On Top"}, {"VIEW", "SCREENSHOT WINDOW:", "FX List Name Below"}, {"VIEW", "SCREENSHOT WINDOW:", "Respect Plugin Manager Search Exclusions"}, {"VIEW", "SCREENSHOT WINDOW:", "Default Folder"}, {"VIEW", "SCREENSHOT WINDOW:", "Type Priority"}, {"VIEW", "BROWSER PANEL SECTIONS:", "Favorites"}, {"VIEW", "BROWSER PANEL SECTIONS:", "Custom Folders"}, {"VIEW", "BROWSER PANEL SECTIONS:", "Categories"}, {"VIEW", "BROWSER PANEL SECTIONS:", "Utilities"}, {"VIEW", "MAIN WINDOW OPTIONS:", "Show Plugin Names"}, {"VIEW", "MAIN WINDOW OPTIONS:", "Search Screenshots"}, {"VIEW", "MAIN WINDOW OPTIONS:", "Hide Volume Slider"}, {"VIEW", "MAIN WINDOW OPTIONS:", "FX List Keep Ratio"}, {"VIEW", "MAIN WINDOW OPTIONS:", "Hide Default Titlebar Menu Items"}, {"VIEW", "MAIN WINDOW OPTIONS:", "ESC closes script"}, {"VIEW", "MAIN WINDOW OPTIONS:", "FX List Name Below"}, {"VIEW", "MAIN WINDOW SECTIONS:", "Tags"}, {"VIEW", "MAIN WINDOW SECTIONS:", "I/O"}, {"VIEW", "MAIN WINDOW SECTIONS:", "Plugins"}, {"VIEW", "MAIN WINDOW SECTIONS:", "Utilities"}, {"VIEW", "MAIN WINDOW SECTIONS:", "Track FX"}, {"VIEW", "MAIN WINDOW SECTIONS:", "Item FX"}, {"VIEW", "MAIN WINDOW SECTIONS:", "Input FX"}, {"VIEW", "MAIN WINDOW SECTIONS:", "Meter"}, {"VIEW", "MAIN WINDOW SECTIONS:", "Buttons"}, {"VIEW", "MAIN WINDOW SECTIONS:", "Knobs"}, {"VIEW", "MAIN WINDOW SECTIONS:", "Vertical Meter"}, {"VIEW", "MAIN WINDOW SECTIONS:", "Meter Height"}, {"VIEW", "MAIN WINDOW SECTIONS:", "Save"}, {"VIEW", "MAIN WINDOW SECTIONS:", "Close"}, {"VIEW", "MAIN WINDOW SECTIONS:", "Reset"}, {"SCREENSHOTS", "SETTINGS:", "X Offset"}, {"SCREENSHOTS", "SETTINGS:", "Y Offset"}, {"SCREENSHOTS", "SETTINGS:", "Height Offset"}, {"SCREENSHOTS", "SETTINGS:", "Screenshot Size"}, {"SCREENSHOTS", "SETTINGS:", "Display Size"}, {"SCREENSHOTS", "SETTINGS:", "Preview X Offset"}, {"SCREENSHOTS", "SETTINGS:", "Preview Y Offset"}, {"SCREENSHOTS", "SETTINGS:", "Reset Preview Offset"}, {"SCREENSHOTS", "CUSTOM IMAGES:", "Use Custom Images"}, {"SCREENSHOTS", "CUSTOM IMAGES:", "Max Width"}, {"SCREENSHOTS", "CUSTOM IMAGES:", "Open Custom Images Folder"}, {"SCREENSHOTS", "CUSTOM IMAGES:", "Rescan Custom Images"}, {"SCREENSHOTS", "PERFORMANCE:", "Max Textures/Frame"}, {"SCREENSHOTS", "PERFORMANCE:", "Max Cached Textures"}, {"SCREENSHOTS", "PERFORMANCE:", "Min Cached Textures"}, {"SCREENSHOTS", "PERFORMANCE:", "Texture Reload Delay"}, {"SCREENSHOTS", "PERFORMANCE:", "Screenshot Delay"}, {"SCREENSHOTS", "PERFORMANCE:", "Reset Performance Defaults"}, {"SCREENSHOTS", "BULK:", "VST Plugins"}, {"SCREENSHOTS", "BULK:", "VSTi Plugins"}, {"SCREENSHOTS", "BULK:", "VST3 Plugins"}, {"SCREENSHOTS", "BULK:", "VST3i Plugins"}, {"SCREENSHOTS", "BULK:", "AU Plugins"}, {"SCREENSHOTS", "BULK:", "AUi Plugins"}, {"SCREENSHOTS", "BULK:", "LV2 Plugins"}, {"SCREENSHOTS", "BULK:", "LV2i Plugins"}, {"SCREENSHOTS", "BULK:", "JS Plugins"}, {"SCREENSHOTS", "BULK:", "CLAP Plugins"}, {"SCREENSHOTS", "BULK:", "CLAPi Plugins"}, {"SCREENSHOTS", "BULK:", "Default Only"}, {"SCREENSHOTS", "BULK:", "Bulk Folder"}, {"SCREENSHOTS", "BULK:", "Clear"}, {"SCREENSHOTS", "BULK:", "Close script after adding FX"}, {"SCREENSHOTS", "BULK:", "Open FX floating after adding"}, {"SCREENSHOTS", "BULK:", "Hide browser after inserting FX"}, {"SCREENSHOTS", "BULK:", "Hide screenshot window after inserting FX"}, {"SCREENSHOTS", "BULK:", "BULK Screenshots"}, {"SCREENSHOTS", "BULK:", "Clear Log File"}, {"SCREENSHOTS", "BULK:", "Save"}, {"SCREENSHOTS", "BULK:", "Close"}, {"SCREENSHOTS", "BULK:", "Reset"}, {"ROUTING", "SENDS:", "Create sends in folder"}, {"ROUTING", "SENDS:", "Sends folder name"}, {"ROUTING", "SENDS:", "Send track naming"}, {"ROUTING", "SENDS:", "Custom suffix"}, {"ROUTING", "PATCHBAY:", "Node width"}, {"ROUTING", "PATCHBAY:", "Save"}, {"ROUTING", "PATCHBAY:", "Close"}, {"ROUTING", "PATCHBAY:", "Reset"}, {"SLOTS", "AUTO SLOT ASSIGN:", "Enable auto slot assign"}, {"SLOTS", "AUTO SLOT ASSIGN:", "slot"}, {"SLOTS", "AUTO SLOT ASSIGN:", "X"}, {"SLOTS", "AUTO SLOT ASSIGN:", "+ Add rule"}, {"SLOTS", "AUTO SLOT ASSIGN:", "Save"}, {"SLOTS", "AUTO SLOT ASSIGN:", "Close"}, {"SLOTS", "AUTO SLOT ASSIGN:", "Reset"}, {"PATHS", "FX CHAINS:", "custom FXChain folder"}, {"PATHS", "FX CHAINS:", "Browse…"}, {"PATHS", "FX CHAINS:", "Reset"}, {"PATHS", "FX CHAINS:", "FX Chains path"}, {"PATHS", "TRACK TEMPLATES:", "custom TT Folder"}, {"PATHS", "TRACK TEMPLATES:", "Browse…"}, {"PATHS", "TRACK TEMPLATES:", "Reset"}, {"PATHS", "TRACK TEMPLATES:", "Track Templates path"}, {"PATHS", "TRACK TEMPLATES:", "Save"}, {"PATHS", "TRACK TEMPLATES:", "Close"}}
+TKS.SETTINGS_INDEX = {{"GUI", "GUI:", "Look"}, {"GUI", "GUI:", "Colours"}, {"GUI", "GUI:", "Follow TK Theme", "Colours"}, {"GUI", "GUI:", "Background"}, {"GUI", "GUI:", "Transparency"}, {"GUI", "GUI:", "Border Size"}, {"GUI", "GUI:", "Border Color"}, {"GUI", "GUI:", "Text"}, {"GUI", "GUI:", "Dropdown BG"}, {"GUI", "GUI:", "Button BG"}, {"GUI", "GUI:", "Button Hover"}, {"GUI", "GUI:", "Frame BG"}, {"GUI", "GUI:", "Frame Hover"}, {"GUI", "GUI:", "Frame Active"}, {"GUI", "GUI:", "Dropdown Length"}, {"GUI", "GUI:", "Submenu Width"}, {"GUI", "GUI:", "FX List Width"}, {"GUI", "GUI:", "Tab Color"}, {"GUI", "GUI:", "Tab Hovered"}, {"GUI", "GUI:", "Slider Grab"}, {"GUI", "GUI:", "Slider Active"}, {"GUI", "GUI:", "Font"}, {"GUI", "GUI:", "Size"}, {"GUI", "GUI:", "Use global font size for custom folders"}, {"GUI", "GUI:", "Import TK Media Brws"}, {"GUI", "GUI:", "Reset Theme"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Force Uppercase"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Indentation"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Folder Colors"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Folder Color Overrides..."}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Folder Icon Overrides..."}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Tab Icon Size"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Show as Tabs above Screenshots"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Tabs Show Subfolders"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Breadcrumb Nested Tabs"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Keep Parent Tabs Open"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Show Plugin Count on Tabs"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Tabs Overflow Scroll"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Show 'All' Tab"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Show 'Favorites' Tab"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Show 'Recent' Tab"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Enable Screenshot Shortcuts"}, {"GUI", "FX CHAIN BUILDER:", "Color"}, {"GUI", "FX CHAIN BUILDER:", "Darkness"}, {"GUI", "FX CHAIN BUILDER:", "Save"}, {"GUI", "FX CHAIN BUILDER:", "Close"}, {"GUI", "FX CHAIN BUILDER:", "Reset"}, {"VIEW", "OVERALL VIEW OPTIONS:", "All Plugins"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Developer"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Folders"}, {"VIEW", "OVERALL VIEW OPTIONS:", "FX Chains"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Track Templates"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Category"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Container"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Video Processor"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Favorites"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Projects"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Sends/Receives"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Actions"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Scripts"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Custom Folders"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Show Tooltips"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Show Notes"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Add instruments at top"}, {"VIEW", "OVERALL VIEW OPTIONS:", "FX Chain Builder"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Clear Search on Toggle"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Not in a folder"}, {"VIEW", "SCREENSHOT WINDOW:", "Show Window"}, {"VIEW", "SCREENSHOT WINDOW:", "Dock"}, {"VIEW", "SCREENSHOT WINDOW:", "Dock Left"}, {"VIEW", "SCREENSHOT WINDOW:", "Add on Double Click"}, {"VIEW", "SCREENSHOT WINDOW:", "Show Names"}, {"VIEW", "SCREENSHOT WINDOW:", "Clean Plugin Names"}, {"VIEW", "SCREENSHOT WINDOW:", "Hide Developer"}, {"VIEW", "SCREENSHOT WINDOW:", "FX List Keep Ratio"}, {"VIEW", "SCREENSHOT WINDOW:", "Flicker Guard"}, {"VIEW", "SCREENSHOT WINDOW:", "Pinned On Top"}, {"VIEW", "SCREENSHOT WINDOW:", "Favorites On Top"}, {"VIEW", "SCREENSHOT WINDOW:", "FX List Name Below"}, {"VIEW", "SCREENSHOT WINDOW:", "Respect Plugin Manager Search Exclusions"}, {"VIEW", "SCREENSHOT WINDOW:", "Default Folder"}, {"VIEW", "SCREENSHOT WINDOW:", "Type Priority"}, {"VIEW", "BROWSER PANEL SECTIONS:", "Favorites"}, {"VIEW", "BROWSER PANEL SECTIONS:", "Custom Folders"}, {"VIEW", "BROWSER PANEL SECTIONS:", "Categories"}, {"VIEW", "BROWSER PANEL SECTIONS:", "Utilities"}, {"VIEW", "MAIN WINDOW OPTIONS:", "Show Plugin Names"}, {"VIEW", "MAIN WINDOW OPTIONS:", "Search Screenshots"}, {"VIEW", "MAIN WINDOW OPTIONS:", "Hide Volume Slider"}, {"VIEW", "MAIN WINDOW OPTIONS:", "FX List Keep Ratio"}, {"VIEW", "MAIN WINDOW OPTIONS:", "Hide Default Titlebar Menu Items"}, {"VIEW", "MAIN WINDOW OPTIONS:", "ESC closes script"}, {"VIEW", "MAIN WINDOW OPTIONS:", "FX List Name Below"}, {"VIEW", "MAIN WINDOW SECTIONS:", "Tags"}, {"VIEW", "MAIN WINDOW SECTIONS:", "I/O"}, {"VIEW", "MAIN WINDOW SECTIONS:", "Plugins"}, {"VIEW", "MAIN WINDOW SECTIONS:", "Utilities"}, {"VIEW", "MAIN WINDOW SECTIONS:", "Track FX"}, {"VIEW", "MAIN WINDOW SECTIONS:", "Item FX"}, {"VIEW", "MAIN WINDOW SECTIONS:", "Input FX"}, {"VIEW", "MAIN WINDOW SECTIONS:", "Meter"}, {"VIEW", "MAIN WINDOW SECTIONS:", "Buttons"}, {"VIEW", "MAIN WINDOW SECTIONS:", "Knobs"}, {"VIEW", "MAIN WINDOW SECTIONS:", "Vertical Meter"}, {"VIEW", "MAIN WINDOW SECTIONS:", "Meter Height"}, {"VIEW", "MAIN WINDOW SECTIONS:", "Save"}, {"VIEW", "MAIN WINDOW SECTIONS:", "Close"}, {"VIEW", "MAIN WINDOW SECTIONS:", "Reset"}, {"SCREENSHOTS", "SETTINGS:", "X Offset"}, {"SCREENSHOTS", "SETTINGS:", "Y Offset"}, {"SCREENSHOTS", "SETTINGS:", "Height Offset"}, {"SCREENSHOTS", "SETTINGS:", "Screenshot Size"}, {"SCREENSHOTS", "SETTINGS:", "Display Size"}, {"SCREENSHOTS", "SETTINGS:", "Preview X Offset"}, {"SCREENSHOTS", "SETTINGS:", "Preview Y Offset"}, {"SCREENSHOTS", "SETTINGS:", "Reset Preview Offset"}, {"SCREENSHOTS", "CUSTOM IMAGES:", "Use Custom Images"}, {"SCREENSHOTS", "CUSTOM IMAGES:", "Max Width"}, {"SCREENSHOTS", "CUSTOM IMAGES:", "Open Custom Images Folder"}, {"SCREENSHOTS", "CUSTOM IMAGES:", "Rescan Custom Images"}, {"SCREENSHOTS", "PERFORMANCE:", "Max Textures/Frame"}, {"SCREENSHOTS", "PERFORMANCE:", "Max Cached Textures"}, {"SCREENSHOTS", "PERFORMANCE:", "Min Cached Textures"}, {"SCREENSHOTS", "PERFORMANCE:", "Texture Reload Delay"}, {"SCREENSHOTS", "PERFORMANCE:", "Screenshot Delay"}, {"SCREENSHOTS", "PERFORMANCE:", "Reset Performance Defaults"}, {"SCREENSHOTS", "BULK:", "VST Plugins"}, {"SCREENSHOTS", "BULK:", "VSTi Plugins"}, {"SCREENSHOTS", "BULK:", "VST3 Plugins"}, {"SCREENSHOTS", "BULK:", "VST3i Plugins"}, {"SCREENSHOTS", "BULK:", "AU Plugins"}, {"SCREENSHOTS", "BULK:", "AUi Plugins"}, {"SCREENSHOTS", "BULK:", "LV2 Plugins"}, {"SCREENSHOTS", "BULK:", "LV2i Plugins"}, {"SCREENSHOTS", "BULK:", "JS Plugins"}, {"SCREENSHOTS", "BULK:", "CLAP Plugins"}, {"SCREENSHOTS", "BULK:", "CLAPi Plugins"}, {"SCREENSHOTS", "BULK:", "Default Only"}, {"SCREENSHOTS", "BULK:", "Bulk Folder"}, {"SCREENSHOTS", "BULK:", "Clear"}, {"SCREENSHOTS", "BULK:", "Close script after adding FX"}, {"SCREENSHOTS", "BULK:", "Open FX floating after adding"}, {"SCREENSHOTS", "BULK:", "Hide browser after inserting FX"}, {"SCREENSHOTS", "BULK:", "Hide screenshot window after inserting FX"}, {"SCREENSHOTS", "BULK:", "BULK Screenshots"}, {"SCREENSHOTS", "BULK:", "Clear Log File"}, {"SCREENSHOTS", "BULK:", "Save"}, {"SCREENSHOTS", "BULK:", "Close"}, {"SCREENSHOTS", "BULK:", "Reset"}, {"ROUTING", "SENDS:", "Create sends in folder"}, {"ROUTING", "SENDS:", "Sends folder name"}, {"ROUTING", "SENDS:", "Send track naming"}, {"ROUTING", "SENDS:", "Custom suffix"}, {"ROUTING", "PATCHBAY:", "Node width"}, {"ROUTING", "PATCHBAY:", "Save"}, {"ROUTING", "PATCHBAY:", "Close"}, {"ROUTING", "PATCHBAY:", "Reset"}, {"SLOTS", "AUTO SLOT ASSIGN:", "Enable auto slot assign"}, {"SLOTS", "AUTO SLOT ASSIGN:", "slot"}, {"SLOTS", "AUTO SLOT ASSIGN:", "X"}, {"SLOTS", "AUTO SLOT ASSIGN:", "+ Add rule"}, {"SLOTS", "AUTO SLOT ASSIGN:", "Save"}, {"SLOTS", "AUTO SLOT ASSIGN:", "Close"}, {"SLOTS", "AUTO SLOT ASSIGN:", "Reset"}, {"PATHS", "FX CHAINS:", "custom FXChain folder"}, {"PATHS", "FX CHAINS:", "Browse…"}, {"PATHS", "FX CHAINS:", "Reset"}, {"PATHS", "FX CHAINS:", "FX Chains path"}, {"PATHS", "TRACK TEMPLATES:", "custom TT Folder"}, {"PATHS", "TRACK TEMPLATES:", "Browse…"}, {"PATHS", "TRACK TEMPLATES:", "Reset"}, {"PATHS", "TRACK TEMPLATES:", "Track Templates path"}, {"PATHS", "TRACK TEMPLATES:", "Save"}, {"PATHS", "TRACK TEMPLATES:", "Close"}}
 function ShowConfigWindow()
     local function NewSection(title)
         if TKS.settings_section(ctx, title) then return end
@@ -8245,6 +8320,17 @@ function ShowConfigWindow()
             TKS.same(ctx)
             TKS.row_at(ctx, 3, column3_width, "N")
             _, config.clear_search_on_toggle = TKS.mark("clear_search_on_toggle", "Clear Search on Toggle", "f", TKS.checkbox(ctx, "Clear Search on Toggle", config.clear_search_on_toggle))
+            TKS.same(ctx)
+            TKS.row_at(ctx, 4, column4_width, "N")
+            changed, new_value = TKS.mark("show_unfiled_folder", "Not in a folder", "f", TKS.checkbox(ctx, "Not in a folder", config.show_unfiled_folder))
+            if changed then
+                config.show_unfiled_folder = new_value
+                Unfiled.update(CAT_TEST)
+                SaveConfig()
+            end
+            if config.show_tooltips and r.ImGui_IsItemHovered(ctx) then
+                r.ImGui_SetTooltip(ctx, "An entry at the top of FOLDERS with every plugin that is in none of REAPER's FX folders. Smart folders do not count.")
+            end
             r.ImGui_Dummy(ctx, 0, 5)
 
 
@@ -19102,8 +19188,9 @@ function ShowBrowserPanel()
                     local display_order = {}
                     local pinned = EnsurePinnedList()
                     local pinned_set = {}
+                    if Unfiled.entry and cat_by_name[Unfiled.NAME] then display_order[1], pinned_set[Unfiled.NAME] = Unfiled.NAME, true end
                     for _, name in ipairs(pinned) do
-                        if cat_by_name[name] then
+                        if cat_by_name[name] and not Unfiled.is(name) then
                             display_order[#display_order + 1] = name
                             pinned_set[name] = true
                         end
@@ -19142,7 +19229,7 @@ function ShowBrowserPanel()
                             r.ImGui_PushID(ctx, "nf_" .. disp_idx)
                             r.ImGui_Indent(ctx, 10)
                             local is_pinned = IsPinned(folder_name)
-                            local header_text = (is_pinned and "\xF0\x9F\x93\x8C " or "") .. folder_name
+                            local header_text = (is_pinned and "\xF0\x9F\x93\x8C " or "") .. Unfiled.label(folder_name)
                             
                             local folder_is_selected = (selected_folder == folder_name)
                             if folder_is_selected then
@@ -19155,19 +19242,19 @@ function ShowBrowserPanel()
                             local folder_color_key = GetBrowserItemColorKey("FOLDERS", folder_name)
                             local folder_color = config.browser_item_colors and config.browser_item_colors[folder_color_key]
                             if type(folder_color) == "number" then r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), folder_color) end
-                            r.ImGui_Selectable(ctx, header_text, folder_is_selected)
+                            r.ImGui_Selectable(ctx, header_text .. "###nf", folder_is_selected)
                             if type(folder_color) == "number" then r.ImGui_PopStyleColor(ctx) end
                             MissingShots.mark("MAP|" .. folder_name, CAT_TEST[i].list[j].fx)
                             r.ImGui_Unindent(ctx, 10)
 
-                            if r.ImGui_IsMouseDragging(ctx, 0, 5.0) then
+                            if not Unfiled.is(folder_name) and r.ImGui_IsMouseDragging(ctx, 0, 5.0) then
                                 if r.ImGui_BeginDragDropSource(ctx, r.ImGui_DragDropFlags_None()) then
                                     r.ImGui_SetDragDropPayload(ctx, "NF_FOLDER_DRAG", folder_name)
                                     r.ImGui_Text(ctx, folder_name)
                                     r.ImGui_EndDragDropSource(ctx)
                                 end
                             end
-                            if r.ImGui_BeginDragDropTarget(ctx) then
+                            if not Unfiled.is(folder_name) and r.ImGui_BeginDragDropTarget(ctx) then
                                 local rv, payload = r.ImGui_AcceptDragDropPayload(ctx, "NF_FOLDER_DRAG")
                                 if rv and payload ~= folder_name then
                                     local current_ini = GetNativeFolderNamesInOrder()
@@ -19191,7 +19278,7 @@ function ShowBrowserPanel()
                                 r.ImGui_EndDragDropTarget(ctx)
                             end
 
-                            CheckFolderDropTarget(folder_name, "native")
+                            if not Unfiled.is(folder_name) then CheckFolderDropTarget(folder_name, "native") end
 
                             if r.ImGui_IsItemClicked(ctx, 0) then
                                 selected_folder = folder_name
@@ -19230,7 +19317,7 @@ function ShowBrowserPanel()
                                 end
                                 if is_pinned then
                                     if r.ImGui_MenuItem(ctx, 'Unpin Folder') then Unpin(folder_name) end
-                                else
+                                elseif not Unfiled.is(folder_name) then
                                     if r.ImGui_MenuItem(ctx, 'Pin Folder') then Pin(folder_name) end
                                 end
                                 if r.ImGui_MenuItem(ctx, 'Capture Folder Screenshots') then
@@ -27768,7 +27855,7 @@ function DrawItems(tbl, main_cat_name)
         -- Only the label takes the folder's colour, not the menu it opens.
         local item_color = GetBrowserItemColor(main_cat_name, tbl[i].name)
         if item_color then r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), item_color) end
-        local item_menu_open = r.ImGui_BeginMenu(ctx, tbl[i].name)
+        local item_menu_open = r.ImGui_BeginMenu(ctx, tbl[i].unfiled and (Unfiled.label(tbl[i].name) .. "###" .. tbl[i].name) or tbl[i].name)
         if item_color then r.ImGui_PopStyleColor(ctx) end
         if item_menu_open then
             if main_cat_name == "FOLDERS" then
@@ -30538,7 +30625,7 @@ end
                 local header_color = GetBrowserItemColor("MAIN", CAT_TEST[i].name)
                 if header_color then r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), header_color) end
                 local header_label, header_icon = TKS.row(ctx, category_name, category_name, nil,
-                    type(CAT_TEST[i].list) == "table" and category_name ~= "FX CHAINS" and category_name ~= "TRACK TEMPLATES" and #CAT_TEST[i].list or nil, header_color, nil, true)
+                    type(CAT_TEST[i].list) == "table" and category_name ~= "FX CHAINS" and category_name ~= "TRACK TEMPLATES" and #CAT_TEST[i].list - (category_name == "FOLDERS" and Unfiled.entry and 1 or 0) or nil, header_color, nil, true)
                 local header_menu_open = r.ImGui_BeginMenu(ctx, header_label)
                 header_icon()
                 if header_color then r.ImGui_PopStyleColor(ctx) end
