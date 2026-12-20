@@ -25,6 +25,9 @@ Quantize panel and a settings window. Made by TouristKiller. Not affiliated with
 - **Tool bar** (its own window, docks on top): arrow, range, split, eraser, pencil, mute, bend and
   listen tools, quantize, snap, follow and zoom, the Scratch Pad and more. Right-click a key for
   more options.
+- **Your own buttons** in the tool bar: right-click on an empty place in it, *Add a button...*, and pick any
+  action or script. With a text or one of REAPER's toolbar icons. Drag them in the order you like and
+  choose where their box stands. Boxes you don't use can be hidden there too.
 - **Start page**: recent projects, projects and templates, details and notes of a project,
   audio and MIDI setup, settings and help.
 - **Scratch Pad**: try out ideas next to the arrangement; each pad has its own loop.

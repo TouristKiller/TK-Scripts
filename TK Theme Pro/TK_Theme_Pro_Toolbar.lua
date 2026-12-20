@@ -3,7 +3,8 @@
 -- A tool bar in the look of TK Theme Pro, made to sit in a docker at the top of REAPER: the last
 -- touched parameter, mouse tools, quantize, time base, snap, ripple, scrolling and windows. Drawn
 -- with REAPER's own gfx window, and only when something changed. The tools (tools/tools.lua) leave
--- your mouse modifiers alone. Right-click on an empty place: dock, start with REAPER, close.
+-- your mouse modifiers alone. Right-click on an empty place: your own buttons (tools/own.lua), which
+-- boxes there are, dock, start with REAPER, close.
 -- Pictures: toolbar/, made by tk_pro_bar.py.
 local r = reaper
 local TITLE, EXT = "TK Theme Pro tool bar", "TK Theme Pro Toolbar"
@@ -26,6 +27,7 @@ local T = dofile(HERE .. "tools/tools.lua")
 local G = dofile(HERE .. "tools/grid.lua")
 local V = dofile(HERE .. "tools/view.lua")
 local SP = dofile(HERE .. "tools/scratch.lua")
+local OWN = dofile(HERE .. "tools/own.lua")
 local tool = "Arrow"                          -- the one that is on
 local linked = false                          -- the arrow and the range together (the bracket)
 local held, spent                             -- the alternative tool while Ctrl is held; spent: until Ctrl is let go
@@ -864,9 +866,91 @@ local function once(...)
 end
 local ESC = "\nAgain, or Esc: back to the arrow" .. (r.JS_Mouse_GetState and "\nHold Alt: the arrow for a moment" or "")
 
+-- ---------------------------------------------------------------- your own buttons
+
+local function own_edit(i)                    -- the window: text, action, picture
+  if not r.ImGui_CreateContext then           -- without ReaImGui only the text
+    local ok, text = r.GetUserInputs(TITLE, 1, "Text on the button:,extrawidth=120", OWN.list[i].text)
+    if ok then OWN.list[i].text = text OWN.save() OWN.rev = nil end
+    return
+  end
+  r.SetExtState(EXT, "own_edit", tostring(i), false)
+  if (tonumber(r.GetExtState(EXT, "own_open")) or -9) < now() - 1 then run_script("tools/TK_Theme_Pro_Button.lua") end
+end
+local function own_add()
+  if #OWN.list >= OWN.MOST then return end
+  if not OWN.ask() then r.ShowMessageBox("This needs a newer REAPER.", TITLE, 0) end
+end
+local function own_do(go) return function(...) go(...) OWN.rev = nil end end    -- rev: the bar looks again
+-- where their box stands: after the box that starts there (in GROUPS)
+local OWN_AT = { { "left", "Left of the tools", 5 }, { "tools", "Right of the tools", 351 }, { "snap", "Right of Snap", 655 },
+  { "right", "At the right, after the Scratch Pad", 1476 } }
+local function own_at_rows()
+  local rows, at = {}, T.get("own_at", "right")
+  for k, a in ipairs(OWN_AT) do rows[k] = { a[2], own_do(function() T.set("own_at", a[1]) end), at == a[1] } end
+  return rows
+end
+local function own_menu(i)
+  return function(x, y)
+    menu({ { OWN.list[i].text, head = true }, { "Edit: text, action, picture...", function() own_edit(i) end }, false,
+      { "Move to the left", own_do(function() OWN.move(i, -1) end), false, i == 1 },
+      { "Move to the right", own_do(function() OWN.move(i, 1) end), false, i == #OWN.list }, false,
+      { "Place of your own buttons", sub = own_at_rows() },
+      { "Add a button...", own_add }, { "Remove this button", own_do(function() OWN.remove(i) end) } }, x, y)
+  end
+end
+local own_out = {}                            -- the numbers of those there was no room for
+local function own_more(x, y)
+  local rows, edit = { { "More of your own buttons", head = true } }, {}
+  for k, i in ipairs(own_out) do
+    local b = OWN.list[i]
+    rows[k + 1] = { b.text, function() OWN.run(b) end, OWN.on(b), OWN.id(b) == 0 }
+    edit[k] = { b.text, function() own_edit(i) end }
+  end
+  rows[#rows + 1] = false
+  rows[#rows + 1] = { "Edit", sub = edit }
+  rows[#rows + 1] = { "Add a button...", own_add }
+  menu(rows, x, y)
+end
+local OWN_BOX = { 1536, 1536, els = {} }
+local function own_width(b)                   -- in pixels of the measured bar
+  local pic = OWN.image(b.icon, scale, C.light)
+  if pic then return math.max(34, math.min(96, 30 * pic.w / pic.h + 4)) end
+  gfx.setfont(2)
+  return math.max(34, math.min(112, math.ceil(gfx.measurestr(b.text) / scale) + 14))
+end
+-- the box in this much room: as many as fit, the rest under a triangle
+local OWN_LEAST = 22
+local function own_place(room)
+  local list, els, x = OWN.list, {}, OWN_BOX[1] + 2
+  local all, last = 4, OWN_BOX[1] + room - 2
+  for _, b in ipairs(list) do b.w = own_width(b) all = all + b.w end
+  if all > room then last = last - 18 end
+  own_out = {}
+  for i, b in ipairs(list) do
+    if #own_out > 0 or x + b.w > last then own_out[#own_out + 1] = i
+    else
+      els[#els + 1] = { own = b, x = x + b.w / 2, w = b.w, act = function() OWN.run(b) end, menu = own_menu(i),
+        on = function() return OWN.on(b) end, use = function() return OWN.id(b) ~= 0 end,
+        tip = function()
+          local title = OWN.title(b)
+          return (title and (title:find(b.text, 1, true) and title or b.text .. "\n" .. title) or b.text .. "\nThis action is not there any more")
+            .. "\nDrag: another place; right-click: edit, move, remove"
+        end }
+      x = x + b.w
+    end
+  end
+  if #own_out > 0 then
+    els[#els + 1] = { arrow = true, x = x + 9, w = 18, act = own_more, menu = own_more, tip = "More of your own buttons" }
+    x = x + 18
+  end
+  OWN_BOX.els, OWN_BOX[2] = els, x + 2
+end
+
 -- drop: the order in which a narrow bar loses its boxes (1 first); none: always there
+-- name: can be hidden, in the menu of the bar
 local GROUPS = {
-  { 5, 244, side = "l", drop = 7, els = {
+  { 5, 244, side = "l", drop = 7, name = "Last touched parameter", els = {
     key("auto", 24, 28, edit_automation, auto_tip, { on = env_shown, use = can_automate, menu = auto_menu, tile = 28 }),
     key("hand", 51, 24, open_fx, "Drag to a track: show its volume or pan automation (a plug-in's parameter: on its own track)\nClick: open its plug-in, or the FX chain of the track", { carry = over_track, drop = drop_hand }),
     { param = true, x = 153, w = 174, menu = param_menu, tip = "Last touched parameter\nDrag up or down, or turn the wheel (Ctrl: finer)\nDouble-click: type a value; Alt+click: volume to 0 dB, pan to the centre" },
@@ -899,7 +983,7 @@ local GROUPS = {
     list("Snap", 1050, 80, 1083, G.snap, snap_menu, "What things stick to while you drag: lines that follow the zoom, bars, the Quantize value or frames"),
     toggles("snap", 1110, 34, 1157, "Snap on or off", { menu = snap_menu }),
   } },
-  { 1136, 1283, drop = 6, els = {
+  { 1136, 1283, drop = 6, name = "Ripple, Autoscroll and Auto Zoom", els = {
     toggles("ripple", 1155, 34, 1162, "Ripple Edit: remove something and what follows moves up; put something in and what follows makes room\nRight-click: per track or all tracks",
       { menu = ripple_menu, on = function() return not on(40309) end }),
     key("follow", 1192, 34, V.toggle_scroll, function() return "Autoscroll (" .. V.SCROLLS[({ turn = 1, center = 2, left = 3 })[V.scroll_mode()]][2] .. "): the view follows the play cursor\nTriangle or right-click: Turn Over, Continuous Center, Continuous Left" end,
@@ -909,24 +993,25 @@ local GROUPS = {
     key("fit", 1264, 34, V.toggle_auto_zoom, "Auto Zoom: everything stays in view, also after changes; zooming by hand turns it off\nTriangle or right-click: vertical, horizontal or full, and the zoom commands",
       { on = V.auto_zoom, tile = true, menu = fit_menu, corner = true }),
   } },
-  { 1290, 1365, drop = 3, els = {
+  { 1290, 1365, drop = 3, name = "Overview and Info View", els = {
     toggles("chip", 1310, 34, 40268, "Overview: the whole project, with a box for what is in view; drag or click it to go there (REAPER's navigator; dock it above the arrangement if you like)\nRight-click: routing matrix",
       { menu = once({ "Overview (navigator)", 40268 }, { "Routing matrix", 40251 }) }),
     toggles("help", 1346, 32, 41345, "Info View: what the mouse does where it is, with which keys (REAPER's mouse editing help, below the track panels)"),
   } },
-  { 1372, 1411, drop = 2, els = { toggles("film", 1391.5, 34, 50125, "Video window") } },
-  { 1418, 1469, drop = 4, els = {
+  { 1372, 1411, drop = 2, name = "Video", els = { toggles("film", 1391.5, 34, 50125, "Video window") } },
+  { 1418, 1469, drop = 4, name = "Clip launcher", els = {
     key("pads", 1437, 34, function(x, y) if L.there() then L.toggle() else L.menu(x, y) end end, "Clip launcher (of TK Theme Bit)", { menu = L.menu, on = L.open, tile = true, faint = function() return not L.there() end }),
     { arrow = true, x = 1460.5, w = 13, act = L.menu, tip = "Clip launcher" },
   } },
-  { 1476, 1529, drop = 5, els = {
+  { 1476, 1529, drop = 5, name = "Scratch Pad", els = {
     key("list", 1497, 34, toggle_scratch, "Scratch Pad: keep ideas (items) for later, in a window of its own; drag items in and out\nRight-click: new tracks",
       { menu = track_menu, on = scratch_open, tile = true }),
     { arrow = true, x = 1520.5, w = 13, act = scratch_menu, tip = "Scratch Pads: choose, add, delete; selected items in" },
   } },
-  { 1715, 1757, side = "r", ball = true, drop = 1, els = { key("user", 1736, 36, 40007,
+  OWN_BOX,
+  { 1715, 1757, side = "r", ball = true, drop = 1, name = "About and settings", els = { key("user", 1736, 36, 40007,
     "About REAPER: version, licence, who it is registered to\nRight-click: preferences and settings", { menu = setup_menu }) } },
-  { 1767, 1914, side = "r", drop = 1, els = {
+  { 1767, 1914, side = "r", drop = 1, name = "Help, Transfers, Start and projects", els = {
     key("pick", 1787, 35, help_key, help_tip, { on = help_lit, menu = help_menu }),
     key("sync", 1823, 35, 40442, "Check for a new version of REAPER\nRight-click: bring in media, render, ReaPack", { menu = exchange_menu }),
     key("home", 1859, 35, toggle_start, "Start: new, open, templates, recent projects (pin them), all your projects, your setup\nRight-click: the Start menu (quick)",
@@ -937,6 +1022,16 @@ local GROUPS = {
 
 -- ---------------------------------------------------------------- scale and places
 
+local hidden = {}                             -- the boxes taken out by name, kept as "|name|name|"
+for n in T.get("hidden", ""):gmatch("[^|]+") do hidden[n] = true end
+local width                                   -- the window's when the boxes got their places; nil: do it again
+local function hide(name)
+  hidden[name] = not hidden[name] or nil
+  local t = {}
+  for _, g in ipairs(GROUPS) do if hidden[g.name] then t[#t + 1] = g.name end end
+  T.set("hidden", table.concat(t, "|"))
+  width = nil
+end
 local function dpi() return (tonumber((select(2, r.ThemeLayout_GetLayout("tcp", -3)))) or 256) / 256 end
 local function load_scale()
   local s = dpi()
@@ -944,6 +1039,7 @@ local function load_scale()
   scale, sheet = s, nil
   for _, n in ipairs({ 100, 125, 150, 200 }) do sheet = sheet or (n >= s * 100 - 1 and n) end
   sheet = sheet or 200
+  OWN.forget()
   map, fscale = MAP[sheet], s * 100 / sheet   -- fscale: 1 at the four usual scales
   gfx.loadimg(1, HERE .. "toolbar/" .. sheet .. ".png")
   if C.pictures and (gfx.loadimg(2, C.pictures .. sheet .. "box.png") < 0 or gfx.loadimg(3, C.pictures .. sheet .. "ink.png") < 0) then C.pictures = nil end
@@ -959,21 +1055,32 @@ local function px(v) return math.floor(v * scale + 0.5) end
 local function band() return math.max(0, math.min(px(9), gfx.h - px(HIGH) - 2)) end
 
 -- where each box goes in a window this wide: g.dx, or g.hide
+local function own_put()                      -- the box in its place in the row
+  local at, from = T.get("own_at", "right"), nil
+  for _, a in ipairs(OWN_AT) do if a[1] == at then from = a[3] end end
+  for i, g in ipairs(GROUPS) do if g == OWN_BOX then table.remove(GROUPS, i) break end end
+  for i, g in ipairs(GROUPS) do if g[1] == (from or 1476) then table.insert(GROUPS, i + 1, OWN_BOX) break end end
+end
 local function place(width)
   local room = width / scale
+  own_put()
+  OWN_BOX[2] = OWN_BOX[1] + OWN_LEAST
+  local function gone(g, level) return g == OWN_BOX and #OWN.list == 0 or g.drop and g.drop <= level or hidden[g.name] end
   local function need(level)
     local sum = 10 - GAP
-    for _, g in ipairs(GROUPS) do if not g.drop or g.drop > level then sum = sum + g[2] - g[1] + GAP end end
+    for _, g in ipairs(GROUPS) do if not gone(g, level) then sum = sum + g[2] - g[1] + GAP end end
     return sum
   end
   local level = 0
   while level < LAST and need(level) > room do level = level + 1 end
+  -- your own buttons get what is left, but the bar keeps its other boxes
+  own_place(OWN_LEAST + math.max(0, room - need(level) - 3))
   local left, right, mid, w = 5, room - 5, {}, -GAP
   for i = #GROUPS, 1, -1 do
     local g = GROUPS[i]
-    g.hide = g.drop and g.drop <= level
+    g.hide = gone(g, level)
     if not g.hide and g.side == "r" then
-      g.dx = room - WIDE
+      g.dx = math.min(right + (right < room - 5 and GAP - 10 or 0), room - 5) - g[2]
       right = g[1] + g.dx - GAP
     end
   end
@@ -982,7 +1089,8 @@ local function place(width)
     elseif not g.side then mid[#mid + 1], w = g, w + g[2] - g[1] + GAP end
   end end
   -- the middle ones keep their distances: where they were measured, or as near as it goes
-  local x = math.max(left, math.min(right - w, 351 + (room - WIDE) / 2))
+  local before = mid[1] == OWN_BOX and OWN_BOX[2] - OWN_BOX[1] + GAP or 0      -- at the left: the tools stay where they were
+  local x = math.max(left, math.min(right - w, 351 + (room - WIDE) / 2 - before))
   for _, g in ipairs(mid) do g.dx, x = x - g[1], x + g[2] - g[1] + GAP end
 end
 
@@ -1071,6 +1179,22 @@ local function draw()
           ink(0x0B89FF)
           gfx.rect(px(x - 7), cy + math.floor(th / 2) - px(4), px(14), math.max(2, px(2)))
         end
+      elseif e.own then
+        if lit then tile(over and "tile_hover" or "tile", x, e.w) elseif over and not useless then tile("glow", x, e.w) end
+        local pic = OWN.image(e.own.icon, scale, C.light and not lit)
+        gfx.a = useless and 0.35 or 1
+        if pic then
+          local k = math.min(px(30) / pic.h, px(e.w - 2) / pic.w)
+          local iw, ih = math.floor(pic.w * k + 0.5), math.floor(pic.h * k + 0.5)
+          gfx.blit(pic.n, 1, 0, (pic.parts == 3 and (lit and 2 or over and 1) or 0) * pic.w, 0, pic.w, pic.h,
+            math.floor(x * scale - iw / 2 + 0.5), math.floor(cy - ih / 2 + 0.5), iw, ih)
+        else
+          gfx.setfont(2)
+          ink(lit and 0xFFFFFF or over and C.value or C.text)
+          gfx.a = useless and 0.35 or 1
+          say(e.own.text, x * scale, cy, 0.5, px(e.w - 8))
+        end
+        gfx.a = 1
       elseif e.arrow then centred(over and "drop_hover" or "drop", x, cy)
       elseif e.label then
         if over then tile("glow", x, e.w) end
@@ -1101,12 +1225,15 @@ end
 -- everything the picture depends on, as one text
 local function picture()
   local t = { gfx.w, gfx.h, scale, P.name, P.where, P.value, P.kind, T.alt() or "" }
-  for _, g in ipairs(GROUPS) do for _, e in ipairs(g.els) do
+  for _, g in ipairs(GROUPS) do
+    t[#t + 1] = g.hide and "-" or g.dx or ""
+    for _, e in ipairs(g.els) do
     if e.on then t[#t + 1] = e.on() and 1 or 0 end
     if e.use then t[#t + 1] = e.use() and 1 or 0 end
     if e.faint then t[#t + 1] = e.faint() and 1 or 0 end
     if e.value then t[#t + 1] = e.value() end
-  end end
+    end
+  end
   for i, v in ipairs(t) do t[i] = tostring(v) end
   return table.concat(t, "\1")
 end
@@ -1130,13 +1257,17 @@ end
 
 local function main_menu(x, y)
   local dock = math.floor(gfx.dock(-1))
-  local rows = { { "In a window of its own", function() gfx.dock(0) end, dock & 1 == 0 } }
+  local boxes = {}
+  for _, g in ipairs(GROUPS) do if g.name then boxes[#boxes + 1] = { g.name, function() hide(g.name) end, not hidden[g.name] } end end
+  local rows = { { "Add a button...", own_add, false, #OWN.list >= OWN.MOST }, { "Show in the bar", sub = boxes }, false,
+    { "In a window of its own", function() gfx.dock(0) end, dock & 1 == 0 } }
   for i = 0, 15 do
     local at = r.DockGetPosition(i)
     if at == 2 or dock == 1 | i << 8 then
       rows[#rows + 1] = { ("Docker %d%s"):format(i + 1, at == 2 and " (top)" or ""), function() gfx.dock(1 | i << 8) end, dock == 1 | i << 8 }
     end
   end
+  if #OWN.list > 0 then table.insert(rows, 3, { "Place of your own buttons", sub = own_at_rows() }) end
   rows[#rows + 1] = false
   rows[#rows + 1] = { "Studio Pro layout", function() T.layout() end }
   rows[#rows + 1] = { "Back to my layout", function() T.layout(true) end, false, not T.layout_kept() }
@@ -1192,6 +1323,25 @@ local function carry_on(e)                    -- the text and the pointer go alo
   end
   if r.JS_Mouse_LoadCursor then r.JS_Mouse_SetCursor(r.JS_Mouse_LoadCursor(ok and 32649 or 32648)) end
 end
+local shift                                   -- one of your own buttons on its way to another place
+local function shift_to(x)
+  local els, at = OWN_BOX.els, nil
+  for i, e in ipairs(els) do if e.own == shift then at = i end end
+  if not at then return end
+  local e, by = els[at], 0
+  local after, before = els[at + 1], els[at - 1]
+  -- over the next one only when the mouse is on the button again there, or wide and narrow ones would jump to and fro
+  local m = x / scale - OWN_BOX.dx
+  if after and after.own and m > e.x - e.w / 2 + math.max(e.w, after.w) then by = 1
+  elseif before and m < before.x - before.w / 2 + math.min(e.w, before.w) then by = -1 end
+  if by ~= 0 then
+    local list = OWN.list                     -- the first ones are those in the box
+    list[at], list[at + by] = list[at + by], list[at]
+    place(gfx.w)
+    hot = OWN_BOX.els[at + by]
+    shift_to(x)
+  end
+end
 local function mouse()
   if pending or swallow then                  -- a menu is open, or the press that closed it is still down
     last_cap, gfx.mouse_wheel = gfx.mouse_cap, 0
@@ -1204,6 +1354,15 @@ local function mouse()
   local e, g
   if inside then e, g = find(x, y) end
   if drag then e, g = drag.e, drag.g end
+  if shift then
+    if cap & 1 ~= 0 then shift_to(x) else shift, down = nil, nil OWN.save() end
+    last_cap = cap
+    return not shift
+  elseif down and down.e and down.e.own and cap & 1 ~= 0 and math.abs(x - down.x) > px(6) then
+    shift, hot = down.e.own, down.e
+    tooltip(nil)
+    return false
+  end
   if e ~= hot and not (down and cap & 1 ~= 0) then
     hot, tip_at = e, now() + 0.6
     tooltip(nil)
@@ -1270,6 +1429,7 @@ end
 -- ---------------------------------------------------------------- the loop
 
 local function quit()
+  OWN.stop()
   if pending then r.SetExtState(MENU, "close", "1", false) end
   if T.current() ~= "Arrow" then T.pick("Arrow") end
   T.link(false)                               -- the mouse as it was; it comes back with the bar
@@ -1280,7 +1440,7 @@ local function quit()
   if started and r.set_action_options then r.set_action_options(8) end
 end
 
-local next_at, shown, hot_shown, width = 0, nil, nil, nil
+local next_at, shown, hot_shown = 0, nil, nil
 local function loop()
   if gfx.getchar() == -1 or r.GetExtState(EXT, "quit") ~= "" then
     quit()
@@ -1289,11 +1449,16 @@ local function loop()
   if watch then PAL.watch() end
   local dock_to = r.GetExtState(EXT, "dock_to")          -- asked by the Studio Pro layout (tools/TK_Theme_Pro_Layout.lua)
   if dock_to ~= "" then r.DeleteExtState(EXT, "dock_to", false) gfx.dock(tonumber(dock_to) or 0) end
+  if r.GetExtState(EXT, "own_add") ~= "" then r.DeleteExtState(EXT, "own_add", false) own_add() end    -- from the settings
+  local id = OWN.answer()
+  if id then own_edit(OWN.add(id)) width = nil end
+  if OWN.changed() then OWN.load() OWN.forget() width = nil end
   if not width then                           -- the first time: places first, the mouse may be here already
     load_scale()
     read_param()
     width = gfx.w
     place(width)
+    next_at, shown = 0, nil
   end
   if alternative() then next_at = 0 end
   if menu_answer() then next_at = 0 end

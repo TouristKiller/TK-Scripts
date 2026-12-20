@@ -1,5 +1,6 @@
 -- @description TK Theme Pro - settings
 -- @author TouristKiller
+-- @version 0.1.2
 -- @version 0.1.1
 -- TK Theme Pro's settings: the switches the theme itself has (WALTER parameters), other background
 -- colours (tools/look.lua), and its colours for the other TK scripts (TK_Theme_Pro_Palette.lua).
@@ -412,7 +413,9 @@ local LAYOUT = {
 }
 local TOOLBAR = {
   { label = "Show the tool bar", draw = switch("bar", bar_shown, set_bar,
-    "Last touched parameter, item tools, quantize, time base, snap and more.\nRight-click on an empty place in it: where it is docked") },
+    "Last touched parameter, item tools, quantize, time base, snap and more.\nRight-click on an empty place in it: your own buttons, which boxes there are, where it is docked") },
+  { label = "Your own buttons", draw = row_key("own_add", "Add", function() r.SetExtState("TK Theme Pro Toolbar", "own_add", "1", false) end,
+    "Pick an action or script; it becomes a button in the tool bar.\nRight-click on the button: edit, move, remove", bar_shown) },
   { label = "Open it with REAPER", draw = switch("bar_start", function() return bar_at_start end, set_bar_start,
     "Uses one line in Scripts/__startup.lua") },
   { label = "Help key starts ReaAssist", draw = ASSIST and switch("assist", function() return TOOLS.get("assist") == "1" end,
