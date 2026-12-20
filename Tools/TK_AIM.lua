@@ -1,13 +1,12 @@
 ﻿-- @description TK Automation Item Manager (AIM)
--- @version 0.2.1
+-- @version 0.2.2
 -- @author TouristKiller
 -- @about
 --   Automation Item Manager with visual previews and ReaCurve integration
 -- @changelog:
---   v0.2.1
---   + Replace selected item: select an automation item in REAPER, click a pattern, and that item gets the curve. Its place and length stay, a looped item gets the pattern in every repeat, and one undo brings the old curve back. With nothing selected a click places a new item at the edit cursor as before, and dragging always places a new one. The line above the buttons tells when a click will replace something, and you can switch it off in the settings. Requested by Vagelis
---   + Pooled copies of the item change along, and the message tells how many.
---   + Changed: an item you just placed is no longer left selected, so the next click does not replace it. Save, Edges, Pool and Unpool still work on it when nothing else is selected.
+--   v0.2.2
+--   + Fixed: Delete and Rename did their work on the file, but then stopped the script with an error (unexpected type 'userdata', Missing EndChild). Reported by Alain
+--   + Fixed: Show in file browser opened a standard folder on Windows instead of the folder with the item selected. Reported by Alain
 
 -- THANX TO MPL FOR ALL THE THINGS HE DOES FOR THE REAPER COMMUNITY!! (I Used code inspired by MPL to do the conversions)
 -- ScaleConverter logic inspired by sailok's ReaCurve Suite (EnvConvert/ScaleConverter)
@@ -104,9 +103,19 @@ end
 
 function SaveCache()
     if not json_ok then return end
+    -- Without the previews: LoadCache rebuilds them, and once drawn they hold a reaper.array, which is not JSON
+    local items = {}
+    for i, item in ipairs(automation_items) do
+        items[i] = {}
+        for key, value in pairs(item) do
+            if key ~= "preview" then items[i][key] = value end
+        end
+    end
+    local ok, text = pcall(json.encode, items)
+    if not ok then return end
     local file = io.open(cache_file, "w")
     if file then
-        file:write(json.encode(automation_items))
+        file:write(text)
         file:close()
     end
 end
@@ -2553,7 +2562,7 @@ function ShowItemInExplorer(item)
     end
     local osn = r.GetOS()
     if osn:match('^Win') then
-        os.execute('explorer /select,"' .. item.path .. '"')
+        os.execute('explorer /select,"' .. item.path:gsub("/", "\\") .. '"')
     elseif osn:match('^OSX') then
         os.execute('open -R "' .. item.path .. '"')
     else

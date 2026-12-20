@@ -2258,7 +2258,7 @@ v2.2.1
     </reapack>
 
     <reapack name="TK_AIM.lua" type="script" desc="TK Automation Item Manager (AIM)">
-    <version name="0.2.1" author="TouristKiller" time="2026-12-13T20:57:27Z">
+    <version name="0.2.2" author="TouristKiller" time="2026-12-20T15:42:30Z">
     <source main="main">https://github.com/TouristKiller/TK-Scripts/raw/master/Tools/TK_AIM.lua</source>
     <source file="json_aim.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Tools/json_aim.lua</source>
     <source file="TK_AIM_Fonts/BarlowSemiCondensed-Bold.ttf">https://github.com/TouristKiller/TK-Scripts/raw/master/Tools/TK_AIM_Fonts/BarlowSemiCondensed-Bold.ttf</source>
@@ -2266,10 +2266,9 @@ v2.2.1
     <source file="TK_AIM_Fonts/BarlowSemiCondensed-SemiBold.ttf">https://github.com/TouristKiller/TK-Scripts/raw/master/Tools/TK_AIM_Fonts/BarlowSemiCondensed-SemiBold.ttf</source>
     <source file="TK_AIM_Fonts/OFL-Barlow.txt">https://github.com/TouristKiller/TK-Scripts/raw/master/Tools/TK_AIM_Fonts/OFL-Barlow.txt</source>
     <changelog><![CDATA[
-    v0.2.1:
-    + Replace selected item: select an automation item in REAPER, click a pattern, and that item gets the curve. Its place and length stay, a looped item gets the pattern in every repeat, and one undo brings the old curve back. With nothing selected a click places a new item at the edit cursor as before, and dragging always places a new one. The line above the buttons tells when a click will replace something, and you can switch it off in the settings. Requested by Vagelis
-    + Pooled copies of the item change along, and the message tells how many.
-    + Changed: an item you just placed is no longer left selected, so the next click does not replace it. Save, Edges, Pool and Unpool still work on it when nothing else is selected.
+    v0.2.2:
+    + Fixed: Delete and Rename did their work on the file, but then stopped the script with an error (unexpected type 'userdata', Missing EndChild). Reported by Alain
+    + Fixed: Show in file browser opened a standard folder on Windows instead of the folder with the item selected. Reported by Alain
 ]]></changelog>
     </version>
     </reapack>
