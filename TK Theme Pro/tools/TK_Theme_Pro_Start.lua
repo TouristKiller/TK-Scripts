@@ -10,6 +10,7 @@ if r.set_action_options then r.set_action_options(1 | 4) end
 local LOOK = dofile(HERE .. "look.lua")
 local T = dofile(HERE .. "tools.lua")
 local PAL = dofile(HERE .. "../TK_Theme_Pro_Palette.lua")
+PAL.renew_start()
 local at_start = PAL.at_start("start")         -- read once: it is a file
 local WIN = r.GetOS():find("Win") ~= nil
 
@@ -40,8 +41,13 @@ gfx.ext_retina = 1
 if r.GetExtState(EXT, "layout") ~= "2" then          -- the Studio Pro layout needs more room than the first one
   r.DeleteExtState(EXT, "w", true) r.DeleteExtState(EXT, "h", true) r.SetExtState(EXT, "layout", "2", true)
 end
+-- never in the docker of the tool bar: it would be a narrow tab there (and an older version could
+-- leave Start in that docker)
+local dock = math.tointeger(tonumber(r.GetExtState(EXT, "dock"))) or 0
+local bar_dock = math.tointeger(tonumber(r.GetExtState("TK Theme Pro Toolbar", "place"):match("^%d+"))) or 0
+if dock & 1 == 1 and bar_dock & 1 == 1 and dock >> 8 & 15 == bar_dock >> 8 & 15 then dock = 0 end
 gfx.init("Start", tonumber(r.GetExtState(EXT, "w")) or 1120, tonumber(r.GetExtState(EXT, "h")) or 780,
-  tonumber(r.GetExtState(EXT, "dock")) or 0, tonumber(r.GetExtState(EXT, "x")) or 260, tonumber(r.GetExtState(EXT, "y")) or 140)
+  dock, tonumber(r.GetExtState(EXT, "x")) or 260, tonumber(r.GetExtState(EXT, "y")) or 140)
 r.SetExtState(EXT, "open", "1", false)
 state(1)
 local s = 1

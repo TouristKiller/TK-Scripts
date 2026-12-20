@@ -1,6 +1,6 @@
 -- @description TK Theme Pro - settings
 -- @author TouristKiller
--- @version 0.1.3
+-- @version 0.1.4
 -- @version 0.1.1
 -- TK Theme Pro's settings: the switches the theme itself has (WALTER parameters), other background
 -- colours (tools/look.lua), and its colours for the other TK scripts (TK_Theme_Pro_Palette.lua).
@@ -18,6 +18,7 @@ if r.set_action_options then
 end
 local HERE = debug.getinfo(1, "S").source:match("^@?(.*[\\/])") or ""
 local PAL = dofile(HERE .. "TK_Theme_Pro_Palette.lua")
+PAL.renew_start()
 local LOOK = dofile(HERE .. "tools/look.lua")
 
 -- the window's own colours; the greys follow the sliders of Appearance while you drag them

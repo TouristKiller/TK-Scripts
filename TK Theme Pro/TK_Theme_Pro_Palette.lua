@@ -85,6 +85,8 @@ end
 
 -- ---------------------------------------------------------------- start with REAPER
 -- One marked line in Scripts/__startup.lua for each: "watch" = TK_Theme_Pro_Watch.lua, "bar" = the tool bar.
+-- The line runs its script as an action of its own: with dofile all of them would run in the one
+-- script __startup.lua is, and two scripts with a window (the tool bar, Start) would share one.
 local START = {
   watch = { "-- TK Theme Pro: colours for the other TK scripts", "TK_Theme_Pro_Watch.lua" },
   bar = { "-- TK Theme Pro: tool bar", "TK_Theme_Pro_Toolbar.lua" },
@@ -115,7 +117,8 @@ function PAL.set_at_start(on, what)
     local where = ("%q"):format(file)
     if file:sub(1, #res + 1) == res .. "/" then where = "reaper.GetResourcePath() .. " .. ("%q"):format(file:sub(#res + 1)) end
     if new ~= "" and new:sub(-1) ~= "\n" then new = new .. "\n" end
-    new = new .. "do local f = " .. where .. " if reaper.file_exists(f) then dofile(f) end end " .. MARK .. "\n"
+    new = new .. "do local f = " .. where .. " if reaper.file_exists(f) then local id = reaper.AddRemoveReaScript(true, 0, f, false) "
+      .. "if id ~= 0 then reaper.Main_OnCommand(id, 0) else dofile(f) end end end " .. MARK .. "\n"
   end
   if new == old then return true end
   if load(old) and not load(new) then return false, "__startup.lua ends in a way that takes no extra line" end
@@ -125,6 +128,18 @@ function PAL.set_at_start(on, what)
   f:close()
   if read_file(path) ~= new then return false, "Could not write __startup.lua" end
   return true
+end
+
+-- lines written by an older version (dofile): written again the new way
+function PAL.renew_start()
+  local text = read_file(startup_path()) or ""
+  for what, s in pairs(START) do
+    local at = text:find(s[1], 1, true)
+    if at then
+      local line = text:sub(text:sub(1, at):match(".*()\n") or 1, at)
+      if not line:find("Main_OnCommand", 1, true) then PAL.set_at_start(true, what) end
+    end
+  end
 end
 
 return PAL

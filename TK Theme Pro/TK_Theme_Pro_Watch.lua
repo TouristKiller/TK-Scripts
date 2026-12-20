@@ -3,6 +3,7 @@
 -- step, while REAPER runs, also with the settings window closed. Started by one line in Scripts/__startup.lua; the settings window
 -- puts it there and takes it away ("Also when this window is closed").
 local PAL = dofile((debug.getinfo(1, "S").source:match("^@?(.*[\\/])") or "") .. "TK_Theme_Pro_Palette.lua")
+PAL.renew_start()
 local LOOK = dofile((debug.getinfo(1, "S").source:match("^@?(.*[\\/])") or "") .. "tools/look.lua")
 -- the theme was installed again: your own background colours (Settings, Appearance) have to come back
 if PAL.loaded() and LOOK.lost() and LOOK.apply(LOOK.get()) then PAL.sync() end

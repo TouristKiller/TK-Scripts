@@ -21,6 +21,7 @@ r.DeleteExtState(EXT, "quit", false)
 if started and r.set_action_options then r.set_action_options(1 | 4) end
 
 local PAL = dofile(HERE .. "TK_Theme_Pro_Palette.lua")
+PAL.renew_start()
 local watch = not PAL.at_start()              -- otherwise TK_Theme_Pro_Watch.lua does it
 local MAP = dofile(HERE .. "toolbar/map.lua")
 local T = dofile(HERE .. "tools/tools.lua")
