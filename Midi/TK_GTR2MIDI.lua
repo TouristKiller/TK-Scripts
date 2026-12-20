@@ -1,16 +1,20 @@
 -- @description TK GTR2MIDI
 -- @author TouristKiller
--- @version 1.4.1
+-- @version 1.5.0
 -- @changelog
 --[[
+1.5.0
++   New: the neck goes up to fret 24. You still see 12 frets at a time, so the dots keep their size, and you shift the part in view: drag the frame on the small neck below it, click there, or use the mouse wheel over the neck. Open strings always stay in view. A chord, voicing or step that is higher up shifts the neck along by itself, and notes out of view get an arrow at that end of the neck. The place you choose is remembered. (Requested on the forum)
++   Fixed: notes above fret 12, after transposing up for instance, were not drawn in Sequence mode and landed beside the neck in Chord mode.
+
 1.4.1
-+   Fixed: typing a name and clicking Save did nothing, or saved under the old name; only Enter worked. Both work now, for progressions, sequences, strum patterns and articulation presets. (Reported by res)
++   Fixed: typing a name and clicking Save did nothing, or saved under the old name; only Enter worked. Both work now, for progressions, sequences, strum patterns and articulation presets.
 
 1.4.0
-+   New: add a chord to the progression from Chord mode. The + Progression button on the chord card puts the chord on the neck in a new slot at the end, with its fingers and the length new slots get, and you stay in Chord mode. (Requested by res)
-+   New: Chord names in Chord mode. Insert chord, with or without a strum pattern, writes the chord's name as a Cue text event, as Insert progression already did. It is the same checkbox in both modes, and it is on by default: untick Chord names at the bottom if you do not want the cues. (Requested by res)
-+   New: remove a slot without the menu. Alt+click removes the slot under the mouse, Delete removes the selected one (on a Mac Backspace does too). Undo brings it back. (Requested by res)
-+   New: a compact view of the progression: only the chords, to play and insert, in a small window as wide as the progression. The button with the two arrows at the top of Progression mode opens it. Nothing can be changed there: click a chord to hear it, double-click to insert only that chord. The chord diagrams can be hidden for an even smaller window, and the list loads your saved progressions. The arrows outwards bring the full window back; each view remembers its own place on the screen. (Requested by res)
++   New: add a chord to the progression from Chord mode. The + Progression button on the chord card puts the chord on the neck in a new slot at the end, with its fingers and the length new slots get, and you stay in Chord mode.
++   New: Chord names in Chord mode. Insert chord, with or without a strum pattern, writes the chord's name as a Cue text event, as Insert progression already did. It is the same checkbox in both modes, and it is on by default: untick Chord names at the bottom if you do not want the cues.
++   New: remove a slot without the menu. Alt+click removes the slot under the mouse, Delete removes the selected one (on a Mac Backspace does too). Undo brings it back.
++   New: a compact view of the progression: only the chords, to play and insert, in a small window as wide as the progression. The button with the two arrows at the top of Progression mode opens it. Nothing can be changed there: click a chord to hear it, double-click to insert only that chord. The chord diagrams can be hidden for an even smaller window, and the list loads your saved progressions. The arrows outwards bring the full window back; each view remembers its own place on the screen.
 +   Changed: Insert chord gives the item a shorter name, the chord first and then its frets: C (X 3 2 0 1 0). The fingering is no longer in it.
 +   Fixed: in Chord mode the strum time sat partly under the Repeat button.
 
@@ -36,7 +40,7 @@
 
 1.1.0
 +   Changed: one chord system. The chord engine is now the only source of voicings: the Engine/Library switch is gone, and everything the voicing library did is now done by My grips, on top of the engine.
-+   New: My grips, your own changes on top of the engine, kept per tuning in GTR2MIDI_MyGrips.txt next to the script. ReaPack never touches that file, so updates keep your grips. You never have to edit it by hand: (Requested by res)
++   New: My grips, your own changes on top of the engine, kept per tuning in GTR2MIDI_MyGrips.txt next to the script. ReaPack never touches that file, so updates keep your grips. You never have to edit it by hand:
     - Make default (the star in the VOICING row): the chord starts on that grip everywhere, in the chord builder, the key's chord buttons and the presets. Best still jumps to the engine's pick, and Smooth voicings still chooses the closest grip.
     - Save as my grip: a grip you made on the neck becomes one of that chord's voicings, listed first. Also in the progression slot menu.
     - Name this chord...: a grip the engine cannot name gets a name of your own, with an optional root for key hints and roman numerals. On the chord card, in the VOICING row and in the progression slot menu. The name shows on the card, in the slots, in take names and in chord-name text events.
@@ -44,17 +48,17 @@
 +   New: a My chords tab next to Find & build lists your grips in this tuning, with All / Defaults / Own / Named filters and a search field. Click one to load it; right-click to make it the default, rename it, edit its fingers or remove it.
 +   New: note names as a setting, C D E or Do Re Mi. It replaces the Do Re Mi voicing library and works everywhere: root buttons, chord card, slots, neck and take names. Find accepts both (Solm7 finds Gm7).
 +   New: voicing files you made yourself are imported once. At the first start of 1.1.0 every ChordVoicings_*.txt that did not come with the script is read into My grips; the files are left as they were. Settings > My grips has Import voicing file... for later files and Show the file.
-+   New: a light look. Settings > Appearance has Dark, Light and TK Theme (follows TK Theme, light or dark). The neck stays wood in both. (Requested by res)
++   New: a light look. Settings > Appearance has Dark, Light and TK Theme (follows TK Theme, light or dark). The neck stays wood in both.
 +   Changed: a grip typed or clicked on the neck that has a name now moves the root and type buttons to that chord and lists its voicings, so the arrows in the VOICING row browse on from there. The grip itself stays as you made it.
 +   Changed: take names and chord-name text events use the short name from the chord card (Cmaj7 instead of C Maj 7). A long name of your own is shortened on the card; hover it to read it in full.
 +   Changed: a grip typed or clicked on the neck gets the engine's fingers when it is one of the engine's voicings for that chord.
 +   Removed: ChordVoicings.txt and ChordVoicings_DoReMi.txt are no longer part of the package, and custom tunings no longer create empty voicing files. ReaPack removes the two old files on update; if you edited ChordVoicings.txt itself, copy it under another name first and import it afterwards.
 
 1.0.2
-+   New: the chord editor (chord card, chord builder and neck) can be folded away in Progression mode, for a compact window. Click the CHORD EDITOR line under the progression; the choice is remembered. (Requested by res)
-+   New: insert a single chord from the progression: double-click a slot, or right-click it and choose Insert this chord. (Requested by res)
-+   Changed: in Progression mode the Insert button now sits in the progression panel, labelled Insert progression. (Requested by res)
-+   New: 3/4 as a slot length. (Requested by res)
++   New: the chord editor (chord card, chord builder and neck) can be folded away in Progression mode, for a compact window. Click the CHORD EDITOR line under the progression; the choice is remembered.
++   New: insert a single chord from the progression: double-click a slot, or right-click it and choose Insert this chord.
++   Changed: in Progression mode the Insert button now sits in the progression panel, labelled Insert progression.
++   New: 3/4 as a slot length.
 
 1.0.1
 +   Fixed: chord names are now written as Cue text events instead of plain Text events. ReaTab Hero (X-Raym) shows cues above the tab, as chord names; a plain Text event was glued to the name of the note under it. The MIDI editor shows them in the text events lane as before.
@@ -1273,7 +1277,7 @@ function UI.ApplyTheme()
     local src = light and UI.theme_light or UI.theme_dark
     for k in pairs(UI.theme_dark) do UI.C[k] = src[k] end
 end
-Neck = { frets = 12 }
+Neck = { frets = 24, span = 12, from = tonumber(r.GetExtState("TK_GTR2MIDI", "neck_from")) or 0 } -- span frets in view, the first one after fret wire 'from'
 
 -- Neither mode saved yet (fresh install): open in Chord mode
 if not show_sequence then show_chord = true end
@@ -2399,20 +2403,22 @@ function Neck.Geometry(x, y, w, vertical)
     local n = num_strings
     local G = { vertical = vertical, n = n, lefty = is_left_handed, dir = 1, open = s(26), nut = s(5) }
     G.gap = vertical and s(30) or s(26)
-    local FE = Neck.frets + 0.45
-    G.k = 1 / (1 - 2 ^ (-FE / 12))
+    Neck.from = math.max(0, math.min(Neck.frets - Neck.span, math.floor(Neck.from)))
+    G.lo, G.hi = Neck.from + 1, Neck.from + Neck.span
+    G.q0 = 2 ^ (-Neck.from / 12)
+    G.k = 1 / (G.q0 - 2 ^ (-(G.hi + 0.45) / 12))
     if vertical then
         G.names = s(18)                  -- row with string names above the open zone
         G.numw  = s(24)                  -- column with fret numbers left of the board
         G.len   = s(340)
-        G.w     = G.numw + n * G.gap + s(4)
+        G.w     = G.numw + n * G.gap + s(4) + s(22)
         G.h     = G.names + G.open + G.nut + G.len + s(4)
         G.x, G.y = x + math.max(0, (w - G.w) / 2), y
         G.cr0   = G.x + G.numw
         G.ax    = G.y + G.names + G.open + G.nut
     else
         local names = s(18)
-        G.w, G.h = w, s(4) + n * G.gap + s(22)
+        G.w, G.h = w, s(4) + n * G.gap + s(22) + s(16)
         G.x, G.y = x, y
         G.cr0 = y + s(4)
         G.len = w - names - G.open - G.nut - s(4)
@@ -2430,7 +2436,79 @@ function Neck.Geometry(x, y, w, vertical)
 end
 
 function Neck.P(G, f) -- distance of fret wire f from the nut (real guitar spacing)
-    return G.len * (1 - 2 ^ (-f / 12)) * G.k
+    return G.len * (G.q0 - 2 ^ (-f / 12)) * G.k
+end
+
+function Neck.In(G, f) return f == 0 or (f >= G.lo and f <= G.hi) end
+-- Shift the view. auto = it followed a chord or step, so it may go home by itself
+Neck.auto = Neck.from == 0
+function Neck.Shift(from, auto)
+    from = math.max(0, math.min(Neck.frets - Neck.span, math.floor(from + 0.5)))
+    Neck.auto = auto or from == 0
+    if from == Neck.from then return end
+    Neck.from = from
+    r.SetExtState("TK_GTR2MIDI", "neck_from", auto and "0" or tostring(from), true)
+end
+-- Bring frets lo..hi into view. What fits on frets 1-12 goes back there, unless the user shifted
+-- the neck and it is in view already
+function Neck.Show(lo, hi)
+    local seen = lo > Neck.from and hi <= Neck.from + Neck.span
+    if hi <= Neck.span then
+        if Neck.auto or not seen then Neck.Shift(0, true) end
+    elseif not seen then
+        if hi - lo >= Neck.span then -- too wide to see at once: only when all of it is out of view
+            if lo > Neck.from + Neck.span or hi <= Neck.from then Neck.Shift(lo - 1, true) end
+        else Neck.Shift((lo + hi - Neck.span) / 2, true) end
+    end
+end
+function Neck.Range(list)
+    local lo, hi
+    for _, f in ipairs(list) do
+        if f and f > 0 and f <= Neck.frets then lo = math.min(lo or f, f); hi = math.max(hi or f, f) end
+    end
+    return lo, hi
+end
+-- What the neck shows now; Follow shifts along when that changes
+function Neck.Key(mode)
+    if mode == "chord" then return "c" .. (input_chord or "") end
+    return "s" .. (input_sequence or "")
+end
+function Neck.Follow(mode)
+    local key = Neck.Key(mode)
+    local first = Neck.key == nil
+    local changed = key ~= Neck.key
+    Neck.key = key
+    if first and Neck.from > 0 then -- a remembered place wins over the first chord
+        Neck.sel = UI.seq_sel
+        return
+    end
+    if mode == "chord" then
+        if not changed then return end
+        local list = {}
+        for _, f in ipairs(UI.Frets()) do list[#list + 1] = tonumber(f) or 0 end
+        local lo, hi = Neck.Range(list)
+        if lo then Neck.Show(lo, hi) end
+        return
+    end
+    local steps = UI.Steps()
+    if changed then
+        local list, some = {}, false
+        for _, st in ipairs(steps) do
+            local f = st.f or 0
+            list[#list + 1] = f
+            if f > Neck.from and f <= Neck.from + Neck.span then some = true end
+        end
+        local lo, hi = Neck.Range(list)
+        -- editing a riff leaves a place you chose alone, as long as a part of the riff is there
+        if lo and (Neck.auto or not some) then Neck.Show(lo, hi) end
+    end
+    -- the step that sounds, else the one just selected
+    local playing = Preview.CurrentStep()
+    local at = playing
+    if not playing and (changed or UI.seq_sel ~= Neck.sel) then at = UI.seq_sel end
+    Neck.sel = UI.seq_sel
+    local f = at and steps[at] and steps[at].f
+    if f and f > 0 and f <= Neck.frets and (f <= Neck.from or f > Neck.from + Neck.span) then Neck.Show(f, f) end
 end
 
 function Neck.Slot(G, c) -- 0-based row/column of string c
@@ -2460,10 +2538,78 @@ function Neck.Hit(G, mx, my)
         if d >= -(G.open + G.nut) then return c, 0 end
         return nil
     end
-    for f = 1, Neck.frets do
+    for f = G.lo, G.hi do
         if d <= Neck.P(G, f) then return c, f end
     end
     return nil
+end
+
+Neck.marks = { 3, 5, 7, 9, 12, 15, 17, 19, 21, 24 }
+Neck.is_mark = {}
+for _, f in ipairs(Neck.marks) do Neck.is_mark[f] = true end
+-- A note on a fret that is out of view: an arrow at that end of the board
+function Neck.Beyond(G, c, f, col)
+    local s = UI.s
+    local low = f < G.lo
+    local across = G.cr0 + (Neck.Slot(G, c) + 0.5) * G.gap
+    local al = low and (G.ax + G.dir * s(6)) or (G.ax + G.dir * (G.len - s(6)))
+    local d = G.dir * (low and -1 or 1) * s(5)
+    if G.vertical then UI.tri(across - s(5), al - d, across + s(5), al - d, across, al + d, col)
+    else UI.tri(al - d, across - s(5), al - d, across + s(5), al + d, across, col) end
+end
+-- The whole neck in small, with the part in view; click or drag to shift
+function Neck.Strip(G, mode)
+    local s, C = UI.s, UI.C
+    local th = s(12)
+    local x1, y1, x2, y2
+    if G.vertical then x1, y1 = G.cr0 + G.n * G.gap + s(12), G.ax; x2, y2 = x1 + th, G.ax + G.len
+    else x1, x2 = math.min(G.ax, G.ax + G.dir * G.len), math.max(G.ax, G.ax + G.dir * G.len); y1 = G.cr0 + G.n * G.gap + s(22); y2 = y1 + th end
+    local L = G.len
+    local k = 1 / (1 - 2 ^ (-(Neck.frets + 0.45) / 12))
+    local function at(f) return L * (1 - 2 ^ (-f / 12)) * k end
+    local function R(a, b) -- along a..b to a screen rect
+        if G.vertical then return x1, y1 + a, x2, y1 + b end
+        if G.dir < 0 then return x2 - b, y1, x2 - a, y2 end
+        return x1 + a, y1, x1 + b, y2
+    end
+    local _, hov, act = UI.hit("##neck_strip", x1, y1, x2 - x1, y2 - y1)
+    UI.tip("The whole neck. Drag the frame, or click where you want to be.\nThe mouse wheel over the neck shifts it too.")
+    local a, b = at(Neck.from), at(Neck.from + Neck.span)
+    if act then
+        local mx, my = ImGui.GetMousePos(ctx)
+        local al = ((G.vertical and my or mx) - G.ax) * G.dir
+        -- hold the frame where it was taken; a click beside it centres it there
+        if not Neck.grab then Neck.grab = (al >= a and al <= b) and al - a or (b - a) / 2 end
+        local best, dist
+        for f = 0, Neck.frets - Neck.span do
+            local d = math.abs(at(f) - (al - Neck.grab))
+            if not dist or d < dist then best, dist = f, d end
+        end
+        if best ~= Neck.from then Neck.Shift(best); a, b = at(Neck.from), at(Neck.from + Neck.span) end
+    else Neck.grab = nil end
+    if hov or act then ImGui.SetMouseCursor(ctx, ImGui.MouseCursor_Hand) end
+    UI.rect(x1, y1, x2, y2, C.field, s(3))
+    for f = 1, Neck.frets do
+        local a1, b1, a2, b2 = R(at(f), at(f))
+        UI.line(a1 + 1, G.vertical and b1 or b1 + 1, G.vertical and a2 - 1 or a2 + 1, G.vertical and b2 or b2 - 1, Neck.is_mark[f] and C.pill_hov or C.line, 1)
+    end
+    local vx1, vy1, vx2, vy2 = R(a, b)
+    UI.rect(vx1, vy1, vx2, vy2, UI.accent_soft, s(3))
+    UI.frame(vx1 + 0.5, vy1 + 0.5, vx2 - 0.5, vy2 - 0.5, (act or hov) and C.white or UI.accent, s(3))
+    -- the notes, small
+    local function dot(c, f, col)
+        if f < 1 or f > Neck.frets then return end
+        local al = (at(f - 1) + at(f)) / 2
+        local ac = s(2) + (th - s(4)) * (Neck.Slot(G, c) + 0.5) / G.n
+        local px1, py1, px2 = R(al, al)
+        if G.vertical then UI.circle(x1 + ac, py1, s(1.7), col) else UI.circle(px1, y1 + ac, s(1.7), col) end
+    end
+    if mode == "chord" then
+        local fr = UI.Frets()
+        for c = 1, G.n do local f = tonumber(fr[c]); if f then dot(c, f, C.text) end end
+    else
+        for _, st in ipairs(UI.Steps()) do if st.s and st.f and st.s <= G.n then dot(G.n + 1 - st.s, st.f, C.text) end end
+    end
 end
 
 function Neck.Dot(x, y, R, fill, txt_col, label, root, ring)
@@ -2513,10 +2659,10 @@ function Neck.Draw(G, mode)
     end
     -- inlays
     local mid = (c_lo + c_hi) / 2
-    for _, f in ipairs({ 3, 5, 7, 9, 12 }) do
-        if f <= Neck.frets then
+    for _, f in ipairs(Neck.marks) do
+        if f >= G.lo and f <= G.hi then
             local al = G.ax + G.dir * (Neck.P(G, f - 1) + Neck.P(G, f)) / 2
-            local list = (f == 12) and { mid - G.gap, mid + G.gap } or { mid }
+            local list = (f % 12 == 0) and { mid - G.gap, mid + G.gap } or { mid }
             for _, cr in ipairs(list) do
                 local px, py = al, cr
                 if G.vertical then px, py = cr, al end
@@ -2525,7 +2671,7 @@ function Neck.Draw(G, mode)
         end
     end
     -- fret wires
-    for f = 1, Neck.frets do
+    for f = G.lo, G.hi do
         local al = G.ax + G.dir * Neck.P(G, f)
         Lalong(al + G.dir, c_lo, c_hi, 0x00000066, s(1))
         Lalong(al, c_lo, c_hi, C.fret, s(2))
@@ -2533,7 +2679,11 @@ function Neck.Draw(G, mode)
     -- nut
     do
         local x1, y1, x2, y2 = R(math.min(G.ax, G.ax - G.dir * G.nut), c_lo - s(2), math.max(G.ax, G.ax - G.dir * G.nut), c_hi + s(2))
-        UI.rect(x1, y1, x2, y2, C.nut, s(1))
+        if Neck.from == 0 then UI.rect(x1, y1, x2, y2, C.nut, s(1))
+        else
+            UI.rect(x1, y1 + s(2), x2, y2 - s(2), C.card)
+            Lalong(G.ax, c_lo, c_hi, C.fret, s(2))
+        end
     end
     -- strings, names
     local open_from = G.ax - G.dir * (G.nut + G.open)
@@ -2555,8 +2705,9 @@ function Neck.Draw(G, mode)
         end
     end
     -- fret numbers
-    for f = 0, Neck.frets do
-        local mark = (f == 3 or f == 5 or f == 7 or f == 9 or f == 12)
+    for f = 0, G.hi do
+        if Neck.In(G, f) then
+        local mark = Neck.is_mark[f]
         local col = mark and C.fretnum or C.fretnum_off
         local x, y = Neck.At(G, 1, f)
         if G.vertical then
@@ -2564,15 +2715,23 @@ function Neck.Draw(G, mode)
         else
             UI.centered("monoS", x - s(12), c_hi + s(3), s(24), s(18), col, tostring(f))
         end
+        end
     end
 
+    Neck.Strip(G, mode)
     -- mouse: one invisible button over the whole neck
     ImGui.SetCursorScreenPos(ctx, G.x, G.y)
-    ImGui.InvisibleButton(ctx, "##neck", math.max(1, G.w), math.max(1, G.h),
+    ImGui.InvisibleButton(ctx, "##neck", math.max(1, G.w - (G.vertical and s(22) or 0)), math.max(1, G.h - (G.vertical and 0 or s(16))),
         ImGui.ButtonFlags_MouseButtonLeft | ImGui.ButtonFlags_MouseButtonRight)
     local hov = ImGui.IsItemHovered(ctx)
     local hc, hf
     if hov then
+        local wheel = ImGui.GetMouseWheel(ctx) -- up = up the neck; small steps of a touchpad add up
+        if wheel ~= 0 then
+            Neck.roll = (Neck.roll or 0) + wheel
+            local st = Neck.roll >= 0 and math.floor(Neck.roll) or math.ceil(Neck.roll)
+            if st ~= 0 then Neck.roll = Neck.roll - st; Neck.Shift(Neck.from + st) end
+        end
         local mx, my = ImGui.GetMousePos(ctx)
         hc, hf = Neck.Hit(G, mx, my)
         if hc then
@@ -2582,10 +2741,12 @@ function Neck.Draw(G, mode)
                 if mode == "chord" then
                     local before = input_chord
                     Neck.ChordClick(hc, hf, right)
+                    Neck.key = Neck.Key(mode) -- the neck stays where you click
                     if left then Preview.AfterClick(true, before) end
                 else
                     local before = input_sequence
                     Neck.SeqClick(hc, hf, right)
+                    Neck.key, Neck.sel = Neck.Key(mode), UI.seq_sel
                     if left then Preview.AfterClick(false, before) end
                 end
             end
@@ -2600,9 +2761,9 @@ function Neck.Draw(G, mode)
         for c = 1, n do
             local base = base_notes[n + 1 - c]
             if base then
-                for f = 0, Neck.frets do
+                for f = 0, G.hi do
                     local pc = (base + f) % 12
-                    if set[pc] then
+                    if set[pc] and Neck.In(G, f) then
                         local x, y = Neck.At(G, c, f)
                         if pc == tonic then UI.circle(x, y, R0 * 0.36, (UI.accent & 0xFFFFFF00) | 0xC0)
                         else UI.circle(x, y, R0 * 0.3, 0xFFFFFF48) end
@@ -2623,7 +2784,7 @@ function Neck.Draw(G, mode)
                     bf = tonumber(frets[c]); c1 = c1 or c; c2 = c
                 end
             end
-            if bf and c1 ~= c2 then
+            if bf and c1 ~= c2 and Neck.In(G, bf) then
                 local xa, ya = Neck.At(G, c1, bf)
                 local xb, yb = Neck.At(G, c2, bf)
                 local bw = R0 * 0.75
@@ -2648,7 +2809,8 @@ function Neck.Draw(G, mode)
                 local is_root = info.root ~= nil and pc == info.root
                 x, y = Neck.At(G, c, f)
                 occupied[c .. ":" .. f] = true
-                if f == 0 then
+                if not Neck.In(G, f) then Neck.Beyond(G, c, f, finger_colors[fingers and fingers[c] or 0] or C.pearl)
+                elseif f == 0 then
                     local rr = R0 * 0.62
                     if is_root then UI.frame(x - rr, y - rr, x + rr, y + rr, C.open_ring, s(3), s(2))
                     else UI.ring(x, y, rr, C.open_ring, s(2)) end
@@ -2666,7 +2828,9 @@ function Neck.Draw(G, mode)
         local steps = UI.Steps()
         local playing = Preview.CurrentStep()
         for i, st in ipairs(steps) do
-            if st.s and st.f and st.s >= 1 and st.s <= n and st.f >= 0 and st.f <= Neck.frets then
+            if st.s and st.f and st.s >= 1 and st.s <= n and st.f >= 0 and not Neck.In(G, st.f) then
+                Neck.Beyond(G, n + 1 - st.s, st.f, UI.accent)
+            elseif st.s and st.f and st.s >= 1 and st.s <= n and st.f >= 0 and st.f <= Neck.frets then
                 local c = n + 1 - st.s
                 local x, y = Neck.At(G, c, st.f)
                 occupied[c .. ":" .. st.f] = true
@@ -3671,6 +3835,7 @@ end
 function UI.NeckPanel(x, y, w)
     local s, C = UI.s, UI.C
     local vertical = show_chord and not chord_board_horizontal
+    Neck.Follow(show_chord and "chord" or "seq")
     local G = Neck.Geometry(x + s(10), y + s(8) + s(24) + s(4), w - s(20), vertical)
     local h = s(8) + s(24) + s(4) + G.h + s(6)
     UI.Card(x, y, x + w, y + h)
