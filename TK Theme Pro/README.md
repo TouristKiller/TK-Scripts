@@ -1,3 +1,5 @@
+![TK Theme Pro](images/banner.png)
+
 # TK Theme Pro (alpha)
 
 A REAPER theme in the look of Studio Pro, with its own tool bar, Start page, Scratch Pad,
