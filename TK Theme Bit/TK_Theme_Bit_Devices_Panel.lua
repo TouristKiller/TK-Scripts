@@ -7431,7 +7431,7 @@ function U.head(title)
     local gh = r.ImGui_IsItemHovered(ctx)
     local gc = r.ImGui_IsPopupOpen(ctx, "##psetp") and C.accent or (gh and C.text or C.dim)
     for k = -1, 1 do r.ImGui_DrawList_AddCircleFilled(dl, x + w - 30 + k * 4, y + 8, 1.4, gc, 6) end
-    if gh then r.ImGui_SetTooltip(ctx, "Help, dock / float, plug-in screenshots") end
+    if gh then r.ImGui_SetTooltip(ctx, "Help, controller knobs, dock / float, plug-in screenshots") end
   end
   D.settings_popup()
   local hov, ic
@@ -7485,6 +7485,10 @@ function D.settings_popup()
   if r.ImGui_BeginPopup(ctx, "##psetp") then
     if U.mi("Help", nil, S.helpwin) then S.helpwin = not S.helpwin end
     if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Every device, the modulators, the containers") end
+    if M.CTL and U.mi("Controller knobs", nil, M.CTL.on) then M.CTL.win = true end
+    if M.CTL and r.ImGui_IsItemHovered(ctx) then
+      r.ImGui_SetTooltip(ctx, "Eight knobs for your MIDI or OSC controller that follow\nthe remote control page you work on")
+    end
     if U.mi(S.docked and "Float the panel" or "Dock the panel") then S.dock_to = S.docked and 0 or -1 end
     if not S.docked and r.ImGui_IsItemHovered(ctx) then
       r.ImGui_SetTooltip(ctx, "In REAPER's first docker; set that docker to the bottom for Bitwig's place")
@@ -9415,9 +9419,25 @@ local GLYPH = {
 -- transparent, and the image drawn on its side with AddImageQuad, tinted. Kept per name. Without
 -- the JS extension (or CreateImageFromLICE) the stroke font below is used.
 -- On a Mac the names are drawn at twice the size (U.vpx): a Retina screen has two pixels to a point,
--- and an image of one pixel to a point looked blocky there. ExtState TK Bit Devices / name_px overrides
+-- and an image of one pixel to a point looked blocky there. ExtState TK Bit Devices / name_px overrides.
+-- On Windows with display scaling (125 %, 150 %, 200 %) they are drawn at that scale too, rounded up
+-- (forum, St2 2026-12-20: at one pixel a point they were stretched, and soft next to the other text)
 U.vimg, U.vimg_n = {}, 0
 U.vpx = math.max(1, math.min(3, math.floor(tonumber(r.GetExtState("TK Bit Devices", "name_px")) or (r.GetOS():find("OSX") or r.GetOS():find("macOS")) and 2 or 1)))
+function U.vscale()
+  local d = r.ImGui_GetWindowDpiScale and r.ImGui_GetWindowDpiScale(ctx) or 1
+  local m = math.max(U.vpx, math.min(3, math.ceil((d or 1) - 0.01)))
+  if m ~= U.vm then                                -- (another scale: every name again, in a font of that size)
+    if U.vm and U.vfont then
+      pcall(r.JS_LICE_DestroyFont, U.vfont)
+      if r.JS_GDI_DeleteObject then pcall(r.JS_GDI_DeleteObject, U.vgdi) end
+      U.vfont, U.vgdi = nil, nil
+      U.vimg, U.vimg_n = {}, 0
+    end
+    U.vm = m
+  end
+  return m
+end
 function U.textimg(s)
   local hit = U.vimg[s]
   if hit ~= nil then return hit or nil end
@@ -9426,7 +9446,7 @@ function U.textimg(s)
     return nil
   end
   local ok, res = pcall(function()
-    local m = U.vpx
+    local m = U.vm or U.vpx
     if not U.vfont then
       local face = r.GetOS():find("Win") and "Segoe UI" or "Arial"
       U.vgdi = r.JS_GDI_CreateFont(-11 * m, 600, 0, false, false, false, face)
@@ -9488,6 +9508,7 @@ end
 function U.vcenter(dl, x, y0, y1, s, col, sc, th)
   local room = y1 - y0
   s = s:upper()
+  U.vscale()
   local im = room > 8 and U.textimg(s)
   if im then
     -- on whole pixels, one image pixel to one screen pixel: anything in between smears the
@@ -9786,6 +9807,16 @@ do
   if M.NM then
     M.NM.init({ M = M, F = F, S = S, H = H, U = U, D = D, C = C, MODS = MODS,
       ctx = function() return ctx end, font = function() return font end })
+  end
+end
+-- Controller knobs (TK_Theme_Bit_Controller.lua): eight fixed knobs for a hardware controller, in the
+-- Monitoring FX, that follow the remote control page you work on
+do
+  local kdir = (({ r.get_action_context() })[2] or ""):match("^(.*)[/\\]") or "."
+  local ok, v = pcall(dofile, kdir .. "/TK_Theme_Bit_Controller.lua")
+  M.CTL = (ok and type(v) == "table") and v or nil
+  if M.CTL then
+    M.CTL.init({ M = M, F = F, S = S, H = H, U = U, D = D, C = C, MODS = MODS, RC = RC, ctx = function() return ctx end })
   end
 end
 MODS.all = { "gsend", "grecv", "remap", "layermix", "splitin", "selector", "padin", "xyin", "notemerge", "notein", "smpfilter", "drumone", "remotes" }
@@ -10207,6 +10238,10 @@ function D.remote(tr, i, guid, x, y, w, dl)
   local pl, list = RC.entries(tr, i, guid)
   local cur = RC.sel(guid, pl, list)
   local e = list[cur]
+  local ctl = M.CTL and M.CTL.follows(guid)        -- (the controller's knobs are on this one)
+  if M.CTL and r.ImGui_IsMouseClicked(ctx, 0) and r.ImGui_IsWindowHovered(ctx) and r.ImGui_IsMouseHoveringRect(ctx, x - 3, y - 3, x + w + 3, y + 48 + 2 * SH + 4) then
+    M.CTL.pick(guid)
+  end
   -- the preset row
   r.ImGui_DrawList_AddRectFilled(dl, x - 3, y - 3, x + w + 3, y + 41, C.headbox, 3)
   r.ImGui_DrawList_AddRect(dl, x - 3, y - 3, x + w + 3, y + 41, C.pane_edge, 3, 0, 1)
@@ -10237,7 +10272,7 @@ function D.remote(tr, i, guid, x, y, w, dl)
     S.pgclick = nil
     S.rcmenu = { guid = guid, open = true }
   end
-  U.i_knob(dl, x + 8, py + 10, phov and C.text or C.icon, false)
+  U.i_knob(dl, x + 8, py + 10, phov and C.text or ctl and C.accent or C.icon, false)
   if editing then
     local m = S.pgedit
     r.ImGui_SetCursorScreenPos(ctx, x + 18, py)
@@ -10264,7 +10299,7 @@ function D.remote(tr, i, guid, x, y, w, dl)
   end
   if phov then
     r.ImGui_SetTooltip(ctx, (e and ("Page " .. cur .. " of " .. #list .. "\n") or "")
-      .. "Click: choose, new, learn, fill, delete" .. ((e and e.kind == "p") and "\nDouble-click: rename" or ""))
+      .. "Click: choose, new, learn, fill, delete" .. ((e and e.kind == "p") and "\nDouble-click: rename" or "") .. (ctl and "\nYour controller's knobs are on this page" or ""))
   end
   local sy = py + 26
   if not e then                             -- no pages and no modulators yet
@@ -30331,6 +30366,7 @@ local function frame()
     S.scan_count, S.scan_t = -1, 0
   end
   if not tr then
+    if M.CTL then M.CTL.tick(nil) end
     U.head("")
     D.empty("No track selected")
     return
@@ -30389,7 +30425,9 @@ local function frame()
   elseif S.route and not F.index(tr, S.route) then
     S.route = nil
   end
+  if M.CTL then M.CTL.tick(tr) end
   if not F.index(tr, S.guid) and r.TrackFX_GetCount(tr) > 0 then S.guid = r.TrackFX_GetFXGUID(tr, 0) end
+  if M.CTL then M.CTL.seen = S.guid end
   local _, tname = r.GetTrackName(tr)
   local note = S.msg and r.time_precise() - S.msg_t < 6 and S.msg
   U.head(note and ("NOTE  -  " .. note) or M.NM and M.NM.title() or (S.route or S.route_src) and ("ROUTING" .. (S.route_src and (" " .. (S.route_src.label or "")) or "")
@@ -30451,6 +30489,7 @@ local function loop()
   if M.KEY and M.KEY.watch() then S.gmem = nil end   -- (the project's key to gmem; the spectrum attaches its own again)
   D.kt_window()
   if M.NM then M.NM.window() end
+  if M.CTL then M.CTL.window() end
   D.help_window()
   BR.pp_tick()
   D.browser()

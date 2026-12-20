@@ -132,6 +132,17 @@ return {
       .. "one in the list. The next empty slot waits; Esc stops." },
     { "i", "Modulator pages", "As in Bitwig, each modulator of the device is a page too (MODULATOR PAGES in the page "
       .. "menu, or right-click a tile > Its remote controls page): its knobs for a controller, without opening it." },
+    { "h", "Controller knobs: your own MIDI or OSC controller" },
+    { "p", "The ... menu > Controller knobs. Eight fixed knobs for your controller that go along with the remote control "
+      .. "page you work on: select another device, or click another page, and they are on that one. Turn them and the "
+      .. "parameter moves; move the parameter and a controller with lights or motors follows." },
+    { "i", "Set it up", "Switch it on, press Learn under a knob and turn the knob on your controller. This is needed once: the knobs "
+      .. "live in a small plug-in without sound, TK Bit Controller, in REAPER's Monitoring FX, and that is the same in every project." },
+    { "i", "Buttons", "Previous and next page, previous and next device can be learned too. Use buttons that "
+      .. "send a value at every press (momentary)." },
+    { "i", "ReaLearn", "Touch a knob of TK Bit Controller in the Monitoring FX and learn it as a target, also for OSC." },
+    { "i", "Which page", "The knob icon beside the page name is in the accent colour on the page your controller is on. "
+      .. "A device without a page has nothing to turn: make one first. The knobs work while the Devices panel is open." },
   } },
   { "Bit EQ", {
     { "p", "Bit's own EQ, in the style of Bitwig's EQ+: 8 bands and a live spectrum, drawn in the device. Add "

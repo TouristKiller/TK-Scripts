@@ -966,6 +966,29 @@ local function page_tracks()
         .. "gets shorter first, then that second field goes, then pan, then volume.")
     end
   end)
+  section("FX and sends", function()
+    -- bitLists: the list of FX, parameters and sends in the track list (tcp.fxparm does all three)
+    local lidx, lvalue = theme_param("bitLists")
+    if lidx then
+      row("In the track list", function()
+        local p = segmented("tcplists", { "Off", "Under the name" }, lvalue > 0 and 2 or 1)
+        if p then set_theme_param("bitLists", p - 1) end
+      end)
+      if lvalue > 0 then
+        for _, k in ipairs({ { "bitListFx", "FX" }, { "bitListPar", "Parameters" }, { "bitListSnd", "Sends" } }) do
+          local _, v = theme_param(k[1])
+          if v then
+            row(k[2], function()
+              local p = segmented(k[1], { "Show", "Hide" }, v > 0 and 1 or 2)
+              if p then set_theme_param(k[1], p == 1 and 1 or 0) end
+            end)
+          end
+        end
+      end
+      note("Make a track higher for more rows. Parameters are those you add with Show in track controls (right-click a knob in "
+        .. "the Devices panel), each under its own FX.")
+    end
+  end)
   section("Folders", function()
     -- bitTcpIndent: px per folder level at 100 % (0 = no indent, no guide lines)
     local fidx, fvalue = theme_param("bitTcpIndent")
@@ -2496,6 +2519,9 @@ HELP.CHAPTERS = {
   { "Mixer & tracks", {
     { "i", "Low tracks", "Settings > Tracks & Mixer > Low tracks: Compact moves the volume and pan fields of a "
       .. "low track onto its rec / S / M row." },
+    { "i", "FX and sends", "Settings > Tracks & Mixer > FX and sends: a track's FX, parameters and sends in the track list, "
+      .. "under the name. A yellow dot is an active FX, grey is bypassed; parameters (a small knob) "
+      .. "stand under their own FX, a send has an arrow. Higher tracks show more rows." },
     { "i", "Folders", "Settings > Tracks & Mixer > Folders: tracks in a folder move right per level with a "
       .. "guide line each; a folder track is lighter. In the mixer a dark line per level joins a folder's strips." },
     { "i", "Input row", "Its icon is the monitoring switch." },

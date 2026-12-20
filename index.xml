@@ -856,7 +856,7 @@
 
  <category name="TK Theme Bit">
     <reapack name="TK_Theme_Bit" type="script" desc="TK Theme Bit">
-    <version name="0.9.29" author="TouristKiller" time="2026-12-20T15:17:35Z">
+    <version name="0.9.31" author="TouristKiller" time="2026-12-20T23:59:12Z">
      <source main="main" file="TK_Theme_Bit_Settings.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Settings.lua</source>
      <source main="main" file="TK_Theme_Bit_File_Menu.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_File_Menu.lua</source>
      <source main="main" file="TK_Theme_Bit_Add_Menu.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Add_Menu.lua</source>
@@ -889,6 +889,7 @@
      <source file="TK_Theme_Bit_Devices_Help.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Devices_Help.lua</source>
      <source file="TK_Theme_Bit_Key.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Key.lua</source>
      <source file="TK_Theme_Bit_Note_Mod.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Note_Mod.lua</source>
+     <source file="TK_Theme_Bit_Controller.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Controller.lua</source>
      <source file="TK_Theme_Bit_Groove.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Groove.lua</source>
      <source file="TK_Theme_Bit_Palette.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Palette.lua</source>
      <source file="TK_Theme_Bit_Skin.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Skin.lua</source>
@@ -901,20 +902,9 @@
      <source type="theme" file="TK Theme Bit.ReaperThemeZip">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK%20Theme%20Bit.ReaperThemeZip</source>
      <source type="theme" file="TK Theme Bit.ReaperTheme">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK%20Theme%20Bit.ReaperTheme</source>
      <changelog><![CDATA[
-+ Added: Containers: SC key on a Chain, Split, FX Layer or FX Selector that stands right on the track: a sidechain on inputs 3/4 reaches the plug-ins inside, in every layer
-+ Added: FX Selector: PRE / POST key. PRE switches before the effects, so a reverb or delay of the layer you leave rings out. POST (default) works as before. A selector from an older project: save and reopen the project first
-+ Added: Layers and selectors: drag a layer up or down, or use the two arrow keys beside the +
-+ Added: Operators window: the note operators (Chance, Repeats, Occurrence, Recurrence) in a small window of their own that can stay in front of a full-screen MIDI editor. Open it with the key in the Inspector's Operators bar or with the action TK_Theme_Bit_Operators, also in the MIDI editor's section
-+ Added: Devices panel: the Space bar plays and stops, or runs your own Space action
-+ Added: Devices panel: right-click a knob for Show in track controls, Show track envelope and MIDI learn
-+ Added: Devices panel: Delta solo, in the right-click menu of a device's name. A lit triangle on the device shows that it is on
-+ Added: Modulation: Alt+drag a modulated knob to change its amount afterwards, also below zero
-+ Added: Bit LFO: Offset moves the whole wave up or down, so it can have a floor
-+ Added: Panel colours: Modulation colour, and Accent hue when a theme is followed (the "..." menu of the Devices panel, and Settings > Window). On Auto, modulation turns orange when the accent is blue
-+ Added: Clip Edit: Pan, fade shapes, Normalize, Locked, pitch keys (-12, -1, +1, +12) and a Colour tab. Rate goes from 0.1x to 10x
-+ Changed: Devices panel: the mouse pointer disappears while you drag a knob, so the edge of the screen is no limit anymore (needs js_ReaScriptAPI)
-+ Changed: Devices panel: while you drag a modulated parameter its text shows the knob's own value, not the moving one
-+ Fixed: Modulators that listen to notes (MIDI, ADSR, Keytrack+, Segments, and LFO, Random and Sample and Hold on a note) now hear Note Velocity, Bit Step Seq, the Arpeggiator and the other note effects. The note key in their editor goes back to the track's own notes. In existing projects nothing changes until you click that key
++ Added: Devices panel: Controller knobs (the "..." menu): eight knobs for your own MIDI controller that follow the remote control page you work on, on every device, track and project. Set up once with Learn. Values go back to the knobs too, and previous / next page and device can be learned as buttons
++ Added: Track panel: the FX, the parameters and the sends of a track in a list under its name. Off by default: Settings > Tracks & Mixer > FX and sends, where you also choose which of the three you see. Parameters are the ones you add with Show in track controls
++ Fixed: Devices panel: the names on the device and track strips are sharp with Windows display scaling (125 %, 150 %, 200 %)
 ]]></changelog>
     </version>
     </reapack>
