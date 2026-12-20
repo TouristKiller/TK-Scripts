@@ -1,6 +1,6 @@
 -- @description TK Theme Pro - settings
 -- @author TouristKiller
--- @version 0.1.2
+-- @version 0.1.3
 -- @version 0.1.1
 -- TK Theme Pro's settings: the switches the theme itself has (WALTER parameters), other background
 -- colours (tools/look.lua), and its colours for the other TK scripts (TK_Theme_Pro_Palette.lua).
@@ -172,6 +172,7 @@ end
 local function look_slider(k, label, about)
   return { label = label, draw = function(dl, right, y)
     local lo, hi = LOOK.range(k)
+    local def = LOOK.DEFAULT[k] or 0
     local box = 48
     local x, w = right - 310, 310 - box - 10
     local cy = y + ROW / 2
@@ -180,7 +181,7 @@ local function look_slider(k, label, about)
     local hot, held = r.ImGui_IsItemHovered(ctx), r.ImGui_IsItemActive(ctx)
     if hot and r.ImGui_IsMouseDoubleClicked(ctx, 0) then
       drag = "reset"
-      look[k] = 0
+      look[k] = def
       changed()
     elseif held and drag ~= "reset" then
       local v = math.floor(lo + (r.ImGui_GetMousePos(ctx) - x) / w * (hi - lo) + 0.5)
@@ -198,7 +199,7 @@ local function look_slider(k, label, about)
       look[k] = math.max(lo, math.min(hi, look[k] + (wheel > 0 and 1 or -1)))
       changed(0.6)
     end
-    tip(about .. "\nMouse wheel: one step. Double-click: back to 0")
+    tip(about .. "\nMouse wheel: one step. Double-click: back to " .. def)
     local pos = x + w * (look[k] - lo) / (hi - lo)
     if k == "hue" then
       for i = 0, 11 do                             -- from the blue the theme has, round the circle
@@ -207,7 +208,7 @@ local function look_slider(k, label, about)
       end
     else
       r.ImGui_DrawList_AddRectFilled(dl, x, cy - 6, x + w, cy + 6, C.key, 6)
-      local mid = x + w / 2
+      local mid = lo < 0 and x + w / 2 or x
       if pos ~= mid then r.ImGui_DrawList_AddRectFilled(dl, math.min(mid, pos), cy - 6, math.max(mid, pos), cy + 6, C.fill) end
     end
     r.ImGui_DrawList_AddRectFilled(dl, pos - 1.5, cy - 9, pos + 1.5, cy + 9, (hot or held) and C.ink or C.text, 1)
@@ -233,6 +234,7 @@ local BACKGROUND = {
   look_slider("con", "Contrast", "The difference between dark and light parts"),
 }
 local ARRANGEMENT = {
+  look_slider("acol", "Colour", "How much of the hue and saturation above the arrangement takes\n100: the same as the panels, 0: plain grey"),
   look_slider("alum", "Luminance", "Lighter or darker behind the clips, and in the MIDI editor"),
   look_slider("acon", "Contrast", "How clear the grid and the lines between the tracks are"),
 }
@@ -291,7 +293,7 @@ local function presets()
   local function take(p) look = LOOK.read(p[2]) changed() end
   for _, p in ipairs(READY) do
     if not p then r.ImGui_Separator(ctx)
-    elseif r.ImGui_MenuItem(ctx, p[1], nil, now == p[2]) then take(p) end
+    elseif r.ImGui_MenuItem(ctx, p[1], nil, now == LOOK.text(LOOK.read(p[2]))) then take(p) end
   end
   if #mine > 0 then r.ImGui_Separator(ctx) end
   local gone
@@ -400,7 +402,7 @@ local function row_key(id, label, act, about, can)
     r.ImGui_SetCursorScreenPos(ctx, x, cy - 11)
     if r.ImGui_InvisibleButton(ctx, id, w, 22) and ok then act() end
     local hot = ok and r.ImGui_IsItemHovered(ctx)
-    tip(about)
+    tip(type(about) == "function" and about() or about)
     r.ImGui_DrawList_AddRectFilled(dl, x, cy - 11, right, cy + 11, hot and C.key_hot or C.key, 4)
     r.ImGui_DrawList_AddText(dl, x + 14, cy - 7, ok and C.ink or C.dim, label)
   end
@@ -481,10 +483,80 @@ local SCRIPTS = {
     "Starts a small script with REAPER that keeps these colours right when you change themes\nand lights the transport keys of what is on (mixer, metronome, pre-roll...).\nUses one line in Scripts/__startup.lua") },
 }
 
+-- Studio Pro's shortcuts, in a list of their own (tools/keys.lua)
+local KEYS = dofile(HERE .. "tools/keys.lua")
+local keys_at, keys_in, keys_on = 0, false, false  -- looked at now and then: REAPER knows them, and they are in front
+local function keys_look()
+  if r.time_precise() < keys_at then return end
+  keys_at = r.time_precise() + 1
+  KEYS.care()
+  keys_in, keys_on = KEYS.loaded(), KEYS.active()
+end
+local function use_keys(on)
+  keys_at = 0
+  if not on then KEYS.set_on(false) PAL.set_at_start(false, "keys") msg = nil return end
+  local ok, why = true, nil
+  if not KEYS.list() then ok, why = KEYS.install() end
+  if ok then ok, why = PAL.set_at_start(true, "keys") end
+  if not ok then msg = { why, C.bad } return end
+  msg = nil
+  if KEYS.bit() then                              -- only one list can be in front
+    later = function()
+      if r.ShowMessageBox("TK Theme Bit's Bitwig shortcuts are on as well, and REAPER can use only one of the two.\n\nUse Studio Pro's and switch Bitwig's off?", TITLE, 4) == 6 then
+        r.SetExtState("TK Theme Bit", "keys_on", "0", true)
+        KEYS.set_on(true)
+      else use_keys(false) end
+    end
+  else KEYS.set_on(true) end
+end
+local SHORTCUTS = {
+  { label = "Use Studio Pro's shortcuts", draw = switch("keys", KEYS.wanted, use_keys,
+    "In a list of their own, in front of yours: your own shortcuts are not changed.\nOff: yours work again at once. Uses one line in Scripts/__startup.lua") },
+  { label = "Change or add shortcuts", draw = row_key("keys_edit", "Action list", function() r.Main_OnCommand(40605, 0) end,
+    function() return KEYS.list() and ("In REAPER's action list, choose the section Main (alt-%d) at the top right"):format(KEYS.list()) or "Once they are on" end, KEYS.list) },
+  { label = "Take them out of REAPER", draw = row_key("keys_away", "Remove", function()
+    later = function()
+      if r.ShowMessageBox("Take Studio Pro's shortcuts out of REAPER?\n\nShortcuts you added to that list yourself stay in it.", TITLE, 4) ~= 6 then return end
+      KEYS.remove()
+      PAL.set_at_start(false, "keys")
+      keys_at, msg = 0, nil
+    end
+  end, "Takes the keys below out of the list again", KEYS.list) },
+}
+-- all of them: the key, Studio Pro's name, what REAPER does
+local function key_list()
+  local x, y = r.ImGui_GetCursorScreenPos(ctx)
+  local w, h = W - 2 * PAD, 270
+  r.ImGui_DrawList_AddRectFilled(r.ImGui_GetWindowDrawList(ctx), x, y, x + w, y + h, C.card, 6)
+  r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ScrollbarBg(), 0)
+  r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ScrollbarGrab(), C.key_hot)
+  if r.ImGui_BeginChild(ctx, "keys", w, h) then
+    local dl = r.ImGui_GetWindowDrawList(ctx)
+    for i, e in ipairs(KEYS.SET) do
+      local cx, cy = r.ImGui_GetCursorScreenPos(ctx)
+      if not e[3] then
+        r.ImGui_Dummy(ctx, w - 20, 22)
+        with(12, true, function() r.ImGui_DrawList_AddText(dl, cx + 12, cy + 7, C.dim, e[1]:upper()) end)
+      else
+        local does = type(e[3]) == "number" and r.kbd_getTextFromCmd(e[3], r.SectionFromUniqueID(0)) or "TK Theme Pro: " .. e[3]:gsub("_", " ")
+        r.ImGui_InvisibleButton(ctx, "k" .. i, w - 20, 17)
+        tip(does)
+        r.ImGui_DrawList_AddText(dl, cx + 12, cy + 2, C.ink, e[1])
+        r.ImGui_DrawList_AddText(dl, cx + 104, cy + 2, C.text, e[2])
+        r.ImGui_DrawList_PushClipRect(dl, cx + 246, cy, cx + w - 18, cy + 18, true)
+        r.ImGui_DrawList_AddText(dl, cx + 246, cy + 2, C.dim, does)
+        r.ImGui_DrawList_PopClipRect(dl)
+      end
+    end
+    r.ImGui_EndChild(ctx)
+  end
+  r.ImGui_PopStyleColor(ctx, 2)
+end
+
 local PASSED = { proState = true, proUnits = true, proRate = true }   -- TK_Theme_Pro_State.lua sets these
 -- the tabs. A new setting gets a row in the card it belongs to, or a card of its own in one of these:
 -- so the window stays low. The last one used comes back
-local TABS = { "Tracks", "Transport", "Workspace", "Appearance" }
+local TABS = { "Tracks", "Transport", "Workspace", "Shortcuts", "Appearance" }
 local TAB_W = (W - 2 * PAD - (#TABS - 1)) // #TABS
 local tab = TABS[1]
 for _, name in ipairs(TABS) do if name == r.GetExtState("TK Theme Pro", "tab") then tab = name end end
@@ -501,11 +573,11 @@ local function defaults(transport)
   end
 end
 
-local function footer(text)
+local function footer(text, colour)
   if not (text or msg) then return end
   with(12, false, function()
     r.ImGui_PushTextWrapPos(ctx, W - PAD)
-    if text then r.ImGui_TextColored(ctx, C.dim, text) end
+    if text then r.ImGui_TextColored(ctx, colour or C.dim, text) end
     if msg then r.ImGui_TextColored(ctx, msg[2], msg[1]) end
     r.ImGui_PopTextWrapPos(ctx)
   end)
@@ -542,6 +614,15 @@ function PAGE.Workspace()
   footer(PAL.loaded() and "TK scripts with Follow TK Theme on now use Pro's colours."
     or "With Pro loaded, TK scripts with Follow TK Theme on use its colours.")
 end
+function PAGE.Shortcuts()
+  keys_look()
+  card("STUDIO PRO SHORTCUTS", SHORTCUTS)
+  key_list()
+  footer(not KEYS.wanted() and "The keys people know from Studio Pro, for REAPER's main window. The MIDI editor keeps its own."
+    or not keys_in and "Restart REAPER once: it reads new shortcuts only when it starts."
+    or keys_on and "On. A key that is not in this list does what it does in REAPER as it comes."
+    or "REAPER does not use the list now. Switch it off and on again.", KEYS.wanted() and not keys_in and C.accent)
+end
 function PAGE.Appearance()
   card("THEME", BASE)
   card("BACKGROUND", BACKGROUND)
@@ -572,7 +653,7 @@ local function body()
     r.ImGui_DrawList_AddText(dl, x + (TAB_W - r.ImGui_CalcTextSize(ctx, name)) / 2, y + 6, tab == name and C.white or C.text, name)
   end
   -- (the tool bar and the layout also work with another theme)
-  if tab == "Workspace" or PAL.loaded() then PAGE[tab]() else not_loaded() footer() end
+  if tab == "Workspace" or tab == "Shortcuts" or PAL.loaded() then PAGE[tab]() else not_loaded() footer() end
 end
 
 local COLOURS = { WindowBg = "bg", TitleBg = "line", TitleBgActive = "line", Border = "line", Text = "text", PopupBg = "card" }

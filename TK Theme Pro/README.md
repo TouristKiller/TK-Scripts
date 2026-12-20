@@ -31,9 +31,13 @@ Quantize panel and a settings window. Made by TouristKiller. Not affiliated with
 - **Start page**: recent projects, projects and templates, details and notes of a project,
   audio and MIDI setup, settings and help.
 - **Scratch Pad**: try out ideas next to the arrangement; each pad has its own loop.
-- **Settings** in tabs: Tracks, Transport, Workspace and Appearance.
+- **Settings** in tabs: Tracks, Transport, Workspace, Shortcuts and Appearance.
+- **Studio Pro's shortcuts**, if you want them (Settings > Shortcuts): 112 keys in a list of their own.
+  Your own shortcuts are not changed and come back at once when you switch it off. Restart REAPER
+  once after switching it on for the first time.
 - **Quantize panel**, **Studio Pro layout** (and back to your own layout).
-- **Appearance**: hue, saturation, luminance and contrast, dark and light.
+- **Appearance**: hue, saturation, luminance and contrast, dark and light. The arrangement has its own
+  luminance and contrast, and takes as much of the colour as you like.
 - The i and folder keys of the transport can open TK Theme Bit's Inspector, TK Media Browser or
   TK Workbench when those are installed.
 
@@ -58,7 +62,9 @@ Quantize panel and a settings window. Made by TouristKiller. Not affiliated with
 - The meter's dB scale is REAPER's, evenly spaced; it does not run along with the fader's.
 - The Scratch Pad plays with its own play key, not with REAPER's transport.
 - No snap to zero crossings and no groove quantize: REAPER has no such snap.
-- The tool bar assigns no keyboard shortcuts; the tools are actions you can give keys yourself.
+- The shortcuts are for REAPER's main window; the MIDI editor keeps its own. Studio Pro keys that
+  REAPER has nothing for are left out. While they are on, a key that is not in the list does what it
+  does in REAPER as it comes.
 - With the Studio Pro layout the right docker can end up next to the tool bar (REAPER's docker
   order).
 - At 150 % and more the left block of the tool bar drops out when the bar is too narrow.

@@ -922,12 +922,9 @@
 
   <category name="TK Theme Pro">
     <reapack name="TK_Theme_Pro" type="script" desc="TK Theme Pro">
-    <version name="0.1.2" author="TouristKiller" time="2026-12-20T17:38:30Z">
-      <changelog><![CDATA[+ Tool bar: your own buttons. Right-click on an empty place in the bar > Add a button..., and pick any action or script. Each button shows a text or one of REAPER's toolbar icons and lights up when its action is on. Drag it to another place; right-click on it: edit, move, remove
-+ Tool bar: choose where the box with your own buttons stands: left or right of the tools, right of Snap, or at the right (right-click > Place of your own buttons)
-+ Tool bar: boxes you don't use can be hidden (right-click on an empty place > Show in the bar)
-# The window to edit a button needs ReaImGui
-# After the update: close the tool bar and open it again, or restart REAPER]]></changelog>
+    <version name="0.1.3" author="TouristKiller" time="2026-12-20T18:42:09Z">
+      <changelog><![CDATA[+ Settings, Appearance: how much of the hue and saturation the arrangement takes (Arrangement > Colour). 100 %: the same as the panels, as before; 0 %: plain grey
++ Studio Pro's shortcuts (Settings > Shortcuts): 112 keys in a list of their own. Your own shortcuts are not changed, and come back when you switch it off. Off until you switch it on; restart REAPER once after that]]></changelog>
       <source main="main" file="TK_Theme_Pro_Settings.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/TK_Theme_Pro_Settings.lua</source>
       <source main="main" file="TK_Theme_Pro_Toolbar.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/TK_Theme_Pro_Toolbar.lua</source>
       <source main="main" file="tools/TK_Theme_Pro_Start.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/tools/TK_Theme_Pro_Start.lua</source>
@@ -954,9 +951,11 @@
       <source file="TK_Theme_Pro_State.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/TK_Theme_Pro_State.lua</source>
       <source file="TK_Theme_Pro_Watch.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/TK_Theme_Pro_Watch.lua</source>
       <source file="tools/TK_Theme_Pro_Button.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/tools/TK_Theme_Pro_Button.lua</source>
+      <source file="tools/TK_Theme_Pro_Keys_Start.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/tools/TK_Theme_Pro_Keys_Start.lua</source>
       <source file="tools/TK_Theme_Pro_Menu.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/tools/TK_Theme_Pro_Menu.lua</source>
       <source file="tools/TK_Theme_Pro_Tool_Click.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/tools/TK_Theme_Pro_Tool_Click.lua</source>
       <source file="tools/grid.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/tools/grid.lua</source>
+      <source file="tools/keys.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/tools/keys.lua</source>
       <source file="tools/look.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/tools/look.lua</source>
       <source file="tools/look_keys.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/tools/look_keys.lua</source>
       <source file="tools/own.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/tools/own.lua</source>

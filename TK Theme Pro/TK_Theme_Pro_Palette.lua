@@ -89,6 +89,7 @@ local START = {
   watch = { "-- TK Theme Pro: colours for the other TK scripts", "TK_Theme_Pro_Watch.lua" },
   bar = { "-- TK Theme Pro: tool bar", "TK_Theme_Pro_Toolbar.lua" },
   start = { "-- TK Theme Pro: Start window", "tools/TK_Theme_Pro_Start.lua" },
+  keys = { "-- TK Theme Pro: Studio Pro's shortcuts", "tools/TK_Theme_Pro_Keys_Start.lua" },
 }
 local here = (debug.getinfo(1, "S").source:match("^@?(.*[\\/])") or "")
 local function startup_path() return r.GetResourcePath() .. "/Scripts/__startup.lua" end

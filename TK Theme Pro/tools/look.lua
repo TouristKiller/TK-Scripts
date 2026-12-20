@@ -1,6 +1,7 @@
 -- @noindex
 -- Other background colours for TK Theme Pro, as Studio Pro's Appearance page: hue, saturation,
--- luminance and contrast of everything grey, and luminance and contrast of the arrangement. What has
+-- luminance and contrast of everything grey, and luminance and contrast of the arrangement, with how
+-- much of that hue and saturation it takes. What has
 -- a colour of its own (the blue of what is on, record, meters, fader caps, clips) keeps it. Also a
 -- light look: light panels with dark text, with the same sliders.
 --
@@ -15,8 +16,9 @@ local NAME = "TK Theme Pro"
 local FOLDER = NAME .. " colours"
 
 -- the sliders, in the order they are kept in
-LOOK.SLIDERS = { "hue", "sat", "lum", "con", "alum", "acon", "light" }      -- light: 0 or 1, no slider
-local MIN, MAX = { hue = 0, light = 0 }, { hue = 360, light = 1 }           -- the others: -100 to 100
+LOOK.SLIDERS = { "hue", "sat", "lum", "con", "alum", "acon", "light", "acol" }      -- light: 0 or 1, no slider
+local MIN, MAX = { hue = 0, light = 0, acol = 0 }, { hue = 360, light = 1 }         -- the others: -100 to 100
+LOOK.DEFAULT = { acol = 100 }                      -- the others: 0. Also for a look kept before there was an acol
 function LOOK.range(k) return MIN[k] or -100, MAX[k] or 100 end
 
 function LOOK.read(text)
@@ -28,7 +30,7 @@ function LOOK.read(text)
     local lo, hi = LOOK.range(k)
     v[k] = math.max(lo, math.min(hi, math.tointeger(tonumber(n)) or 0))
   end
-  for _, k in ipairs(LOOK.SLIDERS) do v[k] = v[k] or 0 end
+  for _, k in ipairs(LOOK.SLIDERS) do v[k] = v[k] or LOOK.DEFAULT[k] or 0 end
   return v
 end
 function LOOK.text(v)
@@ -39,7 +41,7 @@ end
 function LOOK.get() return LOOK.read(r.GetExtState(LOOK.EXT, "now")) end
 -- a hue of 360 is one of 0, and without an own colour to turn nothing else is the theme itself
 function LOOK.plain(v)
-  for _, k in ipairs(LOOK.SLIDERS) do if v[k] ~= 0 and not (k == "hue" and v[k] == 360) then return false end end
+  for _, k in ipairs(LOOK.SLIDERS) do if k ~= "acol" and v[k] ~= 0 and not (k == "hue" and v[k] == 360) then return false end end
   return true
 end
 
@@ -125,6 +127,17 @@ end
 -- a colour -> that colour in this look. part: "background", "arrangement", "lines" (on the
 -- arrangement) or "inks" (cursors and envelopes on it; they change in the light look only)
 function LOOK.mapper(v, part)
+  if (part == "arrangement" or part == "lines") and (v.acol or 100) < 100 then     -- less of the colour: between grey and all of it
+    local all, none = {}, {}
+    for k, n in pairs(v) do all[k], none[k] = n, n end
+    all.acol, none.acol, none.hue, none.sat = 100, 100, 0, 0
+    local with, without, share = LOOK.mapper(all, part), LOOK.mapper(none, part), v.acol / 100
+    return function(R, G, B)
+      local a, b, c = without(R, G, B)
+      local x, y, z = with(R, G, B)
+      return math.floor(a + (x - a) * share + 0.5), math.floor(b + (y - b) * share + 0.5), math.floor(c + (z - c) * share + 0.5)
+    end
+  end
   if v.light == 1 then return light_mapper(v, part) end
   if part == "inks" then return function(R, G, B) return R, G, B end end
   if part == "lines" then part = "arrangement" end
@@ -366,7 +379,9 @@ function LOOK.apply(v)
   local now, base = points(loose), nil
   local img = NAME .. ".ReaperThemeZip"
   if LOOK.plain(v) then
+    local share = v.acol                           -- it does nothing without a hue or saturation, but stays chosen
     v = LOOK.read("")
+    v.acol = share
     pictures()
     rezip(pack, function(name, data) if name:find("%.ReaperTheme$") then base = data end end)
   else
