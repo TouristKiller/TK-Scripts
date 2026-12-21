@@ -1,8 +1,12 @@
 -- @description TK_Trackname_in_Arrange
 -- @author TouristKiller
--- @version 2.5.2
+-- @version 2.5.3
 -- @changelog
 --[[
+v2.5.3:
++ Added: Icons: "Keep proportions" draws the track icons in their own shape instead of square. Size is then the height, and the width follows the picture. Off by default
++ Added: Icons: with "Keep proportions" on, the icon browser shows the pictures in their own shape too
+
 v2.5.2:
 + Improved: Items: in projects with a lot of items the item markings and names appear much sooner, and the script does far less reading. It now looks at position and length first, and at the rest only for the items in view. Idea by OLSHALOM
 + Improved: Grid & BG: the overlay grid with "Avoid items" is much lighter, and the short hitch after every edit in big projects is mostly gone
@@ -854,6 +858,7 @@ local default_settings              = {
     icon_position                   = 1,  -- 1=left, 2=right
     icon_spacing                    = 8,
     icon_opacity                    = 1.0,
+    icon_keep_ratio                 = false,  -- false: every icon is drawn square
     use_tcp_icons                   = false,
     exclude_hide_label             = true,
     exclude_hide_color              = true,
@@ -2524,6 +2529,7 @@ function ShowSettingsPage()
             end
 
             SettingsSliderRow("Size", "icon_size", 12, 64, true, "%d px")
+            SettingsToggleRow("Keep proportions", "icon_keep_ratio", "Size is the height, the width follows the picture. Off: every icon is drawn square")
             SettingsSliderRow("Spacing", "icon_spacing", 0, 40, true, "%d px")
             SettingsSliderRow("Opacity", "icon_opacity", 0.0, 1.0)
             S.row(ctx, "Position", nil, "icon_position")
@@ -2722,8 +2728,24 @@ function ShowSettingsPage()
                     image_frame[cache_key] = frame
                     local uv_u2 = (track_icon_browser.browse_mode == "icons") and 0.33 or 1.0
 
-                    if r.ImGui_ImageButton(ctx, "##embicon" .. idx, track_icon_browser.image_cache[cache_key],
-                        icon_display_size, icon_display_size, 0, 0, uv_u2, 1) then
+                    local picture = track_icon_browser.image_cache[cache_key]
+                    local shape = settings.icon_keep_ratio and IconShape(cache_key, picture) or 1
+                    local picked
+                    if shape == 1 then
+                        picked = r.ImGui_ImageButton(ctx, "##embicon" .. idx, picture,
+                            icon_display_size, icon_display_size, 0, 0, uv_u2, 1)
+                    else
+                        -- not square: the same button, with the whole picture fitted in it
+                        picked = r.ImGui_Button(ctx, "##embicon" .. idx, button_size, icon_display_size + (frame_padding_y or frame_padding) * 2)
+                        local x1, y1 = r.ImGui_GetItemRectMin(ctx)
+                        local x2, y2 = r.ImGui_GetItemRectMax(ctx)
+                        local half_w = icon_display_size * math.min(shape, 1) / 2
+                        local half_h = icon_display_size / math.max(shape, 1) / 2
+                        local mid_x, mid_y = (x1 + x2) / 2, (y1 + y2) / 2
+                        r.ImGui_DrawList_AddImage(r.ImGui_GetWindowDrawList(ctx), picture,
+                            mid_x - half_w, mid_y - half_h, mid_x + half_w, mid_y + half_h, 0, 0, uv_u2, 1)
+                    end
+                    if picked then
                         for i = 0, r.CountSelectedTracks(0) - 1 do
                             local track = r.GetSelectedTrack(0, i)
                             if track then
@@ -4136,8 +4158,47 @@ function DrawEnvelopePointValues(draw_list, track, track_y, WY, is_pinned, pinne
     end
 end
 
+-- Width of a picture divided by its height, 1 = square. Of a toolbar icon only the first of
+-- its three pictures counts. Kept per file, so the picture is measured once.
+icon_shapes = {}
+function IconShape(icon_path, image)
+    local shape = icon_shapes[icon_path]
+    if not shape then
+        image = image or track_icon_manager.GetIconImage(icon_path)
+        if not image or not r.ImGui_ValidatePtr(image, 'ImGui_Image*') then return 1 end
+        local width, height = r.ImGui_Image_GetSize(image)
+        if not width or width <= 0 or not height or height <= 0 then return 1 end
+        if icon_path:find("toolbar_icons") then width = width / 3 end
+        shape = width / height
+        if math.abs(shape - 1) < 0.02 then shape = 1 end
+        icon_shapes[icon_path] = shape
+    end
+    return shape
+end
+
+-- Width a track's icon is drawn with (its height is always the Size setting), nil without an icon
+function TrackIconWidth(track)
+    if not settings.show_track_icons then return nil end
+    local icon_path = track_icon_manager.GetTrackIcon(track, settings.use_tcp_icons)
+    if not icon_path then return nil end
+    return settings.icon_size * (settings.icon_keep_ratio and IconShape(icon_path) or 1)
+end
+
+-- How far a label moves aside when the extra width of its icon would stick out of the arrange
+function TrackIconShift(track)
+    if not settings.icon_keep_ratio or settings.text_centered then return 0 end
+    local at_edge = settings.right_align and 2 or 1
+    if settings.icon_position ~= at_edge then return 0 end
+    local width = TrackIconWidth(track)
+    if not width or width <= settings.icon_size then return 0 end
+    local room = settings.horizontal_offset + (settings.right_align and 20 or 0)
+    local shift = math.max(0, math.min(width + settings.icon_spacing - room, width - settings.icon_size))
+    return settings.right_align and -shift or shift
+end
+
 function RenderTrackIcon(draw_list, track, track_y, track_height, text_x, text_width, vertical_offset, WY, is_pinned, pinned_tracks_height, keep_text_aligned)
     if not settings.show_track_icons then return text_x end
+    text_x = text_x + TrackIconShift(track)
     
     local icon_path = track_icon_manager.GetTrackIcon(track, settings.use_tcp_icons)
     if not icon_path then return text_x end
@@ -4148,6 +4209,7 @@ function RenderTrackIcon(draw_list, track, track_y, track_height, text_x, text_w
     end
     
     local icon_size = settings.icon_size
+    local icon_width = TrackIconWidth(track) or icon_size
     local icon_spacing = settings.icon_spacing
     
     local icon_y = WY + track_y + (track_height * 0.5) - (icon_size * 0.5) + vertical_offset
@@ -4161,10 +4223,10 @@ function RenderTrackIcon(draw_list, track, track_y, track_height, text_x, text_w
     
     if settings.icon_position == 1 then 
         if keep_text_aligned then
-            icon_x = text_x - icon_size - icon_spacing
+            icon_x = text_x - icon_width - icon_spacing
         else
             icon_x = text_x
-            adjusted_text_x = text_x + icon_size + icon_spacing
+            adjusted_text_x = text_x + icon_width + icon_spacing
         end
     else 
         icon_x = text_x + text_width + icon_spacing
@@ -4177,7 +4239,7 @@ function RenderTrackIcon(draw_list, track, track_y, track_height, text_x, text_w
     r.ImGui_DrawList_AddImage(
         draw_list, icon_img,
         icon_x, icon_y,
-        icon_x + icon_size, icon_y + icon_size,
+        icon_x + icon_width, icon_y + icon_size,
         uv0_x, uv0_y, uv1_x, uv1_y,
         tint_col
     )
@@ -5979,13 +6041,14 @@ function loop()
                                     end
                                     
                                     local icon_offset = 0
-                                    if settings.show_track_icons and track_icon_manager.GetTrackIcon(track, settings.use_tcp_icons) and settings.icon_position == 1 then
-                                        icon_offset = settings.icon_size + settings.icon_spacing
+                                    local icon_width = settings.icon_position == 1 and TrackIconWidth(track)
+                                    if icon_width then
+                                        icon_offset = icon_width + settings.icon_spacing
                                     end
                                     
                                     parent_text_pos = RIGHT - scroll_size - parent_text_width - right_margin - settings.horizontal_offset
                                     if should_show_name then
-                                        parent_text_pos = parent_text_pos - track_text_width - total_spacing - icon_offset
+                                        parent_text_pos = parent_text_pos - track_text_width - total_spacing - icon_offset + TrackIconShift(track)
                                     end
                                 else
                                     if should_show_name then
@@ -6006,11 +6069,12 @@ function loop()
                                         end
                                         
                                         local icon_offset = 0
-                                        if settings.show_track_icons and track_icon_manager.GetTrackIcon(track, settings.use_tcp_icons) and settings.icon_position == 2 then
-                                            icon_offset = settings.icon_size + settings.icon_spacing
+                                        local icon_width = settings.icon_position == 2 and TrackIconWidth(track)
+                                        if icon_width then
+                                            icon_offset = icon_width + settings.icon_spacing
                                         end
                                         
-                                        parent_text_pos = WX + settings.horizontal_offset + actual_text_width + total_spacing + icon_offset
+                                        parent_text_pos = WX + settings.horizontal_offset + actual_text_width + total_spacing + icon_offset + TrackIconShift(track)
                                     end
                                 end
                                 
@@ -6142,8 +6206,11 @@ function loop()
                                 local info_text_x
                                 
                                 local icon_offset = 0
-                                if settings.show_track_icons and track_icon_manager.GetTrackIcon(track, settings.use_tcp_icons) then
-                                    icon_offset = settings.icon_size + settings.icon_spacing
+                                local icon_width = TrackIconWidth(track)
+                                if icon_width then
+                                    -- the real width counts when the icon stands on the side of this text
+                                    local same_side = settings.icon_position == (settings.right_align and 1 or 2)
+                                    icon_offset = (same_side and icon_width or settings.icon_size) + settings.icon_spacing
                                 end
                                 
                                 if settings.right_align then
