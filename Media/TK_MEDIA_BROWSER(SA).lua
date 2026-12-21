@@ -1,8 +1,18 @@
 ﻿-- @description TK MEDIA BROWSER
 -- @author TouristKiller
--- @version 1.4.5
+-- @version 1.5.0
 -- @changelog:
 --[[
+v1.5.0:
++ New: the Settings window has the layout of TK Transport and TK Trackname. A page list on the left (colors, layout, waveform, folders, files, columns, preview, insert, pitch, keyboard) with one page beside it, instead of one long list to scroll through. Every setting is still there, and the keyboard shortcuts are a page of the same window
++ New: search in Settings (Ctrl+F). It finds settings on every page and a click takes you to the setting
++ New: a setting that differs from its default shows a dot; click the dot to put that setting back, or use Reset page. Reset all puts every setting back after asking first, where the old button only did the look. Folders, collections, saved searches and presets are kept
++ New: Barlow in the font list (Settings > Colors and font), the font of other TK scripts. It comes with the browser. A file name with letters it does not have, such as Cyrillic or Japanese, is drawn in Arial. Your own font choice stays as it is
++ Changed: the transport icons are redrawn, sharper and a little larger, with a tooltip on each
++ Changed: the two dots at the top right are now icons for the menu, Settings and close. In a very narrow window Settings is in the menu only
++ Changed: picking a settings preset loads it right away; the separate Load button is gone. Update saves the current settings in the chosen preset
++ Fixed: Show pitch came back on after a restart when you had switched it off. The same happened to Show pitch and the Folder (+) buttons when loading a preset
+
 v1.4.5:
 + New: other TK scripts can see which file is selected in the browser. TK Theme Bit 0.9.15 has an action that puts that sample into every sampler on the selected tracks, with the settings of each sampler kept
 
@@ -296,6 +306,7 @@ local json_path = script_path .. "json_tkmb.lua"
 local json = dofile(json_path)
 local categorizer_path = script_path .. "tk_filename_categorizer.lua"
 local categorizer = dofile(categorizer_path)
+tkmb_studio = dofile(script_path .. "tkmb_studio.lua") -- icons, frame of the Settings window
 local category_cache = {}
 local cached_cat_counts = {}
 local cached_cat_counts_loc = ""
@@ -1526,6 +1537,7 @@ local ui = {
 
 -- Available fonts (cross-platform compatible)
 local available_fonts = {
+    "Barlow", -- comes with the script, see tkmb_font
     "Arial",
     "Consolas",
     "Courier New",
@@ -1737,6 +1749,15 @@ local ui_settings = {
     filter_video = false,
     filter_image = false
 }
+
+-- A fresh install's settings, for the changed dots and Reset in the Settings window.
+tkmb_defaults = {}
+for key, from in pairs({ s = ui_settings, p = playback, u = ui, c = ui_settings.visible_columns }) do
+    tkmb_defaults[key] = {}
+    for k, v in pairs(from) do
+        if type(v) ~= "table" then tkmb_defaults[key][k] = v end
+    end
+end
 
 local FOLDER_ICON = ""
 local FILE_ICON = ""
@@ -2606,6 +2627,7 @@ function tkmb_tk.apply(force)
         if pts[i].l > curve[#curve].l then curve[#curve + 1] = pts[i] end
     end
     tkmb_tk.curve = curve
+    tkmb_tk.pal = p
     tkmb_tk.well = (tkmb_tk.mix(p.panel, p.glass, 0.6) << 8) | 0xFF
     tkmb_tk.set = {}
     for k, role in pairs(tkmb_tk.roles) do
@@ -2657,10 +2679,166 @@ local function rgb_to_hsv(r, g, b)
     return h, s, v
 end
 
+-- Barlow Semi Condensed comes with the script (TK_Media_Browser_Fonts, SIL Open Font
+-- Licence). It runs narrower and smaller than the system faces, so a size asked for is
+-- drawn a little larger.
+tkmb_font = {
+    NAME = "Barlow",
+    FILE = script_path .. "TK_Media_Browser_Fonts" .. sep .. "BarlowSemiCondensed-Medium-TKMB.ttf",
+    GROW = 1.17,
+    ours = {},                -- fonts made from our file
+    known = {}, known_n = 0,  -- text -> does Barlow lack a character of it
+    spare = { on = false, open = {} },
+    -- The characters above ASCII that the file holds, as from-to pairs.
+    COVERED = { 160,275,278,299,301,305,307,311,313,318,320,328,330,333,335,382,399,399,402,402,416,417,431,432,461,462,468,468,485,485,487,487,489,489,495,495,511,511,
+        536,539,543,543,552,553,567,567,601,601,658,658,699,700,710,711,713,713,728,733,768,772,774,780,786,787,795,795,803,803,806,808,821,824,916,916,937,937,956,956,960,960,
+        7808,7813,7840,7929,8208,8208,8211,8212,8216,8218,8220,8222,8224,8226,8230,8230,8240,8240,8242,8243,8249,8250,8260,8260,8308,8313,8355,8355,8364,8364,8378,8378,8381,8381,
+        8467,8467,8482,8482,8486,8486,8494,8494,8539,8542,8594,8594,8706,8706,8710,8710,8719,8719,8721,8722,8725,8725,8729,8730,8734,8734,8747,8747,8776,8776,8800,8800,8804,8805,
+        9632,9632,9654,9654,9660,9660,9674,9675,9679,9679,9733,9734,10217,10217,64257,64258,128204,128204 },
+}
+
+function tkmb_font.size_of(size)
+    return math.max(9, math.floor((size or 13) * tkmb_font.GROW + 0.5))
+end
+
+-- In the place of ImGui_CreateFont. Without our file it is Arial.
+function tkmb_font.create(font_name, size)
+    if font_name == tkmb_font.NAME then
+        if r.file_exists(tkmb_font.FILE) then
+            local ok, font
+            if r.ImGui_CreateFontFromFile then ok, font = pcall(r.ImGui_CreateFontFromFile, tkmb_font.FILE)
+            else ok, font = pcall(r.ImGui_CreateFont, tkmb_font.FILE, tkmb_font.size_of(size)) end
+            if ok and font then
+                tkmb_font.ours[font] = true
+                return font
+            end
+        end
+        font_name = "Arial"
+    end
+    local font = r.ImGui_CreateFont(font_name, size)
+    tkmb_font.ours[font] = nil -- it can get the address a font of ours had
+    return font
+end
+
+function tkmb_font.lacks(s)
+    local hit = tkmb_font.known[s]
+    if hit ~= nil then return hit end
+    hit = false
+    local shown = s:match("^(.-)##") or s
+    if not utf8.len(shown) then
+        hit = true
+    else
+        local cov = tkmb_font.COVERED
+        for _, c in utf8.codes(shown) do
+            if c > 127 then
+                local ok = false
+                for i = 1, #cov, 2 do
+                    if c >= cov[i] and c <= cov[i + 1] then ok = true break end
+                end
+                if not ok then hit = true break end
+            end
+        end
+    end
+    if tkmb_font.known_n > 4000 then tkmb_font.known, tkmb_font.known_n = {}, 0 end
+    tkmb_font.known[s], tkmb_font.known_n = hit, tkmb_font.known_n + 1
+    return hit
+end
+
+-- A font from a file borrows nothing from the system, so a file name in Japanese or
+-- Cyrillic would come out as question marks. A text with a character Barlow lacks is
+-- drawn in Arial instead. Says whether it put Arial in place.
+function tkmb_font.borrow(c, ...)
+    for i = 1, math.min(5, select("#", ...)) do
+        local v = select(i, ...)
+        if type(v) == "string" and v:find("[\128-\255]") and tkmb_font.lacks(v) then
+            if not (tkmb_font.spare.font and tkmb_font.ours[r.ImGui_GetFont(c)]) then return false end
+            tkmb_font.push(c, tkmb_font.spare.font, math.floor(r.ImGui_GetFontSize(c) / tkmb_font.GROW + 0.5))
+            return true
+        end
+    end
+    return false
+end
+
+function tkmb_font.give_back(c, borrowed, ...)
+    if borrowed then r.ImGui_PopFont(c) end
+    return ...
+end
+
+-- Replaces the functions in this script's own copy of the API: no other script sees it.
+function tkmb_font.wrap()
+    local spare = tkmb_font.spare
+    tkmb_font.push = r.ImGui_PushFont
+    r.ImGui_PushFont = function(c, font, size, ...)
+        if size and tkmb_font.ours[font] then size = tkmb_font.size_of(size) end
+        return tkmb_font.push(c, font, size, ...)
+    end
+    for name in ("Text TextColored TextDisabled TextWrapped LabelText BulletText SeparatorText Button SmallButton Checkbox RadioButton RadioButtonEx Selectable MenuItem "
+        .. "SetTooltip SetItemTooltip TreeNode TreeNodeEx CollapsingHeader InputText InputTextWithHint Combo ProgressBar CalcTextSize"):gmatch("%a+") do
+        local f = r["ImGui_" .. name]
+        if f then
+            r["ImGui_" .. name] = function(c, ...)
+                if not spare.on then return f(c, ...) end
+                return tkmb_font.give_back(c, tkmb_font.borrow(c, ...), f(c, ...))
+            end
+        end
+    end
+    local add = r.ImGui_DrawList_AddText
+    r.ImGui_DrawList_AddText = function(dl, x, y, col, text, ...)
+        if not spare.on then return add(dl, x, y, col, text, ...) end
+        return tkmb_font.give_back(ctx, tkmb_font.borrow(ctx, text), add(dl, x, y, col, text, ...))
+    end
+    -- What opens a window of its own keeps the font until it is closed.
+    for _, name in ipairs({ "Menu", "Combo" }) do
+        local begin, finish = r["ImGui_Begin" .. name], r["ImGui_End" .. name]
+        r["ImGui_Begin" .. name] = function(c, ...)
+            local lent = spare.on and tkmb_font.borrow(c, ...)
+            local open = begin(c, ...)
+            if open then spare.open[#spare.open + 1] = lent or false
+            elseif lent then r.ImGui_PopFont(c) end
+            return open
+        end
+        r["ImGui_End" .. name] = function(c)
+            finish(c)
+            if table.remove(spare.open) then r.ImGui_PopFont(c) end
+        end
+    end
+end
+tkmb_font.wrap()
+
+-- A button lower than its text plus the frame padding cuts the text off at the bottom.
+-- Barlow's line is the taller one, so in the transport row it lost the tails of g and y.
+function tkmb_font.small_button(c, label, w, h)
+    if not (r.ImGui_GetFont and tkmb_font.ours[r.ImGui_GetFont(c)]) then return r.ImGui_Button(c, label, w, h) end
+    local pad_x, pad_y = r.ImGui_GetStyleVar(c, r.ImGui_StyleVar_FramePadding())
+    local room = math.max(0, math.floor((h - r.ImGui_GetTextLineHeight(c)) / 2))
+    r.ImGui_PushStyleVar(c, r.ImGui_StyleVar_FramePadding(), pad_x, math.min(pad_y, room))
+    local clicked = r.ImGui_Button(c, label, w, h)
+    r.ImGui_PopStyleVar(c)
+    return clicked
+end
+
+-- The same for the buttons with a height of your own (Settings): never lower than Barlow's line.
+function tkmb_font.own_height(c)
+    local h = ui_settings.button_height
+    if r.ImGui_GetFont and tkmb_font.ours[r.ImGui_GetFont(c)] then h = math.max(h, math.ceil(r.ImGui_GetTextLineHeight(c))) end
+    return h
+end
+
+-- Once a frame, before the first window.
+function tkmb_font.frame(chosen)
+    local spare = tkmb_font.spare
+    spare.open = {}
+    spare.on = chosen == tkmb_font.NAME and r.ImGui_GetFont ~= nil
+    if spare.on and spare.ctx ~= ctx then
+        spare.ctx, spare.font = ctx, tkmb_font.create("Arial", 13)
+        r.ImGui_Attach(ctx, spare.font)
+    end
+end
+
 local function get_font(font_name, size)
     local key = font_name .. "_" .. tostring(size)
     if not font_objects[key] then
-        font_objects[key] = r.ImGui_CreateFont(font_name, size)
+        font_objects[key] = tkmb_font.create(font_name, size)
         r.ImGui_Attach(ctx, font_objects[key])
     end
     return font_objects[key]
@@ -5160,7 +5338,7 @@ local function apply_settings_from_table(settings)
     ui_settings.selection_saturation = settings.selection_saturation ~= nil and settings.selection_saturation or 1.0
     if settings.show_cover_art ~= nil then ui_settings.show_cover_art = settings.show_cover_art else ui_settings.show_cover_art = true end
     ui_settings.show_waveform_bg = settings.show_waveform_bg ~= nil and settings.show_waveform_bg or false
-    ui_settings.show_folder_add_buttons = settings.show_folder_add_buttons ~= nil and settings.show_folder_add_buttons or true
+    ui_settings.show_folder_add_buttons = settings.show_folder_add_buttons ~= false
     ui_settings.flatten_search_results = settings.flatten_search_results ~= nil and settings.flatten_search_results or false
     ui_settings.folder_pane_match_results = settings.folder_pane_match_results ~= false
     ui_settings.folder_pane_left_align = settings.folder_pane_left_align == true
@@ -5179,7 +5357,7 @@ local function apply_settings_from_table(settings)
     ui_settings.selected_font = settings.selected_font or "Default"
     ui_settings.button_height = settings.button_height or 20
     ui_settings.visible_columns = settings.visible_columns or {name = true, size = true, date = true, duration = true, samplerate = true, bitdepth = true, channels = true}
-    ui.pitch_detection_enabled = settings.pitch_detection_enabled ~= nil and settings.pitch_detection_enabled or true
+    ui.pitch_detection_enabled = settings.pitch_detection_enabled ~= false
     ui.waveform_preview_height = settings.waveform_preview_height or 92
     ui.strip_nav_height = settings.strip_nav_height or 160
     ui.strip_osc_height = settings.strip_osc_height or 110
@@ -5388,7 +5566,7 @@ local function load_options()
             ui_settings.use_selected_track_for_midi = options.use_selected_track_for_midi or false
             ui_settings.use_selected_track_for_audio = options.use_selected_track_for_audio or false
             ui_settings.slice_sensitivity = options.slice_sensitivity ~= nil and options.slice_sensitivity or 0.5
-            ui.pitch_detection_enabled = options.pitch_detection_enabled ~= nil and options.pitch_detection_enabled or true
+            ui.pitch_detection_enabled = options.pitch_detection_enabled ~= false
             file_location.custom_folder_names = options.custom_folder_names or {}
             file_location.custom_folder_colors = options.custom_folder_colors or {}
             file_location.custom_folder_images = options.custom_folder_images or {}
@@ -5492,7 +5670,7 @@ local function load_options()
                         ui_settings.selected_font = options2.selected_font or "Arial"
                         ui_settings.button_height = options2.button_height or 25
                         ui_settings.use_numaplayer = options2.use_numaplayer or false
-                        ui.pitch_detection_enabled = options2.pitch_detection_enabled ~= nil and options2.pitch_detection_enabled or true
+                        ui.pitch_detection_enabled = options2.pitch_detection_enabled ~= false
                         file_location.custom_folder_names = options2.custom_folder_names or {}
                         ui.auto_selected_category = options2.auto_selected_category or "All"
                         ui.auto_source_location = options2.auto_source_location or ""
@@ -14160,10 +14338,10 @@ function tkmb_ui.draw_nav_pane()
                 r.ImGui_SameLine(ctx)
                 local ok_disabled = (ui_settings.rename_inline_text:gsub("^%s+", ""):gsub("%s+$", "") == "")
                 if ok_disabled then r.ImGui_BeginDisabled(ctx, true) end
-                local ok_clicked = r.ImGui_Button(ctx, "OK", 120, ui_settings.button_height)
+                local ok_clicked = tkmb_font.small_button(ctx, "OK", 120, tkmb_font.own_height(ctx))
                 if ok_disabled then r.ImGui_EndDisabled(ctx) end
                 r.ImGui_SameLine(ctx)
-                local cancel_clicked = r.ImGui_Button(ctx, "Cancel", 120, ui_settings.button_height)
+                local cancel_clicked = tkmb_font.small_button(ctx, "Cancel", 120, tkmb_font.own_height(ctx))
                 grid_col = 0
                 if ok_clicked or enter_pressed then
                     local trimmed = ui_settings.rename_inline_text:gsub("^%s+", ""):gsub("%s+$", "")
@@ -14189,7 +14367,7 @@ function tkmb_ui.draw_nav_pane()
                 else
                     r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_ButtonTextAlign(), ui_settings.folder_pane_left_align and 0.0 or 0.5, 0.5)
                     if is_selected then r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), accent_text_color) end
-                    if r.ImGui_Button(ctx, folder_name, total_width, ui_settings.button_height) then
+                    if tkmb_font.small_button(ctx, folder_name, total_width, tkmb_font.own_height(ctx)) then
                         tkmb_ui.select_location(i, location)
                     end
                     if is_selected then r.ImGui_PopStyleColor(ctx, 1) end
@@ -14428,7 +14606,7 @@ function tkmb_ui.draw_nav_pane()
         r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), button_text_color)
 
         r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), unselected_button_color)
-        if r.ImGui_Button(ctx, "+ New group", total_width, ui_settings.button_height) then
+        if tkmb_font.small_button(ctx, "+ New group", total_width, tkmb_font.own_height(ctx)) then
             local rv, nn = r.GetUserInputs("New group", 1, "Group name:,extrawidth=200", "")
             if rv then
                 local t = (nn or ""):gsub("^%s+", ""):gsub("%s+$", "")
@@ -15085,10 +15263,10 @@ function tkmb_ui.draw_nav_pane()
                 local trimmed = ui_settings.rename_inline_text:gsub("^%s+", ""):gsub("%s+$", "")
                 local ok_disabled = (trimmed == "")
                 if ok_disabled then r.ImGui_BeginDisabled(ctx, true) end
-                local ok_clicked = r.ImGui_Button(ctx, "OK", 120, ui_settings.button_height)
+                local ok_clicked = tkmb_font.small_button(ctx, "OK", 120, tkmb_font.own_height(ctx))
                 if ok_disabled then r.ImGui_EndDisabled(ctx) end
                 r.ImGui_SameLine(ctx)
-                local cancel_clicked = r.ImGui_Button(ctx, "Cancel", 120, ui_settings.button_height)
+                local cancel_clicked = tkmb_font.small_button(ctx, "Cancel", 120, tkmb_font.own_height(ctx))
                 if (ok_clicked or enter_pressed) and not ok_disabled then
                     if trimmed ~= item.name then
                         local ok, err = rename_saved_search(i, trimmed)
@@ -15118,7 +15296,7 @@ function tkmb_ui.draw_nav_pane()
                 local label = prefix .. " " .. item.name .. "  -  " .. term_preview
                 local avail_w = r.ImGui_GetContentRegionAvail(ctx)
                 if not avail_w or avail_w < 80 then avail_w = total_width end
-                if r.ImGui_Button(ctx, label, avail_w, ui_settings.button_height) then
+                if tkmb_font.small_button(ctx, label, avail_w, tkmb_font.own_height(ctx)) then
                     apply_saved_search(i)
                 end
                 if item_btn_color then
@@ -16301,7 +16479,9 @@ function tkmb_ui.draw_transport()
     r.ImGui_Separator(ctx)
     local total_available_width = r.ImGui_GetContentRegionAvail(ctx)
     local spacing_x, _ = r.ImGui_GetStyleVar(ctx, r.ImGui_StyleVar_ItemSpacing())
-    local button_size = 15
+    local button_size = 20   -- the button; its icon is icon_size
+    local icon_size = 16
+    local button_gap = 2
     local num_buttons = 4
     local small_button_width = 30
     local small_button_height = 15
@@ -16311,11 +16491,18 @@ function tkmb_ui.draw_transport()
     local hover_brightness = ui_settings.text_brightness < 0.5 and math.min(1.0, ui_settings.text_brightness + 0.3) or ui_settings.text_brightness * 0.8
     local hover_color = tkmb_tk.grey(hover_brightness, 1.0)
     local active_color = hsv_to_color(ui_settings.accent_hue)
-    local pause_active = hsv_to_color(ui_settings.accent_hue)
-    local pos_x, pos_y = r.ImGui_GetCursorScreenPos(ctx)
+    local hover_bg = tkmb_tk.grey(ui_settings.button_brightness, 1.0)
+    -- One transport button: accent while it is on, a raised ground under the mouse.
+    local function icon_button(id, name, on, tip)
+        local clicked, hovered = tkmb_studio.icon_button(ctx, id, button_size, button_size, name, icon_size,
+            on and active_color or normal_color, on and active_color or hover_color, hover_bg)
+        if hovered then r.ImGui_SetTooltip(ctx, tip) end
+        return clicked
+    end
+    local pos_x, pos_y
     local play_state = playback.playing_preview and not playback.is_paused
     local file_to_play = playback.current_playing_file ~= "" and playback.current_playing_file or (playback.last_displayed_file ~= "" and playback.last_displayed_file or (ui.selected_index > 0 and ui.visible_files[ui.selected_index] and ui.visible_files[ui.selected_index].path) or "")
-    if r.ImGui_InvisibleButton(ctx, "##Play", button_size, button_size) and file_to_play ~= "" then
+    if icon_button("##Play", "play", play_state, "Play") and file_to_play ~= "" then
         start_playback(file_to_play)
         if playback.link_transport then
             local reaper_state = r.GetPlayState()
@@ -16324,16 +16511,9 @@ function tkmb_ui.draw_transport()
             end
         end
     end
-    local play_color = play_state and active_color or (r.ImGui_IsItemHovered(ctx) and hover_color or normal_color)
-    r.ImGui_DrawList_AddTriangleFilled(drawList,
-        pos_x + button_size * 0.2, pos_y + button_size * 0.1,
-        pos_x + button_size * 0.2, pos_y + button_size * 0.9,
-        pos_x + button_size * 0.9, pos_y + button_size * 0.5,
-        play_color)
-    r.ImGui_SameLine(ctx)
-    pos_x, pos_y = r.ImGui_GetCursorScreenPos(ctx)
+    r.ImGui_SameLine(ctx, 0, button_gap)
     local pause_state = playback.is_paused
-    if r.ImGui_InvisibleButton(ctx, "##Pause", button_size, button_size) then
+    if icon_button("##Pause", "pause", pause_state, "Pause") then
         local was_paused = playback.is_paused 
         pause_playback()
         if playback.link_transport and not playback.is_video_playback then
@@ -16349,120 +16529,35 @@ function tkmb_ui.draw_transport()
             end
         end
     end
-    local pause_color = pause_state and pause_active or (r.ImGui_IsItemHovered(ctx) and hover_color or normal_color)
-    local bar_width = button_size * 0.25
-    local center = pos_x + button_size * 0.5
-    local gap = button_size * 0.15
-    r.ImGui_DrawList_AddRectFilled(drawList,
-        center - bar_width - gap/2, pos_y + button_size * 0.1,
-        center - gap/2, pos_y + button_size * 0.9,
-        pause_color)
-    r.ImGui_DrawList_AddRectFilled(drawList,
-        center + gap/2, pos_y + button_size * 0.1,
-        center + bar_width + gap/2, pos_y + button_size * 0.9,
-        pause_color)
-    r.ImGui_SameLine(ctx)
-    pos_x, pos_y = r.ImGui_GetCursorScreenPos(ctx)
-    if r.ImGui_InvisibleButton(ctx, "##PrevFile", button_size, button_size) then
+    r.ImGui_SameLine(ctx, 0, button_gap)
+    if icon_button("##PrevFile", "prev", false, "Previous file") then
         advance_to_previous_file()
     end
-    local prev_color = r.ImGui_IsItemHovered(ctx) and hover_color or normal_color
-    local prev_center_y = pos_y + button_size * 0.5
-    r.ImGui_DrawList_AddLine(drawList,
-        pos_x + button_size * 0.18, pos_y + button_size * 0.18,
-        pos_x + button_size * 0.18, pos_y + button_size * 0.82,
-        prev_color, 2)
-    r.ImGui_DrawList_AddTriangleFilled(drawList,
-        pos_x + button_size * 0.78, pos_y + button_size * 0.16,
-        pos_x + button_size * 0.78, pos_y + button_size * 0.84,
-        pos_x + button_size * 0.28, prev_center_y,
-        prev_color)
-    if r.ImGui_IsItemHovered(ctx) then
-        r.ImGui_SetTooltip(ctx, "Previous file")
-    end
-    r.ImGui_SameLine(ctx)
-    pos_x, pos_y = r.ImGui_GetCursorScreenPos(ctx)
-    if r.ImGui_InvisibleButton(ctx, "##Stop", button_size, button_size) then
+    r.ImGui_SameLine(ctx, 0, button_gap)
+    if icon_button("##Stop", "stop", false, "Stop") then
         stop_playback(false)
         if playback.link_transport then r.CSurf_OnStop() end
     end
-    local stop_color = r.ImGui_IsItemHovered(ctx) and hover_color or normal_color
-    r.ImGui_DrawList_AddRectFilled(drawList,
-        pos_x + button_size * 0.12, pos_y + button_size * 0.12,
-        pos_x + button_size * 0.88, pos_y + button_size * 0.88,
-        stop_color)
-    r.ImGui_SameLine(ctx)
-    pos_x, pos_y = r.ImGui_GetCursorScreenPos(ctx)
-    if r.ImGui_InvisibleButton(ctx, "##NextFile", button_size, button_size) then
+    r.ImGui_SameLine(ctx, 0, button_gap)
+    if icon_button("##NextFile", "next", false, "Next file") then
         advance_to_next_file()
     end
-    local next_color = r.ImGui_IsItemHovered(ctx) and hover_color or normal_color
-    local next_center_y = pos_y + button_size * 0.5
-    r.ImGui_DrawList_AddTriangleFilled(drawList,
-        pos_x + button_size * 0.22, pos_y + button_size * 0.16,
-        pos_x + button_size * 0.22, pos_y + button_size * 0.84,
-        pos_x + button_size * 0.72, next_center_y,
-        next_color)
-    r.ImGui_DrawList_AddLine(drawList,
-        pos_x + button_size * 0.82, pos_y + button_size * 0.18,
-        pos_x + button_size * 0.82, pos_y + button_size * 0.82,
-        next_color, 2)
-    if r.ImGui_IsItemHovered(ctx) then
-        r.ImGui_SetTooltip(ctx, "Next file")
-    end
-    r.ImGui_SameLine(ctx)
-    pos_x, pos_y = r.ImGui_GetCursorScreenPos(ctx)
-    if r.ImGui_InvisibleButton(ctx, "##Loop", button_size, button_size) then
+    r.ImGui_SameLine(ctx, 0, button_gap)
+    if icon_button("##Loop", "loop", playback.loop_play, "Loop") then
         playback.loop_play = not playback.loop_play
         if playback.loop_play then
             playback.auto_progress = false
         end
         save_options()
     end
-    local loop_color = playback.loop_play and active_color or (r.ImGui_IsItemHovered(ctx) and hover_color or normal_color)
-    local circle_center_x = pos_x + button_size * 0.5
-    local circle_center_y = pos_y + button_size * 0.5
-    local circle_radius = button_size * 0.35
-    r.ImGui_DrawList_AddCircle(drawList,
-        circle_center_x, circle_center_y,
-        circle_radius,
-        loop_color, 32, 2)
-    local small_arrow_size = button_size * 0.24
-    local left_arrow_x = circle_center_x - circle_radius
-    local left_arrow_y = circle_center_y
-    r.ImGui_DrawList_AddTriangleFilled(drawList,
-        left_arrow_x, left_arrow_y - small_arrow_size/2,
-        left_arrow_x - small_arrow_size/2, left_arrow_y + small_arrow_size/2,
-        left_arrow_x + small_arrow_size/2, left_arrow_y + small_arrow_size/2,
-        loop_color)
-    local right_arrow_x = circle_center_x + circle_radius
-    local right_arrow_y = circle_center_y
-    r.ImGui_DrawList_AddTriangleFilled(drawList,
-        right_arrow_x, right_arrow_y + small_arrow_size/2,
-        right_arrow_x - small_arrow_size/2, right_arrow_y - small_arrow_size/2,
-        right_arrow_x + small_arrow_size/2, right_arrow_y - small_arrow_size/2,
-        loop_color)
-    r.ImGui_SameLine(ctx)
-    pos_x, pos_y = r.ImGui_GetCursorScreenPos(ctx)
-    if r.ImGui_InvisibleButton(ctx, "##RandomPlay", button_size, button_size) then
+    r.ImGui_SameLine(ctx, 0, button_gap)
+    if icon_button("##RandomPlay", "shuffle", playback.random_play, "Random play: auto progress chooses a random visible file") then
         playback.random_play = not playback.random_play
         save_options()
     end
-    local random_color = playback.random_play and active_color or (r.ImGui_IsItemHovered(ctx) and hover_color or normal_color)
-    local rand_lx = pos_x + button_size * 0.18
-    local rand_rx = pos_x + button_size * 0.82
-    local rand_y1 = pos_y + button_size * 0.32
-    local rand_y2 = pos_y + button_size * 0.68
-    r.ImGui_DrawList_AddLine(drawList, rand_lx, rand_y1, rand_rx, rand_y2, random_color, 2)
-    r.ImGui_DrawList_AddLine(drawList, rand_lx, rand_y2, rand_rx, rand_y1, random_color, 2)
-    r.ImGui_DrawList_AddTriangleFilled(drawList, rand_rx, rand_y2, rand_rx - button_size * 0.16, rand_y2 - button_size * 0.02, rand_rx - button_size * 0.08, rand_y2 - button_size * 0.14, random_color)
-    r.ImGui_DrawList_AddTriangleFilled(drawList, rand_rx, rand_y1, rand_rx - button_size * 0.16, rand_y1 + button_size * 0.02, rand_rx - button_size * 0.08, rand_y1 + button_size * 0.14, random_color)
-    if r.ImGui_IsItemHovered(ctx) then
-        r.ImGui_SetTooltip(ctx, "Random play: auto progress chooses a random visible file")
-    end
-    r.ImGui_SameLine(ctx)
+    r.ImGui_SameLine(ctx, 0, button_gap + 2)
     pos_x, pos_y = r.ImGui_GetCursorScreenPos(ctx)
-    -- Same font as auto / sync / tape below. That is wider than the 15px icon
+    -- Same font as auto / sync / tape below. That is wider than the icon
     -- buttons, so this one is as wide as the wider of its two labels and does
     -- not change width when it is clicked.
     local min_label = get_min_display_label()
@@ -16489,15 +16584,15 @@ function tkmb_ui.draw_transport()
 
     local transport_start_x = r.ImGui_GetCursorPosX(ctx)
     local available_width = r.ImGui_GetContentRegionAvail(ctx)
-    local toggle_size = 12
-    local toggle_spacing = 3
+    local toggle_size = 16
+    local toggle_spacing = 1
     local transport_end_x = transport_start_x + available_width - toggle_size - toggle_spacing
 
     local button_line_y = r.ImGui_GetCursorPosY(ctx)
 
     -- Auto Key sits right beside the switch that hides the oscilloscope, because that is
-    -- the scope it used to live in. This row is half empty at any width: eight 15px
-    -- buttons on the left, a 12px toggle on the right, and the badge is 22 to 45px wide.
+    -- the scope it used to live in. This row is half empty at any width: eight
+    -- buttons on the left, a small toggle on the right, and the badge is 22 to 45px wide.
     -- The font of auto / sync / tape and the row's own colours, matching the
     -- "off" label beside it. In a narrow pane the badge runs up against the
     -- buttons on the left; the toggle then follows the badge instead of sitting
@@ -16512,7 +16607,7 @@ function tkmb_ui.draw_transport()
     local win_pad_x = r.ImGui_GetStyleVar(ctx, r.ImGui_StyleVar_WindowPadding())
     local row_min_w = transport_start_x + ak_max_w + 4 + toggle_size + toggle_spacing + win_pad_x
     local ak_x = math.max(transport_start_x, transport_end_x - ak_w - 4)
-    r.ImGui_SetCursorPos(ctx, ak_x, button_line_y + math.max(0, (button_size - ak_h) * 0.5))
+    r.ImGui_SetCursorPos(ctx, ak_x, button_line_y + (button_size - ak_h) * 0.5)
     AK.draw_badge(ctx, drawList)
     AK.badge_style = nil
     r.ImGui_PopFont(ctx)
@@ -16521,24 +16616,12 @@ function tkmb_ui.draw_transport()
     local toggle_pos_x = math.max(transport_end_x, ak_x + ak_w + 2)
     r.ImGui_SetCursorPos(ctx, toggle_pos_x, button_line_y + math.max(0, (button_size - toggle_size) * 0.5))
 
-    local toggle_x, toggle_y = r.ImGui_GetCursorScreenPos(ctx)
-    if r.ImGui_InvisibleButton(ctx, "##OscilloscopeToggle", toggle_size, toggle_size) then
+    local toggled, toggle_hovered = tkmb_studio.icon_button(ctx, "##OscilloscopeToggle", toggle_size, toggle_size,
+        ui.show_oscilloscope and "down" or "up", 13, normal_color, hover_color, hover_bg)
+    if toggle_hovered then r.ImGui_SetTooltip(ctx, ui.show_oscilloscope and "Hide the oscilloscope" or "Show the oscilloscope") end
+    if toggled then
         ui.show_oscilloscope = not ui.show_oscilloscope
         save_options()
-    end
-    local center_x = toggle_x + toggle_size / 2
-    local center_y = toggle_y + toggle_size / 2
-    local brightness = r.ImGui_IsItemHovered(ctx) and (ui_settings.text_brightness * 0.8) or ui_settings.text_brightness
-    local line_color = tkmb_tk.grey(brightness, 1.0)
-    r.ImGui_DrawList_AddLine(drawList,
-        center_x - toggle_size * 0.3, center_y,
-        center_x + toggle_size * 0.3, center_y,
-        line_color, 1.5)
-    if not ui.show_oscilloscope then
-        r.ImGui_DrawList_AddLine(drawList,
-            center_x, center_y - toggle_size * 0.3,
-            center_x, center_y + toggle_size * 0.3,
-            line_color, 1.5)
     end
 
     local opt_available = r.ImGui_GetContentRegionAvail(ctx)
@@ -16564,7 +16647,7 @@ function tkmb_ui.draw_transport()
     r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), 0x00000000)
 
     r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), playback.auto_play and active_color or inactive_text)
-    if r.ImGui_Button(ctx, "auto", opt_btn_width, small_button_height) then
+    if tkmb_font.small_button(ctx, "auto", opt_btn_width, small_button_height) then
         playback.auto_play = not playback.auto_play
         save_options()
     end
@@ -16572,7 +16655,7 @@ function tkmb_ui.draw_transport()
 
     r.ImGui_SameLine(ctx, 0, 0)
     r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), (not playback.use_original_speed) and active_color or inactive_text)
-    if r.ImGui_Button(ctx, "sync", opt_btn_width, small_button_height) then
+    if tkmb_font.small_button(ctx, "sync", opt_btn_width, small_button_height) then
         playback.use_original_speed = not playback.use_original_speed
         if not playback.use_original_speed then
             playback.tape_speed = false
@@ -16652,7 +16735,7 @@ function tkmb_ui.draw_transport()
 
     r.ImGui_SameLine(ctx, 0, 0)
     r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), playback.tape_speed and active_color or inactive_text)
-    if r.ImGui_Button(ctx, "tape", opt_btn_width, small_button_height) then
+    if tkmb_font.small_button(ctx, "tape", opt_btn_width, small_button_height) then
         playback.tape_speed = not playback.tape_speed
         if playback.tape_speed and not playback.use_original_speed then
             playback.use_original_speed = true
@@ -16672,7 +16755,7 @@ function tkmb_ui.draw_transport()
 
     r.ImGui_SameLine(ctx, 0, 0)
     r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), playback.link_transport and active_color or inactive_text)
-    if r.ImGui_Button(ctx, "link", opt_btn_width, small_button_height) then
+    if tkmb_font.small_button(ctx, "link", opt_btn_width, small_button_height) then
         playback.link_transport = not playback.link_transport
         save_options()
     end
@@ -16696,7 +16779,7 @@ function tkmb_ui.draw_transport()
 
     r.ImGui_SameLine(ctx, 0, 0)
     r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), playback.auto_progress and active_color or inactive_text)
-    if r.ImGui_Button(ctx, "prog", opt_btn_width, small_button_height) then
+    if tkmb_font.small_button(ctx, "prog", opt_btn_width, small_button_height) then
         playback.auto_progress = not playback.auto_progress
         if playback.auto_progress then
             playback.loop_play = false
@@ -16714,7 +16797,7 @@ function tkmb_ui.draw_transport()
 
     r.ImGui_SameLine(ctx, 0, 0)
     r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), playback.preview_normalize and active_color or inactive_text)
-    if r.ImGui_Button(ctx, "norm", opt_btn_width, small_button_height) then
+    if tkmb_font.small_button(ctx, "norm", opt_btn_width, small_button_height) then
         playback.preview_normalize = not playback.preview_normalize
         tkmb_norm.refresh()
         save_options()
@@ -17049,10 +17132,13 @@ end
 function tkmb_ui.draw_topbar()
         local topbar_start_x = r.ImGui_GetCursorPosX(ctx)
         local spacing = 3
-        -- What sits at the right-hand end of the bar: the menu button, the settings dot and
-        -- the close dot, plus the offset the row is nudged in by. The search field and the
+        -- What sits at the right-hand end of the bar: the menu, the settings and the close
+        -- icon, plus the offset the row is nudged in by. The search field and the
         -- settings title have to stay clear of it. Kept in step with the sizes further down.
-        local icons_width = (14 * 2) + spacing + 5 + 1
+        -- In a narrow bar the settings icon gives way: Settings is in the menu as well.
+        local bar_icon, bar_gap = 20, 2
+        local show_sliders = r.ImGui_GetContentRegionAvail(ctx) > 210
+        local icons_width = bar_icon * (show_sliders and 3 or 2) + bar_gap * (show_sliders and 2 or 1) + 5 + 1
         if ui.current_view_mode == "settings" then
             local dropdown_width = 20
             local title_width = r.ImGui_GetContentRegionAvail(ctx) - icons_width - dropdown_width - 3
@@ -17274,7 +17360,7 @@ function tkmb_ui.draw_topbar()
         r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), transparent_color)
         r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), transparent_color)
         r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), accent_color)
-        if r.ImGui_Button(ctx, "X##SearchClear", ui_settings.button_height, ui_settings.button_height) then
+        if r.ImGui_Button(ctx, "X##SearchClear", ui_settings.button_height, math.max(ui_settings.button_height, r.ImGui_GetFrameHeight(ctx))) then
             search_filter.search_term = ""
             clear_sort_cache()
             if file_location.flat_view then
@@ -17290,7 +17376,7 @@ function tkmb_ui.draw_topbar()
         r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), transparent_color)
         r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), transparent_color)
         r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), accent_color)
-        if r.ImGui_Button(ctx, "S##SearchSave", ui_settings.button_height, ui_settings.button_height) then
+        if r.ImGui_Button(ctx, "S##SearchSave", ui_settings.button_height, math.max(ui_settings.button_height, r.ImGui_GetFrameHeight(ctx))) then
             local retval, new_name = r.GetUserInputs("Save Search", 1, "Name:,extrawidth=200", "")
             if retval then
                 local trimmed = (new_name or ""):gsub("^%s+", ""):gsub("%s+$", "")
@@ -17313,7 +17399,7 @@ function tkmb_ui.draw_topbar()
             r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), transparent_color)
             r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), transparent_color)
             r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), file_location.search_all and hsv_to_color(ui_settings.selection_hue, 1.0, 1.0) or accent_color)
-            if r.ImGui_Button(ctx, "All##SearchAllLocations", ui_settings.button_height + 8, ui_settings.button_height) then
+            if r.ImGui_Button(ctx, "All##SearchAllLocations", ui_settings.button_height + 8, math.max(ui_settings.button_height, r.ImGui_GetFrameHeight(ctx))) then
                 file_location.search_all = not file_location.search_all
                 if file_location.search_all then
                     file_location.prev_flat_view = file_location.flat_view
@@ -17384,46 +17470,37 @@ function tkmb_ui.draw_topbar()
 
         local avail_width = r.ImGui_GetContentRegionAvail(ctx)
         local spacing = 3
-        local offset_left = 5
         local offset_up = 3
         local buttons_y = r.ImGui_GetCursorPosY(ctx) - offset_up
 
         local is_folder_view = ui.current_view_mode == "folders"
         local refresh_enabled = is_folder_view and file_location.current_location ~= ""
 
-        -- Two dots, the buttons the rest of the TK scripts use: white opens the menu that
-        -- compact view already had, red closes. The row of hand-drawn icons this replaces
-        -- cost width the strip layout has none of, and everything it did is in that menu.
-        local dot_size = 14
-        local used_width = (dot_size * 2) + spacing
-        r.ImGui_SetCursorPosX(ctx, r.ImGui_GetCursorPosX(ctx) + avail_width - used_width - offset_left - 1)
-        r.ImGui_SetCursorPosY(ctx, buttons_y + 3)
-
-        local drawList = r.ImGui_GetWindowDrawList(ctx)
-
-        local menu_x, menu_y = r.ImGui_GetCursorScreenPos(ctx)
-        if r.ImGui_InvisibleButton(ctx, "##topbar_menu", dot_size, dot_size) then
-            r.ImGui_OpenPopup(ctx, "tk_topbar_menu")
+        -- The icons the rest of the TK scripts use: a menu with everything the row of
+        -- buttons before it did, the settings and the cross that closes.
+        r.ImGui_SetCursorPosX(ctx, r.ImGui_GetCursorPosX(ctx) + avail_width - icons_width)
+        local icon_y = buttons_y + offset_up + math.floor((r.ImGui_GetFrameHeight(ctx) - bar_icon) / 2 + 0.5)
+        r.ImGui_SetCursorPosY(ctx, icon_y)
+        local icon_col, icon_bright = tkmb_tk.grey(ui_settings.text_brightness * 0.8, 1.0), tkmb_tk.grey(ui_settings.text_brightness, 1.0)
+        local icon_bg = tkmb_tk.grey(ui_settings.button_brightness, 1.0)
+        local clicked, hovered = tkmb_studio.icon_button(ctx, "##topbar_menu", bar_icon, bar_icon, "menu", 16, icon_col, icon_bright, icon_bg)
+        if clicked then r.ImGui_OpenPopup(ctx, "tk_topbar_menu") end
+        if hovered then r.ImGui_SetTooltip(ctx, "More actions") end
+        if show_sliders then
+            r.ImGui_SameLine(ctx, 0, bar_gap)
+            r.ImGui_SetCursorPosY(ctx, icon_y)
+            clicked, hovered = tkmb_studio.icon_button(ctx, "##topbar_settings", bar_icon, bar_icon, "sliders", 16,
+                tkmb_setwin.open and hsv_to_color(ui_settings.accent_hue) or icon_col, icon_bright, icon_bg)
+            if clicked then
+                if tkmb_setwin.open then tkmb_setwin.open = false else tkmb_setwin.toggle("settings") end
+            end
+            if hovered then r.ImGui_SetTooltip(ctx, "Settings") end
         end
-        local menu_hovered = r.ImGui_IsItemHovered(ctx)
-        r.ImGui_DrawList_AddCircleFilled(drawList, menu_x + dot_size / 2, menu_y + dot_size / 2, dot_size * 0.32,
-            menu_hovered and 0xFFFFFFFF or 0xCFCFCFFF)
-        if menu_hovered then
-            r.ImGui_SetTooltip(ctx, "More actions")
-        end
-
-        r.ImGui_SameLine(ctx, 0, spacing)
-        r.ImGui_SetCursorPosY(ctx, buttons_y + 3)
-        local cl_x, cl_y = r.ImGui_GetCursorScreenPos(ctx)
-        if r.ImGui_InvisibleButton(ctx, "##topbar_close", dot_size, dot_size) then
-            ui.request_close = true
-        end
-        local cl_hovered = r.ImGui_IsItemHovered(ctx)
-        r.ImGui_DrawList_AddCircleFilled(drawList, cl_x + dot_size / 2, cl_y + dot_size / 2, dot_size * 0.32,
-            cl_hovered and 0xFF6B6BFF or 0xD03A3AFF)
-        if cl_hovered then
-            r.ImGui_SetTooltip(ctx, "Close")
-        end
+        r.ImGui_SameLine(ctx, 0, bar_gap)
+        r.ImGui_SetCursorPosY(ctx, icon_y)
+        clicked, hovered = tkmb_studio.icon_button(ctx, "##topbar_close", bar_icon, bar_icon, "close", 16, icon_col, 0xFF6B6BFF, icon_bg)
+        if clicked then ui.request_close = true end
+        if hovered then r.ImGui_SetTooltip(ctx, "Close") end
 
         if r.ImGui_BeginPopup(ctx, "tk_topbar_menu") then
             if refresh_enabled then
@@ -17451,10 +17528,10 @@ function tkmb_ui.draw_topbar()
                 r.Main_OnCommand(50125, 0)
             end
             r.ImGui_Separator(ctx)
-            if r.ImGui_MenuItem(ctx, "Settings", nil, tkmb_setwin.open and tkmb_setwin.tab == "settings") then
+            if r.ImGui_MenuItem(ctx, "Settings", nil, tkmb_setwin.open and tkmb_setwin.page ~= "shortcuts") then
                 tkmb_setwin.toggle("settings")
             end
-            if r.ImGui_MenuItem(ctx, "Keyboard Shortcuts", nil, tkmb_setwin.open and tkmb_setwin.tab == "shortcuts") then
+            if r.ImGui_MenuItem(ctx, "Keyboard Shortcuts", nil, tkmb_setwin.open and tkmb_setwin.page == "shortcuts") then
                 tkmb_setwin.toggle("shortcuts")
             end
             r.ImGui_Separator(ctx)
@@ -17601,1112 +17678,657 @@ function tkmb_ui.draw_topbar()
     end
 end
 
--- Settings and the shortcuts sheet used to replace the file list, which made
--- them hard to use in a narrow dock. They now live in a window of their own
--- (tkmb_setwin, two tabs), so the browser keeps showing its files beside them.
-tkmb_setwin = { open = false, tab = "settings", select_tab = nil, focused = false }
+-- Settings and the shortcuts sheet live in a window of their own, so the browser
+-- keeps showing its files beside them. The frame (page list, cards, search, footer)
+-- is the one TK Transport and TK Trackname use and lives in tkmb_studio.lua.
+tkmb_setwin = { open = false, page = "colors", focused = false, search = "" }
 
--- Open on a tab; asking for the tab that is already showing closes the window.
+-- "settings" is the page that was open last, "shortcuts" the shortcuts sheet.
+-- Asking for what is already showing closes the window.
 function tkmb_setwin.toggle(tab)
-    if tkmb_setwin.open and tkmb_setwin.tab == tab then
+    local on_sheet = tkmb_setwin.page == "shortcuts"
+    if tkmb_setwin.open and on_sheet == (tab == "shortcuts") then
         tkmb_setwin.open = false
-    else
-        tkmb_setwin.open = true
-        tkmb_setwin.tab = tab
-        tkmb_setwin.select_tab = tab
+        return
+    end
+    tkmb_setwin.open = true
+    tkmb_setwin.search = ""
+    if tab == "shortcuts" then
+        tkmb_setwin.page = "shortcuts"
+    elseif on_sheet then
+        tkmb_setwin.page = tkmb_setwin.last_page or "colors"
     end
 end
 
--- One of the two page buttons at the top: accent colour for the page that is
--- showing, the browser's button colour for the other.
-function tkmb_setwin.page_button(label, tab, width)
-    local active = tkmb_setwin.tab == tab
-    local b = ui_settings.button_brightness or 0.25
-    local base = active and hsv_to_color(ui_settings.accent_hue, 0.75, 0.70, 1.0)
-        or tkmb_tk.grey(b, 1.0)
-    local hover = active and hsv_to_color(ui_settings.accent_hue, 0.75, 0.85, 1.0)
-        or tkmb_tk.grey(math.min(1, b * 1.2), 1.0)
-    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), base)
-    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), hover)
-    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), base)
-    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), tkmb_tags.ink(base))
-    if r.ImGui_Button(ctx, label .. "##tkmb_setwin_page_" .. tab, width, 0) then
-        tkmb_setwin.tab = tab
+-- The window's colours: TK Theme's own by role while the browser follows one,
+-- otherwise made from the browser's brightness settings and accent.
+function tkmb_setwin.colours()
+    local c = tkmb_studio.c
+    local pal = tkmb_tk.on and tkmb_tk.pal
+    if pal then
+        for k in pairs(c) do c[k] = pal[k] or c[k] end
+        return
     end
-    r.ImGui_PopStyleColor(ctx, 4)
+    local mix = tkmb_studio.mix
+    local function grey(v)
+        v = math.floor(math.max(0, math.min(1, v)) * 255 + 0.5)
+        return v << 16 | v << 8 | v
+    end
+    local bg, tx, bt = ui_settings.window_bg_brightness, ui_settings.text_brightness, ui_settings.button_brightness
+    -- Text on the window has to stay readable whatever the sliders say, or a wrong
+    -- setting could not be put right again.
+    if math.abs(tx - bg) < 0.35 then tx = bg < 0.5 and math.min(1, bg + 0.6) or math.max(0, bg - 0.6) end
+    if math.abs(bt - bg) < 0.05 or math.abs(bt - tx) < 0.3 then bt = bg + (tx - bg) * 0.14 end
+    c.panel, c.text = grey(bg), grey(tx)
+    c.base = mix(c.panel, bg < 0.5 and 0x000000 or 0xFFFFFF, bg < 0.5 and 0.28 or 0.5)
+    c.raised = grey(bt)
+    c.glass = mix(c.base, c.text, 0.12)
+    c.ink = tx > bg and mix(c.text, 0xFFFFFF, 0.6) or mix(c.text, 0x000000, 0.6)
+    c.soft, c.dim = mix(c.panel, c.text, 0.68), mix(c.panel, c.text, 0.48)
+    c.accent = hsv_to_color(ui_settings.accent_hue) >> 8
+    c.warn, c.danger = 0xE89A3A, 0xE04848
 end
 
--- Drawn after the browser window, inside the same style pushes, so it has the
--- browser's colours and font. ImGui remembers its size, position and dock.
-function tkmb_setwin.draw()
-    tkmb_setwin.focused = false
-    if not tkmb_setwin.open then return end
-    if tkmb_setwin.select_tab then
-        tkmb_setwin.tab = tkmb_setwin.select_tab
-        tkmb_setwin.select_tab = nil
-    end
-    -- The title bar (and its tab when docked) in the window colour rather than
-    -- ImGui's default blue.
-    local bg = ui_settings.window_bg_brightness or 0.12
-    local title_bg = tkmb_tk.grey(bg, 1.0)
-    local title_colors = { r.ImGui_Col_TitleBg(), r.ImGui_Col_TitleBgActive(), r.ImGui_Col_TitleBgCollapsed() }
-    for _, name in ipairs({ "ImGui_Col_Tab", "ImGui_Col_TabHovered", "ImGui_Col_TabSelected", "ImGui_Col_TabActive",
-                            "ImGui_Col_TabDimmed", "ImGui_Col_TabDimmedSelected", "ImGui_Col_TabUnfocused", "ImGui_Col_TabUnfocusedActive" }) do
-        if r[name] then title_colors[#title_colors + 1] = r[name]() end
-    end
-    for _, col in ipairs(title_colors) do r.ImGui_PushStyleColor(ctx, col, title_bg) end
-    r.ImGui_SetNextWindowSize(ctx, 560, 680, r.ImGui_Cond_FirstUseEver())
-    -- No ImGui title bar: like the browser itself, the window draws its own header
-    -- with the red close dot the TK scripts use. It moves by dragging any empty spot.
-    local visible, open = r.ImGui_Begin(ctx, "TK Media Browser - Settings###tkmb_settings_window", true,
-        r.ImGui_WindowFlags_NoCollapse() | r.ImGui_WindowFlags_NoTitleBar())
-    r.ImGui_PopStyleColor(ctx, #title_colors)
-    if visible then
-        tkmb_setwin.focused = r.ImGui_IsWindowFocused(ctx, r.ImGui_FocusedFlags_RootAndChildWindows())
-        if tkmb_setwin.focused and r.ImGui_IsKeyPressed(ctx, r.ImGui_Key_Escape())
-            and not r.ImGui_IsPopupOpen(ctx, '', r.ImGui_PopupFlags_AnyPopupId()) then
-            open = false
-        end
-        do
-            local dot_size = 14
-            local start_x = r.ImGui_GetCursorPosX(ctx)
-            local row_w = r.ImGui_GetContentRegionAvail(ctx)
-            r.ImGui_AlignTextToFramePadding(ctx)
-            r.ImGui_Text(ctx, "TK Media Browser - Settings")
-            r.ImGui_SameLine(ctx)
-            r.ImGui_SetCursorPosX(ctx, start_x + row_w - dot_size)
-            local cl_x, cl_y = r.ImGui_GetCursorScreenPos(ctx)
-            local line_h = r.ImGui_GetFrameHeight(ctx)
-            r.ImGui_SetCursorPosY(ctx, r.ImGui_GetCursorPosY(ctx) + (line_h - dot_size) * 0.5)
-            cl_y = cl_y + (line_h - dot_size) * 0.5
-            if r.ImGui_InvisibleButton(ctx, "##tkmb_setwin_close", dot_size, dot_size) then
-                open = false
-            end
-            local cl_hovered = r.ImGui_IsItemHovered(ctx)
-            r.ImGui_DrawList_AddCircleFilled(r.ImGui_GetWindowDrawList(ctx), cl_x + dot_size / 2, cl_y + dot_size / 2, dot_size * 0.32,
-                cl_hovered and 0xFF6B6BFF or 0xD03A3AFF)
-            if cl_hovered then
-                r.ImGui_SetTooltip(ctx, "Close")
-            end
-        end
-        r.ImGui_Separator(ctx)
-        r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_FrameRounding(), 3)
-        local avail = r.ImGui_GetContentRegionAvail(ctx)
-        local spacing = 4
-        local w = math.floor((avail - spacing) / 2)
-        tkmb_setwin.page_button("Settings", "settings", w)
-        r.ImGui_SameLine(ctx, 0, spacing)
-        tkmb_setwin.page_button("Keyboard Shortcuts", "shortcuts", w)
-        r.ImGui_PopStyleVar(ctx, 1)
-        r.ImGui_Spacing(ctx)
-        -- The page scrolls inside a child, so the buttons stay in view. Sliders get
-        -- a fixed width: by default they take two thirds of the window, which
-        -- pushed their labels off the right edge unless the window was made very wide.
-        if r.ImGui_BeginChild(ctx, "##tkmb_setwin_page", 0, 0) then
-            r.ImGui_PushItemWidth(ctx, 200)
-            if tkmb_setwin.tab == "shortcuts" then
-                tkmb_ui.draw_shortcuts_page()
-            else
-                tkmb_ui.draw_settings_page()
-            end
-            r.ImGui_PopItemWidth(ctx)
-            r.ImGui_EndChild(ctx)
-        end
-        r.ImGui_End(ctx)
-    end
-    if not open then tkmb_setwin.open = false end
+-- Where a setting lives: "s.x" ui_settings, "p.x" playback, "u.x" ui, "c.x" a table column.
+function tkmb_setwin.place(key)
+    local t = key:sub(1, 1)
+    return t == "s" and ui_settings or t == "p" and playback or t == "u" and ui or ui_settings.visible_columns, key:sub(3)
 end
 
-function tkmb_ui.draw_settings_page()
-    r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_FrameRounding(), 3)
-    r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_GrabRounding(), 3)
+function tkmb_setwin.get(key)
+    local t, k = tkmb_setwin.place(key)
+    return t[k]
+end
 
-    local accent_color = hsv_to_color(ui_settings.accent_hue)
-    local accent_hover = hsv_to_color(ui_settings.accent_hue, 1.0, 0.8)
-    local accent_active = hsv_to_color(ui_settings.accent_hue, 1.0, 0.6)
+-- A fresh install's value, noted before the saved options were read.
+function tkmb_setwin.default(key)
+    local _, k = tkmb_setwin.place(key)
+    return tkmb_defaults[key:sub(1, 1)][k]
+end
 
-    local button_color = tkmb_tk.grey(ui_settings.button_brightness, 1.0)
-    local button_hover = tkmb_tk.grey(ui_settings.button_brightness * 1.2, 1.0)
-    local button_active = tkmb_tk.grey(ui_settings.button_brightness * 1.4, 1.0)
-
-    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_SliderGrab(), accent_color)
-    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_SliderGrabActive(), accent_active)
-    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), button_color)
-    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), button_hover)
-    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), button_active)
-    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_FrameBg(), button_color)
-    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_FrameBgHovered(), button_hover)
-    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_FrameBgActive(), button_active)
-    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_CheckMark(), accent_color)
-
-    r.ImGui_Spacing(ctx)
-
-    local header_color = tkmb_tk.grey(ui_settings.text_brightness, 1.0)
-    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), header_color)
-    r.ImGui_SeparatorText(ctx, "Settings Presets")
-    r.ImGui_PopStyleColor(ctx, 1)
-
-    r.ImGui_Spacing(ctx)
-
-    local preset_list = get_preset_list()
-    if not ui.selected_preset_index then ui.selected_preset_index = 1 end
-    if not ui.new_preset_name then ui.new_preset_name = "" end
-
-    if #preset_list > 0 then
-        r.ImGui_Text(ctx, "Available Presets:")
-        r.ImGui_SetNextItemWidth(ctx, 300)
-        local combo_items = table.concat(preset_list, "\0") .. "\0"
-        local changed, new_index = r.ImGui_Combo(ctx, "##presets", ui.selected_preset_index - 1, combo_items)
-        if changed then
-            ui.selected_preset_index = new_index + 1
+-- What a setting needs besides its new value.
+tkmb_setwin.after = {
+    ["s.follow_tk_theme"] = function() tkmb_tk.apply(true) end,
+    ["s.selected_font"] = function() tkmb_setwin.new_font = true end,
+    ["s.waveform_resolution_multiplier"] = function()
+        waveform.cache, waveform.cache_file = {}, ""
+        waveform.spectral_cache, waveform.spectral_cache_file = {}, ""
+    end,
+    ["s.show_cover_art"] = function(v) if not v then release_cover_image() end end,
+    ["s.show_tag_strip"] = function(v) if not v then tkmb_tags.clear_filter() end end,
+    ["p.auto_trim_silence"] = function(v)
+        if not v then
+            tkmb_clear_auto_trim_selection()
+        elseif (playback.current_playing_file or "") ~= "" then
+            tkmb_apply_auto_trim_selection(playback.current_playing_file, true)
         end
+    end,
+    ["c.category"] = function()
+        category_cache = tkmb_catfix.fresh()
+        cached_cat_counts, cached_cat_counts_loc = {}, ""
+        cached_cat_filter, cached_cat_filter_key = {}, ""
+    end,
+}
+tkmb_setwin.after["p.skip_first_silence_threshold_db"] = function() waveform.leading_silence_cache = {} end
+tkmb_setwin.after["p.skip_first_silence_max_scan_seconds"] = tkmb_setwin.after["p.skip_first_silence_threshold_db"]
+tkmb_setwin.after["p.auto_trim_silence_threshold_db"] = function()
+    waveform.silence_trim_cache = {}
+    if playback.auto_trim_silence then tkmb_setwin.after["p.auto_trim_silence"](true) end
+end
+tkmb_setwin.after["p.auto_trim_silence_padding_ms"] = tkmb_setwin.after["p.auto_trim_silence_threshold_db"]
+tkmb_setwin.after["s.filter_audio"] = function() tkmb_setwin.filter_changed = true end
+tkmb_setwin.after["s.filter_midi"] = tkmb_setwin.after["s.filter_audio"]
+tkmb_setwin.after["s.filter_video"] = tkmb_setwin.after["s.filter_audio"]
+tkmb_setwin.after["s.filter_image"] = tkmb_setwin.after["s.filter_audio"]
 
-        r.ImGui_SameLine(ctx)
-        if r.ImGui_Button(ctx, "Load Preset") then
-            if preset_list[ui.selected_preset_index] then
-                local success, error_msg = load_preset(preset_list[ui.selected_preset_index])
-                if not success then
-                    r.ShowMessageBox("Failed to load preset: " .. error_msg, "Error", 0)
+-- list = { { key =, value = }, ... }: all of them in one go, saved once.
+function tkmb_setwin.set(list)
+    for _, e in ipairs(list) do
+        local t, k = tkmb_setwin.place(e.key)
+        t[k] = e.value
+        -- while TK Theme's colours show, your own value is the one kept aside
+        if t == ui_settings and tkmb_tk.on and tkmb_tk.own[k] ~= nil then tkmb_tk.own[k] = e.value end
+    end
+    for _, e in ipairs(list) do
+        if tkmb_setwin.after[e.key] then tkmb_setwin.after[e.key](e.value) end
+    end
+    if tkmb_setwin.filter_changed then
+        tkmb_setwin.filter_changed = nil
+        apply_filter_change()
+    end
+    save_options()
+end
+
+function tkmb_setwin.put(key, value) tkmb_setwin.set({ { key = key, value = value } }) end
+
+tkmb_studio.bind({ get = tkmb_setwin.get, default = tkmb_setwin.default, reset = tkmb_setwin.set })
+
+-- The pages. A row is { label, key, kind, ... }:
+--   check               a switch
+--   num, min, max, fmt  a slider (int = whole numbers, scale = shown value / stored value)
+--   checks              several switches on one line, keys = { { label, key, tip }, ... }
+--   grid                switches in as many columns as fit
+--   draw                something of its own
+-- tip shows over the label and the control, when() hides a row, theme = the colour comes
+-- from TK Theme while the browser follows one, hue = shows the colour beside the slider.
+tkmb_setwin.groups = {
+    { head = "LOOK", items = {
+        { id = "colors", label = "Colors and font", hint = "window, text, accent", cards = {
+            { "TK Theme", {
+                { "Follow TK Theme", "s.follow_tk_theme", "check", tip = "Window, text, grid, button and accent colours from the TK Theme you have loaded,\n"
+                    .. "following its look, accent and colour settings live. Your own colours below are kept\n"
+                    .. "and come back when this is off. Needs TK Theme with its Settings window opened once.",
+                    note = function() return ui_settings.follow_tk_theme and not tkmb_tk.on and "no TK Theme colours found" or nil end },
+            } },
+            { "Font", {
+                { "Font", "s.selected_font", "draw", draw = function() tkmb_setwin.font_combo() end },
+            } },
+            { "Brightness, black to white", {
+                { "Window", "s.window_bg_brightness", "num", min = 0, max = 1, fmt = "%.2f", theme = true },
+                { "Text", "s.text_brightness", "num", min = 0, max = 1, fmt = "%.2f", theme = true },
+                { "Grid and ruler", "s.grid_brightness", "num", min = 0, max = 1, fmt = "%.2f", theme = true },
+                { "Buttons", "s.button_brightness", "num", min = 0, max = 1, fmt = "%.2f", theme = true },
+                { "Button text", "s.button_text_brightness", "num", min = 0, max = 1, fmt = "%.2f", theme = true },
+            } },
+            { "Colors", {
+                { "Accent", "s.accent_hue", "num", min = 0, max = 1, fmt = "%.2f", theme = true, hue = true },
+                { "Selection", "s.selection_hue", "num", min = 0, max = 1, fmt = "%.2f", theme = true, hue = "s.selection_saturation" },
+                { "Selection saturation", "s.selection_saturation", "num", min = 0, max = 1, fmt = "%.2f", tip = "0 is grey, 1 is full colour." },
+                { "Window opacity", "s.window_opacity", "num", min = 0, max = 1, fmt = "%.2f" },
+            } },
+        } },
+        { id = "layout", label = "Layout", hint = "what the window shows", cards = {
+            { "Window", {
+                { "Single pane", "s.strip_layout", "check", tip = "Stack everything in one column instead of two panes:\nfolders, file list, waveform, oscilloscope, transport.\nMeant for docking the browser as a narrow strip." },
+                { "Compact view", "s.compact_view", "check", tip = "Replace the file table with a compact one-card-per-item layout.\nFilename bold, tags below (mp3 - 232.3kb - 11.23s - 44.1k).\nUses the same visible columns as tag selection." },
+                { "Hide scrollbars", "s.hide_scrollbar", "check" },
+            } },
+            { "Panels", {
+                { "Collections row", "s.show_tag_strip", "check", tip = "Your collections as a row above the file list.\nClick one to show only the files in it, right-click to add or remove the selected files." },
+                { "Waveform", "s.show_waveform_panel", "check", tip = "Show the waveform under the file list.\nSwitched off, the file list takes its space." },
+                { "Oscilloscope", "u.show_oscilloscope", "check", tip = "Show the oscilloscope above the transport.\nThe small arrow at the right of the transport does the same." },
+                { "Progress bar", "s.show_progress_bar", "check", tip = "Show the playback progress bar and time readout at the bottom of the transport." },
+                { "Cover art", "s.show_cover_art", "check", tip = "Show embedded MP3/WAV/FLAC cover art for the selected file, with cover/folder image fallback." },
+            } },
+        } },
+        { id = "waveform", label = "Waveform", hint = "how it is drawn", cards = {
+            { "Waveform drawing", {
+                { "Color", "s.waveform_hue", "num", min = 0, max = 1, fmt = "%.2f", hue = true },
+                { "Line thickness", "s.waveform_thickness", "num", min = 1, max = 5, fmt = "%.1f" },
+                { "Resolution detail", "s.waveform_resolution_multiplier", "num", min = 1, max = 8, fmt = "%.1fx" },
+                { "Background", "s.show_waveform_bg", "check" },
+            } },
+        } },
+    } },
+    { head = "BROWSER", items = {
+        { id = "folders", label = "Folders", hint = "the pane on the left, and Tree view", cards = {
+            { "Folder pane", {
+                { "Image grid", "s.folder_grid", "check", tip = "Show the folder locations as picture tiles instead of buttons.\nRight-click a folder to set its image; a file called cover.png or\ncover.jpg inside the folder is picked up automatically." },
+                { "Tile size", "s.folder_tile_size", "num", int = true, min = 48, max = 200, fmt = "%d", when = function() return ui_settings.folder_grid end },
+                { "Button height", "s.button_height", "num", int = true, min = 15, max = 50, fmt = "%d", tip = "Height of the folder and collection buttons." },
+                { "Left-align names", "s.folder_pane_left_align", "check", tip = "Align the folder names in the Folders pane to the left, like the Collections tree.\nWhen disabled they stay centred on the button." },
+                { "Match results color", "s.folder_pane_match_results", "check", tip = "When enabled: unselected folder buttons use the same (less bright) grey as the results list.\nWhen disabled: folders use the brighter button colour." },
+            } },
+            { "Tree view", {
+                { "Folder (+) buttons", "s.show_folder_add_buttons", "check", tip = "Show or hide the (+) buttons in folder tree view that add folders to the left Folders list." },
+            } },
+        } },
+        { id = "files", label = "Files and search", hint = "which files are listed", cards = {
+            { "File types", {
+                { "Show", nil, "checks", keys = {
+                    { "Audio", "s.filter_audio", "Show audio files: wav, mp3, aif, aiff, flac, ogg, wma, m4a, aac" },
+                    { "MIDI", "s.filter_midi", "Show MIDI files: mid, midi" },
+                    { "Video", "s.filter_video", "Show video files: mp4, mov, avi, wmv, mkv" },
+                    { "Images", "s.filter_image", "Show image files: jpg, jpeg, png, gif, bmp" },
+                } },
+            } },
+            { "Search", {
+                { "Flatten results", "s.flatten_search_results", "check", tip = "While in folder (tree) view, show search results as a flat list of all matches.\nWhen the search field is empty the tree view returns." },
+            } },
+            { "Saved searches", {
+                { "Don't jump to folder", "s.saved_search_no_jump", "check", tip = "When enabled, applying a saved search only loads its content\n(files, filters, search term) without switching the active view\nor changing the selected folder/location in the side panel." },
+            } },
+        } },
+        { id = "columns", label = "Columns", hint = "of the file list", cards = {
+            { "Essential", { { "", nil, "grid", keys = { { "Name", "c.name" }, { "Category", "c.category" }, { "Type", "c.type" }, { "Size", "c.size" }, { "Duration", "c.duration" },
+                { "Wave", "c.wave", "Waveform per file. Peaks are cached on disk, so only the first look at a file costs anything." },
+                { "Sample rate", "c.sample_rate" }, { "Channels", "c.channels" }, { "BPM", "c.bpm" }, { "Key", "c.key" }, { "LUFS", "c.lufs" } } } } },
+            { "Music metadata", { { "", nil, "grid", keys = { { "Artist", "c.artist" }, { "Album", "c.album" }, { "Title", "c.title" }, { "Track", "c.track" }, { "Year", "c.year" }, { "Genre", "c.genre" },
+                { "Comment", "c.comment" }, { "Composer", "c.composer" }, { "Publisher", "c.publisher" }, { "Time signature", "c.timesignature" } } } } },
+            { "Technical metadata", { { "", nil, "grid", keys = { { "Bitrate", "c.bitrate" }, { "Bit depth", "c.bitspersample" }, { "Encoder", "c.encoder" }, { "Copyright", "c.copyright" } } } } },
+            { "BWF metadata", { { "", nil, "grid", keys = { { "Description", "c.desc" }, { "Originator", "c.originator" }, { "Orig ref", "c.originatorref" }, { "Date", "c.date" }, { "Time", "c.time" }, { "UMID", "c.umid" } } } } },
+        } },
+    } },
+    { head = "PLAYBACK", items = {
+        { id = "preview", label = "Preview", hint = "where and how files play", cards = {
+            { "Audio", {
+                { "Audio via track", "s.use_selected_track_for_audio", "check", tip = "Use the selected track for audio: route audio preview through the currently selected track,\nso track FX, volume, pan and sends are applied to the preview.\nIf no track is selected, the preview falls back to the hardware output." },
+            } },
+            { "MIDI", {
+                { "MIDI via track", "s.use_selected_track_for_midi", "check", tip = "Use the selected track for MIDI: play MIDI files through the currently selected track\ninstead of creating a preview track.\nIf no track is selected, a message will be shown in the MIDI info field." },
+                { "Use Numa Player", "s.use_numaplayer", "check", tip = "Use Numa Player instead of ReaSynth for MIDI playback.\nFalls back to ReaSynth if Numa Player is not installed.\nPreset selection opens automatically on first use." },
+            } },
+            { "Silence", {
+                { "Skip first silence", "p.skip_first_silence", "check", tip = "Skip leading silence for audio preview and normal timeline inserts when no waveform selection or manual start position is active." },
+                { "Silence threshold", "p.skip_first_silence_threshold_db", "num", min = -80, max = -12, fmt = "%.0f dB", when = function() return playback.skip_first_silence end },
+                { "Max silence scan", "p.skip_first_silence_max_scan_seconds", "num", min = 1, max = 10, fmt = "%.1fs", when = function() return playback.skip_first_silence end },
+                { "Auto remove silence", "p.auto_trim_silence", "check", tip = "Automatically selects the non-silent part of audio files for preview and inserts. Manual waveform selections are preserved." },
+                { "Trim threshold", "p.auto_trim_silence_threshold_db", "num", min = -96, max = -12, fmt = "%.0f dB", when = function() return playback.auto_trim_silence end },
+                { "Trim padding", "p.auto_trim_silence_padding_ms", "num", min = 0, max = 250, fmt = "%.0f ms", when = function() return playback.auto_trim_silence end },
+            } },
+        } },
+        { id = "insert", label = "Insert", hint = "from the browser into your project", cards = {
+            { "Into the project", {
+                { "Double-click inserts", "s.double_click_insert", "check", tip = "Double-click a file to insert it at the edit cursor on the selected track.\nAlt+Click always does the same." },
+                { "Stop preview", "p.stop_on_insert", "check", tip = "Stop the preview automatically after dragging/inserting to arrange or loading into RS5K/Cartridge." },
+                { "Normalize target", "p.lufs_normalize_target", "num", min = -30, max = -6, fmt = "%.1f LUFS", tip = "Used by the right-click normalized insert action when a saved LUFS analysis exists for the sample." },
+            } },
+        } },
+        { id = "pitch", label = "Pitch detection", hint = "the note shown over the waveform", cards = {
+            { "Detection", {
+                { "Show pitch", "u.pitch_detection_enabled", "check", tip = "Show real-time pitch detection during audio playback in the waveform view.\nDisplays the detected musical note and frequency." },
+                { "Response", nil, "draw", draw = function() tkmb_setwin.pitch_presets() end, when = function() return ui.pitch_detection_enabled end },
+                { "Stability", "s.pitch_stability_time_sec", "num", int = true, scale = 1000, min = 100, max = 1500, fmt = "%d ms", when = function() return ui.pitch_detection_enabled end,
+                    tip = "How long a pitch must remain consistent before being shown.\nHigher = more stable but slower; lower = more responsive." },
+                { "Update", "s.pitch_update_interval_sec", "num", int = true, scale = 1000, min = 50, max = 500, fmt = "%d ms", when = function() return ui.pitch_detection_enabled end,
+                    tip = "How often pitch is re-analyzed.\nLower = more CPU; higher = slower reaction." },
+                { "Sensitivity", "s.pitch_consistency_tolerance", "num", int = true, scale = 100, min = 5, max = 30, fmt = "%d%%", when = function() return ui.pitch_detection_enabled end,
+                    tip = "Allowed deviation between consecutive measurements before pitch is considered jumping.\nLower = stricter (more stable on clean tones); higher = tolerates vibrato/noise." },
+            } },
+        } },
+    } },
+    { head = "KEYBOARD", items = {
+        { id = "keys", label = "Keyboard focus", hint = "who gets your keys", cards = {
+            { "Keyboard", {
+                { "Pass keys to REAPER", "s.pass_keys_to_reaper", "check", tip = "Send keys that are not used by a text field to REAPER,\nso global shortcuts (e.g. closing this script) keep working while the browser has focus.\nKeys with a REAPER shortcut (Space, arrows, ...) then no longer control the browser." },
+            } },
+        } },
+        { id = "shortcuts", label = "Shortcuts", hint = "keys and mouse", sheet = true },
+    } },
+}
+
+-- { title, { { key, what it does }, ... } }
+tkmb_setwin.sheet = {
+    { "Playback", {
+        { "Spacebar", "Play / Stop Preview" },
+        { "Enter/Return", "Play / Pause Preview (resumes from pause position)" },
+        { "Click Waveform", "Seek to Position" },
+        { "Drag Waveform", "Create Time Selection" },
+        { "Drag Selection", "Drag the selected section onto a track (only that part is inserted)" },
+        { "norm Button", "Normalize preview (right-click: Peak / LUFS, targets)" },
+        { "Small arrow", "Hide / show the oscilloscope (end of the transport row)" },
+    } },
+    { "Selection and insert", {
+        { "Click", "Select File" },
+        { "Shift+Click", "Select Range" },
+        { "Ctrl+Click", "Add / Remove File from Selection" },
+        { "Ctrl+Shift+Click", "Add Range to Selection" },
+        { "Ctrl+A", "Select All Files in View" },
+        { "Double-Click", "Insert File at Edit Cursor (can be switched off in Settings)" },
+        { "Alt+Click", "Insert File at Edit Cursor; on a selected file: the whole selection, end to end" },
+        { "Right-Click", "Insert in sequence / on separate tracks, Set Category, LUFS, collections - for the whole selection" },
+    } },
+    { "Collections row (above the file list)", {
+        { "Click", "Show only files in this collection (click again: all), also in Tree View" },
+        { "Ctrl+Click", "Combine collections (files must be in all of them)" },
+        { "Right-Click", "Add / remove the selected files" },
+        { "+ Button", "New collection, with the selected files in it" },
+        { "Arrow", "Fold the row away" },
+        { "Dots in Tree View", "The collections a file is in, one per group (hover: names)" },
+    } },
+    { "Drag and drop to arrange", {
+        { "Drag to Track", "Insert file at drop position" },
+        { "Drag Selection", "From the waveform: insert just the selected section" },
+        { "Drag to Lane", "Drop onto a fixed lane to insert there" },
+        { "Shift+Drag", "Drop into a new fixed lane (auto-enables fixed lanes)" },
+    } },
+    { "Waveform zoom", {
+        { "Ctrl+Wheel", "Horizontal Zoom (1x-8x)" },
+        { "Ctrl+Alt+Wheel", "Vertical Zoom (0.5x-10x)" },
+        { "Wheel", "Horizontal Scroll (when zoomed)" },
+        { "RESET Button", "Reset All Zoom (visible when zoomed)" },
+    } },
+    { "File list", {
+        { "Up/Down Arrow", "Navigate File List" },
+        { "Page Up/Down", "Jump Multiple Files" },
+        { "Home/End", "First/Last File" },
+        { "Right-Click", "Context Menu" },
+        { "Enter", "Open/Close Folder (Tree View)" },
+        { "Left Arrow", "Close Folder / Go To Parent (Tree View)" },
+        { "Right Arrow", "Open Folder / Go Into It (Tree View)" },
+        { "Shift+Left Arrow", "Collapse All Folders (Tree / Grouped View, or the button)" },
+    } },
+    { "View buttons", {
+        { "SPECTRAL Button", "Toggle FFT Frequency Analysis" },
+        { "GRID Button", "Toggle Time Grid Overlay" },
+        { "SOLO Button", "Solo Selected File (others hidden)" },
+    } },
+    { "Waveform colors", {
+        { "Spectral Colors", "Red=Bass, Orange=Low-Mid, Green=Mid, Blue=High-Mid, Purple=High" },
+        { "Zoom Indicators", "H: Xx (horizontal), V: X.Xx (vertical)" },
+        { "Resolution", "Adjust in Settings (1x-8x detail)" },
+    } },
+    { "Slices", {
+        { "SLICE Button", "Detect transients (uses Sens slider)" },
+        { "CLEAR Button", "Remove all slice markers" },
+        { "Sens Slider", "Slice detection sensitivity (0.0-1.0)" },
+        { "REV Button", "Visual reverse + reverse inserted slices" },
+        { "INS Button", "Insert sliced sample on track at cursor" },
+        { "FD Button", "Disable auto-fades on inserted slices" },
+        { "RND Button", "Click: generate random slice order (numbers shown). Right-click: clear. INS plays in this order" },
+        { "Alt+Click marker", "Start drag (move slice marker)" },
+        { "Alt+DoubleClick", "On marker: remove / on waveform: add marker" },
+        { "Alt+RightClick", "Select slice segment (INS = only that slice)" },
+    } },
+    { "Settings", {
+        { "Sliders icon", "Opens or closes this window" },
+        { "Ctrl+F", "Search the settings" },
+        { "Escape", "Closes this window (in the browser: closes the browser)" },
+    } },
+}
+
+-- What the search looks through: the labels of every page, and the lookup by id.
+tkmb_setwin.pages, tkmb_setwin.index = {}, {}
+function tkmb_setwin.build_index()
+    for _, g in ipairs(tkmb_setwin.groups) do
+        for _, page in ipairs(g.items) do
+            tkmb_setwin.pages[page.id] = page
+            local list = {}
+            for _, card in ipairs(page.cards or {}) do
+                list[#list + 1] = card[1]
+                for _, row in ipairs(card[2]) do
+                    if row[1] ~= "" then list[#list + 1] = row[1] end
+                    if row.keys then
+                        for _, k in ipairs(row.keys) do page.keywords = (page.keywords or "") .. " " .. k[1] end
+                    end
                 end
             end
-        end
-
-        r.ImGui_SameLine(ctx)
-        if r.ImGui_Button(ctx, "Resave") then
-            if preset_list[ui.selected_preset_index] then
-                local preset_name = preset_list[ui.selected_preset_index]
-                if save_preset(preset_name) then
-                else
-                    r.ShowMessageBox("Failed to resave preset", "Error", 0)
-                end
-            end
-        end
-
-        r.ImGui_SameLine(ctx)
-        if r.ImGui_Button(ctx, "Delete") then
-            if preset_list[ui.selected_preset_index] then
-                local ret = r.ShowMessageBox("Delete preset '" .. preset_list[ui.selected_preset_index] .. "'?", "Confirm", 4)
-                if ret == 6 then 
-                    delete_preset(preset_list[ui.selected_preset_index])
-                    ui.selected_preset_index = 1
-                end
-            end
-        end
-    else
-        r.ImGui_Text(ctx, "No presets found")
-    end
-
-    r.ImGui_Spacing(ctx)
-    r.ImGui_Text(ctx, "Save Current Settings as Preset:")
-    r.ImGui_SetNextItemWidth(ctx, 300)
-    local ret, new_name = r.ImGui_InputText(ctx, "##preset_name", ui.new_preset_name)
-    if ret then
-        ui.new_preset_name = new_name
-    end
-
-    r.ImGui_SameLine(ctx)
-    if r.ImGui_Button(ctx, "Save Preset") then
-        if ui.new_preset_name and ui.new_preset_name ~= "" then
-            if save_preset(ui.new_preset_name) then
-                ui.new_preset_name = ""
-            else
-                r.ShowMessageBox("Failed to save preset", "Error", 0)
-            end
-        else
-            r.ShowMessageBox("Please enter a preset name", "Error", 0)
+            for _, s in ipairs(page.sheet and tkmb_setwin.sheet or {}) do list[#list + 1] = s[1] end
+            tkmb_setwin.index[page.id] = list
         end
     end
+end
+tkmb_setwin.build_index()
 
-    r.ImGui_Spacing(ctx)
-    r.ImGui_Spacing(ctx)
+function tkmb_setwin.tip(text)
+    if text and r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, text) end
+end
 
-    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), header_color)
-    r.ImGui_SeparatorText(ctx, "GUI Styling")
-    r.ImGui_PopStyleColor(ctx, 1)
-    r.ImGui_Spacing(ctx)
-    local tk_changed, tk_on = r.ImGui_Checkbox(ctx, "Follow TK Theme", ui_settings.follow_tk_theme == true)
-    if tk_changed then
-        ui_settings.follow_tk_theme = tk_on
-        tkmb_tk.apply(true)
-        save_options()
-    end
-    if r.ImGui_IsItemHovered(ctx) then
-        r.ImGui_SetTooltip(ctx, "Window, text, grid, button and accent colours from the TK Theme you have loaded,\n"
-            .. "following its look, accent and colour settings live. Your own colours below are kept\n"
-            .. "and come back when this is off. Needs TK Theme with its Settings window opened once.")
-    end
-    if ui_settings.follow_tk_theme and not tkmb_tk.on then
-        r.ImGui_SameLine(ctx)
-        r.ImGui_TextDisabled(ctx, "(no TK Theme colours found)")
-    end
-    r.ImGui_Spacing(ctx)
-
-
-    r.ImGui_Spacing(ctx)
-
-    tkmb_tk.lock = tkmb_tk.on
-    if tkmb_tk.lock then r.ImGui_BeginDisabled(ctx) end
-    local bg_changed, new_bg = r.ImGui_SliderDouble(ctx, "Window Color (Black to White)", ui_settings.window_bg_brightness, 0.0, 1.0, "%.2f")
-    if bg_changed then
-        ui_settings.window_bg_brightness = new_bg
-        save_options()
-    end
-    if tkmb_tk.lock then r.ImGui_EndDisabled(ctx) end
-
-    r.ImGui_Spacing(ctx)
-    local opacity_changed, new_opacity = r.ImGui_SliderDouble(ctx, "Window Opacity", ui_settings.window_opacity, 0.0, 1.0, "%.2f")
-    if opacity_changed then
-        ui_settings.window_opacity = new_opacity
-        save_options()
-    end
-
-    r.ImGui_Spacing(ctx)
-    tkmb_tk.lock = tkmb_tk.on
-    if tkmb_tk.lock then r.ImGui_BeginDisabled(ctx) end
-    local text_changed, new_text = r.ImGui_SliderDouble(ctx, "Text Color (Black to White)", ui_settings.text_brightness, 0.0, 1.0, "%.2f")
-    if text_changed then
-        ui_settings.text_brightness = new_text
-        save_options()
-    end
-    if tkmb_tk.lock then r.ImGui_EndDisabled(ctx) end
-
-    r.ImGui_Spacing(ctx)
-    tkmb_tk.lock = tkmb_tk.on
-    if tkmb_tk.lock then r.ImGui_BeginDisabled(ctx) end
-    local grid_changed, new_grid = r.ImGui_SliderDouble(ctx, "Grid & Ruler Color (Black to White)", ui_settings.grid_brightness, 0.0, 1.0, "%.2f")
-    if grid_changed then
-        ui_settings.grid_brightness = new_grid
-        save_options()
-    end
-    if tkmb_tk.lock then r.ImGui_EndDisabled(ctx) end
-
-    r.ImGui_Spacing(ctx)
-    tkmb_tk.lock = tkmb_tk.on
-    if tkmb_tk.lock then r.ImGui_BeginDisabled(ctx) end
-    local button_changed, new_button = r.ImGui_SliderDouble(ctx, "Button Color (Black to White)", ui_settings.button_brightness, 0.0, 1.0, "%.2f")
-    if button_changed then
-        ui_settings.button_brightness = new_button
-        save_options()
-    end
-    if tkmb_tk.lock then r.ImGui_EndDisabled(ctx) end
-
-    r.ImGui_Spacing(ctx)
-    tkmb_tk.lock = tkmb_tk.on
-    if tkmb_tk.lock then r.ImGui_BeginDisabled(ctx) end
-    local button_text_changed, new_button_text = r.ImGui_SliderDouble(ctx, "Button Text Color (Black to White)", ui_settings.button_text_brightness, 0.0, 1.0, "%.2f")
-    if button_text_changed then
-        ui_settings.button_text_brightness = new_button_text
-        save_options()
-    end
-    if tkmb_tk.lock then r.ImGui_EndDisabled(ctx) end
-
-    r.ImGui_Spacing(ctx)
-    local waveform_hue_changed, new_waveform_hue = r.ImGui_SliderDouble(ctx, "Waveform Color (Hue)", ui_settings.waveform_hue, 0.0, 1.0, "%.2f")
-    if waveform_hue_changed then
-        ui_settings.waveform_hue = new_waveform_hue
-        save_options()
-    end
-
-    r.ImGui_Spacing(ctx)
-    local waveform_thickness_changed, new_waveform_thickness = r.ImGui_SliderDouble(ctx, "Waveform Line Thickness", ui_settings.waveform_thickness, 1.0, 5.0, "%.1f")
-    if waveform_thickness_changed then
-        ui_settings.waveform_thickness = new_waveform_thickness
-        save_options()
-    end
-
-    r.ImGui_Spacing(ctx)
-    local resolution_changed, new_resolution = r.ImGui_SliderDouble(ctx, "Waveform Resolution Detail", ui_settings.waveform_resolution_multiplier, 1.0, 8.0, "%.1fx")
-    if resolution_changed then
-        ui_settings.waveform_resolution_multiplier = new_resolution
-        waveform.cache = {}
-        waveform.cache_file = ""
-        waveform.spectral_cache = {}
-        waveform.spectral_cache_file = ""
-        save_options()
-    end
-
-    r.ImGui_Spacing(ctx)
-    tkmb_tk.lock = tkmb_tk.on
-    if tkmb_tk.lock then r.ImGui_BeginDisabled(ctx) end
-    local accent_hue_changed, new_accent_hue = r.ImGui_SliderDouble(ctx, "Accent Color (Hue)", ui_settings.accent_hue, 0.0, 1.0, "%.2f")
-    if accent_hue_changed then
-        ui_settings.accent_hue = new_accent_hue
-        save_options()
-    end
-    if tkmb_tk.lock then r.ImGui_EndDisabled(ctx) end
-
-    r.ImGui_Spacing(ctx)
-    tkmb_tk.lock = tkmb_tk.on
-    if tkmb_tk.lock then r.ImGui_BeginDisabled(ctx) end
-    local selection_hue_changed, new_selection_hue = r.ImGui_SliderDouble(ctx, "Selection Color (Hue)", ui_settings.selection_hue, 0.0, 1.0, "%.2f")
-    if selection_hue_changed then
-        ui_settings.selection_hue = new_selection_hue
-        save_options()
-    end
-    if tkmb_tk.lock then r.ImGui_EndDisabled(ctx) end
-
-    r.ImGui_Spacing(ctx)
-    local selection_sat_changed, new_selection_sat = r.ImGui_SliderDouble(ctx, "Selection Saturation (0=Gray, 1=Color)", ui_settings.selection_saturation, 0.0, 1.0, "%.2f")
-    if selection_sat_changed then
-        ui_settings.selection_saturation = new_selection_sat
-        save_options()
-    end
-
-    r.ImGui_Spacing(ctx)
-    local button_height_changed, new_button_height = r.ImGui_SliderInt(ctx, "Folder/Collection Button Height", ui_settings.button_height, 15, 50)
-    if button_height_changed then
-        ui_settings.button_height = new_button_height
-        save_options()
-    end
-
-    r.ImGui_Spacing(ctx)
-    r.ImGui_Spacing(ctx)
-
-    r.ImGui_Text(ctx, "Font:")
-    r.ImGui_SameLine(ctx)
-    r.ImGui_SetNextItemWidth(ctx, 200)
+function tkmb_setwin.font_combo()
     if r.ImGui_BeginCombo(ctx, "##FontSelect", ui_settings.selected_font) then
-        for _, font_name in ipairs(available_fonts) do
-            local is_selected = (ui_settings.selected_font == font_name)
-            if r.ImGui_Selectable(ctx, font_name, is_selected) then
-                ui_settings.selected_font = font_name
-                font_objects = {}
-                update_fonts()
-                save_options()
+        for _, name in ipairs(available_fonts) do
+            local on = ui_settings.selected_font == name
+            if r.ImGui_Selectable(ctx, name, on) then tkmb_setwin.put("s.selected_font", name) end
+            if on then r.ImGui_SetItemDefaultFocus(ctx) end
+        end
+        r.ImGui_EndCombo(ctx)
+    end
+end
+
+function tkmb_setwin.pitch_presets()
+    local sets = { { 0.25, 0.1, 0.20, 3 }, { 0.6, 0.2, 0.15, 5 }, { 1.0, 0.25, 0.10, 7 } }
+    local active
+    for i, p in ipairs(sets) do
+        if math.abs(ui_settings.pitch_stability_time_sec - p[1]) < 0.001 and math.abs(ui_settings.pitch_update_interval_sec - p[2]) < 0.001
+            and math.abs(ui_settings.pitch_consistency_tolerance - p[3]) < 0.001 then active = i end
+    end
+    local pick = tkmb_studio.segmented(ctx, "pitch_preset", { "Fast", "Balanced", "Smooth" }, active)
+    if pick then
+        local p = sets[pick]
+        tkmb_setwin.set({ { key = "s.pitch_stability_time_sec", value = p[1] }, { key = "s.pitch_update_interval_sec", value = p[2] },
+            { key = "s.pitch_consistency_tolerance", value = p[3] }, { key = "s.pitch_history_size", value = p[4] } })
+    end
+end
+
+function tkmb_setwin.check(label, key, tip)
+    local changed, v = r.ImGui_Checkbox(ctx, label .. "##set_" .. key, tkmb_setwin.get(key) and true or false)
+    tkmb_setwin.tip(tip)
+    if changed then tkmb_setwin.put(key, v) end
+end
+
+function tkmb_setwin.draw_row(row)
+    if row.when and not row.when() then return end
+    local label, key, kind = row[1], row[2], row[3]
+    if kind == "grid" then
+        -- each switch counts as a row of its own for Reset page
+        local x0 = r.ImGui_GetCursorPosX(ctx)
+        local per = math.max(1, math.floor(r.ImGui_GetContentRegionAvail(ctx) / 125))
+        for i, k in ipairs(row.keys) do
+            if tkmb_studio.collect then tkmb_studio.collect[#tkmb_studio.collect + 1] = { { k[2] } } end
+            local n = (i - 1) % per
+            if n > 0 then r.ImGui_SameLine(ctx, x0 + n * 125) end
+            tkmb_setwin.check(k[1], k[2], k[3])
+        end
+        return
+    end
+    local locked = row.theme and tkmb_tk.on
+    local keys = key and not locked and key or nil
+    if kind == "checks" then
+        keys = {}
+        for _, k in ipairs(row.keys) do keys[#keys + 1] = { k[2] } end
+    end
+    local tip = row.tip
+    if locked then tip = "From TK Theme while Follow TK Theme is on. Your own value is kept." end
+    local w = tkmb_studio.row(ctx, label, tip, keys)
+    if locked then r.ImGui_BeginDisabled(ctx) end
+    if kind == "check" then
+        tkmb_setwin.check("", key, tip)
+        local note = row.note and row.note()
+        if note then tkmb_studio.after(ctx, note) end
+    elseif kind == "checks" then
+        for i, k in ipairs(row.keys) do
+            if i > 1 then r.ImGui_SameLine(ctx, 0, 14) end
+            tkmb_setwin.check(k[1], k[2], k[3])
+        end
+    elseif kind == "num" then
+        local scale = row.scale or 1
+        local v = (tkmb_setwin.get(key) or tkmb_setwin.default(key) or row.min) * scale
+        if row.hue then r.ImGui_SetNextItemWidth(ctx, w - 30) end
+        local changed, nv
+        if row.int then changed, nv = r.ImGui_SliderInt(ctx, "##set_" .. key, math.floor(v + 0.5), row.min, row.max, row.fmt)
+        else changed, nv = r.ImGui_SliderDouble(ctx, "##set_" .. key, v, row.min, row.max, row.fmt) end
+        tkmb_setwin.tip(tip)
+        if changed then tkmb_setwin.put(key, scale == 1 and nv or nv / scale) end
+        if row.hue then
+            r.ImGui_SameLine(ctx, 0, 8)
+            local fh = r.ImGui_GetFrameHeight(ctx)
+            local x, y = r.ImGui_GetCursorScreenPos(ctx)
+            local sat = type(row.hue) == "string" and tkmb_setwin.get(row.hue) or 1.0
+            r.ImGui_Dummy(ctx, 22, fh)
+            r.ImGui_DrawList_AddRectFilled(r.ImGui_GetWindowDrawList(ctx), x, y + 2, x + 22, y + fh - 2, hsv_to_color(tkmb_setwin.get(key), sat, 1.0), 4)
+        end
+    elseif kind == "draw" then
+        row.draw()
+        if row.tip then tkmb_setwin.tip(row.tip) end
+    end
+    if locked then r.ImGui_EndDisabled(ctx) end
+end
+
+function tkmb_setwin.draw_sheet()
+    for _, s in ipairs(tkmb_setwin.sheet) do
+        if tkmb_studio.begin_card(ctx, s[1], "sheet_" .. s[1]) then
+            for _, e in ipairs(s[2]) do
+                tkmb_studio.text(ctx, "text", e[1])
+                r.ImGui_SameLine(ctx, tkmb_studio.LABEL_W)
+                r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), tkmb_studio.col("soft"))
+                r.ImGui_TextWrapped(ctx, e[2])
+                r.ImGui_PopStyleColor(ctx)
             end
-            if is_selected then
-                r.ImGui_SetItemDefaultFocus(ctx)
+            tkmb_studio.end_card(ctx)
+        end
+    end
+end
+
+-- Presets: pick one to load it, Update writes the current settings over it.
+function tkmb_setwin.footer()
+    local list = get_preset_list()
+    local name
+    for _, p in ipairs(list) do if p == tkmb_setwin.preset then name = p end end
+    tkmb_studio.begin_footer(ctx)
+    local room = r.ImGui_GetContentRegionAvail(ctx)
+    if room > 520 then tkmb_studio.footer_label(ctx, "Preset") end
+    r.ImGui_SetNextItemWidth(ctx, room > 480 and 170 or 110)
+    if r.ImGui_BeginCombo(ctx, "##set_preset", name or (#list > 0 and "Load preset" or "No presets yet")) then
+        for _, p in ipairs(list) do
+            if r.ImGui_Selectable(ctx, p, p == name) then
+                local ok, err = load_preset(p)
+                if ok then tkmb_setwin.preset, tkmb_setwin.new_font = p, true
+                else r.ShowMessageBox("Failed to load preset: " .. tostring(err), "Error", 0) end
             end
         end
         r.ImGui_EndCombo(ctx)
     end
-
-    r.ImGui_Spacing(ctx)
-    r.ImGui_Spacing(ctx)
-    local waveform_bg_changed, new_waveform_bg = r.ImGui_Checkbox(ctx, "Show Waveform Background", ui_settings.show_waveform_bg)
-    if waveform_bg_changed then
-        ui_settings.show_waveform_bg = new_waveform_bg
-        save_options()
-    end
-
-    r.ImGui_Spacing(ctx)
-    local cover_art_changed, new_cover_art = r.ImGui_Checkbox(ctx, "Show Cover Art", ui_settings.show_cover_art)
-    if cover_art_changed then
-        ui_settings.show_cover_art = new_cover_art
-        if not new_cover_art then
-            release_cover_image()
-        end
-        save_options()
-    end
-    if r.ImGui_IsItemHovered(ctx) then
-        r.ImGui_SetTooltip(ctx, "Show embedded MP3/WAV/FLAC cover art for the selected file, with cover/folder image fallback.")
-    end
-
-    r.ImGui_Spacing(ctx)
-    local folder_add_buttons_changed, new_folder_add_buttons = r.ImGui_Checkbox(ctx, "Show Folder (+) Buttons", ui_settings.show_folder_add_buttons)
-    if folder_add_buttons_changed then
-        ui_settings.show_folder_add_buttons = new_folder_add_buttons
-        save_options()
-    end
-    if r.ImGui_IsItemHovered(ctx) then
-        r.ImGui_SetTooltip(ctx, "Show or hide the (+) buttons in folder tree view that add folders to the left Folders list.")
-    end
-
-    r.ImGui_Spacing(ctx)
-    local flatten_search_changed, new_flatten_search = r.ImGui_Checkbox(ctx, "Flatten Search Results", ui_settings.flatten_search_results)
-    if flatten_search_changed then
-        ui_settings.flatten_search_results = new_flatten_search
-        save_options()
-    end
-    if r.ImGui_IsItemHovered(ctx) then
-        r.ImGui_SetTooltip(ctx, "While in folder (tree) view, show search results as a flat list of all matches.\nWhen the search field is empty the tree view returns.")
-    end
-
-    r.ImGui_Spacing(ctx)
-    local folder_match_changed, new_folder_match = r.ImGui_Checkbox(ctx, "Match Folder Pane Colour to Results", ui_settings.folder_pane_match_results)
-    if folder_match_changed then
-        ui_settings.folder_pane_match_results = new_folder_match
-        save_options()
-    end
-    if r.ImGui_IsItemHovered(ctx) then
-        r.ImGui_SetTooltip(ctx, "When enabled: unselected folder buttons use the same (less bright) grey as the results list.\nWhen disabled: folders use the brighter button colour.")
-    end
-
-    r.ImGui_Spacing(ctx)
-    local folder_align_changed, new_folder_align = r.ImGui_Checkbox(ctx, "Left-Align Folder Names", ui_settings.folder_pane_left_align)
-    if folder_align_changed then
-        ui_settings.folder_pane_left_align = new_folder_align
-        save_options()
-    end
-    if r.ImGui_IsItemHovered(ctx) then
-        r.ImGui_SetTooltip(ctx, "Align the folder names in the Folders pane to the left, like the Collections tree.\nWhen disabled they stay centred on the button.")
-    end
-
-    r.ImGui_Spacing(ctx)
-    local scrollbar_changed, new_scrollbar = r.ImGui_Checkbox(ctx, "Hide Scrollbars", ui_settings.hide_scrollbar)
-    if scrollbar_changed then
-        ui_settings.hide_scrollbar = new_scrollbar
-        save_options()
-    end
-
-    r.ImGui_Spacing(ctx)
-    local passkeys_changed, new_passkeys = r.ImGui_Checkbox(ctx, "Pass Keyboard Shortcuts to REAPER", ui_settings.pass_keys_to_reaper)
-    if passkeys_changed then
-        ui_settings.pass_keys_to_reaper = new_passkeys
-        save_options()
-    end
-    if r.ImGui_IsItemHovered(ctx) then
-        r.ImGui_SetTooltip(ctx, "Send keys that are not used by a text field to REAPER,\nso global shortcuts (e.g. closing this script) keep working while the browser has focus.\nKeys with a REAPER shortcut (Space, arrows, ...) then no longer control the browser.")
-    end
-
-    r.ImGui_Spacing(ctx)
-    local grid_changed, new_grid = r.ImGui_Checkbox(ctx, "Folder Pane as Image Grid", ui_settings.folder_grid)
-    if grid_changed then
-        ui_settings.folder_grid = new_grid
-        save_options()
-    end
-    if r.ImGui_IsItemHovered(ctx) then
-        r.ImGui_SetTooltip(ctx, "Show the folder locations as picture tiles instead of buttons.\nRight-click a folder to set its image; a file called cover.png or\ncover.jpg inside the folder is picked up automatically.")
-    end
-    if ui_settings.folder_grid then
-        r.ImGui_SetNextItemWidth(ctx, 160)
-        local size_changed, new_size = r.ImGui_SliderInt(ctx, "Tile size", ui_settings.folder_tile_size or 96, 48, 200)
-        if size_changed then
-            ui_settings.folder_tile_size = new_size
-            save_options()
-        end
-    end
-
-    r.ImGui_Spacing(ctx)
-    local osc_changed, new_osc = r.ImGui_Checkbox(ctx, "Show Oscilloscope", ui.show_oscilloscope and true or false)
-    if osc_changed then
-        ui.show_oscilloscope = new_osc
-        save_options()
-    end
-    if r.ImGui_IsItemHovered(ctx) then
-        r.ImGui_SetTooltip(ctx, "Show the oscilloscope above the transport.\nThe small toggle at the right of the transport does the same.")
-    end
-
-    r.ImGui_Spacing(ctx)
-    local wave_panel_changed, new_wave_panel = r.ImGui_Checkbox(ctx, "Show Waveform", ui_settings.show_waveform_panel)
-    if wave_panel_changed then
-        ui_settings.show_waveform_panel = new_wave_panel
-        save_options()
-    end
-    if r.ImGui_IsItemHovered(ctx) then
-        r.ImGui_SetTooltip(ctx, "Show the waveform under the file list.\nSwitched off, the file list takes its space.")
-    end
-
-    r.ImGui_Spacing(ctx)
-    local tagstrip_changed, new_tagstrip = r.ImGui_Checkbox(ctx, "Show Collections above the File List", ui_settings.show_tag_strip)
-    if tagstrip_changed then
-        ui_settings.show_tag_strip = new_tagstrip
-        if not new_tagstrip then tkmb_tags.clear_filter() end
-        save_options()
-    end
-    if r.ImGui_IsItemHovered(ctx) then
-        r.ImGui_SetTooltip(ctx, "Your collections as a row above the file list.\nClick one to show only the files in it, right-click to add or remove the selected files.")
-    end
-
-    r.ImGui_Spacing(ctx)
-    local dbl_changed, new_dbl = r.ImGui_Checkbox(ctx, "Double-Click Inserts File", ui_settings.double_click_insert)
-    if dbl_changed then
-        ui_settings.double_click_insert = new_dbl
-        save_options()
-    end
-    if r.ImGui_IsItemHovered(ctx) then
-        r.ImGui_SetTooltip(ctx, "Double-click a file to insert it at the edit cursor on the selected track.\nAlt+Click always does the same.")
-    end
-
-    r.ImGui_Spacing(ctx)
-    local progress_changed, new_progress = r.ImGui_Checkbox(ctx, "Show Progress Bar", ui_settings.show_progress_bar)
-    if progress_changed then
-        ui_settings.show_progress_bar = new_progress
-        save_options()
-    end
-    if r.ImGui_IsItemHovered(ctx) then
-        r.ImGui_SetTooltip(ctx, "Show the playback progress bar and time readout at the bottom of the transport.")
-    end
-
-    r.ImGui_Spacing(ctx)
-    local strip_changed, new_strip = r.ImGui_Checkbox(ctx, "Single Pane Layout (dockable strip)", ui_settings.strip_layout)
-    if strip_changed then
-        ui_settings.strip_layout = new_strip
-        save_options()
-    end
-    if r.ImGui_IsItemHovered(ctx) then
-        r.ImGui_SetTooltip(ctx, "Stack everything in one column instead of two panes:\nfolders, file list, waveform, oscilloscope, transport.\nMeant for docking the browser as a narrow strip.")
-    end
-
-    r.ImGui_Spacing(ctx)
-    local compact_changed, new_compact = r.ImGui_Checkbox(ctx, "Compact View (side-dock)", ui_settings.compact_view)
-    if compact_changed then
-        ui_settings.compact_view = new_compact
-        save_options()
-    end
-    if r.ImGui_IsItemHovered(ctx) then
-        r.ImGui_SetTooltip(ctx, "Replace the file table with a compact one-card-per-item layout.\nFilename bold, tags below (mp3 - 232.3kb - 11.23s - 44.1k).\nUses the same visible columns as tag selection.")
-    end
-
-    r.ImGui_Spacing(ctx)
-    local numaplayer_changed, new_numaplayer = r.ImGui_Checkbox(ctx, "Use Numa Player for MIDI", ui_settings.use_numaplayer)
-    if numaplayer_changed then
-        ui_settings.use_numaplayer = new_numaplayer
-        save_options()
-    end
-    if r.ImGui_IsItemHovered(ctx) then
-        r.ImGui_SetTooltip(ctx, "Use Numa Player instead of ReaSynth for MIDI playback.\nFalls back to ReaSynth if Numa Player is not installed.\nPreset selection opens automatically on first use.")
-    end
-
-    r.ImGui_Spacing(ctx)
-    local selected_track_changed, new_selected_track = r.ImGui_Checkbox(ctx, "Use Selected Track for MIDI", ui_settings.use_selected_track_for_midi)
-    if selected_track_changed then
-        ui_settings.use_selected_track_for_midi = new_selected_track
-        save_options()
-    end
-    if r.ImGui_IsItemHovered(ctx) then
-        r.ImGui_SetTooltip(ctx, "Play MIDI files through the currently selected track instead of creating a preview track.\nIf no track is selected, a message will be shown in the MIDI info field.")
-    end
-
-    r.ImGui_Spacing(ctx)
-    local selected_track_audio_changed, new_selected_track_audio = r.ImGui_Checkbox(ctx, "Use Selected Track for Audio", ui_settings.use_selected_track_for_audio)
-    if selected_track_audio_changed then
-        ui_settings.use_selected_track_for_audio = new_selected_track_audio
-        save_options()
-    end
-    if r.ImGui_IsItemHovered(ctx) then
-        r.ImGui_SetTooltip(ctx, "Route audio preview through the currently selected track,\nso track FX, volume, pan and sends are applied to the preview.\nIf no track is selected, the preview falls back to the hardware output.")
-    end
-
-    r.ImGui_Spacing(ctx)
-    local skip_silence_changed, new_skip_silence = r.ImGui_Checkbox(ctx, "Skip First Silence", playback.skip_first_silence)
-    if skip_silence_changed then
-        playback.skip_first_silence = new_skip_silence
-        save_options()
-    end
-    if r.ImGui_IsItemHovered(ctx) then
-        r.ImGui_SetTooltip(ctx, "Skip leading silence for audio preview and normal timeline inserts when no waveform selection or manual start position is active.")
-    end
-
-    if playback.skip_first_silence then
-        r.ImGui_Indent(ctx, 16)
-        local silence_threshold_changed, new_silence_threshold = r.ImGui_SliderDouble(ctx, "Silence Threshold", playback.skip_first_silence_threshold_db, -80.0, -12.0, "%.0f dB")
-        if silence_threshold_changed then
-            playback.skip_first_silence_threshold_db = new_silence_threshold
-            waveform.leading_silence_cache = {}
-            save_options()
-        end
-        local max_scan_changed, new_max_scan = r.ImGui_SliderDouble(ctx, "Max Silence Scan", playback.skip_first_silence_max_scan_seconds, 1.0, 10.0, "%.1fs")
-        if max_scan_changed then
-            playback.skip_first_silence_max_scan_seconds = new_max_scan
-            waveform.leading_silence_cache = {}
-            save_options()
-        end
-        r.ImGui_Unindent(ctx, 16)
-    end
-
-    r.ImGui_Spacing(ctx)
-    local auto_trim_changed, new_auto_trim = r.ImGui_Checkbox(ctx, "Auto Remove Silence", playback.auto_trim_silence == true)
-    if auto_trim_changed then
-        playback.auto_trim_silence = new_auto_trim
-        if playback.auto_trim_silence then
-            if playback.current_playing_file and playback.current_playing_file ~= "" then tkmb_apply_auto_trim_selection(playback.current_playing_file, true) end
-        else
-            tkmb_clear_auto_trim_selection()
-        end
-        save_options()
-    end
-    if r.ImGui_IsItemHovered(ctx) then
-        r.ImGui_SetTooltip(ctx, "Automatically selects the non-silent part of audio files for preview and inserts. Manual waveform selections are preserved.")
-    end
-    if playback.auto_trim_silence then
-        r.ImGui_Indent(ctx, 16)
-        local auto_trim_threshold_changed, new_auto_trim_threshold = r.ImGui_SliderDouble(ctx, "Auto Trim Threshold", playback.auto_trim_silence_threshold_db, -96.0, -12.0, "%.0f dB")
-        if auto_trim_threshold_changed then
-            playback.auto_trim_silence_threshold_db = new_auto_trim_threshold
-            waveform.silence_trim_cache = {}
-            if playback.current_playing_file and playback.current_playing_file ~= "" then tkmb_apply_auto_trim_selection(playback.current_playing_file, true) end
-            save_options()
-        end
-        local auto_trim_padding_changed, new_auto_trim_padding = r.ImGui_SliderDouble(ctx, "Auto Trim Padding", playback.auto_trim_silence_padding_ms, 0.0, 250.0, "%.0f ms")
-        if auto_trim_padding_changed then
-            playback.auto_trim_silence_padding_ms = new_auto_trim_padding
-            waveform.silence_trim_cache = {}
-            if playback.current_playing_file and playback.current_playing_file ~= "" then tkmb_apply_auto_trim_selection(playback.current_playing_file, true) end
-            save_options()
-        end
-        r.ImGui_Unindent(ctx, 16)
-    end
-
-    r.ImGui_Spacing(ctx)
-    local lufs_target_changed, new_lufs_target = r.ImGui_SliderDouble(ctx, "Normalize Target LUFS", playback.lufs_normalize_target, -30.0, -6.0, "%.1f LUFS")
-    if lufs_target_changed then
-        playback.lufs_normalize_target = new_lufs_target
-        save_options()
-    end
-    if r.ImGui_IsItemHovered(ctx) then
-        r.ImGui_SetTooltip(ctx, "Used by the right-click normalized insert action when a saved LUFS analysis exists for the sample.")
-    end
-
-    r.ImGui_Spacing(ctx)
-    local stop_on_insert_changed, new_stop_on_insert = r.ImGui_Checkbox(ctx, "Stop Preview On Insert/Load", playback.stop_on_insert)
-    if stop_on_insert_changed then
-        playback.stop_on_insert = new_stop_on_insert
-        save_options()
-    end
-    if r.ImGui_IsItemHovered(ctx) then
-        r.ImGui_SetTooltip(ctx, "Stop the preview automatically after dragging/inserting to arrange or loading into RS5K/Cartridge.")
-    end
-
-    r.ImGui_Spacing(ctx)
-    local pitch_detection_changed, new_pitch_detection = r.ImGui_Checkbox(ctx, "Show Pitch Detection", ui.pitch_detection_enabled)
-    if pitch_detection_changed then
-        ui.pitch_detection_enabled = new_pitch_detection
-        save_options()
-    end
-    if r.ImGui_IsItemHovered(ctx) then
-        r.ImGui_SetTooltip(ctx, "Show real-time pitch detection during audio playback in the waveform view.\nDisplays the detected musical note and frequency.")
-    end
-
-    if ui.pitch_detection_enabled then
-        r.ImGui_Indent(ctx, 16)
-        r.ImGui_Text(ctx, "Preset:")
-        r.ImGui_SameLine(ctx)
-        if r.ImGui_SmallButton(ctx, "Fast##pitch_preset_fast") then
-            ui_settings.pitch_stability_time_sec = 0.25
-            ui_settings.pitch_update_interval_sec = 0.1
-            ui_settings.pitch_consistency_tolerance = 0.20
-            ui_settings.pitch_history_size = 3
-            save_options()
-        end
-        r.ImGui_SameLine(ctx)
-        if r.ImGui_SmallButton(ctx, "Balanced##pitch_preset_bal") then
-            ui_settings.pitch_stability_time_sec = 0.6
-            ui_settings.pitch_update_interval_sec = 0.2
-            ui_settings.pitch_consistency_tolerance = 0.15
-            ui_settings.pitch_history_size = 5
-            save_options()
-        end
-        r.ImGui_SameLine(ctx)
-        if r.ImGui_SmallButton(ctx, "Smooth##pitch_preset_smooth") then
-            ui_settings.pitch_stability_time_sec = 1.0
-            ui_settings.pitch_update_interval_sec = 0.25
-            ui_settings.pitch_consistency_tolerance = 0.10
-            ui_settings.pitch_history_size = 7
-            save_options()
-        end
-        r.ImGui_Spacing(ctx)
-        local stab_ms = math.floor((ui_settings.pitch_stability_time_sec or 0.6) * 1000 + 0.5)
-        local stab_changed, new_stab = r.ImGui_SliderInt(ctx, "Pitch Stability (ms)##pitch_stab", stab_ms, 100, 1500)
-        if stab_changed then
-            ui_settings.pitch_stability_time_sec = new_stab / 1000
-            save_options()
-        end
-        if r.ImGui_IsItemHovered(ctx) then
-            r.ImGui_SetTooltip(ctx, "How long a pitch must remain consistent before being shown.\nHigher = more stable but slower; lower = more responsive.")
-        end
-
-        local upd_ms = math.floor((ui_settings.pitch_update_interval_sec or 0.2) * 1000 + 0.5)
-        local upd_changed, new_upd = r.ImGui_SliderInt(ctx, "Pitch Update (ms)##pitch_upd", upd_ms, 50, 500)
-        if upd_changed then
-            ui_settings.pitch_update_interval_sec = new_upd / 1000
-            save_options()
-        end
-        if r.ImGui_IsItemHovered(ctx) then
-            r.ImGui_SetTooltip(ctx, "How often pitch is re-analyzed.\nLower = more CPU; higher = slower reaction.")
-        end
-
-        local tol_pct = math.floor((ui_settings.pitch_consistency_tolerance or 0.15) * 100 + 0.5)
-        local tol_changed, new_tol = r.ImGui_SliderInt(ctx, "Pitch Sensitivity (%)##pitch_tol", tol_pct, 5, 30)
-        if tol_changed then
-            ui_settings.pitch_consistency_tolerance = new_tol / 100
-            save_options()
-        end
-        if r.ImGui_IsItemHovered(ctx) then
-            r.ImGui_SetTooltip(ctx, "Allowed deviation between consecutive measurements before pitch is considered jumping.\nLower = stricter (more stable on clean tones); higher = tolerates vibrato/noise.")
-        end
-        r.ImGui_Unindent(ctx, 16)
-    end
-
-    r.ImGui_Spacing(ctx)
-    local nojump_changed, nojump_new = r.ImGui_Checkbox(ctx, "Saved Searches: don't jump to folder", ui_settings.saved_search_no_jump)
-    if nojump_changed then
-        ui_settings.saved_search_no_jump = nojump_new
-        save_options()
-    end
-    if r.ImGui_IsItemHovered(ctx) then
-        r.ImGui_SetTooltip(ctx, "When enabled, applying a saved search only loads its content\n(files, filters, search term) without switching the active view\nor changing the selected folder/location in the side panel.")
-    end
-
-    r.ImGui_Spacing(ctx)
-    r.ImGui_Spacing(ctx)
-    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), header_color)
-    r.ImGui_SeparatorText(ctx, "File Type Filters")
-    r.ImGui_PopStyleColor(ctx, 1)
-    r.ImGui_Spacing(ctx)
-
-    local f_audio_changed, f_audio_new = r.ImGui_Checkbox(ctx, "Audio##ftype", ui_settings.filter_audio)
-    if f_audio_changed then
-        ui_settings.filter_audio = f_audio_new
-        apply_filter_change()
-    end
-    if r.ImGui_IsItemHovered(ctx) then
-        r.ImGui_SetTooltip(ctx, "Show audio files: wav, mp3, aif, aiff, flac, ogg, wma, m4a, aac")
-    end
     r.ImGui_SameLine(ctx)
-    local f_midi_changed, f_midi_new = r.ImGui_Checkbox(ctx, "MIDI##ftype", ui_settings.filter_midi)
-    if f_midi_changed then
-        ui_settings.filter_midi = f_midi_new
-        apply_filter_change()
+    if r.ImGui_Button(ctx, "Save as...") then
+        tkmb_setwin.new_name = ""
+        r.ImGui_OpenPopup(ctx, "##set_save_as")
     end
-    if r.ImGui_IsItemHovered(ctx) then
-        r.ImGui_SetTooltip(ctx, "Show MIDI files: mid, midi")
+    r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_WindowPadding(), 10, 10)
+    if r.ImGui_BeginPopup(ctx, "##set_save_as") then
+        if r.ImGui_IsWindowAppearing(ctx) then r.ImGui_SetKeyboardFocusHere(ctx) end
+        r.ImGui_SetNextItemWidth(ctx, 200)
+        local _, text = r.ImGui_InputTextWithHint(ctx, "##set_new_name", "Name of the preset", tkmb_setwin.new_name or "")
+        if text then tkmb_setwin.new_name = text end
+        local enter = r.ImGui_IsItemDeactivated(ctx)
+            and (r.ImGui_IsKeyPressed(ctx, r.ImGui_Key_Enter(), false) or r.ImGui_IsKeyPressed(ctx, r.ImGui_Key_KeypadEnter(), false))
+        r.ImGui_SameLine(ctx)
+        if r.ImGui_Button(ctx, "Save") then enter = true end
+        local new = (tkmb_setwin.new_name or ""):gsub('[\\/:*?"<>|]', "_"):match("^%s*(.-)%s*$")
+        if enter and new ~= "" then
+            local taken = false
+            for _, p in ipairs(list) do if p:lower() == new:lower() then taken = true end end
+            if not taken or r.ShowMessageBox("Preset '" .. new .. "' exists. Replace it?", "Save preset", 4) == 6 then
+                if save_preset(new) then tkmb_setwin.preset = new
+                else r.ShowMessageBox("Failed to save preset", "Error", 0) end
+                r.ImGui_CloseCurrentPopup(ctx)
+            end
+        end
+        r.ImGui_EndPopup(ctx)
     end
+    r.ImGui_PopStyleVar(ctx)
+    if name then
+        r.ImGui_SameLine(ctx)
+        if r.ImGui_Button(ctx, "Update") and not save_preset(name) then r.ShowMessageBox("Failed to resave preset", "Error", 0) end
+        tkmb_setwin.tip("Save the current settings in this preset")
+        r.ImGui_SameLine(ctx)
+        if r.ImGui_Button(ctx, "Delete") and r.ShowMessageBox("Delete preset '" .. name .. "'?", "Confirm", 4) == 6 then
+            delete_preset(name)
+            tkmb_setwin.preset = nil
+        end
+    end
+    -- every page back to a fresh install's settings, right-hand end
+    local w = r.ImGui_CalcTextSize(ctx, "Reset all") + 12
     r.ImGui_SameLine(ctx)
-    local f_video_changed, f_video_new = r.ImGui_Checkbox(ctx, "Video##ftype", ui_settings.filter_video)
-    if f_video_changed then
-        ui_settings.filter_video = f_video_new
-        apply_filter_change()
+    local x = r.ImGui_GetWindowWidth(ctx) - w - 16
+    if x > r.ImGui_GetCursorPosX(ctx) then r.ImGui_SetCursorPosX(ctx, x) end
+    if r.ImGui_Button(ctx, "Reset all") and r.ShowMessageBox("Put every setting on all pages back to its default?\n\nYour folders, collections, saved searches and presets are kept.",
+        "Reset all settings", 4) == 6 then
+        tkmb_setwin.reset_all()
     end
-    if r.ImGui_IsItemHovered(ctx) then
-        r.ImGui_SetTooltip(ctx, "Show video files: mp4, mov, avi, wmv, mkv")
-    end
-    r.ImGui_SameLine(ctx)
-    local f_image_changed, f_image_new = r.ImGui_Checkbox(ctx, "Images##ftype", ui_settings.filter_image)
-    if f_image_changed then
-        ui_settings.filter_image = f_image_new
-        apply_filter_change()
-    end
-    if r.ImGui_IsItemHovered(ctx) then
-        r.ImGui_SetTooltip(ctx, "Show image files: jpg, jpeg, png, gif, bmp")
-    end
-
-    r.ImGui_Spacing(ctx)
-    r.ImGui_Spacing(ctx)
-    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), header_color)
-    r.ImGui_SeparatorText(ctx, "Table Columns Visibility")
-    r.ImGui_PopStyleColor(ctx, 1)
-    r.ImGui_Spacing(ctx)
-
-    r.ImGui_Text(ctx, "Essential:")
-
-    local ch1, val1 = r.ImGui_Checkbox(ctx, "Name##col", ui_settings.visible_columns.name)
-    if ch1 then ui_settings.visible_columns.name = val1; save_options() end
-    r.ImGui_SameLine(ctx, 200)
-
-    ch1, val1 = r.ImGui_Checkbox(ctx, "Category##col", ui_settings.visible_columns.category)
-    if ch1 then ui_settings.visible_columns.category = val1; category_cache = tkmb_catfix.fresh(); cached_cat_counts = {}; cached_cat_counts_loc = ""; cached_cat_filter = {}; cached_cat_filter_key = ""; save_options() end
-    r.ImGui_SameLine(ctx, 320)
-
-    ch1, val1 = r.ImGui_Checkbox(ctx, "Type##col", ui_settings.visible_columns.type)
-    if ch1 then ui_settings.visible_columns.type = val1; save_options() end
-    r.ImGui_SameLine(ctx, 440)
-
-    ch1, val1 = r.ImGui_Checkbox(ctx, "Size##col", ui_settings.visible_columns.size)
-    if ch1 then ui_settings.visible_columns.size = val1; save_options() end
-
-    ch1, val1 = r.ImGui_Checkbox(ctx, "Duration##col", ui_settings.visible_columns.duration)
-    if ch1 then ui_settings.visible_columns.duration = val1; save_options() end
-    r.ImGui_SameLine(ctx, 200)
-
-    ch1, val1 = r.ImGui_Checkbox(ctx, "Wave##col", ui_settings.visible_columns.wave or false)
-    if ch1 then ui_settings.visible_columns.wave = val1; save_options() end
-    if r.ImGui_IsItemHovered(ctx) then
-        r.ImGui_SetTooltip(ctx, "Waveform per file. Peaks are cached on disk, so only the first look at a file costs anything.")
-    end
-
-    ch1, val1 = r.ImGui_Checkbox(ctx, "Sample Rate##col", ui_settings.visible_columns.sample_rate)
-    if ch1 then ui_settings.visible_columns.sample_rate = val1; save_options() end
-    r.ImGui_SameLine(ctx, 200)
-
-    ch1, val1 = r.ImGui_Checkbox(ctx, "Channels##col", ui_settings.visible_columns.channels)
-    if ch1 then ui_settings.visible_columns.channels = val1; save_options() end
-    r.ImGui_SameLine(ctx, 320)
-
-    ch1, val1 = r.ImGui_Checkbox(ctx, "BPM##col", ui_settings.visible_columns.bpm)
-    if ch1 then ui_settings.visible_columns.bpm = val1; save_options() end
-    r.ImGui_SameLine(ctx, 440)
-
-    ch1, val1 = r.ImGui_Checkbox(ctx, "Key##col", ui_settings.visible_columns.key)
-    if ch1 then ui_settings.visible_columns.key = val1; save_options() end
-    r.ImGui_SameLine(ctx, 560)
-
-    ch1, val1 = r.ImGui_Checkbox(ctx, "LUFS##col", ui_settings.visible_columns.lufs or false)
-    if ch1 then ui_settings.visible_columns.lufs = val1; save_options() end
-
-    r.ImGui_Spacing(ctx)
-    r.ImGui_Separator(ctx)
-    r.ImGui_Spacing(ctx)
-
-    r.ImGui_Text(ctx, "Music Metadata:")
-
-    ch1, val1 = r.ImGui_Checkbox(ctx, "Artist##col", ui_settings.visible_columns.artist)
-    if ch1 then ui_settings.visible_columns.artist = val1; save_options() end
-    r.ImGui_SameLine(ctx, 200)
-
-    ch1, val1 = r.ImGui_Checkbox(ctx, "Album##col", ui_settings.visible_columns.album)
-    if ch1 then ui_settings.visible_columns.album = val1; save_options() end
-    r.ImGui_SameLine(ctx, 320)
-
-    ch1, val1 = r.ImGui_Checkbox(ctx, "Title##col", ui_settings.visible_columns.title)
-    if ch1 then ui_settings.visible_columns.title = val1; save_options() end
-    r.ImGui_SameLine(ctx, 440)
-
-    ch1, val1 = r.ImGui_Checkbox(ctx, "Track##col", ui_settings.visible_columns.track)
-    if ch1 then ui_settings.visible_columns.track = val1; save_options() end
-
-    ch1, val1 = r.ImGui_Checkbox(ctx, "Year##col", ui_settings.visible_columns.year)
-    if ch1 then ui_settings.visible_columns.year = val1; save_options() end
-    r.ImGui_SameLine(ctx, 200)
-
-    ch1, val1 = r.ImGui_Checkbox(ctx, "Genre##col", ui_settings.visible_columns.genre)
-    if ch1 then ui_settings.visible_columns.genre = val1; save_options() end
-    r.ImGui_SameLine(ctx, 320)
-
-    ch1, val1 = r.ImGui_Checkbox(ctx, "Comment##col", ui_settings.visible_columns.comment)
-    if ch1 then ui_settings.visible_columns.comment = val1; save_options() end
-    r.ImGui_SameLine(ctx, 440)
-
-    ch1, val1 = r.ImGui_Checkbox(ctx, "Composer##col", ui_settings.visible_columns.composer)
-    if ch1 then ui_settings.visible_columns.composer = val1; save_options() end
-
-    ch1, val1 = r.ImGui_Checkbox(ctx, "Publisher##col", ui_settings.visible_columns.publisher)
-    if ch1 then ui_settings.visible_columns.publisher = val1; save_options() end
-    r.ImGui_SameLine(ctx, 200)
-
-    ch1, val1 = r.ImGui_Checkbox(ctx, "Time Signature##col", ui_settings.visible_columns.timesignature)
-    if ch1 then ui_settings.visible_columns.timesignature = val1; save_options() end
-
-    r.ImGui_Spacing(ctx)
-    r.ImGui_Separator(ctx)
-    r.ImGui_Spacing(ctx)
-
-    r.ImGui_Text(ctx, "Technical Metadata:")
-
-    ch1, val1 = r.ImGui_Checkbox(ctx, "Bitrate##col", ui_settings.visible_columns.bitrate)
-    if ch1 then ui_settings.visible_columns.bitrate = val1; save_options() end
-    r.ImGui_SameLine(ctx, 200)
-
-    ch1, val1 = r.ImGui_Checkbox(ctx, "Bit Depth##col", ui_settings.visible_columns.bitspersample)
-    if ch1 then ui_settings.visible_columns.bitspersample = val1; save_options() end
-    r.ImGui_SameLine(ctx, 320)
-
-    ch1, val1 = r.ImGui_Checkbox(ctx, "Encoder##col", ui_settings.visible_columns.encoder)
-    if ch1 then ui_settings.visible_columns.encoder = val1; save_options() end
-    r.ImGui_SameLine(ctx, 440)
-
-    ch1, val1 = r.ImGui_Checkbox(ctx, "Copyright##col", ui_settings.visible_columns.copyright)
-    if ch1 then ui_settings.visible_columns.copyright = val1; save_options() end
-
-    r.ImGui_Spacing(ctx)
-    r.ImGui_Separator(ctx)
-    r.ImGui_Spacing(ctx)
-
-    r.ImGui_Text(ctx, "BWF Metadata:")
-
-    ch1, val1 = r.ImGui_Checkbox(ctx, "Description##col", ui_settings.visible_columns.desc)
-    if ch1 then ui_settings.visible_columns.desc = val1; save_options() end
-    r.ImGui_SameLine(ctx, 200)
-
-    ch1, val1 = r.ImGui_Checkbox(ctx, "Originator##col", ui_settings.visible_columns.originator)
-    if ch1 then ui_settings.visible_columns.originator = val1; save_options() end
-    r.ImGui_SameLine(ctx, 320)
-
-    ch1, val1 = r.ImGui_Checkbox(ctx, "Orig Ref##col", ui_settings.visible_columns.originatorref)
-    if ch1 then ui_settings.visible_columns.originatorref = val1; save_options() end
-    r.ImGui_SameLine(ctx, 440)
-
-    ch1, val1 = r.ImGui_Checkbox(ctx, "Date##col", ui_settings.visible_columns.date)
-    if ch1 then ui_settings.visible_columns.date = val1; save_options() end
-
-    ch1, val1 = r.ImGui_Checkbox(ctx, "Time##col", ui_settings.visible_columns.time)
-    if ch1 then ui_settings.visible_columns.time = val1; save_options() end
-    r.ImGui_SameLine(ctx, 200)
-
-    ch1, val1 = r.ImGui_Checkbox(ctx, "UMID##col", ui_settings.visible_columns.umid)
-    if ch1 then ui_settings.visible_columns.umid = val1; save_options() end
-
-    r.ImGui_Spacing(ctx)
-    r.ImGui_Spacing(ctx)
-    r.ImGui_Separator(ctx)
-    r.ImGui_Spacing(ctx)
-
-    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), 0xFF4444FF)
-    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), 0xFF6666FF)
-    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), 0xFF8888FF)
-    if r.ImGui_Button(ctx, "Reset to Default Settings", -1, 0) then
-        ui_settings.window_bg_brightness = 0.12
-        ui_settings.window_opacity = 0.94
-        ui_settings.text_brightness = 1.0
-        ui_settings.grid_brightness = 1.0
-        ui_settings.button_brightness = 0.25
-        ui_settings.button_text_brightness = 1.0
-        ui_settings.waveform_hue = 0.55
-        ui_settings.waveform_thickness = 1.0
-        ui_settings.waveform_resolution_multiplier = 2.0
-        ui_settings.accent_hue = 0.55
-        ui_settings.selection_hue = 0.16
-        ui_settings.selection_saturation = 1.0
-        ui_settings.show_waveform_bg = true
-        ui_settings.hide_scrollbar = false
-        ui_settings.button_height = 25
-        ui_settings.selected_font = "Arial"
-        font_objects = {}  
-        update_fonts()  
-        save_options()
-    end
-    r.ImGui_PopStyleColor(ctx, 3)
-
-    r.ImGui_PopStyleColor(ctx, 9)
-    r.ImGui_PopStyleVar(ctx, 2)
+    tkmb_studio.end_footer(ctx)
 end
 
-function tkmb_ui.draw_shortcuts_page()
-    -- Keyboard Shortcuts Panel
-    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), hsv_to_color(ui_settings.accent_hue))
-    r.ImGui_Text(ctx, "KEYBOARD SHORTCUTS")
-    r.ImGui_PopStyleColor(ctx, 1)
-    r.ImGui_Spacing(ctx)
-    r.ImGui_Spacing(ctx)
+function tkmb_setwin.reset_all()
+    local all = { { "s.pitch_history_size" } }
+    for _, page in pairs(tkmb_setwin.pages) do
+        for _, card in ipairs(page.cards or {}) do
+            for _, row in ipairs(card[2]) do
+                if row[2] then all[#all + 1] = { row[2] } end
+                for _, k in ipairs(row.keys or {}) do all[#all + 1] = { k[2] } end
+            end
+        end
+    end
+    tkmb_studio.reset_keys(all)
+end
 
-    -- Playback Controls
-    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), hsv_to_color(ui_settings.accent_hue, 1.0, 0.8))
-    r.ImGui_Text(ctx, "PLAYBACK")
-    r.ImGui_PopStyleColor(ctx, 1)
-    r.ImGui_Spacing(ctx)
-    r.ImGui_BulletText(ctx, "Spacebar           Play / Stop Preview")
-    r.ImGui_BulletText(ctx, "Enter/Return       Play / Pause Preview (resumes from pause position)")
-    r.ImGui_BulletText(ctx, "Click Waveform     Seek to Position")
-    r.ImGui_BulletText(ctx, "Drag Waveform      Create Time Selection")
-    r.ImGui_BulletText(ctx, "Drag Selection     Drag the selected section onto a track (only that part is inserted)")
-    r.ImGui_BulletText(ctx, "norm Button        Normalize preview (right-click: Peak / LUFS, targets)")
-    r.ImGui_BulletText(ctx, "- Button           Hide / show the oscilloscope (end of the transport row)")
-    r.ImGui_Spacing(ctx)
-    r.ImGui_Spacing(ctx)
+function tkmb_setwin.draw()
+    tkmb_setwin.focused = false
+    if not tkmb_setwin.open then return end
+    tkmb_setwin.colours()
+    local n_col, n_var = tkmb_studio.push(ctx)
+    tkmb_studio.next_window_size(ctx)
+    -- No ImGui title bar: like the browser itself, the window draws its own header.
+    -- It moves by dragging any empty spot.
+    local visible, open = r.ImGui_Begin(ctx, "TK Media Browser - Settings###tkmb_settings_window", true,
+        r.ImGui_WindowFlags_NoCollapse() | r.ImGui_WindowFlags_NoTitleBar() | r.ImGui_WindowFlags_NoScrollbar() | r.ImGui_WindowFlags_NoScrollWithMouse())
+    if visible then
+        tkmb_setwin.focused = r.ImGui_IsWindowFocused(ctx, r.ImGui_FocusedFlags_RootAndChildWindows())
+        local popup = r.ImGui_IsPopupOpen(ctx, '', r.ImGui_PopupFlags_AnyPopupId())
+        local find = tkmb_setwin.focused and r.ImGui_IsKeyDown(ctx, r.ImGui_Mod_Ctrl()) and r.ImGui_IsKeyPressed(ctx, r.ImGui_Key_F(), false)
+        if tkmb_setwin.focused and not popup and r.ImGui_IsKeyPressed(ctx, r.ImGui_Key_Escape(), false) then
+            -- Escape empties the search first, then closes
+            if tkmb_studio.search_active or tkmb_setwin.search ~= "" then tkmb_setwin.search = "" else open = false end
+        end
+        local close
+        close, tkmb_setwin.search = tkmb_studio.title_row(ctx, { name = "MEDIA BROWSER", version = tkmb_setwin.version(), search = tkmb_setwin.search, focus_search = find })
+        if close then open = false end
 
-    -- Selection & insert
-    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), hsv_to_color(ui_settings.accent_hue, 1.0, 0.8))
-    r.ImGui_Text(ctx, "SELECTION & INSERT")
-    r.ImGui_PopStyleColor(ctx, 1)
-    r.ImGui_Spacing(ctx)
-    r.ImGui_BulletText(ctx, "Click              Select File")
-    r.ImGui_BulletText(ctx, "Shift+Click        Select Range")
-    r.ImGui_BulletText(ctx, "Ctrl+Click         Add / Remove File from Selection")
-    r.ImGui_BulletText(ctx, "Ctrl+Shift+Click   Add Range to Selection")
-    r.ImGui_BulletText(ctx, "Ctrl+A             Select All Files in View")
-    r.ImGui_BulletText(ctx, "Double-Click       Insert File at Edit Cursor (can be switched off in Settings)")
-    r.ImGui_BulletText(ctx, "Alt+Click          Insert File at Edit Cursor; on a selected file: the whole")
-    r.ImGui_Text(ctx, "                   selection, end to end")
-    r.ImGui_BulletText(ctx, "Right-Click        Insert in sequence / on separate tracks, Set Category,")
-    r.ImGui_Text(ctx, "                   LUFS, collections - for the whole selection")
-    r.ImGui_Spacing(ctx)
-    r.ImGui_Spacing(ctx)
+        local win_w, win_h = r.ImGui_GetWindowSize(ctx)
+        local wide = win_w >= 460
+        local body_h = math.max(40, win_h - r.ImGui_GetCursorPosY(ctx) - tkmb_studio.footer_height(ctx) - 1)
+        local picked
+        if wide then
+            if tkmb_studio.begin_area(ctx, "##set_nav", 172, body_h, 8, 8, "base") then
+                picked = tkmb_studio.nav(ctx, tkmb_setwin.groups, { selected = tkmb_setwin.page, filter = tkmb_setwin.search, index = tkmb_setwin.index })
+                r.ImGui_EndChild(ctx)
+            end
+            r.ImGui_SameLine(ctx, 0, 0)
+        end
+        if tkmb_studio.begin_area(ctx, "##set_page", 0, body_h, 14, 8) then
+            local page = tkmb_setwin.pages[tkmb_setwin.page]
+            if not wide then
+                -- docked narrow: the page list as a menu above the page
+                r.ImGui_SetNextItemWidth(ctx, -1)
+                if r.ImGui_BeginCombo(ctx, "##set_page_menu", page.label) then
+                    for _, g in ipairs(tkmb_setwin.groups) do
+                        for _, it in ipairs(g.items) do
+                            if r.ImGui_Selectable(ctx, it.label, it == page) then picked = it.id end
+                        end
+                    end
+                    r.ImGui_EndCombo(ctx)
+                end
+            end
+            tkmb_studio.begin_page(page.id)
+            tkmb_studio.page_title(ctx, page.label, wide and page.hint or nil)
+            if page.sheet then tkmb_setwin.draw_sheet() end
+            for _, card in ipairs(page.cards or {}) do
+                if tkmb_studio.begin_card(ctx, card[1], page.id .. card[1]) then
+                    for _, row in ipairs(card[2]) do tkmb_setwin.draw_row(row) end
+                    tkmb_studio.end_card(ctx)
+                end
+            end
+            tkmb_studio.end_page()
+            tkmb_studio.apply_flash_scroll(ctx)
+            r.ImGui_EndChild(ctx)
+        end
+        tkmb_setwin.footer()
+        if picked then
+            tkmb_setwin.page = picked
+            if picked ~= "shortcuts" then tkmb_setwin.last_page = picked end
+        end
+        if not r.ImGui_IsWindowDocked(ctx) then tkmb_studio.remember_size(ctx) end
+        r.ImGui_End(ctx)
+    end
+    tkmb_studio.pop(ctx, n_col, n_var)
+    if not open then tkmb_setwin.open = false end
+end
 
-    -- Tags
-    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), hsv_to_color(ui_settings.accent_hue, 1.0, 0.8))
-    r.ImGui_Text(ctx, "COLLECTIONS ROW (ABOVE THE FILE LIST)")
-    r.ImGui_PopStyleColor(ctx, 1)
-    r.ImGui_Spacing(ctx)
-    r.ImGui_BulletText(ctx, "Click              Show only files in this collection (click again: all), also in Tree View")
-    r.ImGui_BulletText(ctx, "Ctrl+Click         Combine collections (files must be in all of them)")
-    r.ImGui_BulletText(ctx, "Right-Click        Add / remove the selected files")
-    r.ImGui_BulletText(ctx, "+ Button           New collection, with the selected files in it")
-    r.ImGui_BulletText(ctx, "Arrow              Fold the row away")
-    r.ImGui_BulletText(ctx, "Dots in Tree View  The collections a file is in, one per group (hover: names)")
-    r.ImGui_Spacing(ctx)
-    r.ImGui_Spacing(ctx)
+-- A new font is made between two frames: the window is still drawn in the old one.
+function tkmb_setwin.apply_font()
+    if not tkmb_setwin.new_font then return end
+    tkmb_setwin.new_font = nil
+    font_objects = {}
+    update_fonts()
+end
 
-    -- Drag & Drop
-    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), hsv_to_color(ui_settings.accent_hue, 1.0, 0.8))
-    r.ImGui_Text(ctx, "DRAG & DROP TO ARRANGE")
-    r.ImGui_PopStyleColor(ctx, 1)
-    r.ImGui_Spacing(ctx)
-    r.ImGui_BulletText(ctx, "Drag to Track      Insert file at drop position")
-    r.ImGui_BulletText(ctx, "Drag Selection     From the waveform: insert just the selected section")
-    r.ImGui_BulletText(ctx, "Drag to Lane       Drop onto a fixed lane to insert there")
-    r.ImGui_BulletText(ctx, "Shift+Drag         Drop into a new fixed lane (auto-enables fixed lanes)")
-    r.ImGui_Spacing(ctx)
-    r.ImGui_Spacing(ctx)
-
-    -- Zoom & Navigation
-    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), hsv_to_color(ui_settings.accent_hue, 1.0, 0.8))
-    r.ImGui_Text(ctx, "ZOOM & NAVIGATION")
-    r.ImGui_PopStyleColor(ctx, 1)
-    r.ImGui_Spacing(ctx)
-    r.ImGui_BulletText(ctx, "Ctrl+Wheel         Horizontal Zoom (1x-8x)")
-    r.ImGui_BulletText(ctx, "Ctrl+Alt+Wheel     Vertical Zoom (0.5x-10x)")
-    r.ImGui_BulletText(ctx, "Wheel              Horizontal Scroll (when zoomed)")
-    r.ImGui_BulletText(ctx, "RESET Button       Reset All Zoom (visible when zoomed)")
-    r.ImGui_Spacing(ctx)
-    r.ImGui_Spacing(ctx)
-
-    -- Navigation
-    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), hsv_to_color(ui_settings.accent_hue, 1.0, 0.8))
-    r.ImGui_Text(ctx, "NAVIGATION")
-    r.ImGui_PopStyleColor(ctx, 1)
-    r.ImGui_Spacing(ctx)
-    r.ImGui_BulletText(ctx, "Up/Down Arrow      Navigate File List")
-    r.ImGui_BulletText(ctx, "Page Up/Down       Jump Multiple Files")
-    r.ImGui_BulletText(ctx, "Home/End           First/Last File")
-    r.ImGui_BulletText(ctx, "Right-Click        Context Menu")
-    r.ImGui_BulletText(ctx, "Enter              Open/Close Folder (Tree View)")
-    r.ImGui_BulletText(ctx, "Left Arrow         Close Folder / Go To Parent (Tree View)")
-    r.ImGui_BulletText(ctx, "Right Arrow        Open Folder / Go Into It (Tree View)")
-    r.ImGui_BulletText(ctx, "Shift+Left Arrow   Collapse All Folders (Tree / Grouped View, or the button)")
-    r.ImGui_Spacing(ctx)
-    r.ImGui_Spacing(ctx)
-
-    -- View Options
-    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), hsv_to_color(ui_settings.accent_hue, 1.0, 0.8))
-    r.ImGui_Text(ctx, "VIEW OPTIONS")
-    r.ImGui_PopStyleColor(ctx, 1)
-    r.ImGui_Spacing(ctx)
-    r.ImGui_BulletText(ctx, "SPECTRAL Button    Toggle FFT Frequency Analysis")
-    r.ImGui_BulletText(ctx, "GRID Button        Toggle Time Grid Overlay")
-    r.ImGui_BulletText(ctx, "SOLO Button        Solo Selected File (others hidden)")
-    r.ImGui_Spacing(ctx)
-    r.ImGui_Spacing(ctx)
-
-    -- Waveform Features
-    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), hsv_to_color(ui_settings.accent_hue, 1.0, 0.8))
-    r.ImGui_Text(ctx, "WAVEFORM FEATURES")
-    r.ImGui_PopStyleColor(ctx, 1)
-    r.ImGui_Spacing(ctx)
-    r.ImGui_BulletText(ctx, "Spectral Colors:   Red=Bass, Orange=Low-Mid, Green=Mid,")
-    r.ImGui_Text(ctx, "                   Blue=High-Mid, Purple=High")
-    r.ImGui_BulletText(ctx, "Zoom Indicators:   H: Xx (horizontal), V: X.Xx (vertical)")
-    r.ImGui_BulletText(ctx, "Resolution:        Adjust in Settings (1x-8x detail)")
-    r.ImGui_Spacing(ctx)
-    r.ImGui_Spacing(ctx)
-
-    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), hsv_to_color(ui_settings.accent_hue, 1.0, 0.8))
-    r.ImGui_Text(ctx, "SLICE / INSERT")
-    r.ImGui_PopStyleColor(ctx, 1)
-    r.ImGui_Spacing(ctx)
-    r.ImGui_BulletText(ctx, "SLICE Button       Detect transients (uses Sens slider)")
-    r.ImGui_BulletText(ctx, "CLEAR Button       Remove all slice markers")
-    r.ImGui_BulletText(ctx, "Sens Slider        Slice detection sensitivity (0.0-1.0)")
-    r.ImGui_BulletText(ctx, "REV Button         Visual reverse + reverse inserted slices")
-    r.ImGui_BulletText(ctx, "INS Button         Insert sliced sample on track at cursor")
-    r.ImGui_BulletText(ctx, "FD Button          Disable auto-fades on inserted slices")
-    r.ImGui_BulletText(ctx, "RND Button         Click: generate random slice order (numbers shown). Right-click: clear. INS plays in this order")
-    r.ImGui_BulletText(ctx, "Alt+Click marker   Start drag (move slice marker)")
-    r.ImGui_BulletText(ctx, "Alt+DoubleClick    On marker: remove / on waveform: add marker")
-    r.ImGui_BulletText(ctx, "Alt+RightClick     Select slice segment (INS = only that slice)")
-    r.ImGui_Spacing(ctx)
-    r.ImGui_Spacing(ctx)
-
-    -- Settings & Presets
-    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), hsv_to_color(ui_settings.accent_hue, 1.0, 0.8))
-    r.ImGui_Text(ctx, "SETTINGS & PRESETS")
-    r.ImGui_PopStyleColor(ctx, 1)
-    r.ImGui_Spacing(ctx)
-    r.ImGui_BulletText(ctx, "Menu > Settings    Opens this window on the Settings tab")
-    r.ImGui_BulletText(ctx, "Escape             Closes this window (in the browser: closes the browser)")
-    r.ImGui_BulletText(ctx, "Save Preset        Store Current Settings to JSON")
-    r.ImGui_BulletText(ctx, "Load Preset        Restore Saved Settings")
-    r.ImGui_BulletText(ctx, "Delete Preset      Remove Saved Preset")
-
+function tkmb_setwin.version()
+    if not tkmb_setwin.ver then
+        local f = io.open(debug.getinfo(1, "S").source:match("^@?(.*)"), "r")
+        local head = f and f:read(400) or ""
+        if f then f:close() end
+        tkmb_setwin.ver = head:match("@version%s+(%S+)") or ""
+    end
+    return tkmb_setwin.ver
 end
 
 function tkmb_ui.draw_main_content()
@@ -20243,6 +19865,8 @@ function loop()
     
     sync_transport_with_preview()
     
+    tkmb_setwin.apply_font()
+    tkmb_font.frame(ui_settings.selected_font)
     r.ImGui_PushFont(ctx, normal_font, font_size)
     reaper.ImGui_SetNextWindowBgAlpha(ctx, 0.9)
     local window_height = calculate_window_height()

@@ -2377,14 +2377,25 @@ v2.2.1
         </version>
     </reapack>
     <reapack name="TK_MEDIA_BROWSER(SA).lua" type="script" desc="TK MEDIA BROWSER">
-        <version name="1.4.5" author="TouristKiller" time="2026-12-13T19:21:07Z">
+        <version name="1.5.0" author="TouristKiller" time="2026-12-21T13:57:37Z">
         <source main="main">https://github.com/TouristKiller/TK-Scripts/raw/master/Media/TK_MEDIA_BROWSER(SA).lua</source>
         <source file="json_tkmb.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Media/json_tkmb.lua</source>
         <source file="tk_filename_categorizer.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Media/tk_filename_categorizer.lua</source>
         <source file="TKMBSETTINGS.png">https://github.com/TouristKiller/TK-Scripts/raw/master/Media/TKMBSETTINGS.png</source>
+        <source file="tkmb_studio.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Media/tkmb_studio.lua</source>
+        <source file="TK_Media_Browser_Fonts/BarlowSemiCondensed-Medium-TKMB.ttf">https://github.com/TouristKiller/TK-Scripts/raw/master/Media/TK_Media_Browser_Fonts/BarlowSemiCondensed-Medium-TKMB.ttf</source>
+        <source file="TK_Media_Browser_Fonts/OFL-Barlow.txt">https://github.com/TouristKiller/TK-Scripts/raw/master/Media/TK_Media_Browser_Fonts/OFL-Barlow.txt</source>
+        <source file="TK_Media_Browser_Fonts/README.txt">https://github.com/TouristKiller/TK-Scripts/raw/master/Media/TK_Media_Browser_Fonts/README.txt</source>
         <changelog><![CDATA[
-            v1.4.5:
-            + New: other TK scripts can see which file is selected in the browser. TK Theme Bit 0.9.15 has an action that puts that sample into every sampler on the selected tracks, with the settings of each sampler kept
+            v1.5.0:
+            + New: the Settings window has the layout of TK Transport and TK Trackname. A page list on the left (colors, layout, waveform, folders, files, columns, preview, insert, pitch, keyboard) with one page beside it, instead of one long list to scroll through. Every setting is still there, and the keyboard shortcuts are a page of the same window
+            + New: search in Settings (Ctrl+F). It finds settings on every page and a click takes you to the setting
+            + New: a setting that differs from its default shows a dot; click the dot to put that setting back, or use Reset page. Reset all puts every setting back after asking first, where the old button only did the look. Folders, collections, saved searches and presets are kept
+            + New: Barlow in the font list (Settings > Colors and font), the font of other TK scripts. It comes with the browser. A file name with letters it does not have, such as Cyrillic or Japanese, is drawn in Arial. Your own font choice stays as it is
+            + Changed: the transport icons are redrawn, sharper and a little larger, with a tooltip on each
+            + Changed: the two dots at the top right are now icons for the menu, Settings and close. In a very narrow window Settings is in the menu only
+            + Changed: picking a settings preset loads it right away; the separate Load button is gone. Update saves the current settings in the chosen preset
+            + Fixed: Show pitch came back on after a restart when you had switched it off. The same happened to Show pitch and the Folder (+) buttons when loading a preset
 ]]></changelog>
         </version>
     </reapack>
