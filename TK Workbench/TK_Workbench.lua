@@ -1,7 +1,9 @@
 -- @description TK Workbench
 -- @author TouristKiller
--- @version 1.0.19
+-- @version 1.0.20
 -- @changelog:
+-- v1.0.20
+--   + New module: Bit Inspector. The Inspector of TK Theme Bit inside Workbench, also in the split view, with the panel colours you chose in TK Theme Bit. The Inspector's own window still works, also at the same time. The module is in the list when TK Theme Bit is installed; it needs TK Theme Bit 0.9.36 or newer.
 -- v1.0.19
 --   + Automation Item Manager: Replace Selected Item: select an automation item in REAPER, click a pattern, and that item gets the curve. Its place and length stay, a looped item gets the pattern in every repeat, and one undo brings the old curve back. With nothing selected a click places a new item at the edit cursor as before, and dragging always places a new one. The line above the buttons tells when a click will replace something, and you can switch it off in the settings. Requested by Vagelis
 --   + Automation Item Manager: pooled copies of the item change along, and the message tells how many.
@@ -162,6 +164,10 @@ local module_names = {
   "render_hub",
   "sidechain"
 }
+-- TK Theme Bit's inspector: only for who has TK Theme Bit
+if r.file_exists(r.GetResourcePath() .. "/Scripts/TK Scripts/TK Theme Bit/TK_Theme_Bit_Inspector.lua") then
+  module_names[#module_names + 1] = "bit_inspector"
+end
 
 local theme_color_fields = {
   { key = "window_bg", label = "Window" },

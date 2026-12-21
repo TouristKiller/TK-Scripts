@@ -198,10 +198,10 @@ local function head(title, main)
   r.ImGui_DrawList_AddRectFilled(dl, x - 6, y, x + w + 6, y + 20, C.headbar)
   r.ImGui_PushFont(ctx, font_bold, 11)
   local tw, th = r.ImGui_CalcTextSize(ctx, title)
-  local room = main and w - 40 or w
+  local room = main and not TKBIT_HOST and w - 40 or w
   r.ImGui_DrawList_AddText(dl, x + math.max(0, (room - tw) / 2), y + (20 - th) / 2, C.headtext, title)
   r.ImGui_PopFont(ctx)
-  if main then
+  if main and not TKBIT_HOST then              -- (TKBIT_HOST: shown inside TK Workbench, which has these)
     -- dock / float (a panel, its left part filled when docked), then close
     local docked = r.ImGui_IsWindowDocked(ctx)
     r.ImGui_SetCursorScreenPos(ctx, x + w - 38, y + 2)
@@ -3268,7 +3268,7 @@ local function theme_says_open(v)
     i = i + 1
   end
 end
-if not U.OPS then theme_says_open(1) end
+if not U.OPS and not TKBIT_HOST then theme_says_open(1) end
 -- Clip Edit folds its own value column while the inspector runs: the loop writes the
 -- time every half second, so a crash (no atexit) does not leave it folded
 
@@ -3279,7 +3279,7 @@ r.atexit(function()
     r.DeleteExtState(U.EXT, "ops_open", false)
     r.DeleteExtState(U.EXT, "ops_close", false)
   else
-    theme_says_open(0)
+    if not TKBIT_HOST then theme_says_open(0) end
     r.DeleteExtState("TK Theme Bit", "inspector_open", false)
   end
   if cmd_id and cmd_id ~= 0 then
