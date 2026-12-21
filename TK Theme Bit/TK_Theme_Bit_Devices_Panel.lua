@@ -4725,7 +4725,7 @@ GB = 5000000;  KB = 4000000;  slot = 0;
 tok = 1 + floor(time_precise() * 1000000) % 1000000000 + rand(1000);
 wc = 2 * sz;  nact = 0;  nxt = 0;  pq = -1;  bp = 0;  tk = -1;  cnt = 0;  fresh = 1;  sw = 1;  sdir = 1;
 frzd = 0;  wrt = 1;  wg = 1;  wpf = 0;  stopat = 0;  colp = 0;  coln = 0;  colc = 0;  vt = 0;
-pkl = pkr = 0;  mht = 0;  fl = fr = 0;
+pkl = pkr = 0;  mht = 0;  fl = fr = 0;  lim = 1;
 function wave01(v) ( 0.5 - 0.5 * cos($pi * v); );
 function shape(k, u) ( k == 0 ? wave01(2 * u) : k == 1 ? ( u < 0.1 ? wave01(u * 10) : u > 0.9 ? wave01((1 - u) * 10) : 1; ) :
   k == 2 ? ( (u < 0.02 ? wave01(u * 50) : 1) * exp(-4 * u) * (1 - u) ) : ( (u > 0.98 ? wave01((1 - u) * 50) : 1) * exp(-4 * (1 - u)) * u ); );
@@ -4813,7 +4813,7 @@ tfb = fbk / 100;  tdw = wmix >= 99.99 ? 0 : cos(wmix * $pi / 200);  tww = sin(wm
 fresh ? ( fresh = 0;  fb = tfb;  dw = tdw;  ww = tww;  gn = tgn;  lcl = log(locut);  lch = log(hicut); );
 n1 = 1 / samplesblock;
 fbd = (tfb - fb) * n1;  dwd = (tdw - dw) * n1;  wwd = (tww - ww) * n1;
-k5 = 1 - exp(-1 / (0.02 * srate));
+k5 = 1 - exp(-1 / (0.02 * srate));  krl = 1 - exp(-1 / (0.15 * srate));
 wipe >= 0.5 ? ( sdir = -1;  wipe = 0;  sliderchange(2 ^ 19); );
 // Freeze: the grains look at what came in until now; the line itself stops once the grains that were playing are done
 frz >= 0.5 && !frzd ? (
@@ -4895,6 +4895,11 @@ while (k < nact) (
 );
 xl *= gn * sw;  xr *= gn * sw;
 xl = hL.hc_run(cL.lc_run(xl));  xr = hR.hc_run(cR.lc_run(xr));
+// (a safety: grains that line up, with Feedback on a short Position, can add up far above what came in,
+// up to REAPER muting the track. Held at 0 dB, and Feedback hears it held too)
+pl = max(abs(xl), abs(xr)) * lim;
+pl > 1 ? ( lim /= pl; ) : ( lim += (1 - lim) * krl; );
+xl *= lim;  xr *= lim;
 fl = xl;  fr = xr;
 xl *= ww;  xr *= ww;
 pkl = max(pkl, abs(xl));  pkr = max(pkr, abs(xr));
@@ -19492,8 +19497,15 @@ function D.grains_body(tr, i, guid, x, y, w, h, dl)
   local mid, half = gy0 + gh / 2, gh / 2 - 3
   local span = S.grd and S.grd.g == guid and S.grd.span
   if not span then
+    local need = (pos + spr + size) / 1000 * 1.1
     span = 0.5
-    while span < 8 and span < (pos + spr + size) / 1000 * 1.1 do span = span * 2 end
+    while span < 8 and span < need do span = span * 2 end
+    -- (a calm view: it widens at once when the grains don't fit, and narrows when they fit in half of
+    -- it with room to spare, so it doesn't flip back and forth at the border)
+    S.grsp = S.grsp or {}
+    local old = S.grsp[guid]
+    if old and span < old and need > old / 2 * 0.85 then span = old end
+    S.grsp[guid] = span
   end
   local zw = gw - 8
   local function tx(sec) return gx0 + zw - zw * sec / span end
@@ -19542,17 +19554,39 @@ function D.grains_body(tr, i, guid, x, y, w, h, dl)
   r.ImGui_InvisibleButton(ctx, "##grg", gw, gh)
   local hov, act = r.ImGui_IsItemHovered(ctx), r.ImGui_IsItemActive(ctx)
   r.ImGui_DrawList_PopClipRect(dl)
+  -- the position line stays under the mouse (a click beside it brings it there; Shift: a tenth), up / down
+  -- the spray; held against the left edge the view widens, up to 8 s
   if act then
+    local mx = r.ImGui_GetMousePos(ctx)
     local dx, dyy = r.ImGui_GetMouseDelta(ctx)
-    if dx ~= 0 or dyy ~= 0 then
-      local a = S.grd
-      if not a or a.g ~= guid then a = { g = guid, span = span, p = pos, s = spr }; S.grd = a end
-      local k = (H.mods() and 0.1 or 1) * span * 1000
-      a.p, a.s = H.clamp(a.p - dx / zw * k, 1, 5000), H.clamp(a.s - dyy / gh * k * 0.5, 0, 3000)
-      if dx ~= 0 then F.set_norm(tr, i, 5, M.lgn(a.p, 1, 5000)) end
-      if dyy ~= 0 then F.set_norm(tr, i, 6, M.lgn(a.s, 1, 3000)) end
-      S.drag = "grain position and spray"
+    local a = S.grd
+    local first = not a or a.g ~= guid
+    if first then
+      local lx = tx(pos / 1000)
+      local near = math.abs(mx - lx) < 6
+      a = { g = guid, span = span, ox = near and mx - lx or 0, p = pos, s = spr, s0 = spr }
+      S.grd = a
     end
+    local fine = H.mods()
+    if fine then a.ox = a.ox + dx * 0.9 end
+    local px = H.clamp(mx - a.ox, gx0, gx0 + zw)
+    if px <= gx0 + 1 and a.span < 8 then
+      local now = r.time_precise()
+      a.edge = a.edge or now
+      if now - a.edge > 0.7 then a.span, a.edge = a.span * 2, now end
+    else
+      a.edge = nil
+    end
+    if first or dx ~= 0 or a.edge then
+      a.p = H.clamp((gx0 + zw - px) / zw * a.span * 1000, 1, 5000)
+      F.set_norm(tr, i, 5, M.lgn(a.p, 1, 5000))
+    end
+    if dyy ~= 0 then
+      local top = math.max(a.s0, math.min(3000, a.span * 1000 - a.p))
+      a.s = H.clamp(a.s - dyy / gh * (fine and 0.1 or 1) * a.span * 500, 0, top)
+      F.set_norm(tr, i, 6, M.lgn(a.s, 1, 3000))
+    end
+    if first or dx ~= 0 or dyy ~= 0 then S.drag = "grain position and spray" end
   end
   if r.ImGui_IsItemDeactivated(ctx) then
     if S.drag then r.Undo_OnStateChangeEx2(0, "Devices: " .. S.drag, 2, -1); S.drag = nil end
@@ -19561,7 +19595,7 @@ function D.grains_body(tr, i, guid, x, y, w, h, dl)
   D.kmenu(tr, i, 5, "##grg", "Position", mods[5])
   if hov or act then
     r.ImGui_SetTooltip(ctx, ("Position %s back, Spray %s   %d grains now"):format(ms(pos), ms(spr), ng)
-      .. "\nDrag: left / right the position, up / down the spray (Shift: fine)\nRight-click: modulate the position")
+      .. "\nDrag: the line follows the mouse left / right, up / down the spray (Shift: fine)\nHold it at the left edge to see further back\nRight-click: modulate the position")
   end
   -- the meter: the grains going out
   local mx = x + w - 23

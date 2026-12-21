@@ -856,7 +856,7 @@
 
  <category name="TK Theme Bit">
     <reapack name="TK_Theme_Bit" type="script" desc="TK Theme Bit">
-    <version name="0.9.32" author="TouristKiller" time="2026-12-21T01:08:32Z">
+    <version name="0.9.33" author="TouristKiller" time="2026-12-21T01:37:14Z">
      <source main="main" file="TK_Theme_Bit_Settings.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Settings.lua</source>
      <source main="main" file="TK_Theme_Bit_File_Menu.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_File_Menu.lua</source>
      <source main="main" file="TK_Theme_Bit_Add_Menu.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Add_Menu.lua</source>
@@ -902,8 +902,8 @@
      <source type="theme" file="TK Theme Bit.ReaperThemeZip">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK%20Theme%20Bit.ReaperThemeZip</source>
      <source type="theme" file="TK Theme Bit.ReaperTheme">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK%20Theme%20Bit.ReaperTheme</source>
      <changelog><![CDATA[
-+ Changed: Bit Filter: the dot in the graph stays under the mouse while you drag it. Left and right set the cutoff, up and down the resonance that brings the top of the curve to the mouse. Shift moves it a tenth
-+ Fixed: Devices panel: after you turned a knob, the next drag in a graph (Bit Filter, Bit Delay, Bit Grains and the other devices with a graph) jumped by the distance to that knob
++ Changed: Bit Grains: the position line in the graph stays under the mouse while you drag it, and the view no longer jumps wider and narrower with every small change. Hold the line at the left edge to see further back
++ Fixed: Bit Grains could get very loud with Feedback, long grains and a short Position, up to REAPER muting the track. The grains are now held at 0 dB (an older Grains gets this after the project is opened again)
 ]]></changelog>
     </version>
     </reapack>
