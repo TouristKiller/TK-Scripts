@@ -6907,7 +6907,42 @@ do
     return K.dx, K.dy
   end
 end
+-- (forum, axtronaut 2026-12-21) the read-out of a knob is a tooltip and follows the mouse, which moves on, hidden, and
+-- is put back: the text went up and down. While a knob is dragged it stays where the drag began.
+H.TIP = {}
+do
+  local stt = r.ImGui_SetTooltip
+  r.ImGui_SetTooltip = function(c, txt)
+    local T = H.TIP
+    if T.x and c == ctx and r.ImGui_GetFrameCount(ctx) - (T.seen or -9) <= 1 and r.ImGui_IsMouseDown(ctx, 0) then
+      local x, y = T.x + 16, T.y + 10
+      if T.txt ~= txt then T.txt, T.w, T.h = txt, r.ImGui_CalcTextSize(ctx, txt) end
+      if T.b then                                   -- (inside the screen: a panel at its bottom)
+        x = math.max(T.l, math.min(x, T.r - T.w - 24))
+        if y + T.h + 20 > T.b then y = T.y - T.h - 28 end
+      end
+      r.ImGui_SetNextWindowPos(ctx, x, y)
+    end
+    return stt(c, txt)
+  end
+end
 function H.knob_lock()
+  if r.ImGui_IsMouseDown(ctx, 0) then
+    local T, f = H.TIP, r.ImGui_GetFrameCount(ctx)
+    if not T.x or (T.seen or -9) < f - 1 then 
+      T.x, T.y = r.ImGui_GetMousePos(ctx)
+      T.b = nil
+      if r.my_getViewport and r.ImGui_PointConvertNative then
+        local nx, ny = r.ImGui_PointConvertNative(ctx, T.x, T.y, true)
+        nx, ny = math.floor(nx), math.floor(ny)
+        local a, b, c, d = r.my_getViewport(0, 0, 0, 0, nx, ny, nx + 1, ny + 1, true)
+        a, b = r.ImGui_PointConvertNative(ctx, a, b, false)
+        c, d = r.ImGui_PointConvertNative(ctx, c, d, false)
+        T.l, T.r, T.t, T.b = math.min(a, c), math.max(a, c), math.min(b, d), math.max(b, d)
+      end
+    end
+    T.seen = f
+  end
   if not r.JS_Mouse_SetPosition or not r.ImGui_IsMouseDown(ctx, 0) then return end
   local K = H.KD
   local f = r.ImGui_GetFrameCount(ctx)
@@ -8035,7 +8070,7 @@ function MP.save()
   f:write(J.enc(MP.data), "\n")
   f:close()
 end
-local MP_SKIP = { Wet = true, Bypass = true, Delta = true, Output = true, ["Output R"] = true }
+local MP_SKIP = { Wet = true, Bypass = true, Delta = true, Output = true, ["Output R"] = true, ["-Loaded"] = true, ["-Play"] = true, Loaded = true, Play = true }
 -- a plug-in as modulator: its whole state, as REAPER keeps it in the track's FX chain (the li-th FX of
 -- it), without what belongs to this project: its id, modulation and automation
 function MP.state(tr, li)
@@ -9853,6 +9888,17 @@ do
     M.FC.init({ M = M, F = F, S = S, H = H, U = U, D = D, C = C, ctx = function() return ctx end, fonts = function() return font, font_bold end })
   end
 end
+-- Wavetable LFO (TK_Theme_Bit_Wavetables.lua): its JSFX, tables, picture and browser
+do
+  local kdir = (({ r.get_action_context() })[2] or ""):match("^(.*)[/\\]") or "."
+  local ok, v = pcall(dofile, kdir .. "/TK_Theme_Bit_Wavetables.lua")
+  M.WT = (ok and type(v) == "table") and v or nil
+  if M.WT then
+    M.WT.init({ M = M, F = F, S = S, H = H, U = U, D = D, C = C, SLOT = SLOT, SH = SH, ctx = function() return ctx end, fonts = function() return font, font_bold end })
+    MODS.wavetable = { label = "Wavetable", menu = "Wavetable LFO", desc = "TK Bit Wavetable LFO", file = "TK Bit Wavetable LFO.jsfx", src = M.WT.SRC, first = true }
+    table.insert(MODS.order, 2, "wavetable")
+  end
+end
 MODS.all = { "gsend", "grecv", "remap", "layermix", "splitin", "selector", "padin", "xyin", "notemerge", "notein", "smpfilter", "drumone", "remotes", "specm" }
 if M.NM then MODS.all[#MODS.all + 1] = "notemod" end
 if M.GR then MODS.all[#MODS.all + 1] = "groove" end
@@ -9863,6 +9909,9 @@ local PAGES = {
     { "time", "Delay", "Delay" }, { "time", "Fade-in", "Fade-in" },
     { "knob", "Phase", "Phase" }, { "knob", "Tilt", "Tilt" }, { "knob", "Curve", "Curve" }, { "swing", "Swing", "Swing" }, { "bip" }, { "knob", "Amount", "Amount" },
     { "stereo", "Stereo", "Stereo" }, { "knob", "Offset", "Offset" } },
+  wavetable = { { "knob", "Position", "Position" }, { "knob", "Rate (Hz)", "Rate" }, { "clock" }, { "trig", "Trigger", "Trigger", { "Free", "Note", "Sync" } },
+    { "knob", "Phase", "Phase" }, { "time", "Delay", "Delay" }, { "time", "Fade-in", "Fade-in" }, { "swing", "Swing", "Swing" },
+    { "stereo", "Stereo", "Stereo" }, { "knob", "Offset", "Offset" }, { "toggle", "Blend", "Blend" }, { "bip" }, { "knob", "Amount", "Amount" } },
   steps = { { "knob", "Steps", "Steps" }, { "srate", "Rate", "Rate" }, { "clockbip" }, { "knob", "Smooth", "Smooth" }, { "swing", "Swing", "Swing" } },
   random = { { "knob", "Rate (Hz)", "Rate" }, { "clock" }, { "knob", "Smooth", "Smooth" }, { "knob", "Feedback", "FB" },
     { "choose", "Trigger", "Mode", { "Free", "Note", "Sync" } }, { "bip" }, { "knob", "Amount", "Amount" } },
@@ -9901,6 +9950,8 @@ for _, it in ipairs(PAGES.lfo) do
 end
 M.LFO_OLD = { { "knob", "Rate (Hz)", "Rate" }, { "choose", "Mode", "Mode", { "Free", "Sync" } }, { "choose", "Timebase", "Timebase", TBASE },
   { "knob", "Phase", "Phase" }, { "wave", "Shape", "Waveform" }, { "bip" }, { "knob", "Curve", "Curve" }, { "knob", "Amount", "Amount" } }
+M.WT_NARROW = {}
+for _, it in ipairs(PAGES.wavetable) do if it[2] ~= "Offset" then M.WT_NARROW[#M.WT_NARROW + 1] = it end end
 -- an LFO or Steps that was loaded before its newest parameters: loaded again, once (it keeps its
 -- settings, its routes and its place)
 function M.mod_fresh(tr, li, lg, kind)
@@ -9946,7 +9997,7 @@ function D.modpage(tr, lg, x, y, w, dl)
   if not li then return end
   local kind = F.mod_kind(tr, li) or "lfo"
   M.mod_fresh(tr, li, lg, kind)
-  local nc = math.max(4, math.min(kind == "lfo" and 7 or kind == "steps" and 5 or 4, math.floor(w / SLOT)))   -- (columns: 4 on a remote page, more in its own editor)
+  local nc = math.max(4, math.min(kind == "lfo" and 7 or (kind == "steps" or kind == "wavetable") and 5 or 4, math.floor(w / SLOT)))   -- (columns: 4 on a remote page, more in its own editor)
   local sx = x + (w - nc * SLOT) / 2
   local function at(k) return sx + ((k - 1) % nc) * SLOT, y + ((k - 1) // nc) * (SH + 2) end
   local mode = F.param_index_c(tr, li, "Mode")
@@ -9954,6 +10005,7 @@ function D.modpage(tr, lg, x, y, w, dl)
   local list = PAGES[kind]
   if kind == "steps" and not F.param_index_c(tr, li, "Clock") then list = M.STEPS_OLD end
   if kind == "lfo" and not F.param_index_c(tr, li, "Clock") then list = M.LFO_OLD elseif kind == "lfo" and nc < 7 then list = M.LFO_NARROW end
+  if kind == "wavetable" and nc < 5 then list = M.WT_NARROW end
   local narrow = kind == "steps" and nc < 5         -- (Swing goes beside the steps)
   for k, it in ipairs(list) do
     local cx, cy = at(k)
@@ -10004,7 +10056,7 @@ function D.modpage(tr, lg, x, y, w, dl)
     elseif it[1] == "swing" then
       local g = M.grid_swing()
       D.mknob(tr, li, p, it[3], cx, cy, dl, M.pct(r.TrackFX_GetParam(tr, li, p)),
-        "Swing: every second " .. (kind == "lfo" and "cycle" or "step") .. " later (+) or earlier (-), as the swing of REAPER's grid\nOnly with a note value as timebase",
+        "Swing: every second " .. (kind == "steps" and "step" or "cycle") .. " later (+) or earlier (-), as the swing of REAPER's grid\nOnly with a note value as timebase",
         { { "Take the swing of REAPER's grid  (" .. (g and M.pct(g) or "off") .. ")", function() M.nset(tr, li, p, g or 0, "swing from the grid") end } })
     elseif it[1] == "stereo" then
       D.mknob(tr, li, p, it[3], cx, cy, dl, ("%d\u{00B0}"):format(math.floor(r.TrackFX_GetParam(tr, li, p) + 0.5)),
@@ -10581,7 +10633,7 @@ end
 -- Left and Right of a Bit Filter belong to the two outputs of a stereo LFO: routing one of them routes the
 -- other one too, and the drag sets both. The partner's parameter and output, or nil
 function M.lr_pair(tr, i, p, li, out)
-  if (p ~= 13 and p ~= 14) or i >= 0x2000000 or not li or F.mod_kind(tr, li) ~= "lfo" or M.devkind(tr, i) ~= "afilt" then return end
+  if (p ~= 13 and p ~= 14) or i >= 0x2000000 or not li or (F.mod_kind(tr, li) ~= "lfo" and F.mod_kind(tr, li) ~= "wavetable") or M.devkind(tr, i) ~= "afilt" then return end
   if select(2, r.TrackFX_GetParamName(tr, i, 14, "")) ~= "Right (oct)" then return end
   local a, b, st = F.param_index_cached(tr, li), F.param_index_c(tr, li, "Output R"), F.param_index_c(tr, li, "Stereo")
   if not b or not st or r.TrackFX_GetParam(tr, li, st) < 0.5 or out ~= a and out ~= b then return end
@@ -11005,7 +11057,7 @@ local EXTRA = {
   buttons = { { "choose", "Mode", "Mode", { "Toggle", "Momentary" } }, { "bip" } },
   segments = { { "choose", "Single", "Single trigger", { "Off", "On" } }, { "knob", "Amount", "Amount" } },
 }
-local EXW = { lfo = 7 * SLOT + 16, steps = 5 * SLOT + 16, random = 140, sh = 140, segments = 180, adsr = 4 * SLOT + 18, midi = 196, macro4 = 78, macro8 = 152, ext = RPW }   -- the editor's width (else 4 x SLOT)
+local EXW = { lfo = 7 * SLOT + 16, steps = 5 * SLOT + 16, random = 140, sh = 140, segments = 180, wavetable = 5 * SLOT + 180, adsr = 4 * SLOT + 18, midi = 196, macro4 = 78, macro8 = 152, ext = RPW }   -- the editor's width (else 4 x SLOT)
 
 -- extra settings as plain controls (in a popup)
 function D.extra_items(tr, li, lg, list)
@@ -11124,7 +11176,7 @@ function D.clock_box(tr, li, id, x, y, w, h, dl, ps)
     for k, e in ipairs(D.CLOCK) do
       if U.mi(e[2], nil, k - 1 == c) then
         M.nset(tr, li, pc, k - 1, "clock")
-        if k - 1 == 18 and F.mod_kind(tr, li) == "lfo" then M.mod_front(tr, lg) end     -- (Pitch: it needs the notes)
+        if k - 1 == 18 and (F.mod_kind(tr, li) == "lfo" or F.mod_kind(tr, li) == "wavetable") then M.mod_front(tr, lg) end     -- (Pitch: it needs the notes)
       end
     end
     r.ImGui_EndPopup(ctx)
@@ -11698,6 +11750,8 @@ function D.mexp(tr, li, lg, kind, x, y, w, h, dl)
     D.random_editor(tr, li, lg, x, by, w, h - 20, dl)
   elseif kind == "sh" then
     D.sh_editor(tr, li, lg, x, by, w, h - 20, dl)
+  elseif kind == "wavetable" then
+    M.WT.editor(tr, li, lg, x, by, w, h - 20, dl)
   elseif kind == "segments" then
     D.seg_editor(tr, li, lg, x, by, w, h - 20, dl)
   elseif kind == "adsr" then
@@ -12727,7 +12781,7 @@ function D.tile(tr, lg, x, y, w, th, dl, owner)
   local out = F.param_index_cached(tr, li)
   local v = r.TrackFX_GetParamNormalized(tr, li, out)
   -- (a stereo LFO: a second output; its key stays while something is routed to it)
-  local por = kind == "lfo" and F.param_index_c(tr, li, "Output R") or nil
+  local por = (kind == "lfo" or kind == "wavetable") and F.param_index_c(tr, li, "Output R") or nil
   local pst = por and F.param_index_c(tr, li, "Stereo")
   local ster = pst and r.TrackFX_GetParam(tr, li, pst) or 0
   local two = ster >= 0.5
@@ -12791,6 +12845,8 @@ function D.tile(tr, lg, x, y, w, th, dl, owner)
       r.ImGui_DrawList_PathLineTo(dl, cx0 + t * cw, cy0 + (1 - M.shape(shape, t, curve, tilt)) * ch)
     end
     r.ImGui_DrawList_PathStroke(dl, col, 0, 1.8)
+  elseif kind == "wavetable" then
+    M.WT.tile(tr, li, cx0, cy0, cw, ch, on, dl, col)
   elseif kind == "steps" then
     local n, pos = M.steps(tr, li)
     local bw = cw / n
@@ -12887,7 +12943,7 @@ function D.tile(tr, lg, x, y, w, th, dl, owner)
     r.ImGui_SetCursorScreenPos(ctx, x + 28, by)
     local hit2 = r.ImGui_InvisibleButton(ctx, "##router", 26, 18)
     local rh2 = r.ImGui_IsItemHovered(ctx)
-    local tip2 = D.route_key(tr, lg, por, "LFO R", routr, hit2, ("Right output, %d\u{00B0} ahead: click, then click a parameter and drag"):format(math.floor(ster + 0.5)))
+    local tip2 = D.route_key(tr, lg, por, MODS[kind].label .. " R", routr, hit2, ("Right output, %d\u{00B0} ahead: click, then click a parameter and drag"):format(math.floor(ster + 0.5)))
     local lit2 = D.route_mark(dl, x + 28, by, x + 54, by + 19, x + 36, by + 9, routr, rh2)
     r.ImGui_DrawList_AddTextEx(dl, font_bold, 11, x + 45, by + 3, lit2 and 0x141414FF or C.label, "R")
     if rh2 then r.ImGui_SetTooltip(ctx, tip2) end
@@ -22080,6 +22136,7 @@ end
 -- the modulators' groups (Bitwig's) and what each one is
 BR.MODINFO = {
   lfo = { "LFO", "A wave that moves: shape, rate (free or synced), phase, curve; Stereo: a second output for the right side" },
+  wavetable = { "LFO", "An LFO that plays a wavetable: built in, or your own .wt and .wav; Position goes through its waves" },
   random = { "LFO", "Random values per step: Sample & Hold, Perlin, Sine or Lorenz, with Smooth and Feedback" },
   steps = { "Sequence", "16 steps of values, synced to the project" },
   sh = { "Modifier", "Holds its Input at each step (route another modulator to it)" },

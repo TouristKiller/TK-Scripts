@@ -651,6 +651,11 @@ return {
     { "i", "Stereo (LFO)", "A second output, R: the same wave, 0 to 180 degrees ahead (180: the opposite). The LFO's tile then shows both waves and has two routing "
       .. "arrows, L and R. A parameter in REAPER has one value for both sides, so you need one parameter per side: Left and Right of a Bit Filter (one drag sets both), or "
       .. "a Stereo Split with a plug-in in each half. Made for a mono sound that should move in stereo." },
+    { "i", "Wavetable LFO", "An LFO that plays a wavetable: a row of waves, and Position goes from the first to the last one. Drag up / down in the picture for "
+      .. "Position, or let another modulator move it. Blend: glide from wave to wave; off: one at a time. Rate, clock, Trigger, Delay, Fade-in, Swing and Stereo are the LFO's." },
+    { "i", "Wavetables", "< > take the previous / next one, a click on the name opens the list: the built-in ones, the folders you add, a search field and a picture of the one "
+      .. "under the mouse. It reads .wt (Bitwig, Surge) and .wav (Serum and others). The table is saved in your project, as up to 64 waves of 256 points: the project plays "
+      .. "without the file. Right-click a folder of yours to take it off the list. Files in Data/TK Theme Bit/Wavetables are listed too." },
     { "i", "Swing (LFO, Steps)", "Every second cycle or step later (or earlier), on the scale of the swing of REAPER's grid: -100 to +100 %. "
       .. "With a note value as timebase. Right-click: take the swing of REAPER's grid." },
     { "i", "Steps", "Up to 16 steps to draw. The rate with its clock: Hz, kHz, Bar, or a note value, also dotted and triplet. "

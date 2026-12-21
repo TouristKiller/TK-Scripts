@@ -856,7 +856,7 @@
 
  <category name="TK Theme Bit">
     <reapack name="TK_Theme_Bit" type="script" desc="TK Theme Bit">
-    <version name="0.9.34" author="TouristKiller" time="2026-12-21T11:10:34Z">
+    <version name="0.9.35" author="TouristKiller" time="2026-12-21T11:49:10Z">
      <source main="main" file="TK_Theme_Bit_Settings.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Settings.lua</source>
      <source main="main" file="TK_Theme_Bit_File_Menu.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_File_Menu.lua</source>
      <source main="main" file="TK_Theme_Bit_Add_Menu.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Add_Menu.lua</source>
@@ -890,6 +890,7 @@
      <source file="TK_Theme_Bit_Key.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Key.lua</source>
      <source file="TK_Theme_Bit_Note_Mod.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Note_Mod.lua</source>
      <source file="TK_Theme_Bit_Faces.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Faces.lua</source>
+     <source file="TK_Theme_Bit_Wavetables.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Wavetables.lua</source>
      <source file="TK_Theme_Bit_Controller.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Controller.lua</source>
      <source file="TK_Theme_Bit_Groove.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Groove.lua</source>
      <source file="TK_Theme_Bit_Palette.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Palette.lua</source>
@@ -903,12 +904,10 @@
      <source type="theme" file="TK Theme Bit.ReaperThemeZip">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK%20Theme%20Bit.ReaperThemeZip</source>
      <source type="theme" file="TK Theme Bit.ReaperTheme">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK%20Theme%20Bit.ReaperTheme</source>
      <changelog><![CDATA[
-+ New: Bit Devices shows its own panels for five plug-ins from other makers, in Bit's style: ReaEQ, ReaComp, ReaDelay, TDR Nova and u-he Diva (VST versions). The key with three lines at the top right switches to the parameter list, a key at the top right of the list brings the panel back
-+ New: ReaEQ and TDR Nova: drag the bands in the graph, wheel for the width, double-click an empty spot for a new band. SPEC shows a live spectrum behind the curve (it adds a small TK Bit Spectrum after the EQ)
-+ New: ReaComp: threshold and ratio on the curve, with the gain reduction of the last seconds next to it
-+ New: ReaDelay: the echoes as bars in time, drag them for time and level, add and remove taps
-+ New: Diva: the oscillator knobs follow the chosen model, with tabs for the filter and both envelopes
-+ Changed: the knobs in Bit Devices take less time to draw
++ New modulator in Bit Devices: Wavetable LFO. Position goes through the waves of a wavetable, by hand, by an envelope or by another modulator. Rate, clock, Trigger, Phase, Delay, Fade-in, Swing, Stereo and Offset work as on the LFO; Blend glides from wave to wave or steps
++ New: it loads .wt and .wav wavetables, with a browser: 11 built-in tables, your own folders, a search field and a picture of the table under the mouse. The tables of Serum and Surge XT are offered when they are installed
++ New: the table is saved in the project, so the project plays without the file
++ Fixed: the value of a knob moved up and down while you dragged it, it now stays in one place
 ]]></changelog>
     </version>
     </reapack>
