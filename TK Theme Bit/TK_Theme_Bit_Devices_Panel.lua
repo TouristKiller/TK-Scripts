@@ -6867,8 +6867,10 @@ do
   r.ImGui_GetMouseDelta = function(c)
     local K = H.KD
     if not K.on or c ~= ctx then return gmd(c) end
-    if not r.ImGui_IsMouseDown(ctx, 0) then K.on = false; return gmd(c) end
     local f = r.ImGui_GetFrameCount(ctx)
+    -- (only while a knob holds the mouse, this frame or the one before. Else a drag elsewhere later, a
+    -- filter's or an EQ's graph, began with the whole way from that knob to it: St2, 2026-12-21)
+    if not r.ImGui_IsMouseDown(ctx, 0) or (K.seen or -9) < f - 1 then K.on = false; return gmd(c) end
     if K.f ~= f then
       K.f = f
       local x, y = r.ImGui_GetMousePos(ctx)
@@ -19822,6 +19824,32 @@ function M.afilt_db(ty, f, fc, res, sl, sr, md)
   local m = (ty == 0 and 1 or ty == 1 and w * w or k * w) / math.max(d, 1e-9)
   return 20 * math.log(math.max(m, 1e-6), 10) * (sl == 1 and 2 or 1)
 end
+-- the resonance (0..1) that puts the curve's top at db, nearest to cur; nil when the top hardly moves with it
+-- (Band: always 0 dB). Ladder and MS-20 fall again where they sing by themselves: the nearest way up is taken
+function M.afilt_res(ty, fc, sl, sr, md, db, cur)
+  local N, v = 40, {}
+  for k = 0, N do v[k] = M.afilt_db(ty, fc, fc, k / N, sl, sr, md) end
+  local lo, hi = v[0], v[0]
+  for k = 1, N do lo, hi = math.min(lo, v[k]), math.max(hi, v[k]) end
+  if hi - lo < 1 then return nil end
+  local best, bd
+  for k = 0, N - 1 do
+    local a, b = v[k] - db, v[k + 1] - db
+    if a == 0 or a * b < 0 then                     -- (crossed in this step: halve it down)
+      local x0, x1 = k / N, (k + 1) / N
+      for _ = 1, 16 do
+        local m = (x0 + x1) / 2
+        if (M.afilt_db(ty, fc, fc, m, sl, sr, md) - db) * a > 0 then x0 = m else x1 = m end
+      end
+      local x = (x0 + x1) / 2
+      if not best or math.abs(x - cur) < bd then best, bd = x, math.abs(x - cur) end
+    end
+  end
+  if best then return best end
+  local nk = 0                                       -- (above its highest top, or under its lowest: the nearest one)
+  for k = 1, N do if math.abs(v[k] - db) < math.abs(v[nk] - db) then nk = k end end
+  return nk / N
+end
 -- (a Bit Filter from before the spectrum has no parameter for it)
 function M.afilt_spec(tr, i) return (select(2, r.TrackFX_GetParamName(tr, i, 15, ""))) == "Spec Slot" end
 function D.afilt_body(tr, i, guid, x, y, w, h, dl)
@@ -19923,17 +19951,34 @@ function D.afilt_body(tr, i, guid, x, y, w, h, dl)
   r.ImGui_DrawList_AddCircleFilled(dl, nx, ny, (hov or act) and 6 or 5, live and (act and OR or 0xFFFFFFFF) or 0x8A8A8AFF, 16)
   r.ImGui_DrawList_PopClipRect(dl)
   local shift = H.mods()
+  -- the dot stays under the mouse (Bitwig's way): left / right is the cutoff where the mouse is, up / down the
+  -- resonance that lifts the curve's top to it. A click beside the dot brings it there; Shift moves it a tenth
   if act then
+    local mx, my = r.ImGui_GetMousePos(ctx)
     local dx, dyy = r.ImGui_GetMouseDelta(ctx)
-    if dx ~= 0 or dyy ~= 0 then
-      local a = S.afd
-      if not a or a.g ~= guid then a = { g = guid, c = F.get_norm(tr, i, 1), q = rs }; S.afd = a end
-      local k = shift and 0.1 or 1                  -- (its own unsnapped values: a slow drag must not get lost in the steps)
-      a.c, a.q = H.clamp(a.c + dx / gw * k, 0, 1), H.clamp(a.q - dyy / gh * k, 0, 1)
-      if dx ~= 0 then F.set_norm(tr, i, 1, a.c) end
-      if dyy ~= 0 then F.set_norm(tr, i, 2, a.q) end
-      S.drag = "filter cutoff and resonance"
+    local a = S.afd
+    local first = not a or a.g ~= guid
+    if first then
+      local near = (mx - nx) ^ 2 + (my - ny) ^ 2 < 100
+      a = { g = guid, ox = near and mx - nx or 0, oy = near and my - ny or 0, q = rs }
+      S.afd = a
     end
+    if shift then a.ox, a.oy = a.ox + dx * 0.9, a.oy + dyy * 0.9 end
+    local px, py = H.clamp(mx - a.ox, gx0, gx1), H.clamp(my - a.oy, gy0 + 7, gy1 - 7)
+    local c = F.get_norm(tr, i, 1)
+    if first or dx ~= 0 then
+      c = H.clamp((px - gx0) / gw, 0, 1)
+      F.set_norm(tr, i, 1, c)
+    end
+    if first or dyy ~= 0 then
+      local q = M.afilt_res(ty, M.eq_hz(c), sl, sr, md, TOP - (py - gy0) / gh * (TOP - BOT), a.q)
+      if not q then                                 -- (Band: the top stays put, so the drag itself)
+        q = H.clamp(a.q - dyy / gh * (shift and 0.1 or 1), 0, 1)
+      end
+      a.q = q
+      F.set_norm(tr, i, 2, q)
+    end
+    if first or dx ~= 0 or dyy ~= 0 then S.drag = "filter cutoff and resonance" end
   end
   if r.ImGui_IsItemDeactivated(ctx) then
     if S.drag then r.Undo_OnStateChangeEx2(0, "Devices: " .. S.drag, 2, -1); S.drag = nil end
