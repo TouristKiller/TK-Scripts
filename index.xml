@@ -911,10 +911,8 @@
 
   <category name="TK Theme Pro">
     <reapack name="TK_Theme_Pro" type="script" desc="TK Theme Pro">
-    <version name="0.1.4" author="TouristKiller" time="2026-12-20T23:47:05Z">
-      <changelog><![CDATA[# The tool bar and the Start window could end up in one window when both open with REAPER (they ran in the same start-up script). They now start as actions of their own; the lines in __startup.lua are renewed by themselves, so restart REAPER twice after updating
-# Start no longer opens in the tool bar's docker
-# The power key in the lists of inserts and sends of the track panel was squeezed flat (its picture was taller than the rows). It keeps its shape now at any row height, and the power key next to the record input is as large as the ones in the rows]]></changelog>
+    <version name="0.1.5" author="TouristKiller" time="2026-12-21T09:36:07Z">
+      <changelog><![CDATA[# macOS, Retina displays: the names in the lists of inserts and sends no longer start on top of the power key (REAPER counts the margins of these lists at half there)]]></changelog>
       <source main="main" file="TK_Theme_Pro_Settings.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/TK_Theme_Pro_Settings.lua</source>
       <source main="main" file="TK_Theme_Pro_Toolbar.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/TK_Theme_Pro_Toolbar.lua</source>
       <source main="main" file="tools/TK_Theme_Pro_Start.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/tools/TK_Theme_Pro_Start.lua</source>
