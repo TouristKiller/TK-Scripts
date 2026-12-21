@@ -6717,6 +6717,24 @@ local MODS = {
   -- a plug-in of any kind used as a modulator, its parameters as outputs (marked in the track, not
   -- found by its name: never in MODS.all)
   ext = { label = "Plug-in", menu = "Plug-in as modulator", desc = "", file = "" },
+  -- the spectrum for another maker's EQ, right after it (drawn in its face; see M.smp_tail)
+  specm = { label = "Spectrum", menu = "Spectrum", desc = "TK Bit Spectrum", file = "TK Bit Spectrum.jsfx", src = [[
+desc:TK Bit Spectrum
+//tags: analysis
+// Written by TK_Theme_Bit_Devices_Panel.lua (TK Theme Bit): measures what comes out of the EQ before
+// it, for the picture in Bit Devices, only while that is on show. The sound passes through unchanged.
+slider1:sslot=0<0,2000,1>-Spec Slot
+options:no_meter gmem=TKBitSpec
+
+@init
+]] .. SPEC.init .. [[
+
+@block
+]] .. SPEC.block .. [[
+
+@sample
+spec_in = (spl0 + spl1) * 0.5;
+]] .. SPEC.sample },
   -- between a modulator and one of its targets: the route's own curve (a hidden FX, M.remap_add)
   remap = { label = "Remap", menu = "Remap", desc = "TK Bit Remap", file = "TK Bit Remap.jsfx", src = [[
 desc:TK Bit Remap
@@ -9826,7 +9844,16 @@ do
     M.CTL.init({ M = M, F = F, S = S, H = H, U = U, D = D, C = C, MODS = MODS, RC = RC, ctx = function() return ctx end })
   end
 end
-MODS.all = { "gsend", "grecv", "remap", "layermix", "splitin", "selector", "padin", "xyin", "notemerge", "notein", "smpfilter", "drumone", "remotes" }
+-- Faces (TK_Theme_Bit_Faces.lua): a picture and knobs for other makers' plug-ins (ReaEQ, ReaComp, ReaDelay)
+do
+  local kdir = (({ r.get_action_context() })[2] or ""):match("^(.*)[/\\]") or "."
+  local ok, v = pcall(dofile, kdir .. "/TK_Theme_Bit_Faces.lua")
+  M.FC = (ok and type(v) == "table") and v or nil
+  if M.FC then
+    M.FC.init({ M = M, F = F, S = S, H = H, U = U, D = D, C = C, ctx = function() return ctx end, fonts = function() return font, font_bold end })
+  end
+end
+MODS.all = { "gsend", "grecv", "remap", "layermix", "splitin", "selector", "padin", "xyin", "notemerge", "notein", "smpfilter", "drumone", "remotes", "specm" }
 if M.NM then MODS.all[#MODS.all + 1] = "notemod" end
 if M.GR then MODS.all[#MODS.all + 1] = "groove" end
 for _, k in ipairs(MODS.order) do MODS.all[#MODS.all + 1] = k end
@@ -10531,7 +10558,8 @@ function D.drag(tr, i, p, base, cur, modded, label)
     S.drag = "modulation amount"
     return base, cur
   end
-  local nv = H.clamp(base - k, 0, 1)
+  local W = D.warp                               -- (a knob on a curve, finer at the low end: see D.bwknob)
+  local nv = W and H.clamp(H.clamp(base, 0, 1) ^ (1 / W) - k, 0, 1) ^ W or H.clamp(base - k, 0, 1)
   if modded then F.base_set(tr, i, p, nv)
   elseif i >= 0x2000000 then F.set_norm(tr, i, p, nv)       -- (inside a container: at its owner)
   else r.TrackFX_SetParamNormalized(tr, i, p, nv) end
@@ -15014,9 +15042,37 @@ function M.smp_filter(tr, g)
   local b = M.smp_next(tr, g)
   return (b and F.mod_kind(tr, b) == "smpfilter") and b or nil
 end
--- is FX a the filter of the RS5k before it (prev: that one's address, or nil)
+-- is FX a the filter of the RS5k before it (prev: that one's address, or nil), or the spectrum of the EQ before it
 function M.smp_tail(tr, prev, a)
+  if prev and a and F.mod_kind(tr, a) == "specm" then return M.has_face(tr, prev, "eq") end
   return prev and a and F.mod_kind(tr, a) == "smpfilter" and F.is_rs5k(tr, prev) or false
+end
+-- does FX i have a face of this kind (TK_Theme_Bit_Faces.lua)
+function M.has_face(tr, i, kind)
+  local g = M.FC and i and r.TrackFX_GetFXGUID(tr, i)
+  local c = g and M.FC.get(tr, i, g)
+  return c and c.map.kind == kind or false
+end
+-- the spectrum of EQ g (a TK Bit Spectrum right after it): its address, or nil; on / off (never while drawing)
+function M.specm(tr, g)
+  local b = M.smp_next(tr, g)
+  return (b and F.mod_kind(tr, b) == "specm") and b or nil
+end
+function M.specm_set(tr, g, on)
+  local b = M.specm(tr, g)
+  if (b ~= nil) == on then return end
+  r.Undo_BeginBlock2(0)
+  if on then
+    local t = M.after(tr, g)
+    local j = M.add_fx(tr, "specm")
+    local fg = j and r.TrackFX_GetFXGUID(tr, j)
+    if fg and t and not (t.kind == "top" and t.pos >= j) then M.move_fx(tr, fg, t) end
+    if not j then H.say("could not add TK Bit Spectrum") end
+    F.scan(tr, true)
+  else
+    M.delete_fx(tr, r.TrackFX_GetFXGUID(tr, b))
+  end
+  r.Undo_EndBlock2(0, "Devices: EQ spectrum " .. (on and "on" or "off"), -1)
 end
 function M.smp_filter_add(tr, g)
   if M.smp_filter(tr, g) then return end
@@ -18873,12 +18929,32 @@ function U.vpane(dl, x0, y0, x1, y1, top, bot)
   r.ImGui_DrawList_AddRectFilled(dl, x0 + 1, y1 - 2, x1 - 1, y1, bot)
 end
 -- a round body with a vertical gradient (line by line)
+-- (its lines are kept per size and colours: working them out for every knob in every frame was the dear part)
+U.GB, U.GBN = {}, 0
 function U.gball(dl, cx, cy, rb, top, bot, edge)
-  for k = -rb, rb do
-    local half = math.sqrt(math.max(0, rb * rb - k * k))
-    r.ImGui_DrawList_AddLine(dl, cx - half, cy + k, cx + half, cy + k, U.mixc(top, bot, (k + rb) / (2 * rb)), 1.2)
+  local key = top * 0x100000000 + bot
+  local set = U.GB[rb]
+  local t = set and set[key]
+  if not t then
+    if U.GBN > 300 or not set then
+      if U.GBN > 300 then U.GB, U.GBN = {}, 0 end
+      set = {}
+      U.GB[rb] = set
+    end
+    t = { mid = U.mixc(top, bot, 0.5) }
+    for k = -rb, rb do
+      t[#t + 1] = k
+      t[#t + 1] = math.sqrt(math.max(0, rb * rb - k * k))
+      t[#t + 1] = U.mixc(top, bot, (k + rb) / (2 * rb))
+    end
+    set[key], U.GBN = t, U.GBN + 1
   end
-  r.ImGui_DrawList_AddCircle(dl, cx, cy, rb, edge or U.mixc(top, bot, 0.5), 32, 1)
+  local line = r.ImGui_DrawList_AddLine
+  for n = 1, #t, 3 do
+    local k, half = t[n], t[n + 1]
+    line(dl, cx - half, cy + k, cx + half, cy + k, t[n + 2], 1.2)
+  end
+  r.ImGui_DrawList_AddCircle(dl, cx, cy, rb, edge or t.mid, 32, 1)
 end
 -- Bitwig's knob: the dark ring (with a modulation arc), the body (light, mid or dark) and its
 -- pointer; bip: a red mark at the top (0 in the middle). The parameter's own interaction (drag,
@@ -18918,6 +18994,11 @@ function D.bwknob(tr, i, p, id, dl, cx, cy, rb, sty, label, tip, reset, bip, arc
   local lt = SK and SK.knob_light()
   if lt then SK.knob_ring(dl, 2.5) else r.ImGui_DrawList_PathStroke(dl, 0x1F1F1FFF, 0, 2.5) end
   local lo, hi = D.span(modded, tr, mi, mp, base)
+  if D.warp then                                    -- (it stands where its curve puts it: position = value ^ (1 / warp))
+    local e = 1 / D.warp
+    cur = H.clamp(cur, 0, 1) ^ e
+    if lo then lo, hi = H.clamp(lo, 0, 1) ^ e, H.clamp(hi, 0, 1) ^ e end
+  end
   if lo and hi > lo then
     r.ImGui_DrawList_PathArcTo(dl, cx, cy, rr - 1, a0 + (a1 - a0) * lo, a0 + (a1 - a0) * hi, 24)
     r.ImGui_DrawList_PathStroke(dl, C.mod, 0, 2.5)
@@ -18949,10 +19030,16 @@ function M.ratio_txt(v)
   return ("1:%.2f"):format(1 / (1 - v))
 end
 -- a label centred under a knob, Bitwig's light grey
+U.LW, U.LWN = {}, 0
 function D.bwlabel(dl, cx, ty, txt, col)
-  r.ImGui_PushFont(ctx, font, 12)
-  local tw = r.ImGui_CalcTextSize(ctx, txt)
-  r.ImGui_PopFont(ctx)
+  if U.LWF ~= font or U.LWN > 600 then U.LW, U.LWN, U.LWF = {}, 0, font end
+  local tw = U.LW[txt]
+  if not tw then
+    r.ImGui_PushFont(ctx, font, 12)
+    tw = r.ImGui_CalcTextSize(ctx, txt)
+    r.ImGui_PopFont(ctx)
+    U.LW[txt], U.LWN = tw, U.LWN + 1
+  end
   r.ImGui_DrawList_AddTextEx(dl, font, 12, cx - tw / 2, ty, col or 0xB4B4B4FF, txt)
 end
 -- a meter bar as Bitwig's: level (dB) from the bottom, 0 dB at the top and -range at the bottom,
@@ -23556,6 +23643,8 @@ function D.device(tr, i, x, y, h, nested)
   local steps = not eq and not smp and F.is_steps(tr, i)
   local kd = not eq and not smp and not steps and M.devkind(tr, i)
   if kd and r.TrackFX_GetNumParams(tr, i) < 6 then kd = false end   -- (its JSFX did not load: the plain list)
+  local face = not (eq or smp or steps or kd or lfo) and M.FC and M.FC.get(tr, i, guid)
+  local facev = face and not S.smplist[guid]     -- (its face, or the list)
   local name = F.name(tr, i)
   local pl0 = RC.plugin(tr, i)
   D.panes(tr, guid)
@@ -23564,7 +23653,7 @@ function D.device(tr, i, x, y, h, nested)
   local folded = D.folded(tr, guid)
   local w = folded and (STRIP + 1) or (STRIP + D.modpanes_w(tr, guid) + (showr and RPW or 0) + (eq and EQW or smpv and SMPW + (M.smp_own(tr, i) and 100 or 0) or steps and M.steps_w(tr, i, guid)
     or kd == "echo" and M.ECHOW or kd == "arp" and M.ARPW or kd == "multi" and M.MULTIW or kd == "strum" and M.STRUMW or kd == "latch" and M.LATCHW or kd == "length" and M.LENW or M.NFXW[kd]
-    or kd == "comp" and M.COMPW or kd == "lim" and M.LIMW or kd == "afilt" and M.FILTW or LW) + 2)
+    or kd == "comp" and M.COMPW or kd == "lim" and M.LIMW or kd == "afilt" and M.FILTW or facev and M.FC.width(face) or LW) + 2)
   r.ImGui_PushID(ctx, guid)
   r.ImGui_DrawList_AddRectFilled(dl, x, y, x + w, y + h, C.dev, 6)
   D.strip_bg(dl, x, y, h, sel)
@@ -23640,14 +23729,16 @@ function D.device(tr, i, x, y, h, nested)
     D.lim_body(tr, i, guid, bx, y, M.LIMW, h, dl)
   elseif kd == "afilt" then
     D.afilt_body(tr, i, guid, bx, y, M.FILTW, h, dl)
+  elseif facev then
+    M.FC.draw(face, tr, i, guid, bx, y, M.FC.width(face), h, dl)
   else
     local jy, ly = y + 27, y + 27 + ROW + 5
-    D.search(guid, bx + 2, y + 4, LW - (smp and 26 or 4), dl)
-    if smp then                                 -- (RS5k's list: a key back to the Sampler view)
+    D.search(guid, bx + 2, y + 4, LW - ((smp or face) and 26 or 4), dl)
+    if smp or face then                         -- (RS5k's list: a key back to the Sampler view; or to the face)
       r.ImGui_SetCursorScreenPos(ctx, bx + LW - 22, y + 4)
       if r.ImGui_InvisibleButton(ctx, "##smpback", 20, 18) then S.smplist[guid] = nil end
       local bh = r.ImGui_IsItemHovered(ctx)
-      if bh then r.ImGui_SetTooltip(ctx, "Back to the Sampler view") end
+      if bh then r.ImGui_SetTooltip(ctx, face and "Back to the picture" or "Back to the Sampler view") end
       local cx, cy, col = bx + LW - 12, y + 13, bh and C.text or C.icon
       for k = -4, 4, 2 do
         local a = (k == 0 and 5) or (math.abs(k) == 2 and 3) or 1.5
@@ -23805,6 +23896,8 @@ function M.slot_scan()
           hold("steps", math.floor(r.TrackFX_GetParam(tr, a, 0) + 0.5), g)
         elseif F.is_eq(tr, a) then
           hold("spec", math.floor(r.TrackFX_GetParam(tr, a, 3) + 0.5), g)
+        elseif F.mod_kind(tr, a) == "specm" then
+          hold("spec", math.floor(r.TrackFX_GetParam(tr, a, 0) + 0.5), g)
         elseif F.mod_kind(tr, a) == "splitin" then
           local p = F.param_index_c(tr, a, "Spec Slot")
           if p then hold("spec", math.floor(r.TrackFX_GetParam(tr, a, p) + 0.5), g) end
@@ -28789,6 +28882,7 @@ end
 function M.move_fx(tr, g, t)
   -- a sampler takes its filter along (it moves right after it, below)
   local follow = F.is_rs5k(tr, F.find(tr, g) or 0) and M.smp_filter(tr, g)
+    or M.has_face(tr, F.find(tr, g), "eq") and M.specm(tr, g)
   local follow_g = follow and r.TrackFX_GetFXGUID(tr, follow)
   if follow_g and not S.moving_follow then
     S.moving_follow = true
@@ -29103,8 +29197,9 @@ if TKBIT_TEST then TKBIT_TEST.M, TKBIT_TEST.F, TKBIT_TEST.H, TKBIT_TEST.D, TKBIT
 
 -- where a pasted device goes: right after device g, in the same list
 function M.after(tr, g)
-  local _, par, si = F.find(tr, g)
+  local a, par, si = F.find(tr, g)
   if not si then return nil end
+  if M.has_face(tr, a, "eq") and M.specm(tr, g) then si = si + 1 end      -- (an EQ's spectrum stays right behind it)
   if not par then return { kind = "top", pos = si + 1 } end
   local pg = r.TrackFX_GetFXGUID(tr, par)
   if M.ct_kind(tr, pg) == "chain" then return { kind = "chain", cg = pg, pos = si + 1 } end
@@ -29193,6 +29288,8 @@ function M.delete_fx(tr, g)
   S.owned[g] = nil
   local snap = M.links_snap(tr)
   local a = F.find(tr, g)
+  local sp = a and M.has_face(tr, a, "eq") and M.specm(tr, g)      -- (an EQ takes its spectrum along)
+  if sp then r.TrackFX_Delete(tr, sp) end
   if a then r.TrackFX_Delete(tr, a) end
   M.links_fix(tr, snap)
   M.harm_tidy(tr)
