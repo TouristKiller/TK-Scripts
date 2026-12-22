@@ -84,7 +84,8 @@ lists, menus and borders. That takes effect after a restart.
   choice of its own: the same type, or round lamps as on old hi-fi gear, Long or Short. Unlit
   segments can be switched off for every meter.
 - **Transport:** up to two windows of extra buttons, left and right of the
-  transport. Each button can run an action of your choice. When the transport
+  transport. Each button can run an action of your choice, with its name or a text
+  of your own when you point at it. When the transport
   gets too narrow, they move to a second row.
 - **Metronome button** that lights up while the metronome is on. Click its small
   arrow for the metronome settings. "Metronome and grid at startup" also keeps it

@@ -381,7 +381,7 @@
 
  <category name="TK Theme">
     <reapack name="TK_Theme_Dark" type="script" desc="TK Theme">
-    <version name="1.1.0" author="TouristKiller" time="2026-12-16T00:20:29Z">
+    <version name="1.1.1" author="TouristKiller" time="2026-12-22T22:29:11Z">
      <source main="main" file="TK_Theme_Settings.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme/TK_Theme_Settings.lua</source>
      <source main="main" file="TK_Theme_Metronome.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme/TK_Theme_Metronome.lua</source>
      <source main="main" file="TK_Theme_Metronome_Watch.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme/TK_Theme_Metronome_Watch.lua</source>
@@ -411,6 +411,7 @@
      <source file="TK_Theme_Search.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme/TK_Theme_Search.lua</source>
      <source file="TK_Theme_Pics.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme/TK_Theme_Pics.lua</source>
      <source file="TK_Theme_Icons.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme/TK_Theme_Icons.lua</source>
+     <source file="TK_Theme_Tips.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme/TK_Theme_Tips.lua</source>
      <source file="TK_Theme_MasterMix.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme/TK_Theme_MasterMix.lua</source>
      <source file="TK_Theme_Grid.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme/TK_Theme_Grid.lua</source>
      <source file="TK_Theme_Count.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme/TK_Theme_Count.lua</source>
@@ -830,11 +831,8 @@
      <source type="data" file="toolbar_icons/TK_Wood_Bar_Walnut_Tall_Plate.png">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme/toolbar_icons/TK_Wood_Bar_Walnut_Tall_Plate.png</source>
      <source type="data" file="toolbar_icons/TK_Zoom.png">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme/toolbar_icons/TK_Zoom.png</source>
      <changelog><![CDATA[
-+ Added: three mixer layouts, VCA, Bus and Return, for those tracks. Each has a fader cap in its own colour (green, blue and red), hardware caps on a plate and flat ones without. They have no record arm and no input; the VCA also has no meter and no pan. Choose them per track in REAPER's layout menu, or select tracks and use the button in Settings > Mixer > Per layout, where each of the three also has its own settings
-+ Changed: the Dot fader is an ordinary fader choice now (Mixer > All strips > Fader), no longer a set of layouts of its own. Tracks on a Dot layout go to the same layout without Dot when you open the settings window; presets and theme codes with the dot keep working
-+ Changed: the other TK scripts now also get TK Theme's colours when you change theme while the settings window is closed. For this, Metronome and grid at startup (Settings > Transport) has to be on; restart REAPER once after the update
-+ Fixed: Light: the number of a track without a colour of its own was white on a light background, nearly unreadable
-+ Fixed: flat knobs, keys and fader caps on a plate after opening the settings window, when Dark and Light had different styles and the other look had been loaded outside the settings window
++ Added: your own hover texts on the transport buttons that run an action of your choice. Type one under the button in Settings > Transport; left empty, the button shows the name of its action. Presets and undo keep the texts, and they stay after an update
++ Fixed: a transport button with another action than its own still showed the old name when you pointed at it, and the three free buttons only said Custom action 1, 2 or 3
 ]]></changelog>
     </version>
     </reapack>

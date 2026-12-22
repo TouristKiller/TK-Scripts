@@ -1073,6 +1073,10 @@ local function poll_action_picker()
     r.SetExtState(BUTTONS_SECTION, item.key .. "_name", text or "", true)
     if not item.free then set_param("tkAlt_" .. item.key, 1, true) end
     r.ThemeLayout_RefreshAll()
+    -- its name is the hover text, unless you typed one (behind "Rebuilding theme...", as from the pages)
+    busy.ui = true
+    state.tips.apply()
+    busy.ui = false
 end
 
 -- off, or the left or right button window (the parameter's 0, 2 or 1)
@@ -1119,8 +1123,11 @@ local function draw_button_row(item, id)
         if r.ImGui_Button(ctx, item.free and "Clear" or "Standard") then
             r.DeleteExtState(BUTTONS_SECTION, item.key, true)
             r.DeleteExtState(BUTTONS_SECTION, item.key .. "_name", true)
+            state.tips.clear(item.key)
             if not item.free then set_param("tkAlt_" .. item.key, 0, true) end
             r.ThemeLayout_RefreshAll()
+            state.tips.apply()
+            own = false
         end
     end
     -- its icon (0.9.99): the theme's own, a TK icon or a toolbar icon (TK_Theme_Icons.lua)
@@ -1133,6 +1140,11 @@ local function draw_button_row(item, id)
     if own then
         r.ImGui_SetCursorPosX(ctx, LABEL_W)
         hint_text(r.GetExtState(BUTTONS_SECTION, item.key .. "_name"))
+        -- what shows when you point at it (TK_Theme_Tips.lua)
+        r.ImGui_SetCursorPosX(ctx, LABEL_W)
+        r.ImGui_PushID(ctx, id)
+        state.tips.draw(item.key)
+        r.ImGui_PopID(ctx)
     end
 end
 
@@ -1791,11 +1803,12 @@ end
 
 -- Reversed items: REAPER tints the waveform with the track colour, not the item's background.
 -- tinttcp in the layout overrides REAPER's own "Tint media item" preferences: 298 is Default
--- 7's (backgrounds), 2 the waveform.
+-- 7's (backgrounds), 2 the waveform. And the hover texts of the buttons with an action of yours.
 function parts.layout_fix(text, items)
     items = items or parts.chosen.items or parts.default.items
     local value = items == "reversed" and "2" or "298"
-    return (text:gsub("([\r\n])tinttcp %d+", "%1tinttcp " .. value, 1))
+    text = text:gsub("([\r\n])tinttcp %d+", "%1tinttcp " .. value, 1)
+    return state.tips.any() and state.tips.fix(text) or text
 end
 
 -- REAPER's own toolbar icons, drawn in this look and accent: the package TK Theme Icons, whose
@@ -2429,8 +2442,8 @@ function parts.accent_in_zip(variant, zip, root)
     for name, data in pairs(pack) do
         local skinned = (display and (display[name] or name == "rtconfig.txt")) or glass[name] or by_part[name] or icons[name]
         local want = Zip.stored_crc(pack, name)
-        if name == "rtconfig.txt" and (parts.chosen.items or parts.default.items) ~= parts.default.items then
-            want = Zip.crc32(parts.layout_fix(data))     -- Reversed items: the layout has its own tinttcp
+        if name == "rtconfig.txt" and ((parts.chosen.items or parts.default.items) ~= parts.default.items or state.tips.any()) then
+            want = Zip.crc32(parts.layout_fix(data))     -- Reversed items: the layout has its own tinttcp; and hover texts
         end
         if name ~= "keys.txt" and name:sub(1, 6) ~= "parts/" and not skinned and crcs[root .. "/" .. name] ~= want then return false end
     end
@@ -5217,6 +5230,7 @@ local function save_undo()
             if v ~= "" then lines[#lines + 1] = "button:" .. k .. "=" .. v end
         end
     end
+    state.tips.save_lines(lines)
     for lay in ALL:gmatch(".") do
         for _, kind in ipairs({ "Fx", "Send" }) do
             local k = "Layout" .. lay .. "-tcp" .. kind .. "Location"
@@ -5250,6 +5264,7 @@ local function clear_buttons_and_lists()
     for _, key in ipairs(SLOT_KEYS) do
         r.DeleteExtState(BUTTONS_SECTION, key, true)
         r.DeleteExtState(BUTTONS_SECTION, key .. "_name", true)
+        state.tips.clear(key)
     end
     for lay in ALL:gmatch(".") do
         r.DeleteExtState(LISTS_SECTION, "Layout" .. lay .. "-tcpFxLocation", true)
@@ -5269,8 +5284,10 @@ local function undo_reset()
     if not s then return false end
     local values = {}
     patina.forge.hw_held = true         -- (the metal drawn once, at the end: see load_preset)
+    state.tips.from_saved(s)        -- (first: what is written below then has the hover texts)
     look.apply_saved(s)
     clear_buttons_and_lists()
+    state.tips.from_saved(s)
     for line in s:gmatch("[^\r\n]+") do
         local param, v = line:match("^param:(.-)=(-?%d+)$")
         local button, text = line:match("^button:(.-)=(.*)$")
@@ -5311,6 +5328,7 @@ local function undo_reset()
     load_params()
     patina.forge.hw_held = nil
     look.materials_from_saved(s, "undo")
+    state.tips.apply()
     load_dark()
     refresh_palette()
     return true
@@ -5356,6 +5374,7 @@ local function factory_reset()
     load_params()
     load_dark()
     refresh_palette()
+    state.tips.apply()
     state.msg = "Factory settings restored. " .. table.concat(notes, " ")
 end
 
@@ -5397,6 +5416,7 @@ local function save_preset(name, with_dark)
             if v ~= "" then lines[#lines + 1] = "button:" .. k .. "=" .. v end
         end
     end
+    state.tips.save_lines(lines)
     colour_keys(function(key)
         lines[#lines + 1] = "colour:" .. key .. "=" .. tostring(native_to_file(r.GetThemeColor(key, 0)))
     end)
@@ -5426,8 +5446,10 @@ local function load_preset(name, with_dark)
     -- the hardware's metal drawn once, by materials_from_saved at the end, for the parts and
     -- metals the preset ends with (see ready.apply); the busy runner lets go after a job too
     patina.forge.hw_held = true
+    state.tips.from_saved(s)        -- (first: what is written below then has the hover texts)
     look.apply_saved(s)
     clear_buttons_and_lists()
+    state.tips.from_saved(s)
     reset_processing()      -- what the preset holds comes right back
     local missing = 0
     for line in s:gmatch("[^\r\n]+") do
@@ -5488,6 +5510,7 @@ local function load_preset(name, with_dark)
     end
     patina.forge.hw_held = nil
     look.materials_from_saved(s, name)
+    state.tips.apply()
     load_dark()
     refresh_palette()
     repaint_after_colour()
@@ -7261,7 +7284,7 @@ local GUIDE = {
         "The gear at the end of the transport opens this window.",
         "The metronome button lights up while the metronome is on. Its small arrow opens the metronome settings. To have the light right before your first click, turn on \"Metronome and grid at startup\" on the Transport page.",
         "The grid box, on the Transport page, shows the grid on the display beside the time signature. Click it for a menu to choose the grid: the division, triplet, dotted, swing, frame, measure, or an adaptive grid. Adaptive (Narrow, Medium or Wide) picks the division for the zoom as you zoom, keeping triplet, dotted or swing, and shows an A before the grid. Choosing a division yourself turns it off. The magnet turns snap on and off and lights while it's on; the dots open REAPER's snap/grid settings. Use one adaptive grid at a time: another script that sets the grid as you zoom, or REAPER's own adaptive grid, turns this one off.",
-        "Extra buttons sit in a window to the left or right of the transport. Choose them on the Transport page, where a button can also run an action of your own. When the transport gets too narrow, these windows move to a second row.",
+        "Extra buttons sit in a window to the left or right of the transport. Choose them on the Transport page, where a button can also run an action of your own. Pointing at such a button shows the action's name, or the text you type under it. When the transport gets too narrow, these windows move to a second row.",
     } },
     { "Track panel", {
         "Style: Standard has glass windows. Basic leaves them out: the name and controls stand on the panel, and the name stays readable on any track colour. Material puts the track panel and the master on a brushed plate (Silver or Black): tall tracks get a low glass band (name, level, input and the small buttons) with R, M, S and the knobs as hardware under it, middle tracks a one-row band, low tracks one row. FX parameter knobs turn hardware too, and the section margins are 10; the envelope lanes keep yours. The plates are made for the Dark look.",
@@ -7360,6 +7383,12 @@ state.icons = dofile(here .. "TK_Theme_Icons.lua")
 state.icons.bind({ r = r, ctx = ctx, parts = parts, Zip = Zip,
     decode = function(data) return patina.forge.decode(data) end,
     png = function(W, H, rgba, crc32) return patina.forge.png_packed(W, H, rgba, crc32) end })
+
+-- the hover texts of the transport buttons with an action of your own, in a file of its own too
+state.tips = dofile(here .. "TK_Theme_Tips.lua")
+state.tips.bind({ r = r, ctx = ctx, parts = parts, Zip = Zip, state = state, script = SCRIPT, UI = UI, rgba = rgba,
+    section = BUTTONS_SECTION, keys = SLOT_KEYS, look_loaded = function() return look.current() ~= nil end,
+    unzip = function(data, method) return patina.forge.unzip(data, method) end })
 
 -- searching every setting (Ctrl+F), in a file of its own (this one is near Lua's 200 locals)
 state.search = dofile(here .. "TK_Theme_Search.lua")
@@ -7560,6 +7589,11 @@ local function startup_checks()
         state.log("patina.ensure done (wear, graffiti)")
         patina.forge.ensure()
         state.log("forge.ensure done")
+        -- the hover texts of the transport buttons with an action of yours
+        if look.current() and state.tips.ensure() then
+            parts.reload()
+            state.log("the hover texts put into the layout")
+        end
     end)
     state.log("restored, one reload at most")
     -- REAPER keeps the layout it loaded: a newer one in the zip (an update, a build) only counts
