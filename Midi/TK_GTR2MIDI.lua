@@ -1,8 +1,14 @@
 -- @description TK GTR2MIDI
 -- @author TouristKiller
--- @version 1.5.0
+-- @version 1.6.0
 -- @changelog
 --[[
+1.6.0
++   New: picking patterns. The RHYTHM list has two tabs now, Strum and Picking: ten ready-made patterns (broken chords, fingerstyle, Travis, waltz and 6/8) that follow your chord, in Chord mode (STRUM = Pattern) and in Progression mode, for the whole progression or for one slot. (Requested on the forum)
++   New: the picking editor in the RHYTHM panel. One row per finger and one for each bass string, with the string it plays in the chosen chord. Click a cell for a pluck, an accent or nothing; right-click clears it. A pluck rings until its string is plucked again or the chord changes. Save keeps your own patterns next to your strum patterns.
++   New: Progression mode fits a Full HD screen with everything open. When the progression, the rhythm and the chord editor are too high for your screen together, the chord editor moves beside the progression. The button on its line puts it below or beside yourself, and Settings has Auto, Below and Beside.
++   New: see on the neck what you hear. While a chord, a pattern or a progression plays, every string that sounds lights up and fades, open strings too. In Progression mode the neck follows the chord that plays and shifts along when it is higher up; after Stop it shows your own slot again.
+
 1.5.0
 +   New: the neck goes up to fret 24. You still see 12 frets at a time, so the dots keep their size, and you shift the part in view: drag the frame on the small neck below it, click there, or use the mouse wheel over the neck. Open strings always stay in view. A chord, voicing or step that is higher up shifts the neck along by itself, and notes out of view get an arrow at that end of the neck. The place you choose is remembered. (Requested on the forum)
 +   Fixed: notes above fret 12, after transposing up for instance, were not drawn in Sequence mode and landed beside the neck in Chord mode.
@@ -375,6 +381,7 @@ local Preview = {
     strum_ms = tonumber(r.GetExtState("TK_GTR2MIDI", "strum_ms")) or 15,
     events   = {},     -- { t, status, pitch, vel } waiting to be sent, sorted by t
     sounding = {},     -- [ch * 128 + pitch] = true for notes that got a note-on
+    lit      = {},     -- [string, 1 = the lowest] = { t = when it was struck, off = when it stopped, pitch }
     saved    = nil,    -- { track, arm, input, mon } to put back after the preview
     restore_at = 0,
     loop     = r.GetExtState("TK_GTR2MIDI", "preview_loop") == "true", -- Repeat switch
@@ -425,6 +432,7 @@ function Preview.Silence()
         r.StuffMIDIMessage(0, 0x80 + (key // 128), key % 128, 0)
     end
     Preview.sounding = {}
+    Preview.lit = {}
     Preview.events = {}
     Preview.tl, Preview.prev_tl = nil, nil
 end
@@ -460,8 +468,8 @@ function Preview.Play(notes, strum, hold, spacing, explicit, start_at)
         local off = spacing and (on + spacing * 0.95) or (now + hold)
         if off <= on then off = on + 0.05 end
         if not n.rest then
-            Preview.events[#Preview.events + 1] = { t = on,  status = 0x90 + n.ch, pitch = n.pitch, vel = Preview.velocity }
-            Preview.events[#Preview.events + 1] = { t = off, status = 0x80 + n.ch, pitch = n.pitch, vel = 0 }
+            Preview.events[#Preview.events + 1] = { t = on,  status = 0x90 + n.ch, pitch = n.pitch, vel = Preview.velocity, str = n.str }
+            Preview.events[#Preview.events + 1] = { t = off, status = 0x80 + n.ch, pitch = n.pitch, vel = 0, str = n.str }
         end
         if off > last_off then last_off = off end
     end
@@ -480,8 +488,11 @@ function Preview.Update()
         local ch = e.status & 15
         if e.status & 0xF0 == 0x90 then
             Preview.sounding[ch * 128 + e.pitch] = true
+            if e.str then Preview.lit[e.str] = { t = e.t, pitch = e.pitch } end
         elseif e.status & 0xF0 == 0x80 then
             Preview.sounding[ch * 128 + e.pitch] = nil
+            local l = e.str and Preview.lit[e.str]
+            if l and l.pitch == e.pitch then l.off = e.t end
         end
         r.StuffMIDIMessage(0, e.status, e.pitch, e.vel)
         sent = i
@@ -496,6 +507,18 @@ function Preview.Update()
     if Preview.saved and #ev == 0 and now >= Preview.restore_at and not Preview.looping then
         Preview.RestoreTrack()
     end
+end
+
+-- How bright a string is, 0-1: full when it is struck, down to a soft glow while it rings, out
+-- soon after it stops. pitch: only when that is the note that sounds.
+function Preview.Glow(str, pitch)
+    local l = Preview.lit[str]
+    if not l or l.pitch ~= pitch then return 0 end
+    local now = r.time_precise()
+    local g = 0.25 + 0.75 * math.exp(-math.max(0, now - l.t) / 0.35)
+    if l.off and now > l.off then g = g * (1 - (now - l.off) / 0.2) end
+    if g <= 0 then Preview.lit[str] = nil return 0 end
+    return g
 end
 
 -- Step (or progression slot) playing right now, and how far into it (0-1), or nil
@@ -533,7 +556,7 @@ function Preview.PlayChords(list, explicit, start_at)
         starts[k], map[k] = t, ch.step or k
         for _, hit in ipairs(ch.hits or { { at = 0, len = ch.dur, up = Preview.strum == "Up", vel = 1 } }) do
             local order = {}
-            local src = hit.part and UI.PartOf(ch.notes, hit.part) or ch.notes
+            local src = (hit.only and { ch.notes[hit.only] }) or (hit.part and UI.PartOf(ch.notes, hit.part)) or ch.notes
             for i = 1, #src do order[i] = src[i] end
             local hstep = (Preview.strum == "Off" and not hit.force) and 0 or ((hit.strum or Preview.strum_ms) / 1000)
             if hit.up then
@@ -546,8 +569,8 @@ function Preview.PlayChords(list, explicit, start_at)
             UI.ArtQueue(UI.ArtPlan(hit, t0, off, art_st), now)
             for i, n in ipairs(order) do
                 local on = math.min(t0 + (i - 1) * hstep, off - 0.02)
-                Preview.events[#Preview.events + 1] = { t = on,  status = 0x90 + n.ch, pitch = n.pitch, vel = vel }
-                Preview.events[#Preview.events + 1] = { t = off, status = 0x80 + n.ch, pitch = n.pitch, vel = 0 }
+                Preview.events[#Preview.events + 1] = { t = on,  status = 0x90 + n.ch, pitch = n.pitch, vel = vel, str = n.str }
+                Preview.events[#Preview.events + 1] = { t = off, status = 0x80 + n.ch, pitch = n.pitch, vel = 0, str = n.str }
             end
             if off > last_off then last_off = off end
         end
@@ -579,7 +602,7 @@ function Preview.ChordNotes(chord)
         i = i + 1
         if fret ~= "X" and tonumber(fret) and i <= num_strings then
             local string_idx = (num_strings + 1) - i
-            notes[#notes + 1] = { pitch = base_notes[string_idx] + tonumber(fret), ch = StringChannel(string_idx) }
+            notes[#notes + 1] = { pitch = base_notes[string_idx] + tonumber(fret), ch = StringChannel(string_idx), str = i }
         end
     end
     return notes
@@ -629,7 +652,7 @@ function Preview.AfterClick(is_chord, before)
         for i = 1, #new do
             if new[i] ~= old[i] and new[i] ~= "X" and tonumber(new[i]) then
                 local string_idx = (num_strings + 1) - i
-                Preview.Play({ { pitch = base_notes[string_idx] + tonumber(new[i]), ch = StringChannel(string_idx) } }, "Off", 0.8)
+                Preview.Play({ { pitch = base_notes[string_idx] + tonumber(new[i]), ch = StringChannel(string_idx), str = i } }, "Off", 0.8)
                 return
             end
         end
@@ -1068,7 +1091,8 @@ function InsertChord(take, frets, note_length, start_ppq, up, velocity, hit)
     for string_num, fret in ipairs(frets) do
         if fret ~= "X" and tonumber(fret) then sounding[#sounding + 1] = string_num end
     end
-    if hit and hit.part then sounding = UI.PartOf(sounding, hit.part) end
+    if hit and hit.only then sounding = { sounding[hit.only] } -- a pluck: one string
+    elseif hit and hit.part then sounding = UI.PartOf(sounding, hit.part) end
     local sms = (hit and hit.strum) or Preview.strum_ms
     if up then
         for i = 1, #sounding // 2 do
@@ -1684,9 +1708,9 @@ end
 -- Chord facts for the read-out
 ------------------------------------------------------------------------
 -- The chord as an array, lowest string first, always num_strings long
-function UI.Frets()
+function UI.Frets(grip) -- of the chord at hand, or of another grip
     local frets = {}
-    for f in (input_chord or ""):gmatch("%S+") do frets[#frets + 1] = f end
+    for f in (grip or input_chord or ""):gmatch("%S+") do frets[#frets + 1] = f end
     for i = #frets + 1, num_strings do frets[i] = "X" end
     while #frets > num_strings do table.remove(frets) end
     return frets
@@ -2338,7 +2362,7 @@ function UI.InsertChordPattern(frets)
         local len_ppq = math.floor(len_qn * ppq_qn + 0.5)
         local art_st = {}
         UI.ChordCue(take, pos)
-        for _, hit in ipairs(UI.RhHits(p, len_qn, qn_bar, true, true)) do
+        for _, hit in ipairs(UI.RhHits(p, len_qn, qn_bar, true, true, Preview.ChordNotes(input_chord))) do
             local at = pos + math.floor(hit.at * ppq_qn + 0.5)
             local hl = math.floor((hit.at + hit.len) * ppq_qn + 0.5) - math.floor(hit.at * ppq_qn + 0.5)
             local nl = math.max(1, math.min(hl, pos + len_ppq - at))
@@ -2352,7 +2376,7 @@ function UI.InsertChordPattern(frets)
     end
     r.PreventUIRefresh(-1)
     r.UpdateArrange()
-    r.Undo_EndBlock("TK GTR2MIDI: Insert chord with strum pattern", -1)
+    r.Undo_EndBlock("TK GTR2MIDI: Insert chord with pattern", -1)
 end
 
 function UI.InsertSequence()
@@ -2445,8 +2469,10 @@ Neck.auto = Neck.from == 0
 function Neck.Shift(from, auto)
     from = math.max(0, math.min(Neck.frets - Neck.span, math.floor(from + 0.5)))
     Neck.auto = auto or from == 0
+    if not auto then Neck.before = nil end -- shifted by hand while playing: it stays there
     if from == Neck.from then return end
     Neck.from = from
+    if auto and Neck.before then return end -- only following what plays: nothing to remember
     r.SetExtState("TK_GTR2MIDI", "neck_from", auto and "0" or tostring(from), true)
 end
 -- Bring frets lo..hi into view. What fits on frets 1-12 goes back there, unless the user shifted
@@ -2468,12 +2494,39 @@ function Neck.Range(list)
     end
     return lo, hi
 end
+-- While a progression plays the neck shows the chord that sounds: Neck.shown = { grip, slot }, or
+-- nil for the chord at hand (also when the slot that plays is the selected one, so it stays editable)
+function Neck.Playing()
+    local step = nil
+    if UI.prog_mode and Preview.tl and Preview.tl.prog then
+        step = Preview.CurrentStep()
+        if step and not UI.prog.slots[step] then step = nil end -- (0 = a pattern on the selected slot)
+    end
+    if not step then
+        Neck.shown = nil
+        if Neck.before then -- done: back to where the neck was
+            Neck.from, Neck.auto, Neck.key = Neck.before.from, Neck.before.auto, Neck.before.key
+        end
+        Neck.before, Neck.following = nil, nil
+        return
+    end
+    if not Neck.following then
+        Neck.following = true
+        Neck.before = { from = Neck.from, auto = Neck.auto, key = Neck.key }
+    end
+    local sl = UI.prog.slots[step]
+    if step == UI.prog.sel then Neck.shown = nil
+    elseif (sl.grip or "") ~= "" then Neck.shown = { grip = sl.grip, slot = step }
+        if not chord_fingers[sl.grip] then chord_fingers[sl.grip] = UI.FingerArr(sl.fingers) end
+    end -- an empty slot is a rest: the last chord stays
+end
 -- What the neck shows now; Follow shifts along when that changes
 function Neck.Key(mode)
-    if mode == "chord" then return "c" .. (input_chord or "") end
+    if mode == "chord" then return "c" .. (Neck.shown and Neck.shown.grip or input_chord or "") end
     return "s" .. (input_sequence or "")
 end
 function Neck.Follow(mode)
+    Neck.Playing()
     local key = Neck.Key(mode)
     local first = Neck.key == nil
     local changed = key ~= Neck.key
@@ -2485,7 +2538,7 @@ function Neck.Follow(mode)
     if mode == "chord" then
         if not changed then return end
         local list = {}
-        for _, f in ipairs(UI.Frets()) do list[#list + 1] = tonumber(f) or 0 end
+        for _, f in ipairs(UI.Frets(Neck.shown and Neck.shown.grip)) do list[#list + 1] = tonumber(f) or 0 end
         local lo, hi = Neck.Range(list)
         if lo then Neck.Show(lo, hi) end
         return
@@ -2605,7 +2658,7 @@ function Neck.Strip(G, mode)
         if G.vertical then UI.circle(x1 + ac, py1, s(1.7), col) else UI.circle(px1, y1 + ac, s(1.7), col) end
     end
     if mode == "chord" then
-        local fr = UI.Frets()
+        local fr = UI.Frets(Neck.shown and Neck.shown.grip)
         for c = 1, G.n do local f = tonumber(fr[c]); if f then dot(c, f, C.text) end end
     else
         for _, st in ipairs(UI.Steps()) do if st.s and st.f and st.s <= G.n then dot(G.n + 1 - st.s, st.f, C.text) end end
@@ -2738,7 +2791,11 @@ function Neck.Draw(G, mode)
             ImGui.SetMouseCursor(ctx, ImGui.MouseCursor_Hand)
             local left, right = ImGui.IsItemClicked(ctx, 0), ImGui.IsItemClicked(ctx, 1)
             if left or right then
-                if mode == "chord" then
+                if mode == "chord" and Neck.shown then -- another slot's chord: do not edit it by accident
+                    Preview.Stop()
+                    Neck.shown = nil
+                    UI.SetStatus("Stopped: the neck shows your own slot again")
+                elseif mode == "chord" then
                     local before = input_chord
                     Neck.ChordClick(hc, hf, right)
                     Neck.key = Neck.Key(mode) -- the neck stays where you click
@@ -2773,11 +2830,23 @@ function Neck.Draw(G, mode)
         end
     end
     if mode == "chord" then
-        local frets = UI.Frets()
-        local info = UI.ChordInfo()
-        local fingers = chord_fingers[input_chord]
+        local shown = Neck.shown and UI.prog.slots[Neck.shown.slot] and Neck.shown
+        local grip = shown and shown.grip or input_chord
+        local frets = UI.Frets(grip)
+        local info = shown and UI.SlotInfo(UI.prog.slots[shown.slot]) or UI.ChordInfo()
+        local fingers = shown and UI.FingerArr(UI.prog.slots[shown.slot].fingers) or chord_fingers[grip]
+        -- the strings that sound, from the finger to the end of the board
+        for c = 1, n do
+            local f, base = tonumber(frets[c]), base_notes[n + 1 - c]
+            local g = (f and base) and Preview.Glow(c, base + f) or 0
+            if g > 0 then
+                local x, y = Neck.At(G, c, math.max(0, math.min(G.hi, (f > 0 and f < G.lo) and G.lo or f)))
+                local col = (UI.accent & 0xFFFFFF00) | math.floor(200 * g)
+                if G.vertical then UI.line(x, y, x, board_a2, col, s(3)) else UI.line(x, y, board_a2, y, col, s(3)) end
+            end
+        end
         -- barre: finger 1 on one fret over several strings
-        if fingers and IsBarre(input_chord) then
+        if fingers and IsBarre(grip) then
             local bf, c1, c2
             for c = 1, n do
                 if fingers[c] == 1 and tonumber(frets[c]) and tonumber(frets[c]) > 0 then
@@ -2809,6 +2878,13 @@ function Neck.Draw(G, mode)
                 local is_root = info.root ~= nil and pc == info.root
                 x, y = Neck.At(G, c, f)
                 occupied[c .. ":" .. f] = true
+                local glow = Neck.In(G, f) and Preview.Glow(c, note + f) or 0
+                if glow > 0 then -- sounding: a glow around the dot
+                    local r1 = (f == 0) and R0 * 0.62 or R0
+                    local ac = UI.accent & 0xFFFFFF00
+                    UI.circle(x, y, r1 + s(8), ac | math.floor(0x58 * glow))
+                    UI.circle(x, y, r1 + s(4), ac | math.floor(0xD0 * glow))
+                end
                 if not Neck.In(G, f) then Neck.Beyond(G, c, f, finger_colors[fingers and fingers[c] or 0] or C.pearl)
                 elseif f == 0 then
                     local rr = R0 * 0.62
@@ -2851,7 +2927,7 @@ function Neck.Draw(G, mode)
         end
     end
     -- hover ghost with the note you would get
-    if hc and not occupied[hc .. ":" .. hf] then
+    if hc and not (mode == "chord" and Neck.shown) and not occupied[hc .. ":" .. hf] then
         local x, y = Neck.At(G, hc, hf)
         local note = (base_notes[n + 1 - hc] or 40) + hf
         local gc = (hf == 0) and C.ghost or 0xFFFFFF00 -- an open string sits on the card, not on the wood
@@ -3856,7 +3932,11 @@ function UI.NeckPanel(x, y, w)
         legend(function(px, py) UI.ring(px, py, s(4), UI.accent, 2) end, "Open string")
         legend(function(px, py) UI.circle(px, py, s(5), UI.accent); UI.ring(px, py, s(6), C.white, 1.5) end, "Selected step")
     end
-    if UI.KeyOn() and UI.neck_scale then
+    if show_chord and Neck.shown and UI.prog.slots[Neck.shown.slot] then
+        local inf = UI.SlotInfo(UI.prog.slots[Neck.shown.slot])
+        UI.icon("play", lx, lcy - s(5), s(10), UI.accent)
+        UI.text("small", lx + s(14), lcy - UI.lh("small") / 2, UI.accent, "Slot " .. Neck.shown.slot .. ": " .. (inf.name_root or "?") .. (inf.name_rest or ""))
+    elseif UI.KeyOn() and UI.neck_scale then
         legend(function(px, py) UI.circle(px - s(3), py, s(2.2), C.scale_dot); UI.circle(px + s(3), py, s(2.6), UI.accent) end,
             "In " .. UI.PcName(UI.prog.key_root, UI.prog.key_root) .. " " .. UI.Mode().name:lower())
     end
@@ -3906,7 +3986,7 @@ function UI.OutputBar(x, y, W)
         px = UI.cap(px, capy, "RHYTHM") + s(8)
         tw = s(136)
         if UI.dropbtn("##rhythm_chord", px, cy - s(12), tw, s(24), function(bx, by, bw, bh, hov) UI.RhFace(UI.chord_rh, bx, by, bw, bh, hov) end,
-            UI.chord_rh.name .. "\nInsert chord strums this pattern for " .. UI.chord_rh.bars .. " bar" .. (UI.chord_rh.bars == 1 and "" or "s")
+            UI.chord_rh.name .. "\nInsert chord plays this pattern for " .. UI.chord_rh.bars .. " bar" .. (UI.chord_rh.bars == 1 and "" or "s")
             .. " (edit it in the RHYTHM panel above)") then
             ImGui.OpenPopup(ctx, "##rh_pick_chord")
         end
@@ -3934,7 +4014,7 @@ function UI.OutputBar(x, y, W)
                               { icon = "up", w = siw, tip = "Strum up: highest string first" } }
         local cur = (Preview.strum == "Down" and 2) or (Preview.strum == "Up" and 3) or 1
         if not UI.prog_mode then
-            strum_items[4] = { icon = "rhythm", w = siw, tip = "Pattern: Insert chord strums a rhythm (down, up, chucks, accents)\nfor the pattern's bars; pick the pattern on the left" }
+            strum_items[4] = { icon = "rhythm", w = siw, tip = "Pattern: Insert chord plays a strum or picking pattern\nfor the pattern's bars; pick the pattern on the left" }
             if UI.chord_pat then cur = 4 end
         end
         local sp, stw = UI.seg("##strum", px, cy - s(12), s(24), strum_items, cur, "body")
@@ -3956,7 +4036,7 @@ function UI.OutputBar(x, y, W)
         if UI.prog_mode then
             px = UI.cap(px + s(52) + s(16), capy, "RHYTHM") + s(8)
             if UI.dropbtn("##rhythm", px, cy - s(12), s(170), s(24), function(bx, by, bw, bh, hov) UI.RhFace(UI.prog_rh, bx, by, bw, bh, hov) end,
-                "The strum pattern of the progression (a slot can have its own: right-click it)") then
+                "The strum or picking pattern of the progression (a slot can have its own: right-click it)") then
                 ImGui.OpenPopup(ctx, "##rh_pick")
             end
             if ImGui.BeginPopup(ctx, "##rh_pick") then
@@ -4464,6 +4544,9 @@ UI.prog_names    = r.GetExtState("TK_GTR2MIDI", "prog_names") ~= "false"    -- c
 -- The first five are the old EVERY choices: like EVERY they follow the STRUM arrow.
 -- Text form (ExtState, saved progressions, GTR2MIDI_Rhythms.txt):
 --   name ~ grid (8|16) ~ bars ~ cells ~ accents (0/1) ~ strings (a/l/h) ~ swing % ~ flags (o once, s simple)
+-- A picking pattern has "pick" instead of strokes: five rows of cells, highest string first
+-- (a ring, m middle, i index, q alternate bass, p bass), . nothing, x pluck, X accented pluck.
+-- In the text form the five rows stand in the place of the cells, with / between them.
 ------------------------------------------------------------------------
 UI.rh_builtin = {
     { name = "Once (let ring)",  group = "Simple (one strum per slot ... every 1/8)", once = true, simple = true, g = 8, bars = 1, cells = "D.......",
@@ -4484,10 +4567,69 @@ UI.rh_builtin = {
     { name = "Waltz boom-chick", group = "3/4 and 6/8", g = 8, bars = 1, cells = "D.D.D.", str = "lahaha" },
     { name = "Ballad 6/8",       group = "3/4 and 6/8", g = 8, bars = 1, cells = "D.DUDU", acc = "100100" },
     { name = "Shuffle",          group = "Shuffle",    g = 8,  bars = 1, cells = "D.DUD.DU", acc = "10001000", swing = 60 },
+    -- picking:                                                              ring      middle    index     alt bass  bass
+    { name = "Rising",            group = "Broken chords", g = 8,  bars = 1, pick = "....x.../...x..../..x...../.x....../X......." },
+    { name = "Falling",           group = "Broken chords", g = 8,  bars = 1, pick = ".x...x../..x...x./...x...x/....x.../X......." },
+    { name = "Up and down",       group = "Broken chords", g = 8,  bars = 1, pick = "....x.../...x.x../..x...x./.x.....x/X......." },
+    { name = "P-I-M-A",           group = "Fingerstyle",   g = 8,  bars = 1, pick = "...x...x/..x...x./.x...x../....x.../X......." },
+    { name = "P-I-M-A-M-I",       group = "Fingerstyle",   g = 16, bars = 1,
+      pick = "...x.......x..../..x.x.x...x.x.x./.x...x.x.x...x.x/........x......./X..............." },
+    { name = "Bass and pinch",    group = "Fingerstyle",   g = 8,  bars = 1, pick = "..x...x./..x...x./..x...x./....x.../X......." },
+    { name = "Travis",            group = "Travis",        g = 8,  bars = 1, pick = "......../...x...x/.....x../..x...x./X...X..." },
+    { name = "Travis + melody",   group = "Travis",        g = 8,  bars = 1, pick = "X..x..../.......x/.....x../..x...x./X...X..." },
+    { name = "Waltz picking",     group = "3/4 and 6/8",   g = 8,  bars = 1, pick = "..x.x./..x.x./..x.x./....../X....." },
+    { name = "Ballad 6/8 picking", group = "3/4 and 6/8",  g = 8,  bars = 1, pick = "...x../..x.x./.x...x/....../X....." },
 }
+UI.pk_rows = { "a", "m", "i", "q", "p" }
+UI.pk_names = { a = "Ring", m = "Middle", i = "Index", q = "Alt bass", p = "Bass" }
+UI.pk_tips = {
+    a = "Ring finger (a): the highest string of the chord",
+    m = "Middle finger (m): the second highest string of the chord",
+    i = "Index finger (i): the third highest string of the chord",
+    q = "Thumb (p) on its second string: the fourth string from the top, or the one next to the bass\nTravis picking goes back and forth between this one and the bass",
+    p = "Thumb (p): the lowest string of the chord",
+}
+-- "row/row/row/row/row" -> the rows by finger, or nil when it is no picking pattern
+function UI.PkParse(str)
+    local rows, n = {}, nil
+    for row in ((str or "") .. "/"):gmatch("([^/]*)/") do
+        if not row:match("^[%.xX]+$") or (n and #row ~= n) then return nil end
+        n = #row
+        rows[#rows + 1] = row
+    end
+    if #rows ~= #UI.pk_rows then return nil end
+    local pk = {}
+    for i, id in ipairs(UI.pk_rows) do pk[id] = rows[i] end
+    return pk
+end
+function UI.PkText(pk)
+    local t = {}
+    for i, id in ipairs(UI.pk_rows) do t[i] = pk[id] end
+    return table.concat(t, "/")
+end
+-- Every row of a picking pattern through fn (used by Grid and Bars)
+function UI.PkEach(p, fn)
+    for _, id in ipairs(UI.pk_rows) do p.pick[id] = fn(p.pick[id]) end
+end
+-- Which string each finger plays when n strings sound, 1 = the lowest. The fingers take the top
+-- three and the thumb the lowest; with few strings two of them share one, so no cell falls silent.
+function UI.PkMap(n)
+    local function at(k) return math.max(1, math.min(n, k)) end
+    return { a = at(n), m = at(n - 1), i = at(n - 2), q = at(math.max(2, n - 3)), p = 1 }
+end
 UI.rh_file = script_path .. separator .. "GTR2MIDI_Rhythms.txt"
 -- accents and strings filled out to the number of cells
 function UI.RhNorm(p)
+    if type(p.pick) == "string" then p.pick = UI.PkParse(p.pick) end
+    if p.pick then -- the cells of a picking pattern only say where something happens
+        local c = {}
+        for k = 1, #p.pick.p do
+            c[k] = "."
+            for _, id in ipairs(UI.pk_rows) do if p.pick[id]:sub(k, k) ~= "." then c[k] = "D" end end
+        end
+        p.cells, p.acc, p.str = table.concat(c), "", ""
+        p.once, p.simple = false, false
+    end
     local n = #(p.cells or "")
     p.acc = ((p.acc or "") .. string.rep("0", n)):sub(1, n)
     p.str = ((p.str or "") .. string.rep("a", n)):sub(1, n)
@@ -4499,18 +4641,24 @@ end
 function UI.RhCopy(p)
     local c = {}
     for k, v in pairs(p or {}) do c[k] = v end
+    if type(c.pick) == "table" then c.pick = UI.PkText(c.pick) end -- its own rows, not shared ones
     return UI.RhNorm(c)
 end
 function UI.RhEncode(p)
     if not p then return "" end
     UI.RhNorm(p)
     local name = (p.name or "Pattern"):gsub("[~|;\t\r\n]", " ")
+    if p.pick then return table.concat({ name, tostring(p.g), tostring(p.bars), UI.PkText(p.pick), "", "", tostring(p.swing), "" }, "~") end
     return table.concat({ name, tostring(p.g), tostring(p.bars), p.cells or "", p.acc, p.str, tostring(p.swing),
         (p.once and "o" or "") .. (p.simple and "s" or "") }, "~")
 end
 function UI.RhDecode(str)
     local f = {}
     for v in ((str or "") .. "~"):gmatch("([^~]*)~") do f[#f + 1] = v end
+    if #f >= 4 and f[4]:find("/", 1, true) then
+        local pk = UI.PkParse(f[4])
+        return pk and UI.RhNorm({ name = f[1], g = tonumber(f[2]), bars = tonumber(f[3]), pick = pk, swing = tonumber(f[7]) }) or nil
+    end
     if #f < 4 or not f[4]:match("^[DUXMH%.]+$") then return nil end
     return UI.RhNorm({ name = f[1], g = tonumber(f[2]), bars = tonumber(f[3]), cells = f[4], acc = f[5], str = f[6],
         swing = tonumber(f[7]), once = (f[8] or ""):find("o", 1, true) ~= nil, simple = (f[8] or ""):find("s", 1, true) ~= nil })
@@ -4532,7 +4680,7 @@ end
 function UI.RhWriteMine()
     local f = io.open(UI.rh_file, "w")
     if not f then UI.SetStatus("Could not write " .. UI.rh_file) return false end
-    f:write("# TK GTR2MIDI - my strum patterns. Written by the script: make them in the RHYTHM panel.\n")
+    f:write("# TK GTR2MIDI - my strum and picking patterns. Written by the script: make them in the RHYTHM panel.\n")
     for _, p in ipairs(UI.rh_mine) do f:write(UI.RhEncode(p), "\n") end
     f:close()
     return true
@@ -4597,7 +4745,9 @@ end
 -- The strokes of a pattern over a slot: { at = quarter notes from the slot start, len, up, vel,
 -- part, mute, strum (ms) }. A bar of the project's meter plays the pattern's bar from its start:
 -- a 4/4 pattern in 3/4 loses its last beat, a 3/4 pattern in 4/4 lets the last beat ring.
-function UI.RhHits(p, len_qn, qn_bar, humanize, force)
+-- notes = the chord's notes, lowest string first: only a picking pattern needs them.
+function UI.RhHits(p, len_qn, qn_bar, humanize, force, notes)
+    if p and p.pick then return UI.PkHits(p, len_qn, qn_bar, humanize, notes) end
     local first_up = (Preview.strum == "Up")
     if not p or p.once or (p.cells or "") == "" then return { { at = 0, len = len_qn, up = first_up, vel = 1, force = force } } end
     local gq = 4 / p.g
@@ -4643,6 +4793,58 @@ function UI.RhHits(p, len_qn, qn_bar, humanize, force)
             if UI.hum.vel > 0 then h.vel = h.vel * (1 + wob(UI.hum.vel) / 100) end
             if UI.hum.spd > 0 then h.strum = math.max(1, Preview.strum_ms * (1 + wob(UI.hum.spd) / 100)) end
         end
+    end
+    return hits
+end
+
+-- The plucks of a picking pattern: one hit per string ("only" = which of the sounding strings, 1 = the lowest).
+-- A pluck rings until the same string is plucked again, or to the end of the slot.
+function UI.PkHits(p, len_qn, qn_bar, humanize, notes)
+    local hits = {}
+    if not notes or #notes == 0 then return hits end
+    local map = UI.PkMap(#notes)
+    local gq = 4 / p.g
+    local n_bar = math.max(1, #p.cells // p.bars)
+    local sw = p.swing / 100 * gq / 3
+    local function wob(range) return (math.random() * 2 - 1) * range end
+    local bpm = r.Master_GetTempo()
+    if not bpm or bpm <= 0 then bpm = 120 end
+    local k = 0
+    while k * gq < len_qn - 1e-9 do
+        local t = k * gq
+        local b = math.floor((t + 1e-9) / qn_bar)
+        local c = math.floor((t - b * qn_bar) / gq + 0.5)
+        local idx = (b % p.bars) * n_bar + c + 1
+        if c < n_bar and p.cells:sub(idx, idx) == "D" then
+            local at = t + ((c % 2 == 1) and sw or 0)
+            if humanize and UI.hum.ms > 0 then at = math.max(0, at + wob(UI.hum.ms) / 1000 * bpm / 60) end
+            at = math.min(at, len_qn - 0.02)
+            local here = {} -- two fingers on one string: one pluck, the loudest
+            for _, id in ipairs(UI.pk_rows) do
+                local ch = p.pick[id]:sub(idx, idx)
+                if ch ~= "." then
+                    local s1 = map[id]
+                    local vel = (ch == "X") and 1.1 or 0.85
+                    if here[s1] then here[s1].vel = math.max(here[s1].vel, vel)
+                    else
+                        here[s1] = { at = at, up = false, vel = vel, only = s1 }
+                        hits[#hits + 1] = here[s1]
+                    end
+                end
+            end
+        end
+        k = k + 1
+    end
+    -- lengths, from the back: the same note on the same channel (a unison without a channel per
+    -- string) counts as the same string, or its note-off would cut the other one
+    local nxt = {}
+    for i = #hits, 1, -1 do
+        local h = hits[i]
+        local nt = notes[h.only]
+        local key = (nt.ch or 0) * 128 + nt.pitch
+        h.len = math.max(0.02, (nxt[key] or len_qn) - h.at)
+        if not nxt[key] or nxt[key] > h.at then nxt[key] = h.at end
+        if humanize and UI.hum.vel > 0 then h.vel = h.vel * (1 + wob(UI.hum.vel) / 100) end
     end
     return hits
 end
@@ -4901,6 +5103,18 @@ function UI.RhMini(x, cy, p, cw, col)
     local C = UI.C
     local n = math.max(1, #p.cells // p.bars)
     local sz = math.floor(cw * 0.95)
+    if p.pick then -- five rows of dots, like the editor
+        local small = cw <= UI.s(8)
+        local rr = math.max(1, math.min(UI.s(1.6), cw * 0.3))
+        for k, id in ipairs(UI.pk_rows) do
+            local yy = cy + (k - 3) * UI.s(small and 2.6 or 3) - (small and UI.s(1) or 0)
+            for c = 1, n do
+                local ch = p.pick[id]:sub(c, c)
+                if ch ~= "." then UI.circle(x + (c - 0.5) * cw, yy, rr, ch == "X" and UI.accent or col) end
+            end
+        end
+        return n * cw
+    end
     for c = 1, n do
         local ch = p.cells:sub(c, c)
         local cx = x + (c - 1) * cw
@@ -4929,22 +5143,37 @@ function UI.RhMenuItems(tag, current, pick, same_as)
         if p.tip then UI.tip(p.tip) end
         if picked then pick(p) end
     end
+    -- Strum or Picking: opens on the kind of the current pattern
+    UI.rh_tab = UI.rh_tab or {}
+    if ImGui.IsWindowAppearing(ctx) then UI.rh_tab[tag] = nil end
+    local tab = UI.rh_tab[tag] or ((current or UI.prog_rh).pick and 2 or 1)
+    local tx, ty = ImGui.GetCursorScreenPos(ctx)
+    local half = s(124)
+    local tp = UI.seg("##rh_tab_" .. tag, tx, ty, s(24), { { label = "Strum", w = half, tip = "The whole chord, down and up" },
+        { label = "Picking", w = half, tip = "String by string: broken chords, fingerstyle, Travis" } }, tab, "body")
+    if tp then tab = tp; UI.rh_tab[tag] = tp end
+    ImGui.SetCursorScreenPos(ctx, tx, ty + s(28))
+    ImGui.Dummy(ctx, s(250), 1)
     if same_as then
         if ImGui.Selectable(ctx, "Same as the progression (" .. UI.prog_rh.name .. ")##rh_" .. tag .. "0", current == nil, 0, s(250), 0) then pick(nil) end
     end
     local group
     for i, p in ipairs(UI.rh_builtin) do
-        if p.group ~= group then
-            group = p.group
-            if i > 1 or same_as then ImGui.Separator(ctx) end
-            ImGui.TextDisabled(ctx, group)
+        if (p.pick and 2 or 1) == tab then
+            if p.group ~= group then
+                if group or same_as then ImGui.Separator(ctx) end
+                group = p.group
+                ImGui.TextDisabled(ctx, group)
+            end
+            row(p, i)
         end
-        row(p, i)
     end
-    if #UI.rh_mine > 0 then
-        ImGui.Separator(ctx)
-        ImGui.TextDisabled(ctx, "My patterns")
-        for i, p in ipairs(UI.rh_mine) do row(p, 100 + i) end
+    local head = false
+    for i, p in ipairs(UI.rh_mine) do
+        if (p.pick and 2 or 1) == tab then
+            if not head then ImGui.Separator(ctx); ImGui.TextDisabled(ctx, "My patterns"); head = true end
+            row(p, 100 + i)
+        end
     end
     UI.dl = main_dl
 end
@@ -5458,7 +5687,7 @@ end
 
 -- When the chord of a slot sounds: its own pattern, else the progression's (see UI.RhHits)
 function UI.ProgHits(len_qn, qn_bar, sl, humanize)
-    return UI.RhHits((sl and sl.rh) or UI.prog_rh, len_qn, qn_bar, humanize)
+    return UI.RhHits((sl and sl.rh) or UI.prog_rh, len_qn, qn_bar, humanize, nil, Preview.ChordNotes(sl and sl.grip))
 end
 
 -- Dashed outline (ImGui has none): short segments along each edge
@@ -5993,6 +6222,12 @@ end
 -- Grid 1/8 <-> 1/16: a 1/8 cell becomes two 1/16 cells (the second rings); back keeps the even cells
 function UI.RhSetGrid(p, g)
     if p.g == g then return end
+    if p.pick then
+        UI.PkEach(p, function(row) return (g == 16) and row:gsub(".", "%0.") or row:gsub("(.).", "%1") end)
+        p.g = g
+        UI.RhNorm(p)
+        return
+    end
     local c, a, st = {}, {}, {}
     if g == 16 then
         for i = 1, #p.cells do
@@ -6007,6 +6242,12 @@ end
 -- 1 <-> 2 bars: the second bar starts as a copy of the first
 function UI.RhSetBars(p, bars)
     if p.bars == bars then return end
+    if p.pick then
+        UI.PkEach(p, function(row) return (bars == 2) and row .. row or row:sub(1, #row // 2) end)
+        p.bars = bars
+        UI.RhNorm(p)
+        return
+    end
     if bars == 2 then
         p.cells, p.acc, p.str = p.cells .. p.cells, p.acc .. p.acc, p.str .. p.str
     else
@@ -6015,12 +6256,16 @@ function UI.RhSetBars(p, bars)
     end
     p.bars = bars
 end
--- A new pattern: a down stroke on every beat of the project's meter
-function UI.RhNew()
+-- A new pattern: a down stroke, or the bass, on every beat of the project's meter
+function UI.RhNew(pick)
     local num, denom = GetCurrentTimeSig()
     local n = math.max(1, math.floor(num * 4 / denom * 2 + 0.5))
     local cells = {}
     for c = 0, n - 1 do cells[#cells + 1] = (c % 2 == 0) and "D" or "." end
+    if pick then
+        local none, bass = ("."):rep(n), table.concat(cells):gsub("D", "x")
+        return UI.RhNorm({ name = "New pattern", g = 8, bars = 1, pick = { a = none, m = none, i = none, q = none, p = bass } })
+    end
     return UI.RhNorm({ name = "New pattern", g = 8, bars = 1, cells = table.concat(cells) })
 end
 -- Hear a pattern on the selected slot's chord (or the first chord); loops when Loop is on
@@ -6041,7 +6286,7 @@ function UI.RhPlay(start_at)
     if not bpm or bpm <= 0 then bpm = 120 end
     local qn_bar, spq = num * 4 / denom, 60 / bpm
     local len = p.bars * qn_bar
-    local hits = UI.RhHits(p, len, qn_bar, true, not UI.prog_mode)
+    local hits = UI.RhHits(p, len, qn_bar, true, not UI.prog_mode, Preview.ChordNotes(grip))
     for _, hit in ipairs(hits) do hit.at, hit.len = hit.at * spq, hit.len * spq end
     Preview.started = nil
     Preview.PlayChords({ { notes = Preview.ChordNotes(grip), dur = len * spq, step = 0, hits = hits } }, true, start_at)
@@ -6094,12 +6339,82 @@ function UI.RhythmFold(x, y, w)
     local hw = UI.tw("small", hint)
     UI.line(cx + s(10), cy, x + w - hw - s(12), cy, hov and C.pill_hov or C.line)
     UI.text("small", x + w - hw, cy - UI.lh("small") / 2, ink, hint)
-    UI.tip(UI.rh_open and "Fold the strum pattern editor away" or "Show the strum pattern editor: strokes, accents and strings per cell, swing and humanize")
+    UI.tip(UI.rh_open and "Fold the pattern editor away" or "Show the pattern editor: strokes, accents and strings per cell, or a row per finger, with swing and humanize")
     if clicked then
         UI.rh_open = not UI.rh_open
         r.SetExtState("TK_GTR2MIDI", "rh_open", tostring(UI.rh_open), true)
     end
     return y + h
+end
+
+-- The rows of a picking pattern in the RHYTHM panel. Returns true when a cell was changed.
+function UI.PickLanes(p, n, n_bar, cx, gx, cw, y, h, now_cell)
+    local s, C = UI.s, UI.C
+    local rh = h / #UI.pk_rows
+    local changed = false
+    -- the string each finger plays in the chord at hand
+    local grip = input_chord
+    if UI.prog_mode then
+        local P = UI.prog
+        local sl = P.sel and P.slots[P.sel] or P.slots[1]
+        grip = sl and sl.grip
+    end
+    local so, i = {}, 0
+    for f in (grip or ""):gmatch("%S+") do
+        i = i + 1
+        if tonumber(f) and i <= num_strings then so[#so + 1] = i end
+    end
+    local map = (#so > 0) and UI.PkMap(#so)
+    local step = (p.g == 16) and 4 or 2
+    for c = 1, n do
+        local bx = gx + (c - 1) * cw + s(1)
+        local beat = ((c - 1) % n_bar) % step == 0
+        UI.rect(bx, y, bx + cw - s(2), y + h, (c == now_cell) and UI.accent_soft or (beat and C.pill or C.field), s(4))
+    end
+    local ring_col = UI.mix(C.card, C.faint, 0.55)
+    local both = ImGui.ButtonFlags_MouseButtonLeft | ImGui.ButtonFlags_MouseButtonRight
+    local r1 = math.min(s(6), cw / 2 - 1)
+    for k, id in ipairs(UI.pk_rows) do
+        local cy = y + (k - 0.5) * rh
+        local row = p.pick[id]
+        UI.text("small", cx, cy - UI.lh("small") / 2, C.text2, UI.pk_names[id])
+        local nm
+        if map then
+            nm = note_names_sharp[base_notes[num_strings + 1 - so[map[id]]] % 12 + 1]
+            UI.text("monoS", gx - s(8) - UI.tw("monoS", nm), cy - UI.lh("monoS") / 2, C.faint, nm)
+        end
+        UI.hit("##pkn_" .. id, cx, cy - rh / 2, gx - s(4) - cx, rh)
+        UI.tip(UI.pk_tips[id] .. (nm and ("\nIn this chord: the " .. nm .. " string") or ""))
+        UI.line(gx + s(1), cy, gx + n * cw - s(1), cy, C.line, math.max(1, s(0.7 + k * 0.25)))
+        for c = 1, n do -- how long it rings: to the next pluck in this row, or the end
+            if row:sub(c, c) ~= "." then
+                local e = c + 1
+                while e <= n and row:sub(e, e) == "." do e = e + 1 end
+                local x1 = gx + (c - 0.5) * cw
+                local x2 = (e <= n) and (gx + (e - 0.5) * cw - r1 - s(3)) or (gx + n * cw - s(2))
+                if x2 > x1 + r1 then UI.rect(x1, cy - s(2), x2, cy + s(2), ring_col, s(2)) end
+            end
+        end
+        for c = 1, n do
+            local ch = row:sub(c, c)
+            local mx = gx + (c - 0.5) * cw
+            local clicked, hov = UI.hit("##pk_" .. id .. c, gx + (c - 1) * cw, cy - rh / 2, cw, rh, both)
+            local right = ImGui.IsItemClicked(ctx, 1)
+            if ch == "X" then UI.circle(mx, cy, r1 + s(1), UI.accent)
+            elseif ch == "x" then UI.circle(mx, cy, r1, C.text) end
+            if hov then ImGui.DrawList_AddCircle(UI.dl, mx, cy, r1 + s(1), UI.a(ch == "." and C.pill_hov or C.white), 0, 1.5) end
+            UI.tip(UI.pk_names[id] .. ", " .. UI.RhLabel(p, (c - 1) % n_bar) .. ": "
+                .. ((ch == "x") and "pluck" or (ch == "X") and "accented pluck" or "nothing")
+                .. "\nClick: pluck > accent > nothing  -  right-click: nothing")
+            if clicked or right then
+                local new = right and "." or (({ ["."] = "x", x = "X", X = "." })[ch])
+                p.pick[id] = p.pick[id]:sub(1, c - 1) .. new .. p.pick[id]:sub(c + 1)
+                changed = true
+            end
+        end
+    end
+    if changed then UI.RhNorm(p) end
+    return changed
 end
 
 function UI.RhythmPanel(x, y, w)
@@ -6119,7 +6434,7 @@ function UI.RhythmPanel(x, y, w)
     -- head: pattern list, Save, New, Delete ... Grid, Bars, Play
     if UI.dropbtn("##rh_list", cx, row, s(200), s(24), function(bx, by, bw, bh, hov) UI.RhFace(p, bx, by, bw, bh, hov) end,
         (kind == "slot") and ("Slot " .. idx .. " has its own pattern: pick another, or Same as the progression")
-        or ((kind == "chord") and "The pattern Insert chord strums" or "The progression's pattern: every slot without its own pattern plays it")) then
+        or ((kind == "chord") and "The pattern Insert chord plays" or "The progression's pattern: every slot without its own pattern plays it")) then
         ImGui.OpenPopup(ctx, "##rh_pick_panel")
     end
     if ImGui.BeginPopup(ctx, "##rh_pick_panel") then
@@ -6139,8 +6454,8 @@ function UI.RhythmPanel(x, y, w)
     end
     px = px + svw + s(4)
     local nww = UI.tw("body", "New") + s(20)
-    if UI.pill("##rh_new", px, row, nww, s(24), "New", nil, "body", "Start a new pattern: a down stroke on every beat") then
-        p, changed = UI.RhNew(), true
+    if UI.pill("##rh_new", px, row, nww, s(24), "New", nil, "body", p.pick and "Start a new picking pattern: the bass on every beat" or "Start a new pattern: a down stroke on every beat") then
+        p, changed = UI.RhNew(p.pick), true
     end
     px = px + nww + s(4)
     local mine_i = UI.RhFindMine(p.name)
@@ -6190,6 +6505,9 @@ function UI.RhythmPanel(x, y, w)
     local function lane(name, yy, hh, tip)
         UI.cap(cx, yy + hh / 2 - UI.lh("cap") / 2, name)
     end
+    if p.pick then
+        if UI.PickLanes(p, math.min(n, #p.cells), n_bar, cx, gx, cw, ly + s(14) + s(6), stroke_h + s(56), now_cell) then changed = true end
+    else
     -- strokes
     local sy = ly + s(14) + s(6)
     lane("STROKE", sy, stroke_h)
@@ -6270,6 +6588,7 @@ function UI.RhythmPanel(x, y, w)
             end
         end
     end
+    end -- strokes, not picking
     -- foot: swing, humanize, slot only
     local fy = y + h - s(10) - s(24)
     UI.line(cx, fy - s(8), x + w - s(12), fy - s(8), C.line2, 1)
@@ -6281,9 +6600,10 @@ function UI.RhythmPanel(x, y, w)
     fx = UI.cap(fx + s(50) + s(18), fcy - UI.lh("cap") / 2, "HUMANIZE") + s(8)
     local H = UI.hum
     local hum_changed = false
-    for _, it in ipairs({ { "Timing", "ms", "ms", 30, "Every stroke up to this much early or late" },
+    for hi, it in ipairs({ { "Timing", "ms", "ms", 30, "Every stroke up to this much early or late" },
                           { "Velocity", "vel", "%%", 30, "Every stroke up to this much louder or softer" },
                           { "Strum", "spd", "%%", 50, "Every strum up to this much faster or slower than STRUM" } }) do
+        if p.pick and hi == 3 then break end -- no strum in a pluck
         UI.text("small", fx, fcy - UI.lh("small") / 2, C.dim, it[1])
         fx = fx + UI.tw("small", it[1]) + s(5)
         local nv = UI.dragval("##rh_h" .. it[2], fx, fy, s(54), s(24), H[it[2]], 0, it[4], "\u{00B1}%d" .. it[3],
@@ -6343,10 +6663,96 @@ end
 
 -- Progression mode: a fold line between the progression and the chord editor below it
 UI.prog_editor = r.GetExtState("TK_GTR2MIDI", "prog_editor") ~= "false"
-function UI.EditorFold(x, y, w)
+-- Where the chord editor sits: "below" the progression, "beside" it, or "auto" (beside when
+-- everything below each other is too high for the screen)
+UI.side_mode = r.GetExtState("TK_GTR2MIDI", "editor_side")
+if UI.side_mode ~= "below" and UI.side_mode ~= "beside" then UI.side_mode = "auto" end
+UI.side_on = r.GetExtState("TK_GTR2MIDI", "editor_side_last") == "true" -- how Auto ended last time
+UI.part_h = {} -- heights of the parts of the window (head, left, right, tail), at scale 1
+function UI.SetSide(mode)
+    UI.side_mode = mode
+    r.SetExtState("TK_GTR2MIDI", "editor_side", mode, true)
+end
+-- The free part of the monitor a point is on (without the taskbar), in ImGui coordinates; nil when unknown
+function UI.Screen(x, y)
+    if not r.my_getViewport then return nil end
+    local ok, l, t, rt, b = pcall(function()
+        local nx, ny = ImGui.PointConvertNative(ctx, x, y, true)
+        nx, ny = math.floor(nx), math.floor(ny)
+        local a1, b1, a2, b2 = r.my_getViewport(nx, ny, nx + 1, ny + 1, nx, ny, nx + 1, ny + 1, true)
+        local l1, t1 = ImGui.PointConvertNative(ctx, a1, b1, false)
+        local l2, t2 = ImGui.PointConvertNative(ctx, a2, b2, false)
+        return math.min(l1, l2), math.min(t1, t2), math.max(l1, l2), math.max(t1, t2)
+    end)
+    if not ok or not b or rt - l < 300 or b - t < 300 then return nil end
+    return l, t, rt, b
+end
+-- Does the chord editor go beside the progression in this frame? w = the width that takes
+function UI.SideBySide(wx, wy, w)
+    if not (UI.prog_mode and UI.prog_editor) then return false end
+    if UI.side_mode ~= "auto" then return UI.side_mode == "beside" end
+    local p = UI.part_h
+    -- nothing measured yet, or the window is being dragged: as it was
+    if not (p.left and p.right) or ImGui.IsMouseDown(ctx, 0) then return UI.side_on end
+    local l, t, rt, b = UI.Screen(wx + UI.s(360), wy + UI.s(20))
+    local on = l ~= nil and (p.head + p.left + p.right + p.tail) * UI.S > b - t and w <= rt - l
+    if on ~= UI.side_on then
+        UI.side_on = on
+        r.SetExtState("TK_GTR2MIDI", "editor_side_last", tostring(on), true)
+    end
+    return on
+end
+-- The window just became wider or narrower: a wide one stays on the screen, and a narrow one goes
+-- back to where it was, unless it was moved in between
+function UI.SideMoved(side, wx, wy, W)
+    local was = UI.side_prev
+    UI.side_prev = side
+    if was == nil or was == side or ImGui.IsWindowDocked(ctx) then return end
+    if side then
+        local l, t, rt, b = UI.Screen(wx + UI.s(360), wy + UI.s(20))
+        UI.side_back = nil
+        if not l then return end
+        local p = UI.part_h
+        local H = p.left and p.right and (p.head + math.max(p.left, p.right) + p.tail) * UI.S or 0
+        local nx = math.max(l, math.min(wx, rt - W))
+        local ny = math.max(t, math.min(wy, b - H))
+        if nx ~= wx or ny ~= wy then
+            UI.main_next_pos = { nx, ny }
+            UI.side_back = { wx, wy, nx, ny }
+        end
+    elseif UI.side_back then
+        local bk = UI.side_back
+        UI.side_back = nil
+        if math.abs(bk[3] - wx) < 2 and math.abs(bk[4] - wy) < 2 then UI.main_next_pos = { bk[1], bk[2] } end
+    end
+end
+function UI.EditorFold(x, y, w, side)
     local s, C = UI.s, UI.C
     local h = s(20)
-    local clicked, hov = UI.hit("##editor_fold", x, y, w, h)
+    -- the button for below / beside sits on the line, so the line is clickable up to there
+    local lab = side and "Move below" or "Move beside"
+    local bw = UI.prog_editor and UI.tw("small", lab) + s(30) or 0
+    local hide_w = UI.tw("small", "Hide")
+    local bx = x + w - hide_w - s(12) - bw
+    local clicked, hov = UI.hit("##editor_fold", x, y, UI.prog_editor and (bx - s(4) - x) or w, h)
+    local tipped = ImGui.IsItemHovered(ctx)
+    if UI.prog_editor then
+        local c2, h2 = UI.hit("##editor_hide", x + w - hide_w - s(6), y, hide_w + s(6), h)
+        clicked, hov, tipped = clicked or c2, hov or h2, tipped or h2
+        local c3, h3 = UI.hit("##editor_side", bx, y + s(1), bw, h - s(2))
+        UI.tip(side and "Put the chord editor below the progression: a narrow, high window"
+            or "Put the chord editor beside the progression: a wide, low window")
+        UI.rect(bx, y + s(1), bx + bw, y + h - s(1), C.pill, s(5))
+        UI.frame(bx + 0.5, y + s(1) + 0.5, bx + bw - 0.5, y + h - s(1) - 0.5, h3 and C.pill_hov or C.pill_bd, s(5))
+        local ic, ix, iy = h3 and C.white or C.text2, bx + s(8), y + h / 2 - s(5)
+        if side then
+            UI.frame(ix, iy, ix + s(11), iy + s(4), ic, 1); UI.frame(ix, iy + s(6), ix + s(11), iy + s(10), ic, 1)
+        else
+            UI.frame(ix, iy, ix + s(5), iy + s(10), ic, 1); UI.frame(ix + s(7), iy, ix + s(12), iy + s(10), ic, 1)
+        end
+        UI.text("small", ix + s(17), y + (h - UI.lh("small")) / 2, ic, lab)
+        if c3 then UI.SetSide(side and "below" or "beside") end
+    end
     local cy = y + h / 2
     local ink = hov and C.white or C.dim
     UI.icon(UI.prog_editor and "caret_up" or "caret", x + s(2), cy - s(7), s(14), ink)
@@ -6359,10 +6765,10 @@ function UI.EditorFold(x, y, w)
         end
     end
     local hw = UI.tw("small", hint)
-    UI.line(cx + s(10), cy, x + w - hw - s(12), cy, hov and C.pill_hov or C.line)
+    UI.line(cx + s(10), cy, UI.prog_editor and (bx - s(10)) or (x + w - hw - s(12)), cy, hov and C.pill_hov or C.line)
     UI.text("small", x + w - hw, cy - UI.lh("small") / 2, ink, hint)
-    UI.tip(UI.prog_editor and "Fold the chord editor away for a smaller window (the slots stay clickable)"
-        or "Show the chord editor: the selected slot's chord, its voicings and the neck")
+    if tipped then ImGui.SetTooltip(ctx, UI.prog_editor and "Fold the chord editor away for a smaller window (the slots stay clickable)"
+        or "Show the chord editor: the selected slot's chord, its voicings and the neck") end
     if clicked then
         UI.prog_editor = not UI.prog_editor
         r.SetExtState("TK_GTR2MIDI", "prog_editor", tostring(UI.prog_editor), true)
@@ -6574,6 +6980,10 @@ function UI.DrawMain()
     local wx, wy = ImGui.GetWindowPos(ctx)
     local W = s(720)
     local pad = s(14)
+    local col = W - 2 * pad -- one column
+    local side = UI.SideBySide(wx, wy, W + col + pad)
+    if side then W = W + col + pad end
+    UI.SideMoved(side, wx, wy, W)
     ImGui.SetCursorScreenPos(ctx, wx, wy)
     ImGui.Dummy(ctx, W, 1)
     if status_message ~= "" and r.time_precise() >= status_timer then status_message = "" end
@@ -6581,33 +6991,45 @@ function UI.DrawMain()
     local y, keep = UI.TitleBar(wx, wy, W)
     y = UI.InstrumentBar(wx, y, W)
     y = y + s(12)
+    local cx, top, left_end, right_top = wx + pad, y, nil, nil
     if UI.prog_mode then
-        y = UI.ProgPanel(wx + pad, y, W - 2 * pad)
+        y = UI.ProgPanel(cx, y, col)
         y = y + s(6)
-        y = UI.RhythmFold(wx + pad, y, W - 2 * pad)
-        if UI.rh_open then y = UI.RhythmPanel(wx + pad, y + s(6), W - 2 * pad) end
+        y = UI.RhythmFold(cx, y, col)
+        if UI.rh_open then y = UI.RhythmPanel(cx, y + s(6), col) end
         y = y + s(6)
-        y = UI.EditorFold(wx + pad, y, W - 2 * pad)
+        left_end = y
+        if side then cx, y = cx + col + pad, top end
+        right_top = y
+        y = UI.EditorFold(cx, y, col, side)
         y = y + s(6)
     end
     if UI.prog_mode and not UI.prog_editor then
         y = y - s(10) -- folded: the progression panel sits right on the output bar
     else
-        if show_chord then y = UI.ChordPanel(wx + pad, y, W - 2 * pad)
-        else y = UI.SeqPanel(wx + pad, y, W - 2 * pad) end
+        if show_chord then y = UI.ChordPanel(cx, y, col)
+        else y = UI.SeqPanel(cx, y, col) end
         y = y + s(10)
-        y = UI.NeckPanel(wx + pad, y, W - 2 * pad)
+        y = UI.NeckPanel(cx, y, col)
         if UI.ChordPattern() then
-            y = UI.RhythmFold(wx + pad, y + s(8), W - 2 * pad)
-            if UI.rh_open then y = UI.RhythmPanel(wx + pad, y + s(6), W - 2 * pad) end
+            y = UI.RhythmFold(cx, y + s(8), col)
+            if UI.rh_open then y = UI.RhythmPanel(cx, y + s(6), col) end
             y = y - s(4)
         end
     end
+    local ph = UI.part_h
+    if UI.prog_mode and left_end then
+        ph.head, ph.left = (top - wy) / UI.S, (left_end - top) / UI.S
+        if UI.prog_editor then ph.right = (y - right_top) / UI.S end
+    end
+    if side and left_end then y = math.max(y, left_end - s(6)) end -- (no left_end: the mode was just changed)
+    local tail = y
     if UI.prog_mode then UI.ProgSync() end
     UI.HistTrack()
     UI.SaveSession()
     y = y + s(12)
     y = UI.OutputBar(wx, y, W)
+    ph.tail = (y - tail) / UI.S
     UI.MyPopups()
     ImGui.SetCursorScreenPos(ctx, wx, y - 1)
     ImGui.Dummy(ctx, W, 1)
@@ -6870,6 +7292,13 @@ function UI.DrawSettings()
         changed, ui_window_alpha = ImGui.SliderDouble(ctx, "Opacity", ui_window_alpha, 0.2, 1.0, "%.2f")
         if changed then r.SetExtState("TK_GTR2MIDI", "ui_window_alpha", tostring(ui_window_alpha), true) end
 
+        UI.SectionLabel("CHORD EDITOR IN PROGRESSION MODE")
+        local ep = UI.SegRow("##set_side", { { label = "Auto", w = s(60), tip = "Beside the progression when everything together is too high for your screen" },
+            { label = "Below", w = s(64), tip = "Always below the progression: a narrow, high window" },
+            { label = "Beside", w = s(64), tip = "Always beside the progression: a wide, low window" } },
+            ({ auto = 1, below = 2, beside = 3 })[UI.side_mode])
+        if ep then UI.SetSide(({ "auto", "below", "beside" })[ep]) end
+
         UI.SectionLabel("PREVIEW & STRUM")
         local pv_changed, pv_on = ImGui.Checkbox(ctx, "Play notes while editing", Preview.enabled)
         if pv_changed then
@@ -6985,6 +7414,10 @@ function MainLoop()
     if UI.compact_from then
         if compact then ImGui.SetNextWindowPos(ctx, UI.compact_from[1], UI.compact_from[2], ImGui.Cond_FirstUseEver) end
         UI.compact_from = nil
+    end
+    if UI.main_next_pos then
+        if not compact then ImGui.SetNextWindowPos(ctx, UI.main_next_pos[1], UI.main_next_pos[2], ImGui.Cond_Always) end
+        UI.main_next_pos = nil
     end
     local visible, open = ImGui.Begin(ctx, compact and 'Guitar MIDI Compact' or 'Guitar MIDI Input', true, window_flags)
     ImGui.PopStyleVar(ctx)

@@ -2467,10 +2467,12 @@ v2.2.1
 
   <category name="Midi">
     <reapack name="TK_GTR2MIDI.lua" type="script" desc="TK GTR2MIDI - With Chord Engine">
-    <version name="1.5.0" author="TouristKiller" time="2026-12-20T16:13:26Z">
-      <changelog><![CDATA[1.5.0
-+   New: the neck goes up to fret 24. You still see 12 frets at a time, so the dots keep their size, and you shift the part in view: drag the frame on the small neck below it, click there, or use the mouse wheel over the neck. Open strings always stay in view. A chord, voicing or step that is higher up shifts the neck along by itself, and notes out of view get an arrow at that end of the neck. The place you choose is remembered. (Requested on the forum)
-+   Fixed: notes above fret 12, after transposing up for instance, were not drawn in Sequence mode and landed beside the neck in Chord mode.]]></changelog>
+    <version name="1.6.0" author="TouristKiller" time="2026-12-22T22:07:03Z">
+      <changelog><![CDATA[1.6.0
++   New: picking patterns. The RHYTHM list has two tabs now, Strum and Picking: ten ready-made patterns (broken chords, fingerstyle, Travis, waltz and 6/8) that follow your chord, in Chord mode (STRUM = Pattern) and in Progression mode, for the whole progression or for one slot. (Requested on the forum)
++   New: the picking editor in the RHYTHM panel. One row per finger and one for each bass string, with the string it plays in the chosen chord. Click a cell for a pluck, an accent or nothing; right-click clears it. A pluck rings until its string is plucked again or the chord changes. Save keeps your own patterns next to your strum patterns.
++   New: Progression mode fits a Full HD screen with everything open. When the progression, the rhythm and the chord editor are too high for your screen together, the chord editor moves beside the progression. The button on its line puts it below or beside yourself, and Settings has Auto, Below and Beside.
++   New: see on the neck what you hear. While a chord, a pattern or a progression plays, every string that sounds lights up and fades, open strings too. In Progression mode the neck follows the chord that plays and shifts along when it is higher up; after Stop it shows your own slot again.]]></changelog>
     <source main="main">https://github.com/TouristKiller/TK-Scripts/raw/master/Midi/TK_GTR2MIDI.lua</source>
     <source file="TK_GTR2MIDI_ChordEngine.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Midi/TK_GTR2MIDI_ChordEngine.lua</source>
     <source file="GTR2MIDI_Fonts/BarlowSemiCondensed-Bold.ttf">https://github.com/TouristKiller/TK-Scripts/raw/master/Midi/GTR2MIDI_Fonts/BarlowSemiCondensed-Bold.ttf</source>
