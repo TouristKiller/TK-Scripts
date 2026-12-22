@@ -1849,9 +1849,9 @@ function SN.side_set(tr, i, guid, on)
     end
   end
   r.TrackFX_SetNamedConfigParm(tr, i, "vst_chunk", SN.pack(txt, tail))
-  r.Undo_EndBlock2(0, "Devices: compressor sidechain", -1)
+  r.Undo_EndBlock2(0, "Devices: sidechain", -1)
   if SN.sc then SN.sc[guid] = nil end
-  if on then H.say("sidechain: send the track that should duck this one to channels 3/4 of this track") end
+  if on then H.say("sidechain: send the track it should listen to to channels 3/4 of this track") end
 end
 function SN.comp_top(o, c, dl, x, y, w)
   local m = math.floor(o.get(c.p.mode) * 2 + 0.5)
@@ -1860,12 +1860,7 @@ function SN.comp_top(o, c, dl, x, y, w)
   for k, s in ipairs({ "RMS", "PEAK", "FAST" }) do
     key(dl, o.tr, o.i, c.p.mode, "##fsnm" .. k, x + (k - 1) * (bw + 3), y, bw, s, m == k - 1, (k - 1) / 2, tips[k], "compressor mode", o.col)
   end
-  local sc = SN.side(o.tr, o.i, o.guid)
-  if sc ~= nil and D.nbtn(dl, "##fsnsc", x, y + 22, w, 18, "SIDECHAIN 3/4", sc, o.col,
-    "What it listens to: " .. (sc and "channels 3/4 of the track" or "its own sound") .. "\nOn: send the track that should duck this one to channels 3/4 of this track") then
-    local on, tr, i, guid = not sc, o.tr, o.i, o.guid
-    H.later(function() SN.side_set(tr, i, guid, on) end)
-  end
+  SN.sckey(o, dl, x, y + 22, w, "On: send the track that should duck this one to channels 3/4 of this track")
 end
 
 ---------------- the delay: the sound, then its echoes; left up, right down
@@ -2011,6 +2006,556 @@ function SN.dist_top(o, c, dl, x, y, w)
   key(dl, o.tr, o.i, c.p.dc, "##fsndc", x + w - 30, y, 30, "DC", on, on and 0 or 1, "The filter that takes the DC out", "DC filter", o.col)
 end
 
+---------------- eight more (2026-12-22). Measured from renders: 3-Band EQ, Comb Filter, Limiter and Gate exact;
+-- Ladder Filter within 0.6 dB; Dynamics with knee and mix within 0.3 dB; Bitcrush's steps, their softening and mix;
+-- Reverb's decay, damping and first reflections
+local VIOLET = 0xA48CFFFF
+snap({ id = "khs 3%-band eq", pic = "eq3", pw = 236, w = 416, name = "3-BAND EQ", col = GREEN,
+  p = { low = "Low", mid = "Mid", high = "High", s1 = "Low Split", s2 = "High Split" },
+  rows = { { { "low", "Low", "light", 0.5, true }, { "mid", "Mid", "light", 0.5, true }, { "high", "High", "light", 0.5, true } },
+    { { "s1", "Split L", "mid", 0.6843 }, { "s2", "Split H", "mid", 0.3736 } } } })
+snap({ id = "khs ladder filter", pic = "ladder", pw = 236, w = 416, name = "LADDER FILTER", col = BLUE,
+  p = { cut = "Cutoff", res = "Resonance", drive = "Drive", bias = "Bias", topo = "Topology", sat = "Saturate" },
+  rows = { { { "cut", "Cutoff", "light", 0.4459 }, { "res", "Reso", "light", 0 } }, { { "drive", "Drive", "mid", 0 }, { "bias", "Bias", "mid", 0.5, true } } } })
+snap({ id = "khs comb filter", pic = "comb", pw = 236, w = 416, name = "COMB FILTER", col = BLUE,
+  p = { cut = "Cutoff", mix = "Mix", pol = "Polarity", st = "Stereo" },
+  rows = { {}, { { "cut", "Cutoff", "light", 0.4459 }, { "mix", "Mix", "mid", 1 } } } })
+snap({ id = "khs bitcrush", pic = "crush", pw = 236, w = 460, cols = 4, name = "BITCRUSH",
+  p = { rate = "Rate", bits = "Bits", adc = "ADC Quality", dac = "DAC Quality", dit = "Dither", qu = "Quantize", mix = "Mix" },
+  rows = { { { "rate", "Rate", "light", 0.6403 }, { "bits", "Bits", "light", 1 }, { "qu", "Quant", "light", 1 }, { "mix", "Mix", "mid", 1 } },
+    { { "adc", "ADC", "dark", 1 }, { "dac", "DAC", "dark", 0 }, { "dit", "Dither", "dark", 0 } } } })
+snap({ id = "khs limiter", pic = "limit", pw = 200, w = 376, name = "LIMITER",
+  p = { ig = "Input gain", og = "Output gain", thr = "Threshold", rel = "Release" },
+  rows = { { { "ig", "In", "mid", 0.5, true }, { "thr", "Thresh", "light", 0.7692 }, { "og", "Out", "mid", 0.5, true } }, { { "rel", "Release", "light", 0.5045 } } } })
+snap({ id = "khs gate", pic = "gate", pw = 200, w = 376, name = "GATE", col = GREEN,
+  p = { att = "Attack", hold = "Hold", rel = "Release", thr = "Threshold", tol = "Tolerance", range = "Range", look = "Look-ahead", flip = "Flip" },
+  rows = { { { "thr", "Thresh", "light", 0.4545 }, { "tol", "Toler", "light", 0.301 }, { "range", "Range", "light", 1 } },
+    { { "att", "Attack", "mid", 0.3243 }, { "hold", "Hold", "mid", 0.4401 }, { "rel", "Release", "mid", 0.4455 } } } })
+snap({ id = "khs dynamics", pic = "dyn", pw = 200, w = 470, cols = 5, name = "DYNAMICS",
+  p = { ig = "In Gain", og = "Out Gain", lt = "Low Threshold", lr = "Low Ratio", ht = "High Threshold", hr = "High Ratio", rel = "Release", mix = "Mix", att = "Attack", knee = "Knee" },
+  rows = { { { "lt", "Low thr", "light", 0.4 }, { "lr", "Low rat", "light", 0.5, true }, { "ht", "Hi thr", "light", 0.6 }, { "hr", "Hi rat", "light", 0.1693 }, { "knee", "Knee", "mid", 0.1 } },
+    { { "att", "Attack", "mid", 0.5, true }, { "rel", "Release", "mid", 0.5, true }, { "ig", "In", "dark", 0.5, true }, { "og", "Out", "dark", 0.5, true }, { "mix", "Mix", "dark", 1 } } } })
+snap({ id = "khs reverb", pic = "verb", pw = 270, w = 446, name = "REVERB", col = VIOLET,
+  p = { size = "Size", dec = "Decay", damp = "Dampen", width = "Width", mix = "Mix", early = "Early" },
+  rows = { { { "size", "Size", "light", 0.5 }, { "dec", "Decay", "light", 0.4376 }, { "damp", "Dampen", "light", 0.24 } },
+    { { "early", "Early", "mid", 0.25 }, { "width", "Width", "mid", 0.5, true }, { "mix", "Mix", "mid", 0.25 } } } })
+
+-- grips in a picture: { { key, x, y }, ... }. The one that is held, else the nearest while the mouse is in the picture
+function SN.near(g, x0, y0, x1, y1)
+  if S.fcsyn and S.fcsyn.z then return S.fcsyn.z end
+  local mx, my = r.ImGui_GetMousePos(ctx)
+  if not mx or mx < x0 or mx > x1 or my < y0 or my > y1 then return nil end
+  local z, d
+  for _, e in ipairs(g) do
+    local q = (mx - e[2]) ^ 2 + (my - e[3]) ^ 2 * (e[4] or 1)
+    if not d or q < d then z, d = e[1], q end
+  end
+  return z
+end
+function SN.grips(dl, g, z, col, x0, y0, x1, y1)
+  for _, e in ipairs(g) do
+    local x, y = H.clamp(e[2], x0 + 7, x1 - 7), H.clamp(e[3], y0 + 7, y1 - 7)
+    r.ImGui_DrawList_AddCircleFilled(dl, x, y, e[1] == z and 12 or 9, al(col, e[1] == z and 0.36 or 0.2), 24)
+    r.ImGui_DrawList_AddCircleFilled(dl, x, y, 4.5, e[1] == z and 0xFFFFFFFF or 0xDCDCDCFF, 20)
+  end
+end
+-- drag the grip z: fa(grip, its start values, dx, dy); start(grip) gives the values where the drag begins
+function SN.pull(z, x0, y0, x1, y1, tip, what, start, fa)
+  dragpad("##fsnp", x0, y0, x1, y1, tip, what, function(dx, dy)
+    local a = S.fcsyn
+    if not a then
+      if not z then return end
+      a = start(z); a.z = z; S.fcsyn = a
+    end
+    fa(a.z, a, dx, dy)
+  end)
+end
+-- a line worked out again only when something moved
+function SN.line(c, k, ck, n, fa)
+  c.ln = c.ln or {}
+  local e = c.ln[k]
+  if not e then e = {}; c.ln[k] = e end
+  if e.ck ~= ck then e.ck, e.pt = ck, fa(n) end
+  return e.pt
+end
+function SN.hz(dl, x0, y0, x1, y1)
+  for _, f in ipairs({ 50, 100, 200, 500, 1000, 2000, 5000, 10000 }) do
+    local lx = x0 + (x1 - x0) * math.log(f / 20) / LN
+    local big = f == 100 or f == 1000 or f == 10000
+    r.ImGui_DrawList_AddLine(dl, lx, y0, lx, y1, big and 0xFFFFFF16 or 0xFFFFFF08, 1)
+    if big then text(dl, lx + 3, y1 - 15, f == 100 and "100" or f == 1000 and "1k" or "10k", 0xFFFFFF40, false, 10) end
+  end
+end
+function SN.dbgrid(dl, x0, y0, x1, y1, lo, hi, step, px, py)   -- (level in, level out)
+  for d = lo, hi, step do
+    local col = d == 0 and 0xFFFFFF1C or 0xFFFFFF0C
+    r.ImGui_DrawList_AddLine(dl, px(d), y0, px(d), y1, col, 1)
+    r.ImGui_DrawList_AddLine(dl, x0, py(d), x1, py(d), col, 1)
+  end
+  r.ImGui_DrawList_AddLine(dl, px(lo - 24), py(lo - 24), px(hi + 24), py(hi + 24), 0xFFFFFF26, 1)
+end
+
+---------------- 3-Band EQ: the middle is a gain for all, a low and a high shelf (Q 0.6) carry the difference
+function SN.shelf(G, fc, f, high)                   -- (dB at f)
+  local sr = 48000
+  local u = math.tan(math.pi * math.min(f, sr * 0.4999) / sr) / math.tan(math.pi * fc / sr)
+  if high then u = 1 / u end
+  local u2, A = u * u, 10 ^ (G / 40)
+  local a, b, m = (A - u2) ^ 2, (1 - A * u2) ^ 2, A * u2 / 0.36
+  return 10 * math.log(A * A * (a + m) / (b + m), 10)
+end
+function SN.eq3(o, c, dl, x0, y0, x1, y1)
+  local tr, i, P, COL, live = o.tr, o.i, c.p, o.col, o.live
+  local G = { low = -16 + 32 * o.now(P.low), mid = -16 + 32 * o.now(P.mid), high = -16 + 32 * o.now(P.high) }
+  local f1, f2 = 25 * 24 ^ o.now(P.s1), 700 * (150 / 7) ^ o.now(P.s2)
+  local gw, gh = x1 - x0, y1 - y0
+  local zero = (y0 + y1) / 2
+  local function gx(f) return x0 + gw * math.log(f / 20) / LN end
+  local function gy(d) return zero - d / 40 * gh end
+  r.ImGui_DrawList_PushClipRect(dl, x0, y0, x1, y1, true)
+  SN.hz(dl, x0, y0, x1, y1)
+  for d = -12, 12, 6 do r.ImGui_DrawList_AddLine(dl, x0, gy(d), x1, gy(d), d == 0 and 0xFFFFFF22 or 0xFFFFFF0A, 1) end
+  local pt = SN.line(c, 1, ("%.2f %.2f %.2f %.2f %.1f %.1f %.1f %.1f"):format(G.low, G.mid, G.high, f1, f2, x0, y0, gw * 9999 + gh), 100, function(n)
+    local t = {}
+    for k = 0, n - 1 do
+      local f = 20 * 1000 ^ (k / (n - 1))
+      t[k * 2 + 1], t[k * 2 + 2] = x0 + gw * k / (n - 1), gy(G.mid + SN.shelf(G.low - G.mid, f1, f) + SN.shelf(G.high - G.mid, f2, f, true))
+    end
+    return t
+  end)
+  lightz(dl, pt, 100, zero, COL, 0.42, 0.04)
+  local a, b = gx(f1), gx(f2)
+  for k, e in ipairs({ { x0, a, G.low }, { a, b, G.mid }, { b, x1, G.high } }) do   -- (the three knobs as steps)
+    r.ImGui_DrawList_AddLine(dl, e[1] + 3, gy(e[3]), e[2] - 3, gy(e[3]), al(COL, 0.55), 1)
+  end
+  local g = { { "low", (x0 + a) / 2, gy(G.low) }, { "mid", (a + b) / 2, gy(G.mid) }, { "high", (b + x1) / 2, gy(G.high) } }
+  local z = S.fcsyn and S.fcsyn.z
+  if not z then
+    local mx, my = r.ImGui_GetMousePos(ctx)
+    if mx and mx >= x0 and mx <= x1 and my >= y0 and my <= y1 then
+      if math.abs(mx - a) < 6 and mx - a <= b - mx then z = "s1" elseif math.abs(mx - b) < 6 then z = "s2"
+      else z = mx < a and "low" or mx < b and "mid" or "high" end
+    end
+  end
+  for k, e in ipairs({ { "s1", a }, { "s2", b } }) do
+    r.ImGui_DrawList_AddLine(dl, e[2], y0, e[2], y1, z == e[1] and 0xFFFFFFB0 or 0xFFFFFF3C, z == e[1] and 1.6 or 1)
+  end
+  glow(dl, pt, 100, COL, live and 0xE8FFF6FF or 0x9A9A9AFF)
+  SN.grips(dl, g, z, COL, x0, y0, x1, y1)
+  local says = (z == "s1" or z == "s2") and U.fmt_hz(z == "s1" and f1 or f2) or z and ("%+.1f dB"):format(G[z]) or ""
+  text(dl, x0 + 7, y0 + 5, z and (({ low = "Low", mid = "Mid", high = "High", s1 = "Split", s2 = "Split" })[z] .. " " .. says) or "", COL, true, 13)
+  r.ImGui_DrawList_PopClipRect(dl)
+  SN.pull(z, x0, y0, x1, y1, "Drag a band up / down: its gain\nDrag a line left / right: where the bands meet (Shift: fine)", "EQ", function(q)
+    return { v = F.get_norm(tr, i, P[q]) }
+  end, function(q, s, dx, dy)
+    if q == "s1" or q == "s2" then s.v = H.clamp(s.v + dx / gw * LN / math.log(q == "s1" and 24 or 150 / 7), 0, 1)
+    else s.v = H.clamp(s.v - dy / gh * 40 / 32, 0, 1) end
+    F.set_norm(tr, i, P[q], s.v)
+  end)
+end
+
+---------------- Ladder Filter: four poles with their feedback; the diode one with its own four
+function SN.ladder_db(f, fc, res, diode)
+  local sr = 48000
+  local u = math.tan(math.pi * math.min(f, sr * 0.4999) / sr) / math.tan(math.pi * math.min(fc, sr * 0.499) / sr)
+  local u2 = u * u
+  local a, b, c, k
+  if diode then a, b, c, k = 6.022, 10.643, 1.063, 8.41 * res else a, b, c, k = 4, 6, 1, 3.92 * res end
+  local re, im = c * u2 * u2 - b * u2 + 1 + k, a * u * (1 - u2)
+  return 20 * math.log(1 + k, 10) - 2.42 * res - 10 * math.log(re * re + im * im + 1e-12, 10)
+end
+function SN.ladder(o, c, dl, x0, y0, x1, y1)
+  local tr, i, P, COL, live = o.tr, o.i, c.p, o.col, o.live
+  local fc, res, di = 20 * 1024 ^ o.now(P.cut), o.now(P.res), o.now(P.topo) >= 0.5
+  local drive = 45 * o.now(P.drive)
+  local gw, gh = x1 - x0, y1 - y0
+  local function gy(d) return H.clamp(y0 + gh * (0.42 - d / 60), y0 + 3, y1 + 8) end
+  r.ImGui_DrawList_PushClipRect(dl, x0, y0, x1, y1, true)
+  SN.hz(dl, x0, y0, x1, y1)
+  for d = -24, 24, 12 do r.ImGui_DrawList_AddLine(dl, x0, gy(d), x1, gy(d), d == 0 and 0xFFFFFF22 or 0xFFFFFF0A, 1) end
+  local pt = SN.line(c, 1, ("%.2f %.4f %s %.1f %.1f %.1f"):format(fc, res, tostring(di), x0, y0, gw * 9999 + gh), 160, function(n)
+    local t = {}
+    for k = 0, n - 1 do t[k * 2 + 1], t[k * 2 + 2] = x0 + gw * k / (n - 1), gy(SN.ladder_db(20 * 1000 ^ (k / (n - 1)), fc, res, di)) end
+    return t
+  end)
+  light(dl, pt, 160, y1, COL, 0.42, 0.02)
+  glow(dl, pt, 160, COL, live and 0xE6F5FFFF or 0x9A9A9AFF)
+  spot(dl, H.clamp(x0 + gw * math.log(fc / 20) / LN, x0 + 6, x1 - 6), H.clamp(gy(SN.ladder_db(fc, fc, res, di)), y0 + 8, y1 - 8), COL)
+  text(dl, x0 + 7, y0 + 5, U.fmt_hz(fc), COL, true, 13)
+  text(dl, x0 + 7, y0 + 21, ("Reso %.0f %%"):format(res * 100) .. (drive > 0.05 and ("   Drive %+.1f dB"):format(drive) or ""), 0xFFFFFF90, false, 11)
+  r.ImGui_DrawList_PopClipRect(dl)
+  dragpad("##fsnp", x0, y0, x1, y1, "Drag left / right: cutoff, up / down: resonance (Shift: fine)\nThe line is for a soft sound: Drive and Saturate add to it", "filter", function(dx, dy)
+    local a = S.fcsyn
+    if not a then a = { f = F.get_norm(tr, i, P.cut), q = F.get_norm(tr, i, P.res) }; S.fcsyn = a end
+    if dx ~= 0 then a.f = H.clamp(a.f + dx / gw * LN / math.log(1024), 0, 1); F.set_norm(tr, i, P.cut, a.f) end
+    if dy ~= 0 then a.q = H.clamp(a.q - dy / gh, 0, 1); F.set_norm(tr, i, P.res, a.q) end
+  end)
+end
+function SN.ladder_top(o, c, dl, x, y, w)
+  local bw, P = (w - 3) / 2, c.p
+  local di, sat = o.get(P.topo) >= 0.5, o.get(P.sat) >= 0.5
+  key(dl, o.tr, o.i, P.topo, "##fsnl1", x, y, bw, "TRANSISTOR", not di, 0, "The transistor ladder: 24 dB per octave", "ladder", o.col)
+  key(dl, o.tr, o.i, P.topo, "##fsnl2", x + bw + 3, y, bw, "DIODE", di, 1, "The diode ladder: a softer bend", "ladder", o.col)
+  key(dl, o.tr, o.i, P.sat, "##fsnl3", x, y + 22, w, "SATURATE", sat, sat and 0 or 1, "Its own distortion on / off", "saturate", o.col)
+end
+
+---------------- Comb Filter: the sound and itself, 1 / Cutoff later
+function SN.comb(o, c, dl, x0, y0, x1, y1)
+  local tr, i, P, COL, live = o.tr, o.i, c.p, o.col, o.live
+  local fc, mix = 20 * 1024 ^ o.now(P.cut), o.now(P.mix)
+  local minus, st = o.now(P.pol) >= 0.5, o.now(P.st) >= 0.5
+  local gw, gh = x1 - x0, y1 - y0
+  local function gy(d) return H.clamp(y0 + gh * (0.34 - d / 42), y0 + 3, y1 + 8) end
+  r.ImGui_DrawList_PushClipRect(dl, x0, y0, x1, y1, true)
+  SN.hz(dl, x0, y0, x1, y1)
+  for d = -24, 12, 12 do r.ImGui_DrawList_AddLine(dl, x0, gy(d), x1, gy(d), d == 0 and 0xFFFFFF22 or 0xFFFFFF0A, 1) end
+  local function curve(id, s, col, hot, fill)
+    local N = 420
+    -- (where a tooth is narrower than 11 pixels only the space between its top and bottom is drawn)
+    local e = SN.line(c, id, ("%.2f %.4f %d %.1f %.1f %.1f"):format(fc, mix, s, x0, y0, gw * 9999 + gh), N, function(n)
+      local t, m = {}, 0
+      for k = 0, n - 1 do
+        local f = 20 * 1000 ^ (k / (n - 1))
+        if f * LN / gw * 11 > fc then break end
+        m = k + 1
+        local w = 2 * math.pi * f / fc
+        local re, im = 1 + s * mix * math.cos(w), mix * math.sin(w)
+        t[k * 2 + 1], t[k * 2 + 2] = x0 + gw * k / (n - 1), gy(10 * math.log(re * re + im * im + 1e-6, 10))
+      end
+      t.m = m
+      return t
+    end)
+    if e.m < N then
+      local ax = x0 + gw * math.max(0, e.m - 1) / (N - 1)
+      local a, b = gy(20 * math.log(1 + mix, 10)), gy(20 * math.log(math.max(1e-3, 1 - mix), 10))
+      r.ImGui_DrawList_AddRectFilledMultiColor(dl, ax, a, x1, math.min(b, y1), al(col, 0.55), al(col, 0.55), al(col, 0.12), al(col, 0.12))
+      r.ImGui_DrawList_AddLine(dl, ax, a, x1, a, al(col, 0.9), 1.4)
+    end
+    if e.m > 1 then
+      if fill then light(dl, e, e.m, y1, col, 0.36, 0.02) end
+      glow(dl, e, e.m, col, hot)
+    end
+  end
+  if st then
+    curve(2, minus and 1 or -1, live and C.accent or 0x8A8A8AFF, live and 0xFFF3EAFF or 0x8A8A8AFF)
+    text(dl, x1 - 27, y0 + 5, "L", COL, true, 11)
+    text(dl, x1 - 15, y0 + 5, "R", live and C.accent or 0x8A8A8AFF, true, 11)
+  end
+  curve(1, minus and -1 or 1, COL, live and 0xE6F5FFFF or 0x9A9A9AFF, not st)
+  spot(dl, H.clamp(x0 + gw * math.log(fc / 20) / LN, x0 + 6, x1 - 6), H.clamp(gy(20 * math.log(math.max(1e-3, minus and 1 - mix or 1 + mix), 10)), y0 + 8, y1 - 8), COL)
+  text(dl, x0 + 7, y0 + 5, U.fmt_hz(fc), COL, true, 13)
+  text(dl, x0 + 7, y0 + 21, ("%.2f ms later"):format(1000 / fc), 0xFFFFFF90, false, 11)
+  r.ImGui_DrawList_PopClipRect(dl)
+  dragpad("##fsnp", x0, y0, x1, y1, "The sound and itself, a little later: a comb of tops and holes\nDrag left / right: cutoff, up / down: mix (Shift: fine)", "comb filter", function(dx, dy)
+    local a = S.fcsyn
+    if not a then a = { f = F.get_norm(tr, i, P.cut), q = F.get_norm(tr, i, P.mix) }; S.fcsyn = a end
+    if dx ~= 0 then a.f = H.clamp(a.f + dx / gw * LN / math.log(1024), 0, 1); F.set_norm(tr, i, P.cut, a.f) end
+    if dy ~= 0 then a.q = H.clamp(a.q - dy / gh, 0, 1); F.set_norm(tr, i, P.mix, a.q) end
+  end)
+end
+function SN.comb_top(o, c, dl, x, y, w)
+  local bw, P = (w - 3) / 2, c.p
+  local minus, st = o.get(P.pol) >= 0.5, o.get(P.st) >= 0.5
+  key(dl, o.tr, o.i, P.pol, "##fsnc1", x, y, bw, "PLUS", not minus, 0, "The later sound is added: a top at the cutoff", "polarity", o.col)
+  key(dl, o.tr, o.i, P.pol, "##fsnc2", x + bw + 3, y, bw, "MINUS", minus, 1, "The later sound is taken off: a hole at the cutoff", "polarity", o.col)
+  key(dl, o.tr, o.i, P.st, "##fsnc3", x, y + 22, w, "STEREO", st, st and 0 or 1, "Right gets the other polarity: wide", "comb stereo", o.col)
+end
+
+---------------- Bitcrush: one turn of a 50 Hz tone, held at Rate and rounded to Bits
+function SN.crush(o, c, dl, x0, y0, x1, y1)
+  local tr, i, P, COL, live = o.tr, o.i, c.p, o.col, o.live
+  local rate, bits, qu, dac, mix = 172 * (44100 / 172) ^ o.now(P.rate), 1 + 15 * o.now(P.bits), o.now(P.qu), o.now(P.dac), o.now(P.mix)
+  local gw, gh, my = x1 - x0, y1 - y0, (y0 + y1) / 2
+  local amp = gh / 2 * 0.86
+  r.ImGui_DrawList_PushClipRect(dl, x0, y0, x1, y1, true)
+  for k = 1, 3 do r.ImGui_DrawList_AddLine(dl, x0 + gw * k / 4, y0, x0 + gw * k / 4, y1, 0xFFFFFF0C, 1) end
+  for _, v in ipairs({ -1, -0.5, 0, 0.5, 1 }) do r.ImGui_DrawList_AddLine(dl, x0, my - v * amp, x1, my - v * amp, v == 0 and 0xFFFFFF22 or 0xFFFFFF0C, 1) end
+  local dry = SN.line(c, 2, ("%.1f %.1f %.1f"):format(x0, y0, gw * 9999 + gh), 60, function(n)
+    local t = {}
+    for k = 0, n - 1 do t[k * 2 + 1], t[k * 2 + 2] = x0 + gw * k / (n - 1), my - amp * math.sin(2 * math.pi * k / (n - 1)) end
+    return t
+  end)
+  poly(dl, dry, 60, 0xFFFFFF38, 1.2)
+  local N = 420
+  local pt = SN.line(c, 1, ("%.1f %.3f %.3f %.3f %.3f %.1f %.1f %.1f"):format(rate, bits, qu, dac, mix, x0, y0, gw * 9999 + gh), N, function(n)
+    local t, st = {}, 2 ^ (1 - bits)
+    local function held(k)
+      local v = math.sin(2 * math.pi * 50 * k / rate)
+      return v + (math.floor(v / st + 0.5) * st - v) * qu
+    end
+    for k = 0, n - 1 do
+      local s = k / (n - 1) * 0.02
+      local q = s * rate + 0.5
+      local h = math.floor(q)
+      local v, u = held(h), q - h                   -- (DAC: the steps get a slope, up to a whole step wide)
+      if dac > 0.01 then
+        local e = u < 0.5 and u + 0.5 or u - 0.5    -- (0.5 = at the jump)
+        local w = H.clamp((e - 0.5) / dac + 0.5, 0, 1)
+        w = w * w * (3 - 2 * w)
+        if u < 0.5 then v = held(h - 1) * (1 - w) + v * w else v = v * (1 - w) + held(h + 1) * w end
+      end
+      t[k * 2 + 1], t[k * 2 + 2] = x0 + gw * k / (n - 1), my - amp * (v * mix + math.sin(2 * math.pi * 50 * s) * (1 - mix))
+    end
+    return t
+  end)
+  if pt.fk ~= COL then                              -- (its light, a flat piece at once)
+    pt.fk, pt.f = COL, {}
+    local a = 0
+    for k = 1, N do
+      if k == N or math.abs(pt[k * 2 + 2] - pt[a * 2 + 2]) > 1.2 then 
+        pt.f[#pt.f + 1] = pt[a * 2 + 1]; pt.f[#pt.f + 1] = pt[math.min(k, N - 1) * 2 + 1]; pt.f[#pt.f + 1] = pt[a * 2 + 2]
+        a = k
+      end
+    end
+  end
+  local ca, cb = al(COL, 0.36), al(COL, 0.03)
+  for k = 1, #pt.f, 3 do
+    local y = pt.f[k + 2]
+    if y < my - 1 then r.ImGui_DrawList_AddRectFilledMultiColor(dl, pt.f[k], y, pt.f[k + 1], my, ca, ca, cb, cb)
+    elseif y > my + 1 then r.ImGui_DrawList_AddRectFilledMultiColor(dl, pt.f[k], my, pt.f[k + 1], y, cb, cb, ca, ca) end
+  end
+  glow(dl, pt, N, COL, live and 0xFFF3EAFF or 0x9A9A9AFF)
+  text(dl, x0 + gw / 2 + 7, y0 + 5, ("%.1f bit"):format(bits), COL, true, 13)
+  text(dl, x0 + gw / 2 + 7, y0 + 21, U.fmt_hz(rate), 0xFFFFFF90, false, 11)
+  r.ImGui_DrawList_PopClipRect(dl)
+  dragpad("##fsnp", x0, y0, x1, y1, "One turn of a 50 Hz tone, and what is left of it\nDrag left / right: rate, up / down: bits (Shift: fine)\nADC and Dither are not in the picture", "bitcrush", function(dx, dy)
+    local a = S.fcsyn
+    if not a then a = { f = F.get_norm(tr, i, P.rate), q = F.get_norm(tr, i, P.bits) }; S.fcsyn = a end
+    if dx ~= 0 then a.f = H.clamp(a.f + dx / gw, 0, 1); F.set_norm(tr, i, P.rate, a.f) end
+    if dy ~= 0 then a.q = H.clamp(a.q - dy / gh, 0, 1); F.set_norm(tr, i, P.bits, a.q) end
+  end)
+end
+
+---------------- Limiter: in, the ceiling, out
+function SN.limit(o, c, dl, x0, y0, x1, y1)
+  local tr, i, P, COL, live = o.tr, o.i, c.p, o.col, o.live
+  local ig, og, thr = -20 + 40 * o.now(P.ig), -20 + 40 * o.now(P.og), -20 + 26 * o.now(P.thr)
+  local lo, hi = -42, 12
+  local gw, gh = x1 - x0, y1 - y0
+  local function px(d) return x0 + gw * (d - lo) / (hi - lo) end
+  local function py(d) return y1 - gh * (d - lo) / (hi - lo) end
+  r.ImGui_DrawList_PushClipRect(dl, x0, y0, x1, y1, true)
+  SN.dbgrid(dl, x0, y0, x1, y1, -36, 0, 12, px, py)
+  local kx, top = thr - ig, thr + og
+  if kx < hi then                                   -- (what is held back)
+    r.ImGui_DrawList_PathLineTo(dl, px(kx), py(top)); r.ImGui_DrawList_PathLineTo(dl, px(hi), py(hi + ig + og)); r.ImGui_DrawList_PathLineTo(dl, px(hi), py(top))
+    r.ImGui_DrawList_PathFillConvex(dl, al(COL, 0.2))
+  end
+  r.ImGui_DrawList_AddRectFilledMultiColor(dl, x0, py(top) - 9, x1, py(top), al(COL, 0), al(COL, 0), al(COL, 0.22), al(COL, 0.22))
+  r.ImGui_DrawList_AddLine(dl, x0, py(top), x1, py(top), al(COL, 0.7), 1.2)
+  glow(dl, { px(lo - 30), py(lo - 30 + ig + og), px(kx), py(top), px(hi + 30), py(top) }, 3, COL, live and 0xFFF3EAFF or 0x9A9A9AFF)
+  local g = { { "ig", H.clamp(px(kx), x0 + 7, x1 - 34), py(top) }, { "thr", x1 - 12, py(top) } }
+  local z = SN.near(g, x0, y0, x1, y1)
+  SN.grips(dl, g, z, COL, x0, y0, x1, y1)
+  local ty = py(top) < y0 + 52 and y1 - 48 or y0 + 5
+  local tx = ty > y0 + 5 and x1 - 78 or x0 + 7
+  text(dl, tx, ty, ("%.1f dB"):format(thr), COL, true, 13)
+  text(dl, tx, ty + 16, ("In %+.1f dB"):format(ig), 0xFFFFFF90, false, 11)
+  text(dl, tx, ty + 30, ("Out %+.1f dB"):format(og), 0xFFFFFF90, false, 11)
+  r.ImGui_DrawList_PopClipRect(dl)
+  SN.pull(z, x0, y0, x1, y1, "In (across) and out (up), -42 to +12 dB\nDrag the right grip up / down: threshold\nDrag the bend left / right: input gain, left is louder (Shift: fine)", "limiter", function(q)
+    return { v = F.get_norm(tr, i, P[q]) }
+  end, function(q, a, dx, dy)
+    if q == "thr" then a.v = H.clamp(a.v - dy / gh * (hi - lo) / 26, 0, 1) else a.v = H.clamp(a.v - dx / gw * (hi - lo) / 40, 0, 1) end
+    F.set_norm(tr, i, P[q], a.v)
+  end)
+end
+
+---------------- Gate: open above the threshold, closed again Tolerance lower; Flip turns it round
+function SN.gate(o, c, dl, x0, y0, x1, y1)
+  local tr, i, P, COL, live = o.tr, o.i, c.p, o.col, o.live
+  local thr, tol = -60 + 66 * o.now(P.thr), 20 * o.now(P.tol)
+  local g0 = 1 - o.now(P.range) ^ 2
+  local R = g0 > 0.0001 and -20 * math.log(g0, 10) or 1e3
+  local flip = o.now(P.flip) >= 0.5
+  local lo, hi = -72, 6
+  local gw, gh = x1 - x0, y1 - y0
+  local function px(d) return x0 + gw * (d - lo) / (hi - lo) end
+  local function py(d) return y1 - gh * (d - lo) / (hi - lo) end
+  r.ImGui_DrawList_PushClipRect(dl, x0, y0, x1, y1, true)
+  SN.dbgrid(dl, x0, y0, x1, y1, -60, 0, 12, px, py)
+  local tx, cx = px(thr), px(thr - tol)
+  if tol > 0.05 then                                -- (between the two lines it stays as it was)
+    r.ImGui_DrawList_AddRectFilled(dl, cx, y0, tx, y1, al(COL, 0.10))
+    r.ImGui_DrawList_AddLine(dl, cx, y0, cx, y1, al(COL, 0.4), 1)
+  end
+  r.ImGui_DrawList_AddRectFilledMultiColor(dl, flip and x0 or tx, y0, flip and tx or x1, y1, al(COL, 0.02), al(COL, 0.02), al(COL, 0.13), al(COL, 0.13))
+  r.ImGui_DrawList_AddLine(dl, tx, y0, tx, y1, al(COL, 0.8), 1.2)
+  local hot = live and 0xE8FFF6FF or 0x9A9A9AFF
+  local lowd, highd = flip and 0 or -R, flip and -R or 0
+  local function yy(d) return math.min(py(math.max(d, lo - 20)), y1 + 14) end
+  glow(dl, { px(lo), yy(lo + lowd), tx, yy(thr + lowd), tx, yy(thr + highd), px(hi), yy(hi + highd) }, 4, COL, hot)
+  local fx = flip and thr + 0.65 * (hi - thr) or lo + 0.3 * (thr - lo)
+  local g = { { "thr", tx, yy(thr) }, { "range", px(fx), H.clamp(yy(fx - R), y0 + 8, y1 - 9) } }
+  if tol > 0.05 then g[3] = { "tol", cx, y0 + 12 } end
+  local z = SN.near(g, x0, y0, x1, y1)
+  SN.grips(dl, g, z, COL, x0, y0, x1, y1)
+  text(dl, x0 + 7, y0 + 5, ("%.1f dB"):format(thr), COL, true, 13)
+  text(dl, x0 + 7, y0 + 21, R > 200 and (flip and "loud: shut" or "soft: shut") or ("%s: -%.1f dB"):format(flip and "loud" or "soft", R), 0xFFFFFF90, false, 11)
+  r.ImGui_DrawList_PopClipRect(dl)
+  SN.pull(z, x0, y0, x1, y1, "In (across) and out (up), -72 to +6 dB\nDrag the grip on the line left / right: threshold, the low one up / down: range\nThe one at the top: tolerance, how far it must drop again to close (Shift: fine)", "gate", function(q)
+    if q == "range" then return { R = math.min(R, 78) } end
+    return { v = F.get_norm(tr, i, P[q]) }
+  end, function(q, a, dx, dy)
+    local d = (hi - lo)
+    if q == "thr" then a.v = H.clamp(a.v + dx / gw * d / 66, 0, 1); F.set_norm(tr, i, P.thr, a.v)
+    elseif q == "tol" then a.v = H.clamp(a.v - dx / gw * d / 20, 0, 1); F.set_norm(tr, i, P.tol, a.v)
+    else
+      a.R = H.clamp(a.R + dy / gh * d, 0, 78)
+      F.set_norm(tr, i, P.range, a.R > 77 and 1 or math.sqrt(1 - 10 ^ (-a.R / 20)))
+    end
+  end)
+end
+function SN.sckey(o, dl, x, y, w, more)             -- (listens to 3/4 instead of itself; no key when it cannot)
+  local sc = SN.side(o.tr, o.i, o.guid)
+  if sc ~= nil and D.nbtn(dl, "##fsnsc", x, y, w, 18, "SIDECHAIN 3/4", sc, o.col,
+    "What it listens to: " .. (sc and "channels 3/4 of the track" or "its own sound") .. "\n" .. more) then
+    local on, tr, i, guid = not sc, o.tr, o.i, o.guid
+    H.later(function() SN.side_set(tr, i, guid, on) end)
+  end
+end
+function SN.gate_top(o, c, dl, x, y, w)
+  local bw, P = (w - 3) / 2, c.p
+  local lk, fl = o.get(P.look) >= 0.5, o.get(P.flip) >= 0.5
+  key(dl, o.tr, o.i, P.look, "##fsng1", x, y, bw, "LOOK", lk, lk and 0 or 1, "Look-ahead: opens just before the sound, at the cost of a little delay", "look-ahead", o.col)
+  key(dl, o.tr, o.i, P.flip, "##fsng2", x + bw + 3, y, bw, "FLIP", fl, fl and 0 or 1, "The other way round: soft sound passes, loud sound is shut out", "flip", o.col)
+  SN.sckey(o, dl, x, y + 22, w, "On: send the track that should open this one to channels 3/4 of this track")
+end
+
+---------------- Dynamics: two thresholds, a ratio below the one and above the other
+function SN.dyn_db(L, a)                            -- (level out for level L; a: what the knobs say)
+  local x = L + a.ig
+  local function bend(q, ratio)
+    if q <= -a.knee then return 0 end
+    local s = 1 - 1 / ratio
+    if q >= a.knee then return s * q end
+    return s * (q + a.knee) ^ 2 / (4 * a.knee)
+  end
+  local d = x - bend(x - a.ht, a.hr) + bend(a.lt - x, a.lr) + a.og
+  if a.mix >= 0.999 then return d end
+  return 20 * math.log(math.max(1e-6, 10 ^ (d / 20) * a.mix + 10 ^ (L / 20) * (1 - a.mix)), 10)
+end
+function SN.dyn(o, c, dl, x0, y0, x1, y1)
+  local tr, i, P, COL, live = o.tr, o.i, c.p, o.col, o.live
+  local a = { ig = -24 + 48 * o.now(P.ig), og = -24 + 48 * o.now(P.og), lt = -50 + 50 * o.now(P.lt), ht = -50 + 50 * o.now(P.ht),
+    lr = 30 ^ (2 * o.now(P.lr) - 1), hr = 0.5 * 60 ^ o.now(P.hr), knee = 25 * o.now(P.knee), mix = o.now(P.mix) }
+  local lo, hi = -66, 6
+  local gw, gh = x1 - x0, y1 - y0
+  local function px(d) return x0 + gw * (d - lo) / (hi - lo) end
+  local function py(d) return H.clamp(y1 - gh * (d - lo) / (hi - lo), y0 - 12, y1 + 12) end
+  r.ImGui_DrawList_PushClipRect(dl, x0, y0, x1, y1, true)
+  SN.dbgrid(dl, x0, y0, x1, y1, -60, 0, 12, px, function(d) return y1 - gh * (d - lo) / (hi - lo) end)
+  local N = 110
+  local pt = SN.line(c, 1, ("%.2f %.2f %.2f %.2f %.3f %.3f %.2f %.3f %.1f %.1f %.1f"):format(a.ig, a.og, a.lt, a.ht, a.lr, a.hr, a.knee, a.mix, x0, y0, gw * 9999 + gh), N, function(n)
+    local t = {}
+    for k = 0, n - 1 do
+      local L = lo + (hi - lo) * k / (n - 1)
+      t[k * 2 + 1], t[k * 2 + 2] = px(L), py(SN.dyn_db(L, a))
+    end
+    return t
+  end)
+  -- (what it adds, green, and takes off, against the sound as it came)
+  local q, side, from = {}, 0, 0
+  for k = 0, N do
+    local L = lo + (hi - lo) * k / (N - 1)
+    local d = y1 - gh * (L - lo) / (hi - lo)
+    local e = k < N and pt[k * 2 + 2] - d or 0
+    local s = e < -0.5 and 1 or e > 0.5 and -1 or 0
+    if s ~= side then
+      if side ~= 0 and #q >= 6 then                 -- (back along the diagonal)
+        q[#q + 1] = pt[k * 2 - 1]; q[#q + 1] = y1 - gh * (k - 1) / (N - 1)
+        q[#q + 1] = pt[from * 2 + 1]; q[#q + 1] = y1 - gh * from / (N - 1)
+        FC.fill(dl, q, #q // 2, al(side > 0 and GREEN or COL, 0.22))
+      end
+      q, side, from = {}, s, k
+    end
+    if s ~= 0 then q[#q + 1] = pt[k * 2 + 1]; q[#q + 1] = pt[k * 2 + 2] end
+  end
+  local tl, th = px(a.lt - a.ig), px(a.ht - a.ig)
+  r.ImGui_DrawList_AddLine(dl, tl, y0, tl, y1, al(COL, 0.45), 1)
+  r.ImGui_DrawList_AddLine(dl, th, y0, th, y1, al(COL, 0.8), 1)
+  glow(dl, pt, N, COL, live and 0xFFF3EAFF or 0x9A9A9AFF)
+  local g = { { "l", H.clamp(tl, x0 + 7, x1 - 7), py(SN.dyn_db(a.lt - a.ig, a)), 0.15 }, { "h", H.clamp(th, x0 + 7, x1 - 7), py(SN.dyn_db(a.ht - a.ig, a)), 0.15 } }
+  local z = SN.near(g, x0, y0, x1, y1)
+  SN.grips(dl, g, z, COL, x0, y0, x1, y1)
+  local function rat(v) return v > 0.96 and ("%.1f:1"):format(v) or ("1:%.1f"):format(1 / v) end
+  text(dl, x0 + 7, y0 + 5, "Above " .. ("%.1f"):format(a.ht) .. "   " .. rat(a.hr), z == "l" and 0xFFFFFF90 or COL, z ~= "l", 11)
+  text(dl, x0 + 7, y0 + 19, "Below " .. ("%.1f"):format(a.lt) .. "   " .. rat(a.lr), z == "l" and COL or 0xFFFFFF90, z == "l", 11)
+  r.ImGui_DrawList_PopClipRect(dl)
+  SN.pull(z, x0, y0, x1, y1, "In (across) and out (up), -66 to +6 dB, as average level\nDrag a grip left / right: its threshold, up / down: its ratio (Shift: fine)", "dynamics", function(q)
+    return { t = F.get_norm(tr, i, q == "l" and P.lt or P.ht), q = F.get_norm(tr, i, q == "l" and P.lr or P.hr) }
+  end, function(q, s, dx, dy)
+    if dx ~= 0 then s.t = H.clamp(s.t + dx / gw * (hi - lo) / 50, 0, 1); F.set_norm(tr, i, q == "l" and P.lt or P.ht, s.t) end
+    if dy ~= 0 then s.q = H.clamp(s.q + (q == "l" and -1 or 1) * dy / gh, 0, 1); F.set_norm(tr, i, q == "l" and P.lr or P.hr, s.q) end
+  end)
+end
+
+---------------- Reverb: its first reflections, then the tail: the lows and, damped, the highs
+SN.TAPS = { { 0.01777, 7 }, { 0.03173, 6 }, { 0.04173, 9.4 } }
+SN.RND = {}
+do local v = 7; for k = 1, 90 do v = v * 16807 % 2147483647; SN.RND[k] = v / 2147483647 end end
+function SN.verb(o, c, dl, x0, y0, x1, y1)
+  local tr, i, P, COL, live = o.tr, o.i, c.p, o.col, o.live
+  local size, D60, damp = 0.5 * 4 ^ o.now(P.size), 0.5 * 60 ^ o.now(P.dec), 100 * o.now(P.damp)
+  local early, mix = o.now(P.early), o.now(P.mix)
+  local gw, gh, T = x1 - x0, y1 - y0, 32
+  local function px(t) return x0 + gw * (math.max(0, t) / T) ^ (1 / 3) end
+  local function py(d) return H.clamp(y0 + gh * (14 - d) / 74, y0, y1 + 6) end
+  local t0 = 0.052 * size
+  r.ImGui_DrawList_PushClipRect(dl, x0, y0, x1, y1, true)
+  for _, e in ipairs({ { 0.1, "0.1 s" }, { 1, "1 s" }, { 4, "4 s" }, { 16, "16 s" } }) do
+    r.ImGui_DrawList_AddLine(dl, px(e[1]), y0, px(e[1]), y1, 0xFFFFFF12, 1)
+  end
+  for d = -40, 0, 20 do r.ImGui_DrawList_AddLine(dl, x0, py(d), x1, py(d), 0xFFFFFF0A, 1) end
+  local ck = ("%.4f %.3f %.2f %.1f %.1f %.1f"):format(size, D60, damp, x0, y0, gw * 9999 + gh)
+  local N = 70
+  local function tail(id, s)                        -- (s: dB per second)
+    return SN.line(c, id, ck, N, function(n)
+      local t, a = {}, px(t0)
+      for k = 0, n - 1 do
+        local x = a + (x1 + 4 - a) * k / (n - 1)
+        t[k * 2 + 1], t[k * 2 + 2] = x, py(-s * (((x - x0) / gw) ^ 3 * T - t0))
+      end
+      return t
+    end)
+  end
+  local lows, highs = tail(1, 60 / D60), tail(2, 60 / D60 + 0.77 * damp)
+  light(dl, lows, N, y1, COL, 0.34, 0.03)
+  light(dl, highs, N, y1, COL, 0.42, 0.05)
+  for k = 1, N - 1 do                               -- (its many echoes, at random: only to look at)
+    local y = lows[k * 2 + 2]
+    if y < y1 - 2 then
+      local h = (y1 - y) * (0.35 + 0.65 * SN.RND[k])
+      r.ImGui_DrawList_AddLine(dl, lows[k * 2 + 1], y1 - h, lows[k * 2 + 1], y1, al(COL, 0.22), 1)
+    end
+  end
+  if early > 0.001 then
+    for _, e in ipairs(SN.TAPS) do
+      local x, y = px(e[1] * size), py(e[2] + 20 * math.log(early, 10))
+      r.ImGui_DrawList_AddRectFilledMultiColor(dl, x - 1.5, y, x + 1.5, y1, 0xFFFFFFE0, 0xFFFFFFE0, al(COL, 0.25), al(COL, 0.25))
+    end
+  end
+  if damp > 0.5 then poly(dl, highs, N, al(COL, 0.8), 1.3) end
+  glow(dl, lows, N, COL, live and 0xF1EDFFFF or 0x9A9A9AFF)
+  for _, e in ipairs({ { 0.1, "0.1 s" }, { 1, "1 s" }, { 4, "4 s" }, { 16, "16 s" } }) do text(dl, px(e[1]) + 3, y1 - 15, e[2], 0xFFFFFF80, false, 10) end
+  local ex = H.clamp(px(D60 + t0), x0 + 7, x1 - 7)
+  spot(dl, ex, H.clamp(py(-60), y0 + 8, y1 - 8), COL)
+  local s = ("%.2f s"):format(D60)
+  text(dl, x1 - 8 - tw(s, true, 13), y0 + 5, s, COL, true, 13)
+  local s2 = damp > 0.5 and ("highs %.2f s"):format(60 / (60 / D60 + 0.77 * damp)) or "highs as long"
+  text(dl, x1 - 8 - tw(s2, false, 11), y0 + 21, s2, 0xFFFFFF90, false, 11)
+  r.ImGui_DrawList_PopClipRect(dl)
+  dragpad("##fsnp", x0, y0, x1, y1, "How it dies away: 60 dB down, the time gets longer to the right\nBright line: the lows, thin line: the highs, white: the first reflections\nDrag left / right: decay, up / down: dampen, down is darker (Shift: fine)", "reverb", function(dx, dy)
+    local a = S.fcsyn
+    if not a then a = { x = ex - x0, q = F.get_norm(tr, i, P.damp) }; S.fcsyn = a end
+    if dx ~= 0 then
+      a.x = H.clamp(a.x + dx, 1, gw)
+      F.set_norm(tr, i, P.dec, H.clamp(math.log(math.max(0.5, (a.x / gw) ^ 3 * T - t0) / 0.5) / math.log(60), 0, 1))
+    end
+    if dy ~= 0 then a.q = H.clamp(a.q + dy / gh, 0, 1); F.set_norm(tr, i, P.damp, a.q) end
+  end)
+end
+
 function FC.snap(c, tr, i, guid, x, y, w, h, dl)
   local map, P = c.map, c.p
   local live = r.TrackFX_GetEnabled(tr, i)
@@ -2024,7 +2569,8 @@ function FC.snap(c, tr, i, guid, x, y, w, h, dl)
   local rx, rw = x1 + 9, w - map.pw - 21
   text(dl, rx, y + 8, map.name, o.col, true, 11)
   listkey(dl, guid, x + w - 25, y0)
-  SN[map.pic .. "_top"](o, c, dl, rx, y + 28, rw)
+  local top, cols = SN[map.pic .. "_top"], map.cols or 3
+  if top then top(o, c, dl, rx, y + 28, rw) end
   local r2 = y + h - 38
   local r1 = r2 - math.min(58, math.max(46, h - 120))
   local sw = SN[map.pic .. "_swap"]
@@ -2035,7 +2581,7 @@ function FC.snap(c, tr, i, guid, x, y, w, h, dl)
         local a, b = sw(o, c, nm)
         if a then nm, label, reset = a, b, nil end
       end
-      knob(dl, tr, i, guid, P[nm], "##fsnk" .. q .. k, label, it[3], rx + rw / 6 + (k - 1) * rw / 3, q == 1 and r1 or r2, reset, it[5] or false)
+      knob(dl, tr, i, guid, P[nm], "##fsnk" .. q .. k, label, it[3], rx + rw / cols / 2 + (k - 1) * rw / cols, q == 1 and r1 or r2, reset, it[5] or false)
     end
   end
 end

@@ -861,7 +861,7 @@
 
  <category name="TK Theme Bit">
     <reapack name="TK_Theme_Bit" type="script" desc="TK Theme Bit">
-    <version name="0.9.38" author="TouristKiller" time="2026-12-22T22:52:49Z">
+    <version name="0.9.39" author="TouristKiller" time="2026-12-23T00:27:14Z">
      <source main="main" file="TK_Theme_Bit_Settings.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Settings.lua</source>
      <source main="main" file="TK_Theme_Bit_File_Menu.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_File_Menu.lua</source>
      <source main="main" file="TK_Theme_Bit_Add_Menu.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Add_Menu.lua</source>
@@ -909,11 +909,9 @@
      <source type="theme" file="TK Theme Bit.ReaperThemeZip">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK%20Theme%20Bit.ReaperThemeZip</source>
      <source type="theme" file="TK Theme Bit.ReaperTheme">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK%20Theme%20Bit.ReaperTheme</source>
      <changelog><![CDATA[
-+ Bit Devices: the knobs of ReaComp, ReaDelay and ReaEQ now move like REAPER's own sliders, so a volume or threshold runs in dB. The values and the sound stay the same
-+ Fixed: with a REAPER language pack the panel of ReaDelay did not show, and Delta did not work
-+ Fixed: with a REAPER language pack the sampler with RS5K could miss most of its settings
-+ Fixed: with a REAPER language pack the Inspector showed volume and pan envelopes on the wrong scale
-+ Fixed: with a REAPER language pack the Bitwig shortcuts and the playhead follow setting did not find REAPER's actions
++ Mixer: a folder track can have an arrow in its name block. A click shows or hides the folder's tracks in the mixer, the track list stays as it is. Off by default: Settings > Tracks & Mixer > Folders > Mixer arrow
++ Bit Devices: panels for eight more Kilohearts plug-ins: kHs 3-Band EQ, Ladder Filter, Comb Filter, Bitcrush, Limiter, Gate, Dynamics and Reverb. Drag in the picture to set them. Gate has the SIDECHAIN 3/4 key too
++ The folder triangles have a thin dark edge, so they also read on a light track colour
 ]]></changelog>
     </version>
     </reapack>

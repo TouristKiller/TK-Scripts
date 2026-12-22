@@ -1007,6 +1007,15 @@ local function page_tracks()
         .. "is a little lighter, its name white. In the mixer, a dark line per level across the top of "
         .. "the name block joins the strips of one folder.")
     end
+    local on = r.GetToggleCommandState(41154)        -- Mixer: Clickable icon for folder tracks to show/hide children
+    if on >= 0 then
+      r.ImGui_Spacing(ctx)
+      row("Mixer arrow", function()
+        local p = segmented("mcpfold", { "Off", "In the name block" }, on == 1 and 2 or 1)
+        if p and (p == 2) ~= (on == 1) then r.Main_OnCommand(41154, 0) end
+      end)
+      note("A click on the arrow shows or hides a folder's tracks in the mixer; the track list stays as it is.")
+    end
   end)
   section("Mixer strips", function()
     -- the strip widths are theme parameters (px at 100 %): the fields, keys and input row
@@ -2525,7 +2534,8 @@ HELP.CHAPTERS = {
       .. "under the name. A yellow dot is an active FX, grey is bypassed; parameters (a small knob) "
       .. "stand under their own FX, a send has an arrow. Higher tracks show more rows." },
     { "i", "Folders", "Settings > Tracks & Mixer > Folders: tracks in a folder move right per level with a "
-      .. "guide line each; a folder track is lighter. In the mixer a dark line per level joins a folder's strips." },
+      .. "guide line each; a folder track is lighter. In the mixer a dark line per level joins a folder's strips, "
+      .. "and with Mixer arrow on, a click on the arrow in the name block shows or hides the folder's tracks there." },
     { "i", "Input row", "Its icon is the monitoring switch." },
     { "i", "Phase  -10  Automation", "Small icons at the top of the sends area. -10 sets that track to "
       .. "-10 dB (the whole selection when the track is in it)." },
@@ -2562,7 +2572,7 @@ HELP.CHAPTERS = {
     { "i", "Display", "Contrast (REAPER's own colour controls), timeline background, beat grid colour and lines." },
     { "i", "Arrange", "Grid lines through clips, the seconds-over-bars ruler, item names, clip header size, "
       .. "playhead follow." },
-    { "i", "Tracks & Mixer", "Default volume, track list volume, compact low tracks, mixer strip widths (tracks, master), meters, track numbers." },
+    { "i", "Tracks & Mixer", "Default volume, track list volume, compact low tracks, folder indent, folder arrow in the mixer, mixer strip widths (tracks, master), meters, track numbers." },
     { "i", "Window", "Theme size, REAPER's window colours, TK icons, the menu bar." },
     { "i", "Shortcuts", "Bitwig's keys (see that chapter)." },
     { "p", "Right-click a slider for its default. A note under a setting says when it needs SWS or a restart." },
