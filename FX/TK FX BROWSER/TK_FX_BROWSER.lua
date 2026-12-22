@@ -1,8 +1,11 @@
 -- @description TK FX BROWSER
 -- @author TouristKiller
--- @version 3.3.3
+-- @version 3.3.4
 -- @changelog:
 --[[
+    v3.3.4:
+        + Fixed: Open FX floating after adding was ignored when you double-clicked a screenshot in the Masonry, Showcase, Polaroid, Uniform, Neon or Vinyl layout, pressed Enter, used the Missing Screenshots list, RECENT or Add All to Track, or dropped a plugin on an FX list in Track info or on an item. If you add several at once, the last one opens.
+        + TK FX BROWSER Mini 1.3.4: the same.
     v3.3.3:
         + Not in a folder: an extra entry at the top of FOLDERS with every plugin that is in none of REAPER's own FX folders, and how many there are. Add one to a native folder and it leaves the list right away. Smart folders do not count as a folder. If one format of a plugin is in a folder, its other formats are not listed. REAPER's folders are not changed by it. Do not need it? Settings > View > Not in a folder. Requested by jalcam.
         + Update Plugin List (Plugin Manager) now also picks up folder changes you made in REAPER itself.
@@ -3729,6 +3732,15 @@ function TryAddFXToRackContainer(track, plugin_name)
     return true
 end
 
+-- The option "Open FX floating after adding", for every place that adds an FX.
+function OpenAddedFX(track, fx_index)
+    if config.open_floating_after_adding and track and fx_index and fx_index >= 0 then r.TrackFX_Show(track, fx_index, 3) end
+end
+
+function OpenAddedTakeFX(take, fx_index)
+    if config.open_floating_after_adding and take and fx_index and fx_index >= 0 then r.TakeFX_Show(take, fx_index, 3) end
+end
+
 function AddFXToTrack(track, plugin_name, preserve_order)
     if not track or not plugin_name or plugin_name == '' then return -1 end
     if TryAddFXToRackContainer(track, plugin_name) then return -1 end
@@ -3740,7 +3752,8 @@ function AddFXToTrack(track, plugin_name, preserve_order)
             if config.hide_after_insert then SHOULD_HIDE_BROWSER = true end
             if config.hide_screenshot_after_insert then SHOULD_HIDE_SCREENSHOT = true end
         end
-        return fx_index or -1
+        if fx_index and fx_index >= 0 then OpenAddedFX(track, fx_index + 0x1000000) end
+        return -1 -- not an index in the track's own chain
     elseif rack_chain == "item" then
         local _, take = GetSelectedItemTakeForTrack(track)
         if take then
@@ -3750,7 +3763,8 @@ function AddFXToTrack(track, plugin_name, preserve_order)
                 if config.hide_after_insert then SHOULD_HIDE_BROWSER = true end
                 if config.hide_screenshot_after_insert then SHOULD_HIDE_SCREENSHOT = true end
             end
-            return fx_index or -1
+            OpenAddedTakeFX(take, fx_index)
+            return -1
         end
     end
 
@@ -3949,7 +3963,7 @@ function _LayoutPerformAddOrAction(plugin_name)
     end
     local target_track = GetTargetTrack()
     if target_track then
-        AddFXToTrack(target_track, plugin_name)
+        OpenAddedFX(target_track, AddFXToTrack(target_track, plugin_name))
         LAST_USED_FX = plugin_name
         if config.close_after_adding_fx then SHOULD_CLOSE_SCRIPT = true end
     end
@@ -3961,7 +3975,7 @@ function CreateInstrumentTrack(plugin_name, midi_input_value)
     r.InsertTrackAtIndex(track_idx, true)
     local new_track = r.GetTrack(0, track_idx)
     
-    AddFXToTrack(new_track, plugin_name)
+    OpenAddedFX(new_track, AddFXToTrack(new_track, plugin_name))
     r.GetSetMediaTrackInfo_String(new_track, "P_NAME", plugin_name, true)
     
     local input_value
@@ -4061,7 +4075,7 @@ function AddPluginAsSend(plugin_name, source_tracks)
     end
 
     local send_track = r.GetTrack(0, insert_idx)
-    AddFXToTrack(send_track, plugin_name)
+    OpenAddedFX(send_track, AddFXToTrack(send_track, plugin_name))
     r.GetSetMediaTrackInfo_String(send_track, "P_NAME", track_name, true)
 
     for _, src in ipairs(source_tracks) do
@@ -4581,7 +4595,7 @@ function RenderMissingList(missing)
                 if do_add then
                     local target_track = GetTargetTrack()
                     if target_track then
-                        AddFXToTrack(target_track, name)
+                        OpenAddedFX(target_track, AddFXToTrack(target_track, name))
                         LAST_USED_FX = name
                         if config.close_after_adding_fx then SHOULD_CLOSE_SCRIPT = true end
                     end
@@ -10351,9 +10365,11 @@ function HandleScreenshotNavigation(screenshots)
                 if target_track and #names > 0 then
                     r.Undo_BeginBlock()
                     r.PreventUIRefresh(1)
+                    local last_fx
                     for _, pname in ipairs(names) do
-                        AddFXToTrack(target_track, pname)
+                        last_fx = AddFXToTrack(target_track, pname)
                     end
+                    OpenAddedFX(target_track, last_fx)
                     r.PreventUIRefresh(-1)
                     r.Undo_EndBlock("Add " .. #names .. " FX plugins", -1)
                     LAST_USED_FX = names[#names]
@@ -10365,7 +10381,7 @@ function HandleScreenshotNavigation(screenshots)
                 if plugin_name then
                     local target_track = GetTargetTrack()
                     if target_track then
-                        AddFXToTrack(target_track, plugin_name)
+                        OpenAddedFX(target_track, AddFXToTrack(target_track, plugin_name))
                         LAST_USED_FX = plugin_name
                         if config.close_after_adding_fx then SHOULD_CLOSE_SCRIPT = true end
                     end
@@ -14136,9 +14152,11 @@ function ShowPluginContextMenu(plugin_name, menu_id)
                 if target_track and #names > 0 then
                     r.Undo_BeginBlock()
                     r.PreventUIRefresh(1)
+                    local last_fx
                     for _, pname in ipairs(names) do
-                        AddFXToTrack(target_track, pname)
+                        last_fx = AddFXToTrack(target_track, pname)
                     end
+                    OpenAddedFX(target_track, last_fx)
                     r.PreventUIRefresh(-1)
                     r.Undo_EndBlock("Add " .. #names .. " FX plugins", -1)
                     LAST_USED_FX = names[#names]
@@ -14155,9 +14173,11 @@ function ShowPluginContextMenu(plugin_name, menu_id)
                     local new_track = r.GetTrack(0, track_idx)
                     if new_track then
                         r.GetSetMediaTrackInfo_String(new_track, "P_NAME", names[1] .. " + " .. (#names - 1) .. " more", true)
+                        local last_fx
                         for _, pname in ipairs(names) do
-                            AddFXToTrack(new_track, pname)
+                            last_fx = AddFXToTrack(new_track, pname)
                         end
+                        OpenAddedFX(new_track, last_fx)
                         LAST_USED_FX = names[#names]
                     end
                     r.PreventUIRefresh(-1)
@@ -14972,7 +14992,7 @@ function ShowPluginContextMenuInline(plugin_name)
 
         if r.ImGui_MenuItem(ctx, "Add with Multi-Output Setup") then
             if TRACK and r.ValidatePtr(TRACK, "MediaTrack*") then
-                AddFXToTrack(TRACK, plugin_name)
+                OpenAddedFX(TRACK, AddFXToTrack(TRACK, plugin_name))
 
                 local num_outputs = tonumber(plugin_name:match("%((%d+)%s+out%)")) or 0
                 local num_receives = math.floor(num_outputs / 2) - 1
@@ -19674,7 +19694,7 @@ function ShowBrowserPanel()
         if LAST_USED_FX and r.ValidatePtr(TRACK, "MediaTrack*") then
             r.ImGui_Separator(ctx)
             if r.ImGui_Selectable(ctx, "RECENT: " .. LAST_USED_FX) then
-                AddFXToTrack(TRACK, LAST_USED_FX)
+                OpenAddedFX(TRACK, AddFXToTrack(TRACK, LAST_USED_FX))
                 if config.close_after_adding_fx then SHOULD_CLOSE_SCRIPT = true end
             end
         end
@@ -21317,7 +21337,7 @@ function DrawMasonryLayout(screenshots, top_offset)
                         if r.ImGui_IsItemHovered(ctx) and r.ImGui_IsMouseDoubleClicked(ctx,0) and dragging_fx_name ~= fx.name then
                             local target_track = GetTargetTrack()
                             if target_track then
-                                AddFXToTrack(target_track, fx.name)
+                                OpenAddedFX(target_track, AddFXToTrack(target_track, fx.name))
                                 LAST_USED_FX = fx.name
                                 if config.close_after_adding_fx then SHOULD_CLOSE_SCRIPT = true end
                             end
@@ -21326,7 +21346,7 @@ function DrawMasonryLayout(screenshots, top_offset)
                         if masonry_clicked and dragging_fx_name ~= fx.name then
                             local target_track = GetTargetTrack()
                             if target_track then
-                                AddFXToTrack(target_track, fx.name)
+                                OpenAddedFX(target_track, AddFXToTrack(target_track, fx.name))
                                 LAST_USED_FX = fx.name
                                 if config.close_after_adding_fx then SHOULD_CLOSE_SCRIPT = true end
                             end
@@ -30850,7 +30870,7 @@ function DrawUtilitiesSection()
 
         if LAST_USED_FX and r.ValidatePtr(TRACK, "MediaTrack*") then
             if TKS.selectable(ctx, "RECENT", "RECENT: " .. LAST_USED_FX, LAST_USED_FX) then
-                AddFXToTrack(TRACK, LAST_USED_FX)
+                OpenAddedFX(TRACK, AddFXToTrack(TRACK, LAST_USED_FX))
                    
                 if config.close_after_adding_fx then
                     SHOULD_CLOSE_SCRIPT = true
@@ -31202,10 +31222,12 @@ function HandleDragAndDrop()
         end
         if info_trackfx_drop_hovered and TRACK and r.ValidatePtr(TRACK, "MediaTrack*") then
             r.Undo_BeginBlock()
+            local last_fx
             for _, pname in ipairs(plugins) do
-                AddFXToTrack(TRACK, pname)
+                last_fx = AddFXToTrack(TRACK, pname)
                 LAST_USED_FX = pname
             end
+            OpenAddedFX(TRACK, last_fx)
             r.Undo_EndBlock("Add FX to Track", -1)
             if config.close_after_adding_fx then SHOULD_CLOSE_SCRIPT = true end
             dragging_fx_name = nil
@@ -31217,10 +31239,12 @@ function HandleDragAndDrop()
             local item, take = GetSelectedItemTakeForTrack(TRACK)
             if item and take then
                 r.Undo_BeginBlock()
+                local last_fx
                 for _, pname in ipairs(plugins) do
-                    r.TakeFX_AddByName(take, pname, 1)
+                    last_fx = r.TakeFX_AddByName(take, pname, 1)
                     LAST_USED_FX = pname
                 end
+                OpenAddedTakeFX(take, last_fx)
                 r.Undo_EndBlock("Add FX to Item", -1)
                 if config.close_after_adding_fx then SHOULD_CLOSE_SCRIPT = true end
                 if config.hide_after_insert then SHOULD_HIDE_BROWSER = true end
@@ -31233,10 +31257,12 @@ function HandleDragAndDrop()
         end
         if info_inputfx_drop_hovered and TRACK and r.ValidatePtr(TRACK, "MediaTrack*") then
             r.Undo_BeginBlock()
+            local last_fx
             for _, pname in ipairs(plugins) do
-                r.TrackFX_AddByName(TRACK, pname, true, -1)
+                last_fx = r.TrackFX_AddByName(TRACK, pname, true, -1)
                 LAST_USED_FX = pname
             end
+            if last_fx and last_fx >= 0 then OpenAddedFX(TRACK, last_fx + 0x1000000) end
             r.Undo_EndBlock("Add FX to Input FX", -1)
             if config.close_after_adding_fx then SHOULD_CLOSE_SCRIPT = true end
             if config.hide_after_insert then SHOULD_HIDE_BROWSER = true end
@@ -31254,10 +31280,12 @@ function HandleDragAndDrop()
                 local take = r.GetActiveTake(item)
                 if take then
                     r.Undo_BeginBlock()
+                    local last_fx
                     for _, pname in ipairs(plugins) do
-                        r.TakeFX_AddByName(take, pname, 1)
+                        last_fx = r.TakeFX_AddByName(take, pname, 1)
                         LAST_USED_FX = pname
                     end
+                    OpenAddedTakeFX(take, last_fx)
                     r.Undo_EndBlock("Add FX to Item", -1)
                     if config.close_after_adding_fx then SHOULD_CLOSE_SCRIPT = true end
                     if config.hide_after_insert then SHOULD_HIDE_BROWSER = true end
