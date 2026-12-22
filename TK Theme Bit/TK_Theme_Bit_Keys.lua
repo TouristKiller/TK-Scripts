@@ -62,6 +62,13 @@ K.SET = {
   { "Ctrl+,", "Settings", { "Options: Preferences...", "Options: Show REAPER preferences" } },
 }
 
+-- the same actions by number, for a REAPER in another language (read from the English list, REAPER 7.86)
+K.IDS = { ["Ctrl+E"] = 40757, ["Ctrl+D"] = 41295, ["Ctrl+J"] = 40362, ["Ctrl+B"] = 40209, ["Ctrl+G"] = 40032,
+  ["Ctrl+Shift+G"] = 40033, ["Ctrl+L"] = 41039, ["Q"] = 40316, ["S"] = 1157, ["Z"] = 40295,
+  ["Backspace"] = 40697, ["Ctrl+Shift+X"] = 40201, ["Ctrl+Shift+D"] = 41296, ["Ctrl+Shift+P"] = 40200,
+  ["A"] = 41152, ["Alt+B"] = 50124, ["F9"] = 1013, ["C"] = 40364, ["Shift+L"] = 1068, ["Shift+F"] = 40036,
+  ["Ctrl+T"] = 40701, ["Ctrl+Shift+T"] = 40001, ["Ctrl+Enter"] = 40605, ["Ctrl+,"] = 40016 }
+
 ---------------------------------------------------------------- keys
 local VK = { Space = 32, Backspace = 8, Enter = 13, Delete = 46, Tab = 9, [","] = 188, ["."] = 190 }
 
@@ -160,8 +167,17 @@ function K.actions()
     end
     table.sort(list, function(a, b) return a.name:lower() < b.name:lower() end)
     K.all, K.by_name = list, by_name
+    K.has = {}
+    for _, a in ipairs(list) do K.has[a.cmd] = true end
   end
   return K.all, K.by_name
+end
+-- does REAPER show its actions in another language (a language pack)
+function K.translated()
+  local _, by = K.actions()
+  local n = 0
+  for _, nm in ipairs({ "Item: Duplicate items", "Transport: Toggle repeat", "View: Zoom out project" }) do if by[nm] then n = n + 1 end end
+  return n < 2
 end
 
 -- the set with its actions found: each { spec, what, cmd, id (as in reaper-kb.ini) };
@@ -180,8 +196,11 @@ function K.resolve()
         if cmd then break end
       end
     else
+      -- (another language: none of the English names mean anything there, so by number at once)
+      local num = K.IDS[e[1]]
+      if num and K.translated() and K.has[num] then cmd, id = num, tostring(num) end
       -- exact names first; "~pattern" searches the names (lower case), shortest match wins
-      for _, name in ipairs(e[3]) do
+      for _, name in ipairs(cmd and {} or e[3]) do
         if name:sub(1, 1) == "~" then
           local best
           for _, a in ipairs(K.all) do

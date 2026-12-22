@@ -126,6 +126,8 @@ local function continuous_command()
       for id = 40000, 43999 do
         if r.kbd_getTextFromCmd(id, 0) == CONTINUOUS_NAME then continuous_cmd = id break end
       end
+      -- (a language pack translates the name: then its number, which has a state)
+      if not continuous_cmd and (r.kbd_getTextFromCmd(41817, 0) or "") ~= "" and r.GetToggleCommandState(41817) >= 0 then continuous_cmd = 41817 end
     end
   end
   return continuous_cmd

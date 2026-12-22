@@ -2713,20 +2713,22 @@ function E.build(env)
   end
   K.owner = owner or ""
 
-  local lname = name:lower()
+  -- (what it is, from its own state: a language pack translates the names)
+  local _, chunk = r.GetEnvelopeStateChunk(env, "", false)
+  local tag = chunk:match("^%s*<(%S+)") or ""
   if K.lo and K.hi and K.hi > K.lo then                      -- an FX parameter: its range
     K.to_t = function(v) return (v - K.lo) / (K.hi - K.lo) end
     K.from_t = function(t) return K.lo + t * (K.hi - K.lo) end
     K.parse = function(s) local n = num(s); return n and (n - K.lo) / (K.hi - K.lo) end
-  elseif lname:find("volume") then                           -- volume: the fader's mapping
+  elseif tag:find("VOLENV") then                             -- volume: the fader's mapping
     local m = r.GetEnvelopeScalingMode(env)
     K.to_t = function(v) return amp_to_t(r.ScaleFromEnvelopeMode(m, v)) end
     K.from_t = function(t) return r.ScaleToEnvelopeMode(m, t_to_amp(t)) end
     K.text = function(v) return amp_db(r.ScaleFromEnvelopeMode(m, v)) end
     K.parse, K.def = parse_db, amp_to_t(1)
-  elseif lname:find("pan") or lname:find("width") then       -- -1 .. 1 (pan may run reversed)
-    local pan = lname:find("pan") ~= nil
-    local inv = (pan and E.format(env, 1):upper():find("L")) and -1 or 1
+  elseif tag:find("PANENV") or tag:find("WIDTHENV") then     -- -1 .. 1 (pan may run reversed)
+    local pan = tag:find("PANENV") ~= nil
+    local inv = (pan and not E.format(env, 1):upper():find("R")) and -1 or 1
     K.to_t = function(v) return (v * inv + 1) / 2 end
     K.from_t = function(t) return (t * 2 - 1) * inv end
     K.parse = pan and parse_pan or function(s) local n = num(s); return n and (n / 100 + 1) / 2 end
@@ -2745,7 +2747,6 @@ function E.build(env)
   end
   K.text = K.text or function(v) return E.format(env, v) end
 
-  local _, chunk = r.GetEnvelopeStateChunk(env, "", false)
   K.act = chunk:match("\nACT (%-?%d+)") ~= "0"
   K.vis = chunk:match("\nVIS (%-?%d+)") ~= "0"
   K.arm = chunk:match("\nARM (%-?%d+)") == "1"

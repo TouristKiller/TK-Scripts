@@ -861,7 +861,7 @@
 
  <category name="TK Theme Bit">
     <reapack name="TK_Theme_Bit" type="script" desc="TK Theme Bit">
-    <version name="0.9.37" author="TouristKiller" time="2026-12-22T21:09:05Z">
+    <version name="0.9.38" author="TouristKiller" time="2026-12-22T22:52:49Z">
      <source main="main" file="TK_Theme_Bit_Settings.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Settings.lua</source>
      <source main="main" file="TK_Theme_Bit_File_Menu.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_File_Menu.lua</source>
      <source main="main" file="TK_Theme_Bit_Add_Menu.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Add_Menu.lua</source>
@@ -909,13 +909,11 @@
      <source type="theme" file="TK Theme Bit.ReaperThemeZip">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK%20Theme%20Bit.ReaperThemeZip</source>
      <source type="theme" file="TK Theme Bit.ReaperTheme">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK%20Theme%20Bit.ReaperTheme</source>
      <changelog><![CDATA[
-+ New panels in Bit Devices: Kilohearts kHs Filter, kHs Compressor, kHs Delay and kHs Distortion. A picture you can drag on the left, the keys and knobs on the right
-+ New panel in Bit Devices: Vital (VST3 and CLAP). Three oscillators and the sample, two filters, three envelopes, the macros, the effects on or off and the LFO rates
-+ New: a SIDECHAIN 3/4 key on the panel of kHs Compressor
-+ New in the browser: a source with the plug-ins that have a Bit panel, and a small mark behind their names in the other lists
-+ Bit Grains: the picture no longer zooms by itself, it always shows the last 8 seconds. The grains come from the coloured band: drag its right edge, its left edge or the whole band. The picture says in words where the grains come from
-+ Fixed: the panel of ReaComp did not show when a REAPER language pack translates its parameter names
-+ Fixed: a plug-in that was offline when Bit Devices first saw it got no panel once it was online
++ Bit Devices: the knobs of ReaComp, ReaDelay and ReaEQ now move like REAPER's own sliders, so a volume or threshold runs in dB. The values and the sound stay the same
++ Fixed: with a REAPER language pack the panel of ReaDelay did not show, and Delta did not work
++ Fixed: with a REAPER language pack the sampler with RS5K could miss most of its settings
++ Fixed: with a REAPER language pack the Inspector showed volume and pan envelopes on the wrong scale
++ Fixed: with a REAPER language pack the Bitwig shortcuts and the playhead follow setting did not find REAPER's actions
 ]]></changelog>
     </version>
     </reapack>

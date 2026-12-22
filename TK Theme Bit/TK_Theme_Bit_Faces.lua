@@ -53,6 +53,18 @@ function FC.find(tr, i, p, v)
 end
 local function undo(what) r.Undo_OnStateChangeEx2(0, "Devices: " .. what, 2, -1) end
 
+-- (Cockos' plug-ins give a volume as a factor, 0.5 = 0 dB, and draw it as a REAPER fader, 6 dB at the end:
+-- as in their own windows. Measured from their sliders, 2026-12-22, as are the powers used further on)
+local FTOP = r.DB2SLIDER(20 * math.log(2, 10))
+FC.FADER = {
+  to = function(n) return n <= 0 and 0 or H.clamp(r.DB2SLIDER(20 * math.log(2 * n, 10)) / FTOP, 0, 1) end,
+  from = function(p) return p <= 0 and 0 or H.clamp(10 ^ (r.SLIDER2DB(p * FTOP) / 20) / 2, 0, 1) end,
+}
+-- (a gain with 0 dB in the middle: the cuts along the fader, the boosts as they are)
+FC.GAINW = {
+  to = function(n) return n >= 0.5 and n or 0.5 * FC.FADER.to(n) / FC.FADER.to(0.5) end,
+  from = function(p) return p >= 0.5 and p or math.min(0.5, FC.FADER.from(p * 2 * FC.FADER.to(0.5))) end,
+}
 ---------------------------------------------------------------- the plug-ins
 -- ReaEQ. Measured from renders (2026-12-21): RBJ filters, the width in octaves; a shelf's slope is
 -- 1 / width^2, 1.2 at most
@@ -85,8 +97,8 @@ local reacomp = { kind = "comp", p = { thr = "Threshold", ratio = "Ratio", knee 
   pre = "Pre-comp", wet = "Wet", dry = "Dry", amk = "Auto Make Up Gain", arel = "Auto Release" },
   -- (a language pack can translate the names: then by their places, which never moved)
   at = { thr = 0, ratio = 1, att = 2, rel = 3, pre = 4, dry = 10, wet = 11, rms = 13, knee = 14, amk = 15, arel = 16 }, least = 17,
-  knobs = { { "thr", "Thresh", "light", 0.5 }, { "ratio", "Ratio", "light", 0.0303 }, { "knee", "Knee", "mid", 0 }, { "att", "Attack", "light", 0.006 },
-    { "rel", "Release", "light", 0.02 }, { "rms", "RMS", "dark", 0.005 }, { "dry", "Dry", "dark", 0 }, { "wet", "Wet", "dark", 0.5 } },
+  knobs = { { "thr", "Thresh", "light", 0.5, FC.FADER }, { "ratio", "Ratio", "light", 0.0303, 4 }, { "knee", "Knee", "mid", 0 }, { "att", "Attack", "light", 0.006, 3 },
+    { "rel", "Release", "light", 0.02, 3 }, { "rms", "RMS", "dark", 0.005, 3.4 }, { "dry", "Dry", "dark", 0, FC.FADER }, { "wet", "Wet", "dark", 0.5, FC.FADER } },
   keys = { { "arel", "AUTO REL", "Auto release: the release follows the signal" }, { "amk", "MAKE-UP", "Auto make-up: the level the compression takes off comes back" } } }
 
 -- (which plug-in it is: its file, so a renamed one is found too)
@@ -204,12 +216,14 @@ local function listkey(dl, guid, x, y)
   for k = 0, 2 do r.ImGui_DrawList_AddLine(dl, x + 4, y + 4.5 + k * 4, x + 14, y + 4.5 + k * 4, hov and C.text or 0x7A7A7AFF, 1.3) end
   if hit then S.smplist[guid] = true end
 end
-local function knob(dl, tr, i, guid, p, id, label, sty, cx, cy, reset, bip)
+local function knob(dl, tr, i, guid, p, id, label, sty, cx, cy, reset, bip, warp)
   local modded = (S.mods[guid] or {})[p]
+  D.warp = warp                                     -- (the curve of its own slider, see D.wto)
   D.bwknob(tr, i, p, id, dl, cx, cy, 10, sty, label:lower(), function()
     local _, f = value(tr, i, guid, p, F.get_norm(tr, i, p))
     return label .. " " .. (f ~= "" and f or FC.clean((select(2, r.TrackFX_GetFormattedParamValue(tr, i, p, "")))))
   end, reset, bip)
+  D.warp = nil
   D.bwlabel(dl, cx, cy + 17, label, modded and C.mod or 0xB4B4B4FF)
 end
 
@@ -507,11 +521,11 @@ function FC.eq(c, tr, i, guid, x, y, w, h, dl)
     if map.row then map.row(tr, i, guid, e, sel, x, by, w, dl) else
     local kx, ky = x + w - 190, by + 16
     knob(dl, tr, i, guid, e.pf, "##fcf", "Freq", "light", kx, ky, 0.476, false)
-    if FC.GAINED[e.t] then knob(dl, tr, i, guid, e.pg, "##fcg", "Gain", "light", kx + 50, ky, 0.5, true) end
+    if FC.GAINED[e.t] then knob(dl, tr, i, guid, e.pg, "##fcg", "Gain", "light", kx + 50, ky, 0.5, true, FC.GAINW) end
     knob(dl, tr, i, guid, e.pq, "##fcq", "Width", "light", kx + 100, ky, 0.5, false)
     local po = map.out(tr, i)
     r.ImGui_DrawList_AddLine(dl, kx + 129, by + 4, kx + 129, by + 44, 0x3A3A3AFF, 1)
-    if po then knob(dl, tr, i, guid, po, "##fco", "Output", "dark", kx + 160, ky, 0.5, true) end
+    if po then knob(dl, tr, i, guid, po, "##fco", "Output", "dark", kx + 160, ky, 0.5, true, FC.GAINW) end
     end
   end
   if r.ImGui_BeginPopup(ctx, "##fctype") then
@@ -666,7 +680,7 @@ function FC.comp(c, tr, i, guid, x, y, w, h, dl)
   local ky, kn = gy1 + 22, #map.knobs
   local st = (w - 82) / kn
   for k, it in ipairs(map.knobs) do
-    knob(dl, tr, i, guid, P[it[1]], "##fck" .. k, it[2], it[3], x + 5 + st * (k - 0.5), ky, it[4], false)
+    knob(dl, tr, i, guid, P[it[1]], "##fck" .. k, it[2], it[3], x + 5 + st * (k - 0.5), ky, it[4], false, it[5])
   end
   for k, it in ipairs(map.keys) do
     local p = P[it[1]]
@@ -684,7 +698,9 @@ end
 local readelay = { kind = "delay" }
 function readelay.count(tr, i) return math.max(0, math.floor((r.TrackFX_GetNumParams(tr, i) - 5) / 10)) end
 function readelay.ok(tr, i)
-  return (select(2, r.TrackFX_GetParamName(tr, i, 2, ""))) == "1: Enabled" and (select(2, r.TrackFX_GetParamName(tr, i, 11, ""))) == "1: Pan"
+  -- (by the taps' numbers: a language pack can translate the words)
+  local function is(p, k) return (select(2, r.TrackFX_GetParamName(tr, i, p, ""))):match("^%s*(%d+)%s*:") == k end
+  return r.TrackFX_GetNumParams(tr, i) % 10 == 5 and is(2, "1") and is(11, "1") and not is(12, "1")
 end
 -- a tap's parameters, in the order they have
 readelay.P = { on = 0, ms = 1, beat = 2, fb = 3, hi = 4, lo = 5, bits = 6, width = 7, vol = 8, pan = 9 }
@@ -997,25 +1013,23 @@ function FC.delay(c, tr, i, guid, x, y, w, h, dl)
   -- the knobs
   local kx, ks, ky = x + 154, (w - 166) / 9.3, by + 16
   local function kn(c, p, id, label, sty, reset, bip, warp)
-    D.warp = warp
-    knob(dl, tr, i, guid, p, id, label, sty, kx + c * ks, ky, reset, bip)
-    D.warp = nil
+    knob(dl, tr, i, guid, p, id, label, sty, kx + c * ks, ky, reset, bip, warp)
   end
   if inb then
     local nm = FC.divname(st.beat)
     if D.nbtn(dl, "##fcdd", kx - 19, ky - 9, 38, 18, nm, false, st.col, "The time in notes: choose") then r.ImGui_OpenPopup(ctx, "##fcdiv") end
     D.bwlabel(dl, kx, ky + 17, "Note", mods[P("beat")] and C.mod or 0xB4B4B4FF)
-  else kn(0, P("ms"), "##fcd1", "Time", "light", 0.025, false, 3) end
-  kn(1, P("fb"), "##fcd2", "Feedback", "light", 0)
-  kn(2, P("vol"), "##fcd3", "Level", "light", 0.5)
+  else kn(0, P("ms"), "##fcd1", "Time", "light", 0.025, false, 5) end
+  kn(1, P("fb"), "##fcd2", "Feedback", "light", 0, false, FC.FADER)
+  kn(2, P("vol"), "##fcd3", "Level", "light", 0.5, false, FC.FADER)
   kn(3, P("pan"), "##fcd4", "Pan", "dark", 0.5, true)
   kn(4, P("width"), "##fcd5", "Width", "dark", 1, true)
   kn(5, P("lo"), "##fcd6", "Lo cut", "dark", 0, false, 3)
   kn(6, P("hi"), "##fcd7", "Hi cut", "dark", 1, false, 3)
   kn(7, P("bits"), "##fcd8", "Bits", "dark", 1)
   r.ImGui_DrawList_AddLine(dl, kx + 7.65 * ks, by + 4, kx + 7.65 * ks, by + 44, 0x3A3A3AFF, 1)
-  kn(8.3, map.wet, "##fcd9", "Wet", "mid", 0.25)
-  kn(9.3 - 0.15, map.dry, "##fcd0", "Dry", "mid", 0.5)
+  kn(8.3, map.wet, "##fcd9", "Wet", "mid", 0.25, false, FC.FADER)
+  kn(9.3 - 0.15, map.dry, "##fcd0", "Dry", "mid", 0.5, false, FC.FADER)
   if menu then r.ImGui_OpenPopup(ctx, "##fctap") end
   if r.ImGui_BeginPopup(ctx, "##fcdiv") then
     for k, d in ipairs(FC.DIV) do

@@ -7269,6 +7269,14 @@ function F.param_index(tr, i, want)
     local _, name = r.TrackFX_GetParamName(tr, i, p, "")
     if name == want then return p end
   end
+  return F.sysparam(tr, i, want)
+end
+-- REAPER's own three parameters of every FX, whatever a language pack calls them
+F.SYSP = { Bypass = ":bypass", Wet = ":wet", Delta = ":delta" }
+function F.sysparam(tr, i, want)
+  local id = F.SYSP[want]
+  local p = id and r.TrackFX_GetParamFromIdent and r.TrackFX_GetParamFromIdent(tr, i, id) or -1
+  return p >= 0 and p or nil
 end
 -- which parameters are modulated, and the LFO link if there is one: on a track change, and
 -- (at most once a second) when the project changed, not while a knob is held
@@ -8627,12 +8635,14 @@ function RC.fill(tr, i, guid, page)
   end
   local c = F.params(tr, i, guid)
   local slots = pl.pages[page].slots
+  local sys = {}
+  for k in pairs(F.SYSP) do sys[F.sysparam(tr, i, k) or -1] = true end
   local at = 1
   for _, e in ipairs(c.list) do
     while at <= 8 and slots[at] do at = at + 1 end
     if at > 8 then break end
     local n = e[2]
-    if not used[n] and n ~= "Bypass" and n ~= "Wet" and n ~= "Delta" then
+    if not used[n] and n ~= "Bypass" and n ~= "Wet" and n ~= "Delta" and not sys[e[1]] then
       slots[at] = { p = e[1], n = n }
       used[n] = true
     end
@@ -10584,6 +10594,10 @@ end
 
 -- a drag on a parameter: its value (the base when modulated), or - while the routing button
 -- of an LFO that drives it is on - the modulation amount (Bitwig: click the target, drag)
+-- a knob on a curve (D.warp): a power (finer at the low end), or its own pair of functions. From the
+-- value to where the knob stands, and back
+function D.wto(W, v) v = H.clamp(v, 0, 1) if type(W) == "table" then return W.to(v) end return v ^ (1 / W) end
+function D.wfrom(W, p) p = H.clamp(p, 0, 1) if type(W) == "table" then return W.from(p) end return p ^ W end
 function D.drag(tr, i, p, base, cur, modded, label)
   -- a stepped parameter (Index, a mode switch) snaps to its nearest step at once: reading it
   -- back each frame would lose every small move. While the drag goes on, it carries on from
@@ -10611,7 +10625,7 @@ function D.drag(tr, i, p, base, cur, modded, label)
     return base, cur
   end
   local W = D.warp                               -- (a knob on a curve, finer at the low end: see D.bwknob)
-  local nv = W and H.clamp(H.clamp(base, 0, 1) ^ (1 / W) - k, 0, 1) ^ W or H.clamp(base - k, 0, 1)
+  local nv = W and D.wfrom(W, D.wto(W, base) - k) or H.clamp(base - k, 0, 1)
   if modded then F.base_set(tr, i, p, nv)
   elseif i >= 0x2000000 then F.set_norm(tr, i, p, nv)       -- (inside a container: at its owner)
   else r.TrackFX_SetParamNormalized(tr, i, p, nv) end
@@ -14014,6 +14028,9 @@ function F.is_rs5k(tr, i)
   end
   return c
 end
+M.RS5K_AT = { volume = 0, pan = 1, velmin = 2, nstart = 3, nend = 4, pstart = 5, pend = 6, voices = 8, attack = 9, release = 10,
+  noteoff = 11, loop = 12, start = 13, stop = 14, pitch = 15, pbrange = 16, vlo = 17, vhi = 18, xfade = 22, loopstart = 23,
+  decay = 24, sustain = 25, nrel = 26, nrelon = 27, glide = 29 }
 -- the fields of RS5k i: key -> parameter index (by name: exact first, else the name's start)
 function M.smp_map(tr, i, g)
   local m = S.smap[g]
@@ -14030,6 +14047,13 @@ function M.smp_map(tr, i, g)
     return m
   end
   local list = F.params(tr, i, g).list
+  -- (a language pack can translate RS5k's names: then by their places, which only ever grew at the end)
+  if list[10] and (list[1][3] ~= "volume" or list[10][3] ~= "attack") then
+    local own = F.sysparam(tr, i, "Bypass") or r.TrackFX_GetNumParams(tr, i)
+    for k, p in pairs(M.RS5K_AT) do if p < own then m[k] = p end end
+    S.smap[g] = m
+    return m
+  end
   for _, fd in ipairs(SMP_FIELDS) do
     for _, e in ipairs(list) do
       if (fd.find and fd.find(e[3])) or e[3] == fd.name then m[fd.key] = e[1] break end
@@ -19051,9 +19075,8 @@ function D.bwknob(tr, i, p, id, dl, cx, cy, rb, sty, label, tip, reset, bip, arc
   if lt then SK.knob_ring(dl, 2.5) else r.ImGui_DrawList_PathStroke(dl, 0x1F1F1FFF, 0, 2.5) end
   local lo, hi = D.span(modded, tr, mi, mp, base)
   if D.warp then                                    -- (it stands where its curve puts it: position = value ^ (1 / warp))
-    local e = 1 / D.warp
-    cur = H.clamp(cur, 0, 1) ^ e
-    if lo then lo, hi = H.clamp(lo, 0, 1) ^ e, H.clamp(hi, 0, 1) ^ e end
+    cur = D.wto(D.warp, cur)
+    if lo then lo, hi = D.wto(D.warp, lo), D.wto(D.warp, hi) end
   end
   if lo and hi > lo then
     r.ImGui_DrawList_PathArcTo(dl, cx, cy, rr - 1, a0 + (a1 - a0) * lo, a0 + (a1 - a0) * hi, 24)
@@ -29438,7 +29461,7 @@ local MENU_W = 236
 function M.delta_p(tr, i)
   local n = r.TrackFX_GetNumParams(tr, i)
   local ok, nm = r.TrackFX_GetParamName(tr, i, n - 1, "")
-  return (n > 0 and ok and nm == "Delta") and n - 1 or nil
+  return (n > 0 and ok and nm == "Delta") and n - 1 or F.sysparam(tr, i, "Delta")
 end
 function M.delta_set(tr, i, v)
   local dp = M.delta_p(tr, i)
