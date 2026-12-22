@@ -380,14 +380,45 @@ function S.drop(id, x, y, w, h, label, tip, key, dim)
   return clicked
 end
 
--- BeginPopup for S.drop, placed under its button. Ends with ImGui_EndPopup.
+-- The main window, from top to bottom: lists stay inside it.
+local win_top, win_bottom
+function S.window(y, h)
+  win_top, win_bottom = y, y + h
+end
+
+local LIST_MAX = 460
+local lists = {}
+
+-- BeginPopup for S.drop, placed under its button, or above it when there is no
+-- room below. Ends with ImGui_EndPopup.
 function S.drop_list(id, x, y, w, h)
-  if r.ImGui_IsPopupOpen and not r.ImGui_IsPopupOpen(ctx, id .. "_list") then return false end
-  r.ImGui_SetNextWindowPos(ctx, x, y + h + 4)
-  if r.ImGui_SetNextWindowSizeConstraints then
-    r.ImGui_SetNextWindowSizeConstraints(ctx, w, 0, 480, 460)
+  local list = lists[id]
+  if not list then
+    -- A guess, for the first time it opens.
+    list = { height = 300 }
+    lists[id] = list
   end
-  return r.ImGui_BeginPopup(ctx, id .. "_list")
+  if r.ImGui_IsPopupOpen and not r.ImGui_IsPopupOpen(ctx, id .. "_list") then
+    list.up = nil
+    return false
+  end
+  local below = win_bottom and win_bottom - (y + h) - 12 or LIST_MAX
+  local above = win_top and y - win_top - 12 or 0
+  -- Settled once for as long as it is open, or it could jump to the other side.
+  if list.up == nil then list.up = below < list.height and above > below end
+  if list.up then
+    r.ImGui_SetNextWindowPos(ctx, x, y - 4, 0, 0, 1)
+  else
+    r.ImGui_SetNextWindowPos(ctx, x, y + h + 4)
+  end
+  local most = math.min(LIST_MAX, math.max(120, list.up and above or below))
+  if r.ImGui_SetNextWindowSizeConstraints then
+    r.ImGui_SetNextWindowSizeConstraints(ctx, w, 0, 480, most)
+  end
+  if not r.ImGui_BeginPopup(ctx, id .. "_list") then return false end
+  local _, now = r.ImGui_GetWindowSize(ctx)
+  list.height = now >= most - 1 and LIST_MAX or now
+  return true
 end
 
 function S.input(id, x, y, w, h, value, hint, pad_left)

@@ -420,6 +420,7 @@ function M.frame(app)
 
     local x, y = r.ImGui_GetWindowPos(ctx)
     local w, h = r.ImGui_GetWindowSize(ctx)
+    S.window(y, h)
     top_bar(app, x, y, w)
     if app.view ~= app.last_view then
       if app.last_view then BrowserView.ensure_stopped(app) end
@@ -429,6 +430,13 @@ function M.frame(app)
     if drawn then state.page_open = true end
     body(app, D, kit, parent, x + PAD, y + TOP_H + PAD, w - PAD * 2, h - TOP_H - TransportBar.HEIGHT - PAD * 2 + 2)
     TransportBar.draw(app, D, x, y + h - TransportBar.HEIGHT, w)
+    -- The bar is drawn over ImGui's own corner, so this shows where to pull.
+    if not (r.ImGui_IsWindowDocked and r.ImGui_IsWindowDocked(ctx)) then
+      for i = 1, 3 do
+        local d = 3 + i * 4
+        S.line(x + w - d, y + h - 4, x + w - 4, y + h - d, Theme.colors.text_dim, 1.5)
+      end
+    end
     S.finish(x, y, 1, 1)
 
     RS5KManagerView.model.draw_rename_popup(app, parent, kit and kit.rows or {})

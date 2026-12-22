@@ -125,6 +125,7 @@ bash tests/window/run.sh slicer.lua tracks                # the slicer: its plac
 bash tests/window/run.sh clicks_extras.lua tracks         # bars, When, fills, humanize, recording, resampling
 bash tests/window/run.sh library.lua tracks               # the pads beside the Library
 bash tests/window/run.sh envelope.lua tracks              # the envelope over the sample (also: one, rs5k)
+bash tests/window/run.sh lists.lua one 1280 900          # every list opens inside the window, at any size
 bash tests/window/run.sh bars_outputs.lua one            # bars side by side, no steps, outputs, space (also: tracks, rs5k; and a size)
 bash tests/window/run.sh moves.lua tracks                 # moving, swapping and copying pads (also: one, rs5k)
 bash tests/window/run.sh short_kit.lua                    # a kit with fewer than sixteen pads, and samples on the others

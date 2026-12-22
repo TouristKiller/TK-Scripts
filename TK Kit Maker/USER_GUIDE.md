@@ -36,7 +36,8 @@ plays and stops the project, so it can have the space bar itself.
 **Free**, at the bottom, plays only what is in Kit Maker. With **Follow REAPER**
 the two run together, and then Play starts the project as well.
 
-The window can be any size. From about 1040 pixels wide you see pads, steps and
+The window can be any size: pull its edges, or the corner at the bottom right.
+From about 1040 pixels wide you see pads, steps and
 samples side by side; narrower, they take turns behind a small switch. The
 editor for the sound of a pad needs some height and goes away in a low window.
 

@@ -325,7 +325,7 @@ function I.PopStyleVar(_,n) for _=1,n or 1 do local i=table.remove(varstack) if 
 function I.GetStyleVar(_,i) local s=SC[i] if s and #s>0 then return s[#s][1],s[#s][2] end for k,v in pairs(VD) do if const("StyleVar_"..k)==i then return v[1],v[2] end end return 0,0 end
 function I.CalcTextSize(_,s) return tsize(tostring(s)) end
 function I.SetNextWindowSize(_,w,h) next_win=next_win or {} next_win.w,next_win.h=w,h end
-function I.SetNextWindowPos(_,x,y) next_win=next_win or {} next_win.x,next_win.y=x,y end
+function I.SetNextWindowPos(_,x,y,_,px,py) next_win=next_win or {} next_win.x,next_win.y,next_win.px,next_win.py=x,y,px or 0,py or 0 end
 function I.SetNextWindowSizeConstraints(_,a,b,c,d) next_win=next_win or {} next_win.c={a,b,c,d} end
 function I.Begin(_,id)
   if next_win and next_win.c then RIG.min_w=next_win.c[1] end next_win=nil
@@ -354,8 +354,10 @@ local function popup(id,kind,modal,fixed)
   if not p then return false end
   local win=wins[k] local w,h=(win and win.cw or 240),(win and win.ch or 100)
   if n and n.c then w=math.max(n.c[1],math.min(w,n.c[3])) h=math.max(n.c[2],math.min(h,n.c[4])) end
-  local x,y=p.x,p.y if n and n.x then x,y=n.x,n.y end if fixed then x,y=fixed[1],fixed[2] end if modal then x,y=20+W/2-w/2,20+H/2-h/2 end
-  x=math.max(0,math.min(x,W+40-w)) y=math.max(0,math.min(y,H+40-h))
+  local x,y=p.x,p.y local own=n and n.x if own then x,y=n.x-w*n.px,n.y-h*n.py end if fixed then x,y=fixed[1],fixed[2] end if modal then x,y=20+W/2-w/2,20+H/2-h/2 end
+  -- As ImGui does it: a place the script asks for is taken as it is.
+  if not own then x=math.max(0,math.min(x,W+40-w)) y=math.max(0,math.min(y,H+40-h)) end
+  RIG.placed=RIG.placed or {} RIG.placed[id]={x=x,y=y,w=w,h=h,frame=RIG.frame}
   I.PushStyleVar(nil,const("StyleVar_WindowPadding"),12,10)
   begin(k,x,y,w,h,{bg=col("PopupBg"),bd=col("Border"),rnd=6}) cur.kind=kind cur.popup=k cur.modal=modal
   return true end
@@ -498,6 +500,7 @@ function I.SetCursorPosX(_,v) local _,y=cp() setp(cur.x0+v,y) end
 function I.SetCursorPosY(_,v) local x=cp() setp(x,cur.y0+v-cur.sy) end
 function I.GetWindowPos() return cur.x0,cur.y0 end
 function I.GetWindowSize() return cur.w,cur.h end
+function I.IsWindowDocked() return false end
 function I.GetWindowWidth() return cur.w end
 function I.GetWindowHeight() return cur.h end
 function I.GetItemRectMin() return last.x,last.y end

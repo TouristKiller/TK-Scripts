@@ -32,7 +32,7 @@ local q=L.rect("##cycle_6") local gx=L.cell(6,12) L.drag(q.x+4,q.y+12,gx+8,q.y+1
 L.press("##lane_6") local b=L.rect("##step_bars") L.drag(b.x+5,b.y+10,b.x+b.w-40,b.y+b.h-10,16) shot("bars")
 L.press("##step_param") L.away() shot("param") local ids={} for k,v in pairs(RIG.rects) do if v.frame==RIG.frame and k:match("^##sp_") then ids[#ids+1]=k end end table.sort(ids) print("params "..table.concat(ids," "))
 RIG.keys[RIG.const("Key_Escape")]=true L.go(2)
-for _,id in ipairs(ids) do L.press("##step_param") L.press(id) b=L.rect("##step_bars") L.drag(b.x+5,b.y+20,b.x+60,b.y+b.h-20,4) end L.press("##step_param") L.press(ids[#ids])
+for _,id in ipairs(ids) do L.press("##step_param") L.press(id) RIG.keys[RIG.const("Key_Escape")]=true L.go(2) b=L.rect("##step_bars") L.drag(b.x+5,b.y+20,b.x+60,b.y+b.h-20,4) end L.press("##step_param") L.press(ids[#ids])
 -- lane settings
 L.press("##lane_set") L.go(2) L.away() shot("lanesettings") local ls={} for k,v in pairs(RIG.rects) do if v.frame==RIG.frame and v.win:find("lane_settings") then ls[#ls+1]=k end end table.sort(ls)
 for _,id in ipairs(ls) do if RIG.rects[id].frame~=RIG.frame then RIG.keys[RIG.const("Key_Escape")]=true L.go(2) L.press("##lane_set") end L.press(id,.7) end

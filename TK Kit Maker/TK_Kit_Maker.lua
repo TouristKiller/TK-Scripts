@@ -1,7 +1,13 @@
 -- @description TK Kit Maker
 -- @author TouristKiller & Flurmechanik
--- @version 2.2.1
+-- @version 2.2.2
 -- @changelog:
+--   2.2.2
+--   # The Swing list at the foot of the window opened below it, and could fall
+--     off the screen. Lists without room below their button now open upwards,
+--     and a list is never taller than the window has room for.
+--   + The corner at the bottom right shows where to pull to resize the window.
+--
 --   2.2.1
 --   # The folders in the Library could be gone after a restart, and saved
 --     patterns and Euclid presets too. REAPER does not keep a setting longer
