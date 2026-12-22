@@ -38,6 +38,7 @@ local defaults = {
   show_x86 = true,
   enable_drag_add_fx = true,
   open_floating_after_drag_add = false,
+  drop_on_items = false,
   instrument_monitor = 1,
   double_click_insert = false,
   use_type_priority = true,
@@ -1736,9 +1737,9 @@ local function add_fx_to_input_pointer(track, plugin)
   return fx_index and fx_index >= 0, fx_index or -1
 end
 
-local function add_fx_to_item_pointer(item, plugin)
+local function add_fx_to_item_pointer(item, plugin, take)
   if not validate_item(item) then return false, -1 end
-  local take = r.GetActiveTake(item)
+  take = take or r.GetActiveTake(item)
   if not take then return false, -1 end
   local dest_index = r.TakeFX_GetCount(take)
   local fx_index = r.TakeFX_AddByName(take, plugin.name, -1000 - dest_index)
@@ -1944,6 +1945,8 @@ end
 local function drag_modifier_mode(ctx)
   if not r.ImGui_IsKeyDown then return "track" end
   local shift = (r.ImGui_Key_LeftShift and r.ImGui_IsKeyDown(ctx, r.ImGui_Key_LeftShift())) or (r.ImGui_Key_RightShift and r.ImGui_IsKeyDown(ctx, r.ImGui_Key_RightShift()))
+  -- Over the arrange view the keyboard may belong to another window, so ask the OS too.
+  if not shift and r.JS_Mouse_GetState then shift = (r.JS_Mouse_GetState(8) & 8) ~= 0 end
   if shift then return "item" end
   local ctrl = (r.ImGui_Key_LeftCtrl and r.ImGui_IsKeyDown(ctx, r.ImGui_Key_LeftCtrl())) or (r.ImGui_Key_RightCtrl and r.ImGui_IsKeyDown(ctx, r.ImGui_Key_RightCtrl()))
   local alt = (r.ImGui_Key_LeftAlt and r.ImGui_IsKeyDown(ctx, r.ImGui_Key_LeftAlt())) or (r.ImGui_Key_RightAlt and r.ImGui_IsKeyDown(ctx, r.ImGui_Key_RightAlt()))
@@ -2132,7 +2135,7 @@ local function add_plugins_to_input_target(app, settings, plugins, track)
   end
 end
 
-local function add_plugins_to_item_target(app, settings, plugins, item)
+local function add_plugins_to_item_target(app, settings, plugins, item, drop_take)
   if not validate_item(item) or not plugins or #plugins == 0 then app.status = "No item under mouse"; return end
   r.Undo_BeginBlock()
   r.PreventUIRefresh(1)
@@ -2140,7 +2143,7 @@ local function add_plugins_to_item_target(app, settings, plugins, item)
   local last_fx_index = -1
   local last_take = nil
   for _, plugin in ipairs(plugins) do
-    local ok, fx_index, take = add_fx_to_item_pointer(item, plugin)
+    local ok, fx_index, take = add_fx_to_item_pointer(item, plugin, drop_take)
     if ok then
       added = added + 1
       last_fx_index = fx_index
@@ -2300,6 +2303,81 @@ function new_track.drop(app, settings, plugins)
   end
 end
 
+-- The take whose FX window (the chain, or one plug-in floating) lies under a screen point. REAPER
+-- names the track of a track FX window there, but says nothing for the FX of an item. Answers nil
+-- and true when it is an FX chain, but more than one item has its chain open and nothing tells
+-- them apart. One look per window: it goes past every item with FX.
+function new_track.take_at_fx_window(x, y)
+  if not (r.JS_Window_FromPoint and r.JS_Window_GetParent and r.JS_Window_GetTitle and r.TakeFX_GetChainVisible) then return nil end
+  local leaf = r.JS_Window_FromPoint(x, y)
+  if not leaf then return nil end
+  local now, seen = r.time_precise(), new_track.seen_fx_window
+  if seen and seen.leaf == leaf and now - seen.at < 0.5 and (not seen.take or r.ValidatePtr2(0, seen.take, "MediaItem_Take*")) then return seen.take, seen.unsure end
+  seen = { leaf = leaf, at = now }
+  new_track.seen_fx_window = seen
+  local main, w, over, title = r.GetMainHwnd(), leaf, {}, nil
+  for _ = 1, 32 do
+    if not w or w == main then break end
+    over[#over + 1] = w
+    local name = r.JS_Window_GetTitle(w) or ""
+    if not title and name:find("^FX: ") then title = name end
+    w = r.JS_Window_GetParent(w)
+  end
+  local function under(h)
+    if h then for _, o in ipairs(over) do if o == h then return true end end end
+    return false
+  end
+  local open = {}
+  for i = 0, r.CountMediaItems(0) - 1 do
+    local item = r.GetMediaItem(0, i)
+    for t = 0, r.CountTakes(item) - 1 do
+      local take = r.GetTake(item, t)
+      local count = take and r.TakeFX_GetCount(take) or 0
+      for fx = 0, count - 1 do
+        if under(r.TakeFX_GetFloatingWindow(take, fx)) then seen.take = take return take end
+      end
+      if take and r.CF_GetTakeFXChain then
+        if (count > 0 or title) and under(r.CF_GetTakeFXChain(take)) then seen.take = take return take end
+      elseif take and title and r.TakeFX_GetChainVisible(take) ~= -1 then
+        open[#open + 1] = take
+      end
+    end
+  end
+  if #open > 1 then -- several chains open, no SWS: the name in the title may still tell
+    local named = {}
+    for _, take in ipairs(open) do
+      local name = r.GetTakeName(take) or ""
+      if name ~= "" and title:find('"' .. name .. '"', 1, true) then named[#named + 1] = take end
+    end
+    if #named == 1 then open = named end
+  end
+  if #open == 1 then seen.take = open[1] end
+  seen.unsure = #open > 1 or nil
+  return seen.take, seen.unsure
+end
+
+-- Where the dragged plug-ins would land: mode, track, item, take (only for an item's FX window)
+-- and whether several item FX chains are open that nothing tells apart.
+function new_track.drop_target(ctx, settings)
+  local mode = drag_modifier_mode(ctx)
+  local x, y = mouse_screen_position()
+  if not x or not y then return mode end
+  local track, info = r.GetTrackFromPoint(x, y)
+  if not validate_track(track) then
+    track = nil
+    local take, unsure = new_track.take_at_fx_window(x, y)
+    if take then return "item", nil, r.GetMediaItemTake_Item(take), take end
+    if unsure then return "item", nil, nil, nil, true end
+  end
+  if mode == "item" then return mode, nil, item_under_mouse() end
+  local over_rack = r.HasExtState and r.HasExtState("TKMIX", "rack_target")
+  if mode == "track" and settings.drop_on_items and track and ((info or 0) & 2) == 0 and not over_rack then
+    local item = item_under_mouse()
+    if item and r.GetActiveTake(item) then return "item", nil, item end
+  end
+  return mode, track
+end
+
 local function register_external_drag_source(ctx, settings, plugin, index, hovered)
   if not settings.enable_drag_add_fx or not hovered or state.dragging_plugin then return end
   if r.ImGui_IsMouseClicked(ctx, 0) then
@@ -2339,13 +2417,13 @@ local function update_external_drag(app, settings)
     local plugin = state.dragging_plugin
     local plugins = state.dragging_plugins or { plugin }
     local label = drag_plugins_label(plugins)
-    local mode = drag_modifier_mode(ctx)
-    local track = mode == "item" and nil or track_under_mouse()
-    local item = mode == "item" and item_under_mouse() or nil
+    local mode, track, item, drop_take, unsure = new_track.drop_target(ctx, settings)
     local empty_space = mode == "track" and not track and new_track.over_empty_space(ctx)
     state.drag_target_mode = mode
     state.drag_target_track = track
     state.drag_target_item = item
+    state.drag_target_unsure = unsure
+    state.drag_items_too = settings.drop_on_items
     state.drag_target_new_track = empty_space
     if r.SetExtState then r.SetExtState("TKFXB", "drag_fx", plugin.name, false) end
     if r.SetExtState then r.SetExtState("TKFXB", "drag_owner", DRAG_OWNER, false) end
@@ -2396,7 +2474,7 @@ local function update_external_drag(app, settings)
         end
         r.DeleteExtState("TKMIX", "rack_target", false)
       elseif mode == "item" and item then
-        add_plugins_to_item_target(app, settings, plugins, item)
+        add_plugins_to_item_target(app, settings, plugins, item, drop_take)
       elseif mode == "input" and track then
         add_plugins_to_input_target(app, settings, plugins, track)
       elseif track then
@@ -2413,6 +2491,7 @@ end
 
 local function drag_target_label(track)
   if state.drag_target_mode == "item" then
+    if state.drag_target_unsure then return "Item", "several item FX windows open, cannot tell which", 0xFF4040FF end
     if not validate_item(state.drag_target_item) then return "Item", "No item", 0xFF4040FF end
     return "Item", item_label(state.drag_target_item), 0xFFA040FF
   end
@@ -2464,7 +2543,7 @@ local function draw_drag_overlay(app)
     r.ImGui_Text(ctx, target_type .. ": " .. target_name)
     r.ImGui_PopStyleColor(ctx)
     r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), 0xFFFFFF99)
-    if state.drag_target_mode == "track" then r.ImGui_Text(ctx, "Shift = Item FX | Ctrl/Alt = Input FX") end
+    if state.drag_target_mode == "track" then r.ImGui_Text(ctx, (state.drag_items_too and "" or "Shift = Item FX | ") .. "Ctrl/Alt = Input FX") end
     r.ImGui_Text(ctx, "Release to add")
     r.ImGui_PopStyleColor(ctx)
     r.ImGui_End(ctx)
@@ -3049,6 +3128,12 @@ local function draw_filter_popup(ctx, settings, app)
     settings.return_to_chain_builder_after_add = return_to_chain_builder
     if app.save_settings then app.save_settings() end
   end
+  local items_changed, drop_on_items = r.ImGui_Checkbox(ctx, "Drop on items without Shift", settings.drop_on_items == true)
+  if items_changed then
+    settings.drop_on_items = drop_on_items
+    if app.save_settings then app.save_settings() end
+  end
+  if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Dragging a plugin onto an item adds it to that item. When off, hold Shift for that and the plugin goes to the track.") end
   local monitor_now = new_track.monitor_value(settings)
   local monitor_index = 0
   for i, value in ipairs(new_track.monitor_values) do

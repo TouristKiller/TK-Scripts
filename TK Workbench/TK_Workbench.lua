@@ -1,7 +1,11 @@
 -- @description TK Workbench
 -- @author TouristKiller
--- @version 1.0.20
+-- @version 1.0.21
 -- @changelog:
+-- v1.0.21
+--   + Plugin Browser: drag a plugin onto the FX window of an item, the FX chain or a floating plugin, and it is added to that item. No Shift needed. This needs js_ReaScriptAPI. If the FX chains of several items are open and it is not clear which one you mean, nothing is added; with SWS installed the right one is always found.
+--   + Plugin Browser: New option, off by default: Drop on items without Shift (in the menu, under Display). A plugin dropped on an item then goes to that item, and on an empty spot to the track. When off, hold Shift to drop on an item, as before.
+--   + Plugin Browser: holding Shift while dragging is now also seen when another window has the keyboard.
 -- v1.0.20
 --   + New module: Bit Inspector. The Inspector of TK Theme Bit inside Workbench, also in the split view, with the panel colours you chose in TK Theme Bit. The Inspector's own window still works, also at the same time. The module is in the list when TK Theme Bit is installed; it needs TK Theme Bit 0.9.36 or newer.
 -- v1.0.19

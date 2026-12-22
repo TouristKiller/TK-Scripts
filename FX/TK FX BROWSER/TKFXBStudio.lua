@@ -1283,6 +1283,89 @@ function S.settings_row(ctx, x1, x2, x3, x4, w)
     if config.follow_tk_theme then r.ImGui_EndDisabled(ctx) end
 end
 
+-- DROPPING A PLUG-IN ------------------------------------------------------
+
+-- The take whose FX window (the chain, or one plug-in floating) lies under a screen point. REAPER
+-- names the track of a track FX window there, but says nothing for the FX of an item. Answers nil
+-- and true when it is an FX chain, but more than one item has its chain open and nothing tells
+-- them apart. One look per window: it goes past every item with FX.
+function S.take_at_fx_window(x, y)
+    if not (r.JS_Window_FromPoint and r.JS_Window_GetParent and r.JS_Window_GetTitle and r.TakeFX_GetChainVisible) then return nil end
+    local leaf = r.JS_Window_FromPoint(x, y)
+    if not leaf then return nil end
+    local now, seen = r.time_precise(), S.seen_fx_window
+    if seen and seen.leaf == leaf and now - seen.at < 0.5 and (not seen.take or r.ValidatePtr2(0, seen.take, "MediaItem_Take*")) then return seen.take, seen.unsure end
+    seen = { leaf = leaf, at = now }
+    S.seen_fx_window = seen
+    local main, w, over, title = r.GetMainHwnd(), leaf, {}, nil
+    for _ = 1, 32 do
+        if not w or w == main then break end
+        over[#over + 1] = w
+        local name = r.JS_Window_GetTitle(w) or ""
+        if not title and name:find("^FX: ") then title = name end
+        w = r.JS_Window_GetParent(w)
+    end
+    local function under(h)
+        if h then for _, o in ipairs(over) do if o == h then return true end end end
+        return false
+    end
+    local open = {}
+    for i = 0, r.CountMediaItems(0) - 1 do
+        local item = r.GetMediaItem(0, i)
+        for t = 0, r.CountTakes(item) - 1 do
+            local take = r.GetTake(item, t)
+            local count = take and r.TakeFX_GetCount(take) or 0
+            for fx = 0, count - 1 do
+                if under(r.TakeFX_GetFloatingWindow(take, fx)) then seen.take = take return take end
+            end
+            if take and r.CF_GetTakeFXChain then
+                if (count > 0 or title) and under(r.CF_GetTakeFXChain(take)) then seen.take = take return take end
+            elseif take and title and r.TakeFX_GetChainVisible(take) ~= -1 then
+                open[#open + 1] = take
+            end
+        end
+    end
+    if #open > 1 then -- several chains open, no SWS: the name in the title may still tell
+        local named = {}
+        for _, take in ipairs(open) do
+            local name = r.GetTakeName(take) or ""
+            if name ~= "" and title:find('"' .. name .. '"', 1, true) then named[#named + 1] = take end
+        end
+        if #named == 1 then open = named end
+    end
+    if #open == 1 then seen.take = open[1] end
+    seen.unsure = #open > 1 or nil
+    return seen.take, seen.unsure
+end
+
+-- Over the arrange view the keyboard may belong to another window, so ask the OS too.
+function S.shift_down(ctx)
+    if r.JS_Mouse_GetState and (r.JS_Mouse_GetState(8) & 8) ~= 0 then return true end
+    return r.ImGui_IsKeyDown(ctx, r.ImGui_Key_LeftShift()) or r.ImGui_IsKeyDown(ctx, r.ImGui_Key_RightShift())
+end
+
+-- Where a dragged plug-in would land: "item" with its take, "track" with the track, "no item",
+-- "no track", or "which item" (see take_at_fx_window). items_too: on an item also without Shift.
+function S.drop_target(ctx, items_too)
+    local x, y = r.GetMousePosition()
+    local shift = S.shift_down(ctx)
+    local track, info = r.GetTrackFromPoint(x, y)
+    if not track then
+        local take, unsure = S.take_at_fx_window(x, y)
+        if take then return "item", take end
+        if unsure then return "which item" end
+    end
+    local fx_window = track and ((info or 0) & 2) ~= 0
+    if (shift or (items_too and track and not fx_window)) and r.GetItemFromPoint then
+        local item = r.GetItemFromPoint(x, y, false)
+        local take = item and r.GetActiveTake(item)
+        if take then return "item", take end
+    end
+    if shift then return "no item" end
+    if track then return "track", track end
+    return "no track"
+end
+
 wrap_text_functions()
 
 return S

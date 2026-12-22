@@ -33,7 +33,7 @@
 
  <category name="TK Workbench">
      <reapack name="TK_Workbench.lua" type="script" desc="TK Workbench">
-    <version name="1.0.20" author="TouristKiller" time="2026-12-21T11:31:45Z">
+    <version name="1.0.21" author="TouristKiller" time="2026-12-22T21:08:50Z">
      <source main="main">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/TK_Workbench.lua</source>
      <source main="main" file="TK_Workbench_2.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/TK_Workbench_2.lua</source>
      <source main="main" file="TK_Instrument_Rack_Horizontal.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/TK_Instrument_Rack_Horizontal.lua</source>
@@ -370,8 +370,10 @@
      <source type="effect" file="TK Scripts/Mixer/TK_Control_Room_Meter.jsfx">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/Effects/TK_Control_Room_Meter.jsfx</source>
      <source type="effect" file="TK Scripts/Mixer/TK_Control_Room_Downmix.jsfx">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/Effects/TK_Control_Room_Downmix.jsfx</source>
     <changelog><![CDATA[
-            v1.0.20
-            + New module: Bit Inspector. The Inspector of TK Theme Bit inside Workbench, also in the split view, with the panel colours you chose in TK Theme Bit. The Inspector's own window still works, also at the same time. The module is in the list when TK Theme Bit is installed; it needs TK Theme Bit 0.9.36 or newer.
+                v1.0.21:
+                + Plugin Browser: drag a plugin onto the FX window of an item, the FX chain or a floating plugin, and it is added to that item. No Shift needed. This needs js_ReaScriptAPI. If the FX chains of several items are open and it is not clear which one you mean, nothing is added; with SWS installed the right one is always found.
+                + Plugin Browser: New option, off by default: Drop on items without Shift (in the menu, under Display). A plugin dropped on an item then goes to that item, and on an empty spot to the track. When off, hold Shift to drop on an item, as before.
+                + Plugin Browser: holding Shift while dragging is now also seen when another window has the keyboard.
 ]]></changelog>
      </version>
      </reapack>
@@ -1772,7 +1774,7 @@
 
  <category name="FX">
     <reapack name="TK_FX_BROWSER.lua" type="script" desc="TK FX BROWSER">
-    <version name="3.3.4" author="TouristKiller" time="2026-12-22T21:37:00Z">
+    <version name="3.3.5" author="TouristKiller" time="2026-12-22T21:08:50Z">
     <source main="main">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/TK_FX_BROWSER.lua</source>
     <source file="TKFXBStudio.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/TKFXBStudio.lua</source>
     <source file="fonts/BarlowSemiCondensed-Medium-TKFXB.ttf">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/fonts/BarlowSemiCondensed-Medium-TKFXB.ttf</source>
@@ -1794,9 +1796,12 @@
     <source main="main" file="TK_Notes_Toggle_focus.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/TK_Notes_Toggle_focus.lua</source>
     <source main="main" file="TK_FX_BROWSER_SnapshotFX.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/TK_FX_BROWSER_SnapshotFX.lua</source>
                 <changelog><![CDATA[
-                v3.3.4:
-                + Fixed: Open FX floating after adding was ignored when you double-clicked a screenshot in the Masonry, Showcase, Polaroid, Uniform, Neon or Vinyl layout, pressed Enter, used the Missing Screenshots list, RECENT or Add All to Track, or dropped a plugin on an FX list in Track info or on an item. If you add several at once, the last one opens.
-                + TK FX BROWSER Mini 1.3.4: the same.
+                v3.3.5:
+                + Drag a plugin onto the FX window of an item, the FX chain or a floating plugin, and it is added to that item. No Shift needed. This needs js_ReaScriptAPI. If the FX chains of several items are open and it is not clear which one you mean, nothing is added; with SWS installed the right one is always found.
+                + New option, off by default: Drop on items without Shift (Settings > Screenshots > Bulk). A plugin dropped on an item then goes to that item, and on an empty spot to the track. When off, hold Shift to drop on an item, as before.
+                + Fixed: dropping a plugin on an item that already has it did nothing. It now adds another one.
+                + Holding Shift while dragging is now also seen when another window has the keyboard.
+                + TK FX BROWSER Mini 1.3.5: the same.
 ]]></changelog>
     </version>
     </reapack>

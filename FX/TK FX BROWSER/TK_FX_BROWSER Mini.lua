@@ -1,8 +1,13 @@
 -- @description TK FX BROWSER Mini
 -- @author TouristKiller
--- @version 1.3.4
+-- @version 1.3.5
 -- @changelog:
 --[[ 
+    v1.3.5:
+        + As in TK FX BROWSER 3.3.5: Drag a plugin onto the FX window of an item, the FX chain or a floating plugin, and it is added to that item. No Shift needed. This needs js_ReaScriptAPI. If the FX chains of several items are open and it is not clear which one you mean, nothing is added; with SWS installed the right one is always found.
+        + New option, off by default: Drop on items without Shift (Settings > Screenshots > Bulk). A plugin dropped on an item then goes to that item, and on an empty spot to the track. When off, hold Shift to drop on an item, as before.
+        + Fixed: dropping a plugin on an item that already has it did nothing. It now adds another one.
+        + Holding Shift while dragging is now also seen when another window has the keyboard.
     v1.3.4:
         + As in TK FX BROWSER 3.3.4: Fixed: Open FX floating after adding was ignored when you double-clicked a screenshot in the Masonry, Showcase, Polaroid, Uniform, Neon or Vinyl layout, pressed Enter, used the Missing Screenshots list, RECENT or Add All to Track, or dropped a plugin on an FX list in Track info or on an item. If you add several at once, the last one opens.
     v1.3.3:
@@ -1754,6 +1759,7 @@ function SetDefaultConfig()
         show_pinned_overlay = true,
         show_favorite_overlay = true,
         open_floating_after_adding = false, 
+        drop_on_items = false, -- dragging: on an item also without Shift
         custom_folders = {},
         pinned_plugins = {},
         pinned_subgroups = {},
@@ -5977,51 +5983,28 @@ function DrawDragOverlay()
     end
 
     local imx, imy = r.ImGui_GetMousePos(ctx)
-    local sx, sy = r.GetMousePosition()
-    local shift = r.ImGui_IsKeyDown(ctx, r.ImGui_Key_LeftShift()) or r.ImGui_IsKeyDown(ctx, r.ImGui_Key_RightShift())
+    local kind, target = TKS.drop_target(ctx, config.drop_on_items)
 
-    local target_type, target_name, target_color
-    if shift then
-        local item = r.GetItemFromPoint and r.GetItemFromPoint(sx, sy, false) or nil
-        if item then
-            local take = r.GetActiveTake(item)
-            local nm = "Item"
-            if take then
-                local _, tn = r.GetSetMediaItemTakeInfo_String(take, 'P_NAME', '', false)
-                if tn and tn ~= '' then nm = tn end
-            end
-            local itrack = r.GetMediaItemTrack(item)
-            local tnum = itrack and math.floor(r.GetMediaTrackInfo_Value(itrack, 'IP_TRACKNUMBER') or 0) or 0
-            if tnum > 0 then
-                target_type = string.format("ITEM (Track %d)", tnum)
-            else
-                target_type = "ITEM"
-            end
-            target_name = nm
-            target_color = 0xFFA040FF
-        else
-            target_type = "—"
-            target_name = "(no item)"
-            target_color = 0xFF4040FF
-        end
-    else
-        local t = select(1, r.GetTrackFromPoint(sx, sy))
-        if t then
-            local ok, tn = r.GetSetMediaTrackInfo_String(t, 'P_NAME', '', false)
-            if not ok or tn == '' then tn = 'Track' end
-            local tnum = math.floor(r.GetMediaTrackInfo_Value(t, 'IP_TRACKNUMBER') or 0)
-            if tnum > 0 then
-                target_type = string.format("TRACK %d", tnum)
-            else
-                target_type = "MASTER"
-            end
-            target_name = tn
-            target_color = 0x40C040FF
-        else
-            target_type = "—"
-            target_name = "(no track)"
-            target_color = 0xFF4040FF
-        end
+    local target_type, target_name, target_color = "—", "(no track)", 0xFF4040FF
+    if kind == "item" then
+        local item = r.GetMediaItemTake_Item(target)
+        local _, tn = r.GetSetMediaItemTakeInfo_String(target, 'P_NAME', '', false)
+        local itrack = r.GetMediaItemTrack(item)
+        local tnum = itrack and math.floor(r.GetMediaTrackInfo_Value(itrack, 'IP_TRACKNUMBER') or 0) or 0
+        target_type = tnum > 0 and string.format("ITEM (Track %d)", tnum) or "ITEM"
+        target_name = tn and tn ~= '' and tn or "Item"
+        target_color = 0xFFA040FF
+    elseif kind == "track" then
+        local ok, tn = r.GetSetMediaTrackInfo_String(target, 'P_NAME', '', false)
+        if not ok or tn == '' then tn = 'Track' end
+        local tnum = math.floor(r.GetMediaTrackInfo_Value(target, 'IP_TRACKNUMBER') or 0)
+        target_type = tnum > 0 and string.format("TRACK %d", tnum) or "MASTER"
+        target_name = tn
+        target_color = 0x40C040FF
+    elseif kind == "no item" then
+        target_name = "(no item)"
+    elseif kind == "which item" then
+        target_name = "(several item FX windows open, cannot tell which)"
     end
 
     local vp = r.ImGui_GetMainViewport(ctx)
@@ -6056,7 +6039,7 @@ function DrawDragOverlay()
         r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), target_color)
         r.ImGui_Text(ctx, target_type .. ': ' .. target_name)
         r.ImGui_PopStyleColor(ctx)
-        if not shift then
+        if kind == "track" and not config.drop_on_items then
             r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), 0xFFFFFF88)
             r.ImGui_Text(ctx, 'Hold SHIFT = Add to Item')
             r.ImGui_PopStyleColor(ctx)
@@ -7339,7 +7322,7 @@ function ResetThemeToDefaults()
     SaveConfig()
 end
 
-TKS.SETTINGS_INDEX = {{"GUI", "GUI:", "Look"}, {"GUI", "GUI:", "Colours"}, {"GUI", "GUI:", "Follow TK Theme", "Colours"}, {"GUI", "GUI:", "Background"}, {"GUI", "GUI:", "Transparency"}, {"GUI", "GUI:", "Border Size"}, {"GUI", "GUI:", "Border Color"}, {"GUI", "GUI:", "Text"}, {"GUI", "GUI:", "Dropdown BG"}, {"GUI", "GUI:", "Button BG"}, {"GUI", "GUI:", "Button Hover"}, {"GUI", "GUI:", "Frame BG"}, {"GUI", "GUI:", "Frame Hover"}, {"GUI", "GUI:", "Frame Active"}, {"GUI", "GUI:", "Dropdown Length"}, {"GUI", "GUI:", "Submenu Width"}, {"GUI", "GUI:", "FX List Width"}, {"GUI", "GUI:", "Tab Color"}, {"GUI", "GUI:", "Tab Hovered"}, {"GUI", "GUI:", "Slider Grab"}, {"GUI", "GUI:", "Slider Active"}, {"GUI", "GUI:", "Font"}, {"GUI", "GUI:", "Size"}, {"GUI", "GUI:", "Use global font size for custom folders"}, {"GUI", "GUI:", "Import TK Media Brws"}, {"GUI", "GUI:", "Reset Theme"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Force Uppercase"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Indentation"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Folder Colors"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Folder Color Overrides..."}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Folder Icon Overrides..."}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Tab Icon Size"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Show as Tabs above Screenshots"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Tabs Show Subfolders"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Breadcrumb Nested Tabs"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Keep Parent Tabs Open"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Show Plugin Count on Tabs"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Tabs Overflow Scroll"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Show 'All' Tab"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Show 'Favorites' Tab"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Show 'Recent' Tab"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Enable Screenshot Shortcuts"}, {"GUI", "FX CHAIN BUILDER:", "Color"}, {"GUI", "FX CHAIN BUILDER:", "Darkness"}, {"GUI", "FX CHAIN BUILDER:", "Save"}, {"GUI", "FX CHAIN BUILDER:", "Close"}, {"GUI", "FX CHAIN BUILDER:", "Reset"}, {"VIEW", "OVERALL VIEW OPTIONS:", "All Plugins"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Developer"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Folders"}, {"VIEW", "OVERALL VIEW OPTIONS:", "FX Chains"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Track Templates"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Category"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Container"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Video Processor"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Favorites"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Projects"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Sends/Receives"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Actions"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Scripts"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Custom Folders"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Show Tooltips"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Show Notes"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Add instruments at top"}, {"VIEW", "OVERALL VIEW OPTIONS:", "FX Chain Builder"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Clear Search on Toggle"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Not in a folder"}, {"VIEW", "SCREENSHOT WINDOW:", "Show Names"}, {"VIEW", "SCREENSHOT WINDOW:", "Clean Plugin Names"}, {"VIEW", "SCREENSHOT WINDOW:", "Hide Developer"}, {"VIEW", "SCREENSHOT WINDOW:", "FX List Keep Ratio"}, {"VIEW", "SCREENSHOT WINDOW:", "Flicker Guard"}, {"VIEW", "SCREENSHOT WINDOW:", "Pinned On Top"}, {"VIEW", "SCREENSHOT WINDOW:", "Favorites On Top"}, {"VIEW", "SCREENSHOT WINDOW:", "FX List Name Below"}, {"VIEW", "SCREENSHOT WINDOW:", "Respect Plugin Manager Search Exclusions"}, {"VIEW", "SCREENSHOT WINDOW:", "Add on Double Click"}, {"VIEW", "SCREENSHOT WINDOW:", "Default Folder"}, {"VIEW", "SCREENSHOT WINDOW:", "Type Priority"}, {"VIEW", "BROWSER PANEL SECTIONS:", "Favorites"}, {"VIEW", "BROWSER PANEL SECTIONS:", "Custom Folders"}, {"VIEW", "BROWSER PANEL SECTIONS:", "Categories"}, {"VIEW", "BROWSER PANEL SECTIONS:", "Utilities"}, {"VIEW", "BROWSER PANEL SECTIONS:", "Save"}, {"VIEW", "BROWSER PANEL SECTIONS:", "Close"}, {"VIEW", "BROWSER PANEL SECTIONS:", "Reset"}, {"SCREENSHOTS", "SETTINGS:", "X Offset"}, {"SCREENSHOTS", "SETTINGS:", "Y Offset"}, {"SCREENSHOTS", "SETTINGS:", "Height Offset"}, {"SCREENSHOTS", "SETTINGS:", "Screenshot Size"}, {"SCREENSHOTS", "SETTINGS:", "Display Size"}, {"SCREENSHOTS", "CUSTOM IMAGES:", "Use Custom Images"}, {"SCREENSHOTS", "CUSTOM IMAGES:", "Max Width"}, {"SCREENSHOTS", "CUSTOM IMAGES:", "Open Custom Images Folder"}, {"SCREENSHOTS", "CUSTOM IMAGES:", "Rescan Custom Images"}, {"SCREENSHOTS", "PERFORMANCE:", "Max Textures/Frame"}, {"SCREENSHOTS", "PERFORMANCE:", "Max Cached Textures"}, {"SCREENSHOTS", "PERFORMANCE:", "Min Cached Textures"}, {"SCREENSHOTS", "PERFORMANCE:", "Texture Reload Delay"}, {"SCREENSHOTS", "PERFORMANCE:", "Screenshot Delay"}, {"SCREENSHOTS", "PERFORMANCE:", "Reset Performance Defaults"}, {"SCREENSHOTS", "BULK:", "VST Plugins"}, {"SCREENSHOTS", "BULK:", "VSTi Plugins"}, {"SCREENSHOTS", "BULK:", "VST3 Plugins"}, {"SCREENSHOTS", "BULK:", "VST3i Plugins"}, {"SCREENSHOTS", "BULK:", "AU Plugins"}, {"SCREENSHOTS", "BULK:", "AUi Plugins"}, {"SCREENSHOTS", "BULK:", "LV2 Plugins"}, {"SCREENSHOTS", "BULK:", "LV2i Plugins"}, {"SCREENSHOTS", "BULK:", "JS Plugins"}, {"SCREENSHOTS", "BULK:", "CLAP Plugins"}, {"SCREENSHOTS", "BULK:", "CLAPi Plugins"}, {"SCREENSHOTS", "BULK:", "Default Only"}, {"SCREENSHOTS", "BULK:", "Bulk Folder"}, {"SCREENSHOTS", "BULK:", "Clear"}, {"SCREENSHOTS", "BULK:", "Close script after adding FX"}, {"SCREENSHOTS", "BULK:", "Open FX floating after adding"}, {"SCREENSHOTS", "BULK:", "Hide browser after inserting FX"}, {"SCREENSHOTS", "BULK:", "BULK Screenshots"}, {"SCREENSHOTS", "BULK:", "Clear Log File"}, {"SCREENSHOTS", "BULK:", "Save"}, {"SCREENSHOTS", "BULK:", "Close"}, {"SCREENSHOTS", "BULK:", "Reset"}, {"ROUTING", "SENDS:", "Create sends in folder"}, {"ROUTING", "SENDS:", "Sends folder name"}, {"ROUTING", "SENDS:", "Send track naming"}, {"ROUTING", "SENDS:", "Custom suffix"}, {"ROUTING", "PATCHBAY:", "Node width"}, {"ROUTING", "PATCHBAY:", "Save"}, {"ROUTING", "PATCHBAY:", "Close"}, {"ROUTING", "PATCHBAY:", "Reset"}, {"SLOTS", "AUTO SLOT ASSIGN:", "Enable auto slot assign"}, {"SLOTS", "AUTO SLOT ASSIGN:", "slot"}, {"SLOTS", "AUTO SLOT ASSIGN:", "X"}, {"SLOTS", "AUTO SLOT ASSIGN:", "+ Add rule"}, {"SLOTS", "AUTO SLOT ASSIGN:", "Save"}, {"SLOTS", "AUTO SLOT ASSIGN:", "Close"}, {"SLOTS", "AUTO SLOT ASSIGN:", "Reset"}, {"PATHS", "FX CHAINS:", "custom FXChain folder"}, {"PATHS", "FX CHAINS:", "Browse…"}, {"PATHS", "FX CHAINS:", "Reset"}, {"PATHS", "FX CHAINS:", "FX Chains path"}, {"PATHS", "TRACK TEMPLATES:", "custom TT Folder"}, {"PATHS", "TRACK TEMPLATES:", "Browse…"}, {"PATHS", "TRACK TEMPLATES:", "Reset"}, {"PATHS", "TRACK TEMPLATES:", "Track Templates path"}, {"PATHS", "TRACK TEMPLATES:", "Save"}, {"PATHS", "TRACK TEMPLATES:", "Close"}}
+TKS.SETTINGS_INDEX = {{"GUI", "GUI:", "Look"}, {"GUI", "GUI:", "Colours"}, {"GUI", "GUI:", "Follow TK Theme", "Colours"}, {"GUI", "GUI:", "Background"}, {"GUI", "GUI:", "Transparency"}, {"GUI", "GUI:", "Border Size"}, {"GUI", "GUI:", "Border Color"}, {"GUI", "GUI:", "Text"}, {"GUI", "GUI:", "Dropdown BG"}, {"GUI", "GUI:", "Button BG"}, {"GUI", "GUI:", "Button Hover"}, {"GUI", "GUI:", "Frame BG"}, {"GUI", "GUI:", "Frame Hover"}, {"GUI", "GUI:", "Frame Active"}, {"GUI", "GUI:", "Dropdown Length"}, {"GUI", "GUI:", "Submenu Width"}, {"GUI", "GUI:", "FX List Width"}, {"GUI", "GUI:", "Tab Color"}, {"GUI", "GUI:", "Tab Hovered"}, {"GUI", "GUI:", "Slider Grab"}, {"GUI", "GUI:", "Slider Active"}, {"GUI", "GUI:", "Font"}, {"GUI", "GUI:", "Size"}, {"GUI", "GUI:", "Use global font size for custom folders"}, {"GUI", "GUI:", "Import TK Media Brws"}, {"GUI", "GUI:", "Reset Theme"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Force Uppercase"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Indentation"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Folder Colors"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Folder Color Overrides..."}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Folder Icon Overrides..."}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Tab Icon Size"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Show as Tabs above Screenshots"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Tabs Show Subfolders"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Breadcrumb Nested Tabs"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Keep Parent Tabs Open"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Show Plugin Count on Tabs"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Tabs Overflow Scroll"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Show 'All' Tab"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Show 'Favorites' Tab"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Show 'Recent' Tab"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Enable Screenshot Shortcuts"}, {"GUI", "FX CHAIN BUILDER:", "Color"}, {"GUI", "FX CHAIN BUILDER:", "Darkness"}, {"GUI", "FX CHAIN BUILDER:", "Save"}, {"GUI", "FX CHAIN BUILDER:", "Close"}, {"GUI", "FX CHAIN BUILDER:", "Reset"}, {"VIEW", "OVERALL VIEW OPTIONS:", "All Plugins"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Developer"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Folders"}, {"VIEW", "OVERALL VIEW OPTIONS:", "FX Chains"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Track Templates"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Category"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Container"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Video Processor"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Favorites"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Projects"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Sends/Receives"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Actions"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Scripts"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Custom Folders"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Show Tooltips"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Show Notes"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Add instruments at top"}, {"VIEW", "OVERALL VIEW OPTIONS:", "FX Chain Builder"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Clear Search on Toggle"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Not in a folder"}, {"VIEW", "SCREENSHOT WINDOW:", "Show Names"}, {"VIEW", "SCREENSHOT WINDOW:", "Clean Plugin Names"}, {"VIEW", "SCREENSHOT WINDOW:", "Hide Developer"}, {"VIEW", "SCREENSHOT WINDOW:", "FX List Keep Ratio"}, {"VIEW", "SCREENSHOT WINDOW:", "Flicker Guard"}, {"VIEW", "SCREENSHOT WINDOW:", "Pinned On Top"}, {"VIEW", "SCREENSHOT WINDOW:", "Favorites On Top"}, {"VIEW", "SCREENSHOT WINDOW:", "FX List Name Below"}, {"VIEW", "SCREENSHOT WINDOW:", "Respect Plugin Manager Search Exclusions"}, {"VIEW", "SCREENSHOT WINDOW:", "Add on Double Click"}, {"VIEW", "SCREENSHOT WINDOW:", "Default Folder"}, {"VIEW", "SCREENSHOT WINDOW:", "Type Priority"}, {"VIEW", "BROWSER PANEL SECTIONS:", "Favorites"}, {"VIEW", "BROWSER PANEL SECTIONS:", "Custom Folders"}, {"VIEW", "BROWSER PANEL SECTIONS:", "Categories"}, {"VIEW", "BROWSER PANEL SECTIONS:", "Utilities"}, {"VIEW", "BROWSER PANEL SECTIONS:", "Save"}, {"VIEW", "BROWSER PANEL SECTIONS:", "Close"}, {"VIEW", "BROWSER PANEL SECTIONS:", "Reset"}, {"SCREENSHOTS", "SETTINGS:", "X Offset"}, {"SCREENSHOTS", "SETTINGS:", "Y Offset"}, {"SCREENSHOTS", "SETTINGS:", "Height Offset"}, {"SCREENSHOTS", "SETTINGS:", "Screenshot Size"}, {"SCREENSHOTS", "SETTINGS:", "Display Size"}, {"SCREENSHOTS", "CUSTOM IMAGES:", "Use Custom Images"}, {"SCREENSHOTS", "CUSTOM IMAGES:", "Max Width"}, {"SCREENSHOTS", "CUSTOM IMAGES:", "Open Custom Images Folder"}, {"SCREENSHOTS", "CUSTOM IMAGES:", "Rescan Custom Images"}, {"SCREENSHOTS", "PERFORMANCE:", "Max Textures/Frame"}, {"SCREENSHOTS", "PERFORMANCE:", "Max Cached Textures"}, {"SCREENSHOTS", "PERFORMANCE:", "Min Cached Textures"}, {"SCREENSHOTS", "PERFORMANCE:", "Texture Reload Delay"}, {"SCREENSHOTS", "PERFORMANCE:", "Screenshot Delay"}, {"SCREENSHOTS", "PERFORMANCE:", "Reset Performance Defaults"}, {"SCREENSHOTS", "BULK:", "VST Plugins"}, {"SCREENSHOTS", "BULK:", "VSTi Plugins"}, {"SCREENSHOTS", "BULK:", "VST3 Plugins"}, {"SCREENSHOTS", "BULK:", "VST3i Plugins"}, {"SCREENSHOTS", "BULK:", "AU Plugins"}, {"SCREENSHOTS", "BULK:", "AUi Plugins"}, {"SCREENSHOTS", "BULK:", "LV2 Plugins"}, {"SCREENSHOTS", "BULK:", "LV2i Plugins"}, {"SCREENSHOTS", "BULK:", "JS Plugins"}, {"SCREENSHOTS", "BULK:", "CLAP Plugins"}, {"SCREENSHOTS", "BULK:", "CLAPi Plugins"}, {"SCREENSHOTS", "BULK:", "Default Only"}, {"SCREENSHOTS", "BULK:", "Bulk Folder"}, {"SCREENSHOTS", "BULK:", "Clear"}, {"SCREENSHOTS", "BULK:", "Close script after adding FX"}, {"SCREENSHOTS", "BULK:", "Open FX floating after adding"}, {"SCREENSHOTS", "BULK:", "Drop on items without Shift"}, {"SCREENSHOTS", "BULK:", "Hide browser after inserting FX"}, {"SCREENSHOTS", "BULK:", "BULK Screenshots"}, {"SCREENSHOTS", "BULK:", "Clear Log File"}, {"SCREENSHOTS", "BULK:", "Save"}, {"SCREENSHOTS", "BULK:", "Close"}, {"SCREENSHOTS", "BULK:", "Reset"}, {"ROUTING", "SENDS:", "Create sends in folder"}, {"ROUTING", "SENDS:", "Sends folder name"}, {"ROUTING", "SENDS:", "Send track naming"}, {"ROUTING", "SENDS:", "Custom suffix"}, {"ROUTING", "PATCHBAY:", "Node width"}, {"ROUTING", "PATCHBAY:", "Save"}, {"ROUTING", "PATCHBAY:", "Close"}, {"ROUTING", "PATCHBAY:", "Reset"}, {"SLOTS", "AUTO SLOT ASSIGN:", "Enable auto slot assign"}, {"SLOTS", "AUTO SLOT ASSIGN:", "slot"}, {"SLOTS", "AUTO SLOT ASSIGN:", "X"}, {"SLOTS", "AUTO SLOT ASSIGN:", "+ Add rule"}, {"SLOTS", "AUTO SLOT ASSIGN:", "Save"}, {"SLOTS", "AUTO SLOT ASSIGN:", "Close"}, {"SLOTS", "AUTO SLOT ASSIGN:", "Reset"}, {"PATHS", "FX CHAINS:", "custom FXChain folder"}, {"PATHS", "FX CHAINS:", "Browse…"}, {"PATHS", "FX CHAINS:", "Reset"}, {"PATHS", "FX CHAINS:", "FX Chains path"}, {"PATHS", "TRACK TEMPLATES:", "custom TT Folder"}, {"PATHS", "TRACK TEMPLATES:", "Browse…"}, {"PATHS", "TRACK TEMPLATES:", "Reset"}, {"PATHS", "TRACK TEMPLATES:", "Track Templates path"}, {"PATHS", "TRACK TEMPLATES:", "Save"}, {"PATHS", "TRACK TEMPLATES:", "Close"}}
 function ShowConfigWindow()
     local function NewSection(title)
         if TKS.settings_section(ctx, title) then return end
@@ -8491,6 +8474,12 @@ function ShowConfigWindow()
             _, config.open_floating_after_adding = TKS.mark("open_floating_after_adding", "Open FX floating after adding", "f", TKS.checkbox(ctx, "Open FX floating after adding", config.open_floating_after_adding))
             TKS.row_at(ctx, 1, column1_width, "N")
             _, config.hide_after_insert = TKS.mark("hide_after_insert", "Hide browser after inserting FX", "f", TKS.checkbox(ctx, "Hide browser after inserting FX", config.hide_after_insert))
+            TKS.same(ctx)
+            TKS.row_at(ctx, 3, column3_width, "N")
+            _, config.drop_on_items = TKS.mark("drop_on_items", "Drop on items without Shift", "f", TKS.checkbox(ctx, "Drop on items without Shift", config.drop_on_items))
+            if config.show_tooltips and r.ImGui_IsItemHovered(ctx) then
+                r.ImGui_SetTooltip(ctx, "Dragging a plugin onto an item adds it to that item. When off, hold Shift for that and the plugin goes to the track.")
+            end
             r.ImGui_Separator(ctx)
             r.ImGui_Dummy(ctx, 0, 5)
 
@@ -29511,7 +29500,7 @@ function HandleDragAndDrop()
                 r.Undo_BeginBlock()
                 local last_fx
                 for _, pname in ipairs(plugins) do
-                    last_fx = r.TakeFX_AddByName(take, pname, 1)
+                    last_fx = r.TakeFX_AddByName(take, pname, -1000 - r.TakeFX_GetCount(take))
                     LAST_USED_FX = pname
                 end
                 OpenAddedTakeFX(take, last_fx)
@@ -29540,42 +29529,29 @@ function HandleDragAndDrop()
             info_inputfx_drop_hovered = false
             return
         end
-        local shift = r.ImGui_IsKeyDown(ctx, r.ImGui_Key_LeftShift()) or r.ImGui_IsKeyDown(ctx, r.ImGui_Key_RightShift())
-        if shift then
-            local sx, sy = r.GetMousePosition()
-            local item = r.GetItemFromPoint and r.GetItemFromPoint(sx, sy, false) or nil
-            if item then
-                local take = r.GetActiveTake(item)
-                if take then
-                    r.Undo_BeginBlock()
-                    local last_fx
-                    for _, pname in ipairs(plugins) do
-                        last_fx = r.TakeFX_AddByName(take, pname, 1)
-                        LAST_USED_FX = pname
-                    end
-                    OpenAddedTakeFX(take, last_fx)
-                    r.Undo_EndBlock("Add FX to Item", -1)
-                    if config.close_after_adding_fx then SHOULD_CLOSE_SCRIPT = true end
-                    if config.hide_after_insert then SHOULD_HIDE_BROWSER = true end
+        local kind, target = TKS.drop_target(ctx, config.drop_on_items)
+        if kind == "item" then
+            r.Undo_BeginBlock()
+            local last_fx
+            for _, pname in ipairs(plugins) do
+                last_fx = r.TakeFX_AddByName(target, pname, -1000 - r.TakeFX_GetCount(target))
+                LAST_USED_FX = pname
+            end
+            OpenAddedTakeFX(target, last_fx)
+            r.Undo_EndBlock("Add FX to Item", -1)
+            if config.close_after_adding_fx then SHOULD_CLOSE_SCRIPT = true end
+            if config.hide_after_insert then SHOULD_HIDE_BROWSER = true end
+        elseif kind == "track" then
+            local last_fx_index = nil
+            for _, pname in ipairs(plugins) do
+                local fx_index = AddFXToTrack(target, pname)
+                LAST_USED_FX = pname
+                if fx_index and fx_index >= 0 then
+                    last_fx_index = fx_index
                 end
             end
-        else
-            local sx, sy = r.GetMousePosition()
-            local track = select(1, r.GetTrackFromPoint(sx, sy))
-            if track then
-                local last_fx_index = nil
-                for _, pname in ipairs(plugins) do
-                    local fx_index = AddFXToTrack(track, pname)
-                    LAST_USED_FX = pname
-                    if fx_index and fx_index >= 0 then
-                        last_fx_index = fx_index
-                    end
-                end
-                if config.open_floating_after_adding and last_fx_index and last_fx_index >= 0 then
-                    r.TrackFX_Show(track, last_fx_index, 3)
-                end
-                if config.close_after_adding_fx then SHOULD_CLOSE_SCRIPT = true end
-            end
+            OpenAddedFX(target, last_fx_index)
+            if config.close_after_adding_fx then SHOULD_CLOSE_SCRIPT = true end
         end
         dragging_fx_name = nil
         potential_drag_fx_name = nil
