@@ -1,7 +1,6 @@
 -- @description TK Theme Pro - settings
 -- @author TouristKiller
--- @version 0.1.5
--- @version 0.1.1
+-- @version 0.5.0
 -- TK Theme Pro's settings: the switches the theme itself has (WALTER parameters), other background
 -- colours (tools/look.lua), and its colours for the other TK scripts (TK_Theme_Pro_Palette.lua).
 -- The theme works without it.
@@ -157,6 +156,7 @@ end
 
 -- ---------------------------------------------------------------- appearance
 
+local next_read = 0                               -- when the theme's parameters are read again
 local msg                                         -- a line at the bottom: { text, colour }
 local later                                       -- REAPER's own little windows: outside the drawing
 local apply_at                                    -- when the theme gets the sliders' colours
@@ -387,12 +387,40 @@ local function pick(key, items, get, set, about, has)
     end
   end
 end
+-- actions of the user's own in the transport (tools/transport.lua): behind the theme's keys, and three buttons
+local KEYED = dofile(HERE .. "tools/transport.lua")
+if PAL.loaded() then KEYED.sync() end
+local picked                                      -- what happens with the action being picked in the action list
+local function ask(b, go)
+  msg = nil
+  if KEYED.O.ask(b and KEYED.O.id(b)) then
+    picked = function(id)
+      local ok, why = go(id)
+      msg = not ok and { why, C.bad } or nil
+      next_read = 0
+    end
+  else msg = { "Picking an action needs a newer REAPER.", C.bad } end
+end
+local function fit(text, w)
+  if r.ImGui_CalcTextSize(ctx, text) <= w then return text end
+  while text ~= "" and r.ImGui_CalcTextSize(ctx, text .. "...") > w do text = text:sub(1, (utf8.offset(text, -1) or #text) - 1) end
+  return text .. "..."
+end
+local function own_title(b) return KEYED.O.title(b) or "This action is not there any more" end
 local function chooser(key, about)
   local k = TOOLS.KEYS[key]
-  return pick(key, k, function() return P[k.param] and math.floor(P[k.param].value) + 1 end, function(i)
+  local items = { table.unpack(k) }
+  items[#k + 1] = {}
+  return pick(key, items, function()
+    local b = KEYED.get(key)
+    items[#k + 1][1] = b and fit(own_title(b), CTRL - 34) or "Another action..."
+    return b and #k + 1 or P[k.param] and math.floor(P[k.param].value) + 1
+  end, function(i)
+    if i > #k then ask(KEYED.get(key), function(id) return KEYED.set(key, id) end) return end
+    if KEYED.get(key) then KEYED.set(key) end
     if TOOLS.set_key_by(key, i) then P[k.param].value = i - 1
     else msg = { "Could not change the key.", C.bad } end
-  end, about, function(i) return AVAIL[key][i] end)
+  end, about, function(i) return i > #k and KEYED.can() or AVAIL[key][i] end)
 end
 -- a key in a row: does something
 local function row_key(id, label, act, about, can)
@@ -466,7 +494,7 @@ local TRACKS = {
   { label = "Folder indent", draw = slider("proIndent", " px", "How far a track in a folder moves to the right, per level") },
   { label = "Inserts and sends in tracks", draw = pick("proTcpLists", { { "Off" }, { "Under the controls" }, { "Right of the controls" } },
     function() return P.proTcpLists and math.floor(P.proTcpLists.value) + 1 end, function(i) tcp_lists(i - 1) end,
-    "The inserts and the sends in the track panel, as many rows as the track is high.\nUnder the controls: in the place of the Effects and Routing fields.\nRight of the controls: a column for each, in a panel that is wide enough (about 350 px on 100%);\nin a narrower one they go under the controls.\nTurns on REAPER's own options Show FX inserts / sends in TCP (and off again)") },
+    "The inserts and the sends in the track panel, as many rows as the track is high.\nUnder the controls: in the place of the Effects and Routing fields.\nRight of the controls: a column for each, in a panel that is wide enough (about 350 px on 100%);\nin a narrower one they go under the controls.\nTurns on REAPER's own options Show FX inserts / sends in TCP (and off again).\nThe tracks don't scroll with the mouse over a list? Preferences > Editing Behavior > Mouse:\nIgnore mousewheel on all track control panel controls") },
 }
 local MIXER = {
   { label = "Higher faders", draw = slider("proFader", " px", "How much higher the faders and meters are than in the original. The lists get less room\n(as far as there is any: the headers of the inserts and the sends stay in view).\nOr drag the dark bar above the pan (with js_ReaScriptAPI)") },
@@ -479,6 +507,98 @@ local TRANSPORT = {
   { label = "The i key opens", draw = chooser("Info", "The key in Studio Pro's place of the Inspector.\nTK Theme Bit's Inspector when it is installed, else REAPER's project settings") },
   { label = "The folder key opens", draw = chooser("Media", "The key in Studio Pro's place of the Browser.\nTK Media Browser or TK Workbench when installed, else REAPER's Media Explorer") },
 }
+-- the user's own buttons: a row for each and one to add another, as a card
+local own_img
+local function own_icon(dl, k, x, y, size, colour)     -- toolbar/own_icons.png: white, next to each other
+  if own_img == nil then
+    local ok, img = pcall(r.ImGui_CreateImage, HERE .. "toolbar/own_icons.png")
+    own_img = ok and img or false
+    if own_img then r.ImGui_Attach(ctx, own_img) end
+  end
+  local n = #KEYED.ICONS
+  if own_img then r.ImGui_DrawList_AddImage(dl, own_img, x, y, x + size, y + size, (k - 1) / n, 0, k / n, 1, colour) end
+end
+local function small(id, label, x, y, w, about)        -- a little key at a place of its own
+  r.ImGui_SetCursorScreenPos(ctx, x, y)
+  local hit = r.ImGui_InvisibleButton(ctx, id, w, 22)
+  local dl = r.ImGui_GetWindowDrawList(ctx)
+  tip(about)
+  r.ImGui_DrawList_AddRectFilled(dl, x, y, x + w, y + 22, r.ImGui_IsItemHovered(ctx) and C.key_hot or C.key, 4)
+  r.ImGui_DrawList_AddText(dl, x + (w - r.ImGui_CalcTextSize(ctx, label)) / 2, y + 4, C.ink, label)
+  return hit
+end
+local function own_rows()
+  local rows, n = {}, KEYED.count()
+  for i = 1, n do
+    rows[i] = { label = "", draw = function(dl, right, y)
+      local b, x = KEYED.get("Own" .. i), right - (W - 2 * PAD - 24)
+      if not b then return end
+      local cy = y + ROW / 2 - 11
+      if small("own_icon" .. i, "", x - 4, cy, 30, "Choose an icon") then r.ImGui_OpenPopup(ctx, "icons" .. i) end
+      own_icon(dl, KEYED.icon(i), x + 1, cy + 1, 20, C.ink)
+      if r.ImGui_BeginPopup(ctx, "icons" .. i) then
+        local pl = r.ImGui_GetWindowDrawList(ctx)
+        for k, name in ipairs(KEYED.ICONS) do
+          if k % 8 ~= 1 then r.ImGui_SameLine(ctx, 0, 4) end
+          local px, py = r.ImGui_GetCursorScreenPos(ctx)
+          if r.ImGui_InvisibleButton(ctx, name, 30, 30) then KEYED.set_icon(i, k) r.ImGui_CloseCurrentPopup(ctx) end
+          local at = k == KEYED.icon(i)
+          r.ImGui_DrawList_AddRectFilled(pl, px, py, px + 30, py + 30, at and C.blue or r.ImGui_IsItemHovered(ctx) and C.key_hot or C.key, 4)
+          own_icon(pl, k, px + 3, py + 3, 24, at and C.white or C.ink)
+        end
+        r.ImGui_EndPopup(ctx)
+      end
+      r.ImGui_DrawList_AddText(dl, x + 36, cy + 4, C.text, fit(own_title(b), right - x - 36 - 118))
+      if small("own_pick" .. i, "Change...", right - 108, cy, 78, "Pick another action or script in REAPER's action list") then
+        ask(b, function(id) return KEYED.set("Own" .. i, id) end)
+      end
+      if small("own_away" .. i, "x", right - 24, cy, 24, "Take this button away") then KEYED.remove(i) end
+    end }
+  end
+  if n < KEYED.MOST then
+    rows[n + 1] = { label = n == 0 and "Your own button in the transport" or "Another one", draw = function(_, right, y)
+      if small("own_new", "Add...", right - 78, y + ROW / 2 - 11, 78, "Pick an action or script; it gets a button left of the window keys, lit while it is on.\n"
+        .. "A narrow transport has no room for them: switch the play rate off, or the boxes with MIDI and sync.\nMore buttons, with text or REAPER's icons: in the tool bar (Workspace)") then
+        ask(nil, KEYED.add)
+      end
+    end }
+  end
+  return rows
+end
+-- the theme's keys, with the action behind them
+local function swap_list()
+  r.ImGui_Dummy(ctx, 1, 4)
+  with(12, true, function() r.ImGui_TextColored(ctx, C.dim, "ANOTHER ACTION BEHIND A KEY") end)
+  local x, y = r.ImGui_GetCursorScreenPos(ctx)
+  local w, h = W - 2 * PAD, 176
+  r.ImGui_DrawList_AddRectFilled(r.ImGui_GetWindowDrawList(ctx), x, y, x + w, y + h, C.card, 6)
+  r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ScrollbarBg(), 0)
+  r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ScrollbarGrab(), C.key_hot)
+  if r.ImGui_BeginChild(ctx, "swaps", w, h) then
+    local dl = r.ImGui_GetWindowDrawList(ctx)
+    r.ImGui_Dummy(ctx, 1, 2)
+    for _, k in ipairs(KEYED.KEYS) do
+      if not TOOLS.KEYS[k[1]] then                -- (those two have a row above)
+        local cx, cy = r.ImGui_GetCursorScreenPos(ctx)
+        local b = KEYED.get(k[1])
+        local wide = w - (b and 48 or 18)
+        if r.ImGui_InvisibleButton(ctx, "swap" .. k[1], wide, 22) then ask(b or { act = tostring(k[3]) }, function(id) return KEYED.set(k[1], id) end) end
+        local hot = r.ImGui_IsItemHovered(ctx)
+        tip((b and own_title(b) or k[2]) .. "\nClick: pick another action or script in REAPER's action list")
+        if hot then r.ImGui_DrawList_AddRectFilled(dl, cx + 4, cy, cx + wide, cy + 22, C.key, 4) end
+        r.ImGui_DrawList_AddText(dl, cx + 12, cy + 4, C.text, fit(k[2], 180))
+        r.ImGui_DrawList_AddText(dl, cx + 200, cy + 4, b and C.ink or C.dim, b and fit(own_title(b), wide - 206) or "as it comes")
+        if b then
+          if small("back" .. k[1], "x", cx + w - 44, cy, 24, "The key's own action again") then KEYED.set(k[1]) end
+          r.ImGui_SetCursorScreenPos(ctx, cx, cy)
+          r.ImGui_Dummy(ctx, 1, 22)
+        end
+      end
+    end
+    r.ImGui_EndChild(ctx)
+  end
+  r.ImGui_PopStyleColor(ctx, 2)
+end
 local SCRIPTS = {
   { label = "Also when this window is closed", draw = switch("at_start", function() return at_start end, set_start,
     "Starts a small script with REAPER that keeps these colours right when you change themes\nand lights the transport keys of what is on (mixer, metronome, pre-roll...).\nUses one line in Scripts/__startup.lua") },
@@ -568,10 +688,11 @@ local function defaults(transport)
   if not button("Back to defaults", 130) then return end
   for name, p in pairs(P) do
     local there = name:find("^proTrans") ~= nil or IN_TRANSPORT[name] == true
-    if name:find("^pro") and not PASSED[name] and there == transport then
+    if name:find("^pro") and not name:find("^proOwn") and not PASSED[name] and there == transport then
       if name == "proTcpLists" then tcp_lists(p.def) else set_param(name, p.def, true) end
     end
   end
+  if transport then KEYED.reset() end             -- (the user's own buttons stay)
 end
 
 local function footer(text, colour)
@@ -604,8 +725,14 @@ function PAGE.Tracks()
 end
 function PAGE.Transport()
   card("TRANSPORT", TRANSPORT)
+  if KEYED.can() then
+    card("YOUR OWN BUTTONS", own_rows())
+    swap_list()
+  end
   defaults(true)
-  footer()
+  tip("The switches and the actions behind the keys. Your own buttons stay")
+  footer(KEYED.count() > 0 and P.proTransRate and P.proTransRate.value > 0
+    and "Your own button is not there? Then the transport is too narrow for it: switch the play rate off.")
 end
 function PAGE.Workspace()
   card("LAYOUT", LAYOUT)
@@ -659,9 +786,14 @@ end
 
 local COLOURS = { WindowBg = "bg", TitleBg = "line", TitleBgActive = "line", Border = "line", Text = "text", PopupBg = "card" }
 if PAL.loaded() and LOOK.lost() then apply_at = 0 end        -- the theme was installed again
-local next_read = 0
 local function loop()
   PAL.watch()
+  local id = picked and KEYED.O.answer()
+  if id then
+    local go = picked
+    picked = nil
+    go(id)
+  end
   apply_look()
   local now = r.time_precise()
   if now > next_read and not drag then next_read = now + 0.5 read_params() end
@@ -680,7 +812,7 @@ local function loop()
     later = nil
     go()
   end
-  if open then r.defer(loop) end
+  if open then r.defer(loop) else KEYED.O.stop() end
 end
 read_params()
 r.defer(loop)

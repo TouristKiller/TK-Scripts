@@ -70,6 +70,7 @@ local DEEP = { { 0, 152 }, { 10, 162 }, { 20, 186 }, { 33, 211 }, { 45, 219 }, {
 local function deep(n) return n:find("^track_io") or n:find("^track_fx_[ned]") or n:find("^track_f[oc][lo]") or n:find("^mcp_f[oc][lo]")
   or n:find("^track_recmode") or n == "pro_wave" or n == "pro_field" or n == "tcp_recinput" end
 local FRAMED = { pro_t_menu = true, pro_t_undo = true, pro_t_perf = true, pro_t_sync = true, pro_t_time = true, pro_t_rate = true, pro_t_view = true }
+for i = 1, 3 do FRAMED["pro_t_own" .. i] = true end          -- the box with the user's own buttons
 for _, n in ipairs({ "norm", "empty", "dis" }) do FRAMED["mcp_fx_" .. n] = true end
 for _, n in ipairs({ "", "_dis", "_r", "_r_dis", "_s", "_s_dis", "_s_r", "_s_r_dis" }) do FRAMED["mcp_io" .. n] = true end
 local function light_grey(L, curve)

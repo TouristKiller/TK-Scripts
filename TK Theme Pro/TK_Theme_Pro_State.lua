@@ -43,9 +43,19 @@ local KEYS = {
   function() return on(40041) end,                                -- auto-crossfade
   function() return on(40917) end,                                -- master in mono
 }
+-- a key with an action of the user's own (tools/transport.lua) is lit by that one; the bits after
+-- these are the three buttons of their own
+local OWN
 local function lit()
   local bits = 0
-  for i, f in ipairs(KEYS) do if f() then bits = bits | (1 << (i - 1)) end end
+  OWN = OWN or dofile((debug.getinfo(1, "S").source:match("^@?(.*[\\/])") or "") .. "tools/transport.lua")
+  for i, f in ipairs(KEYS) do
+    local b = OWN.get(OWN.LIT[i])
+    local is
+    if b then is = OWN.O.on(b) else is = f() end
+    if is then bits = bits | (1 << (i - 1)) end
+  end
+  for i = 1, OWN.count() do if OWN.O.on(OWN.get("Own" .. i)) then bits = bits | (1 << (#KEYS + i - 1)) end end
   return bits
 end
 

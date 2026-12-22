@@ -1,6 +1,6 @@
 ![TK Theme Pro](images/banner.png)
 
-# TK Theme Pro (alpha)
+# TK Theme Pro (beta)
 
 A REAPER theme in the look of Studio Pro, with its own tool bar, Start page, Scratch Pad,
 Quantize panel and a settings window. Made by TouristKiller. Not affiliated with Fender or PreSonus.
@@ -38,6 +38,10 @@ Quantize panel and a settings window. Made by TouristKiller. Not affiliated with
 - **Quantize panel**, **Studio Pro layout** (and back to your own layout).
 - **Appearance**: hue, saturation, luminance and contrast, dark and light. The arrangement has its own
   luminance and contrast, and takes as much of the colour as you like.
+- **Your own actions in the transport** (Settings > Transport): another action or script behind the
+  theme's own keys (mixer, markers, undo, metronome...), and up to three buttons of your own with
+  an icon of the theme, lit while their action is on. Play, stop, pause, record and repeat are
+  REAPER's own and stay as they are.
 - The i and folder keys of the transport can open TK Theme Bit's Inspector, TK Media Browser or
   TK Workbench when those are installed.
 
@@ -50,9 +54,12 @@ Quantize panel and a settings window. Made by TouristKiller. Not affiliated with
 - Recommended: **SWS** (some snap options, opening web pages and folders)
 - REAPER's menu bar in the theme's colours: **TK Native Helper 1.1.0+** (Windows only)
 
-## Known limitations (alpha)
+## Known limitations (beta)
 
 - Tested on Windows only. Mac and Linux should load the theme, but the scripts are untested there.
+- With the mouse over the inserts or sends of the track panel the wheel (or trackpad) may not scroll
+  the tracks: REAPER uses it for the controls there. Tick *Ignore mousewheel on all track control panel
+  controls* in Preferences > Editing Behavior > Mouse.
 - The transport keys light up for what is on (mixer, metronome, ...) through a small script.
   Turn on *Also when this window is closed* in the settings to have it start with REAPER.
 - After an update of the scripts, restart REAPER: a script that runs in the background keeps its
