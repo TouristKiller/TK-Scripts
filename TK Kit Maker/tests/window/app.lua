@@ -23,7 +23,7 @@ if L.engine and not NOKIT then
   L.root=RIG.add_engine_kit("Dusty Basement",kit,L.engine=="one") L.kit2=RIG.add_engine_kit("Second Kit",{f("Kick",5),f("Snare",1)},L.engine~="one") reaper.SetOnlyTrackSelected(L.root)
 elseif not NOKIT then
   L.root=RIG.add_kit("Dusty Basement",kit) L.kit2=RIG.add_kit("Second Kit",{f("Kick",5),f("Snare",1)}) reaper.SetOnlyTrackSelected(L.root) end
-RIG.ext["TK_Kit_Maker/browser_state"]=json.encode({collections={{id="a",name="Dusty Basement",path="C:/Samples/Dusty Basement"},{id="b",name="Loops",path="C:/Samples/Loops"}},view=VIEW,seq_mode=MODE})
+RIG.ext["TK_Kit_Maker/browser_state"]=json.encode({collections={{id="a",name="Dusty Basement",path="C:/Samples/Dusty Basement"},{id="b",name="Loops",path="C:/Samples/Loops"}},view=VIEW,seq_mode=MODE,ui_scale=RIG.scale})
 if THEME then RIG.ext["TK_Kit_Maker/look"]="2" RIG.ext["TK_Kit_Maker/theme"]=THEME end
 local M=require("ui.main_window")
 local app={ctx=RIG.ctx,script_name="TK Kit Maker",script_path=KIT.."/"}
@@ -41,7 +41,7 @@ function L.go(n)
         for l=0,15 do RIG.gm[32+l]=s end else RIG.gm[17]=0 end
       return M.frame(app) end) end
   return e end
-function L.at(x,y) RIG.mx,RIG.my=x,y L.go() end
+function L.at(x,y) RIG.mx,RIG.my=RIG.to(x),RIG.to(y) L.go() end
 function L.rect(id) local q=RIG.rects[id] if not q or q.frame~=RIG.frame then RIG.err("no item "..id) end return q end
 function L.over(id,fx,fy) local q=L.rect(id) if q then L.at(q.x+q.w*(fx or .5),q.y+q.h*(fy or .5)) end end
 function L.press(id,fx,fy,b) L.over(id,fx,fy) RIG.down[b or 0]=true L.go() RIG.down[b or 0]=false L.go(2) end

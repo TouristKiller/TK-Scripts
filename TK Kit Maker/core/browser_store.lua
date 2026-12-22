@@ -1,6 +1,7 @@
 local r = reaper
 local json = require("core.json")
 local SettingsFile = require("core.settings_file")
+local Zoom = require("core.zoom")
 
 local M = {}
 
@@ -135,6 +136,7 @@ local function sanitize(state)
   out.steps_hidden = state.steps_hidden == true
   if state.bars_shown == "one" or state.bars_shown == "all" then out.bars_shown = state.bars_shown end
   out.on_top = state.on_top == true
+  if Zoom.known(state.ui_scale) and state.ui_scale ~= 100 then out.ui_scale = state.ui_scale end
   out.kit_sampler = state.kit_sampler == "rs5k" and "rs5k" or "engine"
   out.pad_auto_name = state.pad_auto_name == true
   out.match_level = state.match_level ~= false

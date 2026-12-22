@@ -5,7 +5,13 @@ package.path=KIT.."/?.lua;"..package.path
 local SIG=dofile(HERE.."/sig.lua")
 local MET=dofile(HERE.."/metrics.lua")
 local RIG={errors={},now=100,calls=0}
-local W,H=RIG_W or 1280,RIG_H or 900
+-- TK_SCALE=150: the same test with everything at that size. A test goes on
+-- counting in pixels of 100%; RIG.to and RIG.from translate.
+local Z=(tonumber(os.getenv("TK_SCALE")) or 100)/100
+RIG.scale=Z*100
+function RIG.to(v) return 20+(v-20)*Z end
+function RIG.from(v) return 20+(v-20)/Z end
+local W,H=math.floor((RIG_W or 1280)*Z+.5),math.floor((RIG_H or 900)*Z+.5)
 local function err(s)
   local k=s:gsub("%d+","#"):sub(1,160)
   RIG.nerr=(RIG.nerr or 0)+1
@@ -262,7 +268,7 @@ local function item(label,w,h,noint)
   if RIG.seen[id] then err("duplicate id "..id) end
   RIG.seen[id]=true
   last.id=id
-  RIG.rects[short]={x=x,y=y,w=w,h=h,clip=cur.clip,win=cur.root.id,frame=RIG.frame}
+  RIG.rects[short]={x=RIG.from(x),y=RIG.from(y),w=w/Z,h=h/Z,clip=Z==1 and cur.clip or {RIG.from(cur.clip[1]),RIG.from(cur.clip[2]),RIG.from(cur.clip[3]),RIG.from(cur.clip[4])},win=cur.root.id,frame=RIG.frame}
   local over=inwin(cur) and inrect(x,y,w,h) and (hot==nil or hot==id) and (active==nil or active==id) and not drag
   if over then hot=id end
   last.over=over
@@ -324,11 +330,12 @@ function I.PushStyleVar(_,i,a,b) SC[i]=SC[i] or {} table.insert(SC[i],{a,b or a}
 function I.PopStyleVar(_,n) for _=1,n or 1 do local i=table.remove(varstack) if not i then err("PopStyleVar") return end table.remove(SC[i]) end end
 function I.GetStyleVar(_,i) local s=SC[i] if s and #s>0 then return s[#s][1],s[#s][2] end for k,v in pairs(VD) do if const("StyleVar_"..k)==i then return v[1],v[2] end end return 0,0 end
 function I.CalcTextSize(_,s) return tsize(tostring(s)) end
-function I.SetNextWindowSize(_,w,h) next_win=next_win or {} next_win.w,next_win.h=w,h end
+function I.SetNextWindowSize(_,w,h,cond) next_win=next_win or {} next_win.w,next_win.h=w,h next_win.first=cond~=nil end
 function I.SetNextWindowPos(_,x,y,_,px,py) next_win=next_win or {} next_win.x,next_win.y,next_win.px,next_win.py=x,y,px or 0,py or 0 end
 function I.SetNextWindowSizeConstraints(_,a,b,c,d) next_win=next_win or {} next_win.c={a,b,c,d} end
 function I.Begin(_,id)
-  if next_win and next_win.c then RIG.min_w=next_win.c[1] end next_win=nil
+  if next_win and next_win.c then RIG.min_w=next_win.c[1] end
+  if RIG.resizes and next_win and next_win.w and not next_win.first then W,H=next_win.w,next_win.h RIG.size=string.format("%.0fx%.0f",W,H) RIG.pos=next_win.x and next_win.x..","..next_win.y end next_win=nil
   local main=id=="TK Kit Maker"
   begin(id,main and 20 or 60,main and 20 or 60,main and W or 560,main and H or 760,{bg=col("WindowBg"),bd=col("Border"),noscroll=true}) cur.kind="" return true,true end
 function I.End() finish("") end
@@ -357,7 +364,7 @@ local function popup(id,kind,modal,fixed)
   local x,y=p.x,p.y local own=n and n.x if own then x,y=n.x-w*n.px,n.y-h*n.py end if fixed then x,y=fixed[1],fixed[2] end if modal then x,y=20+W/2-w/2,20+H/2-h/2 end
   -- As ImGui does it: a place the script asks for is taken as it is.
   if not own then x=math.max(0,math.min(x,W+40-w)) y=math.max(0,math.min(y,H+40-h)) end
-  RIG.placed=RIG.placed or {} RIG.placed[id]={x=x,y=y,w=w,h=h,frame=RIG.frame}
+  RIG.placed=RIG.placed or {} RIG.placed[id]={x=RIG.from(x),y=RIG.from(y),w=w/Z,h=h/Z,frame=RIG.frame}
   I.PushStyleVar(nil,const("StyleVar_WindowPadding"),12,10)
   begin(k,x,y,w,h,{bg=col("PopupBg"),bd=col("Border"),rnd=6}) cur.kind=kind cur.popup=k cur.modal=modal
   return true end
@@ -407,7 +414,7 @@ function I.Button(_,l,w,h) local tw,th=tsize(vis(l)) local fx_,fy=var("FramePadd
 function I.SmallButton(_,l) local tw,th=tsize(vis(l)) local fx_=var("FramePadding") local x,y=item(l,tw+2*fx_,th) box(x,y,last.w,last.h,col("Button")) text(x+fx_,y,col("Text"),vis(l)) return last.clicked or false end
 function I.InvisibleButton(_,l,w,h) if w<=0 or h<=0 then err("InvisibleButton size "..l) end item(l,w,h) return last.clicked or false end
 function I.RadioButton(_,l,v) if type(v)~="boolean" then err("RadioButton value "..type(v)) end local s=frame_h() local tw,th=tsize(vis(l)) local x,y=item(l,s+tw+7,s) box(x,y,s,s,col("FrameBg")) if v then rec({t="rectf",x1=x+7,y1=y+7,x2=x+s-7,y2=y+s-7,c=col("CheckMark"),r=6}) end text(x+s+7,y+(s-th)/2,col("Text"),vis(l)) return last.clicked==true end
-function I.Checkbox(_,l,v) if type(v)~="boolean" then err("Checkbox value "..type(v)) end local s=frame_h() local tw,th=tsize(vis(l)) local x,y=item(l,s+(tw>0 and tw+7 or 0),s) box(x,y,s,s,col("FrameBg")) if v then rec({t="rectf",x1=x+5,y1=y+5,x2=x+s-5,y2=y+s-5,c=col("CheckMark"),r=2}) end text(x+s+7,y+(s-th)/2,col("Text"),vis(l)) if last.clicked then return true,not v end return false,v end
+function I.Checkbox(_,l,v) if type(v)~="boolean" then err("Checkbox value "..type(v)) end local s=frame_h() local tw,th=tsize(vis(l)) local x,y=item(l,s+(tw>0 and tw+(var("ItemInnerSpacing")) or 0),s) box(x,y,s,s,col("FrameBg")) if v then rec({t="rectf",x1=x+5,y1=y+5,x2=x+s-5,y2=y+s-5,c=col("CheckMark"),r=2}) end text(x+s+7,y+(s-th)/2,col("Text"),vis(l)) if last.clicked then return true,not v end return false,v end
 local function slider(l,v,lo,hi,fm,int)
   if type(v)~="number" then err("slider "..l) v=0 end
   local w=nextw() local lw=tsize(vis(l)) local fh=frame_h() local x,y=item(l,w+(lw>0 and lw+7 or 0),fh) box(x,y,w,fh,col("FrameBg"))
@@ -538,6 +545,7 @@ function I.GetWindowDrawList() return cur end
 function I.PointConvertNative(_,x,y) return x,y end
 function I.GetMainViewport() return {} end
 function I.Viewport_GetWorkSize() return 1920,1040 end
+function I.Viewport_GetWorkPos() return 0,0 end
 -- drag and drop
 function I.BeginDragDropSource()
   if last.active and RIG.act_at and (math.abs(RIG.mx-RIG.act_at[1])+math.abs(RIG.my-RIG.act_at[2]))>6 then

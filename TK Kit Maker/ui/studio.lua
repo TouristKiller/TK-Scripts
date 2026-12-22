@@ -81,6 +81,11 @@ function S.unclip() r.ImGui_DrawList_PopClipRect(dl) end
 -- Text
 -- ---------------------------------------------------------------------------
 
+-- Everything measured so far, when the size of the window's contents changes.
+function S.forget()
+  widths, width_count, heights = {}, 0, {}
+end
+
 local function measure(key, s)
   local pushed = Theme.push_face(ctx, key)
   local w, h = r.ImGui_CalcTextSize(ctx, s)

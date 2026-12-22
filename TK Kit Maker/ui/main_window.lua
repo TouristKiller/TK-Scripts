@@ -2,6 +2,7 @@
 
 local r = reaper
 local Theme         = require("core.theme")
+local Zoom          = require("core.zoom")
 local Store         = require("core.browser_store")
 local Deck          = require("core.seq.deck")
 local Transport     = require("core.seq.transport")
@@ -25,13 +26,15 @@ local ConvertDialog = require("ui.machine.convert_dialog")
 
 local M = {}
 
-local TOP_H = 48
+local TOP_H = 38
+local TOP_BTN = 28 -- the buttons and the page tabs in it
 local PAD = 14
 
 -- What the Library's top row needs beyond the buttons and the gaps between
 -- them, worked out rather than guessed at: 18 is the row's own wrap test, which
 -- asks for that much more than the buttons occupy, and the page has PAD on both
 -- sides. Two extra for luck, because the wrap test is a strict "<".
+local MIN_W, MIN_H = 440, 480 -- the smallest window
 local TOP_ROW_MARGIN = 18 + PAD * 2 + 2
 
 local PAGES = {
@@ -63,6 +66,7 @@ local function save(app)
   b.steps_hidden = app.steps_hidden == true
   b.bars_shown = app.bars_shown or "fit"
   b.on_top = app.on_top == true
+  b.ui_scale = app.ui_scale
   b.kit_sampler = Rack.sampler
   b.pad_auto_name = app.pad_auto_name == true
   b.match_level = app.match_level ~= false
@@ -82,6 +86,9 @@ function M.init(app)
   app.steps_hidden = loaded.steps_hidden == true
   app.bars_shown = loaded.bars_shown or "fit"
   app.on_top = loaded.on_top == true
+  app.ui_scale = loaded.ui_scale or 100
+  Zoom.set(app.ui_scale)
+  app.ui_scale = Zoom.percent
   Rack.sampler = loaded.kit_sampler or "engine"
   app.pad_auto_name = loaded.pad_auto_name == true
   app.match_level = loaded.match_level ~= false
@@ -116,11 +123,46 @@ local function file_exists(path)
   return true
 end
 
+-- The screen REAPER is on: its place and size, or nothing.
+local function screen_of(ctx)
+  if not (r.ImGui_GetMainViewport and r.ImGui_Viewport_GetWorkSize and r.ImGui_Viewport_GetWorkPos) then return end
+  local screen = r.ImGui_GetMainViewport(ctx)
+  local x, y = r.ImGui_Viewport_GetWorkPos(screen)
+  local w, h = r.ImGui_Viewport_GetWorkSize(screen)
+  if (tonumber(w) or 0) <= 0 or (tonumber(h) or 0) <= 0 then return end
+  return x, y, w, h
+end
+
+-- A size at which the smallest window is still higher than the screen would
+-- put half of it out of reach, this very choice included.
+local function scale_fits(app, percent)
+  local _, _, w, h = screen_of(app.ctx)
+  if percent <= 100 or not w then return true end
+  local k = percent / Zoom.percent
+  return MIN_W * k <= w and MIN_H * k <= h
+end
+
 local function settings_popup(app)
   local ctx = app.ctx
   if not r.ImGui_BeginPopup(ctx, "##settings") then return end
   Theme.label(ctx, "Colours")
   Theme.theme_combo(ctx, 190)
+  if Zoom.can() then
+    Theme.label(ctx, "Size of text and buttons")
+    r.ImGui_SetNextItemWidth(ctx, 190)
+    if r.ImGui_BeginCombo(ctx, "##set_scale", app.ui_scale .. "%") then
+      for _, p in ipairs(Zoom.STEPS) do
+        if (p == app.ui_scale or scale_fits(app, p)) and r.ImGui_Selectable(ctx, p .. "%##scale_" .. p, p == app.ui_scale) then
+          app.ui_scale = p
+          save(app)
+        end
+      end
+      r.ImGui_EndCombo(ctx)
+    end
+    if r.ImGui_IsItemHovered(ctx) then
+      r.ImGui_SetTooltip(ctx, "Makes everything in Kit Maker bigger or smaller. The window grows along,\nas far as the screen has room.")
+    end
+  end
   r.ImGui_Separator(ctx)
   local changed, on = r.ImGui_Checkbox(ctx, "Auto name on the pads##set_pad_names", app.pad_auto_name == true)
   if changed then
@@ -202,7 +244,7 @@ local function top_bar(app, x, y, w)
     items[i] = { label = p.label, tip = p.tip }
     seg_w = seg_w + math.ceil(S.tw("bold", p.label) + 24)
   end
-  local btn, by = 30, y + (TOP_H - 30) / 2
+  local btn, by = TOP_BTN, y + (TOP_H - TOP_BTN) / 2
   local right = x + w - PAD
   local left = x + PAD
 
@@ -234,7 +276,7 @@ local function top_bar(app, x, y, w)
   local tools = right - btn * 3
   local at = app.view == "machine" and 1 or (app.view == "browser" and 3 or 2)
   local sx = math.floor(S.clamp(x + (w - seg_w) / 2, left, math.max(left, tools - seg_w - 10)))
-  local picked = S.seg("##page", sx, by - 1, 32, items, at)
+  local picked = S.seg("##page", sx, by, btn, items, at)
   if picked then
     local id = PAGES[picked].id
     app.set_view(id == "make" and app.make_view or id)
@@ -356,6 +398,24 @@ end
 local function place_window(app)
   local ctx = app.ctx
   r.ImGui_SetNextWindowSize(ctx, 1280, 900, r.ImGui_Cond_FirstUseEver())
+  if app.regrow then
+    local want = app.regrow
+    app.regrow = nil
+    local w, h, x, y = want.w, want.h, want.x * want.from / Zoom.percent, want.y * want.from / Zoom.percent
+    -- Held back by the screen last time, and not touched since: back to what it was.
+    local held = app.held
+    if held and math.abs(w - held.w) < 3 and math.abs(h - held.h) < 3 then w, h = held.full_w, held.full_h end
+    app.held = nil
+    local sx, sy, sw, sh = screen_of(ctx)
+    -- Another screen has a size we do not know, so there it only grows.
+    if sx and x >= sx - 40 and x < sx + sw and y >= sy - 40 and y < sy + sh then
+      local full_w, full_h = w, h
+      w, h = math.min(w, sw), math.min(h, sh)
+      if w < full_w or h < full_h then app.held = { w = w, h = h, full_w = full_w, full_h = full_h } end
+      r.ImGui_SetNextWindowPos(ctx, S.clamp(x, sx, sx + sw - w), S.clamp(y, sy, sy + sh - h))
+    end
+    r.ImGui_SetNextWindowSize(ctx, w, h)
+  end
   -- The size that was remembered was the size of another window. Once, it makes
   -- room for this one; after that it is yours again.
   if not app.sized then
@@ -372,14 +432,22 @@ local function place_window(app)
   end
   -- The Library's top row can want more than the rest, and how much depends on
   -- the words in it, so it measures itself as it draws and the floor follows.
-  local min_w = 440
+  local min_w = MIN_W
   local row_w = app.view == "browser" and tonumber(app.browser.top_row_w)
   if row_w then min_w = math.max(min_w, row_w + TOP_ROW_MARGIN) end
-  r.ImGui_SetNextWindowSizeConstraints(ctx, min_w, 480, 100000, 100000)
+  r.ImGui_SetNextWindowSizeConstraints(ctx, min_w, MIN_H, 100000, 100000)
 end
 
 function M.frame(app)
   local ctx = app.ctx
+  if app.ui_scale ~= Zoom.percent then
+    local from = Zoom.percent
+    Zoom.set(app.ui_scale)
+    app.ui_scale = Zoom.percent
+    S.forget()
+    local at = app.window_at
+    if at then app.regrow = { x = at.x, y = at.y, w = at.w, h = at.h, from = from } end
+  end
   Theme.init(ctx, app.script_path)
   place_window(app)
   app.escape_used = false
@@ -421,6 +489,8 @@ function M.frame(app)
     local x, y = r.ImGui_GetWindowPos(ctx)
     local w, h = r.ImGui_GetWindowSize(ctx)
     S.window(y, h)
+    local docked = r.ImGui_IsWindowDocked and r.ImGui_IsWindowDocked(ctx)
+    app.window_at = not docked and { x = x, y = y, w = w, h = h } or nil
     top_bar(app, x, y, w)
     if app.view ~= app.last_view then
       if app.last_view then BrowserView.ensure_stopped(app) end
@@ -431,7 +501,7 @@ function M.frame(app)
     body(app, D, kit, parent, x + PAD, y + TOP_H + PAD, w - PAD * 2, h - TOP_H - TransportBar.HEIGHT - PAD * 2 + 2)
     TransportBar.draw(app, D, x, y + h - TransportBar.HEIGHT, w)
     -- The bar is drawn over ImGui's own corner, so this shows where to pull.
-    if not (r.ImGui_IsWindowDocked and r.ImGui_IsWindowDocked(ctx)) then
+    if not docked then
       for i = 1, 3 do
         local d = 3 + i * 4
         S.line(x + w - d, y + h - 4, x + w - 4, y + h - d, Theme.colors.text_dim, 1.5)

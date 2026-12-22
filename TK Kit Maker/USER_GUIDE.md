@@ -21,7 +21,8 @@ whichever page you go to.
 - **Undo / redo** (top left, or **Ctrl+Z / Ctrl+Y**) is REAPER's own undo.
   Steps, loaded samples and knob moves each make a point in it.
 - The **pin** keeps the window on top of others.
-- The **sliders** button holds the colours, **Auto name on the pads**, **Keep a
+- The **sliders** button holds the colours, the **Size of text and buttons**,
+  **Auto name on the pads**, **Keep a
   pad as loud with another sample**, this manual, and the two folders Kit Maker uses. They are not the same place: the
   script is installed under `Scripts`, while your Library folders, presets and
   the tag cache are written next to REAPER's own data, in `TK_Kit_Maker`.
@@ -35,6 +36,12 @@ plays and stops the project, so it can have the space bar itself.
 
 **Free**, at the bottom, plays only what is in Kit Maker. With **Follow REAPER**
 the two run together, and then Play starts the project as well.
+
+**Size of text and buttons**, behind the sliders button, makes everything in the
+window bigger or smaller, from 75% to 200%. The window grows along as far as the
+screen has room, and what does not fit then moves to another tab, as in a small
+window. Sizes that are too big for your screen are not in the list. It needs
+ReaImGui 0.10 or newer; with an older one the choice is not there.
 
 The window can be any size: pull its edges, or the corner at the bottom right.
 From about 1040 pixels wide you see pads, steps and

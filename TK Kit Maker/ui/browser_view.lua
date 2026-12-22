@@ -5657,6 +5657,7 @@ function M.init(app)
     steps_hidden = loaded.steps_hidden,
     bars_shown = loaded.bars_shown,
     on_top = loaded.on_top,
+    ui_scale = loaded.ui_scale,
     files = {},
     filtered_files = {},
     selected_file = nil,

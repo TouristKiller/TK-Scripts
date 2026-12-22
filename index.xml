@@ -2030,7 +2030,7 @@
 
 <category name="TK Kit Maker">
     <reapack name="TK_Kit_Maker.lua" type="script" desc="TK Kit Maker">
-        <version name="2.2.2" author="TouristKiller &amp; Flurmechanik" time="2026-12-22T23:35:00Z">
+        <version name="2.3.0" author="TouristKiller &amp; Flurmechanik" time="2026-12-23T00:20:00Z">
             <source main="main">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Kit%20Maker/TK_Kit_Maker.lua</source>
             <source main="main" file="TK_Kit_Maker_PlayStop.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Kit%20Maker/TK_Kit_Maker_PlayStop.lua</source>
             <source file="core/analyzer.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Kit%20Maker/core/analyzer.lua</source>
@@ -2097,6 +2097,7 @@
             <source file="core/vsti_output.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Kit%20Maker/core/vsti_output.lua</source>
             <source file="core/wavcues.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Kit%20Maker/core/wavcues.lua</source>
             <source file="core/wordlist.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Kit%20Maker/core/wordlist.lua</source>
+            <source file="core/zoom.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Kit%20Maker/core/zoom.lua</source>
             <source file="data/drum_engine_jsfx.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Kit%20Maker/data/drum_engine_jsfx.lua</source>
             <source file="data/presets.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Kit%20Maker/data/presets.lua</source>
             <source file="data/seq_engine_jsfx.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Kit%20Maker/data/seq_engine_jsfx.lua</source>
@@ -2140,9 +2141,9 @@
             <source file="ui/transport_bar.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Kit%20Maker/ui/transport_bar.lua</source>
             <source file="USER_GUIDE.pdf">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Kit%20Maker/USER_GUIDE.pdf</source>
             <changelog><![CDATA[
-v2.2.2
-# The Swing list at the foot of the window opened below it, and could fall off the screen. Lists without room below their button now open upwards, and a list is never taller than the window has room for.
-+ The corner at the bottom right shows where to pull to resize the window.
+v2.3.0
++ Everything in the window can be bigger or smaller: text, buttons, pads and steps, from 75% to 200%. Choose it under Size of text and buttons, behind the sliders button at the top right. The window grows along, as far as the screen has room. Needs ReaImGui 0.10 or newer.
+# The bar at the top is lower, which leaves more room for the page.
 ]]></changelog>
         </version>
     </reapack>

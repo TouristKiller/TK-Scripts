@@ -410,6 +410,9 @@ function M.push(ctx)
   r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_ItemInnerSpacing(), 7, 6)
   r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_CellPadding(), 8, 5)
   r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_FrameBorderSize(), 1)
+  -- ImGui's own values, said here so that they grow along (core/zoom.lua).
+  r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_IndentSpacing(), 21)
+  r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_GrabMinSize(), 12)
 
   -- ImGui draws a rectangle around whatever its own keyboard navigation has
   -- focused. Kit Maker moves the selection itself, so that rectangle sits next
@@ -426,7 +429,7 @@ function M.push(ctx)
     extra = 1
   end
 
-  return { colors = 29 + extra, vars = 14 }
+  return { colors = 29 + extra, vars = 16 }
 end
 
 function M.pop(ctx, stack)

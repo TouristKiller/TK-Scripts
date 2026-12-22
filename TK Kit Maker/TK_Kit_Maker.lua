@@ -1,7 +1,14 @@
 -- @description TK Kit Maker
 -- @author TouristKiller & Flurmechanik
--- @version 2.2.2
+-- @version 2.3.0
 -- @changelog:
+--   2.3.0
+--   + Everything in the window can be bigger or smaller: text, buttons, pads and
+--     steps, from 75% to 200%. Choose it under Size of text and buttons, behind
+--     the sliders button at the top right. The window grows along, as far as the
+--     screen has room. Needs ReaImGui 0.10 or newer.
+--   # The bar at the top is lower, which leaves more room for the page.
+--
 --   2.2.2
 --   # The Swing list at the foot of the window opened below it, and could fall
 --     off the screen. Lists without room below their button now open upwards,

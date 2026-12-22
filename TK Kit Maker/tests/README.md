@@ -27,6 +27,7 @@ pip install lupa
 | `syntax_check.py` | Compiles every `.lua` in the project. |
 | `forward_refs.py` | Finds calls to a `local function` defined further down. |
 | `test_analyzer.lua` | The DSP, against synthetic one-shots: attack, decay, spectrum, tonality, stereo width. |
+| `test_zoom.lua` | Size of text and buttons: what is multiplied and divided, and that every ReaImGui function in use is accounted for. |
 | `test_naming.lua` | Note names and export filenames. |
 | `test_tagfilter.lua` | Tag filtering and the faceted counts; the SOURCE keyword rules. |
 | `test_uidata.lua` | What the tags panel reads; the tone axis spread and the tonality boundaries. |
@@ -125,6 +126,9 @@ bash tests/window/run.sh slicer.lua tracks                # the slicer: its plac
 bash tests/window/run.sh clicks_extras.lua tracks         # bars, When, fills, humanize, recording, resampling
 bash tests/window/run.sh library.lua tracks               # the pads beside the Library
 bash tests/window/run.sh envelope.lua tracks              # the envelope over the sample (also: one, rs5k)
+python tests/window/scale.py                              # the window at 75% to 200% against the window at 100%
+bash tests/window/run.sh scale_pick.lua                   # choosing a size: the window grows along and comes back
+TK_SCALE=150 bash tests/window/run.sh moves.lua one       # any of them with everything at another size
 bash tests/window/run.sh lists.lua one 1280 900          # every list opens inside the window, at any size
 bash tests/window/run.sh bars_outputs.lua one            # bars side by side, no steps, outputs, space (also: tracks, rs5k; and a size)
 bash tests/window/run.sh moves.lua tracks                 # moving, swapping and copying pads (also: one, rs5k)
