@@ -19638,23 +19638,15 @@ function D.grains_body(tr, i, guid, x, y, w, h, dl)
   local gw, gh = gx1 - gx0, math.max(24, gy1 - gy0)
   gy1 = gy0 + gh
   local mid, half = gy0 + gh / 2, gh / 2 - 3
-  local span = S.grd and S.grd.g == guid and S.grd.span
-  if not span then
-    local need = (pos + spr + size) / 1000 * 1.1
-    span = 0.5
-    while span < 8 and span < need do span = span * 2 end
-    -- (a calm view: it widens at once when the grains don't fit, and narrows when they fit in half of
-    -- it with room to spare, so it doesn't flip back and forth at the border)
-    S.grsp = S.grsp or {}
-    local old = S.grsp[guid]
-    if old and span < old and need > old / 2 * 0.85 then span = old end
-    S.grsp[guid] = span
-  end
+  -- (always the last 8 s, without zooming: the nearer to now, the more room, so 100 ms and 5 s both have a place)
+  local span = 8
   local zw = gw - 8
-  local function tx(sec) return gx0 + zw - zw * sec / span end
+  local function tx(sec) return gx0 + zw - zw * math.sqrt(H.clamp(sec / span, 0, 1.1)) end
   r.ImGui_DrawList_AddRectFilled(dl, gx0, gy0, gx1, gy1, 0x0B0B0BFF, 2)
   r.ImGui_DrawList_PushClipRect(dl, gx0, gy0, gx1, gy1, true)
-  for k = 0, 7 do r.ImGui_DrawList_AddLine(dl, tx(span * k / 8), gy0, tx(span * k / 8), gy1, k % 4 == 0 and 0x2A2A2AFF or 0x1A1A1AFF, 1) end
+  for _, k in ipairs({ 0, 0.1, 0.25, 0.5, 1, 2, 3, 4, 5, 6, 7 }) do
+    r.ImGui_DrawList_AddLine(dl, tx(k), gy0, tx(k), gy1, (k == 0 or k == 1) and 0x2E2E2EFF or 0x1C1C1CFF, 1)
+  end
   -- (as it is now: a modulator moves them)
   local posn, sprn = M.lg(F.played(tr, i, 5), 1, 5000), M.lg(F.played(tr, i, 6), 1, 3000)
   local xa, xb = tx((posn + (sprn < 1.005 and 0 or sprn)) / 1000), tx(posn / 1000)
@@ -19665,11 +19657,11 @@ function D.grains_body(tr, i, guid, x, y, w, h, dl)
   if gb then
     local n, late = math.floor(r.gmem_read(gb + 2)), r.gmem_read(gb + 3)
     local cols = math.floor(zw / 2)
-    local per = span * 100 / cols                     -- (columns of 10 ms in one of 2 pixels)
+    local per = span * 100 / (cols * cols)            -- (columns of 10 ms in one of 2 pixels)
     for c = 0, cols - 1 do
-      local a = c * per + late * 100
+      local a = c * c * per + late * 100
       local v = 0
-      for q = math.floor(a), math.max(math.floor(a), math.ceil(a + per) - 1) do
+      for q = math.floor(a), math.max(math.floor(a), math.ceil(a + (2 * c + 1) * per) - 1) do
         if q < 1023 and q < n then v = math.max(v, r.gmem_read(gb + 300 + ((n - 1 - q) & 1023))) end
       end
       if v > 0.0005 then
@@ -19680,7 +19672,23 @@ function D.grains_body(tr, i, guid, x, y, w, h, dl)
     end
   end
   r.ImGui_DrawList_AddLine(dl, gx0, mid, gx1, mid, 0x303030FF, 1)
-  r.ImGui_DrawList_AddLine(dl, xb, gy0, xb, gy1, zc, 1.5)
+  -- the band: what the mouse would take (its right edge: Position, its left edge: Spray, between them both)
+  local zone, take
+  do
+    local mx = r.ImGui_GetMousePos(ctx)
+    local inn = math.min(6, (xb - xa) / 3)
+    zone = mx >= xb - inn and mx <= xb + 8 and "start" or mx >= xa - 8 and mx <= xa + inn and "end" or "move"
+    take = zone
+    if S.grd and S.grd.g == guid then zone = S.grd.m elseif S.grhov ~= guid then zone = nil end
+  end
+  r.ImGui_DrawList_AddLine(dl, xb, gy0, xb, gy1, zc, zone == "start" and 2.5 or 1.5)
+  if xb - xa > 1 then r.ImGui_DrawList_AddLine(dl, xa, gy0, xa, gy1, (zc & 0xFFFFFF00) | (zone == "end" and 0xFF or 0x90), zone == "end" and 2.5 or 1) end
+  for _, q in ipairs({ { xb, "start" }, { xa, "end" } }) do         -- (their grips)
+    if q[2] == "start" or xb - xa > 9 then
+      r.ImGui_DrawList_AddRectFilled(dl, q[1] - 3, mid - 9, q[1] + 3, mid + 9, zone == q[2] and 0xFFFFFFFF or zc, 2)
+      r.ImGui_DrawList_AddLine(dl, q[1], mid - 4, q[1], mid + 4, 0x141414FF, 1)
+    end
+  end
   if gb then
     ng = math.min(64, math.floor(r.gmem_read(gb + 4)))
     for k = 0, ng - 1 do
@@ -19692,44 +19700,42 @@ function D.grains_body(tr, i, guid, x, y, w, h, dl)
     end
   end
   local function ms(v) return M.dl_fmt(v) end
-  r.ImGui_DrawList_AddTextEx(dl, font_bold, 12, gx0 + 6, gy0 + 3, 0xC8C8C8FF, frz and "Frozen" or ("%g s"):format(span))
+  for _, k in ipairs({ { 0.1, "0.1" }, { 0.5, "0.5" }, { 1, "1 s" }, { 2, "2" }, { 4, "4" } }) do
+    r.ImGui_DrawList_AddTextEx(dl, font, 10, tx(k[1]) + 3, gy1 - 13, 0x6E6E6EFF, k[2])
+  end
+  r.ImGui_DrawList_AddTextEx(dl, font_bold, 11, gx0 + zw - 22, gy1 - 14, 0xB4B4B4FF, "now")
+  local function ago(v) return v < 999.5 and ("%.0f ms"):format(v) or ("%.1f s"):format(v / 1000) end
+  local far = posn + (sprn < 1.005 and 0 or sprn)
+  r.ImGui_DrawList_AddTextEx(dl, font_bold, 11, gx0 + 6, gy0 + 3, 0xD8D8D8FF, (frz and "Frozen. " or "") .. "Grains from "
+    .. (far - posn < 2 and ago(posn) or (posn < 10 and "now" or ago(posn)) .. " to " .. ago(far)) .. (frz and " before it" or " ago"))
   r.ImGui_SetCursorScreenPos(ctx, gx0, gy0)
   r.ImGui_InvisibleButton(ctx, "##grg", gw, gh)
   local hov, act = r.ImGui_IsItemHovered(ctx), r.ImGui_IsItemActive(ctx)
   r.ImGui_DrawList_PopClipRect(dl)
-  -- the position line stays under the mouse (a click beside it brings it there; Shift: a tenth), up / down
-  -- the spray; held against the left edge the view widens, up to 8 s
+  -- the right edge sets where the grains start (the other edge stays), the left edge how far they go back, between
+  -- them the whole band moves; a click beside it brings it there (Shift: a tenth)
+  S.grhov = hov and guid or (S.grhov ~= guid and S.grhov or nil)
   if act then
     local mx = r.ImGui_GetMousePos(ctx)
-    local dx, dyy = r.ImGui_GetMouseDelta(ctx)
+    local dx = r.ImGui_GetMouseDelta(ctx)
     local a = S.grd
     local first = not a or a.g ~= guid
     if first then
-      local lx = tx(pos / 1000)
-      local near = math.abs(mx - lx) < 6
-      a = { g = guid, span = span, ox = near and mx - lx or 0, p = pos, s = spr, s0 = spr }
+      local m = take
+      local from = m == "end" and tx((pos + spr) / 1000) or tx(pos / 1000)
+      a = { g = guid, m = m, ox = m == "move" and (mx < xa or mx > xb) and 0 or mx - from, p = pos, s = spr, far = pos + spr }
       S.grd = a
     end
-    local fine = H.mods()
-    if fine then a.ox = a.ox + dx * 0.9 end
-    local px = H.clamp(mx - a.ox, gx0, gx0 + zw)
-    if px <= gx0 + 1 and a.span < 8 then
-      local now = r.time_precise()
-      a.edge = a.edge or now
-      if now - a.edge > 0.7 then a.span, a.edge = a.span * 2, now end
-    else
-      a.edge = nil
+    if H.mods() then a.ox = a.ox + dx * 0.9 end
+    local t = (H.clamp(gx0 + zw - mx + a.ox, 0, zw) / zw) ^ 2 * span * 1000
+    if first or dx ~= 0 then
+      if a.m ~= "end" then F.set_norm(tr, i, 5, M.lgn(H.clamp(t, 1, 5000), 1, 5000)) end
+      if a.m ~= "move" then
+        local s2 = a.m == "end" and t - a.p or a.far - H.clamp(t, 1, 5000)
+        F.set_norm(tr, i, 6, M.lgn(H.clamp(s2, 1, 3000), 1, 3000))
+      end
+      S.drag = a.m == "end" and "grain spray" or a.m == "start" and "grain position and spray" or "grain position"
     end
-    if first or dx ~= 0 or a.edge then
-      a.p = H.clamp((gx0 + zw - px) / zw * a.span * 1000, 1, 5000)
-      F.set_norm(tr, i, 5, M.lgn(a.p, 1, 5000))
-    end
-    if dyy ~= 0 then
-      local top = math.max(a.s0, math.min(3000, a.span * 1000 - a.p))
-      a.s = H.clamp(a.s - dyy / gh * (fine and 0.1 or 1) * a.span * 500, 0, top)
-      F.set_norm(tr, i, 6, M.lgn(a.s, 1, 3000))
-    end
-    if first or dx ~= 0 or dyy ~= 0 then S.drag = "grain position and spray" end
   end
   if r.ImGui_IsItemDeactivated(ctx) then
     if S.drag then r.Undo_OnStateChangeEx2(0, "Devices: " .. S.drag, 2, -1); S.drag = nil end
@@ -19737,8 +19743,11 @@ function D.grains_body(tr, i, guid, x, y, w, h, dl)
   end
   D.kmenu(tr, i, 5, "##grg", "Position", mods[5])
   if hov or act then
-    r.ImGui_SetTooltip(ctx, ("Position %s back, Spray %s   %d grains now"):format(ms(pos), ms(spr), ng)
-      .. "\nDrag: the line follows the mouse left / right, up / down the spray (Shift: fine)\nHold it at the left edge to see further back\nRight-click: modulate the position")
+    if zone == "start" or zone == "end" then r.ImGui_SetMouseCursor(ctx, r.ImGui_MouseCursor_ResizeEW()) end
+    r.ImGui_SetTooltip(ctx, (zone == "start" and "Where the grains start. Drag left / right (the other edge stays)"
+      or zone == "end" and "How far back the grains may come from. Drag left / right (at most 3 s wide)"
+      or "Drag the whole band: further back in what came in, or closer to now")
+      .. ("\nPosition %s, Spray %s, %d grains now\nShift: fine, right-click: modulate the position"):format(ms(pos), ms(spr), ng))
   end
   -- the meter: the grains going out
   local mx = x + w - 23
@@ -20357,6 +20366,7 @@ function BR.load()
     for _, c in ipairs(e.cats) do if c:lower():find("midi") then midi = true end end
     e.kind = e.inst and "inst" or (midi and "note" or "fx")
     e.key = e.add
+    e.panel = M.FC and M.FC.has and M.FC.has(e.file, e.fmt) or nil
   end
   -- FX chains and track templates: the files in REAPER's own folders (subfolders too)
   local function walk(root, ext, out, rel)
@@ -22268,12 +22278,14 @@ end
 -- user's screenshots); s = the tile's size
 local BR_KINDS = {
   { "all", "Everything" }, { "bit", "Bit" }, { "inst", "Instruments" }, { "fx", "Audio FX" }, { "note", "Note FX" }, { "plug", "Plug-ins" },
+  { "panel", "Plug-ins with a Bit panel" },
   { "chain", "FX Chains" }, { "tpl", "Track Templates" }, { "recent", "Recent" },
 }
 local BR_TILE = {
   all = { 0x1C1C1CFF, 0x161616FF, 0x5A5A5AFF }, plug = { 0x1C1C1CFF, 0x161616FF, 0x5A5A5AFF },
   inst = { 0x8A7014FF, 0x6A560EFF }, fx = { 0xF27C46FF, 0xE2541CFF }, note = { 0x2A7896FF, 0x1A5A72FF },
   chain = { 0x5A5AA8FF, 0x404088FF }, tpl = { 0x4A8A56FF, 0x346A40FF }, recent = { 0x1C1C1CFF, 0x161616FF, 0x5A5A5AFF },
+  panel = { 0x1C1C1CFF, 0x161616FF, 0xF27A1EFF },
   bit = { 0xFF7A26FF, 0xE85A00FF }, mod = { 0x4A9AD8FF, 0x2E72AAFF }, bin = { 0x1C1C1CFF, 0x161616FF, 0x5A5A5AFF },
 }
 function U.i_tile(...)                             -- (its own colours, also on a light theme)
@@ -22330,6 +22342,8 @@ function U.i_tile0(dl, x, y, s, k, dim)
     r.ImGui_DrawList_AddLine(dl, cx + 3 * u, cy - 3 * u, cx + 9 * u, cy - 3 * u, c, math.max(1, 1.8 * u))
     r.ImGui_DrawList_AddLine(dl, cx + 3 * u, cy + 3 * u, cx + 9 * u, cy + 3 * u, c, math.max(1, 1.8 * u))
     r.ImGui_DrawList_AddLine(dl, cx - 5 * u, cy, cx - 11 * u, cy, c, math.max(1, 2.2 * u))
+  elseif k == "panel" then                          -- a panel of ours: a screen with a curve, two knobs
+    U.i_panel(dl, cx, cy, u, 0xFF8A3CFF, 0xE6E6E6FF)
   elseif k == "bit" then                            -- ours: "Bit" on the orange
     local fs = math.floor(13 * u * 1.15 + 0.5)
     r.ImGui_PushFont(ctx, font_bold, fs)
@@ -22371,6 +22385,14 @@ function U.i_tile0(dl, x, y, s, k, dim)
     r.ImGui_DrawList_AddRectFilled(dl, cx - 9 * u, cy - 6 * u, cx - 1 * u, cy - 2 * u, 0x1A0A06FF, u)
     r.ImGui_DrawList_AddRectFilled(dl, cx - 9 * u, cy - 4 * u, cx + 9 * u, cy + 7 * u, 0x1A0A06FF, 1.5 * u)
   end
+end
+function U.i_panel(dl, cx, cy, u, c, c2)            -- (22 x 18 units)
+  local wl = math.max(1, 1.5 * u)
+  r.ImGui_DrawList_AddRect(dl, cx - 11 * u, cy - 9 * u, cx + 11 * u, cy + 9 * u, c2, 2 * u, 0, wl)
+  r.ImGui_DrawList_AddLine(dl, cx - 8 * u, cy + 4 * u, cx - 3 * u, cy - 4 * u, c, math.max(1, 2 * u))
+  r.ImGui_DrawList_AddLine(dl, cx - 3 * u, cy - 4 * u, cx + 2 * u, cy + 4 * u, c, math.max(1, 2 * u))
+  r.ImGui_DrawList_AddCircleFilled(dl, cx + 6.5 * u, cy - 3.5 * u, math.max(1, 2.2 * u), c2, 10)
+  r.ImGui_DrawList_AddCircleFilled(dl, cx + 6.5 * u, cy + 3.5 * u, math.max(1, 2.2 * u), c2, 10)
 end
 -- an entry's icon: its kind's tile (a container: the kind's colour with a folder)
 function U.i_entry(dl, x, y, s, e)
@@ -22926,13 +22948,14 @@ function D.browser()
         end
       end
     else
-      if b.kind ~= "plug" and b.kind ~= "chain" and b.kind ~= "tpl" then
+      if b.kind ~= "plug" and b.kind ~= "panel" and b.kind ~= "chain" and b.kind ~= "tpl" then
         for _, e in ipairs(bits) do if b.kind == "all" or e.kind == b.kind then base[#base + 1] = e end end
       end
       for _, e in ipairs(cat.list) do
         e.loc = e.loc or "Plug-ins"
         local ok
         if b.kind == "all" then ok = e.kind ~= "tpl" and (devs_ok or e.kind ~= "chain")
+        elseif b.kind == "panel" then ok = e.panel
         elseif b.kind == "plug" then ok = e.kind == "inst" or e.kind == "fx" or e.kind == "note"
         else ok = e.kind == b.kind end
         if ok then base[#base + 1] = e end
@@ -22961,7 +22984,7 @@ function D.browser()
     end
     -- the plug-in kinds: Folder is REAPER's folders or (Disk) the plug-ins' folders on disk (b.f.ddir)
     local pkind = not dkind and not b.pf and ((b.mode ~= "mod" and (b.kind == "all" or b.kind == "inst" or b.kind == "fx" or b.kind == "note"))
-      or b.kind == "plug")
+      or b.kind == "plug" or b.kind == "panel")
     S.br_fdisk = S.br_fdisk or r.GetExtState("TK Bit Devices", "browser_folders")
     local fdisk = pkind and S.br_fdisk == "disk"
     -- the modulators (Alain): Folder is a tree, Modulators / <group> and Presets / <modulator kind>
@@ -23351,6 +23374,10 @@ function D.browser()
         local fw = r.ImGui_CalcTextSize(ctx, ft)
         r.ImGui_DrawList_AddText(ldl, lx0 + CW - 20 - fw, ly0 + 5, 0x5A5A5AFF, ft)
         local dx2 = lx0 + CW - 28 - fw
+        if e.panel then                             -- (it opens with a panel of ours)
+          U.i_panel(ldl, dx2 - 4, ly0 + lh / 2, 0.55, 0xFF8A3CFF, 0x8A8A8AFF)
+          dx2 = dx2 - 18
+        end
         for n2 = #BR.COLL, 1, -1 do               -- (its collections: small dots, the star a small star)
           if BR.in_coll(e.key, n2) then
             U.i_coll(ldl, dx2, ly0 + lh / 2, 3.5, BR.COLL[n2][2], true, BR.COLL[n2][3])
@@ -23429,6 +23456,7 @@ function D.browser()
       info("TYPE", kn)
       info("CATEGORY", #e.cats > 0 and table.concat(e.cats, ", ") or nil)
       info("VENDOR", e.vendor)
+      info("BIT PANEL", e.panel and "Yes" or nil)
       info("FOLDER", e.dir)
       info("FILE KIND", e.loc == "Devices" and nil or (e.fmt .. (e.inst and " instrument" or "")))
       iy = iy + 10

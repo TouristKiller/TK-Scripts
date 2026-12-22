@@ -861,7 +861,7 @@
 
  <category name="TK Theme Bit">
     <reapack name="TK_Theme_Bit" type="script" desc="TK Theme Bit">
-    <version name="0.9.36" author="TouristKiller" time="2026-12-21T12:31:28Z">
+    <version name="0.9.37" author="TouristKiller" time="2026-12-22T21:09:05Z">
      <source main="main" file="TK_Theme_Bit_Settings.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Settings.lua</source>
      <source main="main" file="TK_Theme_Bit_File_Menu.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_File_Menu.lua</source>
      <source main="main" file="TK_Theme_Bit_Add_Menu.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Add_Menu.lua</source>
@@ -909,7 +909,13 @@
      <source type="theme" file="TK Theme Bit.ReaperThemeZip">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK%20Theme%20Bit.ReaperThemeZip</source>
      <source type="theme" file="TK Theme Bit.ReaperTheme">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK%20Theme%20Bit.ReaperTheme</source>
      <changelog><![CDATA[
-+ New: the Inspector can be shown inside TK Workbench 1.0.20 or newer, as the module Bit Inspector. In its own window it works as before
++ New panels in Bit Devices: Kilohearts kHs Filter, kHs Compressor, kHs Delay and kHs Distortion. A picture you can drag on the left, the keys and knobs on the right
++ New panel in Bit Devices: Vital (VST3 and CLAP). Three oscillators and the sample, two filters, three envelopes, the macros, the effects on or off and the LFO rates
++ New: a SIDECHAIN 3/4 key on the panel of kHs Compressor
++ New in the browser: a source with the plug-ins that have a Bit panel, and a small mark behind their names in the other lists
++ Bit Grains: the picture no longer zooms by itself, it always shows the last 8 seconds. The grains come from the coloured band: drag its right edge, its left edge or the whole band. The picture says in words where the grains come from
++ Fixed: the panel of ReaComp did not show when a REAPER language pack translates its parameter names
++ Fixed: a plug-in that was offline when Bit Devices first saw it got no panel once it was online
 ]]></changelog>
     </version>
     </reapack>

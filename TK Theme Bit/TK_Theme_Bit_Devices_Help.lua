@@ -19,6 +19,8 @@ return {
     { "i", "Location / File Kind / Category / Creator / Folder / Collection", "Filters: click a row, then a value "
       .. "below (with its count). A click picks that one only, as in a file explorer; Ctrl+click adds or removes one, so categories can be several at once; right-click a row clears it. Categories and creators are "
       .. "REAPER's own (its FX browser's tags), folders are yours from REAPER's FX browser, smart folders included. For plug-ins, Folder has two keys on top: REAPER (your folders from its FX browser) and Disk (the plug-ins' folders on disk as they are installed: VST, VST3, CLAP, REAPER's own and JS; read once, Rescan reads them again). REAPER does not tell which VST or CLAP is a MIDI effect: once Disk has been open, those in a folder called MIDI (MIDI FX, MIDI Effects, Note FX, ...) count as Note FX. At FX Chains and Track Templates, Folder is your folders on disk, with their subfolders (Disk too): the arrow before a folder (or a double-click on its name) opens or closes it, Shift does its subfolders too; at first only the top folders show." },
+    { "i", "With a Bit panel", "The tile with a small orange curve shows the plug-ins you have that open with a panel of Bit's own in the row "
+      .. "(ReaEQ, ReaComp, ReaDelay, Diva, Vital, some of Kilohearts' and more). In the other lists the same mark stands behind their names." },
     { "i", "Use for this place", "As Bitwig's browser contexts: the browser can start differently for each place it opens from (a + before or after the instrument, an empty instrument or audio track, a drum pad, a container, Replace, the modulators' +, TK Bit Browser). Without a saved start it opens where it fits, as Bitwig: before the instrument Note FX, after it Audio FX, on an empty instrument track or a pad Instruments. The key under the filter rows saves the section, every filter, the open filter tab and the sort for the place you opened it from; it turns blue when they are saved. Switching sections keeps your filters, as in Bitwig." },
     { "i", "Reset", "Click the section you are in again: back to this place's saved filters (when they are for this section), else every filter and the search off." },
     { "k", "Search", "Type words: every one must match (name and creator). Up / Down choose, Enter or double-click adds, Esc closes." },
@@ -553,8 +555,9 @@ return {
   { "Bit Grains", {
     { "p", "+ > Bit Grains. A granular effect: it keeps the last 10 seconds of what comes in and plays small pieces of it, the grains, many at a time. From a little "
       .. "shimmer to clouds, stutters and frozen pads." },
-    { "i", "The picture", "What came in, now on the right. The line is Position, the coloured band Spray, the dots are the grains playing (high: left, low: right). Drag: left / "
-      .. "right the position, up / down the spray (Shift: fine)." },
+    { "i", "The picture", "The last 8 seconds of what came in, as on a tape: now on the right, longer ago to the left. The grains are taken at random from the coloured band. "
+      .. "Drag its right edge for where they start, its left edge for how far back they may come from, or the band itself to move it (Shift: fine). "
+      .. "In the knobs: Position is the right edge, Spray how wide the band is. The dots are the grains playing (high: left, low: right)." },
     { "i", "FREE / BEAT", "FREE: Density says how many grains start every second. BEAT: one grain on every 1/1 to 1/64 of the song, for stutters." },
     { "i", "Size", "How long a grain is, 5 ms to 1 s. Short: rough and buzzing. Long: smooth, with many at a time." },
     { "i", "Jitter", "How much the grains start early or late. At 0 % they are regular, which short grains turn into a tone." },

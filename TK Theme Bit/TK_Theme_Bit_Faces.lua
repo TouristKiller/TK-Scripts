@@ -14,8 +14,12 @@ local function al(c, a) return (c & 0xFFFFFF00) | math.floor(H.clamp(a, 0, 1) * 
 
 ---------------------------------------------------------------- values
 -- the number in a plug-in's own text: "1.2 kHz" -> 1200, "0.5 s" -> 500 (ms), "-inf dB" -> -150
+function FC.clean(s)                                 -- (a real minus sign, thin spaces: Kilohearts writes them)
+  if not s:find("[\xC2\xE2]") then return s end
+  return (s:gsub("\u{2212}", "-"):gsub("\u{202F}", " "):gsub("\u{00A0}", " "))
+end
 function FC.parse(s)
-  local l = s:lower():gsub(",", ".")
+  local l = FC.clean(s):lower():gsub(",", ".")
   if l:find("inf", 1, true) or l:find("oo", 1, true) then return l:find("-", 1, true) and -150 or 1e6 end
   local v = tonumber(l:match("[-+]?%d*%.?%d+"))
   if not v then return nil end
@@ -33,7 +37,7 @@ local function value(tr, i, guid, p, n)
   local c = t[p]
   if not c or c.n ~= n then
     local v, s = FC.at(tr, i, p, n)
-    c = { n = n, v = v or 0, s = s or "" }
+    c = { n = n, v = v or 0, s = FC.clean(s or "") }
     t[p] = c
   end
   return c.v, c.s
@@ -79,6 +83,8 @@ end
 -- a compressor: its parameters by name
 local reacomp = { kind = "comp", p = { thr = "Threshold", ratio = "Ratio", knee = "Knee", att = "Attack", rel = "Release", rms = "RMS size",
   pre = "Pre-comp", wet = "Wet", dry = "Dry", amk = "Auto Make Up Gain", arel = "Auto Release" },
+  -- (a language pack can translate the names: then by their places, which never moved)
+  at = { thr = 0, ratio = 1, att = 2, rel = 3, pre = 4, dry = 10, wet = 11, rms = 13, knee = 14, amk = 15, arel = 16 }, least = 17,
   knobs = { { "thr", "Thresh", "light", 0.5 }, { "ratio", "Ratio", "light", 0.0303 }, { "knee", "Knee", "mid", 0 }, { "att", "Attack", "light", 0.006 },
     { "rel", "Release", "light", 0.02 }, { "rms", "RMS", "dark", 0.005 }, { "dry", "Dry", "dark", 0 }, { "wet", "Wet", "dark", 0.5 } },
   keys = { { "arel", "AUTO REL", "Auto release: the release follows the signal" }, { "amk", "MAKE-UP", "Auto make-up: the level the compression takes off comes back" } } }
@@ -88,11 +94,12 @@ FC.MAPS = { { "reaeq", reaeq }, { "reacomp", reacomp } }
 function FC.get(tr, i, guid)
   local c = FC.cache[guid]
   if c ~= nil then return c end
+  if r.TrackFX_GetOffline and r.TrackFX_GetOffline(tr, i) then return false end   -- (asked again once it is online)
   c = false
   local ok, id = r.TrackFX_GetNamedConfigParm(tr, i, "fx_ident")
   local _, ty = r.TrackFX_GetNamedConfigParm(tr, i, "fx_type")
   id = ok and id:lower():match("([^/\\]*)$") or ""
-  if ty:find("^VST") then
+  if ty:find("^VST") or ty:find("^CLAP") and id:find("^audio%.") then
     for _, e in ipairs(FC.MAPS) do
       if id:match("^" .. e[1] .. "[%._<(]") then c = { map = e[2] } break end
     end
@@ -100,18 +107,33 @@ function FC.get(tr, i, guid)
   if c and c.map.p then                             -- (all of its names must be there, else the plain list)
     c.p = {}
     local first = {}
-    for p = 0, r.TrackFX_GetNumParams(tr, i) - 1 do
+    for p = 0, math.min(c.map.max or 1e9, r.TrackFX_GetNumParams(tr, i)) - 1 do
       local n = select(2, r.TrackFX_GetParamName(tr, i, p, ""))
       if not first[n] then first[n] = p end
     end
     for k, n in pairs(c.map.p) do
       c.p[k] = first[n]
-      if not first[n] then c = false break end
+      if not c.p[k] and c.map.at and r.TrackFX_GetNumParams(tr, i) >= c.map.least then c.p[k] = c.map.at[k] end
+      if not c.p[k] then c = false break end
     end
   end
   if c and c.map.ok and not c.map.ok(tr, i) then c = false end
   FC.cache[guid] = c
   return c
+end
+-- does this file (as REAPER's lists write it: spaces may be underscores) have a panel of ours
+function FC.has(file, fmt)
+  if fmt ~= "VST" and fmt ~= "VST3" and fmt ~= "CLAP" then return false end
+  local f = (file or ""):lower():match("([^/\\]*)$"):match("^%s*(.*)$")
+  local g = f:gsub("_", " ")
+  for _, e in ipairs(FC.MAPS) do
+    local clap = e[1]:find("^audio%%%.") ~= nil
+    if clap == (fmt == "CLAP") then
+      local p = "^" .. e[1] .. "[%._<(]"
+      if (f .. "."):match(p) or (g .. "."):match(p) then return true end
+    end
+  end
+  return false
 end
 FC.W = { eq = 420, comp = 430, delay = 600 }
 function FC.width(c) return c.map.w or FC.W[c.map.kind] end
@@ -186,7 +208,7 @@ local function knob(dl, tr, i, guid, p, id, label, sty, cx, cy, reset, bip)
   local modded = (S.mods[guid] or {})[p]
   D.bwknob(tr, i, p, id, dl, cx, cy, 10, sty, label:lower(), function()
     local _, f = value(tr, i, guid, p, F.get_norm(tr, i, p))
-    return label .. " " .. (f ~= "" and f or (select(2, r.TrackFX_GetFormattedParamValue(tr, i, p, ""))))
+    return label .. " " .. (f ~= "" and f or FC.clean((select(2, r.TrackFX_GetFormattedParamValue(tr, i, p, "")))))
   end, reset, bip)
   D.bwlabel(dl, cx, cy + 17, label, modded and C.mod or 0xB4B4B4FF)
 end
@@ -1202,7 +1224,7 @@ local function pickkey(dl, tr, i, p, id, x, y, w, items, tip, what, col)
   if hit then r.ImGui_OpenPopup(ctx, id .. "m") end
   if r.ImGui_BeginPopup(ctx, id .. "m") then
     for k, t in ipairs(items) do
-      if U.mi(t, nil, k == cur) then M.tset(tr, i, p, (k - 1) / (n - 1), what) end
+      if t ~= "" and U.mi(t, nil, k == cur) then M.tset(tr, i, p, (k - 1) / (n - 1), what) end
     end
     r.ImGui_EndPopup(ctx)
   end
@@ -1443,6 +1465,786 @@ function FC.synth(c, tr, i, guid, x, y, w, h, dl)
   kn(168, "##fso1", "Volume", "mid", c4, ky, nil)
   kn(167, "##fso2", "Pan", "mid", c4 + 41, ky, 0.5, true)
   kn(0, "##fso3", "Output", "mid", c4 + 82, ky, 0.5)
+end
+
+---------------------------------------------------------------- Kilohearts (kHs): a picture left, its keys and knobs right
+-- One face for all of them: an entry says which picture and which controls. Measured from renders
+-- (2026-12-21): Filter for every type and slope, Compressor's levels and make-up, Delay's times, levels, pan and
+-- bounce, Distortion's shapes with Dynamics at 0 %
+local SN = {}
+FC.SN = SN
+local function snap(e) e.kind, e.max = "snap", 60; FC.MAPS[#FC.MAPS + 1] = { e.id, e } end
+local BLUE, GREEN = 0x3FB4FFFF, 0x2FD6A3FF
+snap({ id = "khs filter", pic = "filter", pw = 236, w = 416, name = "FILTER", col = BLUE,
+  p = { type = "Type", cut = "Cutoff", q = "Q", gain = "Gain", slope = "Slope" },
+  rows = { {}, { { "cut", "Cutoff", "light" }, { "q", "Q", "light", 0.4085 }, { "gain", "Gain", "mid", 0.75, true } } } })
+snap({ id = "khs compressor", pic = "comp", pw = 200, w = 376, name = "COMPRESSOR",
+  p = { thr = "Threshold", ratio = "Ratio", att = "Attack", rel = "Release", mk = "Makeup", mode = "Mode" },
+  rows = { { { "thr", "Thresh", "light", 0.7391 }, { "ratio", "Ratio", "light", 0.2038 }, { "mk", "Makeup", "mid", 0 } },
+    { { "att", "Attack", "light", 0.5045 }, { "rel", "Release", "light", 0.5045 } } } })
+snap({ id = "khs delay", pic = "delay", pw = 300, w = 476, name = "DELAY", col = GREEN,
+  p = { time = "Delay Time (seconds)", steps = "Delay Time (steps)", note = "Delay Denominator", sync = "Sync Mode", fb = "Feedback",
+    pan = "Pan", bounce = "Bounce", duck = "Duck", mix = "Mix", tone = "Tone" },
+  rows = { { { "time", "Time", "light", 0.482 }, { "fb", "Feedb", "light", 0.5 }, { "mix", "Mix", "mid", 0.5 } },
+    { { "pan", "Pan", "light", 0.5, true }, { "tone", "Tone", "light", 0.5, true }, { "duck", "Duck", "dark", 0 } } } })
+snap({ id = "khs distortion", pic = "dist", pw = 200, w = 376, name = "DISTORTION",
+  p = { drive = "Drive", bias = "Bias", spread = "Spread", type = "Type", dyn = "Dynamics", mix = "Mix", dc = "DC Filter" },
+  rows = { { { "drive", "Drive", "light", 0.2315 }, { "bias", "Bias", "light", 0.5, true }, { "spread", "Spread", "light", 0 } },
+    { { "dyn", "Dynam", "mid", 0.5 }, { "mix", "Mix", "mid", 1 } } } })
+-- (a key that is on, off or one of a row)
+local function key(dl, tr, i, p, id, x, y, w, s, on, v, tip, what, col)
+  if D.nbtn(dl, id, x, y, w, 18, s, on, col or C.accent, tip) then M.tset(tr, i, p, v, what) end
+  if D.tmark then D.tmark(tr, i, p, id, what, dl) end
+end
+local function light(dl, pt, n, y1, col, a, b)      -- (a light from a line down to y1)
+  local ca, cb = al(col, a), al(col, b)
+  for k = 0, n - 2 do
+    local ay = (pt[k * 2 + 2] + pt[k * 2 + 4]) / 2
+    if ay < y1 - 1 then r.ImGui_DrawList_AddRectFilledMultiColor(dl, pt[k * 2 + 1], ay, pt[k * 2 + 3], y1, ca, ca, cb, cb) end
+  end
+end
+local function lightz(dl, pt, n, z, col, a, b)      -- (a light between a line and a zero line, both ways)
+  local ca, cb = al(col, a), al(col, b)
+  for k = 0, n - 2 do
+    local ay = (pt[k * 2 + 2] + pt[k * 2 + 4]) / 2
+    if ay < z - 1 then r.ImGui_DrawList_AddRectFilledMultiColor(dl, pt[k * 2 + 1], ay, pt[k * 2 + 3], z, ca, ca, cb, cb)
+    elseif ay > z + 1 then r.ImGui_DrawList_AddRectFilledMultiColor(dl, pt[k * 2 + 1], z, pt[k * 2 + 3], ay, cb, cb, ca, ca) end
+  end
+end
+local function spot(dl, x, y, col)
+  r.ImGui_DrawList_AddCircleFilled(dl, x, y, 11, al(col, 0.25), 24)
+  r.ImGui_DrawList_AddCircleFilled(dl, x, y, 5, 0xFFFFFFFF, 20)
+end
+
+---------------- the filter: Butterworth, the last section carries the Q; notch and peak by their width
+SN.FT = { "Low pass", "Band pass", "High pass", "Notch", "Low shelf", "Peak", "High shelf" }
+function SN.fdb(ty, f, fc, Q, G, n)                 -- (dB at f; ty 1..7, n sections of 12 dB)
+  local sr = 48000
+  local u = math.tan(math.pi * math.min(f, sr * 0.4999) / sr) / math.tan(math.pi * math.min(fc, sr * 0.499) / sr)
+  local u2 = u * u
+  if ty == 4 or ty == 6 then
+    local t = (u / Q) / math.max(1e-9, math.abs(1 - u2))
+    if ty == 4 then return -10 * math.log(1 + math.min(1e30, t ^ (2 * n)), 10) end
+    if t > 1e4 then return G end
+    local a = 10 ^ (G / (40 * n))
+    return 10 * math.log((1 + (a * t) ^ (2 * n)) / (1 + (t / a) ^ (2 * n)), 10)
+  end
+  local d, A = 0, 10 ^ (G / 40 / n)
+  for k = 1, n do
+    local q = 1 / (2 * math.cos(math.pi * (2 * k - 1) / (4 * n)))
+    if k == n then q = q * Q * math.sqrt(2) end
+    local num, den
+    if ty <= 3 then
+      den = (1 - u2) ^ 2 + u2 / (q * q)
+      num = ty == 1 and 1 or ty == 2 and u2 or u2 * u2
+    else
+      local a, b, m = (A - u2) ^ 2 + A * u2 / (q * q), (1 - A * u2) ^ 2 + A * u2 / (q * q), A * A
+      if ty == 5 then num, den = m * a, b else num, den = m * b, a end
+    end
+    d = d + 10 * math.log(math.max(1e-30, num) / math.max(1e-30, den), 10)
+  end
+  return d
+end
+function SN.filter(o, c, dl, x0, y0, x1, y1)
+  local tr, i, P, COL, live = o.tr, o.i, c.p, o.col, o.live
+  local ty = math.floor(o.now(P.type) * 6 + 0.5) + 1
+  local n = math.floor(o.now(P.slope) * 5 + 0.5) + 1
+  local fc, Q, G = 20 * 1024 ^ o.now(P.cut), 0.1 * 120 ^ o.now(P.q), o.v("gain")
+  local gw, gh = x1 - x0, y1 - y0
+  local span = ty >= 5 and 30 or 54
+  local zero = ty >= 5 and 0.5 or 0.36
+  local function gy(d) return H.clamp(y0 + gh * (zero - d / span), y0 + 3, y1 + 8) end
+  r.ImGui_DrawList_PushClipRect(dl, x0, y0, x1, y1, true)
+  for _, f in ipairs({ 50, 100, 200, 500, 1000, 2000, 5000, 10000 }) do
+    local lx = x0 + gw * math.log(f / 20) / LN
+    local big = f == 100 or f == 1000 or f == 10000
+    r.ImGui_DrawList_AddLine(dl, lx, y0, lx, y1, big and 0xFFFFFF16 or 0xFFFFFF08, 1)
+    if big then text(dl, lx + 3, y1 - 15, f == 100 and "100" or f == 1000 and "1k" or "10k", 0xFFFFFF40, false, 10) end
+  end
+  for d = -36, 12, 12 do r.ImGui_DrawList_AddLine(dl, x0, gy(d), x1, gy(d), d == 0 and 0xFFFFFF22 or 0xFFFFFF0A, 1) end
+  local ck = ("%d %d %.2f %.4f %.3f %.1f %.1f %.1f"):format(ty, n, fc, Q, G, x0, gw, gh)
+  if c.ck ~= ck or c.cy ~= y0 then                  -- (worked out again only when something moved)
+    local pt = {}
+    for k = 0, 117 do
+      pt[k * 2 + 1], pt[k * 2 + 2] = x0 + gw * k / 117, gy(SN.fdb(ty, 20 * 1000 ^ (k / 117), fc, Q, G, n))
+    end
+    c.ck, c.cy, c.pt = ck, y0, pt
+  end
+  if ty >= 5 then lightz(dl, c.pt, 118, gy(0), COL, 0.42, 0.04) else light(dl, c.pt, 118, y1, COL, 0.42, 0.02) end
+  glow(dl, c.pt, 118, COL, live and 0xE6F5FFFF or 0x9A9A9AFF)
+  local hx = H.clamp(x0 + gw * math.log(fc / 20) / LN, x0 + 6, x1 - 6)
+  local hy = H.clamp(ty == 4 and gy(0) or gy(SN.fdb(ty, fc, fc, Q, G, n)), y0 + 8, y1 - 8)
+  spot(dl, hx, hy, COL)
+  text(dl, x0 + 7, y0 + 5, U.fmt_hz(fc), COL, true, 13)
+  text(dl, x0 + 7, y0 + 21, ty >= 5 and ("%+.1f dB   Q %.2f"):format(G, Q) or ("Q %.2f"):format(Q), 0xFFFFFF90, false, 11)
+  r.ImGui_DrawList_PopClipRect(dl)
+  local up = ty >= 5 and P.gain or P.q
+  dragpad("##fsnp", x0, y0, x1, y1, "Drag left / right: cutoff, up / down: " .. (ty >= 5 and "gain" or "Q") .. " (Shift: fine), wheel: Q", "filter", function(dx, dy)
+    local a = S.fcsyn
+    if not a then a = { f = F.get_norm(tr, i, P.cut), q = F.get_norm(tr, i, up) }; S.fcsyn = a end
+    if dx ~= 0 then a.f = H.clamp(a.f + dx / gw * LN / math.log(1024), 0, 1); F.set_norm(tr, i, P.cut, a.f) end
+    if dy ~= 0 then a.q = H.clamp(a.q - dy / gh * (ty >= 5 and 1.25 or 1), 0, 1); F.set_norm(tr, i, up, a.q) end
+  end)
+  if r.ImGui_IsItemHovered(ctx) then
+    local wh = r.ImGui_GetMouseWheel(ctx)
+    if r.ImGui_SetItemKeyOwner and r.ImGui_Key_MouseWheelY then r.ImGui_SetItemKeyOwner(ctx, r.ImGui_Key_MouseWheelY()) end
+    if wh ~= 0 then F.set_norm(tr, i, P.q, H.clamp(F.get_norm(tr, i, P.q) + wh * 0.03, 0, 1)); undo("filter Q") end
+  end
+end
+function SN.filter_top(o, c, dl, x, y, w)           -- (the types as small drawings, then the slope)
+  local P, COL = c.p, o.col
+  local ty = math.floor(o.get(P.type) * 6 + 0.5) + 1
+  local bw = (w - 12) / 7
+  if not SN.ic then
+    SN.ic = {}
+    for k = 1, 7 do
+      local t = {}
+      for q = 0, 14 do
+        t[q + 1] = H.clamp(SN.fdb(k, 1000 * 2 ^ ((q - 7) / 2.4), 1000, k == 2 and 1.2 or 0.9, 12, 1) / (k >= 5 and 13 or 22), -1, 1)
+      end
+      SN.ic[k] = t
+    end
+  end
+  for k = 1, 7 do
+    local bx = x + (k - 1) * (bw + 2)
+    local hit, hov = D.nhit("##fsnt" .. k, bx, y, bw, 20, SN.FT[k])
+    r.ImGui_DrawList_AddRectFilled(dl, bx, y, bx + bw, y + 20, k == ty and al(COL, 0.85) or hov and 0x3A3A3AFF or 0x2A2A2AFF, 2)
+    local pt = {}
+    for q = 0, 14 do pt[q * 2 + 1], pt[q * 2 + 2] = bx + 3 + (bw - 6) * q / 14, y + (k >= 5 and 15 or 7) - SN.ic[k][q + 1] * 9 end
+    poly(dl, pt, 15, k == ty and 0x101010FF or 0xC8C8C8FF, 1.5)
+    if hit then M.tset(o.tr, o.i, P.type, (k - 1) / 6, "filter type") end
+    D.tmark(o.tr, o.i, P.type, "##fsnt" .. k, "Type", dl)
+  end
+  local n = math.floor(o.get(P.slope) * 5 + 0.5) + 1
+  text(dl, x + 1, y + 32, "Slope", 0xB4B4B4FF, false, 11)
+  local sw = (w - 48) / 6
+  for k = 1, 6 do
+    key(dl, o.tr, o.i, P.slope, "##fsns" .. k, x + 38 + (k - 1) * (sw + 2), y + 29, sw, tostring(k), k == n, (k - 1) / 5,
+      (ty == 1 or ty == 3) and ("Slope %d: %d dB per octave"):format(k, k * 12) or ("Slope %d: steeper with every step"):format(k), "filter slope", COL)
+  end
+end
+
+---------------- the compressor: a hard knee; make-up gives back that part of what is taken off at 0 dB
+function SN.comp(o, c, dl, x0, y0, x1, y1)
+  local tr, i, P, COL, live = o.tr, o.i, c.p, o.col, o.live
+  local thr, ratio, mk = -40 + 46 * o.now(P.thr), math.max(1, o.v("ratio")), o.now(P.mk)
+  local s = 1 - 1 / ratio
+  local up = math.max(0, -thr) * s * mk
+  local lo, hi = -54, 6
+  local gw, gh = x1 - x0, y1 - y0
+  local function px(d) return x0 + gw * (d - lo) / (hi - lo) end
+  local function py(d) return y1 - gh * (d - lo) / (hi - lo) end
+  local function out(d) return d - math.max(0, d - thr) * s end
+  r.ImGui_DrawList_PushClipRect(dl, x0, y0, x1, y1, true)
+  for d = -48, 0, 12 do
+    r.ImGui_DrawList_AddLine(dl, px(d), y0, px(d), y1, d == 0 and 0xFFFFFF1C or 0xFFFFFF0C, 1)
+    r.ImGui_DrawList_AddLine(dl, x0, py(d), x1, py(d), d == 0 and 0xFFFFFF1C or 0xFFFFFF0C, 1)
+  end
+  r.ImGui_DrawList_AddLine(dl, x0, y1, x1, y0, 0xFFFFFF26, 1)
+  local tx = px(thr)
+  if thr < hi - 0.1 and s > 0.01 then               -- (what is taken off)
+    for k = 0, 39 do
+      local d = thr + (hi - thr) * (k + 0.5) / 40
+      r.ImGui_DrawList_AddRectFilledMultiColor(dl, px(thr + (hi - thr) * k / 40), py(d), px(thr + (hi - thr) * (k + 1) / 40), py(out(d)),
+        al(COL, 0.05), al(COL, 0.05), al(COL, 0.36), al(COL, 0.36))
+    end
+  end
+  r.ImGui_DrawList_AddRectFilledMultiColor(dl, tx - 7, y0, tx, y1, al(COL, 0), al(COL, 0.16), al(COL, 0.16), al(COL, 0))
+  r.ImGui_DrawList_AddRectFilledMultiColor(dl, tx, y0, tx + 7, y1, al(COL, 0.16), al(COL, 0), al(COL, 0), al(COL, 0.16))
+  r.ImGui_DrawList_AddLine(dl, tx, y0, tx, y1, al(COL, 0.8), 1.2)
+  if up > 0.2 then                                  -- (with the make-up: thin, above it)
+    poly(dl, { px(lo), py(lo + up), tx, py(thr + up), px(hi), py(out(hi) + up) }, 3, 0xFFFFFF80, 1.2)
+  end
+  glow(dl, { px(lo), py(lo), tx, py(thr), px(hi), py(out(hi)) }, 3, COL, live and 0xFFF3EAFF or 0x9A9A9AFF)
+  spot(dl, H.clamp(tx, x0 + 6, x1 - 6), H.clamp(py(thr), y0 + 6, y1 - 6), COL)
+  text(dl, x0 + 7, y0 + 5, ("%.1f dB"):format(thr), COL, true, 13)
+  text(dl, x0 + 7, y0 + 21, ratio > 1000 and "inf : 1" or ("%.1f : 1"):format(ratio), 0xFFFFFF90, false, 11)
+  if up > 0.05 then text(dl, x0 + 7, y0 + 35, ("make-up %+.1f dB"):format(up), 0xFFFFFF90, false, 11) end
+  r.ImGui_DrawList_PopClipRect(dl)
+  dragpad("##fsnp", x0, y0, x1, y1, "In (across) and out (up), -54 to +6 dB; the thin line: with the make-up\nDrag left / right: threshold, up / down: ratio (Shift: fine)\nThis plug-in does not tell how much it reduces now", "threshold and ratio", function(dx, dy)
+    local a = S.fcsyn
+    if not a then a = { t = F.get_norm(tr, i, P.thr), q = F.get_norm(tr, i, P.ratio) }; S.fcsyn = a end
+    if dx ~= 0 then a.t = H.clamp(a.t + dx / gw * 60 / 46, 0, 1); F.set_norm(tr, i, P.thr, a.t) end
+    if dy ~= 0 then a.q = H.clamp(a.q + dy / gh, 0, 1); F.set_norm(tr, i, P.ratio, a.q) end
+  end)
+end
+---------------- the sidechain is no parameter: it is in the state, a zip with state.json in it
+function SN.inflate(s, pos)                          -- (deflate, as in a zip; errors on anything odd)
+  local buf, nb = 0, 0
+  local function bits(n)
+    while nb < n do buf = buf | (s:byte(pos) << nb); pos = pos + 1; nb = nb + 8 end
+    local v = buf & ((1 << n) - 1)
+    buf, nb = buf >> n, nb - n
+    return v
+  end
+  local function tree(len, n)                       -- (code lengths 0..n-1 to counts and symbols)
+    local cnt, off, sym = {}, { [1] = 0 }, {}
+    for k = 0, 15 do cnt[k] = 0 end
+    for k = 0, n - 1 do cnt[len[k]] = cnt[len[k]] + 1 end
+    cnt[0] = 0
+    for k = 1, 14 do off[k + 1] = off[k] + cnt[k] end
+    for k = 0, n - 1 do if len[k] > 0 then sym[off[len[k]]] = k; off[len[k]] = off[len[k]] + 1 end end
+    return { cnt, sym }
+  end
+  local function code(t)
+    local c, first, idx = 0, 0, 0
+    for k = 1, 15 do
+      c = c | bits(1)
+      local n = t[1][k]
+      if c - n < first then return t[2][idx + c - first] end
+      idx, first = idx + n, (first + n) << 1
+      c = c << 1
+    end
+    error("code")
+  end
+  local LB = { 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258 }
+  local LX = { 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0 }
+  local DB = { 1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577 }
+  local ORD = { 16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15 }
+  local o, n, last = {}, 0, 0
+  while last == 0 do
+    last = bits(1)
+    local kind = bits(2)
+    if kind == 0 then
+      buf, nb = 0, 0
+      local len = string.unpack("<I2", s, pos)
+      for k = pos + 4, pos + 3 + len do n = n + 1; o[n] = s:byte(k) end
+      pos = pos + 4 + len
+    elseif kind < 3 then
+      local lt, dt
+      if kind == 1 then
+        local a, b = {}, {}
+        for k = 0, 287 do a[k] = k < 144 and 8 or k < 256 and 9 or k < 280 and 7 or 8 end
+        for k = 0, 29 do b[k] = 5 end
+        lt, dt = tree(a, 288), tree(b, 30)
+      else
+        local nl, nd, nc = bits(5) + 257, bits(5) + 1, bits(4) + 4
+        local a = {}
+        for k = 0, 18 do a[k] = 0 end
+        for k = 1, nc do a[ORD[k]] = bits(3) end
+        local ct, len, m = tree(a, 19), {}, 0
+        while m < nl + nd do
+          local c = code(ct)
+          if c < 16 then len[m] = c; m = m + 1
+          else
+            local v, rep = 0
+            if c == 16 then v, rep = len[m - 1], 3 + bits(2) elseif c == 17 then rep = 3 + bits(3) else rep = 11 + bits(7) end
+            for _ = 1, rep do len[m] = v; m = m + 1 end
+          end
+        end
+        local b = {}
+        for k = 0, nd - 1 do b[k] = len[nl + k] end
+        lt, dt = tree(len, nl), tree(b, nd)
+      end
+      while true do
+        local c = code(lt)
+        if c < 256 then n = n + 1; o[n] = c
+        elseif c == 256 then break
+        else
+          local len = LB[c - 256] + bits(LX[c - 256])
+          local d = code(dt)
+          local far = DB[d + 1] + bits(d < 4 and 0 or (d >> 1) - 1)
+          for _ = 1, len do n = n + 1; o[n] = o[n - far] end
+        end
+      end
+    else error("block") end
+  end
+  local t = {}
+  for k = 1, n, 4000 do t[#t + 1] = string.char(table.unpack(o, k, math.min(n, k + 3999))) end
+  return table.concat(t)
+end
+function SN.crc(s)
+  if not SN.CRC then
+    SN.CRC = {}
+    for k = 0, 255 do
+      local c = k
+      for _ = 1, 8 do c = c & 1 == 1 and 0xEDB88320 ~ (c >> 1) or c >> 1 end
+      SN.CRC[k] = c
+    end
+  end
+  local c = 0xFFFFFFFF
+  for k = 1, #s do c = SN.CRC[(c ~ s:byte(k)) & 255] ~ (c >> 8) end
+  return c ~ 0xFFFFFFFF
+end
+-- the state's text and what stands around it; nil when it is not exactly as we know it
+function SN.unpack(chunk)
+  local b = FC.unb64(chunk)
+  if #b < 120 or FC.b64(b) ~= chunk then return nil end
+  local a, v1, v2, len = string.unpack("<I4I4I4I4", b)
+  if a ~= len + 8 or v1 ~= 1 or v2 ~= 1 or #b < 16 + len then return nil end
+  local z = b:sub(17, 16 + len)
+  local e = #z - 21
+  if z:sub(e, e + 3) ~= "PK\5\6" or string.unpack("<I2", z, e + 10) ~= 1 then return nil end
+  local cd = string.unpack("<I4", z, e + 16) + 1
+  if z:sub(cd, cd + 3) ~= "PK\1\2" then return nil end
+  local how, crc = string.unpack("<I2", z, cd + 10), string.unpack("<I4", z, cd + 16)
+  local cs, us, nl = string.unpack("<I4I4I2", z, cd + 20)
+  if z:sub(cd + 46, cd + 45 + nl) ~= "state.json" then return nil end
+  local lh = string.unpack("<I4", z, cd + 42) + 1
+  local at = lh + 30 + string.unpack("<I2", z, lh + 26) + string.unpack("<I2", z, lh + 28)
+  local txt
+  if how == 0 then txt = z:sub(at, at + cs - 1)
+  elseif how == 8 then
+    local ok, t = pcall(SN.inflate, z, at)
+    txt = ok and t or nil
+  end
+  if not txt or #txt ~= us or SN.crc(txt) ~= crc then return nil end
+  return txt, b:sub(17 + len)
+end
+function SN.pack(txt, tail)                          -- (a zip that is not squeezed: the plug-in reads it too)
+  local crc, n = SN.crc(txt), #txt
+  local mid = string.pack("<I2I2I2I2I2I4I4I4I2I2", 20, 0, 0, 0, 0x21, crc, n, n, 10, 0)
+  local lh = "PK\3\4" .. mid .. "state.json" .. txt
+  local cd = "PK\1\2" .. string.pack("<I2", 20) .. mid .. string.pack("<I2I2I2I4I4", 0, 0, 0, 0, 0) .. "state.json"
+  local z = lh .. cd .. "PK\5\6" .. string.pack("<I2I2I2I2I4I4I2", 0, 0, 1, 1, #cd, #lh, 0)
+  return FC.b64(string.pack("<I4I4I4I4", #z + 8, 1, 1, #z) .. z .. tail)
+end
+SN.SIDE = '("sidechain"%s*:%s*)(%b{})'
+-- true / false: it listens to 3/4 or to itself; nil: this version keeps it some other way (then no key)
+function SN.side(tr, i, guid)
+  SN.sc = SN.sc or {}
+  local c, now = SN.sc[guid], r.time_precise()
+  if c and now < c.t then return c.on end
+  if not c then c = {}; SN.sc[guid] = c end
+  c.t = now + 1
+  local ok, ch = r.TrackFX_GetNamedConfigParm(tr, i, "vst_chunk")
+  if ok and ch ~= c.ch then
+    c.ch, c.on = ch, nil
+    local txt = SN.unpack(ch)
+    local _, sl = (txt or ""):match(SN.SIDE)
+    local id = sl and sl:find('"input_slot"', 1, true) and sl:match('"id"%s*:%s*"([^"]*)"')
+    if id then c.on = id ~= "none" end
+  end
+  return c.on
+end
+function SN.side_set(tr, i, guid, on)
+  local ok, ch = r.TrackFX_GetNamedConfigParm(tr, i, "vst_chunk")
+  local txt, tail = SN.unpack(ok and ch or "")
+  local n = 0
+  if txt then
+    txt, n = txt:gsub(SN.SIDE, function(a, b)
+      return a .. b:gsub('("id"%s*:%s*)"[^"]*"', '%1"' .. (on and "external" or "none") .. '"'):gsub('("name"%s*:%s*)"[^"]*"', '%1"' .. (on and "INPUT 3+4" or "Off") .. '"')
+    end, 1)
+  end
+  if n ~= 1 then H.say("could not switch the sidechain: use the plug-in's own window"); return end
+  r.Undo_BeginBlock2(0)
+  if on then
+    if (r.GetMediaTrackInfo_Value(tr, "I_NCHAN") or 2) < 4 then r.SetMediaTrackInfo_Value(tr, "I_NCHAN", 4) end
+    for p = 2, 3 do                                 -- (its auxiliary input, when nothing goes there yet)
+      if r.TrackFX_GetPinMappings(tr, i, 0, p) == 0 then r.TrackFX_SetPinMappings(tr, i, 0, p, 1 << p, 0) end
+    end
+  end
+  r.TrackFX_SetNamedConfigParm(tr, i, "vst_chunk", SN.pack(txt, tail))
+  r.Undo_EndBlock2(0, "Devices: compressor sidechain", -1)
+  if SN.sc then SN.sc[guid] = nil end
+  if on then H.say("sidechain: send the track that should duck this one to channels 3/4 of this track") end
+end
+function SN.comp_top(o, c, dl, x, y, w)
+  local m = math.floor(o.get(c.p.mode) * 2 + 0.5)
+  local bw = (w - 6) / 3
+  local tips = { "Listens to the average level", "Listens to the peaks", "Listens to the peaks, at once" }
+  for k, s in ipairs({ "RMS", "PEAK", "FAST" }) do
+    key(dl, o.tr, o.i, c.p.mode, "##fsnm" .. k, x + (k - 1) * (bw + 3), y, bw, s, m == k - 1, (k - 1) / 2, tips[k], "compressor mode", o.col)
+  end
+  local sc = SN.side(o.tr, o.i, o.guid)
+  if sc ~= nil and D.nbtn(dl, "##fsnsc", x, y + 22, w, 18, "SIDECHAIN 3/4", sc, o.col,
+    "What it listens to: " .. (sc and "channels 3/4 of the track" or "its own sound") .. "\nOn: send the track that should duck this one to channels 3/4 of this track") then
+    local on, tr, i, guid = not sc, o.tr, o.i, o.guid
+    H.later(function() SN.side_set(tr, i, guid, on) end)
+  end
+end
+
+---------------- the delay: the sound, then its echoes; left up, right down
+SN.NOTES = { "1/4", "1/4 T", "1/8", "1/8 T", "1/16", "1/16 T", "1/32" }
+SN.BEATS = { 1, 2 / 3, 0.5, 1 / 3, 0.25, 1 / 6, 0.125 }
+function SN.bpm() return r.TimeMap_GetDividedBpmAtTime(r.GetPlayState() & 1 == 1 and r.GetPlayPosition() or r.GetCursorPosition()) end
+function SN.delay_ms(o, c)
+  local P = c.p
+  if o.get(P.sync) < 0.5 then return 10 * 500 ^ o.now(P.time), false end
+  local n = math.floor(o.now(P.steps) * 63 + 0.5) + 1
+  local d = math.floor(o.now(P.note) * 6 + 0.5) + 1
+  return n * SN.BEATS[d] * 60000 / SN.bpm(), true, n, d
+end
+function SN.delay(o, c, dl, x0, y0, x1, y1)
+  local tr, i, P, COL, live = o.tr, o.i, c.p, o.col, o.live
+  local ms, sync, n, d = SN.delay_ms(o, c)
+  local fb, mix, pan, bounce = o.now(P.fb), o.now(P.mix), o.now(P.pan) * 2 - 1, o.now(P.bounce) >= 0.5
+  local ne = fb > 0.995 and 16 or fb < 0.01 and 1 or math.min(16, math.ceil(math.log(0.01) / math.log(fb)) + 1)
+  local want, W = ms * (math.max(3, math.min(ne, 8)) + 0.6), 250
+  while W < want do W = W * 2 end
+  c.W = (c.W or W) + (W - (c.W or W)) * 0.2         -- (the scale glides)
+  local gw, mid = x1 - x0 - 30, (y0 + y1) / 2 + 4
+  local hh = (y1 - y0) / 2 - 24
+  local function px(t) return x0 + 8 + gw * t / c.W end
+  local function lv(a) return a < 1e-4 and 0 or H.clamp(1 + 20 * math.log(a, 10) / 42, 0, 1) end
+  r.ImGui_DrawList_PushClipRect(dl, x0, y0, x1, y1, true)
+  local beat = 60000 / SN.bpm()
+  local st = sync and beat or 50
+  while gw * st / c.W < 26 do st = st * 2 end
+  for k = 0, math.floor(c.W / st) do
+    local lx = px(k * st)
+    r.ImGui_DrawList_AddLine(dl, lx, y0, lx, y1, 0xFFFFFF0C, 1)
+    if k % 2 == 1 then
+      text(dl, lx + 3, y1 - 14, sync and ("%d"):format(math.floor(k * st / beat + 1.5)) or st * k < 1000 and ("%.0f"):format(st * k) or ("%.1fs"):format(st * k / 1000), 0xFFFFFF40, false, 10)
+    end
+  end
+  r.ImGui_DrawList_AddLine(dl, x0, mid, x1, mid, 0xFFFFFF26, 1)
+  local function bar(t, l, q, col, w2)
+    local bx = px(t)
+    for s, a in ipairs({ l, q }) do
+      local z = lv(a) * hh
+      if z > 0.5 then
+        local e = s == 1 and mid - z or mid + z
+        local ya, yb = math.min(mid, e), math.max(mid, e)
+        local ca, cb = al(col, s == 1 and 0.18 or 0.04), al(col, s == 1 and 0.04 or 0.18)
+        r.ImGui_DrawList_AddRectFilledMultiColor(dl, bx - 7, ya, bx + 7, yb, ca, ca, cb, cb)
+        r.ImGui_DrawList_AddRectFilled(dl, bx - w2, ya, bx + w2, yb, al(col, 0.9), 2)
+        r.ImGui_DrawList_AddCircleFilled(dl, bx, e, w2 + 1.5, live and 0xFFFFFFFF or 0xB0B0B0FF, 12)
+      end
+    end
+  end
+  bar(0, 1 - mix, 1 - mix, 0xB8B8B8FF, 1.5)
+  local g, ang = mix, (pan + 1) * math.pi / 4
+  local gl, gr = math.sqrt(2) * math.cos(ang), math.sqrt(2) * math.sin(ang)
+  for k = 1, ne do
+    if ms * k > c.W * 1.05 then break end
+    if bounce and k % 2 == 0 then bar(ms * k, g * gr, g * gl, COL, 2) else bar(ms * k, g * gl, g * gr, COL, 2) end
+    g = g * fb
+  end
+  local hd = msfmt(ms)
+  text(dl, x0 + 20, y0 + 5, hd, COL, true, 13)
+  if sync then text(dl, x0 + 27 + tw(hd, true, 13), y0 + 7, ("%d x %s"):format(n, SN.NOTES[d]), 0xFFFFFF90, false, 11) end
+  text(dl, x1 - 13, mid - 15, "L", 0xFFFFFF50, true, 10)
+  text(dl, x1 - 13, mid + 4, "R", 0xFFFFFF50, true, 10)
+  r.ImGui_DrawList_PopClipRect(dl)
+  local tp = sync and P.steps or P.time
+  dragpad("##fsnp", x0, y0, x1, y1, "The sound, then its echoes: left up, right down, 42 dB high\nDrag left / right: time, up / down: feedback (Shift: fine)\nTone and Duck are not in the picture", "delay", function(dx, dy)
+    local a = S.fcsyn
+    if not a then a = { t = F.get_norm(tr, i, tp), q = F.get_norm(tr, i, P.fb) }; S.fcsyn = a end
+    if dx ~= 0 then
+      a.t = H.clamp(a.t + dx / gw * (sync and 0.35 or 0.5), 0, 1)
+      F.set_norm(tr, i, tp, sync and math.floor(a.t * 63 + 0.5) / 63 or a.t)
+    end
+    if dy ~= 0 then a.q = H.clamp(a.q - dy / (y1 - y0), 0, 1); F.set_norm(tr, i, P.fb, a.q) end
+  end)
+end
+function SN.delay_top(o, c, dl, x, y, w)
+  local P = c.p
+  local sy, bo = o.get(P.sync) >= 0.5, o.get(P.bounce) >= 0.5
+  key(dl, o.tr, o.i, P.sync, "##fsnsy", x, y, 42, "SYNC", sy, sy and 0 or 1, "The time in steps of the song", "delay sync", o.col)
+  if sy then pickkey(dl, o.tr, o.i, P.note, "##fsnno", x + 45, y, 56, SN.NOTES, "The length of a step", "delay step", o.col) end
+  key(dl, o.tr, o.i, P.bounce, "##fsnbo", x + w - 52, y, 52, "BOUNCE", bo, bo and 0 or 1, "Every other echo on the other side (with Pan away from the middle)", "delay bounce", o.col)
+end
+function SN.delay_swap(o, c, k) if k == "time" and o.get(c.p.sync) >= 0.5 then return "steps", "Steps" end end
+
+---------------- the distortion: what goes in (across) and comes out (up)
+SN.DT = { "Overdrive", "Saturate", "Foldback", "Sine", "Hard clip", "Quantize" }
+SN.SH = { function(x) local e = math.exp(2 * x) return (e - 1) / (e + 1) end,
+  function(x) x = math.max(-1, math.min(1, x)) return x * (15 - 10 * x * x + 3 * x ^ 4) / 8 end,
+  function(x) return 2 * x / (1 + x * x) end, function(x) return math.sin(x * math.pi / 2) end,
+  function(x) return math.max(-1, math.min(1, x)) end }
+function SN.dist_at(ty, g, b, x)
+  if ty == 6 then
+    local s = 0.125 * g
+    if b == 0 then return s * (math.floor(x / s) + 0.5) end
+    return s * (math.floor(x / s + b / 2) - math.floor(b / 2))
+  end
+  local f = SN.SH[ty]
+  return f(math.max(-300, math.min(300, x * g + b))) - f(b)
+end
+function SN.dist(o, c, dl, x0, y0, x1, y1)
+  local tr, i, P, COL, live = o.tr, o.i, c.p, o.col, o.live
+  local ty = math.floor(o.now(P.type) * 5 + 0.5) + 1
+  local drv = -6 + 26 * o.now(P.drive)
+  local g, b, sp, mix = 10 ^ (drv / 20), o.now(P.bias) * 2 - 1, o.now(P.spread), o.now(P.mix)
+  if math.abs(b) < 0.0005 then b = 0 end
+  local gw, gh, my = x1 - x0, y1 - y0, (y0 + y1) / 2
+  local function px(v) return x0 + gw * (v + 1) / 2 end
+  local function py(v) return my - gh / 2 * v / 1.25 end
+  r.ImGui_DrawList_PushClipRect(dl, x0, y0, x1, y1, true)
+  for _, v in ipairs({ -1, -0.5, 0, 0.5, 1 }) do
+    r.ImGui_DrawList_AddLine(dl, px(v), y0, px(v), y1, v == 0 and 0xFFFFFF22 or 0xFFFFFF0C, 1)
+    r.ImGui_DrawList_AddLine(dl, x0, py(v), x1, py(v), v == 0 and 0xFFFFFF22 or 0xFFFFFF0C, 1)
+  end
+  r.ImGui_DrawList_AddLine(dl, px(-1), py(-1), px(1), py(1), 0xFFFFFF1C, 1)
+  local function line(bb, col, hot, fill)
+    local pt = {}
+    for k = 0, 160 do
+      local v = k / 80 - 1
+      pt[k * 2 + 1], pt[k * 2 + 2] = px(v), H.clamp(py(v * (1 - mix) + SN.dist_at(ty, g, bb, v) * mix), y0 - 9, y1 + 9)
+    end
+    if fill then lightz(dl, pt, 161, my, col, 0.36, 0.03) end
+    glow(dl, pt, 161, col, hot)
+  end
+  if sp > 0.005 then
+    line(b - sp, live and BLUE or 0x8A8A8AFF, live and 0xE6F5FFFF or 0x9A9A9AFF)
+    line(b + sp, COL, live and 0xFFF3EAFF or 0x9A9A9AFF)
+    text(dl, x1 - 27, y1 - 17, "L", COL, true, 11)
+    text(dl, x1 - 15, y1 - 17, "R", live and BLUE or 0x8A8A8AFF, true, 11)
+  else line(b, COL, live and 0xFFF3EAFF or 0x9A9A9AFF, true) end
+  text(dl, x0 + 7, y0 + 5, ("%+.1f dB"):format(drv), COL, true, 13)
+  r.ImGui_DrawList_PopClipRect(dl)
+  dragpad("##fsnp", x0, y0, x1, y1, "What goes in (across) and what comes out (up)\nDrag up / down: drive, left / right: bias (Shift: fine)\nExact with Dynamics at 0 %: above that the level of the sound comes back", "distortion", function(dx, dy)
+    local a = S.fcsyn
+    if not a then a = { t = F.get_norm(tr, i, P.bias), q = F.get_norm(tr, i, P.drive) }; S.fcsyn = a end
+    if dx ~= 0 then a.t = H.clamp(a.t + dx / gw, 0, 1); F.set_norm(tr, i, P.bias, a.t) end
+    if dy ~= 0 then a.q = H.clamp(a.q - dy / gh, 0, 1); F.set_norm(tr, i, P.drive, a.q) end
+  end)
+end
+function SN.dist_top(o, c, dl, x, y, w)
+  pickkey(dl, o.tr, o.i, c.p.type, "##fsndt", x, y, w - 34, SN.DT, "The kind of distortion", "distortion type", o.col)
+  local on = o.get(c.p.dc) >= 0.5
+  key(dl, o.tr, o.i, c.p.dc, "##fsndc", x + w - 30, y, 30, "DC", on, on and 0 or 1, "The filter that takes the DC out", "DC filter", o.col)
+end
+
+function FC.snap(c, tr, i, guid, x, y, w, h, dl)
+  local map, P = c.map, c.p
+  local live = r.TrackFX_GetEnabled(tr, i)
+  local o = { tr = tr, i = i, guid = guid, live = live, col = live and (map.col or C.accent) or 0x7A7A7AFF }
+  function o.get(p) return r.TrackFX_GetParamNormalized(tr, i, p) end
+  function o.now(p) return F.played(tr, i, p) end
+  function o.v(k) return (value(tr, i, guid, P[k], F.played(tr, i, P[k]))) end
+  local x0, y0, x1, y1 = x + 5, y + 5, x + 5 + map.pw, y + h - 6
+  screen(dl, x0, y0, x1, y1)
+  SN[map.pic](o, c, dl, x0, y0, x1, y1)
+  local rx, rw = x1 + 9, w - map.pw - 21
+  text(dl, rx, y + 8, map.name, o.col, true, 11)
+  listkey(dl, guid, x + w - 25, y0)
+  SN[map.pic .. "_top"](o, c, dl, rx, y + 28, rw)
+  local r2 = y + h - 38
+  local r1 = r2 - math.min(58, math.max(46, h - 120))
+  local sw = SN[map.pic .. "_swap"]
+  for q, row in ipairs(map.rows) do
+    for k, it in ipairs(row) do
+      local nm, label, reset = it[1], it[2], it[4]
+      if sw then
+        local a, b = sw(o, c, nm)
+        if a then nm, label, reset = a, b, nil end
+      end
+      knob(dl, tr, i, guid, P[nm], "##fsnk" .. q .. k, label, it[3], rx + rw / 6 + (k - 1) * rw / 3, q == 1 and r1 or r2, reset, it[5] or false)
+    end
+  end
+end
+
+---------------------------------------------------------------- Vital
+-- The part you play with; wavetables, LFO shapes and what modulates what are no parameters and stay in its own
+-- window. The cutoff in Hz was measured from renders (2026-12-21); the filter and the envelopes show the shape
+local vital = { kind = "vital", w = 716, max = 860, p = {} }
+do
+  local p = vital.p
+  for o = 1, 3 do
+    for k, n in pairs({ sw = "Switch", lvl = "Level", frm = "Wave Frame", trn = "Transpose", voi = "Unison Voices", det = "Unison Detune", dst = "Destination" }) do
+      p["o" .. o .. k] = "Oscillator " .. o .. " " .. n
+    end
+    for k, n in pairs({ a = "Attack", h = "Hold", d = "Decay", s = "Sustain", r = "Release", ap = "Attack Power", dp = "Decay Power", rp = "Release Power" }) do
+      p["e" .. o .. k] = "Envelope " .. o .. " " .. n
+    end
+  end
+  for k, n in pairs({ sw = "Switch", lvl = "Level", trn = "Transpose", dst = "Destination" }) do p["s" .. k] = "Sample " .. n end
+  for o = 1, 2 do
+    for k, n in pairs({ sw = "Switch", mod = "Model", sty = "Style", cut = "Cutoff", res = "Resonance", drv = "Drive", bld = "Blend", key = "Key Track", mix = "Mix" }) do
+      p["f" .. o .. k] = "Filter " .. o .. " " .. n
+    end
+  end
+  for o = 1, 4 do p["m" .. o] = "Macro " .. o end
+  for o = 1, 3 do p["l" .. o .. "f"], p["l" .. o .. "s"], p["l" .. o .. "t"] = "LFO " .. o .. " Frequency", "LFO " .. o .. " Sync", "LFO " .. o .. " Tempo" end
+  p.vol = "Volume"
+end
+vital.FX = { { "Chorus", "CHO" }, { "Compressor", "CMP" }, { "Delay", "DLY" }, { "Distortion", "DST" }, { "EQ", "EQ" }, { "Filter fx", "FLT" }, { "Flanger", "FLG" }, { "Phaser", "PHS" }, { "Reverb", "REV" } }
+for k, e in ipairs(vital.FX) do vital.p["x" .. k] = e[1] .. " Switch" end
+vital.MODEL = { "Analog", "Dirty", "Ladder", "Digital", "Diode", "Formant", "Comb", "Phaser" }
+vital.STYLE = { "12 dB", "24 dB", "Notch blend", "Notch spread", "B/P/N" }
+FC.MAPS[#FC.MAPS + 1] = { "vital", vital }
+FC.MAPS[#FC.MAPS + 1] = { "audio%.vital", vital }    -- (the CLAP)
+local function bend(t, p) if math.abs(p) < 0.02 then return t end return (math.exp(p * t) - 1) / (math.exp(p) - 1) end
+function FC.vital(c, tr, i, guid, x, y, w, h, dl)
+  local P, live = c.p, r.TrackFX_GetEnabled(tr, i)
+  local function get(k) return r.TrackFX_GetParamNormalized(tr, i, P[k]) end
+  local function now(k) return F.played(tr, i, P[k]) end
+  local function v(k) return (value(tr, i, guid, P[k], now(k))) end
+  if not c.dest then                                -- (the places a sound can go: the plug-in's own words)
+    c.dest = {}
+    for k = 0, 14 do
+      local _, s = r.TrackFX_FormatParamValueNormalized(tr, i, P.o1dst, k / 14, "")
+      if not s or s == "" then break end
+      c.dest[k + 1] = s == "Shelf" and "" or s:sub(1, 1):upper() .. s:sub(2):lower()    -- (its last place is none)
+    end
+  end
+  local ACC = live and C.accent or 0x7A7A7AFF
+  local FCOL, AMP, GRN = live and BLUE or 0x8A8A8AFF, live and 0xFFB52EFF or 0x8A8A8AFF, live and GREEN or 0x8A8A8AFF
+  local y0, y1 = y + 5, y + h - 60
+  local ky = y1 + 22
+  ---------------- the oscillators: a row each, the names above
+  local ox = x + 8
+  local cols = { { "lvl", "Level", 0.7071 }, { "frm", "Frame", 0 }, { "trn", "Pitch", 0.5, true }, { "voi", "Voice", 0 }, { "det", "Detune", 0.4472 } }
+  local top, rh = y + 26, math.min(46, (h - 30) / 4)
+  text(dl, ox, y + 8, "OSC", ACC, true, 11)
+  for k, q in ipairs(cols) do text(dl, ox + 62 + (k - 1) * 36 - tw(q[2]) / 2, y + 8, q[2], 0x9A9A9AFF, false, 11) end
+  text(dl, ox + 231, y + 8, "Goes to", 0x9A9A9AFF, false, 11)
+  for o = 1, 4 do
+    local pre = o < 4 and "o" .. o or "s"
+    local nm = o < 4 and "Oscillator " .. o or "Sample"
+    local ry = top + (o - 1) * rh
+    local cy = ry + (rh - 3) / 2
+    local on = get(pre .. "sw") >= 0.5
+    r.ImGui_DrawList_AddRectFilled(dl, ox - 3, ry, ox + 294, ry + rh - 3, on and 0xFFFFFF0C or 0xFFFFFF05, 3)
+    key(dl, tr, i, P[pre .. "sw"], "##fvo" .. o, ox + 1, cy - 9, 34, o < 4 and tostring(o) or "SMP", on, on and 0 or 1, nm .. ": on / off", nm:lower(), ACC)
+    for k, q in ipairs(cols) do
+      local p = P[pre .. q[1]]
+      if p then
+        D.bwknob(tr, i, p, "##fvo" .. o .. k, dl, ox + 62 + (k - 1) * 36, cy, 10, on and "light" or "dark", nm:lower() .. " " .. q[2]:lower(), function()
+          local _, f = value(tr, i, guid, p, F.get_norm(tr, i, p))
+          return nm .. " " .. q[2]:lower() .. " " .. f
+        end, q[3], q[4] or false)
+      end
+    end
+    pickkey(dl, tr, i, P[pre .. "dst"], "##fvd" .. o, ox + 222, cy - 9, 70, c.dest, nm .. ": where it goes", nm:lower() .. " destination")
+  end
+  ---------------- one picture for two filters and three envelopes
+  local fx0, fx1 = ox + 300, ox + 562
+  local gw, gh = fx1 - fx0, y1 - y0
+  screen(dl, fx0, y0, fx1, y1)
+  local sel = FC.sel[guid] or 0
+  if sel < 2 then
+    local f = "f" .. sel + 1
+    local on = get(f .. "sw") >= 0.5
+    local col = on and FCOL or 0x7A8A94FF
+    local md = math.floor(now(f .. "mod") * 7 + 0.5) + 1
+    local st = math.min(5, math.floor(now(f .. "sty") * 8 + 0.5) + 1)
+    local fc = 440 * 2 ^ ((8 + 128 * now(f .. "cut") - 69) / 12)
+    local hx = H.clamp(fx0 + gw * math.log(fc / 20) / LN, fx0 + 6, fx1 - 6)
+    r.ImGui_DrawList_PushClipRect(dl, fx0, y0, fx1, y1, true)
+    for _, q in ipairs({ 100, 1000, 10000 }) do
+      local lx = fx0 + gw * math.log(q / 20) / LN
+      r.ImGui_DrawList_AddLine(dl, lx, y0, lx, y1, 0xFFFFFF10, 1)
+    end
+    local function gy(d) return H.clamp(y0 + gh * (0.45 - d / 66), y0 + 3, y1 + 8) end
+    r.ImGui_DrawList_AddLine(dl, fx0, gy(0), fx1, gy(0), 0xFFFFFF14, 1)
+    if md <= 5 then
+      -- (Blend runs from low pass over band pass, or a notch, to high pass)
+      local Q, b = 0.7 * 16 ^ now(f .. "res"), now(f .. "bld") * 2
+      local notch = md <= 4 and st >= 3
+      local lo, bd, hi = math.max(0, 1 - b), 1 - math.abs(1 - b), math.max(0, b - 1)
+      if notch then lo, bd, hi = math.min(1, 2 - b), 0, math.min(1, b) end
+      local two = not notch and (md <= 4 and st == 2)
+      local pt = {}
+      for k = 0, 99 do
+        local u = 20 * 1000 ^ (k / 99) / fc
+        local u2 = u * u
+        local d = 10 * math.log(math.max(1e-9, ((lo - hi * u2) ^ 2 + bd * bd * u2 / (Q * Q)) / ((1 - u2) ^ 2 + u2 / (Q * Q))), 10)
+        if two then                                 -- (a second stage, without the peak)
+          d = d + 10 * math.log(math.max(1e-9, (lo * lo + bd * bd * u2 * 2 + hi * hi * u2 * u2) / (1 + u2 * u2)), 10)
+        end
+        pt[k * 2 + 1], pt[k * 2 + 2] = fx0 + gw * k / 99, gy(d)
+      end
+      light(dl, pt, 100, y1, col, on and 0.42 or 0.12, 0.02)
+      if on then glow(dl, pt, 100, col, live and 0xE6F5FFFF or 0x9A9A9AFF) else poly(dl, pt, 100, al(col, 0.8), 1.6) end
+      local at = math.max(1, math.min(100, math.floor((hx - fx0) / gw * 99 + 0.5) + 1))
+      spot(dl, hx, H.clamp(notch and gy(0) or pt[at * 2], y0 + 34, y1 - 32), col)
+    else
+      r.ImGui_DrawList_AddRectFilledMultiColor(dl, hx - 30, y0, hx, y1, al(col, 0), al(col, 0.25), al(col, 0.25), al(col, 0))
+      r.ImGui_DrawList_AddRectFilledMultiColor(dl, hx, y0, hx + 30, y1, al(col, 0.25), al(col, 0), al(col, 0), al(col, 0.25))
+      r.ImGui_DrawList_AddLine(dl, hx, y0, hx, y1, al(col, 0.9), 1.4)
+      local s = vital.MODEL[md] .. ": its picture is in Vital's own window"
+      text(dl, fx0 + (gw - tw(s)) / 2, y0 + gh / 2 - 6, s, 0xFFFFFF90, false, 11)
+    end
+    r.ImGui_DrawList_PopClipRect(dl)
+    text(dl, fx1 - 7 - tw(U.fmt_hz(fc), true, 12), y1 - 20, U.fmt_hz(fc), col, true, 12)
+    key(dl, tr, i, P[f .. "sw"], "##fvfs" .. sel, fx0 + 5, y1 - 22, 28, "ON", on, on and 0 or 1, "Filter " .. sel + 1 .. ": on / off", "filter " .. sel + 1, FCOL)
+    pickkey(dl, tr, i, P[f .. "mod"], "##fvfm" .. sel, fx0 + 36, y1 - 22, 66, vital.MODEL, "The filter model", "filter model")
+    if md <= 4 then                                 -- (nine places, of which these models use five)
+      local sx = fx0 + 105
+      local hit, hov = D.nhit("##fvfy" .. sel, sx, y1 - 22, 88, 18, "The filter's style")
+      r.ImGui_DrawList_AddRectFilled(dl, sx, y1 - 22, sx + 88, y1 - 4, hov and 0x3A3A3AFF or 0x2A2A2AFF, 2)
+      text(dl, sx + 6, y1 - 19, vital.STYLE[st], 0xD0D0D0FF, true, 11)
+      r.ImGui_DrawList_AddTriangleFilled(dl, sx + 77, y1 - 15, sx + 84, y1 - 15, sx + 80.5, y1 - 11, 0x8A8A8AFF)
+      if hit then r.ImGui_OpenPopup(ctx, "##fvfym" .. sel) end
+      if r.ImGui_BeginPopup(ctx, "##fvfym" .. sel) then
+        for k, t in ipairs(vital.STYLE) do
+          if U.mi(t, nil, k == st) then M.tset(tr, i, P[f .. "sty"], (k - 1) / 8, "filter style") end
+        end
+        r.ImGui_EndPopup(ctx)
+      end
+    end
+    dragpad("##fvfp" .. sel, fx0, y0 + 24, fx1, y1 - 24, "Drag left / right: cutoff, up / down: resonance (Shift: fine)\nThe cutoff is exact, the picture shows the shape", "filter", function(dx, dy)
+      local a = S.fcsyn
+      if not a then a = { f = F.get_norm(tr, i, P[f .. "cut"]), q = F.get_norm(tr, i, P[f .. "res"]) }; S.fcsyn = a end
+      if dx ~= 0 then a.f = H.clamp(a.f + dx / gw * math.log(1000, 2) * 12 / 128, 0, 1); F.set_norm(tr, i, P[f .. "cut"], a.f) end
+      if dy ~= 0 then a.q = H.clamp(a.q - dy / gh, 0, 1); F.set_norm(tr, i, P[f .. "res"], a.q) end
+    end)
+    for k, q in ipairs({ { "cut", "Cutoff" }, { "res", "Reso", 0.5 }, { "bld", "Blend", 0 }, { "drv", "Drive", 0 }, { "key", "Key", 0.5, true }, { "mix", "Mix", 1 } }) do
+      knob(dl, tr, i, guid, P[f .. q[1]], "##fvfk" .. sel .. k, q[2], k <= 3 and "light" or "dark", fx0 + 20 + (k - 1) * 44, ky, q[3], q[4] or false)
+    end
+  else
+    local e = "e" .. sel - 1
+    local ecol = sel == 2 and AMP or sel == 3 and FCOL or GRN
+    local eb, eh = y1 - 8, gh - 42
+    local seg = (gw - 20) / 5
+    -- (a stage is as wide as its knob is far open, not as its time is long: 0 to 32 s would not fit)
+    local xa = fx0 + 10 + seg * now(e .. "a")
+    local xh = xa + seg * 0.8 * now(e .. "h")
+    local xd = xh + 4 + seg * 1.3 * now(e .. "d")
+    local xs = xd + seg * 0.5
+    local xr = xs + 4 + seg * 1.2 * now(e .. "r")
+    local ys = eb - eh * now(e .. "s")
+    local pa, pd, pr = v(e .. "ap"), v(e .. "dp"), v(e .. "rp")
+    local t, n = {}, 0
+    local function add(px, py) t[n * 2 + 1], t[n * 2 + 2] = px, py; n = n + 1 end
+    for k = 0, 12 do add(fx0 + 10 + (xa - fx0 - 10) * k / 12, eb - eh * bend(k / 12, pa)) end
+    add(xh, eb - eh)
+    for k = 1, 14 do add(xh + (xd - xh) * k / 14, eb - eh + (ys - eb + eh) * bend(k / 14, pd)) end
+    add(xs, ys)
+    for k = 1, 14 do add(xs + (xr - xs) * k / 14, ys + (eb - ys) * bend(k / 14, pr)) end
+    local lt = {}                                   -- (the light in steps of about 4 pixels)
+    local m = 0
+    for k = 1, n - 1 do
+      local ax, ay, bx, by = t[k * 2 - 1], t[k * 2], t[k * 2 + 1], t[k * 2 + 2]
+      local sn = math.max(1, math.ceil((bx - ax) / 4))
+      for z = 0, sn - 1 do lt[m * 2 + 1], lt[m * 2 + 2] = ax + (bx - ax) * z / sn, ay + (by - ay) * z / sn; m = m + 1 end
+    end
+    lt[m * 2 + 1], lt[m * 2 + 2] = t[n * 2 - 1], t[n * 2]
+    light(dl, lt, m + 1, eb, ecol, 0.40, 0.03)
+    glow(dl, t, n, ecol, live and 0xFFF6E6FF or 0x9A9A9AFF)
+    for _, q in ipairs({ { xa, eb - eh }, { xd, ys }, { xr, eb } }) do
+      r.ImGui_DrawList_AddCircleFilled(dl, q[1], q[2], 4.5, ecol, 18)
+      r.ImGui_DrawList_AddCircleFilled(dl, q[1], q[2], 2.5, 0xFFFFFFFF, 14)
+    end
+    dragpad("##fvep" .. sel, fx0, y0 + 24, fx1, y1, "Drag a dot: attack, decay and sustain, release (Shift: fine)\nThe picture shows the shape, not the times", "envelope", function(dx, dy)
+      local a = S.fcsyn
+      if not a then
+        local mx = r.ImGui_GetMousePos(ctx)
+        local q = mx < (xa + xd) / 2 and 1 or mx < (xs + xr) / 2 and 2 or 3
+        a = { q = q, k = ({ 1, 1.3, 1.2 })[q], p = P[e .. ({ "a", "d", "r" })[q]], s = F.get_norm(tr, i, P[e .. "s"]) }
+        a.v = F.get_norm(tr, i, a.p)
+        S.fcsyn = a
+      end
+      if dx ~= 0 then a.v = H.clamp(a.v + dx / seg / a.k, 0, 1); F.set_norm(tr, i, a.p, a.v) end
+      if dy ~= 0 and a.q == 2 then a.s = H.clamp(a.s - dy / eh, 0, 1); F.set_norm(tr, i, P[e .. "s"], a.s) end
+    end)
+    for k, q in ipairs({ { "a", "Attack" }, { "h", "Hold", 0 }, { "d", "Decay" }, { "s", "Sustain", 1 }, { "r", "Release" } }) do
+      knob(dl, tr, i, guid, P[e .. q[1]], "##fvek" .. sel .. k, q[2], "light", fx0 + 27 + (k - 1) * 52, ky, q[3], false)
+    end
+  end
+  for k, q in ipairs({ { "FILT 1", FCOL, "Filter 1" }, { "FILT 2", FCOL, "Filter 2" }, { "ENV 1", AMP, "Envelope 1: the level" }, { "ENV 2", FCOL, "Envelope 2" }, { "ENV 3", GRN, "Envelope 3" } }) do
+    if D.nbtn(dl, "##fvt" .. k, fx0 + 5 + (k - 1) * 51, y0 + 4, 48, 18, q[1], sel == k - 1, q[2], q[3]) then FC.sel[guid] = k - 1 end
+  end
+  ---------------- the macros, the effects, the LFO rates and the way out
+  local gx = fx1 + 8
+  local cw = (x + w - 6 - gx) / 4
+  listkey(dl, guid, x + w - 25, y0)
+  text(dl, gx, y + 8, "MACRO", ACC, true, 11)
+  for o = 1, 4 do knob(dl, tr, i, guid, P["m" .. o], "##fvm" .. o, tostring(o), "mid", gx + cw * (o - 0.5), y + 40, 0, false) end
+  local fy = (y + 68 + ky - 14) / 2 - 29
+  local bw = (cw * 4 - 6) / 3
+  for k, q in ipairs(vital.FX) do
+    local on = get("x" .. k) >= 0.5
+    key(dl, tr, i, P["x" .. k], "##fvx" .. k, gx + ((k - 1) % 3) * (bw + 3), fy + (k - 1) // 3 * 20, bw, q[2], on, on and 0 or 1, q[1]:gsub(" fx", " (effect)") .. ": on / off", q[1]:lower(), ACC)
+  end
+  for o = 1, 3 do
+    local s = math.floor(get("l" .. o .. "s") * 4 + 0.5)
+    knob(dl, tr, i, guid, P["l" .. o .. (s >= 1 and s <= 3 and "t" or "f")], "##fvl" .. o, "LFO" .. o, "dark", gx + cw * (o - 0.5), ky, nil, false)
+  end
+  knob(dl, tr, i, guid, P.vol, "##fvv", "Vol", "mid", gx + cw * 3.5, ky, nil, false)
 end
 
 function FC.draw(c, tr, i, guid, x, y, w, h, dl)
