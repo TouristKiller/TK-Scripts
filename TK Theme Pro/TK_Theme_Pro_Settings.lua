@@ -1,6 +1,6 @@
 -- @description TK Theme Pro - settings
 -- @author TouristKiller
--- @version 0.5.0
+-- @version 0.5.1
 -- TK Theme Pro's settings: the switches the theme itself has (WALTER parameters), other background
 -- colours (tools/look.lua), and its colours for the other TK scripts (TK_Theme_Pro_Palette.lua).
 -- The theme works without it.

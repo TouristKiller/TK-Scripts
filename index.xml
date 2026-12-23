@@ -919,11 +919,8 @@
 
   <category name="TK Theme Pro">
     <reapack name="TK_Theme_Pro" type="script" desc="TK Theme Pro">
-    <version name="0.5.0" author="TouristKiller" time="2026-12-22T18:39:44Z">
-      <changelog><![CDATA[+ Transport: another action or script behind the theme's own keys, such as the mixer, marker, undo and metronome keys (Settings > Transport). The gear, and REAPER's own play, stop, pause, record and repeat, stay as they are
-+ Transport: up to three buttons of your own, left of the window keys: pick an action or script and one of 16 icons; lit while the action is on. A narrow transport has no room for them, unless you switch the play rate off
-# Track panel: with empty slots in the list of inserts (REAPER 7.75+) the last effects could be out of sight, though the track had room for them. The column at the right now is as high as the track, and an empty row only shows itself (with a plus) under the mouse
-# Track panel: tracks that don't scroll with the mouse over the inserts or sends: the settings and the README now say which option of REAPER helps]]></changelog>
+    <version name="0.5.1" author="TouristKiller" time="2026-12-23T14:29:30Z">
+      <changelog><![CDATA[# REAPER's own plug-ins (ReaComp, ReaEQ, ReaDelay...) and other windows with faders showed small knobs in their place: they have faders again, in the style of the theme]]></changelog>
       <source main="main" file="TK_Theme_Pro_Settings.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/TK_Theme_Pro_Settings.lua</source>
       <source main="main" file="TK_Theme_Pro_Toolbar.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/TK_Theme_Pro_Toolbar.lua</source>
       <source main="main" file="tools/TK_Theme_Pro_Start.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/tools/TK_Theme_Pro_Start.lua</source>
