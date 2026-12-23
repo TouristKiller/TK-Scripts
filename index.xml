@@ -861,7 +861,7 @@
 
  <category name="TK Theme Bit">
     <reapack name="TK_Theme_Bit" type="script" desc="TK Theme Bit">
-    <version name="0.9.39" author="TouristKiller" time="2026-12-23T00:27:14Z">
+    <version name="0.9.40" author="TouristKiller" time="2026-12-23T15:49:48Z">
      <source main="main" file="TK_Theme_Bit_Settings.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Settings.lua</source>
      <source main="main" file="TK_Theme_Bit_File_Menu.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_File_Menu.lua</source>
      <source main="main" file="TK_Theme_Bit_Add_Menu.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Add_Menu.lua</source>
@@ -909,9 +909,10 @@
      <source type="theme" file="TK Theme Bit.ReaperThemeZip">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK%20Theme%20Bit.ReaperThemeZip</source>
      <source type="theme" file="TK Theme Bit.ReaperTheme">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK%20Theme%20Bit.ReaperTheme</source>
      <changelog><![CDATA[
-+ Mixer: a folder track can have an arrow in its name block. A click shows or hides the folder's tracks in the mixer, the track list stays as it is. Off by default: Settings > Tracks & Mixer > Folders > Mixer arrow
-+ Bit Devices: panels for eight more Kilohearts plug-ins: kHs 3-Band EQ, Ladder Filter, Comb Filter, Bitcrush, Limiter, Gate, Dynamics and Reverb. Drag in the picture to set them. Gate has the SIDECHAIN 3/4 key too
-+ The folder triangles have a thin dark edge, so they also read on a light track colour
++ REAPER's own plug-ins and windows: the standing faders of ReaComp, ReaEQ, ReaDelay and the others have Bit's thin orange handle, as the lying sliders do. So does the pan slider in Item Properties
++ The wet knob at the top of every FX window, and the Pitch and Rate knobs of the Media Explorer: a flat grey disc
++ The meters in REAPER's plug-ins and JSFX run from green to yellow with red for clipping, no longer teal
++ The routing window's buttons and the Media Explorer's arrows are drawn in Bit's style
 ]]></changelog>
     </version>
     </reapack>
