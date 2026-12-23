@@ -2026,7 +2026,7 @@
 
 <category name="TK Kit Maker">
     <reapack name="TK_Kit_Maker.lua" type="script" desc="TK Kit Maker">
-        <version name="2.3.0" author="TouristKiller &amp; Flurmechanik" time="2026-12-23T00:20:00Z">
+        <version name="2.4.0" author="TouristKiller &amp; Flurmechanik" time="2026-12-23T20:16:00Z">
             <source main="main">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Kit%20Maker/TK_Kit_Maker.lua</source>
             <source main="main" file="TK_Kit_Maker_PlayStop.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Kit%20Maker/TK_Kit_Maker_PlayStop.lua</source>
             <source file="core/analyzer.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Kit%20Maker/core/analyzer.lua</source>
@@ -2035,6 +2035,7 @@
             <source file="core/categories.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Kit%20Maker/core/categories.lua</source>
             <source file="core/colgroups.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Kit%20Maker/core/colgroups.lua</source>
             <source file="core/convert.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Kit%20Maker/core/convert.lua</source>
+            <source file="core/copies.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Kit%20Maker/core/copies.lua</source>
             <source file="core/dialogs.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Kit%20Maker/core/dialogs.lua</source>
             <source file="core/drag_in.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Kit%20Maker/core/drag_in.lua</source>
             <source file="core/drum.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Kit%20Maker/core/drum.lua</source>
@@ -2047,6 +2048,7 @@
             <source file="core/lane.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Kit%20Maker/core/lane.lua</source>
             <source file="core/loudness.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Kit%20Maker/core/loudness.lua</source>
             <source file="core/naming.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Kit%20Maker/core/naming.lua</source>
+            <source file="core/note_names.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Kit%20Maker/core/note_names.lua</source>
             <source file="core/pad_move.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Kit%20Maker/core/pad_move.lua</source>
             <source file="core/pad_output.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Kit%20Maker/core/pad_output.lua</source>
             <source file="core/padnames.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Kit%20Maker/core/padnames.lua</source>
@@ -2137,9 +2139,10 @@
             <source file="ui/transport_bar.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Kit%20Maker/ui/transport_bar.lua</source>
             <source file="USER_GUIDE.pdf">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Kit%20Maker/USER_GUIDE.pdf</source>
             <changelog><![CDATA[
-v2.3.0
-+ Everything in the window can be bigger or smaller: text, buttons, pads and steps, from 75% to 200%. Choose it under Size of text and buttons, behind the sliders button at the top right. The window grows along, as far as the screen has room. Needs ReaImGui 0.10 or newer.
-# The bar at the top is lower, which leaves more room for the page.
+v2.4.0
+# A copy of a kit is a kit of its own: a duplicated track, a pasted one, or a track template you insert again. Kit Maker did not see the copy of a kit on one track, and Play started every copy at the same time.
++ The notes in the MIDI editor are called after the pads, and change along with them. A name you typed there yourself stays.
++ Small tracks for the pads, behind the sliders button: makes the tracks of the pads low in REAPER, in the kits of the project and in new ones. The track with the drum engine keeps its height. Off by default.
 ]]></changelog>
         </version>
     </reapack>

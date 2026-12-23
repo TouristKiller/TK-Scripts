@@ -12,6 +12,7 @@ local Tags = require("core.tags")
 local Analyzer = require("core.analyzer")
 local Heatmap = require("core.heatmap")
 local RS5K = require("core.rs5k")
+local NoteNames = require("core.note_names")
 local Drum = require("core.drum")
 local Pads = require("core.padnames")
 local Lane = require("core.lane")
@@ -1276,6 +1277,7 @@ local function append_child_track_to_folder(parent)
     end
   end
   r.SetMediaTrackInfo_Value(child, "I_FOLDERDEPTH", -1)
+  Rack.size_track(child)
 
   return child
 end
@@ -1349,7 +1351,7 @@ local function load_sample_to_rack_slot(app, parent_track, sample_path, slot)
   local ok = target_track and load_sample_into_rs5k(target_track, sample_path, note)
   if ok and target_track then
     r.GetSetMediaTrackInfo_String(target_track, "P_NAME", file_stem(sample_path), true)
-    RS5K.set_note_name(parent_track, note, role_of(sample_path))
+    NoteNames.first(parent_track, note, role_of(sample_path))
   end
 
   r.PreventUIRefresh(-1)
@@ -1649,8 +1651,8 @@ local function build_engine_rack(rack_name, mapped_by_slot, one_track, undo_labe
     for slot = 1, Drum.PADS do
       local item = mapped_by_slot[slot]
       local role = item and role_of(item.sample_path)
-      RS5K.set_note_name(track, RS5K_BASE_NOTE + slot - 1, role)
-      if player ~= track then RS5K.set_note_name(player, RS5K_BASE_NOTE + slot - 1, role) end
+      NoteNames.first(track, RS5K_BASE_NOTE + slot - 1, role)
+      if player ~= track then NoteNames.first(player, RS5K_BASE_NOTE + slot - 1, role) end
     end
     r.SetOnlyTrackSelected(track)
   end
@@ -1691,7 +1693,7 @@ local function build_rs5k_rack(rack_name, mapped_by_slot, rack_slots, undo_label
     if item then
       r.GetSetMediaTrackInfo_String(tr, "P_NAME", item.sample_name, true)
       load_sample_into_rs5k(tr, item.sample_path, midi_note, item.range)
-      RS5K.set_note_name(folder_track, midi_note, role_of(item.sample_path))
+      NoteNames.first(folder_track, midi_note, role_of(item.sample_path))
     else
       r.GetSetMediaTrackInfo_String(tr, "P_NAME", string.format("Pad %02d", slot), true)
       create_empty_rs5k(tr, midi_note)
@@ -1699,6 +1701,7 @@ local function build_rs5k_rack(rack_name, mapped_by_slot, rack_slots, undo_label
     r.SetMediaTrackInfo_Value(tr, "I_FOLDERDEPTH", slot == rack_slots and -1 or 0)
   end
 
+  Rack.size_tracks(folder_track)
   r.PreventUIRefresh(-1)
   r.TrackList_AdjustWindows(false)
   r.UpdateArrange()
@@ -1744,7 +1747,7 @@ local function build_container_rack(rack_name, mapped_by_slot, rack_slots, undo_
     if item then
       load_sample_into_fx(track, addr, item.sample_path, RS5K_BASE_NOTE + (slot - 1), item.range)
       if guids[slot] then Pads.suggest(track, guids[slot], item.sample_name) end
-      RS5K.set_note_name(track, RS5K_BASE_NOTE + (slot - 1), role_of(item.sample_path))
+      NoteNames.first(track, RS5K_BASE_NOTE + (slot - 1), role_of(item.sample_path))
     elseif guids[slot] then
       Pads.suggest(track, guids[slot], string.format("Pad %02d", slot))
     end
@@ -4383,7 +4386,7 @@ local function fill_selected_rack_from_grid(app, picks)
         local note = RS5K_BASE_NOTE + (slot - 1)
         if load_sample_into_rs5k(tr, item.sample_path, note) then
           r.GetSetMediaTrackInfo_String(tr, "P_NAME", item.sample_name, true)
-          RS5K.set_note_name(parent, note, role_of(item.sample_path))
+          NoteNames.first(parent, note, role_of(item.sample_path))
           replaced = replaced + 1
         end
       else
@@ -5658,6 +5661,7 @@ function M.init(app)
     bars_shown = loaded.bars_shown,
     on_top = loaded.on_top,
     ui_scale = loaded.ui_scale,
+    small_tracks = loaded.small_tracks,
     files = {},
     filtered_files = {},
     selected_file = nil,

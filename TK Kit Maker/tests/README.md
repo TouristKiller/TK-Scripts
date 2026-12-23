@@ -57,6 +57,7 @@ pip install lupa
 | `test_tagsave.lua` | How measurements are kept: new ones added to the file, the last one counting, and reading it in pieces. |
 | `test_stale.lua` | Detecting an edited sample, and that a cache without the stamp still loads. |
 | `test_catfolder.lua` | Which name a category filter reads: the file first, the folder only when the file names nothing, and plural folders. |
+| `test_copies.lua` | A copy of a kit in a container: which sampler is which pad, its names and its sound, once REAPER gave them all new GUIDs. |
 | `test_cueonly.lua` | "Cue file only": that it removes exactly what the stitcher took in, and nothing it skipped. |
 | `test_lane.lua` | What a lane resolves to, and that a container address moves when the FX chain around it does. |
 | `test_rack.lua` | Finding the rack you are pointing at: the folder walk at any nesting depth, and a container found by GUID rather than by index. |
@@ -131,6 +132,7 @@ bash tests/window/run.sh scale_pick.lua                   # choosing a size: the
 TK_SCALE=150 bash tests/window/run.sh moves.lua one       # any of them with everything at another size
 bash tests/window/run.sh lists.lua one 1280 900          # every list opens inside the window, at any size
 bash tests/window/run.sh bars_outputs.lua one            # bars side by side, no steps, outputs, space (also: tracks, rs5k; and a size)
+bash tests/window/run.sh copies.lua one                   # copies of a kit, note names, small tracks (also: tracks, rs5k)
 bash tests/window/run.sh moves.lua tracks                 # moving, swapping and copying pads (also: one, rs5k)
 bash tests/window/run.sh short_kit.lua                    # a kit with fewer than sixteen pads, and samples on the others
 bash tests/window/run.sh make_kits.lua x 1148 805     # every control of Explosion and Builder, at a size of your choice

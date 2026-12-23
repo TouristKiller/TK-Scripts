@@ -58,6 +58,9 @@ function RIG.point(what)
   for i=#hist,hpos+1,-1 do hist[i]=nil end
   hist[#hist+1]={s=snap(),w=what} hpos=#hist RIG.undo[#RIG.undo+1]=what end
 RIG.snap=snap
+-- what Duplicate tracks does: the same, with GUIDs of their own
+function RIG.duplicate(from,to) local at=to for i=from,to do local c=clone({name=tracks[i].name,ext=tracks[i].ext,val=tracks[i].val,fx=tracks[i].fx}) gn=gn+1 c.guid="{T"..gn.."}"
+  for _,f in ipairs(c.fx) do gn=gn+1 f.guid="{X"..gn.."}" end at=at+1 table.insert(tracks,at,c) end psc=psc+1 return tracks[to+1] end
 local function restore(s) for i=#tracks,1,-1 do tracks[i]=nil end for i,e in ipairs(s) do local c=clone(e.c) e.t.name,e.t.ext,e.t.val,e.t.fx=c.name,c.ext,c.val,c.fx tracks[i]=e.t end psc=psc+1 end
 function R.Undo_CanUndo2() return hpos>1 and hist[hpos].w or nil end
 function R.Undo_CanRedo2() return hist[hpos+1] and hist[hpos+1].w or nil end

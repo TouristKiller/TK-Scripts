@@ -51,16 +51,6 @@ function M.looks_like(track, fx)
   return false
 end
 
--- Names a note on the track that carries the rack's MIDI, so the piano roll
--- reads "Kick" rather than C2. Only called with a role we actually know: with
--- no name set REAPER keeps showing the pad track's own name, which is the
--- sample filename -- a better fallback than anything we could invent.
-function M.set_note_name(track, note, name)
-  if not track or not name or name == "" then return false end
-  if not r.SetTrackMIDINoteNameEx then return false end
-  return r.SetTrackMIDINoteNameEx(0, track, math.floor(note), -1, name) == true
-end
-
 -- FX index of the first RS5K on the track, or -1. Record-input FX are searched
 -- too, since a rack pad may carry its sampler there.
 -- Parameter lookup by name, cached per instance.

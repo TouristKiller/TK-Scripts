@@ -1096,6 +1096,7 @@ local function create_empty_rack(app, quiet, one_track)
     end
   end
 
+  Rack.size_tracks(parent)
   local rows = collect_rows(parent)
   sync_manager_bus_routing(parent, lane_tracks_from_rows(rows), true)
   apply_rack_midi_input(parent, rows, 6112)

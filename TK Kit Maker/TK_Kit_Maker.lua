@@ -1,7 +1,17 @@
 -- @description TK Kit Maker
 -- @author TouristKiller & Flurmechanik
--- @version 2.3.0
+-- @version 2.4.0
 -- @changelog:
+--   2.4.0
+--   # A copy of a kit is a kit of its own: a duplicated track, a pasted one, or
+--     a track template you insert again. Kit Maker did not see the copy of a kit
+--     on one track, and Play started every copy at the same time.
+--   + The notes in the MIDI editor are called after the pads, and change along
+--     with them. A name you typed there yourself stays.
+--   + Small tracks for the pads, behind the sliders button: makes the tracks of
+--     the pads low in REAPER, in the kits of the project and in new ones. The
+--     track with the drum engine keeps its height. Off by default.
+--
 --   2.3.0
 --   + Everything in the window can be bigger or smaller: text, buttons, pads and
 --     steps, from 75% to 200%. Choose it under Size of text and buttons, behind

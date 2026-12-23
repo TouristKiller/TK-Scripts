@@ -65,6 +65,7 @@ local function default_state()
     on_top = false,
     kit_sampler = "engine",
     pad_auto_name = false,
+    small_tracks = false,
     match_level = true,
     try_on_pad = false,
     relink_prefixes = {},
@@ -139,6 +140,7 @@ local function sanitize(state)
   if Zoom.known(state.ui_scale) and state.ui_scale ~= 100 then out.ui_scale = state.ui_scale end
   out.kit_sampler = state.kit_sampler == "rs5k" and "rs5k" or "engine"
   out.pad_auto_name = state.pad_auto_name == true
+  out.small_tracks = state.small_tracks == true
   out.match_level = state.match_level ~= false
   out.try_on_pad = state.try_on_pad == true
 

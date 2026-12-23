@@ -227,6 +227,34 @@ end
 -- Which sampler new kits get. The user's choice; "rs5k" or the engine.
 M.sampler = "engine"
 
+-- Whether the tracks of the pads are low in the arrange view. The user's choice.
+M.small = false
+local SMALL = 24 -- pixels; REAPER makes it more when the theme wants that
+
+function M.size_track(track)
+  if M.small and track then r.SetMediaTrackInfo_Value(track, "I_HEIGHTOVERRIDE", SMALL) end
+end
+
+-- The tracks of the pads of a kit, all of them. The track with the MIDI and the
+-- drum engine is one to work on, so that one keeps its height. Once the choice
+-- is off, only what is as high as we made it goes back.
+function M.size_tracks(host)
+  if not host or M.container_guid(host) ~= "" or not is_folder(host) then return end
+  local depth = r.GetTrackDepth(host)
+  for i = math.floor(r.GetMediaTrackInfo_Value(host, "IP_TRACKNUMBER")), r.CountTracks(0) - 1 do
+    local track = r.GetTrack(0, i)
+    local d = r.GetTrackDepth(track)
+    if d <= depth then break end
+    if d == depth + 1 and not SeqBus.track_is_seq_bus(track) then
+      if M.small then
+        M.size_track(track)
+      elseif r.GetMediaTrackInfo_Value(track, "I_HEIGHTOVERRIDE") == SMALL then
+        r.SetMediaTrackInfo_Value(track, "I_HEIGHTOVERRIDE", 0)
+      end
+    end
+  end
+end
+
 -- The engine has sixteen pads, and more parameters than REAPER 6 can show a
 -- plug-in to have.
 function M.use_engine(pads)
@@ -305,6 +333,7 @@ function M.build_engine(opts)
 
   if opts.tracks then
     SeqBus.ensure_bus_sends(player, { table.unpack(made, 2, Drum.PADS + 1) })
+    M.size_tracks(host)
   else
     M.set_pad_order(player, M.pad_guids(player, Drum.engine_fx(player)))
     for pad = 1, Drum.PADS do
@@ -346,6 +375,7 @@ function M.add_track_pad(host, pad, note, before)
     r.SetMediaTrackInfo_Value(track, "I_FOLDERDEPTH", closes - (level - deep))
   end
   r.GetSetMediaTrackInfo_String(track, "P_NAME", string.format("Pad %02d", pad), true)
+  M.size_track(track)
   local fx = RS5K.ensure(track, note)
   if fx < 0 then
     if last then r.SetMediaTrackInfo_Value(last, "I_FOLDERDEPTH", r.GetMediaTrackInfo_Value(track, "I_FOLDERDEPTH") + level - deep) end

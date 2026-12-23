@@ -6,6 +6,8 @@ local json = require("core.json")
 local Categories = require("core.categories")
 local Picker = require("core.picker")
 local Rack = require("core.rack")
+local Copies = require("core.copies")
+local NoteNames = require("core.note_names")
 local RS5K = require("core.rs5k")
 local Drum = require("core.drum")
 local Deck = require("core.seq.deck")
@@ -95,8 +97,11 @@ function M.host(app)
   local count = r.GetProjectStateChangeCount and r.GetProjectStateChangeCount(0) or 0
   local selected = Rack.selected_host()
   if count ~= k.seen_count or selected ~= k.seen_selected then
-    k.seen_count, k.seen_selected = count, selected
+    k.seen_count = count
     k.stale = true
+    Copies.tidy()
+    selected = Rack.selected_host()
+    k.seen_selected = selected
     k.kits = list_kits()
     if selected and selected ~= k.track and is_kit(selected, true) then k.track = selected end
     if not valid(k.track) or not Rack.of(k.track) then k.track = k.kits[1] end
@@ -240,6 +245,18 @@ local function refresh(app, track)
   k.armed = Model.rack_all_armed(track, k.rows)
   k.lanes = Model.lane_tracks_from_rows(k.rows)
   Model.sync_note_filters(k.rows)
+  if not k.trial then
+    -- The names on the pads, in the MIDI editor as well. A pad without a sound or
+    -- a name of its own leaves the note as it is: C#2 says more than Pad 02.
+    local names = {}
+    for slot = M.PADS, 1, -1 do
+      local pad = k.pads[slot]
+      local nameless = pad.empty and (not pad.row or pad.name:match("^Pad %d+$"))
+      names[math.floor(pad.note)] = nameless and "" or (app.pad_auto_name and M.auto_name(pad) or pad.name)
+    end
+    NoteNames.set(track, names)
+    NoteNames.set(SeqBus.find_bus(track), names)
+  end
   return k
 end
 

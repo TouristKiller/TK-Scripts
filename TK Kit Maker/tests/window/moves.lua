@@ -40,7 +40,7 @@ do local a,b=pad(1),pad(3)
   Params.set_pad_base(a.row.track,a.row.fx,"pitch",-5) Params.set_pad_base(b.row.track,b.row.fx,"pan",40) RS5K.set_range(b.row.track,b.row.fx,.1,.8)
   if Drum.is(a.row.fx) then Drum.set(a.row.track,a.row.fx,"Choke",3) Drum.set(b.row.track,b.row.fx,"Filter",-30) end
   if not a.row.container then r.SetMediaTrackInfo_Value(a.row.track,"D_VOL",.5) r.TrackFX_AddByName(a.row.track,"ReaComp",false,-1) end
-  RS5K.set_note_name(L.root,36,"Kick") RS5K.set_note_name(L.root,38,"Snare") end
+  r.SetTrackMIDINoteNameEx(0,L.root,36,-1,"Kick") r.SetTrackMIDINoteNameEx(0,L.root,38,-1,"Snare") end
 L.beat() Kit.lock(app,1,true) L.go(30)
 -- page B has steps as well, and so have the rings
 do local D=deck() Deck.page(D,2) D=deck() D.seq.pattern[1][2]=1 D.seq.pattern[3][5]=1 Deck.save(D) L.go(3) Deck.page(deck(),1) L.go(3)

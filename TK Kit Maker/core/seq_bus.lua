@@ -114,6 +114,7 @@ end
 
 function M.engine_id_for(parent)
   if not parent then return 0 end
+  if M.before_number then M.before_number() end -- (core/copies.lua)
   local ok, val = r.GetSetMediaTrackInfo_String(parent, ENGINE_ID_KEY, "", false)
   local id = ok and math.floor(tonumber(val) or 0) or 0
   if id <= 0 then
@@ -121,6 +122,22 @@ function M.engine_id_for(parent)
     r.GetSetMediaTrackInfo_String(parent, ENGINE_ID_KEY, tostring(id), true)
   end
   return id
+end
+
+-- The number a kit has, or 0. The one above makes one when there is none.
+function M.engine_id(track)
+  local ok, val = r.GetSetMediaTrackInfo_String(track, ENGINE_ID_KEY, "", false)
+  return ok and math.floor(tonumber(val) or 0) or 0
+end
+
+-- Another number for a kit that came with the one of the kit it is a copy of,
+-- and the same number on its sequencer. `taken` has the numbers in use.
+function M.renew_engine_id(track, taken)
+  local id
+  repeat id = math.random(1, OWNER_PARAM_MAX) until not taken[id]
+  r.GetSetMediaTrackInfo_String(track, ENGINE_ID_KEY, tostring(id), true)
+  local at = M.find_engine_fx(track) >= 0 and track or M.find_bus(track)
+  if at then M.set_bus_owner(at, M.find_engine_fx(at), id) end
 end
 
 function M.find_engine_fx(track)

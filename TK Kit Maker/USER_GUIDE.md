@@ -23,7 +23,7 @@ whichever page you go to.
 - The **pin** keeps the window on top of others.
 - The **sliders** button holds the colours, the **Size of text and buttons**,
   **Auto name on the pads**, **Keep a
-  pad as loud with another sample**, this manual, and the two folders Kit Maker uses. They are not the same place: the
+  pad as loud with another sample**, **Small tracks for the pads**, this manual, and the two folders Kit Maker uses. They are not the same place: the
   script is installed under `Scripts`, while your Library folders, presets and
   the tag cache are written next to REAPER's own data, in `TK_Kit_Maker`.
 - **Esc** closes the window, **Space** plays and stops the beat, on every page.
@@ -1247,10 +1247,32 @@ right by themselves. **Find missing samples** in the kit menu looks again.
 
 ### Note names
 
-Racks name their MIDI notes after the instrument, so the piano roll reads
-**Kick**, **Snare**, **Closed hihat** rather than C2, D2, F#2. Where the naming
-rules recognise nothing, no name is set and REAPER goes on showing the pad
-track's own name — the sample filename — so those rows never come up blank.
+The notes of a kit are called after its pads, so the piano roll of the MIDI
+editor reads **Kick** rather than C2. Put another sample on a pad or give it
+another name, and the note follows. With **Auto name on the pads** on, the notes
+get those short names too. A pad without a sample has no name.
+
+A name you type in the MIDI editor yourself stays as it is. Clear it there, and
+the note is called after the pad again.
+
+### Copies and track templates
+
+A copy of a kit is a kit of its own. Duplicate its track, paste it, or save the
+kit as a track template and insert that as often as you like: every copy has its
+own pads, sound and pattern, and is in the list of kits at the top. For a kit
+with a track per pad, take the folder with all its tracks.
+
+The first time a copy plays, or the kit it came from, Kit Maker gives the copy a
+number of its own, so that Play starts one kit and not all of them. That is a
+point in REAPER's undo.
+
+### Small tracks for the pads
+
+A kit with a track per pad takes a lot of room in REAPER. **Small tracks for the
+pads**, behind the sliders button, makes those tracks low, in the kits of this
+project and in the ones you make from then on. The folder and the track with the
+drum engine, where the MIDI goes, keep their height. Off by default. Switch it
+off and the tracks go back; one you gave another height yourself stays like that.
 
 ### Save kit
 

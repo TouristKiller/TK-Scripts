@@ -68,6 +68,7 @@ local function save(app)
   b.on_top = app.on_top == true
   b.ui_scale = app.ui_scale
   b.kit_sampler = Rack.sampler
+  b.small_tracks = Rack.small
   b.pad_auto_name = app.pad_auto_name == true
   b.match_level = app.match_level ~= false
   Store.save(b)
@@ -90,6 +91,7 @@ function M.init(app)
   Zoom.set(app.ui_scale)
   app.ui_scale = Zoom.percent
   Rack.sampler = loaded.kit_sampler or "engine"
+  Rack.small = loaded.small_tracks == true
   app.pad_auto_name = loaded.pad_auto_name == true
   app.match_level = loaded.match_level ~= false
   app.song_open = false
@@ -179,6 +181,19 @@ local function settings_popup(app)
   end
   if r.ImGui_IsItemHovered(ctx) then
     r.ImGui_SetTooltip(ctx, "Sets the volume of a pad so that a new sample sounds about as loud as the one it had,\nwhen you load one, try one or roll. The knob shows what it became, and is yours to turn.")
+  end
+  changed, on = r.ImGui_Checkbox(ctx, "Small tracks for the pads##set_small", Rack.small)
+  if changed then
+    Rack.small = on
+    r.Undo_BeginBlock()
+    for _, host in ipairs(Kit.kits(app)) do Rack.size_tracks(host) end
+    r.TrackList_AdjustWindows(false)
+    r.UpdateArrange()
+    r.Undo_EndBlock("TK Kit Maker: Height of the pad tracks", -1)
+    save(app)
+  end
+  if r.ImGui_IsItemHovered(ctx) then
+    r.ImGui_SetTooltip(ctx, "Makes the tracks of the pads low in REAPER, in the kits of this project and in new ones,\nso that a kit takes little room. The track with the drum engine keeps its height.")
   end
   r.ImGui_Separator(ctx)
   Theme.label(ctx, "New kits play through")
