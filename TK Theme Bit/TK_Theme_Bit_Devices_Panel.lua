@@ -9965,6 +9965,15 @@ do
     M.FC.init({ M = M, F = F, S = S, H = H, U = U, D = D, C = C, ctx = function() return ctx end, fonts = function() return font, font_bold end })
   end
 end
+-- TK Grid (grid/grid_panel.lua): a Grid's own panel: its first knobs, a drawing of the patch, the clicked module's knobs
+do
+  local kdir = (({ r.get_action_context() })[2] or ""):match("^(.*)[/\\]") or "."
+  local ok, v = pcall(dofile, kdir .. "/grid/grid_panel.lua")
+  M.GP = (ok and type(v) == "table") and v or nil
+  if M.GP then
+    M.GP.init({ M = M, F = F, S = S, H = H, U = U, D = D, C = C, dir = kdir, ctx = function() return ctx end, fonts = function() return font, font_bold end })
+  end
+end
 -- Wavetable LFO (TK_Theme_Bit_Wavetables.lua): its JSFX, tables, picture and browser
 do
   local kdir = (({ r.get_action_context() })[2] or ""):match("^(.*)[/\\]") or "."
@@ -23825,7 +23834,8 @@ function D.device(tr, i, x, y, h, nested)
   local steps = not eq and not smp and F.is_steps(tr, i)
   local kd = not eq and not smp and not steps and M.devkind(tr, i)
   if kd and r.TrackFX_GetNumParams(tr, i) < 6 then kd = false end   -- (its JSFX did not load: the plain list)
-  local face = not (eq or smp or steps or kd or lfo) and M.FC and M.FC.get(tr, i, guid)
+  local face = not (eq or smp or steps or kd or lfo) and (M.GP and M.GP.get(tr, i, guid) or M.FC and M.FC.get(tr, i, guid))
+  local FP = face and face.gp and M.GP or M.FC   -- (whose face: TK Grid's own panel, or the faces)
   local facev = face and not S.smplist[guid]     -- (its face, or the list)
   local name = F.name(tr, i)
   local pl0 = RC.plugin(tr, i)
@@ -23835,7 +23845,7 @@ function D.device(tr, i, x, y, h, nested)
   local folded = D.folded(tr, guid)
   local w = folded and (STRIP + 1) or (STRIP + D.modpanes_w(tr, guid) + (showr and RPW or 0) + (eq and EQW or smpv and SMPW + (M.smp_own(tr, i) and 100 or 0) or steps and M.steps_w(tr, i, guid)
     or kd == "echo" and M.ECHOW or kd == "arp" and M.ARPW or kd == "multi" and M.MULTIW or kd == "strum" and M.STRUMW or kd == "latch" and M.LATCHW or kd == "length" and M.LENW or M.NFXW[kd]
-    or kd == "comp" and M.COMPW or kd == "lim" and M.LIMW or kd == "afilt" and M.FILTW or facev and M.FC.width(face) or LW) + 2)
+    or kd == "comp" and M.COMPW or kd == "lim" and M.LIMW or kd == "afilt" and M.FILTW or facev and FP.width(face) or LW) + 2)
   r.ImGui_PushID(ctx, guid)
   r.ImGui_DrawList_AddRectFilled(dl, x, y, x + w, y + h, C.dev, 6)
   D.strip_bg(dl, x, y, h, sel)
@@ -23912,7 +23922,7 @@ function D.device(tr, i, x, y, h, nested)
   elseif kd == "afilt" then
     D.afilt_body(tr, i, guid, bx, y, M.FILTW, h, dl)
   elseif facev then
-    M.FC.draw(face, tr, i, guid, bx, y, M.FC.width(face), h, dl)
+    FP.draw(face, tr, i, guid, bx, y, FP.width(face), h, dl)
   else
     local jy, ly = y + 27, y + 27 + ROW + 5
     D.search(guid, bx + 2, y + 4, LW - ((smp or face) and 26 or 4), dl)

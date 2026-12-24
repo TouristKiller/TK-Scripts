@@ -9,7 +9,7 @@ return {
     "Click a module on the shelf to add it, or drag it to its place. Drop it on a cable to put it in between, or on a module to replace that one.",
     "Drag from a dot on the right of a module to a dot on the left of another. Click the end of a cable and drag it away to unplug.",
     "A cable can also go to a knob: that knob then moves. The row under the knobs sets how far, x takes the cable away.",
-    "Mouse wheel: zoom. Drag the background: move around. Fit: everything in view. Delete: removes the chosen module." } },
+    "Mouse wheel: zoom. Drag the background: move around. Fit: everything in view. Map: the whole Grid small in the corner; drag in it to go somewhere, click a module there to zoom to it (it stays away while everything is in view). Delete: removes the chosen module." } },
   { "Wavetables", {
     "The Wavetable module plays a row of waves; Position goes through them. Put a cable from an envelope or LFO on Position and the sound moves.",
     "Tables opens the list: built-in ones, the folders of Serum, Surge XT and Vital if they are on this computer, and your own with Add folder. A click puts one in at once. The arrows take the next one.",
@@ -26,6 +26,15 @@ return {
     "Double-click on an empty spot adds a point, on a point takes it out, on a ring makes the line straight.",
     "hold: waits at the dashed line until you let the key go. loop: goes round up to that line while you hold. once: plays to the end by itself.",
     "Speed makes the whole envelope faster or slower. With a cable to in it also sets the loudness, out is then the sound." } },
+  { "Macros", {
+    "The module Macros has four knobs that move others. Drag from one of its dots to a knob; the row under that knob sets how far. One macro can move as many knobs as you like.",
+    "A handy start for a sound of your own: one macro on the cutoff, the fold and the reverb together. See One knob pad under Synths, Pads." } },
+  { "Filters and shapers", {
+    "Wavefolder: more Fold, more harmonics. Put an envelope on mod. Best on a sine or triangle.",
+    "Comb rings at a pitch: with Noise in it you get a flute or tube, with a short click a string.",
+    "Formant speaks vowels: put an LFO or Steps on mod, and a saw in it.",
+    "Ring Mod: ring and am for bells and robots; up and down with less than 1 Hz and Mix at half for an endless swirl.",
+    "Phaser and EQ run once for all notes in a synth: put them near Out." } },
   { "Glide, mono and legato", {
     "Glide / Mono in the top line adds the module Glide. It works for the whole synth and needs no cables.",
     "poly: as many notes as Voices. mono: one note at a time, each starts again. legato: a note played while another is held goes on in the same sound. Let it go, and the one still held comes back.",

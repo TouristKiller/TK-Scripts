@@ -651,4 +651,118 @@ def("points", 1, { name = "Envelope", ins = { "in", "gate" }, outs = { "out", "e
     return table.concat(s, "\n") end })
 end
 
+-- More shapes and colours --------------------------------------------------------------------------------------------
+-- Folder: what goes over the top is folded back. Worked out as the mean over the way from the last sample to this one
+-- (a known way against aliasing), so it stays clean without 2x. A slow high-pass takes out what Bias shifts.
+def("fold", 1, { name = "Wavefolder", audio = true, ins = { "in", "mod" }, outs = { "out" },
+  knobs = { { "fold", "Fold", 3, 0, 16, .001, LOG(3) }, { "mod", "Mod", 4, -16, 16, .001 }, { "bias", "Bias", 0, -1, 1, .001 }, { "mix", "Mix", 1, 0, 1, .001 } },
+  set = { shape = "sine" }, opts = { { "shape", { "sine", "tri" } } }, tick = "G:r = 1 - 31.4159 / SR;",
+  code = function(c)
+    local o = "t1 = I:in * " .. (c.has("mod") and "max(K:fold + I:mod * K:mod, 0)" or "K:fold") .. " + K:bias;  S:go == 0 ? S:u = t1;\n"
+    if c.set.shape == "sine" then o = o .. "t2 = (t1 + S:u) * 0.785398163397;  t3 = (t1 - S:u) * 0.785398163397;  S:u = t1;  t4 = sin(t2);  abs(t3) > 0.0001 ? t4 *= sin(t3) / t3;"
+    else o = o .. [[
+t2 = (t1 + 1) * 0.25;  t2 = (t2 - floor(t2)) * 4 - 1;  t3 = t2 <= 1 ? t2 * t2 * 0.5 : 1 - (2 - t2) * (2 - t2) * 0.5;  t5 = t1 - S:u;
+abs(t5) > 0.0001 && S:go ? t4 = (t3 - S:p) / t5 : t4 = t2 <= 1 ? t2 : 2 - t2;
+S:u = t1;  S:p = t3;]] end
+    return o .. "\nS:go == 0 ? ( S:go = 1;  S:x = t4; );  S:y = t4 - S:x + S:y * G:r;  S:x = t4;\nS:out = S:y * K:mix + (I:in + S:d) * 0.5 * (1 - K:mix);  S:d = I:in;"
+  end })
+
+-- Ring Mod: ring and AM with its own sine or with what comes in at `by`. up / down: every harmonic the same number of Hz
+-- higher or lower; for that two rows of all-passes make a copy that lags a quarter turn
+local HA, HB = { .6923878, .9360654322959, .9882295226860, .9987488452737 }, { .4021921162426, .8561710882420, .9722909545651, .9952884791278 }
+def("ring", 1, { name = "Ring Mod", audio = true, ins = { "in", "by", "mod" }, outs = { "out" },
+  knobs = { { "hz", "Frequency (Hz)", 220, .1, 8000, .01, LOG(200), when = function(s) return s.key ~= "on" end }, { "ratio", "Ratio", 1.5, .125, 16, .001, LOG(2), when = function(s) return s.key == "on" end }, { "mod", "Mod (oct)", 1, -8, 8, .01 }, { "mix", "Mix", 1, 0, 1, .001 } },
+  set = { mode = "ring", key = "off" }, opts = { { "mode", { "ring", "am", "up", "down" } } }, togs = { { "key", "KEYS", "The frequency follows the notes: the note times Ratio" } },
+  hears = on "key", voiced = on "key",
+  code = function(c)
+    local m, key = c.set.mode, hears(c, "key") local shift = m == "up" or m == "down" local by = c.has("by") and not shift local o = {}
+    if not by then
+      local t = {} if key then t[1] = NOTE end if c.has("mod") then t[#t + 1] = "I:mod * K:mod" end
+      local f = (c.set.key == "on" and "261.6255653 * K:ratio" or "K:hz") .. " / SR" .. (#t > 0 and " * exp((" .. table.concat(t, " + ") .. ") * 0.69314718056)" or "")
+      o[1] = (c.audio("mod") and "S:inc = " .. f or "tf || S:go == 0 ? ( S:go = 1;  S:inc = " .. f .. "; )") .. ";  S:ph += S:inc;  S:ph -= floor(S:ph);  t1 = S:ph * 6.28318530718;" end
+    if not shift then o[#o + 1] = "t2 = I:in * " .. (m == "am" and (by and "(0.5 + 0.5 * I:by)" or "(0.5 + 0.5 * sin(t1))") or by and "I:by" or "sin(t1)") .. ";"
+    else for _, q in ipairs { { "a", HA }, { "b", HB } } do local n = q[1] o[#o + 1] = "t3 = I:in;"
+        for i = 1, 4 do local a, b = "S:" .. n .. (i - 1), "S:" .. n .. i o[#o + 1] = ("t4 = %.13g * (t3 + %sy) - %sx;  "):format(q[2][i] ^ 2, b, a) .. (i == 1 and ("%sx = %sw;  %sw = t3;  "):format(a, a, a) or "%s")
+          -- (what one stage remembers of its input is what the stage before it gave)
+          o[#o] = i == 1 and o[#o] .. ("t5 = %sy;  %sy = %sz;  %sz = t4;  t3 = t4;"):format(b, b, b, b) or (("t4 = %.13g * (t3 + %sy) - t5;  t5 = %sy;  %sy = %sz;  %sz = t4;  t3 = t4;"):format(q[2][i] ^ 2, b, b, b, b, b)) end
+        o[#o + 1] = n == "a" and "t6 = S:l;  S:l = t3;" or "t7 = t3;" end
+      o[#o + 1] = "t2 = t6 * cos(t1) " .. (m == "up" and "+" or "-") .. " t7 * sin(t1);" end
+    o[#o + 1] = "S:out = I:in * (1 - K:mix) + t2 * K:mix;" return table.concat(o, "\n")
+  end })
+
+-- Comb: a tuned echo of one wave long. In tune: the delay makes up for what Damp adds. odd: turned over every round, which
+-- leaves the odd harmonics (hollow, like a tube)
+def("comb", 1, { name = "Comb", audio = true, lib = "pluck", ins = { "in", "mod" }, outs = { "out" }, mem = 8192,
+  knobs = { { "hz", "Frequency (Hz)", 261.63, 20, 8000, .01, LOG(400) }, { "fb", "Feedback", .9, 0, .999, .001 }, { "damp", "Damp", .25, 0, 1, .001 }, { "mod", "Mod (oct)", 1, -8, 8, .01 }, { "mix", "Mix", .7, 0, 1, .001 } },
+  set = { sort = "all", key = "on" }, opts = { { "sort", { "all", "odd" } } }, togs = { { "key", "KEYS", "Follows the notes. Frequency is then the one at middle C" } },
+  hears = on "key", voiced = on "key", tick = "G:q = exp(-6.28318530718 * min(20000 * exp(-4.6 * K:damp), SR * 0.45) / SR);",
+  code = function(c)
+    local odd, t = c.set.sort == "odd", {} if hears(c, "key") then t[1] = NOTE end if c.has("mod") then t[#t + 1] = "I:mod * K:mod" end
+    return (c.audio("mod") and "" or "tf || S:go == 0 ? ") .. "(\n  t1 = K:hz" .. (#t > 0 and " * exp((" .. table.concat(t, " + ") .. ") * 0.69314718056)" or "") .. ";  t2 = min(max(t1, SR / 8000), SR * 0.24) / SR;  t3 = t2 * 6.28318530718;  t4 = cos(t3);\n" ..
+      "  S:g = min(K:fb * sqrt(1 - 2 * G:q * t4 + G:q * G:q) / (1 - G:q), 0.9995);  S:to = max(" .. (odd and "0.5" or "1") .. " / t2 - atan2(G:q * sin(t3), 1 - G:q * t4) / t3, 2.001);  S:l = sqrt(1 - S:g);\n);\n" ..
+      "S:go == 0 ? ( S:go = 1;  S:d = S:to;  memset(M:b, 0, 8192); );  S:d += (S:to - S:d) * " .. (c.audio("mod") and "1" or "0.03") .. ";\n" ..
+      "t1 = pl_cu(M:b, S:w + 8192 - S:d);  S:f = t1 + (S:f - t1) * G:q;  t2 = I:in " .. (odd and "-" or "+") .. " S:f * S:g;  M:b[S:w] = t2;  S:w = (S:w + 1) & 8191;\nS:out = I:in * (1 - K:mix) + t2 * S:l * K:mix;"
+  end })
+
+-- Formant: three band-passes where a mouth has them, for a e i o u and everything in between
+local VOW = { low = { { 600, 1040, 2250, -4, -5 }, { 400, 1620, 2400, -6, -5 }, { 250, 1750, 2600, -14, -8 }, { 400, 750, 2400, -6, -11 }, { 350, 600, 2400, -9, -16 } },
+  mid = { { 650, 1080, 2650, -3, -4 }, { 400, 1700, 2600, -7, -6 }, { 290, 1870, 2800, -8, -9 }, { 400, 800, 2600, -5, -7 }, { 350, 600, 2700, -9, -9 } },
+  high = { { 800, 1150, 2900, -3, -14 }, { 350, 2000, 2800, -9, -8 }, { 270, 2140, 2950, -6, -12 }, { 450, 800, 2830, -6, -11 }, { 325, 700, 2700, -8, -16 } } }
+L.vowels = VOW
+def("formant", 1, { name = "Formant", audio = true, ins = { "in", "mod" }, outs = { "out" },
+  knobs = { { "vow", "Vowel", 0, 0, 4, .001 }, { "size", "Shift (st)", 0, -24, 24, .01 }, { "sharp", "Sharpness", .5, 0, 1, .001 }, { "mod", "Mod", 2, -4, 4, .001 }, { "mix", "Mix", 1, 0, 1, .001 } },
+  set = { voice = "mid" }, opts = { { "voice", { "low", "mid", "high" } } }, tick = "G:s = exp(K:size * 0.057762265);  G:k = 0.16 * exp(1.386 * (1 - 2 * K:sharp));",
+  code = function(c)
+    local v, o = VOW[c.set.voice] or VOW.mid, {} local function pick(k, f) local t = "" for i = 1, 4 do t = t .. ("t2 == %d ? %.6g : "):format(i - 1, f(v[i][k])) end return t .. ("%.6g"):format(f(v[5][k])) end
+    -- a value between two vowels: the first plus so much of the step
+    local function between(k, f) local a, d = pick(k, f), "" for i = 1, 3 do d = d .. ("t2 == %d ? %.6g : "):format(i - 1, f(v[i + 1][k]) - f(v[i][k])) end return "(" .. a .. ") + t3 * (" .. d .. ("%.6g)"):format(f(v[5][k]) - f(v[4][k])) end
+    o[1] = "tf || S:go == 0 ? ( S:go = 1;  t1 = min(max(K:vow" .. (c.has("mod") and " + I:mod * K:mod" or "") .. ", 0), 4);  t2 = min(floor(t1), 3);  t3 = t1 - t2;"
+    for i = 1, 3 do o[#o + 1] = ("  t4 = tan(3.14159265359 * min(exp(%s) * G:s, SR * 0.4) / SR);  S:k%d = G:k%s;  S:a%d = 1 / (1 + t4 * (t4 + S:k%d));  S:b%d = t4 * S:a%d;  S:c%d = t4 * S:b%d;%s"):format(between(i, math.log), i, ({ " * 1.2", " * 0.8", " * 0.6" })[i], i, i, i, i, i, i,
+      i > 1 and ("  S:v%d = exp(%s);"):format(i, between(i + 2, function(x) return x * math.log(10) / 20 end)) or "") end
+    o[#o + 1] = ");\nt9 = 0;"
+    for i = 1, 3 do o[#o + 1] = ("t1 = I:in - S:q%d;  t2 = S:a%d * S:p%d + S:b%d * t1;  t3 = S:q%d + S:b%d * S:p%d + S:c%d * t1;  S:p%d = 2 * t2 - S:p%d;  S:q%d = 2 * t3 - S:q%d;  t9 += t2 * S:k%d%s;"):format(i, i, i, i, i, i, i, i, i, i, i, i, i, i > 1 and " * S:v" .. i or "") end
+    o[#o + 1] = "S:out = I:in * (1 - K:mix) + t9 * 2 * K:mix;" return table.concat(o, "\n")
+  end })
+
+-- Phaser: a row of all-passes that move together, mixed with the sound itself: notches that wander
+def("phaser", 1, { name = "Phaser", chan = true, mono = "poly", audio = true, ins = { "in", "mod" }, outs = { "out" }, stereo = always,
+  knobs = { { "mix", "Mix", .5, 0, 1, .001 }, { "rate", "Rate (Hz)", .3, .01, 10, .01, LOG(1) }, { "depth", "Depth (oct)", 1.5, 0, 4, .01 }, { "hz", "Centre (Hz)", 800, 40, 8000, 1, LOG(800) }, { "fb", "Feedback", .4, -.95, .95, .001 }, { "width", "Width", .5, 0, 1, .001 } },
+  set = { n = "6" }, opts = { { "n", { "4", "6", "8", "12" }, "Stages" } }, tick = "G:i = 8 * K:rate / SR;  G:l = sqrt(1 - K:fb * K:fb);",
+  code = function(c)
+    local n = tonumber(c.set.n) or 6 local o = { "tf || S:go == 0 ? ( S:ph += G:i;  S:ph -= floor(S:ph);  t1 = tan(3.14159265359 * min(max(K:hz * exp((K:depth * sin(6.28318530718 * (S:ph + C:ch * K:width * 0.5))" .. (c.has("mod") and " + I:mod * 2" or "") .. ") * 0.69314718056), 15), SR * 0.45) / SR);  t1 = t1 / (1 + t1);  S:go == 0 ? ( S:go = 1;  S:g = t1; );  S:dg = (t1 - S:g) * 0.125; );",
+      "S:g += S:dg;  t1 = I:in + S:last * K:fb;" }
+    for i = 1, n do o[#o + 1] = ("t2 = (t1 - S:s%d) * S:g;  t3 = t2 + S:s%d;  S:s%d = t3 + t2;  t1 = 2 * t3 - t1;"):format(i, i, i) end
+    o[#o + 1] = "S:last = t1;  S:out = I:in * (1 - K:mix) + t1 * G:l * K:mix;" return table.concat(o, "\n")
+  end })
+
+-- EQ: two shelves and two bells, once for all notes together
+local EQK, EQC = {}, {}
+for r, q in ipairs { { "f", " (Hz)", { 110, 420, 2400, 7500 }, 20, 20000, 1, LOG(632.456) }, { "g", " gain (dB)", { 0, 0, 0, 0 }, -18, 18, .1 }, { "q", " Q", { .7, 1, 1, .7 }, .2, 10, .01, LOG(1) } } do
+  for i, n in ipairs { "Low", "Low mid", "High mid", "High" } do EQK[#EQK + 1] = { q[1] .. i, n .. q[2], q[3][i], q[4], q[5], q[6], q[7], short = r == 1 and ({ "Low", "Lo mid", "Hi mid", "High" })[i] or r == 2 and "Gain" or "Q" } end end
+for i = 1, 4 do local shelf, hi = i == 1 or i == 4, i == 4
+  EQC[1] = (EQC[1] or "") .. (("G:j# = 10 ^ (K:g# / 40);  t1 = tan(3.14159265359 * min(K:f# / SR, 0.45))" .. (shelf and (hi and " * sqrt(G:j#)" or " / sqrt(G:j#)") or "") .. ";  G:k# = 1 / (K:q#" .. (shelf and "" or " * G:j#") .. ");  G:a# = 1 / (1 + t1 * (t1 + G:k#));  G:b# = t1 * G:a#;  G:c# = t1 * G:b#;  G:n# = " ..
+    (hi and "G:k# * (1 - G:j#) * G:j#" or shelf and "G:k# * (G:j# - 1)" or "G:k# * (G:j# * G:j# - 1)") .. (shelf and (hi and ";  G:m# = 1 - G:j# * G:j#" or ";  G:m# = G:j# * G:j# - 1") or "") .. ";\n"):gsub("#", i))
+  EQC[2] = (EQC[2] or "") .. (("t2 = t1 - S:q#;  t3 = G:a# * S:p# + G:b# * t2;  t4 = S:q# + G:b# * S:p# + G:c# * t2;  S:p# = 2 * t3 - S:p#;  S:q# = 2 * t4 - S:q#;  t1 = " .. (hi and "G:j# * G:j# * t1" or "t1") .. " + G:n# * t3" .. (shelf and " + G:m# * t4" or "") .. ";\n"):gsub("#", i)) end
+def("eq", 1, { name = "EQ", chan = true, mono = "poly", audio = true, ins = { "in" }, outs = { "out" }, stereo = always, knobs = EQK, cols = 4, wide = 196, tall = 72, tick = EQC[1],
+  code = function() return "t1 = I:in;\n" .. EQC[2] .. "S:out = t1;" end })
+
+-- Sub: a simple wave one or two octaves below the note. Sound at `in` goes through, so it can sit in a cable
+def("sub", 1, { name = "Sub", audio = true, ins = { "in", "pitch" }, outs = { "out" }, pass = { "in" },
+  knobs = { { "level", "Level", .6, 0, 1, .001 }, { "tune", "Tune (st)", 0, -12, 12, .01 } },
+  set = { wave = "sine", oct = "-1", key = "on" }, opts = { { "wave", { "sine", "tri", "pulse" } }, { "oct", { "0", "-1", "-2" }, "Octave" } }, togs = { { "key", "KEYS", "Follows the notes, without a cable" } },
+  hears = on "key", voiced = on "key",
+  code = function(c)
+    local t = {} if hears(c, "key") then t[1] = NOTE end if c.has("pitch") then t[#t + 1] = "I:pitch" end t[#t + 1] = "K:tune / 12" t[#t + 1] = c.set.oct
+    local w = c.set.wave
+    return (c.audio("pitch") and "" or "tf || S:inc == 0 ? ") .. "S:inc = 261.6255653 / SR * exp((" .. table.concat(t, " + ") .. ") * 0.69314718056);\nS:ph += S:inc;  S:ph >= 1 ? S:ph -= 1;\n" ..
+      (w == "sine" and "t1 = sin(S:ph * 6.28318530718);" or w == "tri" and "t2 = S:ph + 0.25;  t2 >= 1 ? t2 -= 1;  t1 = 1 - 4 * abs(t2 - 0.5);" or
+        -- (both steps rounded off over two samples)
+        "t3 = min(max(S:inc, 0.000001), 0.25);  t2 = S:ph < 0.5 ? S:ph * 2 : S:ph * 2 - 1;  t3 *= 2;  t4 = t2 < t3 ? ( t5 = t2 / t3 - 1;  -t5 * t5 ) : t2 > 1 - t3 ? ( t5 = (t2 - 1) / t3 + 1;  -t5 * t5 ) : 0;\nt1 = t2 < t3 ? ( S:ph < 0.5 ? 1 + t4 : -1 - t4 ) : t2 > 1 - t3 ? ( S:ph < 0.5 ? 1 + t4 : -1 - t4 ) : S:ph < 0.5 ? 1 : -1;") ..
+      "\nS:out = " .. (c.has("in") and "I:in + " or "") .. "t1 * K:level;"
+  end })
+
+-- Macros: four knobs that move others, each with as many cables as you like
+def("macro", 1, { name = "Macros", ins = {}, outs = { "m1", "m2", "m3", "m4" }, knobs = { { "m1", "Macro 1", 0, 0, 1, .0001, short = "1" }, { "m2", "Macro 2", 0, 0, 1, .0001, short = "2" }, { "m3", "Macro 3", 0, 0, 1, .0001, short = "3" }, { "m4", "Macro 4", 0, 0, 1, .0001, short = "4" } },
+  code = function() return "S:m1 = K:m1;  S:m2 = K:m2;  S:m3 = K:m3;  S:m4 = K:m4;" end })
+
 return L

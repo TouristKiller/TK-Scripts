@@ -861,7 +861,7 @@
 
  <category name="TK Theme Bit">
     <reapack name="TK_Theme_Bit" type="script" desc="TK Theme Bit">
-    <version name="0.9.51" author="TouristKiller" time="2026-12-24T21:10:54Z">
+    <version name="0.9.52" author="TouristKiller" time="2026-12-24T23:46:53Z">
      <source main="main" file="TK_Theme_Bit_Settings.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Settings.lua</source>
      <source main="main" file="TK_Theme_Bit_File_Menu.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_File_Menu.lua</source>
      <source main="main" file="TK_Theme_Bit_Add_Menu.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Add_Menu.lua</source>
@@ -884,6 +884,7 @@
      <source main="main" file="TK_Theme_Bit_Key_Popup.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Key_Popup.lua</source>
      <source main="main" file="TK_Theme_Bit_Groove_Popup.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Groove_Popup.lua</source>
      <source main="main" file="TK_Theme_Bit_Browser.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Browser.lua</source>
+     <source main="main" file="TK_Theme_Bit_Studio.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Studio.lua</source>
      <source main="main" file="TK_Theme_Bit_Replace_Samples.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Replace_Samples.lua</source>
      <source main="main" file="TK_Theme_Bit_Midi_Switch.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Midi_Switch.lua</source>
      <source main="main" file="TK_Theme_Bit_Menu_Bar.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Menu_Bar.lua</source>
@@ -912,20 +913,21 @@
      <source file="grid/grid_tables.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/grid/grid_tables.lua</source>
      <source file="grid/grid_fx_patches.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/grid/grid_fx_patches.lua</source>
      <source file="grid/grid_poly_patches.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/grid/grid_poly_patches.lua</source>
+     <source file="grid/grid_def.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/grid/grid_def.lua</source>
+     <source file="grid/grid_panel.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/grid/grid_panel.lua</source>
      <source file="fonts/Lato-Regular.ttf">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/fonts/Lato-Regular.ttf</source>
      <source file="fonts/Lato-Semibold.ttf">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/fonts/Lato-Semibold.ttf</source>
      <source file="fonts/OFL.txt">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/fonts/OFL.txt</source>
      <source type="theme" file="TK Theme Bit.ReaperThemeZip">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK%20Theme%20Bit.ReaperThemeZip</source>
      <source type="theme" file="TK Theme Bit.ReaperTheme">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK%20Theme%20Bit.ReaperTheme</source>
      <changelog><![CDATA[
-+ Fixed: TK Grid: a Grid can have up to 256 knobs. It stopped at 64, so most modules were refused once a Grid had grown (more than 64 needs REAPER 6.74 or newer)
-+ TK Grid: 99 synth presets, in a menu by kind: bass, leads, keys, plucks and strings, bells, pads, brass, drums and more. 18 effects, also in a menu
-+ TK Grid: new module Wavetable, with built-in tables, your own .wav and .wt files and the tables of Serum, Surge XT and Vital when they are installed
-+ TK Grid: new module Pluck, a string that every note strikes; in an effect the track's sound makes it ring
-+ TK Grid: new modules Reverb and Chorus, for synths and effects
-+ TK Grid: new module Glide: glide, mono, legato and the pitch wheel's range
-+ TK Grid: new modules Steps, a step sequencer you draw (4 to 16 steps), and Envelope, with 2 to 8 points of your own
-+ TK Grid: the tabs show the name of the synth or effect, and Tidy up looks at the real width of the modules
++ New: Studio panel: volume, mono, dim and mute for each pair of speakers or headphones, the master's level and loudness, solo, metronome, count-in and pre-roll. It opens with the speaker icon at the bottom of the inspector, as a tab beside it, or on its own (writing the metronome and solo settings needs SWS)
++ Fixed: the dock key of the inspector and of the operators' window could dock the window but not float it again
++ TK Grid: a Grid on a track has its own panel in Devices: the main knobs, a drawing of the patch, and the knobs of the module you click. Double-click a module to open it in the Grid window
++ TK Grid: new modules Wavefolder, Ring Mod (also a frequency shifter), Comb, Formant, Phaser, EQ and Sub, for synths and effects
++ TK Grid: new module Macros: four knobs, each moves as many others as you like
++ TK Grid: 80 more synth presets, also a new kind, Strange and beautiful, and 4 more effects
++ TK Grid: Map: the whole patch small in the corner; drag in it to go somewhere, click a module to zoom to it
 ]]></changelog>
     </version>
     </reapack>

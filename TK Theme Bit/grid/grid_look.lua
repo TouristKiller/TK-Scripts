@@ -6,14 +6,14 @@ local RED, ORANGE, AMBER, GREEN, BLUE, PURPLE, TEAL, GREY = 0xFF3348FF, 0xFF8126
 K.BLUE, K.ORANGE = BLUE, ORANGE
 -- categories: name, colour, modules
 K.CATS = {
-  { "I/O", GREY, { "note", "glide", "audioin", "out", "modout" } }, { "Oscillator", RED, { "osc", "wtable", "pluck", "sampler", "tone", "noise" } }, { "Filter", ORANGE, { "filter", "allpass" } },
-  { "Shaper", AMBER, { "drive", "crush" } }, { "Space", TEAL, { "delay", "chorus", "reverb" } }, { "Mix", PURPLE, { "mix", "blend", "vca", "pan", "join", "cross" } },
+  { "I/O", GREY, { "note", "glide", "audioin", "out", "modout", "macro" } }, { "Oscillator", RED, { "osc", "sub", "wtable", "pluck", "sampler", "tone", "noise" } }, { "Filter", ORANGE, { "filter", "formant", "comb", "eq", "allpass" } },
+  { "Shaper", AMBER, { "drive", "fold", "ring", "crush" } }, { "Space", TEAL, { "delay", "chorus", "phaser", "reverb" } }, { "Mix", PURPLE, { "mix", "blend", "vca", "pan", "join", "cross" } },
   { "Envelope", GREEN, { "adsr", "points", "follow" } }, { "LFO", BLUE, { "lfo", "steps", "random" } }, { "Math", GREY, { "scale" } },
 }
 K.COL = {} for _, c in ipairs(K.CATS) do for _, t in ipairs(c[3]) do K.COL[t] = c[2] end end K.COL.modout = BLUE
 K.KIND = { pitch = ORANGE, gate = 0xFFD83BFF, fm = PURPLE, pm = PURPLE } -- sockets with a signal of their own
 -- knobs that say how much something else does: dark, as they do nothing by themselves
-K.DARK = { osc = { fm = 1, pm = 1 }, wtable = { fm = 1, pm = 1 }, tone = { fm = 1 }, filter = { mod = 1, mod2 = 1, key = 1 }, sampler = { smod = 1 }, delay = { mod = 1 }, allpass = { mod = 1 }, chorus = { mod = 1 }, crush = { mod = 1 }, blend = { mod = 1 }, pan = { mod = 1 }, adsr = { vel = 1 }, points = { vel = 1 }, modout = { lag = 1 } }
+K.DARK = { osc = { fm = 1, pm = 1 }, wtable = { fm = 1, pm = 1 }, tone = { fm = 1 }, filter = { mod = 1, mod2 = 1, key = 1 }, sampler = { smod = 1 }, delay = { mod = 1 }, allpass = { mod = 1 }, chorus = { mod = 1 }, crush = { mod = 1 }, blend = { mod = 1 }, pan = { mod = 1 }, adsr = { vel = 1 }, points = { vel = 1 }, fold = { mod = 1 }, ring = { mod = 1 }, comb = { mod = 1 }, formant = { mod = 1 }, modout = { lag = 1 } }
 
 local function fade(c, a) return c & 0xFFFFFF00 | a end
 K.fade = fade
@@ -48,6 +48,10 @@ local ICON = {
   delay = { { { -.8, .8 }, { -.8, -.9 } }, { { -.25, .8 }, { -.25, -.35 } }, { { .3, .8 }, { .3, .15 } }, { { .8, .8 }, { .8, .5 } } }, mix = { { { -1, -.8 }, { -.2, 0 }, { 1, 0 } }, { { -1, -.27 }, { -.2, 0 } }, { { -1, .27 }, { -.2, 0 } }, { { -1, .8 }, { -.2, 0 } } },
   blend = { { { -1, .7 }, { 1, -.7 } }, { { -1, -.7 }, { 1, .7 } } }, vca = { { { -.7, -.8 }, { .8, 0 }, { -.7, .8 }, { -.7, -.8 } } }, pan = { { { -1, 0 }, { 1, 0 } }, { { -.6, -.4 }, { -1, 0 }, { -.6, .4 } }, { { .6, -.4 }, { 1, 0 }, { .6, .4 } } },
   join = { { { -1, -.7 }, { -.3, -.7 }, { .1, 0 }, { 1, 0 } }, { { -1, .7 }, { -.3, .7 }, { .1, 0 } } }, cross = { { { -1, -.6 }, { -.4, -.6 }, { .4, .6 }, { 1, .6 } }, { { -1, .6 }, { -.4, .6 }, { .4, -.6 }, { 1, -.6 } } },
+  fold = { { { -1, .8 }, { -.6, -.7 }, { -.35, .1 }, { -.1, -.7 }, { .15, .7 }, { .4, -.1 }, { .65, .7 }, { 1, -.8 } } }, ring = { curve(function(x) return -.85 * sin(pi * x * 3) * math.cos(pi * x / 2) end, 40), },
+  comb = { { { -1, .8 }, { -.75, -.8 }, { -.5, .7 }, { -.2, -.55 }, { .05, .7 }, { .35, -.3 }, { .6, .7 }, { .85, -.05 }, { 1, .7 } } }, formant = { { { -1, .8 }, { -.65, -.7 }, { -.35, .3 }, { 0, -.45 }, { .3, .5 }, { .6, -.1 }, { 1, .8 } } },
+  phaser = { { { -1, -.6 }, { -.6, -.6 }, { -.45, .8 }, { -.3, -.6 }, { .2, -.6 }, { .35, .8 }, { .5, -.6 }, { 1, -.6 } } }, eq = { { { -.7, -.9 }, { -.7, .9 } }, { { 0, -.9 }, { 0, .9 } }, { { .7, -.9 }, { .7, .9 } }, { { -1, .3 }, { -.4, .3 } }, { { -.3, -.4 }, { .3, -.4 } }, { { .4, .1 }, { 1, .1 } } },
+  sub = { curve(function(x) return -.8 * sin(pi * x) end) }, macro = { curve(function(x) return -.8 * math.sqrt(math.max(0, 1 - x * x)) end), curve(function(x) return .8 * math.sqrt(math.max(0, 1 - x * x)) end), { { 0, 0 }, { .5, -.5 } } },
   steps = { { { -1, .8 }, { -1, -.1 }, { -.5, -.1 }, { -.5, -.8 }, { 0, -.8 }, { 0, .3 }, { .5, .3 }, { .5, -.4 }, { 1, -.4 }, { 1, .8 } } },
   points = { { { -1, .8 }, { -.65, -.7 }, { -.3, .2 }, { .15, -.45 }, { 1, .8 } }, { { -.65, -.95 }, { -.65, -.55 } }, { { .15, -.7 }, { .15, -.2 } } },
   adsr = { { { -1, .8 }, { -.6, -.8 }, { -.2, -.1 }, { .4, -.1 }, { 1, .8 } } }, follow = { bars { .3, .8, .5, .3, .7, .2 }[1], bars { .3, .8, .5, .3, .7, .2 }[3], bars { .3, .8, .5, .3, .7, .2 }[5], curve(function(x) return -.55 - .35 * sin(pi * (x * 1.3 + .7)) end) }, lfo = { curve(function(x) return -.8 * sin(pi * (x + 1) * .75) end) },
@@ -125,6 +129,26 @@ local PIC = {
   -- the copies as they move
   chorus = function(dl, x, y, w, h, z, c, v, set) frame(dl, x, y, w, h, z) local n = tonumber(set.n) or 3 local d = math.min((v "depth" or 0) / 6, 1) * .75
     for i = 0, n - 1 do plot(dl, x, y, w, h, z, fade(c, i == 0 and 0xFF or 0x80), function(p) return .85 - d * 1.1 + d * sin(2 * pi * (p * 1.5 + i / n)) - .2 end, 48) end end,
+  -- a sine as it comes out
+  fold = function(dl, x, y, w, h, z, c, v, set) frame(dl, x, y, w, h, z) local g, b, m = v "fold" or 0, v "bias" or 0, v "mix" or 1
+    plot(dl, x, y, w, h, z, c, function(p) local s = sin(2 * pi * p) local u = s * g + b if set.shape == "sine" then u = sin(pi / 2 * u) else u = ((u + 1) / 4 % 1) * 4 - 1 if u > 1 then u = 2 - u end end return .85 * (u * m + s * (1 - m)) end, 130) end,
+  ring = function(dl, x, y, w, h, z, c, v, set) frame(dl, x, y, w, h, z) local s = set.mode == "up" or set.mode == "down"
+    if s then local d = set.mode == "up" and 5 or -5 for i = 1, 6 do local q, a = x + w * i / 7, (h - 12 * z) * (1 - i * .12) ImGui.DrawList_AddLine(dl, q, y + h - 4 * z, q, y + h - 4 * z - a, fade(c, 0x40), 1.5 * z) ImGui.DrawList_AddLine(dl, q + d * z, y + h - 4 * z, q + d * z, y + h - 4 * z - a, c, 2 * z) end return end
+    plot(dl, x, y, w, h, z, c, function(p) local a, b = sin(20 * pi * p), sin(2 * pi * p) return .85 * a * (set.mode == "am" and .5 + .5 * b or b) end, 120) end,
+  sub = function(dl, x, y, w, h, z, c, v, set) frame(dl, x, y, w, h, z) plot(dl, x, y, w, h, z, c, function(p) return .85 * (v "level" or 1) * shape(set.wave == "tri" and "tri" or set.wave, p * 4 * 2 ^ tonumber(set.oct)) end, 96) end,
+  -- the answers of these four are worked out as in the module, over 20 Hz .. 20 kHz, 48 dB high
+  comb = function(dl, x, y, w, h, z, c, v, set) frame(dl, x, y, w, h, z) local f0, g, odd, m = v "hz" or 260, v "fb" or 0, set.sort == "odd", v "mix" or 1 local dc = 20000 * exp(-4.6 * (v "damp" or 0))
+    plot(dl, x, y, w, h, z, c, function(p) local f = 20 * 1000 ^ p local a = 2 * pi * f / f0 / (odd and 2 or 1) local k = g / math.sqrt(1 + (f / dc) ^ 2) * (odd and -1 or 1) local re, im = 1 - k * math.cos(a), k * sin(a) local q, l = re * re + im * im, (1 - math.min(g, .9995)) ^ .5 * m
+      local A, B = (1 - m) + l * re / q, -l * im / q return (10 * math.log(A * A + B * B + 1e-9, 10) + 14) / 24 end, 150) end,
+  formant = function(dl, x, y, w, h, z, c, v, set) frame(dl, x, y, w, h, z) local t = K.vowels[set.voice] or K.vowels.mid local q = math.min(math.max(v "vow" or 0, 0), 4) local i = math.min(math.floor(q), 3) local s, k0 = 2 ^ ((v "size" or 0) / 12), .16 * exp(1.386 * (1 - 2 * (v "sharp" or .5))) q = q - i
+    local function at(k, l) local a, b = t[i + 1][k], t[i + 2][k] return l and a * (b / a) ^ q or a + (b - a) * q end local F = { at(1, true) * s, at(2, true) * s, at(3, true) * s } local G = { 1, 10 ^ (at(4) / 20), 10 ^ (at(5) / 20) }
+    plot(dl, x, y, w, h, z, c, function(p) local f, R, I = 100 * 80 ^ p, 0, 0 for n = 1, 3 do local k, u = k0 * ({ 1.2, .8, .6 })[n], f / F[n] local re, im = 1 - u * u, k * u local d = re * re + im * im R, I = R + G[n] * im * im / d, I + G[n] * im * re / d end return (10 * math.log(R * R + I * I + 1e-9, 10) + 18) / 20 end, 90)
+    for n, a in ipairs { "a", "e", "i", "o", "u" } do local lit = math.abs((v "vow" or 0) - n + 1) < .5 K.text(dl, x + w * (n - .5) / 5 - 3 * z, y + h - 13 * z, lit and 0xFFFFFFFF or 0x707070FF, a, 10 * z) end end,
+  phaser = function(dl, x, y, w, h, z, c, v, set) frame(dl, x, y, w, h, z) local f0, fb, m, n = v "hz" or 800, v "fb" or 0, v "mix" or .5, tonumber(set.n) or 6 local l = math.sqrt(1 - fb * fb) * m
+    plot(dl, x, y, w, h, z, c, function(p) local a = -2 * n * math.atan(20 * 1000 ^ p / f0) local R, I = math.cos(a), sin(a) local re, im = 1 - fb * R, -fb * I local d = re * re + im * im local A, B = 1 - m + l * (R * re + I * im) / d, l * (I * re - R * im) / d return (10 * math.log(A * A + B * B + 1e-9, 10) + 10) / 20 end, 130) end,
+  eq = function(dl, x, y, w, h, z, c, v) frame(dl, x, y, w, h, z)
+    plot(dl, x, y, w, h, z, c, function(p) local f, db = 20 * 1000 ^ p, 0
+      for i = 1, 4 do local A, q, u = 10 ^ ((v("g" .. i) or 0) / 40), v("q" .. i) or 1, f / (v("f" .. i) or 1000) local s = math.sqrt(A) / q * u local n, d if i == 1 then n, d = A * A * ((A - u * u) ^ 2 + s * s), (1 - A * u * u) ^ 2 + s * s elseif i == 4 then n, d = A * A * ((1 - A * u * u) ^ 2 + s * s), (A - u * u) ^ 2 + s * s else n, d = (1 - u * u) ^ 2 + (u * A / q) ^ 2, (1 - u * u) ^ 2 + (u / A / q) ^ 2 end db = db + 10 * math.log(n / d, 10) end return db / 20 end, 80) end,
   -- (an idea of the curve: Clean's own formula, also for the other two models)
   filter = function(dl, x, y, w, h, z, c, v, set) frame(dl, x, y, w, h, z) local cut, k = v "cut" or 1000, 2 - 1.9 * (v "res" or 0)
     plot(dl, x, y, w, h, z, c, function(p) local q = 20 * 1000 ^ p / cut local a = 1 / math.sqrt((1 - q * q) ^ 2 + (k * q) ^ 2 + 1e-9) if set.mode == "hp" then a = a * q * q elseif set.mode == "bp" then a = a * q * k end if set.slope == "on" and set.model ~= "ms20" then a = a * math.min(a, 1) end return (20 * math.log(a + 1e-9, 10) + 8) / 32 end, 60) end,

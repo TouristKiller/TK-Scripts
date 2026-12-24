@@ -2431,6 +2431,20 @@ HELP.CHAPTERS = {
       .. "automation mode; SWS ones when SWS is installed); lanes to show." },
     { "p", "The grid button (1/16 and so on) sets the project grid; Snap is in its menu. The overview at the bottom scrolls." },
   } },
+  { "Studio", {
+    { "p", "What you hear and how you record, in one panel. The speaker icon at the foot of the Inspector opens it, as a tab beside the Inspector when that is docked. "
+      .. "Its own dock icon floats it, and it remembers that. The action is TK_Theme_Bit_Studio.lua." },
+    { "i", "Output", "The master's hardware outputs. Click a pair of speakers to listen there (Shift+click: more than one pair); headphones switch on and off. Add makes a new one. "
+      .. "The three dots: speakers or headphones, a name, remove." },
+    { "i", "Level, Mono, Dim, Mute", "Only what you hear. The mix and a render stay the same." },
+    { "i", "Master", "The master's meter, highest peak and loudness. Click the meter to reset the peak. Volume is the master fader, so it is in a render." },
+    { "i", "Solo", "While a track is soloed the others are silent, or stay on softer (REAPER's Solo in front). For all projects." },
+    { "i", "Metronome", "On or off, while playing and recording, its volume, the first beat and its own output, such as your headphones. The output is for all projects." },
+    { "i", "Count-in", "Counts one to four bars first. REAPER only counts with the metronome on; for just the count, switch the metronome's Play and Record off." },
+    { "i", "Pre-roll", "Starts playing one to four bars earlier." },
+    { "k", "Drag / Shift+drag / wheel", "Change a value. Double-click types one, right-click goes back to the default." },
+    { "p", "The metronome's settings, the bars and Softer by need the SWS extension." },
+  } },
   { "TK Grid (beta)", {
     { "p", "Build your own synth (Poly Grid) or effect (FX Grid) from modules and cables. What you build is one plug-in on the selected track." },
     { "i", "Grid icon", "In the transport, left of the clip launcher's: opens and closes it. Orange while open. A narrow transport bar leaves it out. "

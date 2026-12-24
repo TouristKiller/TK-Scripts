@@ -1,11 +1,11 @@
 -- TK Grid: the REAPER side. Files are named after their own contents (hash), so another patch is another
 -- file: copies, undo and two instances with different patches can never get in each other's way.
-return function(Gen)
+return function(Gen, quiet) -- (quiet: only to read patches, the script that asks keeps its own gmem)
 local r = reaper
 -- .jsfx-inc: REAPER loads such a file as a plug-in like any other, but does not list it among the effects to add. Every
 -- cable change makes a file, so without this they would fill the FX browser.
 local Link = { SUB = "TK Grid", EXT = ".jsfx-inc" }
-r.gmem_attach("TKGrid")
+if not quiet then r.gmem_attach("TKGrid") end
 
 local function dir() return r.GetResourcePath() .. "/Effects/" .. Link.SUB end
 function Link.install(p)

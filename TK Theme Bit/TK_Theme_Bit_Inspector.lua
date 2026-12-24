@@ -203,7 +203,7 @@ local function head(title, main)
   r.ImGui_PopFont(ctx)
   if main and not TKBIT_HOST then              -- (TKBIT_HOST: shown inside TK Workbench, which has these)
     -- dock / float (a panel, its left part filled when docked), then close
-    local docked = r.ImGui_IsWindowDocked(ctx)
+    local docked = U.docked                    -- (the window's own answer: a child window always says no)
     r.ImGui_SetCursorScreenPos(ctx, x + w - 38, y + 2)
     if r.ImGui_InvisibleButton(ctx, "##dock", 16, 16) then dock_to = docked and 0 or -1 end
     local hov = r.ImGui_IsItemHovered(ctx)
@@ -2594,12 +2594,32 @@ end
 
 ---------------------------------------------------------------- footer
 -- Bitwig's window footer keys, here at the foot of the inspector: browser, project, studio
--- I/O, keyboard. Each opens REAPER's nearest window and is orange while that is open.
+-- I/O, keyboard. Each opens REAPER's nearest window (Studio: Bit's own panel) and is orange while
+-- that is open.
 local FOOT_H = 30
+U.STUDIO = (debug.getinfo(1, "S").source:match("^@?(.*[\\/])") or "") .. "TK_Theme_Bit_Studio.lua"
+if not r.file_exists(U.STUDIO) then U.STUDIO = nil end
+function U.studio_open()
+  return r.time_precise() - (tonumber(r.GetExtState(U.EXT, "studio_open")) or -9) < 1.5
+end
+-- Studio opens as a tab beside the inspector when that is docked; open behind it, it comes to the front
+function U.studio_run()
+  if not TKBIT_HOST then
+    local dock = r.ImGui_IsWindowDocked(ctx) and tostring(r.ImGui_GetWindowDockID(ctx)) or ""
+    r.SetExtState(U.EXT, "studio_dock", dock, false)
+    -- in the same docker as this panel, which you just clicked: so it is the tab behind. A tab only
+    -- comes to the front when it is new: it closes here and opens again (U.studio_poll)
+    if dock ~= "" and U.studio_open() and r.GetExtState(U.EXT, "studio_in") == dock then
+      U.studio_again = r.time_precise()
+    end
+  end
+  local cmd = r.AddRemoveReaScript(true, 0, U.STUDIO, true)
+  if cmd and cmd > 0 then r.Main_OnCommand(cmd, 0) end
+end
 local FOOTER = {
   { "browser", 50124, "Browser (Media Explorer)" },           -- Media explorer: Show/hide
   { "project", 40021, "Project settings" },                   -- File: Project settings
-  { "studio", 40251, "Studio I/O (routing matrix)" },         -- View: Show routing matrix
+  { "studio", 40251, "Studio: monitors, master, solo, metronome, count-in and pre-roll" },   -- (or REAPER's routing matrix)
   { "hand", nil, "(not used yet)" },
   { "sep" },
   { "keys", 40377, "Keyboard (virtual MIDI keyboard)" },      -- View: Show virtual MIDI keyboard
@@ -2640,7 +2660,17 @@ local function foot_icon(dl, kind, x, y, col)
   end
 end
 
+function U.studio_poll()
+  if not U.studio_again then return end
+  if r.time_precise() - U.studio_again > 3 then U.studio_again = nil
+  elseif not U.studio_open() then
+    U.studio_again = nil
+    U.studio_run()
+  end
+end
+
 local function footer()
+  U.studio_poll()                                  -- (inside the window: it asks where that is docked)
   local dl = r.ImGui_GetWindowDrawList(ctx)
   local x, y = r.ImGui_GetCursorScreenPos(ctx)
   local w = r.ImGui_GetContentRegionAvail(ctx)
@@ -2653,9 +2683,13 @@ local function footer()
       r.ImGui_Dummy(ctx, 2, 20)
       r.ImGui_DrawList_AddLine(dl, bx + 1, by + 3, bx + 1, by + 17, 0x5A5A5AFF, 1)
     else
-      if r.ImGui_InvisibleButton(ctx, "##foot" .. i, 20, 20) and f[2] then r.Main_OnCommand(f[2], 0) end
+      local own = f[1] == "studio" and U.STUDIO
+      if r.ImGui_InvisibleButton(ctx, "##foot" .. i, 20, 20) and f[2] then
+        if own then U.studio_run() else r.Main_OnCommand(f[2], 0) end
+      end
       local hov = r.ImGui_IsItemHovered(ctx)
-      local on = f[2] and r.GetToggleCommandState(f[2]) == 1
+      local on
+      if own then on = U.studio_open() else on = f[2] and r.GetToggleCommandState(f[2]) == 1 end
       foot_icon(dl, f[1], bx + 2, by + 2, on and C.accent or (hov and 0xFFFFFFFF or 0xC4C4C4FF))
       if hov then r.ImGui_SetTooltip(ctx, f[3]) end
     end
@@ -3148,6 +3182,7 @@ local function loop()
   local flags = r.ImGui_WindowFlags_NoCollapse() | r.ImGui_WindowFlags_NoTitleBar()
   local visible, open = r.ImGui_Begin(ctx, "Inspector", true, flags)
   if visible then
+    U.docked = r.ImGui_IsWindowDocked(ctx)
     -- the panel scrolls; the footer stays at the bottom. As Bitwig: the selection's block
     -- at the top, its contents (NOTES / AUDIO EVENT) as a block at the bottom
     if r.ImGui_BeginChild(ctx, "##body", 0, -FOOT_H, 0, U.whold and r.ImGui_WindowFlags_NoScrollWithMouse() or 0) then
@@ -3227,6 +3262,7 @@ function U.ops_loop()
   local visible, open = r.ImGui_Begin(ctx, "Operators", true, flags)
   if visible then
     U.ops_docked = r.ImGui_IsWindowDocked(ctx)
+    U.docked = U.ops_docked
     local w = r.ImGui_GetWindowWidth(ctx)
     if not U.ops_docked and w ~= U.ops_w then
       U.ops_w = w
