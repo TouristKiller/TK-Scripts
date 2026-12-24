@@ -47,8 +47,13 @@ local function filetext(c, guid, file, vals)
   local line = c:sub(a, e - 1):gsub('^<JS "[^"]*"', function() return '<JS "' .. file .. '"' end):gsub("^<JS [^\"]%S*", function() return '<JS "' .. file .. '"' end)
   local rest = c:sub(e)
   if vals and next(vals) then
-    local l = rest:match("^\n([^\n]*)") local t = {} for x in l:gmatch("%S+") do t[#t + 1] = x end
+    -- (64 values, then the name of the preset, then the values from 65 on)
+    local l = rest:match("^\n([^\n]*)") local t, name, p = {}, nil, 1
+    while true do local a, b, x = l:find("^%s*(%S+)", p) if not a then break end
+      if #t == 64 and not name then local q = x:sub(1, 1) if q == '"' or q == "'" or q == "`" then b = l:find(q, l:find(q, p, true) + 1, true) or #l x = l:sub(p, b):gsub("^%s+", "") end name = x else t[#t + 1] = x end
+      p = b + 1 end
     for n, v in pairs(vals) do while #t < n do t[#t + 1] = "-" end t[n] = ("%.10g"):format(v) end
+    if name or #t > 64 then table.insert(t, 65, name or '""') end
     rest = "\n" .. table.concat(t, " ") .. rest:sub(#l + 2)
   end
   return c:sub(1, a - 1) .. line .. rest
@@ -93,9 +98,9 @@ function Link.swap(tr, fx, new, carry, done)
   -- the knobs both have; the others start at their default
   local had, vals, raw = {}, {}, {}
   if not fresh then for _, m in ipairs(old.mods) do for k, n in pairs(m.s) do had[n] = m.id .. "." .. k .. "." .. m.type end end end
-  for i = 501, 500 + Gen.SLOTS do r.gmem_write(i, 0) end
+  for i = 1, Gen.SLOTS do r.gmem_write(select(2, Gen.passed(i)), 0) end
   for _, m in ipairs(new.mods) do for _, k in ipairs(Gen.knobs(new, m)) do local n = m.s[k[1]]
-    if had[n] == m.id .. "." .. k[1] .. "." .. m.type then r.gmem_write(500 + n, 1) else vals[n] = m.k[k[1]] or k[3] raw[n] = Gen.raw(k, vals[n]) end end end
+    if had[n] == m.id .. "." .. k[1] .. "." .. m.type then r.gmem_write(select(2, Gen.passed(n)), 1) else vals[n] = m.k[k[1]] or k[3] raw[n] = Gen.raw(k, vals[n]) end end end
   local title = Link.undo or "Grid: change patch"
   local pre = Link.pre Link.pre = nil -- something of the caller's that belongs to the same undo step
   local function before() if pre then pre() pre = nil end end
@@ -131,9 +136,9 @@ function Link.swap(tr, fx, new, carry, done)
     local N = r.TrackFX_AddByName(tr, "JS:" .. file, false, -1)
     local ok, res = false, false
     if N >= 0 then
-      local wet = r.TrackFX_GetParamFromIdent(tr, fx, ":wet")
-      for i = 0, Gen.SLOTS - 1 do r.TrackFX_SetParam(tr, N, i, raw[i + 1] or (r.TrackFX_GetParam(tr, fx, i))) end
-      r.TrackFX_SetParam(tr, N, wet, (r.TrackFX_GetParam(tr, fx, wet)))
+      local wet, was = r.TrackFX_GetParamFromIdent(tr, fx, ":wet"), Gen.size(old)
+      for i = 0, Gen.size(new) - 1 do if raw[i + 1] or i < was then r.TrackFX_SetParam(tr, N, i, raw[i + 1] or (r.TrackFX_GetParam(tr, fx, i))) end end
+      r.TrackFX_SetParam(tr, N, r.TrackFX_GetParamFromIdent(tr, N, ":wet"), (r.TrackFX_GetParam(tr, fx, wet)))
       r.TrackFX_SetEnabled(tr, N, r.TrackFX_GetEnabled(tr, fx))
       if N ~= fx + 1 then r.TrackFX_CopyToTrack(tr, N, tr, fx + 1, true) end
       if got(27, 1) then r.gmem_write(28, token) ok = got(30, .3) end

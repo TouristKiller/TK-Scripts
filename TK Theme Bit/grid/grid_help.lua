@@ -2,14 +2,46 @@
 return {
   { "What it is", { "Build your own synth (Poly Grid) or effect (FX Grid) from small modules and cables. What you build is one plug-in on the selected track: it saves with the project and its knobs can be automated." } },
   { "Start", {
-    "Select a track. + Poly Grid gives a small synth, + FX Grid an empty effect. Or click one of the examples.",
+    "Select a track. + Poly Grid gives a small synth, + FX Grid an empty effect. Or take a ready-made one from the menus Synths and Effects. Synths has them by kind: bass, leads, keys, pads and so on. Those under With your own sample want a sound file in the Sampler; it stays when you try the next one. The menu stays open, so you can try one after another; click beside it to close it.",
     "To play a synth: arm the track, choose your MIDI keyboard as its input and turn monitoring on. A MIDI item works too.",
-    "Save keeps a Grid under a name, for any project. Yours are in the row My own." } },
+    "Save keeps a Grid under a name, for any project. Yours are in the menu My own, with Delete at the bottom while one is open." } },
   { "Modules and cables", {
     "Click a module on the shelf to add it, or drag it to its place. Drop it on a cable to put it in between, or on a module to replace that one.",
     "Drag from a dot on the right of a module to a dot on the left of another. Click the end of a cable and drag it away to unplug.",
     "A cable can also go to a knob: that knob then moves. The row under the knobs sets how far, x takes the cable away.",
     "Mouse wheel: zoom. Drag the background: move around. Fit: everything in view. Delete: removes the chosen module." } },
+  { "Wavetables", {
+    "The Wavetable module plays a row of waves; Position goes through them. Put a cable from an envelope or LFO on Position and the sound moves.",
+    "Tables opens the list: built-in ones, the folders of Serum, Surge XT and Vital if they are on this computer, and your own with Add folder. A click puts one in at once. The arrows take the next one.",
+    "It reads .wav, .wt and Vital tables that were drawn. Vital tables made in another way: export them as .wav in Vital.",
+    "3, 5 or 7 stacks that many copies, a little out of tune, for wide and thick sounds. Every copy costs CPU." } },
+  { "Steps", {
+    "A row of values, one after the other, in time with the project. Draw them with the mouse; double-click puts a step back.",
+    "Put a cable from out on any knob. For a melody: turn on SEMI, and + / - to go below the note as well, and put out on the pitch of an oscillator.",
+    "gate opens an envelope with every step: put it on the gate of an ADSR and turn NOTE off there. A step all the way down is a rest.",
+    "NOTE starts the row again with every note, ONCE plays it one time. fwd, back, ping and random set the order.",
+    "< and > move all steps one place, Random and Flat fill them. A cable on a step itself moves that step." } },
+  { "Envelope with your own points", {
+    "The module Envelope has 2 to 8 points. Drag a point for its time and level, or the small ring on a line to bend it.",
+    "Double-click on an empty spot adds a point, on a point takes it out, on a ring makes the line straight.",
+    "hold: waits at the dashed line until you let the key go. loop: goes round up to that line while you hold. once: plays to the end by itself.",
+    "Speed makes the whole envelope faster or slower. With a cable to in it also sets the loudness, out is then the sound." } },
+  { "Glide, mono and legato", {
+    "Glide / Mono in the top line adds the module Glide. It works for the whole synth and needs no cables.",
+    "poly: as many notes as Voices. mono: one note at a time, each starts again. legato: a note played while another is held goes on in the same sound. Let it go, and the one still held comes back.",
+    "Glide is the time to the next note. TIED ONLY: it glides only when you play tied.",
+    "Bend range sets how many semitones the pitch wheel goes, up to 48. Without this module it is 2." } },
+  { "Pluck", {
+    "A string that every note strikes. It dies away by itself, so it needs no ADSR.",
+    "Hardness and Position set the attack, Damp and Decay how it goes on. Low notes ring longer than high ones.",
+    "Stiffness moves the higher harmonics apart: a kalimba, a bar, a bell.",
+    "RING lets it ring on after the key is let go. A square LFO on gate strikes it over and over.",
+    "In the FX Grid with KEYS off, the sound of the track makes the string ring: drums become chords." } },
+  { "Reverb and Chorus", {
+    "Both are in Space, in the Poly Grid and in the FX Grid. They have their own Mix: put them in the line, right before Out.",
+    "In a synth they run once for all notes together, so the tail goes on after a note has stopped, and more notes cost nothing extra.",
+    "Reverb: long Decay with a little Shimmer for pads, short Decay and small Size for a room.",
+    "Chorus: a Delay around 1 ms with much Feedback makes a flanger." } },
   { "Knobs", { "Drag up and down, with Shift for small steps. Double-click: back to the start value. Ctrl+Z works for everything." } },
   { "Notes", {
     "In a synth most modules hear the notes by themselves: see the keys NOTE and KEYS on a module.",

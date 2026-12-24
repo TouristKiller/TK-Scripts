@@ -16,10 +16,17 @@ return {
   P("Broken radio", { M("inp", "audioin", 2, 30, 60), M("rnd", "random", 1, 30, 200, { rate = 7, glide = .1 }), M("ton", "tone", 1, 30, 330, { hz = 90 }), M("cru", "crush", 1, 230, 100, { rate = 5000, bits = 7, mod = 1.2 }), M("rng", "vca", 1, 430, 160),
       M("flt", "filter", 1, 430, 300, { cut = 1400, res = .5 }, { mode = "bp" }), M("bld", "blend", 1, 640, 50, { mix = .7 }), M("outp", "out", 2, 850, 50) },
     { "inp.out>cru.in", "rnd.out>cru.mod", "cru.out>rng.in", "ton.out>rng.gain", "rng.out>flt.in", "cru.out>flt.in", "inp.out>bld.dry", "flt.out>bld.wet", "bld.out>outp.in" }),
+  P("Hall", { M("inp", "audioin", 2, 40, 60), M("rv", "reverb", 1, 260, 60, { mix = .3, decay = 3.2, size = .75, pre = 20 }), M("outp", "out", 3, 480, 60) }, { "inp.out>rv.in", "rv.out>outp.in" }),
+  P("Shimmer", { M("inp", "audioin", 2, 40, 60), M("rv", "reverb", 1, 260, 60, { mix = .45, decay = 8, size = .9, shim = .6, damp = .3 }), M("outp", "out", 3, 480, 60) }, { "inp.out>rv.in", "rv.out>outp.in" }),
+  P("Flanger", { M("inp", "audioin", 2, 40, 60), M("ch", "chorus", 1, 260, 60, { mix = .5, rate = .18, depth = 3, ms = .6, fb = .7 }, { n = "1" }), M("outp", "out", 3, 480, 60) }, { "inp.out>ch.in", "ch.out>outp.in" }),
+  P("Ringing strings", { M("inp", "audioin", 2, 40, 60), M("pa", "pluck", 1, 250, 190, { tune = -12, decay = 4, damp = .3 }, { key = "off" }), M("pb", "pluck", 1, 250, 520, { tune = -5, decay = 4, damp = .3 }, { key = "off" }), M("mix", "mix", 1, 470, 190, { a = 1, b = 1 }),
+      M("bld", "blend", 1, 690, 60, { mix = .5 }), M("outp", "out", 3, 910, 60) }, { "inp.out>pa.in", "inp.out>pb.in", "pa.out>mix.a", "pb.out>mix.b", "inp.out>bld.dry", "mix.out>bld.wet", "bld.out>outp.in" }),
   -- the sound stays as it is; its loudness goes to a knob of another plug-in
   P("Loudness to a knob", { M("inp", "audioin", 2, 40, 60), M("fol", "follow", 1, 250, 180, { gain = 12 }), M("mout", "modout", 1, 460, 180), M("outp", "out", 2, 670, 60) }, { "inp.out>outp.in", "inp.out>fol.in", "fol.out>mout.in" }),
   P("Rhythm filter", { M("inp", "audioin", 2, 40, 60), M("lfo", "lfo", 4, 40, 260, { curve = .3, tilt = -.4 }, { wave = "rsaw", clock = "1/8", bi = "off" }), M("flt", "filter", 2, 300, 60, { cut = 220, res = .45, drive = 6, mod = 4.5 }, { model = "ladder" }), M("outp", "out", 3, 540, 60) },
     { "inp.out>flt.in", "lfo.out>flt.mod", "flt.out>outp.in" }),
+  P("Step gate", { M("inp", "audioin", 2, 40, 60), M("st", "steps", 1, 40, 200, { s1 = 1, s2 = 0, s3 = .7, s4 = 1, s5 = 0, s6 = .6, s7 = 1, s8 = 0, s9 = 1, s10 = .5, s11 = 0, s12 = 1, s13 = .7, s14 = 0, s15 = 1, s16 = .4, glide = .06 }), M("vca", "vca", 1, 390, 60), M("outp", "out", 3, 600, 60) }, { "inp.out>vca.in", "st.out>vca.gain", "vca.out>outp.in" }),
+  P("Step filter", { M("inp", "audioin", 2, 40, 60), M("st", "steps", 1, 40, 200, { glide = .15 }), M("flt", "filter", 2, 390, 60, { cut = 220, res = .5, drive = 4, mod = 4.5 }), M("outp", "out", 3, 620, 60) }, { "inp.out>flt.in", "st.out>flt.mod", "flt.out>outp.in" }),
   -- these hear the notes on the track, the last one played
   P("Note filter", { M("inp", "audioin", 2, 40, 60), M("env", "adsr", 2, 40, 260, { a = 3, d = 420, s = .15, r = 260 }), M("flt", "filter", 2, 300, 60, { cut = 180, res = .5, drive = 4, mod = 4.5, key = .5 }, { model = "ladder", slope = "on", fxn = "on" }), M("outp", "out", 3, 560, 60) },
     { "inp.out>flt.in", "env.env>flt.mod", "flt.out>outp.in" }),

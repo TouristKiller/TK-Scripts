@@ -861,7 +861,7 @@
 
  <category name="TK Theme Bit">
     <reapack name="TK_Theme_Bit" type="script" desc="TK Theme Bit">
-    <version name="0.9.50" author="TouristKiller" time="2026-12-24T15:04:45Z">
+    <version name="0.9.51" author="TouristKiller" time="2026-12-24T21:10:54Z">
      <source main="main" file="TK_Theme_Bit_Settings.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Settings.lua</source>
      <source main="main" file="TK_Theme_Bit_File_Menu.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_File_Menu.lua</source>
      <source main="main" file="TK_Theme_Bit_Add_Menu.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Add_Menu.lua</source>
@@ -909,6 +909,7 @@
      <source file="grid/grid_link.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/grid/grid_link.lua</source>
      <source file="grid/grid_look.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/grid/grid_look.lua</source>
      <source file="grid/grid_help.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/grid/grid_help.lua</source>
+     <source file="grid/grid_tables.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/grid/grid_tables.lua</source>
      <source file="grid/grid_fx_patches.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/grid/grid_fx_patches.lua</source>
      <source file="grid/grid_poly_patches.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/grid/grid_poly_patches.lua</source>
      <source file="fonts/Lato-Regular.ttf">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/fonts/Lato-Regular.ttf</source>
@@ -917,13 +918,14 @@
      <source type="theme" file="TK Theme Bit.ReaperThemeZip">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK%20Theme%20Bit.ReaperThemeZip</source>
      <source type="theme" file="TK Theme Bit.ReaperTheme">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK%20Theme%20Bit.ReaperTheme</source>
      <changelog><![CDATA[
-+ New: TK Grid (beta). Build your own synths and effects from modules and cables, with 6 example synths and 12 example effects. Its icon is in the transport, left of the clip launcher's (Settings > Transport > TK Grid icon)
-+ TK Grid: save your own Grids and use them in any project
-+ TK Grid: Modulator Out moves knobs of any plug-in on the same track. Drag its cable to a knob in the Devices panel
-+ TK Grid: effects can follow the notes on their track
-+ TK Grid: Over arrange lays the Grid on REAPER's track area (needs js_ReaScriptAPI)
-+ Fixed: 125 % layout: the track names are bold again, and the names, tempo, time signature and dB values have their right size
-+ Fixed: Track panel: the master's name no longer runs over its crown on a low track
++ Fixed: TK Grid: a Grid can have up to 256 knobs. It stopped at 64, so most modules were refused once a Grid had grown (more than 64 needs REAPER 6.74 or newer)
++ TK Grid: 99 synth presets, in a menu by kind: bass, leads, keys, plucks and strings, bells, pads, brass, drums and more. 18 effects, also in a menu
++ TK Grid: new module Wavetable, with built-in tables, your own .wav and .wt files and the tables of Serum, Surge XT and Vital when they are installed
++ TK Grid: new module Pluck, a string that every note strikes; in an effect the track's sound makes it ring
++ TK Grid: new modules Reverb and Chorus, for synths and effects
++ TK Grid: new module Glide: glide, mono, legato and the pitch wheel's range
++ TK Grid: new modules Steps, a step sequencer you draw (4 to 16 steps), and Envelope, with 2 to 8 points of your own
++ TK Grid: the tabs show the name of the synth or effect, and Tidy up looks at the real width of the modules
 ]]></changelog>
     </version>
     </reapack>

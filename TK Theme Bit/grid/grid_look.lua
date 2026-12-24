@@ -6,14 +6,14 @@ local RED, ORANGE, AMBER, GREEN, BLUE, PURPLE, TEAL, GREY = 0xFF3348FF, 0xFF8126
 K.BLUE, K.ORANGE = BLUE, ORANGE
 -- categories: name, colour, modules
 K.CATS = {
-  { "I/O", GREY, { "note", "audioin", "out", "modout" } }, { "Oscillator", RED, { "osc", "sampler", "tone", "noise" } }, { "Filter", ORANGE, { "filter", "allpass" } },
-  { "Shaper", AMBER, { "drive", "crush" } }, { "Delay", TEAL, { "delay" } }, { "Mix", PURPLE, { "mix", "blend", "vca", "pan", "join", "cross" } },
-  { "Envelope", GREEN, { "adsr", "follow" } }, { "LFO", BLUE, { "lfo", "random" } }, { "Math", GREY, { "scale" } },
+  { "I/O", GREY, { "note", "glide", "audioin", "out", "modout" } }, { "Oscillator", RED, { "osc", "wtable", "pluck", "sampler", "tone", "noise" } }, { "Filter", ORANGE, { "filter", "allpass" } },
+  { "Shaper", AMBER, { "drive", "crush" } }, { "Space", TEAL, { "delay", "chorus", "reverb" } }, { "Mix", PURPLE, { "mix", "blend", "vca", "pan", "join", "cross" } },
+  { "Envelope", GREEN, { "adsr", "points", "follow" } }, { "LFO", BLUE, { "lfo", "steps", "random" } }, { "Math", GREY, { "scale" } },
 }
 K.COL = {} for _, c in ipairs(K.CATS) do for _, t in ipairs(c[3]) do K.COL[t] = c[2] end end K.COL.modout = BLUE
 K.KIND = { pitch = ORANGE, gate = 0xFFD83BFF, fm = PURPLE, pm = PURPLE } -- sockets with a signal of their own
 -- knobs that say how much something else does: dark, as they do nothing by themselves
-K.DARK = { osc = { fm = 1, pm = 1 }, tone = { fm = 1 }, filter = { mod = 1, mod2 = 1, key = 1 }, sampler = { smod = 1 }, delay = { mod = 1 }, allpass = { mod = 1 }, crush = { mod = 1 }, blend = { mod = 1 }, pan = { mod = 1 }, adsr = { vel = 1 }, modout = { lag = 1 } }
+K.DARK = { osc = { fm = 1, pm = 1 }, wtable = { fm = 1, pm = 1 }, tone = { fm = 1 }, filter = { mod = 1, mod2 = 1, key = 1 }, sampler = { smod = 1 }, delay = { mod = 1 }, allpass = { mod = 1 }, chorus = { mod = 1 }, crush = { mod = 1 }, blend = { mod = 1 }, pan = { mod = 1 }, adsr = { vel = 1 }, points = { vel = 1 }, modout = { lag = 1 } }
 
 local function fade(c, a) return c & 0xFFFFFF00 | a end
 K.fade = fade
@@ -37,13 +37,19 @@ local WAVE = {
 }
 local function bars(t) local o = {} for i, h in ipairs(t) do local x = -1 + 2 * (i - .5) / #t o[i] = { { x, -h }, { x, h } } end return o end
 local ICON = {
-  osc = { { { -1, .5 }, { -1, -.6 }, { 0, .5 }, { 0, -.6 }, { 1, .5 } } }, sampler = bars { .15, .5, .95, .6, .8, .35, .5, .2, .1 }, tone = WAVE.sine,
+  osc = { { { -1, .5 }, { -1, -.6 }, { 0, .5 }, { 0, -.6 }, { 1, .5 } } }, wtable = { { { -1, .8 }, { -.6, .1 }, { -.2, .8 }, { .2, .5 }, { .5, .8 } }, { { -.8, .3 }, { -.35, -.5 }, { .05, .3 }, { .4, 0 }, { .75, .3 } }, { { -.6, -.2 }, { -.1, -1 }, { .3, -.2 }, { .65, -.5 }, { 1, -.2 } } }, sampler = bars { .15, .5, .95, .6, .8, .35, .5, .2, .1 }, tone = WAVE.sine,
+  glide = { { { -1, .7 }, { -.45, .7 }, { .35, -.7 }, { 1, -.7 } } },
+  pluck = { { { -1, 0 }, { -.35, .8 }, { 1, 0 } }, { { -1, 0 }, { -.35, -.8 }, { 1, 0 } } },
   noise = { { { -1, .1 }, { -.8, -.6 }, { -.6, .5 }, { -.45, -.2 }, { -.25, .8 }, { -.1, -.8 }, { .1, .3 }, { .3, -.5 }, { .45, .7 }, { .65, -.3 }, { .8, .4 }, { 1, -.1 } } },
   filter = { { { -1, -.2 }, { -.2, -.2 }, { .05, -.35 }, { .25, -.7 }, { .4, -.3 }, { .65, .4 }, { .9, .8 } } }, allpass = { curve(function(x) return .7 * x / (.25 + math.abs(x)) end), { { -1, 0 }, { 1, 0 } } },
   drive = { curve(function(x) return -.8 * (x * 2.4) / (1 + math.abs(x * 2.4)) * 1.3 end) }, crush = { { { -1, .7 }, { -.6, .7 }, { -.6, .25 }, { -.2, .25 }, { -.2, -.2 }, { .2, -.2 }, { .2, -.5 }, { .6, -.5 }, { .6, -.8 }, { 1, -.8 } } },
+  chorus = { curve(function(x) return .55 * math.sin(3.6 * x) + .3 end), curve(function(x) return .55 * math.sin(3.6 * x + .9) - .3 end) },
+  reverb = { { { -1, .9 }, { -1, -.9 } }, { { -.6, .9 }, { -.6, -.4 } }, { { -.2, .9 }, { -.2, 0 } }, { { .2, .9 }, { .2, .3 } }, { { .6, .9 }, { .6, .55 } }, { { 1, .9 }, { 1, .75 } } },
   delay = { { { -.8, .8 }, { -.8, -.9 } }, { { -.25, .8 }, { -.25, -.35 } }, { { .3, .8 }, { .3, .15 } }, { { .8, .8 }, { .8, .5 } } }, mix = { { { -1, -.8 }, { -.2, 0 }, { 1, 0 } }, { { -1, -.27 }, { -.2, 0 } }, { { -1, .27 }, { -.2, 0 } }, { { -1, .8 }, { -.2, 0 } } },
   blend = { { { -1, .7 }, { 1, -.7 } }, { { -1, -.7 }, { 1, .7 } } }, vca = { { { -.7, -.8 }, { .8, 0 }, { -.7, .8 }, { -.7, -.8 } } }, pan = { { { -1, 0 }, { 1, 0 } }, { { -.6, -.4 }, { -1, 0 }, { -.6, .4 } }, { { .6, -.4 }, { 1, 0 }, { .6, .4 } } },
   join = { { { -1, -.7 }, { -.3, -.7 }, { .1, 0 }, { 1, 0 } }, { { -1, .7 }, { -.3, .7 }, { .1, 0 } } }, cross = { { { -1, -.6 }, { -.4, -.6 }, { .4, .6 }, { 1, .6 } }, { { -1, .6 }, { -.4, .6 }, { .4, -.6 }, { 1, -.6 } } },
+  steps = { { { -1, .8 }, { -1, -.1 }, { -.5, -.1 }, { -.5, -.8 }, { 0, -.8 }, { 0, .3 }, { .5, .3 }, { .5, -.4 }, { 1, -.4 }, { 1, .8 } } },
+  points = { { { -1, .8 }, { -.65, -.7 }, { -.3, .2 }, { .15, -.45 }, { 1, .8 } }, { { -.65, -.95 }, { -.65, -.55 } }, { { .15, -.7 }, { .15, -.2 } } },
   adsr = { { { -1, .8 }, { -.6, -.8 }, { -.2, -.1 }, { .4, -.1 }, { 1, .8 } } }, follow = { bars { .3, .8, .5, .3, .7, .2 }[1], bars { .3, .8, .5, .3, .7, .2 }[3], bars { .3, .8, .5, .3, .7, .2 }[5], curve(function(x) return -.55 - .35 * sin(pi * (x * 1.3 + .7)) end) }, lfo = { curve(function(x) return -.8 * sin(pi * (x + 1) * .75) end) },
   random = { { { -1, .2 }, { -.6, .2 }, { -.6, -.7 }, { -.2, -.7 }, { -.2, .6 }, { .2, .6 }, { .2, -.2 }, { .6, -.2 }, { .6, .4 }, { 1, .4 } } }, scale = { { { -.9, -.45 }, { -.1, .45 } }, { { -.9, .45 }, { -.1, -.45 } }, { { .2, 0 }, { 1, 0 } }, { { .6, -.4 }, { .6, .4 } } },
   note = { { { -.9, -.7 }, { .9, -.7 }, { .9, .7 }, { -.9, .7 }, { -.9, -.7 } }, { { -.3, -.7 }, { -.3, .7 } }, { { .3, -.7 }, { .3, .7 } } }, audioin = { { { -1, 0 }, { .5, 0 } }, { { .1, -.45 }, { .55, 0 }, { .1, .45 } }, { { 1, -.8 }, { 1, .8 } } },
@@ -104,11 +110,35 @@ local PIC = {
   crush = function(dl, x, y, w, h, z, c, v) frame(dl, x, y, w, h, z) local n = math.max(2, math.min(24, 2 ^ ((v "bits" or 8) / 2))) plot(dl, x, y, w, h, z, c, function(p) return .85 * math.floor(sin(2 * pi * math.floor(p * 24) / 24) * n + .5) / n end, 96) end,
   delay = function(dl, x, y, w, h, z, c, v) ImGui.DrawList_AddRectFilled(dl, x, y, x + w, y + h, K.WELL, 3 * z) local fb, e, n = math.abs(v "fb" or 0), 1, 7 if fb > 1.5 then fb = fb / 100 end
     for i = 0, n - 1 do local q = x + w * (i + .7) / (n + .4) ImGui.DrawList_AddLine(dl, q, y + h - 4 * z, q, y + h - 4 * z - math.max(e * (h - 9 * z), 1), fade(c, math.floor(0x50 + 0xAF * math.min(e, 1))), 3 * z) e = e * math.min(fb, 1) end end,
+  -- a string that dies away: Position and Hardness set its harmonics, Damp how soon the high ones go
+  pluck = function(dl, x, y, w, h, z, c, v) frame(dl, x, y, w, h, z)
+    local dec, damp, pos, hard, a, top = math.max(v "decay" or 3, .05), v "damp" or 0, v "pos" or .2, v "hard" or .6, {}, 0
+    for n = 1, 9 do a[n] = math.abs(sin(pi * n * pos)) * exp(-n * n * .12 * (1 - hard) ^ 2 - (n - 1) * .1) top = top + a[n] end
+    plot(dl, x, y, w, h, z, c, function(p) local q = 0 for n = 1, 9 do q = q + a[n] * exp(-p * (1.6 / dec ^ .6 + n * n * .5 * damp)) * sin(2 * pi * n * p * 6) end return 1.5 * q / (top + .4) end, 150) end,
+  -- how the sound dies away: the whole of it, and the highs in front. Shimmer: lighter towards the end
+  reverb = function(dl, x, y, w, h, z, c, v) ImGui.DrawList_AddRectFilled(dl, x, y, x + w, y + h, K.WELL, 3 * z)
+    local dec, damp, n = math.max(v "decay" or 3, .05), v "damp" or 0, 44 local p0, sh = math.min((v "pre" or 0) / 1000 / 6, .1), v "shim" or 0
+    for i = 0, n - 1 do local p = i / n if p >= p0 then local t = (p - p0) * 6 local q = x + w * (i + .7) / (n + .4)
+      local a = math.max(1 - t / dec, 0) * (.8 + .2 * sin(i * 12.9898) * sin(i * 4.1)) local b = math.max(1 - t / dec * exp(3.4 * damp) ^ .6, 0) * a
+      if a > 0 then ImGui.DrawList_AddLine(dl, q, y + h - 3 * z, q, y + h - 3 * z - a * (h - 8 * z), fade(c, math.floor(0x48 + 0x60 * sh * p)), 1.6 * z) end
+      if b > 0 then ImGui.DrawList_AddLine(dl, q, y + h - 3 * z, q, y + h - 3 * z - b * (h - 8 * z), fade(c, 0xE0), 1.6 * z) end end end end,
+  -- the copies as they move
+  chorus = function(dl, x, y, w, h, z, c, v, set) frame(dl, x, y, w, h, z) local n = tonumber(set.n) or 3 local d = math.min((v "depth" or 0) / 6, 1) * .75
+    for i = 0, n - 1 do plot(dl, x, y, w, h, z, fade(c, i == 0 and 0xFF or 0x80), function(p) return .85 - d * 1.1 + d * sin(2 * pi * (p * 1.5 + i / n)) - .2 end, 48) end end,
   -- (an idea of the curve: Clean's own formula, also for the other two models)
   filter = function(dl, x, y, w, h, z, c, v, set) frame(dl, x, y, w, h, z) local cut, k = v "cut" or 1000, 2 - 1.9 * (v "res" or 0)
     plot(dl, x, y, w, h, z, c, function(p) local q = 20 * 1000 ^ p / cut local a = 1 / math.sqrt((1 - q * q) ^ 2 + (k * q) ^ 2 + 1e-9) if set.mode == "hp" then a = a * q * q elseif set.mode == "bp" then a = a * q * k end if set.slope == "on" and set.model ~= "ms20" then a = a * math.min(a, 1) end return (20 * math.log(a + 1e-9, 10) + 8) / 32 end, 60) end,
 }
 K.PIC = PIC
+-- a wavetable: its waves one behind the other, the one at place v lit (and at `live`, while something moves it)
+function K.table(dl, x, y, w, h, z, c, t, v, live)
+  local n = math.min(#t, 10) local dx, dy = (n > 1 and w * .22 / (n - 1) or 0), (n > 1 and h * .52 / (n - 1) or 0) local ww, a = w * (n > 1 and .74 or .94), h * (n > 1 and .19 or .4)
+  local x0, y0 = x + w * .02, y + h * (n > 1 and .76 or .5)
+  local function wave(p, col, th) local q = p * (#t - 1) local i = math.min(math.floor(q), #t - 1) local f = q - i local A, B, o = t[i + 1], t[math.min(i + 2, #t)], {} local s = p * (n - 1)
+    for k = 1, #A do o[k * 2 - 1], o[k * 2] = x0 + s * dx + ww * (k - 1) / (#A - 1), y0 - s * dy - (A[k] + (B[k] - A[k]) * f) * a end poly(dl, o, col, th) end
+  if n > 1 then for i = n, 1, -1 do wave((i - 1) / (n - 1), fade(c, 0x48), 1.1 * z) end end
+  if live then wave(v, fade(c, 0xA0), 1.3 * z) wave(live, 0xFFFFFFFF, 1.8 * z) else wave(v, c, 2 * z) end
+end
 -- the envelope: places of its three handles, then the drawing. a, d, s, r = knob places 0..1
 function K.env(x, y, w, h, a, d, s, r) local L = w * .27 local x1 = x + 4 + a * (L - 4) local x2 = x1 + 5 + d * (L - 5) local x3 = x + w * .72 local x4 = x3 + 4 + r * (L - 6) local top, bot = y + 7, y + h - 6 return { { x1, top }, { x2, bot - s * (bot - top) }, { x4, bot }, hold = x3, bot = bot, top = top, L = L } end
 function K.envdraw(dl, x, y, w, h, z, X, Y, e, c, lit, live)
@@ -122,6 +152,36 @@ function K.envdraw(dl, x, y, w, h, z, X, Y, e, c, lit, live)
   t = {} for i = 0, 12 do local s = i / 12 t[#t + 1] = { X(e.hold + (e[3][1] - e.hold) * s), Y(e.bot + (e[2][2] - e.bot) * (exp(-3.5 * s) - exp(-3.5)) / (1 - exp(-3.5))) } end line(dl, t, c, 1.8 * z)
   if live == true then return elseif live then K.envdraw(dl, x, y, w, h, z, X, Y, live, full, nil, true) end
   for i = 1, 3 do ImGui.DrawList_AddCircleFilled(dl, X(e[i][1]), Y(e[i][2]), (lit == i and 5.5 or 4) * z, lit == i and 0xFFFFFFFF or full, 16) end
+end
+-- a row of steps: n of them, v(i) = how high 0..1, live(i) = how high now, at = the one that sounds, lit = under the mouse
+function K.steps(dl, x, y, w, h, z, c, n, v, live, at, lit, mid, semi)
+  ImGui.DrawList_AddRectFilled(dl, x, y, x + w, y + h, K.WELL, 3 * z) local sw, y0, H = (w - 4 * z) / n, y + h - 3 * z, h - 6 * z
+  if semi and z > .55 then local k = mid and 24 or 12 for i = 0, k do local q = y0 - H * i / k ImGui.DrawList_AddLine(dl, x + 2 * z, q, x + w - 2 * z, q, i % 12 == 0 and 0x343434FF or 0x1C1C1CFF) end end
+  local base = mid and y0 - H / 2 or y0
+  for i = 1, n do local a, b, p = x + 2 * z + (i - 1) * sw, x + 2 * z + i * sw - 1.5 * z, v(i) local q = y0 - H * p
+    if i == lit then ImGui.DrawList_AddRectFilled(dl, a, y + 2 * z, b, y + h - 2 * z, 0xFFFFFF12, 2 * z) end
+    if (i - 1) % 4 == 0 and i > 1 then ImGui.DrawList_AddLine(dl, a - .75 * z, y + 2 * z, a - .75 * z, y + h - 2 * z, 0x3A3A3AFF) end
+    ImGui.DrawList_AddRectFilled(dl, a, math.min(q, base), b, math.max(q, base), fade(c, at == i and 0xB0 or 0x55), 1.5 * z)
+    ImGui.DrawList_AddRectFilled(dl, a, q - 1.2 * z, b, q + 1.2 * z, (at == i or lit == i) and 0xFFFFFFFF or c)
+    if live(i) then local t = y0 - H * live(i) ImGui.DrawList_AddRectFilled(dl, a, t - 1 * z, b, t + 1 * z, 0xFFFFFFC0) end end
+  if mid then ImGui.DrawList_AddLine(dl, x + 2 * z, base, x + w - 2 * z, base, 0x5A5A5AFF) end
+end
+-- an envelope with points: where they are (and the middles of the lines between), in the units of the window. A line takes
+-- as much room as its time knob is turned open, so a point stays under the mouse and nothing else changes its size
+local function bent(p, c) return c > .001 and p ^ (1 + 5 * c) or c < -.001 and 1 - (1 - p) ^ (1 - 5 * c) or p end
+function K.pts(x, y, w, h, n, t, l, c) local e = { n = n, U = (w - 12) / n - 5, top = y + 7, bot = y + h - 7, x0 = x + 6, c = {} } local px, pl = e.x0, 0 local H = e.bot - e.top
+  for i = 1, n do local qx = px + 5 + t(i) * e.U local cv = 2 * c(i) - 1 e.c[i] = cv e[i] = { qx, e.bot - l(i) * H, px, e.bot - (pl + (l(i) - pl) * bent(.5, cv)) * H, e.bot - pl * H } e[i].mx = (px + qx) / 2 px, pl = qx, l(i) end return e end
+function K.ptsdraw(dl, x, y, w, h, z, X, Y, e, c, lit, bend, at, mode, now, live)
+  if not live then ImGui.DrawList_AddRectFilled(dl, X(x), Y(y), X(x + w), Y(y + h), K.WELL, 3 * z)
+    for i = 0, 4 do local q = Y(e.top + (e.bot - e.top) * i / 4) ImGui.DrawList_AddLine(dl, X(x + 3), q, X(x + w - 3), q, 0x232323FF) end
+    -- where it waits, or from where it goes round
+    if at then local q = X(e[at][1]) local yy = Y(e.top - 4) while yy < Y(e.bot) do ImGui.DrawList_AddLine(dl, q, yy, q, math.min(yy + 4 * z, Y(e.bot)), 0xFFFFFF70, 1.2 * z) yy = yy + 7 * z end
+      if mode == "loop" then ImGui.DrawList_AddRectFilled(dl, X(e.x0), Y(e.bot + 2.5), q, Y(e.bot + 4.5), 0xFFFFFF60) end end end
+  local t = {} for i = 1, e.n do local q = e[i] for s = i == 1 and 0 or 1, 12 do local p = s / 12 t[#t + 1] = { X(q[3] + (q[1] - q[3]) * p), Y(q[5] + (q[2] - q[5]) * bent(p, e.c[i])) } end end line(dl, t, live and 0xFFFFFFA0 or c, (live and 1.2 or 1.8) * z) if live then return end
+  for i = 1, e.n do local q = e[i]
+    if q[1] - q[3] > 9 then ImGui.DrawList_AddCircle(dl, X(q.mx), Y(q[4]), (bend == i and 4 or 2.6) * z, bend == i and 0xFFFFFFFF or fade(c, 0xB0), 12, 1.3 * z) end
+    ImGui.DrawList_AddCircleFilled(dl, X(q[1]), Y(q[2]), (lit == i and 5.5 or 4) * z, lit == i and 0xFFFFFFFF or c, 16) end
+  if now and now >= 1 then local i = math.min(math.floor(now), e.n) local p, q = math.min(now - i, 1), e[i] if q then ImGui.DrawList_AddCircleFilled(dl, X(q[3] + (q[1] - q[3]) * p), Y(q[5] + (q[2] - q[5]) * bent(p, e.c[i])), 3 * z, 0xFFFFFFFF, 12) end end
 end
 return K
 end

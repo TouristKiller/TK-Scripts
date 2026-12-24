@@ -5,7 +5,7 @@
 --   cables = { "osc1.out>flt1.in", .. } }
 -- k = the knobs' defaults, s = their slider numbers (given out once by Gen.slots, kept for the patch's life).
 return function(LIB)
-local Gen = { SLOTS = 64, MAXBUF = 34, NAMES = {} }
+local Gen = { SLOTS = 256, MAXBUF = 34, NAMES = {} }
 
 -- JSON, always the same text for the same patch (keys sorted) ------------------------------------------------------
 local BS = string.char(92)
@@ -78,6 +78,10 @@ end
 function Gen.knobs(p, m) local l = Gen.links(p, m) if #l == 0 then return mdef(m).knobs end local t = {} for _, k in ipairs(mdef(m).knobs) do t[#t + 1] = k end for _, q in ipairs(l) do t[#t + 1] = q.amt end return t end
 
 -- every knob gets a slider number once; numbers of removed modules are not used again until all others are gone
+-- how many sliders the plug-in gets: 64, and only when that is not enough 128 or 256. (More than 64 needs REAPER 6.74, as :log does)
+function Gen.size(p) local n = 0 for _, m in ipairs(p.mods) do for _, s in pairs(m.s or {}) do n = math.max(n, s) end end return n <= 64 and 64 or n <= 128 and 128 or 256 end
+-- gmem: where slider n is handed over, and whether both files have it
+function Gen.passed(n) if n <= 64 then return 400 + n, 500 + n end return 41000 + n, 41300 + n end
 function Gen.slots(p)
   local used, last = {}, p.lasts or 0
   -- the amount of a cable that is gone gives its number back
@@ -89,8 +93,8 @@ function Gen.slots(p)
     for _, k in ipairs(Gen.knobs(p, m)) do
       if not m.s[k[1]] then
         local n = last + 1
-        if n > Gen.SLOTS then n = 1 while used[n] do n = n + 1 end end
-        if n > Gen.SLOTS then error("more than " .. Gen.SLOTS .. " knobs") end
+        if n > 64 then n = 1 while used[n] do n = n + 1 end end
+        if n > Gen.SLOTS then error("This Grid is full: all " .. Gen.SLOTS .. " knobs are in use. Take a module out first, or put the rest in a second Grid.") end
         m.s[k[1]] = n used[n] = true last = math.max(last, n)
       end
     end
@@ -119,6 +123,7 @@ local function analyse(p)
     end end
     state[id] = 2 order[#order + 1] = id
   end
+  for _, m in ipairs(p.mods) do if mdef(m).keys and not state[m.id] then visit(m.id) end end -- (sets the pitch the others read)
   for _, m in ipairs(p.mods) do if m.type == "out" and not state[m.id] then visit(m.id) end end
   for _, m in ipairs(p.mods) do if not state[m.id] then visit(m.id) end end
   -- what runs per voice: everything with a note behind it, until a module that only exists once (Delay, Out)
@@ -291,6 +296,101 @@ function sm_one(h, c, x, lv, lp, was, a, e, xf) local(p, f, m, b, w) (
     ) : sm_rd(h, c, x, lv); );
 );
 function sm_get(h, c, x, lv, lp, was, a, e, xf) ( h[0] < 1 ? 0 : h[1] < 2 ? sm_one(h, 0, x, lv, lp, was, a, e, xf) : c < 2 ? sm_one(h, c, x, lv, lp, was, a, e, xf) : 0.5 * (sm_one(h, 0, x, lv, lp, was, a, e, xf) + sm_one(h, 1, x, lv, lp, was, a, e, xf)); );]] }
+LIB_TEXT.reverb = [[
+// one ring for many lines: reading and writing at place a, which may lie one turn outside it
+RVN = 196608;  RVF = min(SR, 110000) * 0.001;
+function rv_rd(b, a) ( a < 0 ? a += RVN : a >= RVN ? a -= RVN;  b[a]; );
+function rv_wr(b, a, v) ( a >= RVN ? a -= RVN;  b[a] = v; );
+// the hand-over: of each line (RVS: where they begin, in ms) the newest n
+function rv_give(g, b, w, n) local(i, k) ( k = 0;  loop(RVK, i = w + floor(RVS[k] * RVF);  loop(n, i >= RVN ? i -= RVN : i < 0 ? i += RVN;  gmem[g + i] = b[i];  i -= 1);  k += 1); );
+function rv_take(g, b, w, at, m, n) local(i, k) (
+  i = at;  loop(min(16384, max(m, 0)), b[i] = gmem[g + i];  i += 1);
+  k = 0;  loop(RVK, i = w + floor(RVS[k] * RVF);  loop(n, i >= RVN ? i -= RVN : i < 0 ? i += RVN;  b[i] = gmem[g + i];  i -= 1);  k += 1);
+);
+// between the points: a curve through four of them
+function rv_cu(b, a) local(p, f, y0, y1, y2, y3) (
+  a < 1 ? a += RVN : a >= RVN ? a -= RVN;  p = floor(a);  f = a - p;
+  p >= 1 && p < RVN - 2 ? ( p += b;  y0 = p[-1];  y1 = p[0];  y2 = p[1];  y3 = p[2]; ) : ( y0 = rv_rd(b, p - 1);  y1 = rv_rd(b, p);  y2 = rv_rd(b, p + 1);  y3 = rv_rd(b, p + 2); );
+  y1 + 0.5 * f * (y2 - y0 + f * (2 * y0 - 5 * y1 + 4 * y2 - y3 + f * (3 * (y1 - y2) + y3 - y0)));
+);
+function ch_cu(b, a) local(p, f, y0, y1, y2, y3) (
+  p = floor(a);  f = a - p;
+  y0 = b[(p - 1) & 16383];  y1 = b[p & 16383];  y2 = b[(p + 1) & 16383];  y3 = b[(p + 2) & 16383];
+  y1 + 0.5 * f * (y2 - y0 + f * (2 * y0 - 5 * y1 + 4 * y2 - y3 + f * (3 * (y1 - y2) + y3 - y0)));
+);]]
+LIB_TEXT.pluck = [[
+// between the points of a ring of 8192: a curve through four of them
+function pl_cu(b, a) local(p, f, y0, y1, y2, y3) (
+  p = floor(a);  f = a - p;
+  y0 = b[(p - 1) & 8191];  y1 = b[p & 8191];  y2 = b[(p + 1) & 8191];  y3 = b[(p + 2) & 8191];
+  y1 + 0.5 * f * (y2 - y0 + f * (2 * y0 - 5 * y1 + 4 * y2 - y3 + f * (3 * (y1 - y2) + y3 - y0)));
+);]]
+LIB_TEXT.wtable = [[
+// wavetables. h: 0 waves, 1 their spectra (harmonics 1 .. 512, two numbers each), 2 the finished waves, 3 which one is made
+// next. WTL: 0.. where version j of a wave starts, 18.. its points, 36.. its harmonics; WTW: room for the fft
+i = a = 0;
+loop(18, WTL[i] = a;  WTL[18 + i] = max(4096 >> floor(i / 2), 256);  WTL[36 + i] = max(floor(512 * 2 ^ (-i / 2) + 0.001), 1);  a += WTL[18 + i] + 1;  i += 1);
+WTF = a;  WTS = a + 18;  WTE = time_precise() + rand(1);
+function wt_need(h, f, j) local(b, s, n, k) (
+  b = h[2] + f * WTS;
+  !b[WTF + j] ? (
+    b[WTF + j] = 1;  n = WTL[18 + j];  s = h[1] + f * 1026;  memset(WTW, 0, 2 * n);
+    memcpy(WTW + 2, s + 2, 2 * WTL[36 + j]);
+    fft_ipermute(WTW, n);  ifft(WTW, n);
+    b += WTL[j];  k = 0;  loop(n, b[k] = WTW[2 * k];  k += 1);  b[n] = b[0];
+  );
+);
+function wt_more(h, cnt) ( loop(min(cnt, h[0] * 18 - h[3]), wt_need(h, floor(h[3] / 18), h[3] % 18);  h[3] += 1); );
+function wt_room(h, n) ( h[0] = n;  h[1] = stop;  stop += n * 1026;  h[2] = stop;  stop += n * WTS;  h[3] = 0;  memset(h[1], 0, n * (1026 + WTS)); );
+// a file: `size` points per wave, at most 256 waves (of more: spread over all of them)
+function wt_load(h, name, size) local(f, ch, fsr, n, cnt, i, k, at, pk, s, g, m, x) (
+  h[0] = 0;  ch = fsr = 0;  f = file_open(name);
+  f > 0 ? (
+    file_riff(f, ch, fsr);  size = max(min(size, 4096), 2);
+    cnt = ch > 0 && fsr > 0 ? floor(file_avail(f) / ch / size) : 0;
+    cnt > 0 && ch <= 8 ? (
+      n = min(cnt, 256);  wt_room(h, n);  m = 2;  while (m < size) ( m *= 2; );  i = at = pk = 0;
+      loop(n,
+        x = n > 1 ? floor(i * (cnt - 1) / (n - 1) + 0.5) : 0;
+        loop(x - at + 1, file_mem(f, WTR, size * ch));  at = x + 1;
+        k = 0;  loop(size, pk = max(pk, abs(WTR[k * ch]));  k += 1);
+        k = 0;  loop(m, x = k * size / m;  s = floor(x);  x -= s;  g = WTR[s * ch];  WTW[2 * k] = g + (WTR[(s + 1 < size ? s + 1 : 0) * ch] - g) * x;  WTW[2 * k + 1] = 0;  k += 1);
+        fft(WTW, m);  fft_permute(WTW, m);
+        memcpy(h[1] + i * 1026 + 2, WTW + 2, 2 * min(512, m / 2 - 1));
+        g = 2 / m;  s = h[1] + i * 1026;  loop(1026, s[0] *= g;  s += 1);
+        i += 1;
+      );
+      pk > 0 ? ( s = h[1];  g = 1 / pk;  loop(n * 1026, s[0] *= g;  s += 1); );
+    );
+    file_close(f);
+  );
+  h[0] < 1 ? wt_room(h, 1);
+);
+// a built-in one: every wave as loud as it goes
+function wt_done(h) local(i, k, s, g) (
+  i = 0;
+  loop(h[0],
+    s = h[1] + i * 1026;  memset(WTW, 0, 4096);  memcpy(WTW + 2, s + 2, 1024);  fft_ipermute(WTW, 2048);  ifft(WTW, 2048);
+    g = k = 0;  loop(2048, g = max(g, abs(WTW[2 * k]));  k += 1);
+    g > 0 ? ( g = 1 / g;  loop(1026, s[0] *= g;  s += 1); );
+    i += 1;
+  );
+);]]
+-- the built-in wavetables: name, waves, and the sine (a) and cosine (b) part of harmonic k at place m (0..1). The formulas are
+-- read by both EEL and Lua (for the picture), so only what both know. A released one is never edited.
+Gen.TABLES = {
+  { "Basic shapes", 4, a = "max(1 - m * 3, 0) * max(2 - k, 0) + max(1 - abs(m * 3 - 1), 0) * (k % 2) * cos(pi * (k - 1) / 2) * 0.81 / (k * k) + max(1 - abs(m * 3 - 2), 0) * 0.6 / k + max(m * 3 - 2, 0) * (k % 2) / k" },
+  { "Pulse width", 32, a = "sin(pi * k * (0.5 - 0.46 * m)) / k" },
+  { "Soft to bright", 32, a = "exp((1 - k) * 1.6 * exp(-7 * m)) / k" },
+  { "Vowels", 33, a = "(exp(0 - ((k - 6 + 3.4 * sin(m * 6.283)) / 1.6) ^ 2) + 0.7 * exp(0 - ((k - 13 - 7 * cos(m * 9.42)) / 2.2) ^ 2) + 0.35 * exp(0 - ((k - 25 - 3 * sin(m * 12.57)) / 3) ^ 2) + 0.12 / k) " },
+  { "Sweep", 48, a = "(exp(0 - ((k - 1 - 40 * m * m) / (1.2 + 5 * m)) ^ 2) + 0.25 / k)" },
+  { "Organ", 24, a = "max(2 - k, 0) + max(1 - abs(k - 2), 0) * m + max(1 - abs(k - 3), 0) * sin(m * 9.42) ^ 2 + max(1 - abs(k - 4), 0) * m * m + max(1 - abs(k - 6), 0) * sin(m * 6.283) ^ 2 * 0.7 + max(1 - abs(k - 8), 0) * m ^ 3" },
+  { "Glass", 24, a = "sin(k * k * 0.9 + m * 6.283 * (k % 5)) * exp(0 - k * 0.09) / sqrt(k)", b = "cos(k * k * 1.7 - m * 6.283 * (k % 7)) * exp(0 - k * 0.09) / sqrt(k)" },
+  { "Choir", 32, a = "sin(k * 12.9898) * (1.05 + sin(k * 2.4 + m * 6.283)) / (k + 0.5) * exp(0 - k * 0.03)", b = "cos(k * 78.233) * (1.05 + cos(k * 1.7 - m * 6.283)) / (k + 0.5) * exp(0 - k * 0.03)" },
+  { "Comb", 32, a = "(1 + cos(pi * k * (0.06 + m * 0.9))) / k" },
+  { "Metal", 24, a = "sin(k * k * (1.3 + m * 0.35)) / (k ^ 0.7)", b = "cos(k * k * (2.1 - m * 0.25)) / (k ^ 0.7)" },
+}
+for _, t in ipairs(Gen.TABLES) do Gen.TABLES[t[1]] = t end
 Gen.SMAX = 60 -- seconds of a sample that are read
 
 local FRAME = { "vc_pitch", "vc_gate", "vc_vel", "vc_note", "vc_on", "vc_age", "vc_key" }
@@ -309,7 +409,11 @@ function Gen.build(p, opt)
   local function gs(n) if not gix[n] then gst[#gst + 1] = n gix[n] = #gst - 1 end return n end
   for _, n in ipairs(FRAME) do vs(n) end
   if NOTES then for _, n in ipairs { "pitch", "gate", "vel", "note", "re" } do gs("s_n_" .. n) end end
+  -- how the keys are played (module Glide). MONO: one note at a time, LEG: tied notes go on in the same sound
+  local KEYS for _, m in ipairs(p.mods) do if not FX and mdef(m).keys then KEYS = KEYS or m end end
+  local MONO = KEYS and setof(KEYS).mode ~= "poly" local LEG = MONO and setof(KEYS).mode == "legato"
   local acc, accl, lib, ports, files, filen = {}, {}, {}, {}, {}, {}
+  local tabs = {}
   local inames = {} -- the text in the file and, for the hand-over, whose state it is
   local parts = { pre = {}, voice = {}, post = {}, tick = {}, knobs = {}, smooth = {}, check = {}, sl = {}, holds = {}, block = {} }
 
@@ -335,7 +439,8 @@ function Gen.build(p, opt)
       local t = {}
       for _, s in ipairs(l) do
         local n = name(s, right)
-        if isv then t[#t + 1] = z.V[s[1]] and vs(n) or gs("s_" .. n)
+        -- (keyed: a gate that is there for all notes opens only those of which the key is down, or a note would never end)
+        if isv then local k = not z.V[s[1]] and not FX and (mdef(z.M[s[1]]).keyed or {})[s[2]] t[#t + 1] = z.V[s[1]] and vs(n) or k and "(" .. gs("s_" .. n) .. " * " .. vs("vc_gate") .. ")" or gs("s_" .. n)
         elseif z.V[s[1]] then if not acc[n] then acc[n] = true accl[#accl + 1] = n gs("d_" .. n) vs(n) end t[#t + 1] = "a_" .. n
         else t[#t + 1] = gs("s_" .. n) end
       end
@@ -350,6 +455,7 @@ function Gen.build(p, opt)
     end
     if d.lib then lib[d.lib] = true end
     local fh if d.file then local f = set[d.file] or "" if not filen[f] then files[#files + 1] = f filen[f] = "FH" .. #files end fh = filen[f] end -- (one file, read once)
+    local th if d.table then local f = set[d.table] .. "|" .. (Gen.TABLES[set[d.table]] and "" or set.size) if not tabs[f] then tabs[#tabs + 1] = { set[d.table], tonumber(set.size) or 2048 } tabs[f] = "TH" .. #tabs end th = tabs[f] end
     for _, right in ipairs(z.ST[id] and { false, true } or { false }) do
       local R = right and "__r" or ""
       local c = { id = id, set = set, fx = FX, voice = isv, right = right, two = z.ST[id], has = function(i) return z.src[id][i] ~= nil or ngate and i == "gate" end, moved = function(k) return moved[k] ~= nil end,
@@ -359,12 +465,12 @@ function Gen.build(p, opt)
       if d.mem then
         local b0, wn = "BUF" .. #bufs, id .. "_w" .. R
         if isv then base = ("(%s + %s * %d)"):format(b0, vs("vc_key"), d.mem) vs(wn)
-          for i = 0, NV - 1 do bufs[#bufs + 1] = { "BUF" .. #bufs, d.mem, id, i .. R, ("v%d.%s"):format(i, wn), wn, i } end
-        else base = b0 bufs[#bufs + 1] = { base, d.mem, id, "0" .. R, gs("s_" .. wn), "s_" .. wn, 0 } end
+          for i = 0, NV - 1 do bufs[#bufs + 1] = { "BUF" .. #bufs, d.mem, id, i .. R, ("v%d.%s"):format(i, wn), wn, i, d.segs } end
+        else base = b0 bufs[#bufs + 1] = { base, d.mem, id, "0" .. R, gs("s_" .. wn), "s_" .. wn, 0, d.segs } end
       end
       local function own(x, r2) if NOTES and (x == "vc_pitch" or x == "vc_gate" or x == "vc_vel" or x == "vc_note") then return "s_n_" .. x:sub(4) end if x:sub(1, 3) == "vc_" then return vs(x) end return isv and vs(id .. "_" .. x .. r2) or gs("s_" .. id .. "_" .. x .. r2) end
       local function sub(t, all) -- all: once for all notes (@block, ticks), so the knobs as they are set
-        return (t:gsub("%f[%w]([SGHIKMLONCPF]):(%a[%w_]*)", function(a, x)
+        return (t:gsub("%f[%w]([SGHIKMLONCPFT]):(%a[%w_]*)", function(a, x)
           if a == "S" then return own(x, R) end
           if a == "L" then return own(x, "") end
           if a == "H" then return gs("s_" .. id .. "_" .. x) end
@@ -374,6 +480,7 @@ function Gen.build(p, opt)
           if a == "C" then return FX and isv and "(" .. vs("vc_key") .. ")" or right and "1" or "0" end
           if a == "M" then return x == "len" and tostring(d.mem) or base end
           if a == "F" then return fh end
+          if a == "T" then return th end
           if a == "O" then return inp(x, not right) end
           if a == "N" then -- a part with states of its own (a function's instance)
             local n = (isv and "" or "s_") .. id .. "_" .. x .. R for _, k in ipairs(d.nest[x]) do if isv then vs(n .. "." .. k) else gs(n .. "." .. k) end end return n end
@@ -401,6 +508,8 @@ function Gen.build(p, opt)
         code = (fast and "( " or "tf || " .. ok .. " == 0 ? ( ") .. ok .. " = 1;\n" .. table.concat(o, "\n") .. "\n" .. (tick or "") .. "\n);\n" .. code
       end
       table.insert(parts[isv and "voice" or z.post[id] and "post" or "pre"], ("// %s = %s v%d%s\n%s"):format(id, d.name, m.v, right and ", right" or "", sub(code)))
+      -- where a module is now, for its picture: at 80300 + the slider of its first knob
+      if d.show and not right then local g = gs(("s_%s_shw"):format(id)) table.insert(parts[isv and "voice" or z.post[id] and "post" or "pre"], sub("tf ? ( " .. (isv and vs("vc_key") .. " == lastv ? " or "") .. g .. " = (" .. d.show .. ") );")) watch[#watch + 1] = ("gmem[%d] = %s;"):format(80300 + m.s[d.knobs[1][1]], g) end
       if blk and not right then parts.block[#parts.block + 1] = sub(blk, true) end
       local hold = d.holds if type(hold) == "function" then hold = hold(set) end
       if hold and isv and not right then parts.holds[#parts.holds + 1] = sub(hold) end
@@ -420,10 +529,10 @@ function Gen.build(p, opt)
   w("//tags: synthesis")
   w("// Made by TK Grid. The patch, from which this file can be made again:")
   w("//PATCH " .. json)
-  for n = 1, Gen.SLOTS do w(parts.sl[n] or ("slider%d:p%d=0<0,1,0.001>-"):format(n, n)) end
+  for n = 1, Gen.size(p) do w(parts.sl[n] or ("slider%d:p%d=0<0,1,0.001>-"):format(n, n)) end
   local input = FX or not anyv -- audio goes in
   w(input and "in_pin:L\nin_pin:R" or "in_pin:none")
-  w("out_pin:L\nout_pin:R\noptions:no_meter gmem=TKGrid" .. (#files > 0 and " maxmem=64000000" or "") .. "\n")
+  w("out_pin:L\nout_pin:R\noptions:no_meter gmem=TKGrid" .. ((#files > 0 or #tabs > 0) and " maxmem=64000000" or "") .. "\n")
   w("@init")
   w("ext_noinit = 1;")
   w('strcpy(#patch, "");')
@@ -438,7 +547,11 @@ function Gen.build(p, opt)
   if lib.models then area("MST", 4100) end
   for _, b in ipairs(bufs) do area(b[1], b[2]) end
   if NOTES then area("HN", 160) area("HK", 128) end
-  if #files > 0 then area("SHC", 16) for i in ipairs(files) do area("FH" .. i, 32) end w(("stop = %d;  SMAX = %d;"):format(top, Gen.SMAX)) end
+  if MONO then area("HN", 160) area("HK", 256) end
+  for _, b in ipairs(bufs) do if b[8] then area("RVS", 64) local t = {} for i, ms in ipairs(b[8]) do t[i] = ("RVS[%d] = %.6g;"):format(i - 1, ms) end w("RVK = " .. #t .. ";  " .. table.concat(t, "  ")) break end end
+  if #tabs > 0 then area("WTL", 64) for i in ipairs(tabs) do area("TH" .. i, 8) end end
+  if #files > 0 then area("SHC", 16) for i in ipairs(files) do area("FH" .. i, 32) end w(("stop = %d;  SMAX = %d;"):format(top, Gen.SMAX)) elseif #tabs > 0 then w(("stop = %d;"):format(top)) end
+  if #tabs > 0 then w("WTW = ceil(stop / 65536) * 65536;  WTR = WTW + 16384;  stop = WTW + 65536;") end -- (an fft may not cross a multiple of 65536)
   w("fresh = 1;  tkd = 1;  tk = 0;  moving = 0;  age = 0;  bend = wheel = touch = 0;  lastv = 0;  scp = 0;  scw = 0;  sus = 0;  ne = ei = sp = 0;  nx = 1000000000;")
   w("ksm = 1 - exp(-1 / (0.005 * SR));  dcf = exp(-1 / (0.0015 * SR));  jl = jr = 0;  jf = exp(-1 / (0.002 * srate));  hreq = 0;  lol = lor = 0;  stby = guest = gone = off = hcp = tok = 0;")
   w("memset(VON, 0, 384);")
@@ -449,6 +562,12 @@ function Gen.build(p, opt)
   for _, b in ipairs(bufs) do w(("  memset(%s, 0, %d);"):format(b[1], b[2])) end
   w(");\ngzero();")
   for _, l in ipairs { "models", "sampler" } do if lib[l] then w(LIB_TEXT[l]) end end
+  if lib.reverb then w(LIB_TEXT.reverb) end
+  if lib.pluck then w(LIB_TEXT.pluck) end
+  if lib.wtable then w(LIB_TEXT.wtable) end
+  for i, t in ipairs(tabs) do local b = Gen.TABLES[t[1]]
+    if b then w(("wt_room(TH%d, %d);  i = 0;\nloop(%d, m = i / %d;  s = TH%d[1] + i * 1026;  k = 1;\n  loop(512, s[2 * k] = %s;  s[2 * k + 1] = 0 - (%s);  k += 1);\n  i += 1);\nwt_done(TH%d);"):format(i, b[2], b[2], b[2] - 1, i, ((b.b or "0"):gsub("pi", "$pi")), (b.a:gsub("pi", "$pi")), i))
+    else w(('wt_load(TH%d, "%s", %d);'):format(i, (t[1]:gsub('[' .. BS .. BS .. '"]', BS .. BS .. "%0")), t[2])) end end
   for i, f in ipairs(files) do w(('sm_load(FH%d, "%s");'):format(i, (f:gsub('[' .. BS .. BS .. '"]', BS .. BS .. "%0")))) end
   if #files > 0 then
     w("i = a = 0;  loop(16, SHC[i] = sm_half(2 * i + 1);  a += SHC[i];  i += 1);  i = 0;  loop(16, SHC[i] *= 0.25 / a;  i += 1);")
@@ -498,9 +617,28 @@ function Gen.build(p, opt)
     end
     if FX then w("function fstart() ( v0.vstart(0, 60, 1, 0);  v1.vstart(1, 60, 1, 1); );\nfstart();") end
     -- MIDI: a free voice, else the oldest let go, else the oldest
-    if not FX then w([[
+    if MONO then
+      if opt.mem then w(("function vnote(i, n) ( VNO[i] = n;  (VS + i * 512)[%d] = n; );"):format(vix.vc_note))
+      else w("function vnote(i, n) (\nVNO[i] = n;\n" .. each(function(i) return ("i == %d ? v%d.vc_note = n;"):format(i, i) end) .. "\n);") end
+      -- HN: the held notes in order, the last one sounds. HK: 1 key down, 2 held by the pedal; from 128 on their velocity
+      w((([[
+nn = 0;
+function hrem(n) local(i, j) ( i = j = 0;  loop(nn, HN[i] != n ? ( HN[j] = HN[i];  j += 1; );  i += 1);  nn = j;  HK[n] = 0; );
+function mlet(all) local(i) ( i = 0;  loop(NV, (all || i != lastv) && VON[i] && VGA[i] ? ( VKY[i] = 0;  voff(i); );  i += 1); );
+function mback(top) ( nn == 0 ? mlet(1) : HN[nn - 1] != top ? ( ntie = 1;  top = HN[nn - 1];  @BACK@ ); );
+function noteon(n, vel) (
+  lastv >= NV ? lastv = 0;
+  hrem(n);  ntie = nn > 0;  HN[nn] = n;  nn += 1;  HK[n] = 1;  HK[128 + n] = vel;
+  mlet(0);
+  @ON@von(lastv, n, vel);
+);
+function noteoff(n) local(t) ( HK[n] == 1 ? ( sus ? HK[n] = 2 : ( t = HN[nn - 1];  hrem(n);  mback(t); ); ); );
+function alloff(all) local(i, t) ( t = nn > 0 ? HN[nn - 1] : -1;  i = 0;  loop(128, HK[i] && (all || HK[i] == 2) ? hrem(i);  i += 1);  all || t >= 0 ? mback(t); );]])
+        :gsub("@BACK@", LEG and "VON[lastv] && VGA[lastv] ? vnote(lastv, top) : von(lastv, top, HK[128 + top]);" or "von(lastv, top, HK[128 + top]);")
+        :gsub("@ON@", LEG and "ntie && VON[lastv] && VGA[lastv] ? vnote(lastv, n) : " or "")))
+    elseif not FX then w(([[
 function noteon(n, vel) local(i, b, s, x) (
-  i = 0;  loop(NV, VON[i] && VKY[i] && VNO[i] == n ? ( VKY[i] = 0;  voff(i); );  i += 1);
+  i = 0;  loop(NV, VON[i] && VKY[i] && VNO[i] == n ? ( VKY[i] = 0;  voff(i); );  i += 1);@TIE@
   b = -1;  s = 1000000000000;  i = 0;
   loop(NV,
     x = !VON[i] ? VAG[i] - 1000000000 : !VGA[i] ? VAG[i] - 500000000 : VAG[i];
@@ -510,7 +648,7 @@ function noteon(n, vel) local(i, b, s, x) (
   von(b, n, vel);  lastv = b;
 );
 function noteoff(n) local(i) ( i = 0;  loop(NV, VON[i] && VKY[i] && VNO[i] == n ? ( VKY[i] = 0;  sus ? 0 : voff(i); );  i += 1); );
-function alloff(all) local(i) ( i = 0;  loop(NV, VON[i] && (all || !VKY[i]) ? ( VKY[i] = 0;  voff(i); );  i += 1); );]]) end
+function alloff(all) local(i) ( i = 0;  loop(NV, VON[i] && (all || !VKY[i]) ? ( VKY[i] = 0;  voff(i); );  i += 1); );]]):gsub("@TIE@", KEYS and "\n  ntie = i = 0;  loop(NV, VON[i] && VKY[i] ? ntie = 1;  i += 1);" or "")) end
     -- an effect: the last note counts; let go, the one still held before it comes back (without a new start). HN: the held
     -- notes in order, HK: 1 key down, 2 held by the pedal. A new note while one sounds: gate is 0 for one sample
     if NOTES then w([[
@@ -520,20 +658,20 @@ function htop() ( nn > 0 ? ( s_n_note = HN[nn - 1];  s_n_pitch = (s_n_note - 60)
 function noteon(n, vel) ( ncame += 1;  hrem(n);  HN[nn] = n;  nn += 1;  HK[n] = 1;  htop();  s_n_vel = vel;  s_n_gate > 0.5 ? ( s_n_gate = 0;  s_n_re = 1; ) : s_n_re == 0 ? s_n_gate = 1; );
 function noteoff(n) ( HK[n] == 1 ? ( sus ? HK[n] = 2 : ( hrem(n);  htop(); ); ); );
 function alloff(all) local(i) ( i = 0;  loop(128, HK[i] && (all || HK[i] == 2) ? hrem(i);  i += 1);  htop(); );]]) end
-    if not FX or NOTES then w([[
+    if not FX or NOTES then w(([[
 function midi() local(st, a, b) (
   while (ei < ne && EV[ei * 2] <= sp) (
     st = EV[ei * 2 + 1];  b = floor(st / 65536);  a = floor(st / 256) & 255;  st = st & 0xF0;  ei += 1;
     st == 0x90 && b > 0 ? noteon(a, b / 127)
     : st == 0x80 || st == 0x90 ? noteoff(a)
-    : st == 0xE0 ? ( bend = ((b * 128 + a) - 8192) / 8192 * 2 / 12; )
+    : st == 0xE0 ? ( bend = ((b * 128 + a) - 8192) / 8192 * @BEND@ / 12; )
     : st == 0xD0 ? ( touch = a / 127; )
     : st == 0xB0 ? (
       a == 1 ? ( wheel = b / 127; ) : a == 64 ? ( sus = b >= 64;  !sus ? alloff(0); ) : a == 123 || a == 120 ? alloff(1);
     );
   );
   nx = ei < ne ? EV[ei * 2] : 1000000000;
-);]]) end
+);]]):gsub("@BEND@", KEYS and kv(KEYS.id, "bend") or "2")) end
   end
   if not opt.mem then
     local gd, gl = {}, {}
@@ -547,14 +685,19 @@ function midi() local(st, a, b) (
     for i, b in ipairs(bufs) do if i <= Gen.MAXBUF then local g = 1000000 + (i - 1) * 200000
       cp[#cp + 1] = ("i = hcp;  loop(min(16384, max(%d - hcp, 0)), gmem[%d + i] = %s[i];  i += 1);"):format(b[2], g, b[1])
       cp[#cp + 1] = ("i = %s;  loop(min(sp * %d, %d), i -= 1;  i < 0 ? i += %d;  gmem[%d + i] = %s[i]);"):format(b[5], OS, b[2], b[2], g, b[1])
+      if b[8] then -- (many lines in one ring: the newest of each)
+        cp[#cp] = ("rv_give(%d, %s, %s, sp * %d + 1);"):format(g, b[1], b[5], OS)
+        cn[#cn + 1] = ("j = gmem[47000 + %d];  j >= 0 ? rv_take(1000000 + j * 200000, %s, gmem[gmem[46000 + %d]], hp, min(gmem[26], %d) - hp, samplesblock * gmem[15] + 4096);"):format(i - 1, b[1], i - 1, b[2])
+      else
       cn[#cn + 1] = ("j = gmem[47000 + %d];  j >= 0 ? ( j = 1000000 + j * 200000;  i = hp;  loop(min(16384, max(min(gmem[26], %d) - hp, 0)), %s[i] = gmem[j + i];  i += 1);  i = gmem[gmem[46000 + %d]];  loop(min(samplesblock * gmem[15] + 4096, %d), i -= 1;  i < 0 ? i += %d;  %s[i] = gmem[j + i]); );"):format(i - 1, b[2], b[1], i - 1, b[2], b[2], b[1])
+      end
     end end
-    w("function hdump() local(i) (\n" .. table.concat(cp, "\n") .. ("\nhcp = min(hcp + 16384, %d);  gmem[26] = hcp;"):format(maxb) .. "\ngmem[20] = age;  gmem[21] = bend;  gmem[22] = sus;  gmem[36] = wheel;  gmem[37] = touch;  gmem[38] = lastv;  gmem[23] = lol;  gmem[24] = lor;  gmem[25] = tk;  gdump(50000);\n" .. table.concat(t, "\n") .. "\ngmem[13] = gmem[12];\ngmem[28] == gmem[12] ? ( gone = 1;  gmem[29] = gmem[12]; );\n);")
+    w("function hdump() local(i) (\n" .. table.concat(cp, "\n") .. ("\nhcp = min(hcp + 16384, %d);  gmem[26] = hcp;"):format(maxb) .. (MONO and "\n// the held keys\ngmem[45000] = nn;  i = 0;  loop(nn, gmem[45002 + i] = HN[i];  gmem[45202 + i] = HK[HN[i]];  gmem[45402 + i] = HK[128 + HN[i]];  i += 1);  gmem[45001] = gmem[12];" or "") .. "\ngmem[20] = age;  gmem[21] = bend;  gmem[22] = sus;  gmem[36] = wheel;  gmem[37] = touch;  gmem[38] = lastv;  gmem[23] = lol;  gmem[24] = lor;  gmem[25] = tk;  gdump(50000);\n" .. table.concat(t, "\n") .. "\ngmem[13] = gmem[12];\ngmem[28] == gmem[12] ? ( gone = 1;  gmem[29] = gmem[12]; );\n);")
     w("function hbuf() local(i, j) (\n" .. table.concat(cn, "\n") .. "\nhp = min(hp + 16384, gmem[26]);  hp >= gmem[33] ? gmem[27] = tok;\n);")
-    local po, pi = {}, {} for n = 1, Gen.SLOTS do if parts.sl[n] then po[#po + 1] = ("gmem[%d] = p%d;"):format(400 + n, n) pi[#pi + 1] = ("gmem[%d] ? p%d = gmem[%d];"):format(500 + n, n, 400 + n) end end
+    local po, pi = {}, {} for n = 1, Gen.SLOTS do if parts.sl[n] then local a, b = Gen.passed(n) po[#po + 1] = ("gmem[%d] = p%d;"):format(a, n) pi[#pi + 1] = ("gmem[%d] ? p%d = gmem[%d];"):format(b, n, a) end end
     w("function pout() (\n" .. table.concat(po, "\n") .. "\n0; );\nfunction pin() (\n" .. table.concat(pi, "\n") .. "\n0; );")
     t = {} for i = 0, anyv and NV - 1 or -1 do t[#t + 1] = ("%d < gmem[17] ? ( v%d.vload(51000 + %d * gmem[16]);  v%d.vc_key = %d;  VON[%d] = v%d.vc_on;  VNO[%d] = v%d.vc_note;  VGA[%d] = VKY[%d] = v%d.vc_gate;  VAG[%d] = v%d.vc_age; );"):format(i, i, i, i, i, i, i, i, i, i, i, i, i, i) end
-    w("function hload() local(i, j) (\ngload(50000);\n" .. table.concat(t, "\n") .. "\nage = gmem[20];  bend = gmem[21];  sus = gmem[22];  wheel = gmem[36];  touch = gmem[37];  lastv = gmem[38];  tk = gmem[25];  jgo = 1;  ticks();  gmem[30] = tok;  gmem[19] += 1;" .. (NOTES and "\ns_n_gate > 0.5 || s_n_re ? ( HN[0] = s_n_note;  HK[s_n_note] = 1;  nn = 1; );" or "") .. "\n);")
+    w("function hload() local(i, j) (\ngload(50000);\n" .. table.concat(t, "\n") .. "\nage = gmem[20];  bend = gmem[21];  sus = gmem[22];  wheel = gmem[36];  touch = gmem[37];  lastv = gmem[38];  tk = gmem[25];  jgo = 1;  ticks();  gmem[30] = tok;  gmem[19] += 1;" .. (NOTES and "\ns_n_gate > 0.5 || s_n_re ? ( HN[0] = s_n_note;  HK[s_n_note] = 1;  nn = 1; );" or "") .. (MONO and "\nlastv >= NV ? lastv = 0;  gmem[45001] == tok ? ( nn = min(gmem[45000], 128);  i = 0;  loop(nn, HN[i] = gmem[45002 + i];  HK[HN[i]] = gmem[45202 + i];  HK[128 + HN[i]] = gmem[45402 + i];  i += 1); )\n: VON[lastv] && VGA[lastv] ? ( HN[0] = VNO[lastv];  HK[HN[0]] = 1;  HK[128 + HN[0]] = 0.8;  nn = 1; );" or "") .. "\n);")
   end
   local a0 = {} for _, n in ipairs(accl) do a0[#a0 + 1] = ("a_%s = d_%s;  d_%s *= dcf;"):format(n, n, n) end
   w("function core() (\ntk -= 1;  tf = tk <= 0;\nmoving ? smooth();\ntf ? ( tk = 8;  moving || tkd ? ( ticks();  tkd = 0; ); );\n" .. table.concat(a0, "\n") .. "\nout_l = out_r = 0;\n" .. (#parts.pre > 0 and "pre();\n" or "") .. (anyv and "voices();\n" or "") .. "post();\n);")
@@ -580,6 +723,7 @@ function hb_up(v) instance(u1, u2, u3, u4, u5, u6, u7, u8, p, q) (
     w("function scope() local(i) (\nsl = scr = 0;\n" .. (FX and "scv = " .. (#isv > 0 and table.concat(isv, " || ") or "0") .. ";\n" or "") .. table.concat(t, "\n") .. "\n" .. table.concat(g, "\n") .. "\ngmem[70000 + scw * 2] = scl;  gmem[70001 + scw * 2] = scr;  scw = (scw + 1) & 4095;  gmem[43] = scw;\n);")
   end
   w("\n@block") if #files > 0 then w("sm_mips(max(samplesblock * 4, 1024));") end
+  for i in ipairs(tabs) do w(("!off ? wt_more(TH%d, max(floor(samplesblock / 128), 1));"):format(i)) end
   if not opt.mem then w([[
 // Another file takes over (grid_link.lua). The old one writes its state after every block and stops at the end of one;
 // gmem[32] = 1: the old one is gone already (put in its place); 0: the new one is loaded beside it. That one waits (stby) and goes on at the next block. Until its own knobs are set it reads the old one's (guest).
