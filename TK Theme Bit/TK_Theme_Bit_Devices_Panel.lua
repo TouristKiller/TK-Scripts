@@ -9637,6 +9637,71 @@ function U.i_list(dl, cx, cy, col)
 end
 
 ---------------------------------------------------------------- remote controls on a device
+-- A cable dragged from the TK Grid's window (2026-12-23), which makes the link itself on release. ExtState
+-- TK_KNOB_DRAG: src (the Grid's, fresh while the cable is held) and over (ours: the knob under the mouse).
+-- S.kd is there only while src is fresh and the mouse is over what shows of the row
+function D.kd_start()
+  S.kd = nil
+  local src = r.GetExtState("TK_KNOB_DRAG", "src")
+  if src == "" then return end
+  local g, p, at = src:match("^[^|]*|([^|]*)|(%d+)|.*|([%d%.]+)$")
+  if not g or math.abs(r.time_precise() - tonumber(at)) > 0.3 then return end
+  local sx, sy = r.GetMousePosition()
+  if r.ImGui_IsPopupOpen(ctx, "", r.ImGui_PopupFlags_AnyPopup()) then return end   -- (a menu lies over the knobs)
+  if r.JS_Window_FromPoint and r.GetOS():find("Win") and D.kd_covered(r.JS_Window_FromPoint(sx, sy)) then return end
+  local x, y = sx, sy
+  if r.ImGui_PointConvertNative then x, y = r.ImGui_PointConvertNative(ctx, x, y, false) end
+  if not D.kd_in(x, y, r.ImGui_GetScrollMaxX(ctx) > 0 and 16 or 0) then return end
+  S.kd = { x = x, y = y, g = g, p = tonumber(p) }
+end
+-- another window over the panel at the mouse? Floating, the panel's window is called as in ImGui_Begin; in a
+-- docker as the context, and Windows then names one of the windows around it (measured: REAPER's own)
+function D.kd_covered(hw)
+  local ti = hw and r.JS_Window_GetTitle(hw)
+  if not ti or ti == "Devices" or ti == "TK Bit Devices" or ti:find("^##Tooltip") then return false end
+  if not S.docked then return true end
+  local h = r.JS_Window_Find("TK Bit Devices", true)
+  if not h then return false end
+  while h do
+    if h == hw then return false end
+    h = r.JS_Window_GetParent(h)
+  end
+  return true
+end
+function D.kd_in(x, y, bar)                          -- (inside the window or list that is being drawn)
+  local wx, wy = r.ImGui_GetWindowPos(ctx)
+  local ww, wh = r.ImGui_GetWindowSize(ctx)
+  return x >= wx and x < wx + ww and y >= wy and y < wy + wh - (bar or 0)
+end
+-- a knob for parameter p of FX i, right after its button (or in x0..y1). The smallest one under the mouse counts
+function D.kd(tr, i, p, x0, y0, x1, y1)
+  local k = S.kd
+  if not x0 then
+    x0, y0 = r.ImGui_GetItemRectMin(ctx)
+    x1, y1 = r.ImGui_GetItemRectMax(ctx)
+  end
+  if k.x < x0 or k.x >= x1 or k.y < y0 or k.y >= y1 or not D.kd_in(k.x, k.y) then return end
+  local a = (x1 - x0) * (y1 - y0)
+  if k.hot and k.hot.a <= a then return end
+  local g = r.TrackFX_GetFXGUID(tr, i)
+  if not g or g == k.g and p == k.p then return end   -- (not the cable's own output)
+  k.hot = { a = a, tr = tr, i = i, p = p, g = g, x0 = x0, y0 = y0, x1 = x1, y1 = y1 }
+end
+function D.kd_end()
+  local h = S.kd and S.kd.hot
+  S.kd = nil
+  if not h then
+    if S.kd_over then r.DeleteExtState("TK_KNOB_DRAG", "over", false); S.kd_over = nil end
+    return
+  end
+  local name = F.name(h.tr, h.i) .. ": " .. (select(2, r.TrackFX_GetParamName(h.tr, h.i, h.p, "")))
+  r.SetExtState("TK_KNOB_DRAG", "over", ("%s|%s|%d|%s|%.3f"):format(r.GetTrackGUID(h.tr), h.g, h.p, (name:gsub("[|%c]", " ")), r.time_precise()), false)
+  S.kd_over = true
+  local dl = r.ImGui_GetForegroundDrawList(ctx)
+  r.ImGui_DrawList_AddRectFilled(dl, h.x0 - 1, h.y0 - 1, h.x1 + 1, h.y1 + 1, (C.mod & 0xFFFFFF00) | 0x30, 4)
+  r.ImGui_DrawList_AddRect(dl, h.x0 - 1, h.y0 - 1, h.x1 + 1, h.y1 + 1, C.mod, 4, 0, 1.6)
+end
+
 -- one remote slot: a knob with its label; empty = "+" (click to learn)
 function D.slot(tr, i, guid, pl, page, k, x, y, mods, dl)
   local pg = pl and pl.pages[page]
@@ -9678,6 +9743,7 @@ function D.slot(tr, i, guid, pl, page, k, x, y, mods, dl)
     if hov then r.ImGui_SetTooltip(ctx, (slot.n or "?") .. "\nnot found in this plugin (right-click: learn or clear)") end
     return
   end
+  if S.kd then D.kd(tr, i, p) end
   local modded = mods[p]
   local mi, mp = F.mt(tr, i, p)
   local cur = r.TrackFX_GetParamNormalized(tr, i, p)
@@ -9742,6 +9808,7 @@ function D.mknob(tr, li, p, label, x, y, dl, txt, tip, items)   -- (txt: its val
   local modded = (S.mods[lg] or {})[p]
   r.ImGui_SetCursorScreenPos(ctx, x, y)
   r.ImGui_InvisibleButton(ctx, "##mk" .. p, SLOT, SH)
+  if S.kd then D.kd(tr, li, p) end
   local hov, act = r.ImGui_IsItemHovered(ctx), r.ImGui_IsItemActive(ctx)
   local cur = r.TrackFX_GetParamNormalized(tr, li, p)
   local base = modded and (F.base_get(tr, li, p) or cur) or cur
@@ -10744,6 +10811,7 @@ end
 
 -- one parameter row: a knob, the name in white, the value in grey; act = being dragged
 function D.prow(tr, i, guid, p, name, x, y, w, hov, act, dl)
+  if S.kd then D.kd(tr, i, p, x, y, x + w, y + ROW) end
   local modded = (S.mods[guid] or {})[p]
   local mi, mp = F.mt(tr, i, p)
   local cur = r.TrackFX_GetParamNormalized(tr, i, p)
@@ -11159,6 +11227,7 @@ function D.clock_box(tr, li, id, x, y, w, h, dl, ps)
     .. (ps and ((modded and "\nModulated: " .. (M.shift_txt(tr, li, ps) or "by REAPER's own LFO/ACS") or "") .. "\nA modulator can move it, up to 8 times faster or slower, on the grid. Right-click: modulation") or ""))
   if ps then
     if r.ImGui_IsItemActivated(ctx) then S.ckrt = D.route_hit(tr, li, ps) and id or nil end
+    if S.kd then D.kd(tr, li, ps) end
     if S.ckrt == id then                              -- (routing: the click routes, a drag sets how far)
       hit = false
       local src = S.route and F.index(tr, S.route)
@@ -11991,6 +12060,7 @@ function D.macro4_editor(tr, li, lg, x0, y, w0, h, dl, n)   -- (n: 4, or 8 in tw
       if bh then M.set_bipolar(tr, lg, not bip, p) end
       r.ImGui_SetCursorScreenPos(ctx, x + 4, ry)
       r.ImGui_InvisibleButton(ctx, "##mk" .. k, math.max(1, w - 8), math.max(1, rowh - 16))
+      if S.kd then D.kd(tr, li, p) end
       local hov, act = r.ImGui_IsItemHovered(ctx), r.ImGui_IsItemActive(ctx)
       local v = r.TrackFX_GetParam(tr, li, p)
       local modded = (S.mods[lg] or {})[p]
@@ -12508,6 +12578,7 @@ function D.tval(tr, li, lg, p, id, x, y, w, h, tip, horiz, onclick)
   -- A click that does not move is onclick (on a tile: select it), not a change)
   r.ImGui_SetCursorScreenPos(ctx, x, y)
   r.ImGui_InvisibleButton(ctx, id, math.max(1, w), math.max(1, h))
+  if S.kd then D.kd(tr, li, p) end
   local hov, act = r.ImGui_IsItemHovered(ctx), r.ImGui_IsItemActive(ctx)
   local v = r.TrackFX_GetParamNormalized(tr, li, p)
   local modded = (S.mods[lg] or {})[p]
@@ -12811,6 +12882,7 @@ function D.tile(tr, lg, x, y, w, th, dl, owner)
   if kind == "ext" then return D.tile_ext(tr, li, lg, x, y, w, th, dl, owner, on) end
   r.ImGui_SetCursorScreenPos(ctx, x, y)
   r.ImGui_InvisibleButton(ctx, "##tile", w, math.max(1, th - 22))
+  if S.kd and vp then D.kd(tr, li, vp) end
   local hov, act = r.ImGui_IsItemHovered(ctx), r.ImGui_IsItemActive(ctx)
   local function open_page()                  -- its editor, unfolded to the right (Bitwig's ">")
     S.guid = owner
@@ -13620,6 +13692,7 @@ function D.eqval(tr, i, guid, p, id, x, y, w, text, col, reset)
   local dl = r.ImGui_GetWindowDrawList(ctx)
   r.ImGui_SetCursorScreenPos(ctx, x, y)
   r.ImGui_InvisibleButton(ctx, id, w, 16)
+  if S.kd then D.kd(tr, i, p) end
   local hov, act = r.ImGui_IsItemHovered(ctx), r.ImGui_IsItemActive(ctx)
   local modded = (S.mods[guid] or {})[p]
   if r.ImGui_IsItemActivated(ctx) then
@@ -19054,6 +19127,7 @@ function D.bwknob(tr, i, p, id, dl, cx, cy, rb, sty, label, tip, reset, bip, arc
   local rr = rb + 6
   r.ImGui_SetCursorScreenPos(ctx, cx - rr, cy - rr)
   r.ImGui_InvisibleButton(ctx, id, rr * 2, rr * 2)
+  if S.kd then D.kd(tr, i, p) end
   local hov, act = r.ImGui_IsItemHovered(ctx), r.ImGui_IsItemActive(ctx)
   local learning = S.learn and (S.learn.guid == g or (S.learn.ct and i >= 0x2000000))
   if r.ImGui_IsItemActivated(ctx) then
@@ -26323,6 +26397,7 @@ function D.layer_row(tr, c, cg, k, l, x, y, dl)
     local base = vmod and (F.base_get(tr, mi, mp) or cur) or cur
     r.ImGui_SetCursorScreenPos(ctx, fx0 - 1, y)
     r.ImGui_InvisibleButton(ctx, "##lvol" .. k, 11, h)
+    if S.kd then D.kd(tr, m, pv) end
     local fh, fa = r.ImGui_IsItemHovered(ctx), r.ImGui_IsItemActive(ctx)
     if r.ImGui_IsItemActivated(ctx) then
       if S.learn and S.learn.guid == cg then D.learn_hit(tr, m, pv) else D.route_hit(tr, m, pv) end
@@ -26427,6 +26502,7 @@ function D.sel_head(tr, c, cg, sf, ls, sact, x, y, w, dl)
   local mo = math.floor(r.TrackFX_GetParam(tr, sf, 5) + 0.5)
   r.ImGui_SetCursorScreenPos(ctx, x, y)
   r.ImGui_InvisibleButton(ctx, "##selhead", tw, hh)
+  if S.kd then D.kd(tr, sf, 0) end
   local hov, act = r.ImGui_IsItemHovered(ctx), r.ImGui_IsItemActive(ctx)
   if r.ImGui_IsItemActivated(ctx) then
     if S.learn and S.learn.guid == cg then D.learn_hit(tr, sf, 0) else D.route_hit(tr, sf, 0) end
@@ -26668,6 +26744,7 @@ function D.pfield(tr, i, p, id, dl, x, y, w, h, txt, tip, reset, col, align, bg,
   local base = modded and (F.base_get(tr, mi, mp) or cur) or cur
   r.ImGui_SetCursorScreenPos(ctx, x, y)
   r.ImGui_InvisibleButton(ctx, id, w, h)
+  if S.kd then D.kd(tr, i, p) end
   local hov, act = r.ImGui_IsItemHovered(ctx), r.ImGui_IsItemActive(ctx)
   local learning = S.learn and (S.learn.guid == g or (S.learn.ct and i >= 0x2000000))
   if r.ImGui_IsItemActivated(ctx) then
@@ -26706,6 +26783,7 @@ function D.pknob(tr, i, p, id, dl, cx, cy, rad, label, tip, reset, off, sty)
   local base = modded and (F.base_get(tr, mi, mp) or cur) or cur
   r.ImGui_SetCursorScreenPos(ctx, cx - rad - 3, cy - rad - 3)
   r.ImGui_InvisibleButton(ctx, id, (rad + 3) * 2, (rad + 3) * 2)
+  if S.kd then D.kd(tr, i, p) end
   local hov, act = r.ImGui_IsItemHovered(ctx), r.ImGui_IsItemActive(ctx)
   local learning = S.learn and (S.learn.guid == g or (S.learn.ct and i >= 0x2000000))
   if r.ImGui_IsItemActivated(ctx) then
@@ -26898,6 +26976,7 @@ function D.mb_body(tr, c, cg, ck, ls, bx, y, h, dl)
   local function xroute(id, q)
     local p = pidx(q)
     if not p or not s1 or not F.param_index_c(tr, s1, "Link Slot") then return false end
+    if S.kd then D.kd(tr, s1, p) end
     if r.ImGui_IsItemActivated(ctx) and (S.route or S.route_src) then
       if S.learn then D.learn_hit(tr, s1, p) elseif D.route_hit(tr, s1, p) then S.mbroute = id end
     end
@@ -27421,6 +27500,7 @@ function D.pad_strip(tr, c, cg, note, l, x, y, w, h, dl)
     local base = vmod and (F.base_get(tr, mi, mp) or cur) or cur
     r.ImGui_SetCursorScreenPos(ctx, fx0 - 2, fy0)
     r.ImGui_InvisibleButton(ctx, "##dvol", 16, fy1 - fy0)
+    if S.kd then D.kd(tr, m, pv) end
     local fh, fa = r.ImGui_IsItemHovered(ctx), r.ImGui_IsItemActive(ctx)
     if r.ImGui_IsItemActivated(ctx) then
       if S.learn and S.learn.guid == cg then D.learn_hit(tr, m, pv) else D.route_hit(tr, m, pv) end
@@ -29928,6 +30008,7 @@ function D.rem_cell(t, li, lg, k, x, y, w, h, rts, dl)
   end
   r.ImGui_SetCursorScreenPos(ctx, x + 1, y)
   r.ImGui_InvisibleButton(ctx, "##rk" .. k, math.max(1, w - 2), math.max(1, ny - y - 1))
+  if S.kd then D.kd(t, li, p) end
   local hov, act = r.ImGui_IsItemHovered(ctx), r.ImGui_IsItemActive(ctx)
   local modded = (F.cfg(t, li, p, "mod.active") or 0) ~= 0
   local v = r.TrackFX_GetParamNormalized(t, li, p)
@@ -30493,6 +30574,7 @@ function D.row(tr)
   -- one height whether it shows or not (the full height = what ImGui gives plus the bar when shown)
   local full = ah + (r.ImGui_GetScrollMaxX(ctx) > 0 and 16 or 0)
   D.row_scroll()
+  D.kd_start()
   y = y + MARGIN
   -- (never lower than their contents need: a lower window, in a docker, scrolls up and down)
   local h = math.max(M.ROWMIN, full - MARGIN - 16 - 1)
@@ -30535,6 +30617,7 @@ function D.row(tr)
   D.qchain_popup()
   D.drag_end(tr)
   D.tk_drag(tr)
+  D.kd_end()
   D.fx_drag(tr)
   S.row_w = x - x0
   r.ImGui_SetCursorScreenPos(ctx, x0, y)

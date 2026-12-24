@@ -477,6 +477,14 @@ local function script_command(file)
   return script_cmds[file] or nil
 end
 
+-- TK Grid's icon calls its action: ReaPack registers that one; without ReaPack it is done here, once
+local function grid_register()
+  local file = dir .. "/TK_Theme_Bit_Grid.lua"
+  if not theme_param("bitTransGrid") or script_command("TK_Theme_Bit_Grid.lua") or not r.file_exists(file) then return end
+  local cmd = r.AddRemoveReaScript(true, 0, file, true)
+  if cmd and cmd > 0 then script_cmds["TK_Theme_Bit_Grid.lua"] = cmd end
+end
+
 local function saxmand_found()
   if saxmand == nil then
     saxmand = ((read_all(r.GetResourcePath() .. "/reaper-kb.ini") or "")
@@ -742,6 +750,16 @@ local function page_transport()
           end)
         end
         note("Bitwig's clip launcher: slots per track, scenes, launch quantize. Dock it at the left of the arrange.")
+      end
+      -- TK Grid (an older theme file has no icon for it)
+      local gidx, gvalue = theme_param("bitTransGrid")
+      if gidx then
+        r.ImGui_Spacing(ctx)
+        row("TK Grid icon", function()
+          local p = segmented("grid", { "Off", "Shown" }, gvalue == 0 and 1 or 2)
+          if p then set_theme_param("bitTransGrid", p == 1 and 0 or 1) end
+        end)
+        note("Modules and cables: build your own synth or effect. The icon sits left of the clip launcher's.")
       end
     else
       note("TK Theme Bit is not the active theme.")
@@ -2413,6 +2431,15 @@ HELP.CHAPTERS = {
       .. "automation mode; SWS ones when SWS is installed); lanes to show." },
     { "p", "The grid button (1/16 and so on) sets the project grid; Snap is in its menu. The overview at the bottom scrolls." },
   } },
+  { "TK Grid (beta)", {
+    { "p", "Build your own synth (Poly Grid) or effect (FX Grid) from modules and cables. What you build is one plug-in on the selected track." },
+    { "i", "Grid icon", "In the transport, left of the clip launcher's: opens and closes it. Orange while open. A narrow transport bar leaves it out. "
+      .. "Settings > Transport can hide it. The action is TK_Theme_Bit_Grid.lua." },
+    { "i", "Starting", "Select a track and click an example, + Poly Grid or + FX Grid." },
+    { "i", "Modulator Out", "Moves a knob of any plug-in on the same track: drag from its dot to a knob in the Devices panel." },
+    { "i", "Another computer", "Open TK Grid once there after loading a project with a Grid: it makes the plug-in again from the project. Until then that Grid is silent." },
+    { "p", "The rest is in the Grid's own Help." },
+  } },
   { "Clip Launcher", {
     { "p", "Bitwig's clip launcher: clips wait in slots and play on the project's bars, together with the "
       .. "arrangement. Every track is a row, lined up with the arrange; every scene is a column." },
@@ -2741,5 +2768,6 @@ end
 
 look_restore()
 devices_first_run()
+grid_register()
 ICONS.startup()
 r.defer(loop)
