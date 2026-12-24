@@ -567,6 +567,7 @@ function M.run(plan)
   r.PreventUIRefresh(1)
   local fine, ok, why = pcall(plan.style == "container" and run_container or run_tracks, plan)
   if not fine then ok, why = false, ok end
+  if ok and Rack.hidden then Rack.show_tracks(plan.track) end
   r.PreventUIRefresh(-1)
   r.TrackList_AdjustWindows(false)
   r.UpdateArrange()

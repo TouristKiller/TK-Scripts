@@ -65,6 +65,11 @@ local function kit_menu(app, kit, parent, x, y, w, h)
       Kit.show(app, track)
     end
   end
+  local other = Kit.candidate(app)
+  if other and other ~= parent then
+    if r.ImGui_MenuItem(ctx, "Use the folder " .. track_label(other) .. "##kit_folder") then Kit.show(app, other) end
+    if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "The folder you selected in REAPER has instruments that can be played as pads") end
+  end
   r.ImGui_Separator(ctx)
   if r.ImGui_BeginMenu(ctx, "New empty kit##kit_new") then
     if r.ImGui_MenuItem(ctx, "A track for every pad##kit_new_tracks") then
@@ -134,10 +139,16 @@ local function header(app, kit, parent, x, y, w, big, away)
   local save_w = math.ceil(S.tw("body", save)) + 22
   local library = away == M.LIBRARY
   local icons = 32 * ((away and not library) and 3 or 2)
-  local name_w = math.max(80, w - save_w - icons - 10)
+  local name_w = math.max(80, w - save_w - icons - 10 - 32)
   if big then name_w = math.min(name_w, 260) end
   S.drop("##kit", x, y, name_w, h, parent and track_label(parent) or "No kit", "Which kit you are working on, and everything you can do with it", "cap")
   kit_menu(app, kit, parent, x, y, name_w, h)
+  local stays = Kit.stays(app)
+  if S.iconbtn("##kit_stay", x + name_w + 2, y, 30, stays and "lock" or "unlock", stays,
+      stays and "Stays with this kit, whatever track you select in REAPER.\nClick to go along with the kit you select again."
+        or "Goes along with the kit you select in REAPER.\nClick to stay with this one.", stays and Theme.colors.accent or nil) and parent then
+    Kit.stay(app, not stays)
+  end
   local cx = x + w
   cx = cx - 30
   if away then
@@ -300,6 +311,8 @@ local function pad_menu(app, D, kit, slot)
     M.output_items(app, pad, "pmo_")
     r.ImGui_EndMenu(ctx)
   end
+  local fx_track, can_make = Kit.effects(pad)
+  if (fx_track or can_make) and r.ImGui_MenuItem(ctx, "Effects on this pad##pm_fx") then Kit.open_effects(app, slot) end
   r.ImGui_Separator(ctx)
   if r.ImGui_MenuItem(ctx, "Show the file in its folder##pm_show") then Browser.model.reveal(pad.path) end
   r.ImGui_EndDisabled(ctx)

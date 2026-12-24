@@ -14,6 +14,7 @@ local Lane = require("core.lane")
 local RS5K = require("core.rs5k")
 local Drum = require("core.drum")
 local SeqBus = require("core.seq_bus")
+local PadOutput = require("core.pad_output")
 local Pads = require("core.padnames")
 local json = require("core.json")
 
@@ -221,8 +222,13 @@ function M.build_container(opts)
   -- only moment position and identity are certainly the same thing.
   M.set_pad_order(track, M.pad_guids(track, ci))
 
+  M.made = track
   return track, ci
 end
+
+-- The kit that was made last, until the window has taken note of it: a kit you
+-- make is the one you want to see, also when the window was told to stay.
+M.made = false
 
 -- Which sampler new kits get. The user's choice; "rs5k" or the engine.
 M.sampler = "engine"
@@ -252,6 +258,44 @@ function M.size_tracks(host)
         r.SetMediaTrackInfo_Value(track, "I_HEIGHTOVERRIDE", 0)
       end
     end
+  end
+end
+
+-- Whether the tracks of the pads are out of sight in REAPER. The user's choice.
+M.hidden = false
+local HIDDEN = "P_EXT:TK_KIT_MAKER_HIDDEN" -- where we took a track away: "tcp", "mcp" or both
+local PLACES = { tcp = "B_SHOWINTCP", mcp = "B_SHOWINMIXER" }
+
+function M.show_track(track)
+  local _, was = r.GetSetMediaTrackInfo_String(track, HIDDEN, "", false)
+  local now = ""
+  for _, place in ipairs({ "tcp", "mcp" }) do
+    local key, ours = PLACES[place], (was or ""):find(place, 1, true) ~= nil
+    if M.hidden and (ours or r.GetMediaTrackInfo_Value(track, key) == 1) then
+      r.SetMediaTrackInfo_Value(track, key, 0)
+      now = now .. place .. " "
+    elseif ours then
+      r.SetMediaTrackInfo_Value(track, key, 1)
+    end
+  end
+  if now ~= (was or "") then r.GetSetMediaTrackInfo_String(track, HIDDEN, now, true) end
+end
+
+-- Puts the tracks of the pads of a kit away, or back: only what was put away
+-- from here. A kit on RS5k keeps them, as the notes are on those very tracks.
+function M.show_tracks(host)
+  if not host then return end
+  if M.container_guid(host) ~= "" then
+    for _, track in ipairs(PadOutput.own_tracks(host)) do M.show_track(track) end
+    return
+  end
+  if not is_folder(host) then return end
+  local depth = r.GetTrackDepth(host)
+  for i = math.floor(r.GetMediaTrackInfo_Value(host, "IP_TRACKNUMBER")), r.CountTracks(0) - 1 do
+    local track = r.GetTrack(0, i)
+    local d = r.GetTrackDepth(track)
+    if d <= depth then break end
+    if d == depth + 1 and Drum.marked(track) then M.show_track(track) end
   end
 end
 
@@ -334,6 +378,7 @@ function M.build_engine(opts)
   if opts.tracks then
     SeqBus.ensure_bus_sends(player, { table.unpack(made, 2, Drum.PADS + 1) })
     M.size_tracks(host)
+    M.show_tracks(host)
   else
     M.set_pad_order(player, M.pad_guids(player, Drum.engine_fx(player)))
     for pad = 1, Drum.PADS do
@@ -341,6 +386,7 @@ function M.build_engine(opts)
       Pads.suggest(player, "pad" .. pad, item and item.sample_name or string.format("Pad %02d", pad))
     end
   end
+  M.made = host
   return host
 end
 

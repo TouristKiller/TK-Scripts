@@ -61,10 +61,10 @@ end
 -- Which kit
 -- ---------------------------------------------------------------------------
 
--- Selecting a vocal to turn it down should not take the kit off the screen, so
--- a folder only counts when there is something in it to play. A folder you
--- selected yourself gets the benefit of the doubt with any instrument in it:
--- pads do not have to be samplers.
+-- Selecting a vocal to turn it down should not take the kit off the screen, nor
+-- stop the beat, so a folder only counts when its tracks are pads. What is in a
+-- folder inside it says nothing. Pads do not have to be samplers: with `by_hand`
+-- any instrument will do, for a folder you point out yourself.
 local function is_kit(host, by_hand)
   local desc = Rack.of(host)
   if not desc then return false end
@@ -74,9 +74,12 @@ local function is_kit(host, by_hand)
   local depth = r.GetTrackDepth(host)
   for i = math.floor(r.GetMediaTrackInfo_Value(host, "IP_TRACKNUMBER") or 1), r.CountTracks(0) - 1 do
     local child = r.GetTrack(0, i)
-    if not child or r.GetTrackDepth(child) <= depth then break end
-    if RS5K.find(child) >= 0 then return true end
-    if by_hand and r.TrackFX_GetInstrument and r.TrackFX_GetInstrument(child) >= 0 then return true end
+    local level = child and r.GetTrackDepth(child) or depth
+    if level <= depth then break end
+    if level == depth + 1 then
+      if RS5K.find(child) >= 0 then return true end
+      if by_hand and r.TrackFX_GetInstrument and r.TrackFX_GetInstrument(child) >= 0 then return true end
+    end
   end
   return false
 end
@@ -90,8 +93,42 @@ local function list_kits()
   return out
 end
 
--- The kit to show: the one you selected, else the last one that was, else the
--- first one there is.
+-- The kit this window stays with, whatever you select. Kept in the project, so
+-- it is still so tomorrow. Nil when there is none, or when it is gone.
+local SECTION, STAY = "TK_Kit_Maker", "stay_with_kit"
+
+local function stay_with(track)
+  if r.SetProjExtState then r.SetProjExtState(0, SECTION, STAY, track and r.GetTrackGUID(track) or "") end
+end
+
+local function staying()
+  if not r.GetProjExtState then return nil end
+  local _, guid = r.GetProjExtState(0, SECTION, STAY)
+  if not guid or guid == "" then return nil end
+  for i = 0, r.CountTracks(0) - 1 do
+    local track = r.GetTrack(0, i)
+    if r.GetTrackGUID(track) == guid then return is_kit(track, true) and track or nil end
+  end
+end
+
+function M.stays(app) return state_of(app).stays == true end
+
+function M.stay(app, on)
+  local k = state_of(app)
+  stay_with(on and valid(k.track) and k.track or nil)
+  k.stays = on
+  k.seen_count = nil
+end
+
+-- The selected folder, when it is no kit by itself but has instruments in it
+-- that could be the pads of one.
+function M.candidate(app)
+  local track = state_of(app).candidate
+  return valid(track) and track or nil
+end
+
+-- The kit to show: the one this window stays with, else the one you selected,
+-- else the last one that was, else the first one there is.
 function M.host(app)
   local k = state_of(app)
   local count = r.GetProjectStateChangeCount and r.GetProjectStateChangeCount(0) or 0
@@ -103,8 +140,21 @@ function M.host(app)
     selected = Rack.selected_host()
     k.seen_selected = selected
     k.kits = list_kits()
-    if selected and selected ~= k.track and is_kit(selected, true) then k.track = selected end
-    if not valid(k.track) or not Rack.of(k.track) then k.track = k.kits[1] end
+    local stays = staying()
+    if stays and valid(Rack.made) then
+      stays = Rack.made
+      stay_with(stays)
+    end
+    Rack.made = false
+    k.stays = stays ~= nil
+    local kit = selected ~= nil and is_kit(selected, false)
+    k.candidate = selected and not kit and is_kit(selected, true) and selected or nil
+    if stays then
+      k.track = stays
+    elseif kit then
+      k.track = selected
+    end
+    if not valid(k.track) or not Rack.of(k.track) then k.track = k.kits[1] or k.candidate end
   end
   if not valid(k.track) then k.track = nil end
   return k.track
@@ -114,6 +164,7 @@ function M.kits(app) return state_of(app).kits end
 
 function M.show(app, track)
   if not valid(track) then return end
+  if M.stays(app) then stay_with(track) end
   state_of(app).track = track
   state_of(app).stale = true
   r.SetOnlyTrackSelected(track)
@@ -899,12 +950,44 @@ function M.output(app, slot, pair)
     r.PreventUIRefresh(1)
     local track = PadOutput.new_track(pad.row, pad.empty and "Pad " .. slot or pad.name, taken)
     r.PreventUIRefresh(-1)
-    if not track then app.foot_note, app.foot_note_at = "All fifteen outputs are in use", now() end
+    if track then Rack.show_track(track) else app.foot_note, app.foot_note_at = "All fifteen outputs are in use", now() end
   else
     PadOutput.set(pad.row, pair)
   end
   Drum.end_block("TK Kit Maker: Output of pad " .. slot)
   k.stale = true
+end
+
+-- The track with the effects of a pad, and how many there are, leaving out what
+-- makes the sound. No track, and true, when one can be made. In a kit of RS5k's
+-- on one track a pad has no effects of its own.
+function M.effects(pad)
+  local row = pad and pad.row
+  if not row or not valid(row.track) then return nil, false, 0 end
+  local track = row.track
+  if PadOutput.can(row) then
+    local pair = PadOutput.of(row)
+    track = PadOutput.tracks(row.track)[pair]
+    if pair == 0 or not valid(track) then return nil, true, 0 end
+  elseif row.container then
+    return nil, false, 0
+  end
+  local count = 0
+  for fx = 0, r.TrackFX_GetCount(track) - 1 do
+    if fx ~= row.note_filter_fx and not RS5K.looks_like(track, fx) then count = count + 1 end
+  end
+  return track, false, count
+end
+
+-- Opens the effects of a pad in REAPER's own window.
+function M.open_effects(app, slot)
+  local pad = state_of(app).pads[slot]
+  local track, can_make = M.effects(pad)
+  if can_make then
+    M.output(app, slot, "new")
+    track = M.effects(pad)
+  end
+  if track then r.TrackFX_Show(track, 0, 1) end
 end
 
 function M.move_now(app)

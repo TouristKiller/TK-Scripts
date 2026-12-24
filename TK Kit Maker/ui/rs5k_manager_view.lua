@@ -1097,6 +1097,7 @@ local function create_empty_rack(app, quiet, one_track)
   end
 
   Rack.size_tracks(parent)
+  Rack.made = parent
   local rows = collect_rows(parent)
   sync_manager_bus_routing(parent, lane_tracks_from_rows(rows), true)
   apply_rack_midi_input(parent, rows, 6112)
@@ -1664,7 +1665,7 @@ local function draw_relink_modal(app)
   end
   r.ImGui_SameLine(ctx, 0, 8)
   if r.ImGui_Button(ctx, "Re-scan##relink_rescan", 100, 0) then
-    local parent = get_selected_rack_parent_track()
+    local parent = app.kit and app.kit.track or get_selected_rack_parent_track()
     if parent then
       local items = scan_rack_missing(app, parent, true)
       rl.items = items

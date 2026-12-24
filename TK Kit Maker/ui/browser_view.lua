@@ -1702,6 +1702,7 @@ local function build_rs5k_rack(rack_name, mapped_by_slot, rack_slots, undo_label
   end
 
   Rack.size_tracks(folder_track)
+  Rack.made = folder_track
   r.PreventUIRefresh(-1)
   r.TrackList_AdjustWindows(false)
   r.UpdateArrange()
@@ -5662,6 +5663,7 @@ function M.init(app)
     on_top = loaded.on_top,
     ui_scale = loaded.ui_scale,
     small_tracks = loaded.small_tracks,
+    hide_tracks = loaded.hide_tracks,
     files = {},
     filtered_files = {},
     selected_file = nil,

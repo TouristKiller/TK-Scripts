@@ -23,7 +23,8 @@ whichever page you go to.
 - The **pin** keeps the window on top of others.
 - The **sliders** button holds the colours, the **Size of text and buttons**,
   **Auto name on the pads**, **Keep a
-  pad as loud with another sample**, **Small tracks for the pads**, this manual, and the two folders Kit Maker uses. They are not the same place: the
+  pad as loud with another sample**, **Small tracks for the pads**,
+  **Hide the tracks of the pads**, this manual, and the two folders Kit Maker uses. They are not the same place: the
   script is installed under `Scripts`, while your Library folders, presets and
   the tag cache are written next to REAPER's own data, in `TK_Kit_Maker`.
 - **Esc** closes the window, **Space** plays and stops the beat, on every page.
@@ -86,7 +87,16 @@ Which kit that is stands at the top left. Open that list to go to another kit in
 the project, to make a **new empty kit** (a track for every pad, or everything
 on one track; see *What plays the pads* below), to rename this one, to **find
 missing samples**, or to **colour the tracks**. Selecting a kit's track
-in REAPER does the same as choosing it here.
+in REAPER does the same as choosing it here. Any other track leaves the kit
+where it is, and the beat goes on.
+
+The **lock** beside the name keeps the window with this kit, also when you select
+another kit in REAPER. Choose another kit in the list, or make a new one, and it
+stays with that one. The lock is saved in the project. In a narrow window the
+name and the lock are on the **Pads** tab.
+
+A folder with instruments that are not Kit Maker's can be a kit too: select it in
+REAPER and choose **Use the folder** in the list.
 
 With no kit in the project yet, the page offers to make an empty one or to fill
 one from a folder.
@@ -253,6 +263,11 @@ of these tracks.
 
 In a kit with a track for every pad you use the faders, effects and sends of
 those tracks in REAPER.
+
+**FX**, above the sample, opens the effects of the pad in REAPER's own window, and
+shows how many there are. It is in the menu of a pad too. In a kit on one track
+the pad first gets a track of its own, as with **Out**. An RS5k kit on one track
+does not have it.
 
 **Kits you already have** keep playing through RS5k and sound as they did. They
 have no filter, drive, reverse or choke, and steps set the sampler's knobs while
@@ -1273,6 +1288,12 @@ pads**, behind the sliders button, makes those tracks low, in the kits of this
 project and in the ones you make from then on. The folder and the track with the
 drum engine, where the MIDI goes, keep their height. Off by default. Switch it
 off and the tracks go back; one you gave another height yourself stays like that.
+
+**Hide the tracks of the pads**, below it, goes further: they are gone from
+REAPER's track list and mixer, and so are the tracks that Kit Maker made for pads
+of a kit on one track. They go on playing, and **FX** on a pad still opens their
+effects. Switch it off and they are back; tracks you hid yourself stay hidden.
+Kits that play through RS5k keep their tracks, because the notes are on them.
 
 ### Save kit
 

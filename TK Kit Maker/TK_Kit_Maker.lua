@@ -1,7 +1,20 @@
 -- @description TK Kit Maker
 -- @author TouristKiller & Flurmechanik
--- @version 2.4.0
+-- @version 2.5.0
 -- @changelog:
+--   2.5.0
+--   # Selecting another track could take the kit off the screen and stop the
+--     beat: every folder with an instrument in it was taken for a kit. Only
+--     real kits come on screen now. For another folder with instruments, choose
+--     Use the folder in the list of kits.
+--   + A lock beside the name of the kit: the window stays with that kit and the
+--     beat goes on, whatever you select in REAPER. Saved in the project.
+--   + FX, above the sample of a pad, opens the effects of that pad. In a kit on
+--     one track the pad gets a track of its own for them.
+--   + Hide the tracks of the pads, behind the sliders button: takes them out of
+--     REAPER's track list and mixer. Off by default.
+--   # Closing Kit Maker with the button on its tab in a docker stops the beat.
+--
 --   2.4.0
 --   # A copy of a kit is a kit of its own: a duplicated track, a pasted one, or
 --     a track template you insert again. Kit Maker did not see the copy of a kit
@@ -995,6 +1008,7 @@ local app = {
 }
 
 MainWindow.init(app)
+if r.atexit then r.atexit(function() pcall(MainWindow.ended, app) end) end
 
 local function loop()
   local ok, open = pcall(MainWindow.frame, app)

@@ -132,6 +132,7 @@ bash tests/window/run.sh scale_pick.lua                   # choosing a size: the
 TK_SCALE=150 bash tests/window/run.sh moves.lua one       # any of them with everything at another size
 bash tests/window/run.sh lists.lua one 1280 900          # every list opens inside the window, at any size
 bash tests/window/run.sh bars_outputs.lua one            # bars side by side, no steps, outputs, space (also: tracks, rs5k; and a size)
+bash tests/window/run.sh follow.lua one                   # which kit is on screen, the lock, effects, hidden tracks, closing (also: tracks, rs5k; 1000 wide or more)
 bash tests/window/run.sh copies.lua one                   # copies of a kit, note names, small tracks (also: tracks, rs5k)
 bash tests/window/run.sh moves.lua tracks                 # moving, swapping and copying pads (also: one, rs5k)
 bash tests/window/run.sh short_kit.lua                    # a kit with fewer than sixteen pads, and samples on the others

@@ -69,6 +69,7 @@ local function save(app)
   b.ui_scale = app.ui_scale
   b.kit_sampler = Rack.sampler
   b.small_tracks = Rack.small
+  b.hide_tracks = Rack.hidden
   b.pad_auto_name = app.pad_auto_name == true
   b.match_level = app.match_level ~= false
   Store.save(b)
@@ -92,6 +93,7 @@ function M.init(app)
   app.ui_scale = Zoom.percent
   Rack.sampler = loaded.kit_sampler or "engine"
   Rack.small = loaded.small_tracks == true
+  Rack.hidden = loaded.hide_tracks == true
   app.pad_auto_name = loaded.pad_auto_name == true
   app.match_level = loaded.match_level ~= false
   app.song_open = false
@@ -194,6 +196,19 @@ local function settings_popup(app)
   end
   if r.ImGui_IsItemHovered(ctx) then
     r.ImGui_SetTooltip(ctx, "Makes the tracks of the pads low in REAPER, in the kits of this project and in new ones,\nso that a kit takes little room. The track with the drum engine keeps its height.")
+  end
+  changed, on = r.ImGui_Checkbox(ctx, "Hide the tracks of the pads##set_hide", Rack.hidden)
+  if changed then
+    Rack.hidden = on
+    r.Undo_BeginBlock()
+    for _, host in ipairs(Kit.kits(app)) do Rack.show_tracks(host) end
+    r.TrackList_AdjustWindows(false)
+    r.UpdateArrange()
+    r.Undo_EndBlock(on and "TK Kit Maker: Hide the pad tracks" or "TK Kit Maker: Show the pad tracks", -1)
+    save(app)
+  end
+  if r.ImGui_IsItemHovered(ctx) then
+    r.ImGui_SetTooltip(ctx, "Takes the tracks of the pads out of REAPER's track list and mixer, in the kits of this\nproject and in new ones. They go on playing, and FX on a pad opens its effects.\nKits that play through RS5k keep theirs: the notes are on those tracks.")
   end
   r.ImGui_Separator(ctx)
   Theme.label(ctx, "New kits play through")
@@ -544,18 +559,22 @@ function M.frame(app)
   BrowserView.commit_track_drop(app)
   Theme.pop(ctx, theme_stack)
 
+  -- (a tab in a docker has a close button of its own)
   if app.request_close or open == false then
     app.sequencer.recording = nil
     Kit.disarm(app)
     Kit.keep(app)
-  end
-  if app.request_close then
     BrowserView.ensure_stopped(app)
     SequencerView.ensure_stopped(app)
     open = false
   end
   if open == false then r.DeleteExtState(SECTION, "alive", false) end
   return open
+end
+
+-- However the script ends, a beat does not go on without a window to stop it.
+function M.ended(app)
+  if app.sequencer and app.sequencer.playing then SequencerView.ensure_stopped(app) end
 end
 
 return M

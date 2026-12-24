@@ -172,7 +172,9 @@ function M.find_bus(parent)
   for i = parent_idx + 1, count - 1 do
     local tr = r.GetTrack(0, i)
     if r.GetTrackDepth(tr) <= parent_depth then break end
-    if M.track_is_seq_bus(tr) then return tr end
+    -- (a kit inside this folder has one too, and that is not ours)
+    local folder = r.GetParentTrack and r.GetParentTrack(tr) or parent
+    if M.track_is_seq_bus(tr) and (folder == parent or M.engine_id(folder) == 0) then return tr end
   end
   return nil
 end

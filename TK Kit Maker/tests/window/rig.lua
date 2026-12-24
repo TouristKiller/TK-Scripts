@@ -36,7 +36,7 @@ local function rs5k(file,note,guid)
   local p={} for i=0,23 do p[i]=DEF[i] end p[3]=note/127 p[4]=note/127
   return {name="VSTi: ReaSamplOmatic5000 (Cockos)",ident="reasamplomatic.dll<1920167789",guid=guid,file=file,p=p} end
 local gn=0
-local function newtrack(name) gn=gn+1 return {name=name,ext={},val={I_FOLDERDEPTH=0,D_VOL=1,I_SELECTED=0},fx={},guid="{T"..gn.."}"} end
+local function newtrack(name) gn=gn+1 return {name=name,ext={},val={I_FOLDERDEPTH=0,D_VOL=1,I_SELECTED=0,B_SHOWINTCP=1,B_SHOWINMIXER=1},fx={},guid="{T"..gn.."}"} end
 function RIG.add_kit(name,files)
   local root=newtrack(name) root.val.I_FOLDERDEPTH=1 tracks[#tracks+1]=root
   for i=1,16 do
@@ -116,7 +116,10 @@ function R.TrackFX_GetFormattedParamValue(t,i,p) return true,fmt(p,R.TrackFX_Get
 function R.TrackFX_FormatParamValueNormalized(_,_,p,v) return true,fmt(p,v) end
 function R.TrackFX_GetNamedConfigParm(t,i,k) local f=fx(t,i) if not f then return false,"" end if k=="FILE0" and f.file then return f.file~="",f.file end if k=="fx_ident" then return true,f.ident or f.name end return false,"" end
 function R.TrackFX_SetNamedConfigParm(t,i,k,v) local f=fx(t,i) if f and (k=="FILE0" or k=="+FILE0") then f.file=v elseif f and k=="-FILE*" then f.file="" end psc=psc+1 return true end
-function R.TrackFX_Show() RIG.shown=(RIG.shown or 0)+1 end
+function R.TrackFX_Show(t,i,how) RIG.shown=(RIG.shown or 0)+1 RIG.shown_track,RIG.shown_how=t,how end
+local project={}
+function R.GetProjExtState(_,s,k) local v=project[s.."/"..k] or "" return v~="" and 1 or 0,v end
+function R.SetProjExtState(_,s,k,v) project[s.."/"..k]=v return 1 end
 function R.TrackFX_GetOpen() return false end
 function R.TrackFX_SetOpen() RIG.shown=(RIG.shown or 0)+1 end
 function R.gmem_attach() end
@@ -183,7 +186,7 @@ function R.GetMIDIInputName() return true,"Pads USB" end
 function R.ColorToNative(a,b,c) return math.floor(a+b*256+c*65536) end
 function R.GetMousePosition() return math.floor(RIG.mx),math.floor(RIG.my) end
 function R.GetTrackFromPoint() return nil end
-for _,k in ipairs{"MIDI_Sort","DeleteTrackMediaItem","PreventUIRefresh","UpdateArrange","TrackList_AdjustWindows","defer","ShowMessageBox","UpdateItemInProject","MarkProjectDirty","CF_ShellExecute","TrackFX_SetEnabled","SetProjExtState","Undo_OnStateChange2","Main_OnCommand"} do R[k]=function() return 0 end end
+for _,k in ipairs{"MIDI_Sort","DeleteTrackMediaItem","PreventUIRefresh","UpdateArrange","TrackList_AdjustWindows","defer","ShowMessageBox","UpdateItemInProject","MarkProjectDirty","CF_ShellExecute","TrackFX_SetEnabled","Undo_OnStateChange2","Main_OnCommand"} do R[k]=function() return 0 end end
 -- nothing the window does here may touch the real disk
 local real_open=io.open RIG.writes={}
 local function mine(p) return tostring(p):find("%.jsonl$") end

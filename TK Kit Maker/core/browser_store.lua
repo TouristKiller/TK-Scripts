@@ -66,6 +66,7 @@ local function default_state()
     kit_sampler = "engine",
     pad_auto_name = false,
     small_tracks = false,
+    hide_tracks = false,
     match_level = true,
     try_on_pad = false,
     relink_prefixes = {},
@@ -141,6 +142,7 @@ local function sanitize(state)
   out.kit_sampler = state.kit_sampler == "rs5k" and "rs5k" or "engine"
   out.pad_auto_name = state.pad_auto_name == true
   out.small_tracks = state.small_tracks == true
+  out.hide_tracks = state.hide_tracks == true
   out.match_level = state.match_level ~= false
   out.try_on_pad = state.try_on_pad == true
 

@@ -11,6 +11,7 @@ local Drum = require("core.drum")
 local M = {}
 
 local PAIRS = 15
+local MARK = "P_EXT:TK_KIT_MAKER_PAD_OUT"
 
 function M.can(row) return row ~= nil and row.container == true and Drum.is(row.fx) end
 
@@ -24,6 +25,21 @@ function M.tracks(host)
     local from = math.floor(r.GetTrackSendInfo_Value(host, 0, i, "I_SRCCHAN") + 0.5)
     local pair = from >= 0 and (from & 1023) // 2 or 0
     if pair >= 1 and pair <= PAIRS and not out[pair] then out[pair] = r.GetTrackSendInfo_Value(host, 0, i, "P_DESTTRACK") end
+  end
+  return out
+end
+
+-- The ones that were made for pads, and not a track of yours that a send was
+-- pointed at. Those from before they were marked stand right under the kit.
+function M.own_tracks(host)
+  local mine, out = {}, {}
+  for _, track in pairs(M.tracks(host)) do mine[track] = true end
+  local index, near = math.floor(r.GetMediaTrackInfo_Value(host, "IP_TRACKNUMBER")), true
+  for i = index, r.CountTracks(0) - 1 do
+    local track = r.GetTrack(0, i)
+    near = near and mine[track] == true
+    local _, marked = r.GetSetMediaTrackInfo_String(track, MARK, "", false)
+    if mine[track] and (near or marked == "1") then out[#out + 1] = track end
   end
   return out
 end
@@ -81,6 +97,7 @@ function M.new_track(row, name, taken)
     r.SetMediaTrackInfo_Value(track, "I_FOLDERDEPTH", depth)
   end
   r.GetSetMediaTrackInfo_String(track, "P_NAME", name, true)
+  r.GetSetMediaTrackInfo_String(track, MARK, "1", true)
   local colour = r.GetMediaTrackInfo_Value(host, "I_CUSTOMCOLOR")
   if colour ~= 0 then r.SetMediaTrackInfo_Value(track, "I_CUSTOMCOLOR", colour) end
   -- (as loud as it was: new tracks and sends may start anywhere)

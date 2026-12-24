@@ -529,6 +529,19 @@ local function output(app, pad, right, y, room)
   return OUT_W + 6
 end
 
+-- The effects of a pad. Returns how much of the line it took.
+local FX_W = 44
+local function effects(app, pad, right, y, room)
+  local track, can_make, count = Kit.effects(pad)
+  if not (track or can_make) or room < FX_W then return 0 end
+  if S.pill("##pad_fx", right - FX_W, y, FX_W, 24, count > 0 and "FX " .. count or "FX", count > 0 and "on" or "dim",
+      can_make and "Effects on this pad. It gets a track of its own for them,\nand REAPER opens the window to put them in."
+        or "Effects on this pad: opens the FX window of its track", "small") then
+    Kit.open_effects(app, pad.slot)
+  end
+  return FX_W + 6
+end
+
 local function how_it_ends(_, pad, x, y)
   local track, fx = pad.row.track, pad.row.fx
   local gate = Drum.obeys_note_off(track, fx)
@@ -585,7 +598,8 @@ local function engine_sections(app, D, pad, ix, iy, iw, y, h, colour)
     end
     local ww, rw = iw - ALL_W - SECTION_GAP, reverse_width()
     reverse(pad, ix + ww - rw, iy + 1)
-    return ww, rw + output(app, pad, ix + ww - rw - 6, iy + 1, ww - rw - 200)
+    rw = rw + output(app, pad, ix + ww - rw - 6, iy + 1, ww - rw - 200)
+    return ww, rw + effects(app, pad, ix + ww - rw - 6, iy + 1, ww - rw - 120)
   end
   -- No room for all three: one at a time.
   local at = clamp(app.pad_section or 1, 1, #SECTIONS)
@@ -608,6 +622,7 @@ local function engine_sections(app, D, pad, ix, iy, iw, y, h, colour)
       taken = taken + rw + 6
       reverse(pad, ix + ww - taken, iy + 1)
       taken = taken + output(app, pad, ix + ww - taken - 6, iy + 1, ww - taken - 160)
+      taken = taken + effects(app, pad, ix + ww - taken - 6, iy + 1, ww - taken - 60)
     else
       reverse(pad, sx + s.knobs * KNOB_W, ky + 7)
     end
@@ -638,13 +653,15 @@ function M.draw(app, D, kit, x, y, w, h)
   if engine then ww, taken = engine_sections(app, D, pad, ix, iy, iw, y, h, colour) else ww = iw - kw - gap end
 
   local btn_w = engine and (taken > 0 and taken or -10) or math.ceil(S.tw("small", "Open sampler")) + 20
+  local open_w = btn_w
+  if not engine then btn_w = btn_w + effects(app, pad, ix + ww - btn_w - 6, iy + 1, ww - btn_w - 60) end
   local name = S.fit("h2", pad.name, math.max(0, math.min(ww - btn_w - 10, math.max(ww * 0.5, 90))))
   if ww - btn_w > 40 then S.label("h2", ix, iy, 26, C.bright, name) end
   local nx = ix + S.tw("h2", name) + 10
   local file = pad.path:match("([^/\\]+)$") or pad.path
   local room = ix + ww - btn_w - 10 - nx
   if room > 40 then S.label("small", nx, iy + 1, 26, C.text_dim, file, room) end
-  if not engine and S.pill("##open_rs5k", ix + ww - btn_w, iy + 1, btn_w, 24, "Open sampler", "dim", "ReaSamplOmatic5000, with everything this strip leaves out", "small") then
+  if not engine and S.pill("##open_rs5k", ix + ww - open_w, iy + 1, open_w, 24, "Open sampler", "dim", "ReaSamplOmatic5000, with everything this strip leaves out", "small") then
     Kit.open_sampler(app, pad.slot)
   end
   wave(app, D, pad, ix, iy + 32, ww, y + h - 12 - (iy + 32), colour)
