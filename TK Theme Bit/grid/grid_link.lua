@@ -21,7 +21,7 @@ end
 function Link.ident(tr, fx) local _, n = r.TrackFX_GetNamedConfigParm(tr, fx, "fx_ident") n = n and n:gsub("\\", "/") return n and (n:match("TK Grid/(grid_%x+)%.jsfx") or n:match("TK Grid Proof/(grid_%x+)%.jsfx")) end
 
 -- the plug-in's part of the track's text: from <JS to its closing >, and the <JS_SER after it
-local function find(chunk, guid)
+local function find(chunk, guid) if not guid then return end -- (that plug-in is gone)
   local at = chunk:find("FXID " .. guid, 1, true) if not at then return end
   local a, e = nil, 1
   while true do local x = chunk:find("\n<JS \"?[^\n]*\n", e) or chunk:find("\n%s*<JS \"?[^\n]*\n", e) if not x or x > at then break end a = x + 1 e = x + 1 end

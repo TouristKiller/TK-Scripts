@@ -861,7 +861,7 @@
 
  <category name="TK Theme Bit">
     <reapack name="TK_Theme_Bit" type="script" desc="TK Theme Bit">
-    <version name="0.9.53" author="TouristKiller" time="2026-12-25T13:01:29Z">
+    <version name="0.9.54" author="TouristKiller" time="2026-12-25T23:41:54Z">
      <source main="main" file="TK_Theme_Bit_Settings.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Settings.lua</source>
      <source main="main" file="TK_Theme_Bit_File_Menu.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_File_Menu.lua</source>
      <source main="main" file="TK_Theme_Bit_Add_Menu.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Add_Menu.lua</source>
@@ -921,13 +921,7 @@
      <source type="theme" file="TK Theme Bit.ReaperThemeZip">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK%20Theme%20Bit.ReaperThemeZip</source>
      <source type="theme" file="TK Theme Bit.ReaperTheme">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK%20Theme%20Bit.ReaperTheme</source>
      <changelog><![CDATA[
-+ TK Grid: Oscillator has unison: 3, 5 or 7 copies, with detune and width
-+ TK Grid: Wavetable has warp: sync, bend, pwm and mirror
-+ TK Grid: new modules Sample / Hold and Lag: random steps, sliding notes, soft choppers
-+ TK Grid: new module Pitch Quantize: brings any signal to the nearest tone of a scale. It follows the project's key (Bit Key), or choose the tones yourself on a small keyboard
-+ TK Grid: new modules Rhythm, Chance, Repeat and Logic, for patches that play by themselves
-+ TK Grid: new module Sidechain In: choose a track, the Grid makes the send
-+ TK Grid: 45 more synth presets (230) and 8 more effects (30)
++ Fixed: TK Grid: the window no longer stops with an error when a track is deleted while a patch is loading
 ]]></changelog>
     </version>
     </reapack>

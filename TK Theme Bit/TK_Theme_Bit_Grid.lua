@@ -88,6 +88,8 @@ end
 local height, def
 local function grids(tr) local t = {} if tr then for fx = 0, r.TrackFX_GetCount(tr) - 1 do if Link.ident(tr, fx) then t[#t + 1] = fx end end end return t end
 local function refresh()
+  -- the track went away (deleted, undo, another project) while a change was on its way
+  if S.tr and not r.ValidatePtr2(0, S.tr, "MediaTrack*") then S.tr, S.fx, S.p, S.key, S.sel, S.drag, S.touch, S.routes, S.again, S.list = nil, nil, nil, nil, nil, nil, nil, nil, nil, {} end
   if S.busy then return end
   -- another project came up: plug-ins of which the file is not on this computer
   local pr, pn = r.EnumProjects(-1) if pr ~= S.proj or pn ~= S.projn then if S.proj then Link.repair(0) end S.proj, S.projn = pr, pn end
@@ -98,7 +100,7 @@ local function refresh()
       for i = -1, r.CountTracks(0) - 1 do local q = i < 0 and r.GetMasterTrack(0) or r.GetTrack(0, i) if r.GetTrackGUID(q) == t then want = { q, g, m } if r.GetSelectedTrack2(0, 0, true) ~= q then r.SetOnlyTrackSelected(q) end end end end
   end
   local tr = r.GetSelectedTrack2(0, 0, true)
-  if tr ~= S.tr then S.touch, S.routes = nil, nil S.tr, S.nr, S.key, S.sel = tr, 1, nil, nil end
+  if tr ~= S.tr then S.touch, S.routes, S.drag = nil, nil, nil S.tr, S.nr, S.key, S.sel = tr, 1, nil, nil end
   S.list = grids(tr) S.nr = math.min(S.nr or 1, math.max(#S.list, 1))
   -- asked for from TK Bit's Devices panel: that Grid, and that module of it (track|plug-in|module|when)
   if want then for i, fx in ipairs(S.list) do if r.TrackFX_GetFXGUID(tr, fx) == want[2] then if S.nr ~= i then S.nr, S.key = i, nil end S.want = want[3] ~= "" and want[3] or nil S.front, S.help = true, nil end end end
@@ -209,7 +211,7 @@ local function commit(name)
     if not res then S.key = nil S.msg = "That change did not work, the effect is as it was." return end
     S.last = { t, went, how }
     if r.ValidatePtr2(0, tr, "MediaTrack*") and Link.ident(tr, fx) then S.key = r.TrackFX_GetFXGUID(tr, fx) .. Link.ident(tr, fx) S.ports = select(3, Gen.build(clone(S.p))).ports end
-    if S.again then local n = S.again S.again = nil commit(n) end
+    if S.again then local n = S.again S.again = nil if S.tr == tr and S.p and S.key then commit(n) end end
   end)
   if not good then S.busy, S.key, S.msg = false, nil, tostring(why) end
 end
