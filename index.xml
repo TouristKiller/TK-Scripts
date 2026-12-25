@@ -861,7 +861,7 @@
 
  <category name="TK Theme Bit">
     <reapack name="TK_Theme_Bit" type="script" desc="TK Theme Bit">
-    <version name="0.9.52" author="TouristKiller" time="2026-12-24T23:46:53Z">
+    <version name="0.9.53" author="TouristKiller" time="2026-12-25T13:01:29Z">
      <source main="main" file="TK_Theme_Bit_Settings.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Settings.lua</source>
      <source main="main" file="TK_Theme_Bit_File_Menu.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_File_Menu.lua</source>
      <source main="main" file="TK_Theme_Bit_Add_Menu.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Add_Menu.lua</source>
@@ -921,13 +921,13 @@
      <source type="theme" file="TK Theme Bit.ReaperThemeZip">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK%20Theme%20Bit.ReaperThemeZip</source>
      <source type="theme" file="TK Theme Bit.ReaperTheme">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK%20Theme%20Bit.ReaperTheme</source>
      <changelog><![CDATA[
-+ New: Studio panel: volume, mono, dim and mute for each pair of speakers or headphones, the master's level and loudness, solo, metronome, count-in and pre-roll. It opens with the speaker icon at the bottom of the inspector, as a tab beside it, or on its own (writing the metronome and solo settings needs SWS)
-+ Fixed: the dock key of the inspector and of the operators' window could dock the window but not float it again
-+ TK Grid: a Grid on a track has its own panel in Devices: the main knobs, a drawing of the patch, and the knobs of the module you click. Double-click a module to open it in the Grid window
-+ TK Grid: new modules Wavefolder, Ring Mod (also a frequency shifter), Comb, Formant, Phaser, EQ and Sub, for synths and effects
-+ TK Grid: new module Macros: four knobs, each moves as many others as you like
-+ TK Grid: 80 more synth presets, also a new kind, Strange and beautiful, and 4 more effects
-+ TK Grid: Map: the whole patch small in the corner; drag in it to go somewhere, click a module to zoom to it
++ TK Grid: Oscillator has unison: 3, 5 or 7 copies, with detune and width
++ TK Grid: Wavetable has warp: sync, bend, pwm and mirror
++ TK Grid: new modules Sample / Hold and Lag: random steps, sliding notes, soft choppers
++ TK Grid: new module Pitch Quantize: brings any signal to the nearest tone of a scale. It follows the project's key (Bit Key), or choose the tones yourself on a small keyboard
++ TK Grid: new modules Rhythm, Chance, Repeat and Logic, for patches that play by themselves
++ TK Grid: new module Sidechain In: choose a track, the Grid makes the send
++ TK Grid: 45 more synth presets (230) and 8 more effects (30)
 ]]></changelog>
     </version>
     </reapack>

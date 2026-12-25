@@ -6,9 +6,9 @@ local RED, ORANGE, AMBER, GREEN, BLUE, PURPLE, TEAL, GREY = 0xFF3348FF, 0xFF8126
 K.BLUE, K.ORANGE = BLUE, ORANGE
 -- categories: name, colour, modules
 K.CATS = {
-  { "I/O", GREY, { "note", "glide", "audioin", "out", "modout", "macro" } }, { "Oscillator", RED, { "osc", "sub", "wtable", "pluck", "sampler", "tone", "noise" } }, { "Filter", ORANGE, { "filter", "formant", "comb", "eq", "allpass" } },
+  { "I/O", GREY, { "note", "glide", "audioin", "side", "out", "modout", "macro" } }, { "Oscillator", RED, { "osc", "sub", "wtable", "pluck", "sampler", "tone", "noise" } }, { "Filter", ORANGE, { "filter", "formant", "comb", "eq", "allpass" } },
   { "Shaper", AMBER, { "drive", "fold", "ring", "crush" } }, { "Space", TEAL, { "delay", "chorus", "phaser", "reverb" } }, { "Mix", PURPLE, { "mix", "blend", "vca", "pan", "join", "cross" } },
-  { "Envelope", GREEN, { "adsr", "points", "follow" } }, { "LFO", BLUE, { "lfo", "steps", "random" } }, { "Math", GREY, { "scale" } },
+  { "Envelope", GREEN, { "adsr", "points", "follow" } }, { "LFO", BLUE, { "lfo", "steps", "random" } }, { "Math", GREY, { "scale", "hold", "lag", "quant" } }, { "Gates", 0xFFD83BFF, { "chance", "euclid", "logic", "ratchet" } },
 }
 K.COL = {} for _, c in ipairs(K.CATS) do for _, t in ipairs(c[3]) do K.COL[t] = c[2] end end K.COL.modout = BLUE
 K.KIND = { pitch = ORANGE, gate = 0xFFD83BFF, fm = PURPLE, pm = PURPLE } -- sockets with a signal of their own
@@ -55,6 +55,14 @@ local ICON = {
   steps = { { { -1, .8 }, { -1, -.1 }, { -.5, -.1 }, { -.5, -.8 }, { 0, -.8 }, { 0, .3 }, { .5, .3 }, { .5, -.4 }, { 1, -.4 }, { 1, .8 } } },
   points = { { { -1, .8 }, { -.65, -.7 }, { -.3, .2 }, { .15, -.45 }, { 1, .8 } }, { { -.65, -.95 }, { -.65, -.55 } }, { { .15, -.7 }, { .15, -.2 } } },
   adsr = { { { -1, .8 }, { -.6, -.8 }, { -.2, -.1 }, { .4, -.1 }, { 1, .8 } } }, follow = { bars { .3, .8, .5, .3, .7, .2 }[1], bars { .3, .8, .5, .3, .7, .2 }[3], bars { .3, .8, .5, .3, .7, .2 }[5], curve(function(x) return -.55 - .35 * sin(pi * (x * 1.3 + .7)) end) }, lfo = { curve(function(x) return -.8 * sin(pi * (x + 1) * .75) end) },
+  hold = { { { -1, .5 }, { -.5, .5 }, { -.5, -.3 }, { 0, -.3 }, { 0, -.75 }, { .5, -.75 }, { .5, .1 }, { 1, .1 } }, { { -.5, .95 }, { -.5, .8 } }, { { 0, .95 }, { 0, .8 } }, { { .5, .95 }, { .5, .8 } } },
+  lag = { { { -1, .7 }, { -.6, -.05 }, { -.25, -.45 }, { .1, -.62 }, { .1, -.62 }, { .35, .1 }, { .65, .5 }, { 1, .68 } } },
+  quant = { { { -1, .75 }, { -.5, .75 }, { -.5, .25 }, { 0, .25 }, { 0, -.25 }, { .5, -.25 }, { .5, -.75 }, { 1, -.75 } }, { { -1, .95 }, { 1, -.95 } } },
+  side = { { { -1, -.75 }, { -.4, -.75 }, { -.4, .1 } }, { { -.7, -.2 }, { -.4, .15 }, { -.1, -.2 } }, { { -1, .75 }, { -.55, .75 }, { -.4, .35 }, { .3, .75 }, { 1, .75 } } },
+  chance = { { { -1, 0 }, { -.3, 0 }, { .3, -.7 }, { 1, -.7 } }, { { -.3, 0 }, { .3, .7 }, { .5, .7 } }, { { .75, .7 }, { 1, .7 } } },
+  euclid = { { { -1, .7 }, { -1, -.7 } }, { { -.6, .7 }, { -.6, .3 } }, { { -.2, .7 }, { -.2, .3 } }, { { .2, .7 }, { .2, -.7 } }, { { .6, .7 }, { .6, .3 } }, { { 1, .7 }, { 1, -.7 } } },
+  logic = { { { -.4, -.8 }, { -.4, .8 }, { .1, .8 }, { .55, .45 }, { .65, 0 }, { .55, -.45 }, { .1, -.8 }, { -.4, -.8 } }, { { -1, -.4 }, { -.4, -.4 } }, { { -1, .4 }, { -.4, .4 } }, { { .65, 0 }, { 1, 0 } } },
+  ratchet = { { { -.9, .8 }, { -.9, -.8 } }, { { -.3, .8 }, { -.3, -.4 } }, { { .3, .8 }, { .3, 0 } }, { { .9, .8 }, { .9, .4 } } },
   random = { { { -1, .2 }, { -.6, .2 }, { -.6, -.7 }, { -.2, -.7 }, { -.2, .6 }, { .2, .6 }, { .2, -.2 }, { .6, -.2 }, { .6, .4 }, { 1, .4 } } }, scale = { { { -.9, -.45 }, { -.1, .45 } }, { { -.9, .45 }, { -.1, -.45 } }, { { .2, 0 }, { 1, 0 } }, { { .6, -.4 }, { .6, .4 } } },
   note = { { { -.9, -.7 }, { .9, -.7 }, { .9, .7 }, { -.9, .7 }, { -.9, -.7 } }, { { -.3, -.7 }, { -.3, .7 } }, { { .3, -.7 }, { .3, .7 } } }, audioin = { { { -1, 0 }, { .5, 0 } }, { { .1, -.45 }, { .55, 0 }, { .1, .45 } }, { { 1, -.8 }, { 1, .8 } } },
   out = { { { -1, 0 }, { -.8, 0 }, { -.65, -.9 }, { -.45, .9 }, { -.25, -.7 }, { -.05, .6 }, { .15, -.4 }, { .35, .3 }, { .55, -.15 }, { .7, 0 }, { 1, 0 } } }, modout = { { { -.4, 0 }, { .9, 0 } }, { { .5, -.4 }, { .95, 0 }, { .5, .4 } } },
@@ -94,7 +102,10 @@ local function plot(dl, x, y, w, h, z, c, f, n) local t = {} n = n or 44 for i =
 local function shape(w, p, pw) p = p % 1
   if w == "sine" then return sin(2 * pi * p) elseif w == "tri" then return 1 - 4 * math.abs((p + .25) % 1 - .5) elseif w == "saw" then return 1 - 2 * p end return p < (pw or .5) and 1 or -1 end
 local PIC = {
-  osc = function(dl, x, y, w, h, z, c, v, set) frame(dl, x, y, w, h, z) plot(dl, x, y, w, h, z, c, function(p) return .85 * shape(set.wave, p * 2, v "pw") end, 90) end,
+  osc = function(dl, x, y, w, h, z, c, v, set) frame(dl, x, y, w, h, z)
+    -- (copies: a little shorter and longer, more so with Detune)
+    local n = tonumber(set.uni) or 1 if n > 1 then local d = .03 + (v "cents" or 0) / 100 * .22 for i = 1, n - 1 do local q = (i % 2 == 0 and 1 or -1) * math.ceil(i / 2) / ((n - 1) / 2) plot(dl, x, y, w, h, z, fade(c, 0x58), function(p) return .85 * shape(set.wave, p * 2 * (1 + d * q), v "pw") end, 90) end end
+    plot(dl, x, y, w, h, z, c, function(p) return .85 * shape(set.wave, p * 2, v "pw") end, 90) end,
   -- (the same sums as in the module: one turn, two with swing)
   lfo = function(dl, x, y, w, h, z, c, v, set) frame(dl, x, y, w, h, z)
     local wv, tilt, curve, sw, tm = set.wave, v "tilt" or 0, v "curve" or 0, set.clock and set.clock ~= "hz" and v "swing" or 0, 0 tm = .5 + .49 * tilt
@@ -110,6 +121,33 @@ local PIC = {
       if set.bi == "off" then return .9 * q end return .85 * (2 * q - 1) end, 96) end,
   tone = function(dl, x, y, w, h, z, c) frame(dl, x, y, w, h, z) plot(dl, x, y, w, h, z, c, function(p) return .85 * sin(4 * pi * p) end) end,
   random = function(dl, x, y, w, h, z, c, v) frame(dl, x, y, w, h, z) local s = { .3, -.6, .8, -.1, -.8, .5, .1 } local g = math.max(v "glide" or 0, .02) plot(dl, x, y, w, h, z, c, function(p) local i = math.min(5, math.floor(p * 6)) return s[i + 1] + (s[i + 2] - s[i + 1]) * math.min(1, (p * 6 - i) / g) end, 90) end,
+  -- eight gates: which would go to yes (up) and to no (down). With a loop: the real ones of the first eight
+  chance = function(dl, x, y, w, h, z, c, v, set) frame(dl, x, y, w, h, z) local n = tonumber(set.loop) local p, k = math.floor((v "pat" or 1) + .5), math.min(n or 12, 16)
+    for i = 0, k - 1 do local q = n and (sin((i + 1) * 12.9898 + p * 78.233) * 43758.5453) % 1 or (i * .6180339 + .31) % 1 local yes, a = q < (v "chance" or .5), x + w * (i + .22) / k + 1
+      ImGui.DrawList_AddRectFilled(dl, a, yes and y + 4 * z or y + h / 2 + 2 * z, a + w * .56 / k, yes and y + h / 2 - 2 * z or y + h - 4 * z, yes and c or fade(c, 0x48), 1.5 * z) end end,
+  euclid = function(dl, x, y, w, h, z, c, v, set, at) frame(dl, x, y, w, h, z) local n, k, t = math.max(math.floor((v "steps" or 16) + .5), 1), math.floor((v "hits" or 5) + .5), math.floor((v "turn" or 0) + .5)
+    for i = 0, n - 1 do local a, b = x + 3 * z + (w - 6 * z) * i / n, x + 3 * z + (w - 6 * z) * (i + 1) / n - math.min(1.5 * z, w / n * .3) local hit = ((i + t) * k) % n < k
+      ImGui.DrawList_AddRectFilled(dl, a, hit and y + 6 * z or y + h - 11 * z, b, y + h - 5 * z, at == i and 0xFFFFFFFF or hit and c or fade(c, 0x40), 1.5 * z) end end,
+  -- a hit and what duck makes of it; the bar on the right: how loud it is now
+  side = function(dl, x, y, w, h, z, c, v, set, at) frame(dl, x, y, w, h, z) local a, rl, d = v "a" or 2, v "r" or 160, v "depth" or .8 local W = w - 10 * z
+    local function e(p) local t = (p - .15) * 700 return t < 0 and 0 or t < 40 and 1 - math.exp(-t / a) or (1 - math.exp(-40 / a)) * math.exp(-(t - 40) / rl) end
+    plot(dl, x, y, W, h, z, fade(c, 0x60), function(p) return e(p) * 1.6 - .8 end, 90) plot(dl, x, y, W, h, z, c, function(p) return .8 - 1.6 * d * e(p) end, 90)
+    ImGui.DrawList_AddRectFilled(dl, x + w - 9 * z, y + 4 * z, x + w - 4 * z, y + h - 4 * z, fade(c, 0x30), 1.5 * z) if at and at > .005 then ImGui.DrawList_AddRectFilled(dl, x + w - 9 * z, y + h - 4 * z - (h - 8 * z) * math.min(at, 1), x + w - 4 * z, y + h - 4 * z, at > (v "lev" or .3) and 0xFFD83BFF or c, 1.5 * z) end end,
+  -- two gates and what comes of them
+  logic = function(dl, x, y, w, h, z, c, v, set) frame(dl, x, y, w, h, z) local op, q, la, lb = set.op, false, false, false
+    local function A(p) return (p * 4) % 1 < .5 end local function B(p) return (p * 2.4 + .1) % 1 < .5 end
+    if op == "over" then plot(dl, x, y, w, h * .62, z, fade(c, 0x70), function(p) return .8 * sin(4 * pi * p) end, 48) else plot(dl, x, y, w, h * .34, z, fade(c, 0x70), function(p) return A(p) and .6 or -.6 end, 120) plot(dl, x, y + h * .3, w, h * .34, z, fade(c, 0x70), function(p) return B(p) and .6 or -.6 end, 120) end
+    plot(dl, x, y + h * .62, w, h * .36, z, c, function(p) local a, b = A(p), B(p) local o if op == "and" then o = a and b elseif op == "or" then o = a or b elseif op == "xor" then o = a ~= b elseif op == "over" then o = .8 * sin(4 * pi * p) > .3 else if a and not la then q = not q end if b and not lb then q = false end la, lb = a, b o = q end return o and .7 or -.7 end, 160) end,
+  ratchet = function(dl, x, y, w, h, z, c, v) frame(dl, x, y, w, h, z) local n, l, f, e = math.max(math.floor((v "n" or 4) + .5), 1), math.max(v "len" or .5, .06), v "fade" or 0, 1
+    for i = 0, n - 1 do local a, b = x + 4 * z + (w - 8 * z) * i / n, (w - 8 * z) / n * math.min(l, .94) ImGui.DrawList_AddRectFilled(dl, a, y + h - 5 * z - (h - 11 * z) * math.max(e, .04), a + b, y + h - 5 * z, fade(c, math.floor(0x60 + 0x9F * e)), 1.5 * z) e = e * (1 - f) end end,
+  -- a wave with what is held of it; track: open for the first half of every turn
+  hold = function(dl, x, y, w, h, z, c, v, set) frame(dl, x, y, w, h, z) local function f(p) return .8 * sin(2 * pi * p * 1.25 + .4) end
+    plot(dl, x, y, w, h, z, fade(c, 0x50), f, 48) plot(dl, x, y, w, h, z, c, function(p) local i = math.floor(p * 7) / 7 if set.mode == "track" then return f(math.min(p, i + .5 / 7)) end return f(i) end, 140) end,
+  -- a block as it comes out, half a second up and half a second down
+  lag = function(dl, x, y, w, h, z, c, v, set) frame(dl, x, y, w, h, z) local up = math.max(v "up" or 0, .001) / 1000 local dn = set.link == "on" and up or math.max(v "down" or 0, .001) / 1000
+    local function go(t, T) if set.shape == "line" then return math.min(t / T, 1) end return 1 - exp(-3 * t / T) end local top = go(.5, up)
+    plot(dl, x, y, w, h, z, fade(c, 0x50), function(p) return (p > .05 and p < .5) and .8 or -.8 end, 140)
+    plot(dl, x, y, w, h, z, c, function(p) local q if p <= .05 then q = 0 elseif p < .5 then q = go((p - .05) / .9, up) elseif set.shape == "line" then q = math.max(0, top - (p - .5) / .9 / dn) else q = top * exp(-3 * (p - .5) / .9 / dn) end return 1.6 * q - .8 end, 140) end,
   drive = function(dl, x, y, w, h, z, c, v) frame(dl, x, y, w, h, z) local g = 10 ^ ((v "db" or 0) / 20) local top = (exp(2 * g) - 1) / (exp(2 * g) + 1) if top ~= top then top = 1 end plot(dl, x, y, w, h, z, c, function(p) local q = math.max(-20, math.min(20, (p * 2 - 1) * g)) return .9 * (exp(2 * q) - 1) / (exp(2 * q) + 1) / top end) end,
   crush = function(dl, x, y, w, h, z, c, v) frame(dl, x, y, w, h, z) local n = math.max(2, math.min(24, 2 ^ ((v "bits" or 8) / 2))) plot(dl, x, y, w, h, z, c, function(p) return .85 * math.floor(sin(2 * pi * math.floor(p * 24) / 24) * n + .5) / n end, 96) end,
   delay = function(dl, x, y, w, h, z, c, v) ImGui.DrawList_AddRectFilled(dl, x, y, x + w, y + h, K.WELL, 3 * z) local fb, e, n = math.abs(v "fb" or 0), 1, 7 if fb > 1.5 then fb = fb / 100 end
@@ -155,10 +193,25 @@ local PIC = {
 }
 K.PIC = PIC
 -- a wavetable: its waves one behind the other, the one at place v lit (and at `live`, while something moves it)
-function K.table(dl, x, y, w, h, z, c, t, v, live)
+-- an octave of keys: the tones of a scale lit, the root with a dot. K.keyat: which one is under the mouse (0 .. 11)
+local WHITE, BLACK = { 0, 2, 4, 5, 7, 9, 11 }, { [1] = 1, [3] = 2, [6] = 4, [8] = 5, [10] = 6 }
+function K.keys(dl, x, y, w, h, z, c, mask, root, over) local kw = w / 7
+  local function key(n, x0, y0, x1, y1, black) local on = mask & 1 << n ~= 0 ImGui.DrawList_AddRectFilled(dl, x0, y0, x1, y1, on and c or black and 0x0A0A0AFF or 0x4A4A4AFF, 2 * z) if black then ImGui.DrawList_AddRect(dl, x0, y0, x1, y1, 0x191919FF, 2 * z, 0, 1.4 * z) end
+    if over == n then ImGui.DrawList_AddRect(dl, x0, y0, x1, y1, 0xFFFFFFFF, 2 * z, 0, 1.4) end if n == root then ImGui.DrawList_AddCircleFilled(dl, (x0 + x1) / 2, y1 - 5 * z, 2.4 * z, on and 0x101010FF or 0xD0D0D0FF) end end
+  for i, n in ipairs(WHITE) do key(n, x + (i - 1) * kw + z * .6, y, x + i * kw - z * .6, y + h) end for n, i in pairs(BLACK) do key(n, x + (i - .32) * kw, y, x + (i + .32) * kw, y + h * .58, true) end end
+function K.keyat(x, y, w, h) if x < 0 or y < 0 or x >= w or y > h then return end local q = x / w * 7 if y < h * .58 then for n, i in pairs(BLACK) do if math.abs(q - i) < .32 then return n end end end return WHITE[math.floor(q) + 1] end
+-- Warp as in the module: from the place in the turn to the place in the wave. nil: untouched
+function K.warp(set, a) local kind = set.warp if not kind or kind == "off" or not a then return end
+  if kind == "sync" then local s = 8 ^ a return function(p) return p * s + .25 end
+  elseif kind == "bend" then local k = a * (a > 0 and 1.9 or .95) return function(p) p = p + k * p * (1 - p) * (1 - 2 * p) return p + k * p * (1 - p) * (1 - 2 * p) + .25 end
+  elseif kind == "pwm" then local m = .5 + .45 * a return function(p) return p < m and .5 * p / m or .5 + .5 * (p - m) / (1 - m) end end
+  local m = .5 + .4 * a return function(p) return (p < m and p / m or (1 - p) / (1 - m)) + .25 end end
+function K.table(dl, x, y, w, h, z, c, t, v, live, map)
   local n = math.min(#t, 10) local dx, dy = (n > 1 and w * .22 / (n - 1) or 0), (n > 1 and h * .52 / (n - 1) or 0) local ww, a = w * (n > 1 and .74 or .94), h * (n > 1 and .19 or .4)
   local x0, y0 = x + w * .02, y + h * (n > 1 and .76 or .5)
   local function wave(p, col, th) local q = p * (#t - 1) local i = math.min(math.floor(q), #t - 1) local f = q - i local A, B, o = t[i + 1], t[math.min(i + 2, #t)], {} local s = p * (n - 1)
+    if map and col & 0xFF > 0x50 then local N, L = 120, #A - 1 -- (the row behind it stays as the table is)
+      for k = 0, N do local u = map(k / N) % 1 * L local j = math.min(math.floor(u), L - 1) u = u - j local a1, b1 = A[j + 1] + (A[j + 2] - A[j + 1]) * u, B[j + 1] + (B[j + 2] - B[j + 1]) * u o[k * 2 + 1], o[k * 2 + 2] = x0 + s * dx + ww * k / N, y0 - s * dy - (a1 + (b1 - a1) * f) * a end return poly(dl, o, col, th) end
     for k = 1, #A do o[k * 2 - 1], o[k * 2] = x0 + s * dx + ww * (k - 1) / (#A - 1), y0 - s * dy - (A[k] + (B[k] - A[k]) * f) * a end poly(dl, o, col, th) end
   if n > 1 then for i = n, 1, -1 do wave((i - 1) / (n - 1), fade(c, 0x48), 1.1 * z) end end
   if live then wave(v, fade(c, 0xA0), 1.3 * z) wave(live, 0xFFFFFFFF, 1.8 * z) else wave(v, c, 2 * z) end

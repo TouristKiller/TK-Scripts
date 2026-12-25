@@ -53,12 +53,12 @@ local list = {
 
 -- More of them, by kind. Written short: { id, type, knobs, set }, and cables as chains: "osc>flt>env>outp" goes from out to in
 -- each time, "fenv.env>flt.mod" names the places. The last number of the head is the volume. The window finds the places.
-local VER = { osc = 2, adsr = 2, filter = 2, lfo = 4, wtable = 1, mix = 1, noise = 2, reverb = 1, chorus = 1, pluck = 1, glide = 1, delay = 3, blend = 1, pan = 1, random = 2, scale = 1, vca = 1, drive = 1, crush = 1, sampler = 1, note = 2, out = 3, allpass = 2, steps = 1, points = 1, fold = 1, ring = 1, comb = 1, formant = 1, phaser = 1, eq = 1, sub = 1, macro = 1 }
+local VER = { osc = 2, adsr = 2, filter = 2, lfo = 4, wtable = 1, mix = 1, noise = 2, reverb = 1, chorus = 1, pluck = 1, glide = 1, delay = 3, blend = 1, pan = 1, random = 2, scale = 1, vca = 1, drive = 1, crush = 1, sampler = 1, note = 2, out = 3, allpass = 2, steps = 1, points = 1, fold = 1, ring = 1, comb = 1, formant = 1, phaser = 1, eq = 1, sub = 1, macro = 1, hold = 1, lag = 1, quant = 1, chance = 1, euclid = 1, logic = 1, ratchet = 1, side = 1 }
 local group
 list.groups = { { "To start with", "First synth" } }
 local function G(name) group = { name } list.groups[#list.groups + 1] = group end
 local function N(name, poly, vol, mods, text)
-  local m, c = {}, {} for _, q in ipairs(mods) do m[#m + 1] = { id = q[1], type = q[2], v = VER[q[2]], k = q[3], set = q[4] } if q[5] then q = q[5] m[#m + 1] = { id = q[1], type = q[2], v = VER[q[2]], k = q[3] } end end
+  local m, c = {}, {} for _, q in ipairs(mods) do m[#m + 1] = { id = q[1], type = q[2], v = q[4] and (q[2] == "osc" and q[4].uni and 3 or q[4].warp and 2) or VER[q[2]], k = q[3], set = q[4] } if q[5] then q = q[5] m[#m + 1] = { id = q[1], type = q[2], v = VER[q[2]], k = q[3] } end end
   m[#m + 1] = { id = "outp", type = "out", v = 3, k = { vol = vol } }
   for chain in text:gmatch("%S+") do local from for one in chain:gmatch("[^>]+") do local id, port = one:match("^(%w+)%.?([%w_]*)$")
     if from then c[#c + 1] = from .. ">" .. id .. "." .. (port ~= "" and port or "in") from = id .. ".out" else from = id .. "." .. (port ~= "" and port or "out") end end end
@@ -69,6 +69,9 @@ local function R(mix, decay, size, k) k = k or {} k.mix, k.decay, k.size = mix, 
 local function D(ms, fb, mix, spread) return { "dl", "delay", { ms = ms, mod = 0, fb = fb, spread = spread or 75 }, nil, { "bl", "blend", { mix = mix } } } end
 local function W(tab, pos, uni, k) k = k or {} k.pos = pos return { "wt", "wtable", k, { table = tab, uni = uni } } end
 local function O(tune, wave, k, id) k = k or {} k.tune = tune return { id or "osc", "osc", k, { wave = wave, free = (wave == "sine" or wave == "tri") and "off" or "on", stereo = k.det and "on" or "off" } } end
+-- copies of the oscillator, and a warped wavetable
+local function U(tune, wave, uni, cents, width, k, id) k = k or {} k.tune, k.cents, k.width = tune, cents, width return { id or "osc", "osc", k, { wave = wave, uni = uni } } end
+local function B(tab, pos, warp, amt, uni, k) k = k or {} k.pos, k.amt = pos, amt return { "wt", "wtable", k, { table = tab, warp = warp, uni = uni } } end
 local function E(id, a, d, s, r, vel) return { id, "adsr", { a = a, d = d, s = s, r = r, vel = vel } } end
 
 G "Bass"
@@ -103,6 +106,11 @@ N("Triplet wobble", 4, -7, { W("Sweep", .4, "3", { tune = -12, det = 14, width =
 N("Dub bass", 4, -12, { { "gl", "glide", { time = 45 }, { mode = "legato" } }, O(-12, "tri"), { "sb", "sub", { level = .7 } }, { "flt", "filter", { cut = 330, res = .15, mod = 1.2, key = .3 }, { slope = "on" } }, E("fenv", 1, 160, 0, 90, .5), E("env", 4, 900, .85, 120, .3) }, "osc>sb.in sb>flt>env>outp fenv.env>flt.mod")
 N("Slapped octaves", 6, 1.5, { { "pl", "pluck", { tune = -12, decay = 3, damp = .18, hard = .95, pos = .06, rel = 60, vel = .9 } }, { "sb", "sub", { level = .3 } }, E("env", .5, 700, .5, 70, .5), { "ch", "chorus", { mix = .25, rate = .5, depth = 1.2 } }, { "eq", "eq", { g1 = 3, f2 = 500, g2 = -6, f3 = 3200, g3 = 5 } } }, "pl>sb.in sb>env>ch>eq.in eq>outp")
 
+N("Bending bass", 4, -4, { { "gl", "glide", { time = 60 }, { mode = "legato" } }, B("Basic shapes", .6, "bend", .1, "3", { tune = -12, det = 12, width = .4, ["lfo.out>amt"] = .4 }), O(-12, "sine", nil, "sub"), { "mix", "mix", { a = .7, b = .5 } }, { "lfo", "lfo", { rate = 1 }, { clock = "1/8", wave = "sine" } }, { "flt", "filter", { cut = 900, res = .25, mod = 1.2, key = .3, drive = 4 }, { model = "ladder" } }, E("env", 3, 800, .9, 110, .3) },
+  "lfo>wt.k_amt lfo>flt.mod wt>mix.a sub>mix.b mix>flt>env>outp")
+N("Sync bass", 4, -3.5, { { "gl", "glide", { time = 50 }, { mode = "legato" } }, B("Basic shapes", .6667, "sync", .05, "1", { tune = -12, ["fenv.env>amt"] = .3 }), O(-12, "sine", nil, "sub"), { "mix", "mix", { a = .7, b = .5 } }, E("fenv", 1, 380, .1, 120, .7), { "flt", "filter", { cut = 700, res = .2, mod = 2.4, key = .3 }, { model = "ladder" } }, E("env", 2, 700, .75, 100, .4) },
+  "fenv.env>wt.k_amt fenv.env>flt.mod wt>mix.a sub>mix.b mix>flt>env>outp")
+
 G "Leads"
 
 group[2] = "Gliding lead"
@@ -130,6 +138,9 @@ N("Muted trumpet", 6, -5, { O(0, "saw"), E("fenv", 45, 260, .55, 120, .9), { "fl
 N("Theremin", 1, -8.5, { { "gl", "glide", { time = 240, bend = 12 }, { mode = "legato" } }, O(0, "sine"), { "fd", "fold", { fold = .7 } }, { "vib", "lfo", { rate = 6 } }, { "sv", "scale", { amt = .02 } }, E("env", 120, 500, 1, 260, .3), D(410, .35, .18), R(.3, 3.5) }, "vib>sv>osc.pitch osc>fd.in fd>env>dl>bl.wet env>bl.dry bl>rv>outp")
 N("Ringing lead", 4, 4.5, { { "gl", "glide", { time = 50 }, { mode = "legato" } }, O(0, "saw"), { "rg", "ring", { ratio = 2, mix = .45, mod = .5 }, { key = "on" } }, E("fenv", 1, 500, .1, 200, .8), { "flt", "filter", { cut = 1500, res = .3, mod = 2.2, key = .4, drive = 4 }, { model = "ladder" } }, E("env", 3, 500, .8, 150, .4), { "ph", "phaser", { mix = .35, rate = .3 } }, R(.14, 2) }, "osc>rg.in rg>flt fenv.env>flt.mod flt>env>ph.in ph>rv>outp")
 N("Octave lead", 4, -6, { { "gl", "glide", { time = 55 }, { mode = "legato" } }, W("Basic shapes", .6667, "3", { det = 12, width = .5 }), O(12, "pulse", { pw = .3 }, "oh"), { "mix", "mix", { a = .7, b = .35 } }, { "sb", "sub", { level = .35 } }, { "flt", "filter", { cut = 2600, res = .3, mod = 0, key = .4, drive = 5 }, { model = "ms20" } }, E("env", 3, 500, .85, 140, .4), D(360, .35, .2), R(.12, 1.8), { "hq", "filter", { cut = 40, mod = 0 }, { mode = "hp" } } }, "wt>mix.a oh>mix.b mix>sb.in sb>hq>flt>env>dl>bl.wet env>bl.dry bl>rv>outp")
+
+N("Supersaw lead", 8, -7, { U(0, "saw", "7", 26, 1), U(-12, "saw", "3", 10, .4, nil, "low"), { "mix", "mix", { a = .8, b = .3 } }, { "flt", "filter", { cut = 6500, res = .08, mod = 0, key = .4 } }, E("env", 3, 900, .85, 260, .3), D(375, .4, .22), R(.2, 2.6, .7) }, "osc>mix.a low>mix.b mix>flt>env>dl>bl.wet env>bl.dry bl>rv>outp")
+N("Sync lead", 4, -4, { { "gl", "glide", { time = 60 }, { mode = "legato" } }, B("Basic shapes", .6667, "sync", .2, "1", { ["senv.env>amt"] = .35 }), E("senv", 1, 700, .1, 300, .4), { "flt", "filter", { cut = 5200, res = .1, mod = 0, key = .3 } }, E("env", 3, 700, .85, 180, .3), D(340, .35, .25), R(.15, 2) }, "senv.env>wt.k_amt wt>flt>env>dl>bl.wet env>bl.dry bl>rv>outp")
 
 G "Keys"
 N("Electric piano", 12, -10, { { "mo", "osc", {}, { wave = "sine", free = "off" } }, E("menv", 1, 900, .1, 300, .9), { "car", "osc", { pm = .28, det = .2 }, { wave = "sine", free = "off", stereo = "on" } }, { "ti", "osc", { ratio = 14 }, { wave = "sine", free = "off" } }, E("tenv", 1, 90, 0, 60, .9), { "mix", "mix", { a = .8, b = .06 } }, E("env", 1, 2600, .12, 260, .6), { "pan", "pan", { mod = .3 } }, { "lfo", "lfo", { rate = 4.2 }, { note = "off" } }, { "ch", "chorus", { mix = .2, rate = .4 } } },
@@ -174,6 +185,8 @@ N("Water drops", 8, -8.5, { O(12, "sine"), E("penv", .5, 30, 0, 30, .2), { "sc",
 N("Bouzouki", 12, -4.5, { { "pa", "pluck", { decay = 2.6, damp = .2, hard = 0.5, pos = .1, stiff = .02, rel = 200 } }, { "pb", "pluck", { tune = 12.07, decay = 2, damp = .2, hard = 0.5, pos = .1, rel = 200 } }, { "mix", "mix", { a = .7, b = .35 } }, { "ch", "chorus", { mix = .2, rate = .8, depth = 1 } }, R(.14, 1.5) }, "pa>mix.a pb>mix.b mix>ch>rv>outp")
 N("Phased strings", 8, -10, { W("Basic shapes", .6667, "5", { det = 15, width = 1 }), { "flt", "filter", { cut = 3200, res = .05, mod = 0, key = .4 } }, E("env", 180, 700, .9, 450, .4), { "ph", "phaser", { mix = .5, rate = .16, depth = 1.8, hz = 900, fb = .3 }, { n = "4" } }, R(.26, 3) }, "wt>flt>env>ph.in ph>rv>outp")
 
+N("Supersaw pluck", 8, -9.5, { U(0, "saw", "7", 20, 1), E("fenv", 1, 260, 0, 200, .6), { "flt", "filter", { cut = 500, res = .15, mod = 4.2, key = .5 }, { slope = "on" } }, E("env", 1, 650, .1, 280, .5), D(375, .4, .25), R(.2, 2.2) }, "fenv.env>flt.mod osc>flt>env>dl>bl.wet env>bl.dry bl>rv>outp")
+
 G "Bells"
 group[2] = "FM bell"
 N("Tubular bells", 10, -10, { { "mo", "osc", { ratio = 3.5 }, { wave = "sine", free = "off" } }, E("menv", 1, 2600, .05, 1500, .8), { "car", "osc", { pm = .42 }, { wave = "sine", free = "off" } }, { "ob", "osc", { ratio = 2.76 }, { wave = "sine", free = "off" } }, E("eb", 1, 1500, 0, 900, .7), { "ea", "adsr", { a = 1, d = 5200, s = 0, r = 3000 } }, { "mix", "mix", { a = .7, b = .22 } }, { "rv", "reverb", { mix = .32, decay = 4.5, size = .8 } } }, "mo>menv>car.pm car>ea>mix.a ob>eb>mix.b mix>rv>outp")
@@ -212,6 +225,9 @@ N("Vapour", 8, -7, { W("Choir", .5, "3", { det = 20, width = 1 }), { "wow", "lfo
 N("Underwater", 8, -10.5, { W("Soft to bright", .5, "3", { det = 14, width = 1 }), { "lf", "lfo", { rate = .3, stereo = .3 }, { stereo = "on" } }, { "flt", "filter", { cut = 420, res = .35, mod = .8, key = .3 }, { slope = "on" } }, E("env", 400, 900, .95, 900, .2), { "ch", "chorus", { mix = .6, rate = .9, depth = 6 } }, R(.4, 5, .9, { damp = .8 }) }, "wt>flt lf>flt.mod flt>env>ch>rv>outp")
 N("Cinema strings", 8, -8.5, { W("Basic shapes", .6667, "5", { det = 17, width = 1 }), O(-12, "saw", { det = .5 }, "lo"), { "mix", "mix", { a = .7, b = .3 } }, { "flt", "filter", { cut = 1100, res = .05, mod = 1.8, key = .4 } }, E("env", 420, 1200, .85, 800, .7), { "eq", "eq", { f1 = 140, g1 = 2, f2 = 450, g2 = -2, f3 = 2600, g3 = 2 } }, R(.38, 4.5, .95) }, "wt>mix.a lo>mix.b mix>flt>env>eq.in env.env>flt.mod eq>rv>outp")
 N("Tuned air", 8, -2.5, { { "nz", "noise", { level = 1 }, { stereo = "on" } }, { "ca", "comb", { fb = .985, damp = .35, mix = 1 } }, { "cb", "comb", { hz = 392, fb = .985, damp = .4, mix = 1 } }, { "mix", "mix", { a = .7, b = .4 } }, E("env", 700, 900, .95, 1400, .3), R(.45, 7, .95), { "hq", "filter", { cut = 40, mod = 0 }, { mode = "hp" } } }, "nz>ca.in nz>cb.in ca>mix.a cb>mix.b mix>hq>env>rv>outp")
+
+N("Supersaw pad", 8, -11.5, { U(0, "saw", "7", 22, 1), U(12, "saw", "3", 14, 1, nil, "hi"), { "mix", "mix", { a = .7, b = .2 } }, { "lfo", "lfo", { rate = .12 } }, { "flt", "filter", { cut = 1500, res = .12, mod = .8, key = .3 } }, E("env", 700, 1500, .9, 1700, .2), R(.4, 5, .9) }, "osc>mix.a hi>mix.b mix>flt lfo>flt.mod flt>env>rv>outp")
+N("Mirror pad", 6, -14.5, { B("Soft to bright", .5, "mirror", 0, "3", { det = 12, width = 1, ["lfo.out>amt"] = .3 }), { "lfo", "lfo", { rate = .16 } }, { "flt", "filter", { cut = 2400, res = .1, mod = 0, key = .3 } }, E("env", 900, 1500, .9, 1800, .2), R(.45, 6, 1) }, "lfo>wt.k_amt wt>flt>env>rv>outp")
 
 G "Brass and stabs"
 group[2] = "Supersaw"
@@ -291,4 +307,96 @@ N("Sample scatter", 8, -6, { X({ smod = .4, start = .5, ls = .5, xf = 20 }, { lo
 N("Sample on strings", 8, -8, { X(), { "pl", "pluck", { decay = 4, damp = .3, hard = .6, pos = .2 } }, { "mix", "mix", { a = .3, b = .8 } }, { "sc", "scale", { amt = .04 } }, { "env", "adsr", { a = 1, d = 1500, s = .8, r = 900 } }, { "rv", "reverb", { mix = .2, decay = 2.2 } } }, "smp>sc>pl smp>mix.a pl>mix.b mix>env>rv>outp")
 N("Lo-fi sample", 8, -7, { X(), { "vin", "noise", { level = .02 }, { stereo = "on" } }, { "cr", "crush", { rate = 11000, bits = 9 } }, { "mix", "mix", { a = .8, b = .5 } }, { "wow", "lfo", { rate = .6 }, { note = "off" } }, { "sc", "scale", { amt = .008 } }, { "flt", "filter", { cut = 3200, res = .15, mod = 0 } }, E("env", 2, 1500, .8, 200, .5) }, "wow>sc>smp.pitch smp>cr>mix.a vin>mix.b mix>flt>env>outp")
 N("Backwards ghost", 8, -5, { X({}, { rev = "on" }), { "wt", "wtable", { pos = .3, det = 14, width = 1 }, { table = "Glass", uni = "3" } }, { "mix", "mix", { a = .8, b = .15 } }, { "hp", "filter", { cut = 250, res = .1, mod = 0 }, { mode = "hp" } }, E("env", 400, 1500, .8, 1200, .3), { "rv", "reverb", { mix = .6, decay = 8, size = 1, shim = .25 } } }, "smp>mix.a wt>mix.b mix>hp>env>rv>outp")
+G "Plays by itself"
+N("Random steps", 8, -9, { O(-12, "saw", { det = 9 }), { "nz", "noise" }, { "clk", "lfo", { rate = 1 }, { clock = "1/8", wave = "square", bi = "off", note = "off" } }, { "sh", "hold" }, { "flt", "filter", { cut = 650, res = .55, mod = 2.4, key = .4 }, { model = "ladder" } }, E("env", 3, 900, .8, 220, .3), D(375, .4, .25), R(.18, 2) },
+  "nz>sh.in clk>sh.gate sh>flt.mod osc>flt>env>dl>bl.wet env>bl.dry bl>rv>outp")
+N("Sliding steps", 6, -20, { T("st", semi(0, 12, 7, 3, 10, 0, 5, -5), { semi = "on", bi = "on", clock = "1/8" }, { len = .8 }), { "lg", "lag", { up = 260, down = 90 }, { shape = "line" } }, O(0, "tri"), { "fd", "fold", { fold = 1.4, mod = 1 } }, { "lfo", "lfo", { rate = .15 } }, E("env", 8, 800, .9, 350, .3), D(375, .45, .3), R(.3, 3.5) },
+  "st>lg>osc.pitch osc>fd.in lfo>fd.mod fd>env>dl>bl.wet env>bl.dry bl>rv>outp")
+N("Every note another", 10, -9, { { "nt", "note" }, { "nz", "noise" }, { "sh", "hold" }, { "wt", "wtable", { pos = .5, det = 8, width = .8, ["sh.out>pos"] = .5 }, { table = "Glass", uni = "3" } }, { "pan", "pan", { mod = .7 } }, E("env", 2, 1300, .15, 900, .5), R(.35, 4) },
+  "nt.gate>sh.gate nz>sh.in sh>wt.k_pos sh>pan.mod wt>env>pan>rv>outp")
+N("Climbing vowels", 6, -8, { O(-12, "saw", { det = 12 }), { "ramp", "lfo", { rate = 1 }, { clock = "bar", wave = "tri", note = "off" } }, { "clk", "lfo", { rate = 1 }, { clock = "1/16", wave = "square", bi = "off", note = "off" } }, { "sh", "hold" }, { "lg", "lag", { up = 45 }, { link = "on" } }, { "fm", "formant", { vow = 2, mod = 2, mix = .9 } }, E("env", 15, 900, .9, 350, .3), R(.3, 3) },
+  "ramp>sh.in clk>sh.gate sh>lg>fm.mod osc>fm.in fm>env>rv>outp")
+N("Harp in the key", 8, -11, { { "nz", "noise" }, { "clk", "lfo", { rate = 1 }, { clock = "1/8", wave = "square", bi = "off", note = "off" } }, { "sh", "hold" }, { "pq", "quant" }, { "pl", "pluck", { decay = 4, damp = .25, hard = .6, pos = .2 } }, D(375, .4, .25), R(.3, 3.5) },
+  "nz>sh.in clk>sh.gate sh>pq.in pq.out>pl.pitch pq.gate>pl.gate pl>dl>bl.wet pl>bl.dry bl>rv>outp")
+N("Running scales", 6, -13, { { "run", "lfo", { rate = .25 }, { wave = "tri" } }, { "pq", "quant", { range = 1 } }, { "osc", "osc", { cents = 9, width = .7 }, { wave = "tri", uni = "3" } }, { "env", "adsr", { a = 2, d = 260, s = .25, r = 260, vel = .3 }, { note = "off" } }, D(250, .4, .25), R(.25, 3) },
+  "run>pq.in pq.out>osc.pitch pq.gate>env.gate osc>env.in env>dl>bl.wet env>bl.dry bl>rv>outp")
+N("Third in the key", 8, -10, { { "qa", "quant" }, { "qb", "quant", { shift = 3.5 } }, U(0, "saw", "3", 12, .8, nil, "oa"), U(0, "saw", "3", 12, .8, nil, "ob"), { "mix", "mix", { a = .7, b = .55 } }, { "flt", "filter", { cut = 2600, res = .12, mod = 0, key = .4 } }, E("env", 8, 700, .8, 320, .3), R(.22, 2.4) },
+  "qa.out>oa.pitch qb.out>ob.pitch oa>mix.a ob>mix.b mix>flt>env>rv>outp")
+-- (a gate of its own on an envelope: NOTE off)
+local function EG(id, a, d, s, r, vel) local e = E(id, a, d, s, r, vel) e[4] = { note = "off" } return e end
+N("Bass and hat", 4, -9, { { "ea", "euclid", { steps = 16, hits = 7, len = .6 } }, O(-12, "saw", { det = 9 }), EG("fe", 1, 170, 0, 120, .4), { "flt", "filter", { cut = 220, res = .35, mod = 3.4, key = .4 } }, EG("env", 1, 260, .35, 90, .3), { "nz", "noise" }, { "hp", "filter", { cut = 7500, res = .1, mod = 0, key = 0 }, { mode = "hp" } }, EG("he", 1, 45, 0, 40, .4), { "mix", "mix", { a = .9, b = .22 } } },
+  "ea.out>fe.gate ea.out>env.gate ea.rest>he.gate fe.env>flt.mod osc>flt>env>mix.a nz>hp>he>mix.b mix>outp")
+N("Rolls now and then", 6, -10, { { "ea", "euclid", { steps = 8, hits = 5 }, { clock = "1/8" } }, { "ch", "chance", { chance = .3 } }, { "rep", "ratchet", { n = 4, fade = .2 } }, { "lg", "logic", nil, { op = "or" } }, { "nz", "noise" }, { "sh", "hold" }, { "pq", "quant" }, { "pl", "pluck", { decay = 2.2, damp = .35, hard = .7, pos = .2 } }, D(375, .35, .22), R(.25, 2.5) },
+  "ea.out>ch.gate ch.no>lg.a ch.yes>rep.gate rep.gate>lg.b lg.out>pl.gate nz>sh.in ea.out>sh.gate sh>pq.in pq.out>pl.pitch pl>dl>bl.wet pl>bl.dry bl>rv>outp")
+N("Raindrop chord", 8, -9, { { "ea", "euclid", { steps = 16, hits = 16, len = .4 } }, { "ch", "chance", { chance = .3 } }, { "osc", "osc", { cents = 8, width = .8 }, { wave = "tri", uni = "3" } }, EG("env", 2, 320, 0, 300, .4), { "pan", "pan", { mod = .7 } }, { "nz", "noise" }, { "sh", "hold" }, D(375, .45, .3), R(.35, 4) },
+  "ea.out>ch.gate ch.yes>env.gate ch.yes>sh.gate nz>sh.in sh>pan.mod osc>env>pan>dl>bl.wet pan>bl.dry bl>rv>outp")
+N("Two rhythms at once", 6, -15, { { "ea", "euclid", { steps = 8, hits = 3 } }, { "eb", "euclid", { steps = 12, hits = 5 } }, { "lg", "logic", nil, { op = "xor" } }, U(0, "pulse", "3", 10, .7, nil, "oa"), { "flip", "logic", nil, { op = "flip" } }, { "up", "scale", { amt = 1 } }, EG("env", 1, 190, .1, 140, .4), { "flt", "filter", { cut = 2400, res = .2, mod = 0, key = .5 } }, D(281, .4, .25), R(.2, 2) },
+  "ea.out>lg.a eb.out>lg.b lg.out>env.gate eb.out>flip.a flip.out>up.in up>oa.pitch oa>flt>env>dl>bl.wet env>bl.dry bl>rv>outp")
+G "With a sidechain"
+N("Pumping pad", 8, -13, { U(0, "saw", "5", 16, .9), { "flt", "filter", { cut = 1800, res = .12, mod = 0, key = .4 } }, E("env", 180, 900, .85, 900, .2), R(.3, 3.5), { "side", "side", { gain = 9, a = 2, r = 260, depth = .9 } }, { "vca", "vca" } },
+  "osc>flt>env>rv>vca>outp side.duck>vca.gain")
+N("Bass that makes room", 4, -14, { O(-12, "saw", { det = 8 }), { "flt", "filter", { cut = 420, res = .25, mod = 1.6, key = .4 } }, E("fe", 2, 260, .2, 160, .4), E("env", 2, 400, .8, 110, .3), { "side", "side", { gain = 9, a = 1, r = 110, depth = .95 } }, { "vca", "vca" } },
+  "fe.env>flt.mod osc>flt>env>vca>outp side.duck>vca.gain")
+N("Chord on the beat of another", 8, -12, { W("Glass", .3, "3", { det = 8, width = .8 }), { "side", "side", { gain = 9, r = 70, lev = .25 } }, EG("env", 3, 420, .1, 260, .3), D(281, .35, .22), R(.28, 2.8) },
+  "side.gate>env.gate wt>env>dl>bl.wet env>bl.dry bl>rv>outp")
+
+-- more of the kinds above
+local function A(name) for _, g in ipairs(list.groups) do if g[1] == name then group = g end end end
+A "Bass"
+N("Deep house bass", 4, -10, { O(-12, "pulse", { pw = .4 }), { "lo", "filter", { cut = 32, res = 0, mod = 0, key = 0 }, { mode = "hp" } }, { "sb", "sub", { level = .55 } }, { "flt", "filter", { cut = 260, res = .15, mod = 2.4, key = .4 } }, E("fe", 1, 190, .1, 120, .5), E("env", 2, 420, .55, 110, .3) },
+  "fe.env>flt.mod osc>lo>sb>flt>env>outp")
+N("Snarling bass", 4, -3, { B("Vowels", .4, "sync", .25, "3", { tune = -12, det = 10, width = .6, ["wob.out>amt"] = .3 }), { "wob", "lfo", { rate = 1 }, { clock = "1/4", feel = "triplet" } }, { "fd", "fold", { fold = .8, mix = .5 } }, { "flt", "filter", { cut = 900, res = .3, mod = 1.6, key = .3, drive = 4 }, { model = "ladder" } }, { "sb", "sub", { level = .4 } }, E("env", 3, 500, .9, 120, .3) },
+  "wob>wt.k_amt wt>fd.in fd>flt>sb>env>outp wob>flt.mod")
+N("Fat mono bass", 4, 0.5, { { "gl", "glide", { time = 60 }, { mode = "legato" } }, U(-12, "saw", "3", 14, .5), O(-12, "pulse", {}, "ob"), { "mix", "mix", { a = .6, b = .4 } }, { "flt", "filter", { cut = 380, res = .3, mod = 2.8, drive = 8, key = .4 }, { model = "ladder", slope = "on" } }, E("fe", 2, 340, .25, 160, .5), E("env", 2, 500, .8, 120, .3) },
+  "osc>mix.a ob>mix.b mix>flt>env>outp fe.env>flt.mod")
+N("Organ bass", 4, -2, { W("Organ", .2, "1", { tune = -12 }), { "nz", "noise" }, E("en", .5, 9, 0, 8, .3), { "mix", "mix", { a = .9, b = .12 } }, { "flt", "filter", { cut = 1100, res = .1, mod = 0, key = .4 } }, { "dr", "drive", { db = 5 } }, E("env", 2, 260, .55, 80, .3) },
+  "wt>mix.a nz>en>mix.b mix>flt>dr>env>outp")
+A "Leads"
+N("Silk lead", 4, -3, { { "gl", "glide", { time = 90 }, { mode = "legato" } }, { "vib", "lfo", { rate = 5.3, fade = 500, delay = 250 } }, { "sc", "scale", { amt = .012 } }, O(0, "tri"), O(0, "saw", {}, "ob"), { "mix", "mix", { a = .85, b = .22 } }, { "flt", "filter", { cut = 2600, res = .12, mod = 0, key = .4 } }, E("env", 25, 600, .85, 220, .4), D(375, .4, .22), R(.25, 3) },
+  "vib>sc>osc.pitch sc>ob.pitch osc>mix.a ob>mix.b mix>flt>env>dl>bl.wet env>bl.dry bl>rv>outp")
+N("Breathing pulse lead", 4, -4, { { "gl", "glide", { time = 40 }, { mode = "mono" } }, U(0, "pulse", "3", 9, .6), { "lo", "filter", { cut = 32, res = 0, mod = 0, key = 0 }, { mode = "hp" } }, { "lf", "lfo", { rate = .8 } }, { "sc", "scale", { amt = .35 } }, { "flt", "filter", { cut = 1500, res = .3, mod = 1.8, key = .5 }, { model = "ladder" } }, E("fe", 3, 420, .4, 200, .5), E("env", 4, 500, .8, 160, .3), D(281, .4, .25), R(.18, 2.2) },
+  "lf>sc>osc.pw osc>lo>flt>env>dl>bl.wet env>bl.dry bl>rv>outp fe.env>flt.mod")
+N("Festival lead", 6, -4, { U(0, "saw", "7", 24, 1), U(12, "saw", "5", 18, 1, nil, "ob"), { "nz", "noise", {}, { stereo = "on" } }, { "mix", "mix", { a = .7, b = .4, c = .04 } }, { "hp", "filter", { cut = 170, res = .05, mod = 0, key = 0 }, { mode = "hp" } }, { "dr", "drive", { db = 5 } }, E("env", 2, 600, .85, 200, .3), D(281, .4, .22), R(.28, 3) },
+  "osc>mix.a ob>mix.b nz>mix.c mix>hp>dr>env>dl>bl.wet env>bl.dry bl>rv>outp")
+A "Keys"
+N("Felt piano", 10, -4, { { "pl", "pluck", { decay = 6, damp = .7, hard = .24, pos = .12, stiff = .1, rel = 260, vel = .7 } }, { "nz", "noise" }, { "bp", "filter", { cut = 700, res = .2, mod = 0, key = 0 }, { mode = "bp" } }, E("en", 2, 45, 0, 40, .6), { "mix", "mix", { a = 1, b = .1 } }, R(.24, 2, .5, { damp = .6 }) },
+  "pl>mix.a nz>bp>en>mix.b mix>rv>outp")
+N("Tape keys", 8, -8, { O(0, "sine", { ratio = 1 }, "mo"), E("menv", 1, 700, .15, 300), { "wow", "lfo", { rate = .8 }, { note = "off" } }, { "sw", "scale", { amt = .006 } }, O(0, "sine", { pm = .32 }, "car"), { "cr", "crush", { rate = 16000, bits = 10 } }, { "lp", "filter", { cut = 2600, res = .08, mod = 0, key = .2 } }, E("env", 2, 1700, .15, 320, .6), { "lo", "filter", { cut = 32, res = 0, mod = 0, key = 0 }, { mode = "hp" } }, { "ch", "chorus", { mix = .35, rate = .4, depth = 3 } }, R(.16, 1.6) },
+  "mo>menv>car.pm wow>sw>car.pitch car>cr.in cr>lo>lp>env>ch>rv>outp")
+N("Glass organ", 8, -12, { B("Organ", .7, "mirror", .3, "3", { det = 5 }), { "ch", "chorus", { mix = .4, rate = 5.5, depth = .5 } }, E("env", 6, 500, .9, 90, .1), R(.25, 2.8) }, "wt>env>ch>rv>outp")
+A "Plucks and strings"
+N("Sync pluck", 8, -6, { B("Basic shapes", .6667, "sync", .1, "3", { det = 12, ["pe.env>amt"] = .55 }), E("pe", 1, 220, 0, 180, .5), { "flt", "filter", { cut = 3200, res = .12, mod = 0, key = .4 } }, E("env", 1, 380, 0, 300, .4), D(281, .4, .28), R(.22, 2.2) },
+  "pe.env>wt.k_amt wt>flt>env>dl>bl.wet env>bl.dry bl>rv>outp")
+N("Cloud guitar", 8, 2, { { "pl", "pluck", { decay = 6, damp = .3, hard = .45, pos = .3, rel = 600 } }, { "ch", "chorus", { mix = .4, rate = .3, depth = 3 } }, D(500, .5, .35), R(.45, 7, 1, { shim = .3 }) },
+  "pl>ch>dl>bl.wet ch>bl.dry bl>rv>outp")
+A "Pads"
+N("Slow bloom", 8, -12, { B("Basic shapes", .7, "mirror", .1, "5", { det = 14, width = 1, ["up.env>amt"] = .6 }), { "up", "adsr", { a = 5000, d = 1000, s = 1, r = 1500, vel = 0 } }, { "flt", "filter", { cut = 420, res = .12, mod = 2.6, key = .4 } }, E("env", 700, 1000, 1, 1600, .2), R(.4, 6, .9) },
+  "up.env>wt.k_amt up.env>flt.mod wt>flt>env>rv>outp")
+N("Velvet pad", 8, -8, { U(0, "saw", "7", 20, 1), O(-12, "tri", {}, "ob"), { "mix", "mix", { a = .6, b = .35 } }, { "lf", "lfo", { rate = .08 }, { note = "off" } }, { "flt", "filter", { cut = 950, res = .05, mod = .6, key = .4 }, { slope = "on" } }, E("env", 450, 1000, .95, 1100, .2), { "ch", "chorus", { mix = .35, rate = .25, depth = 4 } }, R(.35, 4.5) },
+  "osc>mix.a ob>mix.b lf>flt.mod mix>flt>env>ch>rv>outp")
+N("Halo pad", 8, -9, { B("Glass", .35, "bend", .1, "3", { det = 9, width = 1, ["dr.out>amt"] = .35, ["dr.out>pos"] = .25 }), { "dr", "random", { rate = .5, glide = 1 } }, { "flt", "filter", { cut = 2600, res = .05, mod = 0, key = .3 } }, E("env", 800, 1000, .95, 1800, .2), { "ph", "phaser", { mix = .35, rate = .08, depth = 1.5 } }, R(.5, 9, 1, { shim = .3 }) },
+  "dr>wt.k_amt dr>wt.k_pos wt>flt>env>ph.in ph>rv>outp")
+A "Brass and stabs"
+N("Anthem stab", 8, -4.5, { U(0, "saw", "7", 20, 1), O(-12, "saw", { det = 4 }, "ob"), { "mix", "mix", { a = .7, b = .35 } }, { "flt", "filter", { cut = 700, res = .12, mod = 3.4, key = .3 } }, E("fe", 3, 260, .2, 200, .5), E("env", 3, 420, .3, 220, .4), R(.24, 1.9) },
+  "osc>mix.a ob>mix.b mix>flt>env>rv>outp fe.env>flt.mod")
+A "In motion"
+N("Stutter chords", 8, -9.5, { { "nt", "note" }, { "rep", "ratchet", { n = 8, len = .55, fade = .15 }, { clock = "1/16" } }, U(0, "saw", "5", 16, 1), { "flt", "filter", { cut = 1900, res = .15, mod = 0, key = .4 } }, EG("env", 2, 160, .4, 110, .3), { "va", "vca" }, D(375, .45, .3), R(.25, 2.6) },
+  "nt.gate>rep.gate rep.gate>env.gate rep.level>va.gain osc>flt>env>va.in va>dl>bl.wet va>bl.dry bl>rv>outp")
+N("Three wheels", 6, -12, { { "ea", "euclid", { steps = 8, hits = 3 } }, { "eb", "euclid", { steps = 12, hits = 5 } }, { "ec", "euclid", { steps = 15, hits = 4 } }, O(0, "tri", {}, "oa"), O(12, "sine", {}, "ob"), O(24, "sine", {}, "oc"), EG("ga", 1, 260, 0, 200, .4), EG("gb", 1, 340, 0, 260, .4), EG("gc", 1, 500, 0, 400, .4), { "mix", "mix", { a = .7, b = .5, c = .22 } }, D(375, .45, .3), R(.32, 4) },
+  "ea.out>ga.gate eb.out>gb.gate ec.out>gc.gate oa>ga>mix.a ob>gb>mix.b oc>gc>mix.c mix>dl>bl.wet mix>bl.dry bl>rv>outp")
+N("Tidal chords", 8, -11, { W("Soft to bright", .3, "5", { det = 14, width = 1, ["td.out>pos"] = .5 }), { "td", "lfo", { rate = .5 }, { clock = "bar", wave = "sine", bi = "off", note = "off" } }, { "flt", "filter", { cut = 420, res = .3, mod = 3.2, key = .3 } }, { "sw", "lfo", { rate = .13 } }, { "pan", "pan", { mod = .5 } }, E("env", 120, 900, .95, 700, .2), { "ph", "phaser", { mix = .3, rate = .1 } }, R(.32, 4) },
+  "td>wt.k_pos td>flt.mod wt>flt>env>pan sw>pan.mod pan>ph.in ph>rv>outp")
+A "Strange and beautiful"
+N("Deep sea sonar", 4, -6, { { "ea", "euclid", { steps = 16, hits = 1, len = .5 }, { clock = "1/8" } }, O(12, "sine"), EG("pg", 3, 700, 0, 700, .3), O(-12, "tri", {}, "ob"), { "sl", "lfo", { rate = .15 }, { bi = "off" } }, { "va", "vca", { level = .5 } }, { "lp", "filter", { cut = 260, res = .1, mod = 0, key = 0 } }, { "mix", "mix", { a = .45, b = .8 } }, E("env", 300, 1000, 1, 2500, .2), D(700, .7, .45, 80), R(.5, 10, 1) },
+  "ea.out>pg.gate osc>pg>mix.a ob>lp>va>mix.b sl>va.gain mix>env>dl>bl.wet env>bl.dry bl>rv>outp")
+N("Glitch garden", 6, -11, { { "ea", "euclid", { steps = 16, hits = 11 } }, { "ch", "chance", { chance = .35 } }, { "rep", "ratchet", { n = 5, fade = 0 }, { clock = "1/64" } }, { "lg", "logic", nil, { op = "or" } }, { "nz", "noise" }, { "sh", "hold" }, B("Metal", .4, "bend", 0, "1", { ["sh.out>amt"] = .8, ["sh.out>pos"] = .4 }), EG("env", 1, 75, 0, 50, .3), { "pan", "pan", { mod = .8 } }, { "cr", "crush", { rate = 14000, bits = 8 } }, D(187, .4, .25), R(.2, 1.6) },
+  "ea.out>ch.gate ch.no>lg.a ch.yes>rep.gate rep.gate>lg.b lg.out>env.gate nz>sh.in ea.out>sh.gate sh>wt.k_amt sh>wt.k_pos sh>pan.mod wt>cr.in cr>env>pan>dl>bl.wet pan>bl.dry bl>rv>outp")
+A "Plays by itself"
+N("Secret garden", 6, -9, { { "nz", "noise" }, { "ea", "euclid", { steps = 8, hits = 5 }, { clock = "1/8" } }, { "sh", "hold" }, { "pq", "quant" }, { "pl", "pluck", { decay = 4, damp = .3, hard = .5, pos = .25, tune = 12 } }, { "eb", "euclid", { steps = 8, hits = 3, len = .8 }, { clock = "1/4" } }, { "sb", "hold" }, { "pb", "quant", { range = .6 } }, O(-12, "tri"), EG("env", 15, 900, .2, 700, .3), { "mix", "mix", { a = .7, b = .5 } }, D(375, .45, .3), R(.35, 4.5) },
+  "nz>sh.in ea.out>sh.gate sh>pq.in pq.out>pl.pitch ea.out>pl.gate nz>sb.in eb.out>sb.gate sb>pb.in pb.out>osc.pitch eb.out>env.gate osc>env>mix.b pl>mix.a mix>dl>bl.wet mix>bl.dry bl>rv>outp")
+N("Night train", 4, -5, { { "ea", "euclid", { steps = 16, hits = 6 } }, O(-12, "saw"), { "flt", "filter", { cut = 260, res = .3, mod = 3, key = .4 }, { model = "ladder" } }, EG("fe", 1, 150, 0, 100, .3), EG("ba", 1, 220, .2, 80, .3), { "eb", "euclid", { steps = 16, hits = 12, turn = 1 } }, { "ch", "chance", { chance = .7, pat = 7 }, { loop = "16" } }, { "nz", "noise" }, { "hp", "filter", { cut = 8000, res = .1, mod = 0, key = 0 }, { mode = "hp" } }, EG("ha", 1, 35, 0, 30, .3), W("Choir", .4, "3", { det = 12, width = 1 }), { "fl", "lfo", { rate = .5 }, { clock = "bar", bi = "off", note = "off" } }, { "va", "vca" }, E("pe", 600, 900, 1, 900, .2), { "mix", "mix", { a = .9, b = .16, c = .3 } }, R(.2, 2.4) },
+  "ea.out>fe.gate ea.out>ba.gate fe.env>flt.mod osc>flt>ba>mix.a eb.out>ch.gate ch.yes>ha.gate nz>hp>ha>mix.b wt>va>pe>mix.c fl>va.gain mix>rv>outp")
+N("Falling stars", 8, -17, { { "dn", "lfo", { rate = 1 }, { clock = "bar", wave = "rsaw" } }, { "pq", "quant", { range = 1.5 } }, O(0, "sine", { ratio = 3.01 }, "mo"), EG("me", 1, 260, 0, 200, .4), O(12, "sine", { pm = .3 }, "car"), EG("env", 1, 700, 0, 700, .4), { "pan", "pan", { mod = .6 } }, D(375, .6, .4), R(.42, 6, 1, { shim = .25 }) },
+  "dn>pq.in pq.out>car.pitch pq.out>mo.pitch pq.gate>me.gate pq.gate>env.gate mo>me>car.pm car>env>pan dn>pan.mod pan>dl>bl.wet pan>bl.dry bl>rv>outp")
+
 return list

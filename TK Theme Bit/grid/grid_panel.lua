@@ -44,7 +44,7 @@ local function ident(tr, i)
   end
 end
 -- the knobs you want first: macros that move something, then what most sounds are shaped with
-local FIRST = { { "filter", "cut" }, { "filter", "res" }, { "wtable", "pos" }, { "fold", "fold" }, { "formant", "vow" }, { "comb", "fb" }, { "pluck", "damp" }, { "adsr", "a" }, { "adsr", "r" },
+local FIRST = { { "filter", "cut" }, { "filter", "res" }, { "wtable", "pos" }, { "wtable", "amt" }, { "fold", "fold" }, { "formant", "vow" }, { "comb", "fb" }, { "pluck", "damp" }, { "adsr", "a" }, { "adsr", "r" },
   { "delay", "ms" }, { "phaser", "mix" }, { "chorus", "mix" }, { "reverb", "mix" }, { "drive", "db" }, { "out", "vol" } }
 local function main_knobs(p)
   local out, by = {}, {}
@@ -104,6 +104,7 @@ function P.get(tr, i, guid)
     return c.p and c or false
   end
   if not load_files() then P.cache[guid] = false return false end
+  Link.follow()
   c = c or {}
   c.gp, c.map = true, { kind = "grid" }
   P.cache[guid], c.t = c, now
@@ -318,9 +319,19 @@ function P.draw(c, tr, i, guid, x, y, w, h, dl)
   local st = {}
   for _, q in ipairs(d.rows) do
     local v = d.set[q[1]]
+    if q[1] == "uni" then v = v ~= "1" and v .. " copies" or nil end
     if v and type(v) == "string" and #v < 12 then st[#st + 1] = v end
   end
-  if d.tab and d.set.table then st = { (d.set.table:match("[^/\\]+$") or d.set.table):gsub("%.%w+$", "") .. "" } end
+  if d.tab and d.set.table then st = { (d.set.table:match("[^/\\]+$") or d.set.table):gsub("%.%w+$", "") .. "", d.set.warp ~= "off" and d.set.warp or nil } end
+  if d.side then                                     -- (who it listens to)
+    local l = Link.sources(tr)
+    st = { l[1] and "hears " .. Link.called(l[1].tr) .. (l[2] and " + " .. #l - 1 or "") or "no track yet: choose one in the Grid" }
+  end
+  if d.scale and m.s then                            -- (its key)
+    local function at(k) return math.floor(r.TrackFX_GetParam(tr, i, m.s[k] - 1) + 0.5) end
+    local sc = Gen.scale(at "root", at "mask")
+    st = { Gen.NOTES[at "root" + 1] .. " " .. (sc and Gen.SCALES[sc][2]:lower() or "own tones") }
+  end
   r.ImGui_PushFont(ctx, fb, 12)
   local tw = r.ImGui_CalcTextSize(ctx, d.name)
   r.ImGui_PopFont(ctx)

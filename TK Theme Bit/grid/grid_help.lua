@@ -14,7 +14,9 @@ return {
     "The Wavetable module plays a row of waves; Position goes through them. Put a cable from an envelope or LFO on Position and the sound moves.",
     "Tables opens the list: built-in ones, the folders of Serum, Surge XT and Vital if they are on this computer, and your own with Add folder. A click puts one in at once. The arrows take the next one.",
     "It reads .wav, .wt and Vital tables that were drawn. Vital tables made in another way: export them as .wav in Vital.",
-    "3, 5 or 7 stacks that many copies, a little out of tune, for wide and thick sounds. Every copy costs CPU." } },
+    "3, 5 or 7 stacks that many copies, a little out of tune, for wide and thick sounds. Every copy costs CPU.",
+    "Warp bends the wave while it plays. sync: starts over ever faster, for tearing leads. bend and pwm: pressed together on one side. mirror: there and back. Put an envelope or LFO on the knob Warp to hear it move.",
+    "Oscillator has 3, 5 and 7 copies as well: a saw with 7 is a supersaw, and costs a third of a wavetable with 7." } },
   { "Steps", {
     "A row of values, one after the other, in time with the project. Draw them with the mouse; double-click puts a step back.",
     "Put a cable from out on any knob. For a melody: turn on SEMI, and + / - to go below the note as well, and put out on the pitch of an oscillator.",
@@ -29,6 +31,25 @@ return {
   { "Macros", {
     "The module Macros has four knobs that move others. Drag from one of its dots to a knob; the row under that knob sets how far. One macro can move as many knobs as you like.",
     "A handy start for a sound of your own: one macro on the cutoff, the fold and the reverb together. See One knob pad under Synths, Pads." } },
+  { "Held and smooth", {
+    "Sample / Hold takes a value of what comes in at every gate and keeps it. Noise at in and a square LFO at gate give the classic random steps; the gate of Note In gives every note a value of its own.",
+    "track follows while the gate is open and stands still when it closes. Without a cable at gate it runs at its own Rate.",
+    "Lag makes jumps smooth. Put it behind Steps for sliding notes, or behind a square LFO for a soft chopper. Up and Down have their own time; line with a pitch moves at so many ms an octave." } },
+  { "In the key", {
+    "Pitch Quantize brings whatever comes in to the nearest tone of a scale: random values, an LFO or steps become a melody that fits. Put out on the pitch of an oscillator.",
+    "PROJECT KEY follows the key at the top of TK Bit. For a scale of your own use the arrows, or click the keys on and off.",
+    "KEYS on: in moves away from the note you play. Shift with nothing plugged in gives a second voice: about 3 or 4 semitones is a third that stays in the key.",
+    "gate shuts for a moment at every new tone. Put it on the gate of a Pluck, or of an ADSR with NOTE off, and every tone is struck." } },
+  { "Sidechain", {
+    "Sidechain In listens to another track. Click its list and choose, for example, your kick. That track gets a send to channels 3 and 4 of this one; you will not hear it here, and undo takes it away again.",
+    "duck goes down whenever that track is loud. Put it on the gain of a VCA and the sound dips with every kick. Duck: how deep. Release: how slowly it comes back.",
+    "env goes up instead: good for the cutoff of a filter. gate opens above Level and can strike an ADSR with NOTE off, or a Sample / Hold.",
+    "The send is taken before the fader, so it also works with the kick turned down, but not with it muted. A track that already gets this one's sound cannot be chosen." } },
+  { "Gates", {
+    "A gate is a signal that is open or shut: a note, a square LFO, a step. Put one on the gate of an ADSR with NOTE off, a Pluck or a Sample / Hold to strike it.",
+    "Rhythm makes them in time: Hits spread evenly over Steps. out opens at the hits, rest at the steps between, so one module can play a bass and a hat.",
+    "Chance sends every gate to yes or to no. In a chord every note tosses its own coin. Loop makes the choices come back, so they become a pattern.",
+    "Repeat makes a roll of one gate. Logic puts two gates together, or makes a gate of any signal (over)." } },
   { "Filters and shapers", {
     "Wavefolder: more Fold, more harmonics. Put an envelope on mod. Best on a sine or triangle.",
     "Comb rings at a pitch: with Noise in it you get a flute or tube, with a short click a string.",

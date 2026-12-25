@@ -458,6 +458,99 @@ def("wtable", 1, { name = "Wavetable", audio = true, lib = "wtable", table = "ta
     return table.concat(o, "\n")
   end })
 
+-- Unison: 3, 5 or 7 copies, as in Wavetable. One copy is version 2, to the letter. The step of saw and pulse is rounded per copy.
+do local O2 = L.osc[2] local function many(set) return #uni(set) > 1 end local function spread(set) return many(set) and set.wide == "on" end
+local function side(set) return spread(set) or not many(set) and set.stereo == "on" end
+local knobs = {} for i, k in ipairs(O2.knobs) do knobs[i] = k end
+knobs[6] = { "det", "Stereo (Hz)", .6, 0, 20, .001, when = function(set) return not many(set) end }
+knobs[7] = { "cents", "Detune (cents)", 18, 0, 100, .01, when = many } knobs[8] = { "width", "Width", .8, 0, 1, .001, when = spread }
+def("osc", 3, { name = "Oscillator", audio = true, ins = O2.ins, outs = O2.outs, knobs = knobs, set = { wave = "saw", key = "on", free = "on", stereo = "off", uni = "1", wide = "on" },
+  opts = { { "wave", { "sine", "tri", "saw", "pulse" } }, { "uni", { "1", "3", "5", "7" } } },
+  togs = { O2.togs[1], O2.togs[2], { "stereo", "STEREO", "Left a little higher, right a little lower (knob Stereo)", when = function(set) return not many(set) end }, { "wide", "WIDE", "The copies spread from left to right (knob Width)", when = many } },
+  hears = on "key", fxchan = side, voiced = on "key", stereo = side,
+  tick = function(c) if not many(c.set) then return O2.tick end
+    local t, l = { O2.tick }, uni(c.set) local g = 1 / math.sqrt(#l)
+    for i, q in ipairs(l) do t[#t + 1] = ("G:r%d = exp(K:cents * %.9g);"):format(i, q[1] * math.log(2) / 1200)
+      if spread(c.set) then t[#t + 1] = ("G:a%d = %.9g * sqrt(1 - K:width * %.9g);  G:b%d = %.9g * sqrt(1 + K:width * %.9g);"):format(i, g, q[2], i, g, q[2]) end end
+    return table.concat(t, "\n") end,
+  code = function(c) if not many(c.set) then return O2.code(c) end
+    local l, w, wv = uni(c.set), spread(c.set), c.set.wave local n = #l
+    local own = c.st "pitch" or c.st "fm" or c.st "pm" or c.st "pw" for _, k in ipairs(knobs) do own = own or c.st("k_" .. k[1]) end
+    if c.right and not own then return "S:out = L:r;" end
+    local both = c.two and w and not own local o = {} local function add(x) o[#o + 1] = x end
+    local t = {} if hears(c, "key") then t[1] = NOTE end if c.has("pitch") then t[#t + 1] = "I:pitch" end t[#t + 1] = "G:oct"
+    add((c.audio("pitch") and "" or "tf || S:inc == 0 ? ") .. "S:inc = min(G:base * exp((" .. table.concat(t, " + ") .. ") * 0.69314718056), 0.45);")
+    local ph = {} for i = 1, n do ph[i] = c.right and ("S:p%d = L:p%d - S:inc * G:r%d;"):format(i, i, i) or (c.voice and not c.fx and c.set.free == "on") and ("S:p%d = rand(1);"):format(i) or ("S:p%d = %.9g;"):format(i, (i - 1) * .3819660113 % 1) end
+    add("S:on == 0 ? ( S:on = 1;  " .. table.concat(ph, "  ") .. " );")
+    local fm, pm, step = c.has("fm"), c.has("pm"), wv == "saw" or wv == "pulse"
+    add(fm and "t2 = S:inc * (1 + I:fm * K:fm);" or "t2 = S:inc;")
+    if pm then add("t1 = I:pm * K:pm;" .. (step and "  S:dp = t1 - S:lp;  S:dp -= floor(S:dp + 0.5);  S:lp = t1;" or "")) end
+    if wv == "pulse" then add "t6 = min(max(K:pw + I:pw, 0.02), 0.98);" end
+    add("t9 = 0;" .. (both and "  S:r = 0;" or ""))
+    for i = 1, n do
+      local s = ("t3 = t2 * G:r%d;  S:p%d += t3;  "):format(i, i) .. (fm and ("S:p%d -= floor(S:p%d);"):format(i, i) or ("S:p%d >= 1 ? S:p%d -= 1;"):format(i, i))
+      s = s .. (pm and ("  t5 = S:p%d + t1;  t5 -= floor(t5);"):format(i) or ("  t5 = S:p%d;"):format(i))
+      if step and (fm or pm) then s = s .. "  t3 = min(max(abs(t3" .. (pm and " + S:dp" or "") .. "), 0.000001), 0.5);" end
+      if wv == "sine" then s = s .. "  t8 = sin(t5 * 6.28318530718);" elseif wv == "tri" then s = s .. "  t8 = 1 - 4 * abs(t5 - 0.5);"
+      elseif wv == "saw" then s = s .. "  t8 = 2 * t5 - 1;\nt5 < t3 ? ( t5 = t5 / t3 - 1;  t8 += t5 * t5; ) : t5 > 1 - t3 ? ( t5 = (t5 - 1) / t3 + 1;  t8 -= t5 * t5; );"
+      else s = s .. "  t8 = t5 < t6 ? 1 : -1;  t7 = t5 - t6;  t7 < 0 ? t7 += 1;\nt5 < t3 ? ( t5 = t5 / t3 - 1;  t8 -= t5 * t5; ) : t5 > 1 - t3 ? ( t5 = (t5 - 1) / t3 + 1;  t8 += t5 * t5; );\nt7 < t3 ? ( t7 = t7 / t3 - 1;  t8 += t7 * t7; ) : t7 > 1 - t3 ? ( t7 = (t7 - 1) / t3 + 1;  t8 -= t7 * t7; );" end
+      add(s .. (both and ("  t9 += t8 * G:a%d;  S:r += t8 * G:b%d;"):format(i, i) or w and ("  t9 += t8 * (C:ch ? G:b%d : G:a%d);"):format(i, i) or "  t9 += t8;"))
+    end
+    add("S:out = t9" .. (w and "" or (" * %.9g"):format(1 / math.sqrt(n))) .. ";")
+    return table.concat(o, "\n")
+  end }) end
+
+-- Warp: the way through the wave is bent. S:w = how far, on its way to the knob in a line of 8 samples. S:s1 (S:s2): how much
+-- faster than normal the wave goes by at most (in its second part): that much duller a version is read, so nothing folds back.
+-- sync: starts over S:w times as fast; the jump at the end of every turn is rounded (S:j: half of how far it jumps).
+-- sync, bend and mirror begin at a quarter of the wave: most waves jump at their start, and a turn on a jump folds back.
+-- off is version 1, to the letter. What a warped wave is off centre is taken out (10 Hz).
+do local W1 = L.wtable[1] local function warped(set) return set.warp ~= "off" end
+local knobs = {} for i, k in ipairs(W1.knobs) do knobs[i] = k end knobs[7] = { "amt", "Warp", 0, -1, 1, .0001, when = warped }
+local WARP = { sync = { id = 1, to = "exp(K:amt * 2.07944154168)", s1 = "%s" }, bend = { id = 2, to = "K:amt * (K:amt > 0 ? 1.9 : 0.95)", s1 = "(%s > 0 ? sqr(1 + %s) : 1 - 0.5 * %s)" },
+  pwm = { id = 3, to = "0.5 + 0.45 * K:amt", s1 = "0.5 / %s", s2 = "0.5 / (1 - %s)" }, mirror = { id = 4, to = "0.5 + 0.4 * K:amt", s1 = "1 / %s", s2 = "1 / (1 - %s)" } }
+def("wtable", 2, { name = "Wavetable", audio = true, lib = "wtable", table = "table", ins = W1.ins, outs = W1.outs, knobs = knobs,
+  set = { table = "Basic shapes", size = "2048", uni = "1", key = "on", free = "on", stereo = "on", warp = "off" }, opts = { W1.opts[1], { "warp", { "off", "sync", "bend", "pwm", "mirror" } } }, togs = W1.togs,
+  hears = on "key", fxchan = wide, voiced = on "key", stereo = wide,
+  tick = function(c) return W1.tick(c) .. (warped(c.set) and "\nG:dc = 1 - exp(-62.8318530718 / SR);" or "") end,
+  code = function(c) if not warped(c.set) then return W1.code(c) end
+    local copies, kind, q = uni(c.set), c.set.warp, WARP[c.set.warp] local n, w, two, fast = #copies, wide(c.set), q.s2 ~= nil, c.audio("k_amt")
+    local own = c.st "pitch" or c.st "fm" or c.st "pm" for _, k in ipairs(knobs) do own = own or c.st("k_" .. k[1]) end
+    if c.right and not own then return "S:out = L:r;" end
+    local both = c.two and w and not own local fm, pm = c.has("fm"), c.has("pm")
+    local o = {} local function add(x) o[#o + 1] = x end
+    -- how far the warp is
+    local at = "t5" local function slopes(v) return "S:s1 = " .. q.s1:gsub("%%s", v) .. ";" .. (two and "  S:s2 = " .. q.s2:gsub("%%s", v) .. ";" or "") end
+    if fast then add("S:w = " .. q.to .. ";  " .. slopes "S:w")
+    else add(("tf || S:wi != %d ? ( t5 = %s;  S:wi != %d ? ( S:wi = %d;  S:w = t5; );  S:dw = (t5 - S:w) * 0.125;  %s );\nS:w += S:dw;"):format(q.id, q.to, q.id, q.id, slopes(at))) end
+    local t = {} if hears(c, "key") then t[1] = NOTE end if c.has("pitch") then t[#t + 1] = "I:pitch" end t[#t + 1] = "G:oct"
+    local function lev(s, lv) return ("t1 = min(max(ceil(2.88539008178 * log(1024 * S:inc * %s)), 0), 17);  t1 != %s ? ( %s = t1;  S:wv = -1; );"):format(s, lv, lv) end
+    add(((c.audio("pitch") or fast) and "( " or "tf || S:inc == 0 ? ( ") .. "S:inc = min(G:base * exp((" .. table.concat(t, " + ") .. ") * 0.69314718056), 0.45);  " .. lev("S:s1", "S:lv") .. (two and "  " .. lev("S:s2", "S:l2") or "") .. " );")
+    local p = {} for i = 1, n do p[i] = c.right and ("S:p%d = L:p%d - S:inc%s;"):format(i, i, n > 1 and " * G:r" .. i or "") or (c.voice and not c.fx and c.set.free == "on") and ("S:p%d = rand(1);"):format(i) or ("S:p%d = %.9g;"):format(i, (i - 1) * .3819660113 % 1) end
+    add("S:on == 0 ? ( S:on = 1;  S:wv = -1;  " .. table.concat(p, "  ") .. " );")
+    add("t3 = min(max(K:pos, 0), 1) * (T:hd[0] - 1);  t4 = floor(t3);  t3 -= t4;")
+    add("t4 != S:wv || S:ep != WTE ? ( S:wv = t4;  S:ep = WTE;  t5 = T:hd[2] + t4 * WTS;  S:n = WTL[18 + S:lv];  S:b = t5 + WTL[S:lv];  S:d = t4 + 1 < T:hd[0] ? WTS : 0;  wt_need(T:hd, t4, S:lv);  S:d ? wt_need(T:hd, t4 + 1, S:lv);"
+      .. (two and "\nS:n2 = WTL[18 + S:l2];  S:b2 = t5 + WTL[S:l2];  wt_need(T:hd, t4, S:l2);  S:d ? wt_need(T:hd, t4 + 1, S:l2);" or "") .. (kind == "sync" and "  S:jo = 0;" or "") .. " );")
+    local READ = "  t6 = floor(t5);  t5 -= t6;  t6 += %s;\nt7 = t6[0];  t7 += (t6[1] - t7) * t5;  t6 += S:d;  t8 = t6[0];  t8 += (t6[1] - t8) * t5;  t7 += (t8 - t7) * t3;"
+    if kind == "sync" then add("tf || S:jo == 0 ? ( S:jo = 1;  t5 = S:w + 0.25;  t5 = (t5 - floor(t5)) * S:n;" .. READ:format("S:b") .. "  t6 = S:b + S:n * 0.25;  t8 = t6[0];  S:j = 0.5 * (t8 + (t6[S:d] - t8) * t3 - t7); );")
+    elseif two then add "S:i1 = 1 / S:w;  S:i2 = 1 / (1 - S:w);" end
+    add(fm and "t2 = S:inc * (1 + I:fm * K:fm);" or "t2 = S:inc;")
+    if pm then add("t1 = I:pm * K:pm;" .. (kind == "sync" and "  S:dp = t1 - S:lp;  S:dp -= floor(S:dp + 0.5);  S:lp = t1;" or "")) end
+    add("t9 = 0;" .. (both and "  S:r = 0;" or ""))
+    for i = 1, n do
+      local step = "t2" .. (n > 1 and " * G:r" .. i or "")
+      local s = ("S:p%d += %s;  "):format(i, step) .. (fm and ("S:p%d -= floor(S:p%d);"):format(i, i) or ("S:p%d >= 1 ? S:p%d -= 1;"):format(i, i))
+      s = s .. (pm and ("  t5 = S:p%d + t1;  t5 -= floor(t5);"):format(i) or ("  t5 = S:p%d;"):format(i))
+      if kind == "sync" then s = s .. "  t4 = t5;  t5 = t5 * S:w + 0.25;  t5 = (t5 - floor(t5)) * S:n;" .. READ:format("S:b")
+        s = s .. "\nt8 = " .. ((fm or pm) and "min(max(abs(" .. step .. (pm and " + S:dp" or "") .. "), 0.000001), 0.5)" or step) .. ";  t4 < t8 ? ( t4 = t4 / t8 - 1;  t7 -= t4 * t4 * S:j; ) : t4 > 1 - t8 ? ( t4 = (t4 - 1) / t8 + 1;  t7 += t4 * t4 * S:j; );"
+      elseif kind == "bend" then s = s .. "  t5 += S:w * t5 * (1 - t5) * (1 - 2 * t5);  t5 += S:w * t5 * (1 - t5) * (1 - 2 * t5) + 0.25;  t5 >= 1 ? t5 -= 1;  t5 *= S:n;" .. READ:format("S:b")
+      else s = s .. (kind == "pwm" and "  t5 < S:w ? ( t5 *= 0.5 * S:i1 * S:n;  t4 = S:b; ) : ( t5 = (0.5 + 0.5 * (t5 - S:w) * S:i2) * S:n2;  t4 = S:b2; );" or "  t5 < S:w ? ( t5 = t5 * S:i1 + 0.25;  t5 >= 1 ? t5 -= 1;  t5 *= S:n;  t4 = S:b; ) : ( t5 = (1 - t5) * S:i2 + 0.25;  t5 >= 1 ? t5 -= 1;  t5 *= S:n2;  t4 = S:b2; );") .. READ:format("t4") end
+      add(s .. (both and ("  t9 += t7 * G:a%d;  S:r += t7 * G:b%d;"):format(i, i) or w and ("  t9 += t7 * (C:ch ? G:b%d : G:a%d);"):format(i, i) or "  t9 += t7;"))
+    end
+    add("S:out = t9" .. (n > 1 and not w and (" * %.9g"):format(1 / math.sqrt(n)) or "") .. " - S:dc;  S:dc += S:out * G:dc;" .. (both and "  S:r -= S:dr;  S:dr += S:r * G:dc;" or ""))
+    return table.concat(o, "\n")
+  end }) end
+
 -- after the voices, once for all notes (in an effect: worked out when the right side comes by, for both) ---------------
 -- Reverb: predelay, four all-passes per side, then eight lines that feed each other (Hadamard), with an all-pass in each.
 -- Decay is the time to -60 dB, Damp makes the highs go sooner. Shimmer: two of the lines come back an octave higher.
@@ -764,5 +857,106 @@ def("sub", 1, { name = "Sub", audio = true, ins = { "in", "pitch" }, outs = { "o
 -- Macros: four knobs that move others, each with as many cables as you like
 def("macro", 1, { name = "Macros", ins = {}, outs = { "m1", "m2", "m3", "m4" }, knobs = { { "m1", "Macro 1", 0, 0, 1, .0001, short = "1" }, { "m2", "Macro 2", 0, 0, 1, .0001, short = "2" }, { "m3", "Macro 3", 0, 0, 1, .0001, short = "3" }, { "m4", "Macro 4", 0, 0, 1, .0001, short = "4" } },
   code = function() return "S:m1 = K:m1;  S:m2 = K:m2;  S:m3 = K:m3;  S:m4 = K:m4;" end })
+
+-- signals that are held or smoothed ------------------------------------------------------------------------------
+-- a new value of `in` at every gate; without a gate, at its own Rate. The first one right away.
+def("hold", 1, { name = "Sample / Hold", ins = { "in", "gate" }, outs = { "out" }, pass = { "gate" },
+  knobs = { { "rate", "Rate (Hz)", 6, .05, 200, .01, LOG(6) } },
+  set = { mode = "hold" }, opts = { { "mode", { "hold", "track" } } }, togs = { fxn("NOTE", "A new value with every note") }, hears = on "fxn",
+  tick = [[G:i = K:rate / SR;]],
+  code = function(c)
+    local own = not c.has("gate")
+    if c.set.mode == "track" then -- (own clock: open for the first half of every turn)
+      return (own and "S:ph += G:i;  S:ph -= floor(S:ph);\n" or "") .. "S:on == 0 || " .. (own and "S:ph < 0.5" or "I:gate > 0.5") .. " ? ( S:out = I:in;  S:on = 1; );" end
+    if own then return "S:ph += G:i;\nS:ph >= 1 || S:on == 0 ? ( S:ph -= floor(S:ph);  S:out = I:in;  S:on = 1; );" end
+    return "t1 = I:gate > 0.5;\n(t1 && S:g == 0) || S:on == 0 ? ( S:out = I:in;  S:on = 1; );\nS:g = t1;"
+  end })
+
+-- curve: a time is how long 95 % of the way takes. line: how long it takes to move by 1 (at a pitch: an octave)
+def("lag", 1, { name = "Lag", ins = { "in" }, outs = { "out" }, pass = { "in" },
+  knobs = { { "up", "Up (ms)", 100, 0, 10000, .1, LOG(200) }, { "down", "Down (ms)", 100, 0, 10000, .1, LOG(200), when = function(s) return s.link ~= "on" end } },
+  set = { shape = "curve", link = "off" }, opts = { { "shape", { "curve", "line" } } }, togs = { { "link", "LINK", "Down takes as long as Up" } },
+  tick = function(c)
+    local dn = c.set.link == "on" and "K:up" or "K:down"
+    if c.set.shape == "line" then return "G:u = 1000 / (max(K:up, 0.001) * SR);  G:d = 1000 / (max(" .. dn .. ", 0.001) * SR);" end
+    return "G:u = 1 - exp(-3000 / (max(K:up, 0.001) * SR));  G:d = 1 - exp(-3000 / (max(" .. dn .. ", 0.001) * SR));" end,
+  code = function(c)
+    local s = "t1 = I:in;\nS:on == 0 ? ( S:out = t1;  S:on = 1; );\n"
+    if c.set.shape == "line" then return s .. "S:out = t1 > S:out ? min(t1, S:out + G:u) : max(t1, S:out - G:d);" end
+    return s .. "S:out += (t1 - S:out) * (t1 > S:out ? G:u : G:d);"
+  end })
+
+-- Pitch Quantize: to the nearest tone of a scale. `mask`: the twelve tones as bits (C = 1); root and follow are only for the
+-- windows. KEYS: works out where the played note and `in` together land, and gives what must be added to the note, so it fits
+-- pitch of an oscillator that follows the notes too. Halfway between two tones it stays where it was. gate: shut for 2 ms at
+-- every new tone. No tones at all: goes through untouched.
+def("quant", 1, { name = "Pitch Quantize", scale = true, ins = { "in" }, outs = { "out", "gate" }, keyed = { gate = true },
+  knobs = { { "range", "Range (oct)", 1, -4, 4, .01 }, { "shift", "Shift (st)", 0, -24, 24, .01 }, { "mask", "Tones", 2741, 0, 4095, 1, pic = true }, { "root", "Root", 0, 0, 11, 1, pic = true }, { "follow", "Project key", 1, 0, 1, 1, pic = true } },
+  set = { key = "on" }, togs = { { "key", "KEYS", "On: in is added to the played note, and the two together land in the scale. For an oscillator with KEYS on. Off: only what comes in, from middle C" } }, hears = on "key", voiced = on "key",
+  code = function(c) local key = hears(c, "key")
+    return "tf || S:on == 0 ? (\n  t1 = (" .. (key and NOTE .. " + " or "") .. "I:in * K:range) * 12 + K:shift;  t2 = floor(P:mask + 0.5) & 4095;"
+      .. "\n  t2 ? (\n    t3 = floor(t1);  loop(12, t2 & (1 << (t3 - 12 * floor(t3 / 12))) ? 0 : t3 -= 1);\n    t4 = floor(t1) + 1;  loop(12, t2 & (1 << (t4 - 12 * floor(t4 / 12))) ? 0 : t4 += 1);"
+      .. "\n    t5 = t1 - t3 <= t4 - t1 ? t3 : t4;\n    S:on && abs(t1 - S:q) < abs(t1 - t5) + 0.1 && S:q == floor(S:q) && (t2 & (1 << (S:q - 12 * floor(S:q / 12)))) ? t5 = S:q;"
+      .. "\n    S:on && t5 != S:q ? S:cl = ceil(SR * 0.002);\n  ) : t5 = t1;\n  S:q = t5;  S:on = 1;  S:out = t5 / 12" .. (key and " - " .. NOTE or "") .. ";\n);\nS:cl > 0 ? ( S:cl -= 1;  S:gate = 0; ) : S:gate = " .. ((key or c.voice and not c.fx) and "S:vc_gate > 0.5" or "1") .. ";"
+  end })
+
+-- gates ----------------------------------------------------------------------------------------------------------
+-- open is above 0.5. What counts gates (S:n, from 1) starts again when the project starts to play (H:rs).
+local START = "(play_state & 1) != H:pl ? ( H:pl = play_state & 1;  H:rs += H:pl; );"
+local AGAIN = "S:rs != H:rs ? ( S:rs = H:rs;  S:n = 0; );\n"
+-- every gate goes to yes or to no. loop: the same choices come back after that many; Pattern: which ones
+def("chance", 1, { name = "Chance", ins = { "gate" }, outs = { "yes", "no" }, keyed = { yes = true, no = true },
+  knobs = { { "chance", "Chance", .5, 0, 1, .001 }, { "pat", "Pattern", 1, 1, 99, 1, when = function(set) return set.loop ~= "off" end } },
+  set = { loop = "off" }, opts = { { "loop", { "off", "4", "8", "16", "32" }, "Loop" } }, togs = { fxn("NOTE", "Every note is a gate") }, hears = on "fxn",
+  block = function(c) if c.set.loop ~= "off" then return START end end,
+  code = function(c) local n = tonumber(c.set.loop)
+    return (n and AGAIN or "") .. "t1 = I:gate > 0.5;\nt1 && !S:g ? ( "
+      .. (n and ("S:n += 1;  t2 = (S:n - 1) %% %d;  t2 = sin((t2 + 1) * 12.9898 + floor(K:pat + 0.5) * 78.233) * 43758.5453;  t2 -= floor(t2);"):format(n) or "t2 = rand(1);")
+      .. "  S:w = t2 < K:chance || K:chance > 0.9999; );\nS:g = t1;  S:yes = t1 && S:w;  S:no = t1 && !S:w;" end })
+
+-- so many hits, spread as evenly as can be over so many steps. A cable at clock: a step at every gate, as long as that is open.
+-- Without: its own clock, as in Steps. gate: from the first step again.
+def("euclid", 1, { name = "Rhythm", chan = true, wide = 196, ins = { "clock", "gate" }, outs = { "out", "rest" }, keyed = { out = true, rest = true },
+  knobs = { { "rate", "Rate", 1, .02, 40, .01, LOG(1) }, { "steps", "Steps", 16, 1, 32, 1 }, { "hits", "Hits", 5, 0, 32, 1 }, { "turn", "Turn", 0, 0, 31, 1 }, { "len", "Length", .5, 0, 1, .001 } },
+  set = { clock = "1/16", feel = "straight", note = "off" }, opts = { { "clock", { "hz", "1/2", "1/4", "1/8", "1/16", "1/32" } }, { "feel", { "straight", "dotted", "triplet" }, when = function(set) return set.clock ~= "hz" end } },
+  togs = { { "note", "NOTE", "On: every note its own, from the first step. Off: one for all; it follows the song", synth = true }, fxn("NOTE", "Starts again with every note") },
+  hears = on "fxn", voiced = on "note", tick = function(c) return lfo_inc(c) end, show = "S:ix",
+  block = function(c) if c.has("clock") then return START end return c.set.clock ~= "hz" and lfo_inc(c) .. (lfo_lock(c) and "\nH:bk += 1;  H:bt = (play_state & 1) ? beat_position * K:rate / (" .. lfo_beats(c.set) .. ") : -1;" or "") end,
+  code = function(c) local s, ext = {}, c.has("clock") local function add(x) s[#s + 1] = x end
+    if ext then add(AGAIN .. (c.has("gate") and "I:gate > 0.5 && S:g <= 0.5 ? S:n = 0;  S:g = I:gate;\n" or "") .. "t1 = I:clock > 0.5;  t1 && !S:c ? S:n += 1;  S:c = t1;  t2 = S:n - 1;  t3 = t1 && S:n > 0;")
+    else if c.has("gate") then add "I:gate > 0.5 && S:g <= 0.5 ? S:ph = 0;  S:g = I:gate;" end
+      if lfo_lock(c) then add "S:sk != H:bk ? ( S:sk = H:bk;  H:bt >= 0 ? S:ph = H:bt; );" end
+      add("t1 = S:ph + 0.000001;  t2 = floor(t1);  t3 = " .. (lfo_note(c) and "S:vc_gate > 0.5 && " or "") .. "(t1 - t2 < K:len || K:len > 0.999);") end
+    add "t4 = max(floor(K:steps + 0.5), 1);  t5 = floor(K:hits + 0.5);  t2 = max(t2, 0);  S:ix = t2 - t4 * floor(t2 / t4);"
+    add "t2 = (S:ix + floor(K:turn + 0.5)) * t5;  t2 -= t4 * floor(t2 / t4);  t2 = t2 < t5;\nS:out = t3 && t2;  S:rest = t3 && !t2;"
+    if not ext then add("S:ph += G:inc" .. ";") end
+    return table.concat(s, "\n") end })
+
+-- over: is a higher than b, or without a cable there than Level. flip: every gate at a turns it over, one at b shuts it
+def("logic", 1, { name = "Logic", ins = { "a", "b" }, outs = { "out", "not" }, keyed = { out = true, ["not"] = true }, knobs = { { "lev", "Level", .5, -4, 4, .001, when = function(set) return set.op == "over" end } },
+  set = { op = "and" }, opts = { { "op", { "and", "or", "xor", "over", "flip" } } },
+  code = function(c) local op, v = c.set.op, c.voice and not c.fx and "S:vc_gate > 0.5 && " or ""
+    local x = op == "over" and "S:q = I:a > " .. (c.has("b") and "I:b" or "K:lev") .. ";" or "t1 = I:a > 0.5;  t2 = I:b > 0.5;  "
+      .. ({ ["and"] = "S:q = t1 && t2;", ["or"] = "S:q = t1 || t2;", xor = "S:q = t1 != t2;", flip = "t1 && !S:ga ? S:q = !S:q;  t2 && !S:gb ? S:q = 0;  S:ga = t1;  S:gb = t2;" })[op]
+    return x .. "\nS:out = " .. v .. "S:q;  S:not = " .. v .. "!S:q;" end })
+
+-- one gate becomes Times gates. level falls by Fade at every one
+def("ratchet", 1, { name = "Repeat", wide = 196, ins = { "gate" }, outs = { "gate", "level" }, keyed = { gate = true },
+  knobs = { { "n", "Times", 4, 1, 16, 1 }, { "ms", "Every (ms)", 60, 2, 2000, .1, LOG(120), when = function(set) return set.clock == "ms" end }, { "len", "Length", .5, 0, 1, .001 }, { "fade", "Fade", .25, 0, 1, .001 } },
+  set = { clock = "1/32", open = "off" }, opts = { { "clock", { "ms", "1/8", "1/16", "1/32", "1/64" } } }, togs = { { "open", "WHILE OPEN", "Stops as soon as the gate that comes in shuts" }, fxn("NOTE", "Every note is a gate") }, hears = on "fxn",
+  tick = function(c) return "G:per = max(" .. (c.set.clock == "ms" and "K:ms * 0.001" or ("240 / max(tempo, 1) / %d"):format(tonumber(c.set.clock:sub(3)))) .. " * SR, 2);" end,
+  block = function(c) if c.set.clock ~= "ms" then return ("G:per = max(240 / max(tempo, 1) / %d * SR, 2);"):format(tonumber(c.set.clock:sub(3))) end end,
+  code = function(c) return "t1 = I:gate > 0.5;\nt1 && !S:g ? ( S:k = floor(K:n + 0.5);  S:t = 0;  S:level = 1; );  S:g = t1;" .. (c.set.open == "on" and "\n!t1 ? S:k = 0;" or "")
+    .. "\nS:k > 0 ? (\n  S:gate = S:t < min(max(G:per * K:len, 1), G:per - 1);  S:t += 1;\n  S:t >= G:per ? ( S:t -= G:per;  S:k -= 1;  S:k > 0 ? S:level *= 1 - K:fade; );\n) : S:gate = 0;" end })
+
+-- what other tracks send to channels 3 and 4 of this one. env: how loud (both sides together, so left and right duck alike),
+-- duck: the reverse, straight for the gain of a VCA. gate: open above Level, shut 3 dB under it
+def("side", 1, { name = "Sidechain In", chan = true, audio = true, side = true, ins = {}, outs = { "out", "duck", "env", "gate" }, stereo = function() return true end,
+  knobs = { { "gain", "Gain (dB)", 6, -24, 48, .1 }, { "a", "Attack (ms)", 2, .1, 500, .1, LOG(30) }, { "r", "Release (ms)", 160, 1, 3000, 1, LOG(200) }, { "depth", "Duck", .8, 0, 1, .001 }, { "lev", "Level", .3, .001, 1, .001 } },
+  tick = [[G:g = 10 ^ (K:gain / 20);  G:a = 1 - exp(-1000 / (K:a * SR));  G:r = 1 - exp(-1000 / (K:r * SR));]], show = "S:env",
+  code = function() return [[
+S:out = (C:ch < 0.5 ? side_l : side_r) * G:g;  t1 = min(max(abs(side_l), abs(side_r)) * G:g, 1);
+S:env += (t1 - S:env) * (t1 > S:env ? G:a : G:r);  S:duck = 1 - S:env * K:depth;
+S:gate = S:env > K:lev || S:gate && S:env > K:lev * 0.7;]] end })
 
 return L

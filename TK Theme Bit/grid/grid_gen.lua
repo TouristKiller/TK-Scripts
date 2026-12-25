@@ -391,6 +391,13 @@ Gen.TABLES = {
   { "Metal", 24, a = "sin(k * k * (1.3 + m * 0.35)) / (k ^ 0.7)", b = "cos(k * k * (2.1 - m * 0.25)) / (k ^ 0.7)" },
 }
 for _, t in ipairs(Gen.TABLES) do Gen.TABLES[t[1]] = t end
+-- scales, by the names and in the order of TK Bit Key (TK_Theme_Bit_Key.lua): only append. A mask: bit 0 = C .. bit 11 = B
+Gen.NOTES = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" }
+Gen.SCALES = { { "major", "Major", 0, 2, 4, 5, 7, 9, 11 }, { "minor", "Minor", 0, 2, 3, 5, 7, 8, 10 }, { "dorian", "Dorian", 0, 2, 3, 5, 7, 9, 10 }, { "phrygian", "Phrygian", 0, 1, 3, 5, 7, 8, 10 }, { "lydian", "Lydian", 0, 2, 4, 6, 7, 9, 11 },
+  { "mixolydian", "Mixolydian", 0, 2, 4, 5, 7, 9, 10 }, { "locrian", "Locrian", 0, 1, 3, 5, 6, 8, 10 }, { "harmonic_minor", "Harmonic minor", 0, 2, 3, 5, 7, 8, 11 }, { "melodic_minor", "Melodic minor", 0, 2, 3, 5, 7, 9, 11 },
+  { "major_pentatonic", "Major pentatonic", 0, 2, 4, 7, 9 }, { "minor_pentatonic", "Minor pentatonic", 0, 3, 5, 7, 10 }, { "blues", "Blues", 0, 3, 5, 6, 7, 10 }, { "chromatic", "Chromatic", 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 } }
+function Gen.mask(root, i) local m, s = 0, Gen.SCALES[i] for n = 3, #s do m = m | 1 << (s[n] + root) % 12 end return m end
+function Gen.scale(root, mask) for i = 1, #Gen.SCALES do if Gen.mask(root, i) == mask then return i end end end -- (nil: tones of your own)
 Gen.SMAX = 60 -- seconds of a sample that are read
 
 local FRAME = { "vc_pitch", "vc_gate", "vc_vel", "vc_note", "vc_on", "vc_age", "vc_key" }
@@ -531,7 +538,8 @@ function Gen.build(p, opt)
   w("//PATCH " .. json)
   for n = 1, Gen.size(p) do w(parts.sl[n] or ("slider%d:p%d=0<0,1,0.001>-"):format(n, n)) end
   local input = FX or not anyv -- audio goes in
-  w(input and "in_pin:L\nin_pin:R" or "in_pin:none")
+  local SIDE = false for _, m in ipairs(p.mods) do SIDE = SIDE or m.type == "side" end -- a sidechain: two more, for channels 3 and 4
+  w(SIDE and "in_pin:L\nin_pin:R\nin_pin:Sidechain L\nin_pin:Sidechain R" or input and "in_pin:L\nin_pin:R" or "in_pin:none")
   w("out_pin:L\nout_pin:R\noptions:no_meter gmem=TKGrid" .. ((#files > 0 or #tabs > 0) and " maxmem=64000000" or "") .. "\n")
   w("@init")
   w("ext_noinit = 1;")
@@ -761,11 +769,15 @@ nx = ne > 0 ? EV[0] : 1000000000;]])
   if anyv and not FX then w("sp >= nx ? midi();") end
   if NOTES then w("s_n_re ? ( s_n_gate = nn > 0;  s_n_re = 0; );\nsp >= nx ? midi();") end
   w("sp += 1;")
-  if OS == 2 then
+  if SIDE and OS == 2 then
+    local i1, i2 = input and "uL.hb_up(spl0);  uR.hb_up(spl1);  in_l = uL.p;  in_r = uR.p;  " or "", input and "in_l = uL.q;  in_r = uR.q;  " or ""
+    w(i1 .. "uA.hb_up(spl2);  uB.hb_up(spl3);  side_l = uA.p;  side_r = uB.p;  core();  o1 = out_l;  o2 = out_r;  " .. i2 .. "side_l = uA.q;  side_r = uB.q;  core();")
+    w("out_l = dL.hb_dn(o1, out_l);  out_r = dR.hb_dn(o2, out_r);")
+  elseif OS == 2 then
     if input then w("uL.hb_up(spl0);  uR.hb_up(spl1);  in_l = uL.p;  in_r = uR.p;  core();  o1 = out_l;  o2 = out_r;  in_l = uL.q;  in_r = uR.q;  core();")
     else w("core();  o1 = out_l;  o2 = out_r;  core();") end
     w("out_l = dL.hb_dn(o1, out_l);  out_r = dR.hb_dn(o2, out_r);")
-  else w((not input and "" or "in_l = spl0;  in_r = spl1;\n") .. "core();") end
+  else w((not input and "" or "in_l = spl0;  in_r = spl1;\n") .. (SIDE and "side_l = spl2;  side_r = spl3;\n" or "") .. "core();") end
   if not opt.mem then w("scp > 0 ? scope();") end
   w([[
 // a patch that runs away: silence and a fresh start, never a blast

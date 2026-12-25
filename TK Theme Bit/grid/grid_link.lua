@@ -168,6 +168,41 @@ function Link.swap(tr, fx, new, carry, done)
 end
 
 -- plug-ins whose file is not here (another computer, a cleaned folder): made again from the project
+-- Sidechain In: the tracks that send to channels 3 and 4 of this one, and one more or one less. A track that gets sound from
+-- this one cannot (that would go round); nor can any on the master
+function Link.sources(tr) local l = {} if tr == r.GetMasterTrack(0) then return l end
+  for i = 0, r.GetTrackNumSends(tr, -1) - 1 do local d = r.GetTrackSendInfo_Value(tr, -1, i, "I_DSTCHAN")
+    if d & 1023 == 2 and r.GetTrackSendInfo_Value(tr, -1, i, "I_SRCCHAN") >= 0 then l[#l + 1] = { tr = r.GetTrackSendInfo_Value(tr, -1, i, "P_SRCTRACK"), i = i } end end return l end
+function Link.after(tr, seen) seen = seen or {} if seen[tr] then return seen end seen[tr] = true
+  for i = 0, r.GetTrackNumSends(tr, 0) - 1 do Link.after(r.GetTrackSendInfo_Value(tr, 0, i, "P_DESTTRACK"), seen) end
+  local up = r.GetParentTrack(tr) if up and r.GetMediaTrackInfo_Value(tr, "B_MAINSEND") == 1 then Link.after(up, seen) end return seen end
+-- the plug-in's inputs 3 and 4 on channels 3 and 4 (a plug-in that had two inputs before can lack them)
+function Link.pins(tr) for fx = 0, r.TrackFX_GetCount(tr) - 1 do if Link.ident(tr, fx) then local _, n = r.TrackFX_GetIOSize(tr, fx)
+  if n and n > 3 then for p = 2, 3 do local lo, hi = r.TrackFX_GetPinMappings(tr, fx, 0, p) if lo == 0 and hi == 0 then r.TrackFX_SetPinMappings(tr, fx, 0, p, 1 << p, 0) end end end end end end
+function Link.source(tr, src)
+  r.Undo_BeginBlock2(0) local had for _, q in ipairs(Link.sources(tr)) do if q.tr == src then had = q.i end end
+  if had then r.RemoveTrackSend(tr, -1, had)
+  else local n = r.GetMediaTrackInfo_Value(tr, "I_NCHAN")
+    -- four channels, and still two of them to the folder or the master: the sidechain is not to be heard
+    if n < 4 then r.SetMediaTrackInfo_Value(tr, "I_NCHAN", 4) if r.GetMediaTrackInfo_Value(tr, "C_MAINSEND_NCH") == 0 then r.SetMediaTrackInfo_Value(tr, "C_MAINSEND_NCH", 2) end end
+    local i = r.CreateTrackSend(src, tr) for k, v in pairs { I_SRCCHAN = 0, I_DSTCHAN = 2, I_MIDIFLAGS = 31, I_SENDMODE = 3 } do r.SetTrackSendInfo_Value(src, 0, i, k, v) end -- (before the fader: a quiet kick ducks as well)
+    Link.pins(tr) end
+  r.Undo_EndBlock2(0, "Grid: sidechain", -1) return not had
+end
+function Link.called(src) local _, n = r.GetTrackName(src) return n end
+-- Pitch Quantize modules that go with the project's key (TK Bit Key, or C major without one): every Grid of the project gets it.
+-- For whoever is open, the window or the Devices panel: looks twice a second, and only when something changed
+local FO = { t = 0, h = {} }
+function Link.follow(now) local t = r.time_precise() if Link.busy or not now and t < FO.t then return end FO.t = t + .5
+  local proj, n = r.EnumProjects(-1), r.GetProjectStateChangeCount(0) local _, s = r.GetProjExtState(0, "TK Theme Bit", "bitkey") if not now and proj == FO.proj and n == FO.n and s == FO.s then return end FO.proj, FO.n, FO.s = proj, n, s
+  local root, id, sc = (tonumber(s:match("root=(%d+)")) or 0) % 12, s:match("scale=([%w_]+)") or "major" for i, q in ipairs(Gen.SCALES) do if q[1] == id then sc = i end end if not sc then return end
+  local mask = Gen.mask(root, sc)
+  for i = -1, r.CountTracks(0) - 1 do local tr = i < 0 and r.GetMasterTrack(0) or r.GetTrack(0, i)
+    for fx = 0, r.TrackFX_GetCount(tr) - 1 do local h = Link.ident(tr, fx) if h then local l = FO.h[h]
+      if l == nil then l = {} local ok, p = pcall(Link.patch, tr, fx) if ok and p then for _, m in ipairs(p.mods) do if m.type == "quant" and m.s then l[#l + 1] = m.s end end FO.h[h] = l end end
+      for _, q in ipairs(l) do if r.TrackFX_GetParam(tr, fx, q.follow - 1) > .5 then
+        for k, v in pairs { mask = mask, root = root } do if math.abs(r.TrackFX_GetParam(tr, fx, q[k] - 1) - v) > .01 then r.TrackFX_SetParam(tr, fx, q[k] - 1, v) end end end end end end end
+end
 function Link.repair(proj)
   local n = 0
   for i = 0, r.CountTracks(proj or 0) - 1 do local tr = r.GetTrack(proj or 0, i)

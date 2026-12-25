@@ -32,7 +32,7 @@ local HELP = { audioin = "The sound that comes into this effect.", out = "What t
   chorus = "Moving copies of the sound, 1 to 4 per side: wider and thicker. A short Delay with Feedback makes it a flanger.",
   pluck = "A plucked string: guitar, harp, kalimba. Hardness: finger or pick. Position: where it is struck. Damp: the highs go sooner. Stiffness: towards a bar or bell. A cable on in: another sound strikes the string, on gate: every step up strikes it again.",
   glide = "How the keys are played, for the whole synth; it needs no cables. mono: one note at a time, for basses and leads. legato: the same, but a note played while another is held goes on in the same sound. Glide: how long the pitch takes to the next note. Bend range: how far the pitch wheel goes.",
-  tone = "A sine, slow or fast.", noise = "White noise.", wtable = "A wavetable: a row of waves, and Position goes through them. Move Position with an envelope or LFO. Built-in tables, or .wav, .wt and drawn .vitaltable files: press Tables or drop one on it. 3, 5, 7: that many copies, a little out of tune (Detune) and spread out (Width).", sampler = "Plays a sound file. Drop one on it, or press File. Drag the lines in the picture for start, end and loop start. gate: starts it again. start: moves the place where it starts.", lfo = "Slow movement, with the waves and the clock of Bit's own LFO. In note values it follows the song, or starts with every note. gate: starts it again. Rate then makes it faster or slower than the note value.", random = "A new value at every turn.", follow = "The loudness of a sound as movement.", note = "Pitch, gate, velocity, mod wheel and pressure as cables. Most modules hear the notes without it (keys NOTE and KEYS). An effect hears one note at a time: the last one.", osc = "The sound source. KEYS: follows the notes without a cable. fm and pm: another oscillator for FM.",
+  tone = "A sine, slow or fast.", noise = "White noise.", wtable = "A wavetable: a row of waves, and Position goes through them. Move Position with an envelope or LFO. Built-in tables, or .wav, .wt and drawn .vitaltable files: press Tables or drop one on it. 3, 5, 7: that many copies, a little out of tune (Detune) and spread out (Width). Warp bends the wave as it plays: sync starts it over faster and faster, bend and pwm press it together, mirror plays it there and back. Move the knob Warp with an envelope or LFO.", sampler = "Plays a sound file. Drop one on it, or press File. Drag the lines in the picture for start, end and loop start. gate: starts it again. start: moves the place where it starts.", lfo = "Slow movement, with the waves and the clock of Bit's own LFO. In note values it follows the song, or starts with every note. gate: starts it again. Rate then makes it faster or slower than the note value.", random = "A new value at every turn.", follow = "The loudness of a sound as movement.", note = "Pitch, gate, velocity, mod wheel and pressure as cables. Most modules hear the notes without it (keys NOTE and KEYS). An effect hears one note at a time: the last one.", osc = "The sound source. KEYS: follows the notes without a cable. fm and pm: another oscillator for FM.",
   steps = "A row of values, one after the other. Draw them with the mouse. out moves a knob or, with SEMI, the pitch; gate opens an envelope with every step (one all the way down is a rest).", points = "Envelope with 2 to 8 points of your own, and its own amplifier. Drag a point, or a small ring to bend a line. Double click: a point more, or on a point one less.",
   fold = "Folds the tops of the wave back down: more Fold, more harmonics. Move Fold with an envelope for a sound that opens and closes. Bias: the wave off centre, which adds the even harmonics. Best with a sine or triangle.",
   ring = "ring and am: times a sine of its own, or times what you plug into by. up and down: moves every harmonic the same number of Hz, for bells and slow swirls (by does nothing then). KEYS: the frequency follows the notes.",
@@ -41,6 +41,14 @@ local HELP = { audioin = "The sound that comes into this effect.", out = "What t
   phaser = "Wandering notches. More Stages: deeper and richer. Feedback makes it sing. In a synth it runs once for all notes, so put it near Out.",
   eq = "Two shelves and two bells, with the curve in the picture. In a synth it runs once for all notes, so put it near Out.",
   sub = "A simple wave one or two octaves under the note. Drop it on the cable behind an oscillator: the sound goes through and the sub is added.",
+  side = "The sound of another track. Choose that track in the list: it gets a send to channels 3 and 4 of this one. duck goes down when it is loud: put it on the gain of a VCA. env goes up: for a filter or any knob. gate opens above Level and can strike an ADSR with NOTE off. out is the sound itself.",
+  chance = "Tosses a coin for every gate: it goes to yes or to no. Chance: how often yes. Loop: the same choices come back after so many gates, so it becomes a pattern; Pattern picks another. Try the gate of Note In, a square LFO or Rhythm at gate.",
+  euclid = "Hits spread evenly over Steps: 3 in 8, 5 in 16 and all the rhythms in between. Turn starts it at another step. It runs in time with the project, or a step at every gate at clock. out opens at the hits, rest at the other steps. Put it on the gate of an ADSR with NOTE off, a Pluck or a Sample / Hold.",
+  logic = "Two gates make one. and: both open. or: one of them. xor: one but not both. over: a is higher than b, or than Level, so any signal can become a gate. flip: open at one gate, shut at the next. not is the opposite of out.",
+  ratchet = "One gate becomes a quick row of them. Times: how many, in note values or ms. level falls a bit at every one (Fade): put it on the gain of a VCA. With Chance before it only some notes roll.",
+  quant = "Brings a pitch to the nearest tone of a scale. Put Random, an LFO, Steps or Sample / Hold in it, and out on pitch of an oscillator. PROJECT KEY: the key at the top of TK Bit, also when you change it later. Or choose your own: the arrows, or click the keys on and off. Shift adds semitones first, for a second voice in the key. gate shuts for a moment at every new tone, to strike a Pluck.",
+  hold = "Takes a value of what comes in and keeps it until the next gate. Noise at in and a gate from an LFO or Steps: the classic random steps. Without a cable at gate it goes at its own Rate. track: follows while the gate is open, and stands still when it closes.",
+  lag = "Makes jumps smooth: behind Steps, Random, Sample / Hold or a pitch. Up and Down each have their own time. curve: fast at first, then slower. line: always as fast, the time is for a move of 1, at a pitch an octave.",
   macro = "Four knobs that move others. Drag from a dot to any knob, as many as you like, and set how far in the row under that knob. One turn then changes the whole sound.",
   adsr = "Envelope with its own amplifier: sound at in comes out as loud as the envelope. env = the envelope itself.", pan = "Left or right. Cable to mod moves it.", join = "Two sounds: one left, one right.", modout = "Lets this signal move a knob of any plug-in on this track, or of this Grid. Drag from its dot to a knob here or in TK Bit's Devices panel. For a plug-in's own window: turn the knob a little, then press the button.", scale = "Times Amount, plus Offset. Without a cable a fixed value." }
 local W, TITLE, ROW, KH = Def.W, Def.TITLE, Def.ROW, Def.KH -- (W: most modules)
@@ -413,7 +421,7 @@ end
 function height(d) return d.h end
 -- the middle of knob i, and where the picture is (both from the module's corner)
 local function kplace(d, i) local kw = (d.w - 8) / d.cols return 4 + ((i - 1) % d.cols + .5) * kw, d.kt + (i - 1) // d.cols * KH + 20 end
-local function picplace(d) local l = d.type == "filter" and 48 or d.type == "lfo" and #d.ins > 2 and 48 or #d.ins > 0 and 43 or 12 if d.env or d.bars or d.pts then return 42, TITLE + 1, d.w - 82, d.body - 2 end return l, TITLE + 2, d.w - l - 36, d.body - 4 end
+local function picplace(d) local l = d.type == "filter" and 48 or d.type == "lfo" and #d.ins > 2 and 48 or #d.ins > 0 and 43 or 12 if d.env or d.bars or d.pts then return 42, TITLE + 1, d.w - 82, d.body - 2 end return l, TITLE + 2, d.w - l - (d.side and 46 or d.type == "ratchet" and 48 or d.type == "euclid" and 41 or 36), d.body - 4 end
 -- a row of choices with its name in front: how wide that is
 local function rowname(q) return q[3] and 48 or 0 end
 -- what is under the mouse in a row of steps or in an envelope with points (x, y: from the module's corner)
@@ -563,6 +571,10 @@ local function canvas()
         if d.bars and uy >= ey and uy < ey + 22 then hot = { "act", m = m, n = pick { "left", "right", "random", "flat" } }
         elseif d.routes and uy >= ey then local i = math.floor((uy - ey - 26) / 20) + 1 local q = d.routes[i]
           hot = uy < ey + 24 and { "send", m = m } or q and { ux > m.x + d.w - 20 and "unroute" or "route", m = m, q = q } or { "body", m = m }
+        elseif d.side and uy >= ey then hot = { uy < ey + 24 and "source" or "body", m = m }
+        elseif d.scale and uy >= ey then local n = uy >= ey + 24 and K.keyat(ux - m.x - 8, uy - ey - 24, d.w - 16, 40)
+          if uy < ey + 22 then local q = m.x + 60 hot = { "scale", m = m, n = ux < q and "root" or "scale", by = ux < q and (ux < m.x + 34 and -1 or 1) or ux < m.x + 78 and -1 or 1 }
+          elseif n then hot = { "tone", m = m, n = n } elseif uy >= ey + 68 then hot = { "follow", m = m } else hot = { "body", m = m } end
         elseif d.tab and uy >= ey then
           if uy >= ey + 76 then hot = { "tables", m = m } elseif uy >= ey + 58 then hot = { ux < m.x + 26 and "prev" or ux > m.x + d.w - 26 and "next" or "tables", m = m }
           elseif m.s and not S.busy then hot = { "knob", m = m, k = Gen.mdef(m).knobs[1] } else hot = { "body", m = m } end
@@ -613,7 +625,7 @@ local function canvas()
       local moved for key in pairs(moves) do moved = moved or key:match("^[tlc]%d$") and P["~" .. key] end
       K.ptsdraw(dl, m.x + x, m.y + y, pw, ph, z, X, Y, ptsof(m, d, function(k) return P[k] or 0 end), col, g and g[1] == "pt" and g.i or mine == "pt" and hot.i, g and g[1] == "bend" and g.i or mine == "bend" and hot.i, at, d.set.mode, now)
       if moved then K.ptsdraw(dl, m.x + x, m.y + y, pw, ph, z, X, Y, ptsof(m, d, function(k) return P["~" .. k] or P[k] or 0 end), col, nil, nil, nil, nil, nil, true) end
-    elseif d.pic then local x, y, pw, ph = picplace(d) K.PIC[m.type](dl, X(m.x + x), Y(m.y + y), pw * z, ph * z, z, col, vals(m), d.set)
+    elseif d.pic then local x, y, pw, ph = picplace(d) K.PIC[m.type](dl, X(m.x + x), Y(m.y + y), pw * z, ph * z, z, col, vals(m), d.set, d.show and S.lives and m.s and not S.busy and m.s[d.knobs[1][1]] and r.gmem_read(80300 + m.s[d.knobs[1][1]]) or nil)
     elseif d.body > 0 and w < W then K.icon(dl, m.type, X(m.x + w / 2), Y(m.y + TITLE + d.body / 2), 11 * z, col, 1.6 * z) end
     local top = m.y + d.top
     local function chips(list, lit, label, glyph, name) local a = name and 48 or 0 local sw = (w - 16 - a) / #list
@@ -621,7 +633,7 @@ local function canvas()
       ImGui.DrawList_AddRectFilled(dl, X(m.x + 8 + a), Y(top + 1), X(m.x + w - 8), Y(top + 20), K.WELL, 4 * z)
       for i, n in ipairs(list) do local x, l = m.x + 8 + a + (i - 1) * sw, lit(n) local over = mine == "mode" and (not hot.row or hot.row == top) and (hot.n == n or hot.name == label(n)) and (not hot.name or hot.name == label(n))
         if l or over then ImGui.DrawList_AddRectFilled(dl, X(x + 1), Y(top + 2), X(x + sw - 1), Y(top + 19), l and K.fade(col, 0x38) or 0x262626FF, 3 * z) end
-        local c = l and col or over and TXT or DIM if not (glyph and K.wave(dl, m.type == "lfo" and (n == "saw" and "rise" or n == "rsaw" and "saw") or n, X(x + sw / 2), Y(top + 10.5), 8 * z, c, 1.6 * z)) then mid(x + sw / 2, top + (#list > 5 and 4 or 3.5), c, label(n), #list > 5 and 10 or 11) end end top = top + 24 end
+        local c = l and col or over and TXT or DIM if not (glyph and K.wave(dl, m.type == "lfo" and (n == "saw" and "rise" or n == "rsaw" and "saw") or n, X(x + sw / 2), Y(top + 10.5), 8 * z, c, 1.6 * z)) then mid(x + sw / 2, top + (#list > 4 and 4 or 3.5), c, label(n), #list > 4 and 10 or 11) end end top = top + 24 end
     for _, q in ipairs(d.rows) do chips(q[2], function(n) return n == d.set[q[1]] end, function(n) return n == "hz" and "Hz" or n == "bar" and "Bar" or n end, q[1] == "wave", q[3]) end
     if #d.togs > 0 then chips(d.togs, function(g) return d.set[g[1]] == "on" end, function(g) return g[2] end) end
     for i, k in ipairs(d.knobs) do local kx, ky = kplace(d, i) local cx, cy = m.x + kx, m.y + ky local pv = P[k[1]]
@@ -646,9 +658,19 @@ local function canvas()
       if f == "" then mid(m.x + w / 2, y0 + 20, over and TXT or DIM, "Drop a sound here", 12) else mid(m.x + w / 2, ey + 58, q and q.err and 0xFF5A5AFF or DIM, fits(q and q.err or short(f), w - 16, 11), 11) end
       for i, t in ipairs { { "file", "File..." }, { "item", "From item" } } do local bw = (w - 20) / 2 local xa = m.x + 8 + (i - 1) * (bw + 4) local lit = mine == t[1]
         ImGui.DrawList_AddRectFilled(dl, X(xa), Y(ey + 74), X(xa + bw), Y(ey + 92), lit and 0x3A3A3AFF or 0x272727FF, 4 * z) mid(xa + bw / 2, ey + 76, lit and TXT or 0xB8B8B8FF, t[2], 11) end end
+    if d.side then local ey, l = m.y + d.ey, Link.sources(S.tr) local lit = mine == "source" local xa, xb = m.x + 8, m.x + w - 8
+      ImGui.DrawList_AddRectFilled(dl, X(xa), Y(ey + 2), X(xb), Y(ey + 22), lit and 0x3A3A3AFF or #l > 0 and K.fade(K.BLUE, 0x38) or 0x272727FF, 4 * z)
+      mid((xa + xb) / 2 - 5, ey + 5, lit and TXT or #l > 0 and K.BLUE or 0xB8B8B8FF, fits(#l == 0 and "Choose a track" or Link.called(l[1].tr) .. (#l > 1 and " + " .. #l - 1 or ""), w - 44, 11), 11)
+      local cx, cy = xb - 9, ey + 12 ImGui.DrawList_AddTriangleFilled(dl, X(cx - 3.5), Y(cy - 2), X(cx + 3.5), Y(cy - 2), X(cx), Y(cy + 2.5), lit and TXT or DIM) end
+    if d.scale then local ey = m.y + d.ey local root, mask, fol = math.floor((VAL[m.id .. ".root"] or 0) + .5), math.floor((VAL[m.id .. ".mask"] or 0) + .5), (VAL[m.id .. ".follow"] or 0) > .5 local sc = Gen.scale(root, mask)
+      local function step(x0, x1, what, t) ImGui.DrawList_AddRectFilled(dl, X(x0), Y(ey + 2), X(x1), Y(ey + 20), K.WELL, 4 * z) mid((x0 + x1) / 2, ey + 4.5, fol and DIM or TXT, fits(t, x1 - x0 - 24, 11), 11)
+        for _, by in ipairs { -1, 1 } do local cx, cy = by < 0 and x0 + 8 or x1 - 8, ey + 11 local lit = mine == "scale" and hot.n == what and hot.by == by K.line(dl, { { X(cx - 2.5 * by), Y(cy - 4) }, { X(cx + 1.5 * by), Y(cy) }, { X(cx - 2.5 * by), Y(cy + 4) } }, lit and TXT or DIM, 1.6 * z) end end
+      step(m.x + 8, m.x + 58, "root", Gen.NOTES[root + 1]) step(m.x + 62, m.x + w - 8, "scale", sc and Gen.SCALES[sc][2] or "Own tones")
+      K.keys(dl, X(m.x + 8), Y(ey + 24), (w - 16) * z, 40 * z, z, fol and K.BLUE or K.ORANGE, mask, root, mine == "tone" and hot.n)
+      local lit = mine == "follow" ImGui.DrawList_AddRectFilled(dl, X(m.x + 8), Y(ey + 69), X(m.x + w - 8), Y(ey + 87), fol and K.fade(K.BLUE, 0x38) or lit and 0x3A3A3AFF or K.WELL, 4 * z) mid(m.x + w / 2, ey + 71.5, fol and K.BLUE or lit and TXT or DIM, "PROJECT KEY", 11) end
     if d.tab then local ey, f = m.y + d.ey, d.set.table local q = TB.get(f) local x0, x1, y0, y1 = m.x + 8, m.x + w - 8, ey + 2, ey + 56 local over = hang and hot and hot.m == m
       ImGui.DrawList_AddRectFilled(dl, X(x0), Y(y0), X(x1), Y(y1), K.WELL, 3 * z)
-      if q.pics then K.table(dl, X(x0), Y(y0), (x1 - x0) * z, (y1 - y0) * z, z, col, q.pics, P.pos or 0, P["~pos"]) end
+      if q.pics then K.table(dl, X(x0), Y(y0), (x1 - x0) * z, (y1 - y0) * z, z, col, q.pics, P.pos or 0, P["~pos"], K.warp(d.set, P["~amt"] or P.amt)) end
       if over then ImGui.DrawList_AddRect(dl, X(x0), Y(y0), X(x1), Y(y1), 0xFFFFFFFF, 3 * z, 0, 2) end
       mid(m.x + w / 2, ey + 59, q.err and 0xFF5A5AFF or 0xC4C4C4FF, fits(q.err or q.name, w - 48, 11), 11)
       for _, e in ipairs { { "prev", m.x + 15, -1 }, { "next", m.x + w - 15, 1 } } do local c, cx, cy = mine == e[1] and TXT or DIM, e[2], ey + 66 K.line(dl, { { X(cx - 3 * e[3]), Y(cy - 5) }, { X(cx + 2 * e[3]), Y(cy) }, { X(cx - 3 * e[3]), Y(cy + 5) } }, c, 1.7 * z) end
@@ -679,6 +701,13 @@ local function canvas()
       local m = hot.m S.sel = m.id
       if hot[1] == "send" then if not S.busy then send(m) end
       elseif hot[1] == "file" then S.later = m.id
+      elseif hot[1] == "source" then S.pick = true
+      elseif hot[1] == "scale" or hot[1] == "tone" or hot[1] == "follow" then if not S.busy and m.s then local function get(k) return math.floor(kget(m.s[k] - 1) * (k == "mask" and 4095 or k == "root" and 11 or 1) + .5) end
+        local root, mask, fol = get "root", get "mask", 0 local sc = Gen.scale(root, mask)
+        if hot[1] == "follow" then fol = 1 - get "follow" elseif hot[1] == "tone" then mask = mask ~ 1 << hot.n
+        elseif hot.n == "root" then local up = (root + hot.by) % 12 local o = 0 for i = 0, 11 do if mask & 1 << i ~= 0 then o = o | 1 << (i + hot.by) % 12 end end root, mask = up, o -- (tones of your own go along)
+        else sc = sc and (sc - 1 + hot.by) % #Gen.SCALES + 1 or 1 mask = Gen.mask(root, sc) end
+        for k, v in pairs { root = root / 11, mask = mask / 4095, follow = fol } do kset(m.s[k] - 1, v) r.TrackFX_EndParamEdit(S.tr, S.fx, m.s[k] - 1) end if fol == 1 then Link.follow(true) end r.Undo_OnStateChangeEx2(0, "Grid: scale", 2, -1) end
       elseif hot[1] == "tables" then S.tb = S.tb ~= m.id and m.id or nil
       elseif hot[1] == "prev" or hot[1] == "next" then if not S.busy then local f = TB.beside(Gen.setof(m).table, hot[1] == "next" and 1 or -1) if f then set_table(m, f) end end
       elseif hot[1] == "item" then if not S.busy then SP.item(m) end
@@ -776,7 +805,7 @@ local function canvas()
   if S.drag and S.drag[1] == "pt" and S.drag.m.s and not S.busy then local g = S.drag local kt = knobkey(g.m, "t" .. g.i) ImGui.SetTooltip(ctx, ("%s ms, level %.2f"):format(show(kt, kval(kt, g.v[1][1], (kget(g.v[1][1])))), (kget(g.v[2][1])))) end
   if hot and not S.drag and over then local t = hot[1] == "bar" and "Step " .. hot.i .. ": draw with the mouse. Double click: " .. (Gen.setof(hot.m).bi == "on" and "middle" or "down") .. "\nA cable here moves this step" or hot[1] == "pt" and "Point " .. hot.i .. ": drag. Double click: take it out" or hot[1] == "bend" and "Drag up or down: bend. Double click: straight" or hot[1] == "ptbg" and "Double click: a new point here" or hot[1] == "act" and ({ left = "All steps one place back", right = "All steps one place on", random = "New values for all steps", flat = "All steps to zero" })[hot.n] or nil if t then ImGui.SetTooltip(ctx, t) end end
   if near and not S.drag then ImGui.SetTooltip(ctx, "Click to pull this cable out") end
-  if hot and not S.drag and over then if hot[1] == "outs" then ImGui.SetTooltip(ctx, hot.m.type == "modout" and "Drag to a knob here, or in TK Bit's Devices panel" or "Drag to a socket, or to a knob to move it") elseif hot[1] == "title" then ImGui.SetTooltip(ctx, HELP[hot.m.type] or "") elseif hot[1] == "close" then ImGui.SetTooltip(ctx, "Remove this module") elseif hot[1] == "send" then local _, _, nm = touched() ImGui.SetTooltip(ctx, nm and "Lets this signal move: " .. nm or "Turn a knob first: of a plug-in on this track, or one here") elseif hot[1] == "route" then ImGui.SetTooltip(ctx, hot.q.name .. "\nDrag up or down: how much it moves, Shift = fine") elseif hot[1] == "unroute" then ImGui.SetTooltip(ctx, "Stop moving " .. hot.q.name) elseif hot[1] == "mode" and hot.tip then ImGui.SetTooltip(ctx, hot.tip) elseif hot[1] == "env" then ImGui.SetTooltip(ctx, ({ "Attack: drag to the left or right", "Decay: left or right. Sustain: up or down", "Release: drag to the left or right" })[hot.i]) elseif hot[1] == "edge" then ImGui.SetTooltip(ctx, hot.k[2] .. ": drag to the left or right") elseif hot[1] == "file" then ImGui.SetTooltip(ctx, "Choose a sound file") elseif hot[1] == "tables" then ImGui.SetTooltip(ctx, Gen.setof(hot.m).table .. "\nClick: choose another one") elseif hot[1] == "prev" or hot[1] == "next" then ImGui.SetTooltip(ctx, hot[1] == "next" and "The next table in this folder" or "The table before it") elseif hot[1] == "item" then ImGui.SetTooltip(ctx, "The file of the selected item, with the part you see in the item") elseif hot[1] == "wave" and Gen.setof(hot.m).file ~= "" then ImGui.SetTooltip(ctx, Gen.setof(hot.m).file) elseif hot[1] == "knob" then ImGui.SetTooltip(ctx, hot.k[2] .. "\nDrag up or down, Shift = fine, double-click = default") end end
+  if hot and not S.drag and over then if hot[1] == "outs" then ImGui.SetTooltip(ctx, hot.m.type == "modout" and "Drag to a knob here, or in TK Bit's Devices panel" or "Drag to a socket, or to a knob to move it") elseif hot[1] == "title" then ImGui.SetTooltip(ctx, HELP[hot.m.type] or "") elseif hot[1] == "close" then ImGui.SetTooltip(ctx, "Remove this module") elseif hot[1] == "follow" then ImGui.SetTooltip(ctx, "Goes with the key at the top of TK Bit (without one: C major)") elseif hot[1] == "source" then ImGui.SetTooltip(ctx, "The track that is listened to") elseif hot[1] == "tone" then ImGui.SetTooltip(ctx, Gen.NOTES[hot.n + 1] .. ": click for on or off") elseif hot[1] == "send" then local _, _, nm = touched() ImGui.SetTooltip(ctx, nm and "Lets this signal move: " .. nm or "Turn a knob first: of a plug-in on this track, or one here") elseif hot[1] == "route" then ImGui.SetTooltip(ctx, hot.q.name .. "\nDrag up or down: how much it moves, Shift = fine") elseif hot[1] == "unroute" then ImGui.SetTooltip(ctx, "Stop moving " .. hot.q.name) elseif hot[1] == "mode" and hot.tip then ImGui.SetTooltip(ctx, hot.tip) elseif hot[1] == "env" then ImGui.SetTooltip(ctx, ({ "Attack: drag to the left or right", "Decay: left or right. Sustain: up or down", "Release: drag to the left or right" })[hot.i]) elseif hot[1] == "edge" then ImGui.SetTooltip(ctx, hot.k[2] .. ": drag to the left or right") elseif hot[1] == "file" then ImGui.SetTooltip(ctx, "Choose a sound file") elseif hot[1] == "tables" then ImGui.SetTooltip(ctx, Gen.setof(hot.m).table .. "\nClick: choose another one") elseif hot[1] == "prev" or hot[1] == "next" then ImGui.SetTooltip(ctx, hot[1] == "next" and "The next table in this folder" or "The table before it") elseif hot[1] == "item" then ImGui.SetTooltip(ctx, "The file of the selected item, with the part you see in the item") elseif hot[1] == "wave" and Gen.setof(hot.m).file ~= "" then ImGui.SetTooltip(ctx, Gen.setof(hot.m).file) elseif hot[1] == "knob" then ImGui.SetTooltip(ctx, hot.k[2] .. "\nDrag up or down, Shift = fine, double-click = default") end end
   if S.sel and not S.drag and ImGui.IsWindowFocused(ctx) and ImGui.IsKeyPressed(ctx, ImGui.Key_Delete, false) then del_module(S.sel) end
   if map then MAP.draw(dl, map, w, h, maphit) if maphit and not MAP.drag then ImGui.SetTooltip(ctx, Gen.mdef(maphit).name .. "\nClick: zoom to it") end end
   -- the scope: what comes out of the chosen module (of Out: what goes in)
@@ -961,11 +990,11 @@ local function palette()
   local find, hits, enter = (S.find or ""):lower():gsub("^%s+", ""):gsub("%s+$", "") find = find ~= "" and find or nil
   if ImGui.BeginChild(ctx, "cats", 316, 96) then
     local cur = find and "" or S.cat or "All"
-    for i = 0, #K.CATS do local c = K.CATS[i] local n = c and c[1] or "All" if i % 4 > 0 then ImGui.SameLine(ctx, 0, 0) end
+    for i = 0, #K.CATS do local c = K.CATS[i] local n = c and c[1] or "All" if i % 5 > 0 then ImGui.SameLine(ctx, 0, 0) end
       ImGui.PushStyleColor(ctx, ImGui.Col_Text, cur == n and (c and c[2] or TXT) or 0xA8A8A8FF)
-      if ImGui.Button(ctx, n .. "##cat", 79, 26) then S.cat = n S.find = nil end ImGui.PopStyleColor(ctx)
+      if ImGui.Button(ctx, n .. "##cat", 63, 26) then S.cat = n S.find = nil end ImGui.PopStyleColor(ctx)
       if cur == n then local x0, _ = ImGui.GetItemRectMin(ctx) local x1, y1 = ImGui.GetItemRectMax(ctx) ImGui.DrawList_AddLine(ImGui.GetWindowDrawList(ctx), x0 + 8, y1 - 2, x1 - 8, y1 - 2, c and c[2] or TXT, 2) end end
-    ImGui.SameLine(ctx, 0, 8) ImGui.SetCursorPosY(ctx, ImGui.GetCursorPosY(ctx) + 3) ImGui.SetNextItemWidth(ctx, find and 122 or 142) ImGui.PushStyleColor(ctx, ImGui.Col_FrameBg, 0x1F1F1FFF)
+    ImGui.SameLine(ctx, 0, 10) ImGui.SetCursorPosY(ctx, ImGui.GetCursorPosY(ctx) + 3) ImGui.SetNextItemWidth(ctx, find and 122 or 142) ImGui.PushStyleColor(ctx, ImGui.Col_FrameBg, 0x1F1F1FFF)
     local _, s = ImGui.InputTextWithHint(ctx, "##find", "Find a module", S.find or "") ImGui.PopStyleColor(ctx) S.find = s
     enter = ImGui.IsItemDeactivated(ctx) and (ImGui.IsKeyDown(ctx, ImGui.Key_Enter) or ImGui.IsKeyDown(ctx, ImGui.Key_KeypadEnter))
     if find then gap(0) if key("x##find", false, "Shows all modules again") then S.find = nil end end
@@ -1038,7 +1067,26 @@ function tables(m)
     ImGui.PopStyleColor(ctx, 3) ImGui.EndChild(ctx)
   end
 end
+-- the tracks for Sidechain In: a click on or off, it stays open
+local SIDE = {}
+local function sources()
+  if S.pick then S.pick = nil ImGui.OpenPopup(ctx, "sources") end
+  ImGui.PushStyleColor(ctx, ImGui.Col_PopupBg, 0x1C1C1CFF) ImGui.PushStyleVar(ctx, ImGui.StyleVar_WindowPadding, 10, 8) ImGui.PushStyleVar(ctx, ImGui.StyleVar_ItemSpacing, 8, 5) ImGui.SetNextWindowSizeConstraints(ctx, 200, 40, 340, 420)
+  SIDE.open = ImGui.BeginPopup(ctx, "sources") SIDE.rows = {}
+  if SIDE.open then ImGui.TextDisabled(ctx, "Listen to")
+    if S.tr == r.GetMasterTrack(0) then ImGui.TextDisabled(ctx, "Tracks cannot send to the master.") else
+      local on, no, any = {}, Link.after(S.tr), false for _, q in ipairs(Link.sources(S.tr)) do on[q.tr] = true end
+      for i = 0, r.CountTracks(0) - 1 do local t = r.GetTrack(0, i) if on[t] or not no[t] then any = true
+        ImGui.PushStyleColor(ctx, ImGui.Col_Text, on[t] and K.ORANGE or 0xD0D0D0FF) local hit = ImGui.Selectable(ctx, i + 1 .. "  " .. Link.called(t) .. "##src" .. i, on[t] or false, ImGui.SelectableFlags_DontClosePopups) ImGui.PopStyleColor(ctx)
+        local a, b = ImGui.GetItemRectMin(ctx) local c, d = ImGui.GetItemRectMax(ctx) SIDE.rows[i + 1] = { (a + c) / 2, (b + d) / 2 }
+        if hit and not S.busy then SIDE.now = t end end end
+      if not any then ImGui.TextDisabled(ctx, "No other track that can send to this one.") end end
+    ImGui.EndPopup(ctx) end
+  ImGui.PopStyleVar(ctx, 2) ImGui.PopStyleColor(ctx)
+  if SIDE.now then local t = SIDE.now SIDE.now = nil if r.ValidatePtr2(0, t, "MediaTrack*") then Link.source(S.tr, t) end end
+end
 local function draw()
+  Link.follow()
   refresh()
   if S.p and S.p.mods and S.fx and not S.busy and not S.drag then touched() routes() end
   if not S.tr then ImGui.Text(ctx, "Select a track.") if OV.on then gap(26) if key("Over arrange", true, "Back to a window of its own") then OV.want = false end gap() if key("X##close", false, "Close the Grid") then S.quit = true end end return end
@@ -1059,6 +1107,7 @@ local function draw()
   ImGui.Separator(ctx) palette()
   local tm = S.tb and mod(S.tb) if not tm or tm.type ~= "wtable" then S.tb = nil end
   if ImGui.BeginChild(ctx, "patch", S.tb and -316 or 0, 0, 0, ImGui.WindowFlags_NoScrollbar | ImGui.WindowFlags_NoScrollWithMouse) then canvas() ImGui.EndChild(ctx) end
+  sources()
   if S.tb then ImGui.SameLine(ctx, 0, 8) if ImGui.BeginChild(ctx, "tables", 0, 0) then tables(mod(S.tb) or tm) ImGui.EndChild(ctx) end end
 end
 local STYLE = { { "WindowBg", 0x0E0E0EFF }, { "TitleBg", 0x0A0A0AFF }, { "TitleBgActive", 0x141414FF }, { "TitleBgCollapsed", 0x0A0A0AFF }, { "Border", 0x2A2A2AFF }, { "Text", 0xE6E6E6FF }, { "TextDisabled", 0x7C7C7CFF }, { "Button", 0x00000000 }, { "ButtonHovered", 0x262626FF }, { "ButtonActive", 0x333333FF }, { "Separator", 0x222222FF }, { "PopupBg", 0x1A1A1AFF }, { "ChildBg", 0x00000000 } }
@@ -1077,6 +1126,7 @@ local function loop()
   ImGui.PopStyleVar(ctx, 2) ImGui.PopStyleColor(ctx, #STYLE) ImGui.PopFont(ctx)
   if S.tadd then S.tadd = nil if r.JS_Dialog_BrowseForFolder then local ok, d = r.JS_Dialog_BrowseForFolder("Folder with wavetables", "") if ok == 1 and d ~= "" then TB.add_dir(d) end
     else local ok, d = r.GetUserInputs("Folder with wavetables", 1, "Folder:,extrawidth=300", "") if ok and d ~= "" then TB.add_dir(d) end end end
+  if S.p and S.tr then if S.pins ~= S.p and not S.busy and not Link.busy then S.pins = S.p Link.pins(S.tr) end end
   if S.later then local m = S.p and mod(S.later) S.later = nil if m and not S.busy then SP.pick(m) end end -- (a dialog: not in the middle of drawing)
   if OV.want ~= nil then OV.set(OV.want) OV.want = nil S.fit = true end
   if open and not S.quit then r.defer(loop) end
@@ -1094,5 +1144,5 @@ local function says_open(v)
 end
 says_open(1)
 r.atexit(function() says_open(0) if r.set_action_options and not GRID_TEST then r.set_action_options(8) end r.gmem_write(42, 0) r.gmem_write(44, 0) r.DeleteExtState("TK_KNOB_DRAG", "src", false) end)
-if GRID_TEST then GRID_TEST.TB = TB GRID_TEST.set_table = set_table GRID_TEST.SP = SP GRID_TEST.kplace = kplace GRID_TEST.remove = remove_grid GRID_TEST.OV = OV GRID_TEST.OWN = OWN GRID_TEST.MENU = MENU GRID_TEST.tab_name = tab_name GRID_TEST.deaf = function() return deaf_to() end GRID_TEST.let = let_through GRID_TEST.ONLY = ONLY GRID_TEST.load_example = load_example GRID_TEST.look_up = look_up GRID_TEST.S, GRID_TEST.EX, GRID_TEST.POLY, GRID_TEST.drop, GRID_TEST.mod, GRID_TEST.insert, GRID_TEST.kget, GRID_TEST.kset, GRID_TEST.height, GRID_TEST.def, GRID_TEST.commit, GRID_TEST.load, GRID_TEST.add, GRID_TEST.del, GRID_TEST.Link, GRID_TEST.Gen = S, EXAMPLES, POLY, drop_new, mod, insert, kget, kset, height, def, commit, load_example, add_module, del_module, Link, Gen end
+if GRID_TEST then GRID_TEST.TB = TB GRID_TEST.SIDE = SIDE GRID_TEST.set_table = set_table GRID_TEST.SP = SP GRID_TEST.kplace = kplace GRID_TEST.remove = remove_grid GRID_TEST.OV = OV GRID_TEST.OWN = OWN GRID_TEST.MENU = MENU GRID_TEST.tab_name = tab_name GRID_TEST.deaf = function() return deaf_to() end GRID_TEST.let = let_through GRID_TEST.ONLY = ONLY GRID_TEST.load_example = load_example GRID_TEST.look_up = look_up GRID_TEST.S, GRID_TEST.EX, GRID_TEST.POLY, GRID_TEST.drop, GRID_TEST.mod, GRID_TEST.insert, GRID_TEST.kget, GRID_TEST.kset, GRID_TEST.height, GRID_TEST.def, GRID_TEST.commit, GRID_TEST.load, GRID_TEST.add, GRID_TEST.del, GRID_TEST.Link, GRID_TEST.Gen = S, EXAMPLES, POLY, drop_new, mod, insert, kget, kset, height, def, commit, load_example, add_module, del_module, Link, Gen end
 r.defer(loop)
