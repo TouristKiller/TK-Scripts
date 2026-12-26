@@ -407,6 +407,73 @@ G:oct = K:tune / 12;  G:r = F:hd[2] / SR;  G:f = 1000 / F:hd[2];]],
     return table.concat(o, "\n")
   end })
 
+-- a cloud of grains: short pieces of a sound, up to 12 at once per note, each from its own place, a little out of tune and
+-- somewhere from left to right. The sound: a file, or one of LIB.sounds, which the plug-in works out itself (grid_gen.lua).
+-- The left side works out both; the right one takes what is ready. In an effect without notes or a gate: while playing.
+L.sounds = { list = { "Choir", "Strings", "Brass", "Organ", "Glass", "Bells", "Breath", "Metal" } }
+local GRAINS, GG = 12, { soft = 1.57, flat = 1.15, pluck = 1.8, swell = 1.8 }
+def("grain", 1, { name = "Granular", audio = true, chan = true, lib = "grain", file = "file", sound = "sound", ins = { "pitch", "gate" }, outs = { "out" },
+  knobs = { { "pos", "Position", .3, 0, 1, .0001 }, { "size", "Size (ms)", 180, 10, 1000, .1, LOG(120) }, { "dens", "Density", 4, .25, 10, .01, LOG(3) }, { "spray", "Spray", .06, 0, 1, .0001, LOG(.1) }, { "speed", "Speed", 0, -2, 2, .001 },
+    { "tune", "Tune (st)", 0, -48, 48, .01 }, { "rnd", "Detune (cents)", 6, 0, 100, .01 }, { "width", "Width", .7, 0, 1, .001, when = on "stereo" }, { "root", "Root (note)", 60, 0, 127, 1, synth = true, when = function(set) return set.file ~= "" end } },
+  set = { file = "", sound = "Choir", shape = "soft", jump = "off", key = "on", even = "off", rev = "off", stereo = "on" },
+  opts = { { "shape", { "soft", "flat", "pluck", "swell" } }, { "jump", { "off", "oct", "5+8" }, "Jumps" } },
+  togs = { { "key", "KEYS", "Follows the pitch of the notes. Off: every note the same pitch", synth = true }, { "even", "EVEN", "The grains start at regular times: short ones make a tone or a pulse of their own. Off: a little at random" }, { "rev", "REV", "Every grain backwards" },
+    { "stereo", "ST", "The grains spread from left to right (knob Width). Off: all in the middle", synth = true }, fxn("NOTES", "Sounds while a note is held and follows its pitch. Off: sounds while the project plays") }, hears = on "fxn",
+  voiced = always, stereo = on "stereo", show = "S:at", nest = (function() local t = {} for i = 1, GRAINS do t["g" .. i] = { "ph", "dp", "ps", "nc", "lv", "ga", "gb", "wi", "dw", "st", "pb" } end return t end)(),
+  tick = function(c) return ("G:oct = K:tune / 12 + F:hd[31];  G:r = F:hd[2] / SR;  G:len = K:size * 0.001 * SR;  G:g = %g / sqrt(max(K:dens, 1));  G:tv = F:hd[0] > 0 ? 8 * K:speed * G:r / F:hd[0] : 0;"):format(GG[c.set.shape]) end,
+  block = function(c) return c.fx and not c.has("gate") and "H:playing = play_state & 1;" end,
+  code = function(c)
+    local s = c.set if c.right then return "S:out = L:r;" end
+    local st, o = s.stereo == "on", {} local function w(x) o[#o + 1] = x end
+    local t = {} if c.voice and not c.fx and s.key == "on" or c.fx and s.fxn == "on" then t[1] = "S:vc_pitch + bend" .. (s.file ~= "" and " + (60 - K:root) / 12" or "") end if c.has("pitch") then t[#t + 1] = "I:pitch" end t[#t + 1] = "G:oct"
+    w((c.audio("pitch") and "( " or "tf || S:inc == 0 ? ( ") .. "S:inc = min(G:r * exp((" .. table.concat(t, " + ") .. ") * 0.69314718056), 64); );")
+    -- a new note or gate: from the knob Position again, and at once as full as it will be
+    if c.has("gate") then w("t2 = I:gate > 0.5;  t2 && !S:was ? S:on = 0;  S:was = t2;") elseif c.fx then w("t2 = H:playing;  t2 && !S:was ? S:on = 0;  S:was = t2;") else w("t2 = 1;") end
+    local jump = s.jump == "oct" and " * (rand(1) < 0.33 ? 2 : 1)" or s.jump == "5+8" and " * (t3 = rand(1);  t3 < 0.25 ? 1.5 : t3 < 0.5 ? 2 : 1)" or ""
+    local new = "gr_new(F:hd, S:at + (rand(1) - 0.5) * K:spray, S:inc, exp((rand(2) - 1) * K:rnd * 0.00057762265)" .. jump .. ", G:len, " .. (st and "(rand(2) - 1) * K:width" or "0") .. ", %s, " .. (s.rev == "on" and "1" or "0") .. ");"
+    w("tf ? ( S:tv += G:tv;  S:tv -= floor(S:tv);  S:at = K:pos + S:tv;  S:at > 1 ? S:at -= 1; );")
+    w("S:on == 0 " .. (c.fx and "&& t2 " or "") .. "? (\n  S:on = 1;  S:tv = 0;  S:at = K:pos;  S:nx = G:len / K:dens;  S:up = 0;")
+    if s.shape == "soft" or s.shape == "flat" then for i = 1, GRAINS - 2 do w(("  %d < K:dens && N:g%d.ph <= 0 ? N:g%d."):format(i - 1, i, i) .. new:format(("%d / K:dens"):format(i - 1))) end else w("  S:nx = 0;") end
+    w(");\nS:nx -= 1;")
+    local free = {} for i = 1, GRAINS do free[i] = ("N:g%d.ph <= 0 ? N:g%d."):format(i, i) .. new:format("0"):gsub(";$", "") end
+    w("S:nx <= 0 " .. (c.fx and "&& t2 " or "") .. "? (\n  " .. table.concat(free, "\n  : ") .. ";\n  S:nx " .. (s.even == "on" and "+= G:len / K:dens;  S:nx < 0 ? S:nx = 0;" or "= G:len / K:dens * (0.5 + rand(1));") .. "\n);")
+    w("gr_l = gr_r = 0;  t9 = F:hd[1];  t8 = tf || S:ep != GRE;  S:ep = GRE;")
+    local sh = ({ soft = 0, flat = 1, pluck = 2, swell = 3 })[s.shape]
+    for i = 1, GRAINS do w(("N:g%d.ph > 0 ? ( t8 ? N:g%d.gr_tick(F:hd, S:inc, %d);  N:g%d.gr_run(t9); );"):format(i, i, sh, i)) end
+    w("S:up < 1 ? S:up = min(S:up + 300 / SR, 1);  t1 = G:g * S:up;")
+    if c.fx then w(st and "S:out = (C:ch ? gr_r : gr_l) * t1;" or "S:out = (gr_l + gr_r) * 0.5 * t1;")
+    elseif st then w("S:out = gr_l * t1;  S:r = gr_r * t1;") else w("S:out = (gr_l + gr_r) * 0.5 * t1;") end
+    return table.concat(o, "\n")
+  end })
+
+-- Live Grains: the same cloud, of what comes in at this moment. The last four seconds (two at 2x) are kept in a ring; frozen,
+-- nothing new goes in. The left side decides when and where a grain starts (H:), so both sides read the same places.
+def("lgrain", 1, { name = "Live Grains", mono = "poly", audio = true, lib = "lgrain", ins = { "in", "pitch", "freeze" }, outs = { "out" }, mem = 196608, stereo = always, freeze = true,
+  knobs = { { "mix", "Mix", .5, 0, 1, .001 }, { "back", "Back (ms)", 200, 0, 3000, .1, LOG(300) }, { "spray", "Spray (ms)", 120, 0, 3000, .1, LOG(200) }, { "size", "Size (ms)", 140, 10, 1000, .1, LOG(120) }, { "dens", "Density", 4, .25, 10, .01, LOG(3) }, { "tune", "Pitch (st)", 0, -24, 24, .01 },
+    { "rnd", "Detune (cents)", 4, 0, 100, .01 }, { "fb", "Feedback", .2, 0, 1, .001 }, { "width", "Width", .7, 0, 1, .001 }, { "frz", "Freeze", 0, 0, 1, 1, pic = true } },
+  set = { shape = "soft", jump = "off", way = "fwd", even = "off" }, opts = { { "shape", { "soft", "flat", "pluck", "swell" } }, { "way", { "fwd", "rev", "both" }, "Play" }, { "jump", { "off", "oct", "5+8" }, "Jumps" } },
+  togs = { { "even", "EVEN", "The grains start at regular times: short ones make a tone or a pulse of their own. Off: a little at random" } },
+  nest = (function() local t = {} for i = 1, GRAINS do t["g" .. i] = { "ph", "dp", "ps", "nc", "ga", "wi", "dw", "st" } end return t end)(),
+  tick = function(c) return ("G:len = K:size * 0.001 * SR;  G:g = %g / sqrt(max(K:dens, 1));  G:hp = 1 - exp(-6.2831853 * 20 / SR);"):format(GG[c.set.shape]) end,
+  code = function(c)
+    local s, o = c.set, {} local function w(x) o[#o + 1] = x end
+    local jump = s.jump == "oct" and " * (rand(1) < 0.33 ? 2 : 1)" or s.jump == "5+8" and " * (t3 = rand(1);  t3 < 0.25 ? 1.5 : t3 < 0.5 ? 2 : 1)" or ""
+    -- Back: how long ago; never so close that a grain would run into what is not there yet, nor so far that it is written over
+    w("C:ch < 0.5 ? (\n  H:fz = K:frz > 0.5" .. (c.has("freeze") and " || I:freeze > 0.5" or "") .. ";  H:nw = 0;  S:nx -= 1;\n  S:nx <= 0 ? (\n    H:nw = 1;  H:c = exp(((K:tune" .. (c.has("pitch") and " / 12 + I:pitch) * 12" or ")") .. " + (rand(2) - 1) * K:rnd * 0.01) * 0.057762265)" .. jump .. ";")
+    w("    H:len = max(min(G:len, 196000 / (H:c + 1) - 32), 16);  t1 = H:c * H:len;  H:rv = " .. (s.way == "rev" and "1" or s.way == "both" and "rand(1) < 0.5" or "0") .. ";")
+    w("    t2 = (K:back + rand(1) * K:spray) * 0.001 * SR;  H:at = min(max(t2, H:rv ? 8 : max(t1 - (H:fz ? 0 : H:len), 0) + 8), 196560 - H:len - (H:rv ? t1 : 0));  H:pn = (rand(2) - 1) * K:width;")
+    w("    S:nx " .. (s.even == "on" and "+= H:len / K:dens;  S:nx < 0 ? S:nx = 0;" or "= H:len / K:dens * (0.5 + rand(1));") .. "\n  );\n);")
+    -- in it goes, with what comes back; at a freeze the end is made smooth
+    w("S:wg = H:fz ? max(S:wg - 300 / SR, 0) : min(S:wg + 300 / SR, 1);\nS:wg > 0 ? ( M:b[S:w] = (I:in + S:bk * K:fb) * S:wg;  S:w += 1;  S:w >= 196608 ? S:w = 0; );")
+    local free = {} for i = 1, GRAINS do free[i] = ("N:g%d.ph <= 0 ? N:g%d.lg_new(S:w - H:at, H:len, H:c, H:rv, C:ch < 0.5 ? 1 - H:pn : 1 + H:pn)"):format(i, i) end
+    w("H:nw ? (\n  " .. table.concat(free, "\n  : ") .. ";\n);\nlg_o = 0;")
+    local sh = ({ soft = 0, flat = 1, pluck = 2, swell = 3 })[s.shape]
+    for i = 1, GRAINS do w(("N:g%d.ph > 0 ? ( tf ? N:g%d.lg_tick(%d, S:w, H:fz);  N:g%d.lg_run(M:b); );"):format(i, i, sh, i)) end
+    w("t1 = lg_o * G:g;  t2 = min(max(t1, -1.5), 1.5);  t2 -= t2 * t2 * t2 * 0.148148;  S:hp += (t2 - S:hp) * G:hp;  S:bk = t2 - S:hp;")
+    w("S:out = I:in * (1 - K:mix) + t1 * K:mix;")
+    return table.concat(o, "\n")
+  end })
+
 -- a wavetable: waves in a row, `pos` goes through them. `table`: a built-in one (Gen.TABLES) by name, or a file: a .wav with
 -- `size` points per wave. Every wave is there 18 times, each half an octave duller, so a high note never folds back.
 -- UNI: 1..7 copies, `det` = how far the outer ones are off, `width` = how far they are apart in stereo.
@@ -797,6 +864,61 @@ def("comb", 1, { name = "Comb", audio = true, lib = "pluck", ins = { "in", "mod"
       "t1 = pl_cu(M:b, S:w + 8192 - S:d);  S:f = t1 + (S:f - t1) * G:q;  t2 = I:in " .. (odd and "-" or "+") .. " S:f * S:g;  M:b[S:w] = t2;  S:w = (S:w + 1) & 8191;\nS:out = I:in * (1 - K:mix) + t2 * S:l * K:mix;"
   end })
 
+-- Resonator: a body that rings along with what comes in, or that every note strikes when nothing does. A row of partials, each
+-- a decaying sine (LIB_TEXT.reson). Tones: how many bodies, tuned to the key; `last`: how fast the material goes out by itself.
+local BODY = { string = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, last = 1 }, tube = { 1, 3, 5, 7, 9, 11, 13, 15, 17, 19, 21, 23, last = .7 },
+  wood = { 1, 3.93, 9.24, 2.01, 16.3, 5.9, 25.4, 12.1, 36.5, 20.2, 30.8, 42, last = .22, g = { 1, .7, .4, .15, .3, .1, .2, .1, .15, .1, .1, .1 } },
+  glass = { 1, 1.004, 2.32, 2.328, 4.25, 4.265, 6.63, 6.65, 9.38, 9.41, 12.22, 15.5, last = 1.3, g = { 1, .7, .8, .6, .6, .45, .5, .35, .4, .3, .3, .25 } },
+  bell = { 1, 2, 1.183, .5, 1.506, 2.514, 3.011, 2.662, 4.166, 5.433, 6.796, 8.215, last = 1.6, g = { 1, .9, .8, .6, .45, .5, .5, .35, .4, .3, .25, .2 } },
+  drum = { 1, 1.593, 2.135, 2.295, 2.653, 2.917, 3.155, 3.5, 3.598, 4.06, 4.6, 5.13, last = .16 } }
+L.bodies = BODY
+local TONES = { one = { 1, 12 }, ["5th"] = { 2, 7 }, chord = { 4, 6 }, scale = { 7, 4 } }
+def("reson", 1, { name = "Resonator", audio = true, lib = "reson", scale = true, wide = 196, ins = { "in", "pitch", "gate" }, outs = { "out" },
+  knobs = { { "tune", "Tune (st)", 0, -48, 48, .01 }, { "decay", "Decay (s)", 3, .05, 30, .01, LOG(3) }, { "damp", "Damp", .35, 0, 1, .001 }, { "tone", "Tone", .6, 0, 1, .001 }, { "pos", "Position", .27, .02, .5, .001 }, { "warp", "Stretch", 0, -1, 1, .001 },
+    { "mix", "Mix", 1, 0, 1, .001 }, { "width", "Width", .6, 0, 1, .001 }, { "rel", "Release (ms)", 300, 5, 5000, 1, LOG(200), when = function(set) return set.key == "on" and set.ring ~= "on" end },
+    { "mask", "Tones", 2741, 0, 4095, 1, pic = true }, { "root", "Root", 0, 0, 11, 1, pic = true }, { "follow", "Project key", 1, 0, 1, 1, pic = true } },
+  set = { body = "string", tones = "one", key = "on", ring = "off", stereo = "on" }, opts = { { "body", { "string", "tube", "wood", "glass", "bell", "drum" } }, { "tones", { "one", "5th", "chord", "scale" }, "Tones" } },
+  togs = { { "key", "KEYS", "Follows the notes. Off: tuned to the root of the key below" }, { "ring", "RING", "On: rings on after the note is let go. Off: goes out in the time of Release", when = on "key" }, { "stereo", "ST", "The partials spread from left to right (knob Width)", synth = true } },
+  hears = on "key", voiced = on "key", stereo = on "stereo", holds = "S:lv > 0.00005 && S:off < 1.6 * max(K:decay, K:rel * 0.001) * SR / 8",
+  nest = (function() local t = {} for i = 1, 7 do for k = 1, 12 do t["m" .. i .. "x" .. k] = { "a", "b", "c", "s", "gi", "gs", "pl", "pr" } end end return t end)(),
+  code = function(c)
+    local s, o = c.set, {} local function w(x) o[#o + 1] = x end if c.right and not c.fx then return "S:out = L:r;" end
+    local note, body, nt = hears(c, "key"), BODY[s.body] or BODY.string, TONES[s.tones] or TONES.one local st = s.stereo == "on" or c.fx
+    local hit, held = not c.has("in") or c.has("gate"), note and s.ring ~= "on"
+    w("t9 = 0;")
+    if hit and note and not c.has("in") then w("S:vc_gate > 0.5 ? ( S:was < 0.5 ? t9 = 1;  S:was = 1; ) : S:was = 0;") end
+    if c.has("gate") then w("I:gate > 0.5 ? ( S:wg < 0.5 ? t9 = 1;  S:wg = 1; ) : S:wg = 0;") end
+    local t = { note and "(" .. NOTE .. ") * 12" or "P:root - 12" } if c.has("pitch") then t[#t + 1] = "I:pitch * 12" end t[#t + 1] = "K:tune"
+    -- where every partial is: only worked out again when something changed
+    w("tf || S:go == 0 ? (\n  t1 = " .. table.concat(t, " + ") .. ";  t2 = K:damp + K:decay * 7 + K:tone * 131 + K:pos * 1171 + K:warp * 9733 + K:width * 71777 + P:mask * 13.7" .. (held and " + (S:vc_gate < 0.5) * (977777 + K:rel)" or "") .. ";\n  t1 != S:pv || t2 != S:sv || S:go == 0 ? ( S:pv = t1;  S:sv = t2;  S:go = 1;")
+    w("    t3 = max(K:decay * exp(-0.0231 * t1), 0.02) * " .. body.last .. ";" .. (held and "  S:vc_gate < 0.5 ? t3 = min(t3, K:rel * 0.001);" or ""))
+    if nt[1] > 2 then w("    t5 = floor(t1 + 0.5);  t6 = floor(P:mask + 0.5) & 4095;  t6 == 0 ? t6 = 4095;") end
+    local deg = 0 local function climb(n) for _ = 1, n do w("    t7 = 0;  loop(12, t7 ? 0 : ( t5 += 1;  t6 & (1 << (t5 - 12 * floor(t5 / 12))) ? t7 = 1; ));") end end
+    w("    rs_sum = 0;")
+    for i = 1, nt[1] do
+      if i == 1 then w("    t4 = t1;") elseif nt[1] == 2 then w("    t4 = t1 + 7;") elseif nt[1] == 4 and i == 4 then w("    t4 = t1 + 12;") else climb(nt[1] == 4 and 2 or 1) w("    t4 = t5 + (t1 - floor(t1 + 0.5));") end
+      w("    t8 = 1643.8351788 * exp(t4 * 0.057762265) / SR;")
+      for k = 1, nt[2] do local side = ((i + k) % 2 == 0 and 1 or -1) * (k == 1 and nt[1] == 1 and 0 or 1)
+        w(("    N:m%dx%d.rs_set(t8, %.6g, %.6g, %.6g, t3, K:damp, K:tone, K:pos, K:warp, %s);"):format(i, k, body[k], s.body == "string" and body[k] or s.body == "tube" and body[k] or k, (body.g or {})[k] or 1, st and side ~= 0 and ("%d * K:width"):format(side) or "0")) end end
+    w(("    S:sc = %.6g / sqrt(max(rs_sum, 0.0001));\n  );\n);"):format(0.62))
+    -- struck: a short soft push, shorter and so brighter with Tone and with a harder touch
+    if hit then
+      w("t9 ? ( S:e = 0;  S:amp = " .. (note and "0.25 + 0.75 * S:vc_vel" or "1") .. ";  S:len = max(0.004 * exp(-3.6 * min(K:tone" .. (note and " + (S:vc_vel - 0.7) * 0.5" or "") .. ", 1)) * SR, 3); );")
+      w("t6 = 0;  S:amp > 0 ? ( S:e += 1;  S:e < S:len ? t6 = S:amp * (1 - cos(6.2831853 * S:e / S:len)) / S:len : S:amp = 0; );")
+    end
+    if c.has("in") and note then w("S:ix += ((S:vc_gate > 0.5) - S:ix) * 0.004;") end
+    local dry = c.has("in") and (c.voice and not c.fx and c.st("in") and "(I:in + O:in) * 0.5" or "I:in")
+    w("t5 = " .. (dry and dry .. (note and " * S:ix" or "") or "0") .. ";  rs_l = rs_r = 0;")
+    for i = 1, nt[1] do for k = 1, nt[2] do w(("N:m%dx%d.rs_%s;"):format(i, k, not dry and "hit(t6)" or hit and "both(t5, t6)" or "run(t5)")) end end
+    -- (a tone that hits a partial exactly builds up a lot: rounded off above 0.5, never over 1)
+    local function lim(a, b) return ("%s = %s * S:sc;  t2 = abs(%s);  t2 > 0.5 ? %s = (%s > 0 ? 1 : -1) * (0.5 + (t2 - 0.5) / (1 + (t2 - 0.5) * 2));"):format(a, b, a, a, a) end
+    if c.fx then w(lim("t1", "(C:ch ? rs_r : rs_l)")) else w(lim("t1", "rs_l")) if st then w(lim("t3", "rs_r")) end end
+    local mix = dry and " * (1 - K:mix) + " or nil
+    w("S:out = " .. (mix and "I:in" .. mix .. "t1 * K:mix" or "t1") .. ";") if st and not c.fx then w("S:r = " .. (mix and (c.st("in") and "O:in" or "I:in") .. mix .. "t3 * K:mix" or "t3") .. ";") end
+    w("t1 = abs(t1)" .. (st and not c.fx and " + abs(t3)" or "") .. ";  S:lv = max(t1, S:lv * (1 - 12 / SR));" .. (note and "  tf ? ( S:vc_gate < 0.5 ? S:off += 1 : S:off = 0; );" or ""))
+    return table.concat(o, "\n")
+  end })
+
 -- Formant: three band-passes where a mouth has them, for a e i o u and everything in between
 local VOW = { low = { { 600, 1040, 2250, -4, -5 }, { 400, 1620, 2400, -6, -5 }, { 250, 1750, 2600, -14, -8 }, { 400, 750, 2400, -6, -11 }, { 350, 600, 2400, -9, -16 } },
   mid = { { 650, 1080, 2650, -3, -4 }, { 400, 1700, 2600, -7, -6 }, { 290, 1870, 2800, -8, -9 }, { 400, 800, 2600, -5, -7 }, { 350, 600, 2700, -9, -9 } },
@@ -857,6 +979,11 @@ def("sub", 1, { name = "Sub", audio = true, ins = { "in", "pitch" }, outs = { "o
 -- Macros: four knobs that move others, each with as many cables as you like
 def("macro", 1, { name = "Macros", ins = {}, outs = { "m1", "m2", "m3", "m4" }, knobs = { { "m1", "Macro 1", 0, 0, 1, .0001, short = "1" }, { "m2", "Macro 2", 0, 0, 1, .0001, short = "2" }, { "m3", "Macro 3", 0, 0, 1, .0001, short = "3" }, { "m4", "Macro 4", 0, 0, 1, .0001, short = "4" } },
   code = function() return "S:m1 = K:m1;  S:m2 = K:m2;  S:m3 = K:m3;  S:m4 = K:m4;" end })
+
+-- four states of all knobs in the corners of a square, and X and Y go between them. The mixing itself is in grid_gen.lua
+-- (Gen.morph), here is only where it stands; so X and Y can be moved by a cable like any knob.
+def("morph", 1, { name = "Morph", mono = true, ins = {}, outs = {}, knobs = { { "x", "X", 0, 0, 1, .0001 }, { "y", "Y", 1, 0, 1, .0001 } },
+  code = function() return "tf ? ( S:px = K:x;  S:py = K:y; );" end })
 
 -- signals that are held or smoothed ------------------------------------------------------------------------------
 -- a new value of `in` at every gate; without a gate, at its own Rate. The first one right away.

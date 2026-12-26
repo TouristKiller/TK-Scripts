@@ -54,6 +54,7 @@ end
 
 local function mdef(m) local d = LIB[m.type] and LIB[m.type][m.v] if not d then error(("module %s: no %s version %s"):format(m.id, m.type, tostring(m.v))) end return d end
 Gen.mdef = mdef
+Gen.SOUNDS = LIB.sounds.list
 -- the settings of a module: its own over the defaults
 local function setof(m) local t = {} for k, v in pairs(mdef(m).set or {}) do t[k] = v end for k, v in pairs(m.set or {}) do t[k] = v end return t end
 Gen.setof = setof
@@ -318,6 +319,141 @@ function ch_cu(b, a) local(p, f, y0, y1, y2, y3) (
   y0 = b[(p - 1) & 16383];  y1 = b[p & 16383];  y2 = b[(p + 1) & 16383];  y3 = b[(p + 2) & 16383];
   y1 + 0.5 * f * (y2 - y0 + f * (2 * y0 - 5 * y1 + 4 * y2 - y3 + f * (3 * (y1 - y2) + y3 - y0)));
 );]]
+LIB_TEXT.grain = [[
+GRE = time_precise() + rand(1); // (after a hand-over the grains look up their memory at once)
+// one grain: ph 0..1 through its window (0: free), ps where it reads (frames of rate lv), nc its own pitch, ga gb its place.
+// Every 8 samples (gr_tick): its window wi goes on in a straight line by dw, its step st, and at an end of the sound it turns back
+function gr_new(h, at, inc, c, len, pn, p0, rv) instance(ph, dp, ps, nc, lv, ga, gb, wi, dw, st) local(n, s) (
+  h[0] > 16 ? (
+    n = h[0];  at -= floor(at);  s = inc * c;  lv = s > 1.32 ? min(floor(log(s) * 1.4426950409 + 0.6), max(h[3] - 1, 0)) : 0;
+    s *= len;  at = max(min(at * n, n - 4 - s), 2);
+    h[29] > 0 ? sm_more(h, at + s + 64);
+    dp = 8 / len;  ph = max(p0, 0.000001);  n = 1 << lv;
+    ps = min(at + s * (rv ? 1 - p0 : p0), h[0] - 4) / n;  nc = (rv ? -c : c) / n;
+    ga = sqrt(1 - pn) * 0.5;  gb = sqrt(1 + pn) * 0.5;  wi = dw = st = 0;
+  );
+);
+function gr_tick(h, inc, sh) instance(ph, dp, ps, nc, lv, wi, dw, st, pb) local(w, x) (
+  ph += dp;
+  ph >= 1 + dp ? ( ph = 0; ) : (
+    x = min(ph, 1);
+    sh == 0 ? ( w = 4 * x * (1 - x);  w *= w; ) : sh == 1 ? ( w = min(min(x, 1 - x) * 8, 1);  w *= w * (3 - 2 * w); )
+    : ( w = sh == 2 ? x : 1 - x;  x = min(w * 30, 1);  w = (1 - w) * (1 - w) * x * x * (3 - 2 * x); );
+    while (lv > 0 && lv >= h[3]) ( lv -= 1;  ps *= 2;  nc *= 2; ); // (just taken over: the half rates are still being made)
+    dw = (w - wi) * 0.125;  st = inc * nc;  pb = h[4 + lv];
+    x = ps + st * 9;  x < 1 || x > h[14 + lv] - 3 ? ( nc = -nc;  st = -st;  x = ps + st * 9;  x < 1 || x > h[14 + lv] - 3 ? ( ps = max(min(ps, h[14 + lv] - 4), 2);  st = 0; ); );
+  );
+);
+function gr_run(n) instance(ps, ga, gb, wi, dw, st, pb) local(f, q, a, b, c0, c1, c2, c3) (
+  q = ps | 0;  f = ps - q;  q = pb + q * n;  a = f * f;  b = a * f;
+  c0 = 2 * a - b - f;  c1 = 3 * b - 5 * a + 2;  c2 = 4 * a - 3 * b + f;  c3 = b - a;
+  wi += dw;  ps += st;
+  n > 1 ? (
+    gr_l += (q[-2] * c0 + q[0] * c1 + q[2] * c2 + q[4] * c3) * wi * ga;
+    gr_r += (q[-1] * c0 + q[1] * c1 + q[3] * c2 + q[5] * c3) * wi * gb;
+  ) : ( a = (q[-1] * c0 + q[0] * c1 + q[1] * c2 + q[2] * c3) * wi;  gr_l += a * ga;  gr_r += a * gb; );
+);
+// a sound of its own, by its number: five spectra (bright to dark, one vowel to the next ..) as long loops that flow into
+// each other. Every partial is a narrow band of noise, so any place in it sounds steady. C3 is its own pitch
+function gs_rnd() ( gsx *= 16807;  gsx -= floor(gsx / 2147483647) * 2147483647;  gsx / 2147483647; );
+function gs_fm(f, a, b) ( f = (f - a) / b;  1 / (1 + f * f); );
+function gs_make(h, kd) local(wk, k, n, s, fq, am, bw, i, j, c, d, x, y, g, v, mg, nz) (
+  memset(h, 0, 32);  n = 131072;  h[0] = h[14] = n;  h[1] = 2;  h[2] = 44100;  h[3] = 1;  h[4] = stop + 8;  h[31] = 1;
+  memset(stop, 0, n * 2 + 16);  stop += (n + 8) * 2;  h[25] = 1;  h[27] = stop + 8;  stop += (n + 80) * 2;
+  wk = floor(__memtop() / 65536 - 2) * 65536;  gsx = 1234 + kd * 77;  mg = wk - 65536;  nz = mg - 131072;  i = 0;  loop(125000, nz[i] = gs_rnd() - 0.5;  i += 1);
+  k = 0;
+  loop(5,
+    s = k / 4;  memset(wk, 0, 65536);  memset(mg, 0, 16384);  i = 1;
+    loop(110,
+      fq = i;  am = 1 / i;  bw = 20;
+      kd == 0 ? ( v = floor(s * 3.999);  y = s * 4 - v;
+        am = 0;  loop(2, x = v == 0 ? gs_fm(130.8 * i, 320, 90) + 0.25 * gs_fm(130.8 * i, 800, 110) + 0.03 * gs_fm(130.8 * i, 2500, 200) : v == 1 ? gs_fm(130.8 * i, 480, 100) + 0.45 * gs_fm(130.8 * i, 860, 120) + 0.06 * gs_fm(130.8 * i, 2600, 220)
+          : v == 2 ? gs_fm(130.8 * i, 750, 130) + 0.7 * gs_fm(130.8 * i, 1180, 140) + 0.14 * gs_fm(130.8 * i, 2750, 240) : v == 3 ? gs_fm(130.8 * i, 520, 110) + 0.35 * gs_fm(130.8 * i, 1800, 180) + 0.2 * gs_fm(130.8 * i, 2600, 240) : gs_fm(130.8 * i, 310, 90) + 0.16 * gs_fm(130.8 * i, 2300, 200) + 0.14 * gs_fm(130.8 * i, 3000, 260);
+          am += x * (1 - y);  y = 1 - y;  v += 1);
+        am *= 1 / sqrt(i);  bw = 24; )
+      : kd == 1 ? ( x = i / (3 + 45 * (1 - s) * (1 - s));  am *= (i < 2 ? 0.55 : 1 + 0.6 * sin(i * 1.7)) / (1 + x * x);  bw = 30; )
+      : kd == 2 ? ( x = i / (2.5 + 14 * s);  am = exp(-x * x * 0.7) * min(i / (1 + 3 * s), 1);  bw = 13; )
+      : kd == 3 ? ( v = i == 1 ? 1 : i == 2 ? 2 : i == 3 ? 3 : i == 4 ? 4 : i == 5 ? 6 : i == 6 ? 8 : i == 7 ? 10 : i == 8 ? 12 : i == 9 ? 16 : 0;
+        fq = v * 0.5;  am = v > 0 ? min(max(s * 9 - i + 4, 0), 1) * (i < 4 ? 1 : 0.7) : 0;  bw = 7; )
+      : kd == 4 ? ( fq = i * (1 + 0.0035 * i * i);  am = i > 14 ? 0 : exp(-i * (1.1 - 0.85 * s)) * (i & 1 ? 1 : 0.6);  bw = 5; )
+      : kd == 5 ? ( v = i == 1 ? 0.5 : i == 2 ? 1 : i == 3 ? 1.2 : i == 4 ? 1.5 : i == 5 ? 2 : i == 6 ? 2.52 : i == 7 ? 2.67 : i == 8 ? 3.01 : i == 9 ? 4.08 : i == 10 ? 5.24 : i == 11 ? 6.55 : i == 12 ? 8.1 : 0;
+        fq = v * 2;  am = v > 0 ? exp(-i * (0.6 - 0.5 * s)) : 0;  bw = 3; )
+      : kd == 6 ? ( x = 500 * exp(s * 2);  am = (gs_fm(130.8 * i, x, 300 + x * 0.3) + 0.15 / i) / sqrt(i);  bw = 130 - 60 * s; )
+      : ( fq = 0.8 * i ^ 1.37;  am = exp(-i * (0.35 - 0.3 * s)) * (0.4 + gs_rnd());  bw = 9; );
+      fq *= 130.8127827;
+      am > 0.00002 && fq < 19000 ? (
+        // a bell of noise around the partial: as loud whatever its width
+        c = fq / 1.3458251953;  d = max(c * bw * 0.00057762265, 0.8);  j = max(floor(c - 2.2 * d), 1);  g = am / sqrt(d);  d = 1 / d;
+        loop(min(floor(4.4 / d) + 2, 16000 - j), x = (j - c) * d;  mg[j] += g * exp(-x * x);  j += 1);
+      );
+      i += 1;
+    );
+    // the same noise for every piece, turned on a little: both sides of the fft, so left and right get their own
+    y = nz + k * 7001 * 2;  i = 1;
+    loop(16000, x = mg[i];  x > 0 ? ( wk[2 * i] = x * y[0];  wk[2 * i + 1] = x * y[1];  wk[65536 - 2 * i] = x * y[2];  wk[65537 - 2 * i] = x * y[3]; );  y += 4;  i += 1);
+    x = 0;  i = 0;  loop(65536, x += wk[i] * wk[i];  i += 1);  g = x > 0 ? 0.28 / sqrt(x) : 0;
+    fft_ipermute(wk, 32768);  ifft(wk, 32768);
+    // piece k - 1 fades out into this one, this one into the next
+    d = h[4] + (k - 1) * 65536;  c = g;  j = 0;  i = wk;  v = cos(0.0000479368996);  bw = sin(0.0000479368996);
+    loop(32768,
+      k > 0 ? ( d[0] += i[0] * j;  d[1] += i[1] * j; );  k < 4 ? ( d[65536] += i[0] * c;  d[65537] += i[1] * c; );
+      x = c * v - j * bw;  j = j * v + c * bw;  c = x;  d += 2;  i += 2);
+    k += 1;
+  );
+);]]
+LIB_TEXT.wdraw = [[
+// a table that is being drawn at this moment: the window puts its waves in gmem (190000: which drawing, 190001: how many
+// waves, 190010 ..: a stamp per wave, 200000 ..: 2048 points per wave). DH: room for 64 of them
+function wd_one(i) local(k, s, g, j, b) (
+  DS[i] = gmem[190010 + i];  g = 200000 + i * 2048;  k = 0;  loop(2048, WTW[2 * k] = gmem[g + k];  WTW[2 * k + 1] = 0;  k += 1);
+  fft(WTW, 2048);  fft_permute(WTW, 2048);
+  s = DH[1] + i * 1026;  memcpy(s + 2, WTW + 2, 1024);  loop(1026, s[0] *= 0.0009765625;  s += 1);
+  b = DH[2] + i * WTS;  j = 0;  loop(18, b[WTF + j] ? ( b[WTF + j] = 0;  wt_need(DH, i, j); );  j += 1);
+);
+function wd_look(h, tok, n) local(i, c) (
+  gmem[190000] == tok ? (
+    c = min(gmem[190001], 64);  i = 0;
+    loop(c, n > 0 && DS[i] != gmem[190010 + i] ? ( wd_one(i);  n -= 1; );  i += 1);
+    n > 0 && c > 0 && DCN != c ? ( DCN = c;  memcpy(h, DH, 4);  h[0] = c;  h[3] = 0;  WTE = time_precise() + rand(1); );
+  );
+);]]
+LIB_TEXT.lgrain = [[
+// one grain of a ring of 196608: ph 0..1 through its window (0: free), ps where it reads, nc how fast, ga how loud here
+function lg_new(at, len, c, rv, g) instance(ph, dp, ps, nc, ga, wi, dw, st) (
+  dp = 8 / len;  ph = 0.000001;  ps = at < 0 ? at + 196608 : at;  nc = rv ? -c : c;  ga = min(g, 1);  wi = dw = 0;  st = nc;
+);
+function lg_tick(sh, now, fz) instance(ph, dp, ps, nc, wi, dw, st) local(w, x) (
+  ph += dp;
+  ph >= 1 + dp ? ( ph = 0; ) : (
+    x = min(ph, 1);
+    sh == 0 ? ( w = 4 * x * (1 - x);  w *= w; ) : sh == 1 ? ( w = min(min(x, 1 - x) * 8, 1);  w *= w * (3 - 2 * w); )
+    : ( w = sh == 2 ? x : 1 - x;  x = min(w * 30, 1);  w = (1 - w) * (1 - w) * x * x * (3 - 2 * x); );
+    dw = (w - wi) * 0.125;  st = nc;
+    // (frozen while it was close behind the newest: it waits there)
+    fz && nc > 0 ? ( x = now - ps;  x < 0 ? x += 196608;  x < nc * 9 + 4 ? st = 0; );
+  );
+);
+function lg_run(b) instance(ps, ga, wi, dw, st) local(f, q, a, y0, y1, y2, y3) (
+  q = ps | 0;  f = ps - q;
+  q > 0 && q < 196605 ? ( q += b;  y0 = q[-1];  y1 = q[0];  y2 = q[1];  y3 = q[2]; )
+  : ( y0 = b[q < 1 ? 196607 : q - 1];  y1 = b[q];  y2 = b[q > 196606 ? 0 : q + 1];  y3 = b[q > 196605 ? q - 196606 : q + 2]; );
+  a = y1 + 0.5 * f * (y2 - y0 + f * (2 * y0 - 5 * y1 + 4 * y2 - y3 + f * (3 * (y1 - y2) + y3 - y0)));
+  wi += dw;  ps += st;  ps < 0 ? ps += 196608 : ps >= 196608 ? ps -= 196608;  lg_o += a * wi * ga;
+);]]
+LIB_TEXT.reson = [[
+// one partial: a point that goes round, a little closer to the middle every sample. w: the lowest one, q: how much higher
+// this one is, n: which one (for the place it is struck), g: how loud in this material, t: how long the lowest rings
+function rs_set(w, q, n, g, t, damp, tone, pos, bend, pan) instance(c, s, gi, gs, pl, pr) local(l, a, r) (
+  l = log(q);  l *= 1 + 0.3 * bend;  a = w * exp(l);
+  a > 2.9 || a < 0.0008 ? ( gi = gs = 0;  c = s = 0; ) : (
+    r = exp(-6.90775528 / (max(t * exp(-max(l, 0) * 2 * damp), 0.004) * SR));
+    g *= exp(-max(l, 0) * 1.3 * (1 - tone)) * (0.12 + 0.88 * abs(sin(3.14159265 * pos * n)));
+    c = r * cos(a);  s = r * sin(a);  gs = g;  gi = g * 2 * sqrt(1 - r * r);  rs_sum += g * g;
+    pl = min(1 - pan, 1);  pr = min(1 + pan, 1); );
+);
+function rs_run(x) instance(a, b, c, s, gi, pl, pr) local(t) ( t = a * c - b * s + x * gi;  b = a * s + b * c;  a = t;  rs_l += b * pl;  rs_r += b * pr; );
+function rs_hit(e) instance(a, b, c, s, gs, pl, pr) local(t) ( t = a * c - b * s + e * gs;  b = a * s + b * c;  a = t;  rs_l += b * pl;  rs_r += b * pr; );
+function rs_both(x, e) instance(a, b, c, s, gi, gs, pl, pr) local(t) ( t = a * c - b * s + x * gi + e * gs;  b = a * s + b * c;  a = t;  rs_l += b * pl;  rs_r += b * pr; );]]
 LIB_TEXT.pluck = [[
 // between the points of a ring of 8192: a curve through four of them
 function pl_cu(b, a) local(p, f, y0, y1, y2, y3) (
@@ -403,6 +539,25 @@ Gen.SMAX = 60 -- seconds of a sample that are read
 local FRAME = { "vc_pitch", "vc_gate", "vc_vel", "vc_note", "vc_on", "vc_age", "vc_key" }
 
 -- opt.mem: the voices' states in memory instead of in own variables (only to compare the speed)
+-- Morph: a knob that is not the same in all four corners has in m.c the text "R A B C D" (in the knob's own unit), any
+-- other one number: what it was when a corner was last saved. The slider of such a knob turns all corners together: at R they
+-- are as saved, at its lowest and highest place the knob is there too in every corner. A top left, B top right, C and D below.
+function Gen.norm(k, v) v = Gen.raw(k, v) return k[7] and k[7]:find(":log=", 1, true) and v or (v - k[4]) / (k[5] - k[4]) end
+function Gen.unit(k, u) return k[7] and k[7]:find(":log=", 1, true) and Gen.val(k, u) or k[4] + u * (k[5] - k[4]) end
+function Gen.morphs(m, k) return m.type ~= "morph" and m.type ~= "quant" and not k.out and not k.link and not (mdef(m).scale and k.pic) and k[1] ~= "frz" end
+function Gen.morph(p)
+  local mo for _, m in ipairs(p.mods) do if m.type == "morph" then mo = m break end end if not mo then return end
+  local t = { m = mo, n = {}, l = {} }
+  for _, m in ipairs(p.mods) do for _, k in ipairs(mdef(m).knobs) do local s = m.c and m.c[k[1]] if type(s) == "string" and Gen.morphs(m, k) then
+    local q = { m = m, k = k, s = m.s and m.s[k[1]] } for x in s:gmatch("%S+") do q[#q + 1] = math.min(1, math.max(0, Gen.norm(k, tonumber(x) or k[3]))) end
+    if #q == 5 then q[1] = math.min(.999, math.max(.001, q[1])) t.l[#t.l + 1] = q if q.s then t.n[q.s] = q end end end end end
+  return t
+end
+function Gen.mixed(q, x, y) return (q[2] * (1 - x) + q[3] * x) * y + (q[4] * (1 - x) + q[5] * x) * (1 - y) end
+-- slider at u -> where the knob is, and back
+function Gen.heard(q, u, x, y) local h, R = Gen.mixed(q, x, y), q[1] if u > R then return h + (1 - h) * (u - R) / (1 - R) elseif u < R then return h * u / R end return h end
+function Gen.turned(q, h, x, y) local a, R = Gen.mixed(q, x, y), q[1] if h > a + 1e-9 then return R + (1 - R) * (h - a) / (1 - a) elseif h < a - 1e-9 then return R * h / a end return R end
+
 function Gen.build(p, opt)
   opt = opt or {}
   Gen.slots(p)
@@ -425,14 +580,24 @@ function Gen.build(p, opt)
   local parts = { pre = {}, voice = {}, post = {}, tick = {}, knobs = {}, smooth = {}, check = {}, sl = {}, holds = {}, block = {} }
 
   local function kv(id, key) return ("k_%s_%s"):format(id, (key:gsub("%W", "_"))) end
+  local MO = Gen.morph(p) local mof, mou = {}, {}
   local lasts, watch = {}, {} -- outputs of which the newest note's value is kept, and moved knobs the window can look at
   for _, m in ipairs(p.mods) do for _, k in ipairs(Gen.knobs(p, m)) do
     local n, var = m.s[k[1]], gs(kv(m.id, k[1]))
     local def = m.k[k[1]] or k[3]
     parts.sl[n] = ("slider%d:p%d=%.10g<%.10g,%.10g,%.10g%s>%s: %s"):format(n, n, def, k[4], k[5], k[6], k[7] or "", m.id, k[2])
     if not k.out then -- (an output: the plug-in turns it itself)
-    parts.smooth[#parts.smooth + 1] = ("%s += (p%d - %s) * ksm;"):format(var, n, var)
-    parts.check[#parts.check + 1] = ("fresh ? ( %s = p%d ) : abs(p%d - %s) > %.9f ? ( moving = 1 ) : ( %s = p%d );"):format(var, n, n, var, (k[5] - k[4]) * .00002, var, n) end
+    local to, q = "p" .. n, MO and MO.n[n]
+    if q then to = "mt_" .. n
+      local lo, wd, mid = k[4], k[5] - k[4], k[7] and tonumber(k[7]:match(":log=(.+)")) local b = mid and ((k[5] - mid) / (mid - lo)) ^ 2 if b and math.abs(b - 1) < 1e-9 then b = nil end
+      local u = ("(p%d - %.12g) / %.12g"):format(n, lo, wd)
+      mou[#mou + 1] = ("fresh || p%d != mp_%d ? ( mp_%d = p%d;  mu_%d = min(max(%s, 0), 1); );"):format(n, n, n, n, n, b and ("log(1 + %s * %.14g) / %.14g"):format(u, b - 1, math.log(b)) or u)
+      mof[#mof + 1] = ("h = %.6g * a + %.6g * b + %.6g * c + %.6g * d;  h = mu_%d > %.6g ? h + (1 - h) * (mu_%d - %.6g) * %.9g : h * mu_%d * %.9g;  mh_%d = h;"):format(q[2], q[3], q[4], q[5], n, q[1], n, q[1], 1 / (1 - q[1]), n, 1 / q[1], n)
+      local v = b and ("%.12g + (exp(h * %.14g) - 1) * %.14g"):format(lo, math.log(b), wd / (b - 1)) or ("%.12g + h * %.12g"):format(lo, wd)
+      mof[#mof + 1] = ("mt_%d = %s;"):format(n, k[6] >= 1 and "floor(" .. v .. " + 0.5)" or v)
+    end
+    parts.smooth[#parts.smooth + 1] = ("%s += (%s - %s) * ksm;"):format(var, to, var)
+    parts.check[#parts.check + 1] = ("fresh ? ( %s = %s ) : abs(%s - %s) > %.9f ? ( moving = 1 ) : ( %s = %s );"):format(var, to, to, var, (k[5] - k[4]) * .00002, var, to) end
   end end
 
   for _, id in ipairs(z.order) do
@@ -460,9 +625,9 @@ function Gen.build(p, opt)
       local n = name({ q.a, q.ao }, right) if not z.V[q.a] then return gs("s_" .. n) end if isv then return vs(n) end
       vs(n) lasts[n] = true return gs("s_" .. n .. "_last")
     end
-    if d.lib then lib[d.lib] = true end
-    local fh if d.file then local f = set[d.file] or "" if not filen[f] then files[#files + 1] = f filen[f] = "FH" .. #files end fh = filen[f] end -- (one file, read once)
-    local th if d.table then local f = set[d.table] .. "|" .. (Gen.TABLES[set[d.table]] and "" or set.size) if not tabs[f] then tabs[#tabs + 1] = { set[d.table], tonumber(set.size) or 2048 } tabs[f] = "TH" .. #tabs end th = tabs[f] end
+    if d.lib then lib[d.lib] = true if d.lib == "grain" then lib.sampler = true end end
+    local fh if d.file then local f = set[d.file] or "" if f == "" and d.sound then f = "*" .. set[d.sound] end if not filen[f] then files[#files + 1] = f filen[f] = "FH" .. #files end fh = filen[f] end -- (one file, read once)
+    local th if d.table then local f = set[d.table] .. "|" .. (Gen.TABLES[set[d.table]] and "" or set.size) local dr = p.draw and p.draw.id == m.id and p.draw.tok if dr then f = f .. "|draw" end if not tabs[f] then tabs[#tabs + 1] = { set[d.table], tonumber(set.size) or 2048, dr or nil } tabs[f] = "TH" .. #tabs end th = tabs[f] end
     for _, right in ipairs(z.ST[id] and { false, true } or { false }) do
       local R = right and "__r" or ""
       local c = { id = id, set = set, fx = FX, voice = isv, right = right, two = z.ST[id], has = function(i) return z.src[id][i] ~= nil or ngate and i == "gate" end, moved = function(k) return moved[k] ~= nil end,
@@ -525,6 +690,7 @@ function Gen.build(p, opt)
     for _, x in ipairs(d.outs) do ports[#ports + 1] = { id .. "." .. x, isv, isv and vs(id .. "_" .. x) or gs("s_" .. id .. "_" .. x), z.st(id, x) and (isv and vs(id .. "_" .. x .. "__r") or gs("s_" .. id .. "_" .. x .. "__r")) } end
   end
 
+  if MO then for _, q in ipairs(MO.l) do local on for _, l in ipairs(Gen.links(p, q.m)) do on = on or l.k == q.k end if not on and q.s then watch[#watch + 1] = ("gmem[%d] = mh_%d;"):format(80000 + q.s, q.s) end end if #mof == 0 then MO = nil end end
   if #watch > 0 then parts.block[#parts.block + 1] = "gmem[44] > 0 ? ( hpl = get_host_placement(hpos, hfl);  hpl == gmem[40] && hpos == gmem[41] ? ( gmem[45] += 1;  " .. table.concat(watch, "  ") .. " ); );" end
 
   -- the note an effect hears, for the window that looks at it (46: 0 or the note + 1, 47: how many came); 48: let go of all
@@ -558,6 +724,7 @@ function Gen.build(p, opt)
   if MONO then area("HN", 160) area("HK", 256) end
   for _, b in ipairs(bufs) do if b[8] then area("RVS", 64) local t = {} for i, ms in ipairs(b[8]) do t[i] = ("RVS[%d] = %.6g;"):format(i - 1, ms) end w("RVK = " .. #t .. ";  " .. table.concat(t, "  ")) break end end
   if #tabs > 0 then area("WTL", 64) for i in ipairs(tabs) do area("TH" .. i, 8) end end
+  if p.draw then area("DH", 8) area("DS", 64) end
   if #files > 0 then area("SHC", 16) for i in ipairs(files) do area("FH" .. i, 32) end w(("stop = %d;  SMAX = %d;"):format(top, Gen.SMAX)) elseif #tabs > 0 then w(("stop = %d;"):format(top)) end
   if #tabs > 0 then w("WTW = ceil(stop / 65536) * 65536;  WTR = WTW + 16384;  stop = WTW + 65536;") end -- (an fft may not cross a multiple of 65536)
   w("fresh = 1;  tkd = 1;  tk = 0;  moving = 0;  age = 0;  bend = wheel = touch = 0;  lastv = 0;  scp = 0;  scw = 0;  sus = 0;  ne = ei = sp = 0;  nx = 1000000000;")
@@ -570,13 +737,18 @@ function Gen.build(p, opt)
   for _, b in ipairs(bufs) do w(("  memset(%s, 0, %d);"):format(b[1], b[2])) end
   w(");\ngzero();")
   for _, l in ipairs { "models", "sampler" } do if lib[l] then w(LIB_TEXT[l]) end end
+  if lib.grain then w(LIB_TEXT.grain) end
   if lib.reverb then w(LIB_TEXT.reverb) end
   if lib.pluck then w(LIB_TEXT.pluck) end
+  if lib.reson then w(LIB_TEXT.reson) end
+  if lib.lgrain then w(LIB_TEXT.lgrain) end
   if lib.wtable then w(LIB_TEXT.wtable) end
+  if lib.wtable and p.draw then w(LIB_TEXT.wdraw) end
   for i, t in ipairs(tabs) do local b = Gen.TABLES[t[1]]
     if b then w(("wt_room(TH%d, %d);  i = 0;\nloop(%d, m = i / %d;  s = TH%d[1] + i * 1026;  k = 1;\n  loop(512, s[2 * k] = %s;  s[2 * k + 1] = 0 - (%s);  k += 1);\n  i += 1);\nwt_done(TH%d);"):format(i, b[2], b[2], b[2] - 1, i, ((b.b or "0"):gsub("pi", "$pi")), (b.a:gsub("pi", "$pi")), i))
-    else w(('wt_load(TH%d, "%s", %d);'):format(i, (t[1]:gsub('[' .. BS .. BS .. '"]', BS .. BS .. "%0")), t[2])) end end
-  for i, f in ipairs(files) do w(('sm_load(FH%d, "%s");'):format(i, (f:gsub('[' .. BS .. BS .. '"]', BS .. BS .. "%0")))) end
+    else w(('wt_load(TH%d, "%s", %d);'):format(i, (t[1]:gsub('[' .. BS .. BS .. '"]', BS .. BS .. "%0")), t[2])) end
+    if t[3] then w(("wt_room(DH, 64);  memset(DS, 0, 64);  DCN = 0;  wd_look(TH%d, %d, 65);"):format(i, t[3])) end end
+  for i, f in ipairs(files) do local own = f:match("^%*(.*)") if own then local n = 0 for k, x in ipairs(LIB.sounds.list) do if x == own then n = k - 1 end end w(("gs_make(FH%d, %d);"):format(i, n)) else w(('sm_load(FH%d, "%s");'):format(i, (f:gsub('[' .. BS .. BS .. '"]', BS .. BS .. "%0")))) end end
   if #files > 0 then
     w("i = a = 0;  loop(16, SHC[i] = sm_half(2 * i + 1);  a += SHC[i];  i += 1);  i = 0;  loop(16, SHC[i] *= 0.25 / a;  i += 1);")
     w("function sm_mips(cnt) (") for i in ipairs(files) do w(("FH%d[29] > 0 ? sm_more(FH%d, FH%d[28] + cnt * 4) : FH%d[25] ? sm_mip(FH%d, cnt);"):format(i, i, i, i, i)) end w(");")
@@ -585,7 +757,12 @@ function Gen.build(p, opt)
   end
   w("function ticks() (\n" .. table.concat(parts.tick, "\n") .. "\n);")
   w("function smooth() (\n" .. table.concat(parts.smooth, "\n") .. "\n);")
-  w("function check() (\nmoving = 0;\n" .. table.concat(parts.check, "\n") .. "\n);")
+  if MO then local x, y, mx, my = gs("s_" .. MO.m.id .. "_px"), gs("s_" .. MO.m.id .. "_py"), "p" .. MO.m.s.x, "p" .. MO.m.s.y
+    w("mok = 0;\nfunction mor() local(a, b, c, d, h, x, y) (\nmox = " .. x .. ";  moy = " .. y .. ";  x = min(max(mox, 0), 1);  y = min(max(moy, 0), 1);\na = (1 - x) * y;  b = x * y;  c = (1 - x) * (1 - y);  d = x * (1 - y);\n" .. table.concat(mof, "\n") .. "\n);")
+    w("function mou() (\nfresh ? ( " .. x .. " = " .. mx .. ";  " .. y .. " = " .. my .. "; );\n" .. table.concat(mou, "\n") .. "\nmor();\n);")
+    -- (moved by a cable: looked at every 32 samples, the smoothing of the knobs does the rest)
+    MO.at = "tf ? ( mok -= 1;  mok <= 0 && (mox != " .. x .. " || moy != " .. y .. ") ? ( mok = 4;  mor();  moving = 1; ); );\n" end
+  w("function check() (\nmoving = 0;\n" .. (MO and "mou();\n" or "") .. table.concat(parts.check, "\n") .. "\n);")
   w("function pre() local(t1, t2, t3, t4, t5, t6, t7, t8, t9) (\n" .. (#parts.pre > 0 and table.concat(parts.pre, "\n") or "0;") .. "\n);")
   w("function post() local(t1, t2, t3, t4, t5, t6, t7, t8, t9) (\n" .. (#parts.post > 0 and table.concat(parts.post, "\n") or "0;") .. "\n);")
   local ilist, iseen = {}, {} for _, n in ipairs(vst) do local b = n:match("^[^.]+") if not iseen[b] then iseen[b] = true ilist[#ilist + 1] = b end end
@@ -708,7 +885,7 @@ function midi() local(st, a, b) (
     w("function hload() local(i, j) (\ngload(50000);\n" .. table.concat(t, "\n") .. "\nage = gmem[20];  bend = gmem[21];  sus = gmem[22];  wheel = gmem[36];  touch = gmem[37];  lastv = gmem[38];  tk = gmem[25];  jgo = 1;  ticks();  gmem[30] = tok;  gmem[19] += 1;" .. (NOTES and "\ns_n_gate > 0.5 || s_n_re ? ( HN[0] = s_n_note;  HK[s_n_note] = 1;  nn = 1; );" or "") .. (MONO and "\nlastv >= NV ? lastv = 0;  gmem[45001] == tok ? ( nn = min(gmem[45000], 128);  i = 0;  loop(nn, HN[i] = gmem[45002 + i];  HK[HN[i]] = gmem[45202 + i];  HK[128 + HN[i]] = gmem[45402 + i];  i += 1); )\n: VON[lastv] && VGA[lastv] ? ( HN[0] = VNO[lastv];  HK[HN[0]] = 1;  HK[128 + HN[0]] = 0.8;  nn = 1; );" or "") .. "\n);")
   end
   local a0 = {} for _, n in ipairs(accl) do a0[#a0 + 1] = ("a_%s = d_%s;  d_%s *= dcf;"):format(n, n, n) end
-  w("function core() (\ntk -= 1;  tf = tk <= 0;\nmoving ? smooth();\ntf ? ( tk = 8;  moving || tkd ? ( ticks();  tkd = 0; ); );\n" .. table.concat(a0, "\n") .. "\nout_l = out_r = 0;\n" .. (#parts.pre > 0 and "pre();\n" or "") .. (anyv and "voices();\n" or "") .. "post();\n);")
+  w("function core() (\ntk -= 1;  tf = tk <= 0;\n" .. (MO and MO.at or "") .. "moving ? smooth();\ntf ? ( tk = 8;  moving || tkd ? ( ticks();  tkd = 0; ); );\n" .. table.concat(a0, "\n") .. "\nout_l = out_r = 0;\n" .. (#parts.pre > 0 and "pre();\n" or "") .. (anyv and "voices();\n" or "") .. "post();\n);")
   if OS == 2 then
     w([[
 // half-band filter, eight all-pass sections (as in TK Bit Audio Filter)
@@ -731,6 +908,7 @@ function hb_up(v) instance(u1, u2, u3, u4, u5, u6, u7, u8, p, q) (
     w("function scope() local(i) (\nsl = scr = 0;\n" .. (FX and "scv = " .. (#isv > 0 and table.concat(isv, " || ") or "0") .. ";\n" or "") .. table.concat(t, "\n") .. "\n" .. table.concat(g, "\n") .. "\ngmem[70000 + scw * 2] = scl;  gmem[70001 + scw * 2] = scr;  scw = (scw + 1) & 4095;  gmem[43] = scw;\n);")
   end
   w("\n@block") if #files > 0 then w("sm_mips(max(samplesblock * 4, 1024));") end
+  for i, t in ipairs(tabs) do if t[3] then w(("!off ? wd_look(TH%d, %d, 2);"):format(i, t[3])) end end
   for i in ipairs(tabs) do w(("!off ? wt_more(TH%d, max(floor(samplesblock / 128), 1));"):format(i)) end
   if not opt.mem then w([[
 // Another file takes over (grid_link.lua). The old one writes its state after every block and stops at the end of one;

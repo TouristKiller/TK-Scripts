@@ -6,8 +6,8 @@ local RED, ORANGE, AMBER, GREEN, BLUE, PURPLE, TEAL, GREY = 0xFF3348FF, 0xFF8126
 K.BLUE, K.ORANGE = BLUE, ORANGE
 -- categories: name, colour, modules
 K.CATS = {
-  { "I/O", GREY, { "note", "glide", "audioin", "side", "out", "modout", "macro" } }, { "Oscillator", RED, { "osc", "sub", "wtable", "pluck", "sampler", "tone", "noise" } }, { "Filter", ORANGE, { "filter", "formant", "comb", "eq", "allpass" } },
-  { "Shaper", AMBER, { "drive", "fold", "ring", "crush" } }, { "Space", TEAL, { "delay", "chorus", "phaser", "reverb" } }, { "Mix", PURPLE, { "mix", "blend", "vca", "pan", "join", "cross" } },
+  { "I/O", GREY, { "note", "glide", "audioin", "side", "out", "modout", "macro", "morph" } }, { "Oscillator", RED, { "osc", "sub", "wtable", "pluck", "sampler", "grain", "tone", "noise" } }, { "Filter", ORANGE, { "filter", "formant", "comb", "reson", "eq", "allpass" } },
+  { "Shaper", AMBER, { "drive", "fold", "ring", "crush" } }, { "Space", TEAL, { "delay", "lgrain", "chorus", "phaser", "reverb" } }, { "Mix", PURPLE, { "mix", "blend", "vca", "pan", "join", "cross" } },
   { "Envelope", GREEN, { "adsr", "points", "follow" } }, { "LFO", BLUE, { "lfo", "steps", "random" } }, { "Math", GREY, { "scale", "hold", "lag", "quant" } }, { "Gates", 0xFFD83BFF, { "chance", "euclid", "logic", "ratchet" } },
 }
 K.COL = {} for _, c in ipairs(K.CATS) do for _, t in ipairs(c[3]) do K.COL[t] = c[2] end end K.COL.modout = BLUE
@@ -16,7 +16,31 @@ K.KIND = { pitch = ORANGE, gate = 0xFFD83BFF, fm = PURPLE, pm = PURPLE } -- sock
 K.DARK = { osc = { fm = 1, pm = 1 }, wtable = { fm = 1, pm = 1 }, tone = { fm = 1 }, filter = { mod = 1, mod2 = 1, key = 1 }, sampler = { smod = 1 }, delay = { mod = 1 }, allpass = { mod = 1 }, chorus = { mod = 1 }, crush = { mod = 1 }, blend = { mod = 1 }, pan = { mod = 1 }, adsr = { vel = 1 }, points = { vel = 1 }, fold = { mod = 1 }, ring = { mod = 1 }, comb = { mod = 1 }, formant = { mod = 1 }, modout = { lag = 1 } }
 
 local function fade(c, a) return c & 0xFFFFFF00 | a end
+-- Granular: a built-in sound as a picture (a file has its own), the piece of it the grains come from, and where they are now
+function K.cloud(dl, x, y, w, h, z, col, sound, pos, spray, now)
+  local n, a = 60, 0 if sound then for i = 1, #sound do a = a + sound:byte(i) * i end
+    for i = 0, n - 1 do local q = i / (n - 1) local v = (.38 + .2 * math.sin(q * (5 + a % 4) + a) + .14 * math.sin(q * (17 + a % 9) + a) + .1 * math.sin(i * 2.4 + a)) * h * .5
+      local px = x + (i + .5) / n * w ImGui.DrawList_AddLine(dl, px, y + h / 2 - v, px, y + h / 2 + v, math.abs(q - pos) <= spray / 2 + .01 and col or 0x5A5A5AFF, math.max(1, 1.5 * z)) end end
+  local l, r = math.max(0, pos - spray / 2), math.min(1, pos + spray / 2)
+  ImGui.DrawList_AddRectFilled(dl, x + l * w, y, x + math.max(r * w, l * w + 1), y + h, fade(col, 0x30))
+  ImGui.DrawList_AddLine(dl, x + pos * w, y, x + pos * w, y + h, 0xE6E6E6FF, 1.4)
+  if now and math.abs(now - pos) > .002 then ImGui.DrawList_AddLine(dl, x + now * w, y, x + now * w, y + h, col, 2) end
+end
 K.fade = fade
+-- Morph: the square with its four corners, where the spot is (and where a cable has it at this moment)
+function K.pad(dl, x, y, w, h, z, col, px, py, lx, ly, over, name)
+  local a, b = 9 * z, 9 * z local iw, ih = w - 2 * a, h - 2 * b
+  ImGui.DrawList_AddRectFilled(dl, x, y, x + w, y + h, 0x101010FF, 5 * z)
+  for i = 1, 3 do local gx, gy = x + a + iw * i / 4, y + b + ih * i / 4 ImGui.DrawList_AddLine(dl, gx, y + b, gx, y + h - b, 0x242424FF, 1) ImGui.DrawList_AddLine(dl, x + a, gy, x + w - a, gy, 0x242424FF, 1) end
+  local cx, cy = x + a + (lx or px) * iw, y + b + (1 - (ly or py)) * ih
+  for i = 1, 4 do local ix, iy = (i - 1) % 2, (i - 1) // 2 local qx, qy = x + a + ix * iw, y + b + iy * ih local u, v = lx or px, 1 - (ly or py)
+    local wt = (ix == 1 and u or 1 - u) * (iy == 1 and v or 1 - v)
+    ImGui.DrawList_AddLine(dl, qx, qy, cx, cy, fade(col, math.floor(20 + 180 * wt)), (1 + 2 * wt) * z)
+    ImGui.DrawList_AddCircleFilled(dl, qx, qy, 8 * z, over == i and 0x5A5A5AFF or 0x2E2E2EFF) if wt > .02 then ImGui.DrawList_AddCircleFilled(dl, qx, qy, 8 * z, fade(col, math.floor(150 * wt))) end
+    name(i, (a + ix * iw) / w, (b + iy * ih) / h, wt > .5 and 0xFFFFFFFF or 0xC4C4C4FF) end
+  if lx or ly then ImGui.DrawList_AddCircle(dl, x + a + px * iw, y + b + (1 - py) * ih, 6 * z, 0x9A9A9AFF, 20, 1.4 * z) end
+  ImGui.DrawList_AddCircleFilled(dl, cx, cy, 6.5 * z, 0xF2F2F2FF) ImGui.DrawList_AddCircle(dl, cx, cy, 6.5 * z, col, 20, 2 * z)
+end
 -- a line through many points in one call (one call per piece took most of the time of a frame)
 local ARR = {}
 local function poly(dl, t, c, th) local n = #t if n < 4 then return end local a = ARR[n] if not a then a = reaper.new_array(n) ARR[n] = a end a.copy(t) ImGui.DrawList_AddPolyline(dl, a, c, 0, th) end
@@ -38,6 +62,9 @@ local WAVE = {
 local function bars(t) local o = {} for i, h in ipairs(t) do local x = -1 + 2 * (i - .5) / #t o[i] = { { x, -h }, { x, h } } end return o end
 local ICON = {
   osc = { { { -1, .5 }, { -1, -.6 }, { 0, .5 }, { 0, -.6 }, { 1, .5 } } }, wtable = { { { -1, .8 }, { -.6, .1 }, { -.2, .8 }, { .2, .5 }, { .5, .8 } }, { { -.8, .3 }, { -.35, -.5 }, { .05, .3 }, { .4, 0 }, { .75, .3 } }, { { -.6, -.2 }, { -.1, -1 }, { .3, -.2 }, { .65, -.5 }, { 1, -.2 } } }, sampler = bars { .15, .5, .95, .6, .8, .35, .5, .2, .1 }, tone = WAVE.sine,
+  grain = (function() local o = {} for _, q in ipairs { { -.85, .1, .3 }, { -.5, -.45, .5 }, { -.35, .5, .35 }, { 0, 0, .6 }, { .3, -.6, .3 }, { .45, .45, .45 }, { .85, -.1, .35 } } do o[#o + 1] = { { q[1], q[2] - q[3] / 2 }, { q[1], q[2] + q[3] / 2 } } end return o end)(),
+  reson = { { { -1, .9 }, { -1, -.9 } }, { { -.6, .9 }, { -.6, -.2 } }, { { -.2, .9 }, { -.2, -.6 } }, { { .2, .9 }, { .2, .1 } }, { { .6, .9 }, { .6, .35 } }, { { 1, .9 }, { 1, .6 } } },
+  lgrain = (function() local o = { { { 1, -.9 }, { 1, .9 } } } for _, q in ipairs { { -.95, .1, .3 }, { -.6, -.4, .5 }, { -.45, .45, .35 }, { -.05, 0, .7 }, { .3, -.5, .4 }, { .5, .4, .5 } } do o[#o + 1] = { { q[1], q[2] - q[3] / 2 }, { q[1], q[2] + q[3] / 2 } } end return o end)(),
   glide = { { { -1, .7 }, { -.45, .7 }, { .35, -.7 }, { 1, -.7 } } },
   pluck = { { { -1, 0 }, { -.35, .8 }, { 1, 0 } }, { { -1, 0 }, { -.35, -.8 }, { 1, 0 } } },
   noise = { { { -1, .1 }, { -.8, -.6 }, { -.6, .5 }, { -.45, -.2 }, { -.25, .8 }, { -.1, -.8 }, { .1, .3 }, { .3, -.5 }, { .45, .7 }, { .65, -.3 }, { .8, .4 }, { 1, -.1 } } },
@@ -51,7 +78,7 @@ local ICON = {
   fold = { { { -1, .8 }, { -.6, -.7 }, { -.35, .1 }, { -.1, -.7 }, { .15, .7 }, { .4, -.1 }, { .65, .7 }, { 1, -.8 } } }, ring = { curve(function(x) return -.85 * sin(pi * x * 3) * math.cos(pi * x / 2) end, 40), },
   comb = { { { -1, .8 }, { -.75, -.8 }, { -.5, .7 }, { -.2, -.55 }, { .05, .7 }, { .35, -.3 }, { .6, .7 }, { .85, -.05 }, { 1, .7 } } }, formant = { { { -1, .8 }, { -.65, -.7 }, { -.35, .3 }, { 0, -.45 }, { .3, .5 }, { .6, -.1 }, { 1, .8 } } },
   phaser = { { { -1, -.6 }, { -.6, -.6 }, { -.45, .8 }, { -.3, -.6 }, { .2, -.6 }, { .35, .8 }, { .5, -.6 }, { 1, -.6 } } }, eq = { { { -.7, -.9 }, { -.7, .9 } }, { { 0, -.9 }, { 0, .9 } }, { { .7, -.9 }, { .7, .9 } }, { { -1, .3 }, { -.4, .3 } }, { { -.3, -.4 }, { .3, -.4 } }, { { .4, .1 }, { 1, .1 } } },
-  sub = { curve(function(x) return -.8 * sin(pi * x) end) }, macro = { curve(function(x) return -.8 * math.sqrt(math.max(0, 1 - x * x)) end), curve(function(x) return .8 * math.sqrt(math.max(0, 1 - x * x)) end), { { 0, 0 }, { .5, -.5 } } },
+  sub = { curve(function(x) return -.8 * sin(pi * x) end) }, morph = { { { -.8, -.8 }, { .8, -.8 }, { .8, .8 }, { -.8, .8 }, { -.8, -.8 } }, { { .1, -.35 }, { .4, -.05 }, { .1, .25 }, { -.2, -.05 }, { .1, -.35 } } }, macro = { curve(function(x) return -.8 * math.sqrt(math.max(0, 1 - x * x)) end), curve(function(x) return .8 * math.sqrt(math.max(0, 1 - x * x)) end), { { 0, 0 }, { .5, -.5 } } },
   steps = { { { -1, .8 }, { -1, -.1 }, { -.5, -.1 }, { -.5, -.8 }, { 0, -.8 }, { 0, .3 }, { .5, .3 }, { .5, -.4 }, { 1, -.4 }, { 1, .8 } } },
   points = { { { -1, .8 }, { -.65, -.7 }, { -.3, .2 }, { .15, -.45 }, { 1, .8 } }, { { -.65, -.95 }, { -.65, -.55 } }, { { .15, -.7 }, { .15, -.2 } } },
   adsr = { { { -1, .8 }, { -.6, -.8 }, { -.2, -.1 }, { .4, -.1 }, { 1, .8 } } }, follow = { bars { .3, .8, .5, .3, .7, .2 }[1], bars { .3, .8, .5, .3, .7, .2 }[3], bars { .3, .8, .5, .3, .7, .2 }[5], curve(function(x) return -.55 - .35 * sin(pi * (x * 1.3 + .7)) end) }, lfo = { curve(function(x) return -.8 * sin(pi * (x + 1) * .75) end) },
@@ -157,6 +184,18 @@ local PIC = {
     local dec, damp, pos, hard, a, top = math.max(v "decay" or 3, .05), v "damp" or 0, v "pos" or .2, v "hard" or .6, {}, 0
     for n = 1, 9 do a[n] = math.abs(sin(pi * n * pos)) * exp(-n * n * .12 * (1 - hard) ^ 2 - (n - 1) * .1) top = top + a[n] end
     plot(dl, x, y, w, h, z, c, function(p) local q = 0 for n = 1, 9 do q = q + a[n] * exp(-p * (1.6 / dec ^ .6 + n * n * .5 * damp)) * sin(2 * pi * n * p * 6) end return 1.5 * q / (top + .4) end, 150) end,
+  -- what was heard: now is on the right. The grains, as long as they are, from the stretch they are taken from
+  lgrain = function(dl, x, y, w, h, z, c, v, set) ImGui.DrawList_AddRectFilled(dl, x, y, x + w, y + h, K.WELL, 3 * z)
+    local back, spray, size, n = v "back" or 200, v "spray" or 120, v "size" or 140, math.floor(math.max(3, math.min(10, (v "dens" or 4) + 1))) local frozen = (v "frz" or 0) > .5
+    local function at(ms) return x + w - 4 * z - (w - 8 * z) * math.min(1, (math.max(ms, 0) / 3000) ^ .5) end
+    ImGui.DrawList_AddRectFilled(dl, at(back + spray), y + 2 * z, math.max(at(back), at(back + spray) + 2 * z), y + h - 2 * z, fade(c, 0x28))
+    for i = 1, n do local ms = back + spray * ((i * .618) % 1) local px, py = at(ms), y + 5 * z + (h - 10 * z) * ((i * .382 + .1) % 1) ImGui.DrawList_AddLine(dl, px, py, math.min(px + math.max(3 * z, size / 1000 * w * .6), x + w - 3 * z), py, frozen and 0xE6E6E6FF or c, 2 * z) end
+    ImGui.DrawList_AddLine(dl, x + w - 3 * z, y + 2 * z, x + w - 3 * z, y + h - 2 * z, frozen and K.BLUE or 0xE6E6E6FF, 1.6) end,
+  -- the partials: how high (left to right), how loud, and lighter when they go out sooner
+  reson = function(dl, x, y, w, h, z, c, v, set) frame(dl, x, y, w, h, z) local b = K.bodies[set.body] or K.bodies.string
+    local damp, tone, pos, warp, a, top = v "damp" or .35, v "tone" or .6, v "pos" or .27, v "warp" or 0, {}, .01 local same = set.body == "string" or set.body == "tube"
+    for i = 1, 12 do local l = math.log(b[i]) * (1 + .3 * warp) local g = (b.g and b.g[i] or 1) * exp(-math.max(l, 0) * 1.3 * (1 - tone)) * (.12 + .88 * math.abs(sin(pi * pos * (same and b[i] or i)))) a[i] = { l, g, exp(-math.max(l, 0) * 2 * damp) } top = math.max(top, g) end
+    for i = 1, 12 do local px = x + (.1 + .84 * math.min(1, math.max(0, (a[i][1] + .7) / 4.6))) * w ImGui.DrawList_AddLine(dl, px, y + h - 3 * z, px, y + h - 3 * z - (h - 7 * z) * (a[i][2] / top) ^ .6, fade(c, math.floor(90 + 165 * a[i][3])), 2 * z) end end,
   -- how the sound dies away: the whole of it, and the highs in front. Shimmer: lighter towards the end
   reverb = function(dl, x, y, w, h, z, c, v) ImGui.DrawList_AddRectFilled(dl, x, y, x + w, y + h, K.WELL, 3 * z)
     local dec, damp, n = math.max(v "decay" or 3, .05), v "damp" or 0, 44 local p0, sh = math.min((v "pre" or 0) / 1000 / 6, .1), v "shim" or 0

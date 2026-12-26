@@ -2,9 +2,9 @@
 return {
   { "What it is", { "Build your own synth (Poly Grid) or effect (FX Grid) from small modules and cables. What you build is one plug-in on the selected track: it saves with the project and its knobs can be automated." } },
   { "Start", {
-    "Select a track. + Poly Grid gives a small synth, + FX Grid an empty effect. Or take a ready-made one from the menus Synths and Effects. Synths has them by kind: bass, leads, keys, pads and so on. Those under With your own sample want a sound file in the Sampler; it stays when you try the next one. The menu stays open, so you can try one after another; click beside it to close it.",
+    "Select a track. + Poly Grid gives a small synth, + FX Grid an empty effect. Or take a ready-made one under Presets: Synths, by kind (bass, leads, keys, pads and so on), and Effects. The arrows beside it go to the one before and the next. Those under With your own sample want a sound file in the Sampler; it stays when you try the next one. The menu stays open, so you can try one after another; click beside it to close it.",
     "To play a synth: arm the track, choose your MIDI keyboard as its input and turn monitoring on. A MIDI item works too.",
-    "Save keeps a Grid under a name, for any project. Yours are in the menu My own, with Delete at the bottom while one is open." } },
+    "Save keeps a Grid under a name, for any project. Yours are under Presets, My own, with Delete at the bottom while one is open." } },
   { "Modules and cables", {
     "Click a module on the shelf to add it, or drag it to its place. Drop it on a cable to put it in between, or on a module to replace that one.",
     "Drag from a dot on the right of a module to a dot on the left of another. Click the end of a cable and drag it away to unplug.",
@@ -17,6 +17,13 @@ return {
     "3, 5 or 7 stacks that many copies, a little out of tune, for wide and thick sounds. Every copy costs CPU.",
     "Warp bends the wave while it plays. sync: starts over ever faster, for tearing leads. bend and pwm: pressed together on one side. mirror: there and back. Put an envelope or LFO on the knob Warp to hear it move.",
     "Oscillator has 3, 5 and 7 copies as well: a saw with 7 is a supersaw, and costs a third of a wavetable with 7." } },
+  { "Granular", {
+    "Granular cuts a sound into short pieces, grains, and plays a cloud of them. Position says where they come from: click in the picture, or put an LFO on the knob.",
+    "Speed 0 freezes the sound there; 1 goes through it as fast as it was made, whatever the note: a sample gets longer or higher without the other. Below 0 it goes back.",
+    "Short grains (under 50 ms) buzz and stutter, long ones flow. Spray takes them from places further apart. EVEN with very short grains makes a tone of its own.",
+    "The eight built-in sounds need no file: the arrows go through them. For a sound of your own: drop a file on it, or press File or From item. The part used is at most the same as in the Sampler.",
+    "Jumps lets some of the grains sound an octave, or a fifth and an octave, higher. It sits well behind a long Reverb.",
+    "Every grain costs CPU, for every note: Density 3 or 4 is usually full enough." } },
   { "Steps", {
     "A row of values, one after the other, in time with the project. Draw them with the mouse; double-click puts a step back.",
     "Put a cable from out on any knob. For a melody: turn on SEMI, and + / - to go below the note as well, and put out on the pitch of an oscillator.",
@@ -31,10 +38,39 @@ return {
   { "Macros", {
     "The module Macros has four knobs that move others. Drag from one of its dots to a knob; the row under that knob sets how far. One macro can move as many knobs as you like.",
     "A handy start for a sound of your own: one macro on the cutoff, the fold and the reverb together. See One knob pad under Synths, Pads." } },
+  { "Morph: four sounds in one", {
+    "The module Morph is a square with a sound in every corner: A, B, C and D. Drag the spot, and every knob of the Grid goes smoothly from one sound to the other. It needs no cables.",
+    "Turn knobs until you like what you hear and press Save A. Turn on and press Save B, and so on. A corner you have not saved is the sound as it was when you added the module.",
+    "No idea where to start? Vary keeps your sound in A and makes three variations of it for the other corners. Pitch and volume stay as they are.",
+    "A knob you turn later changes in all four corners, until you save a corner again.",
+    "X and Y are knobs like any other: put an LFO, a macro or the modulation wheel on them, or automate them in REAPER." } },
   { "Held and smooth", {
     "Sample / Hold takes a value of what comes in at every gate and keeps it. Noise at in and a square LFO at gate give the classic random steps; the gate of Note In gives every note a value of its own.",
     "track follows while the gate is open and stands still when it closes. Without a cable at gate it runs at its own Rate.",
     "Lag makes jumps smooth. Put it behind Steps for sliding notes, or behind a square LFO for a soft chopper. Up and Down have their own time; line with a pitch moves at so many ms an octave." } },
+  { "Share a Grid", {
+    "Share copies the whole Grid as one line of text. Put it in a forum post, a message or a note.",
+    "To load one: copy the line, from TKG1: up to and including the = at the end, and press Paste code under the +. You see what it is before you press Load.",
+    "The modules, cables and knobs are in it, and wavetables you made yourself. Samples and tables of other synths are not: only their names go along.",
+    "A code can only hold modules and settings this window knows. It cannot run anything on your computer." } },
+  { "Draw a wavetable", {
+    "Press Draw... on a Wavetable. Draw the wave with the mouse on the left, or its harmonics on the right. The synth plays what you draw, also in a note you hold.",
+    "At the top are the waves in a row. Click one to work on it: Position goes along, so that is the one you hear. + Wave adds one.",
+    "Make a row of it turns one wave into sixteen: Open, Sync, Squeeze, Fold or Drift. Then move Position with an envelope or LFO and the sound travels through them.",
+    "From a sound takes 32 waves out of the audio item you selected, or out of a file. A voice, a guitar or a horn on one note works best.",
+    "Save writes it as a .wav in My wavetables and puts it in the module. It never writes over another table. Back to the old one leaves everything as it was." } },
+  { "Live Grains", {
+    "Live Grains makes a cloud of the sound that comes in now. It keeps the last seconds and plays short pieces of them, spread in time and from left to right.",
+    "Back is how long ago the pieces are taken, Spray how far apart. Small Size with little Density stutters, large Size with much Density is a haze.",
+    "FREEZE holds what came in last. The cloud goes on for as long as you like while the track plays something else, or nothing. Automate it, or put a gate on freeze: with the gate of Note In a key holds the sound.",
+    "Jumps lets part of the pieces sound an octave higher, or a fifth and an octave. With Feedback every round climbs further.",
+    "In a Poly Grid it comes after the voices: put it before Out." } },
+  { "Resonator", {
+    "The Resonator is a body that rings along with what goes in: a string, a tube, wood, glass, a bell or a drum skin. Put drums, a voice or noise in it.",
+    "In a Poly Grid it can also be the instrument: leave in empty, and every note strikes it.",
+    "Tones makes it one body, two a fifth apart, a chord, or a whole scale like the open strings of a harp. chord and scale take their tones from the key below; PROJECT KEY follows the key at the top of TK Bit.",
+    "In an effect KEYS is off: it is tuned to the root of the key. Turn KEYS on and the notes on the track play it.",
+    "Decay is how long it rings, Damp lets the highs go sooner, Tone is how bright, Position is where it is struck, Stretch pulls the partials apart. Short and dull is a thud, long and bright a bowl." } },
   { "In the key", {
     "Pitch Quantize brings whatever comes in to the nearest tone of a scale: random values, an LFO or steps become a melody that fits. Put out on the pitch of an oscillator.",
     "PROJECT KEY follows the key at the top of TK Bit. For a scale of your own use the arrows, or click the keys on and off.",
@@ -57,7 +93,7 @@ return {
     "Ring Mod: ring and am for bells and robots; up and down with less than 1 Hz and Mix at half for an endless swirl.",
     "Phaser and EQ run once for all notes in a synth: put them near Out." } },
   { "Glide, mono and legato", {
-    "Glide / Mono in the top line adds the module Glide. It works for the whole synth and needs no cables.",
+    "Glide / Mono, in the list under the number of voices, adds the module Glide. It works for the whole synth and needs no cables.",
     "poly: as many notes as Voices. mono: one note at a time, each starts again. legato: a note played while another is held goes on in the same sound. Let it go, and the one still held comes back.",
     "Glide is the time to the next note. TIED ONLY: it glides only when you play tied.",
     "Bend range sets how many semitones the pitch wheel goes, up to 48. Without this module it is 2." } },
@@ -76,10 +112,12 @@ return {
   { "Notes", {
     "In a synth most modules hear the notes by themselves: see the keys NOTE and KEYS on a module.",
     "An effect hears one note at a time, the last one played. LFO, Random, Filter and Sampler have a key for it. Note: at the top shows what comes in, a click lets go of a hanging note.",
-    "An effect behind a synth on the same track: turn on Pass notes in the synth." } },
+    "An effect behind a synth on the same track: turn on Pass notes in the synth, in the list under its number of voices." } },
   { "Other plug-ins", { "Modulator Out moves a knob of any plug-in on the same track. Drag from its dot to a knob in TK Bit's Devices panel, or turn the knob a little in the plug-in's own window and press the button on the module." } },
   { "Good to know", {
+    "The + at the top puts another Grid on this track or takes this one away. The key with the number of voices also has Glide / Mono and Pass notes; it is orange while one of those is on.",
+    "The signs on the right: Fit, Tidy up, Scope, Map, Help and Over arrange. Point at one to see what it does.",
     "Over arrange lays this window on REAPER's track area (needs js_ReaScriptAPI).",
-    "2x quality sounds cleaner with distortion and FM, and costs about twice the CPU.",
+    "2x (2x quality) sounds cleaner with distortion and FM, and costs about twice the CPU.",
     "A project with a Grid, opened on another computer: start TK Grid once there, it makes the plug-in again from the project. Sample files have to be there too." } },
 }

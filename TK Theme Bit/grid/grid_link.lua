@@ -85,11 +85,12 @@ function Link.swap(tr, fx, new, carry, done)
   -- a file from an earlier generator has its states in another order: then nothing goes along
   if "grid_" .. ho ~= Link.ident(tr, fx) then carry = false end
   local file, mn = Link.install(new)
+  local force = Link.force or {} Link.force = nil -- knobs that get another value with this change: { [slider number] = value }
   local fresh = Link.fresh Link.fresh = nil -- another patch was opened: every knob as that patch says, not as it stands now
   if file:find(Link.ident(tr, fx) or "?", 1, true) then
-    if fresh then
+    if fresh or next(force) then
       r.Undo_BeginBlock2(0) if Link.pre then Link.pre() Link.pre = nil end
-      for _, m in ipairs(new.mods) do for _, k in ipairs(Gen.knobs(new, m)) do r.TrackFX_SetParam(tr, fx, m.s[k[1]] - 1, Gen.raw(k, m.k[k[1]] or k[3])) end end
+      for _, m in ipairs(new.mods) do for _, k in ipairs(Gen.knobs(new, m)) do local n = m.s[k[1]] if fresh or force[n] then r.TrackFX_SetParam(tr, fx, n - 1, Gen.raw(k, not fresh and force[n] or m.k[k[1]] or k[3])) end end end
       r.Undo_EndBlock2(0, Link.undo or "TK Grid: open patch", -1)
     end
     done(true, 0, true, "same") return true
@@ -100,7 +101,7 @@ function Link.swap(tr, fx, new, carry, done)
   if not fresh then for _, m in ipairs(old.mods) do for k, n in pairs(m.s) do had[n] = m.id .. "." .. k .. "." .. m.type end end end
   for i = 1, Gen.SLOTS do r.gmem_write(select(2, Gen.passed(i)), 0) end
   for _, m in ipairs(new.mods) do for _, k in ipairs(Gen.knobs(new, m)) do local n = m.s[k[1]]
-    if had[n] == m.id .. "." .. k[1] .. "." .. m.type then r.gmem_write(select(2, Gen.passed(n)), 1) else vals[n] = m.k[k[1]] or k[3] raw[n] = Gen.raw(k, vals[n]) end end end
+    if force[n] and not fresh then vals[n] = force[n] raw[n] = Gen.raw(k, force[n]) elseif had[n] == m.id .. "." .. k[1] .. "." .. m.type then r.gmem_write(select(2, Gen.passed(n)), 1) else vals[n] = m.k[k[1]] or k[3] raw[n] = Gen.raw(k, vals[n]) end end end
   local title = Link.undo or "Grid: change patch"
   local pre = Link.pre Link.pre = nil -- something of the caller's that belongs to the same undo step
   local function before() if pre then pre() pre = nil end end
@@ -199,7 +200,7 @@ function Link.follow(now) local t = r.time_precise() if Link.busy or not now and
   local mask = Gen.mask(root, sc)
   for i = -1, r.CountTracks(0) - 1 do local tr = i < 0 and r.GetMasterTrack(0) or r.GetTrack(0, i)
     for fx = 0, r.TrackFX_GetCount(tr) - 1 do local h = Link.ident(tr, fx) if h then local l = FO.h[h]
-      if l == nil then l = {} local ok, p = pcall(Link.patch, tr, fx) if ok and p then for _, m in ipairs(p.mods) do if m.type == "quant" and m.s then l[#l + 1] = m.s end end FO.h[h] = l end end
+      if l == nil then l = {} local ok, p = pcall(Link.patch, tr, fx) if ok and p then for _, m in ipairs(p.mods) do if (m.type == "quant" or m.type == "reson") and m.s then l[#l + 1] = m.s end end FO.h[h] = l end end
       for _, q in ipairs(l) do if r.TrackFX_GetParam(tr, fx, q.follow - 1) > .5 then
         for k, v in pairs { mask = mask, root = root } do if math.abs(r.TrackFX_GetParam(tr, fx, q[k] - 1) - v) > .01 then r.TrackFX_SetParam(tr, fx, q[k] - 1, v) end end end end end end end
 end

@@ -84,20 +84,58 @@ function T.get(f)
     c.name = T.short(f) end
   c.at = r.time_precise() T.cache[key] = c T.n = T.n + 1 return c
 end
+-- an fft in place: re and im are 1 .. n, n a power of two; back = true: the way back (without 1 / n)
+local TW = {}
+function T.fft(re, im, back)
+  local n = #re local j = 0
+  for i = 0, n - 2 do if i < j then re[i + 1], re[j + 1], im[i + 1], im[j + 1] = re[j + 1], re[i + 1], im[j + 1], im[i + 1] end local k = n >> 1 while k <= j do j = j - k k = k >> 1 end j = j + k end
+  local len = 2
+  while len <= n do local half = len >> 1 local t = TW[len] if not t then t = {} for i = 0, half - 1 do t[i * 2 + 1], t[i * 2 + 2] = math.cos(2 * math.pi * i / len), math.sin(2 * math.pi * i / len) end TW[len] = t end
+    for i = 0, half - 1 do local c, s = t[i * 2 + 1], back and t[i * 2 + 2] or -t[i * 2 + 2]
+      for a = i + 1, n, len do local b = a + half local x, y = re[b] * c - im[b] * s, re[b] * s + im[b] * c re[b], im[b] = re[a] - x, im[a] - y re[a], im[a] = re[a] + x, im[a] + y end end
+    len = len * 2 end
+end
+-- a wave of 2048 points -> its harmonics: a[k] sine, b[k] cosine, k = 1 .. 512; and back
+function T.apart(w) local re, im = {}, {} for i = 1, 2048 do re[i], im[i] = w[i], 0 end T.fft(re, im) local a, b = {}, {} for k = 1, 512 do a[k], b[k] = -im[k + 1] / 1024, re[k + 1] / 1024 end return a, b end
+function T.together(a, b) local re, im = {}, {} for i = 1, 2048 do re[i], im[i] = 0, 0 end for k = 1, math.min(#a, 512) do re[k + 1], im[k + 1] = b[k], -a[k] end T.fft(re, im, true) return re end
+local function loud(w) local top = 0 for i = 1, 2048 do top = math.max(top, math.abs(w[i])) end return top end
+function T.even(w) local top = loud(w) if top > 1e-9 then for i = 1, 2048 do w[i] = w[i] / top end end return w end
+T.loud = loud
+-- every wave of a table, at most `max` of them, as 2048 points
+function T.waves(f, max)
+  local o, t = {}, Gen.TABLES[f]
+  if t then T.get(f) if not FN[t[1] .. "a"] then built(t) end local n = math.min(t[2], max)
+    for i = 0, n - 1 do local m, a, b = n > 1 and i / (n - 1) or 0, {}, {} for k = 1, 512 do a[k], b[k] = FN[t[1] .. "a"](k, m), t.b and FN[t[1] .. "b"](k, m) or 0 end o[i + 1] = T.even(T.together(a, b)) end return o end
+  local q, why = read(f) if not q then return nil, why end local n = math.min(q.count, max)
+  for i = 0, n - 1 do local get, w = q.get(n > 1 and math.floor(i * (q.count - 1) / (n - 1) + .5) or 0), {}
+    for p = 0, 2047 do local x = p * q.size / 2048 local a = math.floor(x) local v = get(a) if x > a then v = v + (get((a + 1) % q.size) - v) * (x - a) end w[p + 1] = v == v and v or 0 end o[i + 1] = w end
+  return o
+end
+-- the points in a row -> a .wav in dir. Never over another file: the same name with a number then
+local function store(o, size, dir, base)
+  local top = 1e-9 for i = 1, #o do top = math.max(top, math.abs(o[i])) end
+  local t = {} for i = 1, #o, 256 do local e = math.min(i + 255, #o) for j = i, e do o[j] = o[j] / top end t[#t + 1] = ("<" .. ("f"):rep(e - i + 1)):pack(table.unpack(o, i, e)) end
+  local data, clm = table.concat(t), ("<!>%d 10000000 wavetable"):format(size) if #clm % 2 == 1 then clm = clm .. " " end
+  local body = "WAVE" .. "fmt " .. ("<I4I2I2I4I4I2I2"):pack(16, 3, 1, 44100, 176400, 4, 32) .. "clm " .. ("<I4"):pack(#clm) .. clm .. "data" .. ("<I4"):pack(#data) .. data
+  body = "RIFF" .. ("<I4"):pack(#body) .. body
+  r.RecursiveCreateDirectory(dir, 0)
+  for i = 1, 999 do local p = dir .. base .. (i > 1 and " " .. i or "") .. ".wav" local h = io.open(p, "rb") local s = h and h:read("a") if h then h:close() end
+    if not s then h = io.open(p, "wb") if not h then return nil, "Could not write " .. p end local ok = h:write(body) ok = h:close() and ok
+      h = io.open(p, "rb") s = h and h:read("a") if h then h:close() end if not ok or s ~= body then os.remove(p) return nil, "Could not write it (is the disk full?)." end return p, size
+    elseif s == body then return p, size end end
+  return nil, "Could not write " .. base
+end
+T.mine = DATA .. "Wavetables/"
+function T.keep(waves, name) local o = {} for _, w in ipairs(waves) do for i = 1, 2048 do o[#o + 1] = w[i] end end
+  name = name:gsub('[%c\\/:*?"<>|]', " "):gsub("^[%s.]+", ""):gsub("[%s.]+$", "") if name == "" then name = "My table" end
+  local p, e = store(o, 2048, T.mine, name) if p and T.started then T.start() end return p, e end
 -- what goes into the patch for a file: its path and points per wave. A .wt or .vitaltable is written as .wav first
 function T.take(f)
   if Gen.TABLES[f] then return f, 2048 end
   local q, why = read(f) if not q then return nil, why end
   if f:lower():match("%.wav$") then return f, q.size end
-  local o, top = {}, 1e-9 for k = 0, q.count - 1 do local get = q.get(k) for i = 0, q.size - 1 do local v = get(i) if v ~= v then v = 0 end o[#o + 1] = v top = math.max(top, math.abs(v)) end end
-  local t = {} for i = 1, #o, 256 do local e = math.min(i + 255, #o) for j = i, e do o[j] = o[j] / top end t[#t + 1] = ("<" .. ("f"):rep(e - i + 1)):pack(table.unpack(o, i, e)) end
-  local data, clm = table.concat(t), ("<!>%d 10000000 wavetable"):format(q.size) if #clm % 2 == 1 then clm = clm .. " " end
-  local body = "WAVE" .. "fmt " .. ("<I4I2I2I4I4I2I2"):pack(16, 3, 1, 44100, 176400, 4, 32) .. "clm " .. ("<I4"):pack(#clm) .. clm .. "data" .. ("<I4"):pack(#data) .. data
-  body = "RIFF" .. ("<I4"):pack(#body) .. body
-  r.RecursiveCreateDirectory(T.own, 0) local base = T.short(f)
-  for i = 1, 99 do local p = T.own .. base .. (i > 1 and " " .. i or "") .. ".wav" local h = io.open(p, "rb") local s = h and h:read("a") if h then h:close() end
-    if not s then h = io.open(p, "wb") if not h then return nil, "Could not write " .. p end h:write(body) h:close() return p, q.size elseif s == body then return p, q.size end end
-  return nil, "Could not write " .. base
+  local o = {} for k = 0, q.count - 1 do local get = q.get(k) for i = 0, q.size - 1 do local v = get(i) if v ~= v then v = 0 end o[#o + 1] = v end end
+  return store(o, q.size, T.own, T.short(f))
 end
 
 -- the list: folders of other synths and of your own, read bit by bit ----------------------------------------------------

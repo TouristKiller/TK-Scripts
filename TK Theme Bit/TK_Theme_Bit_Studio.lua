@@ -760,7 +760,7 @@ local function title()
   local x, y = r.ImGui_GetCursorScreenPos(ctx)
   local w = r.ImGui_GetContentRegionAvail(ctx)
   text_at(dl, x, y + 3, C.text, "STUDIO", 13, true)
-  local docked = r.ImGui_IsWindowDocked(ctx)
+  local docked = S.docked                          -- (asked in the window itself: in its scrolling part it says no)
   r.ImGui_SetCursorScreenPos(ctx, x + w - 38, y + 3)
   if hit("dock", 16, 16) then
     S.dock_to = docked and 0 or inspector_dock() or -1
@@ -777,6 +777,77 @@ local function title()
   r.ImGui_DrawList_AddLine(dl, x + w - 4, y + 7, x + w - 12, y + 15, c, 1.5)
   r.ImGui_SetCursorScreenPos(ctx, x, y + 20)
   r.ImGui_Dummy(ctx, 1, 1)
+end
+
+---------------------------------------------------------------- the keys at the foot
+-- The inspector's row (its FOOTER and foot_icon), at the same spot of the window: as a tab beside it
+-- the icons stay where they are. Change both together.
+local FOOT_H, FOOT_PAD = 30, 3
+local FOOTER = {
+  { "browser", 50124, "Browser (Media Explorer)" },
+  { "project", 40021, "Project settings" },
+  { "studio", nil, "Close Studio" },
+  { "hand", nil, "(not used yet)" },
+  { "sep" },
+  { "keys", 40377, "Keyboard (virtual MIDI keyboard)" },
+}
+
+-- Bitwig's footer icons: light and filled, 16 px
+local function foot_icon(dl, kind, x, y, col)
+  local bg = C.empty
+  if kind == "browser" then
+    r.ImGui_DrawList_AddCircle(dl, x + 6.5, y + 6.5, 4.5, col, 0, 2)
+    r.ImGui_DrawList_AddLine(dl, x + 10, y + 10, x + 14.5, y + 14.5, col, 2.4)
+  elseif kind == "project" then
+    -- a page with its top-right corner folded
+    r.ImGui_DrawList_AddRectFilled(dl, x + 3, y + 1, x + 13, y + 15, col, 1)
+    r.ImGui_DrawList_AddTriangleFilled(dl, x + 9, y + 1, x + 13.5, y + 0.5, x + 13.5, y + 5, bg)
+    r.ImGui_DrawList_AddTriangleFilled(dl, x + 9, y + 1, x + 9, y + 5, x + 13, y + 5, 0x9A9A9AFF)
+  elseif kind == "studio" then
+    -- a speaker: body, tweeter, woofer
+    r.ImGui_DrawList_AddRectFilled(dl, x + 3, y + 0.5, x + 13, y + 15.5, col, 2)
+    r.ImGui_DrawList_AddCircleFilled(dl, x + 8, y + 4.2, 1.6, bg)
+    r.ImGui_DrawList_AddCircleFilled(dl, x + 8, y + 10.2, 3.6, bg)
+    r.ImGui_DrawList_AddCircleFilled(dl, x + 8, y + 10.2, 1.4, col)
+  elseif kind == "hand" then
+    -- a pointing hand: finger up, palm, knuckles, thumb
+    r.ImGui_DrawList_AddRectFilled(dl, x + 6, y + 0.5, x + 8.6, y + 9, col, 1.3)
+    r.ImGui_DrawList_AddRectFilled(dl, x + 8.8, y + 5.5, x + 10.8, y + 9, col, 1)
+    r.ImGui_DrawList_AddRectFilled(dl, x + 11, y + 6.5, x + 13, y + 9.5, col, 1)
+    r.ImGui_DrawList_AddRectFilled(dl, x + 3.2, y + 8.5, x + 6, y + 12, col, 1.2)
+    r.ImGui_DrawList_AddRectFilled(dl, x + 5, y + 8, x + 13, y + 15.5, col, 2.5)
+  elseif kind == "keys" then
+    -- a keyboard: white keys with seams, black keys on top
+    r.ImGui_DrawList_AddRectFilled(dl, x + 1, y + 1, x + 15, y + 15, col, 1)
+    for k = 1, 3 do r.ImGui_DrawList_AddLine(dl, x + 1 + k * 3.5, y + 1, x + 1 + k * 3.5, y + 15, bg, 1) end
+    for k = 1, 3 do
+      local cx = x + 1 + k * 3.5
+      r.ImGui_DrawList_AddRectFilled(dl, cx - 1.2, y + 1, cx + 1.2, y + 9, bg)
+    end
+  end
+end
+
+local function footer(x, y, w)
+  local dl = r.ImGui_GetWindowDrawList(ctx)
+  r.ImGui_DrawList_AddLine(dl, x, y, x + w, y, C.line, 1)
+  r.ImGui_SetCursorScreenPos(ctx, x + FOOT_PAD, y + 5)
+  for i, f in ipairs(FOOTER) do
+    if i > 1 then r.ImGui_SameLine(ctx, 0, 6) end
+    local bx, by = r.ImGui_GetCursorScreenPos(ctx)
+    if f[1] == "sep" then
+      r.ImGui_Dummy(ctx, 2, 20)
+      r.ImGui_DrawList_AddLine(dl, bx + 1, by + 3, bx + 1, by + 17, 0x5A5A5AFF, 1)
+    else
+      if r.ImGui_InvisibleButton(ctx, "##foot" .. i, 20, 20) then
+        if f[1] == "studio" then S.close = true
+        elseif f[2] then r.defer(function() r.Main_OnCommand(f[2], 0) end) end
+      end
+      local hov = r.ImGui_IsItemHovered(ctx)
+      local on = f[1] == "studio" or f[2] and r.GetToggleCommandState(f[2]) == 1
+      foot_icon(dl, f[1], bx + 2, by + 2, on and C.accent or (hov and 0xFFFFFFFF or 0xC4C4C4FF))
+      if hov then r.ImGui_SetTooltip(ctx, f[3]) end
+    end
+  end
 end
 
 local STYLE = {
@@ -839,29 +910,40 @@ function loop()
   r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_WindowPadding(), PAD, 4)
   r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_ItemSpacing(), 6, 5)
   r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_FrameRounding(), 2)
-  r.ImGui_SetNextWindowSize(ctx, 250, 790, r.ImGui_Cond_FirstUseEver())
+  r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_WindowPadding(), 0, 0)    -- (the window's own; its scrolling part has PAD)
+  r.ImGui_SetNextWindowSize(ctx, 250, 820, r.ImGui_Cond_FirstUseEver())
   r.ImGui_SetNextWindowSizeConstraints(ctx, 190, 120, 600, 4000)
   if S.dock_to then r.ImGui_SetNextWindowDockID(ctx, S.dock_to) S.dock_to = nil end
   local flags = r.ImGui_WindowFlags_NoCollapse() | r.ImGui_WindowFlags_NoTitleBar()
-    | (S.hold and r.ImGui_WindowFlags_NoScrollWithMouse() or 0)
+    | r.ImGui_WindowFlags_NoScrollbar() | r.ImGui_WindowFlags_NoScrollWithMouse()
   local visible, open = r.ImGui_Begin(ctx, "Studio", true, flags)
+  r.ImGui_PopStyleVar(ctx)
   if visible then
-    title()
-    head("OUTPUT") draw_output()
-    head("MASTER") draw_master()
-    head("SOLO") draw_solo()
-    if head("METRONOME", "More...") then r.Main_OnCommand(40363, 0) end   -- Options: Show metronome/pre-roll settings
-    draw_metronome()
-    head("COUNT-IN") draw_countin()
-    head("PRE-ROLL") draw_preroll()
-    r.ImGui_Dummy(ctx, 1, 2)
-    local x, y = r.ImGui_GetCursorScreenPos(ctx)
-    local w = r.ImGui_GetContentRegionAvail(ctx)
-    r.ImGui_DrawList_AddRectFilled(r.ImGui_GetWindowDrawList(ctx), x - PAD, y - 3, x + w + PAD, y - 2, C.line)
-    r.ImGui_SetCursorScreenPos(ctx, x, y + 3)
-    local k = keys({ { "matrix", "Routing matrix", r.GetToggleCommandState(40251) == 1 }, { "audio", "Audio settings", false } }, w)
-    if k == "matrix" then r.Main_OnCommand(40251, 0)                      -- View: Show routing matrix
-    elseif k == "audio" then r.defer(function() r.Main_OnCommand(40099, 0) end) end   -- Audio device configuration...
+    S.docked = r.ImGui_IsWindowDocked(ctx)
+    local wx, wy = r.ImGui_GetWindowPos(ctx)
+    local ww, wh = r.ImGui_GetWindowSize(ctx)
+    -- the panel scrolls; the keys stay at the bottom
+    if r.ImGui_BeginChild(ctx, "##body", 0, -FOOT_H, r.ImGui_ChildFlags_AlwaysUseWindowPadding(),
+        S.hold and r.ImGui_WindowFlags_NoScrollWithMouse() or 0) then
+      title()
+      head("OUTPUT") draw_output()
+      head("MASTER") draw_master()
+      head("SOLO") draw_solo()
+      if head("METRONOME", "More...") then r.Main_OnCommand(40363, 0) end   -- Options: Show metronome/pre-roll settings
+      draw_metronome()
+      head("COUNT-IN") draw_countin()
+      head("PRE-ROLL") draw_preroll()
+      r.ImGui_Dummy(ctx, 1, 2)
+      local x, y = r.ImGui_GetCursorScreenPos(ctx)
+      local w = r.ImGui_GetContentRegionAvail(ctx)
+      r.ImGui_DrawList_AddRectFilled(r.ImGui_GetWindowDrawList(ctx), x - PAD, y - 3, x + w + PAD, y - 2, C.line)
+      r.ImGui_SetCursorScreenPos(ctx, x, y + 3)
+      local k = keys({ { "matrix", "Routing matrix", r.GetToggleCommandState(40251) == 1 }, { "audio", "Audio settings", false } }, w)
+      if k == "matrix" then r.Main_OnCommand(40251, 0)                      -- View: Show routing matrix
+      elseif k == "audio" then r.defer(function() r.Main_OnCommand(40099, 0) end) end   -- Audio device configuration...
+      r.ImGui_EndChild(ctx)
+    end
+    footer(wx, wy + wh - FOOT_H + 1, ww)
     local dock = r.ImGui_IsWindowDocked(ctx) and tostring(r.ImGui_GetWindowDockID(ctx)) or ""
     if dock ~= S.dock then
       -- (moved by hand, and the inspector is docked: with it or not is remembered)
@@ -875,9 +957,7 @@ function loop()
       if tonumber(dock) ~= S.want then S.dock_to = S.want end
       S.want = nil
     end
-    S.hover = r.ImGui_IsWindowHovered(ctx, r.ImGui_HoveredFlags_AllowWhenBlockedByActiveItem())
-    local wx, wy = r.ImGui_GetWindowPos(ctx)
-    local ww, wh = r.ImGui_GetWindowSize(ctx)
+    S.hover = r.ImGui_IsWindowHovered(ctx, r.ImGui_HoveredFlags_AllowWhenBlockedByActiveItem() | r.ImGui_HoveredFlags_ChildWindows())
     local ax, ay = r.ImGui_PointConvertNative(ctx, wx - 6, wy - 6, true)
     local bx, by = r.ImGui_PointConvertNative(ctx, wx + ww + 6, wy + wh + 6, true)
     S.box = { ax, ay, bx, by }

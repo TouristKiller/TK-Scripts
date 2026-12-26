@@ -27,7 +27,7 @@ local function look()
   local f, b = fonts()
   if K and KF == f then return end
   K, KF = dofile(dir .. "/grid/grid_look.lua")(IG, f, b), f
-  K.vowels = LIB.vowels
+  K.vowels = LIB.vowels K.bodies = LIB.bodies
   Def = dofile(dir .. "/grid/grid_def.lua")(Gen, K)
 end
 
@@ -44,7 +44,7 @@ local function ident(tr, i)
   end
 end
 -- the knobs you want first: macros that move something, then what most sounds are shaped with
-local FIRST = { { "filter", "cut" }, { "filter", "res" }, { "wtable", "pos" }, { "wtable", "amt" }, { "fold", "fold" }, { "formant", "vow" }, { "comb", "fb" }, { "pluck", "damp" }, { "adsr", "a" }, { "adsr", "r" },
+local FIRST = { { "morph", "x" }, { "morph", "y" }, { "filter", "cut" }, { "filter", "res" }, { "wtable", "pos" }, { "wtable", "amt" }, { "fold", "fold" }, { "formant", "vow" }, { "comb", "fb" }, { "lgrain", "mix" }, { "lgrain", "back" }, { "lgrain", "size" }, { "reson", "decay" }, { "reson", "tone" }, { "pluck", "damp" }, { "adsr", "a" }, { "adsr", "r" },
   { "delay", "ms" }, { "phaser", "mix" }, { "chorus", "mix" }, { "reverb", "mix" }, { "drive", "db" }, { "out", "vol" } }
 local function main_knobs(p)
   local out, by = {}, {}
@@ -269,7 +269,7 @@ end
 local function chosen(c)
   local s = P.sel[c.guid]
   if s and c.by[s] then return c.by[s] end
-  for _, t in ipairs { "filter", "formant", "fold", "wtable", "pluck", "comb", "osc", "reverb", "delay" } do
+  for _, t in ipairs { "filter", "formant", "fold", "wtable", "pluck", "comb", "reson", "osc", "reverb", "delay" } do
     for _, m in ipairs(c.p.mods) do if m.type == t then return m end end
   end
   return c.p.mods[1]
@@ -327,6 +327,7 @@ function P.draw(c, tr, i, guid, x, y, w, h, dl)
     local l = Link.sources(tr)
     st = { l[1] and "hears " .. Link.called(l[1].tr) .. (l[2] and " + " .. #l - 1 or "") or "no track yet: choose one in the Grid" }
   end
+  if d.cloud then st = { d.set.file ~= "" and (d.set.file:match("[^/\\]+$") or d.set.file) or d.set.sound, d.set.shape } end
   if d.scale and m.s then                            -- (its key)
     local function at(k) return math.floor(r.TrackFX_GetParam(tr, i, m.s[k] - 1) + 0.5) end
     local sc = Gen.scale(at "root", at "mask")

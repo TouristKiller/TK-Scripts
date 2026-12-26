@@ -53,7 +53,7 @@ local list = {
 
 -- More of them, by kind. Written short: { id, type, knobs, set }, and cables as chains: "osc>flt>env>outp" goes from out to in
 -- each time, "fenv.env>flt.mod" names the places. The last number of the head is the volume. The window finds the places.
-local VER = { osc = 2, adsr = 2, filter = 2, lfo = 4, wtable = 1, mix = 1, noise = 2, reverb = 1, chorus = 1, pluck = 1, glide = 1, delay = 3, blend = 1, pan = 1, random = 2, scale = 1, vca = 1, drive = 1, crush = 1, sampler = 1, note = 2, out = 3, allpass = 2, steps = 1, points = 1, fold = 1, ring = 1, comb = 1, formant = 1, phaser = 1, eq = 1, sub = 1, macro = 1, hold = 1, lag = 1, quant = 1, chance = 1, euclid = 1, logic = 1, ratchet = 1, side = 1 }
+local VER = { osc = 2, adsr = 2, filter = 2, lfo = 4, wtable = 1, mix = 1, noise = 2, reverb = 1, chorus = 1, pluck = 1, glide = 1, delay = 3, blend = 1, pan = 1, random = 2, scale = 1, vca = 1, drive = 1, crush = 1, sampler = 1, grain = 1, note = 2, out = 3, allpass = 2, steps = 1, points = 1, fold = 1, ring = 1, comb = 1, formant = 1, phaser = 1, eq = 1, sub = 1, macro = 1, morph = 1, reson = 1, lgrain = 1, hold = 1, lag = 1, quant = 1, chance = 1, euclid = 1, logic = 1, ratchet = 1, side = 1 }
 local group
 list.groups = { { "To start with", "First synth" } }
 local function G(name) group = { name } list.groups[#list.groups + 1] = group end
@@ -398,5 +398,88 @@ N("Night train", 4, -5, { { "ea", "euclid", { steps = 16, hits = 6 } }, O(-12, "
   "ea.out>fe.gate ea.out>ba.gate fe.env>flt.mod osc>flt>ba>mix.a eb.out>ch.gate ch.yes>ha.gate nz>hp>ha>mix.b wt>va>pe>mix.c fl>va.gain mix>rv>outp")
 N("Falling stars", 8, -17, { { "dn", "lfo", { rate = 1 }, { clock = "bar", wave = "rsaw" } }, { "pq", "quant", { range = 1.5 } }, O(0, "sine", { ratio = 3.01 }, "mo"), EG("me", 1, 260, 0, 200, .4), O(12, "sine", { pm = .3 }, "car"), EG("env", 1, 700, 0, 700, .4), { "pan", "pan", { mod = .6 } }, D(375, .6, .4), R(.42, 6, 1, { shim = .25 }) },
   "dn>pq.in pq.out>car.pitch pq.out>mo.pitch pq.gate>me.gate pq.gate>env.gate mo>me>car.pm car>env>pan dn>pan.mod pan>dl>bl.wet pan>bl.dry bl>rv>outp")
+
+-- Granular (after 0.9.54)
+G "Clouds of grains"
+local function C(sound, pos, k, set) k, set = k or {}, set or {} k.pos, set.sound = pos, sound return { "gr", "grain", k, set } end
+N("Cathedral of grains", 6, -1, { C("Choir", .45, { size = 320, dens = 3, spray = .08, ["dr.out>pos"] = .3 }), { "dr", "random", { rate = .15, glide = 1 } }, { "flt", "filter", { cut = 3800, res = .05, mod = 0, key = .3 } }, E("env", 450, 1000, 1, 1400, .2), R(.4, 6, .9) },
+  "dr>gr.k_pos gr>flt>env>rv>outp")
+N("Cloud of strings", 6, -1, { C("Strings", .25, { size = 260, dens = 3.5, spray = .12, rnd = 12, ["fe.env>pos"] = -.2 }), E("fe", 900, 1500, .3, 900, .4), E("env", 280, 1000, .95, 900, .3), { "ch", "chorus", { mix = .3, rate = .25, depth = 3 } }, R(.32, 4) },
+  "fe.env>gr.k_pos gr>env>ch>rv>outp")
+N("Glass rain", 6, -4.5, { C("Glass", .5, { size = 170, dens = 1.6, spray = .7, tune = 12, width = 1 }, { shape = "pluck", jump = "5+8" }), E("env", 5, 900, .9, 900, .3), D(375, .5, .35), R(.42, 7, .9) },
+  "gr>env>dl>bl.wet env>bl.dry bl>rv>outp")
+N("Breathing brass", 6, -1, { C("Brass", .1, { size = 140, dens = 4, spray = .05, ["lf.out>pos"] = .3 }), { "lf", "lfo", { rate = .5 }, { clock = "bar", wave = "sine", bi = "off" } }, { "flt", "filter", { cut = 2200, res = .1, mod = 1.2, key = .3 } }, E("fe", 220, 900, .5, 400, .5), E("env", 60, 900, .9, 350, .4), R(.28, 3) },
+  "lf>gr.k_pos fe.env>flt.mod gr>flt>env>rv>outp")
+N("Stuttering organ", 6, 0.5, { C("Organ", .6, { size = 62, dens = .7, spray = .02, rnd = 0, width = .4 }, { shape = "flat", even = "on" }), { "lf", "lfo", { rate = .12 }, { note = "off" } }, { "flt", "filter", { cut = 1800, res = .3, mod = 1.6, key = .3 }, { model = "ladder" } }, E("env", 3, 500, .85, 160, .3), D(281, .4, .28), R(.2, 2) },
+  "lf>flt.mod gr>flt>env>dl>bl.wet env>bl.dry bl>rv>outp")
+N("Bell dust", 6, 7, { C("Bells", .6, { size = 420, dens = 1.8, spray = .5, width = 1 }, { shape = "pluck", jump = "oct" }), E("env", 3, 2500, .5, 1600, .5), { "ph", "phaser", { mix = .25, rate = .1 } }, R(.45, 8, 1, { shim = .25 }) },
+  "gr>env>ph.in ph>rv>outp")
+N("Wind with a voice", 4, 4.5, { { "gl", "glide", { time = 180 }, { mode = "legato" } }, C("Breath", .3, { size = 220, dens = 4, spray = .1, ["dr.out>pos"] = .45 }), { "dr", "random", { rate = .4, glide = 1 } }, E("env", 320, 1000, 1, 900, .3), D(500, .4, .25), R(.4, 6, .9) },
+  "dr>gr.k_pos gr>env>dl>bl.wet env>bl.dry bl>rv>outp")
+N("Metal tide", 6, 4.5, { C("Metal", .8, { size = 500, dens = 3, spray = .2, speed = -.3, tune = -12, width = 1 }, { shape = "swell" }), { "flt", "filter", { cut = 1400, res = .2, mod = 0, key = .4 } }, E("env", 500, 1500, .9, 1800, .2), R(.45, 9, 1) },
+  "gr>flt>env>rv>outp")
+N("Swarm bass", 4, -10.5, { C("Strings", .05, { size = 24, dens = 2, spray = .01, tune = -12, rnd = 20, width = .5 }), { "sb", "sub", { level = .5 } }, { "flt", "filter", { cut = 420, res = .3, mod = 2.6, key = .4, drive = 4 }, { model = "ladder" } }, E("fe", 2, 350, .25, 160, .5), E("env", 2, 500, .8, 130, .3) },
+  "gr>flt>sb>env>outp fe.env>flt.mod")
+N("Pluck in a cloud", 6, -2, { { "pl", "pluck", { decay = 4, damp = .35, hard = .45, pos = .3, rel = 500 } }, C("Choir", .6, { size = 300, dens = 3, spray = .3, width = 1 }, { jump = "oct" }), E("env", 700, 1000, .9, 1200, .3), { "mix", "mix", { a = .5, b = .6 } }, D(375, .4, .25), R(.35, 5) },
+  "gr>env>mix.b pl>mix.a mix>dl>bl.wet mix>bl.dry bl>rv>outp")
+N("Slow vowel walk", 6, -1.5, { C("Choir", 0, { size = 200, dens = 4, spray = .04, speed = .5 }), { "vib", "lfo", { rate = 5.1, fade = 700, delay = 400 } }, { "sc", "scale", { amt = .008 } }, E("env", 90, 900, .95, 500, .3), R(.3, 3.5) },
+  "vib>sc>gr.pitch gr>env>rv>outp")
+A "With your own sample"
+N("Stretched to a cloud", 6, -1.5, { C("Choir", 0, { size = 160, dens = 5, spray = .03, speed = .25 }), E("env", 40, 1000, 1, 700, .3), R(.3, 4) }, "gr>env>rv>outp")
+
+-- four sounds in one: the corners of a Morph. X4{ module = { knob = { A, B, C, D } } }; the slider itself is their middle
+G "Four sounds in one"
+local function MO(x, y, k) k = k or {} k.x, k.y = x, y return { "mor", "morph", k } end
+local function X4(t) for _, m in ipairs(list[#list].mods) do for k, v in pairs(t[m.id] or {}) do local mid = (v[1] + v[2] + v[3] + v[4]) / 4 m.c = m.c or {} m.k = m.k or {} m.k[k] = mid m.c[k] = ("%.5g %.5g %.5g %.5g %.5g"):format(mid, v[1], v[2], v[3], v[4]) end end end
+N("Four skies", 6, -7.5, { MO(.5, .5), W("Glass", .3, "5", { det = 12, width = 1 }), { "flt", "filter", { cut = 1500, res = .1, mod = 0, key = .3 } }, E("env", 500, 1000, .95, 1300, .2), { "ch", "chorus", { mix = .3, rate = .25, depth = 3 } }, R(.4, 6, .9) }, "wt>flt>env>ch>rv>outp")
+X4 { wt = { pos = { .05, .9, .4, .65 }, det = { 5, 24, 12, 40 } }, flt = { cut = { 700, 7000, 280, 2600 }, res = { .05, .1, .45, .6 } }, rv = { mix = { .25, .4, .5, .7 }, decay = { 3, 6, 9, 14 } }, ch = { mix = { .1, .5, .3, .6 } } }
+N("Around the world", 6, -7.5, { MO(.5, .5, { ["la.out>x"] = .5, ["lb.out>y"] = .5 }), { "la", "lfo", { rate = .07 }, { note = "off" } }, { "lb", "lfo", { rate = .07, phase = .25 }, { note = "off" } }, W("Choir", .3, "5", { det = 12, width = 1 }), { "flt", "filter", { cut = 1500, res = .1, mod = 0, key = .3 } }, E("env", 350, 1000, .95, 1200, .2), { "ph", "phaser", { mix = .3, rate = .1 } }, R(.38, 5, .8) },
+  "la>mor.k_x lb>mor.k_y wt>flt>env>ph.in ph>rv>outp")
+X4 { wt = { pos = { 0, .8, .35, 1 }, det = { 6, 20, 30, 10 } }, flt = { cut = { 600, 6000, 2200, 900 }, res = { .05, .2, .5, .3 } }, ph = { mix = { 0, .2, .6, .4 } }, rv = { mix = { .25, .35, .4, .6 } } }
+N("Bass with four faces", 4, -8.5, { MO(0, 1), { "gl", "glide", { time = 50 }, { mode = "legato" } }, B("Basic shapes", .6, "sync", .1, "3", { tune = -12, det = 9, width = .5 }), { "sb", "sub", { level = .5 } }, { "fd", "fold", { fold = 1, mix = .3 } }, { "flt", "filter", { cut = 500, res = .3, mod = 2, key = .4, drive = 4 }, { model = "ladder" } }, E("fe", 2, 280, .2, 140, .5), E("env", 2, 500, .8, 120, .3) },
+  "wt>fd.in fd>flt>sb>env>outp fe.env>flt.mod")
+X4 { wt = { pos = { .1, .66, .9, .5 }, amt = { 0, .1, .5, .8 } }, fd = { mix = { 0, .1, .5, .9 }, fold = { .5, 1, 3, 5 } }, flt = { cut = { 160, 500, 300, 1200 }, res = { .1, .45, .6, .2 }, mod = { 1, 3, 4, 1.5 } }, fe = { d = { 200, 320, 120, 600 } } }
+N("Pluck to pad", 6, -9, { MO(0, .5), U(0, "saw", "5", 14, .9), { "flt", "filter", { cut = 900, res = .15, mod = 2, key = .4 } }, E("fe", 2, 260, .1, 200, .5), E("env", 2, 400, .3, 300, .4), D(375, .4, .25), R(.3, 4) },
+  "osc>flt>env>dl>bl.wet env>bl.dry bl>rv>outp fe.env>flt.mod")
+X4 { outp = { vol = { -8, -13.5, -7, -14 } }, env = { a = { 2, 500, 2, 900 }, d = { 260, 1200, 160, 1500 }, s = { 0, .9, .05, 1 }, r = { 260, 1200, 160, 1800 } }, fe = { a = { 1, 400, 1, 900 }, d = { 240, 1200, 120, 1500 }, s = { 0, .5, 0, .8 } }, flt = { cut = { 700, 900, 350, 400 }, mod = { 3, 1.5, 4.5, 3 }, res = { .1, .1, .5, .35 } }, rv = { mix = { .2, .4, .15, .55 } }, osc = { cents = { 8, 22, 4, 34 } } }
+N("Every note its own colour", 6, -5.5, { MO(.5, .5, { ["ra.out>x"] = .5, ["rb.out>y"] = .5 }), { "nt", "note" }, { "nz", "noise" }, { "ny", "noise" }, { "ra", "hold" }, { "rb", "hold" }, W("Metal", .3, "3", { det = 8, width = .8 }), { "flt", "filter", { cut = 1500, res = .15, mod = 0, key = .4 } }, E("env", 2, 500, .15, 500, .5), D(281, .4, .28), R(.28, 3) },
+  "nz>ra.in ny>rb.in nt.gate>ra.gate nt.gate>rb.gate ra>mor.k_x rb>mor.k_y wt>flt>env>dl>bl.wet env>bl.dry bl>rv>outp")
+X4 { wt = { pos = { 0, .4, .7, 1 } }, flt = { cut = { 600, 2200, 1100, 7000 }, res = { .1, .55, .3, .05 } } }
+N("Four beats of the bar", 6, -15, { MO(.5, .5, { ["lx.out>x"] = .5, ["ly.out>y"] = .5 }), { "lx", "lfo", { rate = 1 }, { clock = "1/2", wave = "square", note = "off" } }, { "ly", "lfo", { rate = 1 }, { clock = "bar", wave = "square", note = "off" } }, U(0, "saw", "5", 14, .9), { "fo", "formant", { vow = 1, mix = .5, mod = 0 } }, { "flt", "filter", { cut = 1500, res = .2, mod = 0, key = .3 } }, E("env", 8, 700, .9, 220, .3), D(375, .4, .22), R(.22, 2.5) },
+  "lx>mor.k_x ly>mor.k_y osc>fo.in fo>flt>env>dl>bl.wet env>bl.dry bl>rv>outp")
+X4 { fo = { vow = { 0, 1.5, 3, 4 }, mix = { .2, .9, .9, .5 } }, flt = { cut = { 900, 3200, 1500, 6000 }, res = { .3, .1, .5, .05 } } }
+N("Press for another world", 6, -11, { MO(.02, .5, { ["nt.wheel>x"] = 1 }), { "nt", "note" }, O(0, "sine", { ratio = 2 }, "mo"), E("me", 1, 700, .3, 400, .5), O(0, "sine", { pm = .3 }, "car"), E("env", 3, 1500, .5, 500, .5), { "cr", "crush", { rate = 40000, bits = 14 } }, { "ch", "chorus", { mix = .3, rate = .4, depth = 3 } }, R(.25, 3) },
+  "nt.wheel>mor.k_x mo>me>car.pm car>cr.in cr>env>ch>rv>outp")
+X4 { car = { pm = { .12, .9, .12, .9 } }, mo = { ratio = { 2, 3.5, 2, 3.5 } }, cr = { rate = { 44000, 9000, 44000, 9000 } }, rv = { mix = { .2, .5, .2, .5 }, decay = { 2.5, 9, 2.5, 9 } } }
+
+-- the Resonator: struck by the notes, or ringing along with something else
+G "Bodies that ring"
+local function Z(body, tones, k, set, id) set = set or {} set.body, set.tones = body, tones return { id or "re", "reson", k or {}, set } end
+N("Bowl on the table", 6, -9, { Z("glass", "one", { decay = 12, damp = .15, tone = .55, rel = 2500 }), R(.35, 6, .9) }, "re>rv>outp")
+N("Wooden bars", 8, -5, { Z("wood", "one", { decay = 5, damp = .2, tone = .55, pos = .45 }, { ring = "on" }), R(.18, 1.8, .5) }, "re>rv>outp")
+N("Bell tower", 6, -9, { Z("bell", "one", { tune = -12, decay = 9, damp = .2, tone = .75 }, { ring = "on" }), R(.35, 6, 1) }, "re>rv>outp")
+N("Tuned drums", 6, -9.5, { Z("drum", "one", { tune = -12, decay = 4, damp = .1, tone = .6, pos = .35 }, { ring = "on" }), { "nz", "noise", {}, { stereo = "on" } }, E("en", .5, 45, 0, 40, .6), { "hp", "filter", { cut = 1800, res = .1, mod = 0, key = 0 }, { mode = "hp" } }, { "mix", "mix", { a = 1, b = .12 } }, R(.15, 1.2, .5) },
+  "re>mix.a nz>hp>en>mix.b mix>rv>outp")
+N("One finger harp", 6, -9, { Z("string", "chord", { decay = 5, damp = .3, tone = .7, pos = .2, rel = 900 }), D(375, .4, .25), R(.3, 4) }, "re>dl>bl.wet re>bl.dry bl>rv>outp")
+N("Breath in a tube", 4, -6, { { "nz", "noise", {}, { stereo = "on" } }, E("en", 180, 600, .5, 250, .4), Z("tube", "one", { decay = 1.2, damp = .3, tone = .6, rel = 400 }), { "vib", "lfo", { rate = 4.8, fade = 700, delay = 400 } }, { "sc", "scale", { amt = .008 } }, R(.3, 3.5) },
+  "nz>en>re.in vib>sc>re.pitch re>rv>outp")
+N("Bowed glass", 6, -6, { { "nz", "noise", {}, { stereo = "on" } }, E("en", 700, 1000, 1, 900, .3), Z("glass", "5th", { decay = 6, damp = .3, tone = .45, rel = 1500, ["dr.out>pos"] = .3 }), { "dr", "random", { rate = .4, glide = 1 } }, R(.4, 7, .9) },
+  "nz>en>re.in dr>re.k_pos re>rv>outp")
+N("Saw through a scale", 6, -6, { O(0, "saw"), E("en", 2, 140, 0, 120, .4), Z("string", "scale", { decay = 6, damp = .35, tone = .6, rel = 1800, mix = .85 }), R(.35, 5, .8) }, "osc>en>re.in re>rv>outp")
+N("Rain on a kalimba", 6, -8, { { "ea", "euclid", { steps = 16, hits = 9 } }, { "ch", "chance", { chance = .7 } }, { "nz", "noise" }, { "sh", "hold" }, { "pq", "quant", { range = 1 } }, Z("wood", "one", { tune = 12, decay = 8, damp = .15, tone = .6, pos = .4 }), { "pan", "pan", { mod = .6 } }, D(281, .4, .3), R(.3, 4) },
+  "ea.out>ch.gate ch.yes>re.gate nz>sh.in ea.out>sh.gate sh>pq.in pq.out>re.pitch re>pan sh>pan.mod pan>dl>bl.wet pan>bl.dry bl>rv>outp")
+N("Bending metal", 6, -4.5, { Z("bell", "one", { decay = 10, damp = .2, tone = .7, rel = 2500, ["be.env>warp"] = .5 }), { "be", "adsr", { a = 1200, d = 1500, s = .2, r = 1500, vel = 0 } }, { "ph", "phaser", { mix = .3, rate = .12 } }, R(.4, 7, 1) },
+  "be.env>re.k_warp re>ph.in ph>rv>outp")
+N("Body in four hands", 6, -4.5, { MO(.5, .5), Z("string", "one", { decay = 5, rel = 900 }), D(375, .4, .22), R(.3, 4) }, "re>dl>bl.wet re>bl.dry bl>rv>outp")
+X4 { re = { decay = { 1, 9, .4, 14 }, damp = { .5, .1, .7, .3 }, tone = { .35, .9, .6, .5 }, warp = { 0, .35, -.6, .9 }, pos = { .45, .1, .3, .05 } } }
+
+-- Live Grains: a cloud of what was just played. It comes after the voices, so it goes on when the notes stop
+A "Clouds of grains"
+local function LG(k, set) return { "lg", "lgrain", k, set or {} } end
+N("Plucks in a snowstorm", 8, 1, { { "pl", "pluck", { decay = 4, damp = .3, hard = .5, pos = .25, rel = 400 } }, LG({ mix = .5, back = 250, spray = 900, size = 90, dens = 3, fb = .35, width = 1 }, { shape = "pluck", jump = "5+8" }), R(.3, 5) }, "pl>lg>rv>outp")
+N("Keys that climb", 6, -7, { O(0, "sine", { ratio = 2 }, "mo"), E("me", 1, 600, .1, 300, .5), O(0, "sine", { pm = .25 }, "car"), E("env", 2, 1200, .15, 400, .5), LG({ mix = .45, back = 350, spray = 150, size = 260, dens = 4, tune = 12, fb = .55, width = 1 }), R(.35, 6, .9) },
+  "mo>me>car.pm car>env>lg>rv>outp")
+N("Pad in a haze", 6, -10, { W("Soft to bright", .4, "5", { det = 14, width = 1 }), { "flt", "filter", { cut = 1600, res = .1, mod = 0, key = .3 } }, E("env", 300, 1000, .9, 900, .2), LG({ mix = .7, back = 100, spray = 1400, size = 420, dens = 6, rnd = 14, fb = .3, width = 1 }, { way = "both", jump = "oct" }), R(.35, 6, .9) },
+  "wt>flt>env>lg>rv>outp")
 
 return list
