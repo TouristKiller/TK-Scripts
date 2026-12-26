@@ -33,7 +33,7 @@
 
  <category name="TK Workbench">
      <reapack name="TK_Workbench.lua" type="script" desc="TK Workbench">
-    <version name="1.0.21" author="TouristKiller" time="2026-12-22T21:08:50Z">
+    <version name="1.0.22" author="TouristKiller" time="2026-12-26T02:11:00Z">
      <source main="main">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/TK_Workbench.lua</source>
      <source main="main" file="TK_Workbench_2.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/TK_Workbench_2.lua</source>
      <source main="main" file="TK_Instrument_Rack_Horizontal.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/TK_Instrument_Rack_Horizontal.lua</source>
@@ -90,6 +90,7 @@
      <source file="community/Track Namer (example).lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/community/Track%20Namer%20(example).lua</source>
      <source file="core/fx_shots.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/core/fx_shots.lua</source>
      <source file="core/ui.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/core/ui.lua</source>
+    <source file="core/system_fonts.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/core/system_fonts.lua</source>
     <source file="core/ui_scale.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/core/ui_scale.lua</source>
     <source file="core/quick_fx_menu.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/core/quick_fx_menu.lua</source>
     <source file="core/routing.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/core/routing.lua</source>
@@ -370,10 +371,9 @@
      <source type="effect" file="TK Scripts/Mixer/TK_Control_Room_Meter.jsfx">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/Effects/TK_Control_Room_Meter.jsfx</source>
      <source type="effect" file="TK Scripts/Mixer/TK_Control_Room_Downmix.jsfx">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/Effects/TK_Control_Room_Downmix.jsfx</source>
     <changelog><![CDATA[
-                v1.0.21:
-                + Plugin Browser: drag a plugin onto the FX window of an item, the FX chain or a floating plugin, and it is added to that item. No Shift needed. This needs js_ReaScriptAPI. If the FX chains of several items are open and it is not clear which one you mean, nothing is added; with SWS installed the right one is always found.
-                + Plugin Browser: New option, off by default: Drop on items without Shift (in the menu, under Display). A plugin dropped on an item then goes to that item, and on an empty spot to the track. When off, hold Shift to drop on an item, as before.
-                + Plugin Browser: holding Shift while dragging is now also seen when another window has the keyboard.
+                v1.0.22:
+                + Font: under Preferences > General you can now choose the font Workbench is drawn in. "Show system fonts..." lists every font installed on your computer, on Windows, macOS and Linux, with a search field. Default is the system sans-serif, as before.
+                + The large digits and texts of Transport, Timepiece, Cue, Lyrics and Control Room follow the chosen font. Notes keeps its own font setting.
 ]]></changelog>
      </version>
      </reapack>

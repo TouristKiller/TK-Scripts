@@ -3,6 +3,7 @@ local Theme = require("core.theme")
 local UI = require("core.ui")
 local Metronome = require("core.metronome")
 local UIScale = require("core.ui_scale")
+local Fonts = require("core.system_fonts")
 local MeterEngine = require("core.meter_engine")
 local Layouts = require("core.channel_layouts")
 
@@ -2235,10 +2236,10 @@ local function get_meter_value_font(ctx, font_size)
   if not r.ImGui_CreateFont then return nil end
   font_size = math.max(UIScale.round(16), math.floor((tonumber(font_size) or UIScale.round(20)) + 0.5))
   state.meter_value_fonts = type(state.meter_value_fonts) == "table" and state.meter_value_fonts or {}
-  local key = tostring(font_size)
+  local key = Fonts.family() .. "|" .. tostring(font_size)
   if state.meter_value_fonts[key] then return state.meter_value_fonts[key] end
-  local ok, font = pcall(r.ImGui_CreateFont, "sans-serif", font_size)
-  if not ok or not font then return nil end
+  local font = Fonts.create(font_size)
+  if not font then return nil end
   if r.ImGui_Attach then pcall(r.ImGui_Attach, ctx, font) end
   state.meter_value_fonts[key] = font
   return font

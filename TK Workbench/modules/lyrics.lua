@@ -2,6 +2,7 @@ local r = reaper
 local Theme = require("core.theme")
 local UI = require("core.ui")
 local UIScale = require("core.ui_scale")
+local Fonts = require("core.system_fonts")
 
 local M = {
   id = "lyrics",
@@ -66,11 +67,11 @@ local function ensure_settings(app)
 end
 
 local function ensure_font(app)
-  if state.font or not r.ImGui_CreateFont then return state.font end
-  local ok, font = pcall(r.ImGui_CreateFont, "sans-serif", 18)
-  if ok and font then
+  if (state.font and state.font_family == Fonts.family()) or not r.ImGui_CreateFont then return state.font end
+  local font = Fonts.create(18)
+  if font then
     if r.ImGui_Attach then pcall(r.ImGui_Attach, app.ctx, font) end
-    state.font = font
+    state.font, state.font_family = font, Fonts.family()
   end
   return state.font
 end

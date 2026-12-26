@@ -1,6 +1,7 @@
 local r = reaper
 local Theme = require("core.theme")
 local UIScale = require("core.ui_scale")
+local Fonts = require("core.system_fonts")
 local Engine = require("core.cue_engine")
 local Presets = require("core.cue_presets")
 local Audio = require("core.cue_audio")
@@ -286,11 +287,11 @@ end
 -- text sitting on top of whatever was measured to go underneath it.
 local function get_font(ctx, size)
   size = math.max(UIScale.round(12), math.floor(size / 4) * 4)
-  local key = tostring(size)
+  local key = Fonts.family() .. "|" .. tostring(size)
   if state.fonts[key] then return state.fonts[key], size end
   if not r.ImGui_CreateFont then return nil, size end
-  local ok, font = pcall(r.ImGui_CreateFont, "sans-serif", size)
-  if not ok or not font then return nil, size end
+  local font = Fonts.create(size)
+  if not font then return nil, size end
   if r.ImGui_Attach then pcall(r.ImGui_Attach, ctx, font) end
   state.fonts[key] = font
   return font, size

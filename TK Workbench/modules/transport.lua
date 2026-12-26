@@ -3,6 +3,7 @@ local Theme = require("core.theme")
 local Metronome = require("core.metronome")
 local UI = require("core.ui")
 local UIScale = require("core.ui_scale")
+local Fonts = require("core.system_fonts")
 local Selection = require("core.selection")
 local Navigator = require("core.navigator")
 
@@ -570,10 +571,10 @@ end
 local function get_font(ctx, size)
   if not r.ImGui_CreateFont then return nil end
   size = math.max(10, math.floor((tonumber(size) or 24) + 0.5))
-  local key = tostring(size)
+  local key = Fonts.family() .. "|" .. tostring(size)
   if state.fonts[key] then return state.fonts[key] end
-  local ok, font = pcall(r.ImGui_CreateFont, "sans-serif", size)
-  if not ok or not font then return nil end
+  local font = Fonts.create(size)
+  if not font then return nil end
   if r.ImGui_Attach then pcall(r.ImGui_Attach, ctx, font) end
   state.fonts[key] = font
   return font

@@ -1,7 +1,10 @@
 -- @description TK Workbench
 -- @author TouristKiller
--- @version 1.0.21
+-- @version 1.0.22
 -- @changelog:
+-- v1.0.22
+--   + Font: under Preferences > General you can now choose the font Workbench is drawn in. "Show system fonts..." lists every font installed on your computer, on Windows, macOS and Linux, with a search field. Default is the system sans-serif, as before.
+--   + The large digits and texts of Transport, Timepiece, Cue, Lyrics and Control Room follow the chosen font. Notes keeps its own font setting.
 -- v1.0.21
 --   + Plugin Browser: drag a plugin onto the FX window of an item, the FX chain or a floating plugin, and it is added to that item. No Shift needed. This needs js_ReaScriptAPI. If the FX chains of several items are open and it is not clear which one you mean, nothing is added; with SWS installed the right one is always found.
 --   + Plugin Browser: New option, off by default: Drop on items without Shift (in the menu, under Display). A plugin dropped on an item then goes to that item, and on an empty spot to the track. When off, hold Shift to drop on an item, as before.
@@ -53,6 +56,7 @@ local ModuleLoader = require("core.module_loader")
 local Community = require("core.community_modules")
 local UI = require("core.ui")
 local UIScale = require("core.ui_scale")
+local Fonts = require("core.system_fonts")
 local Profile = require("core.profile")
 local ModuleIcons = require("core.module_icons")
 
@@ -218,7 +222,8 @@ end
 
 local function get_scaled_font()
   local scale = set_ui_scale(app.settings.ui_scale or 1.0)
-  if math.abs(scale - 1.0) < 0.01 then return nil end
+  Fonts.set(app.settings.ui_font)
+  if math.abs(scale - 1.0) < 0.01 and Fonts.is_default() then return nil end
   if not r.ImGui_CreateFont then return nil end
   app.cache.ui_fonts = app.cache.ui_fonts or {}
   if app.cache.ui_font_ctx ~= ctx then
@@ -226,10 +231,10 @@ local function get_scaled_font()
     app.cache.ui_font_ctx = ctx
   end
   local font_size = math.max(10, math.floor(13 * scale + 0.5))
-  local key = tostring(font_size)
+  local key = Fonts.family() .. "|" .. tostring(font_size)
   if app.cache.ui_fonts[key] then return app.cache.ui_fonts[key], font_size end
-  local ok, font = pcall(r.ImGui_CreateFont, "sans-serif", font_size)
-  if not ok or not font then return nil end
+  local font = Fonts.create(font_size)
+  if not font then return nil end
   if r.ImGui_Attach then pcall(r.ImGui_Attach, ctx, font) end
   app.cache.ui_fonts[key] = font
   return font, font_size
@@ -1923,6 +1928,60 @@ function profile_ui.toggle_set(set, on)
   app.status = set.label .. (on and " modules hidden" or " modules shown")
 end
 
+-- Preferences > General: the font everything in Workbench is drawn in. The
+-- default, then the fonts installed on this computer, found on request.
+function profile_ui.choose_font(name)
+  app.settings.ui_font = name ~= Fonts.default() and name or nil
+  Fonts.set(app.settings.ui_font)
+  app.cache.ui_fonts = {}
+  app.status = "Font: " .. (app.settings.ui_font or "Default")
+  save_settings()
+end
+
+function profile_ui.draw_font_choice()
+  local cache = app.cache
+  local chosen = app.settings.ui_font
+  r.ImGui_TextColored(ctx, Theme.colors.text_dim, "Font")
+  local width = UIScale.round(220)
+  r.ImGui_SetNextItemWidth(ctx, width)
+  if r.ImGui_SetNextWindowSizeConstraints then
+    r.ImGui_SetNextWindowSizeConstraints(ctx, width, 0, width * 1.4, UIScale.round(360))
+  end
+  local keep_flag = r.ImGui_SelectableFlags_NoAutoClosePopups or r.ImGui_SelectableFlags_DontClosePopups
+  local keep_open = keep_flag and keep_flag() or 0
+  if r.ImGui_BeginCombo(ctx, "##workbench_font", chosen or "Default") then
+    if r.ImGui_Selectable(ctx, "Default (system sans-serif)", chosen == nil) then profile_ui.choose_font(nil) end
+    r.ImGui_Separator(ctx)
+    local fonts = Fonts.list()
+    if not fonts then
+      if r.ImGui_Selectable(ctx, "Show system fonts...", false, keep_open) then
+        Fonts.scan()
+        cache.font_search_focus = true
+      end
+      if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Lists every font installed on this computer (takes a moment the first time)") end
+    else
+      if cache.font_search_focus then r.ImGui_SetKeyboardFocusHere(ctx) cache.font_search_focus = false end
+      r.ImGui_SetNextItemWidth(ctx, -1)
+      local _, query = r.ImGui_InputTextWithHint(ctx, "##workbench_font_search", "Search " .. #fonts .. " system fonts", cache.font_search or "")
+      cache.font_search = query
+      local needle = (query or ""):lower()
+      for _, name in ipairs(fonts) do
+        if needle == "" or name:lower():find(needle, 1, true) then
+          if r.ImGui_Selectable(ctx, name .. "##workbench_sysfont", chosen == name) then profile_ui.choose_font(name) end
+        end
+      end
+      r.ImGui_Separator(ctx)
+      if r.ImGui_Selectable(ctx, "Rescan system fonts", false, keep_open) then Fonts.scan() end
+    end
+    r.ImGui_EndCombo(ctx)
+  end
+  if chosen then
+    r.ImGui_SameLine(ctx, 0, UIScale.gap(6))
+    if r.ImGui_SmallButton(ctx, "Default##workbench_font_default") then profile_ui.choose_font(nil) end
+    if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Back to the system sans-serif") end
+  end
+end
+
 -- Preferences > Modules: Workbench's own modules and those made by users, each
 -- in a list of its own. A tick means something else in the two: show or hide
 -- here, run someone else's code there.
@@ -2059,6 +2118,7 @@ local function draw_preferences_settings()
       r.ImGui_EndCombo(ctx)
     end
     r.ImGui_PopItemWidth(ctx)
+    profile_ui.draw_font_choice()
     r.ImGui_Separator(ctx)
     r.ImGui_PushItemWidth(ctx, UIScale.round(160))
     local alpha_pct = math.floor((app.settings.window_bg_alpha or 1.0) * 100 + 0.5)
