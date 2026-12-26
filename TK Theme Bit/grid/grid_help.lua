@@ -5,6 +5,12 @@ return {
     "Select a track. + Poly Grid gives a small synth, + FX Grid an empty effect. Or take a ready-made one under Presets: Synths, by kind (bass, leads, keys, pads and so on), and Effects. The arrows beside it go to the one before and the next. Those under With your own sample want a sound file in the Sampler; it stays when you try the next one. The menu stays open, so you can try one after another; click beside it to close it.",
     "To play a synth: arm the track, choose your MIDI keyboard as its input and turn monitoring on. A MIDI item works too.",
     "Save keeps a Grid under a name, for any project. Yours are under Presets, My own, with Delete at the bottom while one is open." } },
+  { "Dice", {
+    "The die in the top row opens a tray with dice, in the place of the modules. Choose a mood (or Any) and press Roll the dice: a new synth, or a new effect, is built for you out of ordinary modules, to play, change and save like any other. On a track without a Grid you choose Synth or Effect on the right; with an instrument on the track it starts at Effect.",
+    "Every die is one part: Sound, Colour, Shape, Motion and Space (an effect has no Sound). Click one die to throw only that one again. The others stay, with the knobs you turned in them; modules and cables you added yourself go.",
+    "A closed lock under a die: it stays when you roll the rest. So keep the sound you like and throw everything around it, also in another mood.",
+    "Back, on the right, or Ctrl+Z brings back the Grid from before a throw. The dice belong to the Grid: they are still there in a saved project.",
+  } },
   { "Modules and cables", {
     "Click a module on the shelf to add it, or drag it to its place. Drop it on a cable to put it in between, or on a module to replace that one.",
     "Drag from a dot on the right of a module to a dot on the left of another. Click the end of a cable and drag it away to unplug.",

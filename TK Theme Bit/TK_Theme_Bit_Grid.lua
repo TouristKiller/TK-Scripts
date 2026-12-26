@@ -55,6 +55,7 @@ local HELP = { audioin = "The sound that comes into this effect.", out = "What t
   adsr = "Envelope with its own amplifier: sound at in comes out as loud as the envelope. env = the envelope itself.", pan = "Left or right. Cable to mod moves it.", join = "Two sounds: one left, one right.", modout = "Lets this signal move a knob of any plug-in on this track, or of this Grid. Drag from its dot to a knob here or in TK Bit's Devices panel. For a plug-in's own window: turn the knob a little, then press the button.", scale = "Times Amount, plus Offset. Without a cable a fixed value." }
 -- making a wavetable yourself (E: what it needs of this window, filled in below)
 local E = {} local DR = dofile(FILES .. "grid_draw.lua")(ImGui, ctx, K, Gen, TB, S, E)
+local RO = dofile(FILES .. "grid_roll.lua")(ImGui, ctx, K, S, E, dofile(FILES .. "grid_dice.lua")(LIB)) -- (the dice)
 local W, TITLE, ROW, KH = Def.W, Def.TITLE, Def.ROW, Def.KH -- (W: most modules)
 local COL, KIND, NEWEST = K.COL, K.KIND, {} for t in pairs(COL) do NEWEST[t] = #LIB[t] end
 
@@ -993,6 +994,7 @@ local ICON = {
   tidy = { r = { { -6.5, -5, 3.4, 4 }, { -6.5, 1, 3.4, 4 }, { -1.7, -5, 3.4, 6 }, { 3.1, -5, 3.4, 4 } } },
   scope = { (function() local t = {} for i = 0, 16 do t[i + 1] = { -6.5 + 13 * i / 16, -4.2 * math.sin(2 * math.pi * i / 16) } end return t end)() },
   map = { r = { { -7, -5, 14, 10 }, { -5, -3, 5, 4, true } } },
+  dice = { r = { { -6, -6, 12, 12 }, { -3.8, -3.8, 2.4, 2.4, true }, { -1.2, -1.2, 2.4, 2.4, true }, { 1.4, 1.4, 2.4, 2.4, true } } },
   over = { { { 3.5, -5 }, { -7, -5 }, { -7, 2.5 } }, r = { { -3.5, -1.5, 10.5, 6.5, true } } },
 }
 local function icon(id, lit, tip, w)
@@ -1109,13 +1111,14 @@ local function toolbar()
     local x, y = ImGui.GetCursorPos(ctx) ImGui.SetCursorPos(ctx, ImGui.GetWindowWidth(ctx) - 34, y)
     if icon("cross", false, "Close the Grid") then S.quit = true end ImGui.SetCursorPos(ctx, x, y)
   end
-  STEP.run() ROOM = OV.on and 30 or 0
+  STEP.run() RO.step() ROOM = OV.on and 30 or 0
   -- on the left: the track
   local _, name = r.GetTrackName(S.tr) local nx, ny = ImGui.GetCursorScreenPos(ctx) local nw = ImGui.CalcTextSize(ctx, name) ImGui.Dummy(ctx, nw, CHIP) ImGui.DrawList_AddText(ImGui.GetWindowDrawList(ctx), nx, ny + (CHIP - ImGui.GetTextLineHeight(ctx)) / 2, 0x969696FF, name)
   -- the presets: before the names of the Grids, so these keys stay where they are whatever is loaded
   gap(12) if icon("back", false, "The preset before this one. It takes the place of this Grid (Ctrl+Z brings it back)", 24) then STEP.go(-1) end gap(2)
   fold("presets", chip("Presets", MENU.open == "presets", "Ready-made synths and effects, and your own", true), true, presets)
-  gap(2) if icon("on", false, "The next preset. It takes the place of this Grid (Ctrl+Z brings it back)", 24) then STEP.go(1) end line_between()
+  gap(2) if icon("on", false, "The next preset. It takes the place of this Grid (Ctrl+Z brings it back)", 24) then STEP.go(1) end
+  gap(6) if icon("dice", RO.on, "Dice: throws a new Grid for you") then RO.on = not RO.on end line_between()
   -- the Grids of this track, and a new one
   for i, fx in ipairs(S.list or {}) do if i > 1 then gap(4) end if chip(tab_name(i, fx) .. "##tab" .. i, S.nr == i, "Grid " .. i .. " on this track") and S.nr ~= i then S.nr = i S.key = nil end end
   if S.p or #(S.list or {}) > 0 then gap(4)
@@ -1269,11 +1272,11 @@ local function draw()
       ImGui.PopTextWrapPos(ctx) ImGui.EndChild(ctx) end
     return
   end
-  if not S.p then ImGui.TextWrapped(ctx, "No Grid on this track yet. + Poly Grid gives a small synth, + FX Grid an empty effect. For a synth: arm the track and choose your MIDI keyboard as its input.") return end
+  if not S.p then if RO.on then ImGui.Separator(ctx) RO.tray() end ImGui.TextWrapped(ctx, "No Grid on this track yet. + Poly Grid gives a small synth, + FX Grid an empty effect. For a synth: arm the track and choose your MIDI keyboard as its input.") return end
   local deaf = deaf_to() if deaf then
     ImGui.AlignTextToFramePadding(ctx) ImGui.TextColored(ctx, 0xFFB52EFF, "Grid " .. deaf .. " keeps the notes for itself, so this effect does not hear them.")
     gap(10) if key("Let them through", true, "Turns on Pass notes in Grid " .. deaf) and not S.busy then let_through(deaf) end end
-  local dm = DR.module() ImGui.Separator(ctx) if not dm then palette() end -- (while you draw, that room is for the drawing)
+  local dm = DR.module() ImGui.Separator(ctx) if dm then elseif RO.on then RO.tray() else palette() end -- (while you draw, that room is for the drawing)
   local tm = S.tb and mod(S.tb) if not tm or tm.type ~= "wtable" then S.tb = nil end
   if ImGui.BeginChild(ctx, "patch", S.tb and -316 or 0, dm and -DR.H or 0, 0, ImGui.WindowFlags_NoScrollbar | ImGui.WindowFlags_NoScrollWithMouse) then canvas() ImGui.EndChild(ctx) end
   sources()
@@ -1302,7 +1305,7 @@ local function loop()
   if OV.want ~= nil then OV.set(OV.want) OV.want = nil S.fit = true end
   if open and not S.quit then r.defer(loop) end
 end
-E.commit, E.key, E.gap, E.mod = commit, key, gap, mod
+E.commit, E.key, E.gap, E.mod, E.load, E.now = commit, key, gap, mod, load_example, OWN.now
 -- Position of a Wavetable: where the knob is, and where a cable has it now; with v: put it there
 function E.pos(m, v) if not m.s or not m.s.pos or S.busy then return end local n = m.s.pos - 1 if v then kset(n, v) r.TrackFX_EndParamEdit(S.tr, S.fx, n) return end
   return (kget(n)), S.livepos end
@@ -1319,5 +1322,5 @@ local function says_open(v)
 end
 says_open(1)
 r.atexit(function() DR.quit() says_open(0) if r.set_action_options and not GRID_TEST then r.set_action_options(8) end r.gmem_write(42, 0) r.gmem_write(44, 0) r.DeleteExtState("TK_KNOB_DRAG", "src", false) end)
-if GRID_TEST then GRID_TEST.STEP = STEP GRID_TEST.SH = SH GRID_TEST.DR = DR GRID_TEST.MO = MO GRID_TEST.TB = TB GRID_TEST.SIDE = SIDE GRID_TEST.set_table = set_table GRID_TEST.SP = SP GRID_TEST.kplace = kplace GRID_TEST.remove = remove_grid GRID_TEST.OV = OV GRID_TEST.OWN = OWN GRID_TEST.MENU = MENU GRID_TEST.tab_name = tab_name GRID_TEST.deaf = function() return deaf_to() end GRID_TEST.let = let_through GRID_TEST.ONLY = ONLY GRID_TEST.load_example = load_example GRID_TEST.look_up = look_up GRID_TEST.S, GRID_TEST.EX, GRID_TEST.POLY, GRID_TEST.drop, GRID_TEST.mod, GRID_TEST.insert, GRID_TEST.kget, GRID_TEST.kset, GRID_TEST.height, GRID_TEST.def, GRID_TEST.commit, GRID_TEST.load, GRID_TEST.add, GRID_TEST.del, GRID_TEST.Link, GRID_TEST.Gen = S, EXAMPLES, POLY, drop_new, mod, insert, kget, kset, height, def, commit, load_example, add_module, del_module, Link, Gen end
+if GRID_TEST then GRID_TEST.RO = RO GRID_TEST.STEP = STEP GRID_TEST.SH = SH GRID_TEST.DR = DR GRID_TEST.MO = MO GRID_TEST.TB = TB GRID_TEST.SIDE = SIDE GRID_TEST.set_table = set_table GRID_TEST.SP = SP GRID_TEST.kplace = kplace GRID_TEST.remove = remove_grid GRID_TEST.OV = OV GRID_TEST.OWN = OWN GRID_TEST.MENU = MENU GRID_TEST.tab_name = tab_name GRID_TEST.deaf = function() return deaf_to() end GRID_TEST.let = let_through GRID_TEST.ONLY = ONLY GRID_TEST.load_example = load_example GRID_TEST.look_up = look_up GRID_TEST.S, GRID_TEST.EX, GRID_TEST.POLY, GRID_TEST.drop, GRID_TEST.mod, GRID_TEST.insert, GRID_TEST.kget, GRID_TEST.kset, GRID_TEST.height, GRID_TEST.def, GRID_TEST.commit, GRID_TEST.load, GRID_TEST.add, GRID_TEST.del, GRID_TEST.Link, GRID_TEST.Gen = S, EXAMPLES, POLY, drop_new, mod, insert, kget, kset, height, def, commit, load_example, add_module, del_module, Link, Gen end
 r.defer(loop)

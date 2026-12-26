@@ -95,6 +95,7 @@ local ICON = {
   out = { { { -1, 0 }, { -.8, 0 }, { -.65, -.9 }, { -.45, .9 }, { -.25, -.7 }, { -.05, .6 }, { .15, -.4 }, { .35, .3 }, { .55, -.15 }, { .7, 0 }, { 1, 0 } } }, modout = { { { -.4, 0 }, { .9, 0 } }, { { .5, -.4 }, { .95, 0 }, { .5, .4 } } },
 }
 local function strokes(dl, l, x, y, rx, ry, c, th) for _, s in ipairs(l) do local t = {} for i, p in ipairs(s) do t[i] = { x + p[1] * rx, y + p[2] * ry } end line(dl, t, c, th) end end
+function K.lines(t) return ICON[t] end
 function K.icon(dl, t, x, y, r, c, th) if ICON[t] then strokes(dl, ICON[t], x, y, r, r * .8, c, th) end if t == "modout" then ImGui.DrawList_AddCircleFilled(dl, x - r * .6, y, r * .34, c) end end
 function K.wave(dl, w, x, y, r, c, th) if WAVE[w] then strokes(dl, WAVE[w], x, y, r, r * .8, c, th) end return WAVE[w] ~= nil end
 
