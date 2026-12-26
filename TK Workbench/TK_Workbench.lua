@@ -1,7 +1,10 @@
 -- @description TK Workbench
 -- @author TouristKiller
--- @version 1.0.22
+-- @version 1.0.23
 -- @changelog:
+-- v1.0.23
+--   + Cue, fixed: the large text could be cut off on the right. It is now measured at the size it is drawn in, and the top line stays clear of the "..." button.
+--   + Cue: a section name that does not fit on a narrow panel ends in "..." instead of being chopped off.
 -- v1.0.22
 --   + Font: under Preferences > General you can now choose the font Workbench is drawn in. "Show system fonts..." lists every font installed on your computer, on Windows, macOS and Linux, with a search field. Default is the system sans-serif, as before.
 --   + The large digits and texts of Transport, Timepiece, Cue, Lyrics and Control Room follow the chosen font. Notes keeps its own font setting.

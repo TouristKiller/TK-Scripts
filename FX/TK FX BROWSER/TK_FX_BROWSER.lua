@@ -1,8 +1,12 @@
 -- @description TK FX BROWSER
 -- @author TouristKiller
--- @version 3.3.5
+-- @version 3.3.6
 -- @changelog:
 --[[
+    v3.3.6:
+        + Fixed: Times New Roman was in the list of system fonts as "Times New" and did nothing when you chose it.
+        + System fonts: narrow, condensed and heavy variants that ReaImGui cannot draw are no longer listed as separate fonts. Click "Show system fonts..." once to make the new list.
+        + TK FX BROWSER Mini 1.3.6: the same.
     v3.3.5:
         + Drag a plugin onto the FX window of an item, the FX chain or a floating plugin, and it is added to that item. No Shift needed. This needs js_ReaScriptAPI. If the FX chains of several items are open and it is not clear which one you mean, nothing is added; with SWS installed the right one is always found.
         + New option, off by default: Drop on items without Shift (Settings > Screenshots > Bulk). A plugin dropped on an item then goes to that item, and on an empty spot to the track. When off, hold Shift to drop on an item, as before.

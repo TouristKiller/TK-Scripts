@@ -286,7 +286,9 @@ end
 -- never up: a size that comes back larger than the one asked for is a line of
 -- text sitting on top of whatever was measured to go underneath it.
 local function get_font(ctx, size)
-  size = math.max(UIScale.round(12), math.floor(size / 4) * 4)
+  -- Below 24 a step of four is a lot to lose, and there are few sizes there.
+  size = size < 24 and math.floor(size) or math.floor(size / 4) * 4
+  size = math.max(UIScale.round(12), size)
   local key = Fonts.family() .. "|" .. tostring(size)
   if state.fonts[key] then return state.fonts[key], size end
   if not r.ImGui_CreateFont then return nil, size end
@@ -297,6 +299,36 @@ local function get_font(ctx, size)
   return font, size
 end
 
+-- The largest font up to height in which text fits in width, and how wide the
+-- text is in it. Measured in that font: small text is hinted, so its width times
+-- the scale comes out short, and the last letter was cut off. Text that does not
+-- fit at the ordinary size either comes back shortened.
+local function fit_font(ctx, text, width, height)
+  local base = r.ImGui_GetFontSize and (tonumber(r.ImGui_GetFontSize(ctx)) or 13) or 13
+  local base_w = text_width(ctx, text)
+  local font, size = get_font(ctx, math.max(base, math.min(base * (width / base_w), height)))
+  local function measure(value)
+    if font and r.ImGui_PushFont and pcall(r.ImGui_PushFont, ctx, font, size) then
+      local w = text_width(ctx, value)
+      r.ImGui_PopFont(ctx)
+      return w
+    end
+    return text_width(ctx, value) * (size / base)
+  end
+  local drawn_w = measure(text)
+  while drawn_w > width and size - 1 >= base do
+    font, size = get_font(ctx, size - 1)
+    drawn_w = measure(text)
+  end
+  local cut = text
+  while drawn_w > width and #cut > 1 do
+    cut = cut:gsub("[%z\1-\127\194-\244][\128-\191]*$", "")
+    text = cut:gsub("%s+$", "") .. "..."
+    drawn_w = measure(text)
+  end
+  return font, size, drawn_w, text
+end
+
 -- Fills the width it is given, up to the height it is given, and sits in the
 -- middle of that band both ways. Returns the band it consumed - never less than
 -- the height it was handed, so what comes after it cannot land on top of it.
@@ -304,12 +336,10 @@ local function big_text(ctx, draw_list, text, color, x, y, width, height)
   text = tostring(text or "")
   if text == "" then return 0 end
   local base = r.ImGui_GetFontSize and (tonumber(r.ImGui_GetFontSize(ctx)) or 13) or 13
-  local wanted = base * (width / text_width(ctx, text))
-  local font, size = get_font(ctx, math.max(base, math.min(wanted, height)))
+  local font, size, drawn_w
+  font, size, drawn_w, text = fit_font(ctx, text, width, height)
   local band = math.max(size, height)
   local ty = y + math.max(0, (band - size) * 0.5)
-  local scale = size / base
-  local drawn_w = text_width(ctx, text) * scale
   if font and r.ImGui_DrawList_AddTextEx then
     local ok = pcall(r.ImGui_DrawList_AddTextEx, draw_list, font, size,
       x + math.max(0, (width - drawn_w) * 0.5), ty, color, text)
@@ -330,11 +360,8 @@ end
 local function fitted_top_text(ctx, draw_list, text, color, x, y, width, height)
   text = tostring(text or "")
   if text == "" then return end
-  local base = r.ImGui_GetFontSize and (tonumber(r.ImGui_GetFontSize(ctx)) or 13) or 13
-  local wanted = base * (width / text_width(ctx, text))
-  local font, size = get_font(ctx, math.max(base, math.min(wanted, height)))
-  local scale = size / base
-  local drawn_w = text_width(ctx, text) * scale
+  local font, size, drawn_w
+  font, size, drawn_w, text = fit_font(ctx, text, width, height)
   r.ImGui_DrawList_PushClipRect(draw_list, x, y, x + width, y + height, true)
   if font and r.ImGui_DrawList_AddTextEx then
     local ok = pcall(r.ImGui_DrawList_AddTextEx, draw_list, font, size,
@@ -1275,9 +1302,12 @@ function M.draw(app)
   local cx = x + pad
   local width = avail_w - pad * 2
   local cy = y + pad
+  -- The top line stays clear of the "..." button in the corner, on both sides so
+  -- it keeps to the middle.
+  local clear = math.max(0, UIScale.round(24) + UIScale.round(8) - pad)
 
   if now.section_count == 0 then
-    fitted_top_text(ctx, draw_list, "NO SECTIONS", Theme.colors.text_dim, cx, cy, width, section_h)
+    fitted_top_text(ctx, draw_list, "NO SECTIONS", Theme.colors.text_dim, cx + clear, cy, width - clear * 2, section_h)
     cy = cy + section_h + name_gap
     centered(ctx, draw_list, "Mark the song up with regions or markers", Theme.colors.text_dim, cx, cy, width)
     cy = cy + line_h + gap
@@ -1299,7 +1329,7 @@ function M.draw(app)
     if name == "" then name = now.section and "(unnamed)" or "-" end
     -- The band it reports back, not the one that was measured: a font is not
     -- obliged to be exactly the size it was asked for.
-    fitted_top_text(ctx, draw_list, name:upper(), name_color, cx, cy, width, section_h)
+    fitted_top_text(ctx, draw_list, name:upper(), name_color, cx + clear, cy, width - clear * 2, section_h)
     cy = cy + section_h + name_gap
 
     if progress_h > 0 then

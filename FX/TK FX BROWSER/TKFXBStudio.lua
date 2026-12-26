@@ -1084,9 +1084,12 @@ end
 -- TK Transport finds them, and are kept between sessions until Rescan.
 -- ---------------------------------------------------------------------------
 local sysf = { list = nil, query = "", focus = false }
-local STYLE = { "bold", "italic", "oblique", "regular", "normal", "book", "roman", "thin", "hairline",
+-- Measured in ReaImGui on Windows: a width or weight in the name ("Arial Narrow") is not
+-- found as a family and silently draws the default font. No "roman": Times New Roman.
+local STYLE = { "bold", "italic", "oblique", "regular", "normal", "book", "thin", "hairline",
     "light", "medium", "semibold", "demibold", "extrabold", "ultrabold", "heavy", "black", "extralight",
-    "ultralight", "semilight", "demilight", "extrablack", "ultrablack" }
+    "ultralight", "semilight", "demilight", "extrablack", "ultrablack",
+    "condensed", "narrow", "compressed", "cond", "demi", "extra", "ultra", "ext" }
 table.sort(STYLE, function(a, b) return #a < #b end) -- longest last, tried first
 
 -- "Segoe UI Semibold Italic (TrueType)" -> "Segoe UI"; "Cambria & Cambria Math" -> both.
@@ -1163,13 +1166,13 @@ function S.scan_system_fonts()
     end
     table.sort(list, function(a, b) return a:lower() < b:lower() end)
     sysf.list = list
-    r.SetExtState("TK_FX_BROWSER", "system_fonts", table.concat(list, "|"), true)
+    r.SetExtState("TK_FX_BROWSER", "system_fonts_2", table.concat(list, "|"), true)
     return list
 end
 
 local function system_fonts()
     if not sysf.list then
-        local saved = r.GetExtState("TK_FX_BROWSER", "system_fonts")
+        local saved = r.GetExtState("TK_FX_BROWSER", "system_fonts_2")
         if saved ~= "" then
             sysf.list = {}
             for name in saved:gmatch("[^|]+") do sysf.list[#sysf.list + 1] = name end
