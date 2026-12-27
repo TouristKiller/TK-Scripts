@@ -26,8 +26,12 @@ local function luma(c) return 0.299 * ((c >> 24) & 255) + 0.587 * ((c >> 16) & 2
 
 function S.fade(c, a) return (c & 0xFFFFFF00) | math.floor(math.max(0, math.min(1, a)) * 255 + 0.5) end
 
-function S.on() return config ~= nil and config.studio_look ~= false end
-function S.font_on() return S.on() and config.studio_font ~= false end
+-- the look of the script itself (Settings > GUI > Look)
+function S.look() return config ~= nil and config.studio_look ~= false end
+-- the look of what is being drawn now: Settings is Studio in both
+function S.on() return S.in_settings or S.look() end
+function S.font_on() return S.look() and config.studio_font ~= false end
+function S.settings_font_on() return config ~= nil and config.studio_font ~= false end
 
 -- ---------------------------------------------------------------------------
 -- Colours
@@ -65,10 +69,8 @@ end
 
 local state = { sig = nil, rev = nil, pal = nil }
 
--- Once a frame, before anything is drawn. Fills S.C, and hands the same colours to the
--- config.*_color fields that the rest of the script draws with. Your own colours are kept
--- as the *_gray values and are never touched.
-function S.apply()
+-- Fills S.C. Answers what it was made from.
+function S.palette()
     local accent = tonumber(config.studio_accent) or S.ACCENT
     local sig
     if config.follow_tk_theme then
@@ -96,6 +98,14 @@ function S.apply()
         C.soft_dim = mix(C.card, C.accent, C.light and 0.16 or 0.11)
         S.C = C
     end
+    return sig
+end
+
+-- Once a frame, before anything is drawn: hands the colours to the config.*_color fields that
+-- the rest of the script draws with. Your own colours are kept as the *_gray values and are
+-- never touched.
+function S.apply()
+    local sig = S.palette()
     local C = S.C
     STRIP_ACCENT, STRIP_WARN = C.accent, C.warn
     if sig:sub(1, 3) == "own" then -- every slider keeps doing what it says
@@ -213,7 +223,7 @@ local function size_of(size, settings) return math.max(9, math.floor((size or 12
 function S.make_font(face, name, size, settings)
     if not settings then S.own_font = name end -- the spare below
     local path = dir .. "fonts/" .. FACE[face]
-    if S.font_on() and r.file_exists(path) then
+    if (settings and S.settings_font_on() or S.font_on()) and r.file_exists(path) then
         local ok, font
         if r.ImGui_CreateFontFromFile then ok, font = pcall(r.ImGui_CreateFontFromFile, path)
         else ok, font = pcall(r.ImGui_CreateFont, path, size_of(size)) end
@@ -320,7 +330,7 @@ end
 -- Once a frame, before the first window.
 function S.ready_spare(ctx)
     spare.open = {}
-    spare.on = S.font_on() and r.ImGui_GetFont ~= nil
+    spare.on = (S.font_on() or S.in_settings and S.settings_font_on()) and r.ImGui_GetFont ~= nil
     if not spare.on then return end
     local name = S.own_font or "Arial"
     if spare.name ~= name or spare.ctx ~= ctx then
@@ -622,17 +632,43 @@ end
 -- ---------------------------------------------------------------------------
 -- The Settings window: the search and the tabs in a panel on the left, the open tab's
 -- sections as cards on the right in a scrolling pane, Save / Close / Reset below.
--- Every control inside is the script's own, on its own lines; only the frame is new.
--- Classic gets exactly the old calls.
+-- Every control inside is the script's own, on its own lines; only the frame is new. With the
+-- Classic look this window is still drawn in Studio: settings_begin and settings_end put its
+-- colours and styles around it, and leave the config.*_color fields of the script alone.
 local SET = { nav_w = 152, foot_h = 32, body = false, card = nil, heights = {}, tabs = {}, tab = nil }
 S.SET = SET
 
+local around = nil -- how many styles settings_begin pushed
+
+function S.settings_begin(ctx)
+    S.in_settings = true
+    around = nil
+    if S.look() then return end
+    S.palette()
+    local C, n = S.C, 0
+    local function col(id, c) r.ImGui_PushStyleColor(ctx, id(), c) n = n + 1 end
+    col(r.ImGui_Col_WindowBg, S.fade(C.win, config.window_alpha or 1))
+    col(r.ImGui_Col_Text, C.text)
+    col(r.ImGui_Col_Button, C.field)
+    col(r.ImGui_Col_ButtonHovered, C.on)
+    col(r.ImGui_Col_FrameBg, C.well)
+    col(r.ImGui_Col_FrameBgHovered, mix(C.well, C.text, 0.05))
+    col(r.ImGui_Col_FrameBgActive, mix(C.well, C.accent, 0.12))
+    col(r.ImGui_Col_PopupBg, C.card)
+    col(r.ImGui_Col_CheckMark, C.accent)
+    around = n
+    S.push(ctx)
+end
+
+function S.settings_end(ctx)
+    S.in_settings = false
+    if not around then return end
+    S.pop(ctx)
+    r.ImGui_PopStyleColor(ctx, around)
+    around, spare.on = nil, false
+end
+
 function S.settings_window(ctx, w, h, flags)
-    if not S.on() then
-        r.ImGui_SetNextWindowSize(ctx, w, h, r.ImGui_Cond_Always())
-        r.ImGui_SetNextWindowSizeConstraints(ctx, w, h, w, h)
-        return r.ImGui_Begin(ctx, "Settings", true, flags | r.ImGui_WindowFlags_NoResize())
-    end
     -- the old pages are laid out for 640 pixels: the pane on the right keeps that
     local min_w = SET.nav_w + 640 + 40
     r.ImGui_SetNextWindowSize(ctx, min_w + 16, h, r.ImGui_Cond_FirstUseEver())
@@ -643,35 +679,24 @@ end
 -- The cross at the top right, level with the title. Answers true when it is clicked.
 function S.settings_close(ctx)
     local x, y = r.ImGui_GetCursorPos(ctx)
-    local size = S.on() and 24 or 20
-    r.ImGui_SetCursorPos(ctx, r.ImGui_GetWindowWidth(ctx) - size - 6, S.on() and 3 or 5)
+    local size = 24
+    r.ImGui_SetCursorPos(ctx, r.ImGui_GetWindowWidth(ctx) - size - 6, 3)
     local clicked = r.ImGui_InvisibleButton(ctx, "##tkfxb_settings_close", size, size)
     local hovered = r.ImGui_IsItemHovered(ctx)
     local sx, sy = r.ImGui_GetItemRectMin(ctx)
-    local dl = r.ImGui_GetWindowDrawList(ctx)
-    if S.on() then S.button_icon(dl, "close", sx, sy, size, hovered)
-    else
-        local c = hovered and 0xFF5A5AFF or config.text_color or 0xCCCCCCFF
-        r.ImGui_DrawList_AddLine(dl, sx + 5, sy + 5, sx + 15, sy + 15, c, 1.5)
-        r.ImGui_DrawList_AddLine(dl, sx + 15, sy + 5, sx + 5, sy + 15, c, 1.5)
-    end
+    S.button_icon(r.ImGui_GetWindowDrawList(ctx), "close", sx, sy, size, hovered)
     r.ImGui_SetCursorPos(ctx, x, y)
     return clicked
 end
 
--- the row of tab buttons: Classic draws it on top, here the panel on the left takes the list
-function S.settings_tabs(tabs)
-    if not S.on() then return tabs end
-    SET.tabs = tabs
-    return {}
-end
+-- the pages, for the panel on the left
+function S.settings_tabs(tabs) SET.tabs = tabs end
 
-local TAB_NAME = { ["PLUGIN MGR"] = "Plugin manager" }
+local TAB_NAME = { ["PLUGIN MGR"] = "Plugin manager", ["SHOTS WINDOW"] = "Screenshots window", ["IMAGES"] = "Images and adding" }
 local function sec_name(t) return TAB_NAME[t] or S.sentence((t:gsub(":%s*$", ""))) end
 
 -- the tabs on the left and the start of the pane on the right
 function S.settings_body_begin(ctx, tab)
-    if not S.on() then return end
     local C = S.C
     r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ChildBg(), C.card)
     r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_ChildRounding(), 6)
@@ -750,21 +775,6 @@ function S.settings_section(ctx, title)
     return true
 end
 
--- the old footer line: in this look the pane ends here and the buttons sit below it
-function S.settings_footer(ctx, y)
-    if not SET.open_child then return r.ImGui_SetCursorPosY(ctx, y) end
-    card_end(ctx)
-    r.ImGui_Dummy(ctx, 0, 6)
-    r.ImGui_PopStyleColor(ctx)
-    r.ImGui_EndChild(ctx)
-    SET.open_child = false
-end
-
-function S.settings_button_width(w)
-    if not S.on() then return (w - 20) / 2 end
-    return (r.ImGui_GetContentRegionAvail(ctx) - 8) / 2
-end
-
 -- ---------------------------------------------------------------------------
 -- Changed-from-default dots and search. The build wraps every control of the old pages:
 --   TKS.mark(key, label, kind, <the control's own call>)
@@ -796,6 +806,10 @@ local function shown(v)
     end
     return tostring(v)
 end
+-- "@name": a choice that is more than one option in the config; { get, def(default_of) }
+S.VIRTUAL = {}
+-- Classic is always made from the grey values, unless it follows REAPER's theme
+function S.grey_locked() return config.follow_tk_theme or (S.look() and config.studio_colors ~= "own") end
 SET.reset = {}        -- key -> true: hand these controls their default next time they draw
 SET.changed = {}      -- card key -> { key = true }, filled this frame
 SET.changed_last = {} -- the same, last frame: what the titles show
@@ -827,10 +841,11 @@ function S.mark(key, label, kind, ...)
         end
     end
     if not key or not config then return ... end
-    if kind == "g" and (config.follow_tk_theme or config.studio_colors ~= "own") then return ... end
-    local def = default_of(key)
+    if kind == "g" and S.grey_locked() then return ... end
+    local virtual = S.VIRTUAL[key]
+    local def, cur
+    if virtual then def, cur = virtual.def(default_of), virtual.get() else def, cur = default_of(key), config[key] end
     if def == nil then return ... end
-    local cur = config[key]
     if cur == nil or same(cur, def) then SET.reset[key] = nil return ... end
     if SET.reset[key] and kind ~= "d" then
         SET.reset[key] = nil
@@ -1052,13 +1067,86 @@ function S.checkbox(ctx, label, v)
     return changed, nv
 end
 
--- tabs without the footer (the plugin manager) end their pane here
+-- one of a few: buttons side by side, on the next line where they do not fit. items is a
+-- list of { value, text }. Answers changed, value.
+function S.choice(ctx, id, items, cur, width)
+    local changed, value = false, cur
+    r.ImGui_BeginGroup(ctx)
+    width = width or r.ImGui_GetContentRegionAvail(ctx) - 8
+    local used = 0
+    for i, item in ipairs(items) do
+        local on = item[1] == cur
+        local w = math.ceil(r.ImGui_CalcTextSize(ctx, item[2])) + 16
+        if i > 1 and used + 4 + w <= width then
+            r.ImGui_SameLine(ctx, 0, 4)
+            used = used + 4 + w
+        else
+            used = w
+        end
+        local n = 0
+        if on then
+            local lit = S.on() and mix(S.C.card, S.C.accent, 0.3)
+            r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), lit or 0x4A6FA5FF)
+            r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), lit or 0x5A7FB5FF)
+            r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), lit or 0x6A8FC5FF)
+            n = 3
+        elseif S.on() then
+            r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), S.C.dim)
+            n = 1
+        end
+        if r.ImGui_Button(ctx, item[2] .. "##" .. id .. i, w, 0) and not on then changed, value = true, item[1] end
+        if n > 0 then r.ImGui_PopStyleColor(ctx, n) end
+    end
+    r.ImGui_EndGroup(ctx)
+    return changed, value
+end
+
+-- the end of the pane on the right
 function S.settings_body_end(ctx)
     if not SET.open_child then return end
-    card_end(ctx)
+    -- the plugin manager has no cards: its list fills the pane exactly
+    if SET.card then
+        card_end(ctx)
+        r.ImGui_Dummy(ctx, 0, 6)
+    end
     r.ImGui_PopStyleColor(ctx)
     r.ImGui_EndChild(ctx)
     SET.open_child = false
+end
+
+-- Under every page: Save and Reset at the right. Reset is about all settings, so it asks for
+-- a second click; what the buttons did or will do is said beside them.
+function S.settings_foot(ctx, save, reset)
+    local C, now, w = S.C, r.time_precise(), 76
+    local asked = SET.ask_reset and now - SET.ask_reset < 4
+    r.ImGui_Separator(ctx)
+    local y = r.ImGui_GetCursorPosY(ctx) + 1
+    local x = r.ImGui_GetWindowWidth(ctx) - 2 * w - 4 - 12
+    local note = asked and "Click again: every setting goes back to its default" or SET.saved and now - SET.saved < 2 and "Saved"
+    if note then
+        r.ImGui_SetCursorPos(ctx, x - r.ImGui_CalcTextSize(ctx, note) - 10, y)
+        r.ImGui_AlignTextToFramePadding(ctx)
+        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), asked and C.warn or C.dim)
+        r.ImGui_Text(ctx, note)
+        r.ImGui_PopStyleColor(ctx)
+    end
+    r.ImGui_SetCursorPos(ctx, x, y)
+    if r.ImGui_Button(ctx, "Save", w, 20) then
+        save()
+        SET.saved, SET.ask_reset = now, nil
+    end
+    r.ImGui_SameLine(ctx, 0, 4)
+    if asked then r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), C.warn) end
+    if r.ImGui_Button(ctx, "Reset", w, 20) then
+        if asked then
+            SET.ask_reset = nil
+            reset()
+        else
+            SET.ask_reset, SET.saved = now, nil
+        end
+    end
+    if asked then r.ImGui_PopStyleColor(ctx) end
+    if not asked and r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Puts every setting on every page back to its default") end
 end
 
 -- ---------------------------------------------------------------------------
@@ -1080,7 +1168,7 @@ end
 -- Settings > GUI: which look, whose colours, which accent
 -- ---------------------------------------------------------------------------
 function S.grey_slider(ctx, ...)
-    local locked = S.on() and (config.follow_tk_theme or config.studio_colors ~= "own")
+    local locked = S.grey_locked()
     if locked then r.ImGui_BeginDisabled(ctx) end
     local changed, v = r.ImGui_SliderInt(ctx, ...)
     if locked then r.ImGui_EndDisabled(ctx) end
@@ -1090,7 +1178,7 @@ end
 -- The font list in Settings: the look's own font comes first.
 function S.font_name(name) return S.font_on() and "Barlow (Studio)" or name end
 function S.font_choice(ctx)
-    if S.on() and r.ImGui_Selectable(ctx, "Barlow (Studio)", S.font_on()) then
+    if S.look() and r.ImGui_Selectable(ctx, "Barlow (Studio)", S.font_on()) then
         config.studio_font = true
         needs_font_update = true
         SaveConfig()
@@ -1209,7 +1297,7 @@ end
 
 local function choose(index, sys)
     config.selected_font, config.system_font = index or config.selected_font, sys or ""
-    if S.on() then config.studio_font = false end
+    if S.look() then config.studio_font = false end
     needs_font_update = true
     SaveConfig()
 end
@@ -1254,9 +1342,9 @@ function S.settings_row(ctx, x1, x2, x3, x4, w)
     S.same(ctx)
     S.row_at(ctx, 2, x2, "C")
     r.ImGui_SetNextItemWidth(ctx, S.item_w(w))
-    if r.ImGui_BeginCombo(ctx, "##StudioLook", S.on() and "Studio" or "Classic") then
+    if r.ImGui_BeginCombo(ctx, "##StudioLook", S.look() and "Studio" or "Classic") then
         for _, v in ipairs({ { "Studio", true }, { "Classic", false } }) do
-            if r.ImGui_Selectable(ctx, v[1], S.on() == v[2]) then
+            if r.ImGui_Selectable(ctx, v[1], S.look() == v[2]) then
                 config.studio_look = v[2]
                 needs_font_update = true
                 SaveConfig()
@@ -1264,25 +1352,26 @@ function S.settings_row(ctx, x1, x2, x3, x4, w)
         end
         r.ImGui_EndCombo(ctx)
     end
-    tip("Studio: the look of TK GTR2MIDI, TK ChordGun and TK Kit Maker.\nClassic: the look this script had before. Everything works the same in both.")
-    if not S.on() then return end
+    tip("Studio: the look of TK GTR2MIDI, TK ChordGun and TK Kit Maker.\nClassic: the look this script had before. Everything works the same in both, and this window stays as it is.")
     S.same(ctx)
     S.row_at(ctx, 3, x3, "L")
     S.mark(nil, "Colours", "f", r.ImGui_Text(ctx, "Colours"))
     S.same(ctx)
     S.row_at(ctx, 4, x4, "C")
-    r.ImGui_SetNextItemWidth(ctx, S.item_w(w) - 28)
+    -- Classic has no colours of its own besides your grey values, and no accent
+    local studio = S.look()
+    r.ImGui_SetNextItemWidth(ctx, S.item_w(w) - (studio and 28 or 0))
     local follow = config.follow_tk_theme == true
-    if r.ImGui_BeginCombo(ctx, "##StudioColors", follow and "REAPER theme" or (config.studio_colors == "own" and "Own" or "Studio")) then
-        for _, v in ipairs({ { "Studio", "studio" }, { "Own", "own" } }) do
-            if r.ImGui_Selectable(ctx, v[1], not follow and (config.studio_colors or "studio") == v[2]) then
-                config.studio_colors = v[2]
+    local mine = studio and (config.studio_colors or "studio") or "own"
+    if r.ImGui_BeginCombo(ctx, "##StudioColors", follow and "REAPER theme" or (mine == "own" and "Own" or "Studio")) then
+        for _, v in ipairs(studio and { { "Studio", "studio" }, { "Own", "own" } } or { { "Own", "own" } }) do
+            if r.ImGui_Selectable(ctx, v[1], not follow and mine == v[2]) then
+                if studio then config.studio_colors = v[2] end
                 config.follow_tk_theme = false
                 TKThemeApply(true)
                 SaveConfig()
             end
         end
-        -- the same setting as Classic's checkbox "Follow REAPER theme"
         if r.ImGui_Selectable(ctx, "REAPER theme", follow) then
             config.follow_tk_theme = true
             TKThemeApply(true)
@@ -1290,7 +1379,8 @@ function S.settings_row(ctx, x1, x2, x3, x4, w)
         end
         r.ImGui_EndCombo(ctx)
     end
-    tip("Studio: the look's own colours.\nOwn: made from your grey values below.\nREAPER theme: the colours of the theme you use in REAPER, live. TK Theme gives its own exactly.")
+    tip((studio and "Studio: the look's own colours.\n" or "") .. "Own: made from your grey values below.\nREAPER theme: the colours of the theme you use in REAPER, live. TK Theme gives its own exactly.")
+    if not studio then return end
     if config.follow_tk_theme then r.ImGui_BeginDisabled(ctx) end
     r.ImGui_SameLine(ctx, 0, 4)
     local flags = r.ImGui_ColorEditFlags_NoInputs() | r.ImGui_ColorEditFlags_NoLabel()

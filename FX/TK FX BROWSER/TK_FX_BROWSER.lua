@@ -1,8 +1,19 @@
 -- @description TK FX BROWSER
 -- @author TouristKiller
--- @version 3.4.0
+-- @version 3.5.0
 -- @changelog:
 --[[
+    v3.5.0:
+        + New: the settings of the Screenshots window are now in Settings, on a page of their own (Screenshots window). The long menu behind the gear is gone: the gear opens that page. Every option is still there, with the same values.
+        + New: a small quick menu for what you change often, such as the layout and the browser panel. Click the grid icon next to the gear, or right-click the gear.
+        + Settings: the old Screenshots page is split in three: Screenshots window, Main window, and Images and adding. Search (Ctrl+F) finds every setting.
+        + Settings looks the same in the Studio and the Classic look. The script itself keeps the look you choose. In Classic, Follow REAPER theme is now under Settings > GUI > Colours.
+        + Settings: Save and Reset are small buttons at the bottom of every page, also in the Plugin Manager. Reset puts all settings back to their defaults, so it now asks for a second click.
+        + New option, off by default: Auto Fill Width (Settings > Screenshots window > Size). The size you set is the smallest one: the columns grow to fill the window, until another column fits.
+        + Screenshots window: a cross next to the gear closes the window.
+        + Removed: the import of folders from TK Media Browser.
+        + Fixed: Current Track FX stayed empty in the Normal layout when the first plugin had no screenshot.
+        + TK FX BROWSER Mini 1.5.0: Mini now runs on the code of TK FX BROWSER itself, so both always work the same. It is still a script of its own, with its own window, and can be open next to TK FX BROWSER.
     v3.4.0:
         + New: TK Screenshot Maker, one window for all plugin screenshots and track icons. Open it from Settings > Screenshots, from the Plugin Manager, or as a script of its own (a separate package in ReaPack). It shows which plugins have no screenshot, by type or by folder, and makes them all in one go.
         + Screenshots are made in a project tab in the background, so your own project is not touched. Each plugin gets the time it needs to draw itself, and a plugin that crashes REAPER is skipped the next time.
@@ -456,7 +467,17 @@ function TKSafeEndChild(ctx)
 end
 local script_path           = debug.getinfo(1, "S").source:match("@?(.*[/\\])")
 local script_name           = debug.getinfo(1, "S").source:match("([^/\\]+)$")
-local is_mini              = string.find(script_name, "Mini") ~= nil
+-- "TK_FX_BROWSER Mini.lua" is a small start file: it sets TKFXB_START_MINI and runs this script.
+-- Mini is the Screenshots window without the main window, with its own place on the
+-- screen and its own state, so it can be open next to the FX Browser.
+local is_mini              = TKFXB_START_MINI == true
+TKFXB_MODE = is_mini and {
+    title = "TK FX BROWSER MINI", section = "TK_FX_BROWSER_MINI", stamp = "MINI",
+    context = "TK FX BROWSER MINI", shots = "Screenshots MINI", last_folder = "last_viewed_folder_mini",
+} or {
+    title = "TK FX BROWSER", section = "TK_FX_BROWSER", stamp = "MAX",
+    context = "TK FX BROWSER", shots = "Screenshots", last_folder = "last_viewed_folder",
+}
 local browser_panel_key     = "show_browser_panel" .. (is_mini and "_mini" or "_main")
 local os_separator          = package.config:sub(1, 1)
 package.path                = script_path .. "?.lua;"
@@ -726,7 +747,7 @@ end
 local last_visibility_state = nil
 local main_search_focus_requested = false
 local function CheckVisibilityState()
-    local visibility_state = r.GetExtState("TK_FX_BROWSER", "visibility")
+    local visibility_state = r.GetExtState(TKFXB_MODE.section, "visibility")
     local is_visible = visibility_state ~= "hidden"
     
   
@@ -747,6 +768,7 @@ local function CheckVisibilityState()
 end
 
 local function ShouldShowMainWindow()
+    if is_mini then return false end
     local general_visibility = CheckVisibilityState()
     if not general_visibility then
         return false 
@@ -758,7 +780,7 @@ end
 local last_running_state = nil
 local function SetRunningState(running)
     if last_running_state ~= running then
-        r.SetExtState("TK_FX_BROWSER", "running", running and "true" or "false", true)
+        r.SetExtState(TKFXB_MODE.section, "running", running and "true" or "false", true)
         last_running_state = running
     end
 end
@@ -884,16 +906,28 @@ function RenderActionsSection()
             last_show_only_active = show_only_active
         end
 
+        local should_open_action_ctx = false
         if show_categories then
             for _, cat in ipairs(cached_actions_list) do
                 if r.ImGui_TreeNode(ctx, string.format("%s (%d)", cat.name, #cat.actions)) then
                     for _, action in ipairs(cat.actions) do
                         if action.state == 1 then r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), 0xFF4000FF) end
                         local prefix = action.state == 1 and "[ON] " or ""
-                        if r.ImGui_Selectable(ctx, prefix .. action.name) then
+                        if r.ImGui_Selectable(ctx, prefix .. action.name .. "##cat" .. tostring(action.id), false, r.ImGui_SelectableFlags_AllowOverlap()) then
                             r.Main_OnCommand(action.id, 0)
                         elseif r.ImGui_IsItemClicked(ctx, 1) then
-                            CreateSmartMarker(action.id)
+                            action_ctx_menu_id = action.id
+                            action_ctx_menu_name = action.name
+                            should_open_action_ctx = true
+                        end
+                        if action.shortcut then
+                            local sc_text = "[" .. action.shortcut .. "]"
+                            local text_w = r.ImGui_CalcTextSize(ctx, sc_text)
+                            local avail_w = r.ImGui_GetContentRegionAvail(ctx)
+                            r.ImGui_SameLine(ctx, avail_w - text_w)
+                            r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), 0x7AA2F7FF)
+                            r.ImGui_Text(ctx, sc_text)
+                            r.ImGui_PopStyleColor(ctx)
                         end
                         if action.state == 1 then r.ImGui_PopStyleColor(ctx) end
                     end
@@ -906,18 +940,54 @@ function RenderActionsSection()
                 local state = r.GetToggleCommandState(action.id)
                 if state == 1 then r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), 0xFF4000FF) end
                 local prefix = state == 1 and "[ON] " or ""
-                if r.ImGui_Selectable(ctx, prefix .. action.name) then
+                if r.ImGui_Selectable(ctx, prefix .. action.name .. "##flat" .. tostring(action.id), false, r.ImGui_SelectableFlags_AllowOverlap()) then
                     r.Main_OnCommand(action.id, 0)
                 elseif r.ImGui_IsItemClicked(ctx, 1) then
-                    CreateSmartMarker(action.id)
+                    action_ctx_menu_id = action.id
+                    action_ctx_menu_name = action.name
+                    should_open_action_ctx = true
+                end
+                if action.shortcut then
+                    local sc_text = "[" .. action.shortcut .. "]"
+                    local text_w = r.ImGui_CalcTextSize(ctx, sc_text)
+                    local avail_w = r.ImGui_GetContentRegionAvail(ctx)
+                    r.ImGui_SameLine(ctx, avail_w - text_w)
+                    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), 0x7AA2F7FF)
+                    r.ImGui_Text(ctx, sc_text)
+                    r.ImGui_PopStyleColor(ctx)
                 end
                 if state == 1 then r.ImGui_PopStyleColor(ctx) end
             end
         end
+        if should_open_action_ctx then
+            r.ImGui_OpenPopup(ctx, "##ActionContextMenu")
+        end
+
+        if r.ImGui_BeginPopup(ctx, "##ActionContextMenu") then
+            if r.ImGui_MenuItem(ctx, "Action Marker") then
+                CreateSmartMarker(action_ctx_menu_id)
+            end
+            if r.ImGui_MenuItem(ctx, "Copy Command ID") then
+                if r.CF_SetClipboard then
+                    r.CF_SetClipboard(tostring(action_ctx_menu_id))
+                end
+            end
+            if r.ImGui_MenuItem(ctx, "Add to Scripts Launcher") then
+                local already = false
+                for _, entry in ipairs(scripts_launcher) do
+                    if tostring(entry.cmd) == tostring(action_ctx_menu_id) then already = true; break end
+                end
+                if not already then
+                    table.insert(scripts_launcher, {name = action_ctx_menu_name or tostring(action_ctx_menu_id), cmd = tostring(action_ctx_menu_id)})
+                    SaveScriptsLauncher()
+                end
+            end
+            r.ImGui_EndPopup(ctx)
+        end
     end
     if action_child_open then r.ImGui_EndChild(ctx) end
     r.ImGui_Separator(ctx)
-    r.ImGui_TextWrapped(ctx, "Left-click: Execute action. Right-click: Create smart marker.")
+    r.ImGui_TextWrapped(ctx, "Left-click: Execute. Right-click: Context menu.")
 end
 
 _last_screenshot_signature = nil
@@ -971,7 +1041,7 @@ function RefreshCurrentScreenshotView()
             end
             current_filtered_fx = filtered
         elseif selected_folder then
-            local base = GetPluginsForFolder(selected_folder) or {}
+            local base = GetPluginsForFolder(selected_folder, selected_folder_kind) or {}
             local filtered = {}
             for _, p in ipairs(base) do
                 if MatchesSearch(p) then filtered[#filtered+1] = p end
@@ -1009,7 +1079,7 @@ function RefreshCurrentScreenshotView()
                 current_filtered_fx = DedupeByTypePriority(current_filtered_fx)
             end
         elseif selected_folder then
-            current_filtered_fx = GetPluginsForFolder(selected_folder) or {}
+            current_filtered_fx = GetPluginsForFolder(selected_folder, selected_folder_kind) or {}
         else
             return
         end
@@ -1256,10 +1326,11 @@ selected_folder_kind = selected_folder_kind or nil
 
 function SelectBrowserPanelItem(name)
     browser_panel_selected = name
-    if name ~= nil then
-        selected_folder = nil
-        selected_folder_kind = nil
-    end
+    if name ~= nil then selected_folder = nil; selected_folder_kind = nil end
+
+    current_fx_chain_path = nil
+    current_fx_chain_relative_path = nil
+    current_fx_chain_name = nil
 
     show_media_browser = false
     show_sends_window = false
@@ -1415,7 +1486,7 @@ end
 --------------------------------------------------------------------------
 
 --------------------------------------------------------------------------
-ctx = r.ImGui_CreateContext('TK FX BROWSER')
+ctx = r.ImGui_CreateContext(TKFXB_MODE.context)
 --------------------------------------------------------------------------
 -- FX LIST
 local TRACK, LAST_USED_FX, FILTER, ADDFX_Sel_Entry
@@ -1561,6 +1632,7 @@ function SetDefaultConfig()
         show_screenshot_window = true,
         show_fx_chain_preview = true,
         resize_screenshots_with_window = false,
+        fill_screenshot_columns = false,
         dock_screenshot_window = false, 
         dock_screenshot_left = true,
         default_folder = nil,
@@ -2310,6 +2382,23 @@ function MaybeClearCaches()
     ]]
 end
 
+TKFXB_MODE.not_mine = { "show_screenshot_window", "hide_main_window", "dock_screenshot_window", "show_main_window" }
+TKFXB_MODE.kept = {}
+
+-- After loading: keep the main window's values aside, and set Mini's own.
+function TKFXB_MODE.loaded(from_file)
+    if not is_mini then return end
+    for _, key in ipairs(TKFXB_MODE.not_mine) do TKFXB_MODE.kept[key] = from_file[key] end
+    TKFXB_MODE.own_values()
+end
+
+function TKFXB_MODE.own_values()
+    if not is_mini then return end
+    config.show_screenshot_window = true
+    config.hide_main_window = true
+    config.dock_screenshot_window = false
+end
+
 function SaveConfig()
     -- Temporarily remove data that has its own files
     local custom_folders_backup = config.custom_folders
@@ -2321,6 +2410,15 @@ function SaveConfig()
     config.pinned_plugins = nil
     config.pinned_subgroups = nil
     config.pinned_custom_subfolders = nil
+
+    -- Mini runs with values of its own for these: the file keeps those of the FX Browser
+    local own = {}
+    if is_mini then
+        for _, key in ipairs(TKFXB_MODE.not_mine) do
+            own[key] = config[key]
+            config[key] = TKFXB_MODE.kept[key]
+        end
+    end
     
     -- First encode to JSON (if this fails, we don't touch the file)
     local success, json_string = pcall(json.encode, config)
@@ -2330,6 +2428,9 @@ function SaveConfig()
     config.pinned_plugins = pinned_plugins_backup
     config.pinned_subgroups = pinned_subgroups_backup
     config.pinned_custom_subfolders = pinned_custom_subfolders_backup
+    if is_mini then
+        for _, key in ipairs(TKFXB_MODE.not_mine) do config[key] = own[key] end
+    end
     
     if not success then
         r.ShowConsoleMsg("Error: Could not encode config to JSON: " .. tostring(json_string) .. "\n")
@@ -2359,7 +2460,7 @@ function SaveConfig()
         file:write(json_string)
         file:close()
         ClearPerformanceCaches()
-        local stamp = "MAX|" .. tostring(r.time_precise())
+        local stamp = TKFXB_MODE.stamp .. "|" .. tostring(r.time_precise())
         r.SetExtState("TK_FX_BROWSER_SYNC", "config_changed", stamp, false)
         last_config_stamp = stamp
     else
@@ -2504,6 +2605,7 @@ function LoadConfig()
         for k, v in pairs(loaded_config) do
             config[k] = v
         end
+        TKFXB_MODE.loaded(loaded_config)
         if loaded_config.show_pinned_overlay == nil and config.show_pinned_overlay == nil then
             config.show_pinned_overlay = true
         end
@@ -2592,7 +2694,7 @@ do
         local msg = "The plugin below caused REAPER to crash during screenshot capture:\n\n" ..
             crashed_plugin .. "\n\n" ..
             "Skip it from now on? (You can still make its screenshot in TK Screenshot Maker.)"
-        local answer = r.ShowMessageBox(msg, "TK FX BROWSER - Plugin crashed", 4)
+        local answer = r.ShowMessageBox(msg, TKFXB_MODE.title .. " - Plugin crashed", 4)
         if answer == 6 then
             SHOTS.engine.skip({ crashed_plugin }, true)
         else
@@ -2607,9 +2709,13 @@ if config and type(config.chain_builder_plugins) == 'table' and #config.chain_bu
     chain_builder_plugins = config.chain_builder_plugins
 end
 
-if config and config.last_viewed_folder then
-    last_viewed_folder = config.last_viewed_folder
+if config then
+    last_viewed_folder = config[TKFXB_MODE.last_folder] or config.last_viewed_folder
 end
+if last_viewed_folder and not selected_folder_kind then
+    selected_folder_kind = (config.custom_folders and config.custom_folders[last_viewed_folder]) and "custom" or "map"
+end
+TKFXB_MODE.own_values()
 PROJECTS_DIR = config.last_used_project_location
 
 
@@ -2665,7 +2771,7 @@ function BuildTreeFromFS(base_dir, ext)
             local file = r.EnumerateFiles(dir, i)
             if not file or file == "" then break end
             if not ext or file:sub(-#ext):lower() == ext:lower() then
-                node[#node + 1] = file:gsub(ext .. "$", "")
+                node[#node + 1] = ext and file:sub(1, #file - #ext) or file
             end
         end
         return node
@@ -2682,7 +2788,7 @@ function BuildTreeFromFS(base_dir, ext)
         local file = r.EnumerateFiles(base_dir, i)
         if not file or file == "" then break end
         if not ext or file:sub(-#ext):lower() == ext:lower() then
-            root[#root + 1] = file:gsub(ext .. "$", "")
+            root[#root + 1] = ext and file:sub(1, #file - #ext) or file
         end
     end
     return root
@@ -2803,7 +2909,7 @@ do
 end
 
 local scripts_launcher_path = script_path .. "scripts_launcher.json"
-local scripts_launcher = {}
+scripts_launcher = {}
 
 -- TK Screenshot Maker has moved the pictures to TK Scripts/Shared
 function ScreenshotsMoved()
@@ -3263,9 +3369,9 @@ function DrawCustomFolderContextMenu(folder_name, path_prefix, full_path)
         if r.ImGui_MenuItem(ctx, "Pin Folder") then PinCustom(full_path) end
     end
     if r.ImGui_MenuItem(ctx, "Capture Folder Screenshots") then
-        StartFolderScreenshots(full_path)
+        StartFolderScreenshots(full_path, nil, "custom")
     end
-    MissingShots.menu_item("CF|" .. full_path, full_path)
+    MissingShots.menu_item("CF|" .. full_path, full_path, "custom")
     if r.ImGui_MenuItem(ctx, "Set Folder Color...") then
         OpenCustomFolderColorPopup(full_path, folder_name)
     end
@@ -3296,7 +3402,7 @@ function DrawCustomFolderContextMenu(folder_name, path_prefix, full_path)
     if r.ImGui_BeginMenu(ctx, "Move to Folder...") then
         if r.ImGui_MenuItem(ctx, "[Root Level]") then
             if MoveFolderTo(full_path, "") then
-                if selected_folder == full_path then
+                if selected_folder == full_path and selected_folder_kind ~= "map" then
                     selected_folder = folder_name
                 end
             end
@@ -3306,7 +3412,7 @@ function DrawCustomFolderContextMenu(folder_name, path_prefix, full_path)
         for _, target_path in ipairs(available_targets) do
             if r.ImGui_MenuItem(ctx, target_path) then
                 if MoveFolderTo(full_path, target_path) then
-                    if selected_folder == full_path then
+                    if selected_folder == full_path and selected_folder_kind ~= "map" then
                         selected_folder = target_path .. "/" .. folder_name
                     end
                 end
@@ -3339,8 +3445,9 @@ function DrawCustomFolderContextMenu(folder_name, path_prefix, full_path)
             RemoveCustomFolderOrderPath(full_path)
             RemoveCustomPinnedPathTree(full_path)
             SaveCustomFolders()
-            if selected_folder == full_path then
+            if selected_folder == full_path and selected_folder_kind ~= "map" then
                 selected_folder = nil
+                selected_folder_kind = nil
                 screenshot_search_results = {}
             end
             r.ShowMessageBox("Folder '" .. folder_name .. "' deleted", "Success", 0)
@@ -3733,8 +3840,8 @@ function AddFXToTrack(track, plugin_name, preserve_order)
         if slot1 then
             local idx = AddFXAtFixedSlot(track, plugin_name, slot1 - 1)
             if idx and idx >= 0 and not IS_CAPTURING_SCREENSHOT then
-                if config.selected_folder == "Current Track FX" or config.selected_folder == "Current Project FX" then
-                    RefreshCurrentScreenshotView()
+                if selected_folder == "Current Track FX" or selected_folder == "Current Project FX" then
+                    if RefreshCurrentScreenshotView then RefreshCurrentScreenshotView() end
                 end
                 if config.hide_after_insert then SHOULD_HIDE_BROWSER = true end
                 if config.hide_screenshot_after_insert then SHOULD_HIDE_SCREENSHOT = true end
@@ -3752,8 +3859,8 @@ function AddFXToTrack(track, plugin_name, preserve_order)
 
     if fx_index and fx_index >= 0 and not IS_CAPTURING_SCREENSHOT then
         if AddToRecent then AddToRecent(plugin_name) end
-        if config.selected_folder == "Current Track FX" or config.selected_folder == "Current Project FX" then
-            RefreshCurrentScreenshotView()
+        if selected_folder == "Current Track FX" or selected_folder == "Current Project FX" then
+            if RefreshCurrentScreenshotView then RefreshCurrentScreenshotView() end
         end
         if config.hide_after_insert then SHOULD_HIDE_BROWSER = true end
         if config.hide_screenshot_after_insert then SHOULD_HIDE_SCREENSHOT = true end
@@ -4367,7 +4474,6 @@ end
 -- Counted the way the Missing list counts: exclusions respected (when that
 -- option is on) and one entry per plugin across VST/VST3/CLAP duplicates.
 -- Global on purpose: this file has few top-level local slots left.
--- Same code as in TK_FX_BROWSER Mini.lua; keep the two copies the same.
 MissingShots = { has = {}, states = {}, frame = -1, spent = 0, BUDGET = 0.003, file_count = nil }
 
 function MissingShots.enabled()
@@ -5837,7 +5943,7 @@ end
 
 
 function exit()
-    pcall(function() r.SetExtState("TK_FX_BROWSER", "running", "false", true) end)
+    pcall(function() r.SetExtState(TKFXB_MODE.section, "running", "false", true) end)
     pcall(SHOTS.engine.stop_shooting)
     if projects and #projects > 0 then
         pcall(save_projects_info, projects)
@@ -5966,7 +6072,9 @@ function DrawIconButton(icon_type, size, custom_color, plain_plus)
                      math.floor(a_val * 255)
     end
     
-    if icon_type == "gear" then
+    if icon_type == "grid" then
+        TKS.icon(r.ImGui_GetWindowDrawList(ctx), "grid", cursor_x + 2, cursor_y + 2, size - 4, icon_color)
+    elseif icon_type == "gear" then
         DrawGearIcon(cursor_x, cursor_y, size, icon_color)
     elseif icon_type == "plus" then
         DrawPlusIcon(cursor_x, cursor_y, size, icon_color)
@@ -6877,7 +6985,7 @@ function UpdateLastViewedFolder(new_folder)
         new_folder ~= "Sends/Receives" then
         last_viewed_folder = new_folder 
        
-        config.last_viewed_folder = new_folder
+        config[TKFXB_MODE.last_folder] = new_folder
         SaveConfig()
     end
 end
@@ -7312,6 +7420,9 @@ function GetPluginsForFolder(folder_name, kind)
     if folder_name:find("/") then
         return DedupeByTypePriority(GetPluginsFromCustomFolder(folder_name))
     end
+    if kind == "map" and config.custom_folders and config.custom_folders[folder_name] then
+        return GetPluginsForFolder(folder_name, "custom")
+    end
     return {}
 end
 
@@ -7378,7 +7489,7 @@ function TKThemeGrayColors()
 end
 
 function TKThemeApply(force)
-    if TKS.on() then
+    if TKS.look() then
         TKS.apply()
         -- the Classic look starts from its own colours again
         TKThemePal.started, TKThemePal.on, TKThemePal.rev = true, true, nil
@@ -7430,96 +7541,6 @@ function TKThemeApply(force)
     config.tk_name_color = C(p.text)
 end
 
-function ImportThemeFromMediaBrowser()
-    local options_path = r.GetResourcePath() .. "/Scripts/TK_media_browser_options.txt"
-    local f = io.open(options_path, "r")
-    if not f then return false end
-    local content = f:read("*a")
-    f:close()
-    local fn = load("return " .. content)
-    if not fn then return false end
-    local ok, options = pcall(fn)
-    if not ok or type(options) ~= "table" then return false end
-
-    local function to_gray(v)
-        if type(v) ~= "number" then return nil end
-        return math.max(0, math.min(255, math.floor(v * 255 + 0.5)))
-    end
-
-    local bg_gray = to_gray(options.window_bg_brightness)
-    if bg_gray then
-        config.background_gray = bg_gray
-        config.dropdown_bg_gray = math.max(0, math.min(255, bg_gray + 6))
-    end
-
-    if type(options.window_opacity) == "number" then
-        config.window_alpha = math.max(0, math.min(1, options.window_opacity))
-        window_alpha_int = math.floor(config.window_alpha * 100)
-    end
-
-    local text_gray = to_gray(options.text_brightness)
-    if text_gray then
-        config.text_gray = text_gray
-    end
-
-    local border_gray = to_gray(options.grid_brightness)
-    if border_gray then
-        config.window_border_gray = border_gray
-    end
-
-    local btn_gray = to_gray(options.button_brightness)
-    if btn_gray then
-        local btn_hover_gray = math.max(0, math.min(255, btn_gray + 20))
-        local btn_active_gray = math.max(0, math.min(255, btn_gray + 40))
-
-        config.button_background_gray = btn_gray
-        config.button_hover_gray = btn_hover_gray
-
-        config.frame_bg_gray = btn_gray
-        config.frame_bg_hover_gray = btn_hover_gray
-        config.frame_bg_active_gray = btn_active_gray
-
-        config.tab_gray = btn_gray
-        config.tab_hovered_gray = btn_hover_gray
-    end
-
-    local btn_text_gray = to_gray(options.button_text_brightness)
-    if btn_text_gray then
-        config.slider_grab_gray = math.max(0, math.min(255, math.floor(btn_text_gray * 0.75)))
-        config.slider_active_gray = math.max(0, math.min(255, math.floor(btn_text_gray * 0.90)))
-    end
-
-    config.background_color = r.ImGui_ColorConvertDouble4ToU32(config.background_gray/255, config.background_gray/255, config.background_gray/255, config.window_alpha)
-    config.dropdown_bg_color = r.ImGui_ColorConvertDouble4ToU32(config.dropdown_bg_gray/255, config.dropdown_bg_gray/255, config.dropdown_bg_gray/255, 1)
-    config.text_color = r.ImGui_ColorConvertDouble4ToU32(config.text_gray/255, config.text_gray/255, config.text_gray/255, 1)
-
-    config.button_background_color = r.ImGui_ColorConvertDouble4ToU32(config.button_background_gray/255, config.button_background_gray/255, config.button_background_gray/255, 1)
-    config.button_hover_color = r.ImGui_ColorConvertDouble4ToU32(config.button_hover_gray/255, config.button_hover_gray/255, config.button_hover_gray/255, 1)
-
-    config.frame_bg_color = r.ImGui_ColorConvertDouble4ToU32(config.frame_bg_gray/255, config.frame_bg_gray/255, config.frame_bg_gray/255, 1)
-    config.frame_bg_hover_color = r.ImGui_ColorConvertDouble4ToU32(config.frame_bg_hover_gray/255, config.frame_bg_hover_gray/255, config.frame_bg_hover_gray/255, 1)
-    config.frame_bg_active_color = r.ImGui_ColorConvertDouble4ToU32(config.frame_bg_active_gray/255, config.frame_bg_active_gray/255, config.frame_bg_active_gray/255, 1)
-
-    config.slider_grab_color = r.ImGui_ColorConvertDouble4ToU32(config.slider_grab_gray/255, config.slider_grab_gray/255, config.slider_grab_gray/255, 1)
-    config.slider_active_color = r.ImGui_ColorConvertDouble4ToU32(config.slider_active_gray/255, config.slider_active_gray/255, config.slider_active_gray/255, 1)
-
-    config.tab_color = r.ImGui_ColorConvertDouble4ToU32(config.tab_gray/255, config.tab_gray/255, config.tab_gray/255, 1)
-    config.tab_hovered_color = r.ImGui_ColorConvertDouble4ToU32(config.tab_hovered_gray/255, config.tab_hovered_gray/255, config.tab_hovered_gray/255, 1)
-
-    if type(options.selected_font) == "string" then
-        for i, font_name in ipairs(TKFXfonts) do
-            if font_name == options.selected_font then
-                config.selected_font = i
-                config.system_font = ""
-                needs_font_update = true
-                break
-            end
-        end
-    end
-    SaveConfig()
-    return true
-end
-
 function ResetThemeToDefaults()
     local defaults = SetDefaultConfig()
     local keys = {
@@ -7564,8 +7585,527 @@ function ResetThemeToDefaults()
     SaveConfig()
 end
 
-TKS.SETTINGS_INDEX = {{"GUI", "GUI:", "Look"}, {"GUI", "GUI:", "Colours"}, {"GUI", "GUI:", "Follow REAPER theme", "Colours"}, {"GUI", "GUI:", "Background"}, {"GUI", "GUI:", "Transparency"}, {"GUI", "GUI:", "Border Size"}, {"GUI", "GUI:", "Border Color"}, {"GUI", "GUI:", "Text"}, {"GUI", "GUI:", "Dropdown BG"}, {"GUI", "GUI:", "Button BG"}, {"GUI", "GUI:", "Button Hover"}, {"GUI", "GUI:", "Frame BG"}, {"GUI", "GUI:", "Frame Hover"}, {"GUI", "GUI:", "Frame Active"}, {"GUI", "GUI:", "Dropdown Length"}, {"GUI", "GUI:", "Submenu Width"}, {"GUI", "GUI:", "FX List Width"}, {"GUI", "GUI:", "Tab Color"}, {"GUI", "GUI:", "Tab Hovered"}, {"GUI", "GUI:", "Slider Grab"}, {"GUI", "GUI:", "Slider Active"}, {"GUI", "GUI:", "Font"}, {"GUI", "GUI:", "Size"}, {"GUI", "GUI:", "Use global font size for custom folders"}, {"GUI", "GUI:", "Import TK Media Brws"}, {"GUI", "GUI:", "Reset Theme"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Force Uppercase"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Indentation"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Folder Colors"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Folder Color Overrides..."}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Folder Icon Overrides..."}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Tab Icon Size"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Show as Tabs above Screenshots"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Tabs Show Subfolders"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Breadcrumb Nested Tabs"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Keep Parent Tabs Open"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Show Plugin Count on Tabs"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Tabs Overflow Scroll"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Show 'All' Tab"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Show 'Favorites' Tab"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Show 'Recent' Tab"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Enable Screenshot Shortcuts"}, {"GUI", "FX CHAIN BUILDER:", "Color"}, {"GUI", "FX CHAIN BUILDER:", "Darkness"}, {"GUI", "FX CHAIN BUILDER:", "Save"}, {"GUI", "FX CHAIN BUILDER:", "Reset"}, {"VIEW", "OVERALL VIEW OPTIONS:", "All Plugins"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Developer"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Folders"}, {"VIEW", "OVERALL VIEW OPTIONS:", "FX Chains"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Track Templates"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Category"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Container"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Video Processor"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Favorites"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Projects"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Sends/Receives"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Actions"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Scripts"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Custom Folders"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Show Tooltips"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Show Notes"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Add instruments at top"}, {"VIEW", "OVERALL VIEW OPTIONS:", "FX Chain Builder"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Clear Search on Toggle"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Not in a folder"}, {"VIEW", "SCREENSHOT WINDOW:", "Show Window"}, {"VIEW", "SCREENSHOT WINDOW:", "Dock"}, {"VIEW", "SCREENSHOT WINDOW:", "Dock Left"}, {"VIEW", "SCREENSHOT WINDOW:", "Add on Double Click"}, {"VIEW", "SCREENSHOT WINDOW:", "Show Names"}, {"VIEW", "SCREENSHOT WINDOW:", "Clean Plugin Names"}, {"VIEW", "SCREENSHOT WINDOW:", "Hide Developer"}, {"VIEW", "SCREENSHOT WINDOW:", "FX List Keep Ratio"}, {"VIEW", "SCREENSHOT WINDOW:", "Flicker Guard"}, {"VIEW", "SCREENSHOT WINDOW:", "Pinned On Top"}, {"VIEW", "SCREENSHOT WINDOW:", "Favorites On Top"}, {"VIEW", "SCREENSHOT WINDOW:", "FX List Name Below"}, {"VIEW", "SCREENSHOT WINDOW:", "Respect Plugin Manager Search Exclusions"}, {"VIEW", "SCREENSHOT WINDOW:", "Default Folder"}, {"VIEW", "SCREENSHOT WINDOW:", "Type Priority"}, {"VIEW", "BROWSER PANEL SECTIONS:", "Favorites"}, {"VIEW", "BROWSER PANEL SECTIONS:", "Custom Folders"}, {"VIEW", "BROWSER PANEL SECTIONS:", "Categories"}, {"VIEW", "BROWSER PANEL SECTIONS:", "Utilities"}, {"VIEW", "MAIN WINDOW OPTIONS:", "Show Plugin Names"}, {"VIEW", "MAIN WINDOW OPTIONS:", "Search Screenshots"}, {"VIEW", "MAIN WINDOW OPTIONS:", "Hide Volume Slider"}, {"VIEW", "MAIN WINDOW OPTIONS:", "FX List Keep Ratio"}, {"VIEW", "MAIN WINDOW OPTIONS:", "Hide Default Titlebar Menu Items"}, {"VIEW", "MAIN WINDOW OPTIONS:", "ESC closes script"}, {"VIEW", "MAIN WINDOW OPTIONS:", "FX List Name Below"}, {"VIEW", "MAIN WINDOW SECTIONS:", "Tags"}, {"VIEW", "MAIN WINDOW SECTIONS:", "I/O"}, {"VIEW", "MAIN WINDOW SECTIONS:", "Plugins"}, {"VIEW", "MAIN WINDOW SECTIONS:", "Utilities"}, {"VIEW", "MAIN WINDOW SECTIONS:", "Track FX"}, {"VIEW", "MAIN WINDOW SECTIONS:", "Item FX"}, {"VIEW", "MAIN WINDOW SECTIONS:", "Input FX"}, {"VIEW", "MAIN WINDOW SECTIONS:", "Meter"}, {"VIEW", "MAIN WINDOW SECTIONS:", "Buttons"}, {"VIEW", "MAIN WINDOW SECTIONS:", "Knobs"}, {"VIEW", "MAIN WINDOW SECTIONS:", "Vertical Meter"}, {"VIEW", "MAIN WINDOW SECTIONS:", "Meter Height"}, {"VIEW", "MAIN WINDOW SECTIONS:", "Save"}, {"VIEW", "MAIN WINDOW SECTIONS:", "Reset"}, {"SCREENSHOTS", "SETTINGS:", "Display Size"}, {"SCREENSHOTS", "SETTINGS:", "Preview X Offset"}, {"SCREENSHOTS", "SETTINGS:", "Preview Y Offset"}, {"SCREENSHOTS", "SETTINGS:", "Reset Preview Offset"}, {"SCREENSHOTS", "CUSTOM IMAGES:", "Use Custom Images"}, {"SCREENSHOTS", "CUSTOM IMAGES:", "Max Width"}, {"SCREENSHOTS", "CUSTOM IMAGES:", "Open Custom Images Folder"}, {"SCREENSHOTS", "CUSTOM IMAGES:", "Rescan Custom Images"}, {"SCREENSHOTS", "PERFORMANCE:", "Max Textures/Frame"}, {"SCREENSHOTS", "PERFORMANCE:", "Max Cached Textures"}, {"SCREENSHOTS", "PERFORMANCE:", "Min Cached Textures"}, {"SCREENSHOTS", "PERFORMANCE:", "Texture Reload Delay"}, {"SCREENSHOTS", "PERFORMANCE:", "Reset Performance Defaults"}, {"SCREENSHOTS", "ADDING FX:", "Close script after adding FX"}, {"SCREENSHOTS", "ADDING FX:", "Open FX floating after adding"}, {"SCREENSHOTS", "ADDING FX:", "Drop on items without Shift"}, {"SCREENSHOTS", "ADDING FX:", "Hide browser after inserting FX"}, {"SCREENSHOTS", "ADDING FX:", "Hide screenshot window after inserting FX"}, {"SCREENSHOTS", "ADDING FX:", "Screenshot Maker"}, {"SCREENSHOTS", "ADDING FX:", "Clear Log File"}, {"SCREENSHOTS", "ADDING FX:", "Save"}, {"SCREENSHOTS", "ADDING FX:", "Reset"}, {"ROUTING", "SENDS:", "Create sends in folder"}, {"ROUTING", "SENDS:", "Sends folder name"}, {"ROUTING", "SENDS:", "Send track naming"}, {"ROUTING", "SENDS:", "Custom suffix"}, {"ROUTING", "PATCHBAY:", "Node width"}, {"ROUTING", "PATCHBAY:", "Save"}, {"ROUTING", "PATCHBAY:", "Reset"}, {"SLOTS", "AUTO SLOT ASSIGN:", "Enable auto slot assign"}, {"SLOTS", "AUTO SLOT ASSIGN:", "slot"}, {"SLOTS", "AUTO SLOT ASSIGN:", "X"}, {"SLOTS", "AUTO SLOT ASSIGN:", "+ Add rule"}, {"SLOTS", "AUTO SLOT ASSIGN:", "Save"}, {"SLOTS", "AUTO SLOT ASSIGN:", "Reset"}, {"PATHS", "FX CHAINS:", "custom FXChain folder"}, {"PATHS", "FX CHAINS:", "Browse…"}, {"PATHS", "FX CHAINS:", "Reset"}, {"PATHS", "FX CHAINS:", "FX Chains path"}, {"PATHS", "TRACK TEMPLATES:", "custom TT Folder"}, {"PATHS", "TRACK TEMPLATES:", "Browse…"}, {"PATHS", "TRACK TEMPLATES:", "Reset"}, {"PATHS", "TRACK TEMPLATES:", "Track Templates path"}, {"PATHS", "TRACK TEMPLATES:", "Save"}}
+TKS.SETTINGS_INDEX = {
+    {"GUI", "GUI:", "Look"}, {"GUI", "GUI:", "Colours"}, {"GUI", "GUI:", "Follow REAPER theme", "Colours"}, {"GUI", "GUI:", "Background"}, {"GUI", "GUI:", "Transparency"}, {"GUI", "GUI:", "Border Size"}, {"GUI", "GUI:", "Border Color"}, {"GUI", "GUI:", "Text"}, {"GUI", "GUI:", "Dropdown BG"}, {"GUI", "GUI:", "Button BG"}, {"GUI", "GUI:", "Button Hover"}, {"GUI", "GUI:", "Frame BG"}, {"GUI", "GUI:", "Frame Hover"}, {"GUI", "GUI:", "Frame Active"}, {"GUI", "GUI:", "Dropdown Length"}, {"GUI", "GUI:", "Submenu Width"}, {"GUI", "GUI:", "FX List Width"}, {"GUI", "GUI:", "Tab Color"}, {"GUI", "GUI:", "Tab Hovered"}, {"GUI", "GUI:", "Slider Grab"}, {"GUI", "GUI:", "Slider Active"}, {"GUI", "GUI:", "Font"}, {"GUI", "GUI:", "Size"}, {"GUI", "GUI:", "Use global font size for custom folders"}, {"GUI", "GUI:", "Reset Theme"},
+    {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Force Uppercase"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Indentation"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Folder Colors"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Folder Color Overrides..."}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Folder Icon Overrides..."}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Tab Icon Size"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Show as Tabs above Screenshots"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Tabs Show Subfolders"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Breadcrumb Nested Tabs"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Keep Parent Tabs Open"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Show Plugin Count on Tabs"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Tabs Overflow Scroll"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Show 'All' Tab"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Show 'Favorites' Tab"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Show 'Recent' Tab"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Enable Screenshot Shortcuts"},
+    {"GUI", "FX CHAIN BUILDER:", "Color"}, {"GUI", "FX CHAIN BUILDER:", "Darkness"}, 
+    {"VIEW", "OVERALL VIEW OPTIONS:", "All Plugins"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Developer"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Folders"}, {"VIEW", "OVERALL VIEW OPTIONS:", "FX Chains"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Track Templates"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Category"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Container"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Video Processor"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Favorites"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Projects"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Sends/Receives"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Actions"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Scripts"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Custom Folders"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Show Tooltips"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Show Notes"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Add instruments at top"}, {"VIEW", "OVERALL VIEW OPTIONS:", "FX Chain Builder"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Clear Search on Toggle"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Not in a folder"},
+    {"VIEW", "BROWSER PANEL SECTIONS:", "Favorites"}, {"VIEW", "BROWSER PANEL SECTIONS:", "Custom Folders"}, {"VIEW", "BROWSER PANEL SECTIONS:", "Categories"}, {"VIEW", "BROWSER PANEL SECTIONS:", "Utilities"}, 
+    {"SHOTS WINDOW", "LAYOUT:", "Layout"}, {"SHOTS WINDOW", "LAYOUT:", "Normal", "Layout"}, {"SHOTS WINDOW", "LAYOUT:", "Masonry", "Layout"}, {"SHOTS WINDOW", "LAYOUT:", "Showcase", "Layout"}, {"SHOTS WINDOW", "LAYOUT:", "Polaroid", "Layout"}, {"SHOTS WINDOW", "LAYOUT:", "Uniform", "Layout"}, {"SHOTS WINDOW", "LAYOUT:", "Neon", "Layout"}, {"SHOTS WINDOW", "LAYOUT:", "Vinyl", "Layout"}, {"SHOTS WINDOW", "LAYOUT:", "Uniform Background", "Layout"}, {"SHOTS WINDOW", "LAYOUT:", "Uniform Border", "Layout"}, {"SHOTS WINDOW", "LAYOUT:", "Uniform Hover Border", "Layout"}, {"SHOTS WINDOW", "LAYOUT:", "Uniform Name Color", "Layout"}, {"SHOTS WINDOW", "LAYOUT:", "Uniform Brightness", "Layout"}, {"SHOTS WINDOW", "LAYOUT:", "Fuzzy Screenshot Background", "Layout"}, {"SHOTS WINDOW", "LAYOUT:", "Fuzzy Opacity", "Layout"}, {"SHOTS WINDOW", "LAYOUT:", "Fuzzy Blur Strength", "Layout"}, {"SHOTS WINDOW", "LAYOUT:", "Modern Cards"}, {"SHOTS WINDOW", "LAYOUT:", "Type Overlay"}, {"SHOTS WINDOW", "LAYOUT:", "Rating Overlay"}, {"SHOTS WINDOW", "LAYOUT:", "Compact View"}, {"SHOTS WINDOW", "LAYOUT:", "Pagination"},
+    {"SHOTS WINDOW", "SIZE:", "Size"}, {"SHOTS WINDOW", "SIZE:", "Same in every folder", "Size"}, {"SHOTS WINDOW", "SIZE:", "Per folder", "Size"}, {"SHOTS WINDOW", "SIZE:", "Use Global Size", "Size"}, {"SHOTS WINDOW", "SIZE:", "Screenshot Size"}, {"SHOTS WINDOW", "SIZE:", "Auto Fill Width"}, {"SHOTS WINDOW", "SIZE:", "Resize With Window"},
+    {"SHOTS WINDOW", "NAMES:", "Show Names"}, {"SHOTS WINDOW", "NAMES:", "Show Names on Hover Only", "Show Names"}, {"SHOTS WINDOW", "NAMES:", "Name on Screenshot"}, {"SHOTS WINDOW", "NAMES:", "Clean Plugin Names"}, {"SHOTS WINDOW", "NAMES:", "Hide Developer"},
+    {"SHOTS WINDOW", "PARTS OF THE WINDOW:", "Browser Panel"}, {"SHOTS WINDOW", "PARTS OF THE WINDOW:", "Browser Search"}, {"SHOTS WINDOW", "PARTS OF THE WINDOW:", "Browser/Info Scrollbar"}, {"SHOTS WINDOW", "PARTS OF THE WINDOW:", "Folder Dropdown"}, {"SHOTS WINDOW", "PARTS OF THE WINDOW:", "Custom Dropdown"}, {"SHOTS WINDOW", "PARTS OF THE WINDOW:", "Search Bar"}, {"SHOTS WINDOW", "PARTS OF THE WINDOW:", "Screenshot Scrollbar"}, {"SHOTS WINDOW", "PARTS OF THE WINDOW:", "Folder Info Bar"}, {"SHOTS WINDOW", "PARTS OF THE WINDOW:", "Missing List"}, {"SHOTS WINDOW", "PARTS OF THE WINDOW:", "Mark Folders With Missing Screenshots"}, {"SHOTS WINDOW", "PARTS OF THE WINDOW:", "Controls Layout"},
+    {"SHOTS WINDOW", "ORDER AND SEARCH:", "Default Folder"}, {"SHOTS WINDOW", "ORDER AND SEARCH:", "Type Priority"}, {"SHOTS WINDOW", "ORDER AND SEARCH:", "Pinned On Top"}, {"SHOTS WINDOW", "ORDER AND SEARCH:", "Favorites On Top"}, {"SHOTS WINDOW", "ORDER AND SEARCH:", "Always Search All"}, {"SHOTS WINDOW", "ORDER AND SEARCH:", "Respect Plugin Manager Search Exclusions"},
+    {"SHOTS WINDOW", "FX LISTS (TRACK INFO):", "Track FX Thumbnails"}, {"SHOTS WINDOW", "FX LISTS (TRACK INFO):", "Item FX Thumbnails"}, {"SHOTS WINDOW", "FX LISTS (TRACK INFO):", "Input FX Thumbnails"}, {"SHOTS WINDOW", "FX LISTS (TRACK INFO):", "FX List Name Below"}, {"SHOTS WINDOW", "FX LISTS (TRACK INFO):", "FX List Keep Ratio"}, {"SHOTS WINDOW", "FX LISTS (TRACK INFO):", "List Hover Screenshot"},
+    {"SHOTS WINDOW", "WINDOW:", "Show Window"}, {"SHOTS WINDOW", "WINDOW:", "Dock"}, {"SHOTS WINDOW", "WINDOW:", "Dock Left"}, {"SHOTS WINDOW", "WINDOW:", "Add on Double Click"}, {"SHOTS WINDOW", "WINDOW:", "Flicker Guard"}, 
+    {"MAIN WINDOW", "MAIN WINDOW:", "Show Main Window"}, {"MAIN WINDOW", "MAIN WINDOW:", "Show Plugin Names"}, {"MAIN WINDOW", "MAIN WINDOW:", "Search Screenshots"}, {"MAIN WINDOW", "MAIN WINDOW:", "Hide Volume Slider"}, {"MAIN WINDOW", "MAIN WINDOW:", "FX List Keep Ratio"}, {"MAIN WINDOW", "MAIN WINDOW:", "Hide Default Titlebar Menu Items"}, {"MAIN WINDOW", "MAIN WINDOW:", "ESC closes script"}, {"MAIN WINDOW", "MAIN WINDOW:", "FX List Name Below"},
+    {"MAIN WINDOW", "HOVER PREVIEW:", "Display Size"}, {"MAIN WINDOW", "HOVER PREVIEW:", "Preview X Offset"}, {"MAIN WINDOW", "HOVER PREVIEW:", "Preview Y Offset"}, {"MAIN WINDOW", "HOVER PREVIEW:", "Reset Preview Offset"},
+    {"MAIN WINDOW", "MAIN WINDOW SECTIONS:", "Tags"}, {"MAIN WINDOW", "MAIN WINDOW SECTIONS:", "I/O"}, {"MAIN WINDOW", "MAIN WINDOW SECTIONS:", "Plugins"}, {"MAIN WINDOW", "MAIN WINDOW SECTIONS:", "Utilities"}, {"MAIN WINDOW", "MAIN WINDOW SECTIONS:", "Track FX"}, {"MAIN WINDOW", "MAIN WINDOW SECTIONS:", "Item FX"}, {"MAIN WINDOW", "MAIN WINDOW SECTIONS:", "Input FX"}, {"MAIN WINDOW", "MAIN WINDOW SECTIONS:", "Meter"}, {"MAIN WINDOW", "MAIN WINDOW SECTIONS:", "Buttons"}, {"MAIN WINDOW", "MAIN WINDOW SECTIONS:", "Knobs"}, {"MAIN WINDOW", "MAIN WINDOW SECTIONS:", "Vertical Meter"}, {"MAIN WINDOW", "MAIN WINDOW SECTIONS:", "Meter Height"}, 
+    {"IMAGES", "CUSTOM IMAGES:", "Use Custom Images"}, {"IMAGES", "CUSTOM IMAGES:", "Max Width"}, {"IMAGES", "CUSTOM IMAGES:", "Open Custom Images Folder"}, {"IMAGES", "CUSTOM IMAGES:", "Rescan Custom Images"},
+    {"IMAGES", "PERFORMANCE:", "Max Textures/Frame"}, {"IMAGES", "PERFORMANCE:", "Max Cached Textures"}, {"IMAGES", "PERFORMANCE:", "Min Cached Textures"}, {"IMAGES", "PERFORMANCE:", "Texture Reload Delay"}, {"IMAGES", "PERFORMANCE:", "Reset Performance Defaults"},
+    {"IMAGES", "ADDING FX:", "Close script after adding FX"}, {"IMAGES", "ADDING FX:", "Open FX floating after adding"}, {"IMAGES", "ADDING FX:", "Drop on items without Shift"}, {"IMAGES", "ADDING FX:", "Hide browser after inserting FX"}, {"IMAGES", "ADDING FX:", "Hide screenshot window after inserting FX"},
+    {"IMAGES", "SCREENSHOT FILES:", "Screenshot Maker"}, {"IMAGES", "SCREENSHOT FILES:", "Clear Log File"},
+    
+    {"ROUTING", "SENDS:", "Create sends in folder"}, {"ROUTING", "SENDS:", "Sends folder name"}, {"ROUTING", "SENDS:", "Send track naming"}, {"ROUTING", "SENDS:", "Custom suffix"},
+    {"ROUTING", "PATCHBAY:", "Node width"}, 
+    {"SLOTS", "AUTO SLOT ASSIGN:", "Enable auto slot assign"}, {"SLOTS", "AUTO SLOT ASSIGN:", "slot"}, {"SLOTS", "AUTO SLOT ASSIGN:", "X"}, {"SLOTS", "AUTO SLOT ASSIGN:", "+ Add rule"}, 
+    {"PATHS", "FX CHAINS:", "custom FXChain folder"}, {"PATHS", "FX CHAINS:", "Browse…"}, {"PATHS", "FX CHAINS:", "FX Chains path"},
+    {"PATHS", "TRACK TEMPLATES:", "custom TT Folder"}, {"PATHS", "TRACK TEMPLATES:", "Browse…"}, {"PATHS", "TRACK TEMPLATES:", "Track Templates path"}, 
+}
+if is_mini then
+    -- the search field of Settings: without what only the FX Browser has
+    local kept = {}
+    local not_here = { ["Show Window"] = true, ["Dock"] = true, ["Dock Left"] = true, ["Hide screenshot window after inserting FX"] = true }
+    for _, e in ipairs(TKS.SETTINGS_INDEX) do
+        if e[1] ~= "MAIN WINDOW" and not not_here[e[3]] then kept[#kept + 1] = e end
+    end
+    kept[#kept + 1] = { "IMAGES", "HOVER PREVIEW:", "Display Size" }
+    TKS.SETTINGS_INDEX = kept
+end
+-- ---------------------------------------------------------------------------
+-- Settings, the page about the Screenshots window. Everything that used to be in the menu
+-- behind its sliders button is here; the small menu keeps what you switch often.
+SHOT_LAYOUTS = { { "normal", "Normal" }, { "masonry", "Masonry" }, { "showcase", "Showcase" }, { "polaroid", "Polaroid" },
+    { "uniform", "Uniform" }, { "neon", "Neon" }, { "vinyl", "Vinyl" } }
+
+function GetShotLayout()
+    for i = 2, #SHOT_LAYOUTS do
+        if config["use_" .. SHOT_LAYOUTS[i][1] .. "_layout"] then return SHOT_LAYOUTS[i][1] end
+    end
+    return "normal"
+end
+
+function SetShotLayout(name)
+    for i = 2, #SHOT_LAYOUTS do config["use_" .. SHOT_LAYOUTS[i][1] .. "_layout"] = SHOT_LAYOUTS[i][1] == name end
+    SaveConfig()
+end
+
+-- always, on hover, or not at all: two options in the config
+function GetShotNames()
+    return config.show_name_on_hover_only and "hover" or config.show_name_in_screenshot_window and "always" or "off"
+end
+
+function SetShotNames(v)
+    config.show_name_in_screenshot_window = v ~= "off"
+    config.show_name_on_hover_only = v == "hover"
+    SaveConfig()
+end
+
+-- the size slider: one for every folder, or one of the folder you are in
+function GetShotSize()
+    if config.use_global_screenshot_size then return config.global_screenshot_size end
+    local key = selected_folder or (screenshot_search_results and "SearchResults") or "Default"
+    return config.folder_specific_sizes[key] or config.screenshot_window_size, key
+end
+
+function SetShotSize(v)
+    if config.use_global_screenshot_size then
+        config.global_screenshot_size = v or 200
+        display_size = config.global_screenshot_size
+    else
+        local _, key = GetShotSize()
+        config.folder_specific_sizes[key] = v
+        display_size = v or config.screenshot_window_size
+    end
+    SaveConfig()
+end
+
+-- what the dots and "Reset section" know about choices that are more than one option
+TKS.VIRTUAL["@layout"] = { get = GetShotLayout, def = function(default_of)
+    for i = 2, #SHOT_LAYOUTS do if default_of("use_" .. SHOT_LAYOUTS[i][1] .. "_layout") then return SHOT_LAYOUTS[i][1] end end
+    return "normal"
+end }
+TKS.VIRTUAL["@names"] = { get = GetShotNames, def = function(default_of)
+    return default_of("show_name_on_hover_only") and "hover" or default_of("show_name_in_screenshot_window") and "always" or "off"
+end }
+TKS.VIRTUAL["@dropdown"] = { get = function() return config.screenshot_view_type ~= 3 end, def = function() return true end }
+
+-- Rows for a settings page. Classic: check boxes four and fields two on a line; Studio
+-- gives each a row of its own.
+function SettingsRows(c1, c2, c3, c4, w)
+    local c, P = { c1, c2, c3, c4 }, { col = 0, half = false }
+
+    function P.line() P.col, P.half = 0, false end
+
+    -- o: tip, span (columns in Classic), invert (the option says "hide"), default (nil means
+    -- this), get and set, after
+    function P.check(key, label, o)
+        o = o or {}
+        local n = P.col + 1
+        if n + (o.span or 1) - 1 > 4 then n = 1 end
+        if n > 1 then TKS.same(ctx) end
+        TKS.row_at(ctx, n, c[n], "N")
+        P.col, P.half = n + (o.span or 1) - 1, false
+        local raw
+        if o.get then raw = o.get() else raw = config[key] end
+        if raw == nil then raw = o.default == true end
+        raw = raw and true or false
+        local on = raw
+        if o.invert then on = not raw end
+        -- a click and a reset both mean: the other one
+        local changed = TKS.mark(key, label, "f", TKS.checkbox(ctx, label .. "##sw_" .. key, on))
+        if o.tip and config.show_tooltips and r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, o.tip) end
+        if changed then
+            if o.set then o.set(not raw) else config[key] = not raw end
+            if o.after then o.after() end
+            SaveConfig()
+        end
+    end
+
+    -- a name with a control beside it; draw answers changed, value
+    function P.field(key, label, draw, set, whole)
+        local a = 1
+        if P.half and not whole then a = 3 TKS.same(ctx) end
+        P.col, P.half = 0, a == 1 and not whole
+        TKS.row_at(ctx, a, c[a], "L")
+        TKS.mark(nil, label, "f", TKS.row_name(ctx, label))
+        TKS.same(ctx)
+        TKS.row_at(ctx, a + 1, c[a + 1], "C")
+        r.ImGui_PushItemWidth(ctx, TKS.item_w(w))
+        local changed, v = TKS.mark(key, nil, "f", draw())
+        r.ImGui_PopItemWidth(ctx)
+        if changed then
+            if set then set(v) else config[key] = v SaveConfig() end
+        end
+    end
+
+    function P.choice(key, label, items, cur, set)
+        P.field(key, label, function() return TKS.choice(ctx, label, items, cur) end, set, true)
+        P.line()
+    end
+    return P
+end
+
+function ShowShotsWindowPage(NewSection, column1_width, column2_width, column3_width, column4_width, slider_width)
+    local P = SettingsRows(column1_width, column2_width, column3_width, column4_width, slider_width)
+
+    NewSection("LAYOUT:")
+    P.choice("@layout", "Layout", SHOT_LAYOUTS, GetShotLayout(), SetShotLayout)
+    if config.use_uniform_layout then
+        local flags = r.ImGui_ColorEditFlags_NoInputs() | r.ImGui_ColorEditFlags_AlphaBar()
+        for _, e in ipairs({ { "uniform_bg_color", "Uniform Background" }, { "uniform_border_color", "Uniform Border" },
+            { "uniform_hover_color", "Uniform Hover Border" }, { "uniform_name_color", "Uniform Name Color" } }) do
+            P.field(e[1], e[2], function() return r.ImGui_ColorEdit4(ctx, "##" .. e[1], config[e[1]], flags) end)
+        end
+        P.field("uniform_brightness", "Uniform Brightness", function() return r.ImGui_SliderInt(ctx, "##uniform_bright", config.uniform_brightness, 20, 200, "%d%%") end)
+        P.line()
+        P.check("uniform_fuzzy_bg", "Fuzzy Screenshot Background", { span = 2 })
+        P.line()
+        if config.uniform_fuzzy_bg then
+            P.field("uniform_fuzzy_opacity", "Fuzzy Opacity", function() return r.ImGui_SliderDouble(ctx, "##fuzzy_opacity", config.uniform_fuzzy_opacity or 0.45, 0.0, 1.0, "%.2f") end)
+            P.field("uniform_fuzzy_blur", "Fuzzy Blur Strength", function() return r.ImGui_SliderInt(ctx, "##fuzzy_blur", config.uniform_fuzzy_blur or 3, 1, 16, "%d") end)
+        end
+        TKS.row_at(ctx, 1, column1_width, "N")
+        if r.ImGui_Button(ctx, "Reset Uniform Defaults") then
+            config.uniform_bg_color = 0x000000FF
+            config.uniform_border_color = 0x505050FF
+            config.uniform_hover_color = 0x4FC1E9FF
+            config.uniform_name_color = 0xC0C0C0FF
+            config.uniform_brightness = 100
+            config.uniform_fuzzy_bg = false
+            config.uniform_fuzzy_opacity = 0.45
+            config.uniform_fuzzy_blur = 3
+            SaveConfig()
+        end
+    end
+    P.line()
+    P.check("use_modern_cards", "Modern Cards")
+    P.check("show_type_overlay", "Type Overlay")
+    P.check("show_rating_overlay", "Rating Overlay")
+    P.check("compact_screenshots", "Compact View")
+    P.check("use_pagination", "Pagination")
+
+    NewSection("SIZE:")
+    P.choice("use_global_screenshot_size", "Size", { { true, "Same in every folder" }, { false, "Per folder" } }, config.use_global_screenshot_size == true)
+    if config.use_global_screenshot_size or not config.resize_screenshots_with_window then
+        local size, folder = GetShotSize()
+        P.field(nil, "Screenshot Size", function()
+            local changed, v = r.ImGui_SliderInt(ctx, "##shot_size", size, 100, 500, config.fill_screenshot_columns and "at least %d" or "%d")
+            r.ImGui_SameLine(ctx, 0, 8)
+            if r.ImGui_Button(ctx, "Reset##shot_size") then SetShotSize(nil) end
+            if folder then
+                r.ImGui_SameLine(ctx, 0, 8)
+                r.ImGui_TextDisabled(ctx, folder == "SearchResults" and "these results" or folder == "Default" and "no folder open" or folder)
+            end
+            return changed, v
+        end, SetShotSize, true)
+    end
+    P.line()
+    P.check("fill_screenshot_columns", "Auto Fill Width", { tip = "The size above is the smallest one: the screenshots grow until they fill the width of the window,\nand when there is room for one more, a column is added.",
+        after = function() if config.fill_screenshot_columns then config.resize_screenshots_with_window = false end end })
+    P.check("resize_screenshots_with_window", "Resize With Window", { tip = "One column, as wide as the window. Not with the same size in every folder.",
+        after = function() if config.resize_screenshots_with_window then config.fill_screenshot_columns = false end end })
+
+    NewSection("NAMES:")
+    P.choice("@names", "Show Names", { { "always", "Always" }, { "hover", "On hover" }, { "off", "Off" } }, GetShotNames(), SetShotNames)
+    P.check("show_name_on_screenshot", "Name on Screenshot")
+    P.check("clean_plugin_names", "Clean Plugin Names")
+    P.check("remove_manufacturer_names", "Hide Developer")
+
+    NewSection("PARTS OF THE WINDOW:")
+    P.line()
+    P.check("show_browser_panel" .. (is_mini and "_mini" or "_main"), "Browser Panel")
+    P.check("show_browser_search", "Browser Search")
+    P.check("show_browser_panel_scrollbar", "Browser/Info Scrollbar")
+    P.check("@dropdown", "Folder Dropdown", { get = function() return config.screenshot_view_type ~= 3 end, set = function(on)
+        config.screenshot_view_type = on and 1 or 3
+        config.show_screenshot_settings = on
+        config.show_only_dropdown = false
+    end })
+    P.check("hide_custom_dropdown", "Custom Dropdown", { invert = true })
+    P.check("show_screenshot_search", "Search Bar")
+    P.check("show_screenshot_scrollbar", "Screenshot Scrollbar")
+    P.check("show_folder_info_bar", "Folder Info Bar")
+    P.check("show_missing_list", "Missing List", { default = true })
+    P.check("mark_missing_screenshot_folders", "Mark Folders With Missing Screenshots", { span = 3, after = function() MissingShots.reset() end,
+        tip = "Shows an amber count on every folder that holds plugins without a screenshot.\nRight-click such a folder for Capture Missing Screenshots." })
+    P.choice("screenshot_controls_layout", "Controls Layout", { { "horizontal", "Horizontal" }, { "vertical", "Vertical" }, { "auto", "Auto (< 300px)" } }, config.screenshot_controls_layout or "horizontal")
+
+    NewSection("ORDER AND SEARCH:")
+    TKS.row_at(ctx, 1, column1_width, "T")
+    local function RefreshAfterTypePriorityChange()
+        RequestClearScreenshotCache()
+        search_warning_message = nil
+        local term = (browser_search_term or "")
+
+        if term ~= "" then
+            local term_l = term:lower()
+            if browser_panel_selected then
+                current_filtered_fx = GetFxListForSubgroup(browser_panel_selected) or {}
+                local filtered = {}
+                for _, p in ipairs(current_filtered_fx) do
+                    if FuzzyFind(p, term_l) then filtered[#filtered+1] = p end
+                end
+                if config.apply_type_priority then
+                    filtered = DedupeByTypePriority(filtered)
+                end
+                current_filtered_fx = filtered
+            elseif selected_folder then
+                local base = GetPluginsForFolder(selected_folder, selected_folder_kind) or {}
+                local filtered = {}
+                for _, p in ipairs(base) do
+                    if FuzzyFind(p, term_l) then filtered[#filtered+1] = p end
+                end
+                if config.apply_type_priority then
+                    filtered = DedupeByTypePriority(filtered)
+                end
+                current_filtered_fx = filtered
+            else
+                local matches = {}
+                for _, plugin in ipairs(PLUGIN_LIST or {}) do
+                    if FuzzyFind(plugin, term_l) then matches[#matches+1] = plugin end
+                end
+                if config.apply_type_priority then
+                    matches = DedupeByTypePriority(matches)
+                end
+                screenshot_search_results = {}
+                local MAX_RESULTS = 200
+                for i = 1, math.min(MAX_RESULTS, #matches) do
+                    screenshot_search_results[#screenshot_search_results+1] = { name = matches[i] }
+                end
+                if #matches > MAX_RESULTS then
+                    search_warning_message = "Showing first " .. MAX_RESULTS .. " results. Please refine your search for more specific results."
+                end
+                SortScreenshotResults()
+                new_search_performed = true
+                return
+            end
+        else
+            if browser_panel_selected then
+                current_filtered_fx = GetFxListForSubgroup(browser_panel_selected) or {}
+                if config.apply_type_priority then
+                    current_filtered_fx = DedupeByTypePriority(current_filtered_fx)
+                end
+            elseif selected_folder then
+                current_filtered_fx = GetPluginsForFolder(selected_folder, selected_folder_kind) or {}
+            else
+                return
+            end
+        end
+        loaded_items_count = ITEMS_PER_BATCH or loaded_items_count or 30
+        screenshot_search_results = {}
+        if view_mode == "list" then
+            for i = 1, #current_filtered_fx do
+                screenshot_search_results[#screenshot_search_results+1] = { name = current_filtered_fx[i] }
+            end
+        else
+            for i = 1, math.min(loaded_items_count, #current_filtered_fx) do
+                screenshot_search_results[#screenshot_search_results+1] = { name = current_filtered_fx[i] }
+            end
+        end
+        new_search_performed = true
+    end
+
+    TKS.mark(nil, "Default Folder", "f", TKS.row_name(ctx, "Default Folder:"))
+    TKS.after_label(ctx, 0, 10)
+    r.ImGui_PushItemWidth(ctx, TKS.item_w(slider_width))
+    r.ImGui_SetNextWindowSizeConstraints(ctx, 0, 0, FLT_MAX, config.dropdown_menu_length * r.ImGui_GetTextLineHeightWithSpacing(ctx))
+    local current_default_label = config.default_folder
+    if current_default_label == LAST_OPENED_SENTINEL then current_default_label = "Last opened folder" end
+    if r.ImGui_BeginCombo(ctx, "##Default Folder", current_default_label or "None") then
+        if r.ImGui_Selectable(ctx, "None", config.default_folder == nil) then
+            config.default_folder = nil
+            SaveConfig()
+        end
+        if r.ImGui_Selectable(ctx, "Last opened folder", config.default_folder == LAST_OPENED_SENTINEL) then
+            config.default_folder = LAST_OPENED_SENTINEL
+            SaveConfig()
+        end
+        if r.ImGui_Selectable(ctx, "Favorites", config.default_folder == "Favorites") then
+            config.default_folder = "Favorites"
+            SaveConfig()
+        end
+        if r.ImGui_Selectable(ctx, "Current Project FX", config.default_folder == "Current Project FX") then
+            config.default_folder = "Current Project FX"
+            SaveConfig()
+        end
+        if r.ImGui_Selectable(ctx, "Current Track FX", config.default_folder == "Current Track FX") then
+            config.default_folder = "Current Track FX"
+            SaveConfig()
+        end
+        if r.ImGui_Selectable(ctx, "Projects", config.default_folder == "Projects") then
+            config.default_folder = "Projects"
+            SaveConfig()
+        end
+        if r.ImGui_Selectable(ctx, "Sends/Receives", config.default_folder == "Sends/Receives") then
+            config.default_folder = "Sends/Receives" 
+            SaveConfig()
+        end
+        if r.ImGui_Selectable(ctx, "Actions", config.default_folder == "Actions") then
+            config.default_folder = "Actions"
+            SaveConfig()
+        end
+        for i = 1, #folders_category do
+            local is_selected = (config.default_folder == folders_category[i].name)
+            if r.ImGui_Selectable(ctx, folders_category[i].name, is_selected) then
+                config.default_folder = folders_category[i].name
+                SaveConfig()
+            end
+        end
+        r.ImGui_EndCombo(ctx)
+    end  
+    if r.ImGui_IsItemHovered(ctx) then
+        local wheel_delta = r.ImGui_GetMouseWheel(ctx)
+        if wheel_delta ~= 0 then
+            local options = { nil, LAST_OPENED_SENTINEL, "Favorites", "Current Project FX", "Current Track FX", "Projects", "Sends/Receives", "Actions" }
+            for i = 1, #folders_category do options[#options+1] = folders_category[i].name end
+            local current_index = 1
+            for i, opt in ipairs(options) do
+                if opt == config.default_folder then current_index = i; break end
+            end
+           
+            local new_index = current_index - wheel_delta
+            if new_index < 1 then new_index = 1 end
+            if new_index > #options then new_index = #options end
+            config.default_folder = options[new_index]
+            SaveConfig()
+        end
+    end
+
+    r.ImGui_PopItemWidth(ctx)
+
+    TKS.new_row(ctx, 0, 15)
+    local ap_changed, ap_val = TKS.mark("apply_type_priority", "Type Priority", "f", TKS.checkbox(ctx, "Type Priority", config.apply_type_priority))
+    if ap_changed then
+        config.apply_type_priority = ap_val
+        SaveConfig()
+        RefreshAfterTypePriorityChange()
+    end
+    if config.show_tooltips and r.ImGui_IsItemHovered(ctx) then
+        r.ImGui_SetTooltip(ctx, "When enabled, multiple formats of the same plugin are deduped by your chosen order.")
+    end
+
+    local types_all = {"CLAP","VST3","VST","JS","AU","LV2"}
+    local function drawTypeComboInline(idx)
+        r.ImGui_PushItemWidth(ctx, 70)
+        local current = config.plugin_type_priority[idx] or types_all[idx]
+        if r.ImGui_BeginCombo(ctx, "##TP"..idx, current) then
+            for _, t in ipairs(types_all) do
+                local is_sel = (current == t)
+                if r.ImGui_Selectable(ctx, t, is_sel) then
+                    config.plugin_type_priority[idx] = t
+                    SaveConfig()
+                    RefreshAfterTypePriorityChange()
+                end
+            end
+            r.ImGui_EndCombo(ctx)
+        end
+        r.ImGui_PopItemWidth(ctx)
+    end
+    r.ImGui_SameLine(ctx, 0, 8)
+    drawTypeComboInline(1)
+    r.ImGui_SameLine(ctx, 0, 2)
+    drawTypeComboInline(2)
+    r.ImGui_SameLine(ctx, 0, 2)
+    drawTypeComboInline(3)
+    r.ImGui_SameLine(ctx, 0, 2)
+    drawTypeComboInline(4)
+    P.line()
+    P.check("show_pinned_on_top", "Pinned On Top")
+    P.check("show_favorites_on_top", "Favorites On Top")
+    P.check("always_search_all", "Always Search All")
+    P.line()
+    P.check("respect_search_exclusions_in_screenshots", "Respect Plugin Manager Search Exclusions", { span = 4,
+        tip = "When enabled, plugins you excluded from search in Plugin Manager won't appear in the screenshot window.",
+        after = function()
+            RequestClearScreenshotCache()
+            if config.respect_search_exclusions_in_screenshots and screenshot_search_results and #screenshot_search_results > 0 then
+                local filtered = {}
+                for _, entry in ipairs(screenshot_search_results) do
+                    local pname = entry and entry.name or entry
+                    if pname and not config.excluded_plugins[pname] then filtered[#filtered + 1] = entry end
+                end
+                screenshot_search_results = filtered
+            end
+        end })
+
+    NewSection("FX LISTS (TRACK INFO):")
+    P.line()
+    P.check("show_track_fx_thumbnails", "Track FX Thumbnails")
+    P.check("show_item_fx_thumbnails", "Item FX Thumbnails")
+    P.check("show_input_fx_thumbnails", "Input FX Thumbnails")
+    P.check("show_name_below_screenshot", "FX List Name Below", { tip = "Show plugin name below Track/Item/Input FX thumbnails in the info panel instead of as an overlay." })
+    P.check("info_fxlist_keep_aspect_ratio", "FX List Keep Ratio")
+    P.check("list_hover_screenshot", "List Hover Screenshot")
+
+    NewSection("WINDOW:")
+    P.line()
+    if not is_mini then
+        P.check("show_screenshot_window", "Show Window", { after = RequestClearScreenshotCache })
+        P.check("dock_screenshot_window", "Dock", { set = function(on)
+            if r.ImGui_GetWindowDockID(ctx) == 0 then
+                config.dock_screenshot_window = on
+                config.show_screenshot_window = true
+            else
+                config.dock_screenshot_window = false
+            end
+        end })
+        P.check("dock_screenshot_left", "Dock Left", { set = function(on)
+            if r.ImGui_GetWindowDockID(ctx) == 0 then
+                config.dock_screenshot_left = on
+                config.show_screenshot_window = true
+            end
+        end })
+    end
+    P.check("add_fx_with_double_click", "Add on Double Click", { tip = "When enabled, adding a plugin requires a double click. Otherwise a single click." })
+    P.check("flicker_guard_enabled", "Flicker Guard", { after = RequestClearScreenshotCache,
+        tip = "Reduces flicker by clearing/rebuilding caches only on real state changes and by debouncing typing." })
+    r.ImGui_Dummy(ctx, 0, 6)
+end
+
+-- the page opens from the button in the Screenshots window; a second click closes it
+function ToggleShotsWindowSettings(always)
+    if show_settings and not always and _G.settings_active_tab == "SHOTS WINDOW" then show_settings = false return end
+    _G.settings_active_tab = "SHOTS WINDOW"
+    show_settings, settings_to_front = true, true
+end
+
+-- where and how large the picture beside a menu or list comes up
+function ShowHoverPreviewSettings(NewSection, column1_width, column2_width, column3_width, column4_width, slider_width)
+    NewSection("HOVER PREVIEW:")
+    TKS.row_at(ctx, 1, column1_width, "L")
+    TKS.mark(nil, "Display Size", "f", TKS.row_name(ctx, "Display Size"))
+    TKS.same(ctx)
+    TKS.row_at(ctx, 2, column2_width, "C")
+    r.ImGui_PushItemWidth(ctx, TKS.item_w(slider_width))
+    _, config.screenshot_display_size = TKS.mark("screenshot_display_size", nil, "f", r.ImGui_SliderInt(ctx, "##Display Size", config.screenshot_display_size, 100, 500))
+    r.ImGui_PopItemWidth(ctx)
+    -- Where the hover preview appears: X is the gap beside the menu the
+    -- plugin is in, Y the distance from the top of its row.
+    if not is_mini then
+    TKS.row_at(ctx, 1, column1_width, "L")
+    TKS.mark(nil, "Preview X Offset", "f", TKS.row_name(ctx, "Preview X Offset"))
+    TKS.same(ctx)
+    TKS.row_at(ctx, 2, column2_width, "C")
+    r.ImGui_PushItemWidth(ctx, TKS.item_w(slider_width))
+    -- Typed rather than dragged: a slider over this range is too coarse
+    -- to set a pixel distance precisely. -/+ step 1, Ctrl 10.
+    local px_changed, px = r.ImGui_InputInt(ctx, "##Preview X Offset", tonumber(config.preview_offset_x) or 10, 1, 10)
+    if px_changed then config.preview_offset_x = math.max(-300, math.min(1000, px)) end
+    r.ImGui_PopItemWidth(ctx)
+    TKS.same(ctx)
+    TKS.row_at(ctx, 3, column3_width, "L")
+    TKS.mark(nil, "Preview Y Offset", "f", TKS.row_name(ctx, "Preview Y Offset"))
+    TKS.same(ctx)
+    TKS.row_at(ctx, 4, column4_width, "C")
+    r.ImGui_PushItemWidth(ctx, TKS.item_w(slider_width))
+    local py_changed, py = r.ImGui_InputInt(ctx, "##Preview Y Offset", tonumber(config.preview_offset_y) or 0, 1, 10)
+    if py_changed then config.preview_offset_y = math.max(-500, math.min(500, py)) end
+    r.ImGui_PopItemWidth(ctx)
+    TKS.row_at(ctx, 1, column1_width, "N")
+    if TKS.mark(nil, "Reset Preview Offset", "f", r.ImGui_Button(ctx, "Reset Preview Offset")) then
+        config.preview_offset_x = 10
+        config.preview_offset_y = 0
+    end
+    if r.ImGui_IsItemHovered(ctx) then
+        r.ImGui_SetTooltip(ctx, "Back to the standard place: 10 px beside the menu, level with the top of the row.")
+    end
+    end
+end
+
+-- Settings looks the same whatever the look of the script itself is
 function ShowConfigWindow()
+    TKS.settings_begin(ctx)
     local function NewSection(title)
         if TKS.settings_section(ctx, title) then return end
         r.ImGui_Dummy(ctx, 0, 10)
@@ -7588,15 +8128,19 @@ function ShowConfigWindow()
     local column4_width = math.floor(490 * font_scale)
     local slider_width = math.floor(140 * font_scale)
     
+    if settings_to_front then
+        r.ImGui_SetNextWindowFocus(ctx)
+        settings_to_front = nil
+    end
     local visible, open = TKS.settings_window(ctx, window_width, window_height, window_flags)
     r.ImGui_PushStyleColor(ctx, r.ImGui_Col_SliderGrab(), 0x666666FF)  -- normale staat
     r.ImGui_PushStyleColor(ctx, r.ImGui_Col_SliderGrabActive(), 0x888888FF)  -- actieve staat
     if visible then
         TKS.push_font(ctx, SettingsFont, 12)
         local pad_x, pad_y = r.ImGui_GetStyleVar(ctx, r.ImGui_StyleVar_FramePadding())
-        r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_FramePadding(), pad_x, TKS.font_on() and 1.5 or pad_y)
+        r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_FramePadding(), pad_x, TKS.settings_font_on() and 1.5 or pad_y)
         TKS.push_font(ctx, SettingsLargeFont, 16)
-        r.ImGui_Text(ctx, "TK FX BROWSER SETTINGS  v" .. GetScriptVersion())
+        r.ImGui_Text(ctx, TKFXB_MODE.title .. " SETTINGS  v" .. GetScriptVersion())
         if r.ImGui_ValidatePtr(ctx, 'ImGui_Context*') then
             r.ImGui_PopFont(ctx)
         end
@@ -7604,22 +8148,12 @@ function ShowConfigWindow()
         
         r.ImGui_Separator(ctx)
         do
-            local _tabs = {"GUI","VIEW","SCREENSHOTS","PLUGIN MGR","ROUTING","SLOTS","PATHS"}
-            _G.settings_active_tab = _G.settings_active_tab or "GUI"
-            local avail_w = select(1, r.ImGui_GetContentRegionAvail(ctx))
-            local spacing = 4
-            local btn_w = (avail_w - spacing*(#_tabs-1)) / #_tabs
-            for i, _tname in ipairs(TKS.settings_tabs(_tabs)) do
-                if i > 1 then r.ImGui_SameLine(ctx, nil, spacing) end
-                local _active = (_G.settings_active_tab == _tname)
-                if _active then
-                    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), TKS.col(0x4A6FA5FF, "soft"))
-                    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), TKS.col(0x5A7FB5FF, "soft"))
-                    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), TKS.col(0x6A8FC5FF, "press"))
-                end
-                if r.ImGui_Button(ctx, _tname, btn_w, 24) then _G.settings_active_tab = _tname end
-                if _active then r.ImGui_PopStyleColor(ctx, 3) end
-            end
+            local _tabs = {"GUI","VIEW","SHOTS WINDOW","MAIN WINDOW","IMAGES","PLUGIN MGR","ROUTING","SLOTS","PATHS"}
+            if is_mini then table.remove(_tabs, 4) end
+            local _known = false
+            for _, _tname in ipairs(_tabs) do _known = _known or _tname == _G.settings_active_tab end
+            if not _known then _G.settings_active_tab = "GUI" end
+            TKS.settings_tabs(_tabs)
         end
         r.ImGui_Spacing(ctx)
         TKS.settings_body_begin(ctx, _G.settings_active_tab)
@@ -7864,13 +8398,6 @@ function ShowConfigWindow()
             end
             TKS.same(ctx)
             TKS.row_at(ctx, 3, column3_width, "N")
-            if TKS.mark(nil, "Import TK Media Brws", "f", r.ImGui_Button(ctx, "Import TK Media Brws")) then
-                if not ImportThemeFromMediaBrowser() then
-                    r.ShowMessageBox("TK_media_browser_options.txt not found or invalid.", "Import failed", 0)
-                end
-            end
-            TKS.same(ctx)
-            TKS.row_at(ctx, 4, column4_width, "B")
             if TKS.mark(nil, "Reset Theme", "f", r.ImGui_Button(ctx, "Reset Theme")) then
                 ResetThemeToDefaults()
             end
@@ -7892,18 +8419,6 @@ function ShowConfigWindow()
                 r.ImGui_PopItemWidth(ctx)
             end
 
-            if not TKS.on() then
-            TKS.row_at(ctx, 1, column1_width, "N")
-            local tk_changed, tk_on = TKS.mark("follow_tk_theme", "Follow REAPER theme", "f", TKS.checkbox(ctx, "Follow REAPER theme", config.follow_tk_theme == true))
-            if tk_changed then
-                config.follow_tk_theme = tk_on
-                TKThemeApply(true)
-                SaveConfig()
-            end
-            if r.ImGui_IsItemHovered(ctx) then
-                r.ImGui_SetTooltip(ctx, "Take the colours of the theme you use in REAPER, live. TK Theme gives its own exactly.\nOff: your own colours below again.")
-            end
-            end
 
             -- NEW SECTION FOR CUSTOM FOLDERS APPEARANCE
             NewSection("CUSTOM FOLDERS APPEARANCE:")
@@ -8073,17 +8588,6 @@ function ShowConfigWindow()
             r.ImGui_PopItemWidth(ctx)
             if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Background darkness intensity for chain builder") end
 
-            TKS.settings_footer(ctx, window_height - 30)
-            r.ImGui_Separator(ctx)
-            local button_width = TKS.settings_button_width(window_width)
-            if TKS.mark(nil, "Save", "f", r.ImGui_Button(ctx, "Save", button_width, 20)) then
-                SaveConfig()
-            end
-            r.ImGui_SameLine(ctx)
-            if TKS.mark(nil, "Reset", "f", r.ImGui_Button(ctx, "Reset", button_width, 20)) then
-                ResetConfig()
-            end
-
         elseif _G.settings_active_tab == "VIEW" then
             NewSection("OVERALL VIEW OPTIONS:")
             local changed, new_value
@@ -8168,281 +8672,6 @@ function ShowConfigWindow()
             r.ImGui_Dummy(ctx, 0, 5)
 
 
-            NewSection("SCREENSHOT WINDOW:")
-            TKS.row_at(ctx, 1, column1_width, "N")
-            local changed, new_value = TKS.mark("show_screenshot_window", "Show Window", "f", TKS.checkbox(ctx, "Show Window", config.show_screenshot_window))
-            if changed then
-                config.show_screenshot_window = new_value
-                RequestClearScreenshotCache()
-            end
-            
-            TKS.same(ctx)
-            TKS.row_at(ctx, 2, column2_width, "N")
-            local dock_changed, new_dock_value = TKS.mark("dock_screenshot_window", "Dock", "f", TKS.checkbox(ctx, "Dock", config.dock_screenshot_window))
-            if dock_changed then
-                local main_dock_id = r.ImGui_GetWindowDockID(ctx)
-                if main_dock_id == 0 then
-                    config.dock_screenshot_window = new_dock_value
-                    config.show_screenshot_window = true
-                else
-                    config.dock_screenshot_window = false
-                end
-                SaveConfig()
-            end
-            
-            TKS.same(ctx)
-            TKS.row_at(ctx, 3, column3_width, "N")
-            local dock_side_changed, new_dock_side = TKS.mark("dock_screenshot_left", "Dock Left", "f", TKS.checkbox(ctx, "Dock Left", config.dock_screenshot_left))
-            if dock_side_changed then
-                local main_dock_id = r.ImGui_GetWindowDockID(ctx)
-                if main_dock_id == 0 then
-                    config.dock_screenshot_left = new_dock_side
-                    config.show_screenshot_window = true
-                end
-                SaveConfig()
-            end  
-            TKS.same(ctx)
-            TKS.row_at(ctx, 4, column4_width, "N")
-            local dc_changed, dc_val = TKS.mark("add_fx_with_double_click", "Add on Double Click", "f", TKS.checkbox(ctx, "Add on Double Click", config.add_fx_with_double_click))
-            if dc_changed then
-                config.add_fx_with_double_click = dc_val
-                SaveConfig()
-            end
-            if config.show_tooltips and r.ImGui_IsItemHovered(ctx) then
-                r.ImGui_SetTooltip(ctx, "When enabled, adding a plugin requires a double click. Otherwise a single click.")
-            end
-
-            TKS.row_at(ctx, 1, column1_width, "N")
-            _, config.show_name_in_screenshot_window = TKS.mark("show_name_in_screenshot_window", "Show Names", "f", TKS.checkbox(ctx, "Show Names", config.show_name_in_screenshot_window))
-            TKS.same(ctx)
-            TKS.row_at(ctx, 2, column2_width, "N")
-            _, config.clean_plugin_names = TKS.mark("clean_plugin_names", "Clean Plugin Names", "f", TKS.checkbox(ctx, "Clean Plugin Names", config.clean_plugin_names))
-            TKS.same(ctx)
-            TKS.row_at(ctx, 3, column3_width, "N")
-            _, config.remove_manufacturer_names = TKS.mark("remove_manufacturer_names", "Hide Developer", "f", TKS.checkbox(ctx, "Hide Developer", config.remove_manufacturer_names))
-            TKS.same(ctx)
-            TKS.row_at(ctx, 4, column4_width, "N")
-            _, config.info_fxlist_keep_aspect_ratio = TKS.mark("info_fxlist_keep_aspect_ratio", "FX List Keep Ratio", "f", TKS.checkbox(ctx, "FX List Keep Ratio##sw", config.info_fxlist_keep_aspect_ratio))
-            TKS.row_at(ctx, 1, column1_width, "N")
-            local fg_changed, fg_val = TKS.mark("flicker_guard_enabled", "Flicker Guard", "f", TKS.checkbox(ctx, "Flicker Guard", config.flicker_guard_enabled))
-            if fg_changed then
-                config.flicker_guard_enabled = fg_val
-                RequestClearScreenshotCache()
-                SaveConfig()
-            end
-            if config.show_tooltips and r.ImGui_IsItemHovered(ctx) then
-                r.ImGui_SetTooltip(ctx, "Reduces flicker by clearing/rebuilding caches only on real state changes and by debouncing typing.")
-            end
-            TKS.same(ctx)
-            TKS.row_at(ctx, 2, column2_width, "N")
-            _, config.show_pinned_on_top = TKS.mark("show_pinned_on_top", "Pinned On Top", "f", TKS.checkbox(ctx, "Pinned On Top", config.show_pinned_on_top))
-            TKS.same(ctx)
-             TKS.row_at(ctx, 3, column3_width, "N")
-            _, config.show_favorites_on_top = TKS.mark("show_favorites_on_top", "Favorites On Top", "f", TKS.checkbox(ctx, "Favorites On Top", config.show_favorites_on_top))
-            TKS.same(ctx)
-            TKS.row_at(ctx, 4, column4_width, "N")
-            local snbs_ch, snbs_v = TKS.mark("show_name_below_screenshot", "FX List Name Below", "f", TKS.checkbox(ctx, "FX List Name Below##sw", config.show_name_below_screenshot))
-            if snbs_ch then config.show_name_below_screenshot = snbs_v; SaveConfig() end
-            if config.show_tooltips and r.ImGui_IsItemHovered(ctx) then
-                r.ImGui_SetTooltip(ctx, "Show plugin name below Track/Item/Input FX thumbnails in the info panel instead of as an overlay.")
-            end
-
-
-
-            --r.ImGui_Dummy(ctx, 0, 5)
-            TKS.row_at(ctx, 1, column1_width, "N")
-            local rses_changed, rses_val = TKS.mark("respect_search_exclusions_in_screenshots", "Respect Plugin Manager Search Exclusions", "f", TKS.checkbox(ctx, "Respect Plugin Manager Search Exclusions", config.respect_search_exclusions_in_screenshots))
-            if rses_changed then
-                config.respect_search_exclusions_in_screenshots = rses_val
-                RequestClearScreenshotCache()
-                SaveConfig()
-            end
-            if config.show_tooltips and r.ImGui_IsItemHovered(ctx) then
-                r.ImGui_SetTooltip(ctx, "When enabled, plugins you excluded from search in Plugin Manager won't appear in the screenshot window.")
-            end
-
-            r.ImGui_Dummy(ctx, 0, 5)
-            TKS.row_at(ctx, 1, column1_width, "T")
-
-            local function RefreshAfterTypePriorityChange()
-                RequestClearScreenshotCache()
-                search_warning_message = nil
-                local term = (browser_search_term or "")
-        
-                if term ~= "" then
-                    local term_l = term:lower()
-                    if browser_panel_selected then
-                        current_filtered_fx = GetFxListForSubgroup(browser_panel_selected) or {}
-                        local filtered = {}
-                        for _, p in ipairs(current_filtered_fx) do
-                            if FuzzyFind(p, term_l) then filtered[#filtered+1] = p end
-                        end
-                        if config.apply_type_priority then
-                            filtered = DedupeByTypePriority(filtered)
-                        end
-                        current_filtered_fx = filtered
-                    elseif selected_folder then
-                        local base = GetPluginsForFolder(selected_folder) or {}
-                        local filtered = {}
-                        for _, p in ipairs(base) do
-                            if FuzzyFind(p, term_l) then filtered[#filtered+1] = p end
-                        end
-                        if config.apply_type_priority then
-                            filtered = DedupeByTypePriority(filtered)
-                        end
-                        current_filtered_fx = filtered
-                    else
-                        local matches = {}
-                        for _, plugin in ipairs(PLUGIN_LIST or {}) do
-                            if FuzzyFind(plugin, term_l) then matches[#matches+1] = plugin end
-                        end
-                        if config.apply_type_priority then
-                            matches = DedupeByTypePriority(matches)
-                        end
-                        screenshot_search_results = {}
-                        local MAX_RESULTS = 200
-                        for i = 1, math.min(MAX_RESULTS, #matches) do
-                            screenshot_search_results[#screenshot_search_results+1] = { name = matches[i] }
-                        end
-                        if #matches > MAX_RESULTS then
-                            search_warning_message = "Showing first " .. MAX_RESULTS .. " results. Please refine your search for more specific results."
-                        end
-                        SortScreenshotResults()
-                        new_search_performed = true
-                        return
-                    end
-                else
-                    if browser_panel_selected then
-                        current_filtered_fx = GetFxListForSubgroup(browser_panel_selected) or {}
-                        if config.apply_type_priority then
-                            current_filtered_fx = DedupeByTypePriority(current_filtered_fx)
-                        end
-                    elseif selected_folder then
-                        current_filtered_fx = GetPluginsForFolder(selected_folder) or {}
-                    else
-                        return
-                    end
-                end
-                loaded_items_count = ITEMS_PER_BATCH or loaded_items_count or 30
-                screenshot_search_results = {}
-                if view_mode == "list" then
-                    for i = 1, #current_filtered_fx do
-                        screenshot_search_results[#screenshot_search_results+1] = { name = current_filtered_fx[i] }
-                    end
-                else
-                    for i = 1, math.min(loaded_items_count, #current_filtered_fx) do
-                        screenshot_search_results[#screenshot_search_results+1] = { name = current_filtered_fx[i] }
-                    end
-                end
-                new_search_performed = true
-            end
-
-            TKS.mark(nil, "Default Folder", "f", TKS.row_name(ctx, "Default Folder:"))
-            TKS.after_label(ctx, 0, 10)
-            r.ImGui_PushItemWidth(ctx, TKS.item_w(slider_width))
-            r.ImGui_SetNextWindowSizeConstraints(ctx, 0, 0, FLT_MAX, config.dropdown_menu_length * r.ImGui_GetTextLineHeightWithSpacing(ctx))
-            local current_default_label = config.default_folder
-            if current_default_label == LAST_OPENED_SENTINEL then current_default_label = "Last opened folder" end
-            if r.ImGui_BeginCombo(ctx, "##Default Folder", current_default_label or "None") then
-                if r.ImGui_Selectable(ctx, "None", config.default_folder == nil) then
-                    config.default_folder = nil
-                    SaveConfig()
-                end
-                if r.ImGui_Selectable(ctx, "Last opened folder", config.default_folder == LAST_OPENED_SENTINEL) then
-                    config.default_folder = LAST_OPENED_SENTINEL
-                    SaveConfig()
-                end
-                if r.ImGui_Selectable(ctx, "Favorites", config.default_folder == "Favorites") then
-                    config.default_folder = "Favorites"
-                    SaveConfig()
-                end
-                if r.ImGui_Selectable(ctx, "Current Project FX", config.default_folder == "Current Project FX") then
-                    config.default_folder = "Current Project FX"
-                    SaveConfig()
-                end
-                if r.ImGui_Selectable(ctx, "Current Track FX", config.default_folder == "Current Track FX") then
-                    config.default_folder = "Current Track FX"
-                    SaveConfig()
-                end
-                if r.ImGui_Selectable(ctx, "Projects", config.default_folder == "Projects") then
-                    config.default_folder = "Projects"
-                    SaveConfig()
-                end
-                if r.ImGui_Selectable(ctx, "Sends/Receives", config.default_folder == "Sends/Receives") then
-                    config.default_folder = "Sends/Receives" 
-                    SaveConfig()
-                end
-                if r.ImGui_Selectable(ctx, "Actions", config.default_folder == "Actions") then
-                    config.default_folder = "Actions"
-                    SaveConfig()
-                end
-                for i = 1, #folders_category do
-                    local is_selected = (config.default_folder == folders_category[i].name)
-                    if r.ImGui_Selectable(ctx, folders_category[i].name, is_selected) then
-                        config.default_folder = folders_category[i].name
-                        SaveConfig()
-                    end
-                end
-                r.ImGui_EndCombo(ctx)
-            end  
-            if r.ImGui_IsItemHovered(ctx) then
-                local wheel_delta = r.ImGui_GetMouseWheel(ctx)
-                if wheel_delta ~= 0 then
-                    local options = { nil, LAST_OPENED_SENTINEL, "Favorites", "Current Project FX", "Current Track FX", "Projects", "Sends/Receives", "Actions" }
-                    for i = 1, #folders_category do options[#options+1] = folders_category[i].name end
-                    local current_index = 1
-                    for i, opt in ipairs(options) do
-                        if opt == config.default_folder then current_index = i; break end
-                    end
-                   
-                    local new_index = current_index - wheel_delta
-                    if new_index < 1 then new_index = 1 end
-                    if new_index > #options then new_index = #options end
-                    config.default_folder = options[new_index]
-                    SaveConfig()
-                end
-            end
-
-            r.ImGui_PopItemWidth(ctx)
-
-            TKS.new_row(ctx, 0, 15)
-            local ap_changed, ap_val = TKS.mark("apply_type_priority", "Type Priority", "f", TKS.checkbox(ctx, "Type Priority", config.apply_type_priority))
-            if ap_changed then
-                config.apply_type_priority = ap_val
-                SaveConfig()
-                RefreshAfterTypePriorityChange()
-            end
-            if config.show_tooltips and r.ImGui_IsItemHovered(ctx) then
-                r.ImGui_SetTooltip(ctx, "When enabled, multiple formats of the same plugin are deduped by your chosen order.")
-            end
-
-            local types_all = {"CLAP","VST3","VST","JS","AU","LV2"}
-            local function drawTypeComboInline(idx)
-                r.ImGui_PushItemWidth(ctx, 70)
-                local current = config.plugin_type_priority[idx] or types_all[idx]
-                if r.ImGui_BeginCombo(ctx, "##TP"..idx, current) then
-                    for _, t in ipairs(types_all) do
-                        local is_sel = (current == t)
-                        if r.ImGui_Selectable(ctx, t, is_sel) then
-                            config.plugin_type_priority[idx] = t
-                            SaveConfig()
-                            RefreshAfterTypePriorityChange()
-                        end
-                    end
-                    r.ImGui_EndCombo(ctx)
-                end
-                r.ImGui_PopItemWidth(ctx)
-            end
-            r.ImGui_SameLine(ctx, 0, 8)
-            drawTypeComboInline(1)
-            r.ImGui_SameLine(ctx, 0, 2)
-            drawTypeComboInline(2)
-            r.ImGui_SameLine(ctx, 0, 2)
-            drawTypeComboInline(3)
-            r.ImGui_SameLine(ctx, 0, 2)
-            drawTypeComboInline(4)
-
-            
             NewSection("BROWSER PANEL SECTIONS:")
             TKS.row_at(ctx, 1, column1_width, "N")
             _, config.browser_segment_favorites_enabled = TKS.mark("browser_segment_favorites_enabled", "Favorites", "f", TKS.checkbox(ctx, "Favorites##bp", config.browser_segment_favorites_enabled))
@@ -8455,10 +8684,15 @@ function ShowConfigWindow()
             TKS.same(ctx)
             TKS.row_at(ctx, 4, column4_width, "N")
             _, config.browser_segment_utilities_enabled = TKS.mark("browser_segment_utilities_enabled", "Utilities", "f", TKS.checkbox(ctx, "Utilities##bp", config.browser_segment_utilities_enabled))
-
-            if not is_mini then
-
-            NewSection("MAIN WINDOW OPTIONS:")
+        elseif _G.settings_active_tab == "SHOTS WINDOW" then
+            ShowShotsWindowPage(NewSection, column1_width, column2_width, column3_width, column4_width, slider_width)
+        elseif _G.settings_active_tab == "MAIN WINDOW" then
+            NewSection("MAIN WINDOW:")
+            SettingsRows(column1_width, column2_width, column3_width, column4_width, slider_width).check("hide_main_window", "Show Main Window", { invert = true, after = function()
+                config.show_main_window = not config.hide_main_window
+                -- something has to stay on the screen
+                if config.hide_main_window then config.show_screenshot_window = true end
+            end })
             TKS.row_at(ctx, 1, column1_width, "N")
             _, config.show_name_in_main_window = TKS.mark("show_name_in_main_window", "Show Plugin Names", "f", TKS.checkbox(ctx, "Show Plugin Names", config.show_name_in_main_window))
             TKS.same(ctx)
@@ -8478,6 +8712,7 @@ function ShowConfigWindow()
             TKS.same(ctx)
             TKS.row_at(ctx, 4, column4_width, "N")
             _, config.show_name_below_main_window = TKS.mark("show_name_below_main_window", "FX List Name Below", "f", TKS.checkbox(ctx, "FX List Name Below##mw", config.show_name_below_main_window))
+            ShowHoverPreviewSettings(NewSection, column1_width, column2_width, column3_width, column4_width, slider_width)
             NewSection("MAIN WINDOW SECTIONS:")
             TKS.row_at(ctx, 1, column1_width, "N")
             _, config.main_section_tags_enabled = TKS.mark("main_section_tags_enabled", "Tags", "f", TKS.checkbox(ctx, "Tags##mw", config.main_section_tags_enabled))
@@ -8520,57 +8755,8 @@ function ShowConfigWindow()
             end
 
             r.ImGui_Dummy(ctx, 0, 8)
-
-            end
-
-            TKS.settings_footer(ctx, window_height - 30)
-            r.ImGui_Separator(ctx)
-            local button_width = TKS.settings_button_width(window_width)
-            if TKS.mark(nil, "Save", "f", r.ImGui_Button(ctx, "Save", button_width, 20)) then
-                SaveConfig()
-            end
-            r.ImGui_SameLine(ctx)
-            if TKS.mark(nil, "Reset", "f", r.ImGui_Button(ctx, "Reset", button_width, 20)) then
-                ResetConfig()
-            end
-        elseif _G.settings_active_tab == "SCREENSHOTS" then
-            NewSection("SETTINGS:")
-            TKS.row_at(ctx, 1, column1_width, "L")
-            TKS.mark(nil, "Display Size", "f", TKS.row_name(ctx, "Display Size"))
-            TKS.same(ctx)
-            TKS.row_at(ctx, 2, column2_width, "C")
-            r.ImGui_PushItemWidth(ctx, TKS.item_w(slider_width))
-            _, config.screenshot_display_size = TKS.mark("screenshot_display_size", nil, "f", r.ImGui_SliderInt(ctx, "##Display Size", config.screenshot_display_size, 100, 500))
-            r.ImGui_PopItemWidth(ctx)
-            -- Where the hover preview appears: X is the gap beside the menu the
-            -- plugin is in, Y the distance from the top of its row.
-            TKS.row_at(ctx, 1, column1_width, "L")
-            TKS.mark(nil, "Preview X Offset", "f", TKS.row_name(ctx, "Preview X Offset"))
-            TKS.same(ctx)
-            TKS.row_at(ctx, 2, column2_width, "C")
-            r.ImGui_PushItemWidth(ctx, TKS.item_w(slider_width))
-            -- Typed rather than dragged: a slider over this range is too coarse
-            -- to set a pixel distance precisely. -/+ step 1, Ctrl 10.
-            local px_changed, px = r.ImGui_InputInt(ctx, "##Preview X Offset", tonumber(config.preview_offset_x) or 10, 1, 10)
-            if px_changed then config.preview_offset_x = math.max(-300, math.min(1000, px)) end
-            r.ImGui_PopItemWidth(ctx)
-            TKS.same(ctx)
-            TKS.row_at(ctx, 3, column3_width, "L")
-            TKS.mark(nil, "Preview Y Offset", "f", TKS.row_name(ctx, "Preview Y Offset"))
-            TKS.same(ctx)
-            TKS.row_at(ctx, 4, column4_width, "C")
-            r.ImGui_PushItemWidth(ctx, TKS.item_w(slider_width))
-            local py_changed, py = r.ImGui_InputInt(ctx, "##Preview Y Offset", tonumber(config.preview_offset_y) or 0, 1, 10)
-            if py_changed then config.preview_offset_y = math.max(-500, math.min(500, py)) end
-            r.ImGui_PopItemWidth(ctx)
-            TKS.row_at(ctx, 1, column1_width, "N")
-            if TKS.mark(nil, "Reset Preview Offset", "f", r.ImGui_Button(ctx, "Reset Preview Offset")) then
-                config.preview_offset_x = 10
-                config.preview_offset_y = 0
-            end
-            if r.ImGui_IsItemHovered(ctx) then
-                r.ImGui_SetTooltip(ctx, "Back to the standard place: 10 px beside the menu, level with the top of the row.")
-            end
+        elseif _G.settings_active_tab == "IMAGES" then
+            if is_mini then ShowHoverPreviewSettings(NewSection, column1_width, column2_width, column3_width, column4_width, slider_width) end
             NewSection("CUSTOM IMAGES:")
             TKS.row_at(ctx, 1, column1_width, "N")
             local ci_changed
@@ -8641,16 +8827,17 @@ function ShowConfigWindow()
             _, config.open_floating_after_adding = TKS.mark("open_floating_after_adding", "Open FX floating after adding", "f", TKS.checkbox(ctx, "Open FX floating after adding", config.open_floating_after_adding))
             TKS.row_at(ctx, 1, column1_width, "N")
             _, config.hide_after_insert = TKS.mark("hide_after_insert", "Hide browser after inserting FX", "f", TKS.checkbox(ctx, "Hide browser after inserting FX", config.hide_after_insert))
+            if not is_mini then
             TKS.same(ctx)
             TKS.row_at(ctx, 3, column3_width, "N")
             _, config.hide_screenshot_after_insert = TKS.mark("hide_screenshot_after_insert", "Hide screenshot window after inserting FX", "f", TKS.checkbox(ctx, "Hide screenshot window after inserting FX", config.hide_screenshot_after_insert))
+            end
             TKS.row_at(ctx, 1, column1_width, "N")
             _, config.drop_on_items = TKS.mark("drop_on_items", "Drop on items without Shift", "f", TKS.checkbox(ctx, "Drop on items without Shift", config.drop_on_items))
             if config.show_tooltips and r.ImGui_IsItemHovered(ctx) then
                 r.ImGui_SetTooltip(ctx, "Dragging a plugin onto an item adds it to that item. When off, hold Shift for that and the plugin goes to the track.")
             end
-            r.ImGui_Separator(ctx)
-            r.ImGui_Dummy(ctx, 0, 5)
+            NewSection("SCREENSHOT FILES:")
 
             local button_width = (window_width - 20) / 2
             TKS.inset(ctx) if TKS.mark(nil, "Screenshot Maker", "f", r.ImGui_Button(ctx, "Screenshot Maker...", button_width, 20)) then
@@ -8672,15 +8859,6 @@ function ShowConfigWindow()
                 if log_file then
                     log_file:close()
                 end
-            end
-            TKS.settings_footer(ctx, window_height - 30)
-            local button_width = TKS.settings_button_width(window_width)
-            if TKS.mark(nil, "Save", "f", r.ImGui_Button(ctx, "Save", button_width, 20)) then
-                SaveConfig()
-            end
-            r.ImGui_SameLine(ctx)
-            if TKS.mark(nil, "Reset", "f", r.ImGui_Button(ctx, "Reset", button_width, 20)) then
-                ResetConfig()
             end
         elseif _G.settings_active_tab == "PLUGIN MGR" then
             ShowPluginManagerTab()
@@ -8751,17 +8929,6 @@ function ShowConfigWindow()
                 SaveConfig()
             end
             r.ImGui_PopItemWidth(ctx)
-
-            TKS.settings_footer(ctx, window_height - 30)
-            r.ImGui_Separator(ctx)
-            local button_width = TKS.settings_button_width(window_width)
-            if TKS.mark(nil, "Save", "f", r.ImGui_Button(ctx, "Save", button_width, 20)) then
-                SaveConfig()
-            end
-            r.ImGui_SameLine(ctx)
-            if TKS.mark(nil, "Reset", "f", r.ImGui_Button(ctx, "Reset", button_width, 20)) then
-                ResetConfig()
-            end
         elseif _G.settings_active_tab == "SLOTS" then
             NewSection("AUTO SLOT ASSIGN:")
             TKS.row_at(ctx, 1, column1_width, "N")
@@ -8874,13 +9041,6 @@ function ShowConfigWindow()
             if r.ImGui_IsItemHovered(ctx) then
                 r.ImGui_SetTooltip(ctx, "Add a new keyword -> slot rule")
             end
-
-            TKS.settings_footer(ctx, window_height - 30)
-            r.ImGui_Separator(ctx)
-            local button_width = TKS.settings_button_width(window_width)
-            if TKS.mark(nil, "Save", "f", r.ImGui_Button(ctx, "Save", button_width, 20)) then SaveConfig() end
-            r.ImGui_SameLine(ctx)
-            if TKS.mark(nil, "Reset", "f", r.ImGui_Button(ctx, "Reset", button_width, 20)) then ResetConfig() end
         elseif _G.settings_active_tab == "PATHS" then
             NewSection("FX CHAINS:")
             TKS.row_at(ctx, 1, column1_width, "N")
@@ -8961,20 +9121,13 @@ function ShowConfigWindow()
                 r.ImGui_SameLine(ctx)
                 r.ImGui_Text(ctx, tt_root)
             end
-
-            TKS.settings_footer(ctx, window_height - 30)
-            r.ImGui_Separator(ctx)
-            local button_width = TKS.settings_button_width(window_width)
-            if TKS.mark(nil, "Save", "f", r.ImGui_Button(ctx, "Save", button_width, 20)) then
-                SaveConfig()
-            end
-            r.ImGui_SameLine(ctx)
-            if TKS.mark(nil, "Reset", "f", r.ImGui_Button(ctx, "Reset", button_width, 20)) then
-                ResetConfig()
-            end
         end
 
 TKS.settings_body_end(ctx)
+TKS.settings_foot(ctx, SaveConfig, function()
+    ResetConfig()
+    needs_font_update = true
+end)
 r.ImGui_PopStyleVar(ctx)
 r.ImGui_PopFont(ctx)
 r.ImGui_PopStyleColor(ctx, 2)
@@ -8982,6 +9135,7 @@ r.ImGui_End(ctx)
 else
 r.ImGui_PopStyleColor(ctx, 2)
 end
+TKS.settings_end(ctx)
 return config_open and open
 end
 
@@ -10008,13 +10162,13 @@ function ShowConfirmClearPopup()
     end
 end
 
-function StartFolderScreenshots(folder_name, explicit_plugin_list)
+function StartFolderScreenshots(folder_name, explicit_plugin_list, kind)
     if not folder_name or folder_name == '' then return end
 
     local plugins = explicit_plugin_list
 
     if plugins == nil then
-        plugins = GetPluginsForFolder(folder_name)
+        plugins = GetPluginsForFolder(folder_name, kind)
     end
 
     if (not plugins or #plugins == 0) and type(CAT_TEST) == 'table' then
@@ -10257,6 +10411,39 @@ function DrawNoScreenshotPlaceholder(width, height, text)
     end
 end
 
+js_chain_lookup = nil
+function BuildJSChainLookup()
+    if js_chain_lookup then return end
+    js_chain_lookup = {}
+    if not FX_LIST_TEST then return end
+    for i = 1, #FX_LIST_TEST do
+        local name = FX_LIST_TEST[i]
+        if type(name) == "string" and name:match('^JS:') then
+            local js_path = name:gsub('^JS:%s*', '')
+            local lower = js_path:lower()
+            js_chain_lookup[lower] = name
+            local basename = lower:match('[^/\\]+$')
+            if basename and not js_chain_lookup[basename] then
+                js_chain_lookup[basename] = name
+            end
+        end
+    end
+    for i = 0, math.huge do
+        local retval, fx_name, ident = r.EnumInstalledFX(i)
+        if not retval then break end
+        if fx_name and fx_name:match('^JS:') and ident then
+            local ident_path = ident:gsub('^JS:%s*',''):gsub('%.jsfx$',''):gsub('%.eel$',''):lower()
+            if not js_chain_lookup[ident_path] then
+                js_chain_lookup[ident_path] = fx_name
+            end
+            local ident_base = ident_path:match('[^/\\]+$')
+            if ident_base and not js_chain_lookup[ident_base] then
+                js_chain_lookup[ident_base] = fx_name
+            end
+        end
+    end
+end
+
 function ParseFxChainFile(chain_path)
     if fx_chain_cache[chain_path] then
         return fx_chain_cache[chain_path]
@@ -10268,28 +10455,38 @@ function ParseFxChainFile(chain_path)
     
     for line in file:lines() do
         -- Check for VST/VST3 plugins
-        local vst_match = line:match('^<VST%s+"([^"]+)"')
+        local trimmed = line:match('^%s*(.*)')
+        
+        local vst_match = trimmed:match('^<VST%s+"([^"]+)"')
         if vst_match then
             -- Keep the full name with VST prefix for screenshot matching
             table.insert(fx_list, vst_match)
         end
         
         -- Check for JS plugins
-        local js_match = line:match('^<JS%s+([^%s"]+)')
+        local js_match = trimmed:match('^<JS%s+"([^"]+)"') or trimmed:match('^<JS%s+([^%s"]+)')
         if js_match then
             -- Keep the full path for JS plugins
-            table.insert(fx_list, "JS: " .. js_match)
+            js_match = js_match:gsub('%.jsfx$',''):gsub('%.eel$','')
+            BuildJSChainLookup()
+            local resolved = js_chain_lookup[js_match:lower()]
+            if not resolved then
+                local basename = js_match:match('[^/\\]+$') or js_match
+                resolved = js_chain_lookup[basename:lower()]
         end
         
         -- Check for CLAP plugins
-        local clap_match = line:match('^<CLAP%s+"([^"]+)"')
+            table.insert(fx_list, resolved or ("JS: " .. js_match))
+        end
+        
+        local clap_match = trimmed:match('^<CLAP%s+"([^"]+)"')
         if clap_match then
             -- Keep the full name with CLAP prefix for screenshot matching
             table.insert(fx_list, clap_match)
         end
         
         -- Check for AU plugins (Mac)
-        local au_match = line:match('^<AU%s+"([^"]+)"')
+        local au_match = trimmed:match('^<AU%s+"([^"]+)"')
         if au_match then
             table.insert(fx_list, au_match)
         end
@@ -10859,6 +11056,7 @@ function ShowFxChainInScreenshotWindow(chain_path, relative_path, chain_name)
     ClearScreenshotCache()
     
     -- Populate screenshot_search_results with the FX from the chain
+    if fx_chain_cache then fx_chain_cache[chain_path] = nil end
     for i, fx_name in ipairs(fx_list) do
         table.insert(screenshot_search_results, {
             name = fx_name,
@@ -13240,7 +13438,7 @@ function ShowPluginContextMenu(plugin_name, menu_id)
                                     end
                                     if removed_count > 0 then
                                         SaveCustomFolders()
-                                        if selected_folder and IsCustomFolder(selected_folder) then
+                                        if selected_folder and selected_folder_kind ~= "map" and IsCustomFolder(selected_folder) then
                                             local plugins = GetCustomFolderPlugins(selected_folder, config.custom_folders)
                                             screenshot_search_results = {}
                                             for _, p in ipairs(plugins) do
@@ -13536,13 +13734,13 @@ function ShowPluginContextMenuInline(plugin_name)
         if is_favorite then
             if r.ImGui_MenuItem(ctx, "Remove from Favorites") then
                 RemoveFromFavorites(plugin_name)
-                GetPluginsForFolder(selected_folder)
+                GetPluginsForFolder(selected_folder, selected_folder_kind)
                 ClearScreenshotCache()
             end
         else
             if r.ImGui_MenuItem(ctx, "Add to Favorites") then
                 AddToFavorites(plugin_name)
-                GetPluginsForFolder(selected_folder)
+                GetPluginsForFolder(selected_folder, selected_folder_kind)
                 ClearScreenshotCache()
             end
         end
@@ -13706,7 +13904,7 @@ function ShowPluginContextMenuInline(plugin_name)
                             if target then
                                 target[location.key] = nil
                                 SaveCustomFolders()
-                                if selected_folder and IsCustomFolder(selected_folder) then
+                                if selected_folder and selected_folder_kind ~= "map" and IsCustomFolder(selected_folder) then
                                     local plugins = GetCustomFolderPlugins(selected_folder, config.custom_folders)
                                     screenshot_search_results = {}
                                     for _, p in ipairs(plugins) do
@@ -13946,7 +14144,7 @@ function RemoveFXFromAllTracksByName(fx_name, include_master)
         end
     end
     r.Undo_EndBlock("Remove '" .. fx_name .. "' from all tracks", -1)
-    if config.selected_folder == "Current Track FX" or config.selected_folder == "Current Project FX" then
+    if selected_folder == "Current Track FX" or selected_folder == "Current Project FX" then
         RefreshCurrentScreenshotView()
     end
 end
@@ -13999,7 +14197,7 @@ function ShowFXContextMenu(plugin, menu_id)
 
         if r.ImGui_MenuItem(ctx, "Delete") then
             r.TrackFX_Delete(track, fx_index)
-            if config.selected_folder == "Current Track FX" or config.selected_folder == "Current Project FX" then
+            if selected_folder == "Current Track FX" or selected_folder == "Current Project FX" then
                 RefreshCurrentScreenshotView()
             end
         end
@@ -14038,6 +14236,30 @@ function ShowFXContextMenu(plugin, menu_id)
             r.TrackFX_SetEnabled(track, fx_index, not is_enabled)
         end
 
+        local item_count = r.CountSelectedMediaItems(0)
+        if item_count > 0 then
+            if r.ImGui_MenuItem(ctx, "Add to Selected Items (" .. item_count .. ")") then
+                r.Undo_BeginBlock()
+                r.PreventUIRefresh(1)
+                for i = 0, item_count - 1 do
+                    local item = r.GetSelectedMediaItem(0, i)
+                    if item then
+                        local take = r.GetActiveTake(item)
+                        if take then
+                            local dest_index = r.TakeFX_GetCount(take)
+                            local added_fx = r.TakeFX_AddByName(take, plugin.fx_name, -1000 - dest_index)
+                            if added_fx and added_fx >= 0 and config.open_floating_after_adding then
+                                r.TakeFX_Show(take, added_fx, 3)
+                            end
+                        end
+                    end
+                end
+                LAST_USED_FX = plugin.fx_name
+                if config.close_after_adding_fx then SHOULD_CLOSE_SCRIPT = true end
+                r.PreventUIRefresh(-1)
+                r.Undo_EndBlock("Add " .. plugin.fx_name .. " to selected items", -1)
+            end
+        end
     local fx_name = plugin.fx_name
     if favorite_set[fx_name] then
             if r.ImGui_MenuItem(ctx, "Remove from Favorites") then
@@ -14058,8 +14280,8 @@ function ShowFXContextMenu(plugin, menu_id)
                     
                     -- SORTEER DE FOLDER NAMEN ALFABETISCH
                     local sorted_folder_names = {}
-                    for folder_name, _ in pairs(folders) do
-                        if folder_name ~= "__folder_marker__" then
+                    for folder_name, folder_content in pairs(folders) do
+                        if type(folder_name) == "string" and type(folder_content) == "table" then
                             table.insert(sorted_folder_names, folder_name)
                         end
                     end
@@ -14072,65 +14294,82 @@ function ShowFXContextMenu(plugin, menu_id)
                         local folder_content = folders[folder_name]
                         local full_path = path_prefix == "" and folder_name or (path_prefix .. "/" .. folder_name)
                         
-                        local has_subfolders = false
-                        if type(folder_content) == "table" then
-                            for k, v in pairs(folder_content) do
-                                if k ~= "__folder_marker__" and type(v) == "table" then
-                                    has_subfolders = true
+                        local has_subfolders = HasSubfolders(folder_content)
+                        local plugin_count = #GetFolderPlugins(folder_content)
+                        
+                        if has_subfolders then
+                            if r.ImGui_BeginMenu(ctx, folder_name) then
+                                if r.ImGui_MenuItem(ctx, "[Add here] (" .. plugin_count .. ")") then
+                                    local target = config.custom_folders
+                                    if path_prefix ~= "" then
+                                        for folder in path_prefix:gmatch("[^/]+") do
+                                            target = target[folder]
+                                            if not target then break end
+                                        end
+                                    end
+                                    if target and target[folder_name] then
+                                        local target_folder = target[folder_name]
+                                        local already_exists = false
+                                        for k, v in pairs(target_folder) do
+                                            if type(k) == "number" and v == fx_name then
+                                                already_exists = true
                                     break
                                 end
                             end
+                                        if not already_exists then
+                                            local max_index = 0
+                                            for k in pairs(target_folder) do
+                                                if type(k) == "number" and k > max_index then
+                                                    max_index = k
                         end
                         
-                        if has_subfolders then
-                            -- Has subfolders - show as submenu (cannot add plugins here)
-                            if r.ImGui_BeginMenu(ctx, folder_name) then
+                                            end
+                                            target_folder[max_index + 1] = fx_name
+                                            SaveCustomFolders()
+                                            r.ShowMessageBox("Plugin added to " .. folder_name, "Success", 0)
+                                        else
+                                            r.ShowMessageBox("Plugin already exists in " .. folder_name, "Info", 0)
+                                        end
+                                    end
+                                end
+                                r.ImGui_Separator(ctx)
                                 ShowCustomFolderMenu(folder_content, full_path)
                                 r.ImGui_EndMenu(ctx)
                             end
                         else
                             -- No subfolders - direct plugin folder
-                            local plugin_count = 0
-                            if type(folder_content) == "table" then
-                                for k, v in pairs(folder_content) do
-                                    if k ~= "__folder_marker__" and type(v) == "string" then
-                                        plugin_count = plugin_count + 1
+                            if r.ImGui_MenuItem(ctx, folder_name .. " (" .. plugin_count .. ")") then
+                                local target = config.custom_folders
+                                if path_prefix ~= "" then
+                                    for folder in path_prefix:gmatch("[^/]+") do
+                                        target = target[folder]
+                                        if not target then break end
                                     end
                                 end
-                            end
-                            
-                            if r.ImGui_MenuItem(ctx, folder_name .. " (" .. plugin_count .. ")") then
+                                if target and target[folder_name] then
+                                    local target_folder = target[folder_name]
                                 -- Check if plugin already exists
                                 local already_exists = false
-                                if type(folder_content) == "table" then
-                                    for k, v in pairs(folder_content) do
-                                        if type(v) == "string" and v == fx_name then
+                                    for k, v in pairs(target_folder) do
+                                        if type(k) == "number" and v == fx_name then
                                             already_exists = true
                                             break
                                         end
                                     end
-                                end
                                 
                                 if not already_exists then
                                     -- Add plugin to existing folder content (modifying reference directly)
-                                    if IsPluginArray(folder_content) then
-                                        -- Simple plugin array - just insert
-                                        table.insert(folder_content, fx_name)
-                                    else
                                         -- Has __folder_marker__ - add as next numeric index
                                         local max_index = 0
-                                        for k, v in pairs(folder_content) do
+                                        for k in pairs(target_folder) do
                                             if type(k) == "number" and k > max_index then
                                                 max_index = k
                                             end
                                         end
-                                        folder_content[max_index + 1] = fx_name
+                                        target_folder[max_index + 1] = fx_name
+                                        SaveCustomFolders()
                                     end
                                     -- folder_content is a reference, changes are already made
-                                    SaveCustomFolders()
-                                    r.ShowMessageBox("Plugin added to " .. folder_name, "Success", 0)
-                                else
-                                    r.ShowMessageBox("Plugin already exists in " .. folder_name, "Info", 0)
                                 end
                             end
                         end
@@ -14301,7 +14540,7 @@ function ShowFolderDropdown()
                 show_action_browser = false
                 screenshot_search_results = nil
                 RequestClearScreenshotCache()
-                GetPluginsForFolder(selected_folder)
+                GetPluginsForFolder(selected_folder, selected_folder_kind)
             end
             if r.ImGui_Selectable(ctx, "Current Track FX", selected_folder == "Current Track FX") then
                 SelectFolderExclusive("Current Track FX")
@@ -14353,6 +14592,9 @@ function ShowFolderDropdown()
             end
 
             
+            if r.ImGui_Selectable(ctx, "Notes", selected_folder == "Notes") then
+                LaunchTKNotes()
+            end
             r.ImGui_Separator(ctx)
           
             if config.show_folders then
@@ -14369,7 +14611,7 @@ function ShowFolderDropdown()
                         show_scripts_browser = false
                         folder_page_state[folders_category[i].name] = 1
                         ClearScreenshotCache()
-                        GetPluginsForFolder(selected_folder)
+                        GetPluginsForFolder(selected_folder, selected_folder_kind)
                     end
                     if r.ImGui_IsItemClicked(ctx, 1) then
                         _nf_ctx_folder_name = folders_category[i].name
@@ -14381,7 +14623,7 @@ function ShowFolderDropdown()
                         r.ImGui_OpenPopup(ctx, "NativeFolderCtxMenu")
                     end
                     if config.use_pagination and view_mode ~= "list" then
-                        local total = #(GetPluginsForFolder(folders_category[i].name) or {})
+                        local total = #(GetPluginsForFolder(folders_category[i].name, "map") or {})
                         local total_pages = math.max(1, math.ceil(total / ITEMS_PER_PAGE))
                         if total_pages > 1 then
                             local page = folder_page_state[folders_category[i].name] or 1
@@ -14733,7 +14975,7 @@ function ClearSearch()
         selected_folder = last_selected_folder_before_global
         last_selected_folder_before_global = nil
         screenshot_search_results = nil
-        current_filtered_fx = GetPluginsForFolder(selected_folder) or {}
+        current_filtered_fx = GetPluginsForFolder(selected_folder, selected_folder_kind) or {}
         if config.apply_type_priority then
             current_filtered_fx = DedupeByTypePriority(current_filtered_fx)
         end
@@ -14751,7 +14993,7 @@ function ClearSearch()
                 table.insert(screenshot_search_results, {name = plugin})
             end
         elseif selected_folder then
-            local filtered_plugins = GetPluginsForFolder(selected_folder)
+            local filtered_plugins = GetPluginsForFolder(selected_folder, selected_folder_kind)
             for _, plugin in ipairs(filtered_plugins) do
                 table.insert(screenshot_search_results, {name = plugin})
             end
@@ -14808,6 +15050,7 @@ function ShowScreenshotControls()
     
     local auto_vertical = (layout == "auto" and available_width < 300)
     local is_vertical = (layout == "vertical" or auto_vertical)
+    local before_x, before_y = r.ImGui_GetItemRectMax(ctx)
     
     if layout == "vertical" or auto_vertical then
         -- VERTICAL LAYOUT
@@ -14818,7 +15061,8 @@ function ShowScreenshotControls()
         if config.screenshot_view_type == 3 then
             r.ImGui_Dummy(ctx, 0, 22)
         end
-        r.ImGui_PushItemWidth(ctx, -right_margin)
+        -- the first row has the buttons beside it: menu, settings and close
+        r.ImGui_PushItemWidth(ctx, -(right_margin + 48))
         ShowFolderDropdown()
         r.ImGui_PopItemWidth(ctx)
         
@@ -14932,7 +15176,7 @@ function ShowScreenshotControls()
                             table.insert(screenshot_search_results, {name = plugin})
                         end
                     elseif selected_folder then
-                        local filtered_plugins = GetPluginsForFolder(selected_folder)
+                        local filtered_plugins = GetPluginsForFolder(selected_folder, selected_folder_kind)
                         for _, plugin in ipairs(filtered_plugins) do
                             table.insert(screenshot_search_results, {name = plugin})
                         end
@@ -14951,7 +15195,7 @@ function ShowScreenshotControls()
                         source_list = current_filtered_fx
                     elseif selected_folder or browser_panel_selected then
                         local folder_to_search = browser_panel_selected or selected_folder
-                        source_list = GetPluginsForFolder(folder_to_search)
+                        source_list = GetPluginsForFolder(folder_to_search, selected_folder_kind)
                     end
                     current_filtered_fx = {}
                     if source_list then
@@ -15133,7 +15377,7 @@ function ShowScreenshotControls()
                             table.insert(screenshot_search_results, {name = plugin})
                         end
                     elseif selected_folder then
-                        local filtered_plugins = GetPluginsForFolder(selected_folder)
+                        local filtered_plugins = GetPluginsForFolder(selected_folder, selected_folder_kind)
                         for _, plugin in ipairs(filtered_plugins) do
                             table.insert(screenshot_search_results, {name = plugin})
                         end
@@ -15237,259 +15481,76 @@ function ShowScreenshotControls()
     local button_width = 20
     local button_height = 20
 
-    local close_visible = config.hide_main_window == true
-    local gear_x = window_width - button_width - 2
-    if close_visible then gear_x = gear_x - button_width - 4 end
+    local gear_x = window_width - 2 * button_width - 6
+
+    -- the quick menu's button, unless the row of controls comes that far (a right-click on
+    -- the button beside it opens the menu too)
+    local quick_x = gear_x - button_width - 4
+    local after_x, after_y = r.ImGui_GetItemRectMax(ctx)
+    local controls_end = after_x - r.ImGui_GetWindowPos(ctx)
+    -- in one column they keep clear by themselves; the same item as before: no controls at all
+    if is_vertical or (after_x == before_x and after_y == before_y) then controls_end = 0 end
+    if controls_end <= quick_x then
+        r.ImGui_SetCursorPos(ctx, quick_x, -2)
+        if DrawIconButton("grid", button_height) then r.ImGui_OpenPopup(ctx, "ScreenshotControlsMenu") end
+        if config.show_tooltips and r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Layout, size and other quick choices") end
+    end
 
     r.ImGui_SetCursorPos(ctx, gear_x, -2)
-    if DrawIconButton("gear", button_height) then
-        r.ImGui_OpenPopup(ctx, "ScreenshotControlsMenu")
-    end
+    if DrawIconButton("gear", button_height) then ToggleShotsWindowSettings() end
+    if r.ImGui_IsItemClicked(ctx, r.ImGui_MouseButton_Right()) then r.ImGui_OpenPopup(ctx, "ScreenshotControlsMenu") end
+    if config.show_tooltips and r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Settings of this window\nRight-click: quick menu") end
 
-    if close_visible then
-        r.ImGui_SetCursorPos(ctx, window_width - button_width - 2, -2)
-        if DrawIconButton("close", button_height, 0xFF0000FF) then
+    -- the cross: this window, or the script when it is the only window
+    local only_window = is_mini or config.hide_main_window == true
+    r.ImGui_SetCursorPos(ctx, window_width - button_width - 2, -2)
+    if DrawIconButton("close", button_height, 0xFF0000FF) then
+        if only_window then
             SHOULD_CLOSE_SCRIPT = true
+        else
+            config.show_screenshot_window = false
+            SaveConfig()
         end
     end
+    if config.show_tooltips and r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, only_window and "Close the script" or "Close this window") end
 
     if r.ImGui_BeginPopup(ctx, "ScreenshotControlsMenu") then
-        -- Version header for the screenshot window settings
         r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), TKS.col(0x808080FF, "faint"))
-        r.ImGui_Text(ctx, "TK FX BROWSER  v" .. GetScriptVersion())
+        r.ImGui_Text(ctx, TKFXB_MODE.title .. "  v" .. GetScriptVersion())
         r.ImGui_PopStyleColor(ctx)
         r.ImGui_Separator(ctx)
-        
-        -- CONTROLS LAYOUT SUBMENU
-        if r.ImGui_BeginMenu(ctx, "Controls Layout") then
-            if r.ImGui_MenuItem(ctx, "Horizontal", "", config.screenshot_controls_layout == "horizontal") then
-                config.screenshot_controls_layout = "horizontal"
-                SaveConfig()
-            end
-            if r.ImGui_MenuItem(ctx, "Vertical", "", config.screenshot_controls_layout == "vertical") then
-                config.screenshot_controls_layout = "vertical"
-                SaveConfig()
-            end
-            if r.ImGui_MenuItem(ctx, "Auto (< 300px)", "", config.screenshot_controls_layout == "auto") then
-                config.screenshot_controls_layout = "auto"
-                SaveConfig()
-            end
-            r.ImGui_EndMenu(ctx)
+        r.ImGui_Dummy(ctx, 0, 1)
+
+        local picked, layout_name = TKS.choice(ctx, "quick_layout", SHOT_LAYOUTS, GetShotLayout(), 250)
+        if picked then SetShotLayout(layout_name) end
+        r.ImGui_Dummy(ctx, 0, 1)
+        if config.use_global_screenshot_size or not config.resize_screenshots_with_window then
+            r.ImGui_PushItemWidth(ctx, 150)
+            local changed, new_size = r.ImGui_SliderInt(ctx, config.use_global_screenshot_size and "Global Size" or "Folder Size", (GetShotSize()), 100, 500, config.fill_screenshot_columns and "at least %d" or "%d")
+            r.ImGui_PopItemWidth(ctx)
+            if changed then SetShotSize(new_size) end
         end
-        
+        if r.ImGui_MenuItem(ctx, "Auto Fill Width", nil, config.fill_screenshot_columns) then
+            config.fill_screenshot_columns = not config.fill_screenshot_columns
+            if config.fill_screenshot_columns then config.resize_screenshots_with_window = false end
+            SaveConfig()
+        end
         r.ImGui_Separator(ctx)
-        
-        -- VISIBILITY SUBMENU
+
         local browser_panel_key = "show_browser_panel" .. (is_mini and "_mini" or "_main")
-        if r.ImGui_BeginMenu(ctx, "Visibility") then
-            if r.ImGui_MenuItem(ctx, config.show_name_in_screenshot_window and "Hide Names" or "Show Names") then
-                config.show_name_in_screenshot_window = not config.show_name_in_screenshot_window; SaveConfig()
-            end
-            if r.ImGui_MenuItem(ctx, config.show_name_on_hover_only and "Show Names Always" or "Show Names on Hover Only") then
-                config.show_name_on_hover_only = not config.show_name_on_hover_only; SaveConfig()
-            end
-            if r.ImGui_MenuItem(ctx, config.show_name_on_screenshot and "Hide Name on Screenshot" or "Show Name on Screenshot") then
-                config.show_name_on_screenshot = not config.show_name_on_screenshot; SaveConfig()
-            end
-            r.ImGui_Separator(ctx)
-            if r.ImGui_MenuItem(ctx, config.show_name_below_screenshot and "FX List: Hide Name Below" or "FX List: Show Name Below") then
-                config.show_name_below_screenshot = not config.show_name_below_screenshot; SaveConfig()
-            end
-            if r.ImGui_MenuItem(ctx, "List Hover Screenshot", "", config.list_hover_screenshot) then
-                config.list_hover_screenshot = not config.list_hover_screenshot; SaveConfig()
-            end
-            if r.ImGui_MenuItem(ctx, config.show_screenshot_scrollbar and "Hide Screenshot Scrollbar" or "Show Screenshot Scrollbar") then
-                config.show_screenshot_scrollbar = not config.show_screenshot_scrollbar; SaveConfig()
-            end
-            if r.ImGui_MenuItem(ctx, config.show_browser_panel_scrollbar and "Hide Browser/Info Scrollbar" or "Show Browser/Info Scrollbar") then
-                config.show_browser_panel_scrollbar = not config.show_browser_panel_scrollbar; SaveConfig()
-            end
-            if r.ImGui_MenuItem(ctx, config.show_folder_info_bar and "Hide Folder Info Bar" or "Show Folder Info Bar") then
-                config.show_folder_info_bar = not config.show_folder_info_bar; SaveConfig()
-            end
-            if r.ImGui_MenuItem(ctx, config[browser_panel_key] and "Hide Browser Panel" or "Show Browser Panel") then
-                config[browser_panel_key] = not config[browser_panel_key]; SaveConfig()
-            end
-            if r.ImGui_MenuItem(ctx, config.hide_main_window and "Show Main Window" or "Hide Main Window") then
-                config.hide_main_window = not config.hide_main_window; config.show_main_window = not config.hide_main_window; SaveConfig()
-            end
-            if r.ImGui_MenuItem(ctx, (config.show_missing_list ~= false) and "Hide Missing List" or "Show Missing List") then
-                config.show_missing_list = not (config.show_missing_list ~= false); SaveConfig()
-            end
-            if r.ImGui_MenuItem(ctx, "Mark Folders With Missing Screenshots", "", config.mark_missing_screenshot_folders == true) then
-                config.mark_missing_screenshot_folders = not config.mark_missing_screenshot_folders
-                MissingShots.reset()
-                SaveConfig()
-            end
-            if r.ImGui_IsItemHovered(ctx) then
-                r.ImGui_SetTooltip(ctx, "Shows an amber count on every folder that holds plugins without a screenshot.\nRight-click such a folder for Capture Missing Screenshots.")
-            end
-            r.ImGui_EndMenu(ctx)
+        if r.ImGui_MenuItem(ctx, "Browser Panel", nil, config[browser_panel_key]) then
+            config[browser_panel_key] = not config[browser_panel_key]; SaveConfig()
         end
-
-        -- SEARCH & DROPDOWNS
-        if r.ImGui_BeginMenu(ctx, "Search & Folders") then
-            if r.ImGui_MenuItem(ctx, "Always Search All", "", config.always_search_all) then
-                config.always_search_all = not config.always_search_all
-                SaveConfig()
-            end
-            if r.ImGui_MenuItem(ctx, (config.show_screenshot_search and "Hide" or "Show") .. " Search Bar") then
-                config.show_screenshot_search = not config.show_screenshot_search; SaveConfig()
-            end
-            if r.ImGui_MenuItem(ctx, (config.show_browser_search and "Hide" or "Show") .. " Browser Search") then
-                config.show_browser_search = not config.show_browser_search; SaveConfig()
-            end
-            if r.ImGui_MenuItem(ctx, config.hide_custom_dropdown and "Show Custom Dropdown" or "Hide Custom Dropdown") then
-                config.hide_custom_dropdown = not config.hide_custom_dropdown; SaveConfig()
-            end
-            if r.ImGui_MenuItem(ctx, config.screenshot_view_type == 3 and "Show Dropdown" or "Hide Dropdown") then
-                config.screenshot_view_type = config.screenshot_view_type == 3 and 1 or 3
-                if config.screenshot_view_type == 1 then
-                    config.show_screenshot_settings = true; config.show_only_dropdown = false
-                else
-                    config.show_screenshot_settings = false; config.show_only_dropdown = false
-                end; SaveConfig()
-            end
-            if r.ImGui_MenuItem(ctx, "Respect PM exclusion", "", config.respect_search_exclusions_in_screenshots) then
-                config.respect_search_exclusions_in_screenshots = not config.respect_search_exclusions_in_screenshots
-                ClearScreenshotCache()
-                if screenshot_search_results and #screenshot_search_results > 0 and config.respect_search_exclusions_in_screenshots then
-                    local filtered = {}
-                    for i=1,#screenshot_search_results do
-                        local entry = screenshot_search_results[i]
-                        local pname = entry and entry.name or entry
-                        if pname and not config.excluded_plugins[pname] then
-                            filtered[#filtered+1] = entry
-                        end
-                    end
-                    screenshot_search_results = filtered
-                end
-                SaveConfig()
-            end
-            r.ImGui_EndMenu(ctx)
+        if not is_mini and r.ImGui_MenuItem(ctx, "Main Window", nil, not config.hide_main_window) then
+            config.hide_main_window = not config.hide_main_window; config.show_main_window = not config.hide_main_window; SaveConfig()
         end
-
-        -- LAYOUT MENU
-        if r.ImGui_BeginMenu(ctx, "Layout") then
-            local is_normal = not config.use_masonry_layout and not config.use_showcase_layout and not config.use_polaroid_layout and not config.use_uniform_layout and not config.use_neon_layout and not config.use_vinyl_layout
-            if r.ImGui_MenuItem(ctx, "Normal", "", is_normal) then
-                config.use_masonry_layout = false
-                config.use_showcase_layout = false
-                config.use_polaroid_layout = false
-                config.use_uniform_layout = false
-                config.use_neon_layout = false
-                config.use_vinyl_layout = false
-                SaveConfig()
-            end
-            if r.ImGui_MenuItem(ctx, "Masonry", "", config.use_masonry_layout) then
-                config.use_masonry_layout = true
-                config.use_showcase_layout = false
-                config.use_polaroid_layout = false
-                config.use_uniform_layout = false
-                config.use_neon_layout = false
-                config.use_vinyl_layout = false
-                SaveConfig()
-            end
-            if r.ImGui_MenuItem(ctx, "Showcase", "", config.use_showcase_layout) then
-                config.use_masonry_layout = false
-                config.use_showcase_layout = true
-                config.use_polaroid_layout = false
-                config.use_uniform_layout = false
-                config.use_neon_layout = false
-                config.use_vinyl_layout = false
-                SaveConfig()
-            end
-            if r.ImGui_MenuItem(ctx, "Polaroid", "", config.use_polaroid_layout) then
-                config.use_masonry_layout = false
-                config.use_showcase_layout = false
-                config.use_polaroid_layout = true
-                config.use_uniform_layout = false
-                config.use_neon_layout = false
-                config.use_vinyl_layout = false
-                SaveConfig()
-            end
-            if r.ImGui_MenuItem(ctx, "Uniform", "", config.use_uniform_layout) then
-                config.use_masonry_layout = false
-                config.use_showcase_layout = false
-                config.use_polaroid_layout = false
-                config.use_uniform_layout = true
-                config.use_neon_layout = false
-                config.use_vinyl_layout = false
-                SaveConfig()
-            end
-            if r.ImGui_MenuItem(ctx, "Neon", "", config.use_neon_layout) then
-                config.use_masonry_layout = false
-                config.use_showcase_layout = false
-                config.use_polaroid_layout = false
-                config.use_uniform_layout = false
-                config.use_neon_layout = true
-                config.use_vinyl_layout = false
-                SaveConfig()
-            end
-            if r.ImGui_MenuItem(ctx, "Vinyl", "", config.use_vinyl_layout) then
-                config.use_masonry_layout = false
-                config.use_showcase_layout = false
-                config.use_polaroid_layout = false
-                config.use_uniform_layout = false
-                config.use_neon_layout = false
-                config.use_vinyl_layout = true
-                SaveConfig()
-            end
-            r.ImGui_Separator(ctx)
-            if r.ImGui_MenuItem(ctx, "\xE2\x9A\x99 Uniform Settings..") then
-                show_uniform_color_settings = true
-            end
-            r.ImGui_Separator(ctx)
-            if r.ImGui_MenuItem(ctx, "Modern Cards", "", config.use_modern_cards) then
-                config.use_modern_cards = not config.use_modern_cards; SaveConfig()
-            end
-            if r.ImGui_MenuItem(ctx, "Type Overlay", "", config.show_type_overlay) then
-                config.show_type_overlay = not config.show_type_overlay; SaveConfig()
-            end
-            if r.ImGui_MenuItem(ctx, "Rating Overlay", "", config.show_rating_overlay) then
-                config.show_rating_overlay = not config.show_rating_overlay; SaveConfig()
-            end
-            if r.ImGui_MenuItem(ctx, "Compact View", "", config.compact_screenshots) then
-                config.compact_screenshots = not config.compact_screenshots; SaveConfig()
-            end
-            if r.ImGui_MenuItem(ctx, "Pagination", "", config.use_pagination) then
-                config.use_pagination = not config.use_pagination; SaveConfig()
-            end
-            r.ImGui_EndMenu(ctx)
+        if r.ImGui_MenuItem(ctx, "Auto slot assign", nil, config.auto_slot_enabled) then
+            config.auto_slot_enabled = not config.auto_slot_enabled
+            SaveConfig()
         end
-
-        -- SIZE MENU
-        if r.ImGui_BeginMenu(ctx, "Size") then
-            if r.ImGui_MenuItem(ctx, "Use Global Size", "", config.use_global_screenshot_size) then
-                config.use_global_screenshot_size = not config.use_global_screenshot_size; SaveConfig()
-            end
-            if r.ImGui_MenuItem(ctx, "Resize With Window", "", config.resize_screenshots_with_window) then
-                config.resize_screenshots_with_window = not config.resize_screenshots_with_window; SaveConfig()
-            end
-            if config.use_global_screenshot_size then
-                r.ImGui_PushItemWidth(ctx, 160)
-                local changed, new_size = r.ImGui_SliderInt(ctx, "Global Size", config.global_screenshot_size, 100, 500)
-                if changed then config.global_screenshot_size = new_size; display_size = new_size; SaveConfig() end
-                r.ImGui_PopItemWidth(ctx)
-                if r.ImGui_MenuItem(ctx, "Reset Global Size") then
-                    config.global_screenshot_size = 200; display_size = 200; SaveConfig()
-                end
-            else
-                if not config.resize_screenshots_with_window then
-                    local folder_key = selected_folder or (screenshot_search_results and "SearchResults") or "Default"
-                    local current_size = config.folder_specific_sizes[folder_key] or config.screenshot_window_size
-                    r.ImGui_PushItemWidth(ctx, 160)
-                    local changed, new_size = r.ImGui_SliderInt(ctx, "Folder Size", current_size, 100, 500)
-                    if changed then config.folder_specific_sizes[folder_key] = new_size; display_size = new_size; SaveConfig() end
-                    r.ImGui_PopItemWidth(ctx)
-                    if r.ImGui_MenuItem(ctx, "Reset Folder Size") then
-                        config.folder_specific_sizes[folder_key] = nil; display_size = config.screenshot_window_size; SaveConfig()
-                    end
-                end
-            end
-            r.ImGui_EndMenu(ctx)
+        if r.ImGui_IsItemHovered(ctx) then
+            r.ImGui_SetTooltip(ctx, "Insert plugins on a fixed slot based on the rules in Settings > SLOTS")
         end
-
         r.ImGui_Separator(ctx)
         if r.ImGui_MenuItem(ctx, "Update Plugins") then
             FX_LIST_TEST, CAT_TEST, FX_DEV_LIST_FILE = MakeFXFiles()
@@ -15503,92 +15564,16 @@ function ShowScreenshotControls()
         if r.ImGui_IsItemHovered(ctx) then
             r.ImGui_SetTooltip(ctx, "Re-scan and update the installed plugin list")
         end
-        r.ImGui_Separator(ctx)
-        if r.ImGui_MenuItem(ctx, "Open Main Settings") then show_settings = true end
-        if r.ImGui_MenuItem(ctx, "Auto slot assign", nil, config.auto_slot_enabled) then
-            config.auto_slot_enabled = not config.auto_slot_enabled
-            SaveConfig()
-        end
-        if r.ImGui_IsItemHovered(ctx) then
-            r.ImGui_SetTooltip(ctx, "Insert plugins on a fixed slot based on the rules in Settings > SLOTS")
-        end
         if r.ImGui_MenuItem(ctx, "Shortcuts") then show_shortcuts_window = true end
         if r.ImGui_MenuItem(ctx, "Notes") then LaunchTKNotes() end
-        if r.ImGui_MenuItem(ctx, "Close Window") then config.show_screenshot_window = false; SaveConfig() end
+        r.ImGui_Separator(ctx)
+        if r.ImGui_MenuItem(ctx, "All Settings...") then ToggleShotsWindowSettings(true) end
+        if is_mini then
+            if r.ImGui_MenuItem(ctx, "Close Script") then SHOULD_CLOSE_SCRIPT = true end
+        elseif r.ImGui_MenuItem(ctx, "Close Window") then config.show_screenshot_window = false; SaveConfig() end
         r.ImGui_EndPopup(ctx)
     end
     
-    if show_uniform_color_settings then
-        r.ImGui_OpenPopup(ctx, "UniformColorSettings")
-        show_uniform_color_settings = false
-    end
-    if r.ImGui_BeginPopup(ctx, "UniformColorSettings") then
-        r.ImGui_Text(ctx, "Uniform Layout Settings")
-        r.ImGui_Separator(ctx)
-
-        local flags = r.ImGui_ColorEditFlags_NoInputs() | r.ImGui_ColorEditFlags_AlphaBar()
-
-        r.ImGui_Text(ctx, "Background")
-        r.ImGui_SameLine(ctx, 160)
-        local changed_bg, new_bg = r.ImGui_ColorEdit4(ctx, "##uniform_bg", config.uniform_bg_color, flags)
-        if changed_bg then config.uniform_bg_color = new_bg; SaveConfig() end
-
-        r.ImGui_Text(ctx, "Border")
-        r.ImGui_SameLine(ctx, 160)
-        local changed_bd, new_bd = r.ImGui_ColorEdit4(ctx, "##uniform_border", config.uniform_border_color, flags)
-        if changed_bd then config.uniform_border_color = new_bd; SaveConfig() end
-
-        r.ImGui_Text(ctx, "Hover Border")
-        r.ImGui_SameLine(ctx, 160)
-        local changed_hv, new_hv = r.ImGui_ColorEdit4(ctx, "##uniform_hover", config.uniform_hover_color, flags)
-        if changed_hv then config.uniform_hover_color = new_hv; SaveConfig() end
-
-        r.ImGui_Text(ctx, "Name Color")
-        r.ImGui_SameLine(ctx, 160)
-        local changed_nm, new_nm = r.ImGui_ColorEdit4(ctx, "##uniform_name", config.uniform_name_color, flags)
-        if changed_nm then config.uniform_name_color = new_nm; SaveConfig() end
-
-        r.ImGui_Separator(ctx)
-        r.ImGui_Text(ctx, "Brightness")
-        r.ImGui_SameLine(ctx, 160)
-        r.ImGui_PushItemWidth(ctx, 120)
-        local changed_br, new_bright = r.ImGui_SliderInt(ctx, "##uniform_bright", config.uniform_brightness, 20, 200, "%d%%")
-        if changed_br then config.uniform_brightness = new_bright; SaveConfig() end
-        r.ImGui_PopItemWidth(ctx)
-
-        r.ImGui_Separator(ctx)
-        local changed_fuzzy, new_fuzzy = r.ImGui_Checkbox(ctx, "Fuzzy Screenshot Background", config.uniform_fuzzy_bg)
-        if changed_fuzzy then config.uniform_fuzzy_bg = new_fuzzy; SaveConfig() end
-        if config.uniform_fuzzy_bg then
-            r.ImGui_Text(ctx, "Opacity")
-            r.ImGui_SameLine(ctx, 160)
-            r.ImGui_PushItemWidth(ctx, 120)
-            local changed_fo, new_fo = r.ImGui_SliderDouble(ctx, "##fuzzy_opacity", config.uniform_fuzzy_opacity or 0.45, 0.0, 1.0, "%.2f")
-            if changed_fo then config.uniform_fuzzy_opacity = new_fo; SaveConfig() end
-            r.ImGui_PopItemWidth(ctx)
-            r.ImGui_Text(ctx, "Blur Strength")
-            r.ImGui_SameLine(ctx, 160)
-            r.ImGui_PushItemWidth(ctx, 120)
-            local changed_bl, new_bl = r.ImGui_SliderInt(ctx, "##fuzzy_blur", config.uniform_fuzzy_blur or 3, 1, 16, "%d")
-            if changed_bl then config.uniform_fuzzy_blur = new_bl; SaveConfig() end
-            r.ImGui_PopItemWidth(ctx)
-        end
-
-        r.ImGui_Separator(ctx)
-        if r.ImGui_Button(ctx, "Reset Defaults") then
-            config.uniform_bg_color = 0x000000FF
-            config.uniform_border_color = 0x505050FF
-            config.uniform_hover_color = 0x4FC1E9FF
-            config.uniform_name_color = 0xC0C0C0FF
-            config.uniform_brightness = 100
-            config.uniform_fuzzy_bg = false
-            config.uniform_fuzzy_opacity = 0.45
-            config.uniform_fuzzy_blur = 3
-            SaveConfig()
-        end
-        r.ImGui_EndPopup(ctx)
-    end
-
     if show_type_order_popup then
         r.ImGui_OpenPopup(ctx, "TypeOrderPopup")
         show_type_order_popup = false
@@ -16386,9 +16371,9 @@ function DrawBrowserItems(tbl, main_cat_name)
                     end
                 end
                 if r.ImGui_MenuItem(ctx, "Capture Folder Screenshots") then
-                    StartFolderScreenshots(subgroup_name)
+                    StartFolderScreenshots(subgroup_name, nil, "map")
                 end
-                MissingShots.menu_item("ITEM|" .. tostring(main_cat_name or "") .. "|" .. subgroup_name, subgroup_name)
+                MissingShots.menu_item("ITEM|" .. tostring(main_cat_name or "") .. "|" .. subgroup_name, subgroup_name, "map")
                 if r.ImGui_MenuItem(ctx, "Set Color...") then
                     OpenBrowserItemColorPopup(main_cat_name, subgroup_name)
                 end
@@ -16586,7 +16571,7 @@ function DisplayCustomFoldersInBrowser(folders, path_prefix)
             r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Header(), 0x00000000)
             r.ImGui_PushStyleColor(ctx, r.ImGui_Col_HeaderHovered(), TKS.col(0x3F3F3F3F, "on"))
             r.ImGui_PushStyleColor(ctx, r.ImGui_Col_HeaderActive(), TKS.col(0x3F3F3F3F, "on"))
-            local tree_is_selected = (selected_folder == full_path)
+            local tree_is_selected = (selected_folder == full_path) and selected_folder_kind ~= "map"
             local tree_flags = r.ImGui_TreeNodeFlags_Framed() | r.ImGui_TreeNodeFlags_SpanAvailWidth() | r.ImGui_TreeNodeFlags_FramePadding() | r.ImGui_TreeNodeFlags_OpenOnArrow() | r.ImGui_TreeNodeFlags_OpenOnDoubleClick()
             if tree_is_selected then
                 tree_flags = tree_flags | r.ImGui_TreeNodeFlags_Selected()
@@ -16644,11 +16629,13 @@ function DisplayCustomFoldersInBrowser(folders, path_prefix)
                 browser_panel_selected = nil
                 selected_folder = full_path
                 selected_folder_kind = "custom"
+                current_filtered_fx = GetPluginsForFolder(full_path, "custom") or {}
                 UpdateLastViewedFolder(full_path)
                 show_media_browser = false
                 show_sends_window = false
                 show_action_browser = false
                 screenshot_search_results = {}
+                folder_page_state[full_path] = 1
                 local term_l = browser_search_term:lower()
                 local matches = {}
                 for k, plugin in pairs(folder_content) do
@@ -16689,9 +16676,9 @@ function DisplayCustomFoldersInBrowser(folders, path_prefix)
                     if r.ImGui_MenuItem(ctx, "Pin Folder") then PinCustom(full_path) end
                 end
                 if r.ImGui_MenuItem(ctx, "Capture Folder Screenshots") then
-                    StartFolderScreenshots(full_path)
+                    StartFolderScreenshots(full_path, nil, "custom")
                 end
-                MissingShots.menu_item("CF|" .. full_path, full_path)
+                MissingShots.menu_item("CF|" .. full_path, full_path, "custom")
                 if r.ImGui_MenuItem(ctx, "Set Folder Color...") then
                     OpenCustomFolderColorPopup(full_path, folder_name)
                 end
@@ -16722,7 +16709,7 @@ function DisplayCustomFoldersInBrowser(folders, path_prefix)
                 if r.ImGui_BeginMenu(ctx, "Move to Folder...") then
                     if r.ImGui_MenuItem(ctx, "[Root Level]") then
                         if MoveFolderTo(full_path, "") then
-                            if selected_folder == full_path then
+                            if selected_folder == full_path and selected_folder_kind ~= "map" then
                                 selected_folder = folder_name
                             end
                         end
@@ -16732,7 +16719,7 @@ function DisplayCustomFoldersInBrowser(folders, path_prefix)
                     for _, target_path in ipairs(available_targets) do
                         if r.ImGui_MenuItem(ctx, target_path) then
                             if MoveFolderTo(full_path, target_path) then
-                                if selected_folder == full_path then
+                                if selected_folder == full_path and selected_folder_kind ~= "map" then
                                     selected_folder = target_path .. "/" .. folder_name
                                 end
                             end
@@ -16772,6 +16759,7 @@ function DisplayCustomFoldersInBrowser(folders, path_prefix)
                         -- Clear selection if deleted folder was selected
                         if selected_folder == full_path or (selected_folder and selected_folder:find("^" .. full_path .. "/")) then
                             selected_folder = nil
+                            selected_folder_kind = nil
                             screenshot_search_results = {}
                         end
                         
@@ -16806,7 +16794,7 @@ function DisplayCustomFoldersInBrowser(folders, path_prefix)
                 r.ImGui_PushStyleColor(ctx, r.ImGui_Col_HeaderActive(), TKS.col(0x3F3F3F3F, "on"))
             end
             
-            local is_selected = (selected_folder == full_path)
+            local is_selected = (selected_folder == full_path) and selected_folder_kind ~= "map"
             local is_pinned = IsCustomPinned(full_path)
             local folder_label_text = config.custom_folder_force_uppercase and folder_name:upper() or folder_name
             if is_selected then
@@ -16828,6 +16816,7 @@ function DisplayCustomFoldersInBrowser(folders, path_prefix)
                 browser_panel_selected = nil
                 selected_folder = full_path
                 selected_folder_kind = "custom"
+                current_filtered_fx = GetPluginsForFolder(full_path, "custom") or {}
                 UpdateLastViewedFolder(full_path)
                 show_media_browser = false
                 show_sends_window = false
@@ -18058,11 +18047,11 @@ function ShowBrowserPanel()
                     end
                     local function Pin(name)
                         local lst = EnsurePinnedList()
-                        if not IsPinned(name) then table.insert(lst, name); SaveConfig() end
+                        if not IsPinned(name) then table.insert(lst, name); SavePinned() end
                     end
                     local function Unpin(name)
                         local lst = EnsurePinnedList()
-                        for k=#lst,1,-1 do if lst[k] == name then table.remove(lst, k); SaveConfig(); break end end
+                        for k=#lst,1,-1 do if lst[k] == name then table.remove(lst, k); SavePinned(); break end end
                     end
 
                     local ini_ordered = GetNativeFolderNamesInOrder()
@@ -18118,7 +18107,7 @@ function ShowBrowserPanel()
                             local is_pinned = IsPinned(folder_name)
                             local header_text = (is_pinned and "\xF0\x9F\x93\x8C " or "") .. Unfiled.label(folder_name)
                             
-                            local folder_is_selected = (selected_folder == folder_name)
+                            local folder_is_selected = (selected_folder == folder_name) and selected_folder_kind ~= "custom"
                             if folder_is_selected then
                                 local dl = r.ImGui_GetWindowDrawList(ctx)
                                 local x,y = r.ImGui_GetCursorScreenPos(ctx)
@@ -18208,9 +18197,9 @@ function ShowBrowserPanel()
                                     if r.ImGui_MenuItem(ctx, 'Pin Folder') then Pin(folder_name) end
                                 end
                                 if r.ImGui_MenuItem(ctx, 'Capture Folder Screenshots') then
-                                    StartFolderScreenshots(folder_name)
+                                    StartFolderScreenshots(folder_name, nil, "map")
                                 end
-                                MissingShots.menu_item("MAP|" .. folder_name, folder_name)
+                                MissingShots.menu_item("MAP|" .. folder_name, folder_name, "map")
                                 if r.ImGui_MenuItem(ctx, "Set Color...") then
                                     OpenBrowserItemColorPopup("FOLDERS", folder_name)
                                 end
@@ -18266,21 +18255,21 @@ function ShowBrowserPanel()
                                 r.ImGui_EndPopup(ctx)
                             end
                             if config.use_pagination and view_mode ~= "list" then
-                                local total = #(GetPluginsForFolder(folder_name) or {})
+                                local total = #(GetPluginsForFolder(folder_name, "map") or {})
                                 local total_pages = math.max(1, math.ceil(total / ITEMS_PER_PAGE))
                                 if total_pages > 1 then
                                     local page = folder_page_state[folder_name] or 1
                                     r.ImGui_Indent(ctx, 30)
                                     if r.ImGui_Button(ctx, "<##fp2_" .. disp_idx, 15, 15) then
                                         folder_page_state[folder_name] = page > 1 and page - 1 or total_pages
-                                        if selected_folder == folder_name then RequestClearScreenshotCache() end
+                                        if selected_folder == folder_name and selected_folder_kind ~= "custom" then RequestClearScreenshotCache() end
                                     end
                                     r.ImGui_SameLine(ctx)
                                     r.ImGui_Text(ctx, string.format("%d/%d", page, total_pages))
                                     r.ImGui_SameLine(ctx)
                                     if r.ImGui_Button(ctx, ">##fn2_" .. disp_idx, 15, 15) then
                                         folder_page_state[folder_name] = page < total_pages and page + 1 or 1
-                                        if selected_folder == folder_name then RequestClearScreenshotCache() end
+                                        if selected_folder == folder_name and selected_folder_kind ~= "custom" then RequestClearScreenshotCache() end
                                     end
                                     r.ImGui_Unindent(ctx, 30)
                                 end
@@ -19702,6 +19691,46 @@ function CheckScrollAndLoadMore(all_plugins)
             r.ImGui_EndChild(ctx)
         end
     end
+end
+
+-- Auto Fill Width: the size you set is the smallest one. As many columns as fit at that size,
+-- and then every screenshot a little larger, so they fill the width together. Call it inside
+-- the list; display_size holds the size from the settings.
+function FillShotSize()
+    shot_fill_columns = nil
+    if not config.fill_screenshot_columns then return end
+    if config.resize_screenshots_with_window and not config.use_global_screenshot_size then return end
+    local width = r.ImGui_GetContentRegionAvail(ctx)
+    -- always leave room for the scrollbar: with it the pictures would shrink, need less
+    -- height, lose the scrollbar and grow again
+    if r.ImGui_GetScrollMaxY(ctx) <= 0 then width = width - r.ImGui_GetStyleVar(ctx, r.ImGui_StyleVar_ScrollbarSize()) end
+    -- what a column takes besides its picture, and the space between two
+    local extra, gap = 0, 0
+    local smallest = display_size
+    if config.use_showcase_layout then return -- its rows are as wide as the window already
+    elseif config.use_polaroid_layout then
+        extra, gap, smallest = 24, config.compact_screenshots and 8 or 16, math.max(100, smallest)
+    elseif config.use_uniform_layout or config.use_neon_layout then
+        width, gap, smallest = width - 16, config.compact_screenshots and 6 or 10, math.max(100, smallest)
+    elseif config.use_vinyl_layout then
+        width, gap, smallest = width - 16, config.compact_screenshots and 8 or 12, math.max(100, smallest)
+    elseif config.use_masonry_layout then
+        width, extra = width - (config.compact_screenshots and 2 or 20), 10 + (config.use_modern_cards and 12 or 0)
+    else
+        extra = 2 * r.ImGui_GetStyleVar(ctx, r.ImGui_StyleVar_FramePadding())
+        gap = config.use_modern_cards and 12 or 0
+        if selected_folder == "Current Project FX" or selected_folder == "Current Track FX" then
+            gap = r.ImGui_GetStyleVar(ctx, r.ImGui_StyleVar_ItemSpacing())
+        end
+    end
+    local columns = math.max(1, math.floor((width + gap) / (smallest + extra + gap)))
+    display_size = math.max(60, math.floor((width + gap) / columns - gap - extra))
+    shot_fill_columns = columns
+end
+
+-- how many columns the Normal layout has
+function ShotColumns(width, gap)
+    return shot_fill_columns or math.max(1, math.floor(width / (display_size + gap)))
 end
 
 function ScaleScreenshotSize(width, height, max_display_size)
@@ -22127,6 +22156,7 @@ function ShowScreenshotWindow()
                 selected_folder = last_viewed_folder
             else
                 selected_folder = config.default_folder
+                selected_folder_kind = nil
             end
         end
     end
@@ -22177,6 +22207,7 @@ function ShowScreenshotWindow()
             selected_folder = nil
         else
             selected_folder = df
+            selected_folder_kind = nil
             did_initial_refresh = true
             if RefreshCurrentScreenshotView then RefreshCurrentScreenshotView() end
             if SortScreenshotResults then SortScreenshotResults() end
@@ -22204,7 +22235,7 @@ function ShowScreenshotWindow()
                     
                     r.ImGui_WindowFlags_NoScrollbar()
 
-    if config.dock_screenshot_window then
+    if config.dock_screenshot_window and not is_mini then
         local viewport = r.ImGui_GetMainViewport(ctx)
         local viewport_pos_x, viewport_pos_y = r.ImGui_Viewport_GetPos(viewport)
         local viewport_width = r.ImGui_Viewport_GetWorkSize(viewport)
@@ -22233,8 +22264,19 @@ function ShowScreenshotWindow()
     r.ImGui_SetNextWindowSizeConstraints(ctx, min_width, 200, FLT_MAX, FLT_MAX)
     r.ImGui_SetNextWindowSize(ctx, math.max(min_width, config.screenshot_window_width), config.screenshot_window_height or 600, r.ImGui_Cond_FirstUseEver())
     
-    local visible, open = r.ImGui_Begin(ctx, "Screenshots##NoTitle", true, window_flags)
+    if is_mini then
+        -- the frame around Mini, as wide and in the colour you chose
+        r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_WindowBorderSize(), config.window_border_size)
+        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Border(), config.tk_border_color or r.ImGui_ColorConvertDouble4ToU32(config.window_border_gray/255, config.window_border_gray/255, config.window_border_gray/255, 1))
+    end
+    local visible, open = r.ImGui_Begin(ctx, TKFXB_MODE.shots .. "##NoTitle", true, window_flags)
     if visible then
+        if is_mini or config.hide_main_window then
+            -- hover previews look for a place beside this window when there is no main window
+            local wx, wy = r.ImGui_GetWindowPos(ctx)
+            local ww, wh = r.ImGui_GetWindowSize(ctx)
+            MainWindowRect = { wx, wy, ww, wh }
+        end
         if screenshot_window_os_focus_needed and screenshot_window_os_focus_needed > 0 then
             if config.dock_screenshot_window then
                 r.ImGui_SetWindowFocus(ctx)
@@ -22242,7 +22284,7 @@ function ShowScreenshotWindow()
             screenshot_window_os_focus_needed = screenshot_window_os_focus_needed - 1
             if screenshot_window_os_focus_needed == 1 then
                 if not config.dock_screenshot_window and r.JS_Window_Find then
-                    local hwnd = r.JS_Window_Find("Screenshots", false)
+                    local hwnd = r.JS_Window_Find(TKFXB_MODE.shots, false)
                     if hwnd then r.JS_Window_SetForeground(hwnd) end
                 end
             elseif screenshot_window_os_focus_needed == 0 then
@@ -22621,8 +22663,9 @@ function ShowScreenshotWindow()
                     for _, p in ipairs(filtered_projects) do
                         if not p.cached_size then p.cached_size = GetFileSize(p.path) end
                         if p.cached_length == nil then
-                            if r.file_exists(p.path .. "-PROX") then
-                                local src = r.PCM_Source_CreateFromFile(p.path .. "-PROX")
+                            local prev_path = GetProjectPreviewPath(p.path)
+                            if prev_path then
+                                local src = r.PCM_Source_CreateFromFile(prev_path)
                                 p.cached_length = src and r.GetMediaSourceLength(src) or 0
                                 if src and r.PCM_Source_Destroy then pcall(r.PCM_Source_Destroy, src) end
                             else
@@ -23003,10 +23046,12 @@ function ShowScreenshotWindow()
                                     if current_preview then
                                         r.CF_Preview_StopAll()
                                     end
+                                    ReleaseCurrentPreview()
                                     local source = r.PCM_Source_CreateFromFile(project_directory .. filename)
                                     if source then
                                         current_preview = r.CF_CreatePreview(source)
                                         r.CF_Preview_SetValue(current_preview, "D_VOLUME", preview_volume)
+                                        current_source = source
                                         r.CF_Preview_Play(current_preview)
                                     end
                                 end
@@ -23513,7 +23558,7 @@ function ShowScreenshotWindow()
         display_size = selected_folder and (config.folder_specific_sizes[selected_folder] or config.screenshot_window_size) or config.screenshot_window_size
         end
         local card_spacing = config.use_modern_cards and 12 or 0
-        local num_columns = math.max(1, math.floor(available_width / (display_size + card_spacing)))
+        local num_columns = ShotColumns(available_width, card_spacing)
         local column_width = available_width / num_columns 
         
         if search_warning_message then
@@ -23708,20 +23753,16 @@ function ShowScreenshotWindow()
                         local rv, payload = r.ImGui_AcceptDragDropPayload(ctx, "CHAIN_REORDER")
                         if rv then
                             local src = tonumber(payload)
-                            if src and src ~= ci then
+                            local n = #chain_builder_plugins
+                            if src and src ~= ci and src >= 1 and src <= n then
+                                for k = 1, n do
+                                    if chain_builder_chunks[k] == nil then chain_builder_chunks[k] = false end
+                                end
                                 local item = table.remove(chain_builder_plugins, src)
-                                local chunk_item = chain_builder_chunks[src]
-                                for i = src, #chain_builder_plugins do
-                                    chain_builder_chunks[i] = chain_builder_chunks[i + 1]
-                                end
-                                chain_builder_chunks[#chain_builder_plugins + 1] = nil
+                                local chunk_item = table.remove(chain_builder_chunks, src)
                                 local dst = ci
-                                if src < ci then dst = dst end
                                 table.insert(chain_builder_plugins, dst, item)
-                                for i = #chain_builder_plugins - 1, dst, -1 do
-                                    chain_builder_chunks[i + 1] = chain_builder_chunks[i]
-                                end
-                                chain_builder_chunks[dst] = chunk_item
+                                table.insert(chain_builder_chunks, dst, chunk_item)
                                 config.chain_builder_plugins = chain_builder_plugins
                                 SaveConfig()
                             end
@@ -24455,6 +24496,11 @@ function ShowScreenshotWindow()
 
     local _info_bar_h = (config.show_folder_info_bar and GetFolderInfoBarTarget() ~= nil) and folder_info_bar_height or 0
     local screenshot_list_open = r.ImGui_BeginChild(ctx, "ScreenshotList", 0, _info_bar_h > 0 and -_info_bar_h or 0, 0, r.ImGui_WindowFlags_NoNavInputs())
+    if screenshot_list_open then
+        FillShotSize()
+        num_columns = ShotColumns(available_width, card_spacing)
+        column_width = available_width / num_columns
+    end
     if not popped_view_stylevars then r.ImGui_PopStyleVar(ctx, 2); popped_view_stylevars = true end
     if screenshot_list_open then
             if config.flicker_guard_enabled then
@@ -24682,7 +24728,8 @@ function ShowScreenshotWindow()
                                         r.ImGui_SetTooltip(ctx, GetDisplayPluginName(plugin_name) .. (stars ~= "" and "\n" .. stars or ""))
                                     end
                                     if not config.compact_screenshots and column == num_columns - 1 then
-                                        r.ImGui_Dummy(ctx, 0, 5)
+                                        local row_spacing = config.use_modern_cards and 12 or 5
+                                        r.ImGui_Dummy(ctx, 0, row_spacing)
                                     end
                                 end
                             end
@@ -24916,7 +24963,8 @@ function ShowScreenshotWindow()
                                         r.ImGui_SetTooltip(ctx, GetDisplayPluginName(plugin_name) .. (stars ~= "" and "\n" .. stars or ""))
                                     end
                                     if not config.compact_screenshots and column == num_columns - 1 then
-                                        r.ImGui_Dummy(ctx, 0, 5)
+                                        local row_spacing = config.use_modern_cards and 12 or 5
+                                        r.ImGui_Dummy(ctx, 0, row_spacing)
                                     end
                                 end
                             end
@@ -25145,7 +25193,7 @@ function ShowScreenshotWindow()
                                             collapsed_tracks[track_number] = not is_collapsed
                                             if not is_collapsed then
                                                 ClearScreenshotCache()
-                                                GetPluginsForFolder(selected_folder)
+                                                GetPluginsForFolder(selected_folder, selected_folder_kind)
                                             end
                                         end
                                         if r.ImGui_IsItemClicked(ctx, 1) then  -- Rechtermuisklik
@@ -25154,7 +25202,7 @@ function ShowScreenshotWindow()
                                                 collapsed_tracks[j] = all_tracks_collapsed
                                             end
                                             ClearScreenshotCache()
-                                            GetPluginsForFolder(selected_folder)
+                                            GetPluginsForFolder(selected_folder, selected_folder_kind)
                                         end
                                         r.ImGui_SameLine(ctx)
                                         if r.ImGui_Button(ctx, "Track " .. track_number .. ": " .. plugin.track_name) then
@@ -25198,6 +25246,46 @@ function ShowScreenshotWindow()
                                             local unique_id = "project_fx_" .. i .. "_" .. (plugin.track_number or 0) .. "_" .. (plugin.fx_index or 0)
 
                                             local clicked = r.ImGui_ImageButton(ctx, unique_id, texture, display_width, display_height)
+                                            local item_min_x, item_min_y = r.ImGui_GetItemRectMin(ctx)
+                                            local item_max_x, item_max_y = r.ImGui_GetItemRectMax(ctx)
+                                            DrawModernCardBackground(item_min_x, item_min_y, item_max_x - item_min_x, item_max_y - item_min_y)
+                                            DrawModernCardForeground(item_min_x, item_min_y, item_max_x - item_min_x, item_max_y - item_min_y)
+                                            DrawNameOnScreenshot(item_min_x, item_min_y, item_max_x - item_min_x, item_max_y - item_min_y, plugin.fx_name)
+                                            DrawTypeBadgeOverlay(r.ImGui_GetWindowDrawList(ctx), item_min_x, item_min_y, item_max_x - item_min_x, item_max_y - item_min_y, plugin.fx_name)
+                                            DrawRatingOverlay(r.ImGui_GetWindowDrawList(ctx), item_min_x, item_min_y, item_max_x - item_min_x, item_max_y - item_min_y, plugin.fx_name)
+                                            if r.ImGui_BeginDragDropSource(ctx, r.ImGui_DragDropFlags_None()) then
+                                                local payload_str = (plugin.is_master and "M" or tostring(plugin.track_number)) .. ":" .. tostring(plugin.fx_index)
+                                                r.ImGui_SetDragDropPayload(ctx, "PROJFX_SHOT_DRAG", payload_str)
+                                                r.ImGui_Text(ctx, GetDisplayPluginName(plugin.fx_name))
+                                                r.ImGui_EndDragDropSource(ctx)
+                                            end
+                                            if r.ImGui_BeginDragDropTarget(ctx) then
+                                                local rv, payload = r.ImGui_AcceptDragDropPayload(ctx, "PROJFX_SHOT_DRAG")
+                                                if rv then
+                                                    local src_track_str, src_fx_str = payload:match("^(.+):(%d+)$")
+                                                    local dst_track_str = plugin.is_master and "M" or tostring(plugin.track_number)
+                                                    if src_track_str == dst_track_str then
+                                                        local src_fx = tonumber(src_fx_str)
+                                                        local dst_fx = plugin.fx_index
+                                                        if src_fx and dst_fx and src_fx ~= dst_fx then
+                                                            local track
+                                                            if plugin.is_master then
+                                                                track = r.GetMasterTrack(0)
+                                                            else
+                                                                track = r.GetTrack(0, plugin.track_number - 1)
+                                                            end
+                                                            if track and r.ValidatePtr(track, "MediaTrack*") then
+                                                                if src_fx < dst_fx then dst_fx = dst_fx + 1 end
+                                                                r.Undo_BeginBlock()
+                                                                r.TrackFX_CopyToTrack(track, src_fx, track, dst_fx, true)
+                                                                r.Undo_EndBlock("Reorder Track FX", -1)
+                                                                RefreshCurrentScreenshotView()
+                                                            end
+                                                        end
+                                                    end
+                                                end
+                                                r.ImGui_EndDragDropTarget(ctx)
+                                            end
                                             if clicked or (config.add_fx_with_double_click and r.ImGui_IsItemHovered(ctx) and r.ImGui_IsMouseDoubleClicked(ctx, 0)) then
                                                 if plugin.is_master then
                                                     local master_track = r.GetMasterTrack(0)
@@ -25239,10 +25327,9 @@ function ShowScreenshotWindow()
                                     r.ImGui_SetTooltip(ctx, GetDisplayPluginName(plugin.fx_name) .. (stars ~= "" and "\n" .. stars or ""))
                                 end
                                 
-                                if not config.compact_screenshots then
-                                    if column == num_columns - 1 then
-                                        r.ImGui_Dummy(ctx, 0, 5)
-                                    end
+                                if not config.compact_screenshots and column == num_columns - 1 then
+                                    local row_spacing = config.use_modern_cards and 12 or 5
+                                    r.ImGui_Dummy(ctx, 0, row_spacing)
                                 end
                             end
                         end
@@ -25342,20 +25429,24 @@ function ShowScreenshotWindow()
 
                     -- NORMALE LAYOUT VOOR CURRENT TRACK FX (MASONRY UITGEZET)
                     local available_width = r.ImGui_GetContentRegionAvail(ctx)
-                    local num_columns = math.max(1, math.floor(available_width / display_size))
+                    local card_spacing = config.use_modern_cards and 12 or 0
+                    local num_columns = ShotColumns(available_width, card_spacing)
                     local column_width = available_width / num_columns
             
-                    for i, fx in ipairs(filtered_plugins) do
+                    local with_shot = {}
+                    for _, fx in ipairs(filtered_plugins) do
+                        if HasScreenshot(fx.fx_name) then with_shot[#with_shot + 1] = fx end
+                    end
+                    for i, fx in ipairs(with_shot) do
                         local column = (i - 1) % num_columns
                         if column > 0 then
                             r.ImGui_SameLine(ctx)
                         end
             
                         r.ImGui_BeginGroup(ctx)
-                        local safe_name = fx.fx_name:gsub("[^%w%s-]", "_")
-                        local screenshot_file = screenshot_path .. safe_name .. ".png"
+                        local screenshot_file = HasScreenshot(fx.fx_name)
                         
-                        if r.file_exists(screenshot_file) then
+                        if screenshot_file then
                             local texture = LoadSearchTexture(screenshot_file, fx.fx_name)
                             if texture and r.ImGui_ValidatePtr(texture, 'ImGui_Image*') then
                                 local width, height = r.ImGui_Image_GetSize(texture)
@@ -25365,6 +25456,34 @@ function ShowScreenshotWindow()
                                     local button_id = "track_fx_" .. i .. "_" .. fx.fx_index
                                     local clicked = r.ImGui_ImageButton(ctx, button_id, texture, display_width, display_height)
 
+                                    local item_min_x, item_min_y = r.ImGui_GetItemRectMin(ctx)
+                                    local item_max_x, item_max_y = r.ImGui_GetItemRectMax(ctx)
+                                    DrawModernCardBackground(item_min_x, item_min_y, item_max_x - item_min_x, item_max_y - item_min_y)
+                                    DrawModernCardForeground(item_min_x, item_min_y, item_max_x - item_min_x, item_max_y - item_min_y)
+                                    DrawNameOnScreenshot(item_min_x, item_min_y, item_max_x - item_min_x, item_max_y - item_min_y, fx.fx_name)
+                                    DrawTypeBadgeOverlay(r.ImGui_GetWindowDrawList(ctx), item_min_x, item_min_y, item_max_x - item_min_x, item_max_y - item_min_y, fx.fx_name)
+                                    DrawRatingOverlay(r.ImGui_GetWindowDrawList(ctx), item_min_x, item_min_y, item_max_x - item_min_x, item_max_y - item_min_y, fx.fx_name)
+
+                                    if r.ImGui_BeginDragDropSource(ctx, r.ImGui_DragDropFlags_None()) then
+                                        r.ImGui_SetDragDropPayload(ctx, "TRACKFX_SHOT_DRAG", tostring(fx.fx_index))
+                                        r.ImGui_Text(ctx, GetDisplayPluginName(fx.fx_name))
+                                        r.ImGui_EndDragDropSource(ctx)
+                                    end
+                                    if r.ImGui_BeginDragDropTarget(ctx) then
+                                        local rv, payload = r.ImGui_AcceptDragDropPayload(ctx, "TRACKFX_SHOT_DRAG")
+                                        if rv then
+                                            local src = tonumber(payload)
+                                            if src and src ~= fx.fx_index then
+                                                local dest = fx.fx_index
+                                                if src < dest then dest = dest + 1 end
+                                                r.Undo_BeginBlock()
+                                                r.TrackFX_CopyToTrack(TRACK, src, TRACK, dest, true)
+                                                r.Undo_EndBlock("Reorder Track FX", -1)
+                                                RefreshCurrentScreenshotView()
+                                            end
+                                        end
+                                        r.ImGui_EndDragDropTarget(ctx)
+                                    end
                                     if clicked then
                                         if TRACK and r.ValidatePtr(TRACK, "MediaTrack*") then
                                             local fx_index = fx.fx_index
@@ -25401,10 +25520,9 @@ function ShowScreenshotWindow()
                             r.ImGui_SetTooltip(ctx, GetDisplayPluginName(fx.fx_name) .. (stars ~= "" and "\n" .. stars or ""))
                         end
                         
-                        if not config.compact_screenshots then
-                            if column == num_columns - 1 then
-                                r.ImGui_Dummy(ctx, 0, 5)
-                            end
+                        if not config.compact_screenshots and column == num_columns - 1 then
+                            local row_spacing = config.use_modern_cards and 12 or 5
+                            r.ImGui_Dummy(ctx, 0, row_spacing)
                         end
                     end
 
@@ -25504,7 +25622,7 @@ function ShowScreenshotWindow()
                             RenderListViewItems(filtered_plugins, "folder_list")
                         else
                             local card_spacing = config.use_modern_cards and 12 or 0
-                            local min_columns = math.floor(available_width / (display_size + card_spacing))
+                            local min_columns = ShotColumns(available_width, card_spacing)
                             local actual_display_size = math.min(display_size, available_width / min_columns)
                             local num_columns = math.max(1, min_columns)
                             local column_width = available_width / num_columns
@@ -25642,7 +25760,8 @@ function ShowScreenshotWindow()
                                             r.ImGui_SetTooltip(ctx, GetDisplayPluginName(plugin_name) .. (stars ~= "" and "\n" .. stars or ""))
                                         end
                                         if not config.compact_screenshots and column == num_columns - 1 then
-                                            r.ImGui_Dummy(ctx, 0, 5)
+                                            local row_spacing = config.use_modern_cards and 12 or 5
+                                            r.ImGui_Dummy(ctx, 0, row_spacing)
                                         end
                                     end
                                 end
@@ -25662,6 +25781,7 @@ function ShowScreenshotWindow()
                 else
                     display_size = config.folder_specific_sizes["SearchResults"] or config.screenshot_window_size
                 end
+                FillShotSize()
                 if view_mode == "list" then
                     RenderListViewItems(screenshot_search_results, "search_list", { is_search = true })
                 else
@@ -25729,7 +25849,7 @@ function ShowScreenshotWindow()
                         RenderMissingList(missing)
                     else
                         local card_spacing = config.use_modern_cards and 12 or 0
-                        local num_columns = math.max(1, math.floor(available_width / (display_size + card_spacing)))
+                        local num_columns = ShotColumns(available_width, card_spacing)
                         local plain_names = {}
                         local messages = {}
                         for _, fx in ipairs(screenshot_search_results) do
@@ -25755,8 +25875,10 @@ function ShowScreenshotWindow()
                             r.ImGui_PopStyleColor(ctx)
                         end
                         
+                        if current_fx_chain_relative_path and current_fx_chain_name then
                         DrawFxChainActionButtons("normal")
                         
+                        end
                         if #with_shot > 0 then ApplyTopScreenshotSpacing() end
                         ScreenshotNavReset()
                         for i, plugin_name in ipairs(with_shot) do
@@ -25884,7 +26006,8 @@ function ShowScreenshotWindow()
                                 r.ImGui_SetTooltip(ctx, GetDisplayPluginName(plugin_name) .. (stars ~= "" and "\n" .. stars or ""))
                             end
                             if column == num_columns - 1 and not config.compact_screenshots then
-                                r.ImGui_Dummy(ctx, 0, 5)
+                                local row_spacing = config.use_modern_cards and 12 or 5
+                                r.ImGui_Dummy(ctx, 0, row_spacing)
                             end
                                 end
                         end
@@ -25913,6 +26036,10 @@ function ShowScreenshotWindow()
         TKSafeEndChild(ctx) 
         config.screenshot_window_width = r.ImGui_GetWindowWidth(ctx)
         r.ImGui_End(ctx)
+    end
+    if is_mini then
+        r.ImGui_PopStyleColor(ctx)
+        r.ImGui_PopStyleVar(ctx)
     end
     
     return visible
@@ -26449,6 +26576,7 @@ function FilterBox()
         else
             browser_panel_selected = nil
             selected_folder = config.default_folder
+            selected_folder_kind = nil
         end
 
     if config.default_folder == "Projects" then
@@ -30171,14 +30299,778 @@ function HandleDragAndDrop()
     end
 end
 
+-- The windows for folders, names and slots. They are asked for in the Screenshots window
+-- too, so they are also drawn when there is no main window.
+function DrawSharedPopups()
+    -- ALL POPUPS OUTSIDE MAIN WINDOW
+    if show_create_folder_popup then
+        r.ImGui_OpenPopup(ctx, "Create New Folder")
+    end
+
+    if r.ImGui_BeginPopupModal(ctx, "Create New Folder", nil, r.ImGui_WindowFlags_AlwaysAutoResize()) then
+        r.ImGui_Text(ctx, "Create new folder for: " .. (new_folder_for_plugin or ""))
+        r.ImGui_Separator(ctx)
+        
+        r.ImGui_PushItemWidth(ctx, 250)
+        local changed, new_name = r.ImGui_InputTextWithHint(ctx, "##NewFolderName", "Enter folder name", new_folder_name_input)
+        if changed then
+            new_folder_name_input = new_name
+        end
+        r.ImGui_PopItemWidth(ctx)
+        
+        r.ImGui_Separator(ctx)
+        if r.ImGui_Button(ctx, "Create", 100, 0) then
+            if new_folder_name_input and new_folder_name_input ~= "" and new_folder_for_plugin and new_folder_for_plugin ~= "" then
+                config.custom_folders = config.custom_folders or {}
+                if not config.custom_folders[new_folder_name_input] then
+                    config.custom_folders[new_folder_name_input] = { ["__folder_marker__"] = true, new_folder_for_plugin }
+                    SaveCustomFolders()
+                    r.ShowMessageBox("Folder '" .. new_folder_name_input .. "' created with plugin", "Success", 0)
+                else
+                    r.ShowMessageBox("A folder with that name already exists.", "Info", 0)
+                end
+            end
+            show_create_folder_popup = false
+            new_folder_for_plugin = ""
+            new_folder_name_input = ""
+            r.ImGui_CloseCurrentPopup(ctx)
+        end
+        r.ImGui_SameLine(ctx)
+        if r.ImGui_Button(ctx, "Cancel", 100, 0) then
+            show_create_folder_popup = false
+            new_folder_for_plugin = ""
+            new_folder_name_input = ""
+            r.ImGui_CloseCurrentPopup(ctx)
+        end
+        
+        r.ImGui_EndPopup(ctx)
+    end
+
+    if show_native_folder_create_popup then
+        r.ImGui_OpenPopup(ctx, "Create New Native Folder")
+        show_native_folder_create_popup = false
+    end
+
+    if r.ImGui_BeginPopupModal(ctx, "Create New Native Folder", nil, r.ImGui_WindowFlags_AlwaysAutoResize()) then
+        r.ImGui_Text(ctx, "Create new native REAPER folder")
+        if new_native_folder_for_plugin and new_native_folder_for_plugin ~= "" then
+            r.ImGui_Text(ctx, "Plugin: " .. new_native_folder_for_plugin)
+        end
+        r.ImGui_Separator(ctx)
+
+        r.ImGui_PushItemWidth(ctx, 250)
+        local changed, new_name = r.ImGui_InputTextWithHint(ctx, "##NewNativeFolderName", "Enter folder name", new_native_folder_name)
+        if changed then
+            new_native_folder_name = new_name
+        end
+        r.ImGui_PopItemWidth(ctx)
+
+        r.ImGui_Separator(ctx)
+        if r.ImGui_Button(ctx, "Create", 100, 0) then
+            if new_native_folder_name ~= "" then
+                local new_idx = CreateNativeFolder(new_native_folder_name)
+                if new_idx then
+                    if new_native_folder_for_plugin and new_native_folder_for_plugin ~= "" then
+                        AddPluginToNativeFolder(new_idx, new_native_folder_for_plugin)
+                    end
+                    RefreshAfterNativeFolderChange()
+                end
+            end
+            new_native_folder_name = ""
+            new_native_folder_for_plugin = nil
+            r.ImGui_CloseCurrentPopup(ctx)
+        end
+        r.ImGui_SameLine(ctx)
+        if r.ImGui_Button(ctx, "Cancel", 100, 0) then
+            new_native_folder_name = ""
+            new_native_folder_for_plugin = nil
+            r.ImGui_CloseCurrentPopup(ctx)
+        end
+
+        r.ImGui_EndPopup(ctx)
+    end
+
+    if show_smart_folder_popup then
+        local popup_name = smart_folder_edit_idx and "Edit Smart Folder" or "Create Smart Folder"
+        r.ImGui_OpenPopup(ctx, popup_name)
+        show_smart_folder_popup = false
+    end
+
+    local smart_popup_name = smart_folder_edit_idx and "Edit Smart Folder" or "Create Smart Folder"
+    if r.ImGui_BeginPopupModal(ctx, smart_popup_name, nil, r.ImGui_WindowFlags_AlwaysAutoResize()) then
+        r.ImGui_Text(ctx, smart_folder_edit_idx and "Edit smart folder query" or "Create a new smart folder")
+        r.ImGui_Separator(ctx)
+
+        r.ImGui_PushItemWidth(ctx, 350)
+        local name_changed, new_name = r.ImGui_InputTextWithHint(ctx, "##SmartFolderName", "Folder name", smart_folder_edit_name)
+        if name_changed then
+            smart_folder_edit_name = new_name
+        end
+
+        local query_changed, new_query = r.ImGui_InputTextWithHint(ctx, "##SmartFolderQuery", "e.g. comp and not multi", smart_folder_edit_query)
+        if query_changed then
+            smart_folder_edit_query = new_query
+            smart_folder_preview_dirty = true
+        end
+        r.ImGui_PopItemWidth(ctx)
+
+        r.ImGui_Spacing(ctx)
+        r.ImGui_TextDisabled(ctx, "Syntax: keywords separated by spaces (implicit AND)")
+        r.ImGui_TextDisabled(ctx, "Operators: and, or, not  |  Exact match: \"quoted words\"")
+
+        if smart_folder_preview_dirty then
+            smart_folder_preview_results = EvaluateSmartFolderQuery(smart_folder_edit_query)
+            smart_folder_preview_dirty = false
+        end
+
+        r.ImGui_Separator(ctx)
+        r.ImGui_Text(ctx, "Matching plugins: " .. #smart_folder_preview_results)
+
+        local avail_h = math.min(200, #smart_folder_preview_results * r.ImGui_GetTextLineHeightWithSpacing(ctx) + 8)
+        if avail_h < 30 then avail_h = 30 end
+        if r.ImGui_BeginChild(ctx, "##SmartPreview", 350, avail_h, 1) then
+            local max_show = math.min(#smart_folder_preview_results, 200)
+            for i = 1, max_show do
+                r.ImGui_Text(ctx, smart_folder_preview_results[i])
+            end
+            if #smart_folder_preview_results > 200 then
+                r.ImGui_TextDisabled(ctx, "... and " .. (#smart_folder_preview_results - 200) .. " more")
+            end
+            r.ImGui_EndChild(ctx)
+        end
+
+        r.ImGui_Separator(ctx)
+        local btn_label = smart_folder_edit_idx and "Save" or "Create"
+        if r.ImGui_Button(ctx, btn_label, 100, 0) then
+            if smart_folder_edit_name ~= "" and smart_folder_edit_query ~= "" then
+                if smart_folder_edit_idx then
+                    RenameNativeFolder(smart_folder_edit_idx, smart_folder_edit_name)
+                    UpdateNativeSmartFolder(smart_folder_edit_idx, smart_folder_edit_query)
+                else
+                    CreateNativeSmartFolder(smart_folder_edit_name, smart_folder_edit_query)
+                end
+                RefreshAfterNativeFolderChange()
+            end
+            smart_folder_edit_name = ""
+            smart_folder_edit_query = ""
+            smart_folder_edit_idx = nil
+            smart_folder_preview_results = {}
+            r.ImGui_CloseCurrentPopup(ctx)
+        end
+        r.ImGui_SameLine(ctx)
+        if r.ImGui_Button(ctx, "Cancel", 100, 0) then
+            smart_folder_edit_name = ""
+            smart_folder_edit_query = ""
+            smart_folder_edit_idx = nil
+            smart_folder_preview_results = {}
+            r.ImGui_CloseCurrentPopup(ctx)
+        end
+
+        r.ImGui_EndPopup(ctx)
+    end
+
+    if show_rename_native_folder_popup then
+        r.ImGui_OpenPopup(ctx, "Rename Native Folder")
+        show_rename_native_folder_popup = false
+    end
+    if r.ImGui_BeginPopupModal(ctx, "Rename Native Folder", nil, r.ImGui_WindowFlags_AlwaysAutoResize()) then
+        r.ImGui_Text(ctx, "Rename native folder")
+        r.ImGui_Separator(ctx)
+        r.ImGui_PushItemWidth(ctx, 300)
+        local changed, new_name = r.ImGui_InputText(ctx, "##RenameNativeFolder", rename_native_folder_name or "")
+        if changed then rename_native_folder_name = new_name end
+        r.ImGui_PopItemWidth(ctx)
+        r.ImGui_Spacing(ctx)
+        if r.ImGui_Button(ctx, "Rename", 100, 0) then
+            if rename_native_folder_idx and rename_native_folder_name ~= "" then
+                RenameNativeFolder(rename_native_folder_idx, rename_native_folder_name)
+                RefreshAfterNativeFolderChange()
+            end
+            rename_native_folder_idx = nil
+            rename_native_folder_name = ""
+            r.ImGui_CloseCurrentPopup(ctx)
+        end
+        r.ImGui_SameLine(ctx)
+        if r.ImGui_Button(ctx, "Cancel", 100, 0) then
+            rename_native_folder_idx = nil
+            rename_native_folder_name = ""
+            r.ImGui_CloseCurrentPopup(ctx)
+        end
+        r.ImGui_EndPopup(ctx)
+    end
+
+    if show_delete_native_folder_popup then
+        r.ImGui_OpenPopup(ctx, "Delete Native Folder?")
+        show_delete_native_folder_popup = false
+    end
+    if r.ImGui_BeginPopupModal(ctx, "Delete Native Folder?", nil, r.ImGui_WindowFlags_AlwaysAutoResize()) then
+        r.ImGui_Text(ctx, "Are you sure you want to delete this native folder?")
+        r.ImGui_Spacing(ctx)
+        r.ImGui_TextDisabled(ctx, pending_delete_native_folder_name or "")
+        r.ImGui_Spacing(ctx)
+        r.ImGui_Separator(ctx)
+        if r.ImGui_Button(ctx, "Delete", 100, 0) then
+            if pending_delete_native_folder_idx then
+                DeleteNativeFolder(pending_delete_native_folder_idx)
+                RefreshAfterNativeFolderChange()
+            end
+            pending_delete_native_folder_idx = nil
+            pending_delete_native_folder_name = ""
+            r.ImGui_CloseCurrentPopup(ctx)
+        end
+        r.ImGui_SameLine(ctx)
+        if r.ImGui_Button(ctx, "Cancel", 100, 0) then
+            pending_delete_native_folder_idx = nil
+            pending_delete_native_folder_name = ""
+            r.ImGui_CloseCurrentPopup(ctx)
+        end
+        r.ImGui_EndPopup(ctx)
+    end
+
+    -- ADD CUSTOM FOLDER (ROOT) POPUP
+    if show_add_root_folder_popup then
+        r.ImGui_OpenPopup(ctx, "Add Custom Folder")
+        show_add_root_folder_popup = false
+    end
+    
+    if r.ImGui_BeginPopupModal(ctx, "Add Custom Folder", nil, r.ImGui_WindowFlags_AlwaysAutoResize()) then
+        r.ImGui_Text(ctx, "Create a new custom folder")
+        r.ImGui_Separator(ctx)
+        
+        r.ImGui_PushItemWidth(ctx, 300)
+        local changed, new_name = r.ImGui_InputTextWithHint(ctx, "##NewRootFolder", "Enter folder name", new_root_folder_name or "")
+        if changed then
+            new_root_folder_name = new_name
+        end
+        r.ImGui_PopItemWidth(ctx)
+        
+        r.ImGui_Separator(ctx)
+        if r.ImGui_Button(ctx, "Create", 100, 0) then
+            if new_root_folder_name and new_root_folder_name ~= "" then
+                -- Create new root-level custom folder
+                if not config.custom_folders then
+                    config.custom_folders = {}
+                end
+                
+                if not config.custom_folders[new_root_folder_name] then
+                    -- Create empty plugin folder (array)
+                    config.custom_folders[new_root_folder_name] = {}
+                    SaveCustomFolders()
+                end
+            end
+            new_root_folder_name = ""
+            r.ImGui_CloseCurrentPopup(ctx)
+        end
+        r.ImGui_SameLine(ctx)
+        if r.ImGui_Button(ctx, "Cancel", 100, 0) then
+            new_root_folder_name = ""
+            r.ImGui_CloseCurrentPopup(ctx)
+        end
+        
+        r.ImGui_EndPopup(ctx)
+    end
+
+    -- ADD SUBFOLDER POPUP
+    if show_add_subfolder_popup then
+        r.ImGui_OpenPopup(ctx, "Add Subfolder")
+        show_add_subfolder_popup = false
+    end
+    
+    if r.ImGui_BeginPopupModal(ctx, "Add Subfolder", nil, r.ImGui_WindowFlags_AlwaysAutoResize()) then
+        r.ImGui_Text(ctx, "Add subfolder to: " .. (selected_folder_for_subfolder or ""))
+        r.ImGui_Spacing(ctx)
+        
+        r.ImGui_PushItemWidth(ctx, 300)
+        local changed, new_name = r.ImGui_InputTextWithHint(ctx, "##NewSubfolder", "Enter subfolder name", new_subfolder_name or "")
+        if changed then
+            new_subfolder_name = new_name
+        end
+        r.ImGui_PopItemWidth(ctx)
+        
+        r.ImGui_Separator(ctx)
+        if r.ImGui_Button(ctx, "Create", 100, 0) then
+            if new_subfolder_name and new_subfolder_name ~= "" and selected_folder_for_subfolder then
+                local parent_path = selected_folder_for_subfolder
+                local parts = {}
+                for part in parent_path:gmatch("[^/]+") do
+                    table.insert(parts, part)
+                end
+                
+                local current = config.custom_folders
+                for i = 1, #parts do
+                    if not current[parts[i]] then
+                        current[parts[i]] = {}
+                    end
+                    current = current[parts[i]]
+                end
+                
+                if not current[new_subfolder_name] then
+                    current[new_subfolder_name] = { ["__folder_marker__"] = true }
+                end
+                SaveCustomFolders()
+                SelectFolderExclusive(parent_path, "custom")
+            end
+            new_subfolder_name = ""
+            selected_folder_for_subfolder = nil
+            r.ImGui_CloseCurrentPopup(ctx)
+        end
+        r.ImGui_SameLine(ctx)
+        if r.ImGui_Button(ctx, "Cancel", 100, 0) then
+            new_subfolder_name = ""
+            selected_folder_for_subfolder = nil
+            r.ImGui_CloseCurrentPopup(ctx)
+        end
+        
+        r.ImGui_EndPopup(ctx)
+    end
+
+    -- CREATE PARENT FOLDER POPUP
+    if show_create_parent_folder_popup then
+        r.ImGui_OpenPopup(ctx, "Create Parent Folder")
+        show_create_parent_folder_popup = false  -- Reset flag after opening
+    end
+
+    if r.ImGui_BeginPopupModal(ctx, "Create Parent Folder", nil, r.ImGui_WindowFlags_AlwaysAutoResize()) then
+        r.ImGui_Text(ctx, "Create parent folder above: " .. (selected_folder_name or ""))
+        r.ImGui_Separator(ctx)
+        
+        r.ImGui_PushItemWidth(ctx, 250)
+        local changed, new_name = r.ImGui_InputTextWithHint(ctx, "##ParentFolderName", "Enter parent folder name", new_parent_folder_name or "")
+        if changed then
+            new_parent_folder_name = new_name
+        end
+        r.ImGui_PopItemWidth(ctx)
+        
+        r.ImGui_Separator(ctx)
+        if r.ImGui_Button(ctx, "Create", 100, 0) then
+            if new_parent_folder_name and new_parent_folder_name ~= "" and selected_folder_for_parent then
+                local parts = {}
+                for part in selected_folder_for_parent:gmatch("[^/]+") do
+                    table.insert(parts, part)
+                end
+                
+                if #parts > 0 then
+                    local folder_name = parts[#parts]
+                    
+                    local current = config.custom_folders
+                    for i = 1, #parts - 1 do
+                        current = current[parts[i]]
+                    end
+                    
+                    local old_content = current[folder_name]
+                    current[folder_name] = nil
+                    
+                    current[new_parent_folder_name] = {
+                        [folder_name] = old_content
+                    }
+                    local old_path = selected_folder_for_parent
+                    local new_path = (#parts > 1 and table.concat(parts, "/", 1, #parts - 1) .. "/" or "") .. new_parent_folder_name .. "/" .. folder_name
+                    RemapCustomFolderColors(old_path, new_path)
+                    RemapCustomFolderIcons(old_path, new_path)
+                    
+                    SaveCustomFolders()
+                    r.ShowMessageBox("Parent folder '" .. new_parent_folder_name .. "' created successfully!", "Success", 0)
+                end
+            end
+            selected_folder_for_parent = nil
+            selected_folder_name = nil
+            new_parent_folder_name = ""
+            r.ImGui_CloseCurrentPopup(ctx)
+        end
+        r.ImGui_SameLine(ctx)
+        if r.ImGui_Button(ctx, "Cancel", 100, 0) then
+            selected_folder_for_parent = nil
+            selected_folder_name = nil
+            new_parent_folder_name = ""
+            r.ImGui_CloseCurrentPopup(ctx)
+        end
+        
+        r.ImGui_EndPopup(ctx)
+    end
+    
+    -- RENAME FOLDER POPUP
+    if show_rename_folder_popup then
+        r.ImGui_OpenPopup(ctx, "Rename Folder")
+        show_rename_folder_popup = false
+    end
+    
+    if r.ImGui_BeginPopupModal(ctx, "Rename Folder", nil, r.ImGui_WindowFlags_AlwaysAutoResize()) then
+        r.ImGui_Text(ctx, "Rename folder: " .. (folder_to_rename or ""))
+        r.ImGui_Separator(ctx)
+        
+        r.ImGui_PushItemWidth(ctx, 300)
+        local changed, new_name = r.ImGui_InputTextWithHint(ctx, "##RenameFolder", "Enter new folder name", new_folder_name_for_rename or "")
+        if changed then
+            new_folder_name_for_rename = new_name
+        end
+        r.ImGui_PopItemWidth(ctx)
+        r.ImGui_Spacing(ctx)
+        
+        if r.ImGui_Button(ctx, "Rename", 100, 0) then
+            if new_folder_name_for_rename and new_folder_name_for_rename ~= "" and new_folder_name_for_rename ~= folder_to_rename then
+                -- Navigate to the folder's parent
+                local target = config.custom_folders
+                if folder_to_rename_path ~= "" then
+                    for part in folder_to_rename_path:gmatch("[^/]+") do
+                        target = target[part]
+                        if not target then break end
+                    end
+                end
+                
+                if target and target[folder_to_rename] then
+                    -- Check if new name already exists
+                    if target[new_folder_name_for_rename] then
+                        r.ShowMessageBox("A folder with that name already exists!", "Error", 0)
+                    else
+                        -- Rename: copy content to new key and remove old key
+                        target[new_folder_name_for_rename] = target[folder_to_rename]
+                        target[folder_to_rename] = nil
+                        local old_path = (folder_to_rename_path ~= "" and folder_to_rename_path .. "/" or "") .. folder_to_rename
+                        local new_path = (folder_to_rename_path ~= "" and folder_to_rename_path .. "/" or "") .. new_folder_name_for_rename
+                        RemapCustomFolderColors(old_path, new_path)
+                        RemapCustomFolderIcons(old_path, new_path)
+                        RemapCustomFolderOrderPath(old_path, new_path)
+                        RemapCustomPinnedPath(old_path, new_path)
+                        SaveCustomFolders()
+                        
+                        -- Update selected_folder if it was the renamed folder
+                        if selected_folder then
+                            if selected_folder == old_path then
+                                selected_folder = new_path
+                            end
+                        end
+                    end
+                end
+            end
+            folder_to_rename = nil
+            folder_to_rename_path = ""
+            new_folder_name_for_rename = ""
+            r.ImGui_CloseCurrentPopup(ctx)
+        end
+        r.ImGui_SameLine(ctx)
+        if r.ImGui_Button(ctx, "Cancel", 100, 0) then
+            folder_to_rename = nil
+            folder_to_rename_path = ""
+            new_folder_name_for_rename = ""
+            r.ImGui_CloseCurrentPopup(ctx)
+        end
+        
+        r.ImGui_EndPopup(ctx)
+    end
+
+    DrawCustomFolderColorsWindow()
+    DrawCustomFolderIconsWindow()
+
+    if browser_item_color_popup_open then
+        r.ImGui_OpenPopup(ctx, "Browser Item Color")
+        browser_item_color_popup_open = false
+    end
+
+    if r.ImGui_BeginPopupModal(ctx, "Browser Item Color", nil, r.ImGui_WindowFlags_AlwaysAutoResize()) then
+        r.ImGui_Text(ctx, browser_item_color_popup_name or "")
+        r.ImGui_Separator(ctx)
+        local color_flags = r.ImGui_ColorEditFlags_NoLabel()
+        local changed_color, new_color = r.ImGui_ColorEdit4(ctx, "##BrowserItemColor", browser_item_color_popup_color or 0xFFFFFFFF, color_flags)
+        if changed_color then browser_item_color_popup_color = new_color end
+        r.ImGui_Separator(ctx)
+        if r.ImGui_Button(ctx, "Apply", 100, 0) then
+            SetBrowserItemColor(browser_item_color_popup_key, browser_item_color_popup_color)
+            browser_item_color_popup_key = nil
+            browser_item_color_popup_name = ""
+            browser_item_color_popup_color = nil
+            r.ImGui_CloseCurrentPopup(ctx)
+        end
+        r.ImGui_SameLine(ctx)
+        if r.ImGui_Button(ctx, "Reset", 100, 0) then
+            ClearBrowserItemColor(browser_item_color_popup_key)
+            browser_item_color_popup_key = nil
+            browser_item_color_popup_name = ""
+            browser_item_color_popup_color = nil
+            r.ImGui_CloseCurrentPopup(ctx)
+        end
+        r.ImGui_SameLine(ctx)
+        if r.ImGui_Button(ctx, "Cancel", 100, 0) then
+            browser_item_color_popup_key = nil
+            browser_item_color_popup_name = ""
+            browser_item_color_popup_color = nil
+            r.ImGui_CloseCurrentPopup(ctx)
+        end
+        r.ImGui_EndPopup(ctx)
+    end
+
+    if custom_folder_color_popup_open then
+        r.ImGui_OpenPopup(ctx, "Custom Folder Color")
+        custom_folder_color_popup_open = false
+    end
+
+    if r.ImGui_BeginPopupModal(ctx, "Custom Folder Color", nil, r.ImGui_WindowFlags_AlwaysAutoResize()) then
+        r.ImGui_Text(ctx, custom_folder_color_popup_path or "")
+        r.ImGui_Separator(ctx)
+        local color_flags = r.ImGui_ColorEditFlags_NoLabel()
+        local changed_color, new_color = r.ImGui_ColorEdit4(ctx, "##CustomFolderColor", custom_folder_color_popup_color or 0xFFFFFFFF, color_flags)
+        if changed_color then custom_folder_color_popup_color = new_color end
+        r.ImGui_Separator(ctx)
+        if r.ImGui_Button(ctx, "Apply", 100, 0) then
+            SetCustomFolderColor(custom_folder_color_popup_path, custom_folder_color_popup_color)
+            custom_folder_color_popup_path = nil
+            custom_folder_color_popup_name = ""
+            custom_folder_color_popup_color = nil
+            r.ImGui_CloseCurrentPopup(ctx)
+        end
+        r.ImGui_SameLine(ctx)
+        if r.ImGui_Button(ctx, "Reset", 100, 0) then
+            ClearCustomFolderColor(custom_folder_color_popup_path)
+            custom_folder_color_popup_path = nil
+            custom_folder_color_popup_name = ""
+            custom_folder_color_popup_color = nil
+            r.ImGui_CloseCurrentPopup(ctx)
+        end
+        r.ImGui_SameLine(ctx)
+        if r.ImGui_Button(ctx, "Cancel", 100, 0) then
+            custom_folder_color_popup_path = nil
+            custom_folder_color_popup_name = ""
+            custom_folder_color_popup_color = nil
+            r.ImGui_CloseCurrentPopup(ctx)
+        end
+
+        r.ImGui_EndPopup(ctx)
+    end
+
+    if custom_folder_icon_popup_open then
+        r.ImGui_OpenPopup(ctx, "Custom Folder Icon")
+        custom_folder_icon_popup_open = false
+    end
+
+    if r.ImGui_BeginPopupModal(ctx, "Custom Folder Icon", nil, r.ImGui_WindowFlags_AlwaysAutoResize()) then
+        r.ImGui_Text(ctx, custom_folder_icon_popup_path or "")
+        r.ImGui_Separator(ctx)
+        DrawCustomFolderIconSelector(custom_folder_icon_popup_path, "_popup")
+        r.ImGui_Separator(ctx)
+        if r.ImGui_Button(ctx, "Open Icon Folder", 130, 0) then
+            OpenCustomFolderIconsFolder()
+            custom_folder_icon_files_cache_dirty = true
+        end
+        r.ImGui_SameLine(ctx)
+        if r.ImGui_Button(ctx, "Refresh", 100, 0) then
+            custom_folder_icon_files_cache_dirty = true
+            ClearCustomFolderIconTextureCaches()
+            RefreshCustomFolderIconFiles()
+        end
+        r.ImGui_Separator(ctx)
+        if r.ImGui_Button(ctx, "Reset", 100, 0) then
+            ClearCustomFolderIcon(custom_folder_icon_popup_path)
+            custom_folder_icon_popup_path = nil
+            custom_folder_icon_popup_name = ""
+            custom_folder_icon_popup_selection = ""
+            r.ImGui_CloseCurrentPopup(ctx)
+        end
+        r.ImGui_SameLine(ctx)
+        if r.ImGui_Button(ctx, "Close", 100, 0) then
+            custom_folder_icon_popup_path = nil
+            custom_folder_icon_popup_name = ""
+            custom_folder_icon_popup_selection = ""
+            r.ImGui_CloseCurrentPopup(ctx)
+        end
+        r.ImGui_EndPopup(ctx)
+    end
+
+    if show_plugin_rename_popup then
+        r.ImGui_OpenPopup(ctx, "Rename Plugin Alias")
+        show_plugin_rename_popup = false
+    end
+
+    if r.ImGui_BeginPopupModal(ctx, "Rename Plugin Alias", nil, r.ImGui_WindowFlags_AlwaysAutoResize() | r.ImGui_WindowFlags_TopMost()) then
+        r.ImGui_Text(ctx, "Original Name: " .. (renaming_plugin_name or ""))
+        r.ImGui_Spacing(ctx)
+        
+        r.ImGui_SetNextItemWidth(ctx, 300)
+        local changed, new_val = r.ImGui_InputText(ctx, "Alias", renaming_new_name or "", 256)
+        if changed then renaming_new_name = new_val end
+        
+        r.ImGui_Spacing(ctx)
+        
+        if r.ImGui_Button(ctx, "Save", 100) or r.ImGui_IsKeyPressed(ctx, r.ImGui_Key_Enter()) or r.ImGui_IsKeyPressed(ctx, r.ImGui_Key_KeypadEnter()) then
+            if renaming_plugin_name then
+                if renaming_new_name == "" or renaming_new_name == renaming_plugin_name then
+                    plugin_aliases[renaming_plugin_name] = nil
+                else
+                    plugin_aliases[renaming_plugin_name] = renaming_new_name
+                end
+                SavePluginAliases()
+                -- Clear caches to update sorting
+                plugin_lower_name = {} 
+                BuildPluginCache() -- UPDATE CACHE
+                ClearScreenshotCache()
+                BuildScreenshotIndex(true)
+                if RefreshCurrentScreenshotView then RefreshCurrentScreenshotView() end
+            end
+            r.ImGui_CloseCurrentPopup(ctx)
+        end
+        
+        r.ImGui_SameLine(ctx)
+        
+        if r.ImGui_Button(ctx, "Reset", 100) then
+            plugin_aliases[renaming_plugin_name] = nil
+            SavePluginAliases()
+            plugin_lower_name = {} 
+            BuildPluginCache() -- UPDATE CACHE
+            ClearScreenshotCache()
+            BuildScreenshotIndex(true)
+            if RefreshCurrentScreenshotView then RefreshCurrentScreenshotView() end
+            r.ImGui_CloseCurrentPopup(ctx)
+        end
+
+        r.ImGui_SameLine(ctx)
+        
+        if r.ImGui_Button(ctx, "Cancel", 100) or r.ImGui_IsKeyPressed(ctx, r.ImGui_Key_Escape()) then
+            r.ImGui_CloseCurrentPopup(ctx)
+        end
+        
+        r.ImGui_EndPopup(ctx)
+    end
+    
+    if add_to_slot_open then
+        r.ImGui_OpenPopup(ctx, "Add to slot")
+    end
+
+    r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_WindowPadding(), 14, 12)
+    r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_FrameRounding(), 4)
+    r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_ItemSpacing(), 8, 8)
+    local slot_popup_flags = r.ImGui_WindowFlags_AlwaysAutoResize() | r.ImGui_WindowFlags_NoSavedSettings() | r.ImGui_WindowFlags_TopMost() | r.ImGui_WindowFlags_NoTitleBar() | r.ImGui_WindowFlags_NoResize()
+    if r.ImGui_BeginPopupModal(ctx, "Add to slot", false, slot_popup_flags) then
+        local slot_header_font_pushed = false
+        if LargeFont then
+            local ok = pcall(TKS.push_font, ctx, LargeFont, (config.font_size or 11) + 4)
+            if not ok then ok = pcall(TKS.push_font, ctx, LargeFont) end
+            slot_header_font_pushed = ok
+        end
+        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), 0x7AA2F7FF)
+        r.ImGui_Text(ctx, "Add to fixed slot")
+        r.ImGui_PopStyleColor(ctx)
+        if slot_header_font_pushed then r.ImGui_PopFont(ctx) end
+        r.ImGui_Separator(ctx)
+        r.ImGui_Dummy(ctx, 0, 2)
+
+        r.ImGui_TextColored(ctx, 0xAAAAAAFF, "Plugin")
+        r.ImGui_Text(ctx, tostring(GetDisplayPluginName and GetDisplayPluginName(add_to_slot_plugin) or add_to_slot_plugin))
+        r.ImGui_Dummy(ctx, 0, 4)
+
+        r.ImGui_TextColored(ctx, 0xAAAAAAFF, "Slot (1 = first visible position)")
+        r.ImGui_SetNextItemWidth(ctx, 100)
+        local changed, new_val = r.ImGui_InputText(ctx, "##add_to_slot", add_to_slot_value or "", 8)
+        if changed then add_to_slot_value = new_val end
+        r.ImGui_SameLine(ctx)
+        if r.ImGui_Button(ctx, "-##slot_dec") then
+            local n = tonumber(add_to_slot_value) or 1
+            add_to_slot_value = tostring(math.max(1, n - 1))
+        end
+        r.ImGui_SameLine(ctx)
+        if r.ImGui_Button(ctx, "+##slot_inc") then
+            local n = tonumber(add_to_slot_value) or 0
+            add_to_slot_value = tostring(n + 1)
+        end
+        r.ImGui_Dummy(ctx, 0, 4)
+
+        add_to_slot_scope = add_to_slot_scope or "this"
+        r.ImGui_TextColored(ctx, 0xAAAAAAFF, "Apply to")
+        if r.ImGui_RadioButton(ctx, "This track", add_to_slot_scope == "this") then add_to_slot_scope = "this" end
+        r.ImGui_SameLine(ctx)
+        if r.ImGui_RadioButton(ctx, "Selected tracks", add_to_slot_scope == "selected") then add_to_slot_scope = "selected" end
+        r.ImGui_SameLine(ctx)
+        if r.ImGui_RadioButton(ctx, "All tracks", add_to_slot_scope == "all") then add_to_slot_scope = "all" end
+
+        r.ImGui_Dummy(ctx, 0, 4)
+        r.ImGui_Separator(ctx)
+        r.ImGui_Dummy(ctx, 0, 2)
+
+        local slot_num = tonumber(add_to_slot_value)
+        local valid = slot_num and slot_num >= 1
+
+        local confirm = r.ImGui_Button(ctx, "Add", 130, 26)
+        confirm = confirm or r.ImGui_IsKeyPressed(ctx, r.ImGui_Key_Enter()) or r.ImGui_IsKeyPressed(ctx, r.ImGui_Key_KeypadEnter())
+        if confirm and valid and add_to_slot_plugin then
+            local targets = {}
+            if add_to_slot_scope == "all" then
+                for i = 0, r.CountTracks(0) - 1 do
+                    targets[#targets + 1] = r.GetTrack(0, i)
+                end
+            elseif add_to_slot_scope == "selected" then
+                for i = 0, r.CountSelectedTracks(0) - 1 do
+                    targets[#targets + 1] = r.GetSelectedTrack(0, i)
+                end
+                if #targets == 0 then
+                    local t = GetTargetTrack()
+                    if t then targets[1] = t end
+                end
+            else
+                local t = GetTargetTrack()
+                if t then targets[1] = t end
+            end
+            for _, t in ipairs(targets) do
+                if t and r.ValidatePtr(t, "MediaTrack*") then
+                    AddFXAtFixedSlot(t, add_to_slot_plugin, slot_num - 1)
+                end
+            end
+            LAST_USED_FX = add_to_slot_plugin
+            add_to_slot_last_value = slot_num
+            if selected_folder == "Current Track FX" or selected_folder == "Current Project FX" then
+                if RefreshCurrentScreenshotView then RefreshCurrentScreenshotView() end
+            end
+            if config.close_after_adding_fx then SHOULD_CLOSE_SCRIPT = true end
+            add_to_slot_open = false
+            r.ImGui_CloseCurrentPopup(ctx)
+        end
+        r.ImGui_SameLine(ctx)
+        if r.ImGui_Button(ctx, "Cancel", 130, 26) or r.ImGui_IsKeyPressed(ctx, r.ImGui_Key_Escape()) then
+            add_to_slot_open = false
+            r.ImGui_CloseCurrentPopup(ctx)
+        end
+        r.ImGui_EndPopup(ctx)
+    end
+    r.ImGui_PopStyleVar(ctx, 3)
+end
+
+-- What a right-click or a button asked for, at the end of a frame. false: the script stops.
+function FinishFrame()
+    if SHOULD_CLOSE_SCRIPT then
+        SetRunningState(false)
+        return false
+    end
+
+    if SHOULD_HIDE_BROWSER then
+        r.SetExtState(TKFXB_MODE.section, "visibility", "hidden", true)
+        SHOULD_HIDE_BROWSER = false
+    end
+
+    if SHOULD_HIDE_SCREENSHOT then
+        if not is_mini then
+            config.show_screenshot_window = false
+            SaveConfig()
+        end
+        SHOULD_HIDE_SCREENSHOT = false
+    end
+    return true
+end
+
+function ReportSlowFrame(frame_start)
+    local frame_time = r.time_precise() - frame_start
+    if frame_time > 0.1 then  -- Meer dan 100ms = freeze
+        DebugLog(string.format("⚠️ SLOW FRAME: %.3fs (%.0fms)", frame_time, frame_time * 1000))
+    end
+end
+
 local last_fx_count = -1
 
 -----------------------------------------------------------------------------------------
 function Main()
     local frame_start = r.time_precise()
 
+    if is_mini and ctx and r.ImGui_ValidatePtr(ctx, 'ImGui_Context*') and r.ImGui_IsKeyPressed(ctx, r.ImGui_Key_Escape()) then
+        SHOULD_CLOSE_SCRIPT = true
+    end
+
     SetRunningState(true)
-    r.SetExtState("TK_FX_BROWSER", "heartbeat", tostring(r.time_precise()), false)
+    r.SetExtState(TKFXB_MODE.section, "heartbeat", tostring(r.time_precise()), false)
     MaybeClearCaches()
 
     do
@@ -30186,7 +31078,7 @@ function Main()
         if stamp ~= "" and stamp ~= last_config_stamp then
             last_config_stamp = stamp
             local source = stamp:match("^([^|]+)")
-            if source ~= "MAX" then
+            if source ~= TKFXB_MODE.stamp then
                 LoadConfig()
                 window_alpha_int = math.floor((config.window_alpha or 1) * 100)
                 needs_font_update = true
@@ -30345,6 +31237,7 @@ function Main()
     --     return
     -- end
 
+if not is_mini then
 local fx_list_height = 50
 
 local min_window_height = CalculateTopHeight(config) + CalculateMenuHeight(config) + fx_list_height + CalculateBottomSectionHeight(config) + 60
@@ -30368,6 +31261,7 @@ if toggle_ss == "1" then
         end
     end
     SaveConfig()
+end
 end
 
 -- Check visibility states
@@ -30416,7 +31310,7 @@ if not general_visibility then
     
     r.ImGui_SetNextWindowPos(ctx, -1000, -1000)
     r.ImGui_SetNextWindowSize(ctx, 1, 1)
-    local hidden_visible, hidden_open = r.ImGui_Begin(ctx, 'TK FX BROWSER (Hidden)', true, invisible_flags)
+    local hidden_visible, hidden_open = r.ImGui_Begin(ctx, TKFXB_MODE.title .. ' (Hidden)', true, invisible_flags)
     if hidden_visible then
         r.ImGui_Text(ctx, "") -- Empty content
         r.ImGui_End(ctx)
@@ -30429,7 +31323,9 @@ if not general_visibility then
 end
 
 if not should_show_main_window then
-    if config.show_screenshot_window then
+    is_screenshot_visible = false
+    PreviewAnchor = nil
+    if is_mini or config.show_screenshot_window then
         ShowScreenshotWindow()
     end
 
@@ -30444,21 +31340,27 @@ if not should_show_main_window then
     if show_settings then
         show_settings = ShowConfigWindow()
     end
-    
+
+    DrawSharedPopups()
+
     if config.enable_drag_add_fx then
         DrawDragOverlay()
     end
-    
+
     -- Handle drag & drop completion when main window is hidden
     HandleDragAndDrop()
-    
+    ReportSlowFrame(frame_start)
+
     if pushed_main_styles then
         r.ImGui_PopFont(ctx)
         TKS.pop(ctx)
         r.ImGui_PopStyleColor(ctx, 13) -- 13 StyleColors
         r.ImGui_PopStyleVar(ctx, 6)    -- 6 StyleVars
     end
-    
+
+    if not FinishFrame() then return end
+    HandleScreenshotShortcutInput()
+    collectgarbage("step", 200)
     r.defer(Main)
     return
 end
@@ -31800,732 +32702,7 @@ if visible then
     r.ImGui_End(ctx)
     end
     
-    -- ALL POPUPS OUTSIDE MAIN WINDOW
-    if show_create_folder_popup then
-        r.ImGui_OpenPopup(ctx, "Create New Folder")
-    end
-
-    if r.ImGui_BeginPopupModal(ctx, "Create New Folder", nil, r.ImGui_WindowFlags_AlwaysAutoResize()) then
-        r.ImGui_Text(ctx, "Create new folder for: " .. (new_folder_for_plugin or ""))
-        r.ImGui_Separator(ctx)
-        
-        r.ImGui_PushItemWidth(ctx, 250)
-        local changed, new_name = r.ImGui_InputTextWithHint(ctx, "##NewFolderName", "Enter folder name", new_folder_name_input)
-        if changed then
-            new_folder_name_input = new_name
-        end
-        r.ImGui_PopItemWidth(ctx)
-        
-        r.ImGui_Separator(ctx)
-        if r.ImGui_Button(ctx, "Create", 100, 0) then
-            if new_folder_name_input and new_folder_name_input ~= "" and new_folder_for_plugin and new_folder_for_plugin ~= "" then
-                config.custom_folders = config.custom_folders or {}
-                if not config.custom_folders[new_folder_name_input] then
-                    config.custom_folders[new_folder_name_input] = { ["__folder_marker__"] = true, new_folder_for_plugin }
-                    SaveCustomFolders()
-                    r.ShowMessageBox("Folder '" .. new_folder_name_input .. "' created with plugin", "Success", 0)
-                else
-                    r.ShowMessageBox("A folder with that name already exists.", "Info", 0)
-                end
-            end
-            show_create_folder_popup = false
-            new_folder_for_plugin = ""
-            new_folder_name_input = ""
-            r.ImGui_CloseCurrentPopup(ctx)
-        end
-        r.ImGui_SameLine(ctx)
-        if r.ImGui_Button(ctx, "Cancel", 100, 0) then
-            show_create_folder_popup = false
-            new_folder_for_plugin = ""
-            new_folder_name_input = ""
-            r.ImGui_CloseCurrentPopup(ctx)
-        end
-        
-        r.ImGui_EndPopup(ctx)
-    end
-
-    if show_native_folder_create_popup then
-        r.ImGui_OpenPopup(ctx, "Create New Native Folder")
-        show_native_folder_create_popup = false
-    end
-
-    if r.ImGui_BeginPopupModal(ctx, "Create New Native Folder", nil, r.ImGui_WindowFlags_AlwaysAutoResize()) then
-        r.ImGui_Text(ctx, "Create new native REAPER folder")
-        if new_native_folder_for_plugin and new_native_folder_for_plugin ~= "" then
-            r.ImGui_Text(ctx, "Plugin: " .. new_native_folder_for_plugin)
-        end
-        r.ImGui_Separator(ctx)
-
-        r.ImGui_PushItemWidth(ctx, 250)
-        local changed, new_name = r.ImGui_InputTextWithHint(ctx, "##NewNativeFolderName", "Enter folder name", new_native_folder_name)
-        if changed then
-            new_native_folder_name = new_name
-        end
-        r.ImGui_PopItemWidth(ctx)
-
-        r.ImGui_Separator(ctx)
-        if r.ImGui_Button(ctx, "Create", 100, 0) then
-            if new_native_folder_name ~= "" then
-                local new_idx = CreateNativeFolder(new_native_folder_name)
-                if new_idx then
-                    if new_native_folder_for_plugin and new_native_folder_for_plugin ~= "" then
-                        AddPluginToNativeFolder(new_idx, new_native_folder_for_plugin)
-                    end
-                    RefreshAfterNativeFolderChange()
-                end
-            end
-            new_native_folder_name = ""
-            new_native_folder_for_plugin = nil
-            r.ImGui_CloseCurrentPopup(ctx)
-        end
-        r.ImGui_SameLine(ctx)
-        if r.ImGui_Button(ctx, "Cancel", 100, 0) then
-            new_native_folder_name = ""
-            new_native_folder_for_plugin = nil
-            r.ImGui_CloseCurrentPopup(ctx)
-        end
-
-        r.ImGui_EndPopup(ctx)
-    end
-
-    if show_smart_folder_popup then
-        local popup_name = smart_folder_edit_idx and "Edit Smart Folder" or "Create Smart Folder"
-        r.ImGui_OpenPopup(ctx, popup_name)
-        show_smart_folder_popup = false
-    end
-
-    local smart_popup_name = smart_folder_edit_idx and "Edit Smart Folder" or "Create Smart Folder"
-    if r.ImGui_BeginPopupModal(ctx, smart_popup_name, nil, r.ImGui_WindowFlags_AlwaysAutoResize()) then
-        r.ImGui_Text(ctx, smart_folder_edit_idx and "Edit smart folder query" or "Create a new smart folder")
-        r.ImGui_Separator(ctx)
-
-        r.ImGui_PushItemWidth(ctx, 350)
-        local name_changed, new_name = r.ImGui_InputTextWithHint(ctx, "##SmartFolderName", "Folder name", smart_folder_edit_name)
-        if name_changed then
-            smart_folder_edit_name = new_name
-        end
-
-        local query_changed, new_query = r.ImGui_InputTextWithHint(ctx, "##SmartFolderQuery", "e.g. comp and not multi", smart_folder_edit_query)
-        if query_changed then
-            smart_folder_edit_query = new_query
-            smart_folder_preview_dirty = true
-        end
-        r.ImGui_PopItemWidth(ctx)
-
-        r.ImGui_Spacing(ctx)
-        r.ImGui_TextDisabled(ctx, "Syntax: keywords separated by spaces (implicit AND)")
-        r.ImGui_TextDisabled(ctx, "Operators: and, or, not  |  Exact match: \"quoted words\"")
-
-        if smart_folder_preview_dirty then
-            smart_folder_preview_results = EvaluateSmartFolderQuery(smart_folder_edit_query)
-            smart_folder_preview_dirty = false
-        end
-
-        r.ImGui_Separator(ctx)
-        r.ImGui_Text(ctx, "Matching plugins: " .. #smart_folder_preview_results)
-
-        local avail_h = math.min(200, #smart_folder_preview_results * r.ImGui_GetTextLineHeightWithSpacing(ctx) + 8)
-        if avail_h < 30 then avail_h = 30 end
-        if r.ImGui_BeginChild(ctx, "##SmartPreview", 350, avail_h, 1) then
-            local max_show = math.min(#smart_folder_preview_results, 200)
-            for i = 1, max_show do
-                r.ImGui_Text(ctx, smart_folder_preview_results[i])
-            end
-            if #smart_folder_preview_results > 200 then
-                r.ImGui_TextDisabled(ctx, "... and " .. (#smart_folder_preview_results - 200) .. " more")
-            end
-            r.ImGui_EndChild(ctx)
-        end
-
-        r.ImGui_Separator(ctx)
-        local btn_label = smart_folder_edit_idx and "Save" or "Create"
-        if r.ImGui_Button(ctx, btn_label, 100, 0) then
-            if smart_folder_edit_name ~= "" and smart_folder_edit_query ~= "" then
-                if smart_folder_edit_idx then
-                    RenameNativeFolder(smart_folder_edit_idx, smart_folder_edit_name)
-                    UpdateNativeSmartFolder(smart_folder_edit_idx, smart_folder_edit_query)
-                else
-                    CreateNativeSmartFolder(smart_folder_edit_name, smart_folder_edit_query)
-                end
-                RefreshAfterNativeFolderChange()
-            end
-            smart_folder_edit_name = ""
-            smart_folder_edit_query = ""
-            smart_folder_edit_idx = nil
-            smart_folder_preview_results = {}
-            r.ImGui_CloseCurrentPopup(ctx)
-        end
-        r.ImGui_SameLine(ctx)
-        if r.ImGui_Button(ctx, "Cancel", 100, 0) then
-            smart_folder_edit_name = ""
-            smart_folder_edit_query = ""
-            smart_folder_edit_idx = nil
-            smart_folder_preview_results = {}
-            r.ImGui_CloseCurrentPopup(ctx)
-        end
-
-        r.ImGui_EndPopup(ctx)
-    end
-
-    if show_rename_native_folder_popup then
-        r.ImGui_OpenPopup(ctx, "Rename Native Folder")
-        show_rename_native_folder_popup = false
-    end
-    if r.ImGui_BeginPopupModal(ctx, "Rename Native Folder", nil, r.ImGui_WindowFlags_AlwaysAutoResize()) then
-        r.ImGui_Text(ctx, "Rename native folder")
-        r.ImGui_Separator(ctx)
-        r.ImGui_PushItemWidth(ctx, 300)
-        local changed, new_name = r.ImGui_InputText(ctx, "##RenameNativeFolder", rename_native_folder_name or "")
-        if changed then rename_native_folder_name = new_name end
-        r.ImGui_PopItemWidth(ctx)
-        r.ImGui_Spacing(ctx)
-        if r.ImGui_Button(ctx, "Rename", 100, 0) then
-            if rename_native_folder_idx and rename_native_folder_name ~= "" then
-                RenameNativeFolder(rename_native_folder_idx, rename_native_folder_name)
-                RefreshAfterNativeFolderChange()
-            end
-            rename_native_folder_idx = nil
-            rename_native_folder_name = ""
-            r.ImGui_CloseCurrentPopup(ctx)
-        end
-        r.ImGui_SameLine(ctx)
-        if r.ImGui_Button(ctx, "Cancel", 100, 0) then
-            rename_native_folder_idx = nil
-            rename_native_folder_name = ""
-            r.ImGui_CloseCurrentPopup(ctx)
-        end
-        r.ImGui_EndPopup(ctx)
-    end
-
-    if show_delete_native_folder_popup then
-        r.ImGui_OpenPopup(ctx, "Delete Native Folder?")
-        show_delete_native_folder_popup = false
-    end
-    if r.ImGui_BeginPopupModal(ctx, "Delete Native Folder?", nil, r.ImGui_WindowFlags_AlwaysAutoResize()) then
-        r.ImGui_Text(ctx, "Are you sure you want to delete this native folder?")
-        r.ImGui_Spacing(ctx)
-        r.ImGui_TextDisabled(ctx, pending_delete_native_folder_name or "")
-        r.ImGui_Spacing(ctx)
-        r.ImGui_Separator(ctx)
-        if r.ImGui_Button(ctx, "Delete", 100, 0) then
-            if pending_delete_native_folder_idx then
-                DeleteNativeFolder(pending_delete_native_folder_idx)
-                RefreshAfterNativeFolderChange()
-            end
-            pending_delete_native_folder_idx = nil
-            pending_delete_native_folder_name = ""
-            r.ImGui_CloseCurrentPopup(ctx)
-        end
-        r.ImGui_SameLine(ctx)
-        if r.ImGui_Button(ctx, "Cancel", 100, 0) then
-            pending_delete_native_folder_idx = nil
-            pending_delete_native_folder_name = ""
-            r.ImGui_CloseCurrentPopup(ctx)
-        end
-        r.ImGui_EndPopup(ctx)
-    end
-
-    -- ADD CUSTOM FOLDER (ROOT) POPUP
-    if show_add_root_folder_popup then
-        r.ImGui_OpenPopup(ctx, "Add Custom Folder")
-        show_add_root_folder_popup = false
-    end
-    
-    if r.ImGui_BeginPopupModal(ctx, "Add Custom Folder", nil, r.ImGui_WindowFlags_AlwaysAutoResize()) then
-        r.ImGui_Text(ctx, "Create a new custom folder")
-        r.ImGui_Separator(ctx)
-        
-        r.ImGui_PushItemWidth(ctx, 300)
-        local changed, new_name = r.ImGui_InputTextWithHint(ctx, "##NewRootFolder", "Enter folder name", new_root_folder_name or "")
-        if changed then
-            new_root_folder_name = new_name
-        end
-        r.ImGui_PopItemWidth(ctx)
-        
-        r.ImGui_Separator(ctx)
-        if r.ImGui_Button(ctx, "Create", 100, 0) then
-            if new_root_folder_name and new_root_folder_name ~= "" then
-                -- Create new root-level custom folder
-                if not config.custom_folders then
-                    config.custom_folders = {}
-                end
-                
-                if not config.custom_folders[new_root_folder_name] then
-                    -- Create empty plugin folder (array)
-                    config.custom_folders[new_root_folder_name] = {}
-                    SaveCustomFolders()
-                end
-            end
-            new_root_folder_name = ""
-            r.ImGui_CloseCurrentPopup(ctx)
-        end
-        r.ImGui_SameLine(ctx)
-        if r.ImGui_Button(ctx, "Cancel", 100, 0) then
-            new_root_folder_name = ""
-            r.ImGui_CloseCurrentPopup(ctx)
-        end
-        
-        r.ImGui_EndPopup(ctx)
-    end
-
-    -- ADD SUBFOLDER POPUP
-    if show_add_subfolder_popup then
-        r.ImGui_OpenPopup(ctx, "Add Subfolder")
-        show_add_subfolder_popup = false
-    end
-    
-    if r.ImGui_BeginPopupModal(ctx, "Add Subfolder", nil, r.ImGui_WindowFlags_AlwaysAutoResize()) then
-        r.ImGui_Text(ctx, "Add subfolder to: " .. (selected_folder_for_subfolder or ""))
-        r.ImGui_Spacing(ctx)
-        
-        r.ImGui_PushItemWidth(ctx, 300)
-        local changed, new_name = r.ImGui_InputTextWithHint(ctx, "##NewSubfolder", "Enter subfolder name", new_subfolder_name or "")
-        if changed then
-            new_subfolder_name = new_name
-        end
-        r.ImGui_PopItemWidth(ctx)
-        
-        r.ImGui_Separator(ctx)
-        if r.ImGui_Button(ctx, "Create", 100, 0) then
-            if new_subfolder_name and new_subfolder_name ~= "" and selected_folder_for_subfolder then
-                local parent_path = selected_folder_for_subfolder
-                local parts = {}
-                for part in parent_path:gmatch("[^/]+") do
-                    table.insert(parts, part)
-                end
-                
-                local current = config.custom_folders
-                for i = 1, #parts do
-                    if not current[parts[i]] then
-                        current[parts[i]] = {}
-                    end
-                    current = current[parts[i]]
-                end
-                
-                if not current[new_subfolder_name] then
-                    current[new_subfolder_name] = { ["__folder_marker__"] = true }
-                end
-                SaveCustomFolders()
-                SelectFolderExclusive(parent_path, "custom")
-            end
-            new_subfolder_name = ""
-            selected_folder_for_subfolder = nil
-            r.ImGui_CloseCurrentPopup(ctx)
-        end
-        r.ImGui_SameLine(ctx)
-        if r.ImGui_Button(ctx, "Cancel", 100, 0) then
-            new_subfolder_name = ""
-            selected_folder_for_subfolder = nil
-            r.ImGui_CloseCurrentPopup(ctx)
-        end
-        
-        r.ImGui_EndPopup(ctx)
-    end
-
-    -- CREATE PARENT FOLDER POPUP
-    if show_create_parent_folder_popup then
-        r.ImGui_OpenPopup(ctx, "Create Parent Folder")
-        show_create_parent_folder_popup = false  -- Reset flag after opening
-    end
-
-    if r.ImGui_BeginPopupModal(ctx, "Create Parent Folder", nil, r.ImGui_WindowFlags_AlwaysAutoResize()) then
-        r.ImGui_Text(ctx, "Create parent folder above: " .. (selected_folder_name or ""))
-        r.ImGui_Separator(ctx)
-        
-        r.ImGui_PushItemWidth(ctx, 250)
-        local changed, new_name = r.ImGui_InputTextWithHint(ctx, "##ParentFolderName", "Enter parent folder name", new_parent_folder_name or "")
-        if changed then
-            new_parent_folder_name = new_name
-        end
-        r.ImGui_PopItemWidth(ctx)
-        
-        r.ImGui_Separator(ctx)
-        if r.ImGui_Button(ctx, "Create", 100, 0) then
-            if new_parent_folder_name and new_parent_folder_name ~= "" and selected_folder_for_parent then
-                local parts = {}
-                for part in selected_folder_for_parent:gmatch("[^/]+") do
-                    table.insert(parts, part)
-                end
-                
-                if #parts > 0 then
-                    local folder_name = parts[#parts]
-                    
-                    local current = config.custom_folders
-                    for i = 1, #parts - 1 do
-                        current = current[parts[i]]
-                    end
-                    
-                    local old_content = current[folder_name]
-                    current[folder_name] = nil
-                    
-                    current[new_parent_folder_name] = {
-                        [folder_name] = old_content
-                    }
-                    local old_path = selected_folder_for_parent
-                    local new_path = (#parts > 1 and table.concat(parts, "/", 1, #parts - 1) .. "/" or "") .. new_parent_folder_name .. "/" .. folder_name
-                    RemapCustomFolderColors(old_path, new_path)
-                    RemapCustomFolderIcons(old_path, new_path)
-                    
-                    SaveCustomFolders()
-                    r.ShowMessageBox("Parent folder '" .. new_parent_folder_name .. "' created successfully!", "Success", 0)
-                end
-            end
-            selected_folder_for_parent = nil
-            selected_folder_name = nil
-            new_parent_folder_name = ""
-            r.ImGui_CloseCurrentPopup(ctx)
-        end
-        r.ImGui_SameLine(ctx)
-        if r.ImGui_Button(ctx, "Cancel", 100, 0) then
-            selected_folder_for_parent = nil
-            selected_folder_name = nil
-            new_parent_folder_name = ""
-            r.ImGui_CloseCurrentPopup(ctx)
-        end
-        
-        r.ImGui_EndPopup(ctx)
-    end
-    
-    -- RENAME FOLDER POPUP
-    if show_rename_folder_popup then
-        r.ImGui_OpenPopup(ctx, "Rename Folder")
-        show_rename_folder_popup = false
-    end
-    
-    if r.ImGui_BeginPopupModal(ctx, "Rename Folder", nil, r.ImGui_WindowFlags_AlwaysAutoResize()) then
-        r.ImGui_Text(ctx, "Rename folder: " .. (folder_to_rename or ""))
-        r.ImGui_Separator(ctx)
-        
-        r.ImGui_PushItemWidth(ctx, 300)
-        local changed, new_name = r.ImGui_InputTextWithHint(ctx, "##RenameFolder", "Enter new folder name", new_folder_name_for_rename or "")
-        if changed then
-            new_folder_name_for_rename = new_name
-        end
-        r.ImGui_PopItemWidth(ctx)
-        r.ImGui_Spacing(ctx)
-        
-        if r.ImGui_Button(ctx, "Rename", 100, 0) then
-            if new_folder_name_for_rename and new_folder_name_for_rename ~= "" and new_folder_name_for_rename ~= folder_to_rename then
-                -- Navigate to the folder's parent
-                local target = config.custom_folders
-                if folder_to_rename_path ~= "" then
-                    for part in folder_to_rename_path:gmatch("[^/]+") do
-                        target = target[part]
-                        if not target then break end
-                    end
-                end
-                
-                if target and target[folder_to_rename] then
-                    -- Check if new name already exists
-                    if target[new_folder_name_for_rename] then
-                        r.ShowMessageBox("A folder with that name already exists!", "Error", 0)
-                    else
-                        -- Rename: copy content to new key and remove old key
-                        target[new_folder_name_for_rename] = target[folder_to_rename]
-                        target[folder_to_rename] = nil
-                        local old_path = (folder_to_rename_path ~= "" and folder_to_rename_path .. "/" or "") .. folder_to_rename
-                        local new_path = (folder_to_rename_path ~= "" and folder_to_rename_path .. "/" or "") .. new_folder_name_for_rename
-                        RemapCustomFolderColors(old_path, new_path)
-                        RemapCustomFolderIcons(old_path, new_path)
-                        RemapCustomFolderOrderPath(old_path, new_path)
-                        RemapCustomPinnedPath(old_path, new_path)
-                        SaveCustomFolders()
-                        
-                        -- Update selected_folder if it was the renamed folder
-                        if selected_folder then
-                            if selected_folder == old_path then
-                                selected_folder = new_path
-                            end
-                        end
-                    end
-                end
-            end
-            folder_to_rename = nil
-            folder_to_rename_path = ""
-            new_folder_name_for_rename = ""
-            r.ImGui_CloseCurrentPopup(ctx)
-        end
-        r.ImGui_SameLine(ctx)
-        if r.ImGui_Button(ctx, "Cancel", 100, 0) then
-            folder_to_rename = nil
-            folder_to_rename_path = ""
-            new_folder_name_for_rename = ""
-            r.ImGui_CloseCurrentPopup(ctx)
-        end
-        
-        r.ImGui_EndPopup(ctx)
-    end
-
-    DrawCustomFolderColorsWindow()
-    DrawCustomFolderIconsWindow()
-
-    if browser_item_color_popup_open then
-        r.ImGui_OpenPopup(ctx, "Browser Item Color")
-        browser_item_color_popup_open = false
-    end
-
-    if r.ImGui_BeginPopupModal(ctx, "Browser Item Color", nil, r.ImGui_WindowFlags_AlwaysAutoResize()) then
-        r.ImGui_Text(ctx, browser_item_color_popup_name or "")
-        r.ImGui_Separator(ctx)
-        local color_flags = r.ImGui_ColorEditFlags_NoLabel()
-        local changed_color, new_color = r.ImGui_ColorEdit4(ctx, "##BrowserItemColor", browser_item_color_popup_color or 0xFFFFFFFF, color_flags)
-        if changed_color then browser_item_color_popup_color = new_color end
-        r.ImGui_Separator(ctx)
-        if r.ImGui_Button(ctx, "Apply", 100, 0) then
-            SetBrowserItemColor(browser_item_color_popup_key, browser_item_color_popup_color)
-            browser_item_color_popup_key = nil
-            browser_item_color_popup_name = ""
-            browser_item_color_popup_color = nil
-            r.ImGui_CloseCurrentPopup(ctx)
-        end
-        r.ImGui_SameLine(ctx)
-        if r.ImGui_Button(ctx, "Reset", 100, 0) then
-            ClearBrowserItemColor(browser_item_color_popup_key)
-            browser_item_color_popup_key = nil
-            browser_item_color_popup_name = ""
-            browser_item_color_popup_color = nil
-            r.ImGui_CloseCurrentPopup(ctx)
-        end
-        r.ImGui_SameLine(ctx)
-        if r.ImGui_Button(ctx, "Cancel", 100, 0) then
-            browser_item_color_popup_key = nil
-            browser_item_color_popup_name = ""
-            browser_item_color_popup_color = nil
-            r.ImGui_CloseCurrentPopup(ctx)
-        end
-        r.ImGui_EndPopup(ctx)
-    end
-
-    if custom_folder_color_popup_open then
-        r.ImGui_OpenPopup(ctx, "Custom Folder Color")
-        custom_folder_color_popup_open = false
-    end
-
-    if r.ImGui_BeginPopupModal(ctx, "Custom Folder Color", nil, r.ImGui_WindowFlags_AlwaysAutoResize()) then
-        r.ImGui_Text(ctx, custom_folder_color_popup_path or "")
-        r.ImGui_Separator(ctx)
-        local color_flags = r.ImGui_ColorEditFlags_NoLabel()
-        local changed_color, new_color = r.ImGui_ColorEdit4(ctx, "##CustomFolderColor", custom_folder_color_popup_color or 0xFFFFFFFF, color_flags)
-        if changed_color then custom_folder_color_popup_color = new_color end
-        r.ImGui_Separator(ctx)
-        if r.ImGui_Button(ctx, "Apply", 100, 0) then
-            SetCustomFolderColor(custom_folder_color_popup_path, custom_folder_color_popup_color)
-            custom_folder_color_popup_path = nil
-            custom_folder_color_popup_name = ""
-            custom_folder_color_popup_color = nil
-            r.ImGui_CloseCurrentPopup(ctx)
-        end
-        r.ImGui_SameLine(ctx)
-        if r.ImGui_Button(ctx, "Reset", 100, 0) then
-            ClearCustomFolderColor(custom_folder_color_popup_path)
-            custom_folder_color_popup_path = nil
-            custom_folder_color_popup_name = ""
-            custom_folder_color_popup_color = nil
-            r.ImGui_CloseCurrentPopup(ctx)
-        end
-        r.ImGui_SameLine(ctx)
-        if r.ImGui_Button(ctx, "Cancel", 100, 0) then
-            custom_folder_color_popup_path = nil
-            custom_folder_color_popup_name = ""
-            custom_folder_color_popup_color = nil
-            r.ImGui_CloseCurrentPopup(ctx)
-        end
-
-        r.ImGui_EndPopup(ctx)
-    end
-
-    if custom_folder_icon_popup_open then
-        r.ImGui_OpenPopup(ctx, "Custom Folder Icon")
-        custom_folder_icon_popup_open = false
-    end
-
-    if r.ImGui_BeginPopupModal(ctx, "Custom Folder Icon", nil, r.ImGui_WindowFlags_AlwaysAutoResize()) then
-        r.ImGui_Text(ctx, custom_folder_icon_popup_path or "")
-        r.ImGui_Separator(ctx)
-        DrawCustomFolderIconSelector(custom_folder_icon_popup_path, "_popup")
-        r.ImGui_Separator(ctx)
-        if r.ImGui_Button(ctx, "Open Icon Folder", 130, 0) then
-            OpenCustomFolderIconsFolder()
-            custom_folder_icon_files_cache_dirty = true
-        end
-        r.ImGui_SameLine(ctx)
-        if r.ImGui_Button(ctx, "Refresh", 100, 0) then
-            custom_folder_icon_files_cache_dirty = true
-            ClearCustomFolderIconTextureCaches()
-            RefreshCustomFolderIconFiles()
-        end
-        r.ImGui_Separator(ctx)
-        if r.ImGui_Button(ctx, "Reset", 100, 0) then
-            ClearCustomFolderIcon(custom_folder_icon_popup_path)
-            custom_folder_icon_popup_path = nil
-            custom_folder_icon_popup_name = ""
-            custom_folder_icon_popup_selection = ""
-            r.ImGui_CloseCurrentPopup(ctx)
-        end
-        r.ImGui_SameLine(ctx)
-        if r.ImGui_Button(ctx, "Close", 100, 0) then
-            custom_folder_icon_popup_path = nil
-            custom_folder_icon_popup_name = ""
-            custom_folder_icon_popup_selection = ""
-            r.ImGui_CloseCurrentPopup(ctx)
-        end
-        r.ImGui_EndPopup(ctx)
-    end
-
-    if show_plugin_rename_popup then
-        r.ImGui_OpenPopup(ctx, "Rename Plugin Alias")
-        show_plugin_rename_popup = false
-    end
-
-    if r.ImGui_BeginPopupModal(ctx, "Rename Plugin Alias", nil, r.ImGui_WindowFlags_AlwaysAutoResize() | r.ImGui_WindowFlags_TopMost()) then
-        r.ImGui_Text(ctx, "Original Name: " .. (renaming_plugin_name or ""))
-        r.ImGui_Spacing(ctx)
-        
-        r.ImGui_SetNextItemWidth(ctx, 300)
-        local changed, new_val = r.ImGui_InputText(ctx, "Alias", renaming_new_name or "", 256)
-        if changed then renaming_new_name = new_val end
-        
-        r.ImGui_Spacing(ctx)
-        
-        if r.ImGui_Button(ctx, "Save", 100) or r.ImGui_IsKeyPressed(ctx, r.ImGui_Key_Enter()) or r.ImGui_IsKeyPressed(ctx, r.ImGui_Key_KeypadEnter()) then
-            if renaming_plugin_name then
-                if renaming_new_name == "" or renaming_new_name == renaming_plugin_name then
-                    plugin_aliases[renaming_plugin_name] = nil
-                else
-                    plugin_aliases[renaming_plugin_name] = renaming_new_name
-                end
-                SavePluginAliases()
-                -- Clear caches to update sorting
-                plugin_lower_name = {} 
-                BuildPluginCache() -- UPDATE CACHE
-                ClearScreenshotCache()
-                BuildScreenshotIndex(true)
-                if RefreshCurrentScreenshotView then RefreshCurrentScreenshotView() end
-            end
-            r.ImGui_CloseCurrentPopup(ctx)
-        end
-        
-        r.ImGui_SameLine(ctx)
-        
-        if r.ImGui_Button(ctx, "Reset", 100) then
-            plugin_aliases[renaming_plugin_name] = nil
-            SavePluginAliases()
-            plugin_lower_name = {} 
-            BuildPluginCache() -- UPDATE CACHE
-            ClearScreenshotCache()
-            BuildScreenshotIndex(true)
-            if RefreshCurrentScreenshotView then RefreshCurrentScreenshotView() end
-            r.ImGui_CloseCurrentPopup(ctx)
-        end
-
-        r.ImGui_SameLine(ctx)
-        
-        if r.ImGui_Button(ctx, "Cancel", 100) or r.ImGui_IsKeyPressed(ctx, r.ImGui_Key_Escape()) then
-            r.ImGui_CloseCurrentPopup(ctx)
-        end
-        
-        r.ImGui_EndPopup(ctx)
-    end
-    
-    if add_to_slot_open then
-        r.ImGui_OpenPopup(ctx, "Add to slot")
-    end
-
-    r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_WindowPadding(), 14, 12)
-    r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_FrameRounding(), 4)
-    r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_ItemSpacing(), 8, 8)
-    local slot_popup_flags = r.ImGui_WindowFlags_AlwaysAutoResize() | r.ImGui_WindowFlags_NoSavedSettings() | r.ImGui_WindowFlags_TopMost() | r.ImGui_WindowFlags_NoTitleBar() | r.ImGui_WindowFlags_NoResize()
-    if r.ImGui_BeginPopupModal(ctx, "Add to slot", false, slot_popup_flags) then
-        local slot_header_font_pushed = false
-        if LargeFont then
-            local ok = pcall(TKS.push_font, ctx, LargeFont, (config.font_size or 11) + 4)
-            if not ok then ok = pcall(TKS.push_font, ctx, LargeFont) end
-            slot_header_font_pushed = ok
-        end
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), 0x7AA2F7FF)
-        r.ImGui_Text(ctx, "Add to fixed slot")
-        r.ImGui_PopStyleColor(ctx)
-        if slot_header_font_pushed then r.ImGui_PopFont(ctx) end
-        r.ImGui_Separator(ctx)
-        r.ImGui_Dummy(ctx, 0, 2)
-
-        r.ImGui_TextColored(ctx, 0xAAAAAAFF, "Plugin")
-        r.ImGui_Text(ctx, tostring(GetDisplayPluginName and GetDisplayPluginName(add_to_slot_plugin) or add_to_slot_plugin))
-        r.ImGui_Dummy(ctx, 0, 4)
-
-        r.ImGui_TextColored(ctx, 0xAAAAAAFF, "Slot (1 = first visible position)")
-        r.ImGui_SetNextItemWidth(ctx, 100)
-        local changed, new_val = r.ImGui_InputText(ctx, "##add_to_slot", add_to_slot_value or "", 8)
-        if changed then add_to_slot_value = new_val end
-        r.ImGui_SameLine(ctx)
-        if r.ImGui_Button(ctx, "-##slot_dec") then
-            local n = tonumber(add_to_slot_value) or 1
-            add_to_slot_value = tostring(math.max(1, n - 1))
-        end
-        r.ImGui_SameLine(ctx)
-        if r.ImGui_Button(ctx, "+##slot_inc") then
-            local n = tonumber(add_to_slot_value) or 0
-            add_to_slot_value = tostring(n + 1)
-        end
-        r.ImGui_Dummy(ctx, 0, 4)
-
-        add_to_slot_scope = add_to_slot_scope or "this"
-        r.ImGui_TextColored(ctx, 0xAAAAAAFF, "Apply to")
-        if r.ImGui_RadioButton(ctx, "This track", add_to_slot_scope == "this") then add_to_slot_scope = "this" end
-        r.ImGui_SameLine(ctx)
-        if r.ImGui_RadioButton(ctx, "Selected tracks", add_to_slot_scope == "selected") then add_to_slot_scope = "selected" end
-        r.ImGui_SameLine(ctx)
-        if r.ImGui_RadioButton(ctx, "All tracks", add_to_slot_scope == "all") then add_to_slot_scope = "all" end
-
-        r.ImGui_Dummy(ctx, 0, 4)
-        r.ImGui_Separator(ctx)
-        r.ImGui_Dummy(ctx, 0, 2)
-
-        local slot_num = tonumber(add_to_slot_value)
-        local valid = slot_num and slot_num >= 1
-
-        local confirm = r.ImGui_Button(ctx, "Add", 130, 26)
-        confirm = confirm or r.ImGui_IsKeyPressed(ctx, r.ImGui_Key_Enter()) or r.ImGui_IsKeyPressed(ctx, r.ImGui_Key_KeypadEnter())
-        if confirm and valid and add_to_slot_plugin then
-            local targets = {}
-            if add_to_slot_scope == "all" then
-                for i = 0, r.CountTracks(0) - 1 do
-                    targets[#targets + 1] = r.GetTrack(0, i)
-                end
-            elseif add_to_slot_scope == "selected" then
-                for i = 0, r.CountSelectedTracks(0) - 1 do
-                    targets[#targets + 1] = r.GetSelectedTrack(0, i)
-                end
-                if #targets == 0 then
-                    local t = GetTargetTrack()
-                    if t then targets[1] = t end
-                end
-            else
-                local t = GetTargetTrack()
-                if t then targets[1] = t end
-            end
-            for _, t in ipairs(targets) do
-                if t and r.ValidatePtr(t, "MediaTrack*") then
-                    AddFXAtFixedSlot(t, add_to_slot_plugin, slot_num - 1)
-                end
-            end
-            LAST_USED_FX = add_to_slot_plugin
-            add_to_slot_last_value = slot_num
-            if config.selected_folder == "Current Track FX" or config.selected_folder == "Current Project FX" then
-                if RefreshCurrentScreenshotView then RefreshCurrentScreenshotView() end
-            end
-            if config.close_after_adding_fx then SHOULD_CLOSE_SCRIPT = true end
-            add_to_slot_open = false
-            r.ImGui_CloseCurrentPopup(ctx)
-        end
-        r.ImGui_SameLine(ctx)
-        if r.ImGui_Button(ctx, "Cancel", 130, 26) or r.ImGui_IsKeyPressed(ctx, r.ImGui_Key_Escape()) then
-            add_to_slot_open = false
-            r.ImGui_CloseCurrentPopup(ctx)
-        end
-        r.ImGui_EndPopup(ctx)
-    end
-    r.ImGui_PopStyleVar(ctx, 3)
+    DrawSharedPopups()
     
     if config.enable_drag_add_fx then
         DrawDragOverlay()
@@ -32542,31 +32719,11 @@ if visible then
         r.ImGui_PopStyleColor(ctx, 13)
     end
     
-    if SHOULD_CLOSE_SCRIPT then
-        SetRunningState(false)
-        return
-    end
-
-    if SHOULD_HIDE_BROWSER then
-        r.SetExtState("TK_FX_BROWSER", "visibility", "hidden", true)
-        SHOULD_HIDE_BROWSER = false
-    end
-
-    if SHOULD_HIDE_SCREENSHOT then
-        config.show_screenshot_window = false
-        SaveConfig()
-        SHOULD_HIDE_SCREENSHOT = false
-    end
+    if not FinishFrame() then return end
 
     HandleDragAndDrop()
-    
-    -- Frame time profiling
-    local frame_time = r.time_precise() - frame_start
-    if frame_time > 0.1 then  -- Meer dan 100ms = freeze
-        local msg = string.format("⚠️ SLOW FRAME: %.3fs (%.0fms)", frame_time, frame_time * 1000)
-        DebugLog(msg)  -- Naar internal debug window
-    end
-    
+    ReportSlowFrame(frame_start)
+
     if open then        
         HandleScreenshotShortcutInput()
         collectgarbage("step", 200)
@@ -32574,9 +32731,9 @@ if visible then
     end
     
 end
-local initial_visibility = r.GetExtState("TK_FX_BROWSER", "visibility")
+local initial_visibility = r.GetExtState(TKFXB_MODE.section, "visibility")
 if initial_visibility == "" then
-    r.SetExtState("TK_FX_BROWSER", "visibility", "visible", true)
+    r.SetExtState(TKFXB_MODE.section, "visibility", "visible", true)
 end
 
 InitializeImGuiContext()

@@ -1832,7 +1832,7 @@ v1.0.0
 
  <category name="FX">
     <reapack name="TK_FX_BROWSER.lua" type="script" desc="TK FX BROWSER">
-    <version name="3.4.0" author="TouristKiller" time="2026-12-27T19:39:00Z">
+    <version name="3.5.0" author="TouristKiller" time="2026-12-27T23:27:00Z">
     <source main="main">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/TK_FX_BROWSER.lua</source>
     <source file="TKFXBStudio.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/TKFXBStudio.lua</source>
     <source file="fonts/BarlowSemiCondensed-Medium-TKFXB.ttf">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/fonts/BarlowSemiCondensed-Medium-TKFXB.ttf</source>
@@ -1858,16 +1858,17 @@ v1.0.0
     <source file="TK_Screenshot_Engine.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/TK_Screenshot_Engine.lua</source>
     <source file="TK_Screenshot_Window.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/TK_Screenshot_Window.lua</source>
                 <changelog><![CDATA[
-v3.4.0:
-+ New: TK Screenshot Maker, one window for all plugin screenshots and track icons. Open it from Settings > Screenshots, from the Plugin Manager, or as a script of its own (a separate package in ReaPack). It shows which plugins have no screenshot, by type or by folder, and makes them all in one go.
-+ Screenshots are made in a project tab in the background, so your own project is not touched. Each plugin gets the time it needs to draw itself, and a plugin that crashes REAPER is skipped the next time.
-+ The settings for bulk screenshots, size, crop and delay have moved from Settings to TK Screenshot Maker. Your values are taken over.
-+ Plugin Manager: the Shots column is gone. Which plugins to skip is now a list in TK Screenshot Maker (Skipped). Your choices are taken over.
-+ All TK scripts can now share one screenshot folder, TK Scripts/Shared. Nothing moves by itself: use Move... in the settings of TK Screenshot Maker when you want it. Until then everything stays where it is.
-+ Follow REAPER theme: the colours can now follow any REAPER theme, not only TK Theme.
-+ Settings: a cross at the top right closes the window. The Close button at the bottom is gone.
-+ Fixed: Cancel while screenshots of a folder are made now really stops.
-+ TK FX BROWSER Mini 1.4.0: the same.
+v3.5.0:
++ New: the settings of the Screenshots window are now in Settings, on a page of their own (Screenshots window). The long menu behind the gear is gone: the gear opens that page. Every option is still there, with the same values.
++ New: a small quick menu for what you change often, such as the layout and the browser panel. Click the grid icon next to the gear, or right-click the gear.
++ Settings: the old Screenshots page is split in three: Screenshots window, Main window, and Images and adding. Search (Ctrl+F) finds every setting.
++ Settings looks the same in the Studio and the Classic look. The script itself keeps the look you choose. In Classic, Follow REAPER theme is now under Settings > GUI > Colours.
++ Settings: Save and Reset are small buttons at the bottom of every page, also in the Plugin Manager. Reset puts all settings back to their defaults, so it now asks for a second click.
++ New option, off by default: Auto Fill Width (Settings > Screenshots window > Size). The size you set is the smallest one: the columns grow to fill the window, until another column fits.
++ Screenshots window: a cross next to the gear closes the window.
++ Removed: the import of folders from TK Media Browser.
++ Fixed: Current Track FX stayed empty in the Normal layout when the first plugin had no screenshot.
++ TK FX BROWSER Mini 1.5.0: Mini now runs on the code of TK FX BROWSER itself, so both always work the same. It is still a script of its own, with its own window, and can be open next to TK FX BROWSER.
 ]]></changelog>
     </version>
     </reapack>
