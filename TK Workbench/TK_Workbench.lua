@@ -1,7 +1,11 @@
 -- @description TK Workbench
 -- @author TouristKiller
--- @version 1.0.25
+-- @version 1.0.26
 -- @changelog:
+-- v1.0.26
+--   + Notes: new Filter button. It shows only the tracks that have a note, with the folders they are in; another click brings the other tracks back. Tracks you had hidden yourself stay hidden, and it also works after the project was saved and opened again. REAPER's own track notes count too.
+--   + Notes, fixed: "Mark tracks that have a note" missed notes written in TK Notes or TK Theme Bit until you edited them in Workbench. The mark now also goes away when a note is emptied somewhere else, and a drawing counts as a note. A title without a text no longer does.
+--   + Tags: changing the tag filter switches the Filter of Notes off first, so the two do not get in each other's way.
 -- v1.0.25
 --   + Arrange BG: the presets are now in one list with ReaDecorator (the new name of TK Trackname in Arrange). A preset you make, change or delete in one is also changed in the other. Your presets are taken over by themselves. The module also works without ReaDecorator.
 -- v1.0.24

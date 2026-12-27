@@ -4,6 +4,7 @@ local UI = require("core.ui")
 local UIScale = require("core.ui_scale")
 local json = require("core.json")
 local Selection = require("core.selection")
+local NoteFilter = require("core.note_filter")
 -- Shared with the standalone TK Notes script: both ship their own copy of this
 -- file and agree on the note format, not on one installed file.
 local ok_store, Store = pcall(require, "core.notes_store")
@@ -13,7 +14,7 @@ local M = {
   id = "notes",
   title = "Notes",
   icon = "NOT",
-  version = "0.3.1"
+  version = "0.4.0"
 }
 
 local EXT_NAMESPACE = "TK_WORKBENCH_NOTES"
@@ -708,6 +709,20 @@ local function blocks_have_content(blocks)
   return false
 end
 
+-- For the track marker: text, an image or a drawing. A title alone does not
+-- count, or every empty TK Notes tab would mark its track.
+local function blocks_have_note(blocks)
+  if type(blocks) ~= "table" then return false end
+  for _, block in ipairs(blocks) do
+    if type(block) == "table" then
+      if type(block.body) == "string" and block.body:match("%S") then return true end
+      if type(block.images) == "table" and #block.images > 0 then return true end
+      if type(block.strokes) == "table" and #block.strokes > 0 then return true end
+    end
+  end
+  return false
+end
+
 local function strip_track_marker(name, char)
   local base = tostring(name or "")
   if char == nil or char == "" then return (base:gsub("%s+$", "")) end
@@ -873,7 +888,7 @@ local function update_active_track_marker(app)
   if not info or info.kind ~= "track" or not info.track then return end
   local settings = app and app.settings and app.settings.notes
   if not settings or settings.track_note_indicator ~= "suffix" then return end
-  apply_track_marker(info.track, blocks_have_content(state.blocks), true, settings.track_note_char or defaults.track_note_char)
+  apply_track_marker(info.track, blocks_have_note(state.blocks), true, settings.track_note_char or defaults.track_note_char)
 end
 
 -- Optional plain-text copy of the note in the project folder. Shared with the
@@ -3300,9 +3315,72 @@ local function clear_all_track_markers(app, char)
   end
 end
 
+-- What the marker scan knows of each track, so a note is decoded only when it
+-- changed: [track] = { guid, raw, shared, legacy, legacy_at, has }
+local marker_seen = {}
+local LEGACY_LOOK_INTERVAL = 30
+-- Reading many notes at once (a big project just opened) is spread over frames.
+local MARKER_SCAN_BUDGET = 0.01
+
+-- Notes from before the shared store, for tracks that have no shared note yet.
+local function legacy_track_note(proj, track, guid)
+  local raw = get_track_pext_note(track)
+  if raw == "" and guid ~= "" then
+    local legacy = read_proj_ext_state(proj, guid .. "::blocks")
+    if legacy ~= "" then set_track_pext_note(track, legacy); raw = legacy end
+  end
+  if raw ~= "" then
+    local ok, decoded = pcall(json.decode, raw)
+    if ok and blocks_have_note(decoded) then return true end
+  end
+  if Store and guid ~= "" then
+    local ok, doc = pcall(Store.read_legacy_tk, { kind = "track", project = proj, guid = guid, track = track }, STORE_OWNER)
+    if ok and doc and blocks_have_note(doc.blocks) then return true end
+  end
+  return false
+end
+
+-- Returns whether the track has a note, and whether a marker may be taken off:
+-- only where a note was before, so a name that happens to end in the marker
+-- character is left alone on other tracks. Third result: this track has to wait
+-- for the next frame, the time for this one is used up.
+local function scan_track_note(proj, track, moment)
+  local guid = r.GetTrackGUID and r.GetTrackGUID(track) or ""
+  local known = marker_seen[track]
+  if not known or known.guid ~= guid then
+    known = { guid = guid }
+    marker_seen[track] = known
+  end
+  local raw = ""
+  if Store and Store.has_json() then
+    local ok, value = r.GetSetMediaTrackInfo_String(track, "P_EXT:" .. Store.TRACK_PEXT_KEY, "", false)
+    raw = ok and value or ""
+  end
+  local changed = known.raw ~= raw
+  local look = changed or (raw == "" and moment - (known.legacy_at or 0) >= LEGACY_LOOK_INTERVAL)
+  if look and now() - moment > MARKER_SCAN_BUDGET then return known.has == true, false, true end
+  local has
+  if raw ~= "" then
+    if changed then
+      local ok, doc = pcall(Store.load, { kind = "track", project = proj, guid = guid, track = track }, STORE_OWNER)
+      -- A note that cannot be read is no reason to touch the name.
+      if ok and doc then known.shared = blocks_have_note(doc.blocks) else known.shared = nil end
+    end
+    has = known.shared
+  else
+    if look then
+      known.legacy, known.legacy_at = legacy_track_note(proj, track, guid), moment
+    end
+    has = known.legacy
+  end
+  local gone = has == false and (known.has == true or (raw ~= "" and changed))
+  known.raw, known.has = raw, has
+  return has == true, gone
+end
+
 local function sync_track_note_indicators(app, settings)
   if settings.track_note_indicator ~= "suffix" then return end
-  if not r.CountTracks or not r.GetTrack then return end
+  if not r.CountTracks or not r.GetTrack or not r.GetSetMediaTrackInfo_String then return end
   local t = now()
   if t - last_track_marker_sync < 1.5 then return end
   last_track_marker_sync = t
@@ -3311,22 +3389,58 @@ local function sync_track_note_indicators(app, settings)
   for i = 0, r.CountTracks(proj) - 1 do
     local track = r.GetTrack(proj, i)
     if track then
-      local raw = get_track_pext_note(track)
-      if raw == "" then
-        local guid = r.GetTrackGUID and r.GetTrackGUID(track)
-        if guid and guid ~= "" then
-          local legacy = read_proj_ext_state(proj, guid .. "::blocks")
-          if legacy ~= "" then set_track_pext_note(track, legacy); raw = legacy end
-        end
-      end
-      if raw ~= "" then
-        local ok, decoded = pcall(json.decode, raw)
-        if ok and blocks_have_content(decoded) then
-          apply_track_marker(track, true, true, char)
-        end
-      end
+      local has, gone, waits = scan_track_note(proj, track, t)
+      if waits then last_track_marker_sync = 0 end
+      if has or gone then apply_track_marker(track, has, true, char) end
     end
   end
+end
+
+-- For the filter button: the same tracks as the note icon of ReaDecorator, so
+-- REAPER's own track notes count too. Leaves marker_seen to the marker scan.
+local function track_has_note(proj, track)
+  local ok, own = r.GetSetMediaTrackInfo_String(track, "P_NOTES", "", false)
+  if ok and own and own:match("%S") then return true end
+  local guid = r.GetTrackGUID and r.GetTrackGUID(track) or ""
+  if Store and Store.has_json() then
+    local has_raw, raw = r.GetSetMediaTrackInfo_String(track, "P_EXT:" .. Store.TRACK_PEXT_KEY, "", false)
+    if has_raw and raw and raw ~= "" then
+      local known = marker_seen[track]
+      if known and known.guid == guid and known.raw == raw and known.shared ~= nil then return known.shared end
+      local loaded, doc = pcall(Store.load, { kind = "track", project = proj, guid = guid, track = track }, STORE_OWNER)
+      -- one that cannot be read is still a note: do not hide its track
+      if not loaded or not doc then return true end
+      return blocks_have_note(doc.blocks)
+    end
+  end
+  return legacy_track_note(proj, track, guid)
+end
+
+local function draw_note_filter_button(app, width)
+  local ctx = app.ctx
+  local proj = Selection.valid_project((app.selection and app.selection.project and app.selection.project.pointer) or 0)
+  local active = NoteFilter.active(proj)
+  if active then
+    local active_bg = Theme.colors.accent & 0xFFFFFFAA
+    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), active_bg)
+    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), Theme.text_for_background(active_bg, Theme.colors.text, nil, 4.5))
+  end
+  local clicked = r.ImGui_Button(ctx, "Filter##note_filter", width, 0)
+  if active then r.ImGui_PopStyleColor(ctx, 2) end
+  if r.ImGui_IsItemHovered(ctx) then
+    r.ImGui_SetTooltip(ctx, active and "Only tracks with a note are shown.\nClick: show the other tracks again"
+      or "Show only the tracks that have a note, with the folders they are in")
+  end
+  if not clicked then return end
+  if active then
+    app.status = "Notes: " .. NoteFilter.release(proj) .. " tracks shown again"
+    return
+  end
+  save_current(app)
+  local noted, hidden = NoteFilter.apply(proj, function(track) return track_has_note(proj, track) end)
+  if noted == 0 then app.status = "Notes: no track has a note"
+  elseif hidden == 0 then app.status = "Notes: nothing to hide"
+  else app.status = "Notes: " .. noted .. " tracks with a note, " .. hidden .. " hidden" end
 end
 
 local function draw_notes_settings_popup(app, settings)
@@ -3389,7 +3503,8 @@ function M.draw(app)
   draw_context_bar(app, settings, info, width)
   local settings_btn_w = UIScale.round(30)
   local add_gap = UIScale.gap(4)
-  local add_w = math.max(UIScale.round(80), (width or UIScale.round(320)) - settings_btn_w - add_gap)
+  local filter_btn_w = UIScale.round(56)
+  local add_w = math.max(UIScale.round(56), (width or UIScale.round(320)) - settings_btn_w - filter_btn_w - add_gap * 2)
   if info.can_edit then
     if r.ImGui_Button(ctx, "+ Note", add_w, 0) then add_block() end
   else
@@ -3397,6 +3512,8 @@ function M.draw(app)
     r.ImGui_Button(ctx, "+ Note", add_w, 0)
     r.ImGui_EndDisabled(ctx)
   end
+  r.ImGui_SameLine(ctx, 0, add_gap)
+  draw_note_filter_button(app, filter_btn_w)
   r.ImGui_SameLine(ctx, 0, add_gap)
   if r.ImGui_Button(ctx, "...##notes_settings_btn", settings_btn_w, 0) then r.ImGui_OpenPopup(ctx, "##notes_settings") end
   if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Notes settings") end

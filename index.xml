@@ -33,7 +33,7 @@
 
  <category name="TK Workbench">
      <reapack name="TK_Workbench.lua" type="script" desc="TK Workbench">
-    <version name="1.0.25" author="TouristKiller" time="2026-12-27T20:58:02Z">
+    <version name="1.0.26" author="TouristKiller" time="2026-12-28T00:15:26Z">
      <source main="main">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/TK_Workbench.lua</source>
      <source main="main" file="TK_Workbench_2.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/TK_Workbench_2.lua</source>
      <source main="main" file="TK_Instrument_Rack_Horizontal.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/TK_Instrument_Rack_Horizontal.lua</source>
@@ -81,6 +81,7 @@
      <source file="core/settings.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/core/settings.lua</source>
      <source file="core/profile.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/core/profile.lua</source>
      <source file="core/navigator.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/core/navigator.lua</source>
+     <source file="core/note_filter.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/core/note_filter.lua</source>
      <source file="core/notes_store.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/core/notes_store.lua</source>
      <source file="core/text.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/core/text.lua</source>
      <source file="core/theme.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/core/theme.lua</source>
@@ -374,8 +375,10 @@
     <source file="core/screenshots/TK_Screenshot_Load.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/core/screenshots/TK_Screenshot_Load.lua</source>
     <source file="core/screenshots/TK_Screenshot_Engine.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/core/screenshots/TK_Screenshot_Engine.lua</source>
     <changelog><![CDATA[
-v1.0.25
-+ Arrange BG: the presets are now in one list with ReaDecorator (the new name of TK Trackname in Arrange). A preset you make, change or delete in one is also changed in the other. Your presets are taken over by themselves. The module also works without ReaDecorator.
+v1.0.26
++ Notes: new Filter button. It shows only the tracks that have a note, with the folders they are in; another click brings the other tracks back. Tracks you had hidden yourself stay hidden, and it also works after the project was saved and opened again. REAPER's own track notes count too.
++ Notes, fixed: "Mark tracks that have a note" missed notes written in TK Notes or TK Theme Bit until you edited them in Workbench. The mark now also goes away when a note is emptied somewhere else, and a drawing counts as a note. A title without a text no longer does.
++ Tags: changing the tag filter switches the Filter of Notes off first, so the two do not get in each other's way.
 ]]></changelog>
      </version>
      </reapack>
@@ -2648,20 +2651,14 @@ v2.0:
 
 <category name="Track">
     <reapack name="TK_Trackname_in_Arrange.lua" type="script" desc="TK ReaDecorator (was TK Trackname in Arrange)">
-        <version name="3.0.0" author="TouristKiller" time="2026-12-27T20:56:34Z">
+        <version name="3.1.0" author="TouristKiller" time="2026-12-28T00:15:26Z">
             <changelog><![CDATA[
-v3.0.0:
-+ New name: TK Trackname in Arrange is now ReaDecorator. Your settings and presets stay. After the update a window shows what is new and which action replaces which
-+ Changed: the actions have new names. Give your toolbar buttons, shortcuts and startup action the new ones: TK_ReaDecorator, and _Settings, _Overlay, _Labels, _Dark_Parent, _Parent_Names, _Child_Names and _Normal_Names
-+ Changed: the buttons of these actions light up, and an action starts ReaDecorator when it is not running
-+ Removed: the three combined toggles (Parent + Child, Child + Normal, Parent + Normal). A custom action with two of the Names actions does the same
-+ Added: Grid & BG: the overlay grid can be drawn only on items or only on selected items, with "Measures only" and measure and beat numbers. Replaces the script TK_Item gridlines. New action: TK_ReaDecorator_Grid
-+ Added: Grid & BG: color presets for the arrange background and grid, with an A/B switch, and you can make an action of a preset. TK Workbench 1.0.25 (Arrange BG) uses the same list. Your presets from TK Arrange Background Presets are taken over
-+ Added: Time Selection: ReaDecorator sets the colors of the time selection and loop itself. Replaces the script TK_time selection loop color and takes over its colors. New action: TK_ReaDecorator_Time_Selection
-+ Added: Item buttons: choose which buttons REAPER draws on media items. Replaces the script TK_Hide Item Buttons. New action: TK_ReaDecorator_Item_Buttons
-+ Added: Help and report: makes a report you can paste in the forum, and shows measurements over the arrange. Replaces the two Debug scripts
-+ Changed: ReaDecorator only puts back colors it set itself. Colors set by another script now stay when you stop ReaDecorator, switch projects or add a track
-+ Every new part is off until you turn it on
+v3.1.0:
++ Added: Icons, card "Track notes": an icon next to the name of tracks that have a note. It sees the notes of TK Notes, TK Workbench and TK Theme Bit, and REAPER's own track notes. Size and color can be set
++ Added: Icons, card "Track notes": "Note text" shows the start of the note on the track itself, below the name (up to 20 lines, as many as fit in the track) or beside it. With its own length, text size and color
++ Added: "Without name", for the notes and for the freeze icon: shows them also on tracks whose name is hidden
++ Changed: the action TK_ReaDecorator_Labels hides the note icon and the note text too
++ Note icon and note text are off until you turn them on
 ]]></changelog>
             <source main="main">https://github.com/TouristKiller/TK-Scripts/raw/master/Track/TK_Trackname_in_Arrange.lua</source>
             <source file="FREEZE.png">https://github.com/TouristKiller/TK-Scripts/raw/master/Track/FREEZE.png</source>
@@ -2681,6 +2678,7 @@ v3.0.0:
             <source file="readecorator_arrange_presets.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Track/readecorator_arrange_presets.lua</source>
             <source file="readecorator_item_buttons.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Track/readecorator_item_buttons.lua</source>
             <source file="readecorator_item_overlay.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Track/readecorator_item_overlay.lua</source>
+            <source file="readecorator_notes.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Track/readecorator_notes.lua</source>
             <source file="readecorator_report.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Track/readecorator_report.lua</source>
             <source file="readecorator_settings_ui.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Track/readecorator_settings_ui.lua</source>
             <source file="readecorator_shared.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Track/readecorator_shared.lua</source>

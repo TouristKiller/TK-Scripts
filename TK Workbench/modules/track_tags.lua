@@ -3,12 +3,13 @@ local json = require("core.json")
 local UI = require("core.ui")
 local Theme = require("core.theme")
 local UIScale = require("core.ui_scale")
+local NoteFilter = require("core.note_filter")
 
 local M = {
   id = "track_tags",
   title = "Tags",
   icon = "TAG",
-  version = "0.1.1"
+  version = "0.1.2"
 }
 
 local resource_path = r.GetResourcePath()
@@ -794,6 +795,9 @@ local function solo_select_tracks_with_tag(app, tag)
 end
 
 function set_selected_tags_visibility(app, settings)
+  -- One filter at a time: otherwise the snapshot below would remember the
+  -- tracks the Notes filter hid as hidden by the user.
+  NoteFilter.release(0)
   ensure_visibility_snapshot()
   local snapshot_tracks = state.visibility_snapshot.tracks
   local include = normalize_selected_tags(settings)
@@ -850,6 +854,7 @@ function restore_previous_visibility(app)
     app.status = "Tags: no previous visibility snapshot"
     return false
   end
+  NoteFilter.release(0)
   local restored = 0
   r.Undo_BeginBlock()
   r.PreventUIRefresh(1)
@@ -883,6 +888,7 @@ function apply_tag_visibility(app, settings)
 end
 
 function show_all_tracks(app)
+  NoteFilter.release(0)
   clear_visibility_snapshot()
   r.Undo_BeginBlock()
   r.PreventUIRefresh(1)

@@ -114,7 +114,7 @@ end
 -- on is remembered. The same settings as the old TK_Trackname_Labels_Toggle.
 local LABEL_KEYS = {
     "show_label", "show_track_icons", "show_info_line", "label_border", "show_track_numbers", "show_parent_label",
-    "show_first_fx", "show_envelope_names", "folder_border", "track_border", "show_freeze_icon", "text_hover_enabled",
+    "show_first_fx", "show_envelope_names", "folder_border", "track_border", "show_freeze_icon", "show_note_icon", "show_note_text", "text_hover_enabled",
     "text_hover_hide", "text_opacity", "envelope_text_opacity", "icon_opacity", "label_alpha", "border_opacity",
     "label_border_opacity",
 }

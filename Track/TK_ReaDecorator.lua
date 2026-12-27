@@ -1,8 +1,15 @@
 -- @description TK_ReaDecorator
 -- @author TouristKiller
--- @version 3.0.0
+-- @version 3.1.0
 -- @changelog
 --[[
+v3.1.0:
++ Added: Icons, card "Track notes": an icon next to the name of tracks that have a note. It sees the notes of TK Notes, TK Workbench and TK Theme Bit, and REAPER's own track notes. Size and color can be set
++ Added: Icons, card "Track notes": "Note text" shows the start of the note on the track itself, below the name (up to 20 lines, as many as fit in the track) or beside it. With its own length, text size and color
++ Added: "Without name", for the notes and for the freeze icon: shows them also on tracks whose name is hidden
++ Changed: the action TK_ReaDecorator_Labels hides the note icon and the note text too
++ Note icon and note text are off until you turn them on
+
 v3.0.0:
 + New name: TK Trackname in Arrange is now ReaDecorator. Your settings and presets stay. After the update a window shows what is new and which action replaces which
 + Changed: the actions have new names. Give your toolbar buttons, shortcuts and startup action the new ones: TK_ReaDecorator, and _Settings, _Overlay, _Labels, _Dark_Parent, _Parent_Names, _Child_Names and _Normal_Names
@@ -306,6 +313,8 @@ end
 local freeze_icon_path   = script_path .. "FREEZE.png"
 local freeze_icon_image  = nil
 local json               = dofile(script_path .. "json.lua")
+TrackNotes               = dofile(script_path .. "readecorator_notes.lua")
+TrackNotes.init(json)
 Shared.json              = json
 local track_icon_browser = dofile(script_path .. "track_icon_browser.lua")
 local track_icon_manager = dofile(script_path .. "track_icon_manager.lua")
@@ -910,7 +919,18 @@ local default_settings              = {
     overlay_grid_measures_only      = false,
     overlay_grid_numbers            = false,
     overlay_grid_number_color       = 0xFFFFFFFF,
+    show_note_icon                  = false,
+    note_icon_without_name          = true,
+    show_note_text                  = false,
+    note_text_place                 = 1,     -- 1=below the name, 2=beside it
+    note_text_lines                 = 1,
+    note_text_length                = 60,
+    note_text_size                  = 12,
+    note_text_color                 = 0xE0E0E0FF,
+    note_icon_size                  = 16,
+    note_icon_color                 = 0xFFD24DFF,
     show_freeze_icon                = true,
+    freeze_icon_without_name        = false,
     freeze_icon_free_position       = false,
     freeze_icon_lock_position       = false,
     freeze_icon_offset_x            = 0,
@@ -1717,6 +1737,7 @@ function SetTrackExcluded(track, excluded)
 end
 
 function RefreshProjectState()
+    TrackNotes.forget()
     activity_glow_state = {}
     UpdateBgColorCache()
     track_icon_manager.RefreshAllIcons()
@@ -2678,6 +2699,7 @@ function ShowSettingsPage()
         if S.begin_card(ctx, "Freeze icon", "ico_freeze") then
             SettingsToggleRow("Freeze icon", "show_freeze_icon", "Show a freeze icon on frozen tracks")
             if settings.show_freeze_icon then
+                SettingsToggleRow("Without name", "freeze_icon_without_name", "Also on tracks whose name is not shown. The icon then stands where the name would begin")
                 S.row(ctx, "Free position", "Drag the freeze icon anywhere over the track")
                 if r.ImGui_Checkbox(ctx, "##freeze_icon_free_position", settings.freeze_icon_free_position) then
                     settings.freeze_icon_free_position = not settings.freeze_icon_free_position
@@ -2727,6 +2749,30 @@ function ShowSettingsPage()
                         r.ImGui_SetTooltip(ctx, "Put the freeze icon back in its standard place")
                     end
                 end
+            end
+            S.end_card(ctx)
+        end
+
+        if S.begin_card(ctx, "Track notes", "ico_note") then
+            SettingsToggleRow("Note icon", "show_note_icon", "Show an icon next to the name of tracks that have a note: from TK Notes, TK Workbench, TK Theme Bit or REAPER's own track notes")
+            if settings.show_note_icon then
+                SettingsSliderRow("Icon size", "note_icon_size", 8, 48, true, "%d px")
+                SettingsColorRow("Icon color", "note_icon_color")
+            end
+            SettingsToggleRow("Note text", "show_note_text", "Show the start of the note on the track")
+            if settings.show_note_text then
+                S.row(ctx, "Place", "Below: under the name, only when the track is high enough. Beside: on the same row as the name. Without a name the icon takes its place", "note_text_place")
+                local place = S.segmented(ctx, "note_text_place", { "Below", "Beside" }, settings.note_text_place)
+                if place == 1 or place == 2 then settings.note_text_place = place end
+                if settings.note_text_place == 1 then
+                    SettingsSliderRow("Lines", "note_text_lines", 1, 20, true, "%d", "At most; as many as fit in the height of the track")
+                end
+                SettingsSliderRow("Length", "note_text_length", 10, 200, true, "%d", "Characters per line")
+                SettingsSliderRow("Text size", "note_text_size", 8, 32, true, "%d px")
+                SettingsColorRow("Text color", "note_text_color")
+            end
+            if settings.show_note_icon or settings.show_note_text then
+                SettingsToggleRow("Without name", "note_icon_without_name", "Also on tracks whose name is not shown. The note then stands where the name would be")
             end
             S.end_card(ctx)
         end
@@ -4388,6 +4434,154 @@ end
 function IsTrackFrozen(track)
     local freeze_count = r.GetMediaTrackInfo_Value(track, "I_FREEZECOUNT")
     return freeze_count > 0
+end
+
+-- A line of a note, cut to the length in the settings and to the room there is. Returns text, width
+function NoteLine(line, room)
+    local scale = settings.note_text_size / settings.text_size
+    local most = settings.note_text_length
+    local text = TrackNotes.shorten(line, most)
+    local width = r.ImGui_CalcTextSize(ctx, text) * scale
+    while width > room do
+        most = math.min(most, utf8.len(text) or #text)
+        most = math.min(most - 1, math.floor(most * room / width) - 1)
+        if most < 3 then return nil, 0 end
+        text = TrackNotes.shorten(line, most)
+        width = r.ImGui_CalcTextSize(ctx, text) * scale
+    end
+    return text, width
+end
+
+-- The lines of a note under each other from y, as many as fit in the track. align: 0 = x is the
+-- left side of the text, 0.5 = the middle, 1 = the right side
+function DrawNoteLines(draw_list, track, x, y, align, count, bottom, top)
+    local size = settings.note_text_size
+    local color = (settings.note_text_color & 0xFFFFFF00) | ((settings.icon_opacity * 255) // 1 | 0)
+    local first, last = LEFT + 2, RIGHT - scroll_size - 2
+    local room = align == 0 and last - x or align == 1 and x - first or 2 * math.min(x - first, last - x)
+    local lines = TrackNotes.lines(track)
+    for i = 1, math.min(count, #lines) do
+        if y + size > bottom then break end
+        local text, width = NoteLine(lines[i], room)
+        if text and y >= top then
+            r.ImGui_DrawList_AddTextEx(draw_list, GetActiveFont(), size, x - width * align, y, color, text)
+        end
+        y = y + size + 2
+    end
+end
+
+-- The icon beside the name, on the side where there is room, after what else stands there; the text
+-- after the icon or below the name. extra = width of the parent label and the info line, which are
+-- always on that side.
+function RenderNote(draw_list, track, track_y, track_height, text_x, text_width, vertical_offset, WY, is_pinned, pinned_tracks_height, extra)
+    local icon, text = settings.show_note_icon, settings.show_note_text
+    if not icon and not text or not TrackNotes.has(track) then return end
+    local middle = WY + track_y + (track_height * 0.5) + vertical_offset
+    local top = is_pinned and -math.huge or WY + pinned_tracks_height
+    local bottom = WY + track_y + track_height
+
+    local freeze_left = settings.icon_position ~= 1
+    local left = settings.right_align == true
+    if settings.text_centered then left = freeze_left end
+    local offset = settings.icon_spacing + 10 + extra
+    local icon_width = (settings.icon_position == 1) == left and TrackIconWidth(track)
+    if icon_width then offset = offset + icon_width + settings.icon_spacing end
+    if settings.show_freeze_icon and not settings.freeze_icon_free_position and freeze_left == left and IsTrackFrozen(track) then
+        offset = offset + settings.icon_size * 0.65 + 6
+    end
+    if icon then
+        local size = settings.note_icon_size
+        local width = TrackNotes.width(size)
+        if middle - size * 0.5 >= top then
+            local x = left and text_x - offset - width or text_x + text_width + offset
+            TrackNotes.draw(draw_list, x, middle - size * 0.5, size, settings.note_icon_color, settings.icon_opacity)
+        end
+        offset = offset + width + 6
+    end
+    if not text then return end
+    if settings.note_text_place == 2 then
+        local x = left and text_x - offset or text_x + text_width + offset
+        DrawNoteLines(draw_list, track, x, middle - settings.note_text_size * 0.5, left and 1 or 0, 1, math.huge, top)
+    else
+        local align = settings.text_centered and 0.5 or settings.right_align and 1 or 0
+        local half = settings.text_size * 0.5 + (settings.show_label and settings.label_height_padding or 0)
+        if icon then half = math.max(half, settings.note_icon_size * 0.5) end
+        DrawNoteLines(draw_list, track, text_x + text_width * align, middle + half + 3, align, settings.note_text_lines, bottom, top)
+    end
+end
+
+-- The freeze icon and the note of a track whose name is not shown: where the name would begin, after the
+-- parent label when that is there
+function RenderIconsWithoutName(draw_list, track, track_y, track_height, WX, WY, is_pinned, pinned_tracks_height, parent_label)
+    local freeze = settings.show_freeze_icon and settings.freeze_icon_without_name and IsTrackFrozen(track)
+    local has_note = settings.note_icon_without_name and (settings.show_note_icon or settings.show_note_text) and TrackNotes.has(track)
+    local note = has_note and settings.show_note_icon
+    local lines = has_note and settings.show_note_text and TrackNotes.lines(track) or {}
+    if not freeze and not note and #lines == 0 then return end
+
+    local vertical_offset = (track_height * settings.vertical_offset) / 100
+    local in_row = freeze and not settings.freeze_icon_free_position
+    local freeze_size = settings.icon_size * 0.65
+    local note_size = settings.note_icon_size
+    local note_width = note and TrackNotes.width(note_size) or 0
+    local width = (in_row and freeze_size or 0) + (in_row and note and 6 or 0) + note_width
+
+    local before = 0
+    if parent_label then
+        local parents, names = GetAllParentTracks(track), ""
+        for i = #parents, 1, -1 do
+            local _, name = r.GetTrackName(parents[i])
+            names = names .. TruncateTrackName(name, settings.track_name_length) .. " / "
+        end
+        if names ~= "" then before = r.ImGui_CalcTextSize(ctx, names) + 10 + settings.icon_spacing end
+    end
+
+    -- Beside: the text on the row of the icons, further from the edge. Below, or without icons: the
+    -- icons have the place to themselves
+    local centered = settings.text_centered and settings.auto_center
+    local right = settings.right_align and not settings.text_centered
+    local beside = #lines > 0 and width > 0 and settings.note_text_place == 2
+    local row = width
+    if beside and centered then
+        local _, text_width = NoteLine(lines[1], RIGHT - LEFT - scroll_size - 40 - width)
+        row = width + 6 + text_width
+    end
+
+    local x
+    if centered then
+        x = LEFT + (RIGHT - LEFT - scroll_size - row) / 2
+    elseif right then
+        x = RIGHT - scroll_size - 20 - settings.horizontal_offset - before - width
+    else
+        x = WX + settings.horizontal_offset + before
+    end
+
+    local middle = WY + track_y + (track_height * 0.5) + vertical_offset
+    local top = is_pinned and -math.huge or WY + pinned_tracks_height
+    if #lines > 0 then
+        local align = centered and 0.5 or right and 1 or 0
+        if beside then
+            DrawNoteLines(draw_list, track, right and x - 6 or x + width + 6, middle - settings.note_text_size * 0.5,
+                right and 1 or 0, 1, math.huge, top)
+        else
+            local half = math.max(note and note_size * 0.5 or 0, in_row and freeze_size * 0.5 or 0)
+            local y = half > 0 and middle + half + 3 or middle - settings.note_text_size * 0.5
+            local below = settings.note_text_place ~= 2
+            DrawNoteLines(draw_list, track, x + width * align, y, align, below and settings.note_text_lines or 1,
+                below and WY + track_y + track_height or math.huge, top)
+        end
+    end
+
+    if freeze then
+        -- RenderFreezeIcon wants the place of a name: the one that puts the icon at x
+        local gap = settings.icon_spacing + 10
+        local name_x = settings.icon_position == 1 and x - gap or x + freeze_size + gap
+        RenderFreezeIcon(draw_list, track, track_y, track_height, name_x, 0, vertical_offset, WY, is_pinned, pinned_tracks_height, 0)
+        if in_row then x = x + freeze_size + 6 end
+    end
+    if note and middle - note_size * 0.5 >= top then
+        TrackNotes.draw(draw_list, x, middle - note_size * 0.5, note_size, settings.note_icon_color, settings.icon_opacity)
+    end
 end
 
 local freeze_icon_bounds = nil
@@ -6127,6 +6321,8 @@ function loop()
                     (settings.text_hover_hide and r.IsTrackSelected(track)) then
                      should_show_track = false
                      should_show_name = false
+                    elseif not should_show_name then
+                        RenderIconsWithoutName(draw_list, track, track_y, track_height, WX, WY, is_pinned, pinned_tracks_height, should_show_track)
                     end
 
                     if should_show_track then
@@ -6420,6 +6616,7 @@ function loop()
                             
                             if is_pinned or text_y >= WY + pinned_tracks_height then
                                 local freeze_offset = 0
+                                local number_gap = 0 -- the parent label stands further away with track numbers on
                                 
                                 if is_child and settings.show_parent_label then
                                     local parents = GetAllParentTracks(track)
@@ -6432,6 +6629,7 @@ function loop()
                                         end
                                         local parent_text_width = r.ImGui_CalcTextSize(ctx, combined_name)
                                         freeze_offset = freeze_offset + parent_text_width + 40
+                                        if settings.show_track_numbers then number_gap = 20 end
                                     end
                                 end
                                 
@@ -6442,6 +6640,7 @@ function loop()
                                 end
                                 
                                 RenderFreezeIcon(draw_list, track, track_y, track_height, text_x, text_width, vertical_offset, WY, is_pinned, pinned_tracks_height, freeze_offset)
+                                RenderNote(draw_list, track, track_y, track_height, text_x, text_width, vertical_offset, WY, is_pinned, pinned_tracks_height, freeze_offset + number_gap)
                             end
                         end
                     end
