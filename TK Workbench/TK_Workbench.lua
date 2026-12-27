@@ -1,7 +1,10 @@
 -- @description TK Workbench
 -- @author TouristKiller
--- @version 1.0.26
+-- @version 1.0.27
 -- @changelog:
+-- v1.0.27
+--   + Fixed: moving, docking or undocking the Workbench window could stop the script with "ImGui_End: Calling End() too many times!", followed by a list of "ImGui_Detach: expected a valid ImGui_Context" messages.
+--   + Fixed: the same fault in the Preferences window, the module picker, the missing-extensions window, Control Room Setup and the cover viewer of Media Browser.
 -- v1.0.26
 --   + Notes: new Filter button. It shows only the tracks that have a note, with the folders they are in; another click brings the other tracks back. Tracks you had hidden yourself stay hidden, and it also works after the project was saved and opened again. REAPER's own track notes count too.
 --   + Notes, fixed: "Mark tracks that have a note" missed notes written in TK Notes or TK Theme Bit until you edited them in Workbench. The mark now also goes away when a note is emptied somewhere else, and a drawing counts as a note. A title without a text no longer does.
@@ -1892,8 +1895,8 @@ function profile_ui.draw_picker()
         profile_ui.reset_to_default()
       end
     end
+    r.ImGui_End(ctx)
   end
-  r.ImGui_End(ctx)
 end
 
 -- key: where in app.cache the choice is kept, for a second row of tabs.
@@ -2337,8 +2340,8 @@ local function draw_preferences_settings()
       r.ImGui_EndCombo(ctx)
     end
     r.ImGui_PopItemWidth(ctx)
+    r.ImGui_End(ctx)
   end
-  r.ImGui_End(ctx)
 end
 
 local function current_time()
@@ -3257,8 +3260,8 @@ local function draw_missing_extensions_popup()
       end
       app.cache.missing_ext_open = false
     end
+    r.ImGui_End(ctx)
   end
-  r.ImGui_End(ctx)
 end
 
 local function draw_frame()
@@ -3325,8 +3328,10 @@ local function draw_frame()
     end
     save_expanded_window_size(docked)
     update_auto_collapse_state(workbench_window_hovered(), docked)
+    -- Only here: ReaImGui wants no End after a Begin that returned false, and it
+    -- does that behind another docker tab and while the window is being undocked.
+    r.ImGui_End(ctx)
   end
-  r.ImGui_End(ctx)
   if app.cache.keyboard_focus_tries then keyboard.apply_pending() end
   draw_preferences_settings()
   profile_ui.draw_picker()

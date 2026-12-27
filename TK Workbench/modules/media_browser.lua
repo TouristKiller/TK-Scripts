@@ -423,7 +423,7 @@ end
 function mb_release_image(ctx, cache, path)
   local entry = cache[path]
   if type(entry) == "table" and entry.image then
-    if r.ImGui_Detach then pcall(r.ImGui_Detach, ctx, entry.image) end
+    if r.ImGui_Detach and r.ImGui_ValidatePtr(ctx, "ImGui_Context*") then pcall(r.ImGui_Detach, ctx, entry.image) end
     if r.ImGui_DestroyImage then pcall(r.ImGui_DestroyImage, ctx, entry.image) end
   end
   cache[path] = nil
@@ -5731,9 +5731,8 @@ function draw_cover_viewer(app, settings)
   if r.ImGui_WindowFlags_AlwaysAutoResize then flags = flags | r.ImGui_WindowFlags_AlwaysAutoResize() end
   local visible, open = r.ImGui_Begin(ctx, "Cover art##media_cover_viewer", true, flags)
   if not open then state.cover_viewer_open = false end
-  -- Begin pushed the window whatever it returned, so End has to run even with
-  -- nothing to draw into it. Skipping it leaves the window stack one deep.
-  if not visible then r.ImGui_End(ctx); return end
+  -- ReaImGui wants no End after a Begin that returned false.
+  if not visible then return end
   if r.ImGui_GetWindowPos then
     local current_x, current_y = r.ImGui_GetWindowPos(ctx)
     settings.cover_window = type(settings.cover_window) == "table" and settings.cover_window or {}

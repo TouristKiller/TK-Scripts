@@ -884,7 +884,7 @@ local function detach_screenshot_image(ctx, key)
   local entry = state.screenshot_cache[key]
   if not entry then return end
   if entry.image then
-    if r.ImGui_Detach then pcall(r.ImGui_Detach, ctx, entry.image) end
+    if r.ImGui_Detach and r.ImGui_ValidatePtr(ctx, "ImGui_Context*") then pcall(r.ImGui_Detach, ctx, entry.image) end
   end
   state.screenshot_cache[key] = nil
   remove_screenshot_order_key(key)
@@ -913,7 +913,7 @@ local function trim_screenshot_cache(ctx, max_count, force)
     local key = table.remove(state.screenshot_cache_order, remove_index)
     local entry = state.screenshot_cache[key]
     if entry and entry.image then
-      if r.ImGui_Detach then pcall(r.ImGui_Detach, ctx, entry.image) end
+      if r.ImGui_Detach and r.ImGui_ValidatePtr(ctx, "ImGui_Context*") then pcall(r.ImGui_Detach, ctx, entry.image) end
     end
     state.screenshot_cache[key] = nil
   end

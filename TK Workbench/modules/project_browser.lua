@@ -605,7 +605,7 @@ local function release_cover_entry(ctx, path)
   if not entry then return end
   state.cover_image_cache[path] = nil
   if entry.image then
-    if r.ImGui_Detach then pcall(r.ImGui_Detach, ctx, entry.image) end
+    if r.ImGui_Detach and r.ImGui_ValidatePtr(ctx, "ImGui_Context*") then pcall(r.ImGui_Detach, ctx, entry.image) end
     if r.ImGui_DestroyImage then pcall(r.ImGui_DestroyImage, ctx, entry.image) end
   end
 end

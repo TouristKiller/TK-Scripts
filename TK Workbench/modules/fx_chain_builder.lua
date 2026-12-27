@@ -189,7 +189,7 @@ local function screenshot_image(ctx, plugin_name)
 end
 
 local function detach_images(ctx)
-  if not r.ImGui_Detach then state.screenshot_cache = {}; return end
+  if not r.ImGui_Detach or not r.ImGui_ValidatePtr(ctx, "ImGui_Context*") then state.screenshot_cache = {}; return end
   for _, image in pairs(state.screenshot_cache) do
     if image then pcall(r.ImGui_Detach, ctx, image) end
   end

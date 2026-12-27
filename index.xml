@@ -33,7 +33,7 @@
 
  <category name="TK Workbench">
      <reapack name="TK_Workbench.lua" type="script" desc="TK Workbench">
-    <version name="1.0.26" author="TouristKiller" time="2026-12-28T00:15:26Z">
+    <version name="1.0.27" author="TouristKiller" time="2026-12-28T00:52:00Z">
      <source main="main">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/TK_Workbench.lua</source>
      <source main="main" file="TK_Workbench_2.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/TK_Workbench_2.lua</source>
      <source main="main" file="TK_Instrument_Rack_Horizontal.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/TK_Instrument_Rack_Horizontal.lua</source>
@@ -375,10 +375,9 @@
     <source file="core/screenshots/TK_Screenshot_Load.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/core/screenshots/TK_Screenshot_Load.lua</source>
     <source file="core/screenshots/TK_Screenshot_Engine.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/core/screenshots/TK_Screenshot_Engine.lua</source>
     <changelog><![CDATA[
-v1.0.26
-+ Notes: new Filter button. It shows only the tracks that have a note, with the folders they are in; another click brings the other tracks back. Tracks you had hidden yourself stay hidden, and it also works after the project was saved and opened again. REAPER's own track notes count too.
-+ Notes, fixed: "Mark tracks that have a note" missed notes written in TK Notes or TK Theme Bit until you edited them in Workbench. The mark now also goes away when a note is emptied somewhere else, and a drawing counts as a note. A title without a text no longer does.
-+ Tags: changing the tag filter switches the Filter of Notes off first, so the two do not get in each other's way.
+v1.0.27:
++ Fixed: moving, docking or undocking the Workbench window could stop the script with "ImGui_End: Calling End() too many times!", followed by a list of "ImGui_Detach: expected a valid ImGui_Context" messages.
++ Fixed: the same fault in the Preferences window, the module picker, the missing-extensions window, Control Room Setup and the cover viewer of Media Browser.
 ]]></changelog>
      </version>
      </reapack>
