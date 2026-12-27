@@ -57,10 +57,10 @@ local function px(v) return math.floor(v * s + 0.5) end
 
 local function list_of(key)                    -- a list of paths kept in the ExtState
   local t = {}
-  for p in (r.GetExtState(EXT, key) .. "\n"):gmatch("([^\n]*)\n") do if p ~= "" then t[#t + 1] = p end end
+  for p in (r.GetExtState(EXT, key) .. "\n"):gmatch("([^\n|]*)[\n|]") do if p ~= "" then t[#t + 1] = p end end
   return t
 end
-local function keep(key, t) r.SetExtState(EXT, key, table.concat(t, "\n"), true) end
+local function keep(key, t) r.SetExtState(EXT, key, table.concat(t, "|"), true) end      -- (reaper.ini keeps one line only)
 local function same(p) return WIN and p:gsub("/", "\\"):lower() or p end    -- one spelling of a path, to compare
 local function has(t, p) p = same(p) for k, v in ipairs(t) do if same(v) == p then return k end end end
 local function exists(p) local f = io.open(p) if f then f:close() return true end end
@@ -330,7 +330,7 @@ local function strip_link(name, label, x, y, w, h, align)
 end
 
 local HELP = {
-  { "layout", "Studio Pro layout", "The transport at the bottom, the tool bar on top, the mixer below and the browser on the right, as in Studio Pro. Back to your own: TK Theme Pro settings." },
+  { "layout", "Studio Pro layout", "The transport at the bottom, the tool bar on top, the mixer below, as in Studio Pro. Back to your own: TK Theme Pro settings." },
   { "prefs", "Preferences", "All of REAPER's settings: audio, MIDI, editing, paths, plug-ins." },
   { "theme", "TK Theme Pro settings", "Colours and looks (dark or light), the tool bar, the tracks, the transport." },
   { "mouse", "Mouse modifiers", "What a click or a drag does where, with which keys." },

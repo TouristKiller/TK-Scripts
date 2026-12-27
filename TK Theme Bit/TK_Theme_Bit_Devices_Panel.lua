@@ -7584,6 +7584,27 @@ function D.settings_popup()
       end
       r.ImGui_Dummy(ctx, 1, 2)
       if SK.MODS then D.look_keys(SK) end
+      if SK.view and M.SV then
+        U.text_col(C.dim, "Layout of this panel")
+        for k, o in ipairs({ { "auto", "Automatic", 76, "What suits the theme: as Studio Pro with TK Theme Pro loaded, else as Bitwig" },
+          { "bitwig", "Bitwig", 54, "A narrow strip per device, its name on its side" },
+          { "studio", "Studio Pro", 68, "A channel strip with a fader, the names above the devices,\neight knobs per plug-in and the channels as tabs" } }) do
+          if k > 1 then r.ImGui_SameLine(ctx, 0, 1) end
+          if U.key("pview" .. k, o[2], SK.view_mode() == o[1], o[3], 20) then SK.view_set(o[1]) end
+          if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, o[4]) end
+        end
+        r.ImGui_Dummy(ctx, 1, 2)
+        if M.SV.on() then
+          local own = r.GetExtState("TK Theme Bit", "studio_greys") ~= "theme"
+          U.text_col(C.dim, "Colours of the Studio Pro layout")
+          if U.key("pgrey1", "Studio greys", own, 99, 20) then r.SetExtState("TK Theme Bit", "studio_greys", "", true) SK.view_set(SK.view_mode()) end
+          if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Dark neutral greys, whatever tint the theme has (a light theme stays light)") end
+          r.ImGui_SameLine(ctx, 0, 1)
+          if U.key("pgrey2", "The theme's", not own, 99, 20) then r.SetExtState("TK Theme Bit", "studio_greys", "theme", true) SK.view_set(SK.view_mode()) end
+          if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "The panel greys of the theme you use") end
+          r.ImGui_Dummy(ctx, 1, 2)
+        end
+      end
     end
     local on = D.shots_on()
     if U.key("pshots", on and "Plug-in screenshots: on" or "Plug-in screenshots: off", on, 200, 20) then
@@ -7751,6 +7772,45 @@ function U.knob_body(dl, cx, cy, rr, hov, light)
   end
   r.ImGui_DrawList_AddCircle(dl, cx, cy, rr, C.k_edge, 32, 1.2)
 end
+-- The knob of the studio view: one picture (TK_Theme_Bit_Studio_Knob.lua) and its pointer. rad = the cap's
+-- radius, ring = where the arc would run. Returns the arc's radius and width, or nil: then the usual knob
+function D.sknob(dl, cx, cy, rad, ring, hov)
+  local SK = r.TKBIT_SKIN
+  if not S.sv then return nil end
+  local K = S.sk
+  if not K or K.ctx ~= ctx then
+    K = { ctx = ctx }
+    S.sk = K
+    local dir = debug.getinfo(1, "S").source:match("^@?(.*[\\/])") or ""
+    local ok, t = pcall(dofile, dir .. "TK_Theme_Bit_Studio_Knob.lua")
+    if ok and type(t) == "table" and r.ImGui_CreateImageFromMem then
+      for _, e in ipairs(t) do
+        local good, img = pcall(function()
+          local im = r.ImGui_CreateImageFromMem(M.b64_dec(e[2]))
+          r.ImGui_Attach(ctx, im)
+          return im
+        end)
+        if good and img then K[#K + 1] = { e[1], img } end
+      end
+    end
+  end
+  if #K == 0 then return nil end
+  local c = math.min(rad, (ring + 1) / 1.3)
+  local half = c * 1.6
+  local want = half * 2 * (r.ImGui_GetWindowDpiScale and r.ImGui_GetWindowDpiScale(ctx) or 1) * 0.97
+  local im = K[#K][2]
+  for k = 1, #K do if K[k][1] >= want then im = K[k][2] break end end
+  r.ImGui_DrawList_AddImage(dl, im, cx - half, cy - half, cx + half, cy + half, 0, 0, 1, 1, hov and 0xFFFFFFFF or 0xE8E8E8FF)
+  return c * 1.2, math.max(1.6, c * 0.14), c
+end
+function D.shand(dl, cx, cy, c, an)               -- (its pointer: a short pale line at the rim)
+  local ca, sa = math.cos(an), math.sin(an)
+  local SK = r.TKBIT_SKIN
+  local was = SK and SK.off
+  if SK then SK.off = true end                   -- (pale on a light theme too: the cap is the same dark one)
+  r.ImGui_DrawList_AddLine(dl, cx + ca * c * 0.56, cy + sa * c * 0.56, cx + ca * c * 0.9, cy + sa * c * 0.9, 0xA9D3DBFF, math.max(1.5, c * 0.115))
+  if SK then SK.off = was end
+end
 function U.knob(dl, cx, cy, rad, base, cur, modded, hov, lo, hi, sty)
   -- Bitwig: a grey body with a dark rim, the value as an orange arc OUTSIDE the body, a white
   -- pointer; modulation: the swept range dim blue on the same ring, the value now bright blue.
@@ -7767,22 +7827,26 @@ function U.knob(dl, cx, cy, rad, base, cur, modded, hov, lo, hi, sty)
   end
   local org = sty and sty.org or 0
   local light = sty and sty.light
-  local ra = rad + 3
-  r.ImGui_DrawList_PathArcTo(dl, cx, cy, ra, A0, A1, 24)
+  local ra, th = rad + 3, 2.5
   local SK = r.TKBIT_SKIN
   local lt = SK and SK.knob_light()              -- (on TK Theme Light: its own cap)
-  if lt then SK.knob_ring(dl, 2.5) else r.ImGui_DrawList_PathStroke(dl, C.k_track, 0, 2.5) end
+  local sr, sth, sc = D.sknob(dl, cx, cy, rad, ra, hov)
+  if sr then ra, th = sr, sth
+  else
+    r.ImGui_DrawList_PathArcTo(dl, cx, cy, ra, A0, A1, 24)
+    if lt then SK.knob_ring(dl, 2.5) else r.ImGui_DrawList_PathStroke(dl, C.k_track, 0, 2.5) end
+  end
   local ab = A0 + (A1 - A0) * base
   local ao = A0 + (A1 - A0) * org
   if math.abs(base - org) > 0.002 then
     r.ImGui_DrawList_PathArcTo(dl, cx, cy, ra, math.min(ao, ab), math.max(ao, ab), 0)
-    r.ImGui_DrawList_PathStroke(dl, C.accent, 0, 2.5)
+    r.ImGui_DrawList_PathStroke(dl, C.accent, 0, th)
   end
   if modded and lo then
     lo, hi = H.clamp(lo, 0, 1), H.clamp(hi, 0, 1)
     if hi - lo > 0.002 then
       r.ImGui_DrawList_PathArcTo(dl, cx, cy, ra, A0 + (A1 - A0) * lo, A0 + (A1 - A0) * hi, 0)
-      r.ImGui_DrawList_PathStroke(dl, C.mod_dim, 0, 2.5)
+      r.ImGui_DrawList_PathStroke(dl, C.mod_dim, 0, th)
     end
   end
   if sty and sty.tick then                       -- Bitwig's red mark at 0 dB
@@ -7790,7 +7854,8 @@ function U.knob(dl, cx, cy, rad, base, cur, modded, hov, lo, hi, sty)
     r.ImGui_DrawList_AddLine(dl, cx + math.cos(ta) * (ra - 1.5), cy + math.sin(ta) * (ra - 1.5),
       cx + math.cos(ta) * (ra + 2), cy + math.sin(ta) * (ra + 2), 0xE0262EFF, 2)
   end
-  if lt then SK.knob_cap(dl, cx, cy, rad, hov)
+  if sr then                                     -- (drawn already)
+  elseif lt then SK.knob_cap(dl, cx, cy, rad, hov)
   else
     r.ImGui_DrawList_AddCircleFilled(dl, cx, cy, rad, C.k_edge, 32)
     U.knob_body(dl, cx, cy - 0.5, rad - 1.2, hov, light)
@@ -7799,7 +7864,8 @@ function U.knob(dl, cx, cy, rad, base, cur, modded, hov, lo, hi, sty)
     r.ImGui_DrawList_AddCircleFilled(dl, cx, cy - 0.5, rad - 1.2, (C.mod & 0xFFFFFF00) | (hov and 0x90 or 0x58), 32)
   end
   local ca, sa = math.cos(ab), math.sin(ab)
-  if lt then SK.knob_hand(dl, cx, cy, rad, ab)
+  if sr then D.shand(dl, cx, cy, sc, ab)
+  elseif lt then SK.knob_hand(dl, cx, cy, rad, ab)
   else
     r.ImGui_DrawList_AddLine(dl, cx + ca * rad * 0.25, cy + sa * rad * 0.25, cx + ca * (rad - 2), cy + sa * (rad - 2),
       light and 0x1A1A1AFF or C.text, 2)
@@ -7808,7 +7874,7 @@ function U.knob(dl, cx, cy, rad, base, cur, modded, hov, lo, hi, sty)
     local ac = A0 + (A1 - A0) * cur
     if math.abs(ac - ab) > 0.01 then
       r.ImGui_DrawList_PathArcTo(dl, cx, cy, ra, math.min(ab, ac), math.max(ab, ac), 0)
-      r.ImGui_DrawList_PathStroke(dl, C.mod, 0, 2.5)
+      r.ImGui_DrawList_PathStroke(dl, C.mod, 0, th)
     end
     r.ImGui_DrawList_AddCircleFilled(dl, cx + math.cos(ac) * ra, cy + math.sin(ac) * ra, 2.6, C.mod, 8)
   end
@@ -9963,6 +10029,18 @@ do
   M.FC = (ok and type(v) == "table") and v or nil
   if M.FC then
     M.FC.init({ M = M, F = F, S = S, H = H, U = U, D = D, C = C, ctx = function() return ctx end, fonts = function() return font, font_bold end })
+  end
+end
+-- Studio view (TK_Theme_Bit_Studio_View.lua): this panel as Studio Pro's Channel Overview, for TK Theme Pro
+do
+  local kdir = (({ r.get_action_context() })[2] or ""):match("^(.*)[/\\]") or "."
+  local ok, v = pcall(dofile, kdir .. "/TK_Theme_Bit_Studio_View.lua")
+  M.SV = (ok and type(v) == "table") and v or nil
+  if M.SV and r.TKBIT_SKIN then                    -- (its Studio Pro view has greys of its own, see TK_Theme_Bit_Skin.lua)
+    r.TKBIT_SKIN.neutral = function() return M.SV.on() and r.GetExtState("TK Theme Bit", "studio_greys") ~= "theme" end
+  end
+  if M.SV then
+    M.SV.init({ M = M, F = F, S = S, H = H, U = U, D = D, C = C, RC = RC, GAP = GAP, ctx = function() return ctx end, fonts = function() return font, font_bold end })
   end
 end
 -- TK Grid (grid/grid_panel.lua): a Grid's own panel: its first knobs, a drawing of the patch, the clicked module's knobs
@@ -13478,8 +13556,8 @@ function D.mods(tr, guid, x, y, w, h)
 end
 
 function D.pane(dl, x1, y1, x2, y2)
-  r.ImGui_DrawList_AddRectFilled(dl, x1, y1, x2, y2, C.pane, 4)
-  r.ImGui_DrawList_AddRect(dl, x1, y1, x2, y2, C.pane_edge, 4, 0, 1)
+  r.ImGui_DrawList_AddRectFilled(dl, x1, y1, x2, y2, S.pane_c or C.pane, 4)
+  r.ImGui_DrawList_AddRect(dl, x1, y1, x2, y2, S.pane_c or C.pane_edge, 4, 0, 1)
 end
 
 -- the modulator tiles (a column of 3 per 3) and the unfolded editor of one: their width, and
@@ -19125,6 +19203,7 @@ local BWK = {
   light = { 0xEBEBEBFF, 0xABABABFF, 0x1A1A1AFF },
   mid = { 0xABABABFF, 0x79797AFF, 0x1A1A1AFF },
   dark = { 0x3A3A3AFF, 0x141414FF, 0xE6E6E6FF },
+  studio = { 0x45484CFF, 0x1C1E21FF, 0xF0F0F0FF, own = true },   -- (the studio view's: these greys in every theme's colours)
 }
 function D.bwknob(tr, i, p, id, dl, cx, cy, rb, sty, label, tip, reset, bip, arcc, aorg)
   local g = r.TrackFX_GetFXGUID(tr, i)
@@ -19152,36 +19231,46 @@ function D.bwknob(tr, i, p, id, dl, cx, cy, rb, sty, label, tip, reset, bip, arc
   if hov and r.ImGui_IsMouseDoubleClicked(ctx, 0) then D.kreset(tr, i, p, mi, mp, modded, reset) end
   D.kmenu(tr, i, p, id, label, modded)
   local a0, a1 = math.rad(135), math.rad(405)
-  r.ImGui_DrawList_PathArcTo(dl, cx, cy, rr - 1, a0, a1, 40)
   local SK = r.TKBIT_SKIN
   local lt = SK and SK.knob_light()
-  if lt then SK.knob_ring(dl, 2.5) else r.ImGui_DrawList_PathStroke(dl, 0x1F1F1FFF, 0, 2.5) end
+  local ra, th = rr - 1, 2.5
+  local sr, sth, sc = D.sknob(dl, cx, cy, rb, ra, hov or act)
+  if sr then ra, th = sr, sth
+  else
+    r.ImGui_DrawList_PathArcTo(dl, cx, cy, ra, a0, a1, 40)
+    if lt then SK.knob_ring(dl, 2.5) else r.ImGui_DrawList_PathStroke(dl, 0x1F1F1FFF, 0, 2.5) end
+  end
   local lo, hi = D.span(modded, tr, mi, mp, base)
   if D.warp then                                    -- (it stands where its curve puts it: position = value ^ (1 / warp))
     cur = D.wto(D.warp, cur)
     if lo then lo, hi = D.wto(D.warp, lo), D.wto(D.warp, hi) end
   end
   if lo and hi > lo then
-    r.ImGui_DrawList_PathArcTo(dl, cx, cy, rr - 1, a0 + (a1 - a0) * lo, a0 + (a1 - a0) * hi, 24)
-    r.ImGui_DrawList_PathStroke(dl, C.mod, 0, 2.5)
+    r.ImGui_DrawList_PathArcTo(dl, cx, cy, ra, a0 + (a1 - a0) * lo, a0 + (a1 - a0) * hi, 24)
+    r.ImGui_DrawList_PathStroke(dl, C.mod, 0, th)
   elseif not modded then
     local v0 = aorg or (bip and 0.5 or 0)             -- (where the arc starts: left, the middle, or the right for Threshold)
     local va, vb = math.min(v0, cur), math.max(v0, cur)
     if vb - va > 0.004 then
-      r.ImGui_DrawList_PathArcTo(dl, cx, cy, rr - 1, a0 + (a1 - a0) * va, a0 + (a1 - a0) * vb, 24)
-      r.ImGui_DrawList_PathStroke(dl, arcc or 0xFF5700FF, 0, 2.5)
+      r.ImGui_DrawList_PathArcTo(dl, cx, cy, ra, a0 + (a1 - a0) * va, a0 + (a1 - a0) * vb, 24)
+      r.ImGui_DrawList_PathStroke(dl, arcc or 0xFF5700FF, 0, th)
     end
   end
   if bip then r.ImGui_DrawList_AddLine(dl, cx, cy - rr - 0.5, cx, cy - rr + 2.5, 0xFF5500FF, 1.5) end
   local k = BWK[sty] or BWK.light
-  if lt then SK.knob_cap(dl, cx, cy, rb, hov or act)
+  if sr then                                       -- (drawn already)
+  elseif lt then SK.knob_cap(dl, cx, cy, rb, hov or act)
   else
+  local was = SK and SK.off
+  if k.own and SK then SK.off = true end
   U.gball(dl, cx, cy, rb, (hov or act) and U.mixc(k[1], 0xFFFFFFFF, 0.08) or k[1], k[2])
+  if k.own and SK then SK.off = was end
   if sty == "dark" then r.ImGui_DrawList_PathArcTo(dl, cx, cy, rb - 0.5, math.rad(200), math.rad(340), 16); r.ImGui_DrawList_PathStroke(dl, 0x555555FF, 0, 1) end
   end
   local an = a0 + (a1 - a0) * cur
   local ca, sa = math.cos(an), math.sin(an)
-  if lt then SK.knob_hand(dl, cx, cy, rb, an)
+  if sr then D.shand(dl, cx, cy, sc, an)
+  elseif lt then SK.knob_hand(dl, cx, cy, rb, an)
   else r.ImGui_DrawList_AddLine(dl, cx + ca * rb * 0.3, cy + sa * rb * 0.3, cx + ca * (rb - 2), cy + sa * (rb - 2), k[3], sty == "dark" and 3 or 2.5) end
   if hov or act then r.ImGui_SetTooltip(ctx, tip() .. (modded and (S.amt_tip and "\n" .. S.amt_tip or "\n(modulated; Alt+drag: its amount)") or "") .. "\nDrag up / down (Shift: fine), double-click: default") end
   return hov or act
@@ -23776,6 +23865,8 @@ end
 -- parameters then, so nothing of its body can be drawn. Its strip, and a key to bring it back: all of
 -- the track's when all are offline (a deactivated track), else this one
 function D.offbox(tr, i, x, y, h, nested, ct)
+  local sv = S.sv and i < 0x2000000
+  local STRIP = sv and 0 or STRIP
   local guid = r.TrackFX_GetFXGUID(tr, i)
   local dl = r.ImGui_GetWindowDrawList(ctx)
   local name = F.name(tr, i)
@@ -23799,6 +23890,7 @@ function D.offbox(tr, i, x, y, h, nested, ct)
   local tip = all and "Offline: the track is deactivated. Click: bring all of its devices back" or "Offline. Click: bring it back"
   r.ImGui_PushID(ctx, guid)
   r.ImGui_DrawList_AddRectFilled(dl, x, y, x + w, y + h, C.dev, 6)
+  if not sv then
   D.strip_bg(dl, x, y, h, guid == S.guid)
   if D.sicon("##pow", x, y + 4, U.power, false, tip, dl) then activate() end
   local ny0, ny1 = y + 46, y + h - 22
@@ -23810,6 +23902,7 @@ function D.offbox(tr, i, x, y, h, nested, ct)
   if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, name .. " (offline)") end
   D.devmenu(tr, i, guid, name, ct or false, nested)
   U.vcenter(dl, x + STRIP / 2 - 4.5, ny0, ny1, name, C.dim, 1.5, 1.6)
+  end
   if not folded then
     local mx, my = x + STRIP + 61, y + h / 2
     local tw = r.ImGui_CalcTextSize(ctx, "Offline")
@@ -23822,6 +23915,8 @@ function D.offbox(tr, i, x, y, h, nested, ct)
 end
 
 function D.device(tr, i, x, y, h, nested)
+  local sv = S.sv and i < 0x2000000             -- (the studio view has the name above it: no strip)
+  local STRIP = sv and 0 or STRIP
   if r.TrackFX_GetOffline(tr, i) then return D.offbox(tr, i, x, y, h, nested) end
   local guid = r.TrackFX_GetFXGUID(tr, i)
   local dl = r.ImGui_GetWindowDrawList(ctx)
@@ -23837,6 +23932,10 @@ function D.device(tr, i, x, y, h, nested)
   local face = not (eq or smp or steps or kd or lfo) and (M.GP and M.GP.get(tr, i, guid) or M.FC and M.FC.get(tr, i, guid))
   local FP = face and face.gp and M.GP or M.FC   -- (whose face: TK Grid's own panel, or the faces)
   local facev = face and not S.smplist[guid]     -- (its face, or the list)
+  local plain = sv and not (eq or smp or steps or kd or lfo or face)
+  local svk = plain and not S.smplist[guid]      -- (its eight knobs, or the list)
+  local LW = plain and M.SV.KW or LW            -- (the list as wide as the knobs)
+  if sv then S.sv_plain[guid] = plain end
   local name = F.name(tr, i)
   local pl0 = RC.plugin(tr, i)
   D.panes(tr, guid)
@@ -23845,9 +23944,10 @@ function D.device(tr, i, x, y, h, nested)
   local folded = D.folded(tr, guid)
   local w = folded and (STRIP + 1) or (STRIP + D.modpanes_w(tr, guid) + (showr and RPW or 0) + (eq and EQW or smpv and SMPW + (M.smp_own(tr, i) and 100 or 0) or steps and M.steps_w(tr, i, guid)
     or kd == "echo" and M.ECHOW or kd == "arp" and M.ARPW or kd == "multi" and M.MULTIW or kd == "strum" and M.STRUMW or kd == "latch" and M.LATCHW or kd == "length" and M.LENW or M.NFXW[kd]
-    or kd == "comp" and M.COMPW or kd == "lim" and M.LIMW or kd == "afilt" and M.FILTW or facev and FP.width(face) or LW) + 2)
+    or kd == "comp" and M.COMPW or kd == "lim" and M.LIMW or kd == "afilt" and M.FILTW or facev and FP.width(face) or svk and M.SV.KW or LW) + 2)
   r.ImGui_PushID(ctx, guid)
   r.ImGui_DrawList_AddRectFilled(dl, x, y, x + w, y + h, C.dev, 6)
+  if not sv then
   D.strip_bg(dl, x, y, h, sel)
   -- the strip (Bitwig's device header): power and presets at the top, the name upwards, then
   -- the plug-in window, the remote controls and the modulators at the bottom
@@ -23877,6 +23977,7 @@ function D.device(tr, i, x, y, h, nested)
   end
   U.vcenter(dl, x + STRIP / 2 - 4.5, ny0, ny1, name, on and C.text or C.dim, 1.5, 1.6)
   if lfo then r.ImGui_DrawList_AddCircleFilled(dl, x + STRIP / 2, ny1 + 8, 3.5, C.mod, 12) end
+  end
   if folded then
     D.param_menu(tr, i, guid)
     r.ImGui_DrawList_AddRect(dl, x, y, x + w, y + h, C.dev_edge, 6, 0, 1.5)
@@ -23922,7 +24023,12 @@ function D.device(tr, i, x, y, h, nested)
   elseif kd == "afilt" then
     D.afilt_body(tr, i, guid, bx, y, M.FILTW, h, dl)
   elseif facev then
+    -- (the studio view's greys lie close together: a Grid on the device's own grey, so its drawing stands out)
+    if S.sv and FP == M.GP and not (r.TKBIT_SKIN and r.TKBIT_SKIN.light) then S.pane_c = C.dev end
     FP.draw(face, tr, i, guid, bx, y, FP.width(face), h, dl)
+    S.pane_c = nil
+  elseif svk then
+    M.SV.knobs(tr, i, guid, bx, y, M.SV.KW, h, dl)
   else
     local jy, ly = y + 27, y + 27 + ROW + 5
     D.search(guid, bx + 2, y + 4, LW - ((smp or face) and 26 or 4), dl)
@@ -28483,6 +28589,8 @@ end
 
 function D.fxlayer(tr, c, x, y, h)
   if r.TrackFX_GetOffline(tr, c) then return D.offbox(tr, c, x, y, h, nil, true) end
+  local sv = S.sv and c < 0x2000000             -- (the studio view has the name above it: no strip)
+  local STRIP = sv and 0 or STRIP
   local cg = r.TrackFX_GetFXGUID(tr, c)
   local dl = r.ImGui_GetWindowDrawList(ctx)
   local on = r.TrackFX_GetEnabled(tr, c)
@@ -28574,6 +28682,7 @@ function D.fxlayer(tr, c, x, y, h)
     or (ckind == "drum" and DRUMW) or ((ckind == "xyfx" or ckind == "xyinst") and XYW) or nil
   local w0 = folded and (STRIP + 1) or (STRIP + rw + mw + (bodyw or (LAYW + LCOLW * ncol)))
   r.ImGui_DrawList_AddRectFilled(dl, x, y, x + w0, y + h, C.dev, 6)
+  if not sv then
   D.strip_bg(dl, x, y, h, S.guid == cg)
   if D.sicon("##pow", x, y + 4, U.power, on, on and "Bypass" or "Switch on", dl) then r.TrackFX_SetEnabled(tr, c, not on) end
   if M.SC.can(tr, c, ckind) then D.sc_key(tr, c, cg, ckind, x, y + 25, dl)       -- (in the place of the folder: a container has no presets yet)
@@ -28582,7 +28691,6 @@ function D.fxlayer(tr, c, x, y, h)
     and ckind == "drum" then
     r.ImGui_OpenPopup(ctx, "##kitmenu")
   end
-  if ckind == "drum" then D.drum_menu(tr, c, cg) end
   local ny0, ny1 = y + 46, y + h - 54
   r.ImGui_SetCursorScreenPos(ctx, x, ny0)
   if r.ImGui_InvisibleButton(ctx, "##strip", STRIP, math.max(1, ny1 - ny0)) then S.guid = cg end
@@ -28607,6 +28715,8 @@ function D.fxlayer(tr, c, x, y, h)
     S.vr[cg] = not S.vr[cg]
     if S.vr[cg] then D.set_fold(tr, cg, false) end
   end
+  end
+  if ckind == "drum" then D.drum_menu(tr, c, cg) end
   if folded then
     if r.ImGui_BeginPopup(ctx, "##ctmenu") then
       r.ImGui_SetNextItemWidth(ctx, 160)
@@ -28896,6 +29006,8 @@ end
 -- inline under a grey bar (as the FX Layer's open layer)
 function D.chainbox(tr, c, x, y, h)
   if r.TrackFX_GetOffline(tr, c) then return D.offbox(tr, c, x, y, h, nil, true) end
+  local sv = S.sv and c < 0x2000000             -- (the studio view has the name above it: no strip)
+  local STRIP = sv and 0 or STRIP
   local cg = r.TrackFX_GetFXGUID(tr, c)
   local dl = r.ImGui_GetWindowDrawList(ctx)
   local on = r.TrackFX_GetEnabled(tr, c)
@@ -28909,6 +29021,7 @@ function D.chainbox(tr, c, x, y, h)
   local ncol, cpos = D.col_layout(h, { { "key", "bar" }, { "wet", "knob" }, { "mix", "big" } })
   local w0 = folded and (STRIP + 1) or (STRIP + rw + mw + LCOLW * ncol + 4)
   r.ImGui_DrawList_AddRectFilled(dl, x, y, x + w0, y + h, C.dev, 6)
+  if not sv then
   D.strip_bg(dl, x, y, h, S.guid == cg)
   if D.sicon("##pow", x, y + 4, U.power, on, on and "Bypass" or "Switch on", dl) then r.TrackFX_SetEnabled(tr, c, not on) end
   if M.SC.can(tr, c, "chain") then D.sc_key(tr, c, cg, "chain", x, y + 25, dl)       -- (in the place of the folder)
@@ -28936,6 +29049,7 @@ function D.chainbox(tr, c, x, y, h)
     .. "\n(learn: a slot's menu, then click a knob of a plug-in inside, or a layer)", dl) then
     S.vr[cg] = not S.vr[cg]
     if S.vr[cg] then D.set_fold(tr, cg, false) end
+  end
   end
   if r.ImGui_BeginPopup(ctx, "##ctmenu") then
     r.ImGui_SetNextItemWidth(ctx, 160)
@@ -30184,8 +30298,11 @@ function D.plus_area(id, x, y, h, tr, target)
   end
   local ch = r.ImGui_IsItemHovered(ctx)
   if ch then r.ImGui_SetTooltip(ctx, "FX chains: load one here\n(Shift+click in the menu: inside a container named after it)") end
-  U.chainicon(r.ImGui_GetWindowDrawList(ctx), x + GAP / 2, k0 + 9, ch and C.text or C.dim)
-  return hit, rc, hov
+  -- (the Studio Pro layout shows it between the devices only while the mouse is there, with the "+")
+  if ch or hov or not (S.sv and target.kind == "top") then
+    U.chainicon(r.ImGui_GetWindowDrawList(ctx), x + GAP / 2, k0 + 9, ch and C.text or C.dim)
+  end
+  return hit, rc, hov, ch
 end
 -- the chains as a folder tree (made again when the browser's list is read again: Rescan)
 function BR.qtree()
@@ -30468,11 +30585,11 @@ end
 -- "+" between the devices: REAPER's FX browser
 function D.plus(k, x, y, h, tr)
   D.drop_slot(x, y, h, { kind = "top", pos = k })
-  local hit, rc, hov = D.plus_area("##plus" .. k, x, y, h, tr, { kind = "top", pos = k })
+  local hit, rc, hov, ch = D.plus_area("##plus" .. k, x, y, h, tr, { kind = "top", pos = k })
   if hit and tr then M.browse(tr, { kind = "top", pos = k }) end
   if rc then r.ImGui_OpenPopup(ctx, "##plusmenu" .. k) end
   if hov then r.ImGui_SetTooltip(ctx, "Add a device here: click for the browser, right-click for the quick menu (paste, ...)") end
-  U.plus(r.ImGui_GetWindowDrawList(ctx), x + GAP / 2, y + h / 2, hov and C.text or C.dim)
+  if hov or ch or not S.sv then U.plus(r.ImGui_GetWindowDrawList(ctx), x + GAP / 2, y + h / 2, hov and C.text or C.dim) end
   if r.ImGui_BeginPopup(ctx, "##plusmenu" .. k) then
     U.mhead("Add a device")
     if tr and U.mi("Browse...") then M.browse(tr, { kind = "top", pos = k }) end
@@ -30585,22 +30702,27 @@ function D.row(tr)
   local full = ah + (r.ImGui_GetScrollMaxX(ctx) > 0 and 16 or 0)
   D.row_scroll()
   D.kd_start()
-  y = y + MARGIN
+  local sv = S.sv and M.SV
+  local my, low = sv and 0 or MARGIN, 0
+  if sv then my, low = sv.pads(full - 17 - M.ROWMIN - sv.HEAD) end
+  y = y + my
   -- (never lower than their contents need: a lower window, in a docker, scrolls up and down)
-  local h = math.max(M.ROWMIN, full - MARGIN - 16 - 1)
+  local h = math.max(M.ROWMIN + (sv and sv.HEAD or 0), full - my - low - 16 - 1)
   S.drop_hit = nil
   S.padrects, S.fxslots, S.eqslots, S.smprects = {}, {}, {}, {}
   if not S.eq_inst then S.eq_inst = true; M.install("eq") end
-  D.trackstrip(tr, x0, y, h)
-  local x = x0 + STRIP + 4
-  if S.rem.open then x = x + D.rempane(tr, x, y, h) end
+  if not sv then D.trackstrip(tr, x0, y, h) end
+  local x = sv and x0 or x0 + STRIP + 4
+  local ry, rh = y, h                           -- (where the devices themselves are)
+  if sv then ry, rh = y + sv.HEAD, h - sv.HEAD end
+  if S.rem.open then x = x + D.rempane(tr, x, ry, rh) end
   if S.vm.TRACK then                          -- the track's own modulators, beside its strip
     local dl = r.ImGui_GetWindowDrawList(ctx)
     local tw = D.modpanes_w(tr, "TRACK")
     r.ImGui_PushID(ctx, "trackmods")
-    r.ImGui_DrawList_AddRectFilled(dl, x + 3, y, x + tw + 5, y + h, C.dev, 6)
-    D.modpanes(tr, "TRACK", x + 4, y, h, dl)
-    r.ImGui_DrawList_AddRect(dl, x + 3, y, x + tw + 5, y + h, C.dev_edge, 6, 0, 1.5)
+    r.ImGui_DrawList_AddRectFilled(dl, x + 3, ry, x + tw + 5, ry + rh, C.dev, 6)
+    D.modpanes(tr, "TRACK", x + 4, ry, rh, dl)
+    r.ImGui_DrawList_AddRect(dl, x + 3, ry, x + tw + 5, ry + rh, C.dev_edge, 6, 0, 1.5)
     r.ImGui_PopID(ctx)
     x = x + tw + 6
   end
@@ -30608,10 +30730,15 @@ function D.row(tr)
   for i = 0, n - 1 do
     local fg = r.TrackFX_GetFXGUID(tr, i)
     if not S.lfo_owner[fg] and not S.hidden[fg] and not M.smp_tail(tr, i > 0 and i - 1 or nil, i) then
-      D.plus(i, x, y, h, tr)
+      D.plus(i, x, ry, rh, tr)
       x = x + GAP
       local ck = M.ct_kind(tr, fg)
-      if ck == "fxlayer" or ck == "selector" or ck == "instlayer" or ck == "instselector" or ck == "drum"
+      if sv then
+        x = x + sv.item(tr, i, fg, ck, x, y, h, function(bx, by, bh)
+          if ck == "chain" then return D.chainbox(tr, i, bx, by, bh) end
+          return ck and ck ~= "ilfx" and D.fxlayer(tr, i, bx, by, bh) or D.device(tr, i, bx, by, bh)
+        end)
+      elseif ck == "fxlayer" or ck == "selector" or ck == "instlayer" or ck == "instselector" or ck == "drum"
         or ck == "notelayer" or ck == "noteselector"
         or ck == "xyfx" or ck == "xyinst" or SPLITS[ck] then
         x = x + D.fxlayer(tr, i, x, y, h)
@@ -30622,8 +30749,11 @@ function D.row(tr)
       end
     end
   end
-  D.plus(n, x, y, h, tr)
-  x = x + GAP
+  if sv then x = x + sv.add(n, x, y, h, tr)
+  else
+    D.plus(n, x, y, h, tr)
+    x = x + GAP
+  end
   D.qchain_popup()
   D.drag_end(tr)
   D.tk_drag(tr)
@@ -30742,8 +30872,10 @@ local function frame()
     S.track, S.guid, S.learn = tr, nil, nil
     S.scan_count, S.scan_t = -1, 0
   end
+  S.sv = M.SV ~= nil and M.SV.on()
   if not tr then
     if M.CTL then M.CTL.tick(nil) end
+    if S.sv then M.SV.frame(nil) return end
     U.head("")
     D.empty("No track selected")
     return
@@ -30807,17 +30939,24 @@ local function frame()
   if M.CTL then M.CTL.seen = S.guid end
   local _, tname = r.GetTrackName(tr)
   local note = S.msg and r.time_precise() - S.msg_t < 6 and S.msg
-  U.head(note and ("NOTE  -  " .. note) or M.NM and M.NM.title() or (S.route or S.route_src) and ("ROUTING" .. (S.route_src and (" " .. (S.route_src.label or "")) or "")
+  local say = note and ("NOTE  -  " .. note) or M.NM and M.NM.title() or (S.route or S.route_src) and ("ROUTING" .. (S.route_src and (" " .. (S.route_src.label or "")) or "")
       .. (S.route_once and S.route_src and S.route_src.rem and "  -  click a parameter: the knob takes it over; or drag it for an amount. Another track works too (Esc stops)"
         or S.route_once and "  -  click a parameter and drag for the amount; another track works too (Esc stops)"
         or "  -  stays on: click parameters and drag for the amount, also on other tracks (Esc ends)"))
-    or S.learn and "LEARN  -  move a parameter in the plugin's window, or click one in the list (Esc stops)"
-    or tr == r.GetMasterTrack(0) and "Master: what is here works on the whole project"
+    or S.learn and "LEARN  -  move a parameter in the plugin's window, or click one in the list (Esc stops)" or nil
+  if S.sv then                                   -- (as Studio Pro: the strip, the row of devices and the tabs)
+    M.SV.frame(tr, say, function(w, h) D.rowchild(tr, w, h) end)
+    return
+  end
+  U.head(say or tr == r.GetMasterTrack(0) and "Master: what is here works on the whole project"
     or (math.floor(r.GetMediaTrackInfo_Value(tr, "IP_TRACKNUMBER")) .. ": " .. tname))
+  D.rowchild(tr, 0, 0)
+end
+function D.rowchild(tr, w, h)
   -- the device row's scrollbar a good deal thicker than the rest (8): easy to grab and drag
   r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_ScrollbarSize(), 16)
   r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ScrollbarGrab(), 0x464646FF)
-  local rowopen = r.ImGui_BeginChild(ctx, "##row", 0, 0, 0, r.ImGui_WindowFlags_HorizontalScrollbar())
+  local rowopen = r.ImGui_BeginChild(ctx, "##row", w, h, 0, r.ImGui_WindowFlags_HorizontalScrollbar())
   r.ImGui_PopStyleColor(ctx)
   r.ImGui_PopStyleVar(ctx)
   if rowopen then

@@ -43,31 +43,44 @@ function T.reaassist()
   return assist
 end
 
--- ---------------------------------------------------------------- two keys of the transport
--- The i key and the folder key can open another script than REAPER's own window, chosen in the
--- settings: the theme parameter (proInfoBy / proMediaBy) says which, 0 = REAPER's own. Per choice:
+-- ---------------------------------------------------------------- three keys of the transport
+-- The i key, the channel key and the folder key can open another script than REAPER's own window, chosen in the
+-- settings: the theme parameter (proInfoBy / proChanBy / proMediaBy) says which, 0 = REAPER's own. Per choice:
 -- name, and REAPER's action or the script's file name and where it usually is (under Scripts/).
 T.KEYS = {
   Info = { param = "proInfoBy",
     { "Project settings", 40021 },
     { "TK Theme Bit Inspector", "TK_Theme_Bit_Inspector.lua", "TK Scripts/TK Theme Bit/TK_Theme_Bit_Inspector.lua" } },
+  Chan = { param = "proChanBy",
+    { "FX chain", 40291 },
+    { "Channel Overview (Bit)", "TK_Theme_Bit_Devices_Panel.lua", "TK Scripts/TK Theme Bit/TK_Theme_Bit_Devices_Panel.lua" } },
   Media = { param = "proMediaBy",
     { "Media Explorer", 50124 },
     { "TK Media Browser", "TK_MEDIA_BROWSER(SA).lua", "TK Scripts/Media/TK_MEDIA_BROWSER(SA).lua", title = "TK Media Browser" },
     { "TK Workbench", "TK_Workbench.lua", "TK Scripts/TK Workbench/TK_Workbench.lua" } },
 }
-local found = {}
-local function in_list(file)                 -- its action in REAPER's action list, wherever ReaPack put it
-  local id = found[file]
+local found, where = {}, {}
+-- its action in REAPER's action list, wherever ReaPack put it. REAPER keeps the action of a script that was
+-- deleted by hand: then it is not there
+local function in_list(file)
+  local id, w = found[file], where[file]
+  local now = r.time_precise()
+  if w and now - w.t > 2 then w.t, w.ok = now, r.file_exists(w.path) end
+  if w and not w.ok then return 0 end
   if id and (id == 0 or r.ReverseNamedCommandLookup(id)) then return id end
   id = 0
   local f = io.open(r.GetResourcePath() .. "/reaper-kb.ini")
   if f then
     for line in f:lines() do
       local name, path = line:match('^SCR %d+ 0 (%S+) ".-" (.+)$')
-      if name and (path:gsub('^"', ""):gsub('"%s*$', ""):match("[^/\\]+$") or ""):lower() == file:lower() then
+      path = path and path:gsub('^"', ""):gsub('"%s*$', "")
+      if name and (path:match("[^/\\]+$") or ""):lower() == file:lower() then
+        if not path:match("^[/\\]") and not path:match("^%a:") then path = r.GetResourcePath() .. "/Scripts/" .. path end
         local n = r.NamedCommandLookup("_" .. name)
-        if n ~= 0 then id = n break end
+        if n ~= 0 and r.file_exists(path) then
+          id, where[file] = n, { path = path, t = now, ok = true }
+          break
+        end
       end
     end
     f:close()
@@ -105,7 +118,7 @@ function T.key_by(key)                        -- the chosen one, 1 = REAPER's ow
   local _, v = param(T.KEYS[key].param)
   return math.floor(v or 0) + 1
 end
-function T.set_key_by(key, n)                 -- also puts the script that passes the key on in the action list
+local function key_by(key, n)                 -- also puts the script that passes the key on in the action list
   local i = param(T.KEYS[key].param)
   if not i then return false end
   if n > 1 then
@@ -116,13 +129,33 @@ function T.set_key_by(key, n)                 -- also puts the script that passe
   r.ThemeLayout_RefreshAll()
   return true
 end
+-- The i key opens Bit's Inspector and the channel key the Channel Overview by themselves as soon as TK Theme
+-- Bit is there, until the user chose something for that key in the settings. TK_Theme_Pro_State.lua asks
+-- this now and then
+local AUTO = { Info = 2, Chan = 2 }             -- (which of the key's choices)
+function T.set_key_by(key, n)                 -- the user's choice
+  if AUTO[key] then T.set(key:lower() .. "_chosen", "1") end
+  return key_by(key, n)
+end
+function T.keys_auto()
+  for key, n in pairs(AUTO) do
+    if T.get(key:lower() .. "_chosen") ~= "1" then
+      local i, v = param(T.KEYS[key].param)
+      if i and v == 0 and T.available(T.KEYS[key][n]) then key_by(key, n) end
+    end
+  end
+end
+function T.keys_reset() for key in pairs(AUTO) do T.set(key:lower() .. "_chosen", "") end end
 -- Studio Pro's layout for REAPER's windows (TK_Theme_Pro_Layout.lua), and back to the user's own
 local LAYOUT = "TK Theme Pro Layout"
 function T.layout(back)
   local id = r.AddRemoveReaScript(true, 0, HERE .. "TK_Theme_Pro_Layout" .. (back and "_Back" or "") .. ".lua", true)
   if id ~= 0 then r.Main_OnCommand(id, 0) end
 end
-function T.layout_kept() return r.GetExtState(LAYOUT, "before") ~= "" end        -- there is a layout to go back to
+function T.layout_kept()                       -- there is a layout to go back to
+  local s = r.GetExtState(LAYOUT, "before")
+  return s:find("d_mix=", 1, true) ~= nil and s:find("pos_mix=", 1, true) ~= nil
+end
 function T.press_key(key)
   local k = T.KEYS[key]
   local id = T.choice_id(k[T.key_by(key)] or k[1], true)
@@ -146,17 +179,17 @@ function T.scratch_id() return script_id("TK_Theme_Pro_Scratch.lua", "scratch") 
 function T.start_id() return script_id("TK_Theme_Pro_Start.lua", "start") end              -- Start
 local EXTRA = { "Quantize", "Quantize_Now", "Quantize_50", "Restore_Timing",       -- the panel, and Studio Pro's Q, Alt+Q, Shift+Q
   "Toggle_Zoom", "Store_Zoom", "Scratch", "Start",                                             -- Z, Shift+Z, the Scratch Pad
-  "Info", "Media",                                                                             -- two keys of the transport
+  "Info", "Chan", "Media",                                                                     -- three keys of the transport
   "Layout", "Layout_Back" }                                                                    -- Studio Pro's layout, and back
 function T.register()
-  if T.get("actions") == HERE .. "|7" then return end
+  if T.get("actions") == HERE .. "|8" then return end
   for _, n in ipairs(T.NAMES) do r.AddRemoveReaScript(true, 0, HERE .. "TK_Theme_Pro_Tool_" .. n .. ".lua", false) end
   for _, n in ipairs(EXTRA) do r.AddRemoveReaScript(true, 0, HERE .. "TK_Theme_Pro_" .. n .. ".lua", false) end
   T.set("click", "")
   T.set("panel", "")
   T.set("scratch", "")
   T.set("start", "")
-  if click_id() ~= 0 then T.set("actions", HERE .. "|7") end
+  if click_id() ~= 0 then T.set("actions", HERE .. "|8") end
 end
 
 local function ours()                        -- the override set this bar put on, if it is still on

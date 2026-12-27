@@ -1320,6 +1320,24 @@ local function page_window()
         .. "Bit's other windows take its colours and your accent, right away. With any other theme they keep Bit's own colours.")
       note("Any theme: the same, and with every other REAPER theme they take its grey and its accent too. Text and shades "
         .. "are worked out from those, so it stays readable. A theme without a clear accent colour gets Bit's orange.")
+      if SK.view then
+        row("Layout of Devices", function()
+          local cur = 1
+          for k, v in ipairs(SK.VIEWS) do if v == SK.view_mode() then cur = k end end
+          local p = segmented("dview", { "Automatic", "Bitwig", "Studio Pro" }, cur)
+          if p then SK.view_set(SK.VIEWS[p]) end
+        end)
+        note("Studio Pro: a channel strip with a fader, the names above the devices, eight knobs per plug-in and the "
+          .. "channels as tabs. Automatic: that one with TK Theme Pro loaded, Bitwig's with every other theme.")
+        row("Layout of the Inspector", function()
+          local cur = 1
+          for k, v in ipairs(SK.VIEWS) do if v == SK.view_mode("inspector") then cur = k end end
+          local p = segmented("iview", { "Automatic", "Bitwig", "Studio Pro" }, cur)
+          if p then SK.view_set(SK.VIEWS[p], "inspector") end
+        end)
+        note("Studio Pro: the track, the clip, the inserts and sends and the channel's fader under each other in one "
+          .. "narrow strip. Automatic: as above.")
+      end
       row("Modulation colour", function()
         local names = { "Auto", "Blue", "Orange", "Green", "Purple", "Pink", "Yellow" }
         local cur = 1

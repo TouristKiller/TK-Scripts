@@ -1,7 +1,8 @@
 -- @noindex
 -- TK Theme Pro: Studio Pro's layout for REAPER's windows. The transport at the bottom of the main
 -- window, the tool bar in a docker on top, the mixer (Studio Pro's Console) and the MIDI editor in a
--- docker below the arrangement, the browser (Media Explorer) in a docker on the right.
+-- docker below the arrangement. The Media Explorer is left alone (up to 0.5.1 it went to the right; back()
+-- still puts it back for a layout that was set then).
 -- Only the places: what was closed stays closed, unless you ask to see it at the end.
 -- What it changes is written down first (ExtState "TK Theme Pro Layout", key "before"), so that
 -- TK_Theme_Pro_Layout_Back.lua (or "Back to my layout") puts all of it back. Screensets are not touched.
@@ -83,36 +84,19 @@ local function start_bar()
   if id ~= 0 then r.Main_OnCommand(id, 0) end
 end
 
--- what is written down: key=value lines
+-- what is written down: key=value;key=value (no lines: reaper.ini keeps only the first one, so that
+-- after a restart there was nothing to go back to)
 local function write(t)
   local out = {}
   for k, v in pairs(t) do out[#out + 1] = k .. "=" .. tostring(v) end
-  r.SetExtState(EXT, "before", table.concat(out, "\n"), true)
+  r.SetExtState(EXT, "before", table.concat(out, ";"), true)
 end
 local function read()
   local t = {}
-  for k, v in r.GetExtState(EXT, "before"):gmatch("([%w_]+)=([^\n]*)") do t[k] = v end
-  return next(t) and t or nil
+  for k, v in r.GetExtState(EXT, "before"):gmatch("([%w_]+)=([^\n;]*)") do t[k] = v end
+  return t.d_mix and t.pos_mix and t or nil                 -- (what is left of an old one is of no use)
 end
 local function num(v) return tonumber(v) or -1 end
--- was the explorer docked? Its own toggle knows while it is open (or after it was): -1 otherwise,
--- then reaper.ini (written when REAPER last saved it); docked is REAPER's default
-local function explorer_docked(ex)
-  if ex then return dock_of(ex) >= 0 end
-  local s = r.GetToggleCommandStateEx(32063, EXPLORER_DOCK)
-  if s >= 0 then return s == 1 end
-  local f = io.open(r.get_ini_file())
-  if f then
-    local inside, v = false, nil
-    for line in f:lines() do
-      if line:find("^%[") then inside = line == "[reaper_explorer]" elseif inside then v = v or line:match("^docked=(%d)") end
-    end
-    f:close()
-    if v then return v == "1" end
-  end
-  return true
-end
-
 -- ---------------------------------------------------------------- Studio Pro's layout
 local function apply()
   local busy = taken()
@@ -122,22 +106,18 @@ local function apply()
   local d_mix = r.GetConfigWantsDock("mixer")
   if not (on(MIXER_DOCK) and d_mix >= 0) then d_mix = free(busy, avoid) end
   avoid[d_mix] = true
-  local d_br = r.GetConfigWantsDock("explorer")
-  local ex_now = on(EXPLORER) and find("Media Explorer")
-  if not (d_br >= 0 and not avoid[d_br] and (not ex_now or dock_of(ex_now) == d_br)) then d_br = free(busy, avoid) end
-  avoid[d_br] = true
+  local d_br = r.GetConfigWantsDock("explorer")                -- not that one for the tool bar: it would move along
+  if d_br >= 0 and dock_of(bar_h) ~= d_br then avoid[d_br] = true end
   local d_bar = dock_of(bar_h)
   if d_bar < 0 or avoid[d_bar] then d_bar = free(busy, avoid) end
 
   -- written down once: a second time would write down Studio Pro's layout
   if not read() then
     local t = { mixer_dock = r.GetConfigWantsDock("mixer"), mixer_docked = on(MIXER_DOCK) and 1 or 0, mixer_open = on(MIXER) and 1 or 0,
-      explorer_dock = r.GetConfigWantsDock("explorer"), explorer_open = on(EXPLORER) and 1 or 0,
-      explorer_docked = explorer_docked(ex_now) and 1 or 0,
       midi_dock = r.GetConfigWantsDock("midiedit"), transport_shown = on(SHOW_TRANSPORT) and 1 or 0,
       bar_open = bar_open() and 1 or 0, bar_place = r.GetExtState(BAR, "place"):gsub(" ", "_"),
-      d_mix = d_mix, d_br = d_br, d_bar = d_bar,
-      pos_mix = r.DockGetPosition(d_mix), pos_br = r.DockGetPosition(d_br), pos_bar = r.DockGetPosition(d_bar) }
+      d_mix = d_mix, d_bar = d_bar,
+      pos_mix = r.DockGetPosition(d_mix), pos_bar = r.DockGetPosition(d_bar) }
     for _, id in ipairs(TRANSPORT) do if on(id) then t.transport = id break end end
     write(t)
   end
@@ -149,9 +129,6 @@ local function apply()
   -- the mixer (Console) below, the MIDI editor with it
   side(mixer_in(d_mix, true), 0)
   r.Dock_UpdateDockID("midiedit", d_mix)
-  -- the browser on the right
-  r.Dock_UpdateDockID("explorer", d_br)
-  side(explorer_in(d_br, true), 3)
   -- the tool bar on top
   local want = 1 | d_bar << 8
   if bar_open() then
@@ -166,12 +143,9 @@ local function apply()
 
   -- only the places: closed again what was closed, unless it is wanted now
   local show = r.ShowMessageBox("Studio Pro's layout is set: the transport at the bottom, the tool bar on top, "
-    .. "the mixer below and the browser on the right.\n\nShow the mixer and the browser now?\n"
-    .. "(No: they open in their places with the keys on the right of the transport.)", TITLE, 4) == 6
-  if not show then
-    if was.mixer_open == "0" and on(MIXER) then r.Main_OnCommand(MIXER, 0) end
-    if was.explorer_open == "0" and on(EXPLORER) then r.Main_OnCommand(EXPLORER, 0) end
-  end
+    .. "the mixer below.\n\nShow the mixer now?\n"
+    .. "(No: it opens in its place with its key on the right of the transport.)", TITLE, 4) == 6
+  if not show and was.mixer_open == "0" and on(MIXER) then r.Main_OnCommand(MIXER, 0) end
 end
 
 -- ---------------------------------------------------------------- back to what it was
@@ -184,14 +158,16 @@ local function back()
   -- the dockers back to their sides, while the windows are still in them
   local d_mix, d_br, d_bar = num(t.d_mix), num(t.d_br), num(t.d_bar)
   if num(t.pos_mix) ~= r.DockGetPosition(d_mix) then side(mixer_in(d_mix, true), num(t.pos_mix)) end
-  if num(t.pos_br) ~= r.DockGetPosition(d_br) then side(explorer_in(d_br, true), num(t.pos_br)) end
+  if t.d_br and num(t.pos_br) ~= r.DockGetPosition(d_br) then side(explorer_in(d_br, true), num(t.pos_br)) end
   if num(t.pos_bar) ~= r.DockGetPosition(d_bar) and bar_open() then side(find(BAR_TITLE), num(t.pos_bar)) end
   -- the windows back in their own dockers, or floating
   if num(t.mixer_dock) >= 0 then r.Dock_UpdateDockID("mixer", num(t.mixer_dock)) end
   if on(MIXER) or t.mixer_open == "1" then mixer_in(math.max(0, num(t.mixer_dock)), t.mixer_docked == "1")
   elseif on(MIXER_DOCK) ~= (t.mixer_docked == "1") then r.Main_OnCommand(MIXER_DOCK, 0) end
-  if num(t.explorer_dock) >= 0 then r.Dock_UpdateDockID("explorer", num(t.explorer_dock)) end
-  explorer_in(math.max(0, num(t.explorer_dock)), t.explorer_docked == "1")
+  if t.explorer_dock then
+    if num(t.explorer_dock) >= 0 then r.Dock_UpdateDockID("explorer", num(t.explorer_dock)) end
+    explorer_in(math.max(0, num(t.explorer_dock)), t.explorer_docked == "1")
+  end
   if num(t.midi_dock) >= 0 then r.Dock_UpdateDockID("midiedit", num(t.midi_dock)) end
   if t.mixer_open == "0" and on(MIXER) then r.Main_OnCommand(MIXER, 0) end
   if t.mixer_open == "1" and not on(MIXER) then r.Main_OnCommand(MIXER, 0) end

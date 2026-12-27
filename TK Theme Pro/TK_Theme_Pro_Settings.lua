@@ -1,6 +1,6 @@
 -- @description TK Theme Pro - settings
 -- @author TouristKiller
--- @version 0.5.1
+-- @version 0.6.0
 -- TK Theme Pro's settings: the switches the theme itself has (WALTER parameters), other background
 -- colours (tools/look.lua), and its colours for the other TK scripts (TK_Theme_Pro_Palette.lua).
 -- The theme works without it.
@@ -438,9 +438,34 @@ local function row_key(id, label, act, about, can)
 end
 local LAYOUT = {
   { label = "Studio Pro layout", draw = row_key("layout", "Set", function() TOOLS.layout() end,
-    "REAPER's windows where Studio Pro has them: the transport at the bottom, the tool bar on top,\nthe mixer (and MIDI editor) below the arrangement, the browser on the right.\nOnly the places: what is closed stays closed. Your own layout is kept to go back to") },
+    "REAPER's windows where Studio Pro has them: the transport at the bottom, the tool bar on top,\nthe mixer (and MIDI editor) below the arrangement. The Media Explorer is left as it is.\nOnly the places: what is closed stays closed. Your own layout is kept to go back to") },
   { label = "Back to my layout", draw = row_key("layout_back", "Back", function() TOOLS.layout(true) end,
     "Everything as it was before the Studio Pro layout", TOOLS.layout_kept) },
+}
+-- the arrangement as Studio Pro shows it (tools/arrange.lua)
+local ARR = dofile(HERE .. "tools/arrange.lua")
+local function said(ok, why) msg = ok == false and { why or "That did not work.", C.bad } or nil end
+local function strip_row(id, which, about)
+  return ARR.CAN and switch(id, function() return ARR.strip(which) end, function(on) said(ARR.set_strip(which, on)) end, about)
+    or function(dl, right, y)
+      local text = "needs js_ReaScriptAPI (ReaPack)"
+      r.ImGui_DrawList_AddText(dl, right - r.ImGui_CalcTextSize(ctx, text), y + (ROW - 13) / 2, C.dim, text)
+    end
+end
+local ARRANGE = {
+  { label = "Everything below at once", draw = function(...)
+    local kept = ARR.kept()
+    return row_key("arr_all", kept and "Back" or "Set", function() if kept then said(ARR.back()) else said(ARR.all()) end end,
+      kept and "The options below as they were before Set" or "All the options below the way Studio Pro has them. How it was is kept: Back puts that back")(...)
+  end },
+  { label = "Strip above the tracks", draw = strip_row("arr_head", "head",
+    "Studio Pro's keys in the place of REAPER's main toolbar: options, automation, ruler, marker and arranger track,\ntrack list, add tracks; with the names of the ruler's lanes. Your toolbar is still there when this is off") },
+  { label = "Strip below the tracks", draw = strip_row("arr_foot", "foot",
+    "All mutes, all solos and all effects off with one click (and back with the next), and the height of the tracks.\nIn the place of REAPER's line of information about the track") },
+  { label = "Names inside the items", draw = switch("arr_names", ARR.names, ARR.set_names, "Off: above the items, as REAPER has them") },
+  { label = "Buttons on the items", draw = switch("arr_buttons", ARR.buttons, ARR.set_buttons, "Mute, FX, lock, notes and the others on the items. Studio Pro has none there") },
+  { label = "Only bars in the ruler (this project)", draw = switch("arr_bars", ARR.bars, ARR.set_bars, "Bar numbers, without the time under them.\nREAPER keeps this with each project: for another one switch it on there too") },
+  { label = "Master on the right (this project)", draw = switch("arr_master", ARR.master, ARR.set_master, "REAPER has it on the left.\nIt keeps this with each project: for another one switch it on there too") },
 }
 local TOOLBAR = {
   { label = "Show the tool bar", draw = switch("bar", bar_shown, set_bar,
@@ -504,7 +529,8 @@ local TRANSPORT = {
   { label = "Play rate", draw = param_switch("proTransRate", "The play rate box in the transport") },
   { label = "MIDI, performance and sync", draw = param_switch("proTransTools", "The boxes with the MIDI keyboard, performance meter, sync, pre-roll and auto-punch\n(a narrow transport has no room for them)") },
   { label = "Undo, redo and window buttons", draw = param_switch("proTransSide", "The buttons at both ends of the transport (a narrow transport has no room for them)") },
-  { label = "The i key opens", draw = chooser("Info", "The key in Studio Pro's place of the Inspector.\nTK Theme Bit's Inspector when it is installed, else REAPER's project settings") },
+  { label = "The i key opens", draw = chooser("Info", "The key in Studio Pro's place of the Inspector.\nThe key takes TK Theme Bit's Inspector by itself once TK Theme Bit is installed\n(ReaPack, TK Scripts); without it: REAPER's project settings") },
+  { label = "The channel key opens", draw = chooser("Chan", "The key in Studio Pro's place of the Channel Overview (next to the mixer key).\nChannel Overview: the Devices panel of TK Theme Bit, in Studio Pro's layout: the channel with its fader,\nall inserts next to each other and a tab per channel. The key takes it by itself\nonce TK Theme Bit is installed (ReaPack, TK Scripts); without it: the FX chain of the last touched track") },
   { label = "The folder key opens", draw = chooser("Media", "The key in Studio Pro's place of the Browser.\nTK Media Browser or TK Workbench when installed, else REAPER's Media Explorer") },
 }
 -- the user's own buttons: a row for each and one to add another, as a card
@@ -683,7 +709,7 @@ local tab = TABS[1]
 for _, name in ipairs(TABS) do if name == r.GetExtState("TK Theme Pro", "tab") then tab = name end end
 
 -- the theme's switches of one tab back to what they were
-local IN_TRANSPORT = { proInfoBy = true, proMediaBy = true }
+local IN_TRANSPORT = { proInfoBy = true, proChanBy = true, proMediaBy = true }
 local function defaults(transport)
   if not button("Back to defaults", 130) then return end
   for name, p in pairs(P) do
@@ -692,7 +718,7 @@ local function defaults(transport)
       if name == "proTcpLists" then tcp_lists(p.def) else set_param(name, p.def, true) end
     end
   end
-  if transport then KEYED.reset() end             -- (the user's own buttons stay)
+  if transport then KEYED.reset() TOOLS.keys_reset() end             -- (the user's own buttons stay)
 end
 
 local function footer(text, colour)
@@ -736,6 +762,7 @@ function PAGE.Transport()
 end
 function PAGE.Workspace()
   card("LAYOUT", LAYOUT)
+  card("ARRANGEMENT AS IN STUDIO PRO", ARRANGE)
   card("TOOL BAR", TOOLBAR)
   if WINDOWS then card("REAPER WINDOW", WINDOW) end
   card("LIT TRANSPORT KEYS AND COLOURS FOR OTHER TK SCRIPTS", SCRIPTS)

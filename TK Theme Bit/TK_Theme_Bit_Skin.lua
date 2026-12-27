@@ -166,9 +166,22 @@ function SK.keep(c)
   if not kept[c] then kept[c] = true; forget() end
 end
 
+-- Studio Pro's own greys, whatever tint the theme has: for a window that sets SK.neutral, a function that says
+-- when (the Devices panel in its Studio Pro view). The accent stays the theme's; a light theme stays as it is
+local NEUTRAL = { base = "0B0C0E", panel = "1D1E21", raised = "3C3F44", glass = "060708", dim = "6A6E74", soft = "A4A9B0",
+  text = "E0E4E8", ink = "FFFFFF" }
+-- (it may also give greys of its own: a table as NEUTRAL, with a name in id)
+local function neutral()
+  local n = SK.neutral and SK.neutral()
+  return n == true and NEUTRAL or type(n) == "table" and n or nil
+end
 function SK.load(text)
   P, kept = {}, {}
   for k, v in text:gmatch("(%w+)=#(%x%x%x%x%x%x)") do P[k] = rgb(v) end
+  local own_greys = neutral()
+  if own_greys and not text:find("mode=light", 1, true) then
+    for k, v in pairs(own_greys) do if k ~= "id" then P[k] = rgb(v) end end
+  end
   if P.accent and (SK.hue or 0) ~= 0 then P.accent = turn(P.accent, SK.hue) end
   local K, W = { 0, 0, 0 }, { 255, 255, 255 }
   SK.light = text:find("mode=light", 1, true) ~= nil
@@ -186,7 +199,33 @@ end
 -- twice a second: is following on, and which theme is loaded (its colours may have changed)
 local next_at, seen, busy = 0, nil, false
 function SK.any() return r.GetExtState(SK.EXT, SK.KEY) == "any" end
-function SK.follow() return r.GetExtState(SK.EXT, SK.KEY) == "follow" or SK.any() end
+-- TK Theme Pro loaded, and never a choice made: its colours come by themselves
+function SK.pro_default() return r.GetExtState(SK.EXT, SK.KEY) == "" and SK.is_pro() end
+local pro, pro_at = false, 0
+function SK.is_pro()
+  local now = r.time_precise()
+  if now >= pro_at then
+    pro_at = now + 0.5
+    pro = ((r.GetLastColorThemeFile() or ""):match("([^\\/]+)$") or ""):find("TK Theme Pro", 1, true) ~= nil
+  end
+  return pro
+end
+-- How a window is laid out: "bitwig", or "studio" (as Studio Pro, for TK Theme Pro). The setting (ExtState
+-- "TK Theme Bit" / "view"): those two, or "auto" (the default): what suits the theme that is loaded.
+-- A window without a view of its own for it takes no notice. which: "inspector" has a setting of its own
+-- ("view_inspector"); without it, the Devices panel's.
+SK.VIEWS = { "auto", "bitwig", "studio" }
+function SK.view_mode(which)
+  local v = r.GetExtState(SK.EXT, which and "view_" .. which or "view")
+  return (v == "bitwig" or v == "studio") and v or "auto"
+end
+function SK.view(which)
+  local v = SK.view_mode(which)
+  if v == "auto" then return SK.is_pro() and "studio" or "bitwig" end
+  return v
+end
+function SK.view_set(v, which) r.SetExtState(SK.EXT, which and "view_" .. which or "view", v, true); next_at = 0 end
+function SK.follow() return r.GetExtState(SK.EXT, SK.KEY) == "follow" or SK.any() or SK.pro_default() end
 function SK.mode() return SK.any() and "any" or SK.follow() and "follow" or "bit" end
 function SK.set(mode) r.SetExtState(SK.EXT, SK.KEY, mode, true); next_at = 0 end       -- "bit", "follow" or "any"
 function SK.watch()
@@ -210,7 +249,7 @@ function SK.watch()
   SK.other = other                                   -- (a theme that is no TK Theme is followed)
   local hue = tonumber(r.GetExtState(SK.EXT, "accent_hue")) or 0
   local mc = r.GetExtState(SK.EXT, "mod_colour")
-  local key = (text or "") .. "|" .. hue .. "|" .. mc
+  local key = (text or "") .. "|" .. hue .. "|" .. mc .. (neutral() and "|n" .. (neutral().id or "") or "")
   if key == seen then return end
   seen = key
   SK.hue = hue

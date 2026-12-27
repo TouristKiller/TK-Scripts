@@ -17,13 +17,23 @@ end
 
 local param
 local TOOLS                                                       -- tools/tools.lua, when it is first needed
--- the folder key can open a script instead (TK Theme Pro's settings): lit when that is on
-local function media()
-  local _, by = param("proMediaBy")
-  if not by or by < 1 then return on(50124) end
+-- the folder and the channel key can open a script instead (TK Theme Pro's settings): lit when that is on.
+-- nil: the key has REAPER's own
+local function tools()
   TOOLS = TOOLS or dofile((debug.getinfo(1, "S").source:match("^@?(.*[\\/])") or "") .. "tools/tools.lua")
-  local c = TOOLS.KEYS.Media[math.floor(by) + 1]
+  return TOOLS
+end
+local function chosen(key, name)
+  local _, by = param(name)
+  if not by or by < 1 then return nil end
+  tools()
+  local c = TOOLS.KEYS[key][math.floor(by) + 1]
   return c ~= nil and TOOLS.choice_on(c)
+end
+local function media()
+  local is = chosen("Media", "proMediaBy")
+  if is == nil then return on(50124) end
+  return is
 end
 
 -- in the order of T_STATES in tk_pro_gen.py: bit 1, 2, 4, ...
@@ -31,7 +41,9 @@ local KEYS = {
   function() return on(40078) end,                                -- mixer
   media,                                                          -- media explorer, or what was chosen
   function() return r.MIDIEditor_GetActive() ~= nil end,
-  function()                                                      -- FX chain of the last touched track
+  function()                                                      -- FX chain of the last touched track, or what was chosen
+    local is = chosen("Chan", "proChanBy")
+    if is ~= nil then return is end
     local tr = r.GetLastTouchedTrack()
     return tr ~= nil and r.TrackFX_GetChainVisible(tr) ~= -1
   end,
@@ -434,7 +446,7 @@ end
 -- bar). After an update one of them may still run the old code until REAPER restarts; two that see
 -- things differently make a key blink. So one of them does it: the newest version, and of those the
 -- one that has it (it says so ten times a second; the others take over when it stops).
-local REV, ARB = 3, "TK Theme Pro State"
+local REV, ARB = 5, "TK Theme Pro State"
 local ID = tostring({}):match("%x+$") .. ("%d"):format(math.floor(r.time_precise() * 1000 % 1e6))
 local function newest(now)
   local top, who, at = r.GetExtState(ARB, "rev"):match("^(%d+) (%S+) ([%d.]+)$")
@@ -448,7 +460,7 @@ end
 -- sees it otherwise, we keep still for a while instead of writing it back (which made it blink).
 local mine, quiet_till, quiet = {}, 0, 5
 
-local next_at, ours = 0, false
+local next_at, ours, keys_at = 0, false, 0
 function STATE.watch(now, PAL)
   if ours then
     SPLIT.mouse(now)
@@ -460,6 +472,10 @@ function STATE.watch(now, PAL)
   if not ours then next_at, SPLIT.drag, SPLIT.last = now + 1, nil, nil let_go() EMPTY.leave() return end
   if not SPLIT.drag then SPLIT.apply() end
   if not newest(now) or now < quiet_till then mine = {} return end
+  if now >= keys_at then                         -- the i and the channel key: Bit's panels once TK Theme Bit is there
+    keys_at = now + 5
+    tools().keys_auto()
+  end
   local changed
   for name, value in pairs({ proState = lit(), proUnits = units(), proRate = rate() }) do
     local i, old = param(name)

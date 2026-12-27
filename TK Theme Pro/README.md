@@ -25,6 +25,12 @@ Quantize panel and a settings window. Made by TouristKiller. Not affiliated with
 - **Tool bar** (its own window, docks on top): arrow, range, split, eraser, pencil, mute, bend and
   listen tools, quantize, snap, follow and zoom, the Scratch Pad and more. Right-click a key for
   more options.
+- **The arrangement as in Studio Pro** (Settings > Workspace; one key sets it, the same key puts it back):
+  a strip above the tracks with options, automation, ruler, Marker and Arranger track, a menu for which tracks are shown (with views of your own) and a
+  plus (in the place of REAPER's main toolbar); a strip below them with all mutes, solos and effects off
+  and back on, and the height of the tracks; names inside the items, only bars in the ruler, the master
+  on the right (REAPER keeps these last two with each project). New sections (Intro, Verse, Chorus...)
+  at the edit cursor from the plus of the Arranger track.
 - **Your own buttons** in the tool bar: right-click on an empty place in it, *Add a button...*, and pick any
   action or script. With a text or one of REAPER's toolbar icons. Drag them in the order you like and
   choose where their box stands. Boxes you don't use can be hidden there too.
@@ -42,8 +48,9 @@ Quantize panel and a settings window. Made by TouristKiller. Not affiliated with
   theme's own keys (mixer, markers, undo, metronome...), and up to three buttons of your own with
   an icon of the theme, lit while their action is on. Play, stop, pause, record and repeat are
   REAPER's own and stay as they are.
-- The i and folder keys of the transport can open TK Theme Bit's Inspector, TK Media Browser or
-  TK Workbench when those are installed.
+- With TK Theme Bit installed, two keys of the transport open and close its panels, in Studio Pro's
+  layout: the i key the **Inspector**, the channel key the **Channel Overview** (Devices). The folder
+  key can open TK Media Browser or TK Workbench when those are installed.
 
 ![Start page](images/start.png) ![Settings](images/settings.png)
 
@@ -51,6 +58,8 @@ Quantize panel and a settings window. Made by TouristKiller. Not affiliated with
 
 - REAPER 7
 - **ReaImGui** and **js_ReaScriptAPI** (both through ReaPack, ReaTeam Extensions)
+- Optional: **TK Theme Bit** (same repository) for the Channel Overview, the Inspector and the clip
+  launcher. Everything else works without it
 - Recommended: **SWS** (some snap options, opening web pages and folders)
 - REAPER's menu bar in the theme's colours: **TK Native Helper 1.1.0+** (Windows only)
 
@@ -67,13 +76,15 @@ Quantize panel and a settings window. Made by TouristKiller. Not affiliated with
 - A theme cannot see if a track is MIDI, mono or stereo: every track gets the same icon.
 - The split between inserts and sends and the height of the faders are the same for all mixer strips.
 - The meter's dB scale is REAPER's, evenly spaced; it does not run along with the fader's.
+- The strips at the track list are drawn over REAPER's own windows (js_ReaScriptAPI). In a narrow track panel
+  the one above leaves out some of its keys.
 - The Scratch Pad plays with its own play key, not with REAPER's transport.
 - No snap to zero crossings and no groove quantize: REAPER has no such snap.
 - The shortcuts are for REAPER's main window; the MIDI editor keeps its own. Studio Pro keys that
   REAPER has nothing for are left out. While they are on, a key that is not in the list does what it
   does in REAPER as it comes.
-- With the Studio Pro layout the right docker can end up next to the tool bar (REAPER's docker
-  order).
+- With the Studio Pro layout a docker you have on the right can end up next to the tool bar (REAPER's
+  docker order).
 - At 150 % and more the left block of the tool bar drops out when the bar is too narrow.
 
 Feedback is welcome in the forum thread.

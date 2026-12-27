@@ -45,6 +45,7 @@ local s = tonumber(r.GetExtState(EXT, "scale")) or 1
 local sheet = tonumber(r.GetExtState(EXT, "sheet")) or 100
 local pictures = r.GetExtState(EXT, "pictures")
 local ax, ay = r.GetExtState(EXT, "at"):match("(%-?%d+) (%-?%d+)")
+local lift = tonumber(r.GetExtState(EXT, "at"):match("%S+ %S+ (%d+)"))        -- how high the key above it is, in real pixels
 ax, ay = tonumber(ax) or 0, tonumber(ay) or 0
 local function px(v) return math.floor(v * s + 0.5) end
 
@@ -105,7 +106,7 @@ end
 local W, H = size()
 local L, T, R, B = r.my_getViewport(0, 0, 0, 0, ax, ay, ax + 1, ay + 1, true)
 local wx, wy = math.max(L, math.min(ax, R - W - px(ROOT.w))), ay
-if wy + px(ROOT.h) > B then wy = math.max(T, ay - px(ROOT.h) - px(40)) end
+if wy + px(ROOT.h) > B then wy = math.max(T, ay - px(ROOT.h) - (lift or px(40))) end
 
 gfx.init(TITLE, W, H, 0, -30000, -30000)
 local hwnd = r.JS_Window_Find(TITLE, true)

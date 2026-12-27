@@ -861,7 +861,7 @@
 
  <category name="TK Theme Bit">
     <reapack name="TK_Theme_Bit" type="script" desc="TK Theme Bit">
-    <version name="0.9.56" author="TouristKiller" time="2026-12-26T22:37:55Z">
+    <version name="0.9.57" author="TouristKiller" time="2026-12-27T13:56:07Z">
      <source main="main" file="TK_Theme_Bit_Settings.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Settings.lua</source>
      <source main="main" file="TK_Theme_Bit_File_Menu.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_File_Menu.lua</source>
      <source main="main" file="TK_Theme_Bit_Add_Menu.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Add_Menu.lua</source>
@@ -896,6 +896,12 @@
      <source file="TK_Theme_Bit_Devices_Help.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Devices_Help.lua</source>
      <source file="TK_Theme_Bit_Key.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Key.lua</source>
      <source file="TK_Theme_Bit_Note_Mod.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Note_Mod.lua</source>
+     <source file="TK_Theme_Bit_Studio_View.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Studio_View.lua</source>
+     <source file="TK_Theme_Bit_Studio_Knob.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Studio_Knob.lua</source>
+     <source file="TK_Theme_Bit_Studio_Inspector.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Studio_Inspector.lua</source>
+     <source file="TK_Theme_Bit_Notes.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Notes.lua</source>
+     <source file="notes/TK_Notes_Store.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/notes/TK_Notes_Store.lua</source>
+     <source file="notes/json.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/notes/json.lua</source>
      <source file="TK_Theme_Bit_Faces.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Faces.lua</source>
      <source file="TK_Theme_Bit_Wavetables.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Wavetables.lua</source>
      <source file="TK_Theme_Bit_Controller.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Controller.lua</source>
@@ -925,7 +931,11 @@
      <source type="theme" file="TK Theme Bit.ReaperThemeZip">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK%20Theme%20Bit.ReaperThemeZip</source>
      <source type="theme" file="TK Theme Bit.ReaperTheme">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK%20Theme%20Bit.ReaperTheme</source>
      <changelog><![CDATA[
-+ TK Grid: Dice. Roll five dice for a new synth or effect, made of ordinary modules. Choose a mood, throw one die again, or lock the ones you like
++ Devices: a second layout, after the Channel Overview of Studio Pro: a channel strip with a fader, the devices with their names and presets above them, eight knobs per plug-in, and the channels as tabs
++ Inspector: a second layout too, after Studio Pro's: track, clip, inserts and sends and the channel's fader in one narrow strip, each part to fold
++ Settings: Layout of Devices and Layout of the Inspector. Automatic (the default) is Studio Pro's with TK Theme Pro loaded and Bitwig's with every other theme. The Bitwig layout looks as before
++ With TK Theme Pro loaded, the windows take its colours by themselves
++ The notes of a track are the same everywhere: the Inspector and Devices show and write the notes of TK Notes and TK Workbench when you have those, and REAPER's own track notes when you do not. Notes made with SWS are shown too
 ]]></changelog>
     </version>
     </reapack>
@@ -933,8 +943,20 @@
 
   <category name="TK Theme Pro">
     <reapack name="TK_Theme_Pro" type="script" desc="TK Theme Pro">
-    <version name="0.5.1" author="TouristKiller" time="2026-12-23T14:29:30Z">
-      <changelog><![CDATA[# REAPER's own plug-ins (ReaComp, ReaEQ, ReaDelay...) and other windows with faders showed small knobs in their place: they have faders again, in the style of the theme]]></changelog>
+    <version name="0.6.0" author="TouristKiller" time="2026-12-27T13:51:35Z">
+      <changelog><![CDATA[# The arrangement as in Studio Pro (Settings > Workspace): one key sets it, the same key puts your own back. Or switch on only the parts you like
+# Strip above the tracks: options, automation, ruler, Marker and Arranger track, the menu for which tracks are shown, add tracks, with the names of the ruler's lanes and new sections (Intro, Verse, Chorus...) with one click
+# Strip below the tracks: all mutes, all solos and all effects off with a click and back with the next, and the height of the tracks from Minimal to X-Large
+# Names inside the items, no buttons on them, only bars in the ruler, the master on the right in the mixer
+# The lanes of the ruler have their own background and a line between them
+# On a 125% screen the text of the track panel and the mixer has its proper size again, and the track numbers are bold (the theme asked for fonts REAPER does not have)
+# Studio Pro layout: the Media Explorer is left alone, it is no longer opened or moved to the right
+# Back to my layout works after a restart of REAPER too, and the Start page keeps all pinned and hidden projects (only the first one was kept)
+# With TK Theme Bit installed, the channel key of the transport opens and closes the Channel Overview: the Devices panel of TK Theme Bit in Studio Pro's layout. Without it the key opens the FX chain, as before (Settings > Transport)
+# The same for the i key: it opens and closes TK Theme Bit's Inspector, which has a layout as Studio Pro's now. Without TK Theme Bit it opens the project settings, as before
+# Inserts and sends in the track panel are see-through now, as the record input: the colour of the track shows through
+# Under the controls the sends (or the Routing field) follow the last insert more closely, and the lists show a scroll bar only when they do not fit
+# The list key of the strip above the tracks opens a menu: show only the selected, record-armed, MIDI or audio tracks, the ones with items or the folders, go back to how it was, and keep views of your own in the project. The mixer follows if you like, and the key shows how many tracks are hidden. Right-click: REAPER's track manager]]></changelog>
       <source main="main" file="TK_Theme_Pro_Settings.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/TK_Theme_Pro_Settings.lua</source>
       <source main="main" file="TK_Theme_Pro_Toolbar.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/TK_Theme_Pro_Toolbar.lua</source>
       <source main="main" file="tools/TK_Theme_Pro_Start.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/tools/TK_Theme_Pro_Start.lua</source>
@@ -948,6 +970,7 @@
       <source main="main" file="tools/TK_Theme_Pro_Layout.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/tools/TK_Theme_Pro_Layout.lua</source>
       <source main="main" file="tools/TK_Theme_Pro_Layout_Back.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/tools/TK_Theme_Pro_Layout_Back.lua</source>
       <source main="main" file="tools/TK_Theme_Pro_Info.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/tools/TK_Theme_Pro_Info.lua</source>
+      <source main="main" file="tools/TK_Theme_Pro_Chan.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/tools/TK_Theme_Pro_Chan.lua</source>
       <source main="main" file="tools/TK_Theme_Pro_Media.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/tools/TK_Theme_Pro_Media.lua</source>
       <source main="main" file="tools/TK_Theme_Pro_Tool_Arrow.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/tools/TK_Theme_Pro_Tool_Arrow.lua</source>
       <source main="main" file="tools/TK_Theme_Pro_Tool_Range.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/tools/TK_Theme_Pro_Tool_Range.lua</source>
@@ -959,6 +982,7 @@
       <source main="main" file="tools/TK_Theme_Pro_Tool_Listen.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/tools/TK_Theme_Pro_Tool_Listen.lua</source>
       <source file="TK_Theme_Pro_Palette.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/TK_Theme_Pro_Palette.lua</source>
       <source file="TK_Theme_Pro_State.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/TK_Theme_Pro_State.lua</source>
+      <source file="TK_Theme_Pro_Strips.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/TK_Theme_Pro_Strips.lua</source>
       <source file="TK_Theme_Pro_Watch.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/TK_Theme_Pro_Watch.lua</source>
       <source file="tools/TK_Theme_Pro_Button.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/tools/TK_Theme_Pro_Button.lua</source>
       <source file="tools/TK_Theme_Pro_Key_Ahead.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/tools/TK_Theme_Pro_Key_Ahead.lua</source>
@@ -988,6 +1012,7 @@
       <source file="tools/TK_Theme_Pro_Keys_Start.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/tools/TK_Theme_Pro_Keys_Start.lua</source>
       <source file="tools/TK_Theme_Pro_Menu.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/tools/TK_Theme_Pro_Menu.lua</source>
       <source file="tools/TK_Theme_Pro_Tool_Click.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/tools/TK_Theme_Pro_Tool_Click.lua</source>
+      <source file="tools/arrange.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/tools/arrange.lua</source>
       <source file="tools/grid.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/tools/grid.lua</source>
       <source file="tools/keys.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/tools/keys.lua</source>
       <source file="tools/look.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/tools/look.lua</source>
@@ -995,6 +1020,7 @@
       <source file="tools/own.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/tools/own.lua</source>
       <source file="tools/scratch.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/tools/scratch.lua</source>
       <source file="tools/tools.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/tools/tools.lua</source>
+      <source file="tools/tracks.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/tools/tracks.lua</source>
       <source file="tools/transport.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/tools/transport.lua</source>
       <source file="tools/transport_keys.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/tools/transport_keys.lua</source>
       <source file="tools/view.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/tools/view.lua</source>
@@ -1016,6 +1042,10 @@
       <source file="toolbar/200lightbox.png">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/toolbar/200lightbox.png</source>
       <source file="toolbar/map.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/toolbar/map.lua</source>
       <source file="toolbar/own_icons.png">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/toolbar/own_icons.png</source>
+      <source file="toolbar/strip100.png">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/toolbar/strip100.png</source>
+      <source file="toolbar/strip125.png">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/toolbar/strip125.png</source>
+      <source file="toolbar/strip150.png">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/toolbar/strip150.png</source>
+      <source file="toolbar/strip200.png">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/toolbar/strip200.png</source>
       <source file="colours.zip">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/colours.zip</source>
       <source type="theme" file="TK Theme Pro.ReaperThemeZip">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/TK%20Theme%20Pro.ReaperThemeZip</source>
       <source type="theme" file="TK Theme Pro.ReaperTheme">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Pro/TK%20Theme%20Pro.ReaperTheme</source>

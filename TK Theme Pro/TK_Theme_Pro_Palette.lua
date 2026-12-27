@@ -90,6 +90,7 @@ end
 local START = {
   watch = { "-- TK Theme Pro: colours for the other TK scripts", "TK_Theme_Pro_Watch.lua" },
   bar = { "-- TK Theme Pro: tool bar", "TK_Theme_Pro_Toolbar.lua" },
+  strips = { "-- TK Theme Pro: strips at the track list", "TK_Theme_Pro_Strips.lua" },
   start = { "-- TK Theme Pro: Start window", "tools/TK_Theme_Pro_Start.lua" },
   keys = { "-- TK Theme Pro: Studio Pro's shortcuts", "tools/TK_Theme_Pro_Keys_Start.lua" },
 }

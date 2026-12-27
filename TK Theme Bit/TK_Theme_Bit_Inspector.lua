@@ -161,8 +161,10 @@ local PALETTE = {
 local ROW_H = 18
 local edit = {}           -- the value box being typed in: id, buffer, first frame
 
+local U                    -- (filled below)
 local function col_w()    -- the label column: about 40 % of the panel
   local w = r.ImGui_GetContentRegionAvail(ctx)
+  if U.studio then return math.max(62, math.floor(w * 0.46)) end
   return math.max(68, math.floor(w * 0.43))
 end
 
@@ -181,10 +183,14 @@ local want_close = false
 -- the user's own layout, per context (track, audio clip, MIDI clip, envelope, time range):
 -- parts hidden through the header's right-click menu, and an ACTIONS block of their own
 -- actions. ctx_key: the context drawn now; any: something drawn since the main header.
-local U = { ctx_key = "track", any = false, hidden = {}, actions = {} }
+U = { ctx_key = "track", any = false, hidden = {}, actions = {} }
 U.OPS = TKBIT_OPS            -- started by TK_Theme_Bit_Operators.lua: only the OPERATORS, in a small window
 U.WHAT = U.OPS and "operators" or "inspector"
 local function head(title, main)
+  if U.nohead then                             -- (the Studio view has a bar of its own over it)
+    if main then U.any = false end
+    return
+  end
   if not main then r.ImGui_Dummy(ctx, 0, 4) end
   if main then U.any = false end
   local dl = r.ImGui_GetWindowDrawList(ctx)
@@ -241,6 +247,13 @@ end
 local function row(text, draw)
   local cw = col_w()
   local x0 = r.ImGui_GetCursorPosX(ctx)
+  if U.studio then                             -- (as Studio Pro: the label at the left)
+    local sx, sy = r.ImGui_GetCursorScreenPos(ctx)
+    r.ImGui_DrawList_AddTextEx(r.ImGui_GetWindowDrawList(ctx), font, 12, sx + 3, sy + (ROW_H - r.ImGui_GetTextLineHeight(ctx)) / 2, C.label, U.fit(text, cw - 8))
+    r.ImGui_SetCursorPosX(ctx, x0 + cw)
+    draw((r.ImGui_GetContentRegionAvail(ctx)))
+    return
+  end
   r.ImGui_PushFont(ctx, font_bold, 12)
   local tw = r.ImGui_CalcTextSize(ctx, text)
   r.ImGui_SetCursorPosX(ctx, x0 + cw - 6 - tw)
@@ -341,13 +354,14 @@ local function vbox(id, t, text, opts)
   if r.ImGui_IsItemDeactivated(ctx) then done = true end
 
   r.ImGui_DrawList_AddRectFilled(dl, x, y, x + w, y + ROW_H, C.field, 2)
-  if not opts.plain then
+  if U.studio then U.frame_box(dl, x, y, w) end
+  if not opts.plain and not U.studio then
     -- as Bitwig: no fill, a short orange tick at the left marks a value you can drag
     r.ImGui_DrawList_AddRectFilled(dl, x + 3, y + 4, x + 5, y + ROW_H - 4, C.accent)
   end
   local tw, th = r.ImGui_CalcTextSize(ctx, text)
   r.ImGui_DrawList_PushClipRect(dl, x + 2, y, x + w - 2, y + ROW_H, true)
-  r.ImGui_DrawList_AddText(dl, math.max(x + 4, x + w - 6 - tw), y + (ROW_H - th) / 2, C.value, text)
+  r.ImGui_DrawList_AddText(dl, U.studio and math.max(x + 4, math.floor(x + (w - tw) / 2)) or math.max(x + 4, x + w - 6 - tw), y + (ROW_H - th) / 2, C.value, text)
   r.ImGui_DrawList_PopClipRect(dl)
   return new, moved, done
 end
@@ -359,10 +373,44 @@ local function tbox(text, col)
   local dl = r.ImGui_GetWindowDrawList(ctx)
   r.ImGui_Dummy(ctx, w, ROW_H)
   r.ImGui_DrawList_AddRectFilled(dl, x, y, x + w, y + ROW_H, C.field, 2)
+  if U.studio then U.frame_box(dl, x, y, w) end
   local tw, th = r.ImGui_CalcTextSize(ctx, text)
   r.ImGui_DrawList_PushClipRect(dl, x + 2, y, x + w - 2, y + ROW_H, true)
-  r.ImGui_DrawList_AddText(dl, math.max(x + 4, x + w - 6 - tw), y + (ROW_H - th) / 2, col or C.value, text)
+  r.ImGui_DrawList_AddText(dl, U.studio and math.max(x + 4, math.floor(x + (w - tw) / 2)) or math.max(x + 4, x + w - 6 - tw), y + (ROW_H - th) / 2, col or C.value, text)
   r.ImGui_DrawList_PopClipRect(dl)
+end
+
+-- Studio Pro's boxes, for that view (U.studio, the colours: TK_Theme_Bit_Studio_Inspector.lua): the outline of a
+-- value box, a box that opens a menu and a tick box. The last two are asked as a key
+function U.frame_box(dl, x, y, w)
+  r.ImGui_DrawList_AddRect(dl, x, y, x + w, y + ROW_H, r.ImGui_IsItemHovered(ctx) and U.studio.over or U.studio.line, 2, 0, 1)
+end
+function U.drop(id, text, _, w)
+  local x, y = r.ImGui_GetCursorScreenPos(ctx)
+  local hit = r.ImGui_InvisibleButton(ctx, "##k" .. id, w, ROW_H)
+  local dl = r.ImGui_GetWindowDrawList(ctx)
+  r.ImGui_DrawList_AddRectFilled(dl, x, y, x + w, y + ROW_H, C.field, 2)
+  U.frame_box(dl, x, y, w)
+  U.drop_text(dl, x, y, w, text)
+  return hit
+end
+function U.drop_text(dl, x, y, w, text)
+  text = U.fit(text, w - 24)
+  local tw, th = r.ImGui_CalcTextSize(ctx, text)
+  r.ImGui_DrawList_AddText(dl, math.floor(x + 5 + math.max(0, w - 21 - tw) / 2), y + (ROW_H - th) / 2, C.value, text)
+  r.ImGui_DrawList_AddTriangleFilled(dl, x + w - 13, y + 7, x + w - 5, y + 7, x + w - 9, y + 11.5, C.label)
+end
+function U.tick(id, _, on)
+  local x, y = r.ImGui_GetCursorScreenPos(ctx)
+  local hit = r.ImGui_InvisibleButton(ctx, "##k" .. id, ROW_H, ROW_H)
+  local dl = r.ImGui_GetWindowDrawList(ctx)
+  r.ImGui_DrawList_AddRectFilled(dl, x, y, x + ROW_H, y + ROW_H, C.field, 2)
+  U.frame_box(dl, x, y, ROW_H)
+  if on then
+    r.ImGui_DrawList_AddLine(dl, x + 4.5, y + 9.5, x + 7.5, y + 12.5, C.text, 2)
+    r.ImGui_DrawList_AddLine(dl, x + 7.5, y + 12.5, x + 13.5, y + 5, C.text, 2)
+  end
+  return hit
 end
 
 -- a key as Bitwig draws them (and Bit's transport keys): a dark edge, a face running
@@ -376,7 +424,8 @@ local function key(id, text, on, w, h, on_col)
   if on then top, bot = on_col or C.on_top, on_col or C.on_bot end
   if hov and not on then top, bot = C.seg_hi, 0x333333FF end
   if act then top, bot = bot, top end
-  r.ImGui_DrawList_AddRectFilled(dl, x, y, x + w, y + h, C.key_edge, 3)
+  if U.studio then bot = top end               -- (flat)
+  r.ImGui_DrawList_AddRectFilled(dl, x, y, x + w, y + h, U.studio and U.studio.line or C.key_edge, U.studio and 2 or 3)
   r.ImGui_DrawList_AddRectFilledMultiColor(dl, x + 1, y + 1, x + w - 1, y + h - 1, top, top, bot, bot)
   local ink = on and 0x141414FF or C.text      -- as Bitwig: dark on an orange (on) key
   if type(text) == "function" then
@@ -472,10 +521,11 @@ local function dragbox(id, text, opts)
   if r.ImGui_IsItemClicked(ctx, 1) and opts.can_reset then reset, done = true, true end
   if r.ImGui_IsItemDeactivated(ctx) then done = true end
   r.ImGui_DrawList_AddRectFilled(dl, x, y, x + w, y + ROW_H, C.field, 2)
+  if U.studio then U.frame_box(dl, x, y, w) end
   if opts.tick then r.ImGui_DrawList_AddRectFilled(dl, x + 3, y + 4, x + 5, y + ROW_H - 4, C.accent) end
   local tw, th = r.ImGui_CalcTextSize(ctx, text)
   r.ImGui_DrawList_PushClipRect(dl, x + 2, y, x + w - 2, y + ROW_H, true)
-  r.ImGui_DrawList_AddText(dl, math.max(x + 4, x + w - 6 - tw), y + (ROW_H - th) / 2, opts.col or C.value, text)
+  r.ImGui_DrawList_AddText(dl, U.studio and math.max(x + 4, math.floor(x + (w - tw) / 2)) or math.max(x + 4, x + w - 6 - tw), y + (ROW_H - th) / 2, opts.col or C.value, text)
   r.ImGui_DrawList_PopClipRect(dl)
   return steps, nil, reset, done
 end
@@ -489,15 +539,18 @@ local function combo_box(id, preview, w, fill, onwheel)
   r.ImGui_PushStyleColor(ctx, r.ImGui_Col_FrameBg(), C.field)
   r.ImGui_PushStyleColor(ctx, r.ImGui_Col_FrameBgHovered(), 0x141414FF)
   r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), C.value)
-  r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_FramePadding(), 6, 2)
-  local open = r.ImGui_BeginCombo(ctx, "##" .. id, preview, r.ImGui_ComboFlags_NoArrowButton())
+  r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_FramePadding(), 6, U.studio and (ROW_H - r.ImGui_GetTextLineHeight(ctx)) / 2 or 2)
+  local open = r.ImGui_BeginCombo(ctx, "##" .. id, U.studio and "" or preview, r.ImGui_ComboFlags_NoArrowButton())
   r.ImGui_PopStyleVar(ctx)
   r.ImGui_PopStyleColor(ctx, 3)
   if onwheel and not open then
     local wn = U.wheel()
     if wn ~= 0 then onwheel(wn > 0 and -1 or 1) end
   end
-  r.ImGui_DrawList_AddTriangleFilled(dl, x + w - 12, y + 7, x + w - 5, y + 7, x + w - 8.5, y + 11, 0x9A9A9AFF)
+  if U.studio then
+    if not open then U.frame_box(dl, x, y, w) end
+    U.drop_text(dl, x, y, w, preview)
+  else r.ImGui_DrawList_AddTriangleFilled(dl, x + w - 12, y + 7, x + w - 5, y + 7, x + w - 8.5, y + 11, 0x9A9A9AFF) end
   if open then
     fill()
     r.ImGui_EndCombo(ctx)
@@ -537,7 +590,10 @@ U.NAMES = { track = "tracks", audio = "audio clips", midi = "MIDI clips", env = 
 U.MIDI_SECTION = 32060
 U.EXT = "TK Theme Bit"
 
-function U.on(part) return not U.hidden[U.ctx_key .. "." .. part] end
+function U.on(part)
+  if U.only and not U.only[part] then return false end       -- (the Studio view: these parts now)
+  return not U.hidden[U.ctx_key .. "." .. part]
+end
 
 -- the device menu (right-click a device in DEVICES): Bitwig's, as the Devices panel's. Active,
 -- Rename, Offline and the window are done here; what needs the Devices panel (its modulators,
@@ -945,6 +1001,10 @@ function U.menu()
       end
       text_col(C.dim, "Right-click an action to edit it.")
     end
+    if U.SI and not U.SI.on() and not U.OPS then
+      r.ImGui_Separator(ctx)
+      U.SI.layout_items()
+    end
     r.ImGui_EndPopup(ctx)
   end
   if r.ImGui_BeginPopup(ctx, "##uaedit") then
@@ -1010,14 +1070,14 @@ function U.key_row(tr, w)
   local off = si == K.CHROMATIC
   local lab = K.label(root, si)
   if not off and mode ~= "snap" then lab = lab .. (mode == "white" and ", white keys" or ", block") end
-  local bw = math.max(1, w - 46)
-  if key("bitkey", U.fit(lab, bw - 8), false, bw, ROW_H) then r.ImGui_OpenPopup(ctx, "##bitkey") end
+  local bw = math.max(1, w - (U.studio and 22 or 46))
+  if (U.studio and U.drop or key)("bitkey", U.studio and lab or U.fit(lab, bw - 8), false, bw, ROW_H) then r.ImGui_OpenPopup(ctx, "##bitkey") end
   if r.ImGui_IsItemHovered(ctx) then
     r.ImGui_SetTooltip(ctx, "The project's key, for every track with Key on. Click to change it.")
   end
-  r.ImGui_SameLine(ctx, 0, 2)
+  r.ImGui_SameLine(ctx, 0, U.studio and 4 or 2)
   local on = K.is_on(tr)
-  if key("bitkeyon", on and "On" or "Off", on, 44, ROW_H) then
+  if (U.studio and U.tick or key)("bitkeyon", on and "On" or "Off", on, 44, ROW_H) then
     if on then K.bypass(tr, true) else K.add(tr) end
     undo(on and "key off" or "key on")
   end
@@ -1062,14 +1122,14 @@ do
 end
 function U.groove_row(tr, w)
   local G = U.GR
-  local bw = math.max(1, w - 46)
-  if key("groove", U.fit(G.label(G.get(0)), bw - 8), false, bw, ROW_H) then r.ImGui_OpenPopup(ctx, "##groove") end
+  local bw = math.max(1, w - (U.studio and 22 or 46))
+  if (U.studio and U.drop or key)("groove", U.studio and G.label(G.get(0)) or U.fit(G.label(G.get(0)), bw - 8), false, bw, ROW_H) then r.ImGui_OpenPopup(ctx, "##groove") end
   if r.ImGui_IsItemHovered(ctx) then
     r.ImGui_SetTooltip(ctx, "The project's shuffle and accent, for every track with Groove on. Click to change it.")
   end
-  r.ImGui_SameLine(ctx, 0, 2)
+  r.ImGui_SameLine(ctx, 0, U.studio and 4 or 2)
   local on = G.is_on(tr)
-  if key("grooveon", on and "On" or "Off", on, 44, ROW_H) then
+  if (U.studio and U.tick or key)("grooveon", on and "On" or "Off", on, 44, ROW_H) then
     r.Undo_BeginBlock2(0)                          -- (adding the device makes a point of its own otherwise)
     if on then G.off(tr) else G.add(tr) end
     r.Undo_EndBlock2(0, on and "Inspector: groove off" or "Inspector: groove on", -1)
@@ -1331,7 +1391,7 @@ local function draw_track(tr)
       undo("track name")
     end, tcol, "track")
     if pick ~= nil then
-      r.SetTrackColor(tr, pick and rgb_native(pick) or 0)
+      r.SetMediaTrackInfo_Value(tr, "I_CUSTOMCOLOR", pick and rgb_native(pick) or 0)     -- (SetTrackColor makes 0 black)
       undo("track colour")
     end
   end
@@ -1424,11 +1484,12 @@ local function draw_track(tr)
     end
   end
 
-  -- Bitwig's comment field: the track's SWS notes (shown in SWS's Notes window too)
+  -- Bitwig's comment field: the track's notes (TK_Theme_Bit_Notes.lua says where those are)
   if not U.part("comment") then
-  elseif r.NF_GetSWSTrackNotes then
+  elseif U.NT then
     local key_ = r.GetTrackGUID(tr)
-    local buf = edit_name["note" .. key_] or r.NF_GetSWSTrackNotes(tr)
+    local note = U.NT.get(tr)
+    local buf = edit_name["note" .. key_] or note.text
     r.ImGui_PushStyleColor(ctx, r.ImGui_Col_FrameBg(), C.field)
     r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), C.label)
     r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_FrameBorderSize(), 0)
@@ -1439,16 +1500,13 @@ local function draw_track(tr)
       local x0, y0 = r.ImGui_GetItemRectMin(ctx)
       r.ImGui_DrawList_AddText(r.ImGui_GetWindowDrawList(ctx), x0 + 5, y0 + 3, C.dim, "Comment")
     end
-    if r.ImGui_IsItemActive(ctx) then edit_name["note" .. key_] = s end
-    if r.ImGui_IsItemDeactivatedAfterEdit(ctx) then
-      r.NF_SetSWSTrackNotes(tr, s)
-      undo("track comment")
-      edit_name["note" .. key_] = nil
-    elseif not r.ImGui_IsItemActive(ctx) then
-      edit_name["note" .. key_] = nil
+    if r.ImGui_IsItemActive(ctx) then
+      edit_name["note" .. key_], edit_name["from" .. key_] = s, edit_name["from" .. key_] or note
+    elseif r.ImGui_IsItemHovered(ctx) and buf ~= "" then
+      r.ImGui_SetTooltip(ctx, U.NT.tip(tr))
     end
-  else
-    label("Comment: needs SWS.")
+    if r.ImGui_IsItemDeactivatedAfterEdit(ctx) then U.NT.set(tr, s, edit_name["from" .. key_]) end
+    if not r.ImGui_IsItemActive(ctx) then edit_name["note" .. key_], edit_name["from" .. key_] = nil, nil end
   end
 
   if not U.on("devices") then return end
@@ -1579,7 +1637,10 @@ local function fade_row(item, label_, key_len, key_shape, id, len)
     if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "S-curve") end
     r.ImGui_SameLine(ctx, 0, 1)
     local other = shape ~= 0 and shape ~= 5
-    if key(id .. "more", "\u{25BE}", other, 15, ROW_H) then r.ImGui_OpenPopup(ctx, "##shapes" .. id) end
+    local arrow = U.studio and function(dl, cx, cy, ink)
+      r.ImGui_DrawList_AddTriangleFilled(dl, cx - 3.5, cy - 2, cx + 3.5, cy - 2, cx, cy + 2.5, ink)
+    end
+    if key(id .. "more", arrow or "\u{25BE}", other, 15, ROW_H) then r.ImGui_OpenPopup(ctx, "##shapes" .. id) end
     if r.ImGui_IsItemHovered(ctx) then
       r.ImGui_SetTooltip(ctx, (FADE_SHAPES[shape + 1] or "Shape") .. ". Click for all shapes.")
     end
@@ -1807,7 +1868,7 @@ local function draw_clip(item)
   end)
   if take then
     -- the loop is the source from the offset, as long as the source: shown, dim when off
-    local dimcol = loop and C.value or 0x6A3A1AFF
+    local dimcol = loop and C.value or U.studio and C.dim or 0x6A3A1AFF
     local off = r.GetMediaItemTakeInfo_Value(take, "D_STARTOFFS") / r.GetMediaItemTakeInfo_Value(take, "D_PLAYRATE")
     row("Start", function() tbox(r.format_timestr_len(off, "", pos, 2), dimcol) end)
     row("Length", function() tbox(r.format_timestr_len(source_len(take, pos), "", pos, 2), dimcol) end)
@@ -3156,6 +3217,23 @@ do
   if ok and type(p) == "table" then PAL = p end
 end
 
+-- Studio view (TK_Theme_Bit_Studio_Inspector.lua): this inspector as Studio Pro's, for TK Theme Pro
+if not U.OPS then
+  local dir = debug.getinfo(1, "S").source:match("^@?(.*[\\/])") or ""
+  local nok, nt = pcall(dofile, dir .. "TK_Theme_Bit_Notes.lua")      -- (a track's notes)
+  if nok and type(nt) == "table" then U.NT = nt end
+  local ok, v = pcall(dofile, dir .. "TK_Theme_Bit_Studio_Inspector.lua")
+  if ok and type(v) == "table" and v.init({
+    ctx = ctx, font = font, bold = font_bold, C = C, U = U, E = E, dir = dir, host = TKBIT_HOST, FOOTER = FOOTER,
+    row = row, vbox = vbox, dragbox = dragbox, key = key, combo_box = combo_box, tkey = tkey, block = block, undo = undo,
+    amp_db = amp_db, amp_to_t = amp_to_t, t_to_amp = t_to_amp, parse_db = parse_db, fxmove = fxmove,
+    colour_block = colour_block, native_rgb = native_rgb, rgb_native = rgb_native, save_chain = save_chain,
+    for_items = for_items, draw_clip = draw_clip, draw_audio_event = draw_audio_event, draw_notes = draw_notes,
+    draw_expressions = draw_expressions, draw_lane = draw_lane, draw_ai = draw_ai, draw_points = draw_points,
+    draw_time_range = draw_time_range,
+    close = function() want_close = true end, dock = function(v2) dock_to = v2 end }) then U.SI = v end
+end
+
 local function loop()
   if PAL then PAL.watch() end
   local now = r.time_precise()          -- heartbeat for Clip Edit (see below)
@@ -3180,8 +3258,16 @@ local function loop()
   -- no ImGui title bar (its blue): docked, REAPER's docker tab names it; floating, it moves
   -- by any empty spot, and the cross at the top right closes it
   local flags = r.ImGui_WindowFlags_NoCollapse() | r.ImGui_WindowFlags_NoTitleBar()
+  local studio = U.SI and U.SI.on()
+  if studio then flags = flags | r.ImGui_WindowFlags_NoScrollbar() | r.ImGui_WindowFlags_NoScrollWithMouse() end
   local visible, open = r.ImGui_Begin(ctx, "Inspector", true, flags)
-  if visible then
+  if visible and studio then
+    U.docked = r.ImGui_IsWindowDocked(ctx)
+    U.SI.frame({ item = mode == "clip" and r.GetSelectedMediaItem(0, 0), env = mode == "env" and r.GetSelectedEnvelope(0) })
+    U.menu()
+    U.wheel_frame()
+    r.ImGui_End(ctx)
+  elseif visible then
     U.docked = r.ImGui_IsWindowDocked(ctx)
     -- the panel scrolls; the footer stays at the bottom. As Bitwig: the selection's block
     -- at the top, its contents (NOTES / AUDIO EVENT) as a block at the bottom
