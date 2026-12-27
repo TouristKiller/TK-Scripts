@@ -1,6 +1,6 @@
 -- @description TK_Mixer
 -- @author TouristKiller
--- @version 1.5.0
+-- @version 1.6.0
 -- @links
 --   GitHub https://github.com/TouristKiller/TK-Scripts
 -- @about
@@ -24,11 +24,20 @@
 --   [nomain] json.lua
 --   [nomain] icon_browser.lua
 --   [nomain] mixer_settings_ui.lua
+--   [nomain] mixer_theme_images.lua
 --   [effect] TK_ChannelStrip.jsfx
 --   [effect] TK_Trim.jsfx
 --   [effect] TK_VU_Meter.jsfx
 --   Images/knob01.png
 --[[
+v1.6.0
+    + Strip style (Settings > Window & font): new style Theme, next to Classic and Modern. The Modern strip in the colours of the REAPER theme that is loaded: background, text, meters, R/M/S, modules, FX slots, sends, sidebar and menus. It follows at once when you load another theme, and within a second when you change a colour in the theme. Nothing to set up; it works with dark and light themes, and keeps text and meters readable when a theme leaves a colour out. Track colours and the cue and divider colours stay as they are. The colour settings it replaces are hidden and kept, so they are back when you choose Classic or Modern
+    + Strip style Theme: the fader knob, the fader line and the meter colours come from the images of the loaded theme (from its .ReaperThemeZip or its folder). What a theme does not have, is drawn as in Modern in the colours of the theme. The images are read once per theme and again when the theme file changes. Switch: Settings > Window & font > Theme's fader and meter
+    + Strip style Theme: R, M and S and the row with phase, monitor, routing, envelopes and FX are the buttons of the loaded theme, with their mouse-over and pressed looks. The FX button shows whether there are FX on the track and whether they are bypassed. What does not fit (a button that is a whole row of text, a lamp without a letter) is drawn as in Modern. Switch: Settings > Window & font > Theme's buttons
+    + Strip styles Modern and Theme: the whole strip can get the track colour, from top to bottom (off by default). Switch: Strip color on the sidebar's Show tab, or Settings > Channels > Color whole strip, with a strength slider. The text stays readable with any colour: a colour that is too bright (or too dark on a light theme) is toned down and keeps its hue
+    # Modern and Theme: Settings > Channels > Channel intensity did nothing; it now sets how strong the track colour is in the number bar and the name bar
+    # Modern and Theme: the words HOT!, Loud and Low no longer run through the buttons or the FX bar above the fader
+
 v1.5.0
     + Settings: new Settings window in the style of TK Theme (as in TK Trackname and TK Transport): page list on the left, settings grouped in cards
     + Settings: 16 pages in 5 groups (Mixer, Channels, Channel Strip, Routing, Organize); Strip is split into Strip, Compressor, Limiter and EQ
@@ -438,6 +447,10 @@ local settings = {
  simple_mixer_window_bg_color = 0x1E1E1EFF,
  simple_mixer_follow_palette = false,
  simple_mixer_strip_style = "classic",
+ simple_mixer_theme_images = true,
+ simple_mixer_theme_buttons = true,
+ simple_mixer_strip_track_color = false,
+ simple_mixer_strip_track_color_strength = 0.35,
  simple_mixer_module_size = "large",
  simple_mixer_knob_wheel = "ctrl",
  simple_mixer_trim_knob_track_color = 0x555555FF,
@@ -3250,7 +3263,7 @@ function EQ.DrawFilterRowLarge(ctx, dl, x, y, w, h, track, fx_index)
   local pw, ph = math.min(30, w * 0.4), 11
   local px, py = cx - pw / 2, y + 3
   r.ImGui_DrawList_AddRectFilled(dl, px, py, px + pw, py + ph, on and pill_on or (m and m.raised or MixerTone(0x3A3A3AFF)), ph / 2)
-  EQ.Text(ctx, dl, cx, py + 1.5, 8, on and 0xFFFFFFFF or off_col, name, "c")
+  EQ.Text(ctx, dl, cx, py + 1.5, 8, on and (m and m.on_accent or 0xFFFFFFFF) or off_col, name, "c")
   r.ImGui_SetCursorScreenPos(ctx, px, py)
   local toggle = r.ImGui_InvisibleButton(ctx, "##eqpill_" .. name .. "_" .. tostring(track), pw, ph)
   if r.ImGui_IsItemHovered(ctx) then
@@ -5981,8 +5994,10 @@ end
 -- ---------------------------------------------------------------------------
 
 -- Dark palette for the sidebar: the Settings window's look (or the TK Theme
--- palette it follows), or Graphite when that look is a light one
+-- palette it follows), or Graphite when that look is a light one. With strip
+-- style Theme: the colours of the loaded REAPER theme, light or dark
 function MixerSidebarColors()
+ if MixerThemeStyle() then return MixerThemePalette() end
  local S = MixerSettingsUI
  S.refresh()
  local c = S.c
@@ -6196,6 +6211,487 @@ do
  end
 end
 
+-- ---------------------------------------------------------------- Strip style Theme
+-- The Modern strip in the colours of the REAPER theme that is loaded. A theme
+-- has only a few colours a mixer can use, and often leaves some at the value
+-- of the theme it was made from (dark text for a light name bar, for example),
+-- so only the hue is taken over: the mixer background comes from the theme as
+-- it is, text and greys are then set to a fixed contrast with it, and a meter
+-- colour that would not show is replaced.
+
+do
+local BG = { "col_mixerbg", "col_tracklistbg", "col_main_bg2" }
+local TEXT = { "col_main_text2", "col_main_text", "col_tcp_text", "col_tcp_textsel" }
+local ACCENT = { "col_seltrack", "mcp_fx_normal", "col_tl_bgsel", "docker_selface", "col_vubot", "mcp_sends_normal" }
+local OTHER = { "col_vubot", "col_vumid", "col_vuclip", "mcp_fx_normal", "mcp_fx_bypassed", "mcp_fx_offlined" }
+local mix = function(a, b, t) return MixerSettingsUI.mix(a, b, t) end
+
+local function theme_color(key)
+ local v = r.GetThemeColor and r.GetThemeColor(key, 0) or -1
+ if not v or v < 0 then return nil end
+ local r8, g8, b8 = r.ColorFromNative(v & 0xFFFFFF)
+ return (r8 << 16) | (g8 << 8) | b8
+end
+
+local function luminance(c)
+ local function lin(v)
+  v = v / 255
+  return v <= 0.03928 and v / 12.92 or ((v + 0.055) / 1.055) ^ 2.4
+ end
+ return 0.2126 * lin((c >> 16) & 255) + 0.7152 * lin((c >> 8) & 255) + 0.0722 * lin(c & 255)
+end
+
+local function contrast(a, b)
+ local la, lb = luminance(a), luminance(b)
+ if la < lb then la, lb = lb, la end
+ return (la + 0.05) / (lb + 0.05)
+end
+
+local function saturation(c)
+ local r8, g8, b8 = (c >> 16) & 255, (c >> 8) & 255, c & 255
+ local hi = math.max(r8, g8, b8)
+ return hi == 0 and 0 or (hi - math.min(r8, g8, b8)) / hi
+end
+
+-- black or white, whichever reads best on c
+local function on(c) return contrast(0xFFFFFF, c) >= contrast(0x101010, c) and 0xFFFFFF or 0x101010 end
+
+-- the first step from a to b that has this contrast with bg (b when none has)
+local function reach(a, b, bg, want)
+ for i = 0, 20 do
+  local c = mix(a, b, i / 20)
+  if contrast(c, bg) >= want then return c end
+ end
+ return b
+end
+
+-- colours: { key = rgb } as the theme gives them (missing ones left out)
+function MixerThemeBuild(colours)
+ local function first(keys, ok)
+  for _, k in ipairs(keys) do
+   local c = colours[k]
+   if c and (not ok or ok(c)) then return c end
+  end
+ end
+ local bg = first(BG) or 0x1E1E1E
+ local far = on(bg)
+ local light = far ~= 0xFFFFFF
+ local room = contrast(far, bg) -- the most contrast this background can give
+
+ -- the theme's text colour that reads best here, for its hue
+ local hue = far
+ local best = 0
+ for _, k in ipairs(TEXT) do
+  local c = colours[k]
+  if c and contrast(c, bg) > best and (luminance(c) > luminance(bg)) == not light then
+   hue, best = c, contrast(c, bg)
+  end
+ end
+ local ink = reach(hue, far, bg, math.min(9, room))
+ local text = reach(hue, far, bg, math.min(6.5, room * 0.85))
+ local p = {
+  panel = bg, light = light, ink = ink, text = text,
+  soft = reach(bg, ink, bg, math.min(4.5, room * 0.65)),
+  dim = reach(bg, ink, bg, math.min(2.4, room * 0.4)),
+  glass = mix(bg, ink, 0.05),
+  raised = mix(bg, ink, 0.14),
+  -- wells (fader groove, meter, knob track): darker than the strip, or a
+  -- little lighter on a strip that is almost black
+  base = luminance(bg) < 0.0115 and mix(bg, ink, 0.09) or mix(bg, 0x000000, light and 0.16 or 0.3),
+ }
+ p.accent = first(ACCENT, function(c) return saturation(c) > 0.35 and contrast(c, bg) >= 1.8 end)
+  or (contrast(0x4A90D9, bg) >= 1.8 and 0x4A90D9 or reach(0x4A90D9, far, bg, 1.8))
+
+ local function shows(c, against, default)
+  return c and saturation(c) > 0.2 and contrast(c, against) >= 1.6 and c or default
+ end
+ -- the low colour also marks what is on (monitor icon, module dots), on the strip itself
+ p.meter_low = reach(shows(colours.col_vubot, p.base, shows(p.accent, p.base, 0x3FBF6F)), far, light and p.base or bg, math.min(2.2, room))
+ p.meter_mid = reach(shows(colours.col_vumid, p.base, p.meter_low), far, p.base, 2.2)
+ p.meter_clip = reach(shows(colours.col_vuclip, p.base, 0xE05A4F), far, p.base, 2.2)
+ local dr, dg, db = (p.meter_clip >> 16) & 255, (p.meter_clip >> 8) & 255, p.meter_clip & 255
+ p.danger = reach(dr > dg * 1.5 and dr > db * 1.3 and p.meter_clip or 0xE04848, far, bg, 2)
+ p.warn = 0xE89A3A
+ p.on_accent, p.on_warn, p.on_danger = on(p.accent), on(p.warn), on(p.danger)
+
+ -- FX slots and sends: a tint on the raised grey, text that reads on all of them
+ local function tint(c, t) return mix(p.raised, c, t) end
+ local byp, off = colours.mcp_fx_bypassed, colours.mcp_fx_offlined
+ p.fx_bypass = tint(byp and saturation(byp) > 0.25 and byp or p.warn, 0.3)
+ p.fx_offline = tint(off and saturation(off) > 0.25 and off or p.danger, 0.3)
+ p.send, p.receive = tint(0x5FA050, 0.22), tint(0x5080C0, 0.22)
+ local fx = colours.mcp_fx_normal
+ if not fx or (luminance(fx) > luminance(p.raised)) == light then fx = text end -- the wrong side: dark on dark
+ p.fx_text = reach(fx, far, p.raised, math.min(5, contrast(far, p.raised)))
+ return p
+end
+
+-- Modern and Theme: the background of a whole strip in the track colour, or nil.
+-- A colour the grey text would not read on goes darker (dark look) or lighter
+-- (light look) and keeps its hue, so every strength stays readable
+local strip_tints, strip_texts = {}, {}
+function MixerStripTint(track)
+ if not settings.simple_mixer_strip_track_color or not track or not MixerModern() then return nil end
+ local native = r.GetTrackColor(track)
+ if not native or native == 0 then return nil end
+ local r8, g8, b8 = r.ColorFromNative(native)
+ local bg = ((settings.simple_mixer_window_bg_color or 0x1E1E1EFF) >> 8) & 0xFFFFFF
+ local soft = (MixerModernColors().soft >> 8) & 0xFFFFFF
+ local k = math.max(0.05, math.min(1, settings.simple_mixer_strip_track_color_strength or 0.35))
+ if strip_tints.bg ~= bg or strip_tints.soft ~= soft or strip_tints.k ~= k then strip_tints, strip_texts = { bg = bg, soft = soft, k = k }, {} end
+ local col = (r8 << 16) | (g8 << 8) | b8
+ local fill = strip_tints[col]
+ if not fill then
+  local far = luminance(soft) > luminance(bg) and 0x000000 or 0xFFFFFF
+  fill = (reach(mix(bg, col, k), far, soft, math.min(3.4, contrast(soft, bg) * 0.8)) << 8) | 0xFF
+  strip_tints[col] = fill
+ end
+ return fill
+end
+
+-- a small text colour (0xRRGGBBAA) that has to read on the strip being drawn
+function MixerStripReads(c)
+ local fill = mixer_state.strip_fill
+ if not fill then return c end
+ local key = fill << 32 | c
+ local got = strip_texts[key]
+ if not got then
+  local bg = fill >> 8
+  got = reach(c >> 8, on(bg), bg, 3) << 8 | c & 0xFF
+  strip_texts[key] = got
+ end
+ return got
+end
+
+function MixerThemeStyle()
+ return settings.simple_mixer_strip_style == "theme"
+end
+
+-- Looks at the theme's colours once a second and when another theme is
+-- loaded, so a change in REAPER's theme editor shows up too
+function MixerThemePalette()
+ local now = r.time_precise()
+ local file = r.GetLastColorThemeFile and r.GetLastColorThemeFile() or ""
+ local st = mixer_state.theme_pal
+ if st and st.file == file and now - st.at < 1 and now >= st.at then return st.pal end
+ local colours, sig = {}, {}
+ for _, keys in ipairs({ BG, TEXT, ACCENT, OTHER }) do
+  for _, k in ipairs(keys) do
+   local c = theme_color(k)
+   colours[k] = c
+   sig[#sig + 1] = c or -1
+  end
+ end
+ sig = table.concat(sig, ",")
+ if st and st.sig == sig then
+  st.file, st.at = file, now
+  return st.pal
+ end
+ st = { file = file, at = now, sig = sig, pal = MixerThemeBuild(colours) }
+ mixer_state.theme_pal = st
+ return st.pal
+end
+
+-- Fader cap, groove and meter of the loaded theme (mixer_theme_images.lua).
+-- Returns nil, or { thumb, groove, meter } with only the parts the theme has
+function MixerThemeImages()
+ if settings.simple_mixer_theme_images == false then return nil end
+ local st = MixerThemeFiles()
+ if st and not st.face then
+  st.face = true
+  local ok, got = pcall(MixerThemeReader.load, st.src)
+  if ok then
+   st.meter = got.meter
+   for _, k in ipairs({ "thumb", "groove" }) do st[k] = MixerThemeKeep(got[k]) end
+  end
+ end
+ return st
+end
+
+-- the theme file and its signature, looked at every 3 seconds; a new table when the
+-- theme is another one or has changed
+function MixerThemeFiles()
+ if not MixerThemeStyle() then return nil end
+ local now = r.time_precise()
+ local file = r.GetLastColorThemeFile and r.GetLastColorThemeFile() or ""
+ local st = mixer_state.theme_img
+ if st and st.file == file and now - st.at < 3 and now >= st.at then return st end
+ if MixerThemeReader == nil then
+  local ok, reader = pcall(dofile, script_path .. "mixer_theme_images.lua")
+  MixerThemeReader = ok and reader or false
+ end
+ if not MixerThemeReader then return nil end
+ local src = MixerThemeReader.source(file)
+ local sig = MixerThemeReader.signature(src)
+ if st and st.file == file and st.sig == sig then
+  st.at = now
+  return st
+ end
+ if st then
+  for _, k in ipairs({ "thumb", "groove", "btn" }) do
+   if st[k] then pcall(r.ImGui_Detach, ctx, st[k].img) end
+  end
+ end
+ st = { file = file, at = now, sig = sig, src = src }
+ mixer_state.theme_img = st
+ return st
+end
+
+-- turns part.png into an image that stays; nil when that fails
+function MixerThemeKeep(part)
+ if not part or not r.ImGui_CreateImageFromMem then return nil end
+ local ok, img = pcall(r.ImGui_CreateImageFromMem, part.png)
+ if not ok or not img or not pcall(r.ImGui_Attach, ctx, img) then return nil end
+ part.img, part.png = img, nil
+ return part
+end
+
+-- The theme's track buttons, or nil. Reading them takes some tenths of a second, so
+-- it is done in steps of some 20 ms, one per frame; until then the mixer draws its own.
+-- R, M and S come from the theme together or not at all: two kinds beside each
+-- other look like a mistake
+function MixerThemeButtons()
+ if settings.simple_mixer_theme_buttons == false then return nil end
+ local st = MixerThemeFiles()
+ if not st then return nil end
+ if st.btn == nil then
+  local frame = r.ImGui_GetFrameCount(ctx)
+  if st.btn_frame == frame then return nil end
+  st.btn_frame = frame
+  st.job = st.job or coroutine.create(MixerThemeReader.buttons)
+  local stop = r.time_precise() + 0.02
+  local ok, got
+  repeat ok, got = coroutine.resume(st.job, st.src) until coroutine.status(st.job) == "dead" or r.time_precise() >= stop
+  if coroutine.status(st.job) ~= "dead" then return nil end
+  st.job = nil
+  got = ok and MixerThemeKeep(got) or false
+  if got then
+   if not (got.rec and got.mute and got.solo) then got.rec, got.mute, got.solo = nil, nil, nil end
+   got.row = 0 -- the height the small buttons want
+   local small, n = { "phase", "monitor", "routing", "envelope", "power" }, 0
+   for _, k in ipairs(small) do
+    n = n + (got[k] and 1 or 0)
+    for _, q in pairs(got[k] or {}) do got.row = math.max(got.row, q.bh) end
+   end
+   -- one or two between the mixer's own symbols look lost
+   if n < 3 then
+    got.row = 0
+    for _, k in ipairs(small) do got[k] = nil end
+   end
+  end
+  st.btn = got
+ end
+ return st.btn or nil
+end
+
+-- height of the row with the small buttons. Theme images are made for some 20 pixels
+function MixerTrackButtonsHeight()
+ local h = settings.simple_mixer_track_buttons_height or 16
+ local b = MixerThemeButtons()
+ return b and math.max(h, math.min(b.row, 22)) or h
+end
+
+-- one theme button in the middle of x, y, w, h. frame: 1 normal, 2 mouse over, 3 pressed.
+-- Never made larger; stretch: the parts beside the symbol are made wider
+function MixerThemeButton(ctx, dl, b, q, x, y, w, h, frame, stretch)
+ local k = math.min(1, w / q.bw, h / q.bh)
+ local top = math.floor(y + (h - q.bh * k) * 0.5 + 0.5) - q.oy * k
+ local bottom = top + q.h * k
+ local from = q.x + (frame - 1) * q.dx
+ local v1, v2 = q.y / b.h, (q.y + q.h) / b.h
+ local tint = r.ImGui_GetColorEx(ctx, 0xFFFFFFFF) -- dimmed on a locked strip
+ local function piece(x1, x2, c1, c2)
+  if x2 > x1 then r.ImGui_DrawList_AddImage(dl, b.img, x1, top, x2, bottom, (from + c1) / b.w, v1, (from + c2) / b.w, v2, tint) end
+ end
+ if stretch and q.a and w > q.bw * k + 1 then
+  local mid = (q.b - q.a - 1) * k
+  local x1 = x + (q.a + 1 - q.ox) * k
+  local x4 = x + w - (q.a + 1 - q.ox) * k
+  local x2 = math.floor(x + (w - mid) * 0.5 + 0.5)
+  piece(x - q.ox * k, x1, 0, q.a + 1)
+  piece(x1, x2, q.a + 0.5, q.a + 0.5)
+  piece(x2, x2 + mid, q.a + 1, q.b)
+  piece(x2 + mid, x4, q.b + 0.5, q.b + 0.5)
+  piece(x4, x + w + (q.w - q.ox - q.bw) * k, q.b, q.w)
+ else
+  local left = math.floor(x + (w - q.bw * k) * 0.5 + 0.5) - q.ox * k
+  piece(left, left + q.w * k, 0, q.w)
+ end
+end
+
+-- a small button (phase, monitor, routing, envelope, power) from the theme, in the
+-- state-th state. false: the caller draws its own symbol
+function MixerThemeIcon(ctx, dl, kind, x, y, w, h, state)
+ local b = MixerThemeButtons()
+ if not b then return false end
+ local over = r.ImGui_IsWindowHovered(ctx) and r.ImGui_IsMouseHoveringRect(ctx, x, y, x + w, y + h)
+ local q = b[kind]
+ q = q and (q[state] or q[1])
+ if not q then
+  -- the row has no hover colour of its own then (MixerModernIconRowPush)
+  if over then r.ImGui_DrawList_AddRectFilled(dl, x, y, x + w, y + h, MixerModernColors().raised, 2) end
+  return false
+ end
+ MixerThemeButton(ctx, dl, b, q, x, y, w, h, over and (r.ImGui_IsMouseDown(ctx, 0) and 3 or 2) or 1)
+ return true
+end
+
+local function range_colour(rows, from, to)
+ local r8, g8, b8, a8, n = 0, 0, 0, 0, 0
+ for y = from, to do
+  local c = rows[y]
+  local a = c & 255
+  r8, g8, b8, a8, n = r8 + (c >> 24) * a, g8 + (c >> 16 & 255) * a, b8 + (c >> 8 & 255) * a, a8 + a, n + 1
+ end
+ if a8 == 0 then return 0, 0 end
+ return (r8 // a8) << 16 | (g8 // a8) << 8 | b8 // a8, a8 / n / 255
+end
+
+-- The theme's meter as n colours from bottom to top, on this mixer's -60 to +6 dB:
+-- { [1..n] = lit, well_top, well_bottom }. nil: no meter image, or one that would not show
+function MixerThemeMeter(n)
+ local st = MixerThemeImages()
+ local m = st and st.meter
+ if not m then return nil end
+ local pal = MixerThemePalette()
+ if st.meter_pal ~= pal then st.meter_pal, st.meter_n = pal, {} end
+ local t = st.meter_n[n]
+ if t ~= nil then return t or nil end
+ local function config(key, default)
+  local ok, v = false, nil
+  if r.get_config_var_string then ok, v = r.get_config_var_string(key) end
+  return ok and tonumber(v) or default
+ end
+ local top, floor = config("vumaxvol", 6), config("vuminvol", -62)
+ if top - floor < 10 then top, floor = 6, -62 end
+ local function row(db) return math.max(1, math.min(m.h, 1 + math.floor((top - db) / (top - floor) * m.h))) end
+ local well = {}
+ for i, y in ipairs({ row(6), row(-60) }) do
+  local c, a = range_colour(m.off, y, y)
+  -- a theme without a well of its own (see-through): the mixer's
+  well[i] = a < 0.1 and pal.base or mix(pal.panel, c, a)
+ end
+ t = { well_top = SidebarCol(well[1]), well_bottom = SidebarCol(well[2]) }
+ local shown = 0
+ for i = 1, n do
+  local y1, y2 = row(-60 + 66 * i / n), row(-60 + 66 * (i - 1) / n)
+  local c, a = range_colour(m.on, y1, math.max(y1, y2 - 1))
+  local behind = mix(well[2], well[1], (i - 0.5) / n)
+  c = mix(behind, c, a)
+  if contrast(c, behind) >= 1.35 then shown = shown + 1 end
+  t[i] = SidebarCol(c)
+ end
+ if shown < n * 0.6 then t = false end
+ st.meter_n[n] = t
+ return t or nil
+end
+
+-- size of the theme's cap on a fader this wide with this much travel (without its shadow)
+function MixerThemeCapSize(width, travel)
+ local st = MixerThemeImages()
+ local th = st and st.thumb
+ if not th then return nil end
+ local k = math.max(0.5, math.min(2.5, settings.simple_mixer_fader_handle_scale or 1.0))
+ k = math.min(k, width * 0.9 / th.bw, math.max(10, travel * 0.4) / th.bh)
+ return th.bw * k, th.bh * k, k, th
+end
+
+-- false when the theme has no cap: the caller draws its own
+function MixerThemeCap(dl, cx, cy, width, travel)
+ local w, h, k, th = MixerThemeCapSize(width, travel)
+ if not w then return false end
+ -- on whole pixels: at its own size the picture stays sharp
+ local x = math.floor(cx - w * 0.5 + 0.5) - th.x * k
+ local y = math.floor(cy - h * 0.5 + 0.5) - th.y * k
+ r.ImGui_DrawList_AddImage(dl, th.img, x, y, x + th.w * k, y + th.h * k, 0, 0, 1, 1, 0xFFFFFFFF)
+ return true
+end
+
+-- the groove, its ends at their own size and the middle stretched. The part below
+-- the cap gets the track colour (fill), as in Modern; nil: none
+function MixerThemeGroove(dl, cx, top, bottom, knob_y, fill)
+ local st = MixerThemeImages()
+ local g = st and st.groove
+ if not g then return false end
+ local x = math.floor(cx - g.w * 0.5 + 0.5)
+ local x2, len = x + g.w, bottom - top
+ local a, b = g.top, g.bottom
+ if a + b > len then a, b = len * a / (a + b), len * b / (a + b) end
+ local function piece(y1, y2, v1, v2)
+  if y2 > y1 then r.ImGui_DrawList_AddImage(dl, g.img, x, y1, x2, y2, 0, v1 / g.h, 1, v2 / g.h, 0xFFFFFFFF) end
+ end
+ piece(top, top + a, 0, g.top)
+ -- half a pixel in, or the ends would bleed into the stretched part
+ piece(top + a, bottom - b, g.top + 0.5, g.h - g.bottom - 0.5)
+ piece(bottom - b, bottom, g.h - g.bottom, g.h)
+ if fill and knob_y < bottom then
+  local fw = g.w <= 4 and math.max(2, g.w) or 3
+  local fx = math.floor(cx - fw * 0.5 + 0.5)
+  r.ImGui_DrawList_AddRectFilled(dl, fx, math.max(top, knob_y), fx + fw, bottom, fill, 1)
+ end
+ return true
+end
+
+-- ImGui's own colours (text without a colour of its own, hover, the popups of
+-- the separate master window) for the whole mixer window. ImGui starts out
+-- white on dark, which does not read on a light theme. Returns how many to pop
+function MixerThemeWindowPush(ctx)
+ if not MixerThemeStyle() then return 0 end
+ local p = MixerThemePalette()
+ local cols = {
+  { r.ImGui_Col_Text(), p.text }, { r.ImGui_Col_TextDisabled(), p.soft }, { r.ImGui_Col_PopupBg(), p.base },
+  { r.ImGui_Col_Button(), p.raised }, { r.ImGui_Col_ButtonHovered(), mix(p.raised, p.ink, 0.15) },
+  { r.ImGui_Col_ButtonActive(), mix(p.raised, p.accent, 0.4) },
+  { r.ImGui_Col_FrameBg(), p.glass }, { r.ImGui_Col_FrameBgHovered(), mix(p.glass, p.ink, 0.08) },
+  { r.ImGui_Col_FrameBgActive(), mix(p.glass, p.ink, 0.14) },
+  { r.ImGui_Col_Header(), mix(p.panel, p.accent, 0.35) }, { r.ImGui_Col_HeaderHovered(), mix(p.panel, p.accent, 0.45) },
+  { r.ImGui_Col_HeaderActive(), mix(p.panel, p.accent, 0.6) }, { r.ImGui_Col_Separator(), p.raised },
+  { r.ImGui_Col_CheckMark(), p.accent }, { r.ImGui_Col_SliderGrab(), p.accent },
+  { r.ImGui_Col_SliderGrabActive(), mix(p.accent, p.ink, 0.25) },
+  { r.ImGui_Col_ScrollbarBg(), p.panel }, { r.ImGui_Col_ScrollbarGrab(), p.dim },
+  { r.ImGui_Col_ScrollbarGrabHovered(), p.soft }, { r.ImGui_Col_ScrollbarGrabActive(), p.text },
+ }
+ for _, c in ipairs(cols) do r.ImGui_PushStyleColor(ctx, c[1], SidebarCol(c[2])) end
+ return #cols
+end
+
+-- settings the Theme style sets itself, besides the greys and the accent
+function MixerThemeOwnKeys(p)
+ local C = SidebarCol
+ local far = p.light and 0x101010 or 0xFFFFFF
+ -- the EQ bands keep their own colours, only shifted when they would fade away
+ local function band(k)
+  local c = settings[k] or MIXER_SETTINGS_DEFAULTS[k]
+  return c and (C(reach(c >> 8, far, p.glass, 2.8)) & 0xFFFFFF00 | c & 0xFF)
+ end
+ return {
+  simple_mixer_eq_lf_color = band("simple_mixer_eq_lf_color"),
+  simple_mixer_eq_lmf_color = band("simple_mixer_eq_lmf_color"),
+  simple_mixer_eq_hmf_color = band("simple_mixer_eq_hmf_color"),
+  simple_mixer_eq_hf_color = band("simple_mixer_eq_hf_color"),
+  -- the Instrument Rack has a (dark) theme of its own: no light panel behind it
+  simple_mixer_rack_bg_color = p.light and settings.simple_mixer_rack_bg_color or nil,
+  simple_mixer_modern_meter_low_color = C(p.meter_low),
+  simple_mixer_modern_meter_mid_color = C(p.meter_mid),
+  simple_mixer_modern_meter_clip_color = C(p.meter_clip),
+  simple_mixer_modern_meter_hold_color = C(p.ink),
+  simple_mixer_fx_slot_active_color = C(p.raised),
+  simple_mixer_fx_slot_bypass_color = C(p.fx_bypass),
+  simple_mixer_fx_slot_offline_color = C(p.fx_offline),
+  simple_mixer_fx_slot_text_color = C(p.fx_text),
+  simple_mixer_sendrecv_send_color = C(p.send),
+  simple_mixer_sendrecv_receive_color = C(p.receive),
+ }
+end
+
+-- the grey ladder of the default look on the theme's colours: dark to light
+-- on a dark theme, light to dark on a light one
+function MixerThemeStops(p)
+ return { { 0, p.base }, { 0x16, p.base }, { 0x1E, p.panel }, { 0x26, p.glass }, { 0x40, p.raised },
+  { 0x6E, p.dim }, { 0x9A, p.soft }, { 0xD6, p.text }, { 0xFF, p.ink } }
+end
+end
+
 -- ---------------------------------------------------------------- Mixer colours from the palette
 -- Option "Use the Settings look" (simple_mixer_follow_palette): the channel
 -- strips take their greys from the palette of the Settings window (or the
@@ -6235,9 +6731,14 @@ local function palette_stops(p)
  return stops
 end
 
+local function is_grey(col)
+ local r8, g8, b8 = (col >> 24) & 255, (col >> 16) & 255, (col >> 8) & 255
+ return math.max(r8, g8, b8) - math.min(r8, g8, b8) <= 14
+end
+
 local function tone_of(col, stops)
  local r8, g8, b8, a = (col >> 24) & 255, (col >> 16) & 255, (col >> 8) & 255, col & 255
- if math.max(r8, g8, b8) - math.min(r8, g8, b8) > 14 then return col end -- a real colour
+ if not is_grey(col) then return col end -- a real colour
  local L = (r8 + g8 + b8) / 3
  local last = stops[#stops]
  if L >= last[1] then return (last[2] << 8) | a end
@@ -6273,21 +6774,29 @@ end
 
 function MixerPaletteApply()
  mixer_state.modern_pal = MixerModern() and MixerModernBuild() or nil
- mixer_state.palette_on = settings.simple_mixer_follow_palette == true
+ local by_theme = MixerThemeStyle()
+ mixer_state.palette_on = by_theme or settings.simple_mixer_follow_palette == true
  local backup, applied = {}, {}
  if mixer_state.palette_on then
  local p = MixerSidebarColors()
  local sig = string.format("%x %x %x %x %x %x %x %x %x", p.base or 0, p.panel or 0, p.glass or 0, p.raised or 0,
-  p.dim or 0, p.soft or 0, p.text or 0, p.ink or 0, p.accent or 0)
+  p.dim or 0, p.soft or 0, p.text or 0, p.ink or 0, p.accent or 0) .. (by_theme and " t" or "")
  if mixer_state.tone_sig ~= sig then
   mixer_state.tone_sig = sig
-  mixer_state.tone_stops = palette_stops(p)
+  mixer_state.tone_stops = by_theme and MixerThemeStops(p) or palette_stops(p)
   mixer_state.tone_cache = {}
  end
  mixer_state.tone_pal = p
+ local own_keys = by_theme and MixerThemeOwnKeys(p) or {}
  for k, v in pairs(settings) do
   if MixerIsColorKey(k, v) then
-   local nv = MIXER_PALETTE_ACCENT_KEYS[k] and SidebarCol(p.accent, v & 0xFF) or MixerTone(v)
+   local nv = own_keys[k] or MIXER_PALETTE_ACCENT_KEYS[k] and SidebarCol(p.accent, v & 0xFF)
+   if not nv then
+    -- Theme: a grey is placed by its default, not by what the user made of it,
+    -- so an own colour scheme does not mix with the theme's
+    local d = by_theme and MIXER_SETTINGS_DEFAULTS[k]
+    nv = MixerTone(d and is_grey(d) and d or v)
+   end
    if nv ~= v then
     backup[k], applied[k] = v, nv
     settings[k] = nv
@@ -6341,8 +6850,13 @@ do
 local TICKS = { 0, -6, -12, -24, -48 }
 local TICK_LABEL = { [0] = "0", [-6] = "6", [-12] = "12", [-24] = "24", [-48] = "48" }
 
+-- strip style Theme is drawn the same way, only its colours come from the theme
 function MixerModern()
- return settings.simple_mixer_strip_style == "modern"
+ return settings.simple_mixer_strip_style == "modern" or settings.simple_mixer_strip_style == "theme"
+end
+
+function MixerStyleName()
+ return MixerThemeStyle() and "Theme" or "Modern"
 end
 
 function MixerModernBuild()
@@ -6365,22 +6879,26 @@ function MixerModernBuild()
   raised = C(p.raised or 0x2D2D2D),
   glass = C(p.glass or 0x262626),
   base = C(p.base or 0x161616),
+  on_accent = C(p.on_accent or p.ink or 0xFFFFFF),
+  on_warn = C(p.on_warn or p.base or 0x161616),
+  on_danger = C(p.on_danger or p.ink or 0xFFFFFF),
  }
 end
 
 -- A dark bar tinted with a colour (track colour, master colour) and a thin
 -- stripe in that colour, on top or at the bottom. Without a colour the
 -- stripe is grey, or the accent when selected. Selected: a stronger tint
--- and a thin accent outline.
+-- and a thin accent outline. The alpha of col (Channel intensity) makes both weaker.
 function MixerModernBar(dl, x, y, w, h, col, selected, bottom)
  local m = MixerModernColors()
+ local a = (col or 0) & 0xFF
  r.ImGui_DrawList_AddRectFilled(dl, x, y, x + w, y + h, m.raised, 3)
  if col then
-  r.ImGui_DrawList_AddRectFilled(dl, x, y, x + w, y + h, (col & 0xFFFFFF00) | (selected and 0x90 or 0x40), 3)
+  r.ImGui_DrawList_AddRectFilled(dl, x, y, x + w, y + h, (col & 0xFFFFFF00) | (selected and 0x90 or 0x40) * a // 255, 3)
  elseif selected then
   r.ImGui_DrawList_AddRectFilled(dl, x, y, x + w, y + h, (m.accent & 0xFFFFFF00) | 0x55, 3)
  end
- local stripe = col and ((col & 0xFFFFFF00) | 0xFF) or (selected and m.accent or m.dim)
+ local stripe = col or (selected and m.accent or m.dim)
  if bottom then
   local flag = r.ImGui_DrawFlags_RoundCornersBottom and r.ImGui_DrawFlags_RoundCornersBottom() or 0
   r.ImGui_DrawList_AddRectFilled(dl, x, y + h - 2, x + w, y + h, stripe, 3, flag)
@@ -6406,12 +6924,21 @@ function MixerRmsPush(ctx, kind, on, classic_col)
   mixer_state.rms_pushed = 1
   return
  end
+ local b = MixerThemeButtons()
+ if b and b[kind] then
+  -- the button itself stays invisible; MixerRmsPop draws the picture over it
+  for _, col in ipairs({ r.ImGui_Col_Button(), r.ImGui_Col_ButtonHovered(), r.ImGui_Col_ButtonActive(), r.ImGui_Col_Text(), r.ImGui_Col_Border() }) do
+   r.ImGui_PushStyleColor(ctx, col, 0x00000000)
+  end
+  mixer_state.rms_pushed, mixer_state.rms_image = 5, b[kind][on and 2 or 1]
+  return
+ end
  local m = MixerModernColors()
  local fill, text
  if on then
-  if kind == "rec" then fill, text = m.danger, m.ink
-  elseif kind == "mute" then fill, text = m.warn, m.base
-  else fill, text = m.accent, m.ink end
+  if kind == "rec" then fill, text = m.danger, m.on_danger
+  elseif kind == "mute" then fill, text = m.warn, m.on_warn
+  else fill, text = m.accent, m.on_accent end
  end
  r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), fill or m.glass)
  r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), fill and ((fill & 0xFFFFFF00) | 0xD8) or m.raised)
@@ -6424,6 +6951,14 @@ end
 function MixerRmsPop(ctx)
  r.ImGui_PopStyleColor(ctx, mixer_state.rms_pushed or 1)
  mixer_state.rms_pushed = nil
+ local q = mixer_state.rms_image
+ if q then
+  mixer_state.rms_image = nil
+  local x, y = r.ImGui_GetItemRectMin(ctx)
+  local x2, y2 = r.ImGui_GetItemRectMax(ctx)
+  MixerThemeButton(ctx, r.ImGui_GetWindowDrawList(ctx), MixerThemeButtons(), q, x, y, x2 - x, y2 - y,
+   r.ImGui_IsItemActive(ctx) and 3 or r.ImGui_IsItemHovered(ctx) and 2 or 1, true)
+ end
 end
 
 -- Pan / width / volume: a thin line, filled from `from` to the value, and a
@@ -6497,9 +7032,10 @@ end
 -- highlight on hover. Returns the number of colours pushed.
 function MixerModernIconRowPush(ctx)
  local m = MixerModernColors()
+ local by_theme = MixerThemeButtons() ~= nil
  r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), 0x00000000)
- r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), m.raised)
- r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), m.glass)
+ r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), by_theme and 0x00000000 or m.raised)
+ r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), by_theme and 0x00000000 or m.glass)
  r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Border(), 0x00000000)
  return 4
 end
@@ -6691,9 +7227,11 @@ function MixerModernGroove(dl, cx, top, bottom, knob_y, fill)
  local m = MixerModernColors()
  local w = 3
  local l = math.floor(cx) - 1
- r.ImGui_DrawList_AddRectFilled(dl, l, top, l + w, bottom, m.groove, 1.5)
- if knob_y < bottom then
-  r.ImGui_DrawList_AddRectFilled(dl, l, math.max(top, knob_y), l + w, bottom, fill, 1.5)
+ if not MixerThemeGroove(dl, cx, top, bottom, knob_y, fill) then
+  r.ImGui_DrawList_AddRectFilled(dl, l, top, l + w, bottom, m.groove, 1.5)
+  if knob_y < bottom then
+   r.ImGui_DrawList_AddRectFilled(dl, l, math.max(top, knob_y), l + w, bottom, fill, 1.5)
+  end
  end
  -- 0 dB: a short mark on both sides of the groove
  local unity = bottom - (bottom - top) * (60 / 72)
@@ -6763,7 +7301,7 @@ function MixerModernMeter(ctx, dl, x, y, width, height, data, fader_margin)
    tw = CalcTextSizeCached(txt) * k
   end
   if x + width - tw >= limit then
-   r.ImGui_DrawList_AddTextEx(dl, nil, size, x + width - tw, y + math.max(0, (top_h - th) * 0.5) + 1, clip and (settings.simple_mixer_modern_meter_clip_color or 0xE05A4FFF) or m.soft, txt)
+   r.ImGui_DrawList_AddTextEx(dl, nil, size, x + width - tw, y + math.max(0, (top_h - th) * 0.5) + 1, clip and MixerStripReads(settings.simple_mixer_modern_meter_clip_color or 0xE05A4FFF) or m.soft, txt)
   end
  end
  local mx, my = r.ImGui_GetMousePos(ctx)
@@ -6783,7 +7321,7 @@ function MixerModernMeter(ctx, dl, x, y, width, height, data, fader_margin)
  local RED = settings.simple_mixer_modern_meter_clip_color or 0xE05A4FFF
  local HOLD = settings.simple_mixer_modern_meter_hold_color or 0xFFFFFFFF
  if clip then
-  r.ImGui_DrawList_AddRectFilled(dl, sx, mtop - 4, sx + bw * n + gap * (n - 1), mtop - 2, RED, 1)
+  r.ImGui_DrawList_AddRectFilled(dl, sx, mtop - 4, sx + bw * n + gap * (n - 1), mtop - 2, MixerStripReads(RED), 1)
  end
  local yellow_n, red_n = DbToNormalized(settings.simple_mixer_modern_meter_mid_db or -9), DbToNormalized(0)
  local smooth = settings.simple_mixer_meter_smooth
@@ -6791,12 +7329,28 @@ function MixerModernMeter(ctx, dl, x, y, width, height, data, fader_margin)
  local step = mh / segs
  local sgap = math.min(settings.simple_mixer_meter_segment_gap or 1, math.floor(step) - 1)
  if sgap < 0 then sgap = 0 end
+ local theme = MixerThemeMeter(segs)
  for i = 1, n do
   local bx = sx + (i - 1) * (bw + gap)
-  r.ImGui_DrawList_AddRectFilled(dl, bx, mtop, bx + bw, mbot, m.track, 1)
+  if theme then
+   r.ImGui_DrawList_AddRectFilledMultiColor(dl, bx, mtop, bx + bw, mbot, theme.well_top, theme.well_top, theme.well_bottom, theme.well_bottom)
+  else
+   r.ImGui_DrawList_AddRectFilled(dl, bx, mtop, bx + bw, mbot, m.track, 1)
+  end
   local norm = DbToNormalized(PeakToDb(data.decay[i] or 0))
   if norm > 0.001 then
-   if smooth then
+   if theme then
+    -- smooth: steps of the same colour in one go, up to the exact level
+    local lit = norm * segs
+    local last = smooth and math.ceil(lit) or math.floor(lit)
+    local s = 1
+    while s <= last do
+     local e = s
+     if smooth then while e < last and theme[e + 1] == theme[s] do e = e + 1 end end
+     r.ImGui_DrawList_AddRectFilled(dl, bx, smooth and mbot - math.min(lit, e) * step or mbot - e * step + sgap, bx + bw, mbot - (s - 1) * step, theme[s])
+     s = e + 1
+    end
+   elseif smooth then
     zone(dl, bx, bw, mbot, mh, norm, 0, yellow_n, GREEN)
     zone(dl, bx, bw, mbot, mh, norm, yellow_n, red_n, YELLOW)
     zone(dl, bx, bw, mbot, mh, norm, red_n, 1, RED)
@@ -6881,7 +7435,7 @@ function DrawMixerSidebarShow(mixer_ctx, sidebar_width)
  local changed = false
 
  DrawSidebarTitle(mixer_ctx, "Channel")
- changed = sidebar_toggle_grid(mixer_ctx, "ShowChannel", {
+ local channel = {
   { "R/M/S", "simple_mixer_show_rms", true, "Record arm, mute and solo buttons" },
   { "Pan", "simple_mixer_show_pan", true, "Pan slider" },
   { "Width", "simple_mixer_show_width", false, "Width slider" },
@@ -6891,7 +7445,11 @@ function DrawMixerSidebarShow(mixer_ctx, sidebar_width)
   { "VU", "simple_mixer_show_vu_meter", false, "Analog-style VU meter" },
   { "Icons", "simple_mixer_show_track_icons", true, "Track icons in the volume slider" },
   { "Color", "simple_mixer_use_track_color", true, "Color the sliders with the track color" },
- }) or changed
+ }
+ if MixerModern() then
+  channel[#channel + 1] = { "Strip color", "simple_mixer_strip_track_color", false, "Color the whole strip with the track color\nStrength: Settings > Channels" }
+ end
+ changed = sidebar_toggle_grid(mixer_ctx, "ShowChannel", channel) or changed
 
  r.ImGui_Spacing(mixer_ctx)
  DrawSidebarTitle(mixer_ctx, "Modules")
@@ -7605,6 +8163,10 @@ local function DrawRoutingIndicator(ctx, draw_list, x, y, width, track, track_gu
     else
      label_color = 0xFF8800FF
   end
+  if MixerThemeStyle() then
+   local m = MixerModernColors()
+   label_color = not is_visible and m.dim or (is_active and m.accent or m.warn)
+  end
   local lbl_w = r.ImGui_CalcTextSize(ctx, lbl) * scale
   r.ImGui_DrawList_AddTextEx(draw_list, nil, font_size, text_x, text_y, label_color, lbl)
   text_x = text_x + lbl_w
@@ -7870,6 +8432,17 @@ function MoveTrackBlock(src_guid, target_track)
  r.UpdateArrange()
 end
 
+-- The strip in the track colour (MixerStripTint), under everything else. The height is
+-- the one the strip had in the last frame
+function MixerStripBackground(ctx, track, idx, w, h)
+ local fill = track and MixerStripTint(track) or nil
+ mixer_state.strip_fill = fill
+ if not fill then return end
+ local x, y = r.ImGui_GetCursorScreenPos(ctx)
+ h = mixer_state.strip_heights and mixer_state.strip_heights[idx] or h
+ r.ImGui_DrawList_AddRectFilled(r.ImGui_GetWindowDrawList(ctx), x, y, x + w, y + h, fill, 3)
+end
+
 function DrawMixerChannel(ctx, track, track_name, idx, track_width, base_slider_height, is_master, show_remove_button, show_fx_handle, folder_info)
  local should_remove = false
  local should_delete = false
@@ -7958,7 +8531,7 @@ if (not is_master) then
  end
  local buttons_height = 0
  if settings.simple_mixer_show_track_buttons then
-  buttons_height = (settings.simple_mixer_track_buttons_height or 16) + 4
+  buttons_height = MixerTrackButtonsHeight() + 4
  end
  local fx_handle_height = 0
  if settings.simple_mixer_show_fx_slots and show_fx_handle then
@@ -8005,6 +8578,7 @@ if (not is_master) then
  r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_FrameRounding(), settings.simple_mixer_channel_rounding or 0)
  r.ImGui_BeginGroup(ctx)
  r.ImGui_PushID(ctx, is_master and "master" or idx)
+ MixerStripBackground(ctx, not is_master and track, idx, track_width, base_slider_height)
 
  if not is_master then
   local track_number = math.floor(r.GetMediaTrackInfo_Value(track, "IP_TRACKNUMBER"))
@@ -8035,7 +8609,7 @@ if (not is_master) then
      if track_width <= 72 then cue_badge_text = "C" end
      if track_width <= 54 then cue_badge_text = "" end
      if cue_badge_text ~= "" then
-        r.ImGui_DrawList_AddText(draw_list, cx + 3, cy + (num_height - r.ImGui_GetTextLineHeight(ctx)) / 2, 0xFFFFFFFF, cue_badge_text)
+        r.ImGui_DrawList_AddText(draw_list, cx + 3, cy + (num_height - r.ImGui_GetTextLineHeight(ctx)) / 2, MixerThemeStyle() and MixerModernColors().ink or 0xFFFFFFFF, cue_badge_text)
      end
      if _is_cue_master then
         local lamp_x = cx + track_width - 8
@@ -9035,7 +9609,7 @@ if (not is_master) then
  end
 
  if settings.simple_mixer_show_track_buttons then
-  local btn_height = settings.simple_mixer_track_buttons_height or 16
+  local btn_height = MixerTrackButtonsHeight()
   local btn_width = (track_width - 8) / 5
   local is_phase_inverted = r.GetMediaTrackInfo_Value(track, "B_PHASE") == 1
   local icon_color = settings.simple_mixer_icon_color or 0xAAAAAAFF
@@ -9058,7 +9632,9 @@ if (not is_master) then
   end
   
   local draw_list = r.ImGui_GetWindowDrawList(ctx)
-  MixerIcon(draw_list, "phase", btn_x, btn_y, btn_width, btn_height, is_phase_inverted and 0xFF6666FF or icon_color)
+  if not MixerThemeIcon(ctx, draw_list, "phase", btn_x, btn_y, btn_width, btn_height, is_phase_inverted and 2 or 1) then
+   MixerIcon(draw_list, "phase", btn_x, btn_y, btn_width, btn_height, is_phase_inverted and 0xFF6666FF or icon_color)
+  end
   
   r.ImGui_SameLine(ctx, 0, 2)
   local mon_mode = r.GetMediaTrackInfo_Value(track, "I_RECMON")
@@ -9103,7 +9679,9 @@ if (not is_master) then
    mon_colors = { mc.dim, settings.simple_mixer_modern_meter_low_color or 0x3FBF6FFF, mc.warn }
   end
   local mon_color = mon_colors[mon_mode + 1]
-  MixerIcon(draw_list, "monitor", mon_btn_x, mon_btn_y, btn_width, btn_height, mon_color)
+  if not MixerThemeIcon(ctx, draw_list, "monitor", mon_btn_x, mon_btn_y, btn_width, btn_height, math.floor(mon_mode) + 1) then
+   MixerIcon(draw_list, "monitor", mon_btn_x, mon_btn_y, btn_width, btn_height, mon_color)
+  end
   
   r.ImGui_SameLine(ctx, 0, 2)
   local route_btn_x, route_btn_y = r.ImGui_GetCursorScreenPos(ctx)
@@ -9114,7 +9692,9 @@ if (not is_master) then
   if r.ImGui_IsItemHovered(ctx) then
    r.ImGui_SetTooltip(ctx, "Routing\nClick: open the routing window")
   end
-  MixerIcon(draw_list, "routing", route_btn_x, route_btn_y, btn_width, btn_height, icon_color)
+  if not MixerThemeIcon(ctx, draw_list, "routing", route_btn_x, route_btn_y, btn_width, btn_height, 1) then
+   MixerIcon(draw_list, "routing", route_btn_x, route_btn_y, btn_width, btn_height, icon_color)
+  end
   
   r.ImGui_SameLine(ctx, 0, 2)
   local env_btn_x, env_btn_y = r.ImGui_GetCursorScreenPos(ctx)
@@ -9125,7 +9705,9 @@ if (not is_master) then
   if r.ImGui_IsItemHovered(ctx) then
    r.ImGui_SetTooltip(ctx, "Envelopes\nClick: open the envelope window")
   end
-  MixerIcon(draw_list, "envelope", env_btn_x, env_btn_y, btn_width, btn_height, icon_color)
+  if not MixerThemeIcon(ctx, draw_list, "envelope", env_btn_x, env_btn_y, btn_width, btn_height, 1) then
+   MixerIcon(draw_list, "envelope", env_btn_x, env_btn_y, btn_width, btn_height, icon_color)
+  end
   
   r.ImGui_SameLine(ctx, 0, 2)
   local fx_enabled = r.GetMediaTrackInfo_Value(track, "I_FXEN") == 1
@@ -9136,7 +9718,9 @@ if (not is_master) then
   if r.ImGui_IsItemHovered(ctx) then
    r.ImGui_SetTooltip(ctx, "Track FX: " .. (fx_enabled and "on" or "bypassed") .. "\nClick: bypass or enable all track FX")
   end
-  MixerIcon(draw_list, "power", fxbyp_btn_x, fxbyp_btn_y, btn_width, btn_height, fx_enabled and icon_color or 0xFFAA00FF)
+  if not MixerThemeIcon(ctx, draw_list, "power", fxbyp_btn_x, fxbyp_btn_y, btn_width, btn_height, not fx_enabled and 2 or r.TrackFX_GetCount(track) == 0 and 3 or 1) then
+   MixerIcon(draw_list, "power", fxbyp_btn_x, fxbyp_btn_y, btn_width, btn_height, fx_enabled and icon_color or 0xFFAA00FF)
+  end
   
   r.ImGui_PopStyleColor(ctx, row_pushed)
  end
@@ -9162,7 +9746,7 @@ if (not is_master) then
   r.ImGui_DrawList_AddLine(fx_draw_list, divider_x, divider_y, divider_x + track_width, divider_y, divider_color, 1)
   r.ImGui_Dummy(ctx, 0, 2)
 
-  r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ChildBg(), settings.simple_mixer_window_bg_color or 0x1E1E1EFF)
+  r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ChildBg(), not is_master and MixerStripTint(track) or settings.simple_mixer_window_bg_color or 0x1E1E1EFF)
   r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_ItemSpacing(), 0, 0)
   if r.ImGui_BeginChild(ctx, "FXSection##" .. (is_master and "master" or idx), track_width, fx_section_height, 0, r.ImGui_WindowFlags_None()) then
    if r.ImGui_IsWindowHovered(ctx, r.ImGui_HoveredFlags_None()) then
@@ -9805,7 +10389,9 @@ if (not is_master) then
   local knob_width = knob_data.knob_width
   local knob_height = knob_data.knob_height
 
-  if fader_style < 0 then
+  if fader_style < 0 and MixerThemeCap(draw_list, knob_x + knob_width * 0.5, knob_y, slider_actual_width, slider_height - 40) then
+   -- drawn: the theme's own cap
+  elseif fader_style < 0 then
    MixerModernCap(draw_list, knob_x, knob_top, knob_right, knob_bottom, knob_data.hovered or knob_data.active, is_track_selected)
   elseif fader_style == 1 then
    local knob_color = 0x222222FF
@@ -10017,6 +10603,7 @@ if (not is_master) then
   if fader_style < 0 then
    -- room left of the meter for the scale numbers: right of the cap
    local cap_half = math.min(slider_actual_width * 0.55, 24) * math.max(0.5, math.min(2.5, settings.simple_mixer_fader_handle_scale or 1.0)) * 0.5
+   cap_half = (MixerThemeCapSize(slider_actual_width, slider_height - 40) or cap_half * 2) * 0.5
    mixer_state.modern_scale_room = fader_hidden and 0 or (slider_actual_width * 0.5 - cap_half - 2)
    if fader_hidden then mixer_state.modern_text_right = meter_x end
   end
@@ -10041,9 +10628,15 @@ if (not is_master) then
    local indicator_y = meter_y - 14
    local indicator_w = fader_hidden and track_width or (slider_actual_width + meter_width + 2)
    if fader_style < 0 then
+    gain_indicator_color = MixerStripReads(gain_indicator_color)
     -- Modern: a small dot and the word in its colour, no filled bar
     local text_w = CalcTextSizeCached(gain_status) * (9 / r.ImGui_GetFontSize(ctx))
     local text_x = slider_start_x + (indicator_w - text_w + 7) / 2
+    -- on the line with the fader value (left) and the peak (right) when it fits
+    -- between them: above that line it would run through the buttons or the FX bar
+    if track_width - 50 >= text_w + 12 then
+     indicator_y, text_x = meter_y + 2, slider_start_x + 32 + (track_width - 50 - text_w + 7) / 2
+    end
     r.ImGui_DrawList_AddCircleFilled(draw_list, text_x - 5, indicator_y + 6, 2.5, gain_indicator_color, 10)
     r.ImGui_DrawList_AddTextEx(draw_list, nil, 9, text_x, indicator_y + 1, gain_indicator_color, gain_status)
    else
@@ -10570,7 +11163,7 @@ if (not is_master) then
    local col = GetChannelTrackColor(track, 1.0, false, 0) or (is_track_selected and m.accent)
    r.ImGui_DrawList_AddRectFilled(draw_list, icon_x, icon_y, icon_x + track_width, icon_y + section_height, m.raised, 3)
    if col then
-    r.ImGui_DrawList_AddRectFilled(draw_list, icon_x, icon_y, icon_x + track_width, icon_y + section_height, (col & 0xFFFFFF00) | (is_track_selected and 0x60 or 0x30), 3)
+    r.ImGui_DrawList_AddRectFilled(draw_list, icon_x, icon_y, icon_x + track_width, icon_y + section_height, (col & 0xFFFFFF00) | (is_track_selected and 0x60 or 0x30) * (col & 0xFF) // 255, 3)
    end
   elseif settings.simple_mixer_track_icon_section_bg then
    local track_color = r.GetTrackColor(track)
@@ -10862,6 +11455,11 @@ if (not is_master) then
  r.ImGui_PopID(ctx)
  r.ImGui_EndGroup(ctx)
  r.ImGui_PopStyleVar(ctx)
+ mixer_state.strip_fill = nil
+ if settings.simple_mixer_strip_track_color and not is_master then
+  mixer_state.strip_heights = mixer_state.strip_heights or {}
+  mixer_state.strip_heights[idx] = select(2, r.ImGui_GetItemRectSize(ctx))
+ end
  if settings.simple_mixer_show_cables and mixer_state.strip_rects then
   local rmin_x, rmin_y = r.ImGui_GetItemRectMin(ctx)
   local rmax_x, rmax_y = r.ImGui_GetItemRectMax(ctx)
@@ -11334,22 +11932,30 @@ function DrawMixerSettingsPage(page)
   S.page_title(ctx, "Window & font", "look of the mixer window")
 
   if S.begin_card(ctx, "Colour scheme", "win_scheme") then
-   local style_tip = "Classic: the strips as they always were, with all the\nfader, background and meter styles of the other pages.\nModern: a flat fader with a thin groove and a slim cap,\nthin segmented meters and a quiet scale, in the colours\nof the Settings look. More parts of the strip follow."
+   local style_tip = "Classic: the strips as they always were, with all the\nfader, background and meter styles of the other pages.\nModern: a flat fader with a thin groove and a slim cap,\nthin segmented meters and a quiet scale, in the colours\nof the Settings look.\nTheme: the Modern strip in the colours of the REAPER theme\nthat is loaded. It follows when you load another theme."
    local sw = S.row(ctx, "Strip style", style_tip, { { "simple_mixer_strip_style", "classic" } })
    r.ImGui_SetNextItemWidth(ctx, math.min(sw, 160))
-   if MixCombo("StripStyle", "simple_mixer_strip_style", "classic", { "Classic", "Modern" }, { "classic", "modern" }) then
+   if MixCombo("StripStyle", "simple_mixer_strip_style", "classic", { "Classic", "Modern", "Theme" }, { "classic", "modern", "theme" }) then
     need_save = true
    end
    mix_tip(style_tip)
+   if MixerThemeStyle() then
+    S.hint(ctx, "The mixer and its sidebar take their colours from the loaded REAPER theme. Colour settings it replaces are hidden; they are kept, and come back with Classic or Modern.")
+    MixToggleRow("Theme's fader and meter", "simple_mixer_theme_images", true,
+     "Fader knob, fader line and meter colours from the images\nof the loaded theme. What a theme does not have is drawn\nas in Modern, in the colours of the theme.\nOff: only the colours of the theme.")
+    MixToggleRow("Theme's buttons", "simple_mixer_theme_buttons", true,
+     "R, M and S and the row with phase, monitor, routing,\nenvelopes and FX from the images of the loaded theme.\nWhat a theme does not have, or has in a form that does\nnot fit here, is drawn as in Modern.\nOff: the buttons of Modern, in the colours of the theme.")
+   else
    MixToggleRow("Use the Settings look", "simple_mixer_follow_palette", false,
     "The channel strips take their greys from the look of this window\n(its menu, top right) or from the loaded TK Theme,\nand the accent colour for selection, master and folders.\nMeter, mute/solo and track colours stay as they are.\nYour own colours below are kept: they come back when this is off.")
    if settings.simple_mixer_follow_palette then
     S.hint(ctx, "On: the colours on the other pages are kept, but the mixer shows the look of this window. Turn this off to see them again.")
    end
+   end
    S.end_card(ctx)
   end
 
-  if S.begin_card(ctx, "Window colors", "win_colors") then
+  if not MixerThemeStyle() and S.begin_card(ctx, "Window colors", "win_colors") then
    S.row(ctx, "Colors", nil, { { "simple_mixer_window_bg_color", 0x1E1E1EFF }, { "simple_mixer_border_color", 0x444444FF } })
    MixInlineColor("Background", "simple_mixer_window_bg_color", 0x1E1E1EFF, true)
    MixInlineColor("Border", "simple_mixer_border_color", 0x444444FF)
@@ -11444,7 +12050,7 @@ function DrawMixerSettingsPage(page)
   -- ═════════════════════════════════════════════════════════════════════
   S.page_title(ctx, "Channels", "colors and controls of each channel")
   if MixerModern() then
-   S.hint(ctx, "Strip style is Modern (Window & font): name, selection and control colours come from the Modern look, so those settings are hidden. They come back with Classic.")
+   S.hint(ctx, "Strip style is " .. MixerStyleName() .. " (Window & font): name, selection and control colours come with this style, so those settings are hidden. They come back with Classic.")
   end
 
   if S.begin_card(ctx, "Track color", "ch_color") then
@@ -11454,6 +12060,10 @@ function DrawMixerSettingsPage(page)
    end
    if MixSliderRow("Channel intensity", "simple_mixer_channel_color_intensity", 1.0, 0.1, 1.0, "%.2f") then SaveMixerSettings() end
    if MixerModern() then
+    if MixToggleRow("Color whole strip", "simple_mixer_strip_track_color", false, "The background of the strip in the track color, from top to bottom") then SaveMixerSettings() end
+    if settings.simple_mixer_strip_track_color then
+     if MixSliderRow("Strip color strength", "simple_mixer_strip_track_color_strength", 0.35, 0.05, 1.0, "%.2f") then SaveMixerSettings() end
+    end
     -- Modern draws the name bar itself; only centring still applies
     MixToggleRow("Track name centred", "simple_mixer_track_name_centered", false)
    else
@@ -11488,7 +12098,7 @@ function DrawMixerSettingsPage(page)
    S.end_card(ctx)
   end
 
-  if S.begin_card(ctx, "Colors", "ch_colors") then
+  if not MixerThemeStyle() and S.begin_card(ctx, "Colors", "ch_colors") then
    if not MixerModern() then
    S.row(ctx, "Controls", nil, { { "simple_mixer_control_bg_color", 0x333333FF }, { "simple_mixer_slider_handle_color", 0x888888FF }, { "simple_mixer_icon_color", 0xAAAAAAFF } })
    MixInlineColor("Background", "simple_mixer_control_bg_color", 0x333333FF, true)
@@ -11508,7 +12118,7 @@ function DrawMixerSettingsPage(page)
   -- ═════════════════════════════════════════════════════════════════════
   S.page_title(ctx, "Faders", "volume fader look")
   if MixerModern() then
-   S.hint(ctx, "Strip style is Modern (Window & font): the fader is drawn flat, so only the knob size applies. Fader styles and backgrounds are hidden and come back with Classic.")
+   S.hint(ctx, "Strip style is " .. MixerStyleName() .. " (Window & font): " .. (MixerThemeStyle() and settings.simple_mixer_theme_images ~= false and "the fader comes from the loaded theme" or "the fader is drawn flat") .. ", so only the knob size applies. Fader styles and backgrounds are hidden and come back with Classic.")
   end
 
   if S.begin_card(ctx, "Fader", "fdr_style") then
@@ -11588,7 +12198,7 @@ function DrawMixerSettingsPage(page)
   -- ═════════════════════════════════════════════════════════════════════
   S.page_title(ctx, "Meters", "peak meters next to the faders")
   if MixerModern() then
-   S.hint(ctx, "Strip style is Modern (Window & font): the meters use the Modern colours at the bottom of this page.")
+   S.hint(ctx, "Strip style is " .. MixerStyleName() .. " (Window & font): " .. (MixerThemeStyle() and "the meters take their colours from the loaded theme." or "the meters use the colours at the bottom of this page."))
   end
 
   if S.begin_card(ctx, "Meters", "mtr_main") then
@@ -11629,13 +12239,15 @@ function DrawMixerSettingsPage(page)
    end
 
    if MixerModern() then
-    if S.begin_card(ctx, "Modern colours", "mtr_modern_colors") then
+    if S.begin_card(ctx, MixerThemeStyle() and "Levels" or "Modern colours", "mtr_modern_colors") then
+     if not MixerThemeStyle() then
      local lv_tip = "Low: up to the Mid level\nMid: from the Mid level up to 0 dB\nClip: above 0 dB (also the clip mark and the peak text)"
      S.row(ctx, "Levels", lv_tip, { { "simple_mixer_modern_meter_low_color", 0x3FBF6FFF }, { "simple_mixer_modern_meter_mid_color", 0xE3C53AFF }, { "simple_mixer_modern_meter_clip_color", 0xE05A4FFF } })
      MixInlineColor("Low", "simple_mixer_modern_meter_low_color", 0x3FBF6FFF, true, lv_tip)
      MixInlineColor("Mid", "simple_mixer_modern_meter_mid_color", 0xE3C53AFF, false, lv_tip)
      MixInlineColor("Clip", "simple_mixer_modern_meter_clip_color", 0xE05A4FFF, false, lv_tip)
      MixColorRow("Peak hold", "simple_mixer_modern_meter_hold_color", 0xFFFFFFFF)
+     end
      MixSliderRow("Mid from", "simple_mixer_modern_meter_mid_db", -9, -24, -1, "%d dB", true, "Level where the meter turns from the Low to the Mid colour")
      S.end_card(ctx)
     end
@@ -11659,7 +12271,7 @@ function DrawMixerSettingsPage(page)
   -- ═════════════════════════════════════════════════════════════════════
   S.page_title(ctx, "Strip", "TK Channel Strip modules on each channel")
   if MixerModern() then
-   S.hint(ctx, "Strip style is Modern (Window & font): the modules take their colours from the Settings look and the knobs are drawn flat, so knob style and module colours are hidden. They come back with Classic.")
+   S.hint(ctx, "Strip style is " .. MixerStyleName() .. " (Window & font): the modules take their colours from this style and the knobs are drawn flat, so knob style and module colours are hidden. They come back with Classic.")
   end
 
   if S.begin_card(ctx, "Channel strip", "strip_main") then
@@ -11747,7 +12359,7 @@ function DrawMixerSettingsPage(page)
     end
     mix_tip(vu_tip)
     if MixerModern() and (settings.simple_mixer_vu_style or 0) == 0 then
-     S.hint(ctx, "Strip style is Modern: Analog is drawn as a flat dial. The other styles look as they always did.")
+     S.hint(ctx, "Strip style is " .. MixerStyleName() .. ": Analog is drawn as a flat dial. The other styles look as they always did.")
     end
 
     local pre_tip = "Pre-Fader: Shows input level before volume fader - good for gain staging.\nPost-Fader: Shows output level after volume fader - good for mixing."
@@ -11805,7 +12417,7 @@ function DrawMixerSettingsPage(page)
   -- ═════════════════════════════════════════════════════════════════════
   S.page_title(ctx, "Compressor", "SSL-style module, JS: TK 1175 Compressor")
   if MixerModern() then
-   S.hint(ctx, "Strip style is Modern (Window & font): the module takes its colours from the Modern look, so its colour settings are hidden. They come back with Classic.")
+   S.hint(ctx, "Strip style is " .. MixerStyleName() .. " (Window & font): the module takes its colours from this style, so its colour settings are hidden. They come back with Classic.")
   end
 
   if S.begin_card(ctx, "Compressor", "comp_main") then
@@ -11841,7 +12453,7 @@ function DrawMixerSettingsPage(page)
   -- ═════════════════════════════════════════════════════════════════════
   S.page_title(ctx, "Limiter", "JS: TK Limiter")
   if MixerModern() then
-   S.hint(ctx, "Strip style is Modern (Window & font): the module takes its colours from the Modern look, so its colour settings are hidden. They come back with Classic.")
+   S.hint(ctx, "Strip style is " .. MixerStyleName() .. " (Window & font): the module takes its colours from this style, so its colour settings are hidden. They come back with Classic.")
   end
 
   if S.begin_card(ctx, "Limiter", "lim_main") then
@@ -11877,7 +12489,7 @@ function DrawMixerSettingsPage(page)
   -- ═════════════════════════════════════════════════════════════════════
   S.page_title(ctx, "EQ", "ReaEQ module")
   if MixerModern() then
-   S.hint(ctx, "Strip style is Modern (Window & font): the module takes its colours from the Modern look, so its module and curve colours are hidden; the band colours still apply. They come back with Classic.")
+   S.hint(ctx, "Strip style is " .. MixerStyleName() .. " (Window & font): the module takes its colours from this style, so its module and curve colours are hidden; the band colours still apply. They come back with Classic.")
   end
 
   if S.begin_card(ctx, "EQ", "eq_main") then
@@ -11980,7 +12592,7 @@ function DrawMixerSettingsPage(page)
    S.end_card(ctx)
   end
 
-  if settings.simple_mixer_show_fx_slots and S.begin_card(ctx, "Colors", "fx_colors") then
+  if settings.simple_mixer_show_fx_slots and not MixerThemeStyle() and S.begin_card(ctx, "Colors", "fx_colors") then
    S.row(ctx, "Slots", nil, { { "simple_mixer_fx_slot_active_color", 0x444444FF }, { "simple_mixer_fx_slot_bypass_color", 0x666600FF }, { "simple_mixer_fx_slot_offline_color", 0x553333FF }, { "simple_mixer_fx_slot_text_color", 0x888888FF } })
    MixInlineColor("Active", "simple_mixer_fx_slot_active_color", 0x444444FF, true)
    MixInlineColor("Bypassed", "simple_mixer_fx_slot_bypass_color", 0x666600FF)
@@ -12010,7 +12622,7 @@ function DrawMixerSettingsPage(page)
    S.end_card(ctx)
   end
 
-  if S.begin_card(ctx, "Colors", "snd_colors") then
+  if not MixerThemeStyle() and S.begin_card(ctx, "Colors", "snd_colors") then
    S.row(ctx, "Rows", nil, { { "simple_mixer_sendrecv_send_color", 0x3D4A3AFF }, { "simple_mixer_sendrecv_receive_color", 0x3A3F4AFF }, { "simple_mixer_sendrecv_muted_color", 0x555555FF } })
    if MixInlineColor("Send", "simple_mixer_sendrecv_send_color", 0x3D4A3AFF, true) then MarkTransportPresetChanged() end
    if MixInlineColor("Receive", "simple_mixer_sendrecv_receive_color", 0x3A3F4AFF) then MarkTransportPresetChanged() end
@@ -12127,7 +12739,7 @@ function DrawMixerSettingsPage(page)
     MarkTransportPresetChanged()
    end
    if settings.simple_mixer_track_separator_enabled then
-    if MixColorRow("Color", "simple_mixer_track_separator_color", 0x606060FF) then MarkTransportPresetChanged() end
+    if not MixerThemeStyle() and MixColorRow("Color", "simple_mixer_track_separator_color", 0x606060FF) then MarkTransportPresetChanged() end
     if MixToggleRow("Track color", "simple_mixer_track_separator_use_track_color", false, "Use the track color for the outline") then MarkTransportPresetChanged() end
     if MixSliderRow("Thickness", "simple_mixer_track_separator_thickness", 1.0, 0.5, 5.0, "%.1f px") then MarkTransportPresetChanged() end
     if MixSliderRow("Brightness", "simple_mixer_track_separator_brightness", 1.0, 0.0, 1.0, "%.2f") then MarkTransportPresetChanged() end
@@ -12149,7 +12761,7 @@ function DrawMixerSettingsPage(page)
 
   if settings.simple_mixer_show_folder_groups and S.begin_card(ctx, "Frame", "fld_frame") then
    if MixToggleRow("Track color", "simple_mixer_folder_use_track_color", true, "Use the folder's track color for the frame") then MarkTransportPresetChanged() end
-   if not settings.simple_mixer_folder_use_track_color then
+   if not settings.simple_mixer_folder_use_track_color and not MixerThemeStyle() then
     if MixColorRow("Border color", "simple_mixer_folder_border_color", 0x00AAFFFF) then MarkTransportPresetChanged() end
    end
    if MixSliderRow("Thickness", "simple_mixer_folder_border_thickness", 2, 1, 5, "%d px", true) then MarkTransportPresetChanged() end
@@ -12812,12 +13424,16 @@ function DrawInstrumentRackShim(ctx, width, height)
  local shim = EnsureInstrumentRackShim(ctx)
  if shim.missing then
   r.ImGui_TextColored(ctx, 0xFFCC66FF, "TK Workbench is not installed")
+  r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), 0xFFFFFFFF)
   r.ImGui_TextWrapped(ctx, "The Instrument Rack panel is powered by the TK Workbench module. Install TK Workbench (via ReaPack) to use it here.")
+  r.ImGui_PopStyleColor(ctx)
   return
  end
  if shim.error then
   r.ImGui_TextColored(ctx, 0xFF6666FF, "Instrument Rack unavailable:")
+  r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), 0xFFFFFFFF)
   r.ImGui_TextWrapped(ctx, shim.error)
+  r.ImGui_PopStyleColor(ctx)
   return
  end
  local app = shim.app
@@ -12836,7 +13452,9 @@ function DrawInstrumentRackShim(ctx, width, height)
  if shim.Theme.pop then shim.Theme.pop(ctx, theme_stack) end
  if not ok then
   r.ImGui_TextColored(ctx, 0xFF6666FF, "Instrument Rack draw error:")
+  r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), 0xFFFFFFFF)
   r.ImGui_TextWrapped(ctx, tostring(err))
+  r.ImGui_PopStyleColor(ctx)
  end
 end
 
@@ -12948,6 +13566,7 @@ function DrawSimpleMixerWindow()
   r.ImGui_SetNextWindowDockID(mixer_ctx, mixer_state.pending_dock_id, r.ImGui_Cond_Always())
   mixer_state.pending_dock_id = nil
  end
+ local theme_cols = MixerThemeWindowPush(mixer_ctx)
  local visible, open = r.ImGui_Begin(mixer_ctx, "TK Mixer" .. (MIXER_INSTANCE.name ~= "" and " - " .. MIXER_INSTANCE.name or "") .. MIXER_INSTANCE.window_suffix, true, window_flags)
  mixer_state.popup_palette = true
  if visible then
@@ -14224,7 +14843,7 @@ function DrawSimpleMixerWindow()
   DrawMixerNotice(mixer_ctx)
  end
  mixer_state.popup_palette = false
- r.ImGui_PopStyleColor(mixer_ctx, 2)
+ r.ImGui_PopStyleColor(mixer_ctx, 2 + theme_cols)
  r.ImGui_PopStyleVar(mixer_ctx, 2)
  if close_requested then
   settings.simple_mixer_window_open = false
@@ -14252,6 +14871,7 @@ function DrawMasterSeparateWindow()
   r.ImGui_SetNextWindowPos(ctx, sx, sy, r.ImGui_Cond_FirstUseEver())
  end
 
+ local theme_cols = MixerThemeWindowPush(ctx)
  local visible, open = r.ImGui_Begin(ctx, "TK Mixer Master" .. (MIXER_INSTANCE.name ~= "" and " - " .. MIXER_INSTANCE.name or "") .. MIXER_INSTANCE.window_suffix, true, flags)
  if visible then
   if font_simple_mixer then
@@ -14289,7 +14909,7 @@ function DrawMasterSeparateWindow()
   r.ImGui_End(ctx)
  end
 
- r.ImGui_PopStyleColor(ctx, 2)
+ r.ImGui_PopStyleColor(ctx, 2 + theme_cols)
  r.ImGui_PopStyleVar(ctx, 2)
  if not open and settings.simple_mixer_master_window_open then
   settings.simple_mixer_master_window_open = false
