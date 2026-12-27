@@ -584,6 +584,12 @@ function SUI.build_index(source)
     if not s then return {} end
     local e = source:find("\nend\n", s, true) or #source
     local body = source:sub(s, e)
+    -- parts of a page that are a function of their own, as in ShowHelpPage(S)
+    body = body:gsub("([%w_]+)%(S[,%)]", function(name)
+        local a = source:find("\nfunction " .. name .. "(", 1, true)
+        local b = a and source:find("\nend\n", a, true)
+        return b and source:sub(a, b) or nil
+    end)
     local marks = {}
     for pos, id in body:gmatch("()settings_tab == (%d+) then") do
         marks[#marks + 1] = { pos = pos, id = tonumber(id) }

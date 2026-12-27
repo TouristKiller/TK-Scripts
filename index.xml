@@ -33,7 +33,7 @@
 
  <category name="TK Workbench">
      <reapack name="TK_Workbench.lua" type="script" desc="TK Workbench">
-    <version name="1.0.24" author="TouristKiller" time="2026-12-27T19:39:00Z">
+    <version name="1.0.25" author="TouristKiller" time="2026-12-27T20:58:02Z">
      <source main="main">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/TK_Workbench.lua</source>
      <source main="main" file="TK_Workbench_2.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/TK_Workbench_2.lua</source>
      <source main="main" file="TK_Instrument_Rack_Horizontal.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/TK_Instrument_Rack_Horizontal.lua</source>
@@ -45,6 +45,7 @@
      <source file="core/cue_engine.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/core/cue_engine.lua</source>
      <source file="core/cue_presets.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/core/cue_presets.lua</source>
     <source file="core/chord_engine.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/core/chord_engine.lua</source>
+    <source file="core/arrange_presets.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/core/arrange_presets.lua</source>
     <source file="core/chord_timeline.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/core/chord_timeline.lua</source>
      <source file="core/cue_audio.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/core/cue_audio.lua</source>
      <source file="core/cue_wav.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/core/cue_wav.lua</source>
@@ -373,10 +374,8 @@
     <source file="core/screenshots/TK_Screenshot_Load.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/core/screenshots/TK_Screenshot_Load.lua</source>
     <source file="core/screenshots/TK_Screenshot_Engine.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/core/screenshots/TK_Screenshot_Engine.lua</source>
     <changelog><![CDATA[
-v1.0.24
-+ Plugin screenshots: Instrument Rack, FX Chain Builder and Plugin Browser also find the screenshots in the new shared folder, TK Scripts/Shared. A new screenshot shows up without a restart.
-+ New: Make screenshots... in these modules (Screenshot Maker... in the Plugin Browser menu) opens TK Screenshot Maker, a new package in ReaPack.
-+ Plugin Browser and Script Launcher take their pictures with the same engine as TK Screenshot Maker. Windows drawn by the graphics card no longer come out blank or black.
+v1.0.25
++ Arrange BG: the presets are now in one list with ReaDecorator (the new name of TK Trackname in Arrange). A preset you make, change or delete in one is also changed in the other. Your presets are taken over by themselves. The module also works without ReaDecorator.
 ]]></changelog>
      </version>
      </reapack>
@@ -2320,8 +2319,12 @@ v2.5.0
      </version>
      </reapack>
 
-    <reapack name="TK_time selection loop color.lua" type="script" desc="TK_time selection loop color">
-    <version name="2.4" author="TouristKiller" time="2025-08-21T22:20:00Z">
+    <reapack name="TK_time selection loop color.lua" type="script" desc="TK_time selection loop color (now part of ReaDecorator)">
+    <version name="3.0" author="TouristKiller" time="2026-12-27T20:56:34Z">
+        <changelog><![CDATA[
+v3.0:
++ This script is now part of ReaDecorator. Starting it tells you where to find it
+]]></changelog>
     <source main="main">https://github.com/TouristKiller/TK-Scripts/raw/master/Tools/TK_time%20selection%20loop%20color.lua</source>
      <source main="main" file="TK_time selection loop color_setup.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Tools/TK_time%20selection%20loop%20color_setup.lua</source>
     </version>
@@ -2334,8 +2337,12 @@ v2.5.0
     </version>
     </reapack>
 
-    <reapack name="TK_Item gridlines.lua" type="script" desc="TK_Item gridlines">
-    <version name="0.1.5" author="TouristKiller" time="2025-11-13T01:25:00Z">
+    <reapack name="TK_Item gridlines.lua" type="script" desc="TK_Item gridlines (now part of ReaDecorator)">
+    <version name="1.0.0" author="TouristKiller" time="2026-12-27T20:56:34Z">
+        <changelog><![CDATA[
+v1.0.0:
++ This script is now part of ReaDecorator. Starting it tells you where to find it
+]]></changelog>
     <source main="main">https://github.com/TouristKiller/TK-Scripts/raw/master/Tools/TK_Item%20gridlines.lua</source>
     </version>
     </reapack>
@@ -2370,8 +2377,12 @@ v2.5.0
     </version>
     </reapack>
 
-    <reapack name="TK_Hide Item Buttons.lua" type="script" desc="TK Hide Item Buttons">
-    <version name="1.0" author="TouristKiller" time="2025-12-01T12:00:00Z">
+    <reapack name="TK_Hide Item Buttons.lua" type="script" desc="TK Hide Item Buttons (now part of ReaDecorator)">
+    <version name="2.0" author="TouristKiller" time="2026-12-27T20:56:34Z">
+        <changelog><![CDATA[
+v2.0:
++ This script is now part of ReaDecorator. Starting it tells you where to find it
+]]></changelog>
     <source main="main">https://github.com/TouristKiller/TK-Scripts/raw/master/Tools/TK_Hide%20Item%20Buttons.lua</source>
     </version>
     </reapack>
@@ -2635,49 +2646,66 @@ v2.5.0
  </category>
 
 <category name="Track">
-    <reapack name="TK_Trackname_in_Arrange.lua" type="script" desc="TK_Trackname_in_Arrange">
-        <version name="2.5.3" author="TouristKiller" time="2026-12-21T02:03:43Z">
+    <reapack name="TK_Trackname_in_Arrange.lua" type="script" desc="TK ReaDecorator (was TK Trackname in Arrange)">
+        <version name="3.0.0" author="TouristKiller" time="2026-12-27T20:56:34Z">
             <changelog><![CDATA[
-            v2.5.3:
-            + Added: Icons: "Keep proportions" draws the track icons in their own shape instead of square. Size is then the height, and the width follows the picture. Off by default
-            + Added: Icons: with "Keep proportions" on, the icon browser shows the pictures in their own shape too
-            ]]></changelog>
+v3.0.0:
++ New name: TK Trackname in Arrange is now ReaDecorator. Your settings and presets stay. After the update a window shows what is new and which action replaces which
++ Changed: the actions have new names. Give your toolbar buttons, shortcuts and startup action the new ones: TK_ReaDecorator, and _Settings, _Overlay, _Labels, _Dark_Parent, _Parent_Names, _Child_Names and _Normal_Names
++ Changed: the buttons of these actions light up, and an action starts ReaDecorator when it is not running
++ Removed: the three combined toggles (Parent + Child, Child + Normal, Parent + Normal). A custom action with two of the Names actions does the same
++ Added: Grid & BG: the overlay grid can be drawn only on items or only on selected items, with "Measures only" and measure and beat numbers. Replaces the script TK_Item gridlines. New action: TK_ReaDecorator_Grid
++ Added: Grid & BG: color presets for the arrange background and grid, with an A/B switch, and you can make an action of a preset. TK Workbench 1.0.25 (Arrange BG) uses the same list. Your presets from TK Arrange Background Presets are taken over
++ Added: Time Selection: ReaDecorator sets the colors of the time selection and loop itself. Replaces the script TK_time selection loop color and takes over its colors. New action: TK_ReaDecorator_Time_Selection
++ Added: Item buttons: choose which buttons REAPER draws on media items. Replaces the script TK_Hide Item Buttons. New action: TK_ReaDecorator_Item_Buttons
++ Added: Help and report: makes a report you can paste in the forum, and shows measurements over the arrange. Replaces the two Debug scripts
++ Changed: ReaDecorator only puts back colors it set itself. Colors set by another script now stay when you stop ReaDecorator, switch projects or add a track
++ Every new part is off until you turn it on
+]]></changelog>
             <source main="main">https://github.com/TouristKiller/TK-Scripts/raw/master/Track/TK_Trackname_in_Arrange.lua</source>
-            <source main="main" file="TK_Trackname_Overlay_Toggle.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Track/TK_Trackname_Overlay_Toggle.lua</source>
-            <source main="main" file="TK_Trackname_Settings_Toggle.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Track/TK_Trackname_Settings_Toggle.lua</source>
-            <source main="main" file="TK_Trackname_DarkParentToggle.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Track/TK_Trackname_DarkParentToggle.lua</source>
-            <source main="main" file="TK_Trackname_Labels_Toggle.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Track/TK_Trackname_Labels_Toggle.lua</source>
-            <source main="main" file="TK_Trackname_Toggle_Parent.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Track/TK_Trackname_Toggle_Parent.lua</source>
-            <source main="main" file="TK_Trackname_Toggle_Child.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Track/TK_Trackname_Toggle_Child.lua</source>
-            <source main="main" file="TK_Trackname_Toggle_Normal.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Track/TK_Trackname_Toggle_Normal.lua</source>
-            <source main="main" file="TK_Trackname_Toggle_Parent_Child.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Track/TK_Trackname_Toggle_Parent_Child.lua</source>
-            <source main="main" file="TK_Trackname_Toggle_Child_Normal.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Track/TK_Trackname_Toggle_Child_Normal.lua</source>
-            <source main="main" file="TK_Trackname_Toggle_Parent_Normal.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Track/TK_Trackname_Toggle_Parent_Normal.lua</source>
+            <source file="FREEZE.png">https://github.com/TouristKiller/TK-Scripts/raw/master/Track/FREEZE.png</source>
+            <source main="main" file="TK_ReaDecorator.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Track/TK_ReaDecorator.lua</source>
+            <source main="main" file="TK_ReaDecorator_Child_Names.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Track/TK_ReaDecorator_Child_Names.lua</source>
+            <source main="main" file="TK_ReaDecorator_Dark_Parent.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Track/TK_ReaDecorator_Dark_Parent.lua</source>
+            <source main="main" file="TK_ReaDecorator_Grid.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Track/TK_ReaDecorator_Grid.lua</source>
+            <source main="main" file="TK_ReaDecorator_Item_Buttons.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Track/TK_ReaDecorator_Item_Buttons.lua</source>
+            <source main="main" file="TK_ReaDecorator_Labels.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Track/TK_ReaDecorator_Labels.lua</source>
+            <source main="main" file="TK_ReaDecorator_Normal_Names.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Track/TK_ReaDecorator_Normal_Names.lua</source>
+            <source main="main" file="TK_ReaDecorator_Overlay.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Track/TK_ReaDecorator_Overlay.lua</source>
+            <source main="main" file="TK_ReaDecorator_Parent_Names.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Track/TK_ReaDecorator_Parent_Names.lua</source>
+            <source main="main" file="TK_ReaDecorator_Settings.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Track/TK_ReaDecorator_Settings.lua</source>
+            <source main="main" file="TK_ReaDecorator_Time_Selection.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Track/TK_ReaDecorator_Time_Selection.lua</source>
             <source file="json.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Track/json.lua</source>
+            <source file="readecorator_arrange_colors.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Track/readecorator_arrange_colors.lua</source>
+            <source file="readecorator_arrange_presets.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Track/readecorator_arrange_presets.lua</source>
+            <source file="readecorator_item_buttons.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Track/readecorator_item_buttons.lua</source>
+            <source file="readecorator_item_overlay.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Track/readecorator_item_overlay.lua</source>
+            <source file="readecorator_report.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Track/readecorator_report.lua</source>
+            <source file="readecorator_settings_ui.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Track/readecorator_settings_ui.lua</source>
+            <source file="readecorator_shared.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Track/readecorator_shared.lua</source>
+            <source file="readecorator_time_selection.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Track/readecorator_time_selection.lua</source>
+            <source file="readecorator_welcome.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Track/readecorator_welcome.lua</source>
             <source file="track_icon_browser.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Track/track_icon_browser.lua</source>
             <source file="track_icon_manager.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Track/track_icon_manager.lua</source>
-            <source file="trackname_settings_ui.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Track/trackname_settings_ui.lua</source>
-            <source file="trackname_item_overlay.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Track/trackname_item_overlay.lua</source>
-            <source file="FREEZE.png">https://github.com/TouristKiller/TK-Scripts/raw/master/Track/FREEZE.png</source>
         </version>
     </reapack>
 
-    <reapack name="TK_Trackname_Debug_Settings.lua" type="script" desc="TK_Trackname_Debug_Settings">
-        <version name="1.1" author="TouristKiller" time="2026-12-09T23:45:33Z">
-            <changelog><![CDATA[
-            v1.1:
-            + Shows whether TK Trackname in Arrange is running, which version and from which file, every registered copy of the script, and what REAPER and SWS start at launch
-            ]]></changelog>
+    <reapack name="TK_Trackname_Debug_Settings.lua" type="script" desc="TK_Trackname_Debug_Settings (now part of ReaDecorator)">
+        <version name="2.0" author="TouristKiller" time="2026-12-27T20:56:34Z">
+        <changelog><![CDATA[
+v2.0:
++ This script is now part of ReaDecorator. Starting it tells you where to find it
+]]></changelog>
             <source main="main">https://github.com/TouristKiller/TK-Scripts/raw/master/Track/TK_Trackname_Debug_Settings.lua</source>
         </version>
     </reapack>
 
-    <reapack name="TK_Trackname_Debug_Visibility.lua" type="script" desc="TK_Trackname_Debug_Visibility">
-        <version name="1.0" author="TouristKiller" time="2026-06-30T23:10:00Z">
-            <changelog><![CDATA[
-            v1.0:
-            + Standalone diagnostic overlay to debug labels/values disappearing below mid-screen (Mac/Retina)
-            ]]></changelog>
+    <reapack name="TK_Trackname_Debug_Visibility.lua" type="script" desc="TK_Trackname_Debug_Visibility (now part of ReaDecorator)">
+        <version name="2.0" author="TouristKiller" time="2026-12-27T20:56:34Z">
+        <changelog><![CDATA[
+v2.0:
++ This script is now part of ReaDecorator. Starting it tells you where to find it
+]]></changelog>
             <source main="main">https://github.com/TouristKiller/TK-Scripts/raw/master/Track/TK_Trackname_Debug_Visibility.lua</source>
         </version>
     </reapack>
@@ -2691,22 +2719,12 @@ v2.5.0
         </version>
     </reapack>
 
-    <reapack name="TK_Paint_Layer.lua" type="script" desc="TK Paint Layer">
-        <version name="0.0.2" author="TouristKiller" time="2025-09-09T12:00:00Z">
-            <changelog><![CDATA[           
-            + testing
-]]></changelog>
-            <source main="main">https://github.com/TouristKiller/TK-Scripts/raw/master/Track/TK_Paint_Layer.lua</source>
-            <source file="paint_json.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Track/paint_json.lua</source>
-        </version>
-    </reapack>
 
-    <reapack name="TK_Arrange_Background_Presets.lua" type="script" desc="TK Arrange Background Presets">
-        <version name="1.5.0" author="TouristKiller" time="2026-04-28T02:45:00Z">
-            <changelog><![CDATA[
-            + Initial release
-            + English UI labels
-            + Grid color support per preset
+    <reapack name="TK_Arrange_Background_Presets.lua" type="script" desc="TK Arrange Background Presets (now part of ReaDecorator)">
+        <version name="2.0.0" author="TouristKiller" time="2026-12-27T20:56:34Z">
+        <changelog><![CDATA[
+v2.0.0:
++ This script is now part of ReaDecorator. Starting it tells you where to find it
 ]]></changelog>
             <source main="main">https://github.com/TouristKiller/TK-Scripts/raw/master/Track/TK_Arrange_Background_Presets.lua</source>
         </version>

@@ -2,12 +2,16 @@ local r = reaper
 local Theme = require("core.theme")
 local UI = require("core.ui")
 local UIScale = require("core.ui_scale")
+-- the list of presets, shared with ReaDecorator (Data/TK_Arrange_Presets.json)
+local Presets = require("core.arrange_presets")
+Presets.init(require("core.json"))
 
 local M = {
   id = "arrange_bg_presets",
   title = "Arrange BG",
   icon = "ABP",
-  version = "0.1.0"
+  version = "0.2.0",
+  profile_state_keys = { "selected_id" }
 }
 
 local BACKGROUND_FIELDS = {
@@ -48,12 +52,6 @@ local state = {
   picker_open = false
 }
 
-local function color_to_hex(native)
-  if not native or native < 0 then return "#000000" end
-  local rr, gg, bb = r.ColorFromNative(native)
-  return string.format("#%02X%02X%02X", rr or 0, gg or 0, bb or 0)
-end
-
 local function hex_to_native(hex)
   local clean = tostring(hex or ""):gsub("%s+", ""):upper()
   if clean:sub(1, 1) == "#" then clean = clean:sub(2) end
@@ -78,102 +76,36 @@ local function imgui_color_to_hex(value)
   return string.format("#%02X%02X%02X", rr, gg, bb)
 end
 
-local function current_colors()
-  local colors = {}
-  for _, field in ipairs(COLOR_FIELDS) do
-    colors[field.key] = color_to_hex(r.GetThemeColor(field.key, 0))
-  end
-  return colors
-end
-
-local function default_presets()
-  return {
-    {
-      name = "Light",
-      apply_tracks = true,
-      apply_grid = true,
-      colors = {
-        col_arrangebg = "#DCDCDC",
-        col_tr1_bg = "#D2D2D2",
-        col_tr2_bg = "#C8C8C8",
-        col_tr1_divline = "#B4B4B4",
-        col_tr2_divline = "#B4B4B4",
-        selcol_tr1_bg = "#BEBEBE",
-        selcol_tr2_bg = "#B4B4B4",
-        col_gridlines = "#AAAAAA",
-        col_gridlines2 = "#888888",
-        col_gridlines3 = "#666666"
-      }
-    },
-    {
-      name = "Dark",
-      apply_tracks = true,
-      apply_grid = true,
-      colors = {
-        col_arrangebg = "#2E2E2E",
-        col_tr1_bg = "#353535",
-        col_tr2_bg = "#2A2A2A",
-        col_tr1_divline = "#3D3D3D",
-        col_tr2_divline = "#3D3D3D",
-        selcol_tr1_bg = "#3E3E3E",
-        selcol_tr2_bg = "#454545",
-        col_gridlines = "#4A4A4A",
-        col_gridlines2 = "#6E6E6E",
-        col_gridlines3 = "#909090"
-      }
-    },
-    {
-      name = "Arrange only",
-      apply_tracks = false,
-      apply_grid = false,
-      colors = {
-        col_arrangebg = "#3A3A3A",
-        col_tr1_bg = "#353535",
-        col_tr2_bg = "#2A2A2A",
-        col_tr1_divline = "#3D3D3D",
-        col_tr2_divline = "#3D3D3D",
-        selcol_tr1_bg = "#3E3E3E",
-        selcol_tr2_bg = "#454545",
-        col_gridlines = "#4A4A4A",
-        col_gridlines2 = "#6E6E6E",
-        col_gridlines3 = "#909090"
-      }
-    }
-  }
-end
-
-local function ensure_preset(presets, index)
-  local preset = presets[index]
-  if type(preset) ~= "table" then
-    preset = { name = "Preset " .. index, apply_tracks = true, apply_grid = true, colors = current_colors() }
-    presets[index] = preset
-  end
-  if type(preset.colors) ~= "table" then preset.colors = current_colors() end
-  if preset.apply_tracks == nil then preset.apply_tracks = true end
-  if preset.apply_grid == nil then preset.apply_grid = true end
-  if not preset.name or preset.name == "" then preset.name = "Preset " .. index end
-  local fallback = current_colors()
-  for _, field in ipairs(COLOR_FIELDS) do
-    if not preset.colors[field.key] or not hex_to_native(preset.colors[field.key]) then
-      preset.colors[field.key] = fallback[field.key] or "#000000"
-    end
-  end
-  return preset
-end
-
+-- The presets live in the shared list; the settings keep a copy of it for profiles, and as
+-- a backup. selected, toggle_a and toggle_b are the places in the list, as before.
 local function ensure_settings(app)
   local settings = app.settings.arrange_bg_presets
   if type(settings) ~= "table" then
-    settings = { presets = default_presets(), selected = 1, toggle_a = 1, toggle_b = 2, last_toggle = 2 }
+    settings = {}
     app.settings.arrange_bg_presets = settings
   end
-  if type(settings.presets) ~= "table" or #settings.presets == 0 then settings.presets = default_presets() end
-  for index = 1, #settings.presets do ensure_preset(settings.presets, index) end
-  local count = #settings.presets
-  settings.selected = math.max(1, math.min(tonumber(settings.selected) or 1, count))
-  settings.toggle_a = math.max(1, math.min(tonumber(settings.toggle_a) or 1, count))
-  settings.toggle_b = math.max(1, math.min(tonumber(settings.toggle_b) or math.min(2, count), count))
-  settings.last_toggle = math.max(1, math.min(tonumber(settings.last_toggle) or settings.toggle_b, count))
+  local list = Presets.get()
+  if settings.presets ~= list.presets or #list.presets == 0 then
+    -- presets from before the shared list, from a profile or from another computer
+    if type(settings.presets) == "table" and settings.presets ~= state.presets then
+      local ids = Presets.import(settings.presets, "Workbench")
+      list = Presets.get()
+      if not settings.selected_id then settings.selected_id = ids[settings.selected] end
+      local a, b = ids[settings.toggle_a], ids[settings.toggle_b]
+      if not list.toggle_a and not list.toggle_b and a and b then
+        Presets.edit(function(content) content.toggle_a, content.toggle_b = a, b end)
+      end
+    end
+    Presets.ensure()
+    list = Presets.get()
+    settings.presets = list.presets
+    state.presets = list.presets
+  end
+  local _, selected = Presets.find(settings.selected_id)
+  settings.selected = selected or math.max(1, math.min(tonumber(settings.selected) or 1, #list.presets))
+  settings.selected_id = list.presets[settings.selected].id
+  settings.toggle_a = select(2, Presets.find(list.toggle_a))
+  settings.toggle_b = select(2, Presets.find(list.toggle_b))
   if type(settings.favorite_themes) ~= "table" then settings.favorite_themes = {} end
   settings.favorite_selected = math.max(0, math.min(tonumber(settings.favorite_selected) or 0, #settings.favorite_themes))
   if #settings.favorite_themes > 0 and settings.favorite_selected == 0 then settings.favorite_selected = 1 end
@@ -182,6 +114,12 @@ end
 
 local function persist(app)
   if app.save_settings then app.save_settings() end
+end
+
+-- A preset was edited: also into the shared list
+local function preset_changed(app, preset)
+  Presets.touch(preset)
+  persist(app)
 end
 
 local function set_message(text, severity)
@@ -678,33 +616,35 @@ local function apply_selected(app, settings)
     set_message("Preset could not be applied", "warning")
     return
   end
+  Presets.claim("workbench", preset.id)
   persist(app)
   set_message((preset.name or "Preset") .. " applied", "info")
 end
 
 local function toggle_a_b(app, settings)
-  local a = settings.toggle_a
-  local b = settings.toggle_b
-  if not settings.presets[a] or not settings.presets[b] then
-    set_message("Toggle presets are not valid", "warning")
+  local _, active = Presets.owner()
+  local target = Presets.toggle_target(active)
+  if not target then
+    set_message("Set a preset as A and another one as B first", "warning")
     return
   end
-  local target = (settings.last_toggle == a) and b or a
-  if not run_action("TK Arrange Background Presets - Toggle", function() return apply_preset(settings.presets[target]) end) then
+  if not run_action("TK Arrange Background Presets - Toggle", function() return apply_preset(target) end) then
     set_message("Toggle apply failed", "warning")
     return
   end
-  settings.last_toggle = target
-  settings.selected = target
+  Presets.claim("workbench", target.id)
+  settings.selected_id = target.id
   persist(app)
-  set_message("Preset " .. target .. " active via toggle", "info")
+  set_message((target.name or "Preset") .. " active via toggle", "info")
+end
+
+local function select_preset(app, settings, id)
+  settings.selected_id = id
+  persist(app)
 end
 
 local function add_preset(app, settings)
-  local index = #settings.presets + 1
-  settings.presets[index] = { name = "Preset " .. index, apply_tracks = true, apply_grid = true, colors = current_colors() }
-  settings.selected = index
-  persist(app)
+  select_preset(app, settings, Presets.add())
   set_message("New preset added", "info")
 end
 
@@ -713,87 +653,17 @@ local function delete_selected(app, settings)
     set_message("At least one preset must remain", "warning")
     return
   end
-  table.remove(settings.presets, settings.selected)
-  local count = #settings.presets
-  settings.selected = math.max(1, math.min(settings.selected, count))
-  settings.toggle_a = math.max(1, math.min(settings.toggle_a, count))
-  settings.toggle_b = math.max(1, math.min(settings.toggle_b, count))
-  settings.last_toggle = math.max(1, math.min(settings.last_toggle, count))
-  persist(app)
+  select_preset(app, settings, Presets.delete(selected_preset(settings).id))
   set_message("Preset deleted", "info")
 end
 
 local function generate_preset_script(app, settings)
-  local preset = selected_preset(settings)
-  if not preset then return end
-  local base_path = app.script_path or ""
-  local name = preset.name and preset.name ~= "" and preset.name or ("Preset " .. settings.selected)
-  local safe_name = name:gsub("[^%w%s%-_]", ""):gsub("%s+", "_")
-  if safe_name == "" then safe_name = "Preset_" .. settings.selected end
-  local safe_label = name:gsub("'", "")
-  local filename = base_path .. "TK_ABP_Apply_" .. safe_name .. ".lua"
-  local L = {}
-  L[#L + 1] = "-- @description TK Apply Arrange BG preset: " .. name
-  L[#L + 1] = "-- @author TouristKiller"
-  L[#L + 1] = "-- @version 1.0"
-  L[#L + 1] = ""
-  L[#L + 1] = "local r = reaper"
-  L[#L + 1] = ""
-  L[#L + 1] = "local function hex_to_native(hex)"
-  L[#L + 1] = "  local clean = (hex or ''):gsub('%s+', ''):upper()"
-  L[#L + 1] = "  if clean:sub(1,1) == '#' then clean = clean:sub(2) end"
-  L[#L + 1] = "  return r.ColorToNative(tonumber(clean:sub(1,2),16), tonumber(clean:sub(3,4),16), tonumber(clean:sub(5,6),16))"
-  L[#L + 1] = "end"
-  L[#L + 1] = ""
-  L[#L + 1] = "local _, _, _sec, _cmd = r.get_action_context()"
-  L[#L + 1] = "local _prev_cmd = tonumber(r.GetExtState('TK_ABP', 'active_cmd')) or 0"
-  L[#L + 1] = "local _prev_sec = tonumber(r.GetExtState('TK_ABP', 'active_sec')) or 0"
-  L[#L + 1] = "if _prev_cmd ~= 0 and _prev_cmd ~= _cmd then"
-  L[#L + 1] = "  r.SetToggleCommandState(_prev_sec, _prev_cmd, 0)"
-  L[#L + 1] = "  r.RefreshToolbar2(_prev_sec, _prev_cmd)"
-  L[#L + 1] = "end"
-  L[#L + 1] = ""
-  L[#L + 1] = "r.Undo_BeginBlock()"
-  L[#L + 1] = "r.PreventUIRefresh(1)"
-  L[#L + 1] = "r.SetThemeColor('col_arrangebg', hex_to_native('" .. (preset.colors.col_arrangebg or "#000000") .. "'), 0)"
-  if preset.apply_tracks then
-    for i = 2, #BACKGROUND_FIELDS do
-      local key = BACKGROUND_FIELDS[i].key
-      L[#L + 1] = "r.SetThemeColor('" .. key .. "', hex_to_native('" .. (preset.colors[key] or "#000000") .. "'), 0)"
-    end
-  end
-  if preset.apply_grid then
-    for _, field in ipairs(GRID_FIELDS) do
-      L[#L + 1] = "r.SetThemeColor('" .. field.key .. "', hex_to_native('" .. (preset.colors[field.key] or "#000000") .. "'), 0)"
-    end
-  end
-  L[#L + 1] = "r.TrackList_AdjustWindows(false)"
-  L[#L + 1] = "r.UpdateTimeline()"
-  L[#L + 1] = "r.UpdateArrange()"
-  if preset.apply_tracks then
-    for _, field in ipairs(DIVIDER_FIELDS) do
-      L[#L + 1] = "r.SetThemeColor('" .. field.key .. "', hex_to_native('" .. (preset.colors[field.key] or "#000000") .. "'), 0)"
-    end
-    L[#L + 1] = "r.ThemeLayout_RefreshAll()"
-    L[#L + 1] = "r.TrackList_AdjustWindows(false)"
-    L[#L + 1] = "r.UpdateTimeline()"
-    L[#L + 1] = "r.UpdateArrange()"
-  end
-  L[#L + 1] = "r.PreventUIRefresh(-1)"
-  L[#L + 1] = "r.Undo_EndBlock('Apply Arrange BG preset: " .. safe_label .. "', -1)"
-  L[#L + 1] = "r.SetToggleCommandState(_sec, _cmd, 1)"
-  L[#L + 1] = "r.RefreshToolbar2(_sec, _cmd)"
-  L[#L + 1] = "r.SetExtState('TK_ABP', 'active_cmd', tostring(_cmd), true)"
-  L[#L + 1] = "r.SetExtState('TK_ABP', 'active_sec', tostring(_sec), true)"
-  local file = io.open(filename, "w")
-  if not file then
+  local file_name = Presets.make_action(selected_preset(settings), app.script_path or "")
+  if not file_name then
     set_message("Could not write script file", "warning")
     return
   end
-  file:write(table.concat(L, "\n") .. "\n")
-  file:close()
-  if r.AddRemoveReaScript then r.AddRemoveReaScript(true, 0, filename, true) end
-  set_message("Script added to action list: TK_ABP_Apply_" .. safe_name .. ".lua", "info")
+  set_message("Script added to action list: " .. file_name, "info")
 end
 
 local function preset_label(settings, index)
@@ -812,7 +682,7 @@ local function draw_color_row(ctx, app, settings, field)
   local changed, picked = r.ImGui_ColorEdit4(ctx, "##swatch", hex_to_imgui_color(value), flags)
   if changed then
     preset.colors[field.key] = imgui_color_to_hex(picked)
-    persist(app)
+    preset_changed(app, preset)
   end
   r.ImGui_SameLine(ctx, 0, UIScale.gap(8))
   r.ImGui_AlignTextToFramePadding(ctx)
@@ -828,6 +698,14 @@ end
 
 function M.init(app)
   ensure_settings(app)
+end
+
+function M.update()
+  Presets.flush()
+end
+
+function M.shutdown()
+  Presets.flush(true)
 end
 
 function M.draw(app)
@@ -847,8 +725,7 @@ function M.draw(app)
     for index = 1, #settings.presets do
       local is_selected = settings.selected == index
       if r.ImGui_Selectable(ctx, index .. ". " .. preset_label(settings, index), is_selected) then
-        settings.selected = index
-        persist(app)
+        select_preset(app, settings, settings.presets[index].id)
       end
       if is_selected then r.ImGui_SetItemDefaultFocus(ctx) end
     end
@@ -861,7 +738,7 @@ function M.draw(app)
   if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Add a preset from current theme colors") end
   r.ImGui_SameLine(ctx, 0, gap)
   if r.ImGui_Button(ctx, "Delete##arrange_bg_delete", half, button_h) then delete_selected(app, settings) end
-  if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Delete the selected preset") end
+  if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Delete the selected preset. ReaDecorator uses the same list") end
 
   r.ImGui_Spacing(ctx)
   local preset = selected_preset(settings)
@@ -872,19 +749,19 @@ function M.draw(app)
   local name_changed, new_name = r.ImGui_InputText(ctx, "##arrange_bg_name", preset.name or "")
   if name_changed then
     preset.name = new_name
-    persist(app)
+    preset_changed(app, preset)
   end
   r.ImGui_PopItemWidth(ctx)
 
   local tracks_changed, apply_tracks = r.ImGui_Checkbox(ctx, "Track backgrounds", preset.apply_tracks ~= false)
   if tracks_changed then
     preset.apply_tracks = apply_tracks
-    persist(app)
+    preset_changed(app, preset)
   end
   local grid_changed, apply_grid = r.ImGui_Checkbox(ctx, "Grid colors", preset.apply_grid ~= false)
   if grid_changed then
     preset.apply_grid = apply_grid
-    persist(app)
+    preset_changed(app, preset)
   end
 
   r.ImGui_Spacing(ctx)
@@ -906,6 +783,7 @@ function M.draw(app)
   r.ImGui_SameLine(ctx, 0, gap)
   if r.ImGui_Button(ctx, "Reset colors##arrange_bg_reset", half_apply, button_h) then
     if run_action("TK Arrange Background Presets - Reset", reset_theme_colors) then
+      Presets.claim("workbench")
       set_message("Theme colors reset to defaults", "info")
     else
       set_message("Reset failed", "warning")
@@ -915,13 +793,13 @@ function M.draw(app)
 
   local third = math.max(UIScale.round(48), math.floor(((r.ImGui_GetContentRegionAvail(ctx) or UIScale.round(200)) - gap * 2) / 3))
   if r.ImGui_Button(ctx, "Set A##arrange_bg_set_a", third, button_h) then
-    settings.toggle_a = settings.selected
+    Presets.set_toggle("a", settings.selected_id)
     persist(app)
     set_message("Preset " .. settings.selected .. " set as toggle A", "info")
   end
   r.ImGui_SameLine(ctx, 0, gap)
   if r.ImGui_Button(ctx, "Set B##arrange_bg_set_b", third, button_h) then
-    settings.toggle_b = settings.selected
+    Presets.set_toggle("b", settings.selected_id)
     persist(app)
     set_message("Preset " .. settings.selected .. " set as toggle B", "info")
   end

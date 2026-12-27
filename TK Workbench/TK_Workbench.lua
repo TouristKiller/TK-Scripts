@@ -1,7 +1,9 @@
 -- @description TK Workbench
 -- @author TouristKiller
--- @version 1.0.24
+-- @version 1.0.25
 -- @changelog:
+-- v1.0.25
+--   + Arrange BG: the presets are now in one list with ReaDecorator (the new name of TK Trackname in Arrange). A preset you make, change or delete in one is also changed in the other. Your presets are taken over by themselves. The module also works without ReaDecorator.
 -- v1.0.24
 --   + Plugin screenshots: Instrument Rack, FX Chain Builder and Plugin Browser also find the screenshots in the new shared folder, TK Scripts/Shared. A new screenshot shows up without a restart.
 --   + New: Make screenshots... in these modules (Screenshot Maker... in the Plugin Browser menu) opens TK Screenshot Maker, a new package in ReaPack.
