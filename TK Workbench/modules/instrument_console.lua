@@ -35,7 +35,6 @@ local custom_images_path = r.GetResourcePath() .. "/Scripts/TK Scripts/FX/Custom
 
 local state = {
   entries = {},
-  screenshot_path = r.GetResourcePath() .. "/Scripts/TK Scripts/FX/Screenshots/",
   screenshot_index = nil,
   custom_image_index = nil,
   screenshot_cache = {},
@@ -141,14 +140,18 @@ end
 local function build_screenshot_index(force)
   if state.screenshot_index and not force then return end
   state.screenshot_index = {}
-  if not file_exists(state.screenshot_path) then return end
-  local index = 0
-  while true do
-    local file_name = r.EnumerateFiles(state.screenshot_path, index)
-    if not file_name then break end
-    local base = file_name:match("(.+)%.png$") or file_name:match("(.+)%.jpg$") or file_name:match("(.+)%.jpeg$")
-    if base then state.screenshot_index[normalize_plugin_name(base)] = file_name end
-    index = index + 1
+  local folders = require("core.fx_shots").folders()
+  for k = #folders, 1, -1 do                -- (the first folder last: its files win)
+    if file_exists(folders[k]) then
+      local index = 0
+      while true do
+        local file_name = r.EnumerateFiles(folders[k], index)
+        if not file_name then break end
+        local base = file_name:match("(.+)%.png$") or file_name:match("(.+)%.jpg$") or file_name:match("(.+)%.jpeg$")
+        if base then state.screenshot_index[normalize_plugin_name(base)] = folders[k] .. file_name end
+        index = index + 1
+      end
+    end
   end
 end
 
@@ -185,6 +188,16 @@ end
 local function get_screenshot_path(plugin_name)
   if not plugin_name or plugin_name == "" then return nil end
   local now = r.time_precise and r.time_precise() or os.clock()
+  local stamp = require("core.fx_shots").stamp()
+  if stamp ~= (state.screenshot_stamp or "") then      -- (new screenshots were made)
+    state.screenshot_stamp = stamp
+    state.screenshot_index = nil
+    state.screenshot_missing = {}
+    for name, entry in pairs(state.screenshot_cache) do      -- (or moved to the shared folder)
+      entry.path = entry.path and require("core.fx_shots").still(entry.path)
+      if not entry.path then state.screenshot_cache[name] = nil end
+    end
+  end
   local custom = get_custom_image_path(plugin_name)
   if custom then
     local cached = state.screenshot_cache[plugin_name]
@@ -210,10 +223,9 @@ local function get_screenshot_path(plugin_name)
   build_screenshot_index(false)
   local indexed = state.screenshot_index and state.screenshot_index[normalize_plugin_name(plugin_name)]
   if indexed then
-    local path = state.screenshot_path .. indexed
-    state.screenshot_cache[plugin_name] = { path = path, t = now }
+    state.screenshot_cache[plugin_name] = { path = indexed, t = now }
     state.screenshot_missing[plugin_name] = nil
-    return path
+    return indexed
   end
   local cleaned = clean_fx_name(plugin_name)
   local variants = {
@@ -228,12 +240,14 @@ local function get_screenshot_path(plugin_name)
   for _, base in ipairs(variants) do
     if base and base ~= "" and not seen[base] then
       seen[base] = true
-      for _, ext in ipairs({ ".png", ".jpg", ".jpeg" }) do
-        local path = state.screenshot_path .. base .. ext
-        if file_exists(path) then
-          state.screenshot_cache[plugin_name] = { path = path, t = now }
-          state.screenshot_missing[plugin_name] = nil
-          return path
+      for _, dir in ipairs(require("core.fx_shots").folders()) do
+        for _, ext in ipairs({ ".png", ".jpg", ".jpeg" }) do
+          local path = dir .. base .. ext
+          if file_exists(path) then
+            state.screenshot_cache[plugin_name] = { path = path, t = now }
+            state.screenshot_missing[plugin_name] = nil
+            return path
+          end
         end
       end
     end
@@ -560,6 +574,8 @@ local function draw_settings_popup(ctx, app, settings)
     if app.save_settings then app.save_settings() end
   end
   if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Uses existing screenshots only") end
+  if r.ImGui_Button(ctx, "Make screenshots...##ic_make_screenshots") then require("core.fx_shots").open_maker() end
+  if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Opens TK Screenshot Maker: makes the screenshots of many plugins at once") end
   r.ImGui_EndPopup(ctx)
 end
 

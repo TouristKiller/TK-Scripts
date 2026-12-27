@@ -1,7 +1,11 @@
 -- @description TK Workbench
 -- @author TouristKiller
--- @version 1.0.23
+-- @version 1.0.24
 -- @changelog:
+-- v1.0.24
+--   + Plugin screenshots: Instrument Rack, FX Chain Builder and Plugin Browser also find the screenshots in the new shared folder, TK Scripts/Shared. A new screenshot shows up without a restart.
+--   + New: Make screenshots... in these modules (Screenshot Maker... in the Plugin Browser menu) opens TK Screenshot Maker, a new package in ReaPack.
+--   + Plugin Browser and Script Launcher take their pictures with the same engine as TK Screenshot Maker. Windows drawn by the graphics card no longer come out blank or black.
 -- v1.0.23
 --   + Cue, fixed: the large text could be cut off on the right. It is now measured at the size it is drawn in, and the top line stays clear of the "..." button.
 --   + Cue: a section name that does not fit on a narrow panel ends in "..." instead of being chopped off.

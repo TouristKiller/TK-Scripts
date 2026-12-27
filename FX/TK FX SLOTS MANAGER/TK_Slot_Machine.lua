@@ -1,7 +1,10 @@
--- @version 0.3.9
+-- @version 0.4.0
 -- @author: TouristKiller (with assistance from Robert ;o) )
 -- @changelog:
 --[[     
+    v0.4.0:
+        + Finds the plugin screenshots in the new shared folder, TK Scripts/Shared, and in the TK FX BROWSER folder as before.
+        + New: Make screenshots... in the settings opens TK Screenshot Maker, a new package in ReaPack.
 
 == THNX TO MASTER SEXAN FOR HIS FX PARSER ==
 
@@ -11,7 +14,7 @@
 
 local r = reaper
 local SCRIPT_NAME = 'TK Slot Machine'
-local SCRIPT_VERSION = '0.3.9'
+local SCRIPT_VERSION = '0.4.0'
 
 local script_path = debug.getinfo(1, "S").source:match("@?(.*[/\\])")
 local os_separator = package.config:sub(1, 1)
@@ -2626,9 +2629,38 @@ local function ensure_picker_items()
   end
 end
 
-local function get_screenshots_dir()
+-- (a field of state, not a local: this file is close to Lua's 200-local limit)
+function state.screenshot_dirs()
   local sep = package.config:sub(1,1)
-  return r.GetResourcePath() .. sep .. 'Scripts' .. sep .. 'TK Scripts' .. sep .. 'FX' .. sep .. 'Screenshots'
+  local root = r.GetResourcePath() .. sep .. 'Scripts' .. sep .. 'TK Scripts' .. sep
+  return { root .. 'Shared' .. sep .. 'Screenshots' .. sep, root .. 'FX' .. sep .. 'Screenshots' .. sep }
+end
+
+-- Opens TK Screenshot Maker, or brings it to the front when it is open already.
+function state.open_screenshot_maker()
+  if math.abs(r.time_precise() - (tonumber(r.GetExtState("TK Screenshots", "window")) or -10)) < 1.5 then
+    r.SetExtState("TK Screenshots", "show", "1", false)
+    return
+  end
+  local sep = package.config:sub(1, 1)
+  local root = r.GetResourcePath() .. sep .. "Scripts" .. sep .. "TK Scripts" .. sep
+  for _, name in ipairs({ "Screenshot Maker" .. sep .. "TK_Screenshot_Maker.lua", "FX" .. sep .. "TK_FX_BROWSER_SnapshotFX.lua" }) do
+    local f = io.open(root .. name, "rb")
+    local text = f and f:read("a") or ""
+    if f then f:close() end
+    if text:find("TK_Screenshot_Load", 1, true) then      -- (an older Snapshot FX takes a picture right away)
+      local id = r.AddRemoveReaScript(true, 0, root .. name, true)
+      if id and id > 0 then r.defer(function() r.Main_OnCommand(id, 0) end) return end
+    end
+  end
+  r.defer(function()
+    local text = "TK Screenshot Maker makes the plugin screenshots that this script shows. It is not installed.\n\n"
+    if not r.ReaPack_BrowsePackages then
+      r.ShowMessageBox(text .. "It is in the TK Scripts repository of ReaPack.", "TK Screenshot Maker", 0)
+    elseif r.ShowMessageBox(text .. "Show it in ReaPack?", "TK Screenshot Maker", 1) == 1 then
+      r.ReaPack_BrowsePackages("TK Screenshot Maker")
+    end
+  end)
 end
 
 local function sanitize_filename(s)
@@ -2653,6 +2685,7 @@ local function build_screenshot_candidates(add)
   local name, vendor = parse_name_vendor(add)
   name = sanitize_filename(name)
   local list = {}
+  list[1] = tostring(add or ''):gsub('[^%w%s-]', '_') .. '.png'   -- as TK Screenshot Maker names them
   if vendor and vendor ~= '' then
     local vend = sanitize_filename(vendor)
     list[#list+1] = string.format('%s_ %s _%s_.png', typ, name, vend)
@@ -2666,11 +2699,11 @@ local function build_screenshot_candidates(add)
 end
 
 local function find_screenshot_path(add)
-  local dir = get_screenshots_dir()
-  local sep = package.config:sub(1,1)
-  for _, fn in ipairs(build_screenshot_candidates(add)) do
-    local p = dir .. sep .. fn
-    if file_exists(p) then return p end
+  local names = build_screenshot_candidates(add)
+  for _, dir in ipairs(state.screenshot_dirs()) do
+    for _, fn in ipairs(names) do
+      if file_exists(dir .. fn) then return dir .. fn end
+    end
   end
   return nil
 end
@@ -3360,6 +3393,9 @@ local function draw_source_panel()
         local offY = (imgH - th) * 0.5
         r.ImGui_SetCursorPos(ctx, imgX + pad + offX, startY + pad + offY)
         r.ImGui_TextDisabled(ctx, placeholder)
+        local make = 'Make screenshots...'
+        r.ImGui_SetCursorPos(ctx, imgX + pad + (imgW - (r.ImGui_CalcTextSize(ctx, make)) - 8) * 0.5, startY + pad + offY + th + 6)
+        if r.ImGui_SmallButton(ctx, make .. '##no_image_1') then state.open_screenshot_maker() end
       end
   if r.ImGui_SetCursorPos then r.ImGui_SetCursorPos(ctx, startX, startY + frameH + 6) end
   if r.ImGui_Dummy then r.ImGui_Dummy(ctx, 0, 0) end
@@ -3393,6 +3429,9 @@ local function draw_source_panel()
         local offY = (imgH - th) * 0.5
         r.ImGui_SetCursorPos(ctx, imgX + pad + offX, startY + pad + offY)
         r.ImGui_TextDisabled(ctx, placeholder)
+        local make = 'Make screenshots...'
+        r.ImGui_SetCursorPos(ctx, imgX + pad + (imgW - (r.ImGui_CalcTextSize(ctx, make)) - 8) * 0.5, startY + pad + offY + th + 6)
+        if r.ImGui_SmallButton(ctx, make .. '##no_image_2') then state.open_screenshot_maker() end
       end
       if r.ImGui_SetCursorPos then r.ImGui_SetCursorPos(ctx, ctrlX, startY) end
       if r.ImGui_GetWindowDrawList then
@@ -3680,6 +3719,9 @@ local function draw_source_controls_inline()
         local offY = (imgH - th) * 0.5
         r.ImGui_SetCursorPos(ctx, imgX + pad + offX, startY + pad + offY)
         r.ImGui_TextDisabled(ctx, placeholder)
+        local make = 'Make screenshots...'
+        r.ImGui_SetCursorPos(ctx, imgX + pad + (imgW - (r.ImGui_CalcTextSize(ctx, make)) - 8) * 0.5, startY + pad + offY + th + 6)
+        if r.ImGui_SmallButton(ctx, make .. '##no_image_3') then state.open_screenshot_maker() end
       end
       if r.ImGui_SetCursorPos then r.ImGui_SetCursorPos(ctx, startX, startY + frameH2 + 6) end
       if r.ImGui_Dummy then r.ImGui_Dummy(ctx, 0, 0) end
@@ -3713,6 +3755,9 @@ local function draw_source_controls_inline()
         local offY = (imgH - th) * 0.5
         r.ImGui_SetCursorPos(ctx, imgX + pad + offX, startY + pad + offY)
         r.ImGui_TextDisabled(ctx, placeholder)
+        local make = 'Make screenshots...'
+        r.ImGui_SetCursorPos(ctx, imgX + pad + (imgW - (r.ImGui_CalcTextSize(ctx, make)) - 8) * 0.5, startY + pad + offY + th + 6)
+        if r.ImGui_SmallButton(ctx, make .. '##no_image_4') then state.open_screenshot_maker() end
       end
       if r.ImGui_SetCursorPos then r.ImGui_SetCursorPos(ctx, ctrlX, startY) end
       if r.ImGui_GetWindowDrawList then
@@ -5345,6 +5390,8 @@ local function draw()
                 release_screenshot()
               end
             end
+            if r.ImGui_Button(ctx, 'Make screenshots...##tksm_shots') then state.open_screenshot_maker() end
+            if state.tooltips and r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, 'Opens TK Screenshot Maker, for the plugin images') end
             local c5, v5 = r.ImGui_Checkbox(ctx, 'Show R/M/S buttons', state.showRMSButtons)
             if state.tooltips and r.ImGui_IsItemHovered(ctx) and r.ImGui_SetTooltip then r.ImGui_SetTooltip(ctx,'Show record (R), mute (M) and solo (S) buttons near tracks list') end
             if c5 then state.showRMSButtons = v5; changed = true end
@@ -5515,6 +5562,8 @@ local function draw()
             state.showScreenshot = v4; changed = true
             if not v4 then release_screenshot() end
           end
+          if r.ImGui_Button(ctx, 'Make screenshots...##tksm_shots') then state.open_screenshot_maker() end
+          if state.tooltips and r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, 'Opens TK Screenshot Maker, for the plugin images') end
           local c5, v5 = r.ImGui_Checkbox(ctx, 'Show R/M/S buttons', state.showRMSButtons)
           if state.tooltips and r.ImGui_IsItemHovered(ctx) and r.ImGui_SetTooltip then r.ImGui_SetTooltip(ctx,'Display Record / Mute / Solo buttons alongside track entries') end
           if c5 then state.showRMSButtons = v5; changed = true end

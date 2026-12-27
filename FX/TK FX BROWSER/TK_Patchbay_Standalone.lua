@@ -1,7 +1,10 @@
 -- @description TK Patchbay Viewer (Standalone)
 -- @author TouristKiller
--- @version 1.3.4
+-- @version 1.3.5
 -- @changelog:
+--   v1.3.5:
+--       + Patchbay: plugin nodes also find the screenshots in the new shared folder, TK Scripts/Shared.
+--       + Patchbay: right-click Shots for Make screenshots..., which opens TK Screenshot Maker, a new package in ReaPack.
 --   v1.3.4:
 --       + Patchbay: plugin nodes find TK FX Browser's screenshots the way the browser itself does. It looks in TK FX Browser's CustomImages folder first, then in its Screenshots folder. Case, punctuation, the plugin type and the maker in brackets no longer matter, so an AU plugin on macOS finds the screenshot of its VST3 version. A renamed FX still finds its screenshot, and a screenshot taken while the Patchbay is open shows up within ten seconds instead of only after a restart. Reported by Alain.
 --   v1.3.3:

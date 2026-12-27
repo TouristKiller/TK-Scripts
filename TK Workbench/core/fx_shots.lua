@@ -1,6 +1,7 @@
 -- core/fx_shots.lua
 -- Finds the picture TK FX Browser has for a plug-in: your own picture in
--- FX/CustomImages first, then the screenshot in FX/Screenshots.
+-- FX/CustomImages first, then the screenshot in Shared/Screenshots or
+-- FX/Screenshots.
 --
 -- File names are not matched exactly. Both the file name and the plug-in name
 -- are reduced to a key: lowercase, the kind prefix gone ("VST3: ", "VST3_ ",
@@ -38,6 +39,68 @@ local function strip_kind(name)
     if rest then return name:sub(rest) end
   end
   return name
+end
+
+-- The folders with screenshots, the one that goes first in front.
+function M.folders()
+  return { r.GetResourcePath() .. "/Scripts/TK Scripts/Shared/Screenshots/", fx_root() .. "Screenshots/" }
+end
+
+-- A picture that TK Screenshot Maker has moved to the shared folder: the new path. nil: gone.
+local function moved_to(path, sub)
+  if r.file_exists(path) then return path end
+  local new = r.GetResourcePath() .. "/Scripts/TK Scripts/Shared/" .. sub .. "/" .. (path:match("[^/\\]+$") or "")
+  if r.file_exists(new) then return new end
+end
+function M.still(path) return moved_to(path, "Screenshots") end
+
+-- The same for the thumbnail of a script; one that is nowhere stays as it is.
+function M.thumb(path)
+  if type(path) ~= "string" or not path:find("ScriptThumbnails", 1, true) then return path end
+  return moved_to(path, "ScriptThumbnails") or path
+end
+
+-- Changes when TK Screenshot Maker (or TK FX Browser) has made new screenshots, 2 seconds after
+-- the last one. A module that keeps its own index or misses drops them when this is new.
+local made = { seen = "", settled = "", at = 0, look = 0 }
+function M.stamp()
+  local now = r.time_precise()
+  if now - made.look < 0.5 then return made.settled end
+  made.look = now
+  local rev = r.GetExtState("TK Screenshots", "rev")
+  if rev ~= made.seen then made.seen, made.at = rev, now end
+  if made.settled ~= made.seen and now - made.at > 2 then
+    made.settled = made.seen
+    M.refresh()
+  end
+  return made.settled
+end
+
+-- Opens TK Screenshot Maker, or brings it to the front when it is open already.
+function M.open_maker()
+  if math.abs(r.time_precise() - (tonumber(r.GetExtState("TK Screenshots", "window")) or -10)) < 1.5 then
+    r.SetExtState("TK Screenshots", "show", "1", false)
+    return
+  end
+  local sep = package.config:sub(1, 1)
+  local root = r.GetResourcePath() .. sep .. "Scripts" .. sep .. "TK Scripts" .. sep
+  for _, name in ipairs({ "Screenshot Maker" .. sep .. "TK_Screenshot_Maker.lua", "FX" .. sep .. "TK_FX_BROWSER_SnapshotFX.lua" }) do
+    local f = io.open(root .. name, "rb")
+    local text = f and f:read("a") or ""
+    if f then f:close() end
+    if text:find("TK_Screenshot_Load", 1, true) then      -- (an older Snapshot FX takes a picture right away)
+      local id = r.AddRemoveReaScript(true, 0, root .. name, true)
+      if id and id > 0 then r.defer(function() r.Main_OnCommand(id, 0) end) return end
+    end
+  end
+  r.defer(function()
+    local text = "TK Screenshot Maker makes the plugin screenshots that this script shows. It is not installed.\n\n"
+    if not r.ReaPack_BrowsePackages then
+      r.ShowMessageBox(text .. "It is in the TK Scripts repository of ReaPack.", "TK Screenshot Maker", 0)
+    elseif r.ShowMessageBox(text .. "Show it in ReaPack?", "TK Screenshot Maker", 1) == 1 then
+      r.ReaPack_BrowsePackages("TK Screenshot Maker")
+    end
+  end)
 end
 
 function M.norm(name)
@@ -116,7 +179,7 @@ local function get_index(force)
   local fresh = { n = 0, own = {}, shot = {} }
   local root = fx_root()
   read_folder(root .. "CustomImages/", fresh.own)
-  fresh.n = read_folder(root .. "Screenshots/", fresh.shot)
+  for _, dir in ipairs(M.folders()) do fresh.n = fresh.n + read_folder(dir, fresh.shot) end
   index, index_time = fresh, now
   return index
 end

@@ -10,8 +10,6 @@ local M = {
   version = "0.1.0"
 }
 
-local fx_root = r.GetResourcePath() .. "/Scripts/TK Scripts/FX/"
-local screenshots_path = fx_root .. "Screenshots/"
 local os_separator = package.config:sub(1, 1)
 
 local defaults = {
@@ -144,20 +142,26 @@ local function normalize_name(value)
 end
 
 local function build_screenshot_index()
-  if state.screenshot_index then return end
+  local shots = require("core.fx_shots")
+  local stamp = shots.stamp()
+  if state.screenshot_index and stamp == (state.screenshot_stamp or "") then return end
+  state.screenshot_stamp = stamp
   state.screenshot_index = {}
   state.screenshot_missing = {}
-  local index = 0
-  while true do
-    local file_name = r.EnumerateFiles(screenshots_path, index)
-    if not file_name then break end
-    local lower = file_name:lower()
-    if lower:match("%.png$") or lower:match("%.jpe?g$") then
-      local base = file_name:gsub("%.[^.]+$", "")
-      local key = normalize_name(base)
-      if key ~= "" then state.screenshot_index[key] = file_name end
+  local folders = shots.folders()
+  for k = #folders, 1, -1 do                -- (the first folder last: its files win)
+    local index = 0
+    while true do
+      local file_name = r.EnumerateFiles(folders[k], index)
+      if not file_name then break end
+      local lower = file_name:lower()
+      if lower:match("%.png$") or lower:match("%.jpe?g$") then
+        local base = file_name:gsub("%.[^.]+$", "")
+        local key = normalize_name(base)
+        if key ~= "" then state.screenshot_index[key] = folders[k] .. file_name end
+      end
+      index = index + 1
     end
-    index = index + 1
   end
 end
 
@@ -167,8 +171,7 @@ local function screenshot_image(ctx, plugin_name)
   if key == "" or state.screenshot_missing[key] then return nil end
   local cached = state.screenshot_cache[key]
   if cached then return cached end
-  local file_name = state.screenshot_index and state.screenshot_index[key]
-  local path = file_name and (screenshots_path .. file_name)
+  local path = state.screenshot_index and state.screenshot_index[key]
   -- not found by name: TK FX Browser's own matching (your own pictures, AU vs VST3 names)
   if not path then path = require("core.fx_shots").find(plugin_name) end
   if not path then state.screenshot_missing[key] = true; return nil end
@@ -639,6 +642,8 @@ local function draw_settings(ctx, settings, app)
   if not r.ImGui_BeginPopup(ctx, "##fcb_settings") then return end
   local changed, value = r.ImGui_Checkbox(ctx, "Show screenshots", settings.show_screenshots ~= false)
   if changed then settings.show_screenshots = value; if app.save_settings then app.save_settings() end end
+  if r.ImGui_Button(ctx, "Make screenshots...##fcb_make_screenshots") then require("core.fx_shots").open_maker() end
+  if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Opens TK Screenshot Maker: makes the screenshots of many plugins at once") end
   changed, value = r.ImGui_Checkbox(ctx, "Preserve grabbed chunks", settings.preserve_chunks ~= false)
   if changed then settings.preserve_chunks = value; if app.save_settings then app.save_settings() end end
   changed, value = r.ImGui_Checkbox(ctx, "Clear after commit", settings.clear_after_commit == true)

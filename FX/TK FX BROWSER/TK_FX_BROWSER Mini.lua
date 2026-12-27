@@ -1,8 +1,17 @@
 -- @description TK FX BROWSER Mini
 -- @author TouristKiller
--- @version 1.3.6
+-- @version 1.4.0
 -- @changelog:
 --[[ 
+    v1.4.0:
+        + As in TK FX BROWSER 3.4.0: New: TK Screenshot Maker, one window for all plugin screenshots and track icons. Open it from Settings > Screenshots, from the Plugin Manager, or as a script of its own (a separate package in ReaPack). It shows which plugins have no screenshot, by type or by folder, and makes them all in one go.
+        + Screenshots are made in a project tab in the background, so your own project is not touched. Each plugin gets the time it needs to draw itself, and a plugin that crashes REAPER is skipped the next time.
+        + The settings for bulk screenshots, size, crop and delay have moved from Settings to TK Screenshot Maker. Your values are taken over.
+        + Plugin Manager: the Shots column is gone. Which plugins to skip is now a list in TK Screenshot Maker (Skipped). Your choices are taken over.
+        + All TK scripts can now share one screenshot folder, TK Scripts/Shared. Nothing moves by itself: use Move... in the settings of TK Screenshot Maker when you want it. Until then everything stays where it is.
+        + Follow REAPER theme: the colours can now follow any REAPER theme, not only TK Theme.
+        + Settings: a cross at the top right closes the window. The Close button at the bottom is gone.
+        + Fixed: Cancel while screenshots of a folder are made now really stops.
     v1.3.6:
         + As in TK FX BROWSER 3.3.6: Fixed: Times New Roman was in the list of system fonts as "Times New" and did nothing when you chose it.
         + System fonts: narrow, condensed and heavy variants that ReaImGui cannot draw are no longer listed as separate fonts. Click "Show system fonts..." once to make the new list.
@@ -425,14 +434,13 @@ if not r.APIExists or not r.APIExists("ImGui_WindowFlags_NoTitleBar") then
     r.ShowMessageBox(msg, "TK FX BROWSER – Missing dependency", 0)
     return
 end
-local screenshot_path       = script_path .. "Screenshots" .. os_separator
+SHOTS                       = dofile(script_path .. "TKFXBShots.lua")
+local screenshot_path       = SHOTS.path
 local project_covers_path   = script_path .. "ProjectCovers" .. os_separator
 local project_comments_path = script_path .. "project_comments.json"
 local project_preview_active_path = script_path .. "project_preview_active.json"
-local script_thumbs_path    = script_path .. "ScriptThumbnails" .. os_separator
 local track_template_thumbs_path = script_path .. "TrackTemplateThumbnails" .. os_separator
 local custom_folder_icons_path = script_path .. "FolderIcons" .. os_separator
-StartBulkScreenshot         = function() end
 TKS                         = dofile(script_path .. "TKFXBStudio.lua")
 local DrawMeterModule       = dofile(script_path .. "DrawMeter.lua")
 dofile(script_path .. "TKFXBVariables.lua")
@@ -1387,10 +1395,10 @@ function Unfiled.update(cat)
             end
         end
     end
-    local fx, seen = {}, {}
+    local fx, seen, skipped = {}, {}, SHOTS.engine.hidden()
     for _, group in ipairs(all) do
         for _, name in ipairs(group.fx or {}) do
-            if not seen[name] and not filed[unfiled_key(name)] and (not config.plugin_visibility or config.plugin_visibility[name] ~= false) then
+            if not seen[name] and not filed[unfiled_key(name)] and not skipped[name] then
                 seen[name] = true
                 fx[#fx + 1] = name
             end
@@ -1455,28 +1463,6 @@ function CheckPluginCrashHistory(plugin_name)
     return false
 end
 
-local pending_capture_path = script_path .. "pending_capture.txt"
-function WritePendingCapture(plugin_name)
-    if not plugin_name or plugin_name == "" then return end
-    local file = io.open(pending_capture_path, "w")
-    if file then
-        file:write(plugin_name)
-        file:close()
-    end
-end
-function ClearPendingCapture()
-    if r.file_exists(pending_capture_path) then
-        os.remove(pending_capture_path)
-    end
-end
-function ReadPendingCapture()
-    local file = io.open(pending_capture_path, "r")
-    if not file then return nil end
-    local name = file:read("*l")
-    file:close()
-    if name and name ~= "" then return name end
-    return nil
-end
 --------------------------------------------------------------------------
 -- DEBUG LOGGING
 local function DebugLog(message)
@@ -1500,9 +1486,6 @@ function SetDefaultConfig()
         studio_look = true, -- false: the Classic look
         studio_font = true,
         studio_colors = "studio", -- or "own": from the grey values below
-        srcx = 0,
-        srcy = 27,
-        capture_height_offset = 0,
         screenshot_display_size = 250,
         screenshot_window_width = 200,
         screenshot_window_size = 200,
@@ -1572,27 +1555,12 @@ function SetDefaultConfig()
         chain_builder_darkness = 0.10,
         auto_slot_enabled = false,
         auto_slot_rules = {},
-        bulk_screenshot_vst = true,
-        bulk_screenshot_vst3 = true,
-        bulk_screenshot_js = true,
-        bulk_screenshot_au = true,
-        bulk_screenshot_clap = true,
-        bulk_screenshot_lv2 = true,
-        bulk_screenshot_vsti = true,  
-        bulk_screenshot_vst3i = true, 
-        bulk_screenshot_jsi = true,   
-        bulk_screenshot_aui = true,   
-        bulk_screenshot_clapi = true, 
-        bulk_screenshot_lv2i = true,  
         default_folder = nil,
-        screenshot_size_option = 2, -- 1 = 128x128, 2 = 500x(to scale), 3 = original
         use_custom_images = true,
         custom_image_max_width = 500,
-        screenshot_default_folder_only = false,
         screenshot_controls_layout = "horizontal", -- "horizontal", "vertical", or "auto"
         apply_type_priority = true,
         plugin_type_priority = { "CLAP", "VST3", "VST", "JS" },
-        screenshot_delay = 0.5,
         close_after_adding_fx = false,
         hide_after_insert = false,
         folder_specific_sizes = {},
@@ -1784,8 +1752,6 @@ function SetDefaultConfig()
         show_screenshot_search = true,
         show_browser_search = true, 
         enable_drag_add_fx = true, 
-        show_missing_screenshots_only = false, 
-        bulk_selected_folder = nil, 
         add_fx_with_double_click = true, 
         clear_search_on_toggle = false,
         show_missing_list = true, 
@@ -2598,17 +2564,16 @@ end
 LoadConfig()
 
 do
-    local crashed_plugin = ReadPendingCapture()
+    local crashed_plugin = SHOTS.crashed()
     if crashed_plugin then
-        ClearPendingCapture()
         local msg = "The plugin below caused REAPER to crash during screenshot capture:\n\n" ..
             crashed_plugin .. "\n\n" ..
-            "Skip it from now on? (You can re-enable it later in Settings > Plugin Manager.)"
+            "Skip it from now on? (You can still make its screenshot in TK Screenshot Maker.)"
         local answer = r.ShowMessageBox(msg, "TK FX BROWSER MINI - Plugin crashed", 4)
         if answer == 6 then
-            config.plugin_visibility = config.plugin_visibility or {}
-            config.plugin_visibility[crashed_plugin] = false
-            SaveConfig()
+            SHOTS.engine.skip({ crashed_plugin }, true)
+        else
+            SHOTS.engine.forgive(crashed_plugin)
         end
     end
 end
@@ -2828,12 +2793,21 @@ end
 local scripts_launcher_path = script_path .. "scripts_launcher.json"
 scripts_launcher = {}
 
+-- TK Screenshot Maker has moved the pictures to TK Scripts/Shared
+function ScreenshotsMoved()
+    screenshot_path = SHOTS.path
+    SHOTS.fix_thumbs(scripts_launcher)
+    ClearScreenshotCache()
+    RequestClearScreenshotCache()
+end
+
 function LoadScriptsLauncher()
     local f = io.open(scripts_launcher_path, "r")
     if f then
         local content = f:read("*all"); f:close()
         local ok, data = pcall(function() return json.decode(content) end)
         if ok and type(data) == "table" then scripts_launcher = data end
+        SHOTS.fix_thumbs(scripts_launcher)
     elseif legacy_scripts_launcher then
        
         scripts_launcher = legacy_scripts_launcher
@@ -2874,29 +2848,6 @@ function GetVisibleWindows()
     end
     table.sort(windows, function(a, b) return a.title:lower() < b.title:lower() end)
     return windows
-end
-
-function CaptureWindowScreenshot(hwnd, save_name)
-    local retval, left, top, right, bottom = r.JS_Window_GetClientRect(hwnd)
-    if not retval then return nil end
-    local w, h = right - left, bottom - top
-    if w <= 0 or h <= 0 then return nil end
-    local safe_name = save_name:gsub("[^%w%s-]", "_")
-    local filename = script_thumbs_path .. safe_name .. ".png"
-    local srcDC = r.JS_GDI_GetClientDC(hwnd)
-    local srcBmp = r.JS_LICE_CreateBitmap(true, w, h)
-    local srcDC_LICE = r.JS_LICE_GetDC(srcBmp)
-    r.JS_GDI_Blit(srcDC_LICE, 0, 0, srcDC, 0, 0, w, h)
-    r.JS_LICE_WritePNG(filename, srcBmp, false)
-    r.JS_GDI_ReleaseDC(hwnd, srcDC)
-    r.JS_LICE_DestroyBitmap(srcBmp)
-    local f = io.open(filename, "rb")
-    if f then
-        local size = f:seek("end")
-        f:close()
-        if size and size > 0 then return filename end
-    end
-    return nil
 end
 
 function ResetConfig()
@@ -3716,7 +3667,7 @@ function TryAddFXToRackContainer(track, plugin_name)
     local idx = ch.add(plugin_name, pos)
     r.Undo_EndBlock("Add FX into rack container", -1)
     if idx and idx >= 0 then
-        if not START and not START_SELECTED and not IS_CAPTURING_SCREENSHOT then
+        if not IS_CAPTURING_SCREENSHOT then
             if AddToRecent then AddToRecent(plugin_name) end
             if config and config.hide_after_insert then SHOULD_HIDE_BROWSER = true end
         end
@@ -3739,7 +3690,7 @@ function AddFXToTrack(track, plugin_name, preserve_order)
     local rack_chain = ConsumeRackAddChain()
     if rack_chain == "input" then
         local fx_index = r.TrackFX_AddByName(track, plugin_name, true, -1)
-        if fx_index and fx_index >= 0 and not START and not START_SELECTED and not IS_CAPTURING_SCREENSHOT then
+        if fx_index and fx_index >= 0 and not IS_CAPTURING_SCREENSHOT then
             if AddToRecent then AddToRecent(plugin_name) end
             if config.hide_after_insert then SHOULD_HIDE_BROWSER = true end
         end
@@ -3749,7 +3700,7 @@ function AddFXToTrack(track, plugin_name, preserve_order)
         local _, take = GetSelectedItemTakeForTrack(track)
         if take then
             local fx_index = r.TakeFX_AddByName(take, plugin_name, -1)
-            if fx_index and fx_index >= 0 and not START and not START_SELECTED and not IS_CAPTURING_SCREENSHOT then
+            if fx_index and fx_index >= 0 and not IS_CAPTURING_SCREENSHOT then
                 if AddToRecent then AddToRecent(plugin_name) end
                 if config.hide_after_insert then SHOULD_HIDE_BROWSER = true end
             end
@@ -3762,7 +3713,7 @@ function AddFXToTrack(track, plugin_name, preserve_order)
         local slot1 = MatchAutoSlot(plugin_name)
         if slot1 then
             local idx = AddFXAtFixedSlot(track, plugin_name, slot1 - 1)
-            if idx and idx >= 0 and not START and not START_SELECTED and not IS_CAPTURING_SCREENSHOT then
+            if idx and idx >= 0 and not IS_CAPTURING_SCREENSHOT then
                 if selected_folder == "Current Track FX" or selected_folder == "Current Project FX" then
                     if RefreshCurrentScreenshotView then RefreshCurrentScreenshotView() end
                 end
@@ -3779,7 +3730,7 @@ function AddFXToTrack(track, plugin_name, preserve_order)
         fx_index = 0
     end
     
-    if fx_index and fx_index >= 0 and not START and not START_SELECTED and not IS_CAPTURING_SCREENSHOT then
+    if fx_index and fx_index >= 0 and not IS_CAPTURING_SCREENSHOT then
         if AddToRecent then AddToRecent(plugin_name) end
         if selected_folder == "Current Track FX" or selected_folder == "Current Project FX" then
             if RefreshCurrentScreenshotView then RefreshCurrentScreenshotView() end
@@ -3832,7 +3783,7 @@ function AddFXAtFixedSlot(track, plugin_name, target_slot)
     local new_idx = r.TrackFX_AddByName(track, plugin_name, false, -1000 - insert_pos)
     if new_idx and new_idx >= 0 then
         r.TrackFX_SetNamedConfigParm(track, new_idx, "slot_hint", tostring(target_slot))
-        if not START and not START_SELECTED and not IS_CAPTURING_SCREENSHOT then
+        if not IS_CAPTURING_SCREENSHOT then
             if AddToRecent then AddToRecent(plugin_name) end
         end
     end
@@ -5879,7 +5830,7 @@ end
 
 function exit()
     pcall(function() r.SetExtState("TK_FX_BROWSER_MINI", "running", "false", true) end)
-    pcall(ClearPendingCapture)
+    pcall(SHOTS.engine.stop_shooting)
     pcall(function() if save_projects_info and projects then save_projects_info(projects) end end)
     if ctx then
         
@@ -6677,7 +6628,7 @@ GetFxListForSubgroup = function(name)
 end
 
 function IsPluginVisible(plugin_name)
-    return config.plugin_visibility[plugin_name] ~= false
+    return not SHOTS.engine.hidden()[plugin_name] -- the list is kept by TK Screenshot Maker
 end
 
 function GetTrackName(track)
@@ -6739,7 +6690,6 @@ local filtered_plugins = {}
 function InitializeFilteredPlugins()
     filtered_plugins = {}
     if not config then return end
-    config.plugin_visibility = config.plugin_visibility or {}
     config.excluded_plugins = config.excluded_plugins or {}
 
     if type(BuildScreenshotIndex) == 'function' then
@@ -6747,32 +6697,13 @@ function InitializeFilteredPlugins()
     end
 
     for _, plugin_name in ipairs(PLUGIN_LIST or {}) do
-        if config.plugin_visibility[plugin_name] == nil then
-            config.plugin_visibility[plugin_name] = true
-        end
-
-        local has_shot = false
-        if config.show_missing_screenshots_only then
-            if type(HasScreenshot) == 'function' then
-                local ok, res = pcall(HasScreenshot, plugin_name)
-                if ok then has_shot = res end
-            end
-            if has_shot then goto continue end
-        end
-
         table.insert(filtered_plugins, {
             name       = plugin_name,
-            visible    = config.plugin_visibility[plugin_name] ~= false,
             searchable = not config.excluded_plugins[plugin_name]
         })
-        ::continue::
     end
 
     table.sort(filtered_plugins, function(a, b) return GetLowerName(a.name) < GetLowerName(b.name) end)
-end
-
-if config.show_missing_screenshots_only then
-    InitializeFilteredPlugins()
 end
 
 local CHECKBOX_WIDTH = 15
@@ -6793,42 +6724,8 @@ function ShowPluginManagerTab()
     end
     r.ImGui_SameLine(ctx)
 
-    local toggle_label = config.show_missing_screenshots_only and "show all" or "missing screenshots"
-    if r.ImGui_Button(ctx, toggle_label, 120, 20) then
-        config.show_missing_screenshots_only = not config.show_missing_screenshots_only
-
-        filtered_plugins = {}
-
-        BuildScreenshotIndex(true)
-        local term_l = search_filter:lower()
-        for _, plugin in ipairs(PLUGIN_LIST) do
-            local include = (not config.show_missing_screenshots_only) or (config.show_missing_screenshots_only and not HasScreenshot(plugin))
-            if include then
-                local match = false
-                if search_filter == "" then
-                    match = true
-                else
-                    if FuzzyFind(plugin, term_l) then
-                        match = true
-                    else
-                        local alias = plugin_aliases[plugin]
-                        if alias and FuzzyFind(alias, term_l) then
-                            match = true
-                        end
-                    end
-                end
-                
-                if match then
-                    table.insert(filtered_plugins, {
-                        name = plugin,
-                        visible = config.plugin_visibility[plugin] ~= false,
-                        searchable = not config.excluded_plugins[plugin]
-                    })
-                end
-            end
-        end
-        table.sort(filtered_plugins, function(a,b) return GetLowerName(a.name) < GetLowerName(b.name) end)
-    end
+    if r.ImGui_Button(ctx, "Screenshot Maker...", 120, 20) then OpenScreenshotMaker() end
+    if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Shows which plugins have no screenshot, and makes them") end
     r.ImGui_SameLine(ctx)
     r.ImGui_PushItemWidth(ctx, 120)
     local changed, new_search_filter = r.ImGui_InputTextWithHint(ctx, "##PluginManagerSearch", "Search plugins...", search_filter_pending or "")
@@ -6843,11 +6740,8 @@ function ShowPluginManagerTab()
     if search_filter_pending ~= search_filter and (current_time - search_filter_last_change_time) >= 0.3 then
         search_filter = search_filter_pending
         filtered_plugins = {}
-        BuildScreenshotIndex(true)
         local term_l = search_filter:lower()
         for _, plugin in ipairs(PLUGIN_LIST) do
-            if config.show_missing_screenshots_only and HasScreenshot(plugin) then goto continue_search end
-            
             local match = false
             if search_filter == "" then
                 match = true
@@ -6865,11 +6759,9 @@ function ShowPluginManagerTab()
             if match then
                 table.insert(filtered_plugins, {
                     name = plugin,
-                    visible = config.plugin_visibility[plugin] ~= false,
                     searchable = not config.excluded_plugins[plugin]
                 })
             end
-            ::continue_search::
         end
         table.sort(filtered_plugins, function(a, b) return GetLowerName(a.name) < GetLowerName(b.name) end)
     end
@@ -6877,32 +6769,16 @@ function ShowPluginManagerTab()
     r.ImGui_Text(ctx, string.format(" | Total plugins: %d", #PLUGIN_LIST))
     r.ImGui_SameLine(ctx)
     r.ImGui_Text(ctx, string.format(" | Shown plugins: %d", #filtered_plugins))
-    if config.show_missing_screenshots_only then
-        r.ImGui_SameLine(ctx)
-        if r.ImGui_Button(ctx, START_SELECTED and "STOP" or "Make Shots (Selected)") then
-            if START_SELECTED then
-                STOP_SELECTED = true
-            else
-                StartSelectedMissingScreenshots()
-            end
-        end
-    end
     local window_width = r.ImGui_GetWindowWidth(ctx)
-        local column1_width = 45  -- Voor "Bulk" checkbox
+        local column1_width = 0
         local column2_width = 45  -- Voor "Search" checkbox
         local column3_width = window_width - column1_width - column2_width - 20  -- Voor plugin naam
 
-        r.ImGui_SetCursorPosX(ctx, column1_width / 2 - r.ImGui_CalcTextSize(ctx, "Bulk") / 2)
-        r.ImGui_Text(ctx, "Bulk*")
-        r.ImGui_SameLine(ctx)
         r.ImGui_SetCursorPosX(ctx, column1_width + column2_width / 2 - r.ImGui_CalcTextSize(ctx, "Search") / 2)
         r.ImGui_Text(ctx, "Search")
         r.ImGui_SameLine(ctx)
         r.ImGui_SetCursorPosX(ctx, column1_width + column2_width + 10)
         r.ImGui_Text(ctx, "Plugin Name")
-        r.ImGui_SameLine(ctx)
-        r.ImGui_SetCursorPosX(ctx, column1_width + column2_width + 155)
-        r.ImGui_Text(ctx, "(*also affects taking individual screenshots)")
         r.ImGui_Separator(ctx)
     local plugin_list_open = r.ImGui_BeginChild(ctx, "PluginList", 0, -25)
     if plugin_list_open then
@@ -6912,31 +6788,10 @@ function ShowPluginManagerTab()
                 local pname = (type(plugin) == 'string') and plugin or tostring(plugin or ("plugin_"..i))
                 filtered_plugins[i] = {
                     name = pname,
-                    visible = config.plugin_visibility[pname] ~= false,
                     searchable = not config.excluded_plugins[pname]
                 }
                 plugin = filtered_plugins[i]
             end
-            r.ImGui_SetCursorPosX(ctx, (column1_width - 35) / 2)
-        
-            local checkbox_visible_changed, new_visible = r.ImGui_Checkbox(ctx, "##Visible"..plugin.name, config.plugin_visibility[plugin.name])
-            if checkbox_visible_changed then
-                if r.ImGui_IsKeyDown(ctx, r.ImGui_Key_LeftShift()) and last_clicked_plugin_index and last_clicked_column == 1 then
-                    local start_idx = math.min(i, last_clicked_plugin_index)
-                    local end_idx = math.max(i, last_clicked_plugin_index)
-                    for j = start_idx, end_idx do
-                        config.plugin_visibility[filtered_plugins[j].name] = new_visible
-                    end
-                else
-                    config.plugin_visibility[plugin.name] = new_visible
-                end
-                last_clicked_plugin_index = i
-                last_clicked_column = 1
-                SaveConfig()
-            end
-            
-            r.ImGui_SameLine(ctx)
-            
             -- Search checkbox
             r.ImGui_SetCursorPosX(ctx, column1_width + (column2_width - 35) / 2)
             local checkbox_searchable_changed, new_searchable = r.ImGui_Checkbox(ctx, "##Searchable"..plugin.name, not config.excluded_plugins[plugin.name])
@@ -6962,23 +6817,7 @@ function ShowPluginManagerTab()
         end
     end
     if plugin_list_open then r.ImGui_EndChild(ctx) end
-    local button_width = (r.ImGui_GetWindowWidth(ctx) -28) / 4
-    if r.ImGui_Button(ctx, "Select Bulk", button_width, 20) then
-        for _, plugin in ipairs(filtered_plugins) do
-            config.plugin_visibility[plugin.name] = true
-        end
-        SaveConfig()
-    end
-
-    r.ImGui_SameLine(ctx)
-
-    if r.ImGui_Button(ctx, "Deselect Bulk", button_width, 20) then
-        for _, plugin in ipairs(filtered_plugins) do
-            config.plugin_visibility[plugin.name] = false
-        end
-        SaveConfig()
-    end
-    r.ImGui_SameLine(ctx)
+    local button_width = (r.ImGui_GetWindowWidth(ctx) - 20) / 2
     if r.ImGui_Button(ctx, "Select Search", button_width, 20) then
         for _, plugin in ipairs(filtered_plugins) do
             config.excluded_plugins[plugin.name] = nil
@@ -7085,21 +6924,19 @@ function OpenScreenshotsFolder()
     end
 end
 
--- TK Theme: its colours, when "Follow TK Theme" is on (Settings, next to Reset Theme).
--- TK Theme's settings window writes them by role to Data/TK Theme/palette.txt and counts
--- each change in an ExtState, so they follow a new look, accent or colour setting live.
--- Off again, the colours come back from your own grey values.
+-- The REAPER theme's colours, when "Follow REAPER theme" is on (Settings > GUI; the setting
+-- is still called follow_tk_theme). TK Theme publishes its own colours by role; those of any
+-- other theme are worked out from REAPER's. See theme_palette in TK_Screenshot_Engine.lua.
+-- They follow a change live. Off again, the colours come back from your own grey values.
 TKThemePal = { rev = nil, on = false, started = false }
 
+function TKThemeRev() return SHOTS.engine.theme_palette().key end
+
 function TKThemeReadPalette()
-    local f = io.open(r.GetResourcePath() .. "/Data/TK Theme/palette.txt", "rb")
-    if not f then return nil end
-    local text = f:read("a")
-    f:close()
     local p = {}
-    for k, hex in text:gmatch("([%w_]+)=#(%x%x%x%x%x%x)") do p[k] = tonumber(hex, 16) end
-    if not (p.panel and p.base and p.raised and p.glass and p.ink and p.text and p.accent) then return nil end
-    p.light = text:match("mode=(%a+)") == "light"
+    for role, c in pairs(SHOTS.engine.theme_palette()) do
+        if math.type(c) == "integer" then p[role] = c >> 8 elseif role == "light" then p.light = c end
+    end
     return p
 end
 
@@ -7158,7 +6995,7 @@ function TKThemeApply(force)
         end
         return
     end
-    local rev = r.GetExtState("TK Theme Palette", "rev")
+    local rev = TKThemeRev()
     if not force and TKThemePal.on and rev == TKThemePal.rev then return end
     TKThemePal.rev = rev
     local p = TKThemeReadPalette()
@@ -7325,7 +7162,7 @@ function ResetThemeToDefaults()
     SaveConfig()
 end
 
-TKS.SETTINGS_INDEX = {{"GUI", "GUI:", "Look"}, {"GUI", "GUI:", "Colours"}, {"GUI", "GUI:", "Follow TK Theme", "Colours"}, {"GUI", "GUI:", "Background"}, {"GUI", "GUI:", "Transparency"}, {"GUI", "GUI:", "Border Size"}, {"GUI", "GUI:", "Border Color"}, {"GUI", "GUI:", "Text"}, {"GUI", "GUI:", "Dropdown BG"}, {"GUI", "GUI:", "Button BG"}, {"GUI", "GUI:", "Button Hover"}, {"GUI", "GUI:", "Frame BG"}, {"GUI", "GUI:", "Frame Hover"}, {"GUI", "GUI:", "Frame Active"}, {"GUI", "GUI:", "Dropdown Length"}, {"GUI", "GUI:", "Submenu Width"}, {"GUI", "GUI:", "FX List Width"}, {"GUI", "GUI:", "Tab Color"}, {"GUI", "GUI:", "Tab Hovered"}, {"GUI", "GUI:", "Slider Grab"}, {"GUI", "GUI:", "Slider Active"}, {"GUI", "GUI:", "Font"}, {"GUI", "GUI:", "Size"}, {"GUI", "GUI:", "Use global font size for custom folders"}, {"GUI", "GUI:", "Import TK Media Brws"}, {"GUI", "GUI:", "Reset Theme"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Force Uppercase"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Indentation"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Folder Colors"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Folder Color Overrides..."}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Folder Icon Overrides..."}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Tab Icon Size"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Show as Tabs above Screenshots"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Tabs Show Subfolders"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Breadcrumb Nested Tabs"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Keep Parent Tabs Open"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Show Plugin Count on Tabs"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Tabs Overflow Scroll"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Show 'All' Tab"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Show 'Favorites' Tab"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Show 'Recent' Tab"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Enable Screenshot Shortcuts"}, {"GUI", "FX CHAIN BUILDER:", "Color"}, {"GUI", "FX CHAIN BUILDER:", "Darkness"}, {"GUI", "FX CHAIN BUILDER:", "Save"}, {"GUI", "FX CHAIN BUILDER:", "Close"}, {"GUI", "FX CHAIN BUILDER:", "Reset"}, {"VIEW", "OVERALL VIEW OPTIONS:", "All Plugins"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Developer"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Folders"}, {"VIEW", "OVERALL VIEW OPTIONS:", "FX Chains"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Track Templates"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Category"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Container"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Video Processor"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Favorites"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Projects"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Sends/Receives"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Actions"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Scripts"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Custom Folders"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Show Tooltips"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Show Notes"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Add instruments at top"}, {"VIEW", "OVERALL VIEW OPTIONS:", "FX Chain Builder"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Clear Search on Toggle"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Not in a folder"}, {"VIEW", "SCREENSHOT WINDOW:", "Show Names"}, {"VIEW", "SCREENSHOT WINDOW:", "Clean Plugin Names"}, {"VIEW", "SCREENSHOT WINDOW:", "Hide Developer"}, {"VIEW", "SCREENSHOT WINDOW:", "FX List Keep Ratio"}, {"VIEW", "SCREENSHOT WINDOW:", "Flicker Guard"}, {"VIEW", "SCREENSHOT WINDOW:", "Pinned On Top"}, {"VIEW", "SCREENSHOT WINDOW:", "Favorites On Top"}, {"VIEW", "SCREENSHOT WINDOW:", "FX List Name Below"}, {"VIEW", "SCREENSHOT WINDOW:", "Respect Plugin Manager Search Exclusions"}, {"VIEW", "SCREENSHOT WINDOW:", "Add on Double Click"}, {"VIEW", "SCREENSHOT WINDOW:", "Default Folder"}, {"VIEW", "SCREENSHOT WINDOW:", "Type Priority"}, {"VIEW", "BROWSER PANEL SECTIONS:", "Favorites"}, {"VIEW", "BROWSER PANEL SECTIONS:", "Custom Folders"}, {"VIEW", "BROWSER PANEL SECTIONS:", "Categories"}, {"VIEW", "BROWSER PANEL SECTIONS:", "Utilities"}, {"VIEW", "BROWSER PANEL SECTIONS:", "Save"}, {"VIEW", "BROWSER PANEL SECTIONS:", "Close"}, {"VIEW", "BROWSER PANEL SECTIONS:", "Reset"}, {"SCREENSHOTS", "SETTINGS:", "X Offset"}, {"SCREENSHOTS", "SETTINGS:", "Y Offset"}, {"SCREENSHOTS", "SETTINGS:", "Height Offset"}, {"SCREENSHOTS", "SETTINGS:", "Screenshot Size"}, {"SCREENSHOTS", "SETTINGS:", "Display Size"}, {"SCREENSHOTS", "CUSTOM IMAGES:", "Use Custom Images"}, {"SCREENSHOTS", "CUSTOM IMAGES:", "Max Width"}, {"SCREENSHOTS", "CUSTOM IMAGES:", "Open Custom Images Folder"}, {"SCREENSHOTS", "CUSTOM IMAGES:", "Rescan Custom Images"}, {"SCREENSHOTS", "PERFORMANCE:", "Max Textures/Frame"}, {"SCREENSHOTS", "PERFORMANCE:", "Max Cached Textures"}, {"SCREENSHOTS", "PERFORMANCE:", "Min Cached Textures"}, {"SCREENSHOTS", "PERFORMANCE:", "Texture Reload Delay"}, {"SCREENSHOTS", "PERFORMANCE:", "Screenshot Delay"}, {"SCREENSHOTS", "PERFORMANCE:", "Reset Performance Defaults"}, {"SCREENSHOTS", "BULK:", "VST Plugins"}, {"SCREENSHOTS", "BULK:", "VSTi Plugins"}, {"SCREENSHOTS", "BULK:", "VST3 Plugins"}, {"SCREENSHOTS", "BULK:", "VST3i Plugins"}, {"SCREENSHOTS", "BULK:", "AU Plugins"}, {"SCREENSHOTS", "BULK:", "AUi Plugins"}, {"SCREENSHOTS", "BULK:", "LV2 Plugins"}, {"SCREENSHOTS", "BULK:", "LV2i Plugins"}, {"SCREENSHOTS", "BULK:", "JS Plugins"}, {"SCREENSHOTS", "BULK:", "CLAP Plugins"}, {"SCREENSHOTS", "BULK:", "CLAPi Plugins"}, {"SCREENSHOTS", "BULK:", "Default Only"}, {"SCREENSHOTS", "BULK:", "Bulk Folder"}, {"SCREENSHOTS", "BULK:", "Clear"}, {"SCREENSHOTS", "BULK:", "Close script after adding FX"}, {"SCREENSHOTS", "BULK:", "Open FX floating after adding"}, {"SCREENSHOTS", "BULK:", "Drop on items without Shift"}, {"SCREENSHOTS", "BULK:", "Hide browser after inserting FX"}, {"SCREENSHOTS", "BULK:", "BULK Screenshots"}, {"SCREENSHOTS", "BULK:", "Clear Log File"}, {"SCREENSHOTS", "BULK:", "Save"}, {"SCREENSHOTS", "BULK:", "Close"}, {"SCREENSHOTS", "BULK:", "Reset"}, {"ROUTING", "SENDS:", "Create sends in folder"}, {"ROUTING", "SENDS:", "Sends folder name"}, {"ROUTING", "SENDS:", "Send track naming"}, {"ROUTING", "SENDS:", "Custom suffix"}, {"ROUTING", "PATCHBAY:", "Node width"}, {"ROUTING", "PATCHBAY:", "Save"}, {"ROUTING", "PATCHBAY:", "Close"}, {"ROUTING", "PATCHBAY:", "Reset"}, {"SLOTS", "AUTO SLOT ASSIGN:", "Enable auto slot assign"}, {"SLOTS", "AUTO SLOT ASSIGN:", "slot"}, {"SLOTS", "AUTO SLOT ASSIGN:", "X"}, {"SLOTS", "AUTO SLOT ASSIGN:", "+ Add rule"}, {"SLOTS", "AUTO SLOT ASSIGN:", "Save"}, {"SLOTS", "AUTO SLOT ASSIGN:", "Close"}, {"SLOTS", "AUTO SLOT ASSIGN:", "Reset"}, {"PATHS", "FX CHAINS:", "custom FXChain folder"}, {"PATHS", "FX CHAINS:", "Browse…"}, {"PATHS", "FX CHAINS:", "Reset"}, {"PATHS", "FX CHAINS:", "FX Chains path"}, {"PATHS", "TRACK TEMPLATES:", "custom TT Folder"}, {"PATHS", "TRACK TEMPLATES:", "Browse…"}, {"PATHS", "TRACK TEMPLATES:", "Reset"}, {"PATHS", "TRACK TEMPLATES:", "Track Templates path"}, {"PATHS", "TRACK TEMPLATES:", "Save"}, {"PATHS", "TRACK TEMPLATES:", "Close"}}
+TKS.SETTINGS_INDEX = {{"GUI", "GUI:", "Look"}, {"GUI", "GUI:", "Colours"}, {"GUI", "GUI:", "Follow REAPER theme", "Colours"}, {"GUI", "GUI:", "Background"}, {"GUI", "GUI:", "Transparency"}, {"GUI", "GUI:", "Border Size"}, {"GUI", "GUI:", "Border Color"}, {"GUI", "GUI:", "Text"}, {"GUI", "GUI:", "Dropdown BG"}, {"GUI", "GUI:", "Button BG"}, {"GUI", "GUI:", "Button Hover"}, {"GUI", "GUI:", "Frame BG"}, {"GUI", "GUI:", "Frame Hover"}, {"GUI", "GUI:", "Frame Active"}, {"GUI", "GUI:", "Dropdown Length"}, {"GUI", "GUI:", "Submenu Width"}, {"GUI", "GUI:", "FX List Width"}, {"GUI", "GUI:", "Tab Color"}, {"GUI", "GUI:", "Tab Hovered"}, {"GUI", "GUI:", "Slider Grab"}, {"GUI", "GUI:", "Slider Active"}, {"GUI", "GUI:", "Font"}, {"GUI", "GUI:", "Size"}, {"GUI", "GUI:", "Use global font size for custom folders"}, {"GUI", "GUI:", "Import TK Media Brws"}, {"GUI", "GUI:", "Reset Theme"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Force Uppercase"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Indentation"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Folder Colors"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Folder Color Overrides..."}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Folder Icon Overrides..."}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Tab Icon Size"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Show as Tabs above Screenshots"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Tabs Show Subfolders"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Breadcrumb Nested Tabs"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Keep Parent Tabs Open"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Show Plugin Count on Tabs"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Tabs Overflow Scroll"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Show 'All' Tab"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Show 'Favorites' Tab"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Show 'Recent' Tab"}, {"GUI", "CUSTOM FOLDERS APPEARANCE:", "Enable Screenshot Shortcuts"}, {"GUI", "FX CHAIN BUILDER:", "Color"}, {"GUI", "FX CHAIN BUILDER:", "Darkness"}, {"GUI", "FX CHAIN BUILDER:", "Save"}, {"GUI", "FX CHAIN BUILDER:", "Reset"}, {"VIEW", "OVERALL VIEW OPTIONS:", "All Plugins"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Developer"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Folders"}, {"VIEW", "OVERALL VIEW OPTIONS:", "FX Chains"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Track Templates"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Category"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Container"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Video Processor"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Favorites"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Projects"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Sends/Receives"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Actions"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Scripts"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Custom Folders"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Show Tooltips"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Show Notes"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Add instruments at top"}, {"VIEW", "OVERALL VIEW OPTIONS:", "FX Chain Builder"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Clear Search on Toggle"}, {"VIEW", "OVERALL VIEW OPTIONS:", "Not in a folder"}, {"VIEW", "SCREENSHOT WINDOW:", "Show Names"}, {"VIEW", "SCREENSHOT WINDOW:", "Clean Plugin Names"}, {"VIEW", "SCREENSHOT WINDOW:", "Hide Developer"}, {"VIEW", "SCREENSHOT WINDOW:", "FX List Keep Ratio"}, {"VIEW", "SCREENSHOT WINDOW:", "Flicker Guard"}, {"VIEW", "SCREENSHOT WINDOW:", "Pinned On Top"}, {"VIEW", "SCREENSHOT WINDOW:", "Favorites On Top"}, {"VIEW", "SCREENSHOT WINDOW:", "FX List Name Below"}, {"VIEW", "SCREENSHOT WINDOW:", "Respect Plugin Manager Search Exclusions"}, {"VIEW", "SCREENSHOT WINDOW:", "Add on Double Click"}, {"VIEW", "SCREENSHOT WINDOW:", "Default Folder"}, {"VIEW", "SCREENSHOT WINDOW:", "Type Priority"}, {"VIEW", "BROWSER PANEL SECTIONS:", "Favorites"}, {"VIEW", "BROWSER PANEL SECTIONS:", "Custom Folders"}, {"VIEW", "BROWSER PANEL SECTIONS:", "Categories"}, {"VIEW", "BROWSER PANEL SECTIONS:", "Utilities"}, {"VIEW", "BROWSER PANEL SECTIONS:", "Save"}, {"VIEW", "BROWSER PANEL SECTIONS:", "Reset"}, {"SCREENSHOTS", "SETTINGS:", "Display Size"}, {"SCREENSHOTS", "CUSTOM IMAGES:", "Use Custom Images"}, {"SCREENSHOTS", "CUSTOM IMAGES:", "Max Width"}, {"SCREENSHOTS", "CUSTOM IMAGES:", "Open Custom Images Folder"}, {"SCREENSHOTS", "CUSTOM IMAGES:", "Rescan Custom Images"}, {"SCREENSHOTS", "PERFORMANCE:", "Max Textures/Frame"}, {"SCREENSHOTS", "PERFORMANCE:", "Max Cached Textures"}, {"SCREENSHOTS", "PERFORMANCE:", "Min Cached Textures"}, {"SCREENSHOTS", "PERFORMANCE:", "Texture Reload Delay"}, {"SCREENSHOTS", "PERFORMANCE:", "Reset Performance Defaults"}, {"SCREENSHOTS", "ADDING FX:", "Close script after adding FX"}, {"SCREENSHOTS", "ADDING FX:", "Open FX floating after adding"}, {"SCREENSHOTS", "ADDING FX:", "Drop on items without Shift"}, {"SCREENSHOTS", "ADDING FX:", "Hide browser after inserting FX"}, {"SCREENSHOTS", "ADDING FX:", "Screenshot Maker"}, {"SCREENSHOTS", "ADDING FX:", "Clear Log File"}, {"SCREENSHOTS", "ADDING FX:", "Save"}, {"SCREENSHOTS", "ADDING FX:", "Reset"}, {"ROUTING", "SENDS:", "Create sends in folder"}, {"ROUTING", "SENDS:", "Sends folder name"}, {"ROUTING", "SENDS:", "Send track naming"}, {"ROUTING", "SENDS:", "Custom suffix"}, {"ROUTING", "PATCHBAY:", "Node width"}, {"ROUTING", "PATCHBAY:", "Save"}, {"ROUTING", "PATCHBAY:", "Reset"}, {"SLOTS", "AUTO SLOT ASSIGN:", "Enable auto slot assign"}, {"SLOTS", "AUTO SLOT ASSIGN:", "slot"}, {"SLOTS", "AUTO SLOT ASSIGN:", "X"}, {"SLOTS", "AUTO SLOT ASSIGN:", "+ Add rule"}, {"SLOTS", "AUTO SLOT ASSIGN:", "Save"}, {"SLOTS", "AUTO SLOT ASSIGN:", "Reset"}, {"PATHS", "FX CHAINS:", "custom FXChain folder"}, {"PATHS", "FX CHAINS:", "Browse…"}, {"PATHS", "FX CHAINS:", "Reset"}, {"PATHS", "FX CHAINS:", "FX Chains path"}, {"PATHS", "TRACK TEMPLATES:", "custom TT Folder"}, {"PATHS", "TRACK TEMPLATES:", "Browse…"}, {"PATHS", "TRACK TEMPLATES:", "Reset"}, {"PATHS", "TRACK TEMPLATES:", "Track Templates path"}, {"PATHS", "TRACK TEMPLATES:", "Save"}}
 function ShowConfigWindow()
     local function NewSection(title)
         if TKS.settings_section(ctx, title) then return end
@@ -7361,6 +7198,7 @@ function ShowConfigWindow()
         if r.ImGui_ValidatePtr(ctx, 'ImGui_Context*') then
             r.ImGui_PopFont(ctx)
         end
+        if TKS.settings_close(ctx) then config_open = false end
         
         r.ImGui_Separator(ctx)
         do
@@ -7653,14 +7491,14 @@ function ShowConfigWindow()
 
             if not TKS.on() then
             TKS.row_at(ctx, 1, column1_width, "N")
-            local tk_changed, tk_on = TKS.mark("follow_tk_theme", "Follow TK Theme", "f", TKS.checkbox(ctx, "Follow TK Theme", config.follow_tk_theme == true))
+            local tk_changed, tk_on = TKS.mark("follow_tk_theme", "Follow REAPER theme", "f", TKS.checkbox(ctx, "Follow REAPER theme", config.follow_tk_theme == true))
             if tk_changed then
                 config.follow_tk_theme = tk_on
                 TKThemeApply(true)
                 SaveConfig()
             end
             if r.ImGui_IsItemHovered(ctx) then
-                r.ImGui_SetTooltip(ctx, "Take the colours of TK Theme (0.9.41 or newer): its look, accent and colour setting, live.\nOff: your own colours below again.")
+                r.ImGui_SetTooltip(ctx, "Take the colours of the theme you use in REAPER, live. TK Theme gives its own exactly.\nOff: your own colours below again.")
             end
             end
 
@@ -7838,10 +7676,6 @@ function ShowConfigWindow()
             local button_width = TKS.settings_button_width(window_width)
             if TKS.mark(nil, "Save", "f", r.ImGui_Button(ctx, "Save", button_width, 20)) then
                 SaveConfig()
-            end
-            r.ImGui_SameLine(ctx)
-            if TKS.mark(nil, "Close", "f", r.ImGui_Button(ctx, "Close", button_width, 20)) then
-                config_open = false
             end
             r.ImGui_SameLine(ctx)
             if TKS.mark(nil, "Reset", "f", r.ImGui_Button(ctx, "Reset", button_width, 20)) then
@@ -8193,51 +8027,15 @@ function ShowConfigWindow()
                 SaveConfig()
             end
             r.ImGui_SameLine(ctx)
-            if TKS.mark(nil, "Close", "f", r.ImGui_Button(ctx, "Close", button_width, 20)) then
-                config_open = false
-            end
-            r.ImGui_SameLine(ctx)
             if TKS.mark(nil, "Reset", "f", r.ImGui_Button(ctx, "Reset", button_width, 20)) then
                 ResetConfig()
             end
         elseif _G.settings_active_tab == "SCREENSHOTS" then
             NewSection("SETTINGS:")
             TKS.row_at(ctx, 1, column1_width, "L")
-            TKS.mark(nil, "X Offset", "f", TKS.row_name(ctx, "X Offset"))
-            TKS.same(ctx)
-            TKS.row_at(ctx, 2, column2_width, "C")
-            r.ImGui_PushItemWidth(ctx, TKS.item_w(slider_width))
-            _, config.srcx = TKS.mark("srcx", nil, "f", r.ImGui_SliderInt(ctx, "##X Offset", config.srcx, 0, 500))
-            r.ImGui_PopItemWidth(ctx)
-            TKS.same(ctx)
-            TKS.row_at(ctx, 3, column3_width, "L")
-            TKS.mark(nil, "Y Offset", "f", TKS.row_name(ctx, "Y Offset"))
-            TKS.same(ctx)
-            TKS.row_at(ctx, 4, column4_width, "C")
-            r.ImGui_PushItemWidth(ctx, TKS.item_w(slider_width))
-            _, config.srcy = TKS.mark("srcy", nil, "f", r.ImGui_SliderInt(ctx, "##Y Offset", config.srcy, 0, 500))
-            r.ImGui_PopItemWidth(ctx)
-            TKS.row_at(ctx, 1, column1_width, "L")
-            TKS.mark(nil, "Height Offset", "f", TKS.row_name(ctx, "Height Offset"))
-            TKS.same(ctx)
-            TKS.row_at(ctx, 2, column2_width, "C")
-            r.ImGui_PushItemWidth(ctx, TKS.item_w(slider_width))
-            _, config.capture_height_offset = TKS.mark("capture_height_offset", nil, "f", r.ImGui_SliderInt(ctx, "##Height Offset", config.capture_height_offset, 0, 500))
-            r.ImGui_PopItemWidth(ctx)
-            TKS.row_at(ctx, 1, column1_width, "L")
-            TKS.mark(nil, "Screenshot Size", "f", TKS.row_name(ctx, "Screenshot Size:"))
-            TKS.same(ctx)
-            TKS.row_at(ctx, 2, column2_width, "C")
-            r.ImGui_PushItemWidth(ctx, TKS.item_w(slider_width))
-            local size_options = "128x128 (TrackIcon\0 500x(Scale)\0Original\0\0"
-            _, config.screenshot_size_option = r.ImGui_Combo(ctx, "##Size Option", config.screenshot_size_option - 1, size_options)
-            config.screenshot_size_option = config.screenshot_size_option + 1
-            r.ImGui_PopItemWidth(ctx)
-            TKS.same(ctx)
-            TKS.row_at(ctx, 3, column3_width, "L")
             TKS.mark(nil, "Display Size", "f", TKS.row_name(ctx, "Display Size"))
             TKS.same(ctx)
-            TKS.row_at(ctx, 4, column4_width, "C")
+            TKS.row_at(ctx, 2, column2_width, "C")
             r.ImGui_PushItemWidth(ctx, TKS.item_w(slider_width))
             _, config.screenshot_display_size = TKS.mark("screenshot_display_size", nil, "f", r.ImGui_SliderInt(ctx, "##Display Size", config.screenshot_display_size, 100, 500))
             r.ImGui_PopItemWidth(ctx)
@@ -8295,13 +8093,6 @@ function ShowConfigWindow()
             r.ImGui_PushItemWidth(ctx, TKS.item_w(slider_width))
             _, config.texture_reload_delay = TKS.mark("texture_reload_delay", nil, "f", r.ImGui_SliderInt(ctx, "##Texture Reload Delay", config.texture_reload_delay or 2, 1, 10))
             r.ImGui_PopItemWidth(ctx)
-            TKS.row_at(ctx, 1, column1_width, "L")
-            TKS.mark(nil, "Screenshot Delay", "f", TKS.row_name(ctx, "Screenshot Delay"))
-            TKS.same(ctx)
-            TKS.row_at(ctx, 2, column2_width, "C")
-            r.ImGui_PushItemWidth(ctx, TKS.item_w(slider_width))
-            _, config.screenshot_delay = TKS.mark("screenshot_delay", nil, "f", r.ImGui_SliderDouble(ctx, "##Screenshot Delay", config.screenshot_delay, 0.5, 5.0, "%.1f sec"))
-            r.ImGui_PopItemWidth(ctx)
             r.ImGui_Dummy(ctx, 0, 3)
             TKS.row_at(ctx, 1, column1_width, "N")
             if TKS.mark(nil, "Reset Performance Defaults", "f", r.ImGui_Button(ctx, "Reset Performance Defaults")) then
@@ -8309,167 +8100,8 @@ function ShowConfigWindow()
                 config.max_cached_search_textures  = 100
                 config.min_cached_textures         = 25
                 config.texture_reload_delay        = 2
-                config.screenshot_delay            = 0.5
             end
-            NewSection("BULK:")
-            TKS.row_at(ctx, 1, column1_width, "N")
-            changed, config.bulk_screenshot_vst = TKS.mark("bulk_screenshot_vst", "VST Plugins", "f", TKS.checkbox(ctx, "VST Plugins", config.bulk_screenshot_vst))
-            TKS.same(ctx)
-            TKS.row_at(ctx, 2, column2_width, "N")
-            changed, config.bulk_screenshot_vsti = TKS.mark("bulk_screenshot_vsti", "VSTi Plugins", "f", TKS.checkbox(ctx, "VSTi Plugins", config.bulk_screenshot_vsti))
-            TKS.same(ctx)
-            TKS.row_at(ctx, 3, column3_width, "N")
-            changed, config.bulk_screenshot_vst3 = TKS.mark("bulk_screenshot_vst3", "VST3 Plugins", "f", TKS.checkbox(ctx, "VST3 Plugins", config.bulk_screenshot_vst3))
-            TKS.same(ctx)
-            TKS.row_at(ctx, 4, column4_width, "N")
-            changed, config.bulk_screenshot_vst3i = TKS.mark("bulk_screenshot_vst3i", "VST3i Plugins", "f", TKS.checkbox(ctx, "VST3i Plugins", config.bulk_screenshot_vst3i))
-            TKS.row_at(ctx, 4, column4_width, "N")
-            TKS.row_at(ctx, 1, column1_width, "N")
-            changed, config.bulk_screenshot_au = TKS.mark("bulk_screenshot_au", "AU Plugins", "f", TKS.checkbox(ctx, "AU Plugins", config.bulk_screenshot_au))
-            TKS.same(ctx)
-            TKS.row_at(ctx, 2, column2_width, "N")
-            changed, config.bulk_screenshot_aui = TKS.mark("bulk_screenshot_aui", "AUi Plugins", "f", TKS.checkbox(ctx, "AUi Plugins", config.bulk_screenshot_aui))
-            TKS.same(ctx)
-            TKS.row_at(ctx, 3, column3_width, "N")
-            changed, config.bulk_screenshot_lv2 = TKS.mark("bulk_screenshot_lv2", "LV2 Plugins", "f", TKS.checkbox(ctx, "LV2 Plugins", config.bulk_screenshot_lv2))
-            TKS.same(ctx)
-            TKS.row_at(ctx, 4, column4_width, "N")
-            changed, config.bulk_screenshot_lv2i = TKS.mark("bulk_screenshot_lv2i", "LV2i Plugins", "f", TKS.checkbox(ctx, "LV2i Plugins", config.bulk_screenshot_lv2i))        
-            TKS.row_at(ctx, 1, column1_width, "N")
-            changed, config.bulk_screenshot_js = TKS.mark("bulk_screenshot_js", "JS Plugins", "f", TKS.checkbox(ctx, "JS Plugins", config.bulk_screenshot_js))
-            TKS.same(ctx)
-            TKS.row_at(ctx, 2, column2_width, "N")
-            changed, config.bulk_screenshot_clap = TKS.mark("bulk_screenshot_clap", "CLAP Plugins", "f", TKS.checkbox(ctx, "CLAP Plugins", config.bulk_screenshot_clap))
-            TKS.same(ctx)
-            TKS.row_at(ctx, 3, column3_width, "N")
-            changed, config.bulk_screenshot_clapi = TKS.mark("bulk_screenshot_clapi", "CLAPi Plugins", "f", TKS.checkbox(ctx, "CLAPi Plugins", config.bulk_screenshot_clapi))
-            TKS.same(ctx)
-            TKS.row_at(ctx, 4, column4_width, "N")
-            _, config.screenshot_default_folder_only = TKS.mark("screenshot_default_folder_only", "Default Only", "f", TKS.checkbox(ctx, "Default Only", config.screenshot_default_folder_only))
-            r.ImGui_Dummy(ctx, 0, 5)
-            r.ImGui_Separator(ctx)
-            TKS.row_at(ctx, 1, column1_width, "L")
-            TKS.mark(nil, "Bulk Folder", "f", TKS.row_name(ctx, "Bulk Folder"))
-            TKS.same(ctx)
-            TKS.row_at(ctx, 2, column2_width, "C")
-            r.ImGui_PushItemWidth(ctx, slider_width * 2)
-            local current_label
-            do
-                local sel = config.bulk_selected_folder
-                if not sel or sel == "__ALL_PLUGINS" then
-                    current_label = "All Plugins"
-                elseif sel:match("^DEV::") then
-                    current_label = "Developer: " .. sel:sub(6)
-                elseif sel == "CUSTOM::ALL" then
-                    current_label = "Custom (all)"
-                elseif sel:match("^CUST::") then
-                    current_label = "Custom: " .. sel:sub(7)
-                else
-                    current_label = sel 
-                end
-            end
-            local popup_id = "BulkFolderPopup"
-            local btn_w = slider_width * 2
-            if r.ImGui_Button(ctx, current_label .. "##BulkFolderBtn", btn_w, 0) then
-                r.ImGui_OpenPopup(ctx, popup_id)
-            end
-            if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Klik om map te kiezen (submenus openen bij hover)") end
-
-            if r.ImGui_BeginPopup(ctx, popup_id) then
-                local function SetAndClose(value)
-                    config.bulk_selected_folder = value
-                    r.ImGui_CloseCurrentPopup(ctx)
-                end
-
-                if r.ImGui_MenuItem(ctx, (config.bulk_selected_folder == "__ALL_PLUGINS" and "[All Plugins]" or "All Plugins")) then
-                    SetAndClose("__ALL_PLUGINS")
-                end
-                r.ImGui_Separator(ctx)
-
-                local function BeginGroupMenu(label)
-                    return r.ImGui_BeginMenu(ctx, label)
-                end
-
-                -- FOLDERS submenu
-                local folders_ref
-                for i = 1, #CAT_TEST do
-                    if CAT_TEST[i].name == "FOLDERS" then folders_ref = CAT_TEST[i].list break end
-                end
-                if folders_ref and #folders_ref > 0 then
-                    if BeginGroupMenu("Folders") then
-                        for j = 1, #folders_ref do
-                            local fname = folders_ref[j].name
-                            local label = (config.bulk_selected_folder == fname and ("["..fname.."]") or fname)
-                            if r.ImGui_MenuItem(ctx, label) then SetAndClose(fname) end
-                        end
-                        r.ImGui_EndMenu(ctx)
-                    end
-                end
-
-                -- Developers submenu (DEV/DEVS/DEVELOPER(S))
-                local function IsDevCat(n)
-                    n = (n or ""):upper()
-                    return n == "DEV" or n == "DEVS" or n:find("DEVELOPER") ~= nil
-                end
-                local dev_list
-                for i = 1, #CAT_TEST do
-                    if IsDevCat(CAT_TEST[i].name) then dev_list = CAT_TEST[i].list break end
-                end
-                if dev_list and #dev_list > 0 then
-                    if BeginGroupMenu("Developers") then
-                        for j = 1, #dev_list do
-                            local dname = dev_list[j].name
-                            local value = "DEV::" .. dname
-                            local label = (config.bulk_selected_folder == value and ("["..dname.."]") or dname)
-                            if r.ImGui_MenuItem(ctx, label) then SetAndClose(value) end
-                        end
-                        r.ImGui_EndMenu(ctx)
-                    end
-                end
-
-                -- Custom submenu (recursief)
-                if config.custom_folders and next(config.custom_folders) then
-                    if BeginGroupMenu("Custom") then
-                        if r.ImGui_MenuItem(ctx, (config.bulk_selected_folder == "CUSTOM::ALL" and "[All Custom]" or "All Custom")) then
-                            SetAndClose("CUSTOM::ALL")
-                        end
-                        local function TraverseCustomTree(tbl, prefix)
-                            prefix = prefix or ""
-                            local names = {}
-                            for name,_ in pairs(tbl) do table.insert(names,name) end
-                            table.sort(names, function(a,b) return GetLowerName(a) < GetLowerName(b) end)
-                            for _, name in ipairs(names) do
-                                local content = tbl[name]
-                                local path = prefix == "" and name or (prefix .. "/" .. name)
-                                if IsPluginArray(content) then
-                                    local value = "CUST::" .. path
-                                    local label = (config.bulk_selected_folder == value and ("["..path.."]") or path)
-                                    if r.ImGui_MenuItem(ctx, label) then SetAndClose(value) end
-                                elseif IsSubfolderStructure(content) then
-                                    if r.ImGui_BeginMenu(ctx, name) then
-                                        TraverseCustomTree(content, path)
-                                        r.ImGui_EndMenu(ctx)
-                                    end
-                                end
-                            end
-                        end
-                        TraverseCustomTree(config.custom_folders, "")
-                        r.ImGui_EndMenu(ctx)
-                    end
-                end
-
-                r.ImGui_EndPopup(ctx)
-            end
-            r.ImGui_PopItemWidth(ctx)
-            if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Limit bulk screenshots to this (sub)folder. Custom folder paths are supported.") end
-            TKS.same(ctx)
-            TKS.row_at(ctx, 4, column4_width, config.bulk_selected_folder and "B" or "-")
-            if config.bulk_selected_folder then
-                if TKS.mark(nil, "Clear", "f", r.ImGui_Button(ctx, "Clear##BulkFolderClear", 60, 20)) then
-                    config.bulk_selected_folder = nil
-                end
-            end
-            r.ImGui_Separator(ctx)
+            NewSection("ADDING FX:")
             TKS.row_at(ctx, 1, column1_width, "N")
             _, config.close_after_adding_fx = TKS.mark("close_after_adding_fx", "Close script after adding FX", "f", TKS.checkbox(ctx, "Close script after adding FX", config.close_after_adding_fx))
             TKS.same(ctx)
@@ -8487,20 +8119,12 @@ function ShowConfigWindow()
             r.ImGui_Dummy(ctx, 0, 5)
 
             local button_width = (window_width - 20) / 2
-            local button_color = (START or PROCESS) and 0xFF0000FF or config.button_background_color
-            r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), button_color)
-            TKS.inset(ctx) if TKS.mark(nil, "BULK Screenshots", "f", r.ImGui_Button(ctx, "BULK Screenshots", button_width, 20)) then
-                if START or PROCESS then
-                    STOP_REQUESTED = true
-                    START = false
-                    PROCESS = false
-                else
-                    START = true
-                    PROCESS = true
-                    StartBulkScreenshot()
-                end
+            TKS.inset(ctx) if TKS.mark(nil, "Screenshot Maker", "f", r.ImGui_Button(ctx, "Screenshot Maker...", button_width, 20)) then
+                OpenScreenshotMaker()
             end
-            r.ImGui_PopStyleColor(ctx)
+            if r.ImGui_IsItemHovered(ctx) then
+                r.ImGui_SetTooltip(ctx, "Makes the screenshots of many plugins at once.\nThe size, wait and cut off of a screenshot are set there too, behind the sliders at the top right.")
+            end
             r.ImGui_SameLine(ctx)
             if reaper.ImGui_Button(ctx, "Show Screenshots Folder", button_width, 20) then
                 OpenScreenshotsFolder()
@@ -8519,10 +8143,6 @@ function ShowConfigWindow()
             local button_width = TKS.settings_button_width(window_width)
             if TKS.mark(nil, "Save", "f", r.ImGui_Button(ctx, "Save", button_width, 20)) then
                 SaveConfig()
-            end
-            r.ImGui_SameLine(ctx)
-            if TKS.mark(nil, "Close", "f", r.ImGui_Button(ctx, "Close", button_width, 20)) then
-                config_open = false
             end
             r.ImGui_SameLine(ctx)
             if TKS.mark(nil, "Reset", "f", r.ImGui_Button(ctx, "Reset", button_width, 20)) then
@@ -8603,10 +8223,6 @@ function ShowConfigWindow()
             local button_width = TKS.settings_button_width(window_width)
             if TKS.mark(nil, "Save", "f", r.ImGui_Button(ctx, "Save", button_width, 20)) then
                 SaveConfig()
-            end
-            r.ImGui_SameLine(ctx)
-            if TKS.mark(nil, "Close", "f", r.ImGui_Button(ctx, "Close", button_width, 20)) then
-                config_open = false
             end
             r.ImGui_SameLine(ctx)
             if TKS.mark(nil, "Reset", "f", r.ImGui_Button(ctx, "Reset", button_width, 20)) then
@@ -8730,8 +8346,6 @@ function ShowConfigWindow()
             local button_width = TKS.settings_button_width(window_width)
             if TKS.mark(nil, "Save", "f", r.ImGui_Button(ctx, "Save", button_width, 20)) then SaveConfig() end
             r.ImGui_SameLine(ctx)
-            if TKS.mark(nil, "Close", "f", r.ImGui_Button(ctx, "Close", button_width, 20)) then config_open = false end
-            r.ImGui_SameLine(ctx)
             if TKS.mark(nil, "Reset", "f", r.ImGui_Button(ctx, "Reset", button_width, 20)) then ResetConfig() end
         elseif _G.settings_active_tab == "PATHS" then
             NewSection("FX CHAINS:")
@@ -8821,10 +8435,6 @@ function ShowConfigWindow()
                 SaveConfig()
             end
             r.ImGui_SameLine(ctx)
-            if TKS.mark(nil, "Close", "f", r.ImGui_Button(ctx, "Close", button_width, 20)) then
-                config_open = false
-            end
-            r.ImGui_SameLine(ctx)
             if TKS.mark(nil, "Reset", "f", r.ImGui_Button(ctx, "Reset", button_width, 20)) then
                 ResetConfig()
             end
@@ -8841,19 +8451,6 @@ end
 return config_open and open
 end
 
-function EnsureTrackIconsFolderExists()
-    local track_icons_path = script_path .. "TrackIcons" .. os_separator
-    if not r.file_exists(track_icons_path) then
-        local success = r.RecursiveCreateDirectory(track_icons_path, 0)
-        if success then
-        else
-            log_to_file("Error making TrackIcons Folder: " .. track_icons_path)
-        end
-    end
-    return track_icons_path
-end
-EnsureTrackIconsFolderExists()
-
 function EnsureScreenshotFolderExists()
     if not r.file_exists(screenshot_path) then
         local success = r.RecursiveCreateDirectory(screenshot_path, 0)
@@ -8867,9 +8464,6 @@ EnsureScreenshotFolderExists()
 
 if not r.file_exists(project_covers_path) then
     r.RecursiveCreateDirectory(project_covers_path, 0)
-end
-if not r.file_exists(script_thumbs_path) then
-    r.RecursiveCreateDirectory(script_thumbs_path, 0)
 end
 
 local project_cover_texture = nil
@@ -8907,9 +8501,7 @@ function ScreenshotExists(plugin_name, size_option)
 
     local safe_name = plugin_name:gsub("[^%w%s-]", "_")
     if size_option == 1 then -- 128x128
-        local track_icons_path = script_path .. "TrackIcons" .. os_separator
-        local filename = track_icons_path .. safe_name .. ".png"
-        return r.file_exists(filename)
+        return SHOTS.icon_exists(plugin_name)
     else
         local filename = screenshot_path .. safe_name .. ".png"
         return r.file_exists(filename)
@@ -9505,406 +9097,52 @@ function IsOSX()
     return platform:match("OSX") or platform:match("macOS")
 end
 
-function ScreenshotOSX(path, x, y, w, h)
-    x, y = r.ImGui_PointConvertNative(ctx, x, y, false)
-    local command = 'screencapture -x -R %d,%d,%d,%d -t png "%s"'
-    os.execute(command:format(x, y, w, h, path))
-end
                             
 
 ------------
-function Wait(callback, start_time)
-    start_time = start_time or r.time_precise()
-    local function check()
-        if r.time_precise() - start_time >= config.screenshot_delay then
-            callback()
-        else
-            r.defer(check)
-        end
-    end
-    r.defer(check)
-end
------------
-function IsPluginClosed(fx_index)
-    return not r.TrackFX_GetFloatingWindow(TRACK, fx_index)
-end
-
-function EnsurePluginRemoved(fx_index, callback)
-    local function check()
-        if IsPluginClosed(fx_index) then
-            if callback then
-                callback()
-            else
-                print("Error: callback is nil")
-            end
-        else
-            r.defer(check)
-        end
-    end
-    r.defer(check)
-end
-
--- A capture of a window whose plugin draws with OpenGL or DirectX, or has
--- not drawn its UI yet, comes back as one flat colour. Saved, that blank file
--- is then shown for the plugin for good, so the capture functions check a
--- grid of pixels first and keep the old file instead. The grid is 24x24: a
--- 7x7 grid could land entirely on the flat background of a plain interface
--- with a few thin controls (ReaSynDr) and call it blank.
-function IsBlankCapture(bmp, w, h)
-    if not (r.JS_LICE_GetPixel and bmp and w and h and w > 0 and h > 0) then return false end
-    local first
-    for gy = 1, 24 do
-        for gx = 1, 24 do
-            local color = r.JS_LICE_GetPixel(bmp, math.floor(w * (gx - 0.5) / 24), math.floor(h * (gy - 0.5) / 24))
-            if first == nil then first = color elseif color ~= first then return false end
-        end
-    end
-    return true
-end
-
--- Bridged plugins (x86, or set to run in a separate process) whose interface
--- is not embedded open their own window in the bridge process, and
--- TrackFX_GetFloatingWindow returns nothing for them. ShotWin.snapshot() is
--- taken just before a plugin is added for a screenshot; ShotWin.find() then
--- falls back to a top-level window that appeared since and carries the
--- plugin's name in its title (or, failing that, the only new window).
--- Global table on purpose: this file has few top-level local slots left.
--- Same code as in TK_FX_BROWSER Mini.lua; keep the two copies the same.
-ShotWin = { before = nil }
-
-function ShotWin.list()
-    local out = {}
-    if not r.JS_Window_ListAllTop then return out end
-    local _, list = r.JS_Window_ListAllTop()
-    for addr in (list or ""):gmatch("[^,]+") do
-        local hwnd = r.JS_Window_HandleFromAddress(tonumber(addr))
-        if hwnd then out[#out + 1] = hwnd end
-    end
-    return out
-end
-
-function ShotWin.snapshot()
-    ShotWin.before = {}
-    for _, hwnd in ipairs(ShotWin.list()) do
-        ShotWin.before[r.JS_Window_AddressFromHandle(hwnd)] = true
-    end
-end
-
-function ShotWin.find(fx_index, plugin_name)
-    local hwnd = r.TrackFX_GetFloatingWindow(TRACK, fx_index)
-    if hwnd or not ShotWin.before or IsOSX() then return hwnd end
-    local core = (plugin_name or ""):gsub("^[%w]+:%s*", ""):gsub("%s*%(.*$", ""):lower()
-    local main_hwnd = r.GetMainHwnd()
-    local found, only, count = nil, nil, 0
-    for _, w in ipairs(ShotWin.list()) do
-        if w ~= main_hwnd and not ShotWin.before[r.JS_Window_AddressFromHandle(w)] and r.JS_Window_IsVisible(w) then
-            local title = (r.JS_Window_GetTitle(w) or "")
-            local _, wl, wt, wr, wb = r.JS_Window_GetClientRect(w)
-            if not title:match("^TK FX BROWSER") and (wr - wl) >= 64 and (wb - wt) >= 32 then
-                if core ~= "" and title:lower():find(core, 1, true) then found = w break end
-                only, count = w, count + 1
-            end
-        end
-    end
-    found = found or (count == 1 and only) or nil
-    -- A window of another process can open behind REAPER, and the screen
-    -- read would then capture REAPER instead: bring it to the front.
-    if found and r.JS_Window_SetForeground then r.JS_Window_SetForeground(found) end
-    return found
-end
-
--- True once the plugin's window exists and shows more than one flat colour,
--- read from the window or, for GPU-drawn interfaces, from the screen. There
--- is no way to ask a plugin whether its interface is drawn; this is the
--- closest sign. Used to poll instead of waiting a fixed time.
-function IsPluginWindowDrawn(fx_index, plugin_name)
-    local hwnd = ShotWin.find(fx_index, plugin_name)
-    if not hwnd then return false end
-    if IsOSX() or not r.JS_LICE_GetPixel then return true end
-    local _, left, top, right, bottom = r.JS_Window_GetClientRect(hwnd)
-    local w, h = right - left, bottom - top
-    if w < 8 or h < 8 then return false end
-    local bmp = r.JS_LICE_CreateBitmap(true, w, h)
-    local bmpDC = r.JS_LICE_GetDC(bmp)
-    local srcDC = r.JS_GDI_GetClientDC(hwnd)
-    r.JS_GDI_Blit(bmpDC, 0, 0, srcDC, 0, 0, w, h)
-    r.JS_GDI_ReleaseDC(hwnd, srcDC)
-    local blank = IsBlankCapture(bmp, w, h)
-    if blank and r.JS_GDI_GetScreenDC then
-        local screenDC = r.JS_GDI_GetScreenDC()
-        if screenDC then
-            r.JS_GDI_Blit(bmpDC, 0, 0, screenDC, left, top, w, h)
-            r.JS_GDI_ReleaseDC(nil, screenDC)
-            blank = IsBlankCapture(bmp, w, h)
-        end
-    end
-    r.JS_LICE_DestroyBitmap(bmp)
-    return not blank
-end
-
--- Why a capture failed is left in CAPTURE_FAIL_REASON (global: this file has
--- few top-level local slots left).
-function CaptureScreenshot(plugin_name, fx_index)
-    local hwnd = ShotWin.find(fx_index, plugin_name)
-    local captured = false
-    CAPTURE_FAIL_REASON = nil
-    if hwnd then
-        local safe_name = plugin_name:gsub("[^%w%s-]", "_")
-        local filename
-        if config.screenshot_size_option == 1 then
-        local track_icons_path = EnsureTrackIconsFolderExists()
-        filename = track_icons_path .. safe_name .. ".png"
-        else
-        filename = screenshot_path .. safe_name .. ".png"
-        end
-        local retval, left, top, right, bottom = r.JS_Window_GetClientRect(hwnd)
-        local w, h = right - left, bottom - top
-        local offset = plugin_name:match("^JS") and 0 or config.capture_height_offset
-        h = h - offset - config.srcy
-        log_to_file("Capturing screenshot for plugin: " .. plugin_name)
-        local blank_capture = false
-        if not IsOSX() then
-            local srcDC = r.JS_GDI_GetClientDC(hwnd)
-            local srcBmp = r.JS_LICE_CreateBitmap(true, w, h)
-            local srcDC_LICE = r.JS_LICE_GetDC(srcBmp)
-            r.JS_GDI_Blit(srcDC_LICE, 0, 0, srcDC, config.srcx, config.srcy, w, h)
-            -- Flat from the window: read the same area from the screen, which
-            -- also sees GPU-drawn interfaces (what the OpenGL/DX capture does).
-            -- GetClientRect gives screen coordinates, so left/top place it.
-            blank_capture = IsBlankCapture(srcBmp, w, h)
-            if blank_capture and r.JS_GDI_GetScreenDC then
-                local screenDC = r.JS_GDI_GetScreenDC()
-                if screenDC then
-                    r.JS_GDI_Blit(srcDC_LICE, 0, 0, screenDC, left + config.srcx, top + config.srcy, w, h)
-                    r.JS_GDI_ReleaseDC(nil, screenDC)
-                    blank_capture = IsBlankCapture(srcBmp, w, h)
-                end
-            end
-            local destBmp
-            if blank_capture then
-                destBmp = srcBmp
-            elseif config.screenshot_size_option == 1 then
-                -- 128x128
-                destBmp = r.JS_LICE_CreateBitmap(true, 128, 128)
-                r.JS_LICE_ScaledBlit(destBmp, 0, 0, 128, 128, srcBmp, 0, 0, w, h, 1, "FAST")
-            elseif config.screenshot_size_option == 2 then
-                -- 500x(verhouding)
-                local scale = 500 / w
-                local newW, newH = 500, math.floor(h * scale)
-                destBmp = r.JS_LICE_CreateBitmap(true, newW, newH)
-                r.JS_LICE_ScaledBlit(destBmp, 0, 0, newW, newH, srcBmp, 0, 0, w, h, 1, "FAST")
-            else
-                -- Origineel
-                destBmp = srcBmp
-            end
-            if not blank_capture then r.JS_LICE_WritePNG(filename, destBmp, false) end
-            if destBmp ~= srcBmp then
-                r.JS_LICE_DestroyBitmap(destBmp)
-            end
-            r.JS_GDI_ReleaseDC(hwnd, srcDC)
-            r.JS_LICE_DestroyBitmap(srcBmp)
-        else
-            -- Voor macOS gebruiken we nog steeds de originele methode
-            h = top - bottom
-            ScreenshotOSX(filename, left, top, w, h)
-        end
-        local file = not blank_capture and io.open(filename, "rb") or nil
-        if blank_capture then
-            CAPTURE_FAIL_REASON = "window stayed blank"
-            print("Screenshot came out blank, nothing saved: " .. plugin_name)
-        elseif file then
-            local size = file:seek("end")
-            file:close()
-            if size > 0 then
-                print("Screenshot Saved " .. filename .. " (Grootte: " .. size .. " bytes)")
-                captured = true
-            else
-                CAPTURE_FAIL_REASON = "empty file"
-                print("Screenshot File is Empty: " .. filename)
-            end
-        else
-            CAPTURE_FAIL_REASON = "could not write file"
-            print("Cant make screenshot: " .. filename)
-        end
-    else
-        CAPTURE_FAIL_REASON = "no plugin window"
-        print("No Plugin Window " .. plugin_name)
-    end
-    r.TrackFX_Show(TRACK, fx_index, 2)
-    r.TrackFX_Delete(TRACK, fx_index)
-    return captured
-end
-
-function CaptureScreenshotScreen(plugin_name, fx_index)
-    local hwnd = ShotWin.find(fx_index, plugin_name)
-    if hwnd then
-        local safe_name = plugin_name:gsub("[^%w%s-]", "_")
-        local filename
-        if config.screenshot_size_option == 1 then
-            local track_icons_path = EnsureTrackIconsFolderExists()
-            filename = track_icons_path .. safe_name .. ".png"
-        else
-            filename = screenshot_path .. safe_name .. ".png"
-        end
-
-        if IsOSX() then
-            local _, left, top, right, bottom = r.JS_Window_GetClientRect(hwnd)
-            local w, h = right - left, top - bottom
-            ScreenshotOSX(filename, left, top, w, h)
-        else
-            local _, wl, wt, wr, wb = r.JS_Window_GetRect(hwnd)
-            local _, cl, ct, cr, cb = r.JS_Window_GetClientRect(hwnd)
-            local border_l = cl - wl
-            local border_t = ct - wt
-            local border_r = wr - cr
-            local border_b = wb - cb
-            local x = wl + border_l
-            local y = wt + border_t
-            local w = (wr - wl) - border_l - border_r
-            local h = (wb - wt) - border_t - border_b
-            local offset = plugin_name:match("^JS") and 0 or config.capture_height_offset
-            h = h - offset - config.srcy
-            if w > 0 and h > 0 then
-                local screenDC = r.JS_GDI_GetScreenDC()
-                local srcBmp = r.JS_LICE_CreateBitmap(true, w, h)
-                local srcDC_LICE = r.JS_LICE_GetDC(srcBmp)
-                r.JS_GDI_Blit(srcDC_LICE, 0, 0, screenDC, x, y + config.srcy, w, h)
-                local blank_capture = IsBlankCapture(srcBmp, w, h)
-                local destBmp
-                if blank_capture then
-                    destBmp = srcBmp
-                    log_to_file("Screenshot (Screen Capture) came out blank, nothing saved: " .. plugin_name)
-                elseif config.screenshot_size_option == 1 then
-                    destBmp = r.JS_LICE_CreateBitmap(true, 128, 128)
-                    r.JS_LICE_ScaledBlit(destBmp, 0, 0, 128, 128, srcBmp, 0, 0, w, h, 1, "FAST")
-                elseif config.screenshot_size_option == 2 then
-                    local scale = 500 / w
-                    local newW, newH = 500, math.floor(h * scale)
-                    destBmp = r.JS_LICE_CreateBitmap(true, newW, newH)
-                    r.JS_LICE_ScaledBlit(destBmp, 0, 0, newW, newH, srcBmp, 0, 0, w, h, 1, "FAST")
-                else
-                    destBmp = srcBmp
-                end
-                if not blank_capture then r.JS_LICE_WritePNG(filename, destBmp, false) end
-                if destBmp ~= srcBmp then r.JS_LICE_DestroyBitmap(destBmp) end
-                r.JS_GDI_ReleaseDC(nil, screenDC)
-                r.JS_LICE_DestroyBitmap(srcBmp)
-            end
-        end
-        if r.file_exists(filename) then
-            log_to_file("Screenshot (Screen Capture) saved: " .. plugin_name)
-            if MissingShots then MissingShots.forget(plugin_name) end
-        else
-            print("Screenshot (OpenGL/DX) came out blank, nothing saved: " .. plugin_name)
-        end
-    else
-        log_to_file("No Plugin Window for screen capture: " .. plugin_name)
-    end
-    r.TrackFX_Show(TRACK, fx_index, 2)
-    r.TrackFX_Delete(TRACK, fx_index)
-end
-
 function StartScreenCaptureScreenshot(plugin_name, callback)
     if not plugin_name or plugin_name == '' then if callback then callback() end return end
     IS_CAPTURING_SCREENSHOT = true
-    ShotWin.snapshot()
-    local fx_index = AddFXToTrack(TRACK, plugin_name)
-    r.TrackFX_Show(TRACK, fx_index, 3)
-    local start_time = r.time_precise()
-    local function check()
-        if r.time_precise() - start_time >= 3.0 then
-            CaptureScreenshotScreen(plugin_name, fx_index)
-            IS_CAPTURING_SCREENSHOT = false
-            if callback then callback() end
+    SHOTS.make(plugin_name, { screen = true }, function(ok, reason)
+        IS_CAPTURING_SCREENSHOT = false
+        if ok then
+            log_to_file("Screenshot (Screen Capture) saved: " .. plugin_name)
+            if MissingShots then MissingShots.forget(plugin_name) end
         else
-            r.defer(check)
+            print("Screenshot (OpenGL/DX) failed, nothing saved: " .. plugin_name .. " (" .. tostring(reason) .. ")")
         end
-    end
-    r.defer(check)
+        if callback then callback() end
+    end)
 end
 
-function CaptureExistingFX(track, fx_index)
-    local retval, fx_name = r.TrackFX_GetFXName(track, fx_index, "")
-    if retval then
-        Wait(function()
-            local hwnd = r.TrackFX_GetFloatingWindow(track, fx_index)
-            if hwnd then
-                local safe_name = fx_name:gsub("[^%w%s-]", "_")
-                local filename = screenshot_path .. safe_name .. ".png"
-                
-                local retval, left, top, right, bottom = r.JS_Window_GetClientRect(hwnd)
-                local w, h = right - left, bottom - top
-                
-                local offset = fx_name:match("^JS") and 0 or config.capture_height_offset
-                h = h - offset - config.srcy
-
-                log_to_file("Capturing screenshot for existing FX: " .. fx_name)
-                if not IsOSX() then
-                    local srcDC = r.JS_GDI_GetClientDC(hwnd)
-                    local destBmp = r.JS_LICE_CreateBitmap(true, w, h)
-                    local destDC = r.JS_LICE_GetDC(destBmp)
-                    r.JS_GDI_Blit(destDC, 0, 0, srcDC, config.srcx, config.srcy, w, h)
-                    r.JS_LICE_WritePNG(filename, destBmp, false)
-                    r.JS_GDI_ReleaseDC(hwnd, srcDC)
-                    r.JS_LICE_DestroyBitmap(destBmp)
-                else
-                    h = top - bottom 
-                    ScreenshotOSX(filename, left, top, w, h)
-                end
-            
-            print("Screenshot Saved: " .. filename)
-            RequestClearScreenshotCache()
-            BuildScreenshotIndex(true)
-            if selected_folder then folder_changed = true end
-            if search_texture_cache then
-                for k, tex in pairs(search_texture_cache) do
-                    if k:find(safe_name, 1, true) then
-                        if r.ImGui_ValidatePtr(tex, 'ImGui_Image*') then r.ImGui_Detach(ctx, tex) end
-                        search_texture_cache[k] = nil
-                        if texture_last_used then texture_last_used[k] = nil end
-                        if texture_load_queue then texture_load_queue[k] = nil end
-                    end
-                end
-            end
-            else
-            print("No Plugin Window for " .. fx_name)
-            end
-        end)
-    end
-end
 function CaptureFirstTrackFX()
     if not TRACK or not reaper.ValidatePtr(TRACK, "MediaTrack*") then return end
-    
-    local fx_count = r.TrackFX_GetCount(TRACK)
-    if fx_count > 0 then
-        CaptureExistingFX(TRACK, 0)
-    else
+    if r.TrackFX_GetCount(TRACK) == 0 then
         r.ShowMessageBox("No FX on the selected track", "Info", 0)
+        return
     end
+    SHOTS.first_on_track(TRACK, function(ok, reason, fx_name)
+        if not ok then
+            print("No screenshot of " .. tostring(fx_name) .. " (" .. tostring(reason) .. ")")
+            return
+        end
+        local safe_name = SHOTS.engine.file_name(fx_name)
+        print("Screenshot Saved: " .. fx_name)
+        RequestClearScreenshotCache()
+        BuildScreenshotIndex(true)
+        if selected_folder then folder_changed = true end
+        if search_texture_cache then
+            for k, tex in pairs(search_texture_cache) do
+                if k:find(safe_name, 1, true) then
+                    if r.ImGui_ValidatePtr(tex, 'ImGui_Image*') then r.ImGui_Detach(ctx, tex) end
+                    search_texture_cache[k] = nil
+                    if texture_last_used then texture_last_used[k] = nil end
+                    if texture_load_queue then texture_load_queue[k] = nil end
+                end
+            end
+        end
+    end)
 end
-
-function IsARAPlugin(track, fx_index)
-    return r.TrackFX_GetNamedConfigParm(track, fx_index, "ARA")
-end
-
-function CaptureARAScreenshot(track, fx_index, plugin_name)
-    local hwnd = r.TrackFX_GetFloatingWindow(track, fx_index)
-    if hwnd then
-        local safe_name = plugin_name:gsub("[^%w%s-]", "_")
-        local filename = screenshot_path .. safe_name .. ".png"
-        local retval, left, top, right, bottom = r.JS_Window_GetClientRect(hwnd)
-        local w, h = right - left, bottom - top
-        
-        local srcDC = r.JS_GDI_GetClientDC(hwnd)
-        local srcBmp = r.JS_LICE_CreateBitmap(true, w, h)
-        local srcDC_LICE = r.JS_LICE_GetDC(srcBmp)
-        r.JS_GDI_Blit(srcDC_LICE, 0, 0, srcDC, config.srcx, config.srcy, w, h)
-        r.JS_LICE_WritePNG(filename, srcBmp, false)
-        r.JS_GDI_ReleaseDC(hwnd, srcDC)
-        r.JS_LICE_DestroyBitmap(srcBmp)
-    end
-end
-
 function GetNextPlugin(current_plugin)
     for i, plugin in ipairs(FX_LIST_TEST) do
         if plugin == current_plugin then
@@ -9918,7 +9156,7 @@ end
 
 -- callback(ok, reason): ok is true only when a screenshot file was written;
 -- reason says why not (shown in the folder capture summary).
-function MakeScreenshot(plugin_name, callback, is_individual)
+function MakeScreenshot(plugin_name, callback, force)
     local original_callback = callback
     callback = function(ok, reason)
         IS_CAPTURING_SCREENSHOT = false
@@ -9944,48 +9182,9 @@ function MakeScreenshot(plugin_name, callback, is_individual)
     IS_CAPTURING_SCREENSHOT = true
 
     local success = pcall(function()
-        if not IsPluginVisible(plugin_name) then
-            if callback then callback(false, "skipped: plugin is hidden") end
+        if not force and not IsPluginVisible(plugin_name) then
+            if callback then callback(false, "on the Skipped list of TK Screenshot Maker") end
             return
-        end
-
-        if not is_individual then
-            if config.screenshot_size_option ~= 1 and ScreenshotExists(plugin_name, config.screenshot_size_option) then
-                log_to_file("Screenshot already exists: " .. plugin_name)
-                if callback then callback() end
-                return
-            end
-
-            local should_screenshot = false
-            if plugin_name:match("^VST3i:") and config.bulk_screenshot_vst3i then
-                should_screenshot = true
-            elseif plugin_name:match("^VST3:") and config.bulk_screenshot_vst3 then
-                should_screenshot = true
-            elseif plugin_name:match("^VSTi:") and config.bulk_screenshot_vsti then
-                should_screenshot = true
-            elseif plugin_name:match("^VST:") and config.bulk_screenshot_vst then
-                should_screenshot = true
-            elseif plugin_name:match("^JS:") and config.bulk_screenshot_js then
-                should_screenshot = true
-            elseif plugin_name:match("^AU:") and config.bulk_screenshot_au then
-                should_screenshot = true
-            elseif plugin_name:match("^AUi:") and config.bulk_screenshot_aui then
-                should_screenshot = true
-            elseif plugin_name:match("^CLAP:") and config.bulk_screenshot_clap then
-                should_screenshot = true
-            elseif plugin_name:match("^CLAPi:") and config.bulk_screenshot_clapi then
-                should_screenshot = true
-            elseif plugin_name:match("^LV2:") and config.bulk_screenshot_lv2 then
-                should_screenshot = true
-            elseif plugin_name:match("^LV2i:") and config.bulk_screenshot_lv2i then
-                should_screenshot = true
-            end
-
-            if not should_screenshot then
-                log_to_file("Plugin skipped because of configuration: " .. plugin_name)
-                if callback then callback() end
-                return
-            end
         end
 
         if type(plugin_name) ~= "string" then
@@ -9995,60 +9194,17 @@ function MakeScreenshot(plugin_name, callback, is_individual)
         end
 
         if not IsX86Bridged(plugin_name) or config.include_x86_bridged then
-            WritePendingCapture(plugin_name)
-            ShotWin.snapshot()
-            local fx_index = AddFXToTrack(TRACK, plugin_name)
-            r.TrackFX_Show(TRACK, fx_index, 3)
-           
-            local wait_start = r.time_precise()
-            local function finish(ok, reason)
+            local started = r.time_precise()
+            SHOTS.make(plugin_name, { force = force }, function(ok, reason)
+                if ok then
+                    log_to_file("Screenshot Success: " .. plugin_name .. string.format(" (%.1f s)", r.time_precise() - started))
+                    if MissingShots then MissingShots.forget(plugin_name) end
+                else
+                    log_to_file("Screenshot Failed: " .. plugin_name .. " (" .. tostring(reason) .. ")")
+                end
                 if RequestClearScreenshotCache then RequestClearScreenshotCache() end
-                r.TrackFX_Show(TRACK, fx_index, 2)
-                r.TrackFX_Delete(TRACK, fx_index)
-                ClearPendingCapture()
-                EnsurePluginRemoved(fx_index, function() callback(ok, reason) end)
-            end
-            -- Screenshot Delay is the minimum wait. After that the window is
-            -- checked every 0.25 s until it shows more than one flat colour,
-            -- then must still look drawn at the next check (0.25 s later),
-            -- so a half-drawn interface can
-            -- finish; slow instruments get up to 8 s (or twice the delay).
-            local min_wait = config.screenshot_delay or 0.5
-            local max_wait = math.max(8.0, min_wait * 2)
-            local next_poll, drawn_since = 0, nil
-            local function capture_now()
-                if CaptureScreenshot(plugin_name, fx_index) then
-                    log_to_file("Screenshot Success: " .. plugin_name .. string.format(" (%.1f s)", r.time_precise() - wait_start))
-                    if MissingShots then MissingShots.forget(plugin_name) end
-                    finish(true)
-                else
-                    log_to_file("Screenshot Failed: " .. plugin_name .. " (" .. tostring(CAPTURE_FAIL_REASON) .. ")")
-                    finish(false, CAPTURE_FAIL_REASON or "capture failed")
-                end
-            end
-            local function poll()
-                local now = r.time_precise()
-                local elapsed = now - wait_start
-                if elapsed < min_wait or now < next_poll then r.defer(poll) return end
-                if IsARAPlugin(TRACK, fx_index) then
-                    CaptureARAScreenshot(TRACK, fx_index, plugin_name)
-                    log_to_file("Screenshot Success: " .. plugin_name .. " (ARA)")
-                    if MissingShots then MissingShots.forget(plugin_name) end
-                    finish(true)
-                    return
-                end
-                if IsPluginWindowDrawn(fx_index, plugin_name) then
-                    drawn_since = drawn_since or now
-                    if now - drawn_since >= 0.2 then capture_now() return end
-                else
-                    drawn_since = nil
-                end
-                -- Out of time: one last try, which reports why it failed.
-                if elapsed >= max_wait then capture_now() return end
-                next_poll = now + 0.25
-                r.defer(poll)
-            end
-            r.defer(poll)
+                callback(ok, reason or (not ok and "capture failed" or nil))
+            end)
         else
             if callback then callback(false, "skipped: x86 bridged plugin") end
         end
@@ -10056,7 +9212,6 @@ function MakeScreenshot(plugin_name, callback, is_individual)
 
     if not success then
         log_to_file("CRASH: " .. plugin_name .. " at " .. os.date("%Y-%m-%d %H:%M:%S"))
-        ClearPendingCapture()
         if callback then callback(false, "error during capture") end
         return false
     end
@@ -10068,231 +9223,19 @@ end
 bulk_screenshot_progress = 0
 total_fx_count = 0
 loaded_fx_count = 0  
-local fx_list = {}
-function EnumerateInstalledFX()
-    fx_list = {}
-    total_fx_count = 0
-    local default_folder_plugins = {}
-    local bulk_folder_plugins = nil
-    do
-        local sel = config.bulk_selected_folder
-        if sel and sel ~= "__ALL_PLUGINS" then
-            bulk_folder_plugins = {}
-            if sel:match("^DEV::") then
-                local devname = sel:sub(6)
-                local function IsDevCat(n)
-                    n = (n or ""):upper()
-                    return n == "DEV" or n == "DEVS" or n:find("DEVELOPER") ~= nil
-                end
-                for i = 1, #CAT_TEST do
-                    if IsDevCat(CAT_TEST[i].name) then
-                        for j = 1, #CAT_TEST[i].list do
-                            if CAT_TEST[i].list[j].name == devname then
-                                for k = 1, #CAT_TEST[i].list[j].fx do
-                                    bulk_folder_plugins[CAT_TEST[i].list[j].fx[k]] = true
-                                end
-                                break
-                            end
-                        end
-                        break
-                    end
-                end
-            elseif sel == "CUSTOM::ALL" then
-                local function CollectAll(tbl)
-                    for _, content in pairs(tbl) do
-                        if IsPluginArray(content) then
-                            for _, plg in ipairs(content) do bulk_folder_plugins[plg] = true end
-                        elseif IsSubfolderStructure(content) then
-                            CollectAll(content)
-                        end
-                    end
-                end
-                CollectAll(config.custom_folders or {})
-            elseif sel:match("^CUST::") then
-                local path = sel:sub(7)
-                local function FetchCustom(path_in)
-                    local parts = {}
-                    for part in path_in:gmatch("[^/]+") do table.insert(parts, part) end
-                    local cur = config.custom_folders
-                    for _, p in ipairs(parts) do
-                        cur = cur and cur[p]
-                        if not cur then return end
-                    end
-                    if cur and IsPluginArray(cur) then
-                        for _, plg in ipairs(cur) do bulk_folder_plugins[plg] = true end
-                    elseif cur and IsSubfolderStructure(cur) then
-                        local function Recurse(tbl)
-                            for _, v in pairs(tbl) do
-                                if IsPluginArray(v) then
-                                    for _, plg in ipairs(v) do bulk_folder_plugins[plg] = true end
-                                elseif IsSubfolderStructure(v) then
-                                    Recurse(v)
-                                end
-                            end
-                        end
-                        Recurse(cur)
-                    end
-                end
-                FetchCustom(path)
-            else
-                for i = 1, #CAT_TEST do
-                    if CAT_TEST[i].name == "FOLDERS" then
-                        for j = 1, #CAT_TEST[i].list do
-                            if CAT_TEST[i].list[j].name == sel then
-                                for k = 1, #CAT_TEST[i].list[j].fx do
-                                    bulk_folder_plugins[CAT_TEST[i].list[j].fx[k]] = true
-                                end
-                                break
-                            end
-                        end
-                        break
-                    end
-                end
-                if next(bulk_folder_plugins) == nil and config.custom_folders then
-                    local function LegacyFetch(path_in)
-                        local parts = {}
-                        for part in path_in:gmatch("[^/]+") do table.insert(parts, part) end
-                        local cur = config.custom_folders
-                        for _, p in ipairs(parts) do
-                            cur = cur and cur[p]
-                            if not cur then return end
-                        end
-                        if cur and IsPluginArray(cur) then
-                            for _, plg in ipairs(cur) do bulk_folder_plugins[plg] = true end
-                        end
-                    end
-                    LegacyFetch(sel)
-                    if next(bulk_folder_plugins) == nil then bulk_folder_plugins = nil end
-                end
-            end
-            if bulk_folder_plugins and next(bulk_folder_plugins) == nil then
-                bulk_folder_plugins = nil 
-            end
-        end
-    end
-    
-    if config.screenshot_default_folder_only and config.default_folder then
-        local target_name = config.default_folder
-        if target_name == LAST_OPENED_SENTINEL then target_name = last_viewed_folder end
-        if target_name then
-            local function CollectFxByGroupName(cat_name_pred)
-                for i = 1, #CAT_TEST do
-                    local cat = CAT_TEST[i]
-                    if cat_name_pred(cat.name) then
-                        for j = 1, #cat.list do
-                            local grp = cat.list[j]
-                            if grp.name == target_name and grp.fx then
-                                for k = 1, #grp.fx do
-                                    default_folder_plugins[grp.fx[k]] = true
-                                end
-                                return true
-                            end
-                        end
-                    end
-                end
-            end
-            local found = CollectFxByGroupName(function(n) return (n or ""):upper() == "FOLDERS" end)
-            if not found then
-                local function IsAllPlugins(n) n = (n or ""):upper(); return n == "ALL PLUGINS" or n == "ALL" end
-                local function IsCategory(n) n = (n or ""):upper(); return n == "CATEGORY" or n:find("CATEG") ~= nil end
-                local function IsDev(n) n = (n or ""):upper(); return n == "DEVELOPER" or n:find("DEV") ~= nil end
-                found = CollectFxByGroupName(IsAllPlugins) or CollectFxByGroupName(IsCategory) or CollectFxByGroupName(IsDev)
-            end
-        end
-    end
-    for i = 1, math.huge do
-        local retval, fx_name = r.EnumInstalledFX(i)
-        if not retval then break end
-        
-        local include_fx = false
-    local passes_default = (not config.screenshot_default_folder_only) or default_folder_plugins[fx_name]
-    local passes_bulk_folder = (not bulk_folder_plugins) or bulk_folder_plugins[fx_name]
-    if passes_default and passes_bulk_folder then
-            if fx_name:match("^VST:") and not fx_name:match("^VST3:") and not fx_name:match("^VSTi:") and config.bulk_screenshot_vst then
-                include_fx = true
-            elseif fx_name:match("^VSTi:") and not fx_name:match("^VST3i:") and config.bulk_screenshot_vsti then
-                include_fx = true
-            elseif fx_name:match("^VST3:") and not fx_name:match("^VST3i:") and config.bulk_screenshot_vst3 then
-                include_fx = true
-            elseif fx_name:match("^VST3i:") and config.bulk_screenshot_vst3i then
-                include_fx = true
-            elseif fx_name:match("^JS:") and not fx_name:match("^JSi:") and config.bulk_screenshot_js then
-                include_fx = true
-            elseif fx_name:match("^JSi:") and config.bulk_screenshot_jsi then
-                include_fx = true
-            elseif fx_name:match("^AU:") and not fx_name:match("^AUi:") and config.bulk_screenshot_au then
-                include_fx = true
-            elseif fx_name:match("^AUi:") and config.bulk_screenshot_aui then
-                include_fx = true
-            elseif fx_name:match("^CLAP:") and not fx_name:match("^CLAPi:") and config.bulk_screenshot_clap then
-                include_fx = true
-            elseif fx_name:match("^CLAPi:") and config.bulk_screenshot_clapi then
-                include_fx = true
-            elseif fx_name:match("^LV2:") and not fx_name:match("^LV2i:") and config.bulk_screenshot_lv2 then
-                include_fx = true
-            elseif fx_name:match("^LV2i:") and config.bulk_screenshot_lv2i then
-                include_fx = true
-            end
-        end
-        if include_fx and config.plugin_visibility and config.plugin_visibility[fx_name] == false then
-            include_fx = false
-        end
-        if include_fx and (not IsX86Bridged(fx_name) or config.include_x86_bridged) then
-            total_fx_count = total_fx_count + 1
-            fx_list[total_fx_count] = fx_name
-        end
-    end
-
-    log_to_file("Totaal aantal geselecteerde plugins voor screenshots: " .. total_fx_count)
-end
-
-local PROCESS = false
-local START = false
-function ProcessFX(index, start_time)
-    start_time = start_time or r.time_precise()
-    if STOP_REQUESTED or index > total_fx_count then
-        log_to_file("Process completed or stopped at index: " .. index)
-        START = false
-        PROCESS = false
-        STOP_REQUESTED = false
-        bulk_screenshot_progress = 0
-        loaded_fx_count = 0
-        r.defer(function()
-            reaper.ShowMessageBox("Bulk screenshot process " .. (STOP_REQUESTED and "stopped" or "completed"), "Info", 0)
-        end)
-    elseif index <= total_fx_count then
-        local plugin_name = fx_list[index]
-        if config.include_x86_bridged or not IsX86Bridged(plugin_name) then
-            if config.screenshot_size_option == 1 or not ScreenshotExists(plugin_name, config.screenshot_size_option) then       
-                MakeScreenshot(plugin_name, function()
-                    loaded_fx_count = loaded_fx_count + 1
-                    bulk_screenshot_progress = loaded_fx_count / total_fx_count
-                    log_to_file("Processed plugin: " .. plugin_name .. " Progress: " .. bulk_screenshot_progress)
-                    r.defer(function() 
-                        if r.time_precise() - start_time > 300 then -- 5 minuten timeout
-                            log_to_file("Process timed out")
-                            ProcessFX(total_fx_count + 1) 
-                        else
-                            ProcessFX(index + 1) 
-                        end
-                    end)
-                end)
-            else
-                loaded_fx_count = loaded_fx_count + 1
-                bulk_screenshot_progress = loaded_fx_count / total_fx_count
-                r.defer(function() ProcessFX(index + 1) end)
-            end
-        else
-            r.defer(function() ProcessFX(index + 1) end)
-        end
-    end
+function OpenScreenshotMaker()
+    SHOTS.open_maker(function(plugin_name)
+        if MissingShots then MissingShots.forget(plugin_name) end
+        RequestClearScreenshotCache()
+    end)
 end
 
 function StartSingleScreenshotCapture(plugin_name, cb, force)
     if not plugin_name or plugin_name == '' then if cb then cb(false) end return end
     if IsX86Bridged(plugin_name) and config.include_x86_bridged == false then if cb then cb(false, "skipped: x86 bridged plugin") end return end
     if not force then
-        if config.screenshot_size_option ~= 1 and ScreenshotExists and ScreenshotExists(plugin_name, config.screenshot_size_option) then
+        local size = SHOTS.size_option()
+        if size ~= 1 and ScreenshotExists and ScreenshotExists(plugin_name, size) then
             if cb then cb(true) end
             return
         end
@@ -10300,7 +9243,7 @@ function StartSingleScreenshotCapture(plugin_name, cb, force)
     local ok, err = pcall(function()
         MakeScreenshot(plugin_name, function(shot_ok, reason)
             if cb then cb(shot_ok, reason) end
-        end, true)
+        end, force)
     end)
     if not ok then
         log_to_file("Single screenshot crash/err: " .. tostring(err))
@@ -10425,39 +9368,6 @@ function ShowConfirmClearPopup()
     end
 end
 
-StartBulkScreenshot = function()
-    if not START then
-        EnumerateInstalledFX()
-        bulk_screenshot_progress = 0
-        loaded_fx_count = 0  
-        START = true
-        PROCESS = true
-        STOP_REQUESTED = false
-        ProcessFX(1)
-    else
-        STOP_REQUESTED = true
-    end
-end
-
-function StartSelectedMissingScreenshots()
-    if START_SELECTED then
-        STOP_SELECTED = true
-        return
-    end
-    selected_missing_queue = {}
-    for _, p in ipairs(filtered_plugins) do
-        if config.show_missing_screenshots_only and config.plugin_visibility[p.name] ~= false and not HasScreenshot(p.name) then
-            table.insert(selected_missing_queue, p.name)
-        end
-    end
-    if #selected_missing_queue == 0 then return end
-    START_SELECTED = true
-    STOP_SELECTED = false
-    current_selected_index = 1
-    ProcessSelectedMissing()
-end
-
-
 function StartFolderScreenshots(folder_name, explicit_plugin_list, kind)
     if not folder_name or folder_name == '' then return end
 
@@ -10496,8 +9406,9 @@ function StartFolderScreenshots(folder_name, explicit_plugin_list, kind)
 
     local idx = 1
     local failed = {}
+    STOP_REQUESTED = false
     local function nextShot()
-        if idx > #plugins then
+        if idx > #plugins or STOP_REQUESTED then
             bulk_screenshot_progress = 0
             -- loaded_fx_count counts saved screenshots only, so a folder
             -- where every capture failed no longer reports n/n.
@@ -10509,7 +9420,7 @@ function StartFolderScreenshots(folder_name, explicit_plugin_list, kind)
                     msg = msg .. "\n- " .. GetDisplayPluginName(f.name) .. " (" .. f.reason .. ")"
                 end
                 msg = msg .. "\n\nA blank window usually means the plugin needs longer to draw:"
-                    .. "\nraise Screenshot Delay in Settings, or use the OpenGL/DX capture"
+                    .. "\nraise Wait at least in the settings of the Screenshot Maker, or use the OpenGL/DX capture"
                     .. "\nfrom the plugin's right-click menu."
             end
             reaper.ShowMessageBox(msg, "Folder screenshots", 0)
@@ -10531,42 +9442,6 @@ function StartFolderScreenshots(folder_name, explicit_plugin_list, kind)
     nextShot()
 end
 
-
-function ProcessSelectedMissing()
-    if STOP_SELECTED then
-        START_SELECTED = false
-        STOP_SELECTED = false
-        return
-    end
-    local plugin_name = selected_missing_queue and selected_missing_queue[current_selected_index]
-    if not plugin_name then
-        
-        START_SELECTED = false
-        BuildScreenshotIndex(true)
-        
-        if config.show_missing_screenshots_only then
-            local refreshed = {}
-            for _, p in ipairs(PLUGIN_LIST) do
-                if not HasScreenshot(p) and (search_filter == '' or string.find(string.lower(p), string.lower(search_filter))) then
-                    table.insert(refreshed, { name = p, visible = config.plugin_visibility[p] ~= false, searchable = not config.excluded_plugins[p] })
-                end
-            end
-            table.sort(refreshed, function(a,b) return GetLowerName(a.name) < GetLowerName(b.name) end)
-            filtered_plugins = refreshed
-        end
-        return
-    end
-    LAST_USED_FX = plugin_name
-    StartSingleScreenshotCapture(plugin_name, function()
-        if STOP_SELECTED then
-            START_SELECTED = false
-            STOP_SELECTED = false
-            return
-        end
-        current_selected_index = current_selected_index + 1
-        r.defer(ProcessSelectedMissing)
-    end)
-end
 
 function LoadPluginScreenshot(plugin_name)
     local safe_name = plugin_name:gsub("[^%w%s-]", "_")
@@ -22601,14 +21476,15 @@ function RenderScriptsLauncherSection(popped_view_stylevars)
                 for wi, win in ipairs(capture_window_list) do
                     if r.ImGui_Selectable(ctx, win.title .. "##capwin_" .. wi) then
                         local cap_name = win.title:gsub("[^%w%s-]", "_")
-                        local path = CaptureWindowScreenshot(win.hwnd, cap_name)
-                        if path then
-                            if capture_window_mode == "add" then
+                        local mode, target = capture_window_mode, capture_target_index
+                        SHOTS.window(win.hwnd, cap_name, function(path)
+                            if not path then return end
+                            if mode == "add" then
                                 new_script_thumb = path
-                            elseif capture_window_mode == "edit" and capture_target_index then
+                            elseif mode == "edit" and target and target == edit_script_index then
                                 edit_script_thumb = path
                             end
-                        end
+                        end)
                         r.ImGui_CloseCurrentPopup(ctx)
                     end
                 end
@@ -29708,6 +28584,7 @@ function Main()
             last_cleanup_time = now
         end
         TKThemeApply()
+        if SHOTS.moved() then ScreenshotsMoved() end
         if r.ImGui_ValidatePtr(ctx, 'ImGui_Context*') then
             pushed_main_styles = true
             r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_FrameRounding(), 2)

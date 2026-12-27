@@ -128,7 +128,6 @@ local state = {
   pinned_path = shared_pinned_path,
   recent = {},
   recent_index = {},
-  screenshot_path = fx_root .. "Screenshots/",
   screenshot_index = nil,
   custom_image_index = nil,
   custom_image_map = nil,
@@ -698,15 +697,23 @@ local function build_screenshot_index(force)
     force = true
     state.screenshot_normalization_version = screenshot_normalization_version
   end
+  local stamp = require("core.fx_shots").stamp()
+  if stamp ~= (state.screenshot_stamp or "") then      -- (new screenshots were made)
+    state.screenshot_stamp = stamp
+    force = true
+  end
   if state.screenshot_index and not force and now - (state.screenshot_signature_checked_at or 0) < screenshot_signature_check_interval then return end
   local signature_parts = {}
-  local signature_index = 0
-  while true do
-    local file_name = r.EnumerateFiles(state.screenshot_path, signature_index)
-    if not file_name then break end
-    local lower_file = file_name:lower()
-    if lower_file:match("%.png$") or lower_file:match("%.jpg$") or lower_file:match("%.jpeg$") then signature_parts[#signature_parts + 1] = file_name end
-    signature_index = signature_index + 1
+  for _, dir in ipairs(require("core.fx_shots").folders()) do
+    if force then r.EnumerateFiles(dir, -1) end
+    local signature_index = 0
+    while true do
+      local file_name = r.EnumerateFiles(dir, signature_index)
+      if not file_name then break end
+      local lower_file = file_name:lower()
+      if lower_file:match("%.png$") or lower_file:match("%.jpg$") or lower_file:match("%.jpeg$") then signature_parts[#signature_parts + 1] = dir .. file_name end
+      signature_index = signature_index + 1
+    end
   end
   local signature = tostring(#signature_parts) .. "|" .. table.concat(signature_parts, "|")
   state.screenshot_signature_checked_at = now
@@ -723,7 +730,7 @@ local function build_screenshot_index(force)
   -- A shortened key now only fills a gap no exact or full name has taken.
   local bases = {}
   for _, file_name in ipairs(signature_parts) do
-    local base = file_name:gsub("%.[Pp][Nn][Gg]$", ""):gsub("%.[Jj][Pp][Ee]?[Gg]$", "")
+    local base = file_name:match("[^/]*$"):gsub("%.[Pp][Nn][Gg]$", ""):gsub("%.[Jj][Pp][Ee]?[Gg]$", "")
     if base ~= "" then
       bases[#bases + 1] = { file = file_name, base = base }
       state.screenshot_count = state.screenshot_count + 1
@@ -1043,7 +1050,7 @@ local function get_screenshot_image(ctx, plugin)
     state.screenshot_missing[key] = now
     return nil
   end
-  local path = state.screenshot_path .. file_name
+  local path = file_name
   if not file_exists(path) then state.screenshot_missing[key] = now; return nil end
   state.screenshot_visible_keys[key] = true
   if not state.screenshot_load_queued[key] then
@@ -1128,91 +1135,13 @@ local function invalidate_screenshots(ctx)
   build_screenshot_index(true)
 end
 
-local function screenshot_capture_available(screen_capture)
-  if not (r.JS_Window_GetClientRect and r.JS_GDI_Blit and r.JS_LICE_CreateBitmap and r.JS_LICE_GetDC and r.JS_LICE_WritePNG and r.JS_LICE_DestroyBitmap) then return false end
-  if screen_capture then return r.JS_Window_GetRect and r.JS_GDI_GetScreenDC and r.JS_GDI_ReleaseDC end
-  return r.JS_GDI_GetClientDC and r.JS_GDI_ReleaseDC
-end
-
-local function screenshot_file_size(path)
-  local file = io.open(path, "rb")
-  if not file then return 0 end
-  local size = file:seek("end") or 0
-  file:close()
-  return size
-end
-
-local function ensure_screenshot_folder()
-  if r.RecursiveCreateDirectory then r.RecursiveCreateDirectory(state.screenshot_path, 0) end
-end
-
-local function capture_fx_window_screenshot(plugin_name, track, fx_index, screen_capture)
-  local hwnd = r.TrackFX_GetFloatingWindow(track, fx_index)
-  if not hwnd then return false, nil end
-  ensure_screenshot_folder()
-  local safe_name = plugin_name:gsub("[^%w%s-]", "_")
-  local filename = state.screenshot_path .. safe_name .. ".png"
-  local srcx, srcy = 0, 27
-  local target_w = 500
-  local source_dc, source_bmp, dest_bmp
-  local blank = false
-  local ok = pcall(function()
-    local w, h, source_x, source_y = 0, 0, srcx, srcy
-    if screen_capture then
-      local _, wl, wt, wr, wb = r.JS_Window_GetRect(hwnd)
-      local _, cl, ct, cr, cb = r.JS_Window_GetClientRect(hwnd)
-      local border_l = cl - wl
-      local border_t = ct - wt
-      local border_r = wr - cr
-      local border_b = wb - cb
-      source_x = wl + border_l
-      source_y = wt + border_t + srcy
-      w = (wr - wl) - border_l - border_r
-      h = (wb - wt) - border_t - border_b - srcy
-      source_dc = r.JS_GDI_GetScreenDC()
-    else
-      local _, left, top, right, bottom = r.JS_Window_GetClientRect(hwnd)
-      w = right - left
-      h = bottom - top - srcy
-      source_dc = r.JS_GDI_GetClientDC(hwnd)
-    end
-    if w <= 0 or h <= 0 or not source_dc then error("invalid screenshot size") end
-    source_bmp = r.JS_LICE_CreateBitmap(true, w, h)
-    local source_bmp_dc = r.JS_LICE_GetDC(source_bmp)
-    r.JS_GDI_Blit(source_bmp_dc, 0, 0, source_dc, source_x, source_y, w, h)
-    -- A plugin that draws with OpenGL or DirectX, or has not drawn its UI
-    -- yet, comes back as one flat colour from a window capture. Saved, that
-    -- blank file was then shown for the plugin for good, so a flat capture is
-    -- reported instead and the caller tries again.
-    if r.JS_LICE_GetPixel then
-      local first, differs = nil, false
-      for gy = 1, 7 do
-        for gx = 1, 7 do
-          local color = r.JS_LICE_GetPixel(source_bmp, math.floor(w * gx / 8), math.floor(h * gy / 8))
-          if first == nil then first = color elseif color ~= first then differs = true end
-        end
-      end
-      if not differs then blank = true; return end
-    end
-    local scale = target_w / w
-    local target_h = math.max(1, math.floor(h * scale))
-    dest_bmp = r.JS_LICE_CreateBitmap(true, target_w, target_h)
-    if r.JS_LICE_ScaledBlit then
-      r.JS_LICE_ScaledBlit(dest_bmp, 0, 0, target_w, target_h, source_bmp, 0, 0, w, h, 1, "FAST")
-      r.JS_LICE_WritePNG(filename, dest_bmp, false)
-    else
-      r.JS_LICE_WritePNG(filename, source_bmp, false)
-    end
-  end)
-  -- Released here rather than inside, so an error half-way leaks nothing.
-  if dest_bmp then r.JS_LICE_DestroyBitmap(dest_bmp) end
-  if source_bmp then r.JS_LICE_DestroyBitmap(source_bmp) end
-  if source_dc then
-    if screen_capture then r.JS_GDI_ReleaseDC(nil, source_dc) else r.JS_GDI_ReleaseDC(hwnd, source_dc) end
-  end
-  if blank then return false, filename, "blank" end
-  if ok and screenshot_file_size(filename) > 0 then return true, filename end
-  return false, filename
+-- Made by the shared TK Screenshot Engine, in a project tab in the background.
+local function screenshot_engine(app)
+  local dir = app.script_path:gsub("[/\\]*$", "/") .. "core/screenshots/"
+  local engine = state.screenshot_engine or dofile(dir .. "TK_Screenshot_Load.lua")(dir).engine
+  state.screenshot_engine = engine
+  engine.to_native = function(x, y) return r.ImGui_PointConvertNative(app.ctx, x, y, false) end
+  return engine
 end
 
 local function start_screenshot_capture(app, plugin, screen_capture)
@@ -1220,83 +1149,29 @@ local function start_screenshot_capture(app, plugin, screen_capture)
     app.status = "Screenshot capture already running"
     return
   end
-  if not screenshot_capture_available(screen_capture) then
-    app.status = "JS_ReaScriptAPI is required for screenshots"
-    return
-  end
   local plugin_name = plugin and plugin.name
   if not plugin_name or plugin_name == "" then return end
-  local function valid_track(track)
-    if not track then return false end
-    if r.ValidatePtr2 then return r.ValidatePtr2(0, track, "MediaTrack*") end
-    if r.ValidatePtr then return r.ValidatePtr(track, "MediaTrack*") end
-    return true
-  end
-  r.Undo_BeginBlock()
-  local master = r.GetMasterTrack(0)
-  local track = master and r.IsTrackSelected and r.IsTrackSelected(master) and master or r.GetSelectedTrack(0, 0) or r.GetTrack(0, 0)
-  local temp_track = false
-  if not valid_track(track) then
-    local track_index = r.CountTracks(0)
-    r.InsertTrackAtIndex(track_index, false)
-    track = r.GetTrack(0, track_index)
-    temp_track = true
-  end
-  if not valid_track(track) then
-    r.Undo_EndBlock("Workbench plugin screenshot", -1)
-    app.status = "No track available for screenshot capture"
+  local engine = screenshot_engine(app)
+  if engine.missing() then
+    app.status = "JS_ReaScriptAPI is required for screenshots"
     return
   end
   state.screenshot_capture_active = true
   state.screenshot_capture_plugin = plugin_name
   app.status = "Opening " .. plugin.display_name .. " for screenshot"
-  local dest_index = r.TrackFX_GetCount(track)
-  local fx_index = r.TrackFX_AddByName(track, plugin_name, false, -1000 - dest_index)
-  if not fx_index or fx_index < 0 then
-    if temp_track then r.DeleteTrack(track) end
+  local opts = { shot = true, size = 500, force = true, source = screen_capture and "screen" or "window", wait = 0.6 }
+  engine.shoot({ name = plugin_name }, opts, function(ok, reason, item)
     state.screenshot_capture_active = false
     state.screenshot_capture_plugin = nil
-    r.Undo_EndBlock("Workbench plugin screenshot", -1)
-    app.status = "Could not load plugin for screenshot"
-    return
-  end
-  r.TrackFX_Show(track, fx_index, 3)
-  local start_time = r.time_precise()
-  -- Tries at 0.6 s and, when that came out blank, again at 1.5 s for a plugin
-  -- still drawing its UI. A window capture that stays blank switches to a
-  -- screen capture (the "OpenGL/DX" one), which reads the pixels as they are
-  -- on screen and so also sees GPU-drawn interfaces.
-  local attempts = { 0.6, 1.5, 2.4 }
-  local attempt = 1
-  local mode_screen = screen_capture
-  local function finish_capture()
-    if r.time_precise() - start_time < attempts[attempt] then
-      r.defer(finish_capture)
-      return
-    end
-    local ok, path, reason = capture_fx_window_screenshot(plugin_name, track, fx_index, mode_screen)
-    if not ok and reason == "blank" and attempt < #attempts then
-      attempt = attempt + 1
-      if attempt == #attempts and not mode_screen and screenshot_capture_available(true) then mode_screen = true end
-      r.defer(finish_capture)
-      return
-    end
-    r.TrackFX_Show(track, fx_index, 2)
-    r.TrackFX_Delete(track, fx_index)
-    if temp_track then r.DeleteTrack(track) end
-    state.screenshot_capture_active = false
-    state.screenshot_capture_plugin = nil
-    r.Undo_EndBlock("Workbench plugin screenshot", -1)
     if ok then
       invalidate_screenshots(app.ctx)
-      app.status = "Screenshot saved: " .. tostring(path)
-    elseif reason == "blank" then
+      app.status = "Screenshot saved: " .. tostring(item.shot_path)
+    elseif reason == "The window stayed blank" then
       app.status = "Screenshot came out blank: " .. plugin.display_name .. " - its window could not be read (on Linux this is common; a PNG named after the plugin in FX/Screenshots works too)"
     else
-      app.status = "Screenshot failed: " .. plugin.display_name
+      app.status = "Screenshot failed: " .. plugin.display_name .. " - " .. tostring(reason)
     end
-  end
-  r.defer(finish_capture)
+  end)
 end
 
 local function display_name_for(name)
@@ -2984,6 +2859,7 @@ local function draw_plugin_context_menu(app, settings, plugin, popup_id)
     else
       if r.ImGui_MenuItem(ctx, "Make Screenshot") then start_screenshot_capture(app, plugin, false) end
       if r.ImGui_MenuItem(ctx, "Make Screenshot (OpenGL/DX)") then start_screenshot_capture(app, plugin, true) end
+      if r.ImGui_MenuItem(ctx, "Screenshot Maker...") then require("core.fx_shots").open_maker() end
     end
     r.ImGui_EndPopup(ctx)
   end
@@ -3991,6 +3867,7 @@ end
 
 function M.shutdown(app)
   clear_external_drag()
+  if state.screenshot_engine then state.screenshot_engine.stop_shooting() end
   state.screenshot_visible_keys = {}
   trim_screenshot_cache(app.ctx, 0, true)
 end

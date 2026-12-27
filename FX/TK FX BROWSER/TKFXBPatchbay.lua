@@ -6492,7 +6492,7 @@ end
 -- saved under VST names, so an exact file name never matched). Inside TK FX
 -- BROWSER its own lookup is asked first (your own pictures and its settings
 -- included). Otherwise, and as a fallback, an index of FX/CustomImages (your
--- own pictures, first) and FX/Screenshots by a name without its kind ("VST3:",
+-- own pictures, first), Shared/Screenshots and FX/Screenshots by a name without its kind ("VST3:",
 -- "AU:", ...), x86/x64 marks, case and punctuation; a plug-in is looked up by
 -- its full name, without its maker "(...)", without "(mono)/(stereo)". A miss
 -- is tried again after 10 s, and the folders are read again at most every 10 s.
@@ -6536,7 +6536,7 @@ function PatchbayFxNodeShotIndex(force)
     if idx and PB.fx_view_shot_idx_t and now - PB.fx_view_shot_idx_t < 10 then return idx end
     idx = { n = 0, own = {}, shot = {} }
     local root = (r.GetResourcePath() .. "/Scripts/TK Scripts/FX/"):gsub("\\", "/")
-    for _, dir in ipairs({ "CustomImages/", "Screenshots/" }) do
+    for _, dir in ipairs({ "CustomImages/", "../Shared/Screenshots/", "Screenshots/" }) do
         local into = dir == "CustomImages/" and idx.own or idx.shot
         r.EnumerateFiles(root .. dir, -1)            -- (REAPER's file list read fresh)
         local k = 0
@@ -6572,6 +6572,34 @@ function PatchbayFxNodeShotFind(names, skip_own)
     end
 end
 
+-- Opens TK Screenshot Maker, or brings it to the front when it is open already.
+function PatchbayFxNodeShotMaker()
+    if type(OpenScreenshotMaker) == "function" then return OpenScreenshotMaker() end   -- (inside TK FX BROWSER)
+    if math.abs(r.time_precise() - (tonumber(r.GetExtState("TK Screenshots", "window")) or -10)) < 1.5 then
+        r.SetExtState("TK Screenshots", "show", "1", false)
+        return
+    end
+    local sep = package.config:sub(1, 1)
+    local root = r.GetResourcePath() .. sep .. "Scripts" .. sep .. "TK Scripts" .. sep
+    for _, name in ipairs({ "Screenshot Maker" .. sep .. "TK_Screenshot_Maker.lua", "FX" .. sep .. "TK_FX_BROWSER_SnapshotFX.lua" }) do
+        local f = io.open(root .. name, "rb")
+        local text = f and f:read("a") or ""
+        if f then f:close() end
+        if text:find("TK_Screenshot_Load", 1, true) then      -- (an older Snapshot FX takes a picture right away)
+            local id = r.AddRemoveReaScript(true, 0, root .. name, true)
+            if id and id > 0 then r.defer(function() r.Main_OnCommand(id, 0) end) return end
+        end
+    end
+    r.defer(function()
+        local text = "TK Screenshot Maker makes the plugin screenshots that this script shows. It is not installed.\n\n"
+        if not r.ReaPack_BrowsePackages then
+            r.ShowMessageBox(text .. "It is in the TK Scripts repository of ReaPack.", "TK Screenshot Maker", 0)
+        elseif r.ShowMessageBox(text .. "Show it in ReaPack?", "TK Screenshot Maker", 1) == 1 then
+            r.ReaPack_BrowsePackages("TK Screenshot Maker")
+        end
+    end)
+end
+
 -- full_name: the name the chain shows (a rename included); orig_name: the
 -- plug-in's own name ("fx_name"), tried first
 function PatchbayFxNodeShotLookup(full_name, orig_name)
@@ -6582,6 +6610,10 @@ function PatchbayFxNodeShotLookup(full_name, orig_name)
     if #names == 0 then return nil end
     local key = table.concat(names, "\n")
     local now = r.time_precise()
+    local moved = r.GetExtState("TK Screenshots", "moved")
+    if PB.fx_view_shot_moved ~= moved then       -- (the pictures went to the shared folder)
+        PB.fx_view_shot_moved, PB.fx_view_shot_path, PB.fx_view_shot_idx = moved, nil, nil
+    end
     PB.fx_view_shot_path = PB.fx_view_shot_path or {}
     local hit = PB.fx_view_shot_path[key]
     if hit and (hit.p or now - hit.t < 10) then return hit.p or nil end
@@ -9907,7 +9939,11 @@ function PatchbayFxNodeFrame(ctx, origin_x, origin_y, avail_w, avail_h)
         if r.ImGui_Button(ctx, "Shots", 46, head_h - 6) then PatchbayFxNodeShotsToggle() end
         if on then r.ImGui_PopStyleColor(ctx, 1) end
         if r.ImGui_IsItemHovered(ctx) then
-            r.ImGui_SetTooltip(ctx, "Show TK FX BROWSER screenshots in the nodes")
+            r.ImGui_SetTooltip(ctx, "Show screenshots of the plugins in the nodes\nRight-click: make screenshots")
+        end
+        if r.ImGui_BeginPopupContextItem(ctx, "##patchbay_shots_menu") then
+            if r.ImGui_MenuItem(ctx, "Make screenshots...") then PatchbayFxNodeShotMaker() end
+            r.ImGui_EndPopup(ctx)
         end
         btn_x = btn_x + 52
     end

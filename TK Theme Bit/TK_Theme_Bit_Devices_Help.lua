@@ -50,7 +50,7 @@ return {
     { "i", "Write to REAPER's folders", "At Collection: your collections as folders of REAPER's own FX browser (Bit Favorites, "
       .. "Bit Red, ...). Your own folders stay as they are and a backup of the file is kept. Restart REAPER to see them." },
     { "i", "Right", "What the chosen one is: type, category, vendor, file kind, where it is, the folders it is in, its "
-      .. "collections and, when TK FX Browser made one, its screenshot. Rescan reads REAPER's lists again (after installing "
+      .. "collections and, when there is one, its screenshot. Rescan reads REAPER's lists again (after installing "
       .. "plug-ins)." },
     { "i", "Delete", "Right-click a row: Delete... An FX chain (with its Bit data) or a track template goes to the bin; "
       .. "one of your own presets leaves its plug-in's preset file (a copy of that file goes to the bin). Factory "

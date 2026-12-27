@@ -39,7 +39,7 @@ local function studio(accent)
         accent = accent, good = 0x8FD4A8FF, warn = 0xE0904AFF, bad = 0xE5484DFF }
 end
 
--- From TK Theme's palette (0xRRGGBB by role, see TKThemeReadPalette).
+-- From the REAPER theme's palette (0xRRGGBB by role, see TKThemeReadPalette).
 local function from_theme(p)
     local function c(v) return (v << 8) | 255 end
     local light = p.light
@@ -72,7 +72,7 @@ function S.apply()
     local accent = tonumber(config.studio_accent) or S.ACCENT
     local sig
     if config.follow_tk_theme then
-        local rev = r.GetExtState("TK Theme Palette", "rev")
+        local rev = TKThemeRev()
         if state.rev ~= rev or state.pal == nil then state.rev, state.pal = rev, TKThemeReadPalette() or false end
         sig = state.pal and "tk" .. rev or "studio" .. accent
     elseif config.studio_colors == "own" then
@@ -640,6 +640,25 @@ function S.settings_window(ctx, w, h, flags)
     return r.ImGui_Begin(ctx, "Settings", true, flags)
 end
 
+-- The cross at the top right, level with the title. Answers true when it is clicked.
+function S.settings_close(ctx)
+    local x, y = r.ImGui_GetCursorPos(ctx)
+    local size = S.on() and 24 or 20
+    r.ImGui_SetCursorPos(ctx, r.ImGui_GetWindowWidth(ctx) - size - 6, S.on() and 3 or 5)
+    local clicked = r.ImGui_InvisibleButton(ctx, "##tkfxb_settings_close", size, size)
+    local hovered = r.ImGui_IsItemHovered(ctx)
+    local sx, sy = r.ImGui_GetItemRectMin(ctx)
+    local dl = r.ImGui_GetWindowDrawList(ctx)
+    if S.on() then S.button_icon(dl, "close", sx, sy, size, hovered)
+    else
+        local c = hovered and 0xFF5A5AFF or config.text_color or 0xCCCCCCFF
+        r.ImGui_DrawList_AddLine(dl, sx + 5, sy + 5, sx + 15, sy + 15, c, 1.5)
+        r.ImGui_DrawList_AddLine(dl, sx + 15, sy + 5, sx + 5, sy + 15, c, 1.5)
+    end
+    r.ImGui_SetCursorPos(ctx, x, y)
+    return clicked
+end
+
 -- the row of tab buttons: Classic draws it on top, here the panel on the left takes the list
 function S.settings_tabs(tabs)
     if not S.on() then return tabs end
@@ -742,8 +761,8 @@ function S.settings_footer(ctx, y)
 end
 
 function S.settings_button_width(w)
-    if not S.on() then return (w - 20) / 3 end
-    return (r.ImGui_GetContentRegionAvail(ctx) - 2 * 8) / 3
+    if not S.on() then return (w - 20) / 2 end
+    return (r.ImGui_GetContentRegionAvail(ctx) - 8) / 2
 end
 
 -- ---------------------------------------------------------------------------
@@ -1254,7 +1273,7 @@ function S.settings_row(ctx, x1, x2, x3, x4, w)
     S.row_at(ctx, 4, x4, "C")
     r.ImGui_SetNextItemWidth(ctx, S.item_w(w) - 28)
     local follow = config.follow_tk_theme == true
-    if r.ImGui_BeginCombo(ctx, "##StudioColors", follow and "TK Theme" or (config.studio_colors == "own" and "Own" or "Studio")) then
+    if r.ImGui_BeginCombo(ctx, "##StudioColors", follow and "REAPER theme" or (config.studio_colors == "own" and "Own" or "Studio")) then
         for _, v in ipairs({ { "Studio", "studio" }, { "Own", "own" } }) do
             if r.ImGui_Selectable(ctx, v[1], not follow and (config.studio_colors or "studio") == v[2]) then
                 config.studio_colors = v[2]
@@ -1263,18 +1282,15 @@ function S.settings_row(ctx, x1, x2, x3, x4, w)
                 SaveConfig()
             end
         end
-        -- the same setting as Classic's checkbox "Follow TK Theme"
-        local there = follow or TKThemeReadPalette() ~= nil
-        if not there then r.ImGui_BeginDisabled(ctx) end
-        if r.ImGui_Selectable(ctx, there and "TK Theme" or "TK Theme (not found)", follow) then
+        -- the same setting as Classic's checkbox "Follow REAPER theme"
+        if r.ImGui_Selectable(ctx, "REAPER theme", follow) then
             config.follow_tk_theme = true
             TKThemeApply(true)
             SaveConfig()
         end
-        if not there then r.ImGui_EndDisabled(ctx) end
         r.ImGui_EndCombo(ctx)
     end
-    tip("Studio: the look's own colours.\nOwn: made from your grey values below.\nTK Theme: the colours of TK Theme (0.9.41 or newer), live.")
+    tip("Studio: the look's own colours.\nOwn: made from your grey values below.\nREAPER theme: the colours of the theme you use in REAPER, live. TK Theme gives its own exactly.")
     if config.follow_tk_theme then r.ImGui_BeginDisabled(ctx) end
     r.ImGui_SameLine(ctx, 0, 4)
     local flags = r.ImGui_ColorEditFlags_NoInputs() | r.ImGui_ColorEditFlags_NoLabel()

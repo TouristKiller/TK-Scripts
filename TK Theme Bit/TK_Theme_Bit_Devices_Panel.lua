@@ -7612,13 +7612,13 @@ function D.settings_popup()
       S.shots_t = nil
     end
     if r.ImGui_IsItemHovered(ctx) then
-      r.ImGui_SetTooltip(ctx, "On: hovering a device's plug-in window icon shows TK FX Browser's\nscreenshot of the plug-in (plug-ins without one keep the usual tip)")
+      r.ImGui_SetTooltip(ctx, "On: hovering a device's plug-in window icon shows the screenshot\nof the plug-in (plug-ins without one keep the usual tip)")
     end
     if on then
       local nshot = H.shot_count()
       r.ImGui_PushFont(ctx, font, 10)
-      U.text_col(nshot > 0 and C.dim or C.accent, nshot > 0 and (nshot .. " screenshots in TK FX Browser")
-        or "No screenshots yet: take them in TK FX Browser")
+      U.text_col(nshot > 0 and C.dim or C.accent, nshot > 0 and (nshot .. " screenshots")
+        or "No screenshots yet")
       r.ImGui_PopFont(ctx)
       r.ImGui_Dummy(ctx, 1, 2)
       U.text_col(C.dim, "Screenshot size (largest width)")
@@ -7628,6 +7628,7 @@ function D.settings_popup()
         r.SetExtState("TK Bit Devices", "shot_w", tostring(v), true)
         S.shots_w = v
       end
+      if U.key("pshotmk", "Make screenshots...", false, 200, 20, "Opens TK Screenshot Maker") then H.shot_maker() r.ImGui_CloseCurrentPopup(ctx) end
     end
     r.ImGui_EndPopup(ctx)
   end
@@ -22037,7 +22038,7 @@ end
 
 -- TK FX Browser's screenshots, found the way TK FX Browser finds them (Alain, 2026-12-11: none
 -- showed on his Mac, where plug-ins are AU and the file names do not match a name exactly): an index
--- of FX/Screenshots and FX/CustomImages (your own pictures, first) by a name without its kind ("VST3:",
+-- of FX/CustomImages (your own pictures, first), Shared/Screenshots and FX/Screenshots by a name without its kind ("VST3:",
 -- "AU:", ...), x86/x64 marks, case and punctuation; a plug-in is looked up by its full name, without
 -- its maker "(...)", without "(mono)/(stereo)". The index is made again at most every 10 s on a miss.
 H.SHOT_KINDS = { "vst3i", "vst3", "vsti", "vst", "clapi", "clap", "jsfx", "js", "aui", "au", "lv2i", "lv2", "dxi", "dx" }
@@ -22070,12 +22071,20 @@ function H.shot_variants(n)
   end
   return t
 end
+-- (true when TK Screenshot Maker moved the pictures to the shared folder: what was found is dropped)
+function H.shot_moved()
+  local moved = r.GetExtState("TK Screenshots", "moved")
+  if S.shotmoved == moved then return false end
+  S.shotmoved, S.shotidx, S.fxshot = moved, nil, {}
+  return true
+end
 function H.shot_index(force)
+  H.shot_moved()
   local now = r.time_precise()
   if S.shotidx and not force then return S.shotidx end
   if S.shotidx and S.shotidx_t and now - S.shotidx_t < 10 then return S.shotidx end
   local idx, root = { n = 0, own = {}, shot = {} }, r.GetResourcePath() .. "/Scripts/TK Scripts/FX/"
-  for _, dir in ipairs({ "CustomImages/", "Screenshots/" }) do
+  for _, dir in ipairs({ "CustomImages/", "../Shared/Screenshots/", "Screenshots/" }) do
     local into = dir == "CustomImages/" and idx.own or idx.shot
     r.EnumerateFiles(root .. dir, -1)                -- (REAPER's file list read fresh)
     local k, got = 0, {}
@@ -22115,10 +22124,42 @@ function H.shot_find(names)
     end
   end
 end
--- how many pictures TK FX Browser has (for the "..." menu)
+-- Opens TK Screenshot Maker, or brings it to the front when it is open already.
+function H.shot_maker()
+  if math.abs(r.time_precise() - (tonumber(r.GetExtState("TK Screenshots", "window")) or -10)) < 1.5 then
+    r.SetExtState("TK Screenshots", "show", "1", false)
+    return
+  end
+  local sep = package.config:sub(1, 1)
+  local root = r.GetResourcePath() .. sep .. "Scripts" .. sep .. "TK Scripts" .. sep
+  for _, name in ipairs({ "Screenshot Maker" .. sep .. "TK_Screenshot_Maker.lua", "FX" .. sep .. "TK_FX_BROWSER_SnapshotFX.lua" }) do
+    local f = io.open(root .. name, "rb")
+    local text = f and f:read("a") or ""
+    if f then f:close() end
+    if text:find("TK_Screenshot_Load", 1, true) then      -- (an older Snapshot FX takes a picture right away)
+      local id = r.AddRemoveReaScript(true, 0, root .. name, true)
+      if id and id > 0 then r.defer(function() r.Main_OnCommand(id, 0) end) return end
+    end
+  end
+  r.defer(function()
+    local text = "TK Screenshot Maker makes the plugin screenshots that this script shows. It is not installed.\n\n"
+    if not r.ReaPack_BrowsePackages then
+      r.ShowMessageBox(text .. "It is in the TK Scripts repository of ReaPack.", "TK Screenshot Maker", 0)
+    elseif r.ShowMessageBox(text .. "Show it in ReaPack?", "TK Screenshot Maker", 1) == 1 then
+      r.ReaPack_BrowsePackages("TK Screenshot Maker")
+    end
+  end)
+end
+-- how many pictures there are (for the "..." menu)
 function H.shot_count() return H.shot_index().n end
 function BR.shot(e)
-  if e.shotp ~= nil then return e.shotp or nil end  -- (looked for once; Rescan looks again)
+  local rev = r.GetExtState("TK Screenshots", "rev")   -- (looked for once; Rescan or a new screenshot looks again)
+  local moved = r.GetExtState("TK Screenshots", "moved")
+  if e.shotm ~= moved then e.shotm, e.shotp = moved, nil end
+  if e.shotp or (e.shotp == false and e.shotr == rev and (e.shotn or r.time_precise() - e.shott < 10)) then return e.shotp or nil end
+  -- (a miss is asked a second time after 10 s: the folders are not read again sooner)
+  e.shotn = e.shotp == false and e.shotr == rev
+  e.shotr, e.shott = rev, r.time_precise()
   e.shotp = BR.shot_(e) or false
   return e.shotp or nil
 end
@@ -22143,6 +22184,7 @@ function D.shots_on()
 end
 function D.fx_shot(tr, i, g)
   local now = r.time_precise()
+  H.shot_moved()
   local c = S.fxshot[g]
   if c and (c.p or now - c.t < 10) then return c.p or nil end
   local _, fn = r.TrackFX_GetNamedConfigParm(tr, i, "fx_name")   -- (its own name, not a rename)
@@ -22158,7 +22200,7 @@ function D.open_tip(tr, i, g, open)
     local p = D.fx_shot(tr, i, g)
     if not p or not D.shot_tip(p, "click: " .. (open and "close" or "open") .. " the plug-in window") then
       r.ImGui_SetTooltip(ctx, text .. (H.shot_count() == 0
-        and "\n(no screenshots: take them in TK FX Browser first)" or "\n(no screenshot of this plug-in in TK FX Browser)"))
+        and "\n(no screenshots yet: Make screenshots... in the ... menu)" or "\n(no screenshot of this plug-in)"))
     end
   end
 end
@@ -30454,7 +30496,7 @@ function D.qc_tip(e)
     end
   end
   if D.shots_on() and not any and #devs > 0 then
-    U.text_col(C.dim, H.shot_count() == 0 and "(no screenshots: take them in TK FX Browser first)" or "(no screenshots of these plug-ins)")
+    U.text_col(C.dim, H.shot_count() == 0 and "(no screenshots yet: Make screenshots... in the ... menu)" or "(no screenshots of these plug-ins)")
   end
   U.text_col(C.dim, "Click: add here   -   Shift+click: in a new container")
   r.ImGui_EndTooltip(ctx)

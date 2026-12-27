@@ -26,7 +26,6 @@ local state = {
   entries = {},
   filtered = {},
   data_path = "",
-  thumbs_dir = "",
   image_cache = {},
   texture_load_queue = {},
   loaded = false,
@@ -102,23 +101,6 @@ local function os_separator()
   return package.config and package.config:sub(1, 1) or "\\"
 end
 
-local function join_path(base, leaf)
-  if not base or base == "" then return leaf or "" end
-  if not leaf or leaf == "" then return base end
-  local sep = os_separator()
-  if base:sub(-1) == sep or base:sub(-1) == "/" or base:sub(-1) == "\\" then
-    return base .. leaf
-  end
-  return base .. sep .. leaf
-end
-
-local function ensure_dir(path)
-  if not path or path == "" then return false end
-  if r.file_exists and r.file_exists(path) then return true end
-  local ok = r.RecursiveCreateDirectory and r.RecursiveCreateDirectory(path, 0)
-  return ok and true or false
-end
-
 local function sanitize_name(name)
   local value = tostring(name or ""):gsub("[^%w%s-]", "_"):match("^%s*(.-)%s*$")
   if value == "" then value = "screenshot_" .. tostring(now()) end
@@ -136,7 +118,7 @@ local function normalize_entry(entry, index)
     id = tostring(entry.id or ("script_" .. tostring(index or created))),
     name = name,
     cmd = cmd,
-    thumb = tostring(entry.thumb or ""),
+    thumb = require("core.fx_shots").thumb(tostring(entry.thumb or "")),
     label = tostring(entry.label or ""),
     created_at = created,
     updated_at = tonumber(entry.updated_at) or created
@@ -145,8 +127,6 @@ end
 
 local function load_entries(app)
   state.data_path = (app.script_path or "") .. "script_launcher.json"
-  state.thumbs_dir = join_path(app.script_path or "", "ScriptThumbnails")
-  ensure_dir(state.thumbs_dir)
   state.entries = {}
   local content = read_text(state.data_path)
   if content and content ~= "" then
@@ -187,48 +167,13 @@ local function get_visible_windows()
   return windows
 end
 
-local function is_osx()
-  local platform = r.GetOS and r.GetOS() or ""
-  return platform:match("OSX") or platform:match("macOS")
-end
-
-local function capture_window_screenshot(hwnd, save_name)
-  if not hwnd then return nil end
-  if not ensure_dir(state.thumbs_dir) then return nil end
-  local safe_name = sanitize_name(save_name)
-  local filename = join_path(state.thumbs_dir, safe_name .. ".png")
-  if is_osx() and r.JS_Window_GetRect then
-    local ok, left, top, right, bottom = r.JS_Window_GetRect(hwnd)
-    local w = (right or 0) - (left or 0)
-    local h = (bottom or 0) - (top or 0)
-    if ok and w > 0 and h > 0 then
-      local command = string.format('screencapture -x -R %d,%d,%d,%d -t png "%s"', left, top, w, h, filename)
-      os.execute(command)
-      if file_exists(filename) then return filename end
-    end
-    return nil
-  end
-  if not (r.JS_Window_GetClientRect and r.JS_GDI_GetClientDC and r.JS_LICE_CreateBitmap and r.JS_LICE_GetDC and r.JS_GDI_Blit and r.JS_LICE_WritePNG and r.JS_GDI_ReleaseDC and r.JS_LICE_DestroyBitmap) then
-    return nil
-  end
-  local ok, left, top, right, bottom = r.JS_Window_GetClientRect(hwnd)
-  if not ok then return nil end
-  local w, h = right - left, bottom - top
-  if w <= 0 or h <= 0 then return nil end
-  local src_dc = r.JS_GDI_GetClientDC(hwnd)
-  if not src_dc then return nil end
-  local src_bmp = r.JS_LICE_CreateBitmap(true, w, h)
-  if not src_bmp then
-    r.JS_GDI_ReleaseDC(hwnd, src_dc)
-    return nil
-  end
-  local src_dc_lice = r.JS_LICE_GetDC(src_bmp)
-  r.JS_GDI_Blit(src_dc_lice, 0, 0, src_dc, 0, 0, w, h)
-  r.JS_LICE_WritePNG(filename, src_bmp, false)
-  r.JS_GDI_ReleaseDC(hwnd, src_dc)
-  r.JS_LICE_DestroyBitmap(src_bmp)
-  if file_exists(filename) then return filename end
-  return nil
+-- done(path), or done(nil, reason); by the shared TK Screenshot Engine.
+local function capture_window_screenshot(app, hwnd, save_name, done)
+  local dir = app.script_path:gsub("[/\\]*$", "/") .. "core/screenshots/"
+  local engine = state.screenshot_engine or dofile(dir .. "TK_Screenshot_Load.lua")(dir).engine
+  state.screenshot_engine = engine
+  engine.to_native = function(x, y) return r.ImGui_PointConvertNative(app.ctx, x, y, false) end
+  engine.shoot_window(hwnd, save_name, done)
 end
 
 local function save_entries()
@@ -539,14 +484,15 @@ draw_capture_popup = function(app)
     for index, win in ipairs(state.capture_window_list) do
       if r.ImGui_Selectable(ctx, tostring(win.title or "") .. "##script_launcher_cap_" .. tostring(index)) then
         local target_name = state.capture_target_name ~= "" and state.capture_target_name or tostring(win.title or "")
-        local path = capture_window_screenshot(win.hwnd, target_name)
-        if path then
-          state.form_thumb = path
-          clear_image_cache()
-          app.status = "Screenshot captured"
-        else
-          app.status = "Screenshot capture failed"
-        end
+        capture_window_screenshot(app, win.hwnd, target_name, function(path, reason)
+          if path then
+            state.form_thumb = path
+            clear_image_cache()
+            app.status = "Screenshot captured"
+          else
+            app.status = "Screenshot capture failed: " .. tostring(reason)
+          end
+        end)
         r.ImGui_CloseCurrentPopup(ctx)
       end
     end
@@ -574,6 +520,11 @@ local function draw_entry_card(app, item, width, height)
   r.ImGui_DrawList_AddRectFilled(draw_list, x, y, x + width, y + height, bg, UIScale.px(4))
   r.ImGui_DrawList_AddRect(draw_list, x, y, x + width, y + height, Theme.colors.border, UIScale.px(4), 0, UIScale.px(1))
   local image_h = math.max(UIScale.round(28), height - UIScale.round(28))
+  local stamp = require("core.fx_shots").stamp()
+  if state.thumb_stamp ~= stamp then        -- (moved to the shared folder)
+    state.thumb_stamp = stamp
+    for _, e in ipairs(state.entries) do e.thumb = require("core.fx_shots").thumb(e.thumb) end
+  end
   local texture = load_texture(ctx, entry.thumb)
   if texture and r.ImGui_DrawList_AddImage then
     local ok_size, image_w, image_h_source = pcall(r.ImGui_Image_GetSize, texture)

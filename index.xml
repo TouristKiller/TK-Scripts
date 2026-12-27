@@ -33,7 +33,7 @@
 
  <category name="TK Workbench">
      <reapack name="TK_Workbench.lua" type="script" desc="TK Workbench">
-    <version name="1.0.23" author="TouristKiller" time="2026-12-26T02:57:00Z">
+    <version name="1.0.24" author="TouristKiller" time="2026-12-27T19:39:00Z">
      <source main="main">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/TK_Workbench.lua</source>
      <source main="main" file="TK_Workbench_2.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/TK_Workbench_2.lua</source>
      <source main="main" file="TK_Instrument_Rack_Horizontal.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/TK_Instrument_Rack_Horizontal.lua</source>
@@ -370,10 +370,13 @@
      <source file="modules/sidechain.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/modules/sidechain.lua</source>
      <source type="effect" file="TK Scripts/Mixer/TK_Control_Room_Meter.jsfx">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/Effects/TK_Control_Room_Meter.jsfx</source>
      <source type="effect" file="TK Scripts/Mixer/TK_Control_Room_Downmix.jsfx">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/Effects/TK_Control_Room_Downmix.jsfx</source>
+    <source file="core/screenshots/TK_Screenshot_Load.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/core/screenshots/TK_Screenshot_Load.lua</source>
+    <source file="core/screenshots/TK_Screenshot_Engine.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/core/screenshots/TK_Screenshot_Engine.lua</source>
     <changelog><![CDATA[
-                v1.0.23:
-                + Cue, fixed: the large text could be cut off on the right. It is now measured at the size it is drawn in, and the top line stays clear of the "..." button.
-                + Cue: a section name that does not fit on a narrow panel ends in "..." instead of being chopped off.
+v1.0.24
++ Plugin screenshots: Instrument Rack, FX Chain Builder and Plugin Browser also find the screenshots in the new shared folder, TK Scripts/Shared. A new screenshot shows up without a restart.
++ New: Make screenshots... in these modules (Screenshot Maker... in the Plugin Browser menu) opens TK Screenshot Maker, a new package in ReaPack.
++ Plugin Browser and Script Launcher take their pictures with the same engine as TK Screenshot Maker. Windows drawn by the graphics card no longer come out blank or black.
 ]]></changelog>
      </version>
      </reapack>
@@ -861,7 +864,7 @@
 
  <category name="TK Theme Bit">
     <reapack name="TK_Theme_Bit" type="script" desc="TK Theme Bit">
-    <version name="0.9.57" author="TouristKiller" time="2026-12-27T13:56:07Z">
+    <version name="0.9.58" author="TouristKiller" time="2026-12-27T19:39:00Z">
      <source main="main" file="TK_Theme_Bit_Settings.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Settings.lua</source>
      <source main="main" file="TK_Theme_Bit_File_Menu.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_File_Menu.lua</source>
      <source main="main" file="TK_Theme_Bit_Add_Menu.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Add_Menu.lua</source>
@@ -931,11 +934,8 @@
      <source type="theme" file="TK Theme Bit.ReaperThemeZip">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK%20Theme%20Bit.ReaperThemeZip</source>
      <source type="theme" file="TK Theme Bit.ReaperTheme">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK%20Theme%20Bit.ReaperTheme</source>
      <changelog><![CDATA[
-+ Devices: a second layout, after the Channel Overview of Studio Pro: a channel strip with a fader, the devices with their names and presets above them, eight knobs per plug-in, and the channels as tabs
-+ Inspector: a second layout too, after Studio Pro's: track, clip, inserts and sends and the channel's fader in one narrow strip, each part to fold
-+ Settings: Layout of Devices and Layout of the Inspector. Automatic (the default) is Studio Pro's with TK Theme Pro loaded and Bitwig's with every other theme. The Bitwig layout looks as before
-+ With TK Theme Pro loaded, the windows take its colours by themselves
-+ The notes of a track are the same everywhere: the Inspector and Devices show and write the notes of TK Notes and TK Workbench when you have those, and REAPER's own track notes when you do not. Notes made with SWS are shown too
++ Devices: the plug-in screenshots are also found in the new shared folder, TK Scripts/Shared, and a new screenshot shows up without Rescan
++ Devices: Make screenshots... in the ... menu opens TK Screenshot Maker, a new package in ReaPack
 ]]></changelog>
     </version>
     </reapack>
@@ -1807,9 +1807,33 @@
     </reapack>
  </category>
 
+ <category name="Screenshot Maker">
+    <reapack name="TK_Screenshot_Maker.lua" type="script" desc="TK Screenshot Maker">
+    <version name="1.0.0" author="TouristKiller" time="2026-12-27T19:39:00Z">
+    <source main="main">https://github.com/TouristKiller/TK-Scripts/raw/master/Screenshot%20Maker/TK_Screenshot_Maker.lua</source>
+    <source file="TK_Screenshot_Load.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Screenshot%20Maker/TK_Screenshot_Load.lua</source>
+    <source file="TK_Screenshot_Engine.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Screenshot%20Maker/TK_Screenshot_Engine.lua</source>
+    <source file="TK_Screenshot_Window.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Screenshot%20Maker/TK_Screenshot_Window.lua</source>
+    <source file="fonts/BarlowSemiCondensed-Medium-TKFXB.ttf">https://github.com/TouristKiller/TK-Scripts/raw/master/Screenshot%20Maker/fonts/BarlowSemiCondensed-Medium-TKFXB.ttf</source>
+    <source file="fonts/BarlowSemiCondensed-SemiBold-TKFXB.ttf">https://github.com/TouristKiller/TK-Scripts/raw/master/Screenshot%20Maker/fonts/BarlowSemiCondensed-SemiBold-TKFXB.ttf</source>
+    <source file="fonts/OFL-Barlow.txt">https://github.com/TouristKiller/TK-Scripts/raw/master/Screenshot%20Maker/fonts/OFL-Barlow.txt</source>
+                <changelog><![CDATA[
+v1.0.0
++ First release. Makes the plugin screenshots and track icons that the TK Scripts show, and takes pictures of REAPER, a part of your screen or a script window.
++ Plugins: all plugins that REAPER knows, with what is missing. Tick one or a thousand and make their screenshot, track icon or both. Right-click a plugin to skip it.
++ Track FX: the plugins on the selected track. Pictures are taken as you have set them up, and an icon can go on the track right away.
++ Windows: a picture of any script window, of REAPER, or of an area you drag, with a countdown if you want.
++ Colours: its own, or those of your REAPER theme.
++ One folder for all TK scripts: Move... in the settings brings your existing screenshots to TK Scripts/Shared. Nothing is written over, and it waits until your other TK scripts are up to date.
++ Needs ReaImGui 0.10 or newer and js_ReaScriptAPI.
+]]></changelog>
+    </version>
+    </reapack>
+ </category>
+
  <category name="FX">
     <reapack name="TK_FX_BROWSER.lua" type="script" desc="TK FX BROWSER">
-    <version name="3.3.6" author="TouristKiller" time="2026-12-26T02:57:00Z">
+    <version name="3.4.0" author="TouristKiller" time="2026-12-27T19:39:00Z">
     <source main="main">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/TK_FX_BROWSER.lua</source>
     <source file="TKFXBStudio.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/TKFXBStudio.lua</source>
     <source file="fonts/BarlowSemiCondensed-Medium-TKFXB.ttf">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/fonts/BarlowSemiCondensed-Medium-TKFXB.ttf</source>
@@ -1830,22 +1854,33 @@
     <source main="main" file="TK_NOTES_OpenGlobalMode.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/TK_NOTES_OpenGlobalMode.lua</source>
     <source main="main" file="TK_Notes_Toggle_focus.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/TK_Notes_Toggle_focus.lua</source>
     <source main="main" file="TK_FX_BROWSER_SnapshotFX.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/TK_FX_BROWSER_SnapshotFX.lua</source>
+    <source file="TKFXBShots.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/TKFXBShots.lua</source>
+    <source file="TK_Screenshot_Load.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/TK_Screenshot_Load.lua</source>
+    <source file="TK_Screenshot_Engine.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/TK_Screenshot_Engine.lua</source>
+    <source file="TK_Screenshot_Window.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/TK_Screenshot_Window.lua</source>
                 <changelog><![CDATA[
-                v3.3.6:
-                + Fixed: Times New Roman was in the list of system fonts as "Times New" and did nothing when you chose it.
-                + System fonts: narrow, condensed and heavy variants that ReaImGui cannot draw are no longer listed as separate fonts. Click "Show system fonts..." once to make the new list.
-                + TK FX BROWSER Mini 1.3.6: the same.
+v3.4.0:
++ New: TK Screenshot Maker, one window for all plugin screenshots and track icons. Open it from Settings > Screenshots, from the Plugin Manager, or as a script of its own (a separate package in ReaPack). It shows which plugins have no screenshot, by type or by folder, and makes them all in one go.
++ Screenshots are made in a project tab in the background, so your own project is not touched. Each plugin gets the time it needs to draw itself, and a plugin that crashes REAPER is skipped the next time.
++ The settings for bulk screenshots, size, crop and delay have moved from Settings to TK Screenshot Maker. Your values are taken over.
++ Plugin Manager: the Shots column is gone. Which plugins to skip is now a list in TK Screenshot Maker (Skipped). Your choices are taken over.
++ All TK scripts can now share one screenshot folder, TK Scripts/Shared. Nothing moves by itself: use Move... in the settings of TK Screenshot Maker when you want it. Until then everything stays where it is.
++ Follow REAPER theme: the colours can now follow any REAPER theme, not only TK Theme.
++ Settings: a cross at the top right closes the window. The Close button at the bottom is gone.
++ Fixed: Cancel while screenshots of a folder are made now really stops.
++ TK FX BROWSER Mini 1.4.0: the same.
 ]]></changelog>
     </version>
     </reapack>
 
     <reapack name="TK_Patchbay_Standalone.lua" type="script" desc="TK Patchbay Viewer (Standalone)">
-    <version name="1.3.4" author="TouristKiller" time="2026-12-11T13:10:00Z">
+    <version name="1.3.5" author="TouristKiller" time="2026-12-27T19:39:00Z">
     <source main="main">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/TK_Patchbay_Standalone.lua</source>
     <source file="TKFXBPatchbay_Standalone.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/TKFXBPatchbay_Standalone.lua</source>
                 <changelog><![CDATA[
-            v1.3.4
-            + Patchbay: plugin nodes find TK FX Browser's screenshots the way the browser itself does. It looks in TK FX Browser's CustomImages folder first, then in its Screenshots folder. Case, punctuation, the plugin type and the maker in brackets no longer matter, so an AU plugin on macOS finds the screenshot of its VST3 version. A renamed FX still finds its screenshot, and a screenshot taken while the Patchbay is open shows up within ten seconds instead of only after a restart. Reported by Alain.
+v1.3.5
++ Patchbay: plugin nodes also find the screenshots in the new shared folder, TK Scripts/Shared.
++ Patchbay: right-click Shots for Make screenshots..., which opens TK Screenshot Maker, a new package in ReaPack.
 ]]></changelog>
     </version>
     </reapack>
@@ -1932,12 +1967,13 @@
 
 
     <reapack name="TK_Slot_Machine.lua" type="script" desc="TK Slot Machine - FX Slots Manager">
-    <version name="0.3.9" author="TouristKiller" time="2025-11-29T20:25:00Z">
+    <version name="0.4.0" author="TouristKiller" time="2026-12-27T19:39:00Z">
     <source main="main">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20SLOTS%20MANAGER/TK_Slot_Machine.lua</source>
     <source file="SLOTS.png">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20SLOTS%20MANAGER/SLOTS.png</source>
-                <changelog><![CDATA[           
-+ Initial release
-
+                <changelog><![CDATA[
+v0.4.0
++ Finds the plugin screenshots in the new shared folder, TK Scripts/Shared, and in the TK FX BROWSER folder as before.
++ New: Make screenshots... in the settings opens TK Screenshot Maker, a new package in ReaPack.
 ]]></changelog>
     </version>
     </reapack> 
