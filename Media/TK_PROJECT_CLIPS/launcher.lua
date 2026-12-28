@@ -13265,7 +13265,7 @@ function H.draw_midi_popup()
         end
         r.ImGui_EndTable(UI.ctx)
     end
-    r.ImGui_EndChild(UI.ctx)
+    if child_visible then r.ImGui_EndChild(UI.ctx) end
     r.ImGui_TextColored(UI.ctx, UI.colors.text_dim,
         "Command assignments take priority over clip notes. The input must be enabled in REAPER Preferences > MIDI Devices.")
     r.ImGui_Spacing(UI.ctx)

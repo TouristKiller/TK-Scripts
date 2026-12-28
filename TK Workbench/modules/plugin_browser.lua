@@ -3846,8 +3846,8 @@ function M.draw(app)
       if not restored then state.results_scroll_y = r.ImGui_GetScrollY(ctx) end
       state.results_scroll_max = scroll_max
     end)
+    r.ImGui_EndChild(ctx)
   end
-  r.ImGui_EndChild(ctx)
   if not ok then error(err) end
   draw_drag_overlay(app)
   draw_bottom_shortcuts(app, avail_w or UIScale.round(320))

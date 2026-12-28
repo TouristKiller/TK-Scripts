@@ -1,6 +1,6 @@
 -- @description TK_Mixer
 -- @author TouristKiller
--- @version 1.6.0
+-- @version 1.6.1
 -- @links
 --   GitHub https://github.com/TouristKiller/TK-Scripts
 -- @about
@@ -30,6 +30,8 @@
 --   [effect] TK_VU_Meter.jsfx
 --   Images/knob01.png
 --[[
+v1.6.1
+    + Fixed: docking or undocking the Settings window, the FPS window or the icon browser could stop the script with "ImGui_End: Calling End() too many times!".
 v1.6.0
     + Strip style (Settings > Window & font): new style Theme, next to Classic and Modern. The Modern strip in the colours of the REAPER theme that is loaded: background, text, meters, R/M/S, modules, FX slots, sends, sidebar and menus. It follows at once when you load another theme, and within a second when you change a colour in the theme. Nothing to set up; it works with dark and light themes, and keeps text and meters readable when a theme leaves a colour out. Track colours and the cue and divider colours stay as they are. The colour settings it replaces are hidden and kept, so they are back when you choose Classic or Modern
     + Strip style Theme: the fader knob, the fader line and the meter colours come from the images of the loaded theme (from its .ReaperThemeZip or its folder). What a theme does not have, is drawn as in Modern in the colours of the theme. The images are read once per theme and again when the theme file changes. Switch: Settings > Window & font > Theme's fader and meter
@@ -12995,8 +12997,8 @@ function DrawSettingsWindow()
 
   r.ImGui_PopStyleVar(ctx) -- WindowPadding for the content
   r.ImGui_PopFont(ctx)
+  r.ImGui_End(ctx)
  end
- r.ImGui_End(ctx)
  S.pop(ctx, sui_cols, sui_vars)
  if not open then
   settings.simple_mixer_settings_popup_open = false
@@ -15011,8 +15013,8 @@ function Loop()
    r.ImGui_PopStyleColor(ctx)
    r.ImGui_SameLine(ctx)
    r.ImGui_Text(ctx, string.format(" max %.1fms", _perf_max_dt))
+   r.ImGui_End(ctx)
   end
-  r.ImGui_End(ctx)
   _perf_max_dt = 0
  end
 

@@ -1,6 +1,6 @@
 -- @description Replace chosen FX slot on tracks (picker)
 -- @author TouristKiller
--- @version 0.0.2
+-- @version 0.0.3
 -- @changelog Initial version
 
 -- THANX SEXAN FOR HIS FX PARSER
@@ -262,20 +262,21 @@ local function draw()
       local fChanged, txt = r.ImGui_InputText(ctx, '##filter', state.filter or '')
       if fChanged then state.filter = txt end
 
-      r.ImGui_BeginChild(ctx, 'list', -1, -38)
-      local fl = (state.filter or ''):lower()
-      for _, it in ipairs(state.items or {}) do
-        local disp = it.display or it.addname
-        local add  = it.addname or disp
-        if fl == '' or (disp and disp:lower():find(fl, 1, true)) or (add and add:lower():find(fl, 1, true)) then
-          local selected = (state.chosenAdd == add)
-          if r.ImGui_Selectable(ctx, disp, selected) then state.chosenAdd = add end
-          if r.ImGui_IsItemHovered(ctx) and r.ImGui_IsMouseDoubleClicked(ctx, 0) then
-            state.chosenAdd = add
+      if r.ImGui_BeginChild(ctx, 'list', -1, -38) then
+        local fl = (state.filter or ''):lower()
+        for _, it in ipairs(state.items or {}) do
+          local disp = it.display or it.addname
+          local add  = it.addname or disp
+          if fl == '' or (disp and disp:lower():find(fl, 1, true)) or (add and add:lower():find(fl, 1, true)) then
+            local selected = (state.chosenAdd == add)
+            if r.ImGui_Selectable(ctx, disp, selected) then state.chosenAdd = add end
+            if r.ImGui_IsItemHovered(ctx) and r.ImGui_IsMouseDoubleClicked(ctx, 0) then
+              state.chosenAdd = add
+            end
           end
         end
+        r.ImGui_EndChild(ctx)
       end
-      r.ImGui_EndChild(ctx)
 
       local disabled = not (state.chosenAdd and state.chosenAdd ~= '')
       if disabled then r.ImGui_BeginDisabled(ctx) end
@@ -290,8 +291,8 @@ local function draw()
       end
       if disabled then r.ImGui_EndDisabled(ctx) end
     end
+    r.ImGui_End(ctx)
   end
-  r.ImGui_End(ctx)
   return open ~= false
 end
 

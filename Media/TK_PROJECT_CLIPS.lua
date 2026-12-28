@@ -1,6 +1,6 @@
 -- @description TK Project Clips
 -- @author TouristKiller
--- @version 0.6.5
+-- @version 0.6.6
 -- @changelog:
 --   + Launcher: Everything that blinks now runs off one clock on the project's beat - the record pads and the record rings included, which kept their own time - and it keeps that beat with the transport stopped. Reported by AndreiMir
 --   + Launcher: The Launchpad's own flashing and pulsing is no longer used: a board runs those on its own clock, 120 BPM unless it is fed MIDI clock, so at any other tempo its pads beat against the rest. A playing pad now pulses on the project's beat like everything else
@@ -2338,8 +2338,8 @@ local function draw_theme_settings()
         if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Close") end
         r.ImGui_Separator(ctx)
         draw_theme_settings_body()
+        r.ImGui_End(ctx)
     end
-    r.ImGui_End(ctx)
 end
 
 local function draw_all_tracks_button()

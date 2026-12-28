@@ -1,8 +1,11 @@
 ﻿-- @description TK_TRANSPORT
 -- @author TouristKiller
--- @version 2.4.3
+-- @version 2.4.4
 -- @changelog
 --[[
+    v2.4.4:
+    + Fixed: docking or undocking the icon browser could stop the script with "ImGui_End: Calling End() too many times!".
+
     v2.4.3:
     + Added: Lock Position and Lock Size in the right-click menu of the transport, so you can lock and unlock the window without opening Settings. They are the same settings as in Settings > Window. Requested by dna598
 
@@ -393,7 +396,7 @@ do
 end
 
 
-local script_version = "2.4.3"
+local script_version = "2.4.4"
 do
     local info = debug.getinfo(1, 'S')
     if info and info.source then

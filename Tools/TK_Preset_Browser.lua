@@ -1202,8 +1202,8 @@ function draw_manual_input()
             state.manual_plugin_input = ""
             state.show_manual_input = false
         end
+        reaper.ImGui_End(ctx)
     end
-    reaper.ImGui_End(ctx)
     reaper.ImGui_PopStyleVar(ctx, 2)
     reaper.ImGui_PopStyleColor(ctx, 5)
     if not open then

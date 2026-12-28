@@ -1,8 +1,10 @@
 -- @description TK_ReaDecorator
 -- @author TouristKiller
--- @version 3.1.0
+-- @version 3.1.1
 -- @changelog
 --[[
+v3.1.1:
++ Fixed: docking or undocking the Settings window could stop the script with "ImGui_End: Calling End() too many times!".
 v3.1.0:
 + Added: Icons, card "Track notes": an icon next to the name of tracks that have a note. It sees the notes of TK Notes, TK Workbench and TK Theme Bit, and REAPER's own track notes. Size and color can be set
 + Added: Icons, card "Track notes": "Note text" shows the start of the note on the track itself, below the name (up to 20 lines, as many as fit in the track) or beside it. With its own length, text size and color
@@ -4001,9 +4003,9 @@ function ShowSettingsWindow()
         SettingsUI.end_footer(ctx)
 
         r.ImGui_PopStyleVar(ctx) -- WindowPadding for the content
+        r.ImGui_End(ctx)
     end
 
-    r.ImGui_End(ctx)
     r.ImGui_PopFont(ctx)
     SettingsUI.pop(ctx, sui_cols, sui_vars)
 end

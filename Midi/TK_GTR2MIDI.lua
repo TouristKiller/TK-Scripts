@@ -1,8 +1,10 @@
 -- @description TK GTR2MIDI
 -- @author TouristKiller
--- @version 1.6.0
+-- @version 1.6.1
 -- @changelog
 --[[
+1.6.1
++   Fixed: docking or undocking the main window, Settings, Articulations or the Custom Tuning Editor could stop the script with "ImGui_End: Calling End() too many times!".
 1.6.0
 +   New: picking patterns. The RHYTHM list has two tabs now, Strum and Picking: ten ready-made patterns (broken chords, fingerstyle, Travis, waltz and 6/8) that follow your chord, in Chord mode (STRUM = Pattern) and in Progression mode, for the whole progression or for one slot. (Requested on the forum)
 +   New: the picking editor in the RHYTHM panel. One row per finger and one for each bass string, with the string it plays in the chosen chord. Click a cell for a pluck, an accent or nothing; right-click clears it. A pluck rings until its string is plucked again or the chord changes. Save keeps your own patterns next to your strum patterns.
@@ -972,8 +974,8 @@ function ShowCustomTuningWindow()
             show_custom_tuning_window = false
             custom_tuning_initialized = false
         end
+        ImGui.End(ctx)
     end
-    ImGui.End(ctx)
     ImGui.PopStyleVar(ctx, 1)
     ImGui.PopFont(ctx)
 end
@@ -7237,8 +7239,8 @@ function UI.DrawArtWindow()
         ImGui.Dummy(ctx, 0, s(2))
         ImGui.TextDisabled(ctx, "Used in Play and Insert. Stop and the end always switch back\nto the normal sound. Presets: GTR2MIDI_Articulations.txt.")
         UI.dl = main_dl
+        ImGui.End(ctx)
     end
-    ImGui.End(ctx)
 end
 
 function UI.DrawSettings()
@@ -7375,8 +7377,8 @@ function UI.DrawSettings()
         ImGui.TextDisabled(ctx, "Kept in GTR2MIDI_MyGrips.txt next to the script.\nReaPack never touches it, so updates keep your grips.")
         ImGui.Dummy(ctx, 0, s(2))
         UI.dl = main_dl
+        ImGui.End(ctx)
     end
-    ImGui.End(ctx)
 end
 
 ------------------------------------------------------------------------
@@ -7435,8 +7437,8 @@ function MainLoop()
             if UI.art_win then UI.DrawArtWindow() end
         end
         ImGui.PopFont(ctx)
+        ImGui.End(ctx)
     end
-    ImGui.End(ctx)
     UI.PopTheme()
     if open then r.defer(MainLoop) end
 end

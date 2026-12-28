@@ -1,8 +1,11 @@
 -- @description TK FX BROWSER Mini
 -- @author TouristKiller
--- @version 1.5.0
+-- @version 1.5.1
 -- @changelog:
 --[[ 
+    v1.5.1:
+        + As in TK FX BROWSER 3.5.1: Fixed: docking or undocking TK Notes, or the Cable shop and View options windows of the Patchbay, could stop the script with "ImGui_End: Calling End() too many times!".
+        + As in TK FX BROWSER 3.5.1: Fixed: TK Notes and the Patchbay could stop with an ImGui_EndChild error when the window was very small.
     v1.5.0:
         + Mini now runs on the code of TK FX BROWSER itself, so both always work the same. It is still a script of its own, with its own window, and can be open next to TK FX BROWSER.
         + As in TK FX BROWSER 3.5.0: New: the settings of the Screenshots window are now in Settings, on a page of their own (Screenshots window). The long menu behind the gear is gone: the gear opens that page. Every option is still there, with the same values.

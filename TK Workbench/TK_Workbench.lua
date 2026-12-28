@@ -1,7 +1,9 @@
 -- @description TK Workbench
 -- @author TouristKiller
--- @version 1.0.27
+-- @version 1.0.28
 -- @changelog:
+-- v1.0.28
+--   + Fixed: on a very small panel, Arrange BG, FX Chain Builder, Project Browser, Plugin Browser and Script Launcher could stop with an ImGui_EndChild error.
 -- v1.0.27
 --   + Fixed: moving, docking or undocking the Workbench window could stop the script with "ImGui_End: Calling End() too many times!", followed by a list of "ImGui_Detach: expected a valid ImGui_Context" messages.
 --   + Fixed: the same fault in the Preferences window, the module picker, the missing-extensions window, Control Room Setup and the cover viewer of Media Browser.

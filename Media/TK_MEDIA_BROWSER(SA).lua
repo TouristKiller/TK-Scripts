@@ -1,8 +1,10 @@
 ﻿-- @description TK MEDIA BROWSER
 -- @author TouristKiller
--- @version 1.5.0
+-- @version 1.5.1
 -- @changelog:
 --[[
+v1.5.1:
++ Fixed: docking the browser, or making it very small in a docker, could stop the script with an ImGui_End or ImGui_EndChild error.
 v1.5.0:
 + New: the Settings window has the layout of TK Transport and TK Trackname. A page list on the left (colors, layout, waveform, folders, files, columns, preview, insert, pitch, keyboard) with one page beside it, instead of one long list to scroll through. Every setting is still there, and the keyboard shortcuts are a page of the same window
 + New: search in Settings (Ctrl+F). It finds settings on every page and a click takes you to the setting
@@ -19623,8 +19625,8 @@ function tkmb_ui.layout_classic()
         end
         if r.ImGui_BeginChild(ctx, "LeftPanelContent", 0, -LEFT_FOOTER_H) then
             tkmb_ui.draw_nav_pane()
+            r.ImGui_EndChild(ctx)
         end
-        r.ImGui_EndChild(ctx)
         if ui_settings.hide_scrollbar then
             r.ImGui_PopStyleVar(ctx, 1)
         end
@@ -19778,8 +19780,8 @@ function tkmb_ui.layout_strip()
             end
             if r.ImGui_BeginChild(ctx, "StripNavPane", 0, nav_h) then
                 tkmb_ui.draw_nav_pane()
+                r.ImGui_EndChild(ctx)
             end
-            r.ImGui_EndChild(ctx)
             if ui_settings.hide_scrollbar then
                 r.ImGui_PopStyleVar(ctx, 1)
             end

@@ -1,6 +1,6 @@
 -- @description TK Script Template for ReaScript with TK GUI
 -- @author TouristKiller
--- @version 2.3.0
+-- @version 2.3.1
 -- @changelog
 --[[
 + Fixed region time editing: only first region was editable due to shared global state and ImGui ID collisions
@@ -3315,16 +3315,16 @@ function frame()
             if ImGui.BeginTabItem(ctx, "Markers") then
                 if ImGui.BeginChild(ctx, "MarkersTableChild", 0, available_height) then
                     draw_marker_table(ctx, get_markers_and_regions())
+                    ImGui.EndChild(ctx)
                 end
-                ImGui.EndChild(ctx)
                 ImGui.EndTabItem(ctx)
             end
             
             if ImGui.BeginTabItem(ctx, "Regions") then
                 if ImGui.BeginChild(ctx, "RegionsTableChild", 0, available_height) then
                     draw_region_table(ctx, get_markers_and_regions())
+                    ImGui.EndChild(ctx)
                 end
-                ImGui.EndChild(ctx)
                 ImGui.EndTabItem(ctx)
             end
             
@@ -3336,8 +3336,8 @@ function frame()
             if ImGui.BeginTabItem(ctx, "Actions") then
                 if ImGui.BeginChild(ctx, "ActionsChild", 0, available_height) then
                     draw_actions_tab(ctx)
+                    ImGui.EndChild(ctx)
                 end
-                ImGui.EndChild(ctx)
                 ImGui.EndTabItem(ctx)
             end   
             ImGui.EndTabBar(ctx)

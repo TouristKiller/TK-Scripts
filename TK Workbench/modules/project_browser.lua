@@ -1841,8 +1841,8 @@ local function draw_project_list(app, settings, width, height)
       if bottom_pad > 0 then r.ImGui_Dummy(ctx, 1, bottom_pad) end
       if compact_spacing then r.ImGui_PopStyleVar(ctx, 1) end
     end
+    r.ImGui_EndChild(ctx)
   end
-  r.ImGui_EndChild(ctx)
 end
 
 local function metadata_line(ctx, label, value)
@@ -2049,8 +2049,8 @@ local function draw_project_detail(app, project, width, height)
       end
       r.ImGui_EndGroup(ctx)
     end
+    r.ImGui_EndChild(ctx)
   end
-  r.ImGui_EndChild(ctx)
 end
 
 local function draw_project_playback_panel(app, project, width, height)
@@ -2073,8 +2073,8 @@ local function draw_project_playback_panel(app, project, width, height)
         r.ImGui_TextColored(ctx, Theme.colors.warning, "Preview controls: " .. tostring(err):sub(1, 120))
       end
     end
+    r.ImGui_EndChild(ctx)
   end
-  r.ImGui_EndChild(ctx)
 end
 
 local function draw_settings_popup(app, settings)

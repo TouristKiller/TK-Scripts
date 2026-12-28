@@ -1,8 +1,11 @@
 -- @description TK FX BROWSER
 -- @author TouristKiller
--- @version 3.5.0
+-- @version 3.5.1
 -- @changelog:
 --[[
+    v3.5.1:
+        + Fixed: docking or undocking TK Notes, or the Cable shop and View options windows of the Patchbay, could stop the script with "ImGui_End: Calling End() too many times!".
+        + Fixed: TK Notes and the Patchbay could stop with an ImGui_EndChild error when the window was very small.
     v3.5.0:
         + New: the settings of the Screenshots window are now in Settings, on a page of their own (Screenshots window). The long menu behind the gear is gone: the gear opens that page. Every option is still there, with the same values.
         + New: a small quick menu for what you change often, such as the layout and the browser panel. Click the grid icon next to the gear, or right-click the gear.

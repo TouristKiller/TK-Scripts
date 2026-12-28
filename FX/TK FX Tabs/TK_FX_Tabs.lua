@@ -1,7 +1,9 @@
 -- @description TK FX Tabs
 -- @author TouristKiller
--- @version 1.2.2
+-- @version 1.2.3
 -- @changelog:
+--   v1.2.3
+--   + Fixed: docking or undocking the detached tab bar could stop the script with "ImGui_End: Calling End() too many times!".
 --   v1.2.2
 --   # Tab bar stayed under the plugin until you clicked the bar, with plugins that grab focus while opening (MusicLab RealGuitar/RealEight): the swallowed mouse release left the bar's z-order correction switched off
 --   + Keep tab bar on top: option for plugins that keep drawing themselves over the tab bar (the bar is only forced on top while the bar or its plugin has focus)
@@ -2247,8 +2249,8 @@ function draw_theme_settings()
         theme_status = "Theme changes are not saved yet"
       end
     end
+    r.ImGui_EndChild(ctx)
   end
-  r.ImGui_EndChild(ctx)
   if r.ImGui_InputTextWithHint then
     local changed_name, next_name = r.ImGui_InputTextWithHint(ctx, "##custom_theme_name", "Custom theme name", theme_edit_name)
     if changed_name then theme_edit_name = next_name; ext_set_string("custom_theme_name", next_name) end
@@ -2913,8 +2915,8 @@ local function loop()
         update_plugin_rect_from_topbar()
         handle_esc_key()
       end
+      r.ImGui_End(ctx)
     end
-    r.ImGui_End(ctx)
     pop_theme(theme_stack)
   end
   if close_requested then

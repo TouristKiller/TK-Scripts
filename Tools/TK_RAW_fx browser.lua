@@ -752,11 +752,14 @@ end
 
 local function draw_left_panel(height)
   local lp_flags = (r.ImGui_ChildFlags_Border and r.ImGui_ChildFlags_Border()) or 0
-  r.ImGui_BeginChild(ctx, 'left', settings.sidebar_w or 260, height, lp_flags)
+  if not r.ImGui_BeginChild(ctx, 'left', settings.sidebar_w or 260, height, lp_flags) then return end
   local avail_w = (settings.sidebar_w or 260)
   local inner_h = math.max(40, (height or 0) - 2)
   local child_flags = (r.ImGui_ChildFlags_Border and r.ImGui_ChildFlags_Border()) or 0
-  r.ImGui_BeginChild(ctx, 'left_scroll', avail_w, inner_h, child_flags)
+  if not r.ImGui_BeginChild(ctx, 'left_scroll', avail_w, inner_h, child_flags) then
+    r.ImGui_EndChild(ctx)
+    return
+  end
 
   local nav = state.nav
   if r.ImGui_Selectable(ctx, 'Favorites', nav.root == 'favorites') then
@@ -948,7 +951,10 @@ local function draw_list(height_override)
     r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_WindowPadding(), 4, 4)
     pushed_vars = pushed_vars + 1
   end
-  r.ImGui_BeginChild(ctx, 'list', avail_w, avail_h, child_flags)
+  if not r.ImGui_BeginChild(ctx, 'list', avail_w, avail_h, child_flags) then
+    if pushed_vars > 0 then r.ImGui_PopStyleVar(ctx, pushed_vars) end
+    return
+  end
   local items = get_filtered()
   local tf_rowbg = (r.ImGui_TableFlags_RowBg and r.ImGui_TableFlags_RowBg()) or 0
   local tf_borders = (r.ImGui_TableFlags_BordersOuter and r.ImGui_TableFlags_BordersOuter()) or 0

@@ -17,7 +17,7 @@
 
  <category name="TK SMART">
     <reapack name="TK_SMART.lua" type="script" desc="TK SMART">
-    <version name="2.3.0" author="TouristKiller" time="2026-04-11T14:20:00Z">
+    <version name="2.3.1" author="TouristKiller" time="2026-12-28T01:16:00Z">
     <source main="main">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20SMART/TK_SMART.lua</source>
     <source file="TK_Action_Browser.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20SMART/TK_Action_Browser.lua</source>
     <source file="TK_Learn_Browser(MR).lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20SMART/TK_Learn_Browser(MR).lua</source>
@@ -27,13 +27,17 @@
     <source file="weblinks.txt">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20SMART/weblinks.txt</source>
     <source file="presets/g_preset01.json">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20SMART/presets/g_preset01.json</source>
     <source file="json.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20SMART/json.lua</source>
+      <changelog><![CDATA[
+v2.3.1:
++ Fixed: docking the window, or making it very small, could stop the script with an ImGui_EndChild error.
+]]></changelog>
     </version>
     </reapack>
  </category>
 
  <category name="TK Workbench">
      <reapack name="TK_Workbench.lua" type="script" desc="TK Workbench">
-    <version name="1.0.27" author="TouristKiller" time="2026-12-28T00:52:00Z">
+    <version name="1.0.28" author="TouristKiller" time="2026-12-28T01:16:00Z">
      <source main="main">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/TK_Workbench.lua</source>
      <source main="main" file="TK_Workbench_2.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/TK_Workbench_2.lua</source>
      <source main="main" file="TK_Instrument_Rack_Horizontal.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/TK_Instrument_Rack_Horizontal.lua</source>
@@ -375,9 +379,8 @@
     <source file="core/screenshots/TK_Screenshot_Load.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/core/screenshots/TK_Screenshot_Load.lua</source>
     <source file="core/screenshots/TK_Screenshot_Engine.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/core/screenshots/TK_Screenshot_Engine.lua</source>
     <changelog><![CDATA[
-v1.0.27:
-+ Fixed: moving, docking or undocking the Workbench window could stop the script with "ImGui_End: Calling End() too many times!", followed by a list of "ImGui_Detach: expected a valid ImGui_Context" messages.
-+ Fixed: the same fault in the Preferences window, the module picker, the missing-extensions window, Control Room Setup and the cover viewer of Media Browser.
+v1.0.28:
++ Fixed: on a very small panel, Arrange BG, FX Chain Builder, Project Browser, Plugin Browser and Script Launcher could stop with an ImGui_EndChild error.
 ]]></changelog>
      </version>
      </reapack>
@@ -1834,7 +1837,7 @@ v1.0.0
 
  <category name="FX">
     <reapack name="TK_FX_BROWSER.lua" type="script" desc="TK FX BROWSER">
-    <version name="3.5.0" author="TouristKiller" time="2026-12-27T23:27:00Z">
+    <version name="3.5.1" author="TouristKiller" time="2026-12-28T01:16:00Z">
     <source main="main">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/TK_FX_BROWSER.lua</source>
     <source file="TKFXBStudio.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/TKFXBStudio.lua</source>
     <source file="fonts/BarlowSemiCondensed-Medium-TKFXB.ttf">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/fonts/BarlowSemiCondensed-Medium-TKFXB.ttf</source>
@@ -1860,29 +1863,21 @@ v1.0.0
     <source file="TK_Screenshot_Engine.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/TK_Screenshot_Engine.lua</source>
     <source file="TK_Screenshot_Window.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/TK_Screenshot_Window.lua</source>
                 <changelog><![CDATA[
-v3.5.0:
-+ New: the settings of the Screenshots window are now in Settings, on a page of their own (Screenshots window). The long menu behind the gear is gone: the gear opens that page. Every option is still there, with the same values.
-+ New: a small quick menu for what you change often, such as the layout and the browser panel. Click the grid icon next to the gear, or right-click the gear.
-+ Settings: the old Screenshots page is split in three: Screenshots window, Main window, and Images and adding. Search (Ctrl+F) finds every setting.
-+ Settings looks the same in the Studio and the Classic look. The script itself keeps the look you choose. In Classic, Follow REAPER theme is now under Settings > GUI > Colours.
-+ Settings: Save and Reset are small buttons at the bottom of every page, also in the Plugin Manager. Reset puts all settings back to their defaults, so it now asks for a second click.
-+ New option, off by default: Auto Fill Width (Settings > Screenshots window > Size). The size you set is the smallest one: the columns grow to fill the window, until another column fits.
-+ Screenshots window: a cross next to the gear closes the window.
-+ Removed: the import of folders from TK Media Browser.
-+ Fixed: Current Track FX stayed empty in the Normal layout when the first plugin had no screenshot.
-+ TK FX BROWSER Mini 1.5.0: Mini now runs on the code of TK FX BROWSER itself, so both always work the same. It is still a script of its own, with its own window, and can be open next to TK FX BROWSER.
+v3.5.1:
++ Fixed: docking or undocking TK Notes, or the Cable shop and View options windows of the Patchbay, could stop the script with "ImGui_End: Calling End() too many times!".
++ Fixed: TK Notes and the Patchbay could stop with an ImGui_EndChild error when the window was very small.
 ]]></changelog>
     </version>
     </reapack>
 
     <reapack name="TK_Patchbay_Standalone.lua" type="script" desc="TK Patchbay Viewer (Standalone)">
-    <version name="1.3.5" author="TouristKiller" time="2026-12-27T19:39:00Z">
+    <version name="1.3.6" author="TouristKiller" time="2026-12-28T01:16:00Z">
     <source main="main">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/TK_Patchbay_Standalone.lua</source>
     <source file="TKFXBPatchbay_Standalone.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/TKFXBPatchbay_Standalone.lua</source>
                 <changelog><![CDATA[
-v1.3.5
-+ Patchbay: plugin nodes also find the screenshots in the new shared folder, TK Scripts/Shared.
-+ Patchbay: right-click Shots for Make screenshots..., which opens TK Screenshot Maker, a new package in ReaPack.
+v1.3.6:
++ Fixed: docking or undocking the Cable shop and View options windows could stop the script with "ImGui_End: Calling End() too many times!".
++ Fixed: the Patchbay could stop with an ImGui_EndChild error when the window was very small.
 ]]></changelog>
     </version>
     </reapack>
@@ -1981,20 +1976,21 @@ v0.4.0
     </reapack> 
 
     <reapack name="TK_Replace_Focused_Slot_On_Selected_Tracks_Picker.lua" type="script" desc="TK FX SLOTS PICKERS">
-    <version name="0.0.3" author="TouristKiller" time="2025-08-24T22:15:00Z">
+    <version name="0.0.4" author="TouristKiller" time="2026-12-28T01:16:00Z">
     <source main="main">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20SLOT%20PICKERS/TK_Replace_Focused_Slot_On_Selected_Tracks_Picker.lua</source>
-                <changelog><![CDATA[           
-++ INITIAL RELEASE FOR TESTING
-
+                <changelog><![CDATA[
+v0.0.4:
++ Fixed: docking or undocking the window could stop the script with "ImGui_End: Calling End() too many times!".
 ]]></changelog>
     </version>
     </reapack> 
 
     <reapack name="TK_Replace_Slot_On_Tracks_Picker.lua" type="script" desc="TK FX SLOTS PICKERS">
-    <version name="0.0.2" author="TouristKiller" time="2025-08-24T22:15:00Z">
+    <version name="0.0.3" author="TouristKiller" time="2026-12-28T01:16:00Z">
     <source main="main">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20SLOT%20PICKERS/TK_Replace_Slot_On_Tracks_Picker.lua</source>
-                <changelog><![CDATA[           
-+ Choose a slot number (no focus needed) and replace across selected or all tracks.
+                <changelog><![CDATA[
+v0.0.3:
++ Fixed: docking or undocking the window could stop the script with "ImGui_End: Calling End() too many times!".
 ]]></changelog>
     </version>
     </reapack> 
@@ -2036,6 +2032,13 @@ v0.4.0
     </reapack>
 
     <reapack name="TK_FX_Tabs.lua" type="script" desc="TK FX Tabs">
+    <version name="1.2.3" author="TouristKiller" time="2026-12-28T01:16:00Z">
+    <source main="main">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20Tabs/TK_FX_Tabs.lua</source>
+                <changelog><![CDATA[
+v1.2.3:
++ Fixed: docking or undocking the detached tab bar could stop the script with "ImGui_End: Calling End() too many times!".
+]]></changelog>
+    </version>
     <version name="1.2.2" author="TouristKiller" time="2026-08-21T21:26:04Z">
     <source main="main">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20Tabs/TK_FX_Tabs.lua</source>
                 <changelog><![CDATA[
@@ -2231,7 +2234,7 @@ v2.5.0
 
 <category name="Transport">
     <reapack name="TK_TRANSPORT.lua" type="script" desc="TK_TRANSPORT">
-        <version name="2.4.3" author="TouristKiller" time="2026-12-18T12:02:00Z">
+        <version name="2.4.4" author="TouristKiller" time="2026-12-28T01:16:00Z">
             <source main="main">https://github.com/TouristKiller/TK-Scripts/raw/master/Transport/TK_TRANSPORT.lua</source>
             <source file="json.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Transport/json.lua</source>
             <source file="button_editor.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Transport/button_editor.lua</source>
@@ -2263,16 +2266,16 @@ v2.5.0
             <source file="transport_sets/sticker/loop.png">https://github.com/TouristKiller/TK-Scripts/raw/master/Transport/transport_sets/sticker/loop.png</source>
             <source file="transport_sets/sticker/forward.png">https://github.com/TouristKiller/TK-Scripts/raw/master/Transport/transport_sets/sticker/forward.png</source>
             <changelog><![CDATA[
-            v2.4.3:
-            + Added: Lock Position and Lock Size in the right-click menu of the transport, so you can lock and unlock the window without opening Settings. They are the same settings as in Settings > Window. Requested by dna598
-            ]]></changelog>
+v2.4.4:
++ Fixed: docking or undocking the icon browser could stop the script with "ImGui_End: Calling End() too many times!".
+]]></changelog>
         </version>
     </reapack>
 </category>
 
 <category name="Mixer">
     <reapack name="TK_Mixer.lua" type="script" desc="TK Mixer">
-        <version name="1.6.0" author="TouristKiller" time="2026-12-27T20:09:00Z">
+        <version name="1.6.1" author="TouristKiller" time="2026-12-28T01:16:00Z">
             <source main="main">https://github.com/TouristKiller/TK-Scripts/raw/master/Mixer/TK_Mixer.lua</source>
             <source main="main" file="TK_Mixer Instance 2.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Mixer/TK_Mixer%20Instance%202.lua</source>
             <source main="main" file="TK_Mixer Instance 3.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Mixer/TK_Mixer%20Instance%203.lua</source>
@@ -2286,13 +2289,8 @@ v2.5.0
             <source type="effect" file="TK_VU_Meter.jsfx">https://github.com/TouristKiller/TK-Scripts/raw/master/Mixer/TK_VU_Meter.jsfx</source>
             <source file="Images/knob01.png">https://github.com/TouristKiller/TK-Scripts/raw/master/Mixer/Images/knob01.png</source>
             <changelog><![CDATA[
-            v1.6.0
-            + Strip style (Settings > Window & font): new style Theme, next to Classic and Modern. The Modern strip in the colours of the REAPER theme that is loaded: background, text, meters, R/M/S, modules, FX slots, sends, sidebar and menus. It follows at once when you load another theme, and within a second when you change a colour in the theme. Nothing to set up; it works with dark and light themes, and keeps text and meters readable when a theme leaves a colour out. Track colours and the cue and divider colours stay as they are. The colour settings it replaces are hidden and kept, so they are back when you choose Classic or Modern
-            + Strip style Theme: the fader knob, the fader line and the meter colours come from the images of the loaded theme (from its .ReaperThemeZip or its folder). What a theme does not have, is drawn as in Modern in the colours of the theme. The images are read once per theme and again when the theme file changes. Switch: Settings > Window & font > Theme's fader and meter
-            + Strip style Theme: R, M and S and the row with phase, monitor, routing, envelopes and FX are the buttons of the loaded theme, with their mouse-over and pressed looks. The FX button shows whether there are FX on the track and whether they are bypassed. What does not fit (a button that is a whole row of text, a lamp without a letter) is drawn as in Modern. Switch: Settings > Window & font > Theme's buttons
-            + Strip styles Modern and Theme: the whole strip can get the track colour, from top to bottom (off by default). Switch: Strip color on the sidebar's Show tab, or Settings > Channels > Color whole strip, with a strength slider. The text stays readable with any colour: a colour that is too bright (or too dark on a light theme) is toned down and keeps its hue
-            # Modern and Theme: Settings > Channels > Channel intensity did nothing; it now sets how strong the track colour is in the number bar and the name bar
-            # Modern and Theme: the words HOT!, Loud and Low no longer run through the buttons or the FX bar above the fader
+v1.6.1:
++ Fixed: docking or undocking the Settings window, the FPS window or the icon browser could stop the script with "ImGui_End: Calling End() too many times!".
 ]]></changelog>
         </version>
     </reapack>
@@ -2367,16 +2365,24 @@ v1.0.0:
     </reapack>
 
     <reapack name="TK_RAW_audio editor.lua" type="script" desc="TK RAW Audio Editor">
-    <version name="0.0.7" author="TouristKiller" time="2025-09-23T12:30:00Z">
+    <version name="0.0.8" author="TouristKiller" time="2026-12-28T01:16:00Z">
     <source main="main">https://github.com/TouristKiller/TK-Scripts/raw/master/Tools/TK_RAW_audio%20editor.lua</source>
         <source file="TK_RAW_fx browser.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Tools/TK_RAW_fx%20browser.lua</source>
         <source file="json_raw.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Tools/json_raw.lua</source>
+      <changelog><![CDATA[
+v0.0.8:
++ RAW fx browser, fixed: it could stop with an ImGui_EndChild error when the window was very small.
+]]></changelog>
     </version>
     </reapack>
 
     <reapack name="TK_Preset_Browser.lua" type="script" desc="TK Preset Browser">
-    <version name="1.0" author="TouristKiller" time="2025-11-03T13:00:00Z">
+    <version name="1.0.1" author="TouristKiller" time="2026-12-28T01:16:00Z">
     <source main="main">https://github.com/TouristKiller/TK-Scripts/raw/master/Tools/TK_Preset_Browser.lua</source>
+      <changelog><![CDATA[
+v1.0.1:
++ Fixed: docking or undocking the Manual Plugin Input window could stop the script with "ImGui_End: Calling End() too many times!".
+]]></changelog>
     </version>
     </reapack>
 
@@ -2410,7 +2416,7 @@ v2.0:
 
  <category name="Media">
     <reapack name="TK_PROJECT_CLIPS.lua" type="script" desc="TK Project Clips">
-        <version name="0.6.5" author="TouristKiller" time="2026-10-16T14:58:12Z">
+        <version name="0.6.6" author="TouristKiller" time="2026-12-28T01:16:00Z">
         <source main="main">https://github.com/TouristKiller/TK-Scripts/raw/master/Media/TK_PROJECT_CLIPS.lua</source>
         <source file="TK_PROJECT_CLIPS/launcher.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Media/TK_PROJECT_CLIPS/launcher.lua</source>
         <source file="TK_PROJECT_CLIPS/chord_engine.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Media/TK_PROJECT_CLIPS/chord_engine.lua</source>
@@ -2461,25 +2467,13 @@ v2.0:
         <source file="TK_PROJECT_CLIPS_ACTIONS/TK Project Clips - Launch scene 32.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Media/TK_PROJECT_CLIPS_ACTIONS/TK%20Project%20Clips%20-%20Launch%20scene%2032.lua</source>
         <source file="TK_Project_Clips_Launcher.pdf">https://github.com/TouristKiller/TK-Scripts/raw/master/Media/TK_Project_Clips_Launcher.pdf</source>
         <changelog><![CDATA[
-            v0.6.5
-            + Launcher: Everything that blinks now runs off one clock on the project's beat - the record pads and the record rings included, which kept their own time - and it keeps that beat with the transport stopped. Reported by AndreiMir
-            + Launcher: The Launchpad's own flashing and pulsing is no longer used: a board runs those on its own clock, 120 BPM unless it is fed MIDI clock, so at any other tempo its pads beat against the rest. A playing pad now pulses on the project's beat like everything else
-            + Launcher: The blink follows what the meter counts, an eighth in 6/8 and a quarter in 4/4, the same rule the launch quantize follows
-            + Launcher: A take winding down to its bar line blinks the learned Record pad instead of sitting the same steady red as one that is still running
-            + Launcher: Send to launcher, in the right-click menu of an Items or Source Media card: the route to a clip in another open project tab or a loaded subproject, which nothing that starts from the arrange selection could reach. Asked by AndreiMir
-            + Launcher: An item sent over keeps the trim it was given in its own arrange and brings MIDI that exists only inside that project; a source card comes in as its file, Sync BPM and all
-            + Launcher: The lane is chosen for you - the track the clip came from where this project has one by that name, the selected track otherwise - in the first free row of that lane, and several selected items go over at once
-            + Launcher: A media strip beside the grid - the Items and Source Media lists, narrow - so a clip can be dragged straight into a slot, from this project or from any other open tab. Switch it on under Settings; it is off by default because the grid wants the width. Asked by AndreiMir
-            + Launcher: The strip drag is not an OS drag, both halves being one window, so it works docked as well as floating, and the slot you drop on is the slot it lands in
-            + Launcher: Drag the bar between strip and grid to set its width, and that is remembered; double-click a row instead and the lane is picked for you
-            + Launcher: Hover a strip row for a triangle that auditions it - the clip editor's own preview engine, so it leaves the transport, the edit cursor and every solo alone and can be used mid-jam. Needs SWS; audio only. Asked by AndreiMir
-            + Launcher: With the strip open the project scan keeps running, minus the once-a-second check for missing media, which is the half that costs anything
-            + Launcher: The manual says where the one-project boundary lies now that clips can cross it
+v0.6.6:
++ Fixed: docking or undocking the Settings window could stop the script with "ImGui_End: Calling End() too many times!".
 ]]></changelog>
         </version>
     </reapack>
     <reapack name="TK_MEDIA_BROWSER(SA).lua" type="script" desc="TK MEDIA BROWSER">
-        <version name="1.5.0" author="TouristKiller" time="2026-12-21T13:57:37Z">
+        <version name="1.5.1" author="TouristKiller" time="2026-12-28T01:16:00Z">
         <source main="main">https://github.com/TouristKiller/TK-Scripts/raw/master/Media/TK_MEDIA_BROWSER(SA).lua</source>
         <source file="json_tkmb.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Media/json_tkmb.lua</source>
         <source file="tk_filename_categorizer.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Media/tk_filename_categorizer.lua</source>
@@ -2489,15 +2483,8 @@ v2.0:
         <source file="TK_Media_Browser_Fonts/OFL-Barlow.txt">https://github.com/TouristKiller/TK-Scripts/raw/master/Media/TK_Media_Browser_Fonts/OFL-Barlow.txt</source>
         <source file="TK_Media_Browser_Fonts/README.txt">https://github.com/TouristKiller/TK-Scripts/raw/master/Media/TK_Media_Browser_Fonts/README.txt</source>
         <changelog><![CDATA[
-            v1.5.0:
-            + New: the Settings window has the layout of TK Transport and TK Trackname. A page list on the left (colors, layout, waveform, folders, files, columns, preview, insert, pitch, keyboard) with one page beside it, instead of one long list to scroll through. Every setting is still there, and the keyboard shortcuts are a page of the same window
-            + New: search in Settings (Ctrl+F). It finds settings on every page and a click takes you to the setting
-            + New: a setting that differs from its default shows a dot; click the dot to put that setting back, or use Reset page. Reset all puts every setting back after asking first, where the old button only did the look. Folders, collections, saved searches and presets are kept
-            + New: Barlow in the font list (Settings > Colors and font), the font of other TK scripts. It comes with the browser. A file name with letters it does not have, such as Cyrillic or Japanese, is drawn in Arial. Your own font choice stays as it is
-            + Changed: the transport icons are redrawn, sharper and a little larger, with a tooltip on each
-            + Changed: the two dots at the top right are now icons for the menu, Settings and close. In a very narrow window Settings is in the menu only
-            + Changed: picking a settings preset loads it right away; the separate Load button is gone. Update saves the current settings in the chosen preset
-            + Fixed: Show pitch came back on after a restart when you had switched it off. The same happened to Show pitch and the Folder (+) buttons when loading a preset
+v1.5.1:
++ Fixed: docking the browser, or making it very small in a docker, could stop the script with an ImGui_End or ImGui_EndChild error.
 ]]></changelog>
         </version>
     </reapack>
@@ -2531,12 +2518,11 @@ v2.0:
 
   <category name="Midi">
     <reapack name="TK_GTR2MIDI.lua" type="script" desc="TK GTR2MIDI - With Chord Engine">
-    <version name="1.6.0" author="TouristKiller" time="2026-12-22T22:07:03Z">
-      <changelog><![CDATA[1.6.0
-+   New: picking patterns. The RHYTHM list has two tabs now, Strum and Picking: ten ready-made patterns (broken chords, fingerstyle, Travis, waltz and 6/8) that follow your chord, in Chord mode (STRUM = Pattern) and in Progression mode, for the whole progression or for one slot. (Requested on the forum)
-+   New: the picking editor in the RHYTHM panel. One row per finger and one for each bass string, with the string it plays in the chosen chord. Click a cell for a pluck, an accent or nothing; right-click clears it. A pluck rings until its string is plucked again or the chord changes. Save keeps your own patterns next to your strum patterns.
-+   New: Progression mode fits a Full HD screen with everything open. When the progression, the rhythm and the chord editor are too high for your screen together, the chord editor moves beside the progression. The button on its line puts it below or beside yourself, and Settings has Auto, Below and Beside.
-+   New: see on the neck what you hear. While a chord, a pattern or a progression plays, every string that sounds lights up and fades, open strings too. In Progression mode the neck follows the chord that plays and shifts along when it is higher up; after Stop it shows your own slot again.]]></changelog>
+    <version name="1.6.1" author="TouristKiller" time="2026-12-28T01:16:00Z">
+      <changelog><![CDATA[
+v1.6.1:
++ Fixed: docking or undocking the main window, Settings, Articulations or the Custom Tuning Editor could stop the script with "ImGui_End: Calling End() too many times!".
+]]></changelog>
     <source main="main">https://github.com/TouristKiller/TK-Scripts/raw/master/Midi/TK_GTR2MIDI.lua</source>
     <source file="TK_GTR2MIDI_ChordEngine.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Midi/TK_GTR2MIDI_ChordEngine.lua</source>
     <source file="GTR2MIDI_Fonts/BarlowSemiCondensed-Bold.ttf">https://github.com/TouristKiller/TK-Scripts/raw/master/Midi/GTR2MIDI_Fonts/BarlowSemiCondensed-Bold.ttf</source>
@@ -2650,14 +2636,10 @@ v2.0:
 
 <category name="Track">
     <reapack name="TK_Trackname_in_Arrange.lua" type="script" desc="TK ReaDecorator (was TK Trackname in Arrange)">
-        <version name="3.1.0" author="TouristKiller" time="2026-12-28T00:15:26Z">
+        <version name="3.1.1" author="TouristKiller" time="2026-12-28T01:16:00Z">
             <changelog><![CDATA[
-v3.1.0:
-+ Added: Icons, card "Track notes": an icon next to the name of tracks that have a note. It sees the notes of TK Notes, TK Workbench and TK Theme Bit, and REAPER's own track notes. Size and color can be set
-+ Added: Icons, card "Track notes": "Note text" shows the start of the note on the track itself, below the name (up to 20 lines, as many as fit in the track) or beside it. With its own length, text size and color
-+ Added: "Without name", for the notes and for the freeze icon: shows them also on tracks whose name is hidden
-+ Changed: the action TK_ReaDecorator_Labels hides the note icon and the note text too
-+ Note icon and note text are off until you turn them on
+v3.1.1:
++ Fixed: docking or undocking the Settings window could stop the script with "ImGui_End: Calling End() too many times!".
 ]]></changelog>
             <source main="main">https://github.com/TouristKiller/TK-Scripts/raw/master/Track/TK_Trackname_in_Arrange.lua</source>
             <source file="FREEZE.png">https://github.com/TouristKiller/TK-Scripts/raw/master/Track/FREEZE.png</source>

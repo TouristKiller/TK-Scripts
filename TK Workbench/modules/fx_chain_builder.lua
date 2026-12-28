@@ -576,8 +576,8 @@ local function draw_chain_strip(app, settings)
       if ok_plugin and payload_plugin and payload_plugin ~= "" and not pending_action then pending_action = { type = "add", plugin = payload_plugin } end
       r.ImGui_EndDragDropTarget(ctx)
     end
+    r.ImGui_EndChild(ctx)
   end
-  r.ImGui_EndChild(ctx)
   return pending_action
 end
 

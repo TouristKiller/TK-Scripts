@@ -4558,8 +4558,8 @@ local function RenderCableShopWindow()
         end
         if changed_any and _G.SaveConfig then _G.SaveConfig() end
         r.ImGui_TextDisabled(ctx, "Audit colors stay on top.")
+        r.ImGui_End(ctx)
     end
-    r.ImGui_End(ctx)
 end
 
 local function RenderViewHelpHeader(ctx)
@@ -4625,8 +4625,8 @@ local function RenderViewHelpWindow()
         RenderViewHelpItem(ctx, "Focus selected subtree", "Focuses selected tracks and their folder descendants without parent folders.")
         RenderViewHelpItem(ctx, "Mirror view to TCP", "Temporarily mirrors the Patchbay visible track set to the TCP. The original TCP visibility is restored when the option is disabled or the script exits.")
         RenderViewHelpItem(ctx, "Solo path", "Visually emphasizes the current selected track path and dims unrelated visible nodes and cables.")
+        r.ImGui_End(ctx)
     end
-    r.ImGui_End(ctx)
 end
 
 local function TruncateText(ctx, s, max_w)
@@ -10883,8 +10883,8 @@ function ShowRoutingPatchbay()
                         end
                     end
                 end
+                r.ImGui_EndChild(ctx)
             end
-            r.ImGui_EndChild(ctx)
         end
         r.ImGui_EndPopup(ctx)
     end
@@ -11163,7 +11163,6 @@ function ShowRoutingPatchbay()
     local flags = r.ImGui_WindowFlags_NoScrollbar() | r.ImGui_WindowFlags_NoScrollWithMouse()
     local hint_h = 22
     if not r.ImGui_BeginChild(ctx, "PatchbayCanvas", 0, -hint_h, 1, flags) then
-        r.ImGui_EndChild(ctx)
         return
     end
 

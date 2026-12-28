@@ -773,8 +773,8 @@ function M.draw(app)
     draw_color_section(ctx, app, settings, "Background colors", BACKGROUND_FIELDS)
     draw_color_section(ctx, app, settings, "Grid colors", GRID_FIELDS)
     draw_color_section(ctx, app, settings, "Track divider lines", DIVIDER_FIELDS)
+    r.ImGui_EndChild(ctx)
   end
-  r.ImGui_EndChild(ctx)
 
   r.ImGui_Spacing(ctx)
   local half_apply = math.max(UIScale.round(60), math.floor(((r.ImGui_GetContentRegionAvail(ctx) or UIScale.round(200)) - gap) / 2))

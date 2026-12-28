@@ -747,8 +747,8 @@ function M.draw(app)
         draw_grid(app, settings, state.filtered, math.max(UIScale.round(80), avail_w or UIScale.round(320)))
       end
     end)
+    r.ImGui_EndChild(ctx)
   end
-  r.ImGui_EndChild(ctx)
   if not list_ok then error(list_err) end
   UI.draw_info_line(ctx, tostring(#state.entries) .. " launcher items | standalone Workbench data")
 end

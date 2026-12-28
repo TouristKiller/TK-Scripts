@@ -1,7 +1,9 @@
 -- @description TK Notes
 -- @author TouristKiller
--- @version 2.8.1
+-- @version 2.8.2
 -- @changelog
+-- 2.8.2
+--   + Fixed: docking or undocking the window could stop the script with "ImGui_End: Calling End() too many times!".
 -- 2.8.1
 --   + Letter spacing fixed. Letters drifted apart or bunched up along a line, most visibly in larger and bold text, because each letter was measured on its own at the base size and then scaled, and the rounding of all those separate widths added up across the line. Text is now measured and drawn in runs at the size it is shown in, so letters sit at their natural distance and the caret and selection line up with them again.
 -- 2.8.0
@@ -5781,8 +5783,8 @@ local function DrawStatusBar(status_height)
         local text_height = r.ImGui_GetTextLineHeight(ctx)
         r.ImGui_SetCursorPosY(ctx, math.max(0, (status_height - text_height) * 0.5))
         r.ImGui_Text(ctx, status)
+        r.ImGui_EndChild(ctx)
     end
-    r.ImGui_EndChild(ctx)
 end
 
 local function DrawTabBar()
@@ -6855,8 +6857,8 @@ local function DrawEditor()
 
     r.ImGui_SetCursorScreenPos(ctx, area_x, area_y + content_height)
     r.ImGui_Dummy(ctx, 0, 0)
+        r.ImGui_EndChild(ctx)
     end
-    r.ImGui_EndChild(ctx)
 
     if using_custom_font then
         r.ImGui_PopFont(ctx)
@@ -7248,8 +7250,8 @@ local function Frame()
             HandleShortcuts()
             DrawEditor()
         end
+        r.ImGui_End(ctx)
     end
-    r.ImGui_End(ctx)
     NotesFocus.apply_pending()
 
     if pushed_rounding and r.ImGui_PopStyleVar then

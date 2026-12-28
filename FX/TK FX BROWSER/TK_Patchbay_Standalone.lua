@@ -1,7 +1,10 @@
 -- @description TK Patchbay Viewer (Standalone)
 -- @author TouristKiller
--- @version 1.3.5
+-- @version 1.3.6
 -- @changelog:
+--   v1.3.6:
+--       + Fixed: docking or undocking the Cable shop and View options windows could stop the script with "ImGui_End: Calling End() too many times!".
+--       + Fixed: the Patchbay could stop with an ImGui_EndChild error when the window was very small.
 --   v1.3.5:
 --       + Patchbay: plugin nodes also find the screenshots in the new shared folder, TK Scripts/Shared.
 --       + Patchbay: right-click Shots for Make screenshots..., which opens TK Screenshot Maker, a new package in ReaPack.

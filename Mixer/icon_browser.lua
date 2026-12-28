@@ -455,9 +455,9 @@ function IconBrowser.Show(ctx, settings)
             
             r.ImGui_EndChild(ctx)
         end
+        r.ImGui_End(ctx)
     end
     
-    r.ImGui_End(ctx)
     r.ImGui_PopStyleColor(ctx)
     
     if not open then
