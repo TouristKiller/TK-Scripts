@@ -1,6 +1,13 @@
 local reaper = reaper
 SHOW_BROWSER = true
 -- Importeer ImGui
+-- Same ReaImGui API version as TK SMART, so it also works when started on its own
+if not reaper.ImGui_GetBuiltinPath then
+    return reaper.MB('This script requires ReaImGui extension 0.9+', '', 0)
+end
+package.path = reaper.ImGui_GetBuiltinPath() .. '/?.lua;' .. package.path
+require 'imgui' '0.9'
+
 local ctx = reaper.ImGui_CreateContext('TK Marker and Region Action Browser')
 
 -- variabelen
@@ -73,7 +80,7 @@ local function SearchActions(search_term)
     }
     for category, actions in pairs(categories) do
         for _, action in ipairs(actions) do
-            if action.name:lower():find(search_term:lower()) then
+            if action.name:lower():find(search_term:lower(), 1, true) then
                 local state = reaper.GetToggleCommandState(action.id)
                 action.state = state
                 table.insert(filteredActions[category], action)
@@ -118,33 +125,31 @@ local function Main()
         local bottom_height = reaper.ImGui_GetTextLineHeightWithSpacing(ctx) * 2
         local scroll_height = window_height - top_height - bottom_height
 
-        reaper.ImGui_BeginChild(ctx, "ScrollingRegion", 0, scroll_height, reaper.ImGui_WindowFlags_None())
+        if reaper.ImGui_BeginChild(ctx, "ScrollingRegion", 0, scroll_height, reaper.ImGui_WindowFlags_None()) then
+            -- Filter de acties op basis van de zoekterm
+            local filteredActions = SearchActions(search_term)
 
+            for category, actions in pairs(filteredActions) do
+                if reaper.ImGui_TreeNode(ctx, category .. " (" .. #actions .. ")") then
+                    for i, action in ipairs(actions) do
+                        if action.state == 1 then
+                            reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_Text(), 0xFF4000FF) -- Rood
+                        end
 
-        -- Filter de acties op basis van de zoekterm
-        local filteredActions = SearchActions(search_term)
+                        local prefix = action.state == 1 and "[ON] " or ""
+                        if reaper.ImGui_Selectable(ctx, prefix .. action.name) then
+                            reaper.Main_OnCommand(action.id, 0)
+                        end
 
-        for category, actions in pairs(filteredActions) do
-            if reaper.ImGui_TreeNode(ctx, category .. " (" .. #actions .. ")") then
-                for i, action in ipairs(actions) do
-                    if action.state == 1 then
-                        reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_Text(), 0xFF4000FF) -- Rood
+                        if action.state == 1 then
+                            reaper.ImGui_PopStyleColor(ctx)
+                        end
                     end
-                    
-                    local prefix = action.state == 1 and "[ON] " or ""
-                    if reaper.ImGui_Selectable(ctx, prefix .. action.name) then
-                        reaper.Main_OnCommand(action.id, 0)
-                    end
-                    
-                    if action.state == 1 then
-                        reaper.ImGui_PopStyleColor(ctx)
-                    end
+                    reaper.ImGui_TreePop(ctx)
                 end
-                reaper.ImGui_TreePop(ctx)
             end
+            reaper.ImGui_EndChild(ctx)
         end
-        
-        reaper.ImGui_EndChild(ctx)
 
         -- Ondersectie
         reaper.ImGui_Separator(ctx)

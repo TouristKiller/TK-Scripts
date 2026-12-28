@@ -17,7 +17,7 @@
 
  <category name="TK SMART">
     <reapack name="TK_SMART.lua" type="script" desc="TK SMART">
-    <version name="2.3.1" author="TouristKiller" time="2026-12-28T01:16:00Z">
+    <version name="2.3.2" author="TouristKiller" time="2026-12-28T01:46:00Z">
     <source main="main">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20SMART/TK_SMART.lua</source>
     <source file="TK_Action_Browser.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20SMART/TK_Action_Browser.lua</source>
     <source file="TK_Learn_Browser(MR).lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20SMART/TK_Learn_Browser(MR).lua</source>
@@ -28,8 +28,10 @@
     <source file="presets/g_preset01.json">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20SMART/presets/g_preset01.json</source>
     <source file="json.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20SMART/json.lua</source>
       <changelog><![CDATA[
-v2.3.1:
-+ Fixed: docking the window, or making it very small, could stop the script with an ImGui_EndChild error.
+v2.3.2:
++ Fixed: Action Browser, Marker and Region Action Browser and Learn Browser did not start from the action list with a recent ReaImGui. From the buttons in TK SMART they did.
++ Fixed: typing [ or % in the search field of these three browsers stopped the script.
++ Fixed: the browser button for markers and regions could not find its script on systems where upper and lower case matter, such as Linux.
 ]]></changelog>
     </version>
     </reapack>

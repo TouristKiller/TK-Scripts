@@ -1,5 +1,12 @@
 local reaper = reaper
 SHOW_WEBLINK_BROWSER = true
+-- Same ReaImGui API version as TK SMART, so it also works when started on its own
+if not reaper.ImGui_GetBuiltinPath then
+    return reaper.MB('This script requires ReaImGui extension 0.9+', '', 0)
+end
+package.path = reaper.ImGui_GetBuiltinPath() .. '/?.lua;' .. package.path
+require 'imgui' '0.9'
+
 local ctx = reaper.ImGui_CreateContext('TK Learn Browser')
 
 -- Variabelen
@@ -62,11 +69,11 @@ local function SearchWeblinks(search_term)
     local filteredLinks = {}
     for category, links in pairs(weblinks) do
         for _, link in ipairs(links) do
-            if link.title:lower():find(search_term:lower()) or
-               category:lower():find(search_term:lower()) or
-               link.author:lower():find(search_term:lower()) or
-               link.type:lower():find(search_term:lower()) or
-               link.site:lower():find(search_term:lower()) then
+            if link.title:lower():find(search_term:lower(), 1, true) or
+               category:lower():find(search_term:lower(), 1, true) or
+               link.author:lower():find(search_term:lower(), 1, true) or
+               link.type:lower():find(search_term:lower(), 1, true) or
+               link.site:lower():find(search_term:lower(), 1, true) then
                 if not filteredLinks[category] then
                     filteredLinks[category] = {}
                 end
@@ -121,34 +128,33 @@ local function Main()
         local bottom_height = reaper.ImGui_GetTextLineHeightWithSpacing(ctx) * 2
         local scroll_height = window_height - top_height - bottom_height
 
-        reaper.ImGui_BeginChild(ctx, "ScrollingRegion", 0, scroll_height, reaper.ImGui_WindowFlags_None())
+        if reaper.ImGui_BeginChild(ctx, "ScrollingRegion", 0, scroll_height, reaper.ImGui_WindowFlags_None()) then
+            local filteredLinks = SearchWeblinks(search_term)
 
-        local filteredLinks = SearchWeblinks(search_term)
+            for category, links in pairs(filteredLinks) do
+                if reaper.ImGui_TreeNode(ctx, category) then
+                    for _, link in ipairs(links) do
+                        reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_Text(), 0xFF4000FF)
+                        if reaper.ImGui_Selectable(ctx, link.title) then
+                            OpenWeblink(link.url)
+                        end
 
-        for category, links in pairs(filteredLinks) do
-            if reaper.ImGui_TreeNode(ctx, category) then
-                for _, link in ipairs(links) do
-                    reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_Text(), 0xFF4000FF)
-                    if reaper.ImGui_Selectable(ctx, link.title) then
-                        OpenWeblink(link.url)
+                        reaper.ImGui_PopStyleColor(ctx)
+
+                        reaper.ImGui_Text(ctx, string.format("Author: %s | Site: %s | Type: %s", link.author, link.site, link.type))
+
+                        --[[reaper.ImGui_Text(ctx, "Author: " .. link.author)
+                        reaper.ImGui_Text(ctx, "Site: " .. link.site)
+                        reaper.ImGui_Text(ctx, "Type: " .. link.type)]]-- Alternatieve weergave
+
+
+                        reaper.ImGui_Separator(ctx)
                     end
-
-                    reaper.ImGui_PopStyleColor(ctx)
-
-                    reaper.ImGui_Text(ctx, string.format("Author: %s | Site: %s | Type: %s", link.author, link.site, link.type))
-                    
-                    --[[reaper.ImGui_Text(ctx, "Author: " .. link.author)
-                    reaper.ImGui_Text(ctx, "Site: " .. link.site)
-                    reaper.ImGui_Text(ctx, "Type: " .. link.type)]]-- Alternatieve weergave
-                    
-          
-                    reaper.ImGui_Separator(ctx)
+                    reaper.ImGui_TreePop(ctx)
                 end
-                reaper.ImGui_TreePop(ctx)
             end
+            reaper.ImGui_EndChild(ctx)
         end
-
-        reaper.ImGui_EndChild(ctx)
 
         reaper.ImGui_Separator(ctx)
         reaper.ImGui_TextWrapped(ctx, "Click on a link to open it in your default web browser.")

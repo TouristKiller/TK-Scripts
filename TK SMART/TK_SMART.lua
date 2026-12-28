@@ -1,6 +1,6 @@
 -- @description TK Script Template for ReaScript with TK GUI
 -- @author TouristKiller
--- @version 2.3.1
+-- @version 2.3.2
 -- @changelog
 --[[
 + Fixed region time editing: only first region was editable due to shared global state and ImGui ID collisions
@@ -3236,7 +3236,7 @@ function frame()
             show_browser = false
             else
             SHOW_BROWSER = true
-            local browser_path = reaper.GetResourcePath() .. "/Scripts/TK Scripts/TK SMART/TK_marker_Region_Action_Browser.lua"
+            local browser_path = reaper.GetResourcePath() .. "/Scripts/TK Scripts/TK SMART/TK_Marker_Region_Action_Browser.lua"
             dofile(browser_path)
             show_browser = true
             end
