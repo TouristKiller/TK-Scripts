@@ -2263,6 +2263,22 @@ v1.6.1:
 
 
  <category name="Tools">
+    <reapack name="TK_Update_Shortcuts.lua" type="script" desc="TK Update Shortcuts - moves your shortcuts and buttons to the new TK actions">
+    <metadata>
+      <description><![CDATA[{\rtf1 Some of my small scripts moved into other packages and got new names. This action gives your shortcuts, toolbar buttons, menus, mouse modifiers and custom actions the new ones.\par
+Install the new packages, but do not uninstall the old ones yet: REAPER then forgets their shortcuts.\par
+Run this action, close REAPER, start it again and run it once more. After that you can uninstall it.}]]></description>
+    </metadata>
+    <version name="1.0.0" author="TouristKiller" time="2026-12-28T20:24:28Z">
+    <source main="main">https://github.com/TouristKiller/TK-Scripts/raw/master/Tools/TK_Update_Shortcuts.lua</source>
+    <changelog><![CDATA[
+v1.0.0:
++ Gives your shortcuts, toolbar buttons, menus, mouse modifiers, custom actions and TK Transport buttons the new names of my scripts
++ Shows what it found first, and makes a backup
++ Knows the new names of TK FX BROWSER 3.6.0, TK ReaDecorator 3.0.0, TK Actions, TK Media Explorer, TK Slot Machine and TK FX Tabs
+]]></changelog>
+    </version>
+    </reapack>
      <reapack name="TK_Latency_Presets.lua" type="script" desc="TK Latency Presets">
      <version name="1.0.0" author="TouristKiller" time="2026-09-07T17:13:33Z">
      <source main="main">https://github.com/TouristKiller/TK-Scripts/raw/master/Tools/TK_Latency_Presets.lua</source>
