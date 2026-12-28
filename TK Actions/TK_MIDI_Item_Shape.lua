@@ -1,13 +1,14 @@
--- @description TK_Set selected MIDI item shape and view
--- @author TouristKiller
--- @version 0.3.1
--- @changelog 
---[[
-+ View, shape and grid can now be set per track or per take
-]]--
----------------------------------------------------------
+-- @noindex
+-- TK Actions: note shape, view and grid of the MIDI editor, kept per track or per take.
+-- With the monitor on, the MIDI editor takes over the choices of the track or take you open.
+
 local r                     = reaper
-local ctx                   = r.ImGui_CreateContext('Note Shape Selector')
+if not r.ImGui_CreateContext then
+    r.MB("This needs ReaImGui. Install it with ReaPack: Extensions > ReaPack > Browse packages.", "TK Actions: MIDI item shape", 0)
+    return
+end
+if r.set_action_options then r.set_action_options(1 | 2) end -- run again: the window comes back
+local ctx                   = r.ImGui_CreateContext('TK MIDI Item Shape')
 local font                  = r.ImGui_CreateFont('Arial', 14)
 r.ImGui_Attach(ctx, font)
 
@@ -252,7 +253,7 @@ local function loop()
         r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), 0x444444FF)  
         r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), 0x555555FF)        
 
-        local visible, open = r.ImGui_Begin(ctx, 'Note Shape Selector', true, window_flags)
+        local visible, open = r.ImGui_Begin(ctx, 'TK MIDI Item Shape', true, window_flags)
 
         if visible then
             r.ImGui_SetWindowSize(ctx, WINDOW_WIDTH, 0, r.ImGui_Cond_Always())
@@ -401,5 +402,3 @@ r.atexit(function()
 end)
 
 r.defer(loop)
-
-

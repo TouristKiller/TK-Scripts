@@ -1,7 +1,9 @@
 -- @description TK FX Tabs
 -- @author TouristKiller
--- @version 1.2.3
+-- @version 1.3.0
 -- @changelog:
+--   v1.3.0
+--   + Reset all settings: a button at the bottom of the settings. The separate package TK Reset FX Tabs Settings is gone from ReaPack
 --   v1.2.3
 --   + Fixed: docking or undocking the detached tab bar could stop the script with "ImGui_End: Calling End() too many times!".
 --   v1.2.2
@@ -163,32 +165,36 @@ function ext_set_string(key, value)
   r.SetExtState(SECTION, key, tostring(value or ""), true)
 end
 
-local settings = {
-  select_track_on_open = ext_get_bool("select_track_on_open", true),
-  auto_open_on_start = ext_get_bool("auto_open_on_start", true),
-  capture_external_floating = ext_get_bool("capture_external_floating", true),
-  center_fx_in_reaper_window = ext_get_bool("center_fx_in_reaper_window", true),
-  follow_fx_position = ext_get_bool("follow_fx_position", false),
-  show_track_numbers = ext_get_bool("show_track_numbers", true),
-  content_mode = ext_get_number("content_mode", CONTENT_MODE_ALL_FX),
-  tab_filter_mode = ext_get_number("tab_filter_mode", TAB_FILTER_ALL),
-  plugin_overlap_y = ext_get_number("plugin_overlap_y", 80),
-  vertical_flip = ext_get_bool("vertical_flip", false),
-  vertical_offset = ext_get_number("vertical_offset", 0),
-  topbar_left_overhang = ext_get_number("topbar_left_overhang", topbar_side_overhang),
-  topbar_right_overhang = ext_get_number("topbar_right_overhang", topbar_side_overhang),
-  fixed_fx_size = ext_get_bool("fixed_fx_size", false),
-  fixed_fx_width = ext_get_number("fixed_fx_width", 900),
-  fixed_fx_height = ext_get_number("fixed_fx_height", 600),
-  theme_preset = ext_get_string("theme_preset", "REAPER Theme"),
-  theme_topbar_border = ext_get_bool("theme_topbar_border", true),
-  auto_hide_when_empty = ext_get_bool("auto_hide_when_empty", false),
-  detached_mode = ext_get_bool("detached_mode", false),
-  keep_topbar_on_top = ext_get_bool("keep_topbar_on_top", false),
-  esc_action = ext_get_number("esc_action", ESC_ACTION_CLOSE_SCRIPT),
-  start_in_background = ext_get_bool("start_in_background", false),
-  scan_interval = 0.75,
-}
+function read_settings()
+  return {
+    select_track_on_open = ext_get_bool("select_track_on_open", true),
+    auto_open_on_start = ext_get_bool("auto_open_on_start", true),
+    capture_external_floating = ext_get_bool("capture_external_floating", true),
+    center_fx_in_reaper_window = ext_get_bool("center_fx_in_reaper_window", true),
+    follow_fx_position = ext_get_bool("follow_fx_position", false),
+    show_track_numbers = ext_get_bool("show_track_numbers", true),
+    content_mode = ext_get_number("content_mode", CONTENT_MODE_ALL_FX),
+    tab_filter_mode = ext_get_number("tab_filter_mode", TAB_FILTER_ALL),
+    plugin_overlap_y = ext_get_number("plugin_overlap_y", 80),
+    vertical_flip = ext_get_bool("vertical_flip", false),
+    vertical_offset = ext_get_number("vertical_offset", 0),
+    topbar_left_overhang = ext_get_number("topbar_left_overhang", topbar_side_overhang),
+    topbar_right_overhang = ext_get_number("topbar_right_overhang", topbar_side_overhang),
+    fixed_fx_size = ext_get_bool("fixed_fx_size", false),
+    fixed_fx_width = ext_get_number("fixed_fx_width", 900),
+    fixed_fx_height = ext_get_number("fixed_fx_height", 600),
+    theme_preset = ext_get_string("theme_preset", "REAPER Theme"),
+    theme_topbar_border = ext_get_bool("theme_topbar_border", true),
+    auto_hide_when_empty = ext_get_bool("auto_hide_when_empty", false),
+    detached_mode = ext_get_bool("detached_mode", false),
+    keep_topbar_on_top = ext_get_bool("keep_topbar_on_top", false),
+    esc_action = ext_get_number("esc_action", ESC_ACTION_CLOSE_SCRIPT),
+    start_in_background = ext_get_bool("start_in_background", false),
+    scan_interval = 0.75,
+  }
+end
+
+local settings = read_settings()
 
 if settings.start_in_background then background_start_state = 1 end
 
@@ -2272,6 +2278,36 @@ function draw_theme_settings()
   r.ImGui_EndMenu(ctx)
 end
 
+-- Everything in this window back to how it was on the first start. Your own themes stay.
+function reset_all_settings()
+  for key in pairs(settings) do
+    if key ~= "scan_interval" then r.DeleteExtState(SECTION, key, true) end
+  end
+  for key, value in pairs(read_settings()) do settings[key] = value end
+  set_theme_preset(settings.theme_preset)
+  unsaved_theme_colors = nil
+  background_start_state = 0
+  external_open_state, fixed_size_state, tab_width_cache, tab_label_cache = {}, {}, {}, {}
+  add_instrument_items, add_instrument_struct, add_instrument_content_mode = nil, nil, nil
+  place_state.moved, place_state.force_top = false, false
+  tab_scroll_x = 0
+  update_topbar_width_from_size(topbar_width)
+  scan_instruments(true)
+  ensure_active_entry_visible()
+  pending_place_until = r.time_precise() + 0.5
+  last_place_time = 0
+end
+
+function draw_reset_settings()
+  local now = r.time_precise()
+  local sure = reset_settings_until and now < reset_settings_until
+  if r.ImGui_Button(ctx, (sure and "Click again to reset" or "Reset all settings") .. "##reset_all_settings", 150, 0) then
+    if sure then reset_all_settings() end
+    reset_settings_until = not sure and now + 4 or nil
+  end
+  if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "All settings back to their defaults. Your own themes stay.") end
+end
+
 local function draw_settings_popup()
   if r.ImGui_BeginPopup(ctx, "FX Tabs Settings", topbar_popup_flags()) then
     topbar_popup_active = true
@@ -2401,6 +2437,8 @@ local function draw_settings_popup()
     r.ImGui_TextColored(ctx, theme.text_dim, owner_pairing_status_label())
     r.ImGui_Separator(ctx)
     draw_theme_settings()
+    r.ImGui_Separator(ctx)
+    draw_reset_settings()
     r.ImGui_EndPopup(ctx)
   end
 end

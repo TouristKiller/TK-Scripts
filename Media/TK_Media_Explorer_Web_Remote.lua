@@ -1,31 +1,20 @@
--- @description TK Media Explorer Web Controller - Bridge Script
--- @author TK (TouristKiller)
--- @version 3.0
+-- @description TK Media Explorer Web Remote
+-- @author TouristKiller
+-- @version 4.0.0
+-- @changelog:
+--   v4.0.0
+--   + The two web bridges (Windows and cross-platform) are one script now, and Play/Stop is part of this package
 -- @about
---   # TK Media Explorer Web Controller
---   
---   Control REAPER's Media Explorer from your smartphone or any web browser on your local network.
---   
---   ## Features
---   - Play/Stop, Random, Repeat
---   - Navigate through folders and files
---   - Volume control
---   - See current playing file, folder path, and selected item
---   
---   ## Requirements
---   - js_ReaScriptAPI extension (install via ReaPack)
---   - REAPER's built-in web server enabled (Preferences → Control/OSC/web)
---   
---   ## Setup
---   1. Run this script (it will stay running in background)
---   2. Open http://YOUR_IP:8080/TK_MediaExplorer.html in your browser
---   3. Make sure Media Explorer is open in REAPER
---   
---   The HTML interface will be automatically installed to reaper_www_root on first run.
+--   Control REAPER's Media Explorer from your phone or any web browser on your own network:
+--   play/stop, random, repeat, folders and files, volume, and what is playing.
 --
--- @changelog
---   v1.7: HTML now embedded in script and auto-installed to reaper_www_root
+--   Needs js_ReaScriptAPI (ReaPack) and REAPER's web interface (Preferences > Control/OSC/web).
+--   1. Run this script; it keeps running until you run it again.
+--   2. Open http://YOUR_IP:PORT/TK_MediaExplorer.html on your phone.
+--   The page is installed in reaper_www_root by the script.
 
+local DEBUG = false -- true: write every step to the ReaScript console
+local function log(text) if DEBUG then reaper.ShowConsoleMsg(text) end end
 
 if not reaper.JS_Window_Find then
   reaper.MB("This script requires js_ReaScriptAPI extension.\n\nInstall via:\nExtensions → ReaPack → Browse packages\nSearch for 'js_ReaScriptAPI'", "Missing Extension", 0)
@@ -315,7 +304,7 @@ local function install_html_interface()
             </div>
         </div>
         
-        <div class="status" id="status">Ready (v3.0 Final)</div>
+        <div class="status" id="status">Ready</div>
         <div id="debug" style="font-size: 10px; color: #ffaaaa; margin-top: 10px; font-family: monospace; white-space: pre-wrap; display: none;"></div>
     </div>
 
@@ -331,7 +320,7 @@ local function install_html_interface()
                     }
                     setTimeout(() => {
                         if (document.getElementById('status').textContent.startsWith('Command')) {
-                            document.getElementById('status').textContent = 'Ready (v3.0 Final)';
+                            document.getElementById('status').textContent = 'Ready';
                         }
                     }, 1000);
                 })
@@ -343,7 +332,7 @@ local function install_html_interface()
             fetch(`/_/SET/EXTSTATE/TK_MediaExplorer/webcmd/${keyCmd}`, { method: 'GET' })
                 .then(() => {
                     document.getElementById('status').textContent = 'Arrow: ' + direction;
-                    setTimeout(() => document.getElementById('status').textContent = 'Ready (v3.0 Final)', 1000);
+                    setTimeout(() => document.getElementById('status').textContent = 'Ready', 1000);
                 })
                 .catch(e => document.getElementById('status').textContent = 'Error: ' + e.message);
         }
@@ -353,7 +342,7 @@ local function install_html_interface()
             fetch(`/_/SET/EXTSTATE/TK_MediaExplorer/webcmd/${keyCmd}`, { method: 'GET' })
                 .then(() => {
                     document.getElementById('status').textContent = 'Sidebar: ' + direction;
-                    setTimeout(() => document.getElementById('status').textContent = 'Ready (v3.0 Final)', 1000);
+                    setTimeout(() => document.getElementById('status').textContent = 'Ready', 1000);
                 })
                 .catch(e => document.getElementById('status').textContent = 'Error: ' + e.message);
         }
@@ -537,7 +526,7 @@ local function install_html_interface()
   if file then
     file:write(html_content)
     file:close()
-    reaper.ShowConsoleMsg("TK Media Explorer: HTML interface installed to " .. html_file .. "\n")
+    log("TK Media Explorer: HTML interface installed to " .. html_file .. "\n")
     return true
   else
     reaper.MB("Failed to write HTML file to:\n" .. html_file .. "\n\nPlease check file permissions.", "Installation Error", 0)
@@ -562,58 +551,33 @@ local function get_media_explorer_hwnd()
   return me_hwnd
 end
 
-local function get_media_explorer_listview()
-  local me_hwnd = get_media_explorer_hwnd()
-  if not me_hwnd then return nil end
-  
-
-  local child_list = reaper.new_array({}, 1000)
-  reaper.JS_Window_ArrayAllChild(me_hwnd, child_list)
-  local child_addresses = child_list.table()
-  
-  for i = 1, #child_addresses do
-    local child = reaper.JS_Window_HandleFromAddress(child_addresses[i])
-    if child then
-      local class_name = reaper.JS_Window_GetClassName(child)
-      if class_name == "SysListView32" then
-        return child
-      end
-    end
+-- Windows: the exact class name. macOS and Linux have names of their own, so there a part is enough.
+local function find_child(exact, part)
+  local window = get_media_explorer_hwnd()
+  if not window then return nil end
+  local list = reaper.new_array({}, 1000)
+  reaper.JS_Window_ArrayAllChild(window, list)
+  local loose
+  for _, address in ipairs(list.table()) do
+    local child = reaper.JS_Window_HandleFromAddress(address)
+    local class = child and reaper.JS_Window_GetClassName(child) or ""
+    if class == exact then return child end
+    if not loose and class:lower():find(part, 1, true) then loose = child end
   end
-  
-  return nil
+  return loose
 end
 
-local function get_media_explorer_treeview()
-  local me_hwnd = get_media_explorer_hwnd()
-  if not me_hwnd then return nil end
-  
-
-  local child_list = reaper.new_array({}, 1000)
-  reaper.JS_Window_ArrayAllChild(me_hwnd, child_list)
-  local child_addresses = child_list.table()
-  
-  for i = 1, #child_addresses do
-    local child = reaper.JS_Window_HandleFromAddress(child_addresses[i])
-    if child then
-      local class_name = reaper.JS_Window_GetClassName(child)
-      if class_name == "SysTreeView32" then
-        return child
-      end
-    end
-  end
-  
-  return nil
-end
+local function get_media_explorer_listview() return find_child("SysListView32", "list") end
+local function get_media_explorer_treeview() return find_child("SysTreeView32", "tree") end
 
 local function execute_media_explorer_command(cmd_id)
   local hwnd = get_media_explorer_hwnd()
   if not hwnd then
-    reaper.ShowConsoleMsg("Media Explorer not found!\n")
+    log("Media Explorer not found!\n")
     return false
   end
   
-  reaper.ShowConsoleMsg(string.format("Executing ME command: %d\n", cmd_id))
+  log(string.format("Executing ME command: %d\n", cmd_id))
   reaper.JS_WindowMessage_Send(hwnd, "WM_COMMAND", cmd_id, 0, 0, 0)
   return true
 end
@@ -639,6 +603,14 @@ local function parse_time_seconds(str)
     return tonumber(m) * 60 + tonumber(s)
   end
   return 0
+end
+
+local function is_filesystem_path(text)
+  if not text then return false end
+  if text:match("^[A-Z]:\\") then return true end
+  if text:match("\\") then return true end
+  if text:match("^/") then return true end
+  return false
 end
 
 local update_counter = 0
@@ -674,7 +646,7 @@ local function update_current_file()
         if text and text ~= "" and text ~= "Media Explorer" then
 
           if not folder_path or folder_path == "" then
-            if text:match("^[A-Z]:\\") or text:match("\\") then
+            if is_filesystem_path(text) then
               folder_path = text
             end
           end
@@ -807,13 +779,6 @@ local function update_current_file()
       '{"is_playing": %s, "is_paused": %s, "is_repeat": %s, "is_autoplay": %s, "auto_advance": %s, "progress": %.1f}',
       tostring(is_playing), tostring(is_paused), tostring(is_repeat), tostring(is_autoplay), tostring(auto_advance_active), progress_pct
   )
-
-
-
-  local json_str = string.format(
-      '{"is_playing": %s, "is_paused": %s, "is_repeat": %s, "is_autoplay": %s, "auto_advance": %s, "progress": %.1f}',
-      tostring(is_playing), tostring(is_paused), tostring(is_repeat), tostring(is_autoplay), tostring(auto_advance_active), progress_pct
-  )
   
 
   reaper.SetExtState("TK_MediaExplorer", "status", json_str, false)
@@ -836,7 +801,7 @@ local function check_commands()
   
   if cmd_str ~= "" and cmd_str ~= last_cmd then
     last_cmd = cmd_str
-    reaper.ShowConsoleMsg("Received command: " .. cmd_str .. "\n")
+    log("Received command: " .. cmd_str .. "\n")
     
 
     if cmd_str:match("^KEY_TREE_") then
@@ -850,12 +815,12 @@ local function check_commands()
         if key_direction == "ENTER" then vkey_code = 0x0D end
         
         if vkey_code then
-          reaper.ShowConsoleMsg(string.format("Sending key to treeview: %s (0x%X)\n", key_direction, vkey_code))
+          log(string.format("Sending key to treeview: %s (0x%X)\n", key_direction, vkey_code))
           reaper.JS_WindowMessage_Send(treeview, "WM_KEYDOWN", vkey_code, 0, 0, 0)
           reaper.JS_WindowMessage_Send(treeview, "WM_KEYUP", vkey_code, 0, 0, 0)
         end
       else
-        reaper.ShowConsoleMsg("Could not find treeview control!\n")
+        log("Could not find treeview control!\n")
       end
       reaper.SetExtState("TK_MediaExplorer", "webcmd", "", false)
     elseif cmd_str:match("^KEY_") then
@@ -875,14 +840,14 @@ local function check_commands()
         end
         
         if vkey_code then
-          reaper.ShowConsoleMsg(string.format("Sending arrow key to listview: %s (0x%X)\n", key_direction, vkey_code))
+          log(string.format("Sending arrow key to listview: %s (0x%X)\n", key_direction, vkey_code))
 
           reaper.JS_WindowMessage_Send(listview, "WM_KEYDOWN", vkey_code, 0, 0, 0)
 
           reaper.JS_WindowMessage_Send(listview, "WM_KEYUP", vkey_code, 0, 0, 0)
         end
       else
-        reaper.ShowConsoleMsg("Could not find listview control!\n")
+        log("Could not find listview control!\n")
       end
       reaper.SetExtState("TK_MediaExplorer", "webcmd", "", false)
     elseif cmd_str:match("^OPEN_FOLDER") then
@@ -899,17 +864,11 @@ local function check_commands()
             local text = reaper.JS_ListView_GetItemText(listview, i, 0)
             
             if text and text ~= "" then
-                -- reaper.ShowConsoleMsg("Open Request: " .. text .. "\n")
-                
-                -- Check if we are in a database
                 if current_path:match("^DB:") then
-                    -- In databases, assume items WITHOUT extensions are folders
                     if not text:match("%.%w+$") then
                         should_open = true
                     end
                 else
-                    -- Filesystem mode: Check if it is a real directory
-                    -- We iterate through subdirectories to be 100% sure
                     local is_dir = false
                     local idx = 0
                     while true do
@@ -945,7 +904,7 @@ local function check_commands()
     elseif cmd_str:match("^TOGGLE_AUTO_ADVANCE") then
       auto_advance_active = not auto_advance_active
       last_finished_filename = ""
-      reaper.ShowConsoleMsg("Auto-Advance: " .. tostring(auto_advance_active) .. "\n")
+      log("Auto-Advance: " .. tostring(auto_advance_active) .. "\n")
       reaper.SetExtState("TK_MediaExplorer", "webcmd", "", false)
     else
 
@@ -996,7 +955,7 @@ local function check_commands()
 
       if tot_sec > 0 and curr_sec >= (tot_sec - 0.1) then
         if current_filename ~= last_finished_filename then
-          reaper.ShowConsoleMsg("Auto-advancing: " .. current_filename .. "\n")
+          log("Auto-advancing: " .. current_filename .. "\n")
           last_finished_filename = current_filename
           
           execute_media_explorer_command(40030)
@@ -1019,10 +978,15 @@ local function check_commands()
   reaper.defer(check_commands)
 end
 
-reaper.ShowConsoleMsg("\n=== TK Media Explorer Web Bridge ===\n")
-reaper.ShowConsoleMsg("✅ Bridge is running!\n")
-reaper.ShowConsoleMsg("📱 Listening for web commands...\n")
-reaper.ShowConsoleMsg("Media Explorer will be controlled via ExtState\n\n")
+if reaper.set_action_options then reaper.set_action_options(1 | 4) end -- run again = stop; button on
+reaper.atexit(function()
+  if reaper.set_action_options then reaper.set_action_options(8) end
+end)
+
+if reaper.GetExtState("TK_MediaExplorer", "welcome") ~= "1" then
+  reaper.SetExtState("TK_MediaExplorer", "welcome", "1", true)
+  reaper.MB("The web remote is running. Run this action again to stop it.\n\nSwitch on the web interface in Preferences > Control/OSC/web, then open this page on your phone:\n\nhttp://YOUR_IP:PORT/TK_MediaExplorer.html", "TK Media Explorer Web Remote", 0)
+end
 
 reaper.SetExtState("TK_MediaExplorer", "webcmd", "", false)
 

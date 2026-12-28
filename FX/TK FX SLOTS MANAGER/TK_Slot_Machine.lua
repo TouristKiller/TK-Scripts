@@ -1,7 +1,11 @@
--- @version 0.4.0
+-- @version 0.5.0
 -- @author: TouristKiller (with assistance from Robert ;o) )
 -- @changelog:
 --[[     
+    v0.5.0:
+        + New in this package: the actions TK_Slot_Machine_Replace_Focused and TK_Slot_Machine_Replace_Slot. They were the separate packages TK FX Slots Pickers, which are gone from ReaPack.
+        + They show all your FX at once: no list to build first, and Sexan's FX parser is not needed for them.
+        + Fixed: when the new FX could not be loaded, the old one was already deleted. Now it stays.
     v0.4.0:
         + Finds the plugin screenshots in the new shared folder, TK Scripts/Shared, and in the TK FX BROWSER folder as before.
         + New: Make screenshots... in the settings opens TK Screenshot Maker, a new package in ReaPack.
@@ -14,7 +18,7 @@
 
 local r = reaper
 local SCRIPT_NAME = 'TK Slot Machine'
-local SCRIPT_VERSION = '0.4.0'
+local SCRIPT_VERSION = '0.5.0'
 
 local script_path = debug.getinfo(1, "S").source:match("@?(.*[/\\])")
 local os_separator = package.config:sub(1, 1)
