@@ -1,8 +1,8 @@
-﻿-- @description TK Native FX Browser Redirect - Settings
+-- @description TK FX BROWSER - Redirect Settings
 -- @author TouristKiller
--- @version 1.4.1
+-- @version 3.6.0
 -- @about
---   Configuration window for TK Native FX Browser Redirect.
+--   Settings of TK_FX_BROWSER_Redirect: which FX browser opens instead of REAPER's own.
 
 local r = reaper
 
@@ -13,7 +13,7 @@ end
 
 local CONFIG_NS    = "TK_FX_REDIRECT_CONFIG"
 local MONITOR_NS   = "TK_FX_REDIRECT"
-local MONITOR_PATH = r.GetResourcePath() .. "/Scripts/TK Scripts/FX/TK_Native_FX_Browser_Redirect.lua"
+local MONITOR_PATH = (debug.getinfo(1, "S").source:match("^@?(.*[/\\])") or "") .. "TK_FX_BROWSER_Redirect.lua"
 
 local COLORS = {
     bg        = 0x141414FF,
@@ -101,10 +101,12 @@ end
 
 local function testCommandID()
     local cmd = resolveCommandID(state.command_id)
-    if cmd ~= 0 then
+    if trim(state.command_id) == "" then
+        setStatus("Empty: TK FX BROWSER opens.", COLORS.success)
+    elseif cmd ~= 0 then
         setStatus("Command ID resolved: " .. tostring(cmd), COLORS.success)
     else
-        setStatus("Command ID could not be resolved.", COLORS.danger)
+        setStatus("Command ID not found: TK FX BROWSER opens.", COLORS.danger)
     end
 end
 
@@ -155,7 +157,7 @@ local function frame()
     local running = isMonitorRunning()
 
     r.ImGui_PushFont(ctx, font_title, FONT_SIZE + 4)
-    r.ImGui_TextColored(ctx, COLORS.accent, "TK Native FX Browser Redirect")
+    r.ImGui_TextColored(ctx, COLORS.accent, "TK FX BROWSER - Redirect")
     r.ImGui_PopFont(ctx)
 
     local win_w = r.ImGui_GetWindowWidth(ctx)
@@ -165,7 +167,7 @@ local function frame()
         running and "ACTIVE" or "STOPPED")
 
     r.ImGui_PushFont(ctx, font_small, FONT_SIZE - 2)
-    r.ImGui_TextColored(ctx, COLORS.text_dim, "Set the command ID for the alternative FX browser action.")
+    r.ImGui_TextColored(ctx, COLORS.text_dim, "Empty: TK FX BROWSER opens. Or enter the command ID of another browser.")
     r.ImGui_PopFont(ctx)
 
     r.ImGui_Dummy(ctx, 0, 6)
@@ -238,7 +240,7 @@ local function loop()
                     | r.ImGui_WindowFlags_NoScrollWithMouse()
                     | r.ImGui_WindowFlags_NoResize()
                     | r.ImGui_WindowFlags_NoCollapse()
-    local visible, open = r.ImGui_Begin(ctx, "TK Native FX Browser Redirect - Settings", true, win_flags)
+    local visible, open = r.ImGui_Begin(ctx, "TK FX BROWSER - Redirect Settings", true, win_flags)
     if visible then
         frame()
         r.ImGui_End(ctx)

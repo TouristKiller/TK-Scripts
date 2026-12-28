@@ -1,8 +1,15 @@
 -- @description TK FX BROWSER
 -- @author TouristKiller
--- @version 3.5.1
+-- @version 3.6.0
 -- @changelog:
 --[[
+    v3.6.0:
+        + The actions for the windows are now part of this package, with new names: TK_FX_BROWSER_Window, TK_FX_BROWSER_Mini_Window, TK_FX_BROWSER_Both_Windows and TK_FX_BROWSER_Screenshots_Window. Give your shortcuts and toolbar buttons the new ones
+        + The seven separate packages for this are gone from ReaPack: Toggle Visibility, Mini Toggle Visibility, Toggle Both, Toggle Screenshot Window, Show Window, and Native FX Browser Redirect with its Settings. ReaPack asks if they can go: select them in the list and click Uninstall selected
+        + Changed: these actions now start TK FX BROWSER or Mini when it is not running. Before, the question "start it now?" started nothing
+        + Changed: Both Windows hides both when one of them is on the screen, and otherwise brings both back
+        + Changed: Native FX Browser Redirect is now TK_FX_BROWSER_Redirect. Without a command ID it opens TK FX BROWSER. Your setting stays
+        + Fixed: after a crash of REAPER the actions thought TK FX BROWSER was still running
     v3.5.1:
         + Fixed: docking or undocking TK Notes, or the Cable shop and View options windows of the Patchbay, could stop the script with "ImGui_End: Calling End() too many times!".
         + Fixed: TK Notes and the Patchbay could stop with an ImGui_EndChild error when the window was very small.
@@ -31251,9 +31258,9 @@ handleDocking()
 EnsureWindowVisible()
 
 local toggle_ss = r.GetExtState("TK_FX_BROWSER", "toggle_screenshot_window")
-if toggle_ss == "1" then
+if toggle_ss == "1" or toggle_ss == "show" then
     r.DeleteExtState("TK_FX_BROWSER", "toggle_screenshot_window", false)
-    config.show_screenshot_window = not config.show_screenshot_window
+    config.show_screenshot_window = toggle_ss == "show" or not config.show_screenshot_window
     if config.show_screenshot_window then
         screenshot_window_os_focus_needed = 3
         screenshot_search_focus_requested = true

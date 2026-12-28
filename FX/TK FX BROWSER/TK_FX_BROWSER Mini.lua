@@ -1,8 +1,10 @@
 -- @description TK FX BROWSER Mini
 -- @author TouristKiller
--- @version 1.5.1
+-- @version 1.6.0
 -- @changelog:
 --[[ 
+    v1.6.0:
+        + As in TK FX BROWSER 3.6.0: the action to show or hide Mini is now TK_FX_BROWSER_Mini_Window, part of this package. It starts Mini when it is not running
     v1.5.1:
         + As in TK FX BROWSER 3.5.1: Fixed: docking or undocking TK Notes, or the Cable shop and View options windows of the Patchbay, could stop the script with "ImGui_End: Calling End() too many times!".
         + As in TK FX BROWSER 3.5.1: Fixed: TK Notes and the Patchbay could stop with an ImGui_EndChild error when the window was very small.

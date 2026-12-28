@@ -1,14 +1,12 @@
-﻿-- @description TK Native FX Browser Redirect
+-- @description TK FX BROWSER - Use instead of REAPER's FX browser
 -- @author TouristKiller
--- @version 1.3.1
+-- @version 3.6.0
 -- @about
---   Replaces REAPER's native "Add FX" / "Replace FX" / "Browse FX" windows
---   with the FX browser action configured by command ID.
+--   Opens TK FX BROWSER instead of REAPER's own "Add FX" / "Replace FX" / "Browse FX" windows.
 --   Requires js_ReaScriptAPI.
 --
---   Run this action again to stop the monitor (toggle).
---   Configure the command ID via:
---     "TK Native FX Browser Redirect - Settings"
+--   Run this action again to stop it (toggle).
+--   To open another FX browser, enter its command ID in TK_FX_BROWSER_Redirect_Settings
 
 local r = reaper
 
@@ -17,6 +15,12 @@ if not r.JS_Window_ArrayFind then
         "TK FX Redirect", 0)
     return
 end
+
+-- pressed again: REAPER 7 stops the running one by itself, without a question
+if r.set_action_options then r.set_action_options(1) end
+
+local dir = debug.getinfo(1, "S").source:match("^@?(.*[/\\])") or ""
+local Windows = dofile(dir .. "TKFXBWindows.lua")
 
 local NS        = "TK_FX_REDIRECT"
 local CONFIG_NS = "TK_FX_REDIRECT_CONFIG"
@@ -98,42 +102,24 @@ local function refreshCommandID()
     BROWSER_CMD = resolveCommandID(COMMAND_ID)
 end
 
-local function showRunningTKBrowser()
-    local sections = {
-        "TK_FX_BROWSER",
-        "TK_FX_BROWSER_MINI",
-    }
-
-    for _, section in ipairs(sections) do
-        if r.GetExtState(section, "running") == "true" then
-            if r.GetExtState(section, "visibility") == "hidden" then
-                r.SetExtState(section, "visibility", "visible", true)
-            end
-            return true
-        end
-    end
-
-    return false
-end
-
 local function openBrowser()
-    if showRunningTKBrowser() then
-        return
-    end
-
-    if BROWSER_CMD == 0 then
-        BROWSER_CMD = resolveCommandID(COMMAND_ID)
-    end
-
-    if BROWSER_CMD ~= 0 then
-        if r.GetToggleCommandStateEx and r.GetToggleCommandStateEx(0, BROWSER_CMD) == 1 then
+    for _, browser in ipairs({ Windows.MAIN, Windows.MINI }) do
+        if Windows.running(browser) then
+            Windows.set_visible(browser, true)
             return
         end
-        r.Main_OnCommand(BROWSER_CMD, 0)
-    else
-        r.ShowConsoleMsg("[TK FX REDIRECT] No valid alternative FX browser command ID configured.\n" ..
-            "Open 'TK Native FX Browser Redirect - Settings' and enter a command ID.\n")
     end
+
+    -- an action that was removed or renamed since can no longer be found
+    BROWSER_CMD = resolveCommandID(COMMAND_ID)
+    if BROWSER_CMD == 0 then
+        Windows.start(Windows.MAIN)
+        return
+    end
+    if r.GetToggleCommandStateEx and r.GetToggleCommandStateEx(0, BROWSER_CMD) == 1 then
+        return
+    end
+    r.Main_OnCommand(BROWSER_CMD, 0)
 end
 
 local killed = {}
