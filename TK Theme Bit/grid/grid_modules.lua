@@ -1112,6 +1112,9 @@ S:sa1 = 2 * t4 - S:sa1;  S:sa2 = 2 * t5 - S:sa2;
 ]] .. (set.sweep == "bp" and "S:out = t4 * (0.7 + 0.3 * t6);" or "t7 = 2 * min(max(K:morph, 0), 1);  S:out = t5 * min(2 - t7, 1) + (t2 - t6 * t4 - t5) * min(t7, 1);")
   end })
 
+-- Filter 4 = 3 with a ladder and ms20 that do not howl when their cutoff goes above 18 kHz
+do local d = {} for k, v in pairs(L.filter[3]) do d[k] = v end d.lib = "safe" d.code = function(c) return (L.filter[3].code(c):gsub("ld_step", "ld_safe"):gsub("ms_step", "ms_safe")) end def("filter", 4, d) end
+
 -- Compressor: once for all notes together, left and right by the same amount. In dB: what is over Threshold, less by Ratio,
 -- a round corner of Knee dB. First a peak that falls back with Release, then smoothed by Attack. key: another sound decides.
 -- gr: how much is taken off, 24 dB = 1

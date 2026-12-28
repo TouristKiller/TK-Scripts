@@ -55,11 +55,16 @@ function RO.step()
   if not RO.next then return end
   if RO.where ~= here() then RO.next = nil return end
   if RO.clock() < RO.done + .03 or S.busy or S.drag then return end
-  local t, was = RO.next, S.p and S.p.dice local p, of = D.build(t)
-  if S.p and S.fx then local now = E.now(S.p.name or "Grid")
+  local t = RO.next RO.next = nil RO.put(t)
+end
+-- a throw into the Grid in view. What you turned by hand in the parts that stay goes along (grid_wizard.lua uses this too)
+function RO.keep_old(now) local h = RO.hist[here()] or {} RO.hist[here()] = h h[#h + 1] = now if #h > 30 then table.remove(h, 1) end end
+function RO.put(t)
+  local was = S.p and S.p.dice local p, of = D.build(t)
+  if S.p and S.fx and t.kind == kind() then local now = E.now(S.p.name or "Grid")
     if D.ok(was, kind()) then D.carry(p, D.build(was), now, function(id) return of[id] and was.seeds[of[id]] == t.seeds[of[id]] end) end
-    local h = RO.hist[here()] or {} RO.hist[here()] = h h[#h + 1] = now if #h > 30 then table.remove(h, 1) end end
-  p.dice, RO.next = t, nil E.load(p)
+    RO.keep_old(now) end
+  p.dice = t E.load(p)
 end
 
 -- the tray --------------------------------------------------------------------------------------------------------------
@@ -68,6 +73,7 @@ local function plate(dl, id, text, x, y, w, h, lit, tip) local hit, over = press
   ImGui.DrawList_AddRectFilled(dl, x, y, x + w, y + h, over and (lit and 0x4A2B14FF or 0x323232FF) or lit and 0x38200EFF or 0x222222FF, 4) K.mid(ctx, dl, x + w / 2, y + h / 2 - 7.5, lit and K.ORANGE or 0xCCCCCCFF, text, 13)
   if over and tip then ImGui.SetTooltip(ctx, tip) end return hit end
 local function lock(dl, x, y, shut, c) ImGui.DrawList_AddRectFilled(dl, x - 4.5, y - .5, x + 4.5, y + 6, c, 1.5) local a = shut and 0 or 2.6 ImGui.DrawList_PathLineTo(dl, x - 2.8, y) ImGui.DrawList_PathLineTo(dl, x - 2.8, y - 3 - a) ImGui.DrawList_PathArcTo(dl, x, y - 3 - a, 2.8, pi, 2 * pi, 8) if shut then ImGui.DrawList_PathLineTo(dl, x + 2.8, y) end ImGui.DrawList_PathStroke(dl, c, 0, 1.5) end
+RO.press, RO.plate, RO.here, RO.kind, RO.COLOUR = press, plate, here, kind, COLOUR
 local function others(k, part, top) local l = { top } local f = D.FACES[k][part] local n = 0 while #l < 6 do n = n + 1 local t = f[(n - 1) % #f + 1] if t ~= top or #f == 1 then l[#l + 1] = t end end return l end
 function RO.tray()
   if not ImGui.BeginChild(ctx, "dice", 0, RO.H, 0, ImGui.WindowFlags_NoScrollbar | ImGui.WindowFlags_NoScrollWithMouse) then return end

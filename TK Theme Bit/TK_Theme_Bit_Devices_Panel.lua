@@ -7777,7 +7777,7 @@ end
 -- radius, ring = where the arc would run. Returns the arc's radius and width, or nil: then the usual knob
 function D.sknob(dl, cx, cy, rad, ring, hov)
   local SK = r.TKBIT_SKIN
-  if not S.sv then return nil end
+  if not S.sv or S.unseen then return nil end
   local K = S.sk
   if not K or K.ctx ~= ctx then
     K = { ctx = ctx }
@@ -9575,6 +9575,26 @@ function U.vscale()
   end
   return m
 end
+-- Is the panel's window docked behind another tab? Its frames go on there, but no picture may be drawn: ReaImGui
+-- (0.10.0.5) never puts a picture on the video card that is first drawn in a window out of sight, yet releases it
+-- after 120 frames without use, and REAPER closed at the click back to the tab (forum, 2026-12-28).
+-- S.unseen is set for the panel's own window only; the browser and the others can not be docked
+function U.unseen()
+  if not r.ImGui_IsWindowDocked(ctx) or not (r.JS_Window_Find and r.JS_Window_IsWindow and r.JS_Window_IsVisible) then
+    U.hw, U.hw_t = nil, nil
+    return false
+  end
+  if not U.hw or not r.JS_Window_IsWindow(U.hw) then
+    local now = r.time_precise()
+    U.hw_t = U.hw_t or now
+    if U.hw or not U.hw_try or now - U.hw_try > 0.1 then
+      U.hw, U.hw_try = r.JS_Window_Find("TK Bit Devices", true), now   -- (docked it is called as the context)
+    end
+    if not U.hw then return now - U.hw_t < 1 end   -- (just docked: not there yet; never found: as before)
+  end
+  U.hw_t = nil
+  return not r.JS_Window_IsVisible(U.hw)
+end
 function U.textimg(s)
   local hit = U.vimg[s]
   if hit ~= nil then return hit or nil end
@@ -9643,6 +9663,7 @@ end
 
 -- the name centred between y0 (top) and y1 (bottom), reading upwards; x + 4.5 is its centre line
 function U.vcenter(dl, x, y0, y1, s, col, sc, th)
+  if S.unseen then return end
   local room = y1 - y0
   s = s:upper()
   U.vscale()
@@ -22207,6 +22228,7 @@ end
 -- one image for these tooltips, kept valid as D.shot keeps its own (made again when ReaImGui
 -- let it go); false when it could not be drawn
 function D.shot_tip(path, caption)
+  if S.unseen then return false end
   local im = S.tipimg
   if not im or im.path ~= path or not (im.img and r.ImGui_ValidatePtr(im.img, "ImGui_Image*")) then
     local ok, img = pcall(r.ImGui_CreateImage, path)
@@ -22228,6 +22250,7 @@ function D.shot_tip(path, caption)
   return true
 end
 function D.shot(dl, path, x, y, w, hmax)
+  if S.unseen then return 0 end
   local im = S.brimg
   if not im or im.path ~= path or not (im.img and r.ImGui_ValidatePtr(im.img, "ImGui_Image*")) then
     local ok, img = pcall(r.ImGui_CreateImage, path)
@@ -30452,7 +30475,7 @@ function D.qc_tip(e)
       local tx, ty = r.ImGui_GetCursorScreenPos(ctx)
       local img
       local pth = shots[k]
-      if pth then
+      if pth and not S.unseen then
         img = S.qimg[pth]
         if not (img and r.ImGui_ValidatePtr(img, "ImGui_Image*")) then   -- (made again when ReaImGui let it go)
           local ok, im = pcall(r.ImGui_CreateImage, pth)
@@ -31037,7 +31060,9 @@ local function loop()
     | r.ImGui_WindowFlags_NoScrollbar() | r.ImGui_WindowFlags_NoScrollWithMouse()
   local visible, open = r.ImGui_Begin(ctx, "Devices", true, flags)
   if visible then
+    S.unseen = U.unseen()
     frame()
+    S.unseen = false
     H.run_later()
     if next(S.smpq) then M.smp_tick() end
     r.ImGui_End(ctx)

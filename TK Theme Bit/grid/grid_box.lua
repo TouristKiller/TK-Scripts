@@ -304,7 +304,7 @@ function BX.shelf(dl, x, find, put)
     if hit and not S.drag then if onx then BX.delete(q.name) else put(q) end end
     if ImGui.IsItemActive(ctx) and ImGui.IsMouseDragging(ctx, 0, 6) and not S.drag then S.drag = { "own", q = q } end
     if over and not S.drag then ImGui.SetTooltip(ctx, onx and "Delete this module of yours. Grids that have it keep it." or q.name .. ": " .. #q.mods .. " modules in one\n\nClick: add. Drag: put it down, or into a cable.") end
-    ImGui.DrawList_AddRectFilled(dl, mx - 24, y0 + 6, mx + 24, y0 + 54, over and 0x303030FF or 0x1F1F1FFF, 7) ImGui.DrawList_AddRect(dl, mx - 24, y0 + 6, mx + 24, y0 + 54, K.fade(COL, 0x60), 7)
+    ImGui.DrawList_AddRectFilled(dl, mx - 24, y0 + 6, mx + 24, y0 + 54, over and 0x303030FF or K.TILE, 7) ImGui.DrawList_AddRect(dl, mx - 24, y0 + 6, mx + 24, y0 + 54, K.fade(COL, 0x60), 7)
     local seen, n = {}, 0 for _, m in ipairs(q.mods) do if not seen[m.type] and n < 4 then seen[m.type] = true K.icon(dl, m.type, mx - 10 + n % 2 * 20, y0 + 21 + n // 2 * 18, 6.5, K.COL[m.type] or COL, 1.2) n = n + 1 end end
     if over then local c = onx and TXT or DIM K.line(dl, { { mx + 14.5, y0 + 9.5 }, { mx + 20.5, y0 + 15.5 } }, c, 1.5) K.line(dl, { { mx + 14.5, y0 + 15.5 }, { mx + 20.5, y0 + 9.5 } }, c, 1.5) end
     local t = q.name while K.width(ctx, t, 12) > cw - 8 and #t > 3 do t = t:sub(1, (utf8.offset(t, -1) or #t) - 1) end K.mid(ctx, dl, mx, y0 + 62, over and TXT or 0xC4C4C4FF, t, 12) x = x + cw end end

@@ -175,7 +175,8 @@ function D.ok(t, kind) if type(t) ~= "table" or t.v ~= 1 and t.v ~= D.V or t.kin
 -- throw again: old may be nil; only: this one die; keep: { part = true } stays. Another mood is for the dice that are thrown
 function D.again(old, kind, mood, seed, only, keep) local t = D.throw(kind, mood, seed) t.v, t.moods = D.V, {} if not old then for _, p in ipairs(D.PARTS[kind]) do t.moods[p] = t.mood end return t end
   if only then t.mood = old.mood end if only and only ~= "colour" or not only and keep and keep.colour then t.v = old.v end
-  for i, p in ipairs(D.PARTS[kind]) do if only and p ~= only or not only and keep and keep[p] then t.seeds[p], t.moods[p] = old.seeds[p], D.mood(old, p) else t.moods[p] = t.mood
+  if only and old.bare then t.bare = {} for p in pairs(old.bare) do if p ~= only then t.bare[p] = 1 end end end
+  for i, p in ipairs(D.PARTS[kind]) do if only and p ~= only or not only and keep and keep[p] then if old.say and old.say[p] then t.say = t.say or {} t.say[p] = old.say[p] end t.seeds[p], t.moods[p] = old.seeds[p], D.mood(old, p) else t.moods[p] = t.mood
     if only then t.moods[p] = D.mood(old, p) local was = D.pick(old, p) for n = 1, 6 do if D.pick(t, p) ~= was then break end t.seeds[p] = (t.seeds[p] * 31 + n * 7919) % 2147483000 end end end end return t end
 -- p, a new Grid: what was turned by hand in the parts that stay goes along. was: the Grid as the dice made it, now: as it is
 function D.carry(p, was, now, stays) local a, b = {}, {} for _, m in ipairs(was.mods) do a[m.id] = m end for _, m in ipairs(now.mods) do b[m.id] = m end
@@ -183,7 +184,9 @@ function D.carry(p, was, now, stays) local a, b = {}, {} for _, m in ipairs(was.
     for _, k in ipairs(LIB[m.type][m.v].knobs or {}) do local x, y = o.k[k[1]] or k[3], (n.k or {})[k[1]] if x and y and math.abs(x - y) > math.max(.006 * math.abs(x), (k[5] - k[4]) * 1e-4) then
       m.k[k[1]] = m.id == "outp" and k[1] == "vol" and math.max(k[4], math.min(k[5], (m.k.vol or 0) + y - x)) or y end end
     for k, v in pairs(n.set or {}) do local x = (o.set or {})[k] if x ~= nil and x ~= v then m.set[k] = v end end end end end
--- the Grid of a throw, and the part every module belongs to
+-- the Grid of a throw, and the part every module belongs to. Build (grid_wizard.lua) puts two more things in a throw: bare = { part = 1 }: that part is not in it
+-- yet; say = { part = card }: D.push makes that card stronger, before the volume is worked out
+D.push = nil
 function D.build(t)
   local p, fx = { fmt = 1, engine = 1, mods = {}, cables = {}, fx = t.kind == "fx" and 1 or nil }, t.kind == "fx" local of, tags = {}, {}
   local q = { v = t.v or D.V, m = t.mood, fx = fx, gates = {}, goals = {}, byid = {}, off = {} } local short
@@ -193,13 +196,14 @@ function D.build(t)
   function q.soft(id) q.thru(id) if q.r.yes(.6) then local f = q.add(2, "filter", { cut = q.r.log(q.m == "Bass" and 700 or 1800, q.m == "Bass" and 2500 or 7000), res = q.r.lin(.05, .3), mod = 0, key = fx and 0 or .4 }) q.sweep = f q.thru(f) end end -- (what makes it sharp gets a filter behind it, often)
   if fx then p.mods[1] = { id = "inp", type = "audioin", v = 2, k = {} } q.byid.inp = p.mods[1] q.out = "inp.out" end
   if not fx then p.poly = ({ Bass = 4, Pad = 6, Strange = 6 })[t.mood] or 8 end
-  for _, part in ipairs(D.PARTS[t.kind]) do local choice = D.pick(t, part) q.part, q.m, q.r, short = part, D.mood(t, part), chance(t.seeds[part]), "d" .. part:sub(1, 2) q.r.x()
+  for _, part in ipairs(D.PARTS[t.kind]) do if not (t.bare and t.bare[part]) then local choice = D.pick(t, part) q.part, q.m, q.r, short = part, D.mood(t, part), chance(t.seeds[part]), "d" .. part:sub(1, 2) q.r.x()
     local F = part == "sound" and SOUND or part == "colour" and COLOUR or part == "shape" and (fx and FXSHAPE or SHAPE) or part == "move" and MOVE or SPACE
     if part == "shape" then local at = #p.cables F[choice](q) if not fx and (choice == "euclid" or choice == "steps") then q.beat = short .. "1." .. (choice == "steps" and "gate" or "out") end
-    else local sort = F[choice](q) if sort then tags[#tags + 1] = part .. "." .. choice .. "." .. tostring(sort) end end tags[#tags + 1] = part .. "." .. choice end
+    else local sort = F[choice](q) if sort then tags[#tags + 1] = part .. "." .. choice .. "." .. tostring(sort) end end tags[#tags + 1] = part .. "." .. choice end end
+  local extra = 0 if t.say and D.push then extra = D.push(t, p, of) end -- (dB)
   q.m = t.mood for id in pairs(q.off) do local m = q.byid[id] if m.type == "adsr" then m.set = m.set or {} m.set.note = "off" end end
   if not fx and (t.mood == "Bass" or t.mood == "Lead") then local R = chance(t.seeds.sound + 7) if R.yes(.6) then p.mods[#p.mods + 1] = { id = "dsgl", type = "glide", v = 1, k = { time = R.log(30, 130) }, set = { mode = "legato" } } of.dsgl = "sound" end end
-  tags[#tags + 1] = "mood." .. t.mood local db = GAIN[t.kind] and GAIN[t.kind].all or (fx and 0 or -9) local nums = numbers(p, q) for _, g in ipairs(tags) do db = db + (GAIN[t.kind] and GAIN[t.kind][g] or 0) end for _, g in ipairs(sorted(nums)) do db = db + nums[g] * (GAIN[t.kind] and GAIN[t.kind]["n." .. g] or 0) end
+  tags[#tags + 1] = "mood." .. t.mood local db = extra + (GAIN[t.kind] and GAIN[t.kind].all or (fx and 0 or -9)) local nums = numbers(p, q) for _, g in ipairs(tags) do db = db + (GAIN[t.kind] and GAIN[t.kind][g] or 0) end for _, g in ipairs(sorted(nums)) do db = db + nums[g] * (GAIN[t.kind] and GAIN[t.kind]["n." .. g] or 0) end
   p.mods[#p.mods + 1] = { id = "outp", type = "out", v = 3, k = { vol = math.floor(math.max(-30, math.min(10, db)) * 2 + .5) / 2 } } q.wire(q.out, "outp.in")
   local R = chance(t.seeds.space + t.seeds.move) p.name = R.of(FIRST[D.pick(t, "space")]) .. " " .. R.of(LAST[t.mood]) return p, of, tags, nums
 end

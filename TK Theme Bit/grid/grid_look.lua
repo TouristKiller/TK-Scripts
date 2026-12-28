@@ -1,7 +1,7 @@
 -- TK Grid: how things look. Colours, icons, knobs, sockets, cables and the small pictures in the modules. Only drawing:
 -- nothing in here knows about patches or REAPER. All icons are own line drawings.
 return function(ImGui, font, bold)
-local K = { BG = 0x0B0B0BFF, LINE = 0x151515FF, BOX = 0x191919FF, BOX2 = 0x222222FF, WELL = 0x0E0E0EFF, EDGE = 0x2C2C2CFF, TXT = 0xE6E6E6FF, DIM = 0x8E8E8EFF, OFF = 0x5A5A5AFF, WHITE = 0xFFFFFFFF }
+local K = { BG = 0x0B0B0BFF, LINE = 0x151515FF, BOX = 0x191919FF, BOX2 = 0x222222FF, WELL = 0x0E0E0EFF, EDGE = 0x2C2C2CFF, TXT = 0xE6E6E6FF, DIM = 0x8E8E8EFF, OFF = 0x5A5A5AFF, WHITE = 0xFFFFFFFF, PLATE = 0x1E1E1EFF, TILE = 0x1F1F1FFF, RING = 0x333333FF, CAP = 0x383838FF, RIM = 0x434343FF }
 -- (TK Theme Bit draws its windows in the colours of your theme: greys and this accent change, a colour with a meaning stays.
 -- What it takes for the accent is an orange of hue 17.5 - 27.5: so Filter has a slightly other one)
 local ACCENT = 0xFF8126FF
@@ -106,15 +106,15 @@ function K.wave(dl, w, x, y, r, c, th) if WAVE[w] then strokes(dl, WAVE[w], x, y
 local A0, A1 = 2.36, 7.07
 function K.knob(dl, x, y, r, z, v, zero, live, col, dark, lit)
   local R, a, b = r + 4 * z, A0 + (A1 - A0) * v, A0 + (A1 - A0) * zero
-  ImGui.DrawList_PathArcTo(dl, x, y, R, A0, A1, 28) ImGui.DrawList_PathStroke(dl, 0x333333FF, 0, 2.6 * z)
+  ImGui.DrawList_PathArcTo(dl, x, y, R, A0, A1, 28) ImGui.DrawList_PathStroke(dl, K.RING, 0, 2.6 * z)
   if math.abs(a - b) > .01 then ImGui.DrawList_PathArcTo(dl, x, y, R, math.min(a, b), math.max(a, b), 28) ImGui.DrawList_PathStroke(dl, col, 0, 2.6 * z) end
   local SK = reaper.TKBIT_SKIN if SK and SK.knob_light() then -- (a light theme: a white cap, and a grey one for what is dark otherwise)
     if dark then ImGui.DrawList_AddCircleFilled(dl, x, y, r, 0x464646FF, 28) local c, s = math.cos(a), math.sin(a) ImGui.DrawList_AddLine(dl, x + c * r * .3, y + s * r * .3, x + c * r * .92, y + s * r * .92, 0xE6E6E6FF, 2.2 * z)
     else SK.knob_cap(dl, x, y, r, lit) SK.knob_hand(dl, x, y, r, a) end
     if live then local q = A0 + (A1 - A0) * live ImGui.DrawList_AddCircleFilled(dl, x + math.cos(q) * R, y + math.sin(q) * R, 2.8 * z, 0xFFFFFFFF) end return end
   ImGui.DrawList_AddCircleFilled(dl, x, y + 1.2 * z, r, 0x000000A0, 28)
-  ImGui.DrawList_AddCircleFilled(dl, x, y, r, dark and (lit and 0x5A5A5AFF or 0x434343FF) or lit and 0xFFFFFFFF or 0xC4C4C4FF, 28)
-  ImGui.DrawList_AddCircleFilled(dl, x, y - .8 * z, r - 1.4 * z, dark and 0x383838FF or lit and 0xFAFAFAFF or 0xE4E4E4FF, 28)
+  ImGui.DrawList_AddCircleFilled(dl, x, y, r, dark and (lit and 0x5A5A5AFF or K.RIM) or lit and 0xFFFFFFFF or 0xC4C4C4FF, 28)
+  ImGui.DrawList_AddCircleFilled(dl, x, y - .8 * z, r - 1.4 * z, dark and K.CAP or lit and 0xFAFAFAFF or 0xE4E4E4FF, 28)
   local c, s = math.cos(a), math.sin(a) ImGui.DrawList_AddLine(dl, x + c * r * .3, y + s * r * .3, x + c * r * .92, y + s * r * .92, dark and 0xD0D0D0FF or 0x101010FF, 2.6 * z)
   if live then local q = A0 + (A1 - A0) * live ImGui.DrawList_AddCircleFilled(dl, x + math.cos(q) * R, y + math.sin(q) * R, 2.8 * z, 0xFFFFFFFF) end
 end

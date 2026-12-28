@@ -332,6 +332,18 @@ function di_step(x_, k_, c_) local(a1, a2, a3, a4, u, y1, y2, y3, y4) (
   this.s1 = 2 * y1 - this.s1;  this.s2 = 2 * y2 - this.s2;  this.s3 = 2 * y3 - this.s3;  this.s4 = 2 * y4 - this.s4;
   this.lo += (y4 - this.lo) * c_;  this.dc += (y4 - this.dc) * c_ * 0.1;  y4 - this.dc; );
 ]]
+-- ladder and ms20 of filter 4: the same equations. Above 18 kHz (at 48 kHz) the solving of filter 2 and 3 can shoot past the answer
+-- and not come back: then it howls (tests/ladder.lua, ms20.lua). When that happens (ladder more than 0.1 off, ms20 more than 2: it often is a little off, that is its sound) it is done again, from the sample before, with
+-- steps of 3.5 at most. Otherwise nothing is different, and it costs nothing
+do local t = LIB_TEXT.models:sub((LIB_TEXT.models:find("function ld_step", 1, true)))
+  local function rep(x, a, b) local i, j = x:find(a, 1, true) assert(i and not x:find(a, j, true), a) return x:sub(1, i - 1) .. b .. x:sub(j + 1) end
+  local ld, ms = t:match("^(.-\n%);\n)(.*)$")
+  -- (the second try is a function of its own: within the first it made every sample a third slower)
+  local function safe(x, name, args, start, test, was, a, b) local head, loop = x:match("^(function .-%) %(\n)"), x:match("\n(  while %(.-\n  %);\n)")
+    local again = rep(head, name .. "_step", name .. "_again") .. "  " .. start .. "  n = 0;\n" .. rep(loop, a, b):gsub("n < 8", "n < 16"):gsub("^  while %(", function(w) return w .. was end) .. ");\n"
+    return again .. rep(rep(x, name .. "_step", name .. "_safe"), loop, loop .. "  n > 7 && " .. test .. " ? this." .. name .. "_again(" .. args .. ");\n") end
+  ld = safe(ld, "ld", "v, g, k", "y1 = o1;  y2 = o2;  y3 = o3;  y4 = o4;", "abs(y4 - p4) + abs(y1 - p1) > 0.1", "  p2 = y2;  p3 = y3;", "y3 = a3 + b3 * y4;\n", "y3 = a3 + b3 * y4;\n    y1 = max(p1 - 3.5, min(p1 + 3.5, y1));  y2 = max(p2 - 3.5, min(p2 + 3.5, y2));  y3 = max(p3 - 3.5, min(p3 + 3.5, y3));  y4 = max(p4 - 3.5, min(p4 + 3.5, y4));\n")
+  LIB_TEXT.safe = ld:gsub("local%(t0", "local(p2, p3, t0", 1) .. safe(ms, "ms", "v, g, k, lo, hi, bp", "y1 = o1;  y2 = o2;", "abs(e1) + abs(e2) > 2", "", "y1 -= e1;", "e1 = max(-3.5, min(3.5, e1));  e2 = max(-3.5, min(3.5, e2));  y1 -= e1;") end
 LIB_TEXT.grain = [[
 GRE = time_precise() + rand(1); // (after a hand-over the grains look up their memory at once)
 // one grain: ph 0..1 through its window (0: free), ps where it reads (frames of rate lv), nc its own pitch, ga gb its place.
@@ -749,8 +761,8 @@ function Gen.build(p, opt)
   w("function gzero() (\n  " .. (#zero > 0 and table.concat(zero, " = ") .. " = 0;" or "0;"))
   for _, b in ipairs(bufs) do w(("  memset(%s, 0, %d);"):format(b[1], b[2])) end
   w(");\ngzero();")
-  if lib.diode then lib.models = true end
-  for _, l in ipairs { "models", "diode", "sampler" } do if lib[l] then w(LIB_TEXT[l]) end end
+  if lib.safe then lib.diode = true end if lib.diode then lib.models = true end
+  for _, l in ipairs { "models", "diode", "safe", "sampler" } do if lib[l] then w(LIB_TEXT[l]) end end
   if lib.grain then w(LIB_TEXT.grain) end
   if lib.reverb then w(LIB_TEXT.reverb) end
   if lib.pluck then w(LIB_TEXT.pluck) end
@@ -998,6 +1010,8 @@ hreq && sp >= samplesblock ? hdump();]]) end
   return txt, h, { ports = pn, ST = z.ST, V = z.V, g = label(gst), v = label(vst), bufs = bn, bw = bw, maxb = maxb, os = OS, poly = anyv and NV or 0, back = z.back, order = z.order, anyv = anyv, hn = tonumber(h, 16) }
 end
 
+-- a Ladder or MS-20 that can howl becomes filter 4, which sounds the same and does not. Only when a file is made anyway: what is in a project stays
+function Gen.cure(p) for _, m in ipairs(p.mods) do if m.type == "filter" and (m.v == 2 or m.v == 3) and m.set and (m.set.model == "ladder" or m.set.model == "ms20") then m.v = 4 end end return p end
 -- after another choice: a row that is shown now, and does not have what was set, goes to its first
 function Gen.fits(m) local set = Gen.setof(m) for _, o in ipairs(mdef(m).opts or {}) do if not o.when or o.when(set) then local on for _, x in ipairs(o[2]) do on = on or x == set[o[1]] end if not on then m.set = m.set or {} m.set[o[1]] = o[2][1] end end end end
 -- a knob's value <-> what REAPER calls the parameter's value (with :log=middle that is a place 0..1)

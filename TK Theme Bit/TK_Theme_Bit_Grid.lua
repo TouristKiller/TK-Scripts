@@ -57,7 +57,8 @@ local HELP = { audioin = "The sound that comes into this effect.", out = "What t
   adsr = "Envelope with its own amplifier: sound at in comes out as loud as the envelope. env = the envelope itself.", pan = "Left or right. Cable to mod moves it.", join = "Two sounds: one left, one right.", modout = "Lets this signal move a knob of any plug-in on this track, or of this Grid. Drag from its dot to a knob here or in TK Bit's Devices panel. For a plug-in's own window: turn the knob a little, then press the button.", scale = "Times Amount, plus Offset. Without a cable a fixed value." }
 -- making a wavetable yourself (E: what it needs of this window, filled in below)
 local E = {} local DR = dofile(FILES .. "grid_draw.lua")(ImGui, ctx, K, Gen, TB, S, E)
-local RO = dofile(FILES .. "grid_roll.lua")(ImGui, ctx, K, S, E, dofile(FILES .. "grid_dice.lua")(LIB)) -- (the dice)
+local DICE = dofile(FILES .. "grid_dice.lua")(LIB) local RO = dofile(FILES .. "grid_roll.lua")(ImGui, ctx, K, S, E, DICE) -- (the dice)
+local WZ = dofile(FILES .. "grid_wizard.lua").view(ImGui, ctx, K, S, E, DICE, RO, LIB, Gen) -- (building step by step)
 local BX = dofile(FILES .. "grid_box.lua")(ImGui, ctx, K, Gen, Def, S, E, LIB) -- (modules of your own)
 local W, TITLE, ROW, KH = Def.W, Def.TITLE, Def.ROW, Def.KH -- (W: most modules)
 local COL, KIND, NEWEST = K.COL, K.KIND, {} for t in pairs(COL) do NEWEST[t] = #LIB[t] end
@@ -244,7 +245,7 @@ end
 
 -- S.p has been changed: make it sound. Changes made meanwhile wait for the next round.
 function commit(name)
-  DR.check(S.p) BX.tidy(S.p)
+  DR.check(S.p) BX.tidy(S.p) Gen.cure(S.p)
   local ok, e = pcall(function() Gen.slots(S.p) Gen.build(S.p) end)
   if not ok then S.fresh = nil S.msg = tostring(e):gsub("^.-:%d+: ", "") S.key = nil S.busy = false return end
   if S.busy then S.again = name return end
@@ -283,7 +284,7 @@ local function add_grid(p)
   if S.p and hollow(S.p) and S.tr == r.GetSelectedTrack2(0, 0, true) then
     if p.name == "Empty" and #p.mods > 0 and S.p.fx and #S.p.mods > 0 then S.msg = "Grid " .. S.nr .. " is still empty: use this one." else load_example(p) end return end
   local tr = r.GetSelectedTrack2(0, 0, true) if not tr then S.msg = "Select a track first." return end
-  r.Undo_BeginBlock2(0) local ok, e = pcall(Link.add, tr, fresh_copy(p)) r.Undo_EndBlock2(0, "Grid: add " .. p.name, -1)
+  r.Undo_BeginBlock2(0) local ok, e = pcall(Link.add, tr, Gen.cure(fresh_copy(p))) r.Undo_EndBlock2(0, "Grid: add " .. p.name, -1)
   S.key = nil S.msg = ok and "" or tostring(e) S.tr = tr S.nr = #grids(tr)
 end
 -- the Grid in view goes off the track; knobs its Modulator Outs moved stand still again where they were set
@@ -1012,11 +1013,11 @@ local SUM -- (the width of what is drawn while this counts)
 local function gap(n) if SUM then SUM = SUM + (n or 2) end ImGui.SameLine(ctx, 0, n or 2) end
 -- the keys of the top row: a word or an icon on a small plate, orange when it is on
 local function room_for(w) if SUM then SUM = SUM + w end if ROOM and ImGui.GetContentRegionAvail(ctx) < w + ROOM then ImGui.NewLine(ctx) ROOM = 0 end end
-local CHIP, PLATE, LIT = 24, 0x1E1E1EFF, 0x38200EFF
+local CHIP, LIT = 24, 0x38200EFF
 local function chip(label, lit, tip, arrow)
   local text = label:gsub("##.*", "") local w = ImGui.CalcTextSize(ctx, text) + 16 + (arrow and 13 or 0) room_for(w)
   local hit = ImGui.InvisibleButton(ctx, "chip " .. label, w, CHIP) local over = ImGui.IsItemHovered(ctx) local x, y = ImGui.GetItemRectMin(ctx) local dl = ImGui.GetWindowDrawList(ctx)
-  ImGui.DrawList_AddRectFilled(dl, x, y, x + w, y + CHIP, over and (lit and 0x4A2B14FF or 0x2E2E2EFF) or lit and LIT or PLATE, 4) local c = lit and K.ORANGE or 0xCCCCCCFF
+  ImGui.DrawList_AddRectFilled(dl, x, y, x + w, y + CHIP, over and (lit and 0x4A2B14FF or 0x2E2E2EFF) or lit and LIT or K.PLATE, 4) local c = lit and K.ORANGE or 0xCCCCCCFF
   ImGui.DrawList_AddText(dl, x + 8, y + (CHIP - ImGui.GetTextLineHeight(ctx)) / 2, c, text)
   if arrow then local cx, cy = x + w - 11, y + CHIP / 2 + 1 ImGui.DrawList_AddTriangleFilled(dl, cx - 3.5, cy - 2, cx + 3.5, cy - 2, cx, cy + 2.5, lit and K.ORANGE or 0x8C8C8CFF) end
   if tip and over then ImGui.SetTooltip(ctx, tip) end return hit
@@ -1031,11 +1032,13 @@ local ICON = {
   look = { (function() local t = {} for i = 0, 24 do t[i + 1] = { 6 * math.cos(math.pi * i / 12), 6 * math.sin(math.pi * i / 12) } end return t end)(), r = { { 0, -5, 2.4, 10, true }, { 2.4, -4, 1.8, 8, true } } },
   map = { r = { { -7, -5, 14, 10 }, { -5, -3, 5, 4, true } } },
   dice = { r = { { -6, -6, 12, 12 }, { -3.8, -3.8, 2.4, 2.4, true }, { -1.2, -1.2, 2.4, 2.4, true }, { 1.4, 1.4, 2.4, 2.4, true } } },
+  wand = { { { -6, 6 }, { 1.5, -1.5 } }, { { 3.5, -7 }, { 3.5, -3.4 } }, { { 7, -3.5 }, { 3.9, -3.5 } }, { { 6, -6 }, { 4.6, -4.6 } }, { { 6, -1 }, { 4.8, -2.2 } }, { { 1, -6 }, { 2.2, -4.8 } } },
+  bay = { { { -1.5, -3 }, { .5, -3 }, { .5, 3 }, { 2, 3 } }, r = { { -7, -5.2, 5, 4.4 }, { 2, .8, 5, 4.4 } } },
   over = { { { 3.5, -5 }, { -7, -5 }, { -7, 2.5 } }, r = { { -3.5, -1.5, 10.5, 6.5, true } } },
 }
 local function icon(id, lit, tip, w)
   w = w or 26 room_for(w) local hit = ImGui.InvisibleButton(ctx, "icon " .. id, w, CHIP) local over = ImGui.IsItemHovered(ctx) local x, y = ImGui.GetItemRectMin(ctx) local dl = ImGui.GetWindowDrawList(ctx)
-  ImGui.DrawList_AddRectFilled(dl, x, y, x + w, y + CHIP, over and (lit and 0x4A2B14FF or 0x2E2E2EFF) or lit and LIT or PLATE, 4) local c, cx, cy = lit and K.ORANGE or 0xCCCCCCFF, x + w / 2, y + CHIP / 2
+  ImGui.DrawList_AddRectFilled(dl, x, y, x + w, y + CHIP, over and (lit and 0x4A2B14FF or 0x2E2E2EFF) or lit and LIT or K.PLATE, 4) local c, cx, cy = lit and K.ORANGE or 0xCCCCCCFF, x + w / 2, y + CHIP / 2
   if id == "help" then ImGui.DrawList_AddText(dl, cx - ImGui.CalcTextSize(ctx, "?") / 2, y + (CHIP - ImGui.GetTextLineHeight(ctx)) / 2, c, "?") else
     for _, l in ipairs(ICON[id]) do local t = {} for i, p in ipairs(l) do t[i] = { cx + p[1], cy + p[2] } end K.line(dl, t, c, 1.5) end
     for _, q in ipairs(ICON[id].r or {}) do local a, b = cx + q[1], cy + q[2] if q[5] then ImGui.DrawList_AddRectFilled(dl, a, b, a + q[3], b + q[4], c, 1) else ImGui.DrawList_AddRect(dl, a, b, a + q[3], b + q[4], c, 1, 0, 1.3) end end end
@@ -1046,10 +1049,20 @@ local function line_between() gap(8) local x, y = ImGui.GetCursorScreenPos(ctx) 
 -- a list that folds out under the key just drawn. body(row): row(text, id, lit, tip) is one line, true when clicked. It stays
 -- open while you try one after another (stay), or closes at a click; a click beside it always closes it
 local MENU = {}
+-- where a list goes: inside this window as long as there is room for it, with a scrollbar when it is longer. One that sticks
+-- out is a window of its own to Windows, and with OpenGL ReaImGui keeps a little memory of every one. Only when it opens
+-- does it look for its place: after that it stays where it is. The width is known from the second frame on
+function MENU.place(id, x, y, wmin, wmax, hmax)
+  local at, w = MENU.at, MENU.win if not at or at.id ~= id then at = { id = id, n = 0 } MENU.at = at end at.n = at.n + 1
+  local room = w and w[2] + w[4] - 6 - y or 0 if room < 260 then room = 1e6 end
+  if at.n <= 2 then if at.w and w and x + at.w > w[1] + w[3] - 6 and at.w <= w[3] - 12 then x = w[1] + w[3] - 6 - at.w end ImGui.SetNextWindowPos(ctx, x, y) end
+  ImGui.SetNextWindowSizeConstraints(ctx, wmin or 0, 0, wmax or 1e6, math.min(room, hmax or 1e6))
+end
+function MENU.seen(id, on) if on then MENU.at.w = ImGui.GetWindowSize(ctx) elseif MENU.at and MENU.at.id == id then MENU.at = nil end end
 local function fold(id, hit, stay, body)
   if hit then ImGui.OpenPopup(ctx, id) end local x = ImGui.GetItemRectMin(ctx) local _, y2 = ImGui.GetItemRectMax(ctx)
-  ImGui.SetNextWindowPos(ctx, x, y2 + 3, ImGui.Cond_Appearing) ImGui.PushStyleColor(ctx, ImGui.Col_PopupBg, 0x1C1C1CFF) ImGui.PushStyleVar(ctx, ImGui.StyleVar_WindowPadding, 10, 8) ImGui.PushStyleVar(ctx, ImGui.StyleVar_ItemSpacing, 8, 5)
-  if ImGui.BeginPopup(ctx, id) then local room, sum, fresh_open = ROOM, SUM, MENU.open ~= id ROOM, SUM = nil, nil MENU.open, MENU.rows = id, {} MENU.wide = 150
+  if ImGui.IsPopupOpen(ctx, id) then MENU.place(id, x, y2 + 3) else MENU.seen(id) end ImGui.PushStyleColor(ctx, ImGui.Col_PopupBg, 0x1C1C1CFF) ImGui.PushStyleVar(ctx, ImGui.StyleVar_WindowPadding, 10, 8) ImGui.PushStyleVar(ctx, ImGui.StyleVar_ItemSpacing, 8, 5)
+  if ImGui.BeginPopup(ctx, id) then local room, sum, fresh_open = ROOM, SUM, MENU.open ~= id ROOM, SUM = nil, nil MENU.open, MENU.rows = id, {} MENU.wide = 150 MENU.seen(id, true)
     body(function(text, n, lit, tip)
       ImGui.PushStyleColor(ctx, ImGui.Col_Text, lit and K.ORANGE or 0xD0D0D0FF) local click = ImGui.Selectable(ctx, text .. "##" .. n, false, stay and ImGui.SelectableFlags_DontClosePopups or 0, MENU.wide) ImGui.PopStyleColor(ctx)
       local a, b = ImGui.GetItemRectMin(ctx) local c, d = ImGui.GetItemRectMax(ctx) MENU.rows[text] = { (a + c) / 2, (b + d) / 2 } if tip and ImGui.IsItemHovered(ctx) then ImGui.SetTooltip(ctx, tip) end return click
@@ -1157,6 +1170,33 @@ local LOOK = { SK = r.TKBIT_SKIN, KEY = "grid_colours" }
 function LOOK.now() return r.GetExtState(LOOK.SK.EXT, LOOK.KEY) end
 function LOOK.set(v) local SK = LOOK.SK r.SetExtState(SK.EXT, LOOK.KEY, v, true) SK.KEY = v ~= "" and LOOK.KEY or "panel_colours" SK.set_look(LOOK.KEY, v) end
 if LOOK.SK and LOOK.now() ~= "" then LOOK.set(LOOK.now()) LOOK.SK.watch() end
+-- TK Patchbay, when it is installed too and knows the way here: its own small file opens it on a track's FX chain. Without that
+-- file, or with one of a kind this does not know, there is no key
+local BAY = {}
+for _, n in ipairs { "TKFXBPatchbayOpen.lua", "TKFXBPatchbayOpen_Standalone.lua" } do local f = HERE .. "../FX/" .. n
+  if not BAY.m and r.file_exists(f) then local ok, m = pcall(dofile, f) if ok and type(m) == "table" and m.api == 1 and type(m.open) == "function" then BAY.m = m end end end
+-- (after this window is drawn: opening it can start another script)
+-- a newer one also gives the Patchbay as tabs in this window: Project | Chain | Grid (set up in the first frame)
+BAY.tabs = BAY.m and BAY.m.tabs
+function BAY.up() local t = BAY.tabs if not t then return end BAY.tabs = nil
+  local ok, q = pcall(t, { ctx = ctx, K = K, over = function() return OV.on end, close = function() S.quit = true end }) if ok and type(q) == "table" then BAY.t = q end end
+function BAY.go() local tr = S.tr local g = r.TrackFX_GetFXGUID(tr, S.fx) if not g then return end r.defer(function()
+  if not r.ValidatePtr2(0, tr, "MediaTrack*") then return end
+  local ok, done = pcall(BAY.m.open, tr, g) if not ok or done == false then S.msg = "The Patchbay did not open." end end) end
+-- in the colours of a dark theme: many have their greys so close together that the lines and the modules sink into the
+-- background. What lies too close to it here gets some of the text's colour, until it is as far off as in Bit's own colours
+LOOK.own, LOOK.apart = {}, { LINE = { "BG", 10 }, BOX = { "BG", 14 }, BOX2 = { "BG", 23 }, PLATE = { "WIN", 16 }, TILE = { "WIN", 17 },
+  RING = { "BOX", 20 }, CAP = { "BOX", 25 }, RIM = { "BOX", 35 } }
+for k in pairs(LOOK.apart) do LOOK.own[k] = K[k] end
+function LOOK.light(c) return ((c >> 24 & 255) * 299 + (c >> 16 & 255) * 587 + (c >> 8 & 255) * 114) / 1000 end
+function LOOK.tone() local SK = LOOK.SK if not SK then return end
+  local own = LOOK.own if not SK.on or SK.light then for k, c in pairs(own) do K[k] = c end return end
+  local txt, base = SK.map(0xE6E6E6FF, 1), { BG = LOOK.light(SK.map(K.BG, 3)), WIN = LOOK.light(SK.map(0x0E0E0EFF)) } local tl = LOOK.light(txt)
+  base.BOX = math.max(LOOK.light(SK.map(own.BOX, 3)), base.BG + LOOK.apart.BOX[2])
+  for k, a in pairs(LOOK.apart) do local c = SK.map(own[k], 3) local l, want = LOOK.light(c), base[a[1]] + a[2]
+    if l < want and tl > want then local t, o = (want - l) / (tl - l), 255
+      for b = 8, 24, 8 do local v = c >> b & 255 o = o | math.floor(v + ((txt >> b & 255) - v) * t + .5) << b end
+      K[k] = o SK.keep(o) else K[k] = own[k] end end end
 local function right_side()
   if S.p then
     if S.fx and Gen.takes(S.p) then ear() gap(4) end
@@ -1176,6 +1216,7 @@ local function right_side()
     if icon("scope", S.scope, "Scope: shows what comes out of the chosen module") then S.scope = not S.scope end gap(4)
     if icon("map", MAP.on, "Map: the whole Grid small, in the corner. Drag in it to go there, click a module to zoom to it, mouse wheel: zoom. It stays away while you see everything already") then MAP.on = not MAP.on r.SetExtState("TK Grid", "map", MAP.on and "1" or "0", true) end gap(4)
   end
+  if BAY.m and S.fx then if icon("bay", false, "Patchbay: shows this Grid in the FX chain of its track") then if BAY.t then BAY.t.to("chain", S.tr, r.TrackFX_GetFXGUID(S.tr, S.fx)) else BAY.go() end end gap(4) end
   if LOOK.SK then fold("look", icon("look", MENU.open == "look", "The colours of this window: Bit's own, or those of your REAPER theme"), false, function(row) local v = LOOK.now()
     if row("Colours of my theme", "any", v == "any", "Goes along with the REAPER theme you use, dark or light") then LOOK.set("any") end
     if row("Bit's own colours", "bit", v == "bit", "Dark, with orange, whatever theme you use") then LOOK.set("bit") end
@@ -1189,14 +1230,15 @@ local function toolbar()
     local x, y = ImGui.GetCursorPos(ctx) ImGui.SetCursorPos(ctx, ImGui.GetWindowWidth(ctx) - 34, y)
     if icon("cross", false, "Close the Grid") then S.quit = true end ImGui.SetCursorPos(ctx, x, y)
   end
-  STEP.run() RO.step() ROOM = OV.on and 30 or 0
-  -- on the left: the track
+  STEP.run() RO.step() WZ.run() ROOM = OV.on and 30 or 0
+  -- on the left: the tabs, the track
+  if BAY.t then BAY.t.bar(S.tr, S.fx) end
   local _, name = r.GetTrackName(S.tr) local nx, ny = ImGui.GetCursorScreenPos(ctx) local nw = ImGui.CalcTextSize(ctx, name) ImGui.Dummy(ctx, nw, CHIP) ImGui.DrawList_AddText(ImGui.GetWindowDrawList(ctx), nx, ny + (CHIP - ImGui.GetTextLineHeight(ctx)) / 2, 0x969696FF, name)
   -- the presets: before the names of the Grids, so these keys stay where they are whatever is loaded
   gap(12) if icon("back", false, "The preset before this one. It takes the place of this Grid (Ctrl+Z brings it back)", 24) then STEP.go(-1) end gap(2)
   fold("presets", chip("Presets", MENU.open == "presets", "Ready-made synths and effects, and your own", true), true, presets)
   gap(2) if icon("on", false, "The next preset. It takes the place of this Grid (Ctrl+Z brings it back)", 24) then STEP.go(1) end
-  gap(6) if icon("dice", RO.on, "Dice: throws a new Grid for you") then RO.on = not RO.on end line_between()
+  gap(6) if icon("dice", RO.on, "Dice: throws a new Grid for you") then RO.on = not RO.on WZ.on = false end gap(4) if icon("wand", WZ.on, "Build: make a synth or effect step by step, by choosing") then WZ.on = not WZ.on RO.on = false end line_between()
   -- the Grids of this track, and a new one
   for i, fx in ipairs(S.list or {}) do if i > 1 then gap(4) end if chip(tab_name(i, fx) .. "##tab" .. i, S.nr == i, "Grid " .. i .. " on this track") and S.nr ~= i then S.nr = i S.key = nil end end
   if S.p or #(S.list or {}) > 0 then gap(4)
@@ -1267,9 +1309,9 @@ local function palette()
         if ImGui.IsItemActive(ctx) and ImGui.IsMouseDragging(ctx, 0, 6) and not S.drag then S.drag = { "new", t = t } end
         if over and not S.drag then ImGui.SetTooltip(ctx, (HELP[t] or "") .. "\n\nClick: add. Drag: put it down, into a cable, or on a module to replace that one.") end
         local x0, y0 = ImGui.GetItemRectMin(ctx) local mx = x0 + cw / 2
-        ImGui.DrawList_AddRectFilled(dl, mx - 24, y0 + 6, mx + 24, y0 + 54, over and 0x303030FF or 0x1F1F1FFF, 7)
+        ImGui.DrawList_AddRectFilled(dl, mx - 24, y0 + 6, mx + 24, y0 + 54, over and 0x303030FF or K.TILE, 7)
         K.icon(dl, t, mx, y0 + 30, 11, col, 1.7)
-        if #d.ins > 0 then K.port(dl, mx - 19, y0 + 30, .55, 0x8A8A8AFF, false, false, 0x1F1F1FFF) end if #d.outs > 0 then K.port(dl, mx + 19, y0 + 30, .55, col, false, false, 0x1F1F1FFF) end
+        if #d.ins > 0 then K.port(dl, mx - 19, y0 + 30, .55, 0x8A8A8AFF, false, false, K.TILE) end if #d.outs > 0 then K.port(dl, mx + 19, y0 + 30, .55, col, false, false, K.TILE) end
         K.mid(ctx, dl, mx, y0 + 62, over and TXT or 0xC4C4C4FF, d.name, 12) x = x + cw end end end end
     local cat = S.cat or "All" if find or cat == "All" or cat == "My modules" then local none if not find and cat == "All" and #BX.list > 0 then x = x + 12 end x, none = BX.shelf(dl, x, find, function(q) local v = S.view or { w = 600, h = 400 } local x, y = BX.free(math.floor(v.w / S.z / 2 - S.x - W / 2), math.floor(v.h / S.z / 2 - S.y - 60)) BX.add(q, x, y) end)
       if none and cat == "My modules" and not find then ImGui.SetCursorPos(ctx, 14, 26) ImGui.TextDisabled(ctx, "Nothing here yet. Choose some modules (the key with two blocks, top right), make them one, and keep it.") end
@@ -1324,10 +1366,11 @@ end
 -- the tracks for Sidechain In: a click on or off, it stays open
 local SIDE = {}
 local function sources()
-  if S.pick then S.pick = nil ImGui.OpenPopup(ctx, "sources") end
-  ImGui.PushStyleColor(ctx, ImGui.Col_PopupBg, 0x1C1C1CFF) ImGui.PushStyleVar(ctx, ImGui.StyleVar_WindowPadding, 10, 8) ImGui.PushStyleVar(ctx, ImGui.StyleVar_ItemSpacing, 8, 5) ImGui.SetNextWindowSizeConstraints(ctx, 200, 40, 340, 420)
+  if S.pick then S.pick = nil ImGui.OpenPopup(ctx, "sources") SIDE.x, SIDE.y = ImGui.GetMousePos(ctx) end
+  if SIDE.x and ImGui.IsPopupOpen(ctx, "sources") then MENU.place("sources", SIDE.x, math.min(SIDE.y, math.max(MENU.win[2], MENU.win[2] + MENU.win[4] - 270)), 200, 340, 420) else MENU.seen("sources") end
+  ImGui.PushStyleColor(ctx, ImGui.Col_PopupBg, 0x1C1C1CFF) ImGui.PushStyleVar(ctx, ImGui.StyleVar_WindowPadding, 10, 8) ImGui.PushStyleVar(ctx, ImGui.StyleVar_ItemSpacing, 8, 5)
   SIDE.open = ImGui.BeginPopup(ctx, "sources") SIDE.rows = {}
-  if SIDE.open then ImGui.TextDisabled(ctx, "Listen to")
+  if SIDE.open then MENU.seen("sources", true) ImGui.TextDisabled(ctx, "Listen to")
     if S.tr == r.GetMasterTrack(0) then ImGui.TextDisabled(ctx, "Tracks cannot send to the master.") else
       local on, no, any = {}, Link.after(S.tr), false for _, q in ipairs(Link.sources(S.tr)) do on[q.tr] = true end
       for i = 0, r.CountTracks(0) - 1 do local t = r.GetTrack(0, i) if on[t] or not no[t] then any = true
@@ -1340,10 +1383,14 @@ local function sources()
   if SIDE.now then local t = SIDE.now SIDE.now = nil if r.ValidatePtr2(0, t, "MediaTrack*") then Link.source(S.tr, t) end end
 end
 local function draw()
-  Link.follow()
+  BAY.up() local away = BAY.t and BAY.t.away() -- (before refresh: that takes the request to show a Grid)
+  MENU.win = { ImGui.GetWindowPos(ctx) } MENU.win[3], MENU.win[4] = ImGui.GetWindowSize(ctx)
+  Link.follow() LOOK.tone()
   refresh() MO.look()
   if S.p and S.p.mods and S.fx and not S.busy and not S.drag then touched() routes() end
-  if not S.tr then ImGui.Text(ctx, "Select a track.") if OV.on then gap(26) if key("Over arrange", true, "Back to a window of its own") then OV.want = false end gap() if key("X##close", false, "Close the Grid") then S.quit = true end end return end
+  -- another tab is up: what was under way here goes on
+  if away then S.drag = nil if S.tr then STEP.run() RO.step() WZ.run() end BAY.t.draw() return end
+  if not S.tr then if BAY.t then BAY.t.bar() end ImGui.Text(ctx, "Select a track.") if OV.on then gap(26) if key("Over arrange", true, "Back to a window of its own") then OV.want = false end gap() if key("X##close", false, "Close the Grid") then S.quit = true end end return end
   toolbar()
   if S.msg ~= "" then ImGui.TextColored(ctx, 0xFFB52EFF, S.msg) end
   if S.help then
@@ -1354,11 +1401,11 @@ local function draw()
       ImGui.PopTextWrapPos(ctx) ImGui.EndChild(ctx) end
     return
   end
-  if not S.p then if RO.on then ImGui.Separator(ctx) RO.tray() end ImGui.TextWrapped(ctx, "No Grid on this track yet. + Poly Grid gives a small synth, + FX Grid an effect to start from; the two empty ones have nothing in them. For a synth: arm the track and choose your MIDI keyboard as its input.") return end
+  if not S.p then if RO.on or WZ.on then ImGui.Separator(ctx) if WZ.on then WZ.tray() else RO.tray() end end ImGui.TextWrapped(ctx, "No Grid on this track yet. The magic wand above builds one with you, step by step. + Poly Grid gives a small synth, + FX Grid an effect to start from; the two empty ones have nothing in them. For a synth: arm the track and choose your MIDI keyboard as its input.") return end
   local deaf = deaf_to() if deaf then
     ImGui.AlignTextToFramePadding(ctx) ImGui.TextColored(ctx, 0xFFB52EFF, "Grid " .. deaf .. " keeps the notes for itself, so this effect does not hear them.")
     gap(10) if key("Let them through", true, "Turns on Pass notes in Grid " .. deaf) and not S.busy then let_through(deaf) end end
-  local dm = DR.module() ImGui.Separator(ctx) if dm then elseif RO.on then RO.tray() else palette() end -- (while you draw, that room is for the drawing)
+  local dm = DR.module() ImGui.Separator(ctx) if dm then elseif WZ.on then WZ.tray() elseif RO.on then RO.tray() else palette() end -- (while you draw, that room is for the drawing)
   local tm = S.tb and mod(S.tb) if not tm or tm.type ~= "wtable" then S.tb = nil end
   if S.bx and (S.tb or not BX.find(S.bx)) then S.bx = nil end
   if ImGui.BeginChild(ctx, "patch", (S.tb or S.bx) and -316 or 0, dm and -DR.H or 0, 0, ImGui.WindowFlags_NoScrollbar | ImGui.WindowFlags_NoScrollWithMouse) then canvas() ImGui.EndChild(ctx) end
@@ -1410,5 +1457,5 @@ local function says_open(v)
 end
 says_open(1)
 r.atexit(function() DR.quit() says_open(0) if r.set_action_options and not GRID_TEST then r.set_action_options(8) end r.gmem_write(42, 0) r.gmem_write(44, 0) r.DeleteExtState("TK_KNOB_DRAG", "src", false) end)
-if GRID_TEST then GRID_TEST.BLANK, GRID_TEST.add_grid = BLANK, add_grid GRID_TEST.LOOK, GRID_TEST.BX = LOOK, BX GRID_TEST.RO = RO GRID_TEST.STEP = STEP GRID_TEST.SH = SH GRID_TEST.DR = DR GRID_TEST.MO = MO GRID_TEST.TB = TB GRID_TEST.SIDE = SIDE GRID_TEST.set_table = set_table GRID_TEST.SP = SP GRID_TEST.kplace = kplace GRID_TEST.remove = remove_grid GRID_TEST.OV = OV GRID_TEST.OWN = OWN GRID_TEST.MENU = MENU GRID_TEST.tab_name = tab_name GRID_TEST.deaf = function() return deaf_to() end GRID_TEST.let = let_through GRID_TEST.ONLY = ONLY GRID_TEST.load_example = load_example GRID_TEST.look_up = look_up GRID_TEST.S, GRID_TEST.EX, GRID_TEST.POLY, GRID_TEST.drop, GRID_TEST.mod, GRID_TEST.insert, GRID_TEST.kget, GRID_TEST.kset, GRID_TEST.height, GRID_TEST.def, GRID_TEST.commit, GRID_TEST.load, GRID_TEST.add, GRID_TEST.del, GRID_TEST.Link, GRID_TEST.Gen = S, EXAMPLES, POLY, drop_new, mod, insert, kget, kset, height, def, commit, load_example, add_module, del_module, Link, Gen end
+if GRID_TEST then GRID_TEST.BLANK, GRID_TEST.add_grid = BLANK, add_grid GRID_TEST.LOOK, GRID_TEST.BX = LOOK, BX GRID_TEST.RO = RO GRID_TEST.WZ, GRID_TEST.DICE = WZ, DICE GRID_TEST.STEP = STEP GRID_TEST.SH = SH GRID_TEST.DR = DR GRID_TEST.MO = MO GRID_TEST.TB = TB GRID_TEST.SIDE = SIDE GRID_TEST.set_table = set_table GRID_TEST.SP = SP GRID_TEST.kplace = kplace GRID_TEST.remove = remove_grid GRID_TEST.OV = OV GRID_TEST.OWN = OWN GRID_TEST.MENU = MENU GRID_TEST.tab_name = tab_name GRID_TEST.deaf = function() return deaf_to() end GRID_TEST.let = let_through GRID_TEST.ONLY = ONLY GRID_TEST.load_example = load_example GRID_TEST.look_up = look_up GRID_TEST.S, GRID_TEST.EX, GRID_TEST.POLY, GRID_TEST.drop, GRID_TEST.mod, GRID_TEST.insert, GRID_TEST.kget, GRID_TEST.kset, GRID_TEST.height, GRID_TEST.def, GRID_TEST.commit, GRID_TEST.load, GRID_TEST.add, GRID_TEST.del, GRID_TEST.Link, GRID_TEST.Gen = S, EXAMPLES, POLY, drop_new, mod, insert, kget, kset, height, def, commit, load_example, add_module, del_module, Link, Gen end
 r.defer(loop)
