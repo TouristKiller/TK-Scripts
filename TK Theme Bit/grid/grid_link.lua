@@ -34,7 +34,10 @@ local function unb64(s) local o, n, b = {}, 0, 0 for c in s:gmatch("[%w%+/]") do
 function Link.patch(tr, fx)
   local _, c = r.GetTrackStateChunk(tr, "", false)
   local a, z = find(c, r.TrackFX_GetFXGUID(tr, fx)) if not a then return end
-  local ser = c:sub(a, z):match("<JS_SER\r?\n(.-)>") if not ser then return end
+  local ser = c:sub(a, z):match("<JS_SER\r?\n(.-)>")
+  -- (a plug-in that did not start has nothing in the project: then as it is in its file)
+  if not ser then local h = Link.ident(tr, fx) local f = h and io.open(("%s/%s%s"):format(dir(), h, Link.EXT), "rb") if not f then return end
+    local t = f:read("a"):match("\n//PATCH ([^\r\n]+)") f:close() local ok, p = pcall(Gen.decode, t or "") return ok and type(p) == "table" and p or nil end
   local raw = unb64(ser) if #raw < 9 then return end
   local n = ("<I4"):unpack(raw, 5)
   local ok, p = pcall(Gen.decode, raw:sub(9, 8 + n)) return ok and type(p) == "table" and p or nil

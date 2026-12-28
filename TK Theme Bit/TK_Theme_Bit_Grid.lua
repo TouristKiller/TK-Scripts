@@ -3,6 +3,7 @@
 -- one JSFX of it, grid_link.lua puts it on the track. A knob is a parameter of that JSFX; only another cable, module or
 -- mode makes a new one.
 local r = reaper
+pcall(dofile, (debug.getinfo(1, "S").source:match("^@?(.*[\\/])") or "") .. "TK_Theme_Bit_Skin.lua") -- (in the colours of the theme, when TK Theme Bit is set so)
 local HERE = debug.getinfo(1, "S").source:match([[^@?(.*[\/])[^\/]-$]])
 if not r.ImGui_GetBuiltinPath then r.MB("TK Grid needs ReaImGui (ReaPack: ReaTeam Extensions).", "TK Grid", 0) return end
 package.path = r.ImGui_GetBuiltinPath() .. "/?.lua;" .. package.path
@@ -25,7 +26,8 @@ local Def = dofile(FILES .. "grid_def.lua")(Gen, K)
 local S = { msg = "", x = 0, y = 0, z = 1, sel = nil, busy = false, scope = true }
 
 local ONLY = { audioin = "fx", cross = "fx", glide = "poly", pan = "poly", join = "poly" }
-local HELP = { audioin = "The sound that comes into this effect.", out = "What the effect gives back.", filter = "Three models: clean, ladder (Moog) and MS-20. Cable to mod moves the cutoff.",
+local HELP = { audioin = "The sound that comes into this effect.", out = "What the effect gives back.", filter = "Five models: clean, ladder (Moog), MS-20, SEM (Oberheim: Low - High goes from low-pass over notch to high-pass) and 303 (acid). A cable on mod moves the cutoff.",
+  comp = "Compressor: what is louder than Threshold gets less loud, by Ratio. For punch (slow Attack), glue or more loudness. A cable on key: another sound decides, so a kick can make a pad pump. gr says how much is taken off, to move a knob with. In a synth it works on all notes together, so put it near Out.",
   delay = "Echo. Plug something into fb to put modules in the feedback.", drive = "Soft distortion.", crush = "Fewer samples and fewer bits.", allpass = "Turns the phase. Several in a row: phaser or smear.",
   blend = "Balance between the untouched and the treated sound.", mix = "Four sounds together.", vca = "Loudness times what comes in at gain. With a Tone: ring modulation.", cross = "Swaps left and right, for ping-pong.",
   reverb = "A room around all notes together. Decay: how long. Damp: the highs go sooner. Shimmer: the tail climbs in octaves. Mix is dry against wet, so it can sit right before Out.",
@@ -56,6 +58,7 @@ local HELP = { audioin = "The sound that comes into this effect.", out = "What t
 -- making a wavetable yourself (E: what it needs of this window, filled in below)
 local E = {} local DR = dofile(FILES .. "grid_draw.lua")(ImGui, ctx, K, Gen, TB, S, E)
 local RO = dofile(FILES .. "grid_roll.lua")(ImGui, ctx, K, S, E, dofile(FILES .. "grid_dice.lua")(LIB)) -- (the dice)
+local BX = dofile(FILES .. "grid_box.lua")(ImGui, ctx, K, Gen, Def, S, E, LIB) -- (modules of your own)
 local W, TITLE, ROW, KH = Def.W, Def.TITLE, Def.ROW, Def.KH -- (W: most modules)
 local COL, KIND, NEWEST = K.COL, K.KIND, {} for t in pairs(COL) do NEWEST[t] = #LIB[t] end
 
@@ -124,7 +127,7 @@ local KEY, places, arrange = Def.KEY, Def.places, Def.arrange
 local function keep_places(tr, h, p)
   local _, s = r.GetSetMediaTrackInfo_String(tr, KEY, "", false) local o = {}
   for line in s:gmatch("[^\n]+") do if line:match("^%S+") ~= h and #o < 20 then o[#o + 1] = line end end
-  local t = {} for _, m in ipairs(p.mods) do t[#t + 1] = ("%s,%d,%d"):format(m.id, m.x // 1, m.y // 1) end
+  p = BX.flat(p) local t = {} for _, m in ipairs(p.mods) do t[#t + 1] = ("%s,%d,%d"):format(m.id, m.x // 1, m.y // 1) end
   table.insert(o, 1, h .. " " .. table.concat(t, ";"))
   r.GetSetMediaTrackInfo_String(tr, KEY, table.concat(o, "\n"), true)
   r.Undo_OnStateChangeEx2(0, "Grid: move module", 1, -1)
@@ -241,7 +244,7 @@ end
 
 -- S.p has been changed: make it sound. Changes made meanwhile wait for the next round.
 function commit(name)
-  DR.check(S.p)
+  DR.check(S.p) BX.tidy(S.p)
   local ok, e = pcall(function() Gen.slots(S.p) Gen.build(S.p) end)
   if not ok then S.fresh = nil S.msg = tostring(e):gsub("^.-:%d+: ", "") S.key = nil S.busy = false return end
   if S.busy then S.again = name return end
@@ -251,7 +254,7 @@ function commit(name)
   local tr, fx = S.tr, S.fx
   local pre = S.pre S.pre = nil
   local fresh = S.fresh S.fresh = nil Link.fresh = fresh Link.force = force
-  local new = clone(S.p) Link.pre = function() tidy_links(tr, fx, fresh and { mods = {} } or new) if pre then pre() end end
+  local new = BX.flat(S.p) Link.pre = function() tidy_links(tr, fx, fresh and { mods = {} } or new) if pre then pre() end end
   local good, why = Link.swap(tr, fx, new, true, function(res, t, went, how)
     S.busy = false S.ours = select(6, lasttouch())
     if not res then S.key = nil S.msg = "That change did not work, the effect is as it was." return end
@@ -270,20 +273,28 @@ local function fresh_copy(p, old)
   for _, m in ipairs(p.mods) do if not m.x then arrange(p) break end end
   return p
 end
+-- a Grid with nothing in it yet: whatever is opened takes its place, a synth or an effect
+local EMPTY = { audioin = true, out = true, note = true }
+local function hollow(p) for _, m in ipairs(p.mods) do if not EMPTY[m.type] then return false end end return true end
+local function takes_place(p) return S.p and ((S.p.fx or false) == (p.fx or false) or hollow(S.p)) end
+local BLANK = { poly = { fmt = 1, engine = 1, name = "Empty", poly = 8, mods = {}, cables = {} }, fx = { fmt = 1, engine = 1, fx = 1, name = "Empty", mods = {}, cables = {} } }
+local load_example
 local function add_grid(p)
+  if S.p and hollow(S.p) and S.tr == r.GetSelectedTrack2(0, 0, true) then
+    if p.name == "Empty" and #p.mods > 0 and S.p.fx and #S.p.mods > 0 then S.msg = "Grid " .. S.nr .. " is still empty: use this one." else load_example(p) end return end
   local tr = r.GetSelectedTrack2(0, 0, true) if not tr then S.msg = "Select a track first." return end
   r.Undo_BeginBlock2(0) local ok, e = pcall(Link.add, tr, fresh_copy(p)) r.Undo_EndBlock2(0, "Grid: add " .. p.name, -1)
   S.key = nil S.msg = ok and "" or tostring(e) S.tr = tr S.nr = #grids(tr)
 end
 -- the Grid in view goes off the track; knobs its Modulator Outs moved stand still again where they were set
 local function remove_grid()
-  if S.busy or not S.fx or not S.p then return end
-  r.Undo_BeginBlock2(0) routes(true) for _, l in pairs(S.routes or {}) do for _, q in ipairs(l) do if q.fx ~= S.fx then unlink(q.fx, q.n) end end end
+  if S.busy or not S.fx then return end
+  r.Undo_BeginBlock2(0) if S.p then routes(true) end for _, l in pairs(S.routes or {}) do for _, q in ipairs(l) do if q.fx ~= S.fx then unlink(q.fx, q.n) end end end
   r.TrackFX_Delete(S.tr, S.fx) r.Undo_EndBlock2(0, "Grid: remove Grid " .. S.nr, -1)
   S.nr = math.max(1, S.nr - 1) S.key, S.sel, S.routes, S.drag, S.msg = nil, nil, nil, nil, "" MODS = { at = 0 }
 end
 -- an example takes the place of a Grid of its own kind; an effect never replaces a synth
-local function load_example(p) if S.p and (S.p.fx or false) == (p.fx or false) then S.p = fresh_copy(p, S.p) S.sel = nil S.fit = true S.fresh = true commit("load " .. p.name) else add_grid(p) end end
+function load_example(p) if takes_place(p) then S.p = fresh_copy(p, S.p) S.sel = nil S.fit = true S.fresh = true commit("load " .. p.name) else add_grid(p) end end
 
 -- Grids of your own: one file each, in the folder where TK Theme Bit keeps the user's things
 local OWN = { dir = r.GetResourcePath() .. "/Data/TK Theme Bit/grids/", list = {} }
@@ -300,7 +311,7 @@ function OWN.find(name) for _, p in ipairs(OWN.list) do if p.name:lower() == nam
 function OWN.clean(s) s = s:gsub('[%c<>:"/\\|?*]', " "):gsub("%s+", " "):gsub("^[ .]+", ""):gsub("[ .]+$", "") if s:upper():match("^CON$") or s:upper():match("^PRN$") or s:upper():match("^AUX$") or s:upper():match("^NUL$") or s:upper():match("^COM%d$") or s:upper():match("^LPT%d$") then s = s .. " Grid" end return s end
 -- the Grid in view with its knobs as they stand now (of a knob that is being moved: where it was set)
 function OWN.now(name)
-  local p = clone(S.p) p.name = name p.lasts = nil p.draw = nil
+  local p = BX.flat(S.p) p.name = name p.lasts = nil p.draw = nil
   for _, m in ipairs(p.mods) do m.k = m.k or {}
     for _, k in ipairs(Gen.knobs(p, m)) do local n = m.s and m.s[k[1]] if n then n = n - 1
       m.k[k[1]] = Gen.val(k, cfg(S.fx, n, "mod.active") == 1 and cfg(S.fx, n, "mod.baseline") or (r.TrackFX_GetParam(S.tr, S.fx, n))) end end end
@@ -340,7 +351,7 @@ function SH.draw(key, gap) local q = SH.row if not q then return end local funct
   ImGui.AlignTextToFramePadding(ctx)
   if q.code then ImGui.TextColored(ctx, K.ORANGE, "Copied.") gap(8) dim(("A code of %d characters. Paste it in a forum post or a message; there Paste code brings this Grid back."):format(#q.code))
     if #q.miss > 0 then gap(8) ImGui.TextColored(ctx, 0xFFB52EFF, "Not in it: " .. table.concat(q.miss, ", ") .. ".") end gap(10) if key("Close##share") then SH.row = nil end
-  elseif q.p then local same = S.p and (S.p.fx or false) == (q.p.fx or false) ImGui.TextColored(ctx, K.ORANGE, q.p.name) gap(8) dim(("%s, %d modules"):format(q.p.fx and "an effect" or "a synth", #q.p.mods)) gap(10)
+  elseif q.p then local same = takes_place(q.p) ImGui.TextColored(ctx, K.ORANGE, q.p.name) gap(8) dim(("%s, %d modules"):format(q.p.fx and "an effect" or "a synth", #q.p.mods)) gap(10)
     if key("Load##share", true, same and "Takes the place of Grid " .. S.nr .. " (Ctrl+Z brings it back)" or "Is added to this track") then SH.load() end gap() if key("Cancel##share") then SH.row = nil end
     if #q.notes.list > 0 then ImGui.TextColored(ctx, 0xFFB52EFF, table.concat(q.notes.list, "  ")) end
   else ImGui.TextColored(ctx, 0xFFB52EFF, q.why or table.concat(q.told, "  ")) gap(10) if key("Close##share") then SH.row = nil end end end
@@ -362,16 +373,17 @@ local function insert(m, c) local i, o = thru(m) if not i or not o then return f
   for n, q in ipairs(S.p.cables) do if q == c then local a, b = c:match("^(.-)>(.*)$") carry(m.id .. "." .. o .. ">" .. b, amount(c)) S.p.cables[n] = a .. ">" .. m.id .. "." .. i table.insert(S.p.cables, n + 1, m.id .. "." .. o .. ">" .. b) return true end end end
 -- another module in the place of this one: cables and knobs of the same name stay, the sound input and output too
 local function replace_module(m, t)
-  if m.type == t then return end if t == "morph" and MO.find(S.p) then S.msg = "One Morph in a Grid: it moves all knobs." return end
+  if m.type == t and m.v == NEWEST[t] then return end if t == "morph" and MO.find(S.p) then S.msg = "One Morph in a Grid: it moves all knobs." return end
   local i0, o0 = thru(m) local nw = fresh(t, m.x, m.y) local i1, o1 = thru(nw) local d, k = Gen.mdef(nw), {}
   local dn = {} for _, x in ipairs(d.ins) do dn["i" .. x] = true end for _, x in ipairs(d.outs) do dn["o" .. x] = true end for _, x in ipairs(d.knobs) do if not x.out then dn["ik_" .. x[1]] = true end end
   for _, q in ipairs(Gen.mdef(m).knobs) do for _, q2 in ipairs(d.knobs) do if q[1] == q2[1] and q[2] == q2[2] and m.s and m.s[q[1]] then k[q[1]] = math.min(q2[5], math.max(q2[4], kval(q, m.s[q[1]] - 1, (kget(m.s[q[1]] - 1))))) end end end
-  nw.k = k
+  nw.k, nw.box = k, m.box if m.type == t then nw.set = m.set end -- (a newer version of the same)
   local c, seen = {}, {} for _, q in ipairs(S.p.cables) do local a, ao, b, bi = Gen.split(q) local am = amount(q)
     if a == m.id then a = nw.id ao = ao == o0 and o1 or dn["o" .. ao] and ao or nil end
     if b == m.id then b = nw.id bi = bi == i0 and i1 or dn["i" .. bi] and bi or nil end
     if ao and bi then q = a .. "." .. ao .. ">" .. b .. "." .. bi if not seen[q] then seen[q] = true c[#c + 1] = q carry(q, am) end end end
   S.p.cables = c for i, q in ipairs(S.p.mods) do if q == m then table.remove(S.p.mods, i) break end end
+  for _, b in ipairs(m.box and S.p.boxes or {}) do for _, l in ipairs { b.knobs, b.ins, b.outs } do for i, x in ipairs(l) do l[i] = x:gsub("^" .. m.id .. "%.", nw.id .. ".") end end end
   commit("replace " .. Gen.mdef(m).name)
 end
 -- a module that is taken out: the cable it sat in is closed again
@@ -385,10 +397,10 @@ local function del_module(id)
   S.sel = nil commit("remove module")
 end
 -- a module that got taller pushes away what is right below it
-local function room(m, was) local function go(q, bottom) for _, o in ipairs(S.p.mods) do if o ~= q and o.y >= bottom - 40 and o.y < q.y + def(q).h + 12 and o.y > q.y and o.x < q.x + def(q).w and o.x + def(o).w > q.x then local b = o.y + def(o).h o.y = q.y + def(q).h + 12 go(o, b) end end end go(m, was) end
+local function room(m, was) local function go(q, bottom) for _, o in ipairs(BX.view()) do if o ~= q and o.y >= bottom - 40 and o.y < q.y + def(q).h + 12 and o.y > q.y and o.x < q.x + def(q).w and o.x + def(o).w > q.x then local b = o.y + def(o).h local y = q.y + def(q).h + 12 BX.shift(o, 0, y - o.y) o.y = y go(o, b) end end end go(m, was) end
 local function drop_new(t, hot, near, x, y)
   if hot and hot.m then return replace_module(hot.m, t) end
-  local m, had = fresh(t, x, y) if had then S.msg = "One Morph in a Grid: it moves all knobs." return end if near then insert(m, S.p.cables[near]) end commit("add " .. Gen.mdef(m).name)
+  local m, had = fresh(t, x, y) if had then S.msg = "One Morph in a Grid: it moves all knobs." return end local b = BX.at(x + W / 2, y + 12, m) if b then m.box = b.id end if near then insert(m, S.p.cables[near]) end commit("add " .. Gen.mdef(m).name)
 end
 
 -- samples: a file belongs to the patch (set.file), so another file is another plug-in file, as with a cable
@@ -485,7 +497,7 @@ end
 local TXT, DIM, EDGE = K.TXT, K.DIM, K.EDGE
 local DEF = {} -- worked out once per frame
 function def(m, p)
-  if not p and DEF[m] then return DEF[m] end
+  if not p and DEF[m] then return DEF[m] end if m.type == "box" then DEF[m] = BX.def(m) return DEF[m] end
   local o = Def.def(m, p or S.p, m.type == "modout" and S.p and not p and (m.s and S.routes and S.routes[m.s.val - 1] or {}) or nil) if not p then DEF[m] = o end return o
 end
 function height(d) return d.h end
@@ -533,7 +545,7 @@ end
 local MAP = { on = r.GetExtState("TK Grid", "map") ~= "0", W = 230, H = 140 }
 function MAP.place(ox, oy, w, h)
   if not MAP.on or w < 520 or h < 260 or #S.p.mods == 0 then return end
-  local x1, y1, x2, y2 = 1e9, 1e9, -1e9, -1e9 for _, m in ipairs(S.p.mods) do local d = def(m) x1, y1, x2, y2 = math.min(x1, m.x), math.min(y1, m.y), math.max(x2, m.x + d.w), math.max(y2, m.y + height(d)) end
+  local x1, y1, x2, y2 = 1e9, 1e9, -1e9, -1e9 for _, m in ipairs(BX.view()) do local d = def(m) x1, y1, x2, y2 = math.min(x1, m.x), math.min(y1, m.y), math.max(x2, m.x + d.w), math.max(y2, m.y + height(d)) end
   -- (not in the way when everything is there to see already, large enough to read)
   if S.z >= .7 and not MAP.drag and x1 >= -S.x and y1 >= -S.y and x2 <= w / S.z - S.x and y2 <= h / S.z - S.y then return end
   local k = math.min((MAP.W - 16) / (x2 - x1), (MAP.H - 16) / (y2 - y1), .16) local sx, sy = ox + 10, oy + h - MAP.H - 10
@@ -549,7 +561,7 @@ function MAP.mouse(q, w, h, mx, my, free)
   if not q then MAP.drag = nil return end
   local inside = mx >= q.sx and my >= q.sy and mx < q.sx + MAP.W and my < q.sy + MAP.H
   if not MAP.drag and not (inside and free) then return end
-  local px, py = (mx - q.x) / q.k, (my - q.y) / q.k local hit for _, m in ipairs(S.p.mods) do local d = def(m) if px >= m.x and py >= m.y and px < m.x + d.w and py < m.y + height(d) then hit = m end end
+  local px, py = (mx - q.x) / q.k, (my - q.y) / q.k local hit for _, m in ipairs(BX.view()) do local d = def(m) if px >= m.x and py >= m.y and px < m.x + d.w and py < m.y + height(d) then hit = m end end
   if MAP.drag then local g = MAP.drag if math.abs(mx - g.mx) + math.abs(my - g.my) > 3 then g.moved = true end
     if g.moved then look((mx - g.q.x) / g.q.k + g.dx, (my - g.q.y) / g.q.k + g.dy, S.z) end
     if not ImGui.IsMouseDown(ctx, 0) then MAP.drag = nil if not g.moved then local m = g.hit if m then S.sel = m.id local d = def(m) MAP.go(m.x + d.w / 2, m.y + height(d) / 2, math.max(1, math.min(S.z, 1.4))) else MAP.go(px, py, S.z) end end end
@@ -562,8 +574,8 @@ end
 function MAP.draw(dl, q, w, h, hit)
   local function X(x) return q.x + x * q.k end local function Y(y) return q.y + y * q.k end local x2, y2 = q.sx + MAP.W, q.sy + MAP.H
   ImGui.DrawList_AddRectFilled(dl, q.sx, q.sy, x2, y2, 0x141414F4, 8) ImGui.DrawList_PushClipRect(dl, q.sx + 1, q.sy + 1, x2 - 1, y2 - 1, true)
-  for _, c in ipairs(S.p.cables) do local a, _, b = Gen.split(c) local m, n = mod(a), mod(b) if m and n then ImGui.DrawList_AddLine(dl, X(m.x + def(m).w), Y(m.y + 45), X(n.x), Y(n.y + 45), 0x5A5A5AFF, 1) end end
-  for _, m in ipairs(S.p.mods) do local d, c = def(m), COL[m.type] or TXT local lit = m == hit or m.id == S.sel
+  for _, c in ipairs(S.p.cables) do local a, _, b = Gen.split(c) local m, n = mod(a), mod(b) if m and n then m, n = BX.face(m), BX.face(n) end if m and n and m ~= n then ImGui.DrawList_AddLine(dl, X(m.x + def(m).w), Y(m.y + 45), X(n.x), Y(n.y + 45), 0x5A5A5AFF, 1) end end
+  for _, m in ipairs(BX.view()) do local d, c = def(m), COL[m.type] or m.type == "box" and BX.COL or TXT local lit = m == hit or m.id == S.sel
     ImGui.DrawList_AddRectFilled(dl, X(m.x), Y(m.y), X(m.x + d.w), Y(m.y + height(d)), 0x2A2A2AFF, 2) ImGui.DrawList_AddRectFilled(dl, X(m.x), Y(m.y), X(m.x + d.w), Y(m.y + height(d)), K.fade(c, lit and 0xD0 or 0x70), 2) end
   local a, b, c, d = X(-S.x), Y(-S.y), X(w / S.z - S.x), Y(h / S.z - S.y)
   ImGui.DrawList_AddRectFilled(dl, a, b, c, d, 0xFFFFFF10, 2) ImGui.DrawList_AddRect(dl, a, b, c, d, 0xFFFFFFB0, 2)
@@ -578,7 +590,7 @@ local function canvas()
   local mx, my = ImGui.GetMousePos(ctx)
   if SP.ext or r.GetExtState("TK_DRAG", "path") ~= "" then mx, my = r.GetMousePosition() mx, my = ImGui.PointConvertNative(ctx, mx, my, false) end
   local inside = mx >= ox and my >= oy and mx < ox + w and my < oy + h
-  local over = ImGui.IsItemHovered(ctx) or ImGui.IsItemActive(ctx) or S.drag and S.drag[1] == "new" and inside
+  local over = ImGui.IsItemHovered(ctx) or ImGui.IsItemActive(ctx) or S.drag and (S.drag[1] == "new" or S.drag[1] == "own") and inside
   local fall, hang = SP.drop(inside)
   local dl = ImGui.GetWindowDrawList(ctx)
   ImGui.DrawList_PushClipRect(dl, ox, oy, ox + w, oy + h, true)
@@ -586,11 +598,12 @@ local function canvas()
 
   if S.fit and #S.p.mods > 0 then S.fit = nil
     local x1, y1, x2, y2 = 1e9, 1e9, -1e9, -1e9
-    for _, m in ipairs(S.p.mods) do x1, y1, x2, y2 = math.min(x1, m.x), math.min(y1, m.y), math.max(x2, m.x + def(m).w), math.max(y2, m.y + height(def(m))) end
+    for _, m in ipairs(BX.view()) do x1, y1, x2, y2 = math.min(x1, m.x), math.min(y1, m.y), math.max(x2, m.x + def(m).w), math.max(y2, m.y + height(def(m))) end
+    for _, b in ipairs(S.p.boxes or {}) do if b.open then local a, c, e, f = BX.rect(b) x1, y1, x2, y2 = math.min(x1, a), math.min(y1, c), math.max(x2, e), math.max(y2, f) end end
     S.z = math.min(1, math.max(.2, math.min((w - 40) / (x2 - x1), (h - 40) / (y2 - y1))))
     S.x, S.y = (w / S.z - x1 - x2) / 2, (h / S.z - y1 - y2) / 2
   end
-  if S.want and S.p then local m = mod(S.want) S.want = nil if m then S.sel = m.id local d = def(m) MAP.go(m.x + d.w / 2, m.y + height(d) / 2, math.max(1, math.min(S.z, 1.4))) end end
+  if S.want and S.p then local m = mod(S.want) S.want = nil if m then m = BX.face(m) BX.view() S.sel = m.id local d = def(m) MAP.go(m.x + d.w / 2, m.y + height(d) / 2, math.max(1, math.min(S.z, 1.4))) end end
   local map = MAP.place(ox, oy, w, h) local onmap, maphit = MAP.mouse(map, w, h, mx, my, over and not S.drag and not fall and not hang)
   if onmap then over = false mx, my = -1e5, -1e5 end -- (nothing else hears the mouse then)
   if over then local wh = ImGui.GetMouseWheel(ctx) if wh ~= 0 then MAP.to, MAP.from = nil, nil
@@ -604,10 +617,10 @@ local function canvas()
   local function text(x, y, c, t, size, b) K.text(dl, X(x), Y(y), c, t, (size or 12) * z, b) end
   local function mid(x, y, c, t, size, b) K.mid(ctx, dl, X(x), Y(y), c, t, (size or 12) * z, b) end
   local function fits(t, w, size) if K.width(ctx, t, size) <= w then return t end while K.width(ctx, t .. "..", size) > w and #t > 2 do t = t:sub(1, (utf8.offset(t, -1) or #t) - 1) end return t .. ".." end
-  if z > .5 then for gx = (S.x % 20) * z, w, 20 * z do ImGui.DrawList_AddLine(dl, ox + gx, oy, ox + gx, oy + h, K.LINE) end
-    for gy = (S.y % 20) * z, h, 20 * z do ImGui.DrawList_AddLine(dl, ox, oy + gy, ox + w, oy + gy, K.LINE) end end
+  if z > .5 then for gx = (S.x % 20) * z, w, 20 * z do local x = (ox + gx) // 1 ImGui.DrawList_AddRectFilled(dl, x, oy, x + 1, oy + h, K.LINE) end
+    for gy = (S.y % 20) * z, h, 20 * z do local y = (oy + gy) // 1 ImGui.DrawList_AddRectFilled(dl, ox, y, ox + w, y + 1, K.LINE) end end
 
-  local function port(m, side, name, c) local d = def(m)
+  local function port(m, side, name, c) local b = BX.closed(m) if b then return BX.port(b, m, side, name, c) end local d = def(m)
     if name:find("^k_") then for i, q in ipairs(d.links) do if c and q.c == c or not c and q.k[1] == name:sub(3) then return m.x + 10, m.y + d.ly + (i - .5) * 21 end end return end
     for i, n in ipairs(d[side]) do if n == name then return m.x + (side == "outs" and d.w - 10 or 10), m.y + TITLE + (i - .5) * ROW end end end
   -- the points of a cable; one that goes back runs around, below both modules
@@ -623,13 +636,13 @@ local function canvas()
   local function wire(t, c, th) local q = {} for i, p in ipairs(t) do q[i * 2 - 1], q[i * 2] = X(p[1]), Y(p[2]) end K.poly(dl, q, c, th * math.max(z, .6)) end
   local plugged = {} -- socket -> the colour of its cable
   local wires, back = {}, 0
-  local function rewire() wires = {} for i, c in ipairs(S.p.cables) do local a, ao, b, bi = Gen.split(c) local ma, mb = mod(a), mod(b) if ma and mb then local x1, y1 = port(ma, "outs", ao) local x2, y2 = port(mb, "ins", bi, c)
-    if x1 and x2 then local low if x2 < x1 + 8 then back = back + 1 low = math.max(ma.y + height(def(ma)), mb.y + height(def(mb))) + 6 + back * 8 end wires[i] = { path(x1, y1, x2, y2, low), KIND[ao] or COL[ma.type], low } plugged[c] = wires[i][2] plugged[a .. ">" .. ao] = wires[i][2] plugged[b .. "<" .. bi] = wires[i][2] end end end end
-  rewire()
+  local function rewire() wires = {} for i, c in ipairs(S.p.cables) do local a, ao, b, bi = Gen.split(c) local ma, mb = mod(a), mod(b) if ma and mb and not (BX.closed(ma) and BX.closed(ma) == BX.closed(mb)) then local x1, y1 = port(ma, "outs", ao) local x2, y2 = port(mb, "ins", bi, c)
+    if x1 and x2 then local low if x2 < x1 + 8 then back = back + 1 low = math.max(BX.face(ma).y + height(def(BX.face(ma))), BX.face(mb).y + height(def(BX.face(mb)))) + 6 + back * 8 end wires[i] = { path(x1, y1, x2, y2, low), KIND[ao] or COL[ma.type], low } plugged[c] = wires[i][2] plugged[a .. ">" .. ao] = wires[i][2] plugged[b .. "<" .. bi] = wires[i][2] end end end end
+  local V = BX.view() rewire()
 
   -- what is under the mouse, the module on top first
   local hot
-  for i = #S.p.mods, 1, -1 do local m = S.p.mods[i] local d = def(m) local hh = height(d)
+  for i = #V, 1, -1 do local m = V[i] local d = def(m) local hh = height(d) if m.type == "box" then hot = BX.hot(m, ux, uy) if hot then break end goto next end
     if ux > m.x and ux < m.x + d.w and uy > m.y and uy < m.y + hh then
       for _, side in ipairs { "ins", "outs" } do for _, n in ipairs(d[side]) do local px, py = port(m, side, n)
         if math.abs(uy - py) < ROW / 2 and (side == "ins" and ux < px + 28 or side == "outs" and ux > px - 26) then hot = { side, m = m, n = n } end end end
@@ -669,14 +682,24 @@ local function canvas()
       end
       if hot then break end
     end
+    ::next::
   end
+  if not hot then hot = BX.hotframe(ux, uy) end
   -- which cable is near the mouse
   local loose = S.drag and S.drag[1] == "move" and S.drag.loose
+  local own = S.drag and S.drag[1] == "own" and S.drag.q.box.ins[1] and S.drag.q.box.outs[1] if S.drag and S.drag[1] == "own" then hot = nil end if own or S.drag and S.drag[1] == "new" and hot and hot.v then hot = nil end
   if loose or S.drag and S.drag[1] == "new" and hot and hot[1] ~= "title" and not hot.m then hot = nil end
-  local near if over and (not hot and (not S.drag or S.drag[1] == "new") or loose) then local best = 8 / z for i, q in pairs(wires) do for j = 2, #q[1] do local a, b = q[1][j - 1], q[1][j] local dx, dy = b[1] - a[1], b[2] - a[2] local l = dx * dx + dy * dy
+  local near if over and (not hot and (not S.drag or S.drag[1] == "new" or own) or loose) then local best = 8 / z for i, q in pairs(wires) do for j = 2, #q[1] do local a, b = q[1][j - 1], q[1][j] local dx, dy = b[1] - a[1], b[2] - a[2] local l = dx * dx + dy * dy
     local t = l > 0 and math.min(1, math.max(0, ((ux - a[1]) * dx + (uy - a[2]) * dy) / l)) or 0 local dd = math.sqrt((a[1] + t * dx - ux) ^ 2 + (a[2] + t * dy - uy) ^ 2) if dd < best then best = dd near = i end end end end
 
-  for _, m in ipairs(S.p.mods) do local d = def(m) local hh, w, col = d.h, d.w, COL[m.type] or DIM local mine = hot and hot.m == m and hot[1]
+  -- modules of your own: an open one is a frame behind what is in it
+  local G = { X = X, Y = Y, z = z, text = text, mid = mid, fits = fits, plugged = plugged }
+  function G.val(m, k) local id, n = m.id .. "." .. k[1], m.s and m.s[k[1]] local v, live if n and not S.busy then v, live = kget(n - 1) S.shown[m.id .. k[1]] = v
+    if S.lives then local on = MO.runs(n) for _, q in ipairs(Gen.links(S.p, m)) do on = on or q.k == k end if on then live = r.gmem_read(80000 + n) end end VAL[id] = kval(k, n - 1, live or v) end VAL[id] = VAL[id] or k[3] return v or S.shown[m.id .. k[1]] or 0, live end
+  function G.tell(m, k) return show(k, VAL[m.id .. "." .. k[1]]) end
+  function G.amt(m, q) local a = m.s and m.s[q.key] and not S.busy and r.TrackFX_GetParam(S.tr, S.fx, m.s[q.key] - 1) or S.shown[q.c] or q.amt[3] S.shown[q.c] = a return a end
+  BX.frames(dl, G, hot)
+  for _, m in ipairs(V) do if m.type == "box" then BX.draw(dl, m, G, hot, S.drag) goto next end local d = def(m) local hh, w, col = d.h, d.w, COL[m.type] or DIM local mine = hot and hot.m == m and hot[1]
     ImGui.DrawList_AddRectFilled(dl, X(m.x) + 1, Y(m.y) + 3 * z, X(m.x + w) + 1, Y(m.y + hh) + 4 * z, 0x00000070, 10 * z)
     ImGui.DrawList_AddRectFilled(dl, X(m.x), Y(m.y), X(m.x + w), Y(m.y + hh), K.BOX, 9 * z)
     ImGui.DrawList_AddRectFilled(dl, X(m.x), Y(m.y), X(m.x + w), Y(m.y + TITLE - 4), K.BOX2, 9 * z, ImGui.DrawFlags_RoundCornersTop)
@@ -775,7 +798,11 @@ local function canvas()
       ImGui.DrawList_AddRectFilled(dl, X(x0 + rw * math.min(1, 1 + a)), Y(y + 1.5), X(x0 + rw * math.max(1, 1 + a)), Y(y + 19), K.fade(c, lit and 0x90 or 0x60), 3 * z)
       local pct = ("%+.0f %%"):format(a * 100) local pw = K.width(ctx, pct, 11) text(x0 + 4, y + 3, lit and TXT or 0xC0C0C0FF, fits(q.k[2]:gsub(" %b()", ""), x1 - x0 - pw - 12, 11), 11) text(x1 - pw - 4, y + 3, lit and TXT or DIM, pct, 11)
       K.port(dl, X(m.x + 10), Y(y + 10.5), z, c, true, mine == "ins" and hot.c == q.c, K.BOX) text(m.x + w - 15, y + 2, mine == "unlink" and hot.c == q.c and TXT or DIM, "x", 12) end
+    ::next::
   end
+  BX.marks(dl, G)
+  if #S.p.mods == 0 and not S.drag then local y = oy + h / 2 - 16 K.mid(ctx, dl, ox + w / 2, y, 0xB0B0B0FF, S.p.fx and "An empty effect. Drag a module here, or click one above." or "An empty synth. Drag a module here, or click one above.", 15)
+    K.mid(ctx, dl, ox + w / 2, y + 24, 0x808080FF, S.p.fx and "The track is silent until something comes from Audio In and goes to Out." or "You hear it once something goes to Out.", 13) end
   -- cables on top of the modules, as they run from socket to socket
   for i, q in pairs(wires) do local lit = near == i local c = lit and 0xFFFFFFFF or q[2] wire(q[1], 0x00000080, 5) wire(q[1], c, lit and 3.6 or 2.8) local e = q[1][#q[1]] K.arrow(dl, X(e[1]), Y(e[2]), math.max(z, .6), c) end
 
@@ -784,8 +811,9 @@ local function canvas()
   local down, up, held = ImGui.IsMouseClicked(ctx, 0), ImGui.IsMouseReleased(ctx, 0), ImGui.IsMouseDown(ctx, 0)
   local g = S.drag
   if ImGui.IsItemHovered(ctx) and not g then
-    if down and hot then
-      local m = hot.m S.sel = m.id
+    if down and BX.click(hot, ux, uy, ImGui.IsKeyDown(ctx, ImGui.Mod_Shift) or ImGui.IsKeyDown(ctx, ImGui.Mod_Ctrl)) then
+    elseif down and hot then
+      local m = hot.m S.sel = hot.v and hot.v.id or m.id
       if hot[1] == "send" then if not S.busy then send(m) end
       elseif hot[1] == "file" then S.later = m.id
       elseif hot[1] == "source" then S.pick = true
@@ -822,7 +850,7 @@ local function canvas()
         if ImGui.IsMouseDoubleClicked(ctx, 0) then kset(n, .5) r.TrackFX_EndParamEdit(S.tr, S.fx, n) r.Undo_OnStateChangeEx2(0, "Grid: modulation amount", 2, -1) else S.drag = { "amt", c = hot.c, fxn = n, v = (kget(n)), y = my } end end
       elseif hot[1] == "unlink" then S.drag = { "cut", c = hot.c }
       elseif hot[1] == "close" then del_module(m.id)
-      elseif hot[1] == "mode" then m.set = m.set or {} if m.set[hot.what] ~= hot.n then m.set[hot.what] = hot.n commit(hot.what .. " " .. hot.n) end
+      elseif hot[1] == "mode" then m.set = m.set or {} if m.set[hot.what] ~= hot.n then m.set[hot.what] = hot.n Gen.fits(m) commit(hot.what .. " " .. hot.n) end
       elseif hot[1] == "knob" and m.s and not S.busy then
         local fxn = m.s[hot.k[1]] - 1
         if ImGui.IsMouseDoubleClicked(ctx, 0) then if modded(fxn) then local _, lo, hi = r.TrackFX_GetParam(S.tr, S.fx, fxn) kset(fxn, (Gen.raw(hot.k, hot.k[3]) - lo) / (hi - lo)) else r.TrackFX_SetParam(S.tr, S.fx, fxn, Gen.raw(hot.k, hot.k[3])) end r.TrackFX_EndParamEdit(S.tr, S.fx, fxn) r.Undo_OnStateChangeEx2(0, "Grid: reset knob", 2, -1)
@@ -838,8 +866,12 @@ local function canvas()
     g = S.drag
   end
   if g then
-    if g[1] == "pan" then S.x, S.y = g.x + (mx - g.mx) / z, g.y + (my - g.my) / z if not (held or ImGui.IsMouseDown(ctx, 1) or ImGui.IsMouseDown(ctx, 2)) then S.drag = nil end
-    elseif g[1] == "move" then if mod(g.m.id) ~= g.m then S.drag = nil else g.m.x, g.m.y = math.floor(ux - g.dx + .5), math.floor(uy - g.dy + .5) if not held then S.drag = nil if g.loose and near and insert(g.m, S.p.cables[near]) then commit("plug in module") elseif (g.m.x ~= g.x or g.m.y ~= g.y) and not S.busy then keep_places(S.tr, Link.ident(S.tr, S.fx), S.p) end end end
+    if BX.drag(g, ux, uy, held) then
+    elseif g[1] == "own" then
+      if inside then local t = g.q.name .. (near and " into this cable" or "") ImGui.DrawList_AddRectFilled(dl, mx + 12, my + 8, mx + 26 + ImGui.CalcTextSize(ctx, t), my + 30, BX.COL, 4) ImGui.DrawList_AddText(dl, mx + 19, my + 12, 0x15171AFF, t) end
+      if not held then S.drag = nil if inside then BX.add(g.q, math.floor(ux - W / 2), math.floor(uy - 12), near and S.p.cables[near]) end end
+    elseif g[1] == "pan" then S.x, S.y = g.x + (mx - g.mx) / z, g.y + (my - g.my) / z if not (held or ImGui.IsMouseDown(ctx, 1) or ImGui.IsMouseDown(ctx, 2)) then S.drag = nil end
+    elseif g[1] == "move" then if mod(g.m.id) ~= g.m then S.drag = nil else g.m.x, g.m.y = math.floor(ux - g.dx + .5), math.floor(uy - g.dy + .5) if not held then S.drag = nil if g.loose and near and insert(g.m, S.p.cables[near]) then commit("plug in module") elseif not g.m.box and (g.m.x ~= g.x or g.m.y ~= g.y) and BX.at(ux, uy) and not S.busy then g.m.box = BX.at(ux, uy).id commit("into box") elseif (g.m.x ~= g.x or g.m.y ~= g.y) and not S.busy then keep_places(S.tr, Link.ident(S.tr, S.fx), S.p) end end end
     elseif g[1] == "knob" then
       if my ~= g.y and not S.busy then g.v = math.min(1, math.max(0, g.v + (g.y - my) * (ImGui.IsKeyDown(ctx, ImGui.Mod_Shift) and .0006 or .005))) g.y = my g.moved = true kset(g.fxn, g.v) end
       if not held then S.drag = nil r.TrackFX_EndParamEdit(S.tr, S.fx, g.fxn) if g.moved then r.Undo_OnStateChangeEx2(0, "Grid: " .. g.k[2], 2, -1) end end
@@ -890,7 +922,7 @@ local function canvas()
       if not held then S.drag = nil
         local new if hot and g.from and (hot[1] == "ins" or (hot[1] == "knob" or hot[1] == "env" or hot[1] == "bar" or hot[1] == "pt" or hot[1] == "bend") and hot.m.type ~= "modout") then new = g.from .. ">" .. hot.m.id .. "." .. (hot.n or "k_" .. (hot.k and hot.k[1] or ({ "a", "d", "r" })[hot.i])) elseif hot and g.to and hot[1] == "outs" and hot.m.type ~= "modout" then new = hot.m.id .. "." .. hot.n .. ">" .. g.to end
         local there = false for _, c in ipairs(S.p.cables) do there = there or c == new end
-        if new and not there then local m = hot and hot.m local was = m and new:find(".k_", 1, true) and m.y + def(m).h S.p.cables[#S.p.cables + 1] = new carry(new, g.amt) if was then DEF = {} room(m, was) end end
+        if new and not there then local m = hot and hot.m local was = m and new:find(".k_", 1, true) and not BX.closed(m) and m.y + def(m).h S.p.cables[#S.p.cables + 1] = new carry(new, g.amt) if was then DEF = {} room(m, was) end end
         if new ~= g.old and (g.old or new and not there) then commit(new and "plug in cable" or "pull out cable") end end
     end
   end
@@ -900,17 +932,19 @@ local function canvas()
     if hot and hot.m and hot.m.type == "wtable" then set_table(hot.m, fall) else local f, size = TB.take((fall:gsub(string.char(92), "/"))) if not f then S.msg = size else local m = fresh("wtable", math.floor(ux - W / 2), math.floor(uy - 12)) m.set = m.set or {} m.set.table, m.set.size = f, tostring(size) commit("wavetable " .. TB.short(f)) end end
   elseif fall and not S.busy then local m = hot and hot.m and (hot.m.type == "sampler" or hot.m.type == "grain") and hot.m if m then SP.set(m, fall)
     else local c = SP.wave((fall:gsub(string.char(92), "/"))) if c.err then S.msg = c.err else SP.set(fresh("sampler", math.floor(ux - W / 2), math.floor(uy - 12)), fall) end end end
+  if hot and hot.v and not S.drag and over then local t = hot[1] == "boxopen" and (hot.v.open and "Closes it again" or "Shows the modules in it") or hot[1] == "boxedit" and "Its name, and which knobs and sockets are on the front" or hot[1] == "boxdel" and "Remove this module" or hot[1] == "boxbody" and "A module of your own. Drag: move it" or hot[1] == "knob" and Gen.mdef(hot.m).name .. ": " .. hot.k[2] or (hot[1] == "ins" or hot[1] == "outs") and not hot.l and Gen.mdef(hot.m).name .. ": " .. hot.n if t then ImGui.SetTooltip(ctx, t) end end
   if hot and hot.l and not S.drag and over then local q = hot.l ImGui.SetTooltip(ctx, hot[1] == "unlink" and "Pull this cable out" or hot[1] == "ins" and "Drag to another knob, or away" or q.a .. " moves " .. q.k[2] .. "\nDrag up or down: how much, Shift = fine. Double click: 0") end
   if S.drag and S.drag[1] == "pt" and S.drag.m.s and not S.busy then local g = S.drag local kt = knobkey(g.m, "t" .. g.i) ImGui.SetTooltip(ctx, ("%s ms, level %.2f"):format(show(kt, kval(kt, g.v[1][1], (kget(g.v[1][1])))), (kget(g.v[2][1])))) end
   if hot and not S.drag and over then local t = hot[1] == "bar" and "Step " .. hot.i .. ": draw with the mouse. Double click: " .. (Gen.setof(hot.m).bi == "on" and "middle" or "down") .. "\nA cable here moves this step" or hot[1] == "pt" and "Point " .. hot.i .. ": drag. Double click: take it out" or hot[1] == "bend" and "Drag up or down: bend. Double click: straight" or hot[1] == "ptbg" and "Double click: a new point here" or hot[1] == "act" and ({ left = "All steps one place back", right = "All steps one place on", random = "New values for all steps", flat = "All steps to zero" })[hot.n] or nil if t then ImGui.SetTooltip(ctx, t) end end
   if near and not S.drag then ImGui.SetTooltip(ctx, "Click to pull this cable out") end
-  if hot and not S.drag and over then if hot[1] == "outs" then ImGui.SetTooltip(ctx, hot.m.type == "modout" and "Drag to a knob here, or in TK Bit's Devices panel" or "Drag to a socket, or to a knob to move it") elseif hot[1] == "title" then ImGui.SetTooltip(ctx, HELP[hot.m.type] or "") elseif hot[1] == "close" then ImGui.SetTooltip(ctx, "Remove this module") elseif hot[1] == "sprev" or hot[1] == "snext" then ImGui.SetTooltip(ctx, "Another built-in sound") elseif hot[1] == "pad" then ImGui.SetTooltip(ctx, hot.i and "To corner " .. MO.NAMES[hot.i] or "Drag: all knobs go along between the four corners") elseif hot[1] == "freeze" then ImGui.SetTooltip(ctx, "Holds what came in last: the cloud goes on without new sound.\nThis is a parameter too, so it can be automated") elseif hot[1] == "corner" then ImGui.SetTooltip(ctx, "The sound as you hear it now becomes corner " .. MO.NAMES[hot.i]) elseif hot[1] == "vary" then ImGui.SetTooltip(ctx, "The sound as you hear it becomes A, and B, C and D become\nvariations of it. Other ones with every click; undo goes back") elseif hot[1] == "follow" then ImGui.SetTooltip(ctx, "Goes with the key at the top of TK Bit (without one: C major)") elseif hot[1] == "source" then ImGui.SetTooltip(ctx, "The track that is listened to") elseif hot[1] == "tone" then ImGui.SetTooltip(ctx, Gen.NOTES[hot.n + 1] .. ": click for on or off") elseif hot[1] == "send" then local _, _, nm = touched() ImGui.SetTooltip(ctx, nm and "Lets this signal move: " .. nm or "Turn a knob first: of a plug-in on this track, or one here") elseif hot[1] == "route" then ImGui.SetTooltip(ctx, hot.q.name .. "\nDrag up or down: how much it moves, Shift = fine") elseif hot[1] == "unroute" then ImGui.SetTooltip(ctx, "Stop moving " .. hot.q.name) elseif hot[1] == "mode" and hot.tip then ImGui.SetTooltip(ctx, hot.tip) elseif hot[1] == "env" then ImGui.SetTooltip(ctx, ({ "Attack: drag to the left or right", "Decay: left or right. Sustain: up or down", "Release: drag to the left or right" })[hot.i]) elseif hot[1] == "edge" then ImGui.SetTooltip(ctx, hot.k[2] .. ": drag to the left or right") elseif hot[1] == "file" then ImGui.SetTooltip(ctx, "Choose a sound file") elseif hot[1] == "tables" then ImGui.SetTooltip(ctx, Gen.setof(hot.m).table .. "\nClick: choose another one") elseif hot[1] == "prev" or hot[1] == "next" then ImGui.SetTooltip(ctx, hot[1] == "next" and "The next table in this folder" or "The table before it") elseif hot[1] == "item" then ImGui.SetTooltip(ctx, "The file of the selected item, with the part you see in the item") elseif hot[1] == "wave" and Gen.setof(hot.m).file ~= "" then ImGui.SetTooltip(ctx, Gen.setof(hot.m).file) elseif hot[1] == "knob" then ImGui.SetTooltip(ctx, hot.k[2] .. "\nDrag up or down, Shift = fine, double-click = default") end end
-  if S.sel and not S.drag and ImGui.IsWindowFocused(ctx) and ImGui.IsKeyPressed(ctx, ImGui.Key_Delete, false) then del_module(S.sel) end
-  if map then MAP.draw(dl, map, w, h, maphit) if maphit and not MAP.drag then ImGui.SetTooltip(ctx, Gen.mdef(maphit).name .. "\nClick: zoom to it") end end
+  if hot and not hot.v and not S.drag and over then if hot[1] == "outs" then ImGui.SetTooltip(ctx, hot.m.type == "modout" and "Drag to a knob here, or in TK Bit's Devices panel" or "Drag to a socket, or to a knob to move it") elseif hot[1] == "title" then ImGui.SetTooltip(ctx, HELP[hot.m.type] or "") elseif hot[1] == "close" then ImGui.SetTooltip(ctx, "Remove this module") elseif hot[1] == "sprev" or hot[1] == "snext" then ImGui.SetTooltip(ctx, "Another built-in sound") elseif hot[1] == "pad" then ImGui.SetTooltip(ctx, hot.i and "To corner " .. MO.NAMES[hot.i] or "Drag: all knobs go along between the four corners") elseif hot[1] == "freeze" then ImGui.SetTooltip(ctx, "Holds what came in last: the cloud goes on without new sound.\nThis is a parameter too, so it can be automated") elseif hot[1] == "corner" then ImGui.SetTooltip(ctx, "The sound as you hear it now becomes corner " .. MO.NAMES[hot.i]) elseif hot[1] == "vary" then ImGui.SetTooltip(ctx, "The sound as you hear it becomes A, and B, C and D become\nvariations of it. Other ones with every click; undo goes back") elseif hot[1] == "follow" then ImGui.SetTooltip(ctx, "Goes with the key at the top of TK Bit (without one: C major)") elseif hot[1] == "source" then ImGui.SetTooltip(ctx, "The track that is listened to") elseif hot[1] == "tone" then ImGui.SetTooltip(ctx, Gen.NOTES[hot.n + 1] .. ": click for on or off") elseif hot[1] == "send" then local _, _, nm = touched() ImGui.SetTooltip(ctx, nm and "Lets this signal move: " .. nm or "Turn a knob first: of a plug-in on this track, or one here") elseif hot[1] == "route" then ImGui.SetTooltip(ctx, hot.q.name .. "\nDrag up or down: how much it moves, Shift = fine") elseif hot[1] == "unroute" then ImGui.SetTooltip(ctx, "Stop moving " .. hot.q.name) elseif hot[1] == "mode" and hot.tip then ImGui.SetTooltip(ctx, hot.tip) elseif hot[1] == "env" then ImGui.SetTooltip(ctx, ({ "Attack: drag to the left or right", "Decay: left or right. Sustain: up or down", "Release: drag to the left or right" })[hot.i]) elseif hot[1] == "edge" then ImGui.SetTooltip(ctx, hot.k[2] .. ": drag to the left or right") elseif hot[1] == "file" then ImGui.SetTooltip(ctx, "Choose a sound file") elseif hot[1] == "tables" then ImGui.SetTooltip(ctx, Gen.setof(hot.m).table .. "\nClick: choose another one") elseif hot[1] == "prev" or hot[1] == "next" then ImGui.SetTooltip(ctx, hot[1] == "next" and "The next table in this folder" or "The table before it") elseif hot[1] == "item" then ImGui.SetTooltip(ctx, "The file of the selected item, with the part you see in the item") elseif hot[1] == "wave" and Gen.setof(hot.m).file ~= "" then ImGui.SetTooltip(ctx, Gen.setof(hot.m).file) elseif hot[1] == "knob" then ImGui.SetTooltip(ctx, hot.k[2] .. "\nDrag up or down, Shift = fine, double-click = default") end end
+  if S.sel and not next(BX.many) and not S.drag and ImGui.IsWindowFocused(ctx) and ImGui.IsKeyPressed(ctx, ImGui.Key_Delete, false) then if BX.find(S.sel) then BX.remove { [S.sel] = true } else del_module(S.sel) end end
+  if next(BX.many) and not S.drag and ImGui.IsWindowFocused(ctx) then if ImGui.IsKeyPressed(ctx, ImGui.Key_Delete, false) then BX.remove(BX.many) elseif ImGui.IsKeyPressed(ctx, ImGui.Key_Escape, false) then BX.clear() end end
+  if map then MAP.draw(dl, map, w, h, maphit) if maphit and not MAP.drag then ImGui.SetTooltip(ctx, (maphit.type == "box" and maphit.name or Gen.mdef(maphit).name) .. "\nClick: zoom to it") end end
   -- the scope: what comes out of the chosen module (of Out: what goes in)
   local num, what if S.scope and S.ports and S.sel and not S.busy then local m = mod(S.sel) if m then local o = Gen.mdef(m).outs[1] what = o and m.id .. "." .. o
     if not o then for _, c in ipairs(S.p.cables) do local a, ao, b, bi = Gen.split(c) if b == m.id and not bi:find("^k_") then what = a .. "." .. ao break end end end
-    if hot and hot[1] == "outs" and hot.m == m then what = m.id .. "." .. hot.n end num = what and S.ports[what] end end
+    if hot and hot[1] == "outs" and hot.m == m then what = m.id .. "." .. hot.n end num = what and S.ports[what] elseif BX.find(S.sel) then what = BX.find(S.sel).outs[1] num = what and S.ports[what] end end
   r.gmem_write(40, r.CSurf_TrackToID(S.tr, false) - 1) r.gmem_write(41, S.fx) r.gmem_write(42, num or 0) r.gmem_write(44, 1)
   if num then local sw, sh = 260, 120 local sx, sy = ox + w - sw - 10, oy + h - sh - 10
     ImGui.DrawList_AddRectFilled(dl, sx, sy, sx + sw, sy + sh, 0x141414F4, 8) ImGui.DrawList_AddRect(dl, sx, sy, sx + sw, sy + sh, EDGE, 8)
@@ -978,11 +1012,11 @@ local SUM -- (the width of what is drawn while this counts)
 local function gap(n) if SUM then SUM = SUM + (n or 2) end ImGui.SameLine(ctx, 0, n or 2) end
 -- the keys of the top row: a word or an icon on a small plate, orange when it is on
 local function room_for(w) if SUM then SUM = SUM + w end if ROOM and ImGui.GetContentRegionAvail(ctx) < w + ROOM then ImGui.NewLine(ctx) ROOM = 0 end end
-local CHIP, PLATE, LIT = 24, 0x1E1E1EFF, 0x38220EFF
+local CHIP, PLATE, LIT = 24, 0x1E1E1EFF, 0x38200EFF
 local function chip(label, lit, tip, arrow)
   local text = label:gsub("##.*", "") local w = ImGui.CalcTextSize(ctx, text) + 16 + (arrow and 13 or 0) room_for(w)
   local hit = ImGui.InvisibleButton(ctx, "chip " .. label, w, CHIP) local over = ImGui.IsItemHovered(ctx) local x, y = ImGui.GetItemRectMin(ctx) local dl = ImGui.GetWindowDrawList(ctx)
-  ImGui.DrawList_AddRectFilled(dl, x, y, x + w, y + CHIP, over and (lit and 0x4A2E14FF or 0x2E2E2EFF) or lit and LIT or PLATE, 4) local c = lit and K.ORANGE or 0xCCCCCCFF
+  ImGui.DrawList_AddRectFilled(dl, x, y, x + w, y + CHIP, over and (lit and 0x4A2B14FF or 0x2E2E2EFF) or lit and LIT or PLATE, 4) local c = lit and K.ORANGE or 0xCCCCCCFF
   ImGui.DrawList_AddText(dl, x + 8, y + (CHIP - ImGui.GetTextLineHeight(ctx)) / 2, c, text)
   if arrow then local cx, cy = x + w - 11, y + CHIP / 2 + 1 ImGui.DrawList_AddTriangleFilled(dl, cx - 3.5, cy - 2, cx + 3.5, cy - 2, cx, cy + 2.5, lit and K.ORANGE or 0x8C8C8CFF) end
   if tip and over then ImGui.SetTooltip(ctx, tip) end return hit
@@ -993,13 +1027,15 @@ local ICON = {
   fit = { { { -6, -2.5 }, { -6, -5 }, { -3, -5 } }, { { 3, -5 }, { 6, -5 }, { 6, -2.5 } }, { { 6, 2.5 }, { 6, 5 }, { 3, 5 } }, { { -3, 5 }, { -6, 5 }, { -6, 2.5 } }, r = { { -2.5, -1.8, 5, 3.6, true } } },
   tidy = { r = { { -6.5, -5, 3.4, 4 }, { -6.5, 1, 3.4, 4 }, { -1.7, -5, 3.4, 6 }, { 3.1, -5, 3.4, 4 } } },
   scope = { (function() local t = {} for i = 0, 16 do t[i + 1] = { -6.5 + 13 * i / 16, -4.2 * math.sin(2 * math.pi * i / 16) } end return t end)() },
+  pack = { r = { { -6.5, -5.5, 13, 11 }, { -4.2, -3.2, 3.4, 6.4, true }, { .8, -3.2, 3.4, 6.4, true } } },
+  look = { (function() local t = {} for i = 0, 24 do t[i + 1] = { 6 * math.cos(math.pi * i / 12), 6 * math.sin(math.pi * i / 12) } end return t end)(), r = { { 0, -5, 2.4, 10, true }, { 2.4, -4, 1.8, 8, true } } },
   map = { r = { { -7, -5, 14, 10 }, { -5, -3, 5, 4, true } } },
   dice = { r = { { -6, -6, 12, 12 }, { -3.8, -3.8, 2.4, 2.4, true }, { -1.2, -1.2, 2.4, 2.4, true }, { 1.4, 1.4, 2.4, 2.4, true } } },
   over = { { { 3.5, -5 }, { -7, -5 }, { -7, 2.5 } }, r = { { -3.5, -1.5, 10.5, 6.5, true } } },
 }
 local function icon(id, lit, tip, w)
   w = w or 26 room_for(w) local hit = ImGui.InvisibleButton(ctx, "icon " .. id, w, CHIP) local over = ImGui.IsItemHovered(ctx) local x, y = ImGui.GetItemRectMin(ctx) local dl = ImGui.GetWindowDrawList(ctx)
-  ImGui.DrawList_AddRectFilled(dl, x, y, x + w, y + CHIP, over and (lit and 0x4A2E14FF or 0x2E2E2EFF) or lit and LIT or PLATE, 4) local c, cx, cy = lit and K.ORANGE or 0xCCCCCCFF, x + w / 2, y + CHIP / 2
+  ImGui.DrawList_AddRectFilled(dl, x, y, x + w, y + CHIP, over and (lit and 0x4A2B14FF or 0x2E2E2EFF) or lit and LIT or PLATE, 4) local c, cx, cy = lit and K.ORANGE or 0xCCCCCCFF, x + w / 2, y + CHIP / 2
   if id == "help" then ImGui.DrawList_AddText(dl, cx - ImGui.CalcTextSize(ctx, "?") / 2, y + (CHIP - ImGui.GetTextLineHeight(ctx)) / 2, c, "?") else
     for _, l in ipairs(ICON[id]) do local t = {} for i, p in ipairs(l) do t[i] = { cx + p[1], cy + p[2] } end K.line(dl, t, c, 1.5) end
     for _, q in ipairs(ICON[id].r or {}) do local a, b = cx + q[1], cy + q[2] if q[5] then ImGui.DrawList_AddRectFilled(dl, a, b, a + q[3], b + q[4], c, 1) else ImGui.DrawList_AddRect(dl, a, b, a + q[3], b + q[4], c, 1, 0, 1.3) end end end
@@ -1024,15 +1060,46 @@ local function fold(id, hit, stay, body)
 end
 local function is_fx(p) return p.fx and true or false end
 local function choose(p) if not S.busy then load_example(p) end end
+-- Find in Presets, through all three lists: every word in the name, or at the start of a word in the kind it is in, the
+-- modules it is made of or what they are set to. Those with it in the name come first
+MENU.info = setmetatable({}, { __mode = "k" })
+function MENU.about(p)
+  local t = MENU.info[p] if t then return t end t = {}
+  for _, g in ipairs(POLY.groups) do for k = 2, #g do if not p.fx and g[k] == p.name then t[1] = g[1] end end end
+  for _, m in ipairs(p.mods or {}) do local d = LIB[m.type] and LIB[m.type][m.v] if d then t[#t + 1] = d.name end for k, v in pairs(m.set or {}) do if k ~= "file" and v ~= "on" and v ~= "off" then t[#t + 1] = tostring(v) end end end
+  t = " " .. table.concat(t, " "):lower() MENU.info[p] = t return t
+end
+function MENU.look(find)
+  local out, n = {}, 0
+  for _, l in ipairs { { "Synths", POLY }, { "Effects", EXAMPLES }, { "My own", OWN.list } } do local a, b = {}, {}
+    for i, p in ipairs(l[2]) do local name, all, about = p.name:lower(), true, true for q in find:gmatch("%S+") do local at = name:find(q, 1, true) all = all and at about = about and (at or MENU.about(p):find(" " .. q, 1, true)) end
+      if about and p.name ~= "Empty" then local t = all and a or b t[#t + 1] = { p, l[1] .. i } end end
+    for _, q in ipairs(b) do a[#a + 1] = q end if #a > 0 then a.name = l[1] out[#out + 1] = a n = n + #a end end
+  return out, n
+end
 -- Presets: synths by kind, effects, and what you kept yourself
 local function presets(row, first)
-  if first or not MENU.tab then MENU.tab = S.p and OWN.find(S.p.name or "") and "My own" or S.p and S.p.fx and "Effects" or "Synths" MENU.kind = nil end
-  for i, t in ipairs { "Synths", "Effects", "My own" } do if i > 1 then gap(4) end if chip(t .. "##tab", MENU.tab == t) then MENU.tab = t end local a, b = ImGui.GetItemRectMin(ctx) MENU.rows["tab " .. t] = { a + 10, b + 10 } end
+  if first or not MENU.tab then MENU.tab = S.p and OWN.find(S.p.name or "") and "My own" or S.p and S.p.fx and "Effects" or "Synths" MENU.kind = nil MENU.find = "" end
+  local find = MENU.find:lower():match("^%s*(.-)%s*$") find = find ~= "" and find or nil
+  for i, t in ipairs { "Synths", "Effects", "My own" } do if i > 1 then gap(4) end if chip(t .. "##tab", not find and MENU.tab == t) then MENU.tab = t MENU.find = "" find = nil end local a, b = ImGui.GetItemRectMin(ctx) MENU.rows["tab " .. t] = { a + 10, b + 10 } end
+  gap(14) local cx, cy = ImGui.GetCursorPos(ctx) ImGui.SetCursorPos(ctx, cx, cy + 2) ImGui.SetNextItemWidth(ctx, 170) ImGui.PushStyleColor(ctx, ImGui.Col_FrameBg, 0x2A2A2AFF) if first then ImGui.SetKeyboardFocusHere(ctx) end
+  local _, s = ImGui.InputTextWithHint(ctx, "##pfind", "Find a preset", MENU.find) ImGui.PopStyleColor(ctx)
+  local enter = ImGui.IsItemDeactivated(ctx) and (ImGui.IsKeyDown(ctx, ImGui.Key_Enter) or ImGui.IsKeyDown(ctx, ImGui.Key_KeypadEnter))
+  if ImGui.IsItemHovered(ctx) and not find then ImGui.SetTooltip(ctx, "Looks in Synths, Effects and My own: at the name, the kind, and the modules in it (compressor, 303, choir).\nEnter: the first one found") end
+  MENU.find = s gap(2) ImGui.SetCursorPosY(ctx, cy) if icon("cross", false, "Shows the lists again", 20) then MENU.find = "" find = nil end
   ImGui.Dummy(ctx, 1, 2) local list = MENU.tab == "Synths" and POLY or MENU.tab == "Effects" and EXAMPLES or OWN.list
-  for _, p in ipairs(list) do MENU.wide = math.max(MENU.wide, ImGui.CalcTextSize(ctx, p.name) + 12) end
-  local function one(p, id) local same = S.p and is_fx(S.p) == is_fx(p) local lit = same and S.p.name == p.name
+  if not find then for _, p in ipairs(list) do MENU.wide = math.max(MENU.wide, ImGui.CalcTextSize(ctx, p.name) + 12) end end
+  local function one(p, id) local same = takes_place(p) local lit = same and S.p.name == p.name
     if row(p.name, id, lit, same and "Takes the place of Grid " .. S.nr .. " (Ctrl+Z brings it back)" or "Is added to this track") then choose(p) end return lit end
   local function beside(b) local x3 = ImGui.GetItemRectMin(ctx) local _, y4 = ImGui.GetItemRectMax(ctx) ImGui.DrawList_AddLine(ImGui.GetWindowDrawList(ctx), x3 - 14, b, x3 - 14, y4, 0xFFFFFF22) end
+  if find then
+    local l, n = MENU.look(find) if n == 0 then ImGui.TextDisabled(ctx, "Nothing with this in it.") return end if enter then choose(l[1][1][1]) end
+    for _, g in ipairs(l) do for i = 1, math.min(#g, 56) do MENU.wide = math.max(MENU.wide, ImGui.CalcTextSize(ctx, g[i][1].name) + 12) end end
+    -- in columns of 14 lines, 56 at most
+    local at, _, top = 0, ImGui.GetCursorScreenPos(ctx) local function line() if at % 14 == 0 then if at > 0 then ImGui.EndGroup(ctx) if at > 14 then beside(top) end ImGui.SameLine(ctx, 0, 24) end ImGui.BeginGroup(ctx) end at = at + 1 end
+    local shown = 0 for _, g in ipairs(l) do if at < 55 then if at % 14 == 13 then line() ImGui.TextDisabled(ctx, "") end line() ImGui.TextDisabled(ctx, g.name) for _, q in ipairs(g) do if at < 56 then line() one(q[1], q[2]) shown = shown + 1 end end end end
+    ImGui.EndGroup(ctx) if at > 14 then beside(top) end if shown < n then ImGui.TextDisabled(ctx, "And " .. n - shown .. " more: type another word.") end
+    return end
   if list.groups then
     if not MENU.kind then MENU.kind = 1 for i, g in ipairs(list.groups) do for k = 2, #g do if S.p and S.p.name == g[k] then MENU.kind = i end end end end
     ImGui.BeginGroup(ctx) for i, g in ipairs(list.groups) do if row(g[1], "kind" .. i, i == MENU.kind) then MENU.kind = i end end ImGui.EndGroup(ctx)
@@ -1043,6 +1110,7 @@ local function presets(row, first)
     ImGui.EndGroup(ctx) local x3 = ImGui.GetItemRectMin(ctx) local _, y4 = ImGui.GetItemRectMax(ctx) ImGui.DrawList_AddLine(ImGui.GetWindowDrawList(ctx), x3 - 14, b, x3 - 14, math.max(d, y4), 0xFFFFFF22)
     return end
   if #list == 0 then ImGui.TextDisabled(ctx, "Nothing yet. Save keeps the Grid you see now in this list.") end
+  if MENU.tab == "My own" and #BX.list > 0 then ImGui.TextDisabled(ctx, "Whole Grids. The modules you made are in the row above the patch, under My modules.") end
   -- in columns: no list higher than the window
   local mine, per, n = nil, math.max(14, math.ceil(#list / 4)), 0 local _, top = ImGui.GetCursorScreenPos(ctx)
   local own = MENU.tab == "My own"
@@ -1084,6 +1152,11 @@ local function ear()
   if chip("Note: " .. (lit and hear.name or "none") .. "##ear", lit, "The note this effect hears now. Lit while nobody plays: a note hangs, or the notes come from a MIDI item on this track.\nClick: let go of every note.") then r.gmem_write(48, 1) end
 end
 -- on the right: how it sounds, then what you see
+-- the colours of this window: as TK Theme Bit's other windows, or a choice of its own (the skin then reads another name)
+local LOOK = { SK = r.TKBIT_SKIN, KEY = "grid_colours" }
+function LOOK.now() return r.GetExtState(LOOK.SK.EXT, LOOK.KEY) end
+function LOOK.set(v) local SK = LOOK.SK r.SetExtState(SK.EXT, LOOK.KEY, v, true) SK.KEY = v ~= "" and LOOK.KEY or "panel_colours" SK.set_look(LOOK.KEY, v) end
+if LOOK.SK and LOOK.now() ~= "" then LOOK.set(LOOK.now()) LOOK.SK.watch() end
 local function right_side()
   if S.p then
     if S.fx and Gen.takes(S.p) then ear() gap(4) end
@@ -1098,10 +1171,15 @@ local function right_side()
     local two = (S.p.os or 1) == 2 if chip("2x", two, "2x quality: cleaner with distortion and FM, and about twice the CPU") and not S.busy then S.p.os = two and 1 or 2 commit(two and "Normal" or "2x quality") end
     line_between()
     if icon("fit", false, "Fit: everything in view") then S.fit = true end gap(4)
-    if icon("tidy", false, "Tidy up: puts the modules in columns, following the cables") then arrange(S.p) S.fit = true keep_places(S.tr, Link.ident(S.tr, S.fx), S.p) end gap(4)
+    if icon("tidy", false, "Tidy up: puts the modules in columns, following the cables") then if S.p.boxes then BX.fold_all() BX.arrange() else arrange(S.p) end S.fit = true keep_places(S.tr, Link.ident(S.tr, S.fx), S.p) end gap(4)
+    if icon("pack", BX.choosing or next(BX.many) ~= nil, "Make one module out of several: choose them, and give it the knobs you want.\nQuick way: hold Shift and drag around them") then if BX.choosing or next(BX.many) then BX.clear() else BX.choosing = true end end gap(4)
     if icon("scope", S.scope, "Scope: shows what comes out of the chosen module") then S.scope = not S.scope end gap(4)
     if icon("map", MAP.on, "Map: the whole Grid small, in the corner. Drag in it to go there, click a module to zoom to it, mouse wheel: zoom. It stays away while you see everything already") then MAP.on = not MAP.on r.SetExtState("TK Grid", "map", MAP.on and "1" or "0", true) end gap(4)
   end
+  if LOOK.SK then fold("look", icon("look", MENU.open == "look", "The colours of this window: Bit's own, or those of your REAPER theme"), false, function(row) local v = LOOK.now()
+    if row("Colours of my theme", "any", v == "any", "Goes along with the REAPER theme you use, dark or light") then LOOK.set("any") end
+    if row("Bit's own colours", "bit", v == "bit", "Dark, with orange, whatever theme you use") then LOOK.set("bit") end
+    if row("Same as TK Theme Bit", "same", v == "", "As its other windows: Settings, Window, Panel colours") then LOOK.set("") end end) gap(4) end
   if icon("help", S.help, "Help: how it works") then S.help = not S.help end
   if OV.can then gap(4) if icon("over", OV.on, OV.on and "Over arrange: back to a window of its own" or "Over arrange: lies on REAPER's track area and follows it") then OV.want = not OV.on end end
 end
@@ -1124,9 +1202,10 @@ local function toolbar()
   if S.p or #(S.list or {}) > 0 then gap(4)
     fold("more", icon("plus", MENU.open == "more", "Another Grid on this track, a code of somebody else, or this one away"), false, function(row)
       if row("New Poly Grid", "poly", false, "A synth, played with MIDI") then add_grid(POLY[1]) end if row("New FX Grid", "fx", false, "An effect for the sound of this track") then add_grid(EXAMPLES[1]) end
+      if row("Empty synth", "eps", false, "Nothing in it at all: build a synth from the first module") then add_grid(BLANK.poly) end if row("Empty effect", "efx", false, "Nothing in it at all: build an effect from the first module") then add_grid(BLANK.fx) end ImGui.Separator(ctx)
       if row("Paste code", "paste", false, "Loads a Grid from a code you copied. It starts with TKG1:") then paste() end
-      if S.p then ImGui.Separator(ctx) if row("Remove Grid " .. S.nr, "gone", false, "Takes this Grid off the track (Ctrl+Z brings it back)") then S.away = true end end end)
-  else if chip("+ Poly Grid", false, "A synth, played with MIDI") then add_grid(POLY[1]) end gap(4) if chip("+ FX Grid", false, "An effect for the sound of this track") then add_grid(EXAMPLES[1]) end gap(4) if chip("Paste code", SH.row ~= nil, "Loads a Grid from a code you copied. It starts with TKG1:") then paste() end end
+      if S.fx then ImGui.Separator(ctx) if row("Remove Grid " .. S.nr, "gone", false, "Takes this Grid off the track (Ctrl+Z brings it back)") then S.away = true end end end)
+  else if chip("+ Poly Grid", false, "A synth, played with MIDI") then add_grid(POLY[1]) end gap(4) if chip("+ FX Grid", false, "An effect for the sound of this track") then add_grid(EXAMPLES[1]) end gap(4) if chip("Empty synth", false, "Nothing in it at all: build a synth from the first module") then add_grid(BLANK.poly) end gap(4) if chip("Empty effect", false, "Nothing in it at all: build an effect from the first module") then add_grid(BLANK.fx) end gap(4) if chip("Paste code", SH.row ~= nil, "Loads a Grid from a code you copied. It starts with TKG1:") then paste() end end
   -- what you do with this one
   if S.p then line_between() if chip("Save", OWN.naming ~= nil, "Keeps this Grid, to use it in any project") then OWN.naming = not OWN.naming and (S.p.name or "") or nil OWN.focus = true end
     gap(4) if chip("Share", SH.row ~= nil and SH.row.code ~= nil, "Copies this whole Grid as one line of text, to give to somebody else") then if SH.row and SH.row.code then SH.row = nil else SH.out() end end end
@@ -1136,7 +1215,7 @@ local function toolbar()
   ROOM = nil
   if S.away then S.away = nil remove_grid() if not S.key then refresh() end end
   if not S.p then OWN.naming = nil if SH.row and SH.row.code then SH.row = nil end end
-  if OWN.naming then SH.row = nil end SH.draw(key, gap)
+  if OWN.naming then SH.row = nil end SH.draw(key, gap) BX.bar()
   if OWN.naming then
     ImGui.AlignTextToFramePadding(ctx) ImGui.TextDisabled(ctx, "Save as") ImGui.SameLine(ctx, 0, 8) ImGui.SetNextItemWidth(ctx, 220)
     ImGui.PushStyleColor(ctx, ImGui.Col_FrameBg, 0x1F1F1FFF) if OWN.focus then ImGui.SetKeyboardFocusHere(ctx) OWN.focus = nil end
@@ -1164,7 +1243,7 @@ local function palette()
     local cur = find and "" or S.cat or "All"
     for i = 0, #K.CATS do local c = K.CATS[i] local n = c and c[1] or "All" if i % 5 > 0 then ImGui.SameLine(ctx, 0, 0) end
       ImGui.PushStyleColor(ctx, ImGui.Col_Text, cur == n and (c and c[2] or TXT) or 0xA8A8A8FF)
-      if ImGui.Button(ctx, n .. "##cat", 63, 26) then S.cat = n S.find = nil end ImGui.PopStyleColor(ctx)
+      if ImGui.Button(ctx, n .. "##cat", n == "My modules" and 90 or 63, 26) then S.cat = n S.find = nil end ImGui.PopStyleColor(ctx)
       if cur == n then local x0, _ = ImGui.GetItemRectMin(ctx) local x1, y1 = ImGui.GetItemRectMax(ctx) ImGui.DrawList_AddLine(ImGui.GetWindowDrawList(ctx), x0 + 8, y1 - 2, x1 - 8, y1 - 2, c and c[2] or TXT, 2) end end
     ImGui.SameLine(ctx, 0, 10) ImGui.SetCursorPosY(ctx, ImGui.GetCursorPosY(ctx) + 3) ImGui.SetNextItemWidth(ctx, find and 122 or 142) ImGui.PushStyleColor(ctx, ImGui.Col_FrameBg, 0x1F1F1FFF)
     local _, s = ImGui.InputTextWithHint(ctx, "##find", "Find a module", S.find or "") ImGui.PopStyleColor(ctx) S.find = s
@@ -1178,7 +1257,7 @@ local function palette()
     local wx, wy = ImGui.GetWindowPos(ctx) local ww = ImGui.GetWindowWidth(ctx) local x = 14
     if find then hits = look_up(find, kind) end
     if find and enter and hits.first and not S.drag then put_new(hits.first) S.find = nil end
-    if find and not hits.first then ImGui.SetCursorPos(ctx, 14, 26) ImGui.TextDisabled(ctx, "No module with that name.") end
+    if find and not hits.first and not BX.finds(find) then ImGui.SetCursorPos(ctx, 14, 26) ImGui.TextDisabled(ctx, "No module with that name.") end
     for _, c in ipairs(K.CATS) do if find or (S.cat or "All") == "All" or S.cat == c[1] then local any
       for _, t in ipairs(c[3]) do if (not ONLY[t] or ONLY[t] == kind) and (not find or hits[t]) then local d = LIB[t][NEWEST[t]] local col = COL[t]
         if not any and not first then x = x + 12 end any, first = true, false
@@ -1192,6 +1271,9 @@ local function palette()
         K.icon(dl, t, mx, y0 + 30, 11, col, 1.7)
         if #d.ins > 0 then K.port(dl, mx - 19, y0 + 30, .55, 0x8A8A8AFF, false, false, 0x1F1F1FFF) end if #d.outs > 0 then K.port(dl, mx + 19, y0 + 30, .55, col, false, false, 0x1F1F1FFF) end
         K.mid(ctx, dl, mx, y0 + 62, over and TXT or 0xC4C4C4FF, d.name, 12) x = x + cw end end end end
+    local cat = S.cat or "All" if find or cat == "All" or cat == "My modules" then local none if not find and cat == "All" and #BX.list > 0 then x = x + 12 end x, none = BX.shelf(dl, x, find, function(q) local v = S.view or { w = 600, h = 400 } local x, y = BX.free(math.floor(v.w / S.z / 2 - S.x - W / 2), math.floor(v.h / S.z / 2 - S.y - 60)) BX.add(q, x, y) end)
+      if none and cat == "My modules" and not find then ImGui.SetCursorPos(ctx, 14, 26) ImGui.TextDisabled(ctx, "Nothing here yet. Choose some modules (the key with two blocks, top right), make them one, and keep it.") end
+      if BX.gone and cat == "My modules" then ImGui.SetCursorPos(ctx, x + 14, 30) if key("Put " .. BX.gone.name .. " back", true) then BX.back() end end end
     -- more than fits: the wheel or the arrows
     local sx, most = ImGui.GetScrollX(ctx), ImGui.GetScrollMaxX(ctx)
     if ImGui.IsWindowHovered(ctx, ImGui.HoveredFlags_ChildWindows) then local a = ImGui.GetMouseWheel(ctx) if a ~= 0 then ImGui.SetScrollX(ctx, sx - a * 80) end end
@@ -1272,18 +1354,20 @@ local function draw()
       ImGui.PopTextWrapPos(ctx) ImGui.EndChild(ctx) end
     return
   end
-  if not S.p then if RO.on then ImGui.Separator(ctx) RO.tray() end ImGui.TextWrapped(ctx, "No Grid on this track yet. + Poly Grid gives a small synth, + FX Grid an empty effect. For a synth: arm the track and choose your MIDI keyboard as its input.") return end
+  if not S.p then if RO.on then ImGui.Separator(ctx) RO.tray() end ImGui.TextWrapped(ctx, "No Grid on this track yet. + Poly Grid gives a small synth, + FX Grid an effect to start from; the two empty ones have nothing in them. For a synth: arm the track and choose your MIDI keyboard as its input.") return end
   local deaf = deaf_to() if deaf then
     ImGui.AlignTextToFramePadding(ctx) ImGui.TextColored(ctx, 0xFFB52EFF, "Grid " .. deaf .. " keeps the notes for itself, so this effect does not hear them.")
     gap(10) if key("Let them through", true, "Turns on Pass notes in Grid " .. deaf) and not S.busy then let_through(deaf) end end
   local dm = DR.module() ImGui.Separator(ctx) if dm then elseif RO.on then RO.tray() else palette() end -- (while you draw, that room is for the drawing)
   local tm = S.tb and mod(S.tb) if not tm or tm.type ~= "wtable" then S.tb = nil end
-  if ImGui.BeginChild(ctx, "patch", S.tb and -316 or 0, dm and -DR.H or 0, 0, ImGui.WindowFlags_NoScrollbar | ImGui.WindowFlags_NoScrollWithMouse) then canvas() ImGui.EndChild(ctx) end
+  if S.bx and (S.tb or not BX.find(S.bx)) then S.bx = nil end
+  if ImGui.BeginChild(ctx, "patch", (S.tb or S.bx) and -316 or 0, dm and -DR.H or 0, 0, ImGui.WindowFlags_NoScrollbar | ImGui.WindowFlags_NoScrollWithMouse) then canvas() ImGui.EndChild(ctx) end
   sources()
   if dm then if ImGui.BeginChild(ctx, "wdraw", 0, 0, 0, ImGui.WindowFlags_NoScrollbar | ImGui.WindowFlags_NoScrollWithMouse) then DR.panel() ImGui.EndChild(ctx) end end
-  if S.tb then ImGui.SameLine(ctx, 0, 8) if ImGui.BeginChild(ctx, "tables", 0, dm and -DR.H or 0) then tables(mod(S.tb) or tm) ImGui.EndChild(ctx) end end
+  if S.tb then ImGui.SameLine(ctx, 0, 8) if ImGui.BeginChild(ctx, "tables", 0, dm and -DR.H or 0) then tables(mod(S.tb) or tm) ImGui.EndChild(ctx) end
+  elseif S.bx and BX.find(S.bx) then ImGui.SameLine(ctx, 0, 8) if ImGui.BeginChild(ctx, "boxpanel", 0, dm and -DR.H or 0) then BX.panel(BX.find(S.bx)) ImGui.EndChild(ctx) end end
 end
-local STYLE = { { "WindowBg", 0x0E0E0EFF }, { "TitleBg", 0x0A0A0AFF }, { "TitleBgActive", 0x141414FF }, { "TitleBgCollapsed", 0x0A0A0AFF }, { "Border", 0x2A2A2AFF }, { "Text", 0xE6E6E6FF }, { "TextDisabled", 0x7C7C7CFF }, { "Button", 0x00000000 }, { "ButtonHovered", 0x262626FF }, { "ButtonActive", 0x333333FF }, { "Separator", 0x222222FF }, { "PopupBg", 0x1A1A1AFF }, { "ChildBg", 0x00000000 } }
+local STYLE = { { "WindowBg", 0x0E0E0EFF }, { "TitleBg", 0x0A0A0AFF }, { "TitleBgActive", 0x141414FF }, { "TitleBgCollapsed", 0x0A0A0AFF }, { "Border", 0x2A2A2AFF }, { "Text", 0xE6E6E6FF }, { "TextDisabled", 0x7C7C7CFF }, { "Button", 0x00000000 }, { "ButtonHovered", 0x262626FF }, { "ButtonActive", 0x333333FF }, { "Separator", 0x222222FF }, { "PopupBg", 0x1A1A1AFF }, { "ChildBg", 0x00000000 }, { "ScrollbarBg", 0x0E0E0EFF }, { "ScrollbarGrab", 0x4F4F4FFF }, { "ScrollbarGrabHovered", 0x696969FF }, { "ScrollbarGrabActive", 0x828282FF } }
 
 local function loop()
   ImGui.SetNextWindowSize(ctx, 1180, 680, ImGui.Cond_FirstUseEver)
@@ -1306,6 +1390,10 @@ local function loop()
   if open and not S.quit then r.defer(loop) end
 end
 E.commit, E.key, E.gap, E.mod, E.load, E.now = commit, key, gap, mod, load_example, OWN.now
+E.def, E.thru, E.clean, E.amount, E.carry, E.ONLY = def, thru, OWN.clean, amount, carry, ONLY
+function E.reset() DEF = {} end
+function E.keep() keep_places(S.tr, Link.ident(S.tr, S.fx), S.p) end
+function E.heard(id, k) local m = mod(id) local n = m and m.s and m.s[k[1]] return n and kval(k, n - 1, (kget(n - 1))) end
 -- Position of a Wavetable: where the knob is, and where a cable has it now; with v: put it there
 function E.pos(m, v) if not m.s or not m.s.pos or S.busy then return end local n = m.s.pos - 1 if v then kset(n, v) r.TrackFX_EndParamEdit(S.tr, S.fx, n) return end
   return (kget(n)), S.livepos end
@@ -1322,5 +1410,5 @@ local function says_open(v)
 end
 says_open(1)
 r.atexit(function() DR.quit() says_open(0) if r.set_action_options and not GRID_TEST then r.set_action_options(8) end r.gmem_write(42, 0) r.gmem_write(44, 0) r.DeleteExtState("TK_KNOB_DRAG", "src", false) end)
-if GRID_TEST then GRID_TEST.RO = RO GRID_TEST.STEP = STEP GRID_TEST.SH = SH GRID_TEST.DR = DR GRID_TEST.MO = MO GRID_TEST.TB = TB GRID_TEST.SIDE = SIDE GRID_TEST.set_table = set_table GRID_TEST.SP = SP GRID_TEST.kplace = kplace GRID_TEST.remove = remove_grid GRID_TEST.OV = OV GRID_TEST.OWN = OWN GRID_TEST.MENU = MENU GRID_TEST.tab_name = tab_name GRID_TEST.deaf = function() return deaf_to() end GRID_TEST.let = let_through GRID_TEST.ONLY = ONLY GRID_TEST.load_example = load_example GRID_TEST.look_up = look_up GRID_TEST.S, GRID_TEST.EX, GRID_TEST.POLY, GRID_TEST.drop, GRID_TEST.mod, GRID_TEST.insert, GRID_TEST.kget, GRID_TEST.kset, GRID_TEST.height, GRID_TEST.def, GRID_TEST.commit, GRID_TEST.load, GRID_TEST.add, GRID_TEST.del, GRID_TEST.Link, GRID_TEST.Gen = S, EXAMPLES, POLY, drop_new, mod, insert, kget, kset, height, def, commit, load_example, add_module, del_module, Link, Gen end
+if GRID_TEST then GRID_TEST.BLANK, GRID_TEST.add_grid = BLANK, add_grid GRID_TEST.LOOK, GRID_TEST.BX = LOOK, BX GRID_TEST.RO = RO GRID_TEST.STEP = STEP GRID_TEST.SH = SH GRID_TEST.DR = DR GRID_TEST.MO = MO GRID_TEST.TB = TB GRID_TEST.SIDE = SIDE GRID_TEST.set_table = set_table GRID_TEST.SP = SP GRID_TEST.kplace = kplace GRID_TEST.remove = remove_grid GRID_TEST.OV = OV GRID_TEST.OWN = OWN GRID_TEST.MENU = MENU GRID_TEST.tab_name = tab_name GRID_TEST.deaf = function() return deaf_to() end GRID_TEST.let = let_through GRID_TEST.ONLY = ONLY GRID_TEST.load_example = load_example GRID_TEST.look_up = look_up GRID_TEST.S, GRID_TEST.EX, GRID_TEST.POLY, GRID_TEST.drop, GRID_TEST.mod, GRID_TEST.insert, GRID_TEST.kget, GRID_TEST.kset, GRID_TEST.height, GRID_TEST.def, GRID_TEST.commit, GRID_TEST.load, GRID_TEST.add, GRID_TEST.del, GRID_TEST.Link, GRID_TEST.Gen = S, EXAMPLES, POLY, drop_new, mod, insert, kget, kset, height, def, commit, load_example, add_module, del_module, Link, Gen end
 r.defer(loop)

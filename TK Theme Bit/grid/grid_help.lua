@@ -2,7 +2,7 @@
 return {
   { "What it is", { "Build your own synth (Poly Grid) or effect (FX Grid) from small modules and cables. What you build is one plug-in on the selected track: it saves with the project and its knobs can be automated." } },
   { "Start", {
-    "Select a track. + Poly Grid gives a small synth, + FX Grid an empty effect. Or take a ready-made one under Presets: Synths, by kind (bass, leads, keys, pads and so on), and Effects. The arrows beside it go to the one before and the next. Those under With your own sample want a sound file in the Sampler; it stays when you try the next one. The menu stays open, so you can try one after another; click beside it to close it.",
+    "Select a track. + Poly Grid gives a small synth, + FX Grid an effect with only its in and out. Empty synth and Empty effect have nothing in them at all: build from the first module, and end at Out. With a Grid on the track these are under the + key. Or take a ready-made one under Presets: Synths, by kind (bass, leads, keys, pads and so on), and Effects. The arrows beside it go to the one before and the next. Find a preset looks in all lists, also for a module (compressor) or a setting (303). Those under With your own sample want a sound file in the Sampler; it stays when you try the next one. The menu stays open, so you can try one after another; click beside it to close it.",
     "To play a synth: arm the track, choose your MIDI keyboard as its input and turn monitoring on. A MIDI item works too.",
     "Save keeps a Grid under a name, for any project. Yours are under Presets, My own, with Delete at the bottom while one is open." } },
   { "Dice", {
@@ -97,7 +97,17 @@ return {
     "Comb rings at a pitch: with Noise in it you get a flute or tube, with a short click a string.",
     "Formant speaks vowels: put an LFO or Steps on mod, and a saw in it.",
     "Ring Mod: ring and am for bells and robots; up and down with less than 1 Hz and Mix at half for an endless swirl.",
-    "Phaser and EQ run once for all notes in a synth: put them near Out." } },
+    "Filter has five models. SEM goes from low-pass over notch to high-pass with Low - High, a knob you can put a cable on. 303 sings with Res high and an envelope on mod: the acid sound.",
+    "Compressor takes off what is louder than Threshold: 4 Ratio leaves 1 dB of every 4. A slow Attack lets the hit through (punch), a long Release evens things out. The orange bar shows how much is taken off.",
+    "Put Sidechain In on its key and another track decides, so a kick can make a pad pump. Set Gain of Sidechain In to 0 and turn Threshold until the bar moves.",
+    "Compressor, Phaser and EQ run once for all notes in a synth: put them near Out.",
+    "A Filter from before these models keeps the ones it had. Drag a new Filter onto it to swap it; cables and knobs stay." } },
+  { "Modules of your own", {
+    "Make one module out of several. Press the key with the two blocks, top right, and drag around the modules you want together, or click them one by one. Quicker: hold Shift and drag around them. Then press Make it one module.",
+    "The list on the right says what is on the front: click knobs and sockets on or off, up to 12 knobs. Give it a name there. Edit... on the module brings the list back.",
+    "Open shows the modules in it, Close puts them away again. While it is open you can change everything as always, and a module you drop in the frame joins it. Unpack makes them loose modules again.",
+    "Keep it puts your module in the row with modules, under My modules, for every Grid. (Presets has whole Grids: those you keep with Save, in the top row.) The cross on it there deletes it; Grids that have it keep it.",
+    "Nothing about the sound changes, and it costs nothing extra: inside are the same modules. They also go along in a saved Grid and in a code." } },
   { "Glide, mono and legato", {
     "Glide / Mono, in the list under the number of voices, adds the module Glide. It works for the whole synth and needs no cables.",
     "poly: as many notes as Voices. mono: one note at a time, each starts again. legato: a note played while another is held goes on in the same sound. Let it go, and the one still held comes back.",
@@ -120,6 +130,8 @@ return {
     "An effect hears one note at a time, the last one played. LFO, Random, Filter and Sampler have a key for it. Note: at the top shows what comes in, a click lets go of a hanging note.",
     "An effect behind a synth on the same track: turn on Pass notes in the synth, in the list under its number of voices." } },
   { "Other plug-ins", { "Modulator Out moves a knob of any plug-in on the same track. Drag from its dot to a knob in TK Bit's Devices panel, or turn the knob a little in the plug-in's own window and press the button on the module." } },
+  { "Colours", {
+    "The round key top right: Colours of my theme goes along with the REAPER theme you use, dark or light. Bit's own colours stay as they are. Same as TK Theme Bit does what you chose in its Settings for all its windows. The colours of modules and cables say what they are, so they stay." } },
   { "Good to know", {
     "The + at the top puts another Grid on this track or takes this one away. The key with the number of voices also has Glide / Mono and Pass notes; it is orange while one of those is on.",
     "The signs on the right: Fit, Tidy up, Scope, Map, Help and Over arrange. Point at one to see what it does.",

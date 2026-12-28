@@ -2,13 +2,16 @@
 -- nothing in here knows about patches or REAPER. All icons are own line drawings.
 return function(ImGui, font, bold)
 local K = { BG = 0x0B0B0BFF, LINE = 0x151515FF, BOX = 0x191919FF, BOX2 = 0x222222FF, WELL = 0x0E0E0EFF, EDGE = 0x2C2C2CFF, TXT = 0xE6E6E6FF, DIM = 0x8E8E8EFF, OFF = 0x5A5A5AFF, WHITE = 0xFFFFFFFF }
-local RED, ORANGE, AMBER, GREEN, BLUE, PURPLE, TEAL, GREY = 0xFF3348FF, 0xFF8126FF, 0xFFB52EFF, 0x20C27CFF, 0x38A3FFFF, 0xB57BFFFF, 0x27C7C7FF, 0xB9BEC6FF
-K.BLUE, K.ORANGE = BLUE, ORANGE
+-- (TK Theme Bit draws its windows in the colours of your theme: greys and this accent change, a colour with a meaning stays.
+-- What it takes for the accent is an orange of hue 17.5 - 27.5: so Filter has a slightly other one)
+local ACCENT = 0xFF8126FF
+local RED, ORANGE, AMBER, GREEN, BLUE, PURPLE, TEAL, GREY = 0xFF3348FF, 0xFF8C26FF, 0xFFB52EFF, 0x20C27CFF, 0x38A3FFFF, 0xB57BFFFF, 0x27C7C7FF, 0xB9BEC6FF
+K.BLUE, K.ORANGE = BLUE, ACCENT
 -- categories: name, colour, modules
 K.CATS = {
   { "I/O", GREY, { "note", "glide", "audioin", "side", "out", "modout", "macro", "morph" } }, { "Oscillator", RED, { "osc", "sub", "wtable", "pluck", "sampler", "grain", "tone", "noise" } }, { "Filter", ORANGE, { "filter", "formant", "comb", "reson", "eq", "allpass" } },
-  { "Shaper", AMBER, { "drive", "fold", "ring", "crush" } }, { "Space", TEAL, { "delay", "lgrain", "chorus", "phaser", "reverb" } }, { "Mix", PURPLE, { "mix", "blend", "vca", "pan", "join", "cross" } },
-  { "Envelope", GREEN, { "adsr", "points", "follow" } }, { "LFO", BLUE, { "lfo", "steps", "random" } }, { "Math", GREY, { "scale", "hold", "lag", "quant" } }, { "Gates", 0xFFD83BFF, { "chance", "euclid", "logic", "ratchet" } },
+  { "Shaper", AMBER, { "drive", "fold", "ring", "crush" } }, { "Space", TEAL, { "delay", "lgrain", "chorus", "phaser", "reverb" } }, { "Mix", PURPLE, { "mix", "blend", "vca", "pan", "join", "cross", "comp" } },
+  { "Envelope", GREEN, { "adsr", "points", "follow" } }, { "LFO", BLUE, { "lfo", "steps", "random" } }, { "Math", GREY, { "scale", "hold", "lag", "quant" } }, { "Gates", 0xFFD83BFF, { "chance", "euclid", "logic", "ratchet" } }, { "My modules", 0xA9B8D8FF, {} },
 }
 K.COL = {} for _, c in ipairs(K.CATS) do for _, t in ipairs(c[3]) do K.COL[t] = c[2] end end K.COL.modout = BLUE
 K.KIND = { pitch = ORANGE, gate = 0xFFD83BFF, fm = PURPLE, pm = PURPLE } -- sockets with a signal of their own
@@ -73,7 +76,7 @@ local ICON = {
   chorus = { curve(function(x) return .55 * math.sin(3.6 * x) + .3 end), curve(function(x) return .55 * math.sin(3.6 * x + .9) - .3 end) },
   reverb = { { { -1, .9 }, { -1, -.9 } }, { { -.6, .9 }, { -.6, -.4 } }, { { -.2, .9 }, { -.2, 0 } }, { { .2, .9 }, { .2, .3 } }, { { .6, .9 }, { .6, .55 } }, { { 1, .9 }, { 1, .75 } } },
   delay = { { { -.8, .8 }, { -.8, -.9 } }, { { -.25, .8 }, { -.25, -.35 } }, { { .3, .8 }, { .3, .15 } }, { { .8, .8 }, { .8, .5 } } }, mix = { { { -1, -.8 }, { -.2, 0 }, { 1, 0 } }, { { -1, -.27 }, { -.2, 0 } }, { { -1, .27 }, { -.2, 0 } }, { { -1, .8 }, { -.2, 0 } } },
-  blend = { { { -1, .7 }, { 1, -.7 } }, { { -1, -.7 }, { 1, .7 } } }, vca = { { { -.7, -.8 }, { .8, 0 }, { -.7, .8 }, { -.7, -.8 } } }, pan = { { { -1, 0 }, { 1, 0 } }, { { -.6, -.4 }, { -1, 0 }, { -.6, .4 } }, { { .6, -.4 }, { 1, 0 }, { .6, .4 } } },
+  blend = { { { -1, .7 }, { 1, -.7 } }, { { -1, -.7 }, { 1, .7 } } }, vca = { { { -.7, -.8 }, { .8, 0 }, { -.7, .8 }, { -.7, -.8 } } }, comp = { { { -1, .8 }, { -.05, -.15 }, { 1, -.5 } }, { { .35, -1 }, { .65, -.68 }, { .95, -1 } } }, pan = { { { -1, 0 }, { 1, 0 } }, { { -.6, -.4 }, { -1, 0 }, { -.6, .4 } }, { { .6, -.4 }, { 1, 0 }, { .6, .4 } } },
   join = { { { -1, -.7 }, { -.3, -.7 }, { .1, 0 }, { 1, 0 } }, { { -1, .7 }, { -.3, .7 }, { .1, 0 } } }, cross = { { { -1, -.6 }, { -.4, -.6 }, { .4, .6 }, { 1, .6 } }, { { -1, .6 }, { -.4, .6 }, { .4, -.6 }, { 1, -.6 } } },
   fold = { { { -1, .8 }, { -.6, -.7 }, { -.35, .1 }, { -.1, -.7 }, { .15, .7 }, { .4, -.1 }, { .65, .7 }, { 1, -.8 } } }, ring = { curve(function(x) return -.85 * sin(pi * x * 3) * math.cos(pi * x / 2) end, 40), },
   comb = { { { -1, .8 }, { -.75, -.8 }, { -.5, .7 }, { -.2, -.55 }, { .05, .7 }, { .35, -.3 }, { .6, .7 }, { .85, -.05 }, { 1, .7 } } }, formant = { { { -1, .8 }, { -.65, -.7 }, { -.35, .3 }, { 0, -.45 }, { .3, .5 }, { .6, -.1 }, { 1, .8 } } },
@@ -105,6 +108,10 @@ function K.knob(dl, x, y, r, z, v, zero, live, col, dark, lit)
   local R, a, b = r + 4 * z, A0 + (A1 - A0) * v, A0 + (A1 - A0) * zero
   ImGui.DrawList_PathArcTo(dl, x, y, R, A0, A1, 28) ImGui.DrawList_PathStroke(dl, 0x333333FF, 0, 2.6 * z)
   if math.abs(a - b) > .01 then ImGui.DrawList_PathArcTo(dl, x, y, R, math.min(a, b), math.max(a, b), 28) ImGui.DrawList_PathStroke(dl, col, 0, 2.6 * z) end
+  local SK = reaper.TKBIT_SKIN if SK and SK.knob_light() then -- (a light theme: a white cap, and a grey one for what is dark otherwise)
+    if dark then ImGui.DrawList_AddCircleFilled(dl, x, y, r, 0x464646FF, 28) local c, s = math.cos(a), math.sin(a) ImGui.DrawList_AddLine(dl, x + c * r * .3, y + s * r * .3, x + c * r * .92, y + s * r * .92, 0xE6E6E6FF, 2.2 * z)
+    else SK.knob_cap(dl, x, y, r, lit) SK.knob_hand(dl, x, y, r, a) end
+    if live then local q = A0 + (A1 - A0) * live ImGui.DrawList_AddCircleFilled(dl, x + math.cos(q) * R, y + math.sin(q) * R, 2.8 * z, 0xFFFFFFFF) end return end
   ImGui.DrawList_AddCircleFilled(dl, x, y + 1.2 * z, r, 0x000000A0, 28)
   ImGui.DrawList_AddCircleFilled(dl, x, y, r, dark and (lit and 0x5A5A5AFF or 0x434343FF) or lit and 0xFFFFFFFF or 0xC4C4C4FF, 28)
   ImGui.DrawList_AddCircleFilled(dl, x, y - .8 * z, r - 1.4 * z, dark and 0x383838FF or lit and 0xFAFAFAFF or 0xE4E4E4FF, 28)
@@ -228,8 +235,18 @@ local PIC = {
     plot(dl, x, y, w, h, z, c, function(p) local f, db = 20 * 1000 ^ p, 0
       for i = 1, 4 do local A, q, u = 10 ^ ((v("g" .. i) or 0) / 40), v("q" .. i) or 1, f / (v("f" .. i) or 1000) local s = math.sqrt(A) / q * u local n, d if i == 1 then n, d = A * A * ((A - u * u) ^ 2 + s * s), (1 - A * u * u) ^ 2 + s * s elseif i == 4 then n, d = A * A * ((1 - A * u * u) ^ 2 + s * s), (A - u * u) ^ 2 + s * s else n, d = (1 - u * u) ^ 2 + (u * A / q) ^ 2, (1 - u * u) ^ 2 + (u / A / q) ^ 2 end db = db + 10 * math.log(n / d, 10) end return db / 20 end, 80) end,
   -- (an idea of the curve: Clean's own formula, also for the other two models)
+  comp = function(dl, x, y, w, h, z, c, v, set, at) frame(dl, x, y, w, h, z) local T, R, N, m = v "thr" or -18, 1 - 1 / (v "ratio" or 4), math.max(v "knee" or 0, .01), v "mix" or 1 local W = w - 9 * z
+    plot(dl, x, y, W, h, z, 0x4A4A4AFF, function(p) return 2 * p - 1 end, 2)
+    plot(dl, x, y, W, h, z, c, function(p) local d = 72 * p - 60 local o = d - T o = o <= -N / 2 and 0 or R * (o >= N / 2 and o or (o + N / 2) ^ 2 / (2 * N)) o = d + 20 * math.log(1 - m + m * 10 ^ (-o / 20), 10) return (o + 24) / 36 end, 60)
+    -- (what is taken off now: from the top down)
+    ImGui.DrawList_AddRectFilled(dl, x + w - 9 * z, y + 4 * z, x + w - 4 * z, y + h - 4 * z, fade(c, 0x30), 1.5 * z) if at and at > .005 then ImGui.DrawList_AddRectFilled(dl, x + w - 9 * z, y + 4 * z, x + w - 4 * z, y + 4 * z + (h - 8 * z) * math.min(at, 1), 0xFFB52EFF, 1.5 * z) end end,
   filter = function(dl, x, y, w, h, z, c, v, set) frame(dl, x, y, w, h, z) local cut, k = v "cut" or 1000, 2 - 1.9 * (v "res" or 0)
-    plot(dl, x, y, w, h, z, c, function(p) local q = 20 * 1000 ^ p / cut local a = 1 / math.sqrt((1 - q * q) ^ 2 + (k * q) ^ 2 + 1e-9) if set.mode == "hp" then a = a * q * q elseif set.mode == "bp" then a = a * q * k end if set.slope == "on" and set.model ~= "ms20" then a = a * math.min(a, 1) end return (20 * math.log(a + 1e-9, 10) + 8) / 32 end, 60) end,
+    if set.model == "303" then local res = v "res" or 0 local g, top = 16.5 * res, 1 + 4 * res cut = cut * 1.414 * (1 + (1 - res) ^ 3) -- (the ladder of diodes: every stage hangs on the next)
+      return plot(dl, x, y, w, h, z, c, function(p) local q = 20 * 1000 ^ p / cut local A, B, Re, Im = 0, 0, 1, 0 for i = 1, 4 do local n = i < 4 and .5 or 1 local a, b = 1 - n * A, q - n * B local d = a * a + b * b local e = i < 4 and .5 or 1 A, B = e * a / d, -e * b / d Re, Im = Re * A - Im * B, Re * B + Im * A end
+        return (20 * math.log(top * math.sqrt((Re * Re + Im * Im) / ((1 + g * Re) ^ 2 + (g * Im) ^ 2)) + 1e-9, 10) + 8) / 32 end, 60) end
+    if set.model == "sem" then local bp, t = set.sweep == "bp", 2 * (v "morph" or 0) local lo, hi = math.min(2 - t, 1), math.min(t, 1)
+      return plot(dl, x, y, w, h, z, c, function(p) local q = 20 * 1000 ^ p / cut local a = (bp and q * (.7 + .3 * k) or math.abs(lo - hi * q * q)) / math.sqrt((1 - q * q) ^ 2 + (k * q) ^ 2 + 1e-9) return (20 * math.log(a + 1e-9, 10) + 8) / 32 end, 90) end
+    plot(dl, x, y, w, h, z, c, function(p) local q = 20 * 1000 ^ p / cut local a = 1 / math.sqrt((1 - q * q) ^ 2 + (k * q) ^ 2 + 1e-9) if set.mode == "hp" then a = a * q * q elseif set.mode == "bp" then a = a * q * k elseif set.mode == "notch" then a = a * math.abs(1 - q * q) end if set.slope == "on" and set.model ~= "ms20" then a = a * math.min(a, 1) end return (20 * math.log(a + 1e-9, 10) + 8) / 32 end, 60) end,
 }
 K.PIC = PIC
 -- a wavetable: its waves one behind the other, the one at place v lit (and at `live`, while something moves it)

@@ -1086,4 +1086,45 @@ S:out = (C:ch < 0.5 ? side_l : side_r) * G:g;  t1 = min(max(abs(side_l), abs(sid
 S:env += (t1 - S:env) * (t1 > S:env ? G:a : G:r);  S:duck = 1 - S:env * K:depth;
 S:gate = S:env > K:lev || S:gate && S:env > K:lev * 0.7;]] end })
 
+-- Filter, two more models: sem (Oberheim: 12 dB, sweeps from low-pass over notch to high-pass, and a loud peak damps itself)
+-- and 303 (a ladder of diodes, 24 dB, only low-pass). Clean also has a notch; the rest of the first three is version 2
+local old = function(set) return set.model ~= "sem" and set.model ~= "303" end
+local function sem(set) return set.model == "sem" end
+def("filter", 3, { name = "Filter", audio = true, ins = L.filter[2].ins, outs = { "out" }, lib = "diode",
+  knobs = (function() local t = {} for i, k in ipairs(L.filter[2].knobs) do t[i] = k end t[#t + 1] = { "morph", "Low - High", 0, 0, 1, .001, when = function(set) return sem(set) and set.sweep == "sweep" end } return t end)(),
+  set = { model = "clean", mode = "lp", slope = "off", sweep = "sweep" }, opts = { { "model", { "clean", "ladder", "ms20", "sem", "303" } }, { "mode", { "lp", "bp", "hp" }, when = function(set) return set.model == "ladder" or set.model == "ms20" end }, { "mode", { "lp", "bp", "hp", "notch" }, when = function(set) return set.model == "clean" end }, { "sweep", { "sweep", "bp" }, when = sem } },
+  togs = { { "slope", "24 dB", "On: 24 dB per octave. Off: 12", when = function(set) return set.model == "clean" or set.model == "ladder" end }, L.filter[2].togs[2] }, hears = on "fxn",
+  nest = { f = { "y1", "y2", "y3", "y4", "s1", "s2", "s3", "s4", "o1", "o2", "o3", "o4", "g", "h", "i1", "i2", "i3", "i4", "b2", "b3", "b4", "bb", "lo", "dc" } },
+  tick = L.filter[2].tick .. "  G:hc = 1 - exp(-942.4778 / SR);",
+  code = function(c)
+    local md = c.set.model
+    local notch = c.set.mode == "notch" if old(c.set) and not notch then return L.filter[2].code(c) end
+    -- (the band-pass of version 2, with its last line for something else)
+    local set = {} for k, v in pairs(c.set) do set[k] = v end set.mode = (md == "ladder" or md == "ms20") and "lp" or "bp" if not old(set) then set.model = "ladder" end
+    local s = L.filter[2].code(setmetatable({ set = set }, { __index = c }))
+    if md == "clean" then return (s:gsub("t2 = t4 %* t6;", "t2 -= t6 * t4;")) end if old(c.set) then return s end
+    s = s:gsub("\n[^\n]*\n[^\n]*$", "\n") -- (only how the cutoff is worked out)
+    if md == "303" then return s:gsub("S:g = t1;", "t2 = 1 - K:res;  N:f.di_set(t1 * 1.41421356 * (1 + t2 * t2 * t2));") .. "S:out = N:f.di_step(I:in * G:dr * 0.25, 16.5 * K:res, G:hc) * G:q * 4 * (1 + 4 * K:res);" end
+    return s .. [[
+t6 = 2 - 1.93 * K:res + min(S:sa1 * S:sa1, 4) * 0.3 * K:res;  t2 = I:in;  G:da > 0 ? t2 += (ml_th(t2 * G:dr) / sqrt(G:dr) - t2) * G:da;
+t3 = t2 - S:sa2;  t7 = 1 / (1 + S:g * (S:g + t6));  t4 = t7 * (S:sa1 + S:g * t3);  t5 = S:sa2 + S:g * t4;
+S:sa1 = 2 * t4 - S:sa1;  S:sa2 = 2 * t5 - S:sa2;
+]] .. (set.sweep == "bp" and "S:out = t4 * (0.7 + 0.3 * t6);" or "t7 = 2 * min(max(K:morph, 0), 1);  S:out = t5 * min(2 - t7, 1) + (t2 - t6 * t4 - t5) * min(t7, 1);")
+  end })
+
+-- Compressor: once for all notes together, left and right by the same amount. In dB: what is over Threshold, less by Ratio,
+-- a round corner of Knee dB. First a peak that falls back with Release, then smoothed by Attack. key: another sound decides.
+-- gr: how much is taken off, 24 dB = 1
+def("comp", 1, { name = "Compressor", chan = true, mono = "poly", audio = true, ins = { "in", "key" }, outs = { "out", "gr" }, slow = { gr = true }, show = "S:gr",
+  knobs = { { "thr", "Threshold (dB)", -18, -60, 12, .1 }, { "ratio", "Ratio", 4, 1, 20, .1, LOG(4) }, { "a", "Attack (ms)", 8, .1, 500, .1, LOG(30) }, { "r", "Release (ms)", 120, 1, 3000, 1, LOG(200) }, { "knee", "Knee (dB)", 6, 0, 24, .1 }, { "gain", "Gain (dB)", 0, -12, 36, .1 }, { "mix", "Mix", 1, 0, 1, .001 } },
+  set = { sort = "peak", auto = "on" }, opts = { { "sort", { "peak", "rms" } } }, togs = { { "auto", "AUTO", "Makes up for about half of what Threshold and Ratio take off" } },
+  tick = function(c) return "G:a = 1 - exp(-1000 / (K:a * SR));  G:r = 1 - exp(-1000 / (K:r * SR));  G:s = 1 - 1 / K:ratio;  G:kn = max(K:knee, 0.01);  G:w = 1 - exp(-100 / SR);  G:mk = 10 ^ ((K:gain" .. (c.set.auto == "on" and " - 0.5 * min(K:thr, 0) * G:s" or "") .. ") / 20);" end,
+  code = function(c) return "t1 = abs(I:" .. (c.has("key") and "key" or "in") .. [[);
+C:ch < 0.5 ? (
+  t2 = max(t1, H:b);  ]] .. (c.set.sort == "rms" and "H:e += (t2 * t2 - H:e) * G:w;  t2 = sqrt(2 * max(H:e, 0));  " or "") .. [[t2 = t2 > 0.000001 ? 8.685889638 * log(t2) - K:thr : -200;
+  t2 = t2 <= -0.5 * G:kn ? 0 : G:s * (t2 >= 0.5 * G:kn ? t2 : (t2 + 0.5 * G:kn) * (t2 + 0.5 * G:kn) / (2 * G:kn));
+  H:p = max(t2, H:p + (t2 - H:p) * G:r);  H:g += (H:p - H:g) * G:a;  H:m = exp(-0.115129255 * H:g) * G:mk;
+) : H:b = t1;
+S:gr = min(H:g / 24, 1);  S:out = I:in * (1 - K:mix + K:mix * H:m);]] end })
+
 return L

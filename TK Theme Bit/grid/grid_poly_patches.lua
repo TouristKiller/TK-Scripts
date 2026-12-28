@@ -53,12 +53,12 @@ local list = {
 
 -- More of them, by kind. Written short: { id, type, knobs, set }, and cables as chains: "osc>flt>env>outp" goes from out to in
 -- each time, "fenv.env>flt.mod" names the places. The last number of the head is the volume. The window finds the places.
-local VER = { osc = 2, adsr = 2, filter = 2, lfo = 4, wtable = 1, mix = 1, noise = 2, reverb = 1, chorus = 1, pluck = 1, glide = 1, delay = 3, blend = 1, pan = 1, random = 2, scale = 1, vca = 1, drive = 1, crush = 1, sampler = 1, grain = 1, note = 2, out = 3, allpass = 2, steps = 1, points = 1, fold = 1, ring = 1, comb = 1, formant = 1, phaser = 1, eq = 1, sub = 1, macro = 1, morph = 1, reson = 1, lgrain = 1, hold = 1, lag = 1, quant = 1, chance = 1, euclid = 1, logic = 1, ratchet = 1, side = 1 }
+local VER = { osc = 2, adsr = 2, filter = 2, lfo = 4, wtable = 1, mix = 1, noise = 2, reverb = 1, chorus = 1, pluck = 1, glide = 1, delay = 3, blend = 1, pan = 1, random = 2, scale = 1, vca = 1, drive = 1, crush = 1, sampler = 1, grain = 1, note = 2, out = 3, allpass = 2, steps = 1, points = 1, fold = 1, ring = 1, comb = 1, formant = 1, phaser = 1, eq = 1, sub = 1, macro = 1, morph = 1, reson = 1, lgrain = 1, hold = 1, lag = 1, quant = 1, chance = 1, euclid = 1, logic = 1, ratchet = 1, side = 1, comp = 1 }
 local group
 list.groups = { { "To start with", "First synth" } }
 local function G(name) group = { name } list.groups[#list.groups + 1] = group end
 local function N(name, poly, vol, mods, text)
-  local m, c = {}, {} for _, q in ipairs(mods) do m[#m + 1] = { id = q[1], type = q[2], v = q[4] and (q[2] == "osc" and q[4].uni and 3 or q[4].warp and 2) or VER[q[2]], k = q[3], set = q[4] } if q[5] then q = q[5] m[#m + 1] = { id = q[1], type = q[2], v = VER[q[2]], k = q[3] } end end
+  local m, c = {}, {} for _, q in ipairs(mods) do m[#m + 1] = { id = q[1], type = q[2], v = q[4] and (q[2] == "osc" and q[4].uni and 3 or q[4].warp and 2 or (q[4].model == "303" or q[4].model == "sem") and 3) or VER[q[2]], k = q[3], set = q[4] } if q[5] then q = q[5] m[#m + 1] = { id = q[1], type = q[2], v = VER[q[2]], k = q[3] } end end
   m[#m + 1] = { id = "outp", type = "out", v = 3, k = { vol = vol } }
   for chain in text:gmatch("%S+") do local from for one in chain:gmatch("[^>]+") do local id, port = one:match("^(%w+)%.?([%w_]*)$")
     if from then c[#c + 1] = from .. ">" .. id .. "." .. (port ~= "" and port or "in") from = id .. ".out" else from = id .. "." .. (port ~= "" and port or "out") end end end
@@ -481,5 +481,20 @@ N("Keys that climb", 6, -7, { O(0, "sine", { ratio = 2 }, "mo"), E("me", 1, 600,
   "mo>me>car.pm car>env>lg>rv>outp")
 N("Pad in a haze", 6, -10, { W("Soft to bright", .4, "5", { det = 14, width = 1 }), { "flt", "filter", { cut = 1600, res = .1, mod = 0, key = .3 } }, E("env", 300, 1000, .9, 900, .2), LG({ mix = .7, back = 100, spray = 1400, size = 420, dens = 6, rnd = 14, fb = .3, width = 1 }, { way = "both", jump = "oct" }), R(.35, 6, .9) },
   "wt>flt>env>lg>rv>outp")
+
+-- The 303 and SEM filters, and the Compressor
+A "Bass"
+local function F3(k) return { "flt", "filter", k, { model = "303" } } end local function FS(k, set) set = set or {} set.model = "sem" return { "flt", "filter", k, set } end
+N("Silver box", 4, -5, { { "gl", "glide", { time = 60 }, { mode = "legato" } }, O(-12, "saw"), E("fe", 1, 260, 0, 120, .8), F3 { cut = 380, res = .85, mod = 3.2, key = .2, drive = 6 }, E("env", 2, 900, .7, 60, .3) }, "fe.env>flt.mod osc>flt>env>outp")
+N("Rubber acid", 4, -8, { { "gl", "glide", { time = 80 }, { mode = "legato" } }, O(-12, "pulse", { pw = .48 }), E("fe", 1, 420, .1, 150, .9), F3 { cut = 300, res = .9, mod = 3.4, key = .3, drive = 10 }, { "dr", "drive", { db = 8 } }, E("env", 2, 900, .8, 70, .3) }, "fe.env>flt.mod osc>flt>dr>env>outp")
+A "Leads"
+N("Acid through the room", 4, -2, { { "gl", "glide", { time = 70 }, { mode = "legato" } }, O(0, "saw"), E("fe", 1, 340, .05, 160, .7), { "wob", "lfo", { rate = .12 }, { note = "off" } }, F3 { cut = 520, res = .88, mod = 2.8, mod2 = 1.1, key = .4, drive = 8 }, E("env", 2, 900, .75, 100, .3), D(375, .45, .28), R(.22, 3) },
+  "fe.env>flt.mod wob>flt.mod2 osc>flt>env>dl>bl.wet env>bl.dry bl>rv>outp")
+A "Keys"
+N("SEM brass", 8, -14, { U(0, "saw", "3", 9, .5), E("fe", 60, 700, .45, 260, .6), FS { cut = 500, res = .15, mod = 2.6, key = .5 }, E("env", 18, 700, .8, 220, .4), R(.2, 2.2) }, "fe.env>flt.mod osc>flt>env>rv>outp")
+A "Pads"
+N("From dark to air", 8, -11, { U(0, "saw", "5", 14, .9), { "wob", "lfo", { rate = .08 }, { bi = "off", note = "off" } }, FS { cut = 900, res = .25, mod = .5, key = .4, morph = .1, ["wob.out>morph"] = .7 }, E("env", 500, 1200, .9, 1400, .2), R(.35, 5, .8) }, "wob>flt.k_morph osc>flt>env>rv>outp")
+N("Wandering notch", 8, -12, { W("Choir", .4, "5", { det = 12, width = 1 }), { "wob", "lfo", { rate = .15, stereo = .25 }, { stereo = "on", note = "off" } }, FS { cut = 1100, res = .5, mod = 1.7, key = .3, morph = .5 }, E("env", 400, 1000, .95, 1200, .2), { "ch", "chorus", { mix = .3, rate = .3 } }, R(.35, 5, .8) }, "wob>flt.mod wt>flt>env>ch>rv>outp")
+N("Glued together", 8, -12, { U(0, "saw", "5", 12, .8), { "flt", "filter", { cut = 1500, res = .15, mod = 1.5, key = .3 } }, E("fe", 5, 900, .3, 500, .4), E("env", 8, 1200, .75, 500, .3), R(.35, 3.5, .7), { "cmp", "comp", { thr = -8, ratio = 4, a = 12, r = 240, knee = 9 } } }, "fe.env>flt.mod osc>flt>env>rv>cmp>outp")
 
 return list

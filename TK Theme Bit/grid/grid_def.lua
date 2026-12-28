@@ -45,6 +45,10 @@ function Q.arrange(p)
   local x, at = 30, {} for c = 0, last do at[c] = x x = x + (wide[c] or 216) end for _, id in ipairs(z.order) do z.M[id].x = at[col[id]] end
 end
 
+-- the knobs you want first: macros that move something, then what most sounds are shaped with
+Q.FIRST = { { "morph", "x" }, { "morph", "y" }, { "filter", "cut" }, { "filter", "res" }, { "wtable", "pos" }, { "wtable", "amt" }, { "fold", "fold" }, { "formant", "vow" }, { "comb", "fb" }, { "lgrain", "mix" }, { "lgrain", "back" }, { "lgrain", "size" }, { "reson", "decay" }, { "reson", "tone" }, { "pluck", "damp" }, { "adsr", "a" }, { "adsr", "r" },
+  { "delay", "ms" }, { "phaser", "mix" }, { "chorus", "mix" }, { "reverb", "mix" }, { "drive", "db" }, { "comp", "thr" }, { "out", "vol" } }
+
 -- a knob's value as text
 function Q.show(k, v)
   local n = k[2] if n:find("Hz") and v >= 1000 then return ("%.2fk"):format(v / 1000) end

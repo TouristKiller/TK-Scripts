@@ -57,6 +57,8 @@ function X.write(p)
           local mine = v:gsub("\\", "/"):lower():find(TB.mine:lower(), 1, true) == 1 local w = mine and TB.waves(v, 64)
           if w then tabs = tabs or {} if not tabs[n] then local s, c = table_out(w) tabs[n] = { c, s } end else miss[#miss + 1] = "the wavetable " .. n end end
       elseif k == "size" and d.table then elseif k == "file" then if v ~= "" then e.s[k] = "?" .. base(v) miss[#miss + 1] = "the sample " .. base(v) end else e.s[k] = v end end end end
+  -- (modules of your own: an older TK Grid does not look at these two and shows the modules loose)
+  local nr = {} for i, b in ipairs(p.boxes or {}) do nr[b.id] = i q.b = q.b or {} q.b[i] = { n = b.name, k = b.knobs, i = b.ins, o = b.outs } end for i, m in ipairs(p.mods) do q.m[i].b = nr[m.box] end
   q.w = tabs local s = Gen.encode(q) s = pack(s) return "TKG1:" .. to64(("<I3"):pack(check(s)) .. s) .. "=", miss
 end
 
@@ -97,6 +99,10 @@ function X.build(q)
   for _, m in ipairs(p.mods) do local e = m.e m.e = nil m.k = {}
     for _, k in ipairs(Gen.knobs(p, m)) do local v = type(e.k) == "table" and num(e.k[k[1]], k[4], k[5]) if v and not k.out then m.k[k[1]] = v end
       local c = type(e.c) == "table" and e.c[k[1]] if c and not k.link then if type(c) == "number" then m.c = m.c or {} m.c[k[1]] = num(c, k[4], k[5]) elseif type(c) == "string" then local l = {} for x in c:sub(1, 200):gmatch("%S+") do l[#l + 1] = ("%.6g"):format(num(x, k[4], k[5], k[3])) end if #l == 5 then m.c = m.c or {} m.c[k[1]] = table.concat(l, " ") end end end end end
+  if type(q.b) == "table" and #q.b > 0 and #q.b <= 75 then p.boxes = {}
+    for i, b in ipairs(q.b) do if type(b) ~= "table" then return nil, BAD end local n = clean((tostring(b.n or ""):gsub("[%c\127]", " "):sub(1, 60))) if n == "" or not utf8.len(n) then n = "Module " .. i end local o = { id = "box" .. i, name = n } p.boxes[i] = o
+      for a, l in pairs { knobs = b.k, ins = b.i, outs = b.o } do o[a] = {} for _, x in ipairs(type(l) == "table" and l or {}) do if type(x) == "string" and #x < 60 and x:find("^%w+%.[%w_]+$") and #o[a] < (a == "knobs" and 12 or 60) then table.insert(o[a], x) end end end end
+    for i, e in ipairs(q.m) do if math.type(e.b) == "integer" and p.boxes[e.b] then p.mods[i].box = "box" .. e.b end end end
   -- tables: sent along, or one of that name on this computer
   p.tabs = nil local tabs = {} for _, m in ipairs(p.mods) do if m.want then local w = type(q.w) == "table" and q.w[m.want] local l = type(w) == "table" and table_in(w[2], w[1])
     if l then tabs[#tabs + 1] = { m = m, name = m.want, waves = l } else notes[#notes + 1] = "Not in the code: the wavetable " .. m.want .. ". Basic shapes is in its place." end m.want = nil end end

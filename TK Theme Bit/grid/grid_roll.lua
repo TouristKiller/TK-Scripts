@@ -4,7 +4,7 @@ return function(ImGui, ctx, K, S, E, D) -- (E: load, now, gap, mod of the window
 local r = reaper
 local sin, cos, pi, max, min = math.sin, math.cos, math.pi, math.max, math.min
 local RO = { on = false, H = 124, moods = {}, keep = {}, hist = {}, at = {}, lift = {}, clock = r.time_precise } -- next: the throw that is rolling
-local COLOUR = { sound = 0xF0384AFF, colour = 0xFF8126FF, shape = 0x25B877FF, move = 0x3C93F5FF, space = 0x22B3B8FF }
+local COLOUR = { sound = 0xF0384AFF, colour = 0xFF8C26FF, shape = 0x25B877FF, move = 0x3C93F5FF, space = 0x22B3B8FF }
 local SAYS = { sound = "what makes the sound", colour = "what gives it its colour", shape = "how loud it is in time", move = "what moves the colour by itself", space = "the space around it" }
 local LONG, APART = .95, .1 -- (seconds: one die, and between two)
 
@@ -25,6 +25,7 @@ local function die(dl, x, y, s, hop, go, faces, col, lit)
   local up = low * s + hop local far = max(.25, 1 - hop / 70)
   for i = 4, 1, -1 do ImGui.DrawList_AddEllipseFilled(dl, x + 3 + hop * .15, y + 3, s * (1.05 + .16 * i) * (.8 + .2 * far), s * (.86 + .14 * i) * ST * (.8 + .2 * far), math.floor(0x24 * far), 0, 28) end
   local function at(a, b, c) return x + a * s, y - (b * s + up) * CT + c * s * ST end
+  local SK = r.TKBIT_SKIN if SK then SK.art(true) end -- (a die keeps its own colours, on a light theme too)
   for i, q in ipairs(SIDES) do local n, u, v = q[1], q[2], q[3] local nx, ny, nz = go(n[1], n[2], n[3])
     local seen = ny * ST + nz * CT if seen > .02 then local ux, uy, uz = go(u[1], u[2], u[3]) local vx, vy, vz = go(v[1], v[2], v[3])
       local function pt(a, b) return at(nx + ux * a + vx * b, ny + uy * a + vy * b, nz + uz * a + vz * b) end
@@ -32,6 +33,7 @@ local function die(dl, x, y, s, hop, go, faces, col, lit)
       for k, form in ipairs { OUTER, INNER } do for _, p in ipairs(form) do ImGui.DrawList_PathLineTo(dl, pt(p[1], p[2])) end ImGui.DrawList_PathFillConvex(dl, k == 1 and mix(c, 0x000000FF, .2) or c) end
       if seen > .2 then for _, l in ipairs(lines(faces[i])) do for _, p in ipairs(l) do ImGui.DrawList_PathLineTo(dl, pt(p[1] * .52, p[2] * .46)) end ImGui.DrawList_PathStroke(dl, mix(c, 0xFFFFFFFF, (.35 + .65 * light) * min(1, seen * 2)), 0, s * (.05 + .05 * seen)) end end
     end end
+  if SK then SK.art(false) end
 end
 RO.die = die
 
@@ -63,7 +65,7 @@ end
 -- the tray --------------------------------------------------------------------------------------------------------------
 local function press(id, x, y, w, h) ImGui.SetCursorScreenPos(ctx, x, y) local hit = ImGui.InvisibleButton(ctx, "chip " .. id, w, h) return hit, ImGui.IsItemHovered(ctx), ImGui.IsItemActive(ctx) end
 local function plate(dl, id, text, x, y, w, h, lit, tip) local hit, over = press(id, x, y, w, h)
-  ImGui.DrawList_AddRectFilled(dl, x, y, x + w, y + h, over and (lit and 0x4A2E14FF or 0x323232FF) or lit and 0x38220EFF or 0x222222FF, 4) K.mid(ctx, dl, x + w / 2, y + h / 2 - 7.5, lit and K.ORANGE or 0xCCCCCCFF, text, 13)
+  ImGui.DrawList_AddRectFilled(dl, x, y, x + w, y + h, over and (lit and 0x4A2B14FF or 0x323232FF) or lit and 0x38200EFF or 0x222222FF, 4) K.mid(ctx, dl, x + w / 2, y + h / 2 - 7.5, lit and K.ORANGE or 0xCCCCCCFF, text, 13)
   if over and tip then ImGui.SetTooltip(ctx, tip) end return hit end
 local function lock(dl, x, y, shut, c) ImGui.DrawList_AddRectFilled(dl, x - 4.5, y - .5, x + 4.5, y + 6, c, 1.5) local a = shut and 0 or 2.6 ImGui.DrawList_PathLineTo(dl, x - 2.8, y) ImGui.DrawList_PathLineTo(dl, x - 2.8, y - 3 - a) ImGui.DrawList_PathArcTo(dl, x, y - 3 - a, 2.8, pi, 2 * pi, 8) if shut then ImGui.DrawList_PathLineTo(dl, x + 2.8, y) end ImGui.DrawList_PathStroke(dl, c, 0, 1.5) end
 local function others(k, part, top) local l = { top } local f = D.FACES[k][part] local n = 0 while #l < 6 do n = n + 1 local t = f[(n - 1) % #f + 1] if t ~= top or #f == 1 then l[#l + 1] = t end end return l end
@@ -76,7 +78,7 @@ function RO.tray()
   for i, m in ipairs(moods) do local n = k == "fx" and 3 or 4 local mw = 256 / n local a, b = x0 + (i - 1) % n * mw, y0 + (i - 1) // n * 28 if plate(dl, "mood " .. m, m, a, b, mw - 4, 24, cur == m, m == "Any" and "Any mood: the dice choose that too" or nil) then RO.moods[k] = m end
     if cur == "Any" and shown and m == shown.mood and not RO.next then ImGui.DrawList_AddRectFilled(dl, a + mw / 2 - 14, b + 21, a + mw / 2 + 10, b + 22.5, K.ORANGE, 1) end end
   local hit, over, held = press("roll", x0, y0 + 60, 252, 36) local ry = y0 + 60 + (held and 1 or 0)
-  ImGui.DrawList_AddRectFilled(dl, x0, ry, x0 + 252, ry + 36, over and 0xFF9A4DFF or K.ORANGE, 6) K.mid(ctx, dl, x0 + 126, ry + 9, 0x17100AFF, "Roll the dice", 15, true) if hit then RO.roll() end
+  ImGui.DrawList_AddRectFilled(dl, x0, ry, x0 + 252, ry + 36, over and 0xFF9A4DFF or K.ORANGE, 6) K.mid(ctx, dl, x0 + 126, ry + 9, 0x14110DFF, "Roll the dice", 15, true) if hit then RO.roll() end
   if over then ImGui.SetTooltip(ctx, S.p and "Throws a new Grid in the place of Grid " .. S.nr .. ". Ctrl+Z or the arrow on the right brings the old one back.\nDice with a closed lock stay." or "Throws a new Grid on this track") end
   -- on the right: back, and what came out
   local parts = D.PARTS[k] local right = ww > 1010 and 210 or 44 local rx = wx + ww - right

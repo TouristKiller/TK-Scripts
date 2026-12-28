@@ -319,6 +319,19 @@ function ch_cu(b, a) local(p, f, y0, y1, y2, y3) (
   y0 = b[(p - 1) & 16383];  y1 = b[p & 16383];  y2 = b[(p + 1) & 16383];  y3 = b[(p + 2) & 16383];
   y1 + 0.5 * f * (y2 - y0 + f * (2 * y0 - 5 * y1 + 4 * y2 - y3 + f * (3 * (y1 - y2) + y3 - y0)));
 );]]
+-- the 303's ladder of diodes (Zavalishin, The Art of VA Filter Design): every stage also pulls at the one before it. di_set
+-- works out what the cutoff needs, di_step one sample. What goes round loses its lows, as in the 303, so the bass stays. What stands still is taken
+-- out after it: what goes round does not hold that down
+LIB_TEXT.diode = [[
+function di_set(g_) ( this.g = g_;  this.h = g_ * 0.5;  this.i4 = 1 / (1 + 2 * this.h);  this.b4 = this.h * this.i4;  this.i3 = 1 / (1 + 2 * this.h - this.h * this.b4);  this.b3 = this.h * this.i3;
+  this.i2 = 1 / (1 + 2 * this.h - this.h * this.b3);  this.b2 = this.h * this.i2;  this.i1 = 1 / (1 + g_ - g_ * this.b2);  this.bb = g_ * this.i1 * this.b2 * this.b3 * this.b4; );
+function di_step(x_, k_, c_) local(a1, a2, a3, a4, u, y1, y2, y3, y4) (
+  a4 = this.s4 * this.i4;  a3 = (this.s3 + this.h * a4) * this.i3;  a2 = (this.s2 + this.h * a3) * this.i2;  a1 = (this.s1 + this.g * a2) * this.i1;
+  u = (x_ + k_ * this.lo - k_ * (a4 + this.b4 * (a3 + this.b3 * (a2 + this.b2 * a1)))) / (1 + k_ * this.bb);
+  u = ml_th(u);  y1 = a1 + this.g * this.i1 * u;  y2 = a2 + this.b2 * y1;  y3 = a3 + this.b3 * y2;  y4 = a4 + this.b4 * y3;
+  this.s1 = 2 * y1 - this.s1;  this.s2 = 2 * y2 - this.s2;  this.s3 = 2 * y3 - this.s3;  this.s4 = 2 * y4 - this.s4;
+  this.lo += (y4 - this.lo) * c_;  this.dc += (y4 - this.dc) * c_ * 0.1;  y4 - this.dc; );
+]]
 LIB_TEXT.grain = [[
 GRE = time_precise() + rand(1); // (after a hand-over the grains look up their memory at once)
 // one grain: ph 0..1 through its window (0: free), ps where it reads (frames of rate lv), nc its own pitch, ga gb its place.
@@ -736,7 +749,8 @@ function Gen.build(p, opt)
   w("function gzero() (\n  " .. (#zero > 0 and table.concat(zero, " = ") .. " = 0;" or "0;"))
   for _, b in ipairs(bufs) do w(("  memset(%s, 0, %d);"):format(b[1], b[2])) end
   w(");\ngzero();")
-  for _, l in ipairs { "models", "sampler" } do if lib[l] then w(LIB_TEXT[l]) end end
+  if lib.diode then lib.models = true end
+  for _, l in ipairs { "models", "diode", "sampler" } do if lib[l] then w(LIB_TEXT[l]) end end
   if lib.grain then w(LIB_TEXT.grain) end
   if lib.reverb then w(LIB_TEXT.reverb) end
   if lib.pluck then w(LIB_TEXT.pluck) end
@@ -971,6 +985,8 @@ hreq && sp >= samplesblock ? hdump();]]) end
   w(");")
   w("\n@serialize\nfile_var(0, 1);\nfile_avail(0) >= 0 ? file_string(0, #loaded) : file_string(0, #patch);")
   local txt = table.concat(o, "\n") .. "\n"
+  -- (a function without anything in it is an error to REAPER: a Grid without modules has some)
+  txt = txt:gsub("(\nfunction [^\n]- %(\n)%s*%);", "%1  0;\n);")
   local h = hash(txt)
   txt = txt:gsub("@HASH@", tostring(tonumber(h, 16)))
   local bn = {} for i, b in ipairs(bufs) do bn[i] = ("%s|%s%d|%s|%d"):format(b[3], z.M[b[3]].type, z.M[b[3]].v, b[4], OS) end
@@ -982,6 +998,8 @@ hreq && sp >= samplesblock ? hdump();]]) end
   return txt, h, { ports = pn, ST = z.ST, V = z.V, g = label(gst), v = label(vst), bufs = bn, bw = bw, maxb = maxb, os = OS, poly = anyv and NV or 0, back = z.back, order = z.order, anyv = anyv, hn = tonumber(h, 16) }
 end
 
+-- after another choice: a row that is shown now, and does not have what was set, goes to its first
+function Gen.fits(m) local set = Gen.setof(m) for _, o in ipairs(mdef(m).opts or {}) do if not o.when or o.when(set) then local on for _, x in ipairs(o[2]) do on = on or x == set[o[1]] end if not on then m.set = m.set or {} m.set[o[1]] = o[2][1] end end end end
 -- a knob's value <-> what REAPER calls the parameter's value (with :log=middle that is a place 0..1)
 function Gen.raw(k, v)
   local mid = k[7] and tonumber(k[7]:match(":log=(.+)")) if not mid then return v end

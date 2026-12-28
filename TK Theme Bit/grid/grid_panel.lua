@@ -43,9 +43,6 @@ local function ident(tr, i)
     return s:find("TK Grid: ", 1, true) and "missing" or nil, true
   end
 end
--- the knobs you want first: macros that move something, then what most sounds are shaped with
-local FIRST = { { "morph", "x" }, { "morph", "y" }, { "filter", "cut" }, { "filter", "res" }, { "wtable", "pos" }, { "wtable", "amt" }, { "fold", "fold" }, { "formant", "vow" }, { "comb", "fb" }, { "lgrain", "mix" }, { "lgrain", "back" }, { "lgrain", "size" }, { "reson", "decay" }, { "reson", "tone" }, { "pluck", "damp" }, { "adsr", "a" }, { "adsr", "r" },
-  { "delay", "ms" }, { "phaser", "mix" }, { "chorus", "mix" }, { "reverb", "mix" }, { "drive", "db" }, { "out", "vol" } }
 local function main_knobs(p)
   local out, by = {}, {}
   local function put(m, key, moves)
@@ -66,7 +63,7 @@ local function main_knobs(p)
       end
     end
   end
-  for _, q in ipairs(FIRST) do if by[q[1]] then put(by[q[1]], q[2]) end end
+  for _, q in ipairs(Def.FIRST) do if by[q[1]] then put(by[q[1]], q[2]) end end
   return out
 end
 local function clean(k) return (k[2]:gsub("%s*%b()", "")) end
