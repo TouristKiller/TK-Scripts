@@ -2297,17 +2297,6 @@ v3.0:
     </version>
     </reapack>
 
-    <reapack name="VigiLiens.lua" type="script" desc="VigiLiens">
-    <version name="0.2.1" author="TouristKiller" time="2026-12-28T13:09:00Z">
-    <source main="main">https://github.com/TouristKiller/TK-Scripts/raw/master/Tools/VigiLiens.lua</source>
-     <source file="json.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Tools/json.lua</source>
-      <changelog><![CDATA[
-v0.2.1:
-+ Fixed: the script did not start with a recent ReaImGui ("ImGui_PushFont: expected 3 arguments minimum").
-]]></changelog>
-    </version>
-    </reapack>
-
     <reapack name="TK_Item gridlines.lua" type="script" desc="TK_Item gridlines (now part of ReaDecorator)">
     <version name="1.0.0" author="TouristKiller" time="2026-12-27T20:56:34Z">
         <changelog><![CDATA[
@@ -2330,18 +2319,6 @@ v1.0.0:
     v0.2.2:
     + Fixed: Delete and Rename did their work on the file, but then stopped the script with an error (unexpected type 'userdata', Missing EndChild). Reported by Alain
     + Fixed: Show in file browser opened a standard folder on Windows instead of the folder with the item selected. Reported by Alain
-]]></changelog>
-    </version>
-    </reapack>
-
-    <reapack name="TK_RAW_audio editor.lua" type="script" desc="TK RAW Audio Editor">
-    <version name="0.0.8" author="TouristKiller" time="2026-12-28T01:16:00Z">
-    <source main="main">https://github.com/TouristKiller/TK-Scripts/raw/master/Tools/TK_RAW_audio%20editor.lua</source>
-        <source file="TK_RAW_fx browser.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Tools/TK_RAW_fx%20browser.lua</source>
-        <source file="json_raw.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Tools/json_raw.lua</source>
-      <changelog><![CDATA[
-v0.0.8:
-+ RAW fx browser, fixed: it could stop with an ImGui_EndChild error when the window was very small.
 ]]></changelog>
     </version>
     </reapack>
