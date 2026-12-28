@@ -846,6 +846,7 @@ end
 -- REAPER settings that make the arrange look like Bitwig's: grid lines through the clips
 -- (SWS's grid Z order actions, found by name: SWS ids differ per install) and a ruler with
 -- seconds over the bars. The ruler as it was is kept, so "Bars" puts it back.
+local BACK = {}                    -- back to normal REAPER: filled in below, before the Window page
 local BW = {
   RULER_BITWIG = 41916, RULER_BITWIG2 = 43705,   -- Measures.Beats (minimal) / Minutes:Seconds (minimal)
   RULER = { 40365, 40366, 40367, 40368, 40369, 40370, 41916, 41918, 41973, 43204, 43205 },
@@ -890,7 +891,7 @@ function BW.section()
       local on = r.GetToggleCommandState(through) == 1
       row("Grid lines", function()
         local p = segmented("gridz", { "Behind clips", "Through clips" }, on and 2 or 1)
-        if p then r.Main_OnCommand(p == 2 and through or under, 0) end
+        if p then BACK.change("grid", function() r.Main_OnCommand(p == 2 and through or under, 0) end) end
       end)
       note("Through clips: the beat lines run through the clips, so you see the bars inside them, as in Bitwig.")
     else
@@ -912,7 +913,7 @@ local function page_arrange()
     if has_sws then
       row("Item names", function()
         local p = segmented("labels", { "In the item", "Above" }, labels_above() and 2 or 1)
-        if p then set_labels_above(p == 2) end
+        if p then BACK.change("labels", function() set_labels_above(p == 2) end) end
       end)
       note("In the item, the name sits in the clip's header row on the clip colour, as in Bitwig.")
     else
@@ -938,7 +939,7 @@ local function page_arrange()
       local on = r.GetToggleCommandState(cmd) == 1
       row("Playhead follow mode", function()
         local p = segmented("follow", { "Scroll by pages", "Continuous" }, on and 2 or 1)
-        if p and (p == 2) ~= on then r.Main_OnCommand(cmd, 0) end
+        if p and (p == 2) ~= on then BACK.change("follow", function() r.Main_OnCommand(cmd, 0) end) end
       end)
       note("How the view follows the playhead while the follow key in the display is on.")
     else
@@ -954,7 +955,7 @@ local function page_tracks()
       local cur = math.abs(db + 10) < 0.05 and 2 or (math.abs(db) < 0.05 and 1 or 0)
       row("New tracks", function()
         local p = segmented("vol", { "0 dB", "-10 dB" }, cur)
-        if p then set_default_volume_db(p == 1 and 0 or -10) end
+        if p then BACK.change("volume", function() set_default_volume_db(p == 1 and 0 or -10) end) end
       end)
       note(string.format("Now %.1f dB. Bitwig starts tracks at -10 dB, to keep headroom on the master.", db))
     else
@@ -1030,7 +1031,7 @@ local function page_tracks()
       r.ImGui_Spacing(ctx)
       row("Mixer arrow", function()
         local p = segmented("mcpfold", { "Off", "In the name block" }, on == 1 and 2 or 1)
-        if p and (p == 2) ~= (on == 1) then r.Main_OnCommand(41154, 0) end
+        if p and (p == 2) ~= (on == 1) then BACK.change("folders", function() r.Main_OnCommand(41154, 0) end) end
       end)
       note("A click on the arrow shows or hides a folder's tracks in the mixer; the track list stays as it is.")
     end
@@ -1276,7 +1277,20 @@ function ICONS.follow() return r.GetExtState(EXT, "icons_follow") ~= "0" end
 -- at the window's start: Bit's look back in place (a TK Theme update puts its own back)
 function ICONS.startup()
   local m = ICONS.lib()
-  if m and bit_active() and ICONS.follow() and not m.in_place("Bit") then m.apply("Bit") end
+  if m and bit_active() and ICONS.follow() and not m.in_place("Bit") then ICONS.keep(m) m.apply("Bit") end
+end
+-- the look they had before Bit's, for the way back
+function ICONS.keep(m)
+  if m.current() ~= "Bit" then r.SetExtState(EXT, "icons_before", m.current(), true) end
+end
+function ICONS.back()
+  local m, to = ICONS.lib(), nil
+  local before = r.GetExtState(EXT, "icons_before")
+  for _, s in ipairs(m.styles()) do
+    if s ~= "Bit" and (not to or s == before) then to = s end
+  end
+  if to then m.apply(to, true) end
+  r.SetExtState(EXT, "icons_follow", "0", true)
 end
 function ICONS.section()
   section("Toolbar icons", function()
@@ -1299,12 +1313,89 @@ function ICONS.section()
     row("TK icons", function()
       local p = segmented("icons", styles, idx)
       if p and styles[p] ~= cur then
+        if styles[p] == "Bit" then ICONS.keep(m) end
         m.apply(styles[p], true)
         r.SetExtState(EXT, "icons_follow", styles[p] == "Bit" and "1" or "0", true)
       end
     end)
     note("The look of TK's own toolbar icons (TK_...). Bit keeps them in its look each time this window "
       .. "opens, unless you pick another here. A window shows the new icons the next time it opens.")
+  end)
+end
+
+-- back to normal REAPER: what Bit switched on outside the theme goes off again
+-- (TK_Theme_Bit_Back.lua). It works with another theme loaded too.
+do
+  local ok, lib = pcall(dofile, dir .. "/TK_Theme_Bit_Back.lua")
+  local GRID = { "Over items", "Through items", "Under items" }
+  local function switch(key, label, cmd)       -- a REAPER option that is an action with a state
+    local function get()
+      local c = cmd()
+      local v = c and r.GetToggleCommandState(c) or -1
+      return v >= 0 and tostring(v) or nil
+    end
+    return { key = key, label = label, get = get, set = function(v) if get() ~= v then r.Main_OnCommand(cmd(), 0) end end }
+  end
+  local opts = {
+    { key = "grid", label = "Grid lines through or behind the clips",
+      get = function()
+        for _, w in ipairs(GRID) do
+          local c = BW.sws_grid(w)
+          if c and r.GetToggleCommandState(c) == 1 then return w end
+        end
+      end,
+      set = function(v) local c = BW.sws_grid(v) if c then r.Main_OnCommand(c, 0) end end },
+    switch("follow", "Playhead follow mode", continuous_command),
+    switch("folders", "Folder arrow in the mixer", function() return 41154 end),
+  }
+  if has_sws then
+    opts[#opts + 1] = { key = "labels", label = "Item names above or in the item",
+      get = function() return labels_above() and "1" or "0" end, set = function(v) set_labels_above(v == "1") end }
+    opts[#opts + 1] = { key = "volume", label = "Volume of new tracks",
+      get = function() return ("%.8f"):format(r.SNM_GetDoubleConfigVar("deftrackvol", 1)) end,
+      set = function(v) r.SNM_SetDoubleConfigVar("deftrackvol", tonumber(v) or 1) end }
+  end
+  local parts = {
+    { label = "Ruler with seconds over the bars (in the project that is open now)",
+      is = function() return BW.ruler_bitwig() and r.GetExtState(EXT, "ruler_prev") .. r.GetExtState(EXT, "ruler_prev2") ~= "" end,
+      off = function() BW.set_ruler(false) end },
+    { label = "TK's toolbar icons in Bit's look",
+      is = function() local m = ICONS.lib() return m and ICONS.follow() and m.current() == "Bit" and #m.styles() > 1 end,
+      off = ICONS.back },
+    { label = "REAPER's menu bar is hidden: shown again",
+      is = function() return IS_WINDOWS and r.TK_SetMainMenuVisible ~= nil and not r.TK_IsMainMenuVisible() end,
+      off = function() r.TK_SetMainMenuVisible(true) end },
+    { label = "Bitwig's window colours (dark mode; needs a restart)",
+      is = function() return IS_WINDOWS and (DARK.is_bit() or DARK.is_old_bit()) end, off = DARK.use_previous },
+  }
+  if ok and type(lib) == "table" then
+    local keys = select(2, pcall(dofile, dir .. "/TK_Theme_Bit_Keys.lua"))
+    BACK.m = lib.new({ opts = opts, parts = parts, command = script_command, keys = type(keys) == "table" and keys or nil })
+  end
+end
+function BACK.change(key, change) if BACK.m then BACK.m.change(key, change) else change() end end
+BACK.HOW = " Choose your own theme in Options > Themes."
+function BACK.ask()
+  local list = BACK.m.list()
+  if #list == 0 then BACK.msg = "Nothing of Bit is on outside the theme." .. BACK.HOW return end
+  local text = "Switch these off?\n\n- " .. table.concat(list, "\n- ")
+    .. "\n\nWhat you set in REAPER yourself stays as it is, and so do your projects with Bit's devices in them."
+  if r.ShowMessageBox(text, "TK Theme Bit", 4) ~= 6 then return end
+  BACK.busy = true
+  BACK.m.run(function(left)
+    BACK.busy = false
+    BACK.msg = #left == 0 and "Done." .. BACK.HOW or "Still on: " .. table.concat(left, "; ") .. "."
+  end)
+end
+function BACK.section()
+  if not BACK.m then return end
+  section("Another theme", function()
+    row("Back to normal", function()
+      if action_button(BACK.busy and "Going back..." or "Switch off", 140) and not BACK.busy then BACK.after = true end
+    end)
+    note("Going back to another theme? This switches off what Bit has on in REAPER outside the theme: its windows, the "
+      .. "shortcuts, the options you changed here, the window colours and its lines in Scripts/__startup.lua. You see the list first.")
+    if BACK.msg then note(BACK.msg) end
   end)
 end
 
@@ -1416,6 +1507,7 @@ local function page_window()
       note("Hiding the menu bar needs TK Native Helper 1.1.0 or newer (install it with ReaPack, then restart REAPER).")
     end
   end)
+  BACK.section()
 end
 
 -- Bitwig shortcuts: one of REAPER's 16 alternative lists of the main section holds them,
@@ -2575,7 +2667,7 @@ HELP.CHAPTERS = {
       .. "after a crash the next time it opens." },
     { "i", "Saving while clips play", "The file then holds those mutes. After the stop the launcher asks you to "
       .. "save once more, and REAPER asks too when you close. If you don't, the project is repaired when you open "
-      .. "it, also with the launcher closed: one line in Scripts/__startup.lua does that (Q menu to switch it off)." },
+      .. "it, also with the launcher closed, if you said yes to that: it needs one line in Scripts/__startup.lua. The launcher asks the first time, and its Q menu changes it." },
     { "i", "Undo", "Launcher changes are normal undo steps (\"Launcher: ...\")." },
     { "h", "Mouse and keys" },
     { "k", "Click the triangle", "Launch. Alt+click: with ALT settings." },
@@ -2632,7 +2724,7 @@ HELP.CHAPTERS = {
     { "i", "Arrange", "Grid lines through clips, the seconds-over-bars ruler, item names, clip header size, "
       .. "playhead follow." },
     { "i", "Tracks & Mixer", "Default volume, track list volume, compact low tracks, folder indent, folder arrow in the mixer, mixer strip widths (tracks, master), meters, track numbers." },
-    { "i", "Window", "Theme size, REAPER's window colours, TK icons, the menu bar." },
+    { "i", "Window", "Theme size, REAPER's window colours, TK icons, the menu bar, and back to normal REAPER for another theme." },
     { "i", "Shortcuts", "Bitwig's keys (see that chapter)." },
     { "p", "Right-click a slider for its default. A note under a setting says when it needs SWS or a restart." },
   } },
@@ -2783,6 +2875,7 @@ local function loop()
   if U.close then open = false end   -- a project was opened: off, as Bitwig's dashboard
   -- REAPER's shortcut dialog (modal) runs here, between frames; a context left unused
   -- while it was open may be gone afterwards, so a new one takes over
+  if BACK.after then BACK.after = nil KEYS.after = BACK.ask end      -- (a message box too: between frames)
   if KEYS.after then
     local f = KEYS.after
     KEYS.after = nil

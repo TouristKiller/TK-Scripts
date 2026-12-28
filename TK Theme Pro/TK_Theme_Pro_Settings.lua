@@ -1,6 +1,6 @@
 -- @description TK Theme Pro - settings
 -- @author TouristKiller
--- @version 0.6.0
+-- @version 0.6.1
 -- TK Theme Pro's settings: the switches the theme itself has (WALTER parameters), other background
 -- colours (tools/look.lua), and its colours for the other TK scripts (TK_Theme_Pro_Palette.lua).
 -- The theme works without it.
@@ -700,6 +700,27 @@ local function key_list()
   r.ImGui_PopStyleColor(ctx, 2)
 end
 
+-- all that Pro has on outside the theme, off at once (tools/back.lua)
+local NORMAL = dofile(HERE .. "tools/back.lua").new({ PAL = PAL, TOOLS = TOOLS, ARR = ARR, KEYS = KEYS, bar_open = bar_open,
+  bar_quit = function() r.SetExtState(BAR, "quit", "1", false) end,
+  tcp_ours = function() return r.GetExtState("TK Theme Pro", "tcp_options") ~= "" end, tcp_off = function() tcp_lists(0) r.DeleteExtState("TK Theme Pro", "tcp_options", true) end })
+local function to_normal()
+  local on = NORMAL.list()
+  local own = "Choose your own theme in Options > Themes while this window is open."
+  if #on == 0 then msg = { "Nothing of Pro is on outside the theme. " .. (PAL.loaded() and own or ""), C.dim } return end
+  if r.ShowMessageBox("Switch these off?\n\n- " .. table.concat(on, "\n- ") .. "\n\nWhat you set in REAPER yourself stays as it is. "
+    .. "Options REAPER keeps with a project go back in the project that is open now.", TITLE, 4) ~= 6 then return end
+  msg = { "Going back...", C.dim }
+  NORMAL.run(function(errors)
+    at_start, bar_at_start, keys_at, next_read = PAL.at_start(), PAL.at_start("bar"), 0, 0
+    msg = #errors > 0 and { table.concat(errors, " "), C.bad } or { "Done. " .. (PAL.loaded() and own or ""), C.ink }
+  end)
+end
+local RETURN = {
+  { label = "Back to normal REAPER", draw = row_key("normal", "Switch off", function() later = to_normal end,
+    "Switches off all that Pro has on outside the theme: the tool bar, the strips, the shortcuts, the layout,\nthe options of the arrangement and what starts with REAPER. You see the list first.\nPro's own look and settings stay, for when you come back") },
+}
+
 local PASSED = { proState = true, proUnits = true, proRate = true }   -- TK_Theme_Pro_State.lua sets these
 -- the tabs. A new setting gets a row in the card it belongs to, or a card of its own in one of these:
 -- so the window stays low. The last one used comes back
@@ -766,6 +787,7 @@ function PAGE.Workspace()
   card("TOOL BAR", TOOLBAR)
   if WINDOWS then card("REAPER WINDOW", WINDOW) end
   card("LIT TRANSPORT KEYS AND COLOURS FOR OTHER TK SCRIPTS", SCRIPTS)
+  card("ANOTHER THEME", RETURN)
   footer(PAL.loaded() and "TK scripts with Follow TK Theme on now use Pro's colours."
     or "With Pro loaded, TK scripts with Follow TK Theme on use its colours.")
 end

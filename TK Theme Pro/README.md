@@ -42,6 +42,8 @@ Quantize panel and a settings window. Made by TouristKiller. Not affiliated with
   Your own shortcuts are not changed and come back at once when you switch it off. Restart REAPER
   once after switching it on for the first time.
 - **Quantize panel**, **Studio Pro layout** (and back to your own layout).
+- **Back to normal REAPER** (Settings > Workspace): going back to another theme? One key switches off everything
+  Pro has on outside the theme. Then choose your theme while that window is still open.
 - **Appearance**: hue, saturation, luminance and contrast, dark and light. The arrangement has its own
   luminance and contrast, and takes as much of the colour as you like.
 - **Your own actions in the transport** (Settings > Transport): another action or script behind the

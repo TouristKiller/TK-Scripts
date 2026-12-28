@@ -264,6 +264,8 @@ function K.set_on(on)
   if not n then return end
   if K.active() ~= on then r.Main_OnCommand(TOGGLE0 + n, 0) end
   r.SetExtState(EXT, "keys_on", on and "1" or "0", true)
+  -- "Back to normal REAPER" (TK_Theme_Bit_Back.lua) takes the start line out: on again puts it back
+  if on and not (read_all(r.GetResourcePath() .. "/Scripts/__startup.lua") or ""):find(MARK, 1, true) then K.startup_line(true) end
 end
 
 ---------------------------------------------------------------- REAPER's start

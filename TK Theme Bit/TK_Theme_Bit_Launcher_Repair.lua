@@ -2,7 +2,7 @@
 -- launcher's mutes on the arrangement's items and the clips that were sounding. This puts such
 -- a project right when it is opened, also when the launcher itself stays closed.
 --
--- Loaded by Scripts/__startup.lua (the launcher adds that line; its Q menu switches it off).
+-- Loaded by Scripts/__startup.lua (the launcher asks before it adds that line; its Q menu changes it).
 -- It looks at one small value of the active project twice a second. While the launcher is open
 -- it keeps out of the way: the launcher looks after its own project.
 --
@@ -83,6 +83,7 @@ local function watch()
   local t = r.time_precise()
   if t - at > 0.5 then
     at = t
+    if r.GetExtState("TK Theme Bit", "launcher_repair") == "0" then return end   -- switched off: the next start too
     if PAL then PAL.watch() end
     if r.GetExtState("TK Theme Bit", "launcher_open") ~= "1" then
       local _, running = r.GetProjExtState(0, EXT, "running")

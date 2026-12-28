@@ -4496,10 +4496,10 @@ function U.theme_says_open(v)
 end
 U.theme_says_open(1)
 
--- Scripts/__startup.lua starts the repair with REAPER: one marked line, put there (or taken
--- out) here and nothing else in that file touched. The new text is written beside it and read
--- back first, so a full disk cannot cost the user their start-up file.
-function H.guard_on() return r.GetExtState("TK Theme Bit", "launcher_repair") ~= "0" end
+-- Scripts/__startup.lua starts the repair with REAPER, once you said yes (H.guard_ask): one
+-- marked line, put there (or taken out) here and nothing else in that file touched. The new text
+-- is written beside it and read back first, so a full disk cannot cost the user their start-up file.
+function H.guard_on() return r.GetExtState("TK Theme Bit", "launcher_repair") == "1" end
 function H.guard_line()
   local mark = "-- TK Theme Bit: launcher repair"
   local path = r.GetResourcePath() .. "/Scripts/__startup.lua"
@@ -4539,6 +4539,24 @@ function H.guard_line()
   end
   os.remove(tmp)
 end
+-- never without asking: once, when the launcher first opens. Who has the line from an older
+-- version keeps it; the Q menu changes the answer
+function H.guard_ask()
+  if r.GetExtState("TK Theme Bit", "launcher_repair") ~= "" then return end
+  local path = r.GetResourcePath() .. "/Scripts/__startup.lua"
+  local f = io.open(path, "rb")
+  if not f and r.file_exists(path) then return end         -- there, but not readable: ask another time
+  local text = f and f:read("a") or ""
+  if f then f:close() end
+  local yes = text:find("-- TK Theme Bit: launcher repair", 1, true) ~= nil
+    or r.ShowMessageBox("A project saved while clips play keeps the launcher's mutes on its items. "
+      .. "A small script can put that right when you open the project, also when the launcher is closed. "
+      .. "It also keeps Bit's colours right for the other TK scripts.\n\n"
+      .. "It starts with REAPER, also with another theme, and needs one line in Scripts/__startup.lua.\n\n"
+      .. "Add that line? You can change this later in the launcher's Q menu.", "TK Theme Bit - Clip launcher", 4) == 6
+  r.SetExtState("TK Theme Bit", "launcher_repair", yes and "1" or "0", true)
+end
+H.guard_ask()
 H.guard_line()
 r.SetExtState("TK Theme Bit", "launcher_open", "1", false)
 
