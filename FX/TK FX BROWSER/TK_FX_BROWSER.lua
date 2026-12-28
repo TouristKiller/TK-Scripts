@@ -1,8 +1,15 @@
 -- @description TK FX BROWSER
 -- @author TouristKiller
--- @version 3.6.0
+-- @version 3.7.0
 -- @changelog:
 --[[
+    v3.7.0:
+        + New look for the Patchbay: calmer nodes and cables, the same style as TK Grid, and text that stays readable when you zoom out
+        + Patchbay: it follows the colours of TK FX BROWSER, in the Studio and the Classic look
+        + Patchbay and TK Grid work together. The Patchbay button in TK Grid shows that Grid in the FX chain of its track, and Open in Grid in the Patchbay goes back
+        + Patchbay inside TK Grid: TK Grid now has the tabs Project, Chain and Grid. This needs the TK Theme Bit version that came out together with this one
+        + Patchbay: faster in large projects with many sends
+        + Fixed: REAPER could crash when the Patchbay was a hidden tab in a docker and showed FX screenshots
     v3.6.0:
         + The actions for the windows are now part of this package, with new names: TK_FX_BROWSER_Window, TK_FX_BROWSER_Mini_Window, TK_FX_BROWSER_Both_Windows and TK_FX_BROWSER_Screenshots_Window. Give your shortcuts and toolbar buttons the new ones
         + The seven separate packages for this are gone from ReaPack: Toggle Visibility, Mini Toggle Visibility, Toggle Both, Toggle Screenshot Window, Show Window, and Native FX Browser Redirect with its Settings. ReaPack asks if they can go: select them in the list and click Uninstall selected
@@ -12205,73 +12212,31 @@ function BuildVisibleRoutingTracks()
     return list
 end
 
-function DrawRoutingFilterArrowButton(id, is_redo, enabled)
-    local h = r.ImGui_GetFrameHeight(ctx)
-    local w = h
-    local clicked = r.ImGui_InvisibleButton(ctx, id, w, h) and enabled
-    local dl = r.ImGui_GetWindowDrawList(ctx)
-    local x1, y1 = r.ImGui_GetItemRectMin(ctx)
-    local x2, y2 = r.ImGui_GetItemRectMax(ctx)
-    local hovered = enabled and r.ImGui_IsItemHovered(ctx)
-    local active = enabled and r.ImGui_IsItemActive(ctx)
-    local bg_base = r.ImGui_GetColor(ctx, r.ImGui_Col_Button())
-    local bg_hover = r.ImGui_GetColor(ctx, r.ImGui_Col_ButtonHovered())
-    local bg_active = r.ImGui_GetColor(ctx, r.ImGui_Col_ButtonActive())
-    local border_base = r.ImGui_GetColor(ctx, r.ImGui_Col_Border())
-    local text_disabled = r.ImGui_GetColor(ctx, r.ImGui_Col_TextDisabled())
-    local bg = active and bg_active or (hovered and bg_hover or bg_base)
-    local border = hovered and bg_active or border_base
-    local col = enabled and 0xFFFFFFFF or text_disabled
-    local cx = (x1 + x2) * 0.5
-    local cy = (y1 + y2) * 0.5
-    local s = h * 0.34
-    local m = is_redo and 1 or -1
-    r.ImGui_DrawList_AddRectFilled(dl, x1, y1, x2, y2, bg, 4)
-    r.ImGui_DrawList_AddRect(dl, x1, y1, x2, y2, border, 4, nil, 1)
-    local ax = cx + m * s
-    local bx = cx - m * s
-    local ay = cy
-    local bw = s * 0.58
-    local thick = math.max(2.2, h * 0.13)
-    r.ImGui_DrawList_AddLine(dl, ax, ay, bx, ay, col, thick)
-    r.ImGui_DrawList_AddLine(dl, ax, ay, ax - m * bw, ay - bw, col, thick)
-    r.ImGui_DrawList_AddLine(dl, ax, ay, ax - m * bw, ay + bw, col, thick)
-    if hovered then r.ImGui_SetTooltip(ctx, is_redo and "Redo" or "Undo") end
-    return clicked
-end
-
-function CanNativeUndoRedo(is_redo)
-    local fn = is_redo and r.Undo_CanRedo2 or r.Undo_CanUndo2
-    if not fn then return true end
-    local text = fn(0)
-    return text ~= nil and text ~= ""
-end
-
-function RunNativeUndoRedo(is_redo)
-    r.Main_OnCommand(is_redo and 40030 or 40029, 0)
+-- The Patchbay goes along with the colours of this script: those of the Studio look, or the ones
+-- the Classic look is drawn with
+do
+    local sig, C
+    function PatchbayColours()
+        if TKS.look() then return TKS.C end
+        local function solid(c) return (c & 0xFFFFFFFF) | 255 end
+        local win, text = solid(config.background_color), solid(config.text_color)
+        local field, on, well = solid(config.button_background_color), solid(config.button_hover_color), solid(config.frame_bg_color)
+        local accent = solid(config.checkmark_color or config.studio_accent or TKS.ACCENT)
+        local now = table.concat({ win, text, field, on, well, accent }, ",")
+        if now ~= sig then
+            sig = now
+            local mix = TKS.mix
+            local light = ((win >> 24) & 255) * 0.299 + ((win >> 16) & 255) * 0.587 + ((win >> 8) & 255) * 0.114 > 128
+            local ink = light and 0x000000FF or 0xFFFFFFFF
+            C = { win = win, card = mix(win, light and 0xFFFFFFFF or ink, light and 0.45 or 0.05), field = field, on = on, border = mix(win, ink, 0.16), well = well,
+                text = text, dim = mix(text, win, 0.32), faint = mix(text, win, 0.5), accent = accent, light = light }
+        end
+        return C
+    end
 end
 
 function DrawRoutingFilterBar(is_matrix)
-    local function RoutingTextButton(id, label, w)
-        local h = r.ImGui_GetFrameHeight(ctx)
-        local clicked = r.ImGui_InvisibleButton(ctx, id, w, h)
-        local dl = r.ImGui_GetWindowDrawList(ctx)
-        local x1, y1 = r.ImGui_GetItemRectMin(ctx)
-        local _, y2 = r.ImGui_GetItemRectMax(ctx)
-        local hovered = r.ImGui_IsItemHovered(ctx)
-        local active = r.ImGui_IsItemActive(ctx)
-        local col = 0xD0D0D0FF
-        if hovered then col = 0x7AA2F7FF end
-        if active then col = 0x9CB6F9FF end
-        local th = r.ImGui_GetTextLineHeight(ctx)
-        r.ImGui_DrawList_AddText(dl, x1 + 4, y1 + ((y2 - y1 - th) * 0.5), col, label)
-        return clicked
-    end
-
-    if DrawRoutingFilterArrowButton("##routing_filter_undo", false, CanNativeUndoRedo(false)) then RunNativeUndoRedo(false) end
-    r.ImGui_SameLine(ctx, 0, 2)
-    if DrawRoutingFilterArrowButton("##routing_filter_redo", true, CanNativeUndoRedo(true)) then RunNativeUndoRedo(true) end
-    r.ImGui_SameLine(ctx, 0, 5)
+    PatchbayUndoButtons()
     r.ImGui_PushItemWidth(ctx, 160)
     local ch_f, v_f = r.ImGui_InputTextWithHint(ctx, "##routing_filter", "Filter tracks...", config.routing_filter_text or "")
     if ch_f then
@@ -12281,46 +12246,6 @@ function DrawRoutingFilterBar(is_matrix)
         SaveConfig()
     end
     r.ImGui_PopItemWidth(ctx)
-    if not is_matrix and config.routing_view_mode == "patchbay" then
-        r.ImGui_SameLine(ctx)
-        r.ImGui_SetNextItemWidth(ctx, 130)
-        local ch_nw, v_nw = r.ImGui_SliderInt(ctx, "##patchbay_node_width_filter", config.patchbay_node_width or 180, 80, 400)
-        if ch_nw then
-            config.patchbay_node_width = v_nw
-            SaveConfig()
-        end
-        r.ImGui_SameLine(ctx)
-        if RoutingTextButton("##patchbay_zoom_out", "-", 16) and _G.PatchbayZoomStep then
-            _G.PatchbayZoomStep(1 / 1.2)
-        end
-        r.ImGui_SameLine(ctx)
-        local zoom_label = _G.PatchbayZoomPercent and string.format("%d%%", _G.PatchbayZoomPercent()) or "100%"
-        r.ImGui_Text(ctx, zoom_label)
-        r.ImGui_SameLine(ctx)
-        if RoutingTextButton("##patchbay_zoom_in", "+", 16) and _G.PatchbayZoomStep then
-            _G.PatchbayZoomStep(1.2)
-        end
-        r.ImGui_SameLine(ctx)
-        if RoutingTextButton("##patchbay_zoom_reset", "1:1", 28) and _G.PatchbayZoomReset then
-            _G.PatchbayZoomReset()
-        end
-        r.ImGui_SameLine(ctx)
-        if RoutingTextButton("##patchbay_zoom_fit", "Fit", 22) and _G.PatchbayZoomFit then
-            _G.PatchbayZoomFit()
-        end
-        r.ImGui_SameLine(ctx)
-        local lock_mode = (config and config.patchbay_lock_mode) or "none"
-        local lock_text = "Lock: Off"
-        local lock_col = 0x9AA0A6FF
-        if lock_mode == "layout" then
-            lock_text = "Lock: Layout"
-            lock_col = 0xE3C06FFF
-        elseif lock_mode == "all" then
-            lock_text = "Lock: All"
-            lock_col = 0xE36D6DFF
-        end
-        r.ImGui_TextColored(ctx, lock_col, lock_text)
-    end
     if is_matrix then
         r.ImGui_SameLine(ctx)
         local ch1, v1 = r.ImGui_Checkbox(ctx, "Routed", config.routing_only_routed and true or false)
@@ -23450,6 +23375,7 @@ function ShowScreenshotWindow()
                 TKSafeBeginChild(ctx, "SendsReceivesList", 0, available_height, 0)
 
                 if config.routing_view_mode == "patchbay" then
+                    PatchbayOnScreen(is_mini and "mini" or "browser")
                     ShowRoutingPatchbay()
                 elseif config.routing_view_mode == "hubs" then
                     ShowRoutingHubs()
@@ -23469,19 +23395,21 @@ function ShowScreenshotWindow()
                 r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_ItemSpacing(), 0, 0)
                 r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_FrameBorderSize(), 1)
 
-                local accent_bg, accent_hov, accent_act = 0x4477CCFF, 0x5588DDFF, 0x3366BBFF
-                local idle_bg, idle_hov, idle_act       = 0x2A2A2AFF, 0x3A3A3AFF, 0x222222FF
+                local C = PatchbayColours()
+                local on_accent = ((C.accent >> 24) & 255) * 0.299 + ((C.accent >> 16) & 255) * 0.587 + ((C.accent >> 8) & 255) * 0.114 > 130 and 0x1A1306FF or 0xFFFFFFFF
+                local accent_bg, accent_hov, accent_act = C.accent, TKS.mix(C.accent, C.win, 0.12), TKS.mix(C.accent, C.win, 0.22)
+                local idle_bg, idle_hov, idle_act       = C.field, C.on, C.on
                 local function pushSeg(active)
                     if active then
                         r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), accent_bg)
                         r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), accent_hov)
                         r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), accent_act)
-                        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), 0xFFFFFFFF)
+                        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), on_accent)
                     else
                         r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), idle_bg)
                         r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), idle_hov)
                         r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), idle_act)
-                        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), 0xBBBBBBFF)
+                        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), C.dim)
                     end
                 end
 
@@ -31071,6 +30999,25 @@ end
 
 local last_fx_count = -1
 
+-- Another script (TK Grid) asked for a chain in the Patchbay: this window shows it
+function ShowPatchbayForJump()
+    r.SetExtState(TKFXB_MODE.section, "visibility", "visible", true)
+    if not is_mini then config.show_screenshot_window = true end
+    config.routing_view_mode = "patchbay"
+    SaveConfig()
+    if not show_sends_window then
+        UpdateLastViewedFolder(selected_folder)
+        SelectFolderExclusive("Sends/Receives")
+        show_sends_window = true
+        show_media_browser = false
+        show_action_browser = false
+        show_scripts_browser = false
+        ClearScreenshotCache()
+    end
+    initialized_default = true -- the first time the window shows it would go to the default folder
+    screenshot_window_os_focus_needed = 3
+end
+
 -----------------------------------------------------------------------------------------
 function Main()
     local frame_start = r.time_precise()
@@ -31080,6 +31027,7 @@ function Main()
     end
 
     SetRunningState(true)
+    if PatchbayTakeJump(is_mini and "mini" or "browser") then ShowPatchbayForJump() end
     r.SetExtState(TKFXB_MODE.section, "heartbeat", tostring(r.time_precise()), false)
     MaybeClearCaches()
 

@@ -1,7 +1,14 @@
 -- @description TK Patchbay Viewer (Standalone)
 -- @author TouristKiller
--- @version 1.3.6
+-- @version 1.4.0
 -- @changelog:
+--   v1.4.0:
+--       + New look for the Patchbay: calmer nodes and cables, the same style as TK Grid, and text that stays readable when you zoom out.
+--       + Changed: the six colour themes are replaced by two choices: Studio, and Follow REAPER theme.
+--       + Patchbay and TK Grid work together. The Patchbay button in TK Grid shows that Grid in the FX chain of its track, and Open in Grid in the Patchbay goes back.
+--       + Patchbay inside TK Grid: TK Grid now has the tabs Project, Chain and Grid. This needs the TK Theme Bit version that came out together with this one.
+--       + Patchbay: faster in large projects with many sends.
+--       + Fixed: REAPER could crash when the Patchbay was a hidden tab in a docker and showed FX screenshots.
 --   v1.3.6:
 --       + Fixed: docking or undocking the Cable shop and View options windows could stop the script with "ImGui_End: Calling End() too many times!".
 --       + Fixed: the Patchbay could stop with an ImGui_EndChild error when the window was very small.
@@ -132,8 +139,10 @@ local r = reaper
 -- Get script path
 local script_path = debug.getinfo(1, "S").source:match("@?(.*[/\\])")
 
--- Verify TKFXBPatchbay_Standalone exists (same folder)
+-- This is only the window around the Patchbay, with its own settings and colours. The Patchbay
+-- itself is the same code as in TK FX BROWSER, installed with this package under its own name.
 local patchbay_path = script_path .. "TKFXBPatchbay_Standalone.lua"
+if not r.file_exists(patchbay_path) then patchbay_path = script_path .. "TKFXBPatchbay.lua" end
 if not r.file_exists(patchbay_path) then
     r.ShowMessageBox(
         "Cannot find TKFXBPatchbay_Standalone.lua in:\n" .. patchbay_path .. "\n\n" ..
@@ -203,7 +212,7 @@ _G.config = {
     routing_filter_text = "",
     routing_only_selected = false,
     window_alpha = 1.0,
-    patchbay_standalone_theme = "gray",
+    patchbay_colours = "studio",    -- or theme: those of the REAPER theme
     -- NOTE: LoadConfig below only copies keys that already exist here
     -- (`if _G.config[k] ~= nil`), so a setting missing from this table is
     -- written to disk and then silently dropped on the next start. Any new
@@ -236,89 +245,45 @@ _G.config = {
 
 -- Track selection tracking
 _G.TRACK = nil
-_G.patchbay_hide_top_filter_divider = true
+_G.patchbay_hide_top_filter_divider = true -- (a narrower toolbar)
 
-local function DrawRoutingFilterArrowButton(ctx, id, is_redo, enabled)
-    local h = r.ImGui_GetFrameHeight(ctx)
-    local w = h
-    local clicked = r.ImGui_InvisibleButton(ctx, id, w, h) and enabled
-    local dl = r.ImGui_GetWindowDrawList(ctx)
-    local x1, y1 = r.ImGui_GetItemRectMin(ctx)
-    local x2, y2 = r.ImGui_GetItemRectMax(ctx)
-    local hovered = enabled and r.ImGui_IsItemHovered(ctx)
-    local active = enabled and r.ImGui_IsItemActive(ctx)
-    local bg_base = r.ImGui_GetColor(ctx, r.ImGui_Col_Button())
-    local bg_hover = r.ImGui_GetColor(ctx, r.ImGui_Col_ButtonHovered())
-    local bg_active = r.ImGui_GetColor(ctx, r.ImGui_Col_ButtonActive())
-    local border_base = r.ImGui_GetColor(ctx, r.ImGui_Col_Border())
-    local text_disabled = r.ImGui_GetColor(ctx, r.ImGui_Col_TextDisabled())
-    local bg = active and bg_active or (hovered and bg_hover or bg_base)
-    local border = hovered and bg_active or border_base
-    local col = enabled and 0xFFFFFFFF or text_disabled
-    local cx = (x1 + x2) * 0.5
-    local cy = (y1 + y2) * 0.5
-    local s = h * 0.34
-    local m = is_redo and 1 or -1
-    r.ImGui_DrawList_AddRectFilled(dl, x1, y1, x2, y2, bg, 4)
-    r.ImGui_DrawList_AddRect(dl, x1, y1, x2, y2, border, 4, nil, 1)
-    local ax = cx + m * s
-    local bx = cx - m * s
-    local ay = cy
-    local bw = s * 0.58
-    local thick = math.max(2.2, h * 0.13)
-    r.ImGui_DrawList_AddLine(dl, ax, ay, bx, ay, col, thick)
-    r.ImGui_DrawList_AddLine(dl, ax, ay, ax - m * bw, ay - bw, col, thick)
-    r.ImGui_DrawList_AddLine(dl, ax, ay, ax - m * bw, ay + bw, col, thick)
-    if hovered then r.ImGui_SetTooltip(ctx, is_redo and "Redo" or "Undo") end
-    return clicked
-end
-
-local function CanNativeUndoRedo(is_redo)
-    local fn = is_redo and r.Undo_CanRedo2 or r.Undo_CanUndo2
-    if not fn then return true end
-    local text = fn(0)
-    return text ~= nil and text ~= ""
-end
-
-local function RunNativeUndoRedo(is_redo)
-    r.Main_OnCommand(is_redo and 40030 or 40029, 0)
-end
-
--- JSON encode/decode helpers (simple implementation)
+-- One flat object of strings, numbers and booleans
 local function json_encode(tbl)
-    local json_str = "{"
-    local first = true
+    local keys, out = {}, {}
     for k, v in pairs(tbl) do
-        if not first then json_str = json_str .. "," end
-        first = false
-        json_str = json_str .. '"' .. k .. '":'
-        if type(v) == "string" then
-            json_str = json_str .. '"' .. v:gsub('"', '\\"') .. '"'
-        elseif type(v) == "boolean" then
-            json_str = json_str .. (v and "true" or "false")
-        elseif type(v) == "number" then
-            json_str = json_str .. tostring(v)
-        end
+        local t = type(v)
+        if t == "string" or t == "number" or t == "boolean" then keys[#keys + 1] = k end
     end
-    json_str = json_str .. "}"
-    return json_str
+    table.sort(keys)
+    for i, k in ipairs(keys) do
+        local v = tbl[k]
+        out[i] = '"' .. k .. '":' .. (type(v) == "string" and '"' .. v:gsub('[\\"]', "\\%0") .. '"' or tostring(v))
+    end
+    return "{" .. table.concat(out, ",") .. "}"
 end
 
-local function json_decode(json_str)
-    local tbl = {}
-    for k, v in json_str:gmatch('"([^"]+)":([^,}]+)') do
-        v = v:match("^%s*(.-)%s*$")
-        if v == "true" then
-            tbl[k] = true
-        elseif v == "false" then
-            tbl[k] = false
-        elseif v:match("^[0-9.]+$") then
-            tbl[k] = tonumber(v)
+local function json_decode(s)
+    local tbl, pos = {}, 1
+    while true do
+        local _, e, k = s:find('"([^"]+)"%s*:%s*', pos)
+        if not e then return tbl end
+        if s:sub(e + 1, e + 1) == '"' then
+            local out, i = {}, e + 2
+            while i <= #s do
+                local c = s:sub(i, i)
+                if c == '"' then break end
+                if c == "\\" and s:find('^[\\"]', i + 1) then i = i + 1 c = s:sub(i, i) end
+                out[#out + 1] = c
+                i = i + 1
+            end
+            tbl[k], pos = table.concat(out), i + 1
         else
-            tbl[k] = v:match('"(.-)\"$') or v
+            local _, last, v = s:find("^([^,}]*)", e + 1)
+            v = v:match("^%s*(.-)%s*$")
+            if v == "true" then tbl[k] = true elseif v == "false" then tbl[k] = false else tbl[k] = tonumber(v) end
+            pos = last + 1
         end
     end
-    return tbl
 end
 
 -- Load config from JSON file
@@ -332,6 +297,8 @@ function _G.LoadConfig()
                 local loaded = json_decode(json_str)
                 for k, v in pairs(loaded) do
                     if _G.config[k] ~= nil then
+                        -- versions before 1.4.0 wrote negative numbers back as text
+                        if type(v) == "string" and type(_G.config[k]) ~= "string" then v = tonumber(v) or _G.config[k] end
                         _G.config[k] = v
                     end
                 end
@@ -340,12 +307,16 @@ function _G.LoadConfig()
     end
 end
 
--- Save config to JSON file
+-- Save config to JSON file, when something changed
+local saved_text
 function _G.SaveConfig()
+    local text = json_encode(_G.config)
+    if text == saved_text then return end
     local f = io.open(patchbay_config_path, "w")
     if f then
-        f:write(json_encode(_G.config))
+        f:write(text)
         f:close()
+        saved_text = text
     end
 end
 
@@ -355,131 +326,124 @@ _G.LoadConfig()
 -- Load the TKFXBPatchbay module
 dofile(patchbay_path)
 
--- Provide stub functions that TKFXBPatchbay expects from main browser
-if not _G.DrawRoutingFilterBar then
-    function _G.DrawRoutingFilterBar(arg)
-        local ctx = _G.ctx
-        local function RoutingTextButton(id, label, w)
-            local h = r.ImGui_GetFrameHeight(ctx)
-            local clicked = r.ImGui_InvisibleButton(ctx, id, w, h)
-            local dl = r.ImGui_GetWindowDrawList(ctx)
-            local x1, y1 = r.ImGui_GetItemRectMin(ctx)
-            local _, y2 = r.ImGui_GetItemRectMax(ctx)
-            local hovered = r.ImGui_IsItemHovered(ctx)
-            local active = r.ImGui_IsItemActive(ctx)
-            local col = _G.patchbay_toolbar_text_col or 0xD0D0D0FF
-            if hovered then col = _G.patchbay_toolbar_text_hover_col or 0x7AA2F7FF end
-            if active then col = _G.patchbay_toolbar_text_active_col or 0x9CB6F9FF end
-            local th = r.ImGui_GetTextLineHeight(ctx)
-            r.ImGui_DrawList_AddText(dl, x1 + 4, y1 + ((y2 - y1 - th) * 0.5), col, label)
-            return clicked
-        end
-
-        local control_w = 130
-    if DrawRoutingFilterArrowButton(ctx, "##routing_filter_undo", false, CanNativeUndoRedo(false)) then RunNativeUndoRedo(false) end
-    r.ImGui_SameLine(ctx, 0, 2)
-    if DrawRoutingFilterArrowButton(ctx, "##routing_filter_redo", true, CanNativeUndoRedo(true)) then RunNativeUndoRedo(true) end
-    r.ImGui_SameLine(ctx, 0, 5)
-        r.ImGui_PushItemWidth(ctx, control_w)
-        local changed, new_filter = r.ImGui_InputTextWithHint(ctx, "##routing_filter", "Filter tracks...", _G.config.routing_filter_text or "")
-        if changed then
-            _G.config.routing_filter_text = new_filter or ""
-        end
-        if r.ImGui_IsItemDeactivatedAfterEdit and r.ImGui_IsItemDeactivatedAfterEdit(ctx) then
-            if _G.SaveConfig then _G.SaveConfig() end
-        end
-        r.ImGui_PopItemWidth(ctx)
-        r.ImGui_SameLine(ctx)
-        r.ImGui_SetNextItemWidth(ctx, control_w)
-        local changed_w, new_w = r.ImGui_SliderInt(ctx, "##pb_node_width_filter", _G.config.patchbay_node_width or 180, 80, 400)
-        if changed_w then
-            _G.config.patchbay_node_width = new_w
-        end
-        r.ImGui_SameLine(ctx)
-        if RoutingTextButton("##pb_zoom_out", "-", 16) and _G.PatchbayZoomStep then
-            _G.PatchbayZoomStep(1 / 1.2)
-        end
-        r.ImGui_SameLine(ctx)
-        local zoom_label = _G.PatchbayZoomPercent and string.format("%d%%", _G.PatchbayZoomPercent()) or "100%"
-        r.ImGui_Text(ctx, zoom_label)
-        r.ImGui_SameLine(ctx)
-        if RoutingTextButton("##pb_zoom_in", "+", 16) and _G.PatchbayZoomStep then
-            _G.PatchbayZoomStep(1.2)
-        end
-        r.ImGui_SameLine(ctx)
-        if RoutingTextButton("##pb_zoom_reset", "1:1", 28) and _G.PatchbayZoomReset then
-            _G.PatchbayZoomReset()
-        end
-        r.ImGui_SameLine(ctx)
-        if RoutingTextButton("##pb_zoom_fit", "Fit", 22) and _G.PatchbayZoomFit then
-            _G.PatchbayZoomFit()
-        end
-        r.ImGui_SameLine(ctx)
-        local lock_mode = (_G.config and _G.config.patchbay_lock_mode) or "none"
-        local lock_text = "Lock: Off"
-        local lock_col = 0x9AA0A6FF
-        if lock_mode == "layout" then
-            lock_text = "Lock: Layout"
-            lock_col = 0xE3C06FFF
-        elseif lock_mode == "all" then
-            lock_text = "Lock: All"
-            lock_col = 0xE36D6DFF
-        end
-        r.ImGui_TextColored(ctx, lock_col, lock_text)
-        r.ImGui_SameLine(ctx)
-        local avail_w = r.ImGui_GetContentRegionAvail(ctx)
-        r.ImGui_SetCursorPosX(ctx, r.ImGui_GetCursorPosX(ctx) + math.max(0, avail_w - 36))
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), 0xF2F2F2FF)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), 0xFFFFFFFF)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), 0xD8D8D8FF)
-        r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_FrameRounding(), 99)
-        if r.ImGui_Button(ctx, "##settings_dot", 14, 14) then
-            r.ImGui_OpenPopup(ctx, "PatchbayStandaloneSettingsDummy")
-        end
-        r.ImGui_PopStyleVar(ctx, 1)
-        r.ImGui_PopStyleColor(ctx, 3)
-        if r.ImGui_BeginPopup(ctx, "PatchbayStandaloneSettingsDummy") then
-            r.ImGui_Text(ctx, "Settings")
-            r.ImGui_Separator(ctx)
-            local cur_theme = _G.config.patchbay_standalone_theme or "gray"
-            if r.ImGui_Selectable(ctx, "Gray", cur_theme == "gray") then
-                _G.config.patchbay_standalone_theme = "gray"
-                _G.SaveConfig()
-            end
-            if r.ImGui_Selectable(ctx, "Light", cur_theme == "light") then
-                _G.config.patchbay_standalone_theme = "light"
-                _G.SaveConfig()
-            end
-            if r.ImGui_Selectable(ctx, "Dark", cur_theme == "dark") then
-                _G.config.patchbay_standalone_theme = "dark"
-                _G.SaveConfig()
-            end
-            if r.ImGui_Selectable(ctx, "Ocean", cur_theme == "ocean") then
-                _G.config.patchbay_standalone_theme = "ocean"
-                _G.SaveConfig()
-            end
-            if r.ImGui_Selectable(ctx, "Forest", cur_theme == "forest") then
-                _G.config.patchbay_standalone_theme = "forest"
-                _G.SaveConfig()
-            end
-            if r.ImGui_Selectable(ctx, "Sand", cur_theme == "sand") then
-                _G.config.patchbay_standalone_theme = "sand"
-                _G.SaveConfig()
-            end
-            r.ImGui_EndPopup(ctx)
-        end
-        r.ImGui_SameLine(ctx)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), 0xD94A4AFF)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), 0xE05A5AFF)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), 0xB93D3DFF)
-        r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_FrameRounding(), 99)
-        if r.ImGui_Button(ctx, "##close_dot", 14, 14) then
-            _G.__tk_patchbay_standalone_close = true
-        end
-        r.ImGui_PopStyleVar(ctx, 1)
-        r.ImGui_PopStyleColor(ctx, 3)
-        r.ImGui_Separator(ctx)
+-- The colours, by role: TK FX BROWSER's Studio, or worked out from the REAPER theme as TK FX
+-- BROWSER does (TK Theme and TK Theme Bit publish their own)
+local function mix(a, b, t)
+    local out = 0
+    for s = 24, 8, -8 do
+        local x, y = (a >> s) & 255, (b >> s) & 255
+        out = out | (math.floor(x + (y - x) * t + 0.5) << s)
     end
+    return out | 255
+end
+local function luma(c) return (0.299 * ((c >> 24) & 255) + 0.587 * ((c >> 16) & 255) + 0.114 * ((c >> 8) & 255)) / 255 end
+local BLACK, WHITE = 0x000000FF, 0xFFFFFFFF
+local STUDIO = { win = 0x161719FF, card = 0x1D1F22FF, field = 0x202226FF, on = 0x2B2D31FF, border = 0x2E3135FF, well = 0x121315FF,
+    text = 0xEBE7DFFF, dim = 0x9A9CA1FF, faint = 0x76797FFF, accent = 0xF0A43AFF, light = false }
+
+local function PublishedPalette(loaded)
+    local f = io.open(r.GetResourcePath() .. "/Data/TK Theme/palette.txt", "rb")
+    if not f then return nil end
+    local s = f:read("a")
+    f:close()
+    if (s:match("theme=([^\r\n]*)") or ""):lower() ~= loaded then return nil end
+    local p = {}
+    for k, hex in s:gmatch("([%w_]+)=#(%x%x%x%x%x%x)") do p[k] = tonumber(hex, 16) << 8 | 255 end
+    if not (p.panel and p.base and p.raised and p.glass and p.text and p.accent) then return nil end
+    p.light = s:match("mode=(%a+)") == "light"
+    return p
+end
+
+-- Themes leave a lot unset or unreadable, so each colour has to earn its place
+local function ReaperPalette()
+    local function get(name)
+        local v = r.GetThemeColor(name, 0)
+        if v < 0 then return nil end
+        local cr, cg, cb = r.ColorFromNative(v)
+        return cr << 24 | cg << 16 | cb << 8 | 255
+    end
+    local panel = get("col_main_bg2") or get("col_main_bg") or 0x333333FF
+    local light = luma(panel) > 0.5
+    local ink = light and BLACK or WHITE
+    local white = luma(panel) > 0.85
+    if luma(panel) > 0.93 then panel = mix(panel, BLACK, 0.07) end
+    local p = { light = light, panel = panel, base = mix(panel, ink, 0.04), raised = mix(panel, ink, light and 0.05 or 0.09) }
+    p.text = get("col_main_text2") or get("col_main_text") or ink
+    if math.abs(luma(p.text) - luma(panel)) < 0.56 then p.text = mix(panel, ink, 0.86) end
+    p.soft = mix(p.text, panel, 0.22)
+    p.glass = get("genlist_bg")
+    local step = p.glass and (luma(p.glass) - luma(panel)) * (light and 1 or -1) or -1
+    if white then p.glass = mix(panel, BLACK, 0.09)
+    elseif step < 0.015 or step > 0.25 then p.glass = mix(panel, light and WHITE or BLACK, light and 0.5 or 0.28) end
+    for _, name in ipairs({ "genlist_selbg", "docker_selface", "col_seltrack", "col_tl_bgsel", "marker", "region", "playcursor_color" }) do
+        local c = get(name)
+        if c then
+            local cr, cg, cb = (c >> 24) & 255, (c >> 16) & 255, (c >> 8) & 255
+            if math.max(cr, cg, cb) - math.min(cr, cg, cb) > 50 and math.abs(luma(c) - luma(panel)) > 0.12 then p.accent = c break end
+        end
+    end
+    p.accent = p.accent or STUDIO.accent
+    if math.abs(luma(p.accent) - luma(panel)) < 0.25 then p.accent = mix(p.accent, ink, 0.25) end
+    return p
+end
+
+local colours, colours_at, colours_key
+function _G.PatchbayColours()
+    if _G.config.patchbay_colours ~= "theme" then colours_at = nil return STUDIO end
+    local now = r.time_precise()
+    if colours_at and now - colours_at < 0.5 then return colours end      -- the theme is looked at twice a second
+    colours_at = now
+    local loaded = (r.GetLastColorThemeFile() or ""):match("([^/\\]*)$"):gsub("%.%w+$", ""):lower()
+    local p = PublishedPalette(loaded) or ReaperPalette()
+    local soft = p.soft or mix(p.text, p.panel, 0.35)
+    local key = table.concat({ p.panel, p.base, p.raised, p.glass, p.text, soft, p.accent, tostring(p.light) }, ",")
+    if colours and key == colours_key then return colours end
+    colours_key = key
+    local ink = p.light and BLACK or WHITE
+    local card = p.light and mix(p.panel, WHITE, 0.45) or p.base
+    colours = { win = p.panel, card = card, field = p.raised, on = mix(p.raised, ink, 0.08), border = mix(p.raised, ink, p.light and 0.14 or 0.09), well = p.glass,
+        text = p.text, dim = soft, faint = mix(soft, card, 0.35), accent = p.accent, light = p.light }
+    return colours
+end
+
+local function ColourMenu(ctx)
+    r.ImGui_TextDisabled(ctx, "Colours")
+    for _, c in ipairs({ { "studio", "Studio" }, { "theme", "Follow REAPER theme" } }) do
+        if r.ImGui_Selectable(ctx, c[2], _G.config.patchbay_colours == c[1]) then
+            _G.config.patchbay_colours = c[1]
+            _G.SaveConfig()
+        end
+    end
+end
+
+-- The end of the bar: the colours and the close button
+_G.patchbay_bar_end_w = 58
+function _G.PatchbayBarEnd(ctx, w)
+    local K = PatchbayLook()
+    local h = r.ImGui_GetFrameHeight(ctx)
+    local dl = r.ImGui_GetWindowDrawList(ctx)
+    local function key(id, tip)
+        r.ImGui_SameLine(ctx, 0, 4)
+        local hit = r.ImGui_InvisibleButton(ctx, id, 24, h)
+        local x, y = r.ImGui_GetItemRectMin(ctx)
+        local over = r.ImGui_IsItemHovered(ctx)
+        if over then
+            r.ImGui_DrawList_AddRectFilled(dl, x, y, x + 24, y + h, K.HOV, 4)
+            r.ImGui_SetTooltip(ctx, tip)
+        end
+        return hit, x + 12, y + h * 0.5, over and K.TXT or K.DIM
+    end
+    local hit, x, y, col = key("##settings_dot", "Colours")
+    for i = -1, 1 do r.ImGui_DrawList_AddCircleFilled(dl, x + i * 5, y, 1.7, col) end
+    if hit then r.ImGui_OpenPopup(ctx, "PatchbayColours") end
+    if r.ImGui_BeginPopup(ctx, "PatchbayColours") then
+        ColourMenu(ctx)
+        r.ImGui_EndPopup(ctx)
+    end
+    hit, x, y, col = key("##close_dot", "Close")
+    r.ImGui_DrawList_AddLine(dl, x - 4.5, y - 4.5, x + 4.5, y + 4.5, col, 1.5)
+    r.ImGui_DrawList_AddLine(dl, x - 4.5, y + 4.5, x + 4.5, y - 4.5, col, 1.5)
+    if hit then _G.__tk_patchbay_standalone_close = true end
 end
 
 -- Window state
@@ -491,160 +455,6 @@ local MIN_WINDOW_W = 600
 local MIN_WINDOW_H = 400
 local frame_count = 0
 
--- Styling
-local function SetupStyle()
-    local theme = _G.config.patchbay_standalone_theme or "gray"
-    if theme == "light" then
-        _G.patchbay_toolbar_text_col = 0x233041FF
-        _G.patchbay_toolbar_text_hover_col = 0x2B6BAEFF
-        _G.patchbay_toolbar_text_active_col = 0x1C4D83FF
-        _G.patchbay_snapshot_save_btn_col = 0xE2E8EFFF
-        _G.patchbay_snapshot_save_btn_hover_col = 0xD8E0E9FF
-        _G.patchbay_snapshot_save_btn_active_col = 0xCBD6E2FF
-        _G.patchbay_grid_bg_col = 0xCDD5DEFF
-        _G.patchbay_grid_dot_col = 0xA3AFBCFF
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), 0x1E2630FF)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_TextDisabled(), 0x5D6978FF)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_WindowBg(), 0xDCE2E9FF)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ChildBg(), 0xD2DAE3FF)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_PopupBg(), 0xE6EBF2FF)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Border(), 0x8C99AAFF)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), 0xB3BFCCFF)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), 0xA1B0C0FF)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), 0x8E9FB2FF)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_FrameBg(), 0xE2E8EFFF)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_FrameBgHovered(), 0xD8E0E9FF)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_FrameBgActive(), 0xCBD6E2FF)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Header(), 0xB4C0CDFF)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_HeaderHovered(), 0xA1B0C0FF)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_HeaderActive(), 0x8E9FB2FF)
-    elseif theme == "dark" then
-        _G.patchbay_toolbar_text_col = 0xD0D0D0FF
-        _G.patchbay_toolbar_text_hover_col = 0x7AA2F7FF
-        _G.patchbay_toolbar_text_active_col = 0x9CB6F9FF
-        _G.patchbay_snapshot_save_btn_col = 0x20262CFF
-        _G.patchbay_snapshot_save_btn_hover_col = 0x29323AFF
-        _G.patchbay_snapshot_save_btn_active_col = 0x313C46FF
-        _G.patchbay_grid_bg_col = 0x111315FF
-        _G.patchbay_grid_dot_col = 0x1F252BFF
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), 0xD7DEE7FF)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_TextDisabled(), 0x7E8894FF)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_WindowBg(), 0x15181BFF)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ChildBg(), 0x1B1F23FF)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_PopupBg(), 0x1E2328FF)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Border(), 0x313841FF)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), 0x2A3138FF)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), 0x35404AFF)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), 0x263039FF)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_FrameBg(), 0x20262CFF)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_FrameBgHovered(), 0x29323AFF)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_FrameBgActive(), 0x313C46FF)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Header(), 0x2D3741FF)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_HeaderHovered(), 0x394553FF)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_HeaderActive(), 0x455367FF)
-    elseif theme == "ocean" then
-        _G.patchbay_toolbar_text_col = 0xCFE1F5FF
-        _G.patchbay_toolbar_text_hover_col = 0x82B8EDFF
-        _G.patchbay_toolbar_text_active_col = 0xA5CEEFFF
-        _G.patchbay_snapshot_save_btn_col = 0x203750FF
-        _G.patchbay_snapshot_save_btn_hover_col = 0x2A4A6AFF
-        _G.patchbay_snapshot_save_btn_active_col = 0x345D86FF
-        _G.patchbay_grid_bg_col = 0x132334FF
-        _G.patchbay_grid_dot_col = 0x2A4662FF
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), 0xD7E6F7FF)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_TextDisabled(), 0x8298B3FF)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_WindowBg(), 0x16283BFF)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ChildBg(), 0x1A3048FF)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_PopupBg(), 0x1D3550FF)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Border(), 0x2E4B68FF)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), 0x294462FF)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), 0x355A80FF)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), 0x24445FFF)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_FrameBg(), 0x203750FF)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_FrameBgHovered(), 0x2A4A6AFF)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_FrameBgActive(), 0x345D86FF)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Header(), 0x2E4D6CFF)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_HeaderHovered(), 0x3A6188FF)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_HeaderActive(), 0x4973A0FF)
-    elseif theme == "forest" then
-        _G.patchbay_toolbar_text_col = 0xD7E8DAFF
-        _G.patchbay_toolbar_text_hover_col = 0x8CC89BFF
-        _G.patchbay_toolbar_text_active_col = 0xA7D8B2FF
-        _G.patchbay_snapshot_save_btn_col = 0x2C4533FF
-        _G.patchbay_snapshot_save_btn_hover_col = 0x395A42FF
-        _G.patchbay_snapshot_save_btn_active_col = 0x497258FF
-        _G.patchbay_grid_bg_col = 0x1B2A1FFF
-        _G.patchbay_grid_dot_col = 0x334A37FF
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), 0xDBEADBFF)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_TextDisabled(), 0x8A9D8CFF)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_WindowBg(), 0x1F3124FF)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ChildBg(), 0x253A2BFF)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_PopupBg(), 0x2A4231FF)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Border(), 0x426248FF)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), 0x36533DFF)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), 0x466A4EFF)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), 0x2F4A36FF)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_FrameBg(), 0x2C4533FF)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_FrameBgHovered(), 0x395A42FF)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_FrameBgActive(), 0x497258FF)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Header(), 0x3D5F45FF)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_HeaderHovered(), 0x4D7858FF)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_HeaderActive(), 0x5E8F6BFF)
-    elseif theme == "sand" then
-        _G.patchbay_toolbar_text_col = 0x413528FF
-        _G.patchbay_toolbar_text_hover_col = 0x8B633CFF
-        _G.patchbay_toolbar_text_active_col = 0x6E4F31FF
-        _G.patchbay_snapshot_save_btn_col = 0xE4D8C8FF
-        _G.patchbay_snapshot_save_btn_hover_col = 0xDACCB9FF
-        _G.patchbay_snapshot_save_btn_active_col = 0xCFC0ABFF
-        _G.patchbay_grid_bg_col = 0xCFC1ACFF
-        _G.patchbay_grid_dot_col = 0xA99578FF
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), 0x3C3025FF)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_TextDisabled(), 0x6E6155FF)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_WindowBg(), 0xD7C9B4FF)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ChildBg(), 0xCEBFA9FF)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_PopupBg(), 0xE1D6C6FF)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Border(), 0x9E8A70FF)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), 0xB79E80FF)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), 0xA88D6DFF)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), 0x967C5DFF)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_FrameBg(), 0xE4D8C8FF)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_FrameBgHovered(), 0xDACCB9FF)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_FrameBgActive(), 0xCFC0ABFF)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Header(), 0xBFA689FF)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_HeaderHovered(), 0xAF936FFF)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_HeaderActive(), 0x9D805DFF)
-    else
-        _G.patchbay_toolbar_text_col = 0xD0D0D0FF
-        _G.patchbay_toolbar_text_hover_col = 0x7AA2F7FF
-        _G.patchbay_toolbar_text_active_col = 0x9CB6F9FF
-        _G.patchbay_snapshot_save_btn_col = 0x2A2A2AFF
-        _G.patchbay_snapshot_save_btn_hover_col = 0x353535FF
-        _G.patchbay_snapshot_save_btn_active_col = 0x3D3D3DFF
-        _G.patchbay_grid_bg_col = 0x1A1A1AFF
-        _G.patchbay_grid_dot_col = 0x2A2A2AFF
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), 0xD8D8D8FF)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_TextDisabled(), 0x7D7D7DFF)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_WindowBg(), 0x1E1E1EFF)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ChildBg(), 0x252525FF)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_PopupBg(), 0x252525FF)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Border(), 0x404040FF)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), 0x4A4A4AFF)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), 0x5B5B5BFF)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), 0x3A3A3AFF)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_FrameBg(), 0x2A2A2AFF)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_FrameBgHovered(), 0x353535FF)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_FrameBgActive(), 0x3D3D3DFF)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Header(), 0x414141FF)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_HeaderHovered(), 0x545454FF)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_HeaderActive(), 0x666666FF)
-    end
-end
-
-local function CleanupStyle()
-    r.ImGui_PopStyleColor(ctx, 15)
-end
-
 -- Main loop
 function Loop()
     if not is_open then
@@ -654,7 +464,10 @@ function Loop()
     -- Update track selection
     _G.TRACK = r.GetSelectedTrack(0, 0)
     
-    SetupStyle()
+    PatchbayOnScreen("alone")
+    if PatchbayTakeJump("alone") then r.ImGui_SetNextWindowFocus(ctx) end
+
+    PatchbayLookPush(ctx)
     
     -- Draw window
     r.ImGui_SetNextWindowPos(ctx, window_x, window_y, r.ImGui_Cond_FirstUseEver())
@@ -695,7 +508,7 @@ function Loop()
         _G.SaveConfig()
     end
 
-    CleanupStyle()
+    PatchbayLookPop(ctx)
 
     if is_open then
         r.defer(Loop)

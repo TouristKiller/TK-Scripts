@@ -1,8 +1,11 @@
 -- @description TK FX BROWSER Mini
 -- @author TouristKiller
--- @version 1.6.0
+-- @version 1.7.0
 -- @changelog:
 --[[ 
+    v1.7.0:
+        + As in TK FX BROWSER 3.7.0: the Patchbay has a new look in the colours of the browser, works together with TK Grid and is faster in large projects
+        + As in TK FX BROWSER 3.7.0: Fixed: REAPER could crash when the Patchbay was a hidden tab in a docker and showed FX screenshots
     v1.6.0:
         + As in TK FX BROWSER 3.6.0: the action to show or hide Mini is now TK_FX_BROWSER_Mini_Window, part of this package. It starts Mini when it is not running
     v1.5.1:

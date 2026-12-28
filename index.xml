@@ -1846,7 +1846,7 @@ v1.0.0
 
  <category name="FX">
     <reapack name="TK_FX_BROWSER.lua" type="script" desc="TK FX BROWSER">
-    <version name="3.6.0" author="TouristKiller" time="2026-12-28T02:07:42Z">
+    <version name="3.7.0" author="TouristKiller" time="2026-12-28T18:02:38Z">
     <source main="main">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/TK_FX_BROWSER.lua</source>
     <source file="TKFXBStudio.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/TKFXBStudio.lua</source>
     <source file="fonts/BarlowSemiCondensed-Medium-TKFXB.ttf">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/fonts/BarlowSemiCondensed-Medium-TKFXB.ttf</source>
@@ -1857,6 +1857,7 @@ v1.0.0
     <source file="TKFXBVariables.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/TKFXBVariables.lua</source>
     <source file="TKFXBProjectMeta.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/TKFXBProjectMeta.lua</source>
     <source file="TKFXBPatchbay.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/TKFXBPatchbay.lua</source>
+    <source file="TKFXBPatchbayOpen.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/TKFXBPatchbayOpen.lua</source>
     <source file="json.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/json.lua</source>
     <source main="main" file="TK_NOTES.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/TK_NOTES.lua</source>
     <source file="TK_Notes_Store.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/TK_Notes_Store.lua</source>
@@ -1879,25 +1880,31 @@ v1.0.0
     <source file="TK_Screenshot_Engine.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/TK_Screenshot_Engine.lua</source>
     <source file="TK_Screenshot_Window.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/TK_Screenshot_Window.lua</source>
                 <changelog><![CDATA[
-v3.6.0:
-+ The actions for the windows are now part of this package, with new names: TK_FX_BROWSER_Window, TK_FX_BROWSER_Mini_Window, TK_FX_BROWSER_Both_Windows and TK_FX_BROWSER_Screenshots_Window. Give your shortcuts and toolbar buttons the new ones
-+ The seven separate packages for this are gone from ReaPack: Toggle Visibility, Mini Toggle Visibility, Toggle Both, Toggle Screenshot Window, Show Window, and Native FX Browser Redirect with its Settings. ReaPack asks if they can go: select them in the list and click Uninstall selected
-+ Changed: these actions now start TK FX BROWSER or Mini when it is not running. Before, the question "start it now?" started nothing
-+ Changed: Both Windows hides both when one of them is on the screen, and otherwise brings both back
-+ Changed: Native FX Browser Redirect is now TK_FX_BROWSER_Redirect. Without a command ID it opens TK FX BROWSER. Your setting stays
-+ Fixed: after a crash of REAPER the actions thought TK FX BROWSER was still running
+v3.7.0:
++ New look for the Patchbay: calmer nodes and cables, the same style as TK Grid, and text that stays readable when you zoom out
++ Patchbay: it follows the colours of TK FX BROWSER, in the Studio and the Classic look
++ Patchbay and TK Grid work together. The Patchbay button in TK Grid shows that Grid in the FX chain of its track, and Open in Grid in the Patchbay goes back
++ Patchbay inside TK Grid: TK Grid now has the tabs Project, Chain and Grid. This needs the TK Theme Bit version that came out together with this one
++ Patchbay: faster in large projects with many sends
++ Fixed: REAPER could crash when the Patchbay was a hidden tab in a docker and showed FX screenshots
++ TK FX BROWSER Mini 1.7.0: the same
 ]]></changelog>
     </version>
     </reapack>
 
     <reapack name="TK_Patchbay_Standalone.lua" type="script" desc="TK Patchbay Viewer (Standalone)">
-    <version name="1.3.6" author="TouristKiller" time="2026-12-28T01:16:00Z">
+    <version name="1.4.0" author="TouristKiller" time="2026-12-28T18:02:38Z">
     <source main="main">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/TK_Patchbay_Standalone.lua</source>
-    <source file="TKFXBPatchbay_Standalone.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/TKFXBPatchbay_Standalone.lua</source>
+    <source file="TKFXBPatchbay_Standalone.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/TKFXBPatchbay.lua</source>
+    <source file="TKFXBPatchbayOpen_Standalone.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/TKFXBPatchbayOpen.lua</source>
                 <changelog><![CDATA[
-v1.3.6:
-+ Fixed: docking or undocking the Cable shop and View options windows could stop the script with "ImGui_End: Calling End() too many times!".
-+ Fixed: the Patchbay could stop with an ImGui_EndChild error when the window was very small.
+v1.4.0:
++ New look for the Patchbay: calmer nodes and cables, the same style as TK Grid, and text that stays readable when you zoom out
++ Changed: the six colour themes are replaced by two choices: Studio, and Follow REAPER theme
++ Patchbay and TK Grid work together. The Patchbay button in TK Grid shows that Grid in the FX chain of its track, and Open in Grid in the Patchbay goes back
++ Patchbay inside TK Grid: TK Grid now has the tabs Project, Chain and Grid. This needs the TK Theme Bit version that came out together with this one
++ Patchbay: faster in large projects with many sends
++ Fixed: REAPER could crash when the Patchbay was a hidden tab in a docker and showed FX screenshots
 ]]></changelog>
     </version>
     </reapack>

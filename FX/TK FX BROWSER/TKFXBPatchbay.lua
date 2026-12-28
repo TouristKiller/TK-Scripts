@@ -1,3 +1,9 @@
+-- The Patchbay, once: drawn inside TK FX BROWSER and by TK_Patchbay_Standalone.lua, which
+-- opens a window of its own around it. In the repository there is only this file. ReaPack
+-- installs it twice, for the standalone package as TKFXBPatchbay_Standalone.lua, because two
+-- packages cannot own the same file.
+-- The host gives: the globals ctx, config and SaveConfig, and PatchbayColours for its colours.
+-- Inside TK Grid (TKFXBPatchbayOpen.lua) there is also PatchbayTabs: a third tab, Grid, beside Project and Chain.
 local r = reaper
 
 local PB = {}
@@ -93,7 +99,6 @@ local cable_shop_user_name = "Preset 1"
 PB.fx_schema_open_guid = nil
 PB.fx_schema_monochrome = true
 PB.fx_schema_mouse_block = false
-PB.paranormal_command_id = nil
 PB.tcp_mirror_enabled = false
 PB.tcp_mirror_original = nil
 PB.external_action_serial = ""
@@ -179,6 +184,7 @@ local function TextMenuButton(ctx, id, label, w)
     local text_col = _G.patchbay_toolbar_text_col or 0xD0D0D0FF
     if hovered then text_col = _G.patchbay_toolbar_text_hover_col or 0x7AA2F7FF end
     if active then text_col = _G.patchbay_toolbar_text_active_col or 0x9CB6F9FF end
+    if hovered then r.ImGui_DrawList_AddRectFilled(draw_list, x1, y1, x2, y2, PatchbayLook().HOV, 4) end
     local text_h = r.ImGui_GetTextLineHeight(ctx)
     local tx = x1 + 4
     local ty = y1 + ((y2 - y1 - text_h) * 0.5)
@@ -250,6 +256,527 @@ end
 function _G.PatchbayZoomPercent()
     if PB.fx_view_guid then return math.floor(PB.fx_view_zoom * 100 + 0.5) end
     return math.floor(canvas_zoom * 100 + 0.5)
+end
+
+-- ---------------------------------------------------------------------------
+-- The Patchbay is drawn as TK Grid is: the same boxes, sockets and cables, in numbers taken from
+-- TK Grid's own drawing. The colours come from the host: a global PatchbayColours() that gives
+-- its colours by role (0xRRGGBBAA: win, card, field, on, border, well, text, dim, faint, accent and
+-- light = true/false), and another table as soon as one of them changes. Without it: TK Grid's own.
+-- ---------------------------------------------------------------------------
+do
+    local G = {}
+    PB.G = G
+    local GRID_OWN = { WIN = 0x0E0E0EFF, BG = 0x0B0B0BFF, LINE = 0x151515FF, BOX = 0x191919FF, BOX2 = 0x222222FF, WELL = 0x0E0E0EFF, EDGE = 0x2C2C2CFF,
+        TXT = 0xE6E6E6FF, DIM = 0x8E8E8EFF, OFF = 0x6A6A6AFF, HOV = 0x2A2A2AFF, POP = 0x1A1A1AFF, RING = 0x333333FF, CAP = 0xE4E4E4FF, HAND = 0x101010FF,
+        SHADOW = 0x00000070, ACC = 0xFF8126FF, FIELD = 0x1F1F1FFF, RIM = 0x00000080, ON_ACC = 0x0B0B0BFF }
+    local RED, AMBER, YELLOW, GREEN, BLUE, PURPLE, TEAL, GREY = 0xFF3348FF, 0xFFB52EFF, 0xFFD83BFF, 0x20C27CFF, 0x38A3FFFF, 0xB57BFFFF, 0x27C7C7FF, 0xB9BEC6FF
+    local PAIRS = { BLUE, PURPLE, TEAL, AMBER, GREEN, 0xFF8C26FF, 0xE070B0FF, 0xA0C040FF }
+
+    local function fade(c, a) return (c & 0xFFFFFF00) | math.floor(a) end
+    local function lum(c) return ((c >> 24) & 255) * 0.299 + ((c >> 16) & 255) * 0.587 + ((c >> 8) & 255) * 0.114 end
+    local function blend(a, b, t)
+        local o = 0
+        for s = 24, 8, -8 do
+            local p, q = (a >> s) & 255, (b >> s) & 255
+            o = o | (math.floor(p + (q - p) * t + 0.5) << s)
+        end
+        return o | 0xFF
+    end
+
+    -- a colour at least so much lighter than another one: what lies closer gets some of the text's colour. Many dark themes
+    -- have their greys so close together that the lines and the boxes sink into the background (the distances are TK Grid's)
+    local function apart(c, from, d, txt)
+        local l, want, top = lum(c), lum(from) + d, lum(txt)
+        if l >= want or top <= want then return c end
+        return blend(c, txt, (want - l) / (top - l))
+    end
+
+    local function from_host(C)
+        local black, ink = 0x000000FF, C.light and 0x000000FF or 0xFFFFFFFF
+        local K = { WIN = C.win | 255, BOX = C.card | 255, EDGE = C.border | 255, TXT = C.text | 255, DIM = C.dim | 255, OFF = blend(C.faint | 255, C.text | 255, 0.1),
+            HOV = C.on | 255, POP = C.card | 255, FIELD = C.field | 255, ACC = C.accent | 255, light = C.light }
+        -- the canvas lies deeper than the boxes on it, whatever the theme does
+        local bg = C.light and blend(C.win, black, 0.09) or C.well | 255
+        if not C.light and lum(K.BOX) - lum(bg) < 9 then bg = blend(K.BOX, black, 0.42) end
+        if lum(K.BOX) - lum(bg) < 9 then K.BOX = blend(K.BOX, 0xFFFFFFFF, 0.06) end
+        K.BG, K.LINE = bg, blend(bg, ink, 0.045)
+        K.BOX2 = blend(K.BOX, ink, C.light and 0.06 or 0.05)
+        K.WELL = C.light and blend(K.BOX, black, 0.10) or blend(K.BOX, bg, 0.75)
+        K.RING = blend(K.BOX, ink, C.light and 0.24 or 0.13)
+        if not C.light then
+            K.LINE, K.BOX, K.BOX2 = apart(K.LINE, bg, 10, K.TXT), apart(K.BOX, bg, 14, K.TXT), apart(K.BOX2, bg, 23, K.TXT)
+            K.HOV, K.RING = apart(K.HOV, K.WIN, 16, K.TXT), apart(K.RING, K.BOX, 20, K.TXT)
+        end
+        K.CAP, K.HAND = C.light and 0xFFFFFFFF or 0xE4E4E4FF, C.light and 0x222222FF or 0x101010FF
+        K.SHADOW, K.RIM = C.light and 0x00000030 or 0x00000070, C.light and 0xFFFFFF60 or 0x00000080
+        K.ON_ACC = lum(K.ACC) > 130 and 0x0B0B0BFF or 0xFFFFFFFF
+        return K
+    end
+    local from, made
+    -- the colours in use. fresh: ask the host, once per frame
+    function _G.PatchbayLook(fresh)
+        if fresh then
+            local C = _G.PatchbayColours and _G.PatchbayColours() or nil
+            if C ~= from or not made then from, made = C, C and from_host(C) or GRID_OWN end
+            G.now = made
+            if made == GRID_OWN and _G.PatchbayTabs then _G.PatchbayTabs.tone(GRID_OWN) end
+        end
+        return G.now or GRID_OWN
+    end
+
+    -- Names stay readable when you zoom out: they grow with the canvas, but not below what you read elsewhere in the window
+    function G.name_size(ctx, z) return math.max(14 * z, math.min(13, r.ImGui_GetFontSize(ctx))) end
+    function G.small_size(ctx, z) return math.max(11 * z, math.min(11, r.ImGui_GetFontSize(ctx) * 0.92)) end
+    function G.head(z) return math.max(20 * z, 16) end
+    function G.pin_y(z) return math.max(34 * z, G.head(z) + 6 * z) end
+
+    -- a colour that can be read as text on a box
+    local function ink(K, c)
+        local back = lum(K.BOX2)
+        for _ = 1, 8 do
+            local l = lum(c)
+            if K.light and l > math.min(105, back - 88) then c = blend(c, 0x000000FF, 0.18)
+            elseif not K.light and l < math.max(125, back + 88) then c = blend(c, 0xFFFFFFFF, 0.18)
+            else break end
+        end
+        return c
+    end
+    G.fade, G.ink, G.GREEN = fade, ink, GREEN
+
+    function G.trackcol(track)
+        local c = track and r.GetTrackColor(track) or 0
+        if c == 0 then return GREY end
+        local a, b, d = r.ColorFromNative(c)
+        return ((a & 255) << 24) | ((b & 255) << 16) | ((d & 255) << 8) | 255
+    end
+
+    -- text at a size of its own, so that it grows with the canvas. how: nil left, 0 middle, 1 right. cy = its middle
+    local function width(ctx, s, size) return (r.ImGui_CalcTextSize(ctx, s)) * size / r.ImGui_GetFontSize(ctx) * 1.03 end
+    local function text(ctx, dl, x, cy, col, s, size, how)
+        if how then x = x - width(ctx, s, size) * (how == 0 and 0.5 or 1) end
+        r.ImGui_DrawList_AddTextEx(dl, r.ImGui_GetFont(ctx), size, x, cy - size * 0.58, col, s)
+    end
+    local function fit(ctx, s, w, size)
+        if width(ctx, s, size) <= w then return s end
+        local n = utf8.len(s) or #s
+        while n > 1 do
+            n = n - 1
+            local cut = (utf8.offset(s, n + 1) or n + 1) - 1
+            local t = s:sub(1, cut) .. ".."
+            if width(ctx, t, size) <= w then return t end
+        end
+        return ""
+    end
+    G.width, G.text, G.fit = width, text, fit
+
+    function G.port(dl, K, x, y, z, col, full, lit, bg)
+        z = math.max(z, 0.6)
+        r.ImGui_DrawList_AddCircleFilled(dl, x, y, 5.8 * z, bg or K.BOX, 18)
+        if full then r.ImGui_DrawList_AddCircleFilled(dl, x, y, 3 * z, fade(col, 0x90), 16) end
+        r.ImGui_DrawList_AddCircle(dl, x, y, 4.4 * z, lit and K.TXT or col, 18, math.max(1.3, 2 * z))
+    end
+
+    function G.box(dl, K, x1, y1, x2, y2, z, head)
+        local top = r.ImGui_DrawFlags_RoundCornersTop()
+        r.ImGui_DrawList_AddRectFilled(dl, x1 + 1, y1 + 3 * z, x2 + 1, y2 + 4 * z, K.SHADOW, 10 * z)
+        r.ImGui_DrawList_AddRectFilled(dl, x1, y1, x2, y2, K.BOX, 9 * z)
+        if y1 + head >= y2 then r.ImGui_DrawList_AddRectFilled(dl, x1, y1, x2, y2, K.BOX2, 9 * z)
+        else r.ImGui_DrawList_AddRectFilled(dl, x1, y1, x2, y1 + head, K.BOX2, 9 * z, top) end
+    end
+
+    -- the lines of the canvas; they move and zoom along with what lies on it
+    function G.lines(dl, K, x, y, w, h, ox, oy, z)
+        if z <= 0.5 then return end
+        local s = 20 * z
+        local p = x + ox % s
+        while p < x + w do r.ImGui_DrawList_AddRectFilled(dl, p // 1, y, p // 1 + 1, y + h, K.LINE) p = p + s end
+        p = y + oy % s
+        while p < y + h do r.ImGui_DrawList_AddRectFilled(dl, x, p // 1, x + w, p // 1 + 1, K.LINE) p = p + s end
+    end
+
+    -- the names of the first plug-ins of a track; read again when the project changed
+    local names, state = {}, nil
+    local function fxnames(track, guid)
+        local now = r.GetProjectStateChangeCount(0)
+        if now ~= state then names, state = {}, now end
+        local t = names[guid]
+        if not t then
+            t = { n = r.TrackFX_GetCount(track) }
+            for i = 0, math.min(t.n, 4) - 1 do
+                local _, s = r.TrackFX_GetFXName(track, i, "")
+                t[i + 1] = PatchbayFxSchemaCleanName(s, "FX")
+            end
+            names[guid] = t
+        end
+        return t
+    end
+
+    G.INSET = 10
+
+    -- one track. st: sel, multi, focus, folded, pinned
+    function G.track(ctx, dl, K, tr, x1, y1, x2, y2, z, st)
+        local col = tr.is_master and K.ACC or G.trackcol(tr.track)
+        local tcol = ink(K, col)
+        local head = st.folded and (y2 - y1) or G.head(z)
+        local cx, ty = (x1 + x2) * 0.5, y1 + head * 0.5
+        G.box(dl, K, x1, y1, x2, y2, z, head)
+        -- folders: the colour of the folder this track is in, down the left side; a folder's own colour under its name
+        if not tr.is_master and not st.folded then
+            if tr.is_folder_child then
+                local f = ((tr.folder_parent_r or 96) << 24) | ((tr.folder_parent_g or 96) << 16) | ((tr.folder_parent_b or 96) << 8) | 0xFF
+                r.ImGui_DrawList_AddRectFilled(dl, x1, y1 + head, x1 + math.max(2, 2.5 * z), y2 - 9 * z, f)
+            end
+            if tr.folder_is_parent then r.ImGui_DrawList_AddRectFilled(dl, x1, y1 + head - math.max(1, 1.5 * z), x2, y1 + head, col) end
+        end
+        local show, room = z >= 0.70, 8 * z
+        local s = G.small_size(ctx, z)
+        if show and not tr.is_master then
+            local n = tostring(tr.idx + 1)
+            text(ctx, dl, x1 + 8 * z, ty, K.OFF, n, s)
+            room = 12 * z + width(ctx, n, s)
+            local mark = (st.pinned and st.folded) and "P" or tr.folder_is_parent and "F" or tr.is_folder_child and "C" or nil
+            if mark then text(ctx, dl, x2 - 8 * z, ty, mark == "P" and K.ACC or K.OFF, mark, s, 1) room = math.max(room, 12 * z + width(ctx, mark, s)) end
+            room = room + 4 * z
+        end
+        local size = G.name_size(ctx, z)
+        if x2 - x1 - 2 * room < 40 then room = 4 end
+        text(ctx, dl, cx, ty, tcol, fit(ctx, tr.is_master and "Master" or tr.name, x2 - x1 - 2 * room, size), size, 0)
+        if show and not st.folded then
+            local py = y1 + G.pin_y(z)
+            if tr.is_master then
+                local n = 0
+                for i = 0, r.CountTracks(0) - 1 do if r.GetMediaTrackInfo_Value(r.GetTrack(0, i), "B_MAINSEND") == 1 then n = n + 1 end end
+                text(ctx, dl, x1 + 19 * z, py, K.DIM, "in", s)
+                text(ctx, dl, cx, y1 + 54 * z, K.DIM, n .. " main sends in", s, 0)
+            else
+                local nin, nout = r.GetTrackNumSends(tr.track, -1), r.GetTrackNumSends(tr.track, 0)
+                local a, b = nin > 0 and nin .. " in" or "in", nout > 0 and nout .. " out" or "out"
+                text(ctx, dl, x1 + 19 * z, py, K.DIM, a, s)
+                text(ctx, dl, x2 - 19 * z, py, K.DIM, b, s, 1)
+                local l, e = x1 + 25 * z + width(ctx, a, s), x2 - 25 * z - width(ctx, b, s)
+                local fx, x, done = fxnames(tr.track, tr.guid), l, 0
+                for i = 1, #fx do
+                    local left = fx.n > i and 16 * z or 0
+                    local w = e - left - x
+                    if w < 26 * z then break end
+                    local t = fit(ctx, fx[i], math.min(w - 8 * z, 62 * z), s * 0.95)
+                    if t == "" then break end
+                    local tw = width(ctx, t, s * 0.95) + 8 * z
+                    r.ImGui_DrawList_AddRectFilled(dl, x, py - s * 0.7, x + tw, py + s * 0.7, K.WELL, 3 * z)
+                    text(ctx, dl, x + 4 * z, py, K.DIM, t, s * 0.95)
+                    x, done = x + tw + 3 * z, i
+                end
+                if done > 0 and fx.n > done then text(ctx, dl, x, py, K.OFF, "+" .. fx.n - done, s * 0.95) end
+            end
+        end
+        if st.multi or st.sel then
+            r.ImGui_DrawList_AddRect(dl, x1, y1, x2, y2, (st.multi and not st.sel) and K.TXT or fade(tcol, 0xE0), 9 * z, 0, st.sel and 1.8 or 1.2)
+        end
+        if not st.focus then r.ImGui_DrawList_AddRectFilled(dl, x1, y1, x2, y2, fade(K.BG, 0x9C), 9 * z) end
+    end
+
+    function G.pins(dl, K, tr, x1, x2, ix, iy, ox, oy, fx, fy, z, incol, outcol, can_folder)
+        local th = math.max(1.5, 2.4 * z)
+        if incol then r.ImGui_DrawList_AddLine(dl, x1, iy, ix, iy, incol, th) end
+        G.port(dl, K, ix, iy, z, incol and (incol | 0xFF) or K.DIM, incol ~= nil)
+        if tr.is_master then return end
+        if outcol then r.ImGui_DrawList_AddLine(dl, x2, oy, ox, oy, outcol, th) end
+        G.port(dl, K, ox, oy, z, outcol and (outcol | 0xFF) or ink(K, G.trackcol(tr.track)), outcol ~= nil)
+        G.port(dl, K, fx, fy, z * 0.82, can_folder and GREEN or K.OFF, tr.folder_is_parent, false, K.BG)
+    end
+
+    -- one of the small keys on a track
+    function G.key(ctx, dl, K, c, x1, y1, x2, y2, focus)
+        local h = y2 - y1
+        if not c.icon or c.active then r.ImGui_DrawList_AddRectFilled(dl, x1, y1, x2, y2, c.active and (focus and c.on or 0x777777CC) or K.WELL, 3) end
+        if c.inherited_outline then r.ImGui_DrawList_AddRect(dl, x1 - 1, y1 - 1, x2 + 1, y2 + 1, c.inherited_outline, 4, nil, 1.6) end
+        if c.inherited_outline2 then r.ImGui_DrawList_AddRect(dl, x1 - 3, y1 - 3, x2 + 3, y2 + 3, c.inherited_outline2, 5, nil, 1) end
+        local col = c.active and 0x111111FF or K.DIM
+        if c.icon == "pin" then PatchbayDrawPinSymbol(dl, x1, y1, x2, y2, col)
+        elseif c.icon == "schema" then PatchbayDrawSchemaSymbol(dl, x1, y1, x2, y2, col)
+        elseif c.icon == "fxnode" then PatchbayDrawFxNodeSymbol(dl, x1, y1, x2, y2, col)
+        else text(ctx, dl, (x1 + x2) * 0.5, y1 + h * 0.5, col, c.label, h * 0.88, 0) end
+    end
+
+    -- the colour of a cable: that of the track it leaves, purple for a sidechain, yellow for MIDI. A colour the user
+    -- chose in the Cable shop stays, and so do the kinds that differ from an ordinary send. whole = no stripes needed
+    function G.cable(K, c, track, col, hover, own, own_side, own_midi)
+        local t, whole = c.send_type_info, nil
+        if c.muted then return col, hover end
+        if t and t.is_sidechain and not t.has_midi and not own_side then return PURPLE, blend(PURPLE, K.TXT, 0.4), true end
+        if t and t.has_midi and not t.has_audio and not own_midi then return ink(K, YELLOW), blend(YELLOW, K.TXT, 0.4), true end
+        if own or (not c.is_main and (c.mode == 1 or c.mode == 3)) then return col, hover end
+        local own_col = ink(K, G.trackcol(track))
+        return fade(own_col, c.is_main and 0x70 or 0xF0), blend(own_col, K.TXT, 0.4), whole
+    end
+    G.PURPLE, G.YELLOW = PURPLE, YELLOW
+
+    function G.wire(dl, K, x1, y1, x2, y2, cp, col, th)
+        if (col & 255) > 0x90 then r.ImGui_DrawList_AddBezierCubic(dl, x1, y1, x1 + cp, y1, x2 - cp, y2, x2, y2, K.RIM, th + 2) end
+        r.ImGui_DrawList_AddBezierCubic(dl, x1, y1, x1 + cp, y1, x2 - cp, y2, x2, y2, col, th)
+    end
+
+    function G.pill(ctx, dl, K, x, y, s, col, z)
+        local size = math.max(10.5, math.min(14, 11 * z))
+        local w, h = width(ctx, s, size) * 0.5 + 6, size * 0.5 + 3.5
+        r.ImGui_DrawList_AddRectFilled(dl, x - w, y - h, x + w, y + h, K.BOX, h)
+        r.ImGui_DrawList_AddRect(dl, x - w, y - h, x + w, y + h, fade(col, 0xB0), h, nil, 1)
+        text(ctx, dl, x, y, ink(K, col), s, size, 0)
+    end
+
+    -- a channel in the FX view: a colour for every pair, its second one a shade away
+    function G.channel(K, ch)
+        local c = PAIRS[((ch - 1) // 2) % #PAIRS + 1]
+        if K.light then c = blend(c, 0x000000FF, 0.25) end
+        return ch % 2 == 0 and blend(c, K.TXT, 0.28) or c
+    end
+
+    local A0, A1 = 2.36, 7.07
+    function G.knob(dl, K, x, y, rad, v, col, z)
+        local a, R = A0 + (A1 - A0) * v, rad
+        local cap = rad - 2.6 * z
+        r.ImGui_DrawList_PathArcTo(dl, x, y, R, A0, A1, 28) r.ImGui_DrawList_PathStroke(dl, K.RING, 0, 1.8 * z)
+        if v > 0.01 then r.ImGui_DrawList_PathArcTo(dl, x, y, R, A0, a, 28) r.ImGui_DrawList_PathStroke(dl, col, 0, 1.8 * z) end
+        r.ImGui_DrawList_AddCircleFilled(dl, x, y, cap, K.CAP, 24)
+        local c, s = math.cos(a), math.sin(a)
+        r.ImGui_DrawList_AddLine(dl, x + c * cap * 0.2, y + s * cap * 0.2, x + c * cap * 0.92, y + s * cap * 0.92, K.HAND, math.max(1, 1.6 * z))
+    end
+
+    -- ----------------------------------------------------------------- the bars above the canvas
+    local ICON = { undo = { { -.4, -.8, -1, -.2, -.4, .4 }, { -1, -.2, .3, -.2, .75, 0, .9, .4, .7, .75, .3, .9, -.2, .9 } }, redo = { { .4, -.8, 1, -.2, .4, .4 }, { 1, -.2, -.3, -.2, -.75, 0, -.9, .4, -.7, .75, -.3, .9, .2, .9 } },
+        fit = { { -.9, -.3, -.9, -.9, -.3, -.9 }, { .3, -.9, .9, -.9, .9, -.3 }, { .9, .3, .9, .9, .3, .9 }, { -.3, .9, -.9, .9, -.9, .3 } }, plus = { { 0, -.8, 0, .8 }, { -.8, 0, .8, 0 } }, minus = { { -.7, 0, .7, 0 } },
+        lock = { { -.7, 0, .7, 0, .7, .9, -.7, .9, -.7, 0 }, { -.4, 0, -.4, -.5, -.2, -.85, .2, -.85, .4, -.5, .4, 0 } } }
+    local function icon(dl, n, x, y, s, col)
+        for _, l in ipairs(ICON[n]) do for i = 1, #l - 3, 2 do r.ImGui_DrawList_AddLine(dl, x + l[i] * s, y + l[i + 1] * s, x + l[i + 2] * s, y + l[i + 3] * s, col, 1.5) end end
+    end
+    local function fold(dl, x, y, col) r.ImGui_DrawList_AddTriangleFilled(dl, x - 4, y - 2, x + 4, y - 2, x, y + 2.5, col) end
+    -- a key with a word, an icon or both; o: icon, fold, off, col, w, tip
+    function G.chip(ctx, id, label, o)
+        local K = PatchbayLook()
+        local h = r.ImGui_GetFrameHeight(ctx)
+        local tw = label and (r.ImGui_CalcTextSize(ctx, label)) or 0
+        local w = o.w or (tw + (label and 14 or 8) + (o.icon and 16 or 0) + (o.fold and 12 or 0))
+        local hit = r.ImGui_InvisibleButton(ctx, id, w, h) and not o.off
+        local x, y = r.ImGui_GetItemRectMin(ctx)
+        local over = r.ImGui_IsItemHovered(ctx) and not o.off
+        local dl = r.ImGui_GetWindowDrawList(ctx)
+        if over or o.on then r.ImGui_DrawList_AddRectFilled(dl, x, y, x + w, y + h, o.on and (o.onbg or K.BOX2) or K.HOV, 4) end
+        local col = o.off and K.OFF or o.on and (o.oncol or K.TXT) or o.col or over and K.TXT or K.DIM
+        local tx = x + (label and 7 or w * 0.5)
+        if o.icon then icon(dl, o.icon, label and tx + 6 or tx, y + h * 0.5, 5.6, col) if label then tx = tx + 18 end end
+        if label then r.ImGui_DrawList_AddText(dl, tx, y + (h - r.ImGui_GetTextLineHeight(ctx)) * 0.5, col, label) end
+        if o.fold then fold(dl, x + w - 9, y + h * 0.5, col) end
+        if o.tip and r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, o.tip) end
+        return hit
+    end
+    local chip = G.chip
+    local function gap(ctx, n) r.ImGui_SameLine(ctx, 0, n or 2) end
+    local function rule(ctx, K)
+        gap(ctx, 6)
+        local x, y = r.ImGui_GetCursorScreenPos(ctx)
+        local h = r.ImGui_GetFrameHeight(ctx)
+        r.ImGui_Dummy(ctx, 1, h)
+        r.ImGui_DrawList_AddRectFilled(r.ImGui_GetWindowDrawList(ctx), x, y + 4, x + 1, y + h - 4, K.EDGE)
+        gap(ctx, 6)
+    end
+    G.gap, G.rule = gap, rule
+
+    -- a menu of its own under a key
+    function G.menu(ctx, id, label, o, draw)
+        o.fold = true
+        if chip(ctx, "##" .. id, label, o) then r.ImGui_OpenPopup(ctx, id) end
+        local x = r.ImGui_GetItemRectMin(ctx)
+        local _, y = r.ImGui_GetItemRectMax(ctx)
+        r.ImGui_SetNextWindowPos(ctx, x, y + 4, r.ImGui_Cond_Appearing())
+        if r.ImGui_BeginPopup(ctx, id) then draw() r.ImGui_EndPopup(ctx) end
+    end
+
+    local function save() if _G.SaveConfig then _G.SaveConfig() end end
+
+    -- the upper bar: which level, where you are, and what is on the same place on every level
+    function G.bar(ctx, cfg)
+        local tabs = _G.PatchbayTabs
+        local w3 = tabs and (r.ImGui_CalcTextSize(ctx, "Grid")) + 24 or 0
+        if tabs then r.ImGui_SetCursorPosY(ctx, r.ImGui_GetCursorPosY(ctx) + 2) end -- (as high as Grid has its tabs)
+        local K = PatchbayLook()
+        local dl = r.ImGui_GetWindowDrawList(ctx)
+        local inside = PB.fx_view_guid ~= nil
+        local track = PatchbayFxNodeTrackByGuid and inside and PatchbayFxNodeTrackByGuid(PB.fx_view_guid) or nil
+        local sel = r.GetSelectedTrack(0, 0)
+        local h = r.ImGui_GetFrameHeight(ctx)
+        local x, y = r.ImGui_GetCursorScreenPos(ctx)
+        local w1, w2 = (r.ImGui_CalcTextSize(ctx, "Project")) + 24, (r.ImGui_CalcTextSize(ctx, "Chain")) + 24
+        r.ImGui_DrawList_AddRectFilled(dl, x, y - 2, x + w1 + w2 + w3 + 4, y + h + 2, K.WELL, 6)
+        r.ImGui_DrawList_AddRect(dl, x, y - 2, x + w1 + w2 + w3 + 4, y + h + 2, K.EDGE, 6)
+        local function level(id, name, w, on, off, tip)
+            local hit = r.ImGui_InvisibleButton(ctx, id, w, h) and not off
+            local bx, by = r.ImGui_GetItemRectMin(ctx)
+            local over = r.ImGui_IsItemHovered(ctx)
+            if on then r.ImGui_DrawList_AddRectFilled(dl, bx, by, bx + w, by + h, K.ACC, 4) end
+            local col = on and K.ON_ACC or off and K.OFF or over and K.TXT or K.DIM
+            r.ImGui_DrawList_AddText(dl, bx + 12, by + (h - r.ImGui_GetTextLineHeight(ctx)) * 0.5, col, name)
+            if over then r.ImGui_SetTooltip(ctx, tip) end
+            return hit
+        end
+        r.ImGui_SetCursorScreenPos(ctx, x + 2, y)
+        if level("##pb_level_project", "Project", w1, not inside, false, "The tracks and what goes between them") and inside then PatchbayFxNodeExit() end
+        r.ImGui_SameLine(ctx, 0, 0)
+        if level("##pb_level_chain", "Chain", w2, inside, not inside and not sel, sel and "The FX of the selected track" or "Select a track first") and not inside then PatchbayFxNodeEnter(r.GetTrackGUID(sel)) end
+        if tabs then
+            r.ImGui_SameLine(ctx, 0, 0)
+            if level("##pb_level_grid", "Grid", w3, false, false, "The modules of a Grid") then tabs.grid(track or sel, tabs.selected()) end
+        end
+        gap(ctx, 12)
+        local name
+        if track then
+            _, name = r.GetTrackName(track)
+        else
+            name = r.GetProjectName(0, "")
+            name = name ~= "" and name:gsub("%.[Rr][Pp][Pp]$", "") or "Unsaved project"
+            local n = r.CountTracks(0)
+            name = name .. ", " .. n .. (n == 1 and " track" or " tracks")
+        end
+        local lock = GetLockMode(cfg)
+        local lock_name = lock == "layout" and "Lock: Layout" or lock == "all" and "Lock: All" or "Lock: Off"
+        local pct = PatchbayZoomPercent() .. "%"
+        local tail = _G.patchbay_bar_end_w or 0
+        local need = G.bar_w or 256 + (r.ImGui_CalcTextSize(ctx, lock_name)) + tail      -- as wide as it was in the last frame
+        local free = r.ImGui_GetContentRegionAvail(ctx)
+        local size = r.ImGui_GetFontSize(ctx)
+        local cx, cy = r.ImGui_GetCursorScreenPos(ctx)
+        local s = fit(ctx, name, math.max(0, free - need > 40 and free - need - 12 or free), size)
+        r.ImGui_Dummy(ctx, math.max(1, width(ctx, s, size)), h)
+        text(ctx, dl, cx, cy + h * 0.5, K.TXT, s, size)
+        if free - need > 40 then
+            r.ImGui_SameLine(ctx)
+            r.ImGui_SetCursorScreenPos(ctx, cx + free - need, cy)
+        end
+        local bar_x = r.ImGui_GetCursorScreenPos(ctx)
+        local can_undo, can_redo = r.Undo_CanUndo2(0), r.Undo_CanRedo2(0)
+        can_undo, can_redo = can_undo and can_undo ~= "", can_redo and can_redo ~= ""
+        if chip(ctx, "##routing_filter_undo", nil, { icon = "undo", w = 24, off = not can_undo, tip = "Undo" }) then r.Main_OnCommand(40029, 0) end gap(ctx)
+        if chip(ctx, "##routing_filter_redo", nil, { icon = "redo", w = 24, off = not can_redo, tip = "Redo" }) then r.Main_OnCommand(40030, 0) end rule(ctx, K)
+        if chip(ctx, "##patchbay_zoom_out", nil, { icon = "minus", w = 22, tip = "Zoom out" }) then PatchbayZoomStep(1 / 1.2) end gap(ctx, 0)
+        local px, py = r.ImGui_GetCursorScreenPos(ctx)
+        r.ImGui_Dummy(ctx, 40, h) text(ctx, dl, px + 20, py + h * 0.5, K.TXT, pct, size, 0) gap(ctx, 0)
+        if chip(ctx, "##patchbay_zoom_in", nil, { icon = "plus", w = 22, tip = "Zoom in" }) then PatchbayZoomStep(1.2) end gap(ctx)
+        if chip(ctx, "##patchbay_zoom_reset", "1:1", { tip = "Real size" }) then PatchbayZoomReset() end gap(ctx)
+        if chip(ctx, "##patchbay_zoom_fit", nil, { icon = "fit", w = 24, tip = "Fit: everything in view" }) then PatchbayZoomFit() end rule(ctx, K)
+        G.menu(ctx, "pb_lock_menu", lock_name, { icon = "lock", col = lock == "layout" and ink(K, AMBER) or lock == "all" and ink(K, RED) or nil }, function()
+            for _, m in ipairs { { "none", "Unlocked" }, { "layout", "Layout locked" }, { "all", "All locked" } } do
+                if r.ImGui_Selectable(ctx, m[2], lock == m[1]) then cfg.patchbay_lock_mode = m[1] save() end
+            end
+        end)
+        if _G.PatchbayBarEnd then _G.PatchbayBarEnd(ctx, tail) end
+        G.bar_w = r.ImGui_GetItemRectMax(ctx) - bar_x
+        r.ImGui_Dummy(ctx, 0, 1)
+    end
+
+    -- the filter, at the right end of the lower bar
+    function G.filter(ctx, cfg)
+        r.ImGui_SameLine(ctx, 0, 8)
+        local free = r.ImGui_GetContentRegionAvail(ctx)
+        if free < 90 then r.ImGui_NewLine(ctx) elseif free > 150 then r.ImGui_SetCursorPosX(ctx, r.ImGui_GetCursorPosX(ctx) + free - 150) end
+        r.ImGui_SetNextItemWidth(ctx, math.min(150, r.ImGui_GetContentRegionAvail(ctx)))
+        local ch, v = r.ImGui_InputTextWithHint(ctx, "##routing_filter", "Filter tracks...", cfg.routing_filter_text or "")
+        if ch then cfg.routing_filter_text = v or "" end
+        if r.ImGui_IsItemDeactivatedAfterEdit(ctx) then save() end
+    end
+
+    function G.node_width(ctx, cfg)
+        r.ImGui_TextDisabled(ctx, "Node width")
+        r.ImGui_SetNextItemWidth(ctx, -1)
+        local ch, v = r.ImGui_SliderInt(ctx, "##patchbay_node_width_filter", cfg.patchbay_node_width or 180, 80, 400)
+        if ch then cfg.patchbay_node_width = v save() end
+    end
+
+    -- everything drawn by ImGui itself in the same colours
+    local STYLE = { { "Text", "TXT" }, { "TextDisabled", "DIM" }, { "WindowBg", "WIN" }, { "ChildBg", "BG" }, { "PopupBg", "POP" }, { "Border", "EDGE" }, { "Separator", "EDGE" }, { "Button", "BOX2" }, { "ButtonHovered", "HOV" }, { "ButtonActive", "EDGE" },
+        { "FrameBg", "FIELD" }, { "FrameBgHovered", "HOV" }, { "FrameBgActive", "HOV" }, { "Header", "BOX2" }, { "HeaderHovered", "HOV" }, { "HeaderActive", "EDGE" }, { "CheckMark", "ACC" }, { "SliderGrab", "OFF" }, { "SliderGrabActive", "ACC" },
+        { "TitleBg", "WIN" }, { "TitleBgActive", "BOX2" }, { "ScrollbarBg", "WIN" }, { "ScrollbarGrab", "OFF" }, { "ScrollbarGrabHovered", "DIM" }, { "ScrollbarGrabActive", "DIM" } }
+    local OWN = { patchbay_grid_bg_col = "BG", patchbay_toolbar_text_col = "DIM", patchbay_toolbar_text_hover_col = "TXT", patchbay_toolbar_text_active_col = "ACC" }
+    function G.push(ctx, K)
+        for _, s in ipairs(STYLE) do r.ImGui_PushStyleColor(ctx, r["ImGui_Col_" .. s[1]](), K[s[2]]) end
+        r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_FrameRounding(), 4)
+        r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_PopupRounding(), 6)
+        local old = {}
+        for k, v in pairs(OWN) do old[k] = _G[k] or false _G[k] = K[v] end
+        return old
+    end
+    function G.pop(ctx, old)
+        for k, v in pairs(old) do _G[k] = v or nil end
+        r.ImGui_PopStyleVar(ctx, 2)
+        r.ImGui_PopStyleColor(ctx, #STYLE)
+    end
+
+    -- for a host that wants its window around the Patchbay in the same colours
+    local host
+    function _G.PatchbayLookPush(ctx) host = G.push(ctx, PatchbayLook(true)) end
+    function _G.PatchbayLookPop(ctx)
+        if host then G.pop(ctx, host) end
+        host = nil
+    end
+end
+
+-- ---------------------------------------------------------------------------
+-- Undo and redo, for the bar of the host's other routing views (Matrix, Hubs)
+-- ---------------------------------------------------------------------------
+do
+    local function PatchbayArrowButton(ctx, id, is_redo, enabled)
+        local h = r.ImGui_GetFrameHeight(ctx)
+        local w = h
+        local clicked = r.ImGui_InvisibleButton(ctx, id, w, h) and enabled
+        local dl = r.ImGui_GetWindowDrawList(ctx)
+        local x1, y1 = r.ImGui_GetItemRectMin(ctx)
+        local x2, y2 = r.ImGui_GetItemRectMax(ctx)
+        local hovered = enabled and r.ImGui_IsItemHovered(ctx)
+        local active = enabled and r.ImGui_IsItemActive(ctx)
+        local bg_base = r.ImGui_GetColor(ctx, r.ImGui_Col_Button())
+        local bg_hover = r.ImGui_GetColor(ctx, r.ImGui_Col_ButtonHovered())
+        local bg_active = r.ImGui_GetColor(ctx, r.ImGui_Col_ButtonActive())
+        local border_base = r.ImGui_GetColor(ctx, r.ImGui_Col_Border())
+        local text_disabled = r.ImGui_GetColor(ctx, r.ImGui_Col_TextDisabled())
+        local bg = active and bg_active or (hovered and bg_hover or bg_base)
+        local border = hovered and bg_active or border_base
+        local col = enabled and 0xFFFFFFFF or text_disabled
+        local cx = (x1 + x2) * 0.5
+        local cy = (y1 + y2) * 0.5
+        local s = h * 0.34
+        local m = is_redo and 1 or -1
+        r.ImGui_DrawList_AddRectFilled(dl, x1, y1, x2, y2, bg, 4)
+        r.ImGui_DrawList_AddRect(dl, x1, y1, x2, y2, border, 4, nil, 1)
+        local ax = cx + m * s
+        local bx = cx - m * s
+        local ay = cy
+        local bw = s * 0.58
+        local thick = math.max(2.2, h * 0.13)
+        r.ImGui_DrawList_AddLine(dl, ax, ay, bx, ay, col, thick)
+        r.ImGui_DrawList_AddLine(dl, ax, ay, ax - m * bw, ay - bw, col, thick)
+        r.ImGui_DrawList_AddLine(dl, ax, ay, ax - m * bw, ay + bw, col, thick)
+        if hovered then r.ImGui_SetTooltip(ctx, is_redo and "Redo" or "Undo") end
+        return clicked
+    end
+
+    local function CanNativeUndoRedo(is_redo)
+        local fn = is_redo and r.Undo_CanRedo2 or r.Undo_CanUndo2
+        if not fn then return true end
+        local text = fn(0)
+        return text ~= nil and text ~= ""
+    end
+
+    local function RunNativeUndoRedo(is_redo)
+        r.Main_OnCommand(is_redo and 40030 or 40029, 0)
+    end
+
+    function PatchbayUndoButtons()
+        local ctx = _G.ctx
+        if PatchbayArrowButton(ctx, "##routing_filter_undo", false, CanNativeUndoRedo(false)) then RunNativeUndoRedo(false) end
+        r.ImGui_SameLine(ctx, 0, 2)
+        if PatchbayArrowButton(ctx, "##routing_filter_redo", true, CanNativeUndoRedo(true)) then RunNativeUndoRedo(true) end
+        r.ImGui_SameLine(ctx, 0, 5)
+    end
+
 end
 
 local function PathJoin(a, b)
@@ -1119,6 +1646,8 @@ function BatchSetPinned(selected_tracks, pin_on)
     end
     layout_dirty = true
 end
+
+PB.paranormal_command_id = nil
 
 function PatchbayNormalizePath(path)
     return tostring(path or ""):gsub("\\", "/"):lower()
@@ -3371,12 +3900,22 @@ local function ModeColors(mode, muted)
     return 0x4FB0C8FF, 0x70D0E0FF
 end
 
-local function CableShopKey(key, field)
-    return "patchbay_cable_shop_" .. key .. "_" .. field
+-- (asked for every cable in every frame: each name is made once)
+local CableShopKey
+do
+    local names = {}
+    CableShopKey = function(key, field)
+        local n = names[key]
+        if not n then n = {} names[key] = n end
+        local s = n[field]
+        if not s then s = "patchbay_cable_shop_" .. key .. "_" .. field n[field] = s end
+        return s
+    end
 end
 
 local function EnsureCableShopConfig(cfg)
-    if not cfg then return end
+    if not cfg or PB.shop_seen == cfg then return end -- (once per frame, see ShowRoutingPatchbay)
+    PB.shop_seen = cfg
     if cfg.patchbay_cable_shop_user_presets == nil then cfg.patchbay_cable_shop_user_presets = "" end
     for i = 1, #CABLE_SHOP_ORDER do
         local key = CABLE_SHOP_ORDER[i]
@@ -3498,6 +4037,12 @@ local function GetCableStyle(cable, cfg)
         thickness = tonumber(cfg[CableShopKey(key, "thickness")]) or CABLE_SHOP_DEFAULTS[key].thickness,
         visible = cfg[CableShopKey(key, "visible")] ~= false
     }
+end
+
+-- did the user give this kind of cable a colour of its own?
+function PB.own_colour(cfg, key)
+    local c = math.tointeger(cfg[CableShopKey(key, "color")])
+    return c ~= nil and (c & 0xFFFFFFFF) ~= CABLE_SHOP_DEFAULTS[key].color
 end
 
 local function GetCableOverlayStyle(key, cfg)
@@ -3843,15 +4388,6 @@ function RenderChannelIOControls(ctx, src, dst, idx)
     end
 end
 
-local function FolderBodyColor(r8, g8, b8, dim)
-    if not r8 or not g8 or not b8 then return nil end
-    local rr = math.floor(r8 * 0.28 + 18)
-    local gg = math.floor(g8 * 0.28 + 18)
-    local bb = math.floor(b8 * 0.28 + 20)
-    local aa = dim and 0xCC or 0xFF
-    return ((rr & 0xFF) << 24) | ((gg & 0xFF) << 16) | ((bb & 0xFF) << 8) | aa
-end
-
 local function PointSegDist(px, py, ax, ay, bx, by)
     local dx, dy = bx - ax, by - ay
     local len2 = dx * dx + dy * dy
@@ -3877,6 +4413,9 @@ local function BezierPoint(t, x0, y0, x1, y1, x2, y2, x3, y3)
 end
 
 local function BezierHit(mx, my, x0, y0, x1, y1, x2, y2, x3, y3, threshold)
+    -- a cable lies within the box around its four points
+    if mx < math.min(x0, x1, x2, x3) - threshold or mx > math.max(x0, x1, x2, x3) + threshold
+        or my < math.min(y0, y1, y2, y3) - threshold or my > math.max(y0, y1, y2, y3) + threshold then return false end
     local prev_x, prev_y = x0, y0
     local steps = 16
     for i = 1, steps do
@@ -3890,63 +4429,76 @@ local function BezierHit(mx, my, x0, y0, x1, y1, x2, y2, x3, y3, threshold)
     return false
 end
 
-local function DrawBezierStripes(draw_list, x0, y0, x1, y1, x2, y2, x3, y3, color, stripe_thickness, cable_thickness, diagonal)
-    local stripe_len = math.max(1, cable_thickness * 0.9)
-    local stripe_thick = math.max(1, stripe_thickness)
+-- Where the stripes of a cable are, from its start: x, y and the direction there. Kept for as long as the cable has
+-- that shape: with many cables, working this out in every frame took most of the time
+function PB.stripes(x1, y1, x2, y2, x3, y3)
+    local key = ("%.1f %.1f %.1f %.1f %.1f %.1f"):format(x1, y1, x2, y2, x3, y3)
+    local kept = PB.stripes_kept
+    if not kept or PB.stripes_n > 3000 then kept = {} PB.stripes_kept, PB.stripes_n = kept, 0 end
+    local list = kept[key]
+    if list then return list end
+    list = {}
+    kept[key], PB.stripes_n = list, PB.stripes_n + 1
     local stripe_gap = 32
-    local chord = math.sqrt((x3 - x0) * (x3 - x0) + (y3 - y0) * (y3 - y0))
-    local sample_count = math.max(32, math.min(240, math.floor(chord / 4)))
-    local prev_x, prev_y = BezierPoint(0.08, x0, y0, x1, y1, x2, y2, x3, y3)
-    local distance = 0
-    local next_stripe = stripe_gap
+    local sample_count = math.max(32, math.min(240, math.floor(math.sqrt(x3 * x3 + y3 * y3) / 4)))
+    local prev_x, prev_y = BezierPoint(0.08, 0, 0, x1, y1, x2, y2, x3, y3)
+    local distance, next_stripe = 0, stripe_gap
     for i = 1, sample_count do
         local t = 0.08 + (0.84 * i / sample_count)
-        local cx, cy = BezierPoint(t, x0, y0, x1, y1, x2, y2, x3, y3)
-        local segment = math.sqrt((cx - prev_x) * (cx - prev_x) + (cy - prev_y) * (cy - prev_y))
-        distance = distance + segment
+        local cx, cy = BezierPoint(t, 0, 0, x1, y1, x2, y2, x3, y3)
+        distance = distance + math.sqrt((cx - prev_x) * (cx - prev_x) + (cy - prev_y) * (cy - prev_y))
         if distance >= next_stripe then
-            local ax, ay = BezierPoint(math.max(0, t - 0.01), x0, y0, x1, y1, x2, y2, x3, y3)
-            local bx, by = BezierPoint(math.min(1, t + 0.01), x0, y0, x1, y1, x2, y2, x3, y3)
-            local dx = bx - ax
-            local dy = by - ay
+            local ax, ay = BezierPoint(math.max(0, t - 0.01), 0, 0, x1, y1, x2, y2, x3, y3)
+            local bx, by = BezierPoint(math.min(1, t + 0.01), 0, 0, x1, y1, x2, y2, x3, y3)
+            local dx, dy = bx - ax, by - ay
             local len = math.sqrt(dx * dx + dy * dy)
             if len > 0.001 then
-                local tx = dx / len
-                local ty = dy / len
-                local nx = -ty
-                local ny = tx
-                if diagonal and r.ImGui_DrawList_AddQuadFilled then
-                    local half_n = stripe_len * 0.5
-                    local half_t = math.max(0.7, stripe_thick * 0.5)
-                    local slant = cable_thickness * 0.95
-                    local bottom_x = cx - nx * half_n - tx * slant
-                    local bottom_y = cy - ny * half_n - ty * slant
-                    local top_x = cx + nx * half_n + tx * slant
-                    local top_y = cy + ny * half_n + ty * slant
-                    r.ImGui_DrawList_AddQuadFilled(draw_list,
-                        bottom_x - tx * half_t, bottom_y - ty * half_t,
-                        bottom_x + tx * half_t, bottom_y + ty * half_t,
-                        top_x + tx * half_t, top_y + ty * half_t,
-                        top_x - tx * half_t, top_y - ty * half_t,
-                        color)
-                else
-                    local vx = nx
-                    local vy = ny
-                    if diagonal then
-                        vx = (tx * 1.15) + (nx * 0.5)
-                        vy = (ty * 1.15) + (ny * 0.5)
-                        local vlen = math.sqrt(vx * vx + vy * vy)
-                        if vlen > 0.001 then
-                            vx = vx / vlen
-                            vy = vy / vlen
-                        end
-                    end
-                    r.ImGui_DrawList_AddLine(draw_list, cx - vx * stripe_len * 0.5, cy - vy * stripe_len * 0.5, cx + vx * stripe_len * 0.5, cy + vy * stripe_len * 0.5, color, stripe_thick)
-                end
+                local n = #list
+                list[n + 1], list[n + 2], list[n + 3], list[n + 4] = cx, cy, dx / len, dy / len
             end
             next_stripe = next_stripe + stripe_gap
         end
         prev_x, prev_y = cx, cy
+    end
+    return list
+end
+
+local function DrawBezierStripes(draw_list, x0, y0, x1, y1, x2, y2, x3, y3, color, stripe_thickness, cable_thickness, diagonal)
+    local stripe_len = math.max(1, cable_thickness * 0.9)
+    local stripe_thick = math.max(1, stripe_thickness)
+    -- only what is in view
+    local out = stripe_len + stripe_thick + cable_thickness * 2 + 2
+    local ctx = GetCtx()
+    local left, top = r.ImGui_GetWindowPos(ctx)
+    local w, h = r.ImGui_GetWindowSize(ctx)
+    local right, bottom = left + w + out, top + h + out
+    left, top = left - out, top - out
+    if math.max(x0, x1, x2, x3) < left or math.min(x0, x1, x2, x3) > right
+        or math.max(y0, y1, y2, y3) < top or math.min(y0, y1, y2, y3) > bottom then return end
+    local list = PB.stripes(x1 - x0, y1 - y0, x2 - x0, y2 - y0, x3 - x0, y3 - y0)
+    for i = 1, #list, 4 do
+        local cx, cy = x0 + list[i], y0 + list[i + 1]
+        if cx >= left and cx <= right and cy >= top and cy <= bottom then
+            local tx, ty = list[i + 2], list[i + 3]
+            local nx, ny = -ty, tx
+            if diagonal then
+                local half_n = stripe_len * 0.5
+                local half_t = math.max(0.7, stripe_thick * 0.5)
+                local slant = cable_thickness * 0.95
+                local bottom_x = cx - nx * half_n - tx * slant
+                local bottom_y = cy - ny * half_n - ty * slant
+                local top_x = cx + nx * half_n + tx * slant
+                local top_y = cy + ny * half_n + ty * slant
+                r.ImGui_DrawList_AddQuadFilled(draw_list,
+                    bottom_x - tx * half_t, bottom_y - ty * half_t,
+                    bottom_x + tx * half_t, bottom_y + ty * half_t,
+                    top_x + tx * half_t, top_y + ty * half_t,
+                    top_x - tx * half_t, top_y - ty * half_t,
+                    color)
+            else
+                r.ImGui_DrawList_AddLine(draw_list, cx - nx * stripe_len * 0.5, cy - ny * stripe_len * 0.5, cx + nx * stripe_len * 0.5, cy + ny * stripe_len * 0.5, color, stripe_thick)
+            end
+        end
     end
 end
 
@@ -4419,10 +4971,8 @@ function RenderNotesPinnedOverlay(ctx, origin_x, origin_y, avail_w, avail_h)
     end
 end
 
-
 local function RenderCableShopWindow()
     if not cable_shop_open then return end
-
     local ctx = GetCtx()
     local cfg = GetConfig()
     EnsureCableShopConfig(cfg)
@@ -5096,7 +5646,6 @@ function PatchbayFxSchemaRender(ctx, draw_list, layout)
     end
     r.ImGui_PopID(ctx)
 end
-
 
 function RemovePatchbayCableTargetNoUndo(cable)
     if not cable or not cable.src or not r.ValidatePtr(cable.src, "MediaTrack*") then return false end
@@ -6070,32 +6619,6 @@ function PatchbayFxNodeFormatBadge(full_name)
 end
 
 -- bg, border, text for the header; bg for the body.
-function PatchbayFxNodeSkin(fx)
-    local light = PatchbayFxSchemaThemeIsLight()
-    local hue = PatchbayFxNodeCatHue(fx and fx.category)
-    local is_container = fx and fx.fx_type == "Container"
-    if is_container and not hue then hue = 150 end
-    if not hue then hue = 210 end
-
-    local sat = is_container and 0.30 or 0.52
-    if fx and fx.offline then
-        hue, sat = 0, 0.62
-    elseif fx and not fx.enabled then
-        sat = 0.05
-    end
-
-    if light then
-        return PatchbayFxNodeHsv(hue, sat * 0.75, 0.86, 1.0),   -- header
-               PatchbayFxNodeHsv(hue, sat * 0.20, 0.97, 1.0),   -- body
-               PatchbayFxNodeHsv(hue, sat * 0.85, 0.55, 1.0),   -- border
-               0x1A1A1AFF                                       -- text
-    end
-    return PatchbayFxNodeHsv(hue, sat, 0.46, 1.0),
-           PatchbayFxNodeHsv(hue, sat * 0.45, 0.14, 0.98),
-           PatchbayFxNodeHsv(hue, sat * 0.80, 0.72, 1.0),
-           (fx and not fx.enabled) and 0x9AA0A8FF or 0xF0F3F7FF
-end
-
 -- Cables. A run into a bypassed plugin is thin and faint -- the signal goes
 -- through untouched, and the picture should say so. More than two channels
 -- makes it heavier.
@@ -6638,9 +7161,30 @@ function PatchbayFxNodeShotBeginFrame()
     PB.fx_view_shot_budget = 2
 end
 
+-- ReaImGui 0.10.0.5 closes REAPER over a picture that was first drawn while the window was a hidden tab of a docker (so
+-- it never got to the video card) and then went unused for some seconds, as soon as the tab comes back. So every picture
+-- that is kept stays in use, as one pixel nobody can see, and none is let go while the window may be hidden: only under the
+-- mouse is it surely in view (a hidden tab can still say that it has the focus)
+function PB.shots_alive(ctx)
+    local seen = not r.ImGui_IsWindowDocked(ctx)
+        or r.ImGui_IsWindowHovered(ctx, r.ImGui_HoveredFlags_RootAndChildWindows() | r.ImGui_HoveredFlags_AllowWhenBlockedByActiveItem())
+    PB.shots_seen = seen and (PB.shots_seen or 0) + 1 or 0
+    if not PB.fx_view_shot_tex or not r.ImGui_DrawList_AddImage then return end
+    local dl = r.ImGui_GetWindowDrawList(ctx)
+    local x, y = r.ImGui_GetWindowPos(ctx)
+    for _, entry in pairs(PB.fx_view_shot_tex) do
+        if r.ImGui_ValidatePtr(entry.tex, "ImGui_Image*") then
+            r.ImGui_DrawList_AddImage(dl, entry.tex, x, y, x + 1, y + 1, 0, 0, 1, 1, 0xFFFFFF01)
+        end
+    end
+end
+
+-- (in TK Grid also while its own tab is up)
+if PatchbayTabs then PatchbayTabs.alive = PB.shots_alive end
+
 function PatchbayFxNodeShotEvict(ctx)
     local cache = PB.fx_view_shot_tex
-    if not cache then return end
+    if not cache or (PB.shots_seen or 0) < 3 then return end
     local oldest_key, oldest_used = nil, math.huge
     for path, entry in pairs(cache) do
         -- Never evict something the frame being built is using: that is the
@@ -6797,6 +7341,7 @@ PB.fx_view_pin_drag = nil
 -- a 64-bit mask can name; anything past the drawn ones collapses onto the last
 -- drawn pin, which carries a "+N".
 PATCHBAY_FX_PIN_DRAW_MAX = 12
+PATCHBAY_FX_CHIPS_FROM = 0.85   -- from this zoom on a plug-in shows its format and category
 PATCHBAY_FX_PIN_READ_MAX = 64
 PATCHBAY_FX_EDGE_DRAW_MAX = 16
 
@@ -6844,6 +7389,12 @@ end
 -- its children get the container as their scope. PatchbayFxNodePinDropOk needs
 -- all three to refuse a cable that REAPER would wire differently from how it
 -- was drawn.
+-- A pin lies inside the box; a container keeps its pins on the edge, beside the fold mark
+function PatchbayFxNodePinX(fx, side, dims)
+    local d = not (fx.fx_type == "Container" and #fx.children > 0) and PB.G.INSET * dims.zoom or 0
+    return side == "in" and fx.x + d or fx.x + fx.w - d
+end
+
 function PatchbayFxNodeCollectPins(layout, dims, track)
     local out = {}
     local function walk(stages, scope)
@@ -6852,13 +7403,13 @@ function PatchbayFxNodeCollectPins(layout, dims, track)
                 local nin = math.min(fx.pins.nin, PATCHBAY_FX_PIN_DRAW_MAX)
                 for i = 1, nin do
                     out[#out + 1] = { fx = fx, side = "in", index = i,
-                        x = fx.x, y = PatchbayFxNodePinY(fx, i, nin, dims),
+                        x = PatchbayFxNodePinX(fx, "in", dims), y = PatchbayFxNodePinY(fx, i, nin, dims),
                         scope = scope, stage = si, stages = stages }
                 end
                 local nout = math.min(fx.pins.nout, PATCHBAY_FX_PIN_DRAW_MAX)
                 for i = 1, nout do
                     out[#out + 1] = { fx = fx, side = "out", index = i,
-                        x = fx.x + fx.w, y = PatchbayFxNodePinY(fx, i, nout, dims),
+                        x = PatchbayFxNodePinX(fx, "out", dims), y = PatchbayFxNodePinY(fx, i, nout, dims),
                         scope = scope, stage = si, stages = stages }
                 end
                 if fx.child_stages then walk(fx.child_stages, fx.api_id) end
@@ -7078,7 +7629,6 @@ function PatchbayFxNodeDrawEdgePins(ctx, dl, layout, dims, track, ink)
     local chans = PatchbayFxNodeTrackChannels(track)
     local extra = PatchbayFxNodeTrackChannelsAll(track) - chans
     local show = dims.zoom >= 0.75
-    local text_h = r.ImGui_GetTextLineHeight(ctx)
     for i = 1, chans do
         -- The last drawn channel also stands for the ones past it.
         local label = tostring(i)
@@ -7086,20 +7636,18 @@ function PatchbayFxNodeDrawEdgePins(ctx, dl, layout, dims, track, ink)
         if layout.edge_in_x then
             local py = PatchbayFxNodeEdgePinY(layout.edge_in_y, layout.edge_h, i, chans, dims)
             local px = layout.edge_in_x + layout.edge_w
-            r.ImGui_DrawList_AddCircleFilled(dl, px, py, dims.pin_r, ink)
+            PB.G.port(dl, PatchbayLook(), px, py, dims.zoom * 0.92, PatchbayFxNodeChannelColor(i), true, false)
             if show and chans > 2 then
-                r.ImGui_DrawList_AddText(dl, px + dims.pin_r + 4, py - text_h * 0.5, ink, label)
+                PB.G.text(ctx, dl, px - 8 * dims.zoom, py, PatchbayLook().DIM, label, math.max(10, 10 * dims.zoom), 1)
             end
         end
         -- The OUT box takes the chain's channels back in, on its left edge.
         if layout.edge_out_x then
             local py = PatchbayFxNodeEdgePinY(layout.edge_out_y, layout.edge_h, i, chans, dims)
             local px = layout.edge_out_x
-            r.ImGui_DrawList_AddCircleFilled(dl, px, py, dims.pin_r, ink)
+            PB.G.port(dl, PatchbayLook(), px, py, dims.zoom * 0.92, PatchbayFxNodeChannelColor(i), true, false)
             if show and chans > 2 then
-                local tw = r.ImGui_CalcTextSize(ctx, label)
-                r.ImGui_DrawList_AddText(dl, px - dims.pin_r - 4 - tw, py - text_h * 0.5,
-                    ink, label)
+                PB.G.text(ctx, dl, px + 8 * dims.zoom, py, PatchbayLook().DIM, label, math.max(10, 10 * dims.zoom))
             end
         end
     end
@@ -7180,24 +7728,8 @@ end
 -- red carries a third of green's luminance at the same value, which is how a
 -- channel-1 cable once ended up drawn and invisible on a dark canvas.
 function PatchbayFxNodeChannelColor(ch)
-    local hue = ((ch - 1) * 47) % 360
-    local light = PatchbayFxSchemaThemeIsLight()
-    local bg_l = PatchbayFxNodeLum(_G.patchbay_grid_bg_col or 0x1A1A1AFF)
-    local floor = 105
-    local alpha = 0.95
-    local sat = 0.62
-    local v = light and 0.42 or 0.98
-    local col = PatchbayFxNodeHsv(hue, sat, v, alpha)
-    for _ = 1, 16 do
-        if math.abs(PatchbayFxNodeLum(col) - bg_l) * alpha >= floor then return col end
-        if light then
-            if v > 0.12 then v = v - 0.06 else sat = math.min(1, sat + 0.06) end
-        else
-            if v < 1 then v = math.min(1, v + 0.06) else sat = math.max(0.12, sat - 0.07) end
-        end
-        col = PatchbayFxNodeHsv(hue, sat, v, alpha)
-    end
-    return col
+    local K = PatchbayLook()
+    return PB.G.channel(K, ch)
 end
 
 -- Reads the masks already collected onto each node, so the walk costs no extra
@@ -7410,7 +7942,7 @@ function PatchbayFxNodeDashedCable(dl, x1, y1, x2, y2, col, thick)
 end
 
 function PatchbayFxNodeMidiColor(faint)
-    local col = PatchbayFxNodeCanvasInk(false)
+    local col = PB.G.ink(PatchbayLook(), PB.G.YELLOW)
     if faint then col = (col & 0xFFFFFF00) | 0x50 end
     return col
 end
@@ -7437,6 +7969,11 @@ function PatchbayFxNodeDrawRouting(ctx, dl, layout, dims, track)
     local show_all = PatchbayFxNodeRoutingOn()
     local cables = PatchbayFxNodeRoutingCables(layout, dims, track, show_all)
     PB.fx_view_routing = cables
+    PB.fx_view_ends = {}
+    for _, c in ipairs(cables) do
+        local col = PatchbayFxNodeChannelColor(c.ch)
+        PB.fx_view_ends[PatchbayFxNodeSpot(c.x1, c.y1)], PB.fx_view_ends[PatchbayFxNodeSpot(c.x2, c.y2)] = col, col
+    end
     -- One width for all of them. A deviating cable used to be drawn heavier as
     -- well as brighter, which said the same thing twice and read as clutter
     -- rather than as emphasis. The channel colour carries it on its own.
@@ -7491,13 +8028,13 @@ function PatchbayFxNodeDims(zoom)
         zoom = z,
         w_scale = w_scale,
         node_w = math.floor(150 * w_scale * z + 0.5),
-        node_h = math.floor(44 * z + 0.5),
+        node_h = math.floor(62 * z + 0.5),
         pin_r = math.max(2, 4 * z),
         pin_step = math.max(7, 13 * z),
         col_gap = math.floor(76 * z + 0.5),
         row_gap = math.floor(28 * z + 0.5),
         pad = math.floor(16 * z + 0.5),
-        head_h = math.floor(20 * z + 0.5),
+        head_h = math.floor(math.min(PB.G.head(z), 44 * z) + 0.5),
         badge_h = math.floor(11 * z + 0.5),
         text_pad = math.floor(9 * z + 0.5),
         edge_w = math.floor(54 * z + 0.5)
@@ -7594,6 +8131,7 @@ function PatchbayFxNodeMake(track, api, fx_id, sibling_count, diff, depth)
         children = {}
     }
     node.wet, node.has_wet = PatchbayFxNodeGetWet({ track = track, api_id = api })
+    node.is_grid = PB.jump.is_grid(track, api)
     if fx_type == "Container" and depth < 4 then
         node.children = PatchbayFxNodeCollectContainer(track, fx_id, sibling_count, diff, depth)
     end
@@ -7671,7 +8209,7 @@ function PatchbayFxNodeMeasureOne(fx, dims)
     -- A node has to be tall enough for its own pins, or a ReaComp's four inputs
     -- pile up outside the box they belong to.
     local rows = math.max(math.min(fx.pins.nin, PATCHBAY_FX_PIN_DRAW_MAX), math.min(fx.pins.nout, PATCHBAY_FX_PIN_DRAW_MAX), 2)
-    local needed = rows * dims.pin_step + dims.text_pad * 2
+    local needed = rows * dims.pin_step + dims.head_h * 2
     if fx.h < needed then fx.h = needed end
 end
 
@@ -7728,6 +8266,9 @@ end
 
 function PatchbayFxNodeCable(dl, x1, y1, x2, y2, col, thick)
     local cp = math.max(18, math.abs(x2 - x1) * 0.45)
+    local K = PatchbayLook()
+        thick = (thick or 1.6) * 1.5
+        if (col & 255) > 0x90 then r.ImGui_DrawList_AddBezierCubic(dl, x1, y1, x1 + cp, y1, x2 - cp, y2, x2, y2, K.RIM, thick + 2) end
     r.ImGui_DrawList_AddBezierCubic(dl, x1, y1, x1 + cp, y1, x2 - cp, y2, x2, y2, col, thick or 1.6)
     if PB.fx_view_flow then
         -- Same pace and stagger as the track graph's flow markers; the count
@@ -7775,7 +8316,8 @@ end
 function PatchbayFxNodePinY(fx, index, total, dims)
     local band_top = fx.y
     local band_h = fx.h
-    if fx.fx_type == "Container" and #fx.children > 0 then band_h = dims.head_h end
+    if fx.fx_type == "Container" and #fx.children > 0 then band_h = dims.head_h
+    else band_top, band_h = fx.y + dims.head_h, fx.h - dims.head_h * (dims.zoom >= PATCHBAY_FX_CHIPS_FROM and 2 or 1) end
     if total <= 1 then return band_top + band_h * 0.5 end
     local span = math.min(total, PATCHBAY_FX_PIN_DRAW_MAX)
     local step = dims.pin_step
@@ -7801,178 +8343,104 @@ end
 -- container's fill, so the container passes its own colours down to its
 -- children instead of these.
 function PatchbayFxNodeCanvasInk(strong)
-    if PatchbayFxSchemaThemeIsLight() then
-        return strong and 0x1C1C1CFF or 0x5A5A5ADD
-    end
-    return strong and 0xE4E8EEFF or 0x99A0AACC
+    local K = PatchbayLook()
+    return strong and K.TXT or K.DIM
 end
 
-function PatchbayFxNodeDrawPins(ctx, dl, fx, dims, line_col, text_col)
-    local show_labels = dims.zoom >= 0.75
-    local nin = math.min(fx.pins.nin, PATCHBAY_FX_PIN_DRAW_MAX)
-    for i = 1, nin do
-        local py = PatchbayFxNodePinY(fx, i, nin, dims)
-        local info = fx.pins.ins[i]
-        -- A pin mapped to nothing is drawn hollow: an unfed sidechain input is
-        -- exactly the kind of thing a strip view cannot show.
-        local dead = (not info) or info.count == 0
-        if dead then
-            r.ImGui_DrawList_AddCircle(dl, fx.x, py, dims.pin_r, line_col, 0, 1.3)
-        else
-            r.ImGui_DrawList_AddCircleFilled(dl, fx.x, py, dims.pin_r, line_col)
-        end
-        if show_labels and info and nin > 2 then
-            local label = info.label
-            -- The last drawn pin stands for every pin past it as well.
-            if i == nin and fx.pins.nin > nin then
-                label = "+" .. (fx.pins.nin - nin) .. "  " .. label
-            end
-            local tw = r.ImGui_CalcTextSize(ctx, label)
-            r.ImGui_DrawList_AddText(dl, fx.x - dims.pin_r - 4 - tw,
-                py - r.ImGui_GetTextLineHeight(ctx) * 0.5, text_col, label)
-        end
-    end
-    local nout = math.min(fx.pins.nout, PATCHBAY_FX_PIN_DRAW_MAX)
-    for i = 1, nout do
-        local py = PatchbayFxNodePinY(fx, i, nout, dims)
-        local info = fx.pins.outs[i]
-        local dead = (not info) or info.count == 0
-        if dead then
-            r.ImGui_DrawList_AddCircle(dl, fx.x + fx.w, py, dims.pin_r, line_col, 0, 1.3)
-        else
-            r.ImGui_DrawList_AddCircleFilled(dl, fx.x + fx.w, py, dims.pin_r, line_col)
-        end
-        if show_labels and info and nout > 2 then
-            local label = info.label
-            if i == nout and fx.pins.nout > nout then
-                label = label .. "  +" .. (fx.pins.nout - nout)
-            end
-            r.ImGui_DrawList_AddText(dl, fx.x + fx.w + dims.pin_r + 4,
-                py - r.ImGui_GetTextLineHeight(ctx) * 0.5, text_col, label)
-        end
-    end
-end
-
--- Chips are readable against ANYTHING behind them -- the body colour, a
--- container's fill, a screenshot -- so their plate and ink are fixed to the
--- theme rather than derived from the node's own colours. The format badge used
--- the border for its plate and the header colour for its text, two values that
--- can land a few luminance steps apart, and the category was bare text laid
--- straight over a plugin screenshot.
--- An instrument keeps whatever category its folder gives it -- "KEYS" says
--- more than "Instrument" -- so the fact that it IS one is carried by the format
--- chip instead. 429 of the 3030 plugins here are instruments and all but 23 of
--- them already have a better label; overwriting that would have thrown the
--- useful half away.
-function PatchbayFxNodeChipColors(instrument)
-    if instrument then
-        if PatchbayFxSchemaThemeIsLight() then return 0x1E7A3CFF, 0xF2FFF6FF end
-        return 0x6FDA92FF, 0x04180AFF
-    end
-    if PatchbayFxSchemaThemeIsLight() then
-        return 0xFFFFFFE0, 0x1A1A1AFF
-    end
-    return 0x000000C8, 0xF2F4F7FF
-end
-
--- Draws at x when right_edge is nil, otherwise ending at right_edge. Returns
--- the width it took, so the caller can see what room is left.
-function PatchbayFxNodeDrawChip(ctx, dl, text, x, y, dims, right_edge, instrument)
-    if not text or text == "" then return 0 end
-    local plate, ink = PatchbayFxNodeChipColors(instrument)
-    local text_h = r.ImGui_GetTextLineHeight(ctx)
-    local tw = r.ImGui_CalcTextSize(ctx, text)
-    local pad = math.max(2, 3 * dims.zoom)
-    local w = tw + pad * 2
-    local tx = right_edge and (right_edge - w + pad) or x
-    r.ImGui_DrawList_AddRectFilled(dl, tx - pad, y - 1, tx + tw + pad, y + text_h + 1,
-        plate, math.max(2, 3 * dims.zoom))
-    r.ImGui_DrawList_AddText(dl, tx, y, ink, text)
-    return w
-end
-
-function PatchbayFxNodeDrawOne(ctx, dl, fx, dims, ink_pin, ink_label)
-    local head_bg, body_bg, border, text_col = PatchbayFxNodeSkin(fx)
+-- A plug-in: its name in the colour of its category, pins inside the box
+function PatchbayFxNodeDrawOne(ctx, dl, fx, dims)
+    local K, G, z = PatchbayLook(), PB.G, dims.zoom
     local selected = PB.fx_view_sel_api ~= nil and PB.fx_view_sel_api == fx.api_id
     local is_container = fx.fx_type == "Container" and #fx.children > 0 and not fx.folded
-    local round = math.max(3, 6 * dims.zoom)
-    local label_h = math.min(dims.head_h, fx.h)
-
-    -- A shadow costs one rect and does more for depth than any gradient would.
-    -- Derived, not stored: the layout table is cached between frames, so a
-    -- flag set during a drag would still be on it after the drag ended.
-    local dragging = PB.fx_view_drag ~= nil and PB.fx_view_drag.active
-        and PB.fx_view_drag.api_id == fx.api_id
-    local shadow = math.max(1, (dragging and 6 or 2) * dims.zoom)
-    r.ImGui_DrawList_AddRectFilled(dl, fx.x + shadow, fx.y + shadow,
-        fx.x + fx.w + shadow, fx.y + fx.h + shadow, 0x00000055, round)
-
-    r.ImGui_DrawList_AddRectFilled(dl, fx.x, fx.y, fx.x + fx.w, fx.y + fx.h, body_bg, round)
-    local top_flags = r.ImGui_DrawFlags_RoundCornersTop and r.ImGui_DrawFlags_RoundCornersTop() or nil
-    r.ImGui_DrawList_AddRectFilled(dl, fx.x, fx.y, fx.x + fx.w, fx.y + label_h,
-        head_bg, round, top_flags)
-    local outline = border
-    local weight = 1.2
-    if dragging then outline, weight = 0xFFFFFFFF, 2.4
-    elseif selected then outline, weight = 0xFFD36BFF, 2.2 end
-    r.ImGui_DrawList_AddRect(dl, fx.x, fx.y, fx.x + fx.w, fx.y + fx.h, outline, round, nil, weight)
-    -- Straight after the body, so the routing inside is under the children and
-    -- over the box, exactly like the cables outside are under the nodes.
+    local dragging = PB.fx_view_drag ~= nil and PB.fx_view_drag.active and PB.fx_view_drag.api_id == fx.api_id
+    local x1, y1, x2, y2 = fx.x, fx.y, fx.x + fx.w, fx.y + fx.h
+    local col = PatchbayFxNodeHsv(PatchbayFxNodeCatHue(fx.category) or 210, 0.62, 1, 1)
+    if fx.offline then col = 0xFF3348FF elseif not fx.enabled then col = K.OFF end
+    col = fx.enabled and G.ink(K, col) or col
+    G.box(dl, K, x1, y1, x2, y2, z, dims.head_h)
+    if dragging then r.ImGui_DrawList_AddRect(dl, x1, y1, x2, y2, K.TXT, 9 * z, 0, 2.2)
+    elseif selected then r.ImGui_DrawList_AddRect(dl, x1, y1, x2, y2, G.fade(col, 0xE0), 9 * z, 0, 1.8)
+    elseif is_container then r.ImGui_DrawList_AddRect(dl, x1, y1, x2, y2, G.fade(col, 0x60), 9 * z, 0, 1) end
     if is_container then PatchbayFxNodeDrawRoutingInside(dl, fx) end
 
-    local text_h = r.ImGui_GetTextLineHeight(ctx)
-    local dot_room = math.max(3, 5 * dims.zoom) * 2 + 6
-    local knob_x, _, knob_r = PatchbayFxNodeWetSpot(fx, dims)
-    if knob_x then dot_room = fx.x + fx.w - dims.text_pad - (knob_x - knob_r) + 6 end
-    local fold_room = 0
-    if fx.fx_type == "Container" and #fx.children > 0 then
-        fold_room = math.max(4, dims.head_h * 0.34) + dims.text_pad * 0.6
-    end
-    local label = TruncateText(ctx, fx.name, fx.w - dims.text_pad * 2 - dot_room - fold_room)
-    r.ImGui_DrawList_AddText(dl, fx.x + dims.text_pad + fold_room,
-        fx.y + (label_h - text_h) * 0.5, text_col, label)
+    -- the name, in the middle of what the dot, the knob and the fold mark leave
+    local left, right = x1 + 9 * z, x2 - 9 * z
+    local bx, _, brad = PatchbayFxNodeBypassSpot(fx, dims)
+    if bx < (x1 + x2) * 0.5 then left = bx + brad + 4 * z else right = bx - brad - 4 * z end
+    local kx, _, krad = PatchbayFxNodeWetSpot(fx, dims)
+    if kx then right = math.min(right, kx - krad - 4 * z) end
+    if fx.fx_type == "Container" and #fx.children > 0 then local f, _, fs = PatchbayFxNodeFoldSpot(fx, dims) left = math.max(left, f + fs + 3 * z) end
+    local size = G.name_size(ctx, z)
+    local name = G.fit(ctx, fx.name, right - left, size)
+    local half = G.width(ctx, name, size) * 0.5
+    local cx = math.max(left + half, math.min(right - half, (x1 + x2) * 0.5))
+    G.text(ctx, dl, cx, y1 + dims.head_h * 0.5, col, name, size, 0)
 
-    -- No screenshot on a container: its body is its children, and a plugin
-    -- picture behind them would only be noise.
-    if PatchbayFxNodeShotsOn() and fx.h > label_h + 8 and fx.fx_type ~= "Container" then
-        PatchbayFxNodeDrawShot(ctx, dl, fx, dims,
-            fx.x + 1, fx.y + label_h, fx.w - 2, fx.h - label_h - 1)
+    if PatchbayFxNodeShotsOn() and fx.fx_type ~= "Container" then
+        PatchbayFxNodeDrawShot(ctx, dl, fx, dims, x1 + 26 * z, y1 + dims.head_h + 3 * z, fx.w - 52 * z, fx.h - dims.head_h - 21 * z)
     end
-
-    -- Format chip left, category chip right, both on the bottom edge of the
-    -- body. The prefix is stripped from the name above, so the badge is where
-    -- "which VST3" gets answered, and the category is what colour alone cannot
-    -- spell out.
-    if dims.zoom >= 0.7 and fx.h > label_h + text_h then
-        local chip_y = fx.y + fx.h - text_h - dims.text_pad * 0.35
-        local used = 0
-        if fx.badge then
-            used = PatchbayFxNodeDrawChip(ctx, dl, fx.badge,
-                fx.x + dims.text_pad, chip_y, dims, nil, fx.is_instrument)
+    -- format and category, along the bottom
+    if not PB.jump.draw(ctx, dl, fx, K, z) and z >= PATCHBAY_FX_CHIPS_FROM and not is_container and fx.fx_type ~= "Container" then
+        local s, y, room = math.max(10, 10 * z), y2 - 10 * z, fx.w - 16 * z
+        local a, b = fx.badge, fx.category
+        local wa = a and G.width(ctx, a, s) + 8 * z or 0
+        local wb = b and G.width(ctx, b, s) + 8 * z or 0
+        if wa + wb + 4 * z > room then b, wb = nil, 0 end
+        local x = (x1 + x2) * 0.5 - (wa + wb + (b and a and 4 * z or 0)) * 0.5
+        if a and wa <= room then
+            r.ImGui_DrawList_AddRectFilled(dl, x, y - 7 * z, x + wa, y + 7 * z, fx.is_instrument and G.fade(G.GREEN, 0x38) or K.WELL, 3 * z)
+            G.text(ctx, dl, x + 4 * z, y, fx.is_instrument and G.ink(K, G.GREEN) or K.DIM, a, s)
+            x = x + wa + 4 * z
         end
-        if fx.category and dims.zoom >= 0.85 then
-            local room = fx.w - used - dims.text_pad * 3
-            if r.ImGui_CalcTextSize(ctx, fx.category) < room then
-                PatchbayFxNodeDrawChip(ctx, dl, fx.category, nil, chip_y, dims,
-                    fx.x + fx.w - dims.text_pad)
-            end
+        if b then
+            r.ImGui_DrawList_AddRectFilled(dl, x, y - 7 * z, x + wb, y + 7 * z, K.WELL, 3 * z)
+            G.text(ctx, dl, x + 4 * z, y, G.fade(col, 0xD0), b, s)
         end
     end
-    PatchbayFxNodeDrawBypass(dl, fx, dims, text_col)
-    PatchbayFxNodeDrawWet(dl, fx, dims, text_col)
-    PatchbayFxNodeDrawPins(ctx, dl, fx, dims, ink_pin, ink_label)
+    PatchbayFxNodeDrawBypass(dl, fx, dims, K.OFF)
+    PatchbayFxNodeDrawWet(dl, fx, dims, K.TXT)
+    PatchbayFxNodeDrawPins(ctx, dl, fx, dims, K)
     if is_container then
-        PatchbayFxNodeDrawStages(ctx, dl, fx.child_stages, dims,
-            fx.x + dims.pad, fx.y + dims.head_h + dims.pad + fx.child_h * 0.5,
-            fx.x + fx.w - dims.pad, border, text_col)
+        PatchbayFxNodeDrawStages(ctx, dl, fx.child_stages, dims, x1 + dims.pad, y1 + dims.head_h + dims.pad + fx.child_h * 0.5, x2 - dims.pad, K.DIM, K.TXT)
     end
     if fx.fx_type == "Container" and #fx.children > 0 then
-        PatchbayFxNodeDrawFold(dl, fx, dims, text_col)
-        if fx.folded then
-            local note = string.format("%d FX", #fx.children)
-            local nw = r.ImGui_CalcTextSize(ctx, note)
-            r.ImGui_DrawList_AddText(dl, fx.x + fx.w - dims.text_pad - nw,
-                fx.y + fx.h - text_h - dims.text_pad * 0.4, text_col, note)
+        PatchbayFxNodeDrawFold(dl, fx, dims, col)
+        if fx.folded then G.text(ctx, dl, (x1 + x2) * 0.5, y2 - 10 * z, K.DIM, string.format("%d FX", #fx.children), G.small_size(ctx, z), 0) end
+    end
+    if not fx.enabled and not is_container then
+        r.ImGui_DrawList_AddRectFilled(dl, x1, y1 + dims.head_h, x2, y2, G.fade(K.BG, 0x70), 9 * z, r.ImGui_DrawFlags_RoundCornersBottom())
+    end
+end
+
+-- where a cable ends (written while the cables are drawn) -> its colour
+function PatchbayFxNodeSpot(x, y) return math.floor(x * 4 + 0.5) .. ":" .. math.floor(y * 4 + 0.5) end
+
+function PatchbayFxNodeDrawPins(ctx, dl, fx, dims, K)
+    local G, z = PB.G, dims.zoom
+    local ends = PB.fx_view_ends or {}
+    for _, side in ipairs({ "in", "out" }) do
+        local out = side == "out"
+        local list, count = out and fx.pins.outs or fx.pins.ins, out and fx.pins.nout or fx.pins.nin
+        local n = math.min(count, PATCHBAY_FX_PIN_DRAW_MAX)
+        local px = PatchbayFxNodePinX(fx, side, dims)
+        local edge = out and fx.x + fx.w or fx.x
+        for i = 1, n do
+            local py, info = PatchbayFxNodePinY(fx, i, n, dims), list[i]
+            local live = info and info.count > 0
+            local wire = ends[PatchbayFxNodeSpot(edge, py)]
+            local col = wire or (live and info.chans and info.chans[1] and G.channel(K, info.chans[1])) or K.OFF
+            if wire and px ~= edge then r.ImGui_DrawList_AddLine(dl, edge, py, px, py, wire, math.max(1.3, 2 * z)) end
+            if live and not wire and px ~= edge and not PatchbayFxNodeRoutingOn() and info.count == 1 then
+                -- the one cable that stands for the plain channels fans out to their pins
+                r.ImGui_DrawList_AddLine(dl, edge, fx.y + fx.h * 0.5, px, py, K.DIM, math.max(1, 1.3 * z))
+                wire = false
+            end
+            G.port(dl, K, px, py, z * 0.92, col or K.OFF, wire ~= nil, false)
+            if info and z >= 0.75 and px ~= edge then
+                local s = info.label
+                if i == n and count > n then s = s .. " +" .. count - n end
+                G.text(ctx, dl, px + (out and -8 or 8) * z, py, live and K.DIM or K.OFF, s, math.max(10, 10 * z), out and 1 or nil)
+            end
         end
     end
 end
@@ -8056,18 +8524,15 @@ function PatchbayFxNodeDrawStages(ctx, dl, stages, dims, left_x, mid_y, right_x,
             end
         end
         for i = 1, #st do
-            PatchbayFxNodeDrawOne(ctx, dl, st[i], dims, ink_label, ink_label)
+            PatchbayFxNodeDrawOne(ctx, dl, st[i], dims)
         end
     end
 end
 
 function PatchbayFxNodeDrawEdge(ctx, dl, x, y, w, h, label, dims)
-    local bg, border, text_col = PatchbayFxSchemaPalette("panel")
-    r.ImGui_DrawList_AddRectFilled(dl, x, y, x + w, y + h, bg, math.max(3, 6 * dims.zoom))
-    r.ImGui_DrawList_AddRect(dl, x, y, x + w, y + h, border, math.max(3, 6 * dims.zoom), nil, 1.2)
-    local text_h = r.ImGui_GetTextLineHeight(ctx)
-    local tw = r.ImGui_CalcTextSize(ctx, label)
-    r.ImGui_DrawList_AddText(dl, x + (w - tw) * 0.5, y + (h - text_h) * 0.5, text_col, label)
+    local K = PatchbayLook()
+    PB.G.box(dl, K, x, y, x + w, y + h, dims.zoom, dims.head_h)
+    PB.G.text(ctx, dl, x + w * 0.5, y + dims.head_h * 0.5, PB.G.ink(K, K.ACC), label == "IN" and "In" or "Out", PB.G.name_size(ctx, dims.zoom), 0)
 end
 
 -- ---------------------------------------------------------------------------
@@ -8258,7 +8723,7 @@ end
 function PatchbayFxNodeDrawBypass(dl, fx, dims, border)
     local cx, cy, rad = PatchbayFxNodeBypassSpot(fx, dims)
     if fx.enabled then
-        r.ImGui_DrawList_AddCircleFilled(dl, cx, cy, rad, 0x6FD88AFF)
+        r.ImGui_DrawList_AddCircleFilled(dl, cx, cy, rad, PB.G.GREEN)
     else
         r.ImGui_DrawList_AddCircle(dl, cx, cy, rad, border, 0, 1.4)
     end
@@ -8302,20 +8767,8 @@ function PatchbayFxNodeDrawWet(dl, fx, dims, ink)
     local cx, cy, rad = PatchbayFxNodeWetSpot(fx, dims)
     if not cx then return end
     local wet = PatchbayFxNodeWetShown(fx)
-    local a0, a1 = math.pi * 0.75, math.pi * 2.25
-    local av = a0 + (a1 - a0) * wet
-    local thick = math.max(1.5, 2.2 * dims.zoom)
-    local arc_r = rad - thick * 0.5
-    local accent = fx.enabled and 0x3D8BFFFF or 0x8A8F98FF
-    r.ImGui_DrawList_AddCircleFilled(dl, cx, cy, rad, 0x00000066)
-    r.ImGui_DrawList_PathArcTo(dl, cx, cy, arc_r, a0, a1, 24)
-    r.ImGui_DrawList_PathStroke(dl, 0xFFFFFF30, nil, thick)
-    if wet > 0.001 then
-        r.ImGui_DrawList_PathArcTo(dl, cx, cy, arc_r, a0, av, 24)
-        r.ImGui_DrawList_PathStroke(dl, accent, nil, thick)
-    end
-    r.ImGui_DrawList_AddLine(dl, cx, cy,
-        cx + math.cos(av) * (rad - thick), cy + math.sin(av) * (rad - thick), ink, math.max(1, 1.4 * dims.zoom))
+    local K = PatchbayLook()
+    PB.G.knob(dl, K, cx, cy, rad, wet, fx.enabled and K.ACC or K.OFF, dims.zoom)
 end
 
 function PatchbayFxNodePopups(ctx, track)
@@ -8354,6 +8807,10 @@ function PatchbayFxNodePopups(ctx, track)
             r.ImGui_Separator(ctx)
             if r.ImGui_Selectable(ctx, "Open FX window") then
                 if r.TrackFX_Show then r.TrackFX_Show(track, target.api_id, 3) end
+                r.ImGui_CloseCurrentPopup(ctx)
+            end
+            if PB.jump.is_grid(track, target.api_id) and r.ImGui_Selectable(ctx, "Open in Grid") then
+                PB.jump.to_grid(track, r.TrackFX_GetFXGUID(track, target.api_id))
                 r.ImGui_CloseCurrentPopup(ctx)
             end
             if r.ImGui_Selectable(ctx, "Rename FX...") then
@@ -9719,7 +10176,6 @@ function PatchbayFxNodeFrame(ctx, origin_x, origin_y, avail_w, avail_h)
     if not track then PatchbayFxNodeExit() return false end
 
     local dl = r.ImGui_GetWindowDrawList(ctx)
-    local panel_bg, panel_border, panel_text = PatchbayFxSchemaPalette("panel")
     local grid_bg = _G.patchbay_grid_bg_col or 0x1A1A1AFF
     -- Bled past every edge: the canvas child is drawn with a border, so its
     -- content region begins just inside the frame and a rect starting exactly
@@ -9728,19 +10184,12 @@ function PatchbayFxNodeFrame(ctx, origin_x, origin_y, avail_w, avail_h)
     r.ImGui_DrawList_AddRectFilled(dl, origin_x - bleed, origin_y - bleed,
         origin_x + avail_w + bleed, origin_y + avail_h + bleed, grid_bg)
 
-    -- The same dotted grid the track canvas draws, stepped by the same GRID and
-    -- carried by this view's own pan. Left unscaled by zoom, exactly as the
-    -- track canvas leaves it, so the two read as one surface.
-    local grid_dot = _G.patchbay_grid_dot_col or 0x2A2A2AFF
-    local gx = origin_x + ((PB.fx_view_off_x % GRID) + GRID) % GRID
-    while gx < origin_x + avail_w do
-        local gy = origin_y + ((PB.fx_view_off_y % GRID) + GRID) % GRID
-        while gy < origin_y + avail_h do
-            r.ImGui_DrawList_AddRectFilled(dl, gx - 1, gy - 1, gx + 1, gy + 1, grid_dot)
-            gy = gy + GRID
-        end
-        gx = gx + GRID
-    end
+    -- the lines of the canvas, as under the tracks
+    local K = PatchbayLook()
+    local panel_bg, panel_border, panel_text = K.WIN, K.EDGE, K.TXT
+    PB.G.lines(dl, K, origin_x - bleed, origin_y - bleed, avail_w + bleed * 2, avail_h + bleed * 2, PB.fx_view_off_x + bleed, PB.fx_view_off_y + bleed, PB.fx_view_zoom)
+    -- the buttons in the strip at the top
+    local function strip_button(label, w, _, on) return PB.G.chip(ctx, "##strip " .. label, label, { w = w, on = on, oncol = PB.G.ink(K, K.ACC) }) end
 
     -- The toolbar's + and - zoom around the middle of the canvas, the way the
     -- wheel zooms around the cursor.
@@ -9903,7 +10352,7 @@ function PatchbayFxNodeFrame(ctx, origin_x, origin_y, avail_w, avail_h)
 
     -- Header strip: which track, and the way back out.
     local _, track_name = r.GetTrackName(track)
-    local head = "FX  ·  " .. tostring(track_name or "Track")
+    local head = _G.PatchbayTabs and "" or "FX  ·  " .. tostring(track_name or "Track")
     local head_h = 26
     r.ImGui_DrawList_AddRectFilled(dl, origin_x - bleed, origin_y - bleed,
         origin_x + avail_w + bleed, origin_y + head_h, panel_bg)
@@ -9915,15 +10364,15 @@ function PatchbayFxNodeFrame(ctx, origin_x, origin_y, avail_w, avail_h)
 
     r.ImGui_PushID(ctx, "fx_node_view")
     r.ImGui_SetCursorScreenPos(ctx, origin_x + 6, origin_y + 3)
-    if r.ImGui_Button(ctx, "< Tracks", 62, head_h - 6) then
+    if not _G.PatchbayTabs and strip_button("< Tracks", 62, head_h - 6) then
         PatchbayFxNodeExit()
         r.ImGui_PopID(ctx)
         return true
     end
-    local btn_x = origin_x + 74
+    local btn_x = origin_x + (_G.PatchbayTabs and 6 or 74)
     if PatchbayFxNodeHasPositions(track) and not IsLayoutLockedCfg(GetConfig()) then
         r.ImGui_SetCursorScreenPos(ctx, btn_x, origin_y + 3)
-        if r.ImGui_Button(ctx, "Auto layout", 78, head_h - 6) then
+        if strip_button("Auto layout", 78, head_h - 6) then
             PatchbayFxNodeClearAllPositions(track)
             PatchbayFxNodeInvalidate()
         end
@@ -9935,9 +10384,7 @@ function PatchbayFxNodeFrame(ctx, origin_x, origin_y, avail_w, avail_h)
     if r.ImGui_CreateImage then
         r.ImGui_SetCursorScreenPos(ctx, btn_x, origin_y + 3)
         local on = PatchbayFxNodeShotsOn()
-        if on then r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), 0x3A6EA5FF) end
-        if r.ImGui_Button(ctx, "Shots", 46, head_h - 6) then PatchbayFxNodeShotsToggle() end
-        if on then r.ImGui_PopStyleColor(ctx, 1) end
+        if strip_button("Shots", 46, head_h - 6, on) then PatchbayFxNodeShotsToggle() end
         if r.ImGui_IsItemHovered(ctx) then
             r.ImGui_SetTooltip(ctx, "Show screenshots of the plugins in the nodes\nRight-click: make screenshots")
         end
@@ -9949,9 +10396,7 @@ function PatchbayFxNodeFrame(ctx, origin_x, origin_y, avail_w, avail_h)
     end
     r.ImGui_SetCursorScreenPos(ctx, btn_x, origin_y + 3)
     local routing = PatchbayFxNodeRoutingOn()
-    if routing then r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), 0x3A6EA5FF) end
-    if r.ImGui_Button(ctx, "Routing", 56, head_h - 6) then PatchbayFxNodeRoutingToggle() end
-    if routing then r.ImGui_PopStyleColor(ctx, 1) end
+    if strip_button("Routing", 56, head_h - 6, routing) then PatchbayFxNodeRoutingToggle() end
     if r.ImGui_IsItemHovered(ctx) then
         r.ImGui_SetTooltip(ctx, "Show every channel cable, including the plain stereo pair")
     end
@@ -9959,11 +10404,9 @@ function PatchbayFxNodeFrame(ctx, origin_x, origin_y, avail_w, avail_h)
 
     r.ImGui_SetCursorScreenPos(ctx, btn_x, origin_y + 3)
     local tidy = PatchbayFxNodePreventOverlap()
-    if tidy then r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), 0x3A6EA5FF) end
-    if r.ImGui_Button(ctx, "No overlap", 74, head_h - 6) then
+    if strip_button("No overlap", 74, head_h - 6, tidy) then
         PatchbayFxNodePreventOverlapToggle()
     end
-    if tidy then r.ImGui_PopStyleColor(ctx, 1) end
     if r.ImGui_IsItemHovered(ctx) then
         r.ImGui_SetTooltip(ctx, "Keep nodes and the IN/OUT boxes clear of each other"
             .. "\nseparate from the track graph's own setting")
@@ -9972,9 +10415,7 @@ function PatchbayFxNodeFrame(ctx, origin_x, origin_y, avail_w, avail_h)
 
     r.ImGui_SetCursorScreenPos(ctx, btn_x, origin_y + 3)
     local following = PatchbayFxNodeFollowOn()
-    if following then r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), 0x3A6EA5FF) end
-    if r.ImGui_Button(ctx, "Follow", 50, head_h - 6) then PatchbayFxNodeFollowToggle() end
-    if following then r.ImGui_PopStyleColor(ctx, 1) end
+    if strip_button("Follow", 50, head_h - 6, following) then PatchbayFxNodeFollowToggle() end
     if r.ImGui_IsItemHovered(ctx) then
         r.ImGui_SetTooltip(ctx, "Show whichever track you select in REAPER")
     end
@@ -10123,6 +10564,7 @@ function PatchbayFxNodeFrame(ctx, origin_x, origin_y, avail_w, avail_h)
     local on_bypass = false
     local on_fold = false
     local on_wet = hit ~= nil and wet_hover == hit
+    local on_grid = PB.jump.over(hit, mx, my)
     -- The node keeps its buttons while the mouse travels out to one of them.
     local plus_node, on_plus = nil, nil
     if not IsAllLockedCfg(GetConfig()) and dims.zoom >= 0.6 and not PB.fx_view_drag
@@ -10167,6 +10609,7 @@ function PatchbayFxNodeFrame(ctx, origin_x, origin_y, avail_w, avail_h)
             .. "\ndrag or scroll  ·  Shift = fine  ·  double-click = 100% wet")
     elseif hit and bg_hovered then
         r.ImGui_SetTooltip(ctx, on_fold and (hit.folded and "Unfold container" or "Fold container")
+            or on_grid and "Open this Grid in TK Grid"
             or on_bypass and (hit.enabled and "Bypass" or "Un-bypass")
             or (hit.full_name ~= "" and hit.full_name or hit.name))
     end
@@ -10177,6 +10620,8 @@ function PatchbayFxNodeFrame(ctx, origin_x, origin_y, avail_w, avail_h)
             PatchbayFxNodeOpenPlus(on_plus, track, layout.stages, plus_node)
         elseif on_fold then
             PatchbayFxNodeToggleFold(track, hit.fxguid)
+        elseif on_grid then
+            PB.jump.to_grid(track, r.TrackFX_GetFXGUID(track, hit.api_id))
         elseif on_bypass then
             PatchbayFxNodeSetBypass(PatchbayFxNodeTarget(track, hit), hit.enabled)
         elseif on_wet then
@@ -10263,7 +10708,7 @@ function PatchbayFxNodeFrame(ctx, origin_x, origin_y, avail_w, avail_h)
         PB.fx_view_wet_drag = nil
         if PatchbayFxNodeSetWet(PatchbayFxNodeTarget(track, hit), 1) then PatchbayFxNodeInvalidate() end
     end
-    if hit and bg_hovered and not on_bypass and not on_fold and not on_wet and r.ImGui_IsMouseDoubleClicked(ctx, 0) and r.TrackFX_Show then
+    if hit and bg_hovered and not on_bypass and not on_fold and not on_wet and not on_grid and r.ImGui_IsMouseDoubleClicked(ctx, 0) and r.TrackFX_Show then
         r.TrackFX_Show(track, hit.api_id, 3)
     end
     if bg_hovered and not on_edge and r.ImGui_IsMouseClicked(ctx, 1) then
@@ -10286,7 +10731,7 @@ function PatchbayFxNodeFrame(ctx, origin_x, origin_y, avail_w, avail_h)
     return true
 end
 
-function ShowRoutingPatchbay()
+function PB.show()
     local ctx = GetCtx()
     local toolbar_popup_opened = false
     local open_bulk_editor_popup = false
@@ -10306,10 +10751,8 @@ function ShowRoutingPatchbay()
     end
     local popup_menu_w = 160
     _G.TRACK = r.GetSelectedTrack(0, 0)
-    if not _G.patchbay_hide_top_filter_divider then
-        r.ImGui_Separator(ctx)
-    end
-    DrawRoutingFilterBar(false)
+    local K = PatchbayLook()
+    PB.G.bar(ctx, GetConfig())
     local cfg = GetConfig()
     local lock_mode = GetLockMode(cfg)
     local layout_locked = IsLayoutLockedCfg(cfg)
@@ -10428,6 +10871,7 @@ function ShowRoutingPatchbay()
     if r.ImGui_BeginPopup(ctx, "patchbay_view_menu") then
         toolbar_popup_opened = true
         open_toolbar_popup_id = "patchbay_view_menu"
+        PB.G.node_width(ctx, cfg)
         local show_master = cfg.patchbay_show_master ~= false
         local changed, new_val = r.ImGui_Checkbox(ctx, "Master", show_master)
         if changed then
@@ -10790,7 +11234,8 @@ function ShowRoutingPatchbay()
         -- arrow buttons could undo. They run the same native commands.
         local shift_held = r.ImGui_GetKeyMods and r.ImGui_Mod_Shift
             and (r.ImGui_GetKeyMods(ctx) & r.ImGui_Mod_Shift()) ~= 0
-        if r.ImGui_Key_Z and PatchbayCtrlShortcutPressed(ctx, r.ImGui_Key_Z) then
+        -- (inside TK Grid that window does it, in every tab)
+        if r.ImGui_Key_Z and not _G.PatchbayTabs and PatchbayCtrlShortcutPressed(ctx, r.ImGui_Key_Z) then
             r.Main_OnCommand(shift_held and 40030 or 40029, 0)
         elseif r.ImGui_Key_Y and PatchbayCtrlShortcutPressed(ctx, r.ImGui_Key_Y) then
             r.Main_OnCommand(40030, 0)
@@ -10998,6 +11443,7 @@ function ShowRoutingPatchbay()
     end
 
     r.ImGui_SameLine(ctx)
+    local function snapshot_tools()
     r.ImGui_PushItemWidth(ctx, 130)
     local ch_sn, v_sn = r.ImGui_InputTextWithHint(ctx, "##patchbay_snapshot_name", "Snapshot name", snapshot_name_input or "")
     if ch_sn then snapshot_name_input = v_sn end
@@ -11072,8 +11518,9 @@ function ShowRoutingPatchbay()
         r.ImGui_EndCombo(ctx)
     end
     r.ImGui_PopItemWidth(ctx)
+    end
 
-    r.ImGui_SameLine(ctx)
+    local function group_tools()
     r.ImGui_PushItemWidth(ctx, 130)
     local ch_grp, v_grp = r.ImGui_InputTextWithHint(ctx, "##patchbay_group_name", "Group name", group_name_input or "")
     if ch_grp then group_name_input = v_grp end
@@ -11162,6 +11609,11 @@ function ShowRoutingPatchbay()
         r.ImGui_EndCombo(ctx)
     end
     r.ImGui_PopItemWidth(ctx)
+    end
+        PB.G.menu(ctx, "pb_snap_menu", snapshot_selected_name or "Snapshots", {}, snapshot_tools)
+        PB.G.gap(ctx)
+        PB.G.menu(ctx, "pb_group_menu", active_group_name or "Groups", { col = active_group_name and K.ACC or nil }, group_tools)
+        PB.G.filter(ctx, cfg)
     local flags = r.ImGui_WindowFlags_NoScrollbar() | r.ImGui_WindowFlags_NoScrollWithMouse()
     local hint_h = 22
     if not r.ImGui_BeginChild(ctx, "PatchbayCanvas", 0, -hint_h, 1, flags) then
@@ -11175,21 +11627,8 @@ function ShowRoutingPatchbay()
     if avail_h < 50 then avail_h = 50 end
 
     local grid_bg_col = _G.patchbay_grid_bg_col or 0x1A1A1AFF
-    local grid_dot_col = _G.patchbay_grid_dot_col or 0x2A2A2AFF
     r.ImGui_DrawList_AddRectFilled(draw_list, origin_x, origin_y, origin_x + avail_w, origin_y + avail_h, grid_bg_col)
-
-    local g_step = GRID
-    local gx0 = origin_x + ((canvas_offset_x % g_step) + g_step) % g_step
-    local gy0 = origin_y + ((canvas_offset_y % g_step) + g_step) % g_step
-    local x = gx0
-    while x < origin_x + avail_w do
-        local y = gy0
-        while y < origin_y + avail_h do
-            r.ImGui_DrawList_AddRectFilled(draw_list, x - 1, y - 1, x + 1, y + 1, grid_dot_col)
-            y = y + g_step
-        end
-        x = x + g_step
-    end
+    PB.G.lines(draw_list, K, origin_x, origin_y, avail_w, avail_h, canvas_offset_x, canvas_offset_y, canvas_zoom)
 
     r.ImGui_SetCursorScreenPos(ctx, origin_x, origin_y)
     if r.ImGui_SetNextItemAllowOverlap then r.ImGui_SetNextItemAllowOverlap(ctx) end
@@ -11324,9 +11763,14 @@ function ShowRoutingPatchbay()
         return x1, y1, x1 + NodeW() * canvas_zoom, y1 + NodeH(g) * canvas_zoom
     end
 
-    local function PinPos(g, side)
+    -- edge: where the cable leaves the box; the pin itself lies a little inside it
+    local function PinPos(g, side, edge)
         local x1, y1, x2, y2 = NodeRect(g)
         if not x1 then return nil end
+        if side ~= "bottom" and not collapsed_nodes[g] then
+            local d = edge and 0 or PB.G.INSET * canvas_zoom
+            return side == "out" and x2 - d or side ~= "out" and x1 + d, y1 + PB.G.pin_y(canvas_zoom)
+        end
         if side == "out" then
             return x2, (y1 + y2) * 0.5
         elseif side == "bottom" then
@@ -11496,11 +11940,12 @@ function ShowRoutingPatchbay()
     local show_flow = cfg.patchbay_show_flow ~= false
     local show_send_type_badges = cfg.patchbay_show_send_type_badges ~= false
     local flow_time = r.time_precise()
+    local plugged, pills = {}, {}
 
     for ci = 1, #cables do
         local c = cables[ci]
-        local sx, sy = PinPos(c.sg, "out")
-        local dx, dy = PinPos(c.dg, "in")
+        local sx, sy = PinPos(c.sg, "out", true)
+        local dx, dy = PinPos(c.dg, "in", true)
         local style = GetCableStyle(c, cfg)
         if sx and dx and style.visible then
             local cx1 = sx + cp_dist
@@ -11529,8 +11974,8 @@ function ShowRoutingPatchbay()
 
     for ci = 1, (PB.fx_view_guid and 0 or #cables) do
         local c = cables[ci]
-        local sx, sy = PinPos(c.sg, "out")
-        local dx, dy = PinPos(c.dg, "in")
+        local sx, sy = PinPos(c.sg, "out", true)
+        local dx, dy = PinPos(c.dg, "in", true)
         local style = GetCableStyle(c, cfg)
         if sx and dx and style.visible then
             local mode = c.mode
@@ -11556,10 +12001,16 @@ function ShowRoutingPatchbay()
                 hcol = 0xB85A5ADD
                 thickness = math.max(1.0, thickness - 0.4)
             end
+            local whole = false
+            thickness = thickness * 1.35
+                if not audit_sev and not inherited_muted then
+                    col, hcol, whole = PB.G.cable(K, c, c.src, col, hcol, PB.own_colour(cfg, style.key), PB.own_colour(cfg, "sidechain"), PB.own_colour(cfg, "midi"))
+                end
             local use_col = (hovered_cable == c) and hcol or col
-            r.ImGui_DrawList_AddBezierCubic(draw_list, sx, sy, sx + cp_dist, sy, dx - cp_dist, dy, dx, dy, use_col, thickness)
+                PB.G.wire(draw_list, K, sx, sy, dx, dy, cp_dist, use_col, thickness)
+                plugged[c.sg .. "out"], plugged[c.dg .. "in"] = use_col, use_col
             local send_type_info = c.send_type_info
-            if not audit_sev and send_type_info then
+            if not audit_sev and send_type_info and not whole then
                 if send_type_info.is_sidechain then
                     local sidechain_style = GetCableOverlayStyle("sidechain", cfg)
                     if sidechain_style.visible then
@@ -11588,7 +12039,7 @@ function ShowRoutingPatchbay()
                 elseif hovered_cable == c then
                     dot_col = 0xFFFFFFFF
                 else
-                    dot_col = 0xE6E6E6FF
+                    dot_col = K.TXT
                 end
                 r.ImGui_DrawList_AddCircleFilled(draw_list, fx, fy, math.max(2.0, 2.8 * canvas_zoom), dot_col)
             end
@@ -11604,17 +12055,11 @@ function ShowRoutingPatchbay()
             end
             if show_send_type_badges and send_type_info and send_type_info.badge and send_type_info.badge ~= "" and canvas_zoom >= 0.55 then
                 local bx, by = BezierPoint(0.53, sx, sy, sx + cp_dist, sy, dx - cp_dist, dy, dx, dy)
-                local tw, th = r.ImGui_CalcTextSize(ctx, send_type_info.badge)
-                local pad_x = 5
-                local pad_y = 3
-                local rx1 = bx - (tw * 0.5) - pad_x
-                local ry1 = by - (th * 0.5) - pad_y
-                local rx2 = bx + (tw * 0.5) + pad_x
-                local ry2 = by + (th * 0.5) + pad_y
-                r.ImGui_DrawList_AddRectFilled(draw_list, rx1, ry1, rx2, ry2, send_type_info.badge_col or 0x666666DD, 4)
-                r.ImGui_DrawList_AddText(draw_list, bx - (tw * 0.5), by - (th * 0.5), 0xFFFFFFFF, send_type_info.badge)
+                    pills[#pills + 1] = { bx, by, send_type_info.badge, send_type_info.badge == "MIDI" and PB.G.YELLOW or send_type_info.is_sidechain and PB.G.PURPLE or send_type_info.badge_col or K.DIM }
             end
         end
+    end
+    for _, p in ipairs(pills) do PB.G.pill(ctx, draw_list, K, p[1], p[2], p[3], p[4], canvas_zoom)
     end
 
     local request_open_popup = false
@@ -11731,12 +12176,20 @@ function ShowRoutingPatchbay()
             end
             local vol_db = vol > 0 and (20 * math.log(vol, 10)) or -150
             local type_details = send_type_info and send_type_info.details or "Type: Audio"
+            local src_guid = r.GetTrackGUID(hovered_cable.src)
+            local multi_remove = pb_selected_set[src_guid] == true
+            if not multi_remove and not hovered_cable.is_main and hovered_cable.dst and r.ValidatePtr(hovered_cable.dst, "MediaTrack*") then
+                multi_remove = pb_selected_set[r.GetTrackGUID(hovered_cable.dst)] == true
+            elseif not multi_remove and hovered_cable.is_main then
+                multi_remove = pb_selected_set[MASTER_GUID] == true
+            end
+            local remove_tip = multi_remove and "Alt-click: remove matching selected connections" or "Alt-click: remove connection"
             local inherited_muted, inherited_mute_name, inherited_mute_side = PatchbayCableInheritedMuteInfo(hovered_cable, guid_to)
             local inherited_tip = ""
             if inherited_muted then
                 inherited_tip = inherited_mute_side == "destination" and ("\nDestination in muted folder: " .. tostring(inherited_mute_name or "Folder")) or ("\nMuted by folder ancestor: " .. tostring(inherited_mute_name or "Folder"))
             end
-            r.ImGui_SetTooltip(ctx, string.format("%s \xE2\x86\x92 %s\n%s, %.1f dB\n%s%s", sname, dname, mlabel, vol_db, type_details, inherited_tip))
+            r.ImGui_SetTooltip(ctx, string.format("%s \xE2\x86\x92 %s\n%s, %.1f dB\n%s%s\n%s", sname, dname, mlabel, vol_db, type_details, inherited_tip, remove_tip))
             if r.ImGui_IsMouseClicked(ctx, 1) then
                 right_click_send = { src = hovered_cable.src, dst = hovered_cable.dst, idx = hovered_cable.idx, is_main = hovered_cable.is_main }
                 request_open_popup = true
@@ -11771,83 +12224,9 @@ function ShowRoutingPatchbay()
             local is_master_node = tr.is_master
             local is_multi = pb_selected_set[g] == true
             local in_solo_focus = (not solo_path_enabled) or (solo_focus_guids and solo_focus_guids[g] == true)
-            local show_zoom_stats = canvas_zoom >= 0.70
-            local show_zoom_markers = canvas_zoom >= 0.70
 
-            local r8, g8, b8 = 96, 96, 96
-            if not is_master_node then
-                local tcol = r.GetTrackColor(tr.track)
-                if tcol and tcol ~= 0 then r8, g8, b8 = r.ColorFromNative(tcol) end
-            end
-
-            local bar_col
-            if is_master_node then
-                bar_col = 0xD4AF37FF
-            else
-                bar_col = ((r8 & 0xFF) << 24) | ((g8 & 0xFF) << 16) | ((b8 & 0xFF) << 8) | 0xFF
-            end
-            if not in_solo_focus then
-                if is_master_node then
-                    bar_col = 0x6E5D37CC
-                else
-                    bar_col = ((r8 & 0xFF) << 24) | ((g8 & 0xFF) << 16) | ((b8 & 0xFF) << 8) | 0x66
-                end
-            end
-
-            local body_col
-            if is_master_node then
-                body_col = is_selected and 0x3A3024FF or 0x2A2620FF
-            else
-                body_col = is_selected and 0x3A3F4AFF or (is_multi and 0x2A3340FF or 0x222428FF)
-                if tr.folder_group_guid and tr.folder_group_guid ~= "" and (not is_selected) and (not is_multi) then
-                    local fcol = FolderBodyColor(tr.folder_group_r, tr.folder_group_g, tr.folder_group_b, not in_solo_focus)
-                    if fcol then body_col = fcol end
-                end
-            end
-            if not in_solo_focus then
-                body_col = is_master_node and 0x1F1D1BCC or 0x1A1B1ECC
-                if (not is_master_node) and tr.folder_group_guid and tr.folder_group_guid ~= "" and (not is_selected) and (not is_multi) then
-                    local fcol = FolderBodyColor(tr.folder_group_r, tr.folder_group_g, tr.folder_group_b, true)
-                    if fcol then body_col = fcol end
-                end
-            end
-            local split_body_col = nil
-            if (not is_master_node) and tr.is_folder_child and tr.folder_is_parent then
-                local parent_body_col = FolderBodyColor(tr.folder_parent_r, tr.folder_parent_g, tr.folder_parent_b, not in_solo_focus)
-                if parent_body_col then body_col = parent_body_col end
-                split_body_col = FolderBodyColor(r8, g8, b8, not in_solo_focus)
-            end
-            r.ImGui_DrawList_AddRectFilled(draw_list, x1, y1, x2, y2, body_col, 6)
-            if split_body_col then
-                local split_x = x1 + ((x2 - x1) * 0.5)
-                r.ImGui_DrawList_AddRectFilled(draw_list, split_x, y1 + 1, x2 - 1, y2 - 1, split_body_col, 0)
-            end
-            local bar_w = is_master_node and 7 or 14
-            r.ImGui_DrawList_AddRectFilled(draw_list, x1, y1, x1 + bar_w, y2, bar_col, 6)
-            local folder_role = nil
-            if not is_master_node then
-                if tr.folder_is_parent then
-                    folder_role = "F"
-                elseif tr.is_folder_child then
-                    folder_role = "C"
-                end
-            end
-            if folder_role and show_zoom_markers then
-                local role_col = ((r8 * 0.299 + g8 * 0.587 + b8 * 0.114) > 150) and 0x111111DD or 0xFFFFFFFF
-                if not in_solo_focus then role_col = 0xFFFFFF99 end
-                local role_w, role_h = r.ImGui_CalcTextSize(ctx, folder_role)
-                r.ImGui_DrawList_AddText(draw_list, x1 + ((bar_w - (role_w or 0)) * 0.5), y1 + 6, role_col, folder_role)
-            end
-            local border
-            if is_master_node then
-                border = (is_selected and 0xFFD060FF) or (is_multi and 0xCCFF88FF) or 0x886633FF
-            else
-                border = (is_selected and 0x88BBFFFF) or (is_multi and 0xCCFF88FF) or 0x3A3A3AFF
-            end
-            if not in_solo_focus then
-                border = 0x2C2C2CCC
-            end
-            r.ImGui_DrawList_AddRect(draw_list, x1, y1, x2, y2, border, 6, nil, (is_selected or is_multi) and 2 or 1)
+            PB.G.track(ctx, draw_list, K, tr, x1, y1, x2, y2, canvas_zoom, { sel = is_selected, multi = is_multi, focus = in_solo_focus, folded = collapsed_nodes[g] == true, pinned = pinned_nodes[g] == true })
+            local bar_w = 3
 
             local label
             if is_master_node then
@@ -11855,18 +12234,8 @@ function ShowRoutingPatchbay()
             else
                 label = string.format("#%d  %s", tr.idx + 1, tr.name)
             end
-            local label_x = x1 + bar_w + 6
-            local trunc = TruncateText(ctx, label, NodeW() * canvas_zoom - (bar_w + 12))
-            local label_col = is_master_node and 0xFFE090FF or 0xEEEEEEFF
             local node_is_pinned = pinned_nodes[g] == true
             local node_is_collapsed = collapsed_nodes[g] == true
-            if not in_solo_focus then
-                label_col = 0x8A8A8ACC
-            end
-            r.ImGui_DrawList_AddText(draw_list, label_x, y1 + 6, label_col, trunc)
-            if node_is_pinned and show_zoom_markers and node_is_collapsed then
-                r.ImGui_DrawList_AddText(draw_list, x2 - 14, y1 + 6, 0xE0C050FF, "P")
-            end
 
             local node_screen_w = NodeW() * canvas_zoom
             local node_screen_h = NodeH(g) * canvas_zoom
@@ -11891,8 +12260,8 @@ function ShowRoutingPatchbay()
                 local st_freeze = tr.track_frozen == true
                 if st_mute or st_arm or st_solo or st_freeze then
                     local strip_h = math.max(3, math.floor(4 * canvas_zoom + 0.5))
-                    local sx1 = x1 + bar_w
-                    local sx2 = x2 - 2
+                    local sx1 = x1 + 9 * canvas_zoom
+                    local sx2 = x2 - 9 * canvas_zoom
                     local sy2 = y2 - 2
                     local sy1 = sy2 - strip_h
                     local seg_w = (sx2 - sx1) / 4
@@ -11911,28 +12280,6 @@ function ShowRoutingPatchbay()
                         end
                     end
                 end
-            end
-
-            if show_zoom_stats and not node_is_collapsed then
-                local stats
-                if is_master_node then
-                    local cnt = 0
-                    local n = r.CountTracks(0)
-                    for ti = 0, n - 1 do
-                        local tt = r.GetTrack(0, ti)
-                        if r.GetMediaTrackInfo_Value(tt, "B_MAINSEND") == 1 then cnt = cnt + 1 end
-                    end
-                    stats = string.format("%d main sends in", cnt)
-                else
-                    local nrec = r.GetTrackNumSends(tr.track, -1)
-                    local nsnd = r.GetTrackNumSends(tr.track, 0)
-                    stats = string.format("%d in / %d out", nrec, nsnd)
-                end
-                local stats_max_w = (NodeW() * canvas_zoom) - (bar_w + 18)
-                if not is_master_node then stats_max_w = stats_max_w - (2 * (14 * canvas_zoom) + 10) end
-                local stats_trunc = TruncateText(ctx, stats, stats_max_w)
-                local stats_col = in_solo_focus and 0xAAAAAAFF or 0x676767CC
-                r.ImGui_DrawList_AddText(draw_list, label_x, y1 + 22, stats_col, stats_trunc)
             end
 
             local in_x, in_y = PinPos(g, "in")
@@ -12080,26 +12427,7 @@ function ShowRoutingPatchbay()
                     local by1 = control_y
                     local bx2 = bx1 + ctrl_w
                     local by2 = by1 + control_size
-                    local bg_col = ctrl.active and ctrl.on or body_col
-                    if not in_solo_focus then bg_col = ctrl.active and 0x777777CC or body_col end
-                    r.ImGui_DrawList_AddRectFilled(draw_list, bx1, by1, bx2, by2, bg_col, 3)
-                    r.ImGui_DrawList_AddRect(draw_list, bx1, by1, bx2, by2, 0x000000AA, 3)
-                    if ctrl.inherited_outline then
-                        r.ImGui_DrawList_AddRect(draw_list, bx1 - 1, by1 - 1, bx2 + 1, by2 + 1, ctrl.inherited_outline, 4, nil, 2)
-                    end
-                    if ctrl.inherited_outline2 then
-                        r.ImGui_DrawList_AddRect(draw_list, bx1 - 3, by1 - 3, bx2 + 3, by2 + 3, ctrl.inherited_outline2, 5, nil, 1)
-                    end
-                    if ctrl.icon == "pin" then
-                        PatchbayDrawPinSymbol(draw_list, bx1, by1, bx2, by2, ctrl.active and 0xFFE080FF or 0xFFFFFFFF)
-                    elseif ctrl.icon == "schema" then
-                        PatchbayDrawSchemaSymbol(draw_list, bx1, by1, bx2, by2, ctrl.active and 0xD7F4FFFF or 0xFFFFFFFF)
-                    elseif ctrl.icon == "fxnode" then
-                        PatchbayDrawFxNodeSymbol(draw_list, bx1, by1, bx2, by2, 0xFFFFFFFF)
-                    else
-                        local tw = r.ImGui_CalcTextSize(ctx, ctrl.label)
-                        r.ImGui_DrawList_AddText(draw_list, bx1 + ((ctrl_w - tw) * 0.5), by1 + ((control_size - 12) * 0.5), 0xFFFFFFFF, ctrl.label)
-                    end
+                    PB.G.key(ctx, draw_list, K, ctrl, bx1, by1, bx2, by2, in_solo_focus)
                     if r.ImGui_SetNextItemAllowOverlap then r.ImGui_SetNextItemAllowOverlap(ctx) end
                     r.ImGui_SetCursorScreenPos(ctx, bx1, by1)
                     r.ImGui_InvisibleButton(ctx, ctrl.id, ctrl_w, control_size)
@@ -12152,35 +12480,25 @@ function ShowRoutingPatchbay()
             local pin_r = PIN_R * canvas_zoom
             if pin_r < 4 then pin_r = 4 end
 
-            r.ImGui_DrawList_AddCircleFilled(draw_list, in_x, in_y, pin_r, 0x88CCFFFF)
-            r.ImGui_DrawList_AddCircle(draw_list, in_x, in_y, pin_r, 0x000000FF, nil, 1)
-            if not is_master_node then
-                r.ImGui_DrawList_AddCircleFilled(draw_list, out_x, out_y, pin_r, 0xFFCC88FF)
-                r.ImGui_DrawList_AddCircle(draw_list, out_x, out_y, pin_r, 0x000000FF, nil, 1)
-                local folder_pin_enabled = CanStartFolderPin(tr)
-                local folder_pin_col = folder_pin_enabled and 0x66CC88FF or 0x3B5A46AA
-                r.ImGui_DrawList_AddCircleFilled(draw_list, folder_x, folder_y, pin_r * 0.82, folder_pin_col)
-                r.ImGui_DrawList_AddCircle(draw_list, folder_x, folder_y, pin_r * 0.82, 0x000000FF, nil, 1)
-            end
-
+                PB.G.pins(draw_list, K, tr, x1, x2, in_x, in_y, out_x, out_y, folder_x, folder_y, canvas_zoom, plugged[g .. "in"], plugged[g .. "out"], CanStartFolderPin(tr))
             r.ImGui_PushID(ctx, "pins_" .. g)
 
             r.ImGui_SetCursorScreenPos(ctx, in_x - pin_r, in_y - pin_r)
             r.ImGui_InvisibleButton(ctx, "##pin_in", pin_r * 2, pin_r * 2)
-            if r.ImGui_IsItemHovered(ctx) then
+            if not fx_schema_blocks_mouse and r.ImGui_IsItemHovered(ctx) then
                 hovered_input_guid = g
-                r.ImGui_DrawList_AddCircle(draw_list, in_x, in_y, pin_r + 2, 0xFFFFFFFF, nil, 2)
+                r.ImGui_DrawList_AddCircle(draw_list, in_x, in_y, pin_r + 2, K.TXT, nil, 2)
                 r.ImGui_SetTooltip(ctx, PatchbayBuildPinTooltip(tr, "in", tracks, guid_to) .. "\nRight-click: route settings")
             end
 
             if not is_master_node then
                 r.ImGui_SetCursorScreenPos(ctx, out_x - pin_r, out_y - pin_r)
                 r.ImGui_InvisibleButton(ctx, "##pin_out", pin_r * 2, pin_r * 2)
-                if r.ImGui_IsItemHovered(ctx) then
-                    r.ImGui_DrawList_AddCircle(draw_list, out_x, out_y, pin_r + 2, 0xFFFFFFFF, nil, 2)
+                if not fx_schema_blocks_mouse and r.ImGui_IsItemHovered(ctx) then
+                    r.ImGui_DrawList_AddCircle(draw_list, out_x, out_y, pin_r + 2, K.TXT, nil, 2)
                     r.ImGui_SetTooltip(ctx, PatchbayBuildPinTooltip(tr, "out", tracks, guid_to) .. "\nRight-click: route settings")
                 end
-                if r.ImGui_IsItemActive(ctx) and not all_locked then
+                if not fx_schema_blocks_mouse and r.ImGui_IsItemActive(ctx) and not all_locked then
                     if not pending_connection and not pending_folder_connection then
                         pending_connection = { src = tr.track, src_guid = g }
                     end
@@ -12188,13 +12506,13 @@ function ShowRoutingPatchbay()
 
                 r.ImGui_SetCursorScreenPos(ctx, folder_x - pin_r, folder_y - pin_r)
                 r.ImGui_InvisibleButton(ctx, "##pin_folder", pin_r * 2, pin_r * 2)
-                if r.ImGui_IsItemHovered(ctx) then
+                if not fx_schema_blocks_mouse and r.ImGui_IsItemHovered(ctx) then
                     local folder_pin_enabled = CanStartFolderPin(tr)
                     local hcol = folder_pin_enabled and 0xD8FFE0FF or 0x777777FF
                     r.ImGui_DrawList_AddCircle(draw_list, folder_x, folder_y, pin_r + 2, hcol, nil, 2)
                     r.ImGui_SetTooltip(ctx, PatchbayBuildPinTooltip(tr, "folder", tracks, guid_to, folder_pin_enabled, all_locked))
                 end
-                if r.ImGui_IsItemActive(ctx) and CanStartFolderPin(tr) then
+                if not fx_schema_blocks_mouse and r.ImGui_IsItemActive(ctx) and CanStartFolderPin(tr) then
                     if not pending_folder_connection and not pending_connection then
                         pending_folder_connection = { parent = tr.track, parent_guid = g }
                     end
@@ -12283,16 +12601,16 @@ function ShowRoutingPatchbay()
                 hovered_input_guid = best_g
                 local hx, hy = PinPos(best_g, "in")
                 if hx then
-                    r.ImGui_DrawList_AddCircle(draw_list, hx, hy, pin_r + 2, 0xFFFFFFFF, nil, 2)
+                    r.ImGui_DrawList_AddCircle(draw_list, hx, hy, pin_r + 2, K.TXT, nil, 2)
                 end
             end
         end
         if sx then
             local target_x, target_y = mx, my
-            local color = 0xFFCC88FF
+            local color = PB.G.ink(K, PB.G.trackcol(pending_connection.src))
             if hovered_input_guid and hovered_input_guid ~= pending_connection.src_guid then
                 local hx, hy = PinPos(hovered_input_guid, "in")
-                if hx then target_x, target_y = hx, hy; color = 0x88FF88FF end
+                if hx then target_x, target_y = hx, hy; color = PB.G.GREEN end
             end
             r.ImGui_DrawList_AddBezierCubic(draw_list, sx, sy, sx + cp_dist, sy, target_x - cp_dist, target_y, target_x, target_y, color, 2)
         end
@@ -12422,4 +12740,127 @@ function ShowRoutingPatchbay()
     RenderNodePopup()
     RenderCableShopWindow()
     RenderViewHelpWindow()
+end
+
+-- ---------------------------------------------------------------------------
+-- Jumps between the chain here and TK Grid (in the package TK Theme Bit). Neither needs the
+-- other: without a TK Grid that can be asked, nothing of this shows.
+-- ---------------------------------------------------------------------------
+do
+    local J = {}
+    PB.jump = J
+    local here = debug.getinfo(1, "S").source:match("^@?(.*[/\\])") or ""
+    local up = here:gsub("[/\\]+$", ""):match("^(.*[/\\])") or ""
+    local grid = up .. "TK Theme Bit/TK_Theme_Bit_Grid.lua"
+    if r.GetOS():find("Win") then grid = grid:gsub("/", "\\") end
+
+    -- there, and new enough to go where it is asked to. Looked at once
+    local there
+    function J.grid_there()
+        if there == nil then
+            local f = io.open(grid, "rb")
+            local s = f and f:read("a") or ""
+            if f then f:close() end
+            there = s:find('"TK Grid", "goto"', 1, true) ~= nil
+        end
+        return there
+    end
+
+    -- a Grid that TK Grid can show: it does not look inside containers
+    function J.is_grid(track, api)
+        if api >= 0x1000000 or not J.grid_there() then return false end
+        local ok, id = r.TrackFX_GetNamedConfigParm(track, api, "fx_ident")
+        return ok and id:gsub("\\", "/"):find("TK Grid[^/]*/grid_%x+%.jsfx") ~= nil
+    end
+
+    function J.to_grid(track, fxguid)
+        if _G.PatchbayTabs then return _G.PatchbayTabs.grid(track, fxguid) end
+        r.SetExtState("TK Grid", "goto", ("%s|%s||%.3f"):format(r.GetTrackGUID(track), fxguid or "", r.time_precise()), false)
+        local cmd = r.AddRemoveReaScript(true, 0, grid, true)
+        -- an open window takes the question itself; running the action again would close it
+        if cmd and cmd ~= 0 and r.GetToggleCommandState(cmd) ~= 1 then r.Main_OnCommand(cmd, 0) end
+    end
+
+    -- the button along the bottom of a Grid. Its place is kept for the mouse
+    -- the Grid that is chosen in the chain, for the tab Grid
+    if _G.PatchbayTabs then
+        function _G.PatchbayTabs.selected()
+            local track, api = PB.fx_view_guid and PatchbayFxNodeResolveTrack(), PB.fx_view_sel_api
+            return track and api and J.is_grid(track, api) and r.TrackFX_GetFXGUID(track, api) or nil
+        end
+    end
+
+    function J.draw(ctx, dl, fx, K, z)
+        fx.grid_at = nil
+        if not fx.is_grid or z < 0.6 then return false end
+        local G = PB.G
+        local s = math.max(10, 10 * z)
+        local label = "Open in Grid"
+        local w = G.width(ctx, label, s) + 12 * z
+        if w > fx.w - 10 * z then label = "Grid" w = G.width(ctx, label, s) + 12 * z end
+        if w > fx.w - 4 * z then return false end
+        local cx, cy, h = fx.x + fx.w * 0.5, fx.y + fx.h - 10 * z, math.max(7.5 * z, 6.5)
+        local mx, my = r.ImGui_GetMousePos(ctx)
+        fx.grid_at = { cx - w * 0.5, cy - h, cx + w * 0.5, cy + h }
+        local on = J.over(fx, mx, my)
+        r.ImGui_DrawList_AddRectFilled(dl, cx - w * 0.5, cy - h, cx + w * 0.5, cy + h, on and K.ACC or G.fade(K.ACC, 0x40), 4 * z)
+        G.text(ctx, dl, cx, cy, on and K.ON_ACC or K.TXT, label, s, 0)
+        return true
+    end
+
+    function J.over(fx, mx, my)
+        local a = fx and fx.grid_at
+        return a ~= nil and mx >= a[1] and mx <= a[3] and my >= a[2] and my <= a[4]
+    end
+
+    -- The other way: another script asks for a chain through TKFXBPatchbayOpen.lua. A host calls
+    -- PatchbayOnScreen in every frame the Patchbay is there, and PatchbayTakeJump in every frame.
+    local beat = 0
+    function _G.PatchbayOnScreen(host)
+        local now = r.time_precise()
+        if now - beat < 0.3 then return end
+        beat = now
+        r.SetExtState("TK Patchbay", "open_" .. host, ("%.3f"):format(now), false)
+    end
+
+    -- true when there was a jump for this host: the chain is chosen, showing it is up to the host
+    function _G.PatchbayTakeJump(host)
+        local ask = r.GetExtState("TK Patchbay", "goto")
+        if ask == "" then return false end
+        local to, tguid, fguid, at = ask:match("^([^|]*)|([^|]*)|([^|]*)|([%d%.]+)$")
+        if to and to ~= host then return false end
+        r.DeleteExtState("TK Patchbay", "goto", false)
+        if not to or math.abs(r.time_precise() - tonumber(at)) > 60 then return false end
+        if tguid == "" then -- the tracks
+            PatchbayFxNodeExit()
+            return true
+        end
+        local track
+        for i = -1, r.CountTracks(0) - 1 do
+            local t = i < 0 and r.GetMasterTrack(0) or r.GetTrack(0, i)
+            if r.GetTrackGUID(t) == tguid then track = t end
+        end
+        if not track then return false end
+        if not r.IsTrackSelected(track) or r.CountSelectedTracks2(0, true) ~= 1 then r.SetOnlyTrackSelected(track) end
+        if track == r.GetMasterTrack(0) then -- it has no chain view here
+            PatchbayFxNodeExit()
+            return true
+        end
+        PatchbayFxNodeEnter(tguid)
+        PB.fx_view_last_sel = tguid
+        PB.fx_view_fit_zoom = true
+        PB.fx_view_sel_api = PatchbayFxNodeApiByGuid(track, fguid)
+        return true
+    end
+end
+
+-- the host's colours are read once per frame
+function ShowRoutingPatchbay()
+    PB.shop_seen = nil
+    local ctx = GetCtx()
+    local K = PatchbayLook(true)
+    local old = PB.G.push(ctx, K)
+    PB.show()
+    PB.shots_alive(ctx)
+    PB.G.pop(ctx, old)
 end
