@@ -50,6 +50,11 @@ local function switch_look(theme)
 end
 
 local function loop()
+    -- "Back to normal REAPER" on the settings' Reset page
+    if r.GetExtState("TK_Theme_Watch", "quit") ~= "" then
+        for _, key in ipairs({ "quit", "beat", "version" }) do r.DeleteExtState("TK_Theme_Watch", key, false) end
+        return
+    end
     local now = r.time_precise()
     -- parameter numbers change with the theme: look it up again now and then
     if now >= next_check then

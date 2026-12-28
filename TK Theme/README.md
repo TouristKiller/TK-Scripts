@@ -113,6 +113,8 @@ lists, menus and borders. That takes effect after a restart.
 - **Settings:** every option on one page per area, a colour editor with a reset per colour,
   kept per look, colour processing for the whole theme, presets that remember their look, a
   factory reset that you can undo, and a Guide page that explains the theme.
+- **Back to normal REAPER** (Reset page): going back to another theme? One key switches off what TK Theme
+  has on in REAPER outside the theme. You see the list first, and your look is kept for when you come back.
 
 ## Windows only
 

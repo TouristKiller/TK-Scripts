@@ -85,6 +85,35 @@ function M.set_place(place)
     if place == "docked" then set("docked", true) end
 end
 
+-- What the project had before the choice here, and what was made of it: for the way back to another
+-- theme (TK_Theme_Back.lua). REAPER keeps these with the project, so the note is kept there too.
+-- Changed since in REAPER itself: then it isn't ours any more
+local function value() return M.place() .. "/" .. (on("right") and "right" or "left") end
+local function noted()
+    local _, s = M.E.r.GetProjExtState(0, "TK Theme", "master")
+    return s:match("^([^|]+)|([^|]+)$")
+end
+local function noting(change)
+    local now = value()
+    local was, made = noted()
+    if not was or made ~= now then was = now end
+    change()
+    made = value()
+    M.E.r.SetProjExtState(0, "TK Theme", "master", was ~= made and was .. "|" .. made or "")
+end
+function M.changed()
+    local was, made = noted()
+    return was ~= nil and made == value()
+end
+function M.back()
+    local place, side = (noted() or ""):match("^(%a+)/(%a+)$")
+    if place then
+        M.set_place(place)
+        set("right", side == "right")
+    end
+    M.E.r.SetProjExtState(0, "TK Theme", "master", "")
+end
+
 local PLACES = { { "mixer", "In the mixer" }, { "window", "Own window" }, { "docked", "Own docked window" }, { "hidden", "Hidden" } }
 
 -- the two rows: where, and (in the mixer) which side
@@ -104,7 +133,7 @@ function M.draw(id)
             r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), E.rgba(E.UI.ink))
         end
         if not usable then r.ImGui_BeginDisabled(ctx, true) end
-        if r.ImGui_Button(ctx, p[2]) and not active then M.set_place(p[1]) end
+        if r.ImGui_Button(ctx, p[2]) and not active then noting(function() M.set_place(p[1]) end) end
         if not usable then r.ImGui_EndDisabled(ctx) end
         if active then r.ImGui_PopStyleColor(ctx, 2) end
     end
@@ -119,7 +148,7 @@ function M.draw(id)
                 r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), E.rgba(E.mix(E.UI.raised, E.UI.accent, 0.55)))
                 r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), E.rgba(E.UI.ink))
             end
-            if r.ImGui_Button(ctx, side[2], 66, 0) and not active then set("right", side[1]) end
+            if r.ImGui_Button(ctx, side[2], 66, 0) and not active then noting(function() set("right", side[1]) end) end
             if active then r.ImGui_PopStyleColor(ctx, 2) end
         end
         if now ~= "mixer" then r.ImGui_EndDisabled(ctx) end

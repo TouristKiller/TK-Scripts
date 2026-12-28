@@ -67,7 +67,12 @@ else
         end
     end
     for name, cmd in pairs({ [fx] = SHOW_FX, [io_] = SHOW_SENDS }) do
-        if show[name] and r.GetToggleCommandState(cmd) ~= 1 then r.Main_OnCommand(cmd, 0) end
+        if show[name] and r.GetToggleCommandState(cmd) ~= 1 then
+            r.Main_OnCommand(cmd, 0)
+            -- noted for the way back to another theme (TK_Theme_Back.lua)
+            local on = r.GetExtState(LISTS_SECTION, "switched_on")
+            if not on:find(cmd, 1, true) then r.SetExtState(LISTS_SECTION, "switched_on", on .. " " .. cmd, true) end
+        end
     end
 end
 r.ThemeLayout_RefreshAll()

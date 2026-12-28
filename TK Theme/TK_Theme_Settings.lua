@@ -6418,6 +6418,7 @@ local function draw_presets()
 end
 
 local function draw_reset()
+    state.back.draw()
     if begin_card("Factory reset", "f") then
         hint_text("Puts every setting, colour, transport button and chosen action back to how the theme comes, and removes the metronome line from __startup.lua.")
         if IS_WINDOWS then
@@ -7367,6 +7368,29 @@ state.hints_off = r.GetExtState("TK Theme", "settings_hints_off") == "1"
 -- where the mixer shows the master (REAPER's own options, through its actions)
 state.mastermix = dofile(here .. "TK_Theme_MasterMix.lua")
 state.mastermix.bind({ r = r, ctx = ctx, UI = UI, rgba = rgba, mix = mix, state = state, row_label = row_label, LABEL_W = LABEL_W })
+
+-- back to normal REAPER for another theme (Reset page), in a file of its own too. The dark mode
+-- colours there were are noted before this window's go in
+state.back = dofile(here .. "TK_Theme_Back.lua")
+do
+    local write = ini_set
+    ini_set = function(key, value)
+        if key:find("^win32_darkmode") then state.back.note_dark(ini_get("win32_darkmode_colors"), ini_get("win32_darkmode")) end
+        return write(key, value)
+    end
+end
+state.back.bind({ r = r, ctx = ctx, windows = IS_WINDOWS, Auto = Auto, startup = startup, set_startup = set_startup,
+    start_watcher = start_watcher, master = state.mastermix, dark = dark, load_dark = load_dark,
+    norm = dark.norm, parse_dark = parse_dark, theme_dark = theme_dark_value, ini_set = ini_set, needs_restart = needs_restart,
+    watching = function()
+        local beat = tonumber(r.GetExtState("TK_Theme_Watch", "beat"))
+        return beat ~= nil and r.time_precise() - beat < 3
+    end,
+    is_bit = function(colours)
+        for _, v in ipairs(dark.BIT_SETS) do if dark.norm(colours) == dark.norm(v) then return true end end
+        return false
+    end,
+    begin_card = begin_card, hint_text = hint_text, confirm_button = confirm_button })
 
 -- the drawn pictures on choice buttons, in a file of its own too
 state.pics = dofile(here .. "TK_Theme_Pics.lua")
