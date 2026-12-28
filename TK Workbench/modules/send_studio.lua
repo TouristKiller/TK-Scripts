@@ -2238,9 +2238,9 @@ local function draw_header(app, settings, target, pinned, source_count)
 end
 
 -- Toolbar with global actions: new bus, copy/paste sends, reset solo/listen.
--- Optional companion script: TK Patchbay (standalone), a sibling of the TK
+-- Optional companion script: TK_Patchbay.lua of TK FX BROWSER, a sibling of the TK
 -- Workbench folder. It may not be installed; the button reflects that.
-local PATCHBAY_PATH = (function()
+local function patchbay_path()
   local ok, src = pcall(function() return debug.getinfo(1, "S").source end)
   if not ok or type(src) ~= "string" then return nil end
   local sep = package.config:sub(1, 1)
@@ -2248,16 +2248,18 @@ local PATCHBAY_PATH = (function()
   local workbench_dir = module_dir and module_dir:match("^(.*[\\/])[^\\/]+[\\/]$")
   local tk_scripts_dir = workbench_dir and workbench_dir:match("^(.*[\\/])[^\\/]+[\\/]$")
   if not tk_scripts_dir then return nil end
-  return tk_scripts_dir .. "FX" .. sep .. "TK_Patchbay_Standalone.lua"
-end)()
+  local dir = tk_scripts_dir .. "FX" .. sep
+  local new, old = dir .. "TK_Patchbay.lua", dir .. "TK_Patchbay_Standalone.lua"
+  return (r.file_exists(new) and new) or (r.file_exists(old) and old) or nil
+end
 
 local function patchbay_installed()
-  return PATCHBAY_PATH ~= nil and r.file_exists and r.file_exists(PATCHBAY_PATH) == true
+  return patchbay_path() ~= nil
 end
 
 local function launch_patchbay()
   if not patchbay_installed() or not r.AddRemoveReaScript then return false end
-  local cmd = r.AddRemoveReaScript(true, 0, PATCHBAY_PATH, true)
+  local cmd = r.AddRemoveReaScript(true, 0, patchbay_path(), true)
   if cmd and cmd ~= 0 then r.Main_OnCommand(cmd, 0); return true end
   return false
 end
@@ -2414,10 +2416,10 @@ local function draw_track_fader(app, settings, target)
   local installed = patchbay_installed()
   if not installed then r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), Theme.colors.text_dim) end
   if r.ImGui_Button(ctx, patch_label .. "##send_studio_patchbay", patch_w, 0) then
-    if installed then launch_patchbay() else app.status = "TK Patchbay Standalone is not installed" end
+    if installed then launch_patchbay() else app.status = "Install TK FX BROWSER for the Patchbay" end
   end
   if not installed then r.ImGui_PopStyleColor(ctx, 1) end
-  if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, installed and "Open TK Patchbay (standalone)" or "TK Patchbay Standalone is not installed") end
+  if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, installed and "Open TK Patchbay" or "Install TK FX BROWSER for the Patchbay") end
   r.ImGui_Separator(ctx)
 end
 

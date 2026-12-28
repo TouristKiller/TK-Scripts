@@ -1,8 +1,7 @@
--- @description TK Paranormal FX Bridge (drag FX from TK FX Browser into Paranormal)
+-- @description TK FX BROWSER - Paranormal FX with drag and drop
 -- @author TouristKiller
--- @version 1.0.1
--- @changelog:
---   + Fixed FX insertion when the browser clears the drag payload before Paranormal handles the mouse release.
+-- @version 3.8.0
+-- @about Starts Sexan's Paranormal FX and lets you drop FX from TK FX BROWSER, Mini or TK Workbench on it. Needs Sexan Paranormal FX Router (ReaPack)
 
 local r = reaper
 

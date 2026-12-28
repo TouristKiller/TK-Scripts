@@ -1,6 +1,7 @@
--- @description TK Patchbay: Toggle Route Audit
+-- @description TK FX BROWSER - Patchbay: Route Audit on or off
 -- @author TouristKiller
--- @version 1.0
+-- @version 3.8.0
+-- @about Opens or closes the Route Audit
 
 local r = reaper
 r.SetExtState("TK_PATCHBAY_ACTIONS", "command", "toggle_route_audit", false)

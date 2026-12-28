@@ -1,6 +1,7 @@
--- @description TK Patchbay: Focus selected tree
+-- @description TK FX BROWSER - Patchbay: Focus selected tree
 -- @author TouristKiller
--- @version 1.0
+-- @version 3.8.0
+-- @about Shows the whole folder tree of the selected tracks
 
 local r = reaper
 r.SetExtState("TK_PATCHBAY_ACTIONS", "command", "focus_selected_tree", false)

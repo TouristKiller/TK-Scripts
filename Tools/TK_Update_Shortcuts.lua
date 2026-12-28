@@ -1,7 +1,9 @@
 -- @description TK Update Shortcuts
 -- @author TouristKiller
--- @version 1.0.0
+-- @version 1.1.0
 -- @changelog:
+--   v1.1.0
+--   + Knows the new names of the Patchbay in its own window, the Patchbay actions and Paranormal Bridge (TK FX BROWSER 3.8.0)
 --   v1.0.0
 --   + First version
 -- @about
@@ -53,6 +55,16 @@ local MOVED = {
   { "Tools/TK_time selection loop color_setup", "a85935d9acd5b622b33f68bc3c92c98c0098328d", "Track/TK_ReaDecorator_Settings" },
   { "Tools/TK_Hide Item Buttons", "78e0b29154063c53e917d1dab7954c0e0ab68736", "Track/TK_ReaDecorator_Item_Buttons" },
   { "Track/TK_Arrange_Background_Presets", "d9ea09526ea55e542f7105c6e1abed466865cb9e", "Track/TK_ReaDecorator_Settings" },
+  { "FX/TK_Patchbay_Standalone", "df1269a192b5d5e041d0260f7ad13af5041f8fcf", "FX/TK_Patchbay" },
+  { "FX/TK Patchbay Actions/TK_Patchbay_Action_Auto_Layout", "945cf5c78f3a1d3cd932593157dcac9fd58d6f7d", "FX/TK_Patchbay_Auto_Layout" },
+  { "FX/TK Patchbay Actions/TK_Patchbay_Action_Center_View", "470c70d035f034a373632bf5d8a31315ca9576f7", "FX/TK_Patchbay_Center_View" },
+  { "FX/TK Patchbay Actions/TK_Patchbay_Action_Fit_View", "0f7179ed4109316e7a6c46e7c7ccb1dd14364b16", "FX/TK_Patchbay_Fit_View" },
+  { "FX/TK Patchbay Actions/TK_Patchbay_Action_Focus_Selected_Subtree", "a381fb40849563b1a0d8c9521698184812336c99", "FX/TK_Patchbay_Focus_Selected_Subtree" },
+  { "FX/TK Patchbay Actions/TK_Patchbay_Action_Focus_Selected_Tree", "d80a3cf3c89a449ada2a6826d89ff0bba43d19aa", "FX/TK_Patchbay_Focus_Selected_Tree" },
+  { "FX/TK Patchbay Actions/TK_Patchbay_Action_Show_All_Tracks", "83b3245186ac02e7ce5be03ac514a82ecec3b4fa", "FX/TK_Patchbay_Show_All_Tracks" },
+  { "FX/TK Patchbay Actions/TK_Patchbay_Action_Toggle_Cable_Shop", "59f9f629f35d6a68d5bc7ba91df82ef8cf637574", "FX/TK_Patchbay_Toggle_Cable_Shop" },
+  { "FX/TK Patchbay Actions/TK_Patchbay_Action_Toggle_Route_Audit", "1a8b730b185ff0b6e38ce165f93023fb4bfec4b0", "FX/TK_Patchbay_Toggle_Route_Audit" },
+  { "FX/TK_Paranormal_Bridge", "136dda6adfd26f9df2ad4411936b80cc17f247a1", "FX/TK_FX_BROWSER_Paranormal_Bridge" },
   { "FX/TK_Reset_FX_Tabs_Settings", "682a62c4f24f469ca2a03451cd83c6496d0743e0" },
   { "Tools/TK_Preset_Browser", "33ed3077c4934af87ad7084d8446d6a01fc5765f" },
   { "Tools/VigiLiens", "5fb1a59293cabb3d5892dd080aa321862d554d54" },
@@ -69,7 +81,7 @@ local STAYS = {
 }
 local PACKAGES = { -- start of the new script, its package
   { "TK Actions/", "TK Actions" }, { "Media/", "TK Media Explorer" }, { "FX/TK_Slot_Machine", "TK Slot Machine" },
-  { "FX/TK_FX_Tabs", "TK FX Tabs" }, { "FX/TK_FX_BROWSER", "TK FX BROWSER" }, { "Track/", "TK ReaDecorator" },
+  { "FX/TK_FX_Tabs", "TK FX Tabs" }, { "FX/TK_FX_BROWSER", "TK FX BROWSER" }, { "FX/TK_Patchbay", "TK FX BROWSER" }, { "Track/", "TK ReaDecorator" },
 }
 
 local ROOT = r.GetResourcePath() .. "/"

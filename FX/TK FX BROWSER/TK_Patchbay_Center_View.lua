@@ -1,6 +1,7 @@
--- @description TK Patchbay: Center view
+-- @description TK FX BROWSER - Patchbay: Center view
 -- @author TouristKiller
--- @version 1.0
+-- @version 3.8.0
+-- @about Centers the view of the open Patchbay
 
 local r = reaper
 r.SetExtState("TK_PATCHBAY_ACTIONS", "command", "center_view", false)

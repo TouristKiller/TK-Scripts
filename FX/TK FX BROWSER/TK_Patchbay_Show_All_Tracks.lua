@@ -1,6 +1,7 @@
--- @description TK Patchbay: Show all tracks
+-- @description TK FX BROWSER - Patchbay: Show all tracks
 -- @author TouristKiller
--- @version 1.0
+-- @version 3.8.0
+-- @about Shows all tracks again
 
 local r = reaper
 r.SetExtState("TK_PATCHBAY_ACTIONS", "command", "show_all_tracks", false)

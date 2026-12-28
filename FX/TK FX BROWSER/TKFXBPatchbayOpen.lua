@@ -2,7 +2,7 @@
 --   local P = dofile(<this file>)   P.open(track, fx_guid)
 -- The Patchbay that is on screen takes it: on its own, in TK FX BROWSER or in Mini. With none on
 -- screen the one on its own is started, or TK FX BROWSER. This file being here means the Patchbay
--- beside it can do this. It is in two ReaPack packages, so it has two names with the same contents.
+-- beside it can do this.
 local r = reaper
 local dir = (debug.getinfo(1, "S").source:match("^@?(.*[/\\])") or "")
 -- without "..", so that the script started is the action that is already in the list
@@ -13,7 +13,7 @@ end
 local M = { api = 1 }
 
 local HOSTS = {
-    { id = "alone", file = "TK_Patchbay_Standalone.lua" },
+    { id = "alone", file = "TK_Patchbay.lua" },
     { id = "browser", file = "TK_FX_BROWSER.lua", section = "TK_FX_BROWSER" },
     { id = "mini", file = "TK_FX_BROWSER Mini.lua", section = "TK_FX_BROWSER_MINI" },
 }
@@ -110,10 +110,8 @@ local function own_setting(k) return k:find("^patchbay_") ~= nil or k:find("^rou
 
 function M.tabs(host)
     local path, text
-    for _, n in ipairs({ "TKFXBPatchbay.lua", "TKFXBPatchbay_Standalone.lua" }) do
-        local s = not text and read(dir .. n)
-        if s and s:find("PatchbayTabs", 1, true) then path, text = dir .. n, s end
-    end
+    local s = read(dir .. "TKFXBPatchbay.lua")
+    if s and s:find("PatchbayTabs", 1, true) then path, text = dir .. "TKFXBPatchbay.lua", s end
     if not text then return nil end
 
     local T, on, env, failed = {}, "grid", nil, nil

@@ -26,7 +26,7 @@ v2.3.2:
 
  <category name="TK Workbench">
      <reapack name="TK_Workbench.lua" type="script" desc="TK Workbench">
-    <version name="1.0.28" author="TouristKiller" time="2026-12-28T01:16:00Z">
+    <version name="1.0.29" author="TouristKiller" time="2026-12-28T22:19:07Z">
      <source main="main">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/TK_Workbench.lua</source>
      <source main="main" file="TK_Workbench_2.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/TK_Workbench_2.lua</source>
      <source main="main" file="TK_Instrument_Rack_Horizontal.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/TK_Instrument_Rack_Horizontal.lua</source>
@@ -368,6 +368,9 @@ v2.3.2:
     <source file="core/screenshots/TK_Screenshot_Load.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/core/screenshots/TK_Screenshot_Load.lua</source>
     <source file="core/screenshots/TK_Screenshot_Engine.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/core/screenshots/TK_Screenshot_Engine.lua</source>
     <changelog><![CDATA[
+v1.0.29:
++ Send Studio: the Patchbay button opens the Patchbay that now comes with TK FX BROWSER 3.8.0. The separate TK Patchbay Viewer still works too
+
 v1.0.28:
 + Fixed: on a very small panel, Arrange BG, FX Chain Builder, Project Browser, Plugin Browser and Script Launcher could stop with an ImGui_EndChild error.
 ]]></changelog>
@@ -1856,7 +1859,7 @@ v1.0.0
 
  <category name="FX">
     <reapack name="TK_FX_BROWSER.lua" type="script" desc="TK FX BROWSER">
-    <version name="3.7.0" author="TouristKiller" time="2026-12-28T18:02:38Z">
+    <version name="3.8.0" author="TouristKiller" time="2026-12-28T22:19:07Z">
     <source main="main">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/TK_FX_BROWSER.lua</source>
     <source file="TKFXBStudio.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/TKFXBStudio.lua</source>
     <source file="fonts/BarlowSemiCondensed-Medium-TKFXB.ttf">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/fonts/BarlowSemiCondensed-Medium-TKFXB.ttf</source>
@@ -1889,7 +1892,24 @@ v1.0.0
     <source file="TK_Screenshot_Load.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/TK_Screenshot_Load.lua</source>
     <source file="TK_Screenshot_Engine.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/TK_Screenshot_Engine.lua</source>
     <source file="TK_Screenshot_Window.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/TK_Screenshot_Window.lua</source>
+    <source main="main" file="TK_Patchbay.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/TK_Patchbay.lua</source>
+    <source main="main" file="TK_Patchbay_Auto_Layout.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/TK_Patchbay_Auto_Layout.lua</source>
+    <source main="main" file="TK_Patchbay_Center_View.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/TK_Patchbay_Center_View.lua</source>
+    <source main="main" file="TK_Patchbay_Fit_View.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/TK_Patchbay_Fit_View.lua</source>
+    <source main="main" file="TK_Patchbay_Focus_Selected_Subtree.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/TK_Patchbay_Focus_Selected_Subtree.lua</source>
+    <source main="main" file="TK_Patchbay_Focus_Selected_Tree.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/TK_Patchbay_Focus_Selected_Tree.lua</source>
+    <source main="main" file="TK_Patchbay_Show_All_Tracks.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/TK_Patchbay_Show_All_Tracks.lua</source>
+    <source main="main" file="TK_Patchbay_Toggle_Cable_Shop.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/TK_Patchbay_Toggle_Cable_Shop.lua</source>
+    <source main="main" file="TK_Patchbay_Toggle_Route_Audit.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/TK_Patchbay_Toggle_Route_Audit.lua</source>
+    <source main="main" file="TK_FX_BROWSER_Paranormal_Bridge.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/TK_FX_BROWSER_Paranormal_Bridge.lua</source>
                 <changelog><![CDATA[
+v3.8.0:
++ New in this package: the Patchbay in its own window, TK_Patchbay. It was the separate package TK Patchbay Viewer. Your settings stay
++ New in this package: the eight Patchbay actions, such as TK_Patchbay_Fit_View and TK_Patchbay_Auto_Layout
++ New in this package: TK_FX_BROWSER_Paranormal_Bridge, which was a separate package too
++ These actions have new names. TK Update Shortcuts 1.1.0 gives them to your shortcuts and toolbar buttons
++ Patchbay: the notes panel follows the track you select in REAPER
+
 v3.7.0:
 + New look for the Patchbay: calmer nodes and cables, the same style as TK Grid, and text that stays readable when you zoom out
 + Patchbay: it follows the colours of TK FX BROWSER, in the Studio and the Classic look
@@ -1902,38 +1922,7 @@ v3.7.0:
     </version>
     </reapack>
 
-    <reapack name="TK_Patchbay_Standalone.lua" type="script" desc="TK Patchbay Viewer (Standalone)">
-    <version name="1.4.0" author="TouristKiller" time="2026-12-28T18:02:38Z">
-    <source main="main">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/TK_Patchbay_Standalone.lua</source>
-    <source file="TKFXBPatchbay_Standalone.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/TKFXBPatchbay.lua</source>
-    <source file="TKFXBPatchbayOpen_Standalone.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/TKFXBPatchbayOpen.lua</source>
-                <changelog><![CDATA[
-v1.4.0:
-+ New look for the Patchbay: calmer nodes and cables, the same style as TK Grid, and text that stays readable when you zoom out
-+ Changed: the six colour themes are replaced by two choices: Studio, and Follow REAPER theme
-+ Patchbay and TK Grid work together. The Patchbay button in TK Grid shows that Grid in the FX chain of its track, and Open in Grid in the Patchbay goes back
-+ Patchbay inside TK Grid: TK Grid now has the tabs Project, Chain and Grid. This needs the TK Theme Bit version that came out together with this one
-+ Patchbay: faster in large projects with many sends
-+ Fixed: REAPER could crash when the Patchbay was a hidden tab in a docker and showed FX screenshots
-]]></changelog>
-    </version>
-    </reapack>
 
-    <reapack name="TK_Patchbay_Actions.lua" type="script" desc="TK Patchbay assignable actions">
-    <version name="1.0.0" author="TouristKiller" time="2026-06-06T20:00:00Z">
-    <source main="main" file="TK Patchbay Actions/TK_Patchbay_Action_Fit_View.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/TK%20Patchbay%20Actions/TK_Patchbay_Action_Fit_View.lua</source>
-    <source main="main" file="TK Patchbay Actions/TK_Patchbay_Action_Center_View.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/TK%20Patchbay%20Actions/TK_Patchbay_Action_Center_View.lua</source>
-    <source main="main" file="TK Patchbay Actions/TK_Patchbay_Action_Auto_Layout.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/TK%20Patchbay%20Actions/TK_Patchbay_Action_Auto_Layout.lua</source>
-    <source main="main" file="TK Patchbay Actions/TK_Patchbay_Action_Focus_Selected_Tree.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/TK%20Patchbay%20Actions/TK_Patchbay_Action_Focus_Selected_Tree.lua</source>
-    <source main="main" file="TK Patchbay Actions/TK_Patchbay_Action_Focus_Selected_Subtree.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/TK%20Patchbay%20Actions/TK_Patchbay_Action_Focus_Selected_Subtree.lua</source>
-    <source main="main" file="TK Patchbay Actions/TK_Patchbay_Action_Show_All_Tracks.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/TK%20Patchbay%20Actions/TK_Patchbay_Action_Show_All_Tracks.lua</source>
-    <source main="main" file="TK Patchbay Actions/TK_Patchbay_Action_Toggle_Cable_Shop.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/TK%20Patchbay%20Actions/TK_Patchbay_Action_Toggle_Cable_Shop.lua</source>
-    <source main="main" file="TK Patchbay Actions/TK_Patchbay_Action_Toggle_Route_Audit.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/TK%20Patchbay%20Actions/TK_Patchbay_Action_Toggle_Route_Audit.lua</source>
-                <changelog><![CDATA[
-+ Initial release - installs assignable Patchbay actions for view, layout, focus, Cable Shop, and Route Audit commands
-]]></changelog>
-    </version>
-    </reapack>
 
 
 
@@ -2026,20 +2015,6 @@ v1.2.3:
     </reapack>
 
 
-    <reapack name="TK_Paranormal_Bridge.lua" type="script" desc="TK Paranormal FX Bridge">
-    <version name="1.0.1" author="TouristKiller" time="2026-08-10T19:54:39Z">
-    <source main="main">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK_Paranormal_Bridge.lua</source>
-                <changelog><![CDATA[
-+ Fixed FX insertion when the browser clears the drag payload before Paranormal handles the mouse release.
-]]></changelog>
-    </version>
-    <version name="1.0.0" author="TouristKiller" time="2026-07-08T20:00:00Z">
-    <source main="main">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK_Paranormal_Bridge.lua</source>
-                <changelog><![CDATA[
-+ Initial release - Launches Sexan's Paranormal FX and lets you drop plugins from TK FX Browser / Mini or the TK Workbench Plugin Browser straight onto serial "+" and parallel "||" insert points (including inside containers and on empty chains). Requires 'Sexan Paranormal FX Router' (ReaPack).
-]]></changelog>
-    </version>
-    </reapack>
 
 </category>
 
@@ -2256,13 +2231,12 @@ v1.6.1:
 Install the new packages, but do not uninstall the old ones yet: REAPER then forgets their shortcuts.\par
 Run this action, close REAPER, start it again and run it once more. After that you can uninstall it.}]]></description>
     </metadata>
-    <version name="1.0.0" author="TouristKiller" time="2026-12-28T20:24:28Z">
+    <version name="1.1.0" author="TouristKiller" time="2026-12-28T22:19:07Z">
     <source main="main">https://github.com/TouristKiller/TK-Scripts/raw/master/Tools/TK_Update_Shortcuts.lua</source>
     <changelog><![CDATA[
-v1.0.0:
+v1.1.0:
++ Knows the new names of the Patchbay in its own window, the Patchbay actions and Paranormal Bridge (TK FX BROWSER 3.8.0)
 + Gives your shortcuts, toolbar buttons, menus, mouse modifiers, custom actions and TK Transport buttons the new names of my scripts
-+ Shows what it found first, and makes a backup
-+ Knows the new names of TK FX BROWSER 3.6.0, TK ReaDecorator 3.0.0, TK Actions, TK Media Explorer, TK Slot Machine and TK FX Tabs
 ]]></changelog>
     </version>
     </reapack>

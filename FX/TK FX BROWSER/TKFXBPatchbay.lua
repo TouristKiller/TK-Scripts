@@ -1,7 +1,5 @@
--- The Patchbay, once: drawn inside TK FX BROWSER and by TK_Patchbay_Standalone.lua, which
--- opens a window of its own around it. In the repository there is only this file. ReaPack
--- installs it twice, for the standalone package as TKFXBPatchbay_Standalone.lua, because two
--- packages cannot own the same file.
+-- The Patchbay, once: drawn inside TK FX BROWSER and by TK_Patchbay.lua, which opens a window
+-- of its own around it.
 -- The host gives: the globals ctx, config and SaveConfig, and PatchbayColours for its colours.
 -- Inside TK Grid (TKFXBPatchbayOpen.lua) there is also PatchbayTabs: a third tab, Grid, beside Project and Chain.
 local r = reaper
@@ -4837,9 +4835,25 @@ function RenderNotesHeader(ctx, pinned)
     return close_clicked
 end
 
+-- whose notes: the track whose chain is open, else the one selected here, else the one selected in REAPER.
+-- A node that was clicked here counts only as long as REAPER has not moved on to another track
+function NotesTarget()
+    local track = PatchbayFxNodeResolveTrack()
+    if not track then
+        local here = GetSelectedPatchbayTracks()
+        for i = 1, #here do
+            if r.IsTrackSelected(here[i].track) then return here[i] end
+        end
+        track = r.GetSelectedTrack(0, 0)
+        if not track then return here[1] end
+    end
+    if track == r.GetMasterTrack(0) then return nil end
+    local _, name = r.GetTrackName(track)
+    return { track = track, guid = r.GetTrackGUID(track), name = name }
+end
+
 function NotesRenderBodyAndFooter(ctx, cfg, source)
-    local selected = GetSelectedPatchbayTracks()
-    local target = selected[1]
+    local target = NotesTarget()
     local body_h = -36
 
     if target and target.guid and target.guid ~= MASTER_GUID then

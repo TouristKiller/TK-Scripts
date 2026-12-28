@@ -1,8 +1,15 @@
 -- @description TK FX BROWSER
 -- @author TouristKiller
--- @version 3.7.0
+-- @version 3.8.0
 -- @changelog:
 --[[
+    v3.8.0:
+        + New in this package: the Patchbay in its own window, TK_Patchbay. It was the separate package TK Patchbay Viewer. Your settings stay
+        + New in this package: the eight Patchbay actions, such as TK_Patchbay_Fit_View and TK_Patchbay_Auto_Layout
+        + New in this package: TK_FX_BROWSER_Paranormal_Bridge, which was a separate package too
+        + These actions have new names. TK Update Shortcuts 1.1.0 gives them to your shortcuts and toolbar buttons
+        + Patchbay: the notes panel follows the track you select in REAPER
+
     v3.7.0:
         + New look for the Patchbay: calmer nodes and cables, the same style as TK Grid, and text that stays readable when you zoom out
         + Patchbay: it follows the colours of TK FX BROWSER, in the Studio and the Classic look

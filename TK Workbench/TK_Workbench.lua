@@ -1,7 +1,9 @@
 -- @description TK Workbench
 -- @author TouristKiller
--- @version 1.0.28
+-- @version 1.0.29
 -- @changelog:
+-- v1.0.29
+--   + Send Studio: the Patchbay button opens the Patchbay that now comes with TK FX BROWSER 3.8.0. The separate TK Patchbay Viewer still works too.
 -- v1.0.28
 --   + Fixed: on a very small panel, Arrange BG, FX Chain Builder, Project Browser, Plugin Browser and Script Launcher could stop with an ImGui_EndChild error.
 -- v1.0.27
