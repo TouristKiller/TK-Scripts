@@ -1,8 +1,11 @@
 -- @description VIGILIENS
 -- @author TouristKiller
--- @version 0.2.0
+-- @version 0.2.1
 -- @changelog:
---[[       * initial release
+--[[       0.2.1
+           + Fixed: the script did not start with a recent ReaImGui
+           0.2.0
+           * initial release
 ]]--        
 
 -- VIGILIENS - Script for opening links in a menu with images --
@@ -12,6 +15,14 @@ if not reaper.APIExists("JS_Window_SetPosition") then
     reaper.ShowMessageBox("JS API niet gevonden. Zorg ervoor dat de SWS en JS extensions geïnstalleerd zijn.", "Error", 0)
     return
 end
+
+if not reaper.ImGui_GetBuiltinPath then
+    reaper.ShowMessageBox("This script requires the ReaImGui extension 0.9 or newer.", "Error", 0)
+    return
+end
+-- Written for the ReaImGui 0.9 functions; this keeps them working in newer versions
+package.path = reaper.ImGui_GetBuiltinPath() .. '/?.lua'
+require 'imgui' '0.9'
 
 local script_path = debug.getinfo(1, "S").source:match("@?(.*[/\\])")
 local os_separator = package.config:sub(1, 1)
@@ -247,10 +258,10 @@ function Main()
                 
             end
             reaper.ImGui_End(ctx)
-            reaper.ImGui_PopFont(ctx)
-            reaper.ImGui_PopStyleVar(ctx, 2)
-            reaper.ImGui_PopStyleColor(ctx, 6)
         end
+        reaper.ImGui_PopFont(ctx)
+        reaper.ImGui_PopStyleVar(ctx, 2)
+        reaper.ImGui_PopStyleColor(ctx, 6)
     end
 
     if menu_open then
