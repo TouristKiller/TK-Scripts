@@ -589,6 +589,261 @@ V.G = { text = text, fit = fit, tw = tw, rect = rect, edge = edge, line = line, 
   key = key, pan = pan_box, shade = shade, parent = parent_name,
   RED = RED, GOLD = GOLD, REC = REC, MON = MON, AUTO = AUTO }
 
+---------------------------------------------------------------- the channel in the Bitwig layout
+-- The same channel in Bit's own look, at the left of the devices and always in sight: "slim" (pan, the keys, fader
+-- and meter) or "full" (input, output, pan and width, notes too). Off until it is asked for: ExtState
+-- "TK Bit Devices" / "channel", the key at the left of the panel's head and its "..." menu.
+V.CHW = { slim = 120, full = 222 }
+V.CHM = { { "off", "Off", "No channel panel" }, { "slim", "Narrow", "Pan, mute, solo, record, monitor, fader and meter" },
+  { "full", "Full", "Input, output, pan and width, notes, fader and meter" } }
+function V.chan_mode()
+  if not S.chanm then
+    local m = r.GetExtState("TK Bit Devices", "channel")
+    S.chanm = V.CHW[m] and m or "off"
+  end
+  return S.chanm
+end
+function V.chan_set(m)
+  S.chanm = m
+  r.SetExtState("TK Bit Devices", "channel", m == "off" and "" or m, true)
+end
+-- the key in the panel's head: off, narrow, full, off
+function V.chan_key(dl, x, y)
+  V.use()
+  local m = V.chan_mode()
+  local hit, hov = area("##chkey", x, y, 22, 16, "Channel panel: " .. ({ off = "off", slim = "narrow", full = "full" })[m]
+    .. "\nClick: " .. ({ off = "narrow", slim = "full", full = "off" })[m])
+  local c = m ~= "off" and C.accent or hov and C.text or C.dim
+  for k = 0, 2 do
+    local fx, fy = x + 6 + k * 5, y + ({ 10, 5.5, 8 })[k + 1]
+    line(dl, fx, y + 3, fx, y + 13, c, 1)
+    rect(dl, fx - 2, fy - 1.5, fx + 2, fy + 1.5, c, 0.5)
+  end
+  if hit then V.chan_set(({ off = "slim", slim = "full", full = "off" })[m]) end
+end
+-- how it is shown in a panel this wide: narrower, or not at all, when the devices would have no room left
+function V.chan_fit(aw)
+  local m = V.chan_mode()
+  if m == "full" and aw < V.CHW.full + 180 then m = "slim" end
+  if m == "slim" and aw < V.CHW.slim + 130 then m = "off" end
+  return m
+end
+
+local PANM = { { -1, "Project default" }, { 3, "Stereo balance / mono pan" }, { 5, "Stereo pan (with width)" }, { 6, "Dual pan" }, { 0, "REAPER 3.x balance" } }
+local function pan_menu(tr)
+  if not r.ImGui_BeginPopup(ctx, "##chpm") then return end
+  U.mhead("Pan of this track")
+  local cur = math.floor(r.GetMediaTrackInfo_Value(tr, "I_PANMODE"))
+  for _, q in ipairs(PANM) do
+    if U.mi(q[2], nil, q[1] == cur) then r.SetMediaTrackInfo_Value(tr, "I_PANMODE", q[1]) undo("pan mode") end
+  end
+  r.ImGui_EndPopup(ctx)
+end
+-- a knob from -1 to 1: drag (Shift: fine), double-click: reset, right-click: the kind of pan. set(v, done)
+local function chan_knob(dl, id, cx, cy, v, label, val, reset, set, tip)
+  local _, hov, act = area(id, cx - 14, cy - 14, 28, 28)
+  if r.ImGui_IsItemActivated(ctx) then S.ch_k = { id = id, v = v } end
+  local d = S.ch_k and S.ch_k.id == id and S.ch_k
+  if act and d then
+    local _, dy = r.ImGui_GetMouseDelta(ctx)
+    if dy and dy ~= 0 then
+      d.v = math.max(-1, math.min(1, d.v - dy / 80 * (H.mods() and 0.1 or 1)))
+      d.moved = true
+      set(d.v, false)
+    end
+    v = d.v
+  end
+  if r.ImGui_IsItemDeactivated(ctx) and d then
+    if d.moved then set(d.v, true) end
+    S.ch_k = nil
+  end
+  if hov and r.ImGui_IsMouseDoubleClicked(ctx, 0) then set(reset, true) S.ch_k, v = nil, reset end
+  if r.ImGui_IsItemClicked(ctx, 1) then r.ImGui_OpenPopup(ctx, "##chpm") end
+  local t = (v + 1) / 2
+  U.knob(dl, cx, cy, 11, t, t, false, hov, nil, nil, { org = 0.5, light = true })
+  if act then r.ImGui_SetTooltip(ctx, val(v))
+  elseif hov then r.ImGui_SetTooltip(ctx, tip .. ": " .. val(v) .. "\nDrag (Shift: fine), double-click: reset, right-click: kind of pan") end
+  text(dl, cx, cy + 22, label, C.label, 11, false, "c")
+  return v
+end
+local function pan_text(v)
+  local n = math.floor(math.abs(v) * 100 + 0.5)
+  return n == 0 and "C" or n .. (v < 0 and " L" or " R")
+end
+local function width_text(v) return ("%d %%"):format(math.floor(v * 100 + (v < 0 and -0.5 or 0.5))) end
+-- the first knob, and with two = true the second one (width, or the right side of a dual pan)
+local function chan_pans(tr, dl, x1, x2, cy, vals)
+  local ok, p1, p2, mode = r.GetTrackUIPan(tr)
+  if not ok then p1, p2, mode = 0, 1, 3 end
+  local function at(cx, v, f) if vals then text(dl, cx, cy + 35, f(v), C.text, 10, false, "c") end end
+  if mode == 6 then
+    local function dual(key, what)
+      return function(v, done) r.SetMediaTrackInfo_Value(tr, key, v) if done then undo(what) end end
+    end
+    at(x1, chan_knob(dl, "##chp1", x1, cy, p1, x2 and "Left" or "Pan L", pan_text, -1, dual("D_DUALPANL", "pan left"), "Pan of the left side"), pan_text)
+    if x2 then at(x2, chan_knob(dl, "##chp2", x2, cy, p2, "Right", pan_text, 1, dual("D_DUALPANR", "pan right"), "Pan of the right side"), pan_text) end
+  else
+    at(x1, chan_knob(dl, "##chp1", x1, cy, p1, "Pan", pan_text, 0, function(v, done) r.SetTrackUIPan(tr, v, false, done, 2) end, "Pan"), pan_text)
+    if x2 and mode == 5 then
+      at(x2, chan_knob(dl, "##chp2", x2, cy, p2, "Width", width_text, 1, function(v, done) r.SetTrackUIWidth(tr, v, false, done, 2) end, "Width"), width_text)
+    elseif x2 then                              -- (this kind of pan has no width: a click gives the kinds)
+      local hit, hov = area("##chp2", x2 - 14, cy - 14, 28, 28, "This track's kind of pan has no width.\nClick: choose Stereo pan to get it")
+      r.ImGui_DrawList_AddCircle(dl, x2, cy, 11, hov and C.label or C.track, 24, 1.4)
+      line(dl, x2 - 4, cy, x2 + 4, cy, hov and C.text or C.dim, 1.4)
+      text(dl, x2, cy + 22, "Width", C.dim, 11, false, "c")
+      if hit then r.ImGui_OpenPopup(ctx, "##chpm") end
+    end
+  end
+  pan_menu(tr)
+end
+local BSTOPS = { { -90, 0x2F7A25FF }, { -40, 0x43982FFF }, { -18, 0x55B53EFF }, { -8, 0xE8C34AFF }, { -2, 0xF08A24FF }, { 0, 0xFF3A1EFF } }
+-- meter and fader in one lane, as Bitwig's: the handle lies over the meter. full: with numbers
+local function chan_fader(tr, dl, x, y0, y1, full)
+  local w = 20
+  local a, b = y0 + 10, y1 - 10
+  local function at(d) return b - (b - a) * pos_of(d) end
+  local function level(d) return d <= -89 and y1 - 3 or math.max(y0 + 2, math.min(y1 - 3, at(d))) end
+  rect(dl, x, y0, x + w, y1, C.field, 3)
+  local was = STOPS
+  STOPS = BSTOPS
+  for ch = 0, 1 do bar(dl, x + 3 + ch * 7.5, y0 + 2, x + 9.5 + ch * 7.5, y1 - 2, amp_db(r.Track_GetPeakInfo(tr, ch)), ch, level) end
+  STOPS = was
+  local last
+  for _, m in ipairs({ 6, 0, -6, -12, -24, -48 }) do
+    local my = math.floor(at(m)) + 0.5
+    if not last or my - last >= 9 then
+      line(dl, x + w + 3, my, x + w + 7, my, m == 0 and C.text or 0x5A5A5AFF, 1)
+      if full then text(dl, x + w + 11, my, (m > 0 and "+" or "") .. m, m == 0 and C.text or C.dim, 9) end
+      last = my
+    end
+  end
+  local db, hot = fdrag(tr, x + w / 2, y0, y1, a, b, track_db(tr))
+  local fy = math.floor(at(db))
+  local SK = r.TKBIT_SKIN
+  local off = SK and SK.off
+  if SK then SK.off = true end                  -- (the cap has its own greys in every look)
+  rect(dl, x - 6, fy - 5, x + w + 6, fy + 9, 0x00000070, 4)
+  rect(dl, x - 6, fy - 7, x + w + 6, fy + 7, hot and 0xF0F0F0FF or 0xD2D2D2FF, 3)
+  rect(dl, x - 6, fy, x + w + 6, fy + 7, hot and 0xD4D4D4FF or 0xB4B4B4FF, 3)
+  if SK then SK.off = off end
+  rect(dl, x - 4, fy - 1, x + w + 4, fy + 1, C.accent)
+end
+-- mute, solo, record, monitor: two by two, or under each other
+local function chan_keys(tr, dl, x, y, w, down1)
+  local function face(on, bg, f)
+    return function(d, cx, cy, ink)
+      if on and bg then rect(d, cx - w / 2 + 1, cy - 9, cx + w / 2 - 1, cy + 9, bg, 2) end
+      f(d, cx, cy, ink)
+    end
+  end
+  local function letter(s) return function(d, cx, cy, ink) text(d, cx, cy + 0.5, s, ink, 11, true, "c") end end
+  local mute, solo = r.GetMediaTrackInfo_Value(tr, "B_MUTE") >= 0.5, r.GetMediaTrackInfo_Value(tr, "I_SOLO") > 0
+  local n = 0
+  local function k(id, f, on, tip)
+    local kx, ky = x + (down1 and 0 or n % 2 * (w + 3)), y + (down1 and n * 23 or n // 2 * 23)
+    n = n + 1
+    r.ImGui_SetCursorScreenPos(ctx, kx, ky)
+    return U.key(id, f, on, w, 20, tip)
+  end
+  if k("chm", face(mute, nil, letter("M")), mute, "Mute") then r.SetTrackUIMute(tr, mute and 0 or 1, 2) undo("mute") end
+  if k("chs", face(solo, 0xE8C34AFF, letter("S")), solo, "Solo") then r.SetTrackUISolo(tr, solo and 0 or 1, 2) undo("solo") end
+  if not is_master(tr) then
+    local arm, mon = r.GetMediaTrackInfo_Value(tr, "I_RECARM") >= 0.5, math.floor(r.GetMediaTrackInfo_Value(tr, "I_RECMON"))
+    if k("chr", face(arm, 0xD8372AFF, function(d, cx, cy) r.ImGui_DrawList_AddCircleFilled(d, cx, cy, 4.2, arm and 0xFFFFFFFF or 0xC03A2EFF, 18) end), arm, "Record arm") then
+      r.SetTrackUIRecArm(tr, arm and 0 or 1, 2)
+      undo("record arm")
+    end
+    if k("chi", face(mon > 0, nil, function(d, cx, cy, ink)
+      r.ImGui_DrawList_AddCircle(d, cx, cy, 4.4, ink, 18, 1.3)
+      r.ImGui_DrawList_PathArcTo(d, cx, cy, 4.4, math.pi / 2, math.pi * 1.5, 12)
+      r.ImGui_DrawList_PathFillConvex(d, ink)
+      if mon == 2 then text(d, cx + 9, cy, "A", ink, 9, true, "c") end
+    end), mon > 0, "Monitor the input: " .. ({ [0] = "off", "on", "auto (not while playing)" })[mon]) then
+      r.SetTrackUIInputMonitor(tr, (mon + 1) % 3, 2)
+      undo("input monitor")
+    end
+  end
+  return y + (down1 and n * 23 or (n + 1) // 2 * 23)
+end
+local function chan_field(dl, id, x, y, w, lab, s, popup, tip)
+  local hit, hov = area(id, x, y, w, 20, tip)
+  rect(dl, x, y, x + w, y + 20, C.field, 3)
+  if hov then edge(dl, x, y, x + w, y + 20, C.track, 3) end
+  local tx = x + (lab and 28 or 5)
+  if lab then text(dl, x + 6, y + 10.5, lab, C.dim, 10) end
+  local e = lab and x + w - 15 or x + w - 5
+  local f = fit(s, e - tx, 11)
+  if lab then text(dl, tx, y + 10.5, f, C.text, 11) down(dl, x + w - 9, y + 10, C.icon) else text(dl, x + w / 2, y + 10.5, f, C.text, 11, false, "c") end
+  if hit then r.ImGui_OpenPopup(ctx, popup) end
+end
+local function chan_auto(tr, dl, x, y, w, lab)
+  local mode = math.floor(r.GetMediaTrackInfo_Value(tr, "I_AUTOMODE"))
+  chan_field(dl, "##chauto", x, y, w, lab, AUTO[mode] or "?", "##svautom", "Automation mode: " .. (AUTO[mode] or "?"))
+  V.auto_menu(tr, mode)
+end
+local function chan_notes(tr, dl, x, y, w, y1)
+  if N.get(tr).other then V.note_switch(dl, tr, x, y, w) y = y + 17 end
+  local note, tip = V.note(tr)
+  local hit, hov = area("##chnote", x, y, w, y1 - y, tip)
+  rect(dl, x, y, x + w, y1, C.field, 3)
+  if hov then edge(dl, x, y, x + w, y1, C.track, 3) end
+  text(dl, x + 6, y + 9, "NOTES", note ~= "" and C.accent or C.dim, 9, true)
+  if note ~= "" then
+    r.ImGui_DrawList_PushClipRect(dl, x + 4, y + 16, x + w - 4, y1 - 2, true)
+    V.note_draw(dl, tr, x + 6, y + 18, w - 12, y1)
+    r.ImGui_DrawList_PopClipRect(dl)
+  end
+  if hit then r.ImGui_OpenPopup(ctx, "##svnotes") end
+  V.note_menu(tr)
+end
+-- the panel, m = "slim" or "full"; the lower it is, the fewer parts it shows
+function V.chan(tr, m, x, y, h)
+  V.use()
+  local dl = r.ImGui_GetWindowDrawList(ctx)
+  local w, master = V.CHW[m], is_master(tr)
+  r.ImGui_PushID(ctx, "bitchan" .. r.GetTrackGUID(tr))
+  rect(dl, x, y, x + w, y + h, C.dev, 6)
+  D.trackstrip(tr, x, y, h)
+  D.pane(dl, x + 27, y + 2, x + w - 2, y + h - 2)
+  local t, f = y + 8, y + h - 8
+  local db = track_db(tr)
+  local num = db <= -149 and "-inf" or (("%.1f"):format(db):gsub("^%-0%.0$", "0.0"))
+  if m == "full" then
+    local L, cw, cy = x + 34, 98, t
+    if not master and f - t >= 92 then
+      chan_field(dl, "##chin", L, cy, cw, "In", V.input_name(math.floor(r.GetMediaTrackInfo_Value(tr, "I_RECINPUT"))), "##svin", "Record input")
+      V.input_menu(tr)
+      chan_field(dl, "##chout", L, cy + 23, cw, "Out", r.GetMediaTrackInfo_Value(tr, "B_MAINSEND") >= 0.5 and parent_name(tr) or "None", "##svout", "Output")
+      V.output_menu(tr)
+      cy = cy + 50
+    end
+    chan_pans(tr, dl, L + 26, L + 72, cy + 16, true)
+    cy = cy + 60
+    if N and not master and f - cy >= 34 then chan_notes(tr, dl, L, cy, cw, f) end
+    line(dl, L + cw + 7.5, t, L + cw + 7.5, f, C.line, 1)
+    local R = L + cw + 15
+    cy = chan_keys(tr, dl, R, t, 31, false)
+    if f - cy >= 126 then
+      chan_auto(tr, dl, R, f - 20, 65, nil)
+      f = f - 25
+    end
+    if f - cy >= 56 then
+      fvalue(tr, dl, R, R + 65, cy - 1, db, num .. " dB", 11)
+      chan_fader(tr, dl, R + 11, cy + 19, f, true)
+    end
+  else
+    local L = x + 34
+    chan_pans(tr, dl, L + 15, nil, t + 15, false)
+    fvalue(tr, dl, L + 36, L + 80, t + 1, db, num, 12)
+    text(dl, L + 58, t + 25, "dB", C.dim, 10, false, "c")
+    local cy = t + 47
+    if f - cy >= 56 then chan_fader(tr, dl, L + 5, cy, f, false) end
+    local ky = chan_keys(tr, dl, L + 42, cy, 34, true)
+    if f - 20 >= ky then chan_auto(tr, dl, L + 42, f - 20, 34, nil) end
+  end
+  r.ImGui_PopID(ctx)
+end
+
 ---------------------------------------------------------------- inserts and sends
 -- the sends of a track; REAPER counts its hardware outputs apart
 local function sends(tr)

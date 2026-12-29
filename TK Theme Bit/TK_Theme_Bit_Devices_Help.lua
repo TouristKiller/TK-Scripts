@@ -67,6 +67,9 @@ return {
     { "k", "Shift+wheel, or drag with the middle mouse button", "Move the row sideways." },
     { "i", "Track strip", "First in the row: the track's colour, its kind (audio, instrument, group, master) and "
       .. "its name. Its arrow icon shows the track's own modulators (on the master: the project's), its knob icon the remotes." },
+    { "i", "Channel panel", "The key with three small sliders, at the left of the panel's head: off, narrow or full (also in the \"...\" menu). "
+      .. "Narrow: pan, volume, mute, solo, record, monitor and the fader with its meter. Full: input, output, width and notes too. "
+      .. "Shift-drag: fine, double-click: reset. Width needs Stereo pan: right-click the pan knob for the kinds." },
     { "h", "Remotes: eight knobs per track, eight for the project" },
     { "i", "What they are", "The round knob icon in the track strip opens them beside it. Track: the eight knobs of this track. "
       .. "Project: the same eight on every track (they live on the master track). A remote can drive parameters of any device, "

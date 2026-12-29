@@ -7491,6 +7491,7 @@ function U.head(title)
   local tw, th = r.ImGui_CalcTextSize(ctx, title)
   r.ImGui_DrawList_AddText(dl, x + math.max(0, (w - 40 - tw) / 2), y + (16 - th) / 2, C.headtext, title)
   r.ImGui_PopFont(ctx)
+  if M.SV then M.SV.chan_key(dl, x, y) end       -- (at the left: the channel panel, off / narrow / full)
   -- "...": the panel's menu (Help, dock / float, plug-in screenshots); then the cross
   S.docked = r.ImGui_IsWindowDocked(ctx)          -- (asked here: inside the menu it is the menu's)
   r.ImGui_SetCursorScreenPos(ctx, x + w - 38, y)
@@ -7572,6 +7573,15 @@ function D.settings_popup()
       r.ImGui_SetTooltip(ctx, "On: a chain key under every + opens a quick menu of your FX chains\n(search, recent, folders; Shift+click: in a container)")
     end
     r.ImGui_Dummy(ctx, 1, 2)
+    if M.SV and not S.sv then
+      U.text_col(C.dim, "Channel panel, left of the devices")
+      for k, o in ipairs(M.SV.CHM) do
+        if k > 1 then r.ImGui_SameLine(ctx, 0, 1) end
+        if U.key("pchan" .. k, o[2], M.SV.chan_mode() == o[1], 66, 20) then M.SV.chan_set(o[1]) end
+        if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, o[3]) end
+      end
+      r.ImGui_Dummy(ctx, 1, 2)
+    end
     local SK = r.TKBIT_SKIN
     if SK then
       U.text_col(C.dim, "Colours of all Bit windows")
@@ -30776,8 +30786,8 @@ function D.row(tr)
   S.drop_hit = nil
   S.padrects, S.fxslots, S.eqslots, S.smprects = {}, {}, {}, {}
   if not S.eq_inst then S.eq_inst = true; M.install("eq") end
-  if not sv then D.trackstrip(tr, x0, y, h) end
-  local x = sv and x0 or x0 + STRIP + 4
+  if not sv and not S.chan then D.trackstrip(tr, x0, y, h) end
+  local x = (sv or S.chan) and x0 or x0 + STRIP + 4   -- (with the channel panel the strip is there, and stays in sight)
   local ry, rh = y, h                           -- (where the devices themselves are)
   if sv then ry, rh = y + sv.HEAD, h - sv.HEAD end
   if S.rem.open then x = x + D.rempane(tr, x, ry, rh) end
@@ -31015,6 +31025,14 @@ local function frame()
   end
   U.head(say or tr == r.GetMasterTrack(0) and "Master: what is here works on the whole project"
     or (math.floor(r.GetMediaTrackInfo_Value(tr, "IP_TRACKNUMBER")) .. ": " .. tname))
+  local cx, cy = r.ImGui_GetCursorScreenPos(ctx)
+  local cw, ch = r.ImGui_GetContentRegionAvail(ctx)
+  local cm = M.SV and M.SV.chan_fit(cw) or "off"
+  S.chan = cm ~= "off" and ch >= 180      -- (lower than its keys need: the strip alone)
+  if S.chan then                                 -- (the channel: beside the row, so it does not scroll away)
+    M.SV.chan(tr, cm, cx, cy + 6, ch - 23)
+    r.ImGui_SetCursorScreenPos(ctx, cx + M.SV.CHW[cm], cy)
+  end
   D.rowchild(tr, 0, 0)
 end
 function D.rowchild(tr, w, h)
