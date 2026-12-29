@@ -380,20 +380,96 @@ function V.auto_menu(tr, mode)
   for k = 0, 5 do if U.mi(AUTO[k], nil, k == mode) then r.SetTrackAutomationMode(tr, k) undo("automation mode") end end
   r.ImGui_EndPopup(ctx)
 end
-function V.note(tr) return N.get(tr).text, N.tip(tr) end    -- the track's notes and the tooltip for them
+function V.note(tr) return N.get(tr).plain, N.tip(tr) end   -- the track's notes and the tooltip for them
+-- the notes in a box, with their bold and larger letters (smaller than in TK Notes, in proportion)
+local nl = {}
+local function note_lines(raw, base, w)
+  if nl.raw == raw and nl.base == base and nl.w == w and nl.font == font then return nl end
+  nl = { raw = raw, base = base, w = w, font = font }
+  local ln
+  local function newline() ln = { w = 0, h = 11 } nl[#nl + 1] = ln end
+  local function put(s, size, b)
+    local l = ln[#ln]
+    if l and l.size == size and l.b == b then l.s = l.s .. s
+    else l = { s = s, size = size, b = b, x = ln.w } ln[#ln + 1] = l end
+    ln.w, ln.h = l.x + tw(l.s, size, b), math.max(ln.h, size)
+  end
+  newline()
+  for _, q in ipairs(N.runs(raw)) do
+    local size = q.size and math.max(9, math.min(17, math.floor(11 * q.size / base + 0.5))) or 11
+    for part, nlc in q.s:gmatch("([^\n]*)(\n?)") do
+      for word, sp in part:gmatch("([^ \t]*)([ \t]*)") do
+        if word ~= "" then
+          if ln.w > 0 and ln.w + tw(word, size, q.bold) > w then newline() end
+          if tw(word, size, q.bold) <= w then put(word, size, q.bold)
+          else                                  -- (wider than the box: broken where it ends)
+            for c in word:gmatch("[^\x80-\xBF][\x80-\xBF]*") do
+              if ln.w > 0 and ln.w + tw(c, size, q.bold) > w then newline() end
+              put(c, size, q.bold)
+            end
+          end
+        end
+        if sp ~= "" then put(sp, size, q.bold) end
+      end
+      if nlc ~= "" then newline() end
+    end
+  end
+  return nl
+end
+function V.note_draw(dl, tr, x, y, w, y1)
+  local n = N.get(tr)
+  for _, l in ipairs(note_lines(n.text, math.max(6, n.size or 14), w)) do
+    if y >= y1 then break end
+    for _, q in ipairs(l) do
+      r.ImGui_DrawList_AddTextEx(dl, q.b and bold or font, q.size, math.floor(x + q.x), math.floor(y + (l.h - q.size) * 0.8), C.text, q.s)
+    end
+    y = y + l.h + (l.h > 11 and 2 or 0)
+  end
+end
+function V.note_both(tr) return N.get(tr).other ~= nil end
+-- a track with a note in both places: which one is shown (TK Notes' or REAPER's own). True when it was changed
+V.NSW = 66
+function V.note_switch(dl, tr, x, y, w)
+  local n = N.get(tr)
+  if not n.other then return false end
+  local h, k = 14, math.floor(w * 0.36)
+  local did = false
+  for i, o in ipairs({ { "tk", "TK", x, k, "The note of TK Notes / TK Workbench" }, { "reaper", "REAPER", x + k, w - k, "REAPER's own track note" } }) do
+    local on = n.where == o[1]
+    local hit, hov = area("##svnsw" .. i, o[3], y, o[4], h, o[5])
+    if on then rect(dl, o[3], y, o[3] + o[4], y + h, (C.text & 0xFFFFFF00) | 0x38, 2) end
+    text(dl, o[3] + o[4] / 2, y + h / 2 + 0.5, o[2], (on or hov) and C.text or C.label, 9, on, "c")
+    if hit and not on then did = o[1] end
+  end
+  edge(dl, x, y, x + w, y + h, 0x00000060, 2)
+  if did then N.show(tr, did) end
+  return did ~= false
+end
+local function note_save()                     -- what was typed goes to the note it was typed in
+  if S.sv_dirty and r.ValidatePtr(S.sv_dirty, "MediaTrack*") then N.set(S.sv_dirty, S.sv_edit, S.sv_from) end
+  S.sv_dirty = nil
+end
 function V.note_menu(tr)
   if r.ImGui_BeginPopup(ctx, "##svnotes") then
-    if r.ImGui_IsWindowAppearing(ctx) then r.ImGui_SetKeyboardFocusHere(ctx) end
-    local ch, s = r.ImGui_InputTextMultiline(ctx, "##svnotet", S.sv_edit or "", 260, 120)
-    if ch then
-      if S.sv_dirty ~= tr then S.sv_from = N.get(tr) end        -- (what it was when the writing began)
-      S.sv_edit, S.sv_dirty = s, tr
+    local new = r.ImGui_IsWindowAppearing(ctx) or not S.sv_from or S.sv_from.track ~= tr
+    if N.get(tr).other then
+      local x, y = r.ImGui_GetCursorScreenPos(ctx)
+      if V.note_switch(r.ImGui_GetWindowDrawList(ctx), tr, x, y, 90) then new = true end
+      r.ImGui_SetCursorScreenPos(ctx, x, y + 18)
     end
+    if new then                                 -- (what it was when the writing began)
+      note_save()
+      S.sv_from = N.get(tr)
+      S.sv_edit = S.sv_from.plain
+      r.ImGui_SetKeyboardFocusHere(ctx)
+    end
+    local ch, s = r.ImGui_InputTextMultiline(ctx, "##svnotet" .. (S.sv_from.where or "") .. S.sv_from.guid, S.sv_edit, 260, 120)
+    if ch then S.sv_edit, S.sv_dirty = s, tr end
     r.ImGui_EndPopup(ctx)
   end
-  if S.sv_dirty and not r.ImGui_IsPopupOpen(ctx, "##svnotes") then
-    if r.ValidatePtr(S.sv_dirty, "MediaTrack*") then N.set(S.sv_dirty, S.sv_edit, S.sv_from) end
-    S.sv_dirty, S.sv_from = nil, nil
+  if S.sv_from and not r.ImGui_IsPopupOpen(ctx, "##svnotes") then
+    note_save()
+    S.sv_from = nil
   end
 end
 local KEY = 0x00000050
@@ -430,6 +506,7 @@ local function strip_in(tr, dl, x, y, w, h)
   cy = cy + 46
   -- the notes (the Inspector's Comment)
   if N and not master and foot - cy >= 36 then
+    if N.get(tr).other then V.note_switch(dl, tr, L, cy, bw) cy = cy + 16 end
     local note, tip = V.note(tr)
     local nhit, nhov = area("##svnote", L, cy, bw, foot - cy, tip)
     rect(dl, L, cy, L + bw, foot, 0x00000038, 2)
@@ -437,10 +514,10 @@ local function strip_in(tr, dl, x, y, w, h)
     if note == "" then text(dl, L + 6, cy + 10, "Notes", C.label, 10)
     else
       r.ImGui_DrawList_PushClipRect(dl, L + 4, cy + 3, L + bw - 4, foot - 3, true)
-      r.ImGui_DrawList_AddTextEx(dl, font, 11, L + 6, cy + 5, C.text, note, bw - 12)
+      V.note_draw(dl, tr, L + 6, cy + 5, bw - 12, foot)
       r.ImGui_DrawList_PopClipRect(dl)
     end
-    if nhit then S.sv_edit = note r.ImGui_OpenPopup(ctx, "##svnotes") end
+    if nhit then r.ImGui_OpenPopup(ctx, "##svnotes") end
     V.note_menu(tr)
   end
 

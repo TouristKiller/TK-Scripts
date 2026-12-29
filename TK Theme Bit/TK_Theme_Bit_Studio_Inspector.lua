@@ -246,18 +246,23 @@ local function track_rows(tr, master)
     end)
   end
   if V.has_notes() then                         -- (the track's notes over the whole width, as Studio Pro's)
-    local dl, note, tip = r.ImGui_GetWindowDrawList(ctx), V.note(tr)
+    local dl = r.ImGui_GetWindowDrawList(ctx)
     local x, y = r.ImGui_GetCursorScreenPos(ctx)
     local w = r.ImGui_GetContentRegionAvail(ctx)
-    local first = note:match("[^\r\n]+") or ""
-    local hit, hov = G.area("##sinote", x, y, w, 20, tip)
+    local sw = V.note_both(tr) and V.NSW + 6 or 0       -- (the room for: TK Notes' or REAPER's)
     G.rect(dl, x, y, x + w, y + 20, C.box, 2)
+    if sw > 0 then V.note_switch(dl, tr, x + 4, y + 3, V.NSW) end
+    local note, tip = V.note(tr)
+    local first = note:match("[^\r\n]+") or ""
+    local hit, hov = G.area("##sinote", x + sw, y, w - sw, 20, tip)
     G.edge(dl, x, y, x + w, y + 20, hov and C.over or C.line, 2)
     local ic = hov and C.text or C.label
-    G.edge(dl, x + 6, y + 5, x + 15, y + 16, ic, 1, 1.2)
-    G.line(dl, x + 10, y + 11.5, x + 17, y + 4.5, ic, 1.8)
-    G.text(dl, x + w - 7, y + 10.5, G.fit(first ~= "" and first or "Notes", w - 32, 12), first ~= "" and C.text or C.dim, 12, false, "r")
-    if hit then S.sv_edit, S.note_row = note, true r.ImGui_OpenPopup(ctx, "##svnotes") end
+    if sw == 0 then                             -- (a sheet and a pencil)
+      G.edge(dl, x + 6, y + 5, x + 15, y + 16, ic, 1, 1.2)
+      G.line(dl, x + 10, y + 11.5, x + 17, y + 4.5, ic, 1.8)
+    end
+    G.text(dl, x + w - 7, y + 10.5, G.fit(first ~= "" and first or "Notes", w - (sw > 0 and sw + 14 or 32), 12), first ~= "" and C.text or C.dim, 12, false, "r")
+    if hit then S.note_row = true r.ImGui_OpenPopup(ctx, "##svnotes") end
     if S.note_row then V.note_menu(tr) end
   end
 end
@@ -522,7 +527,7 @@ local function channel_in(tr, x, y, w, h, dl)
       local ic = (hov or note ~= "") and C.text or C.dim
       G.edge(dl, nx - 5, foot + 5, nx + 5, foot + 17, ic, 1, 1.2)
       for k = 0, 2 do G.line(dl, nx - 2.5, foot + 8 + k * 3, nx + (k == 2 and 0.5 or 2.5), foot + 8 + k * 3, ic, 1) end
-      if hit then S.sv_edit, S.note_row = note, false r.ImGui_OpenPopup(ctx, "##svnotes") end
+      if hit then S.note_row = false r.ImGui_OpenPopup(ctx, "##svnotes") end
       if not S.note_row then V.note_menu(tr) end
     end
   end

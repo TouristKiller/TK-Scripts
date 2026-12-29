@@ -1489,7 +1489,11 @@ local function draw_track(tr)
   elseif U.NT then
     local key_ = r.GetTrackGUID(tr)
     local note = U.NT.get(tr)
-    local buf = edit_name["note" .. key_] or note.text
+    if note.other then                          -- (a note in both places: which one is shown)
+      local p = segmented("notesw", { "TK Notes", "REAPER" }, note.where == "tk" and 1 or note.where == "reaper" and 2 or 0, r.ImGui_GetContentRegionAvail(ctx))
+      if p then U.NT.show(tr, p == 1 and "tk" or "reaper") note = U.NT.get(tr) end
+    end
+    local buf = edit_name["note" .. key_] or note.plain
     r.ImGui_PushStyleColor(ctx, r.ImGui_Col_FrameBg(), C.field)
     r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), C.label)
     r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_FrameBorderSize(), 0)
