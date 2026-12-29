@@ -1,8 +1,11 @@
 -- @description TK FX BROWSER
 -- @author TouristKiller
--- @version 3.9.0
+-- @version 3.9.1
 -- @changelog:
 --[[
+    v3.9.1:
+        + TK Notes 2.9.1, fixed: bold text, and large bold text most of all, showed its letters double
+
     v3.9.0:
         + TK Notes 2.9.0: new look, the same style as TK FX BROWSER: a card with the name and colour of the track, buttons in groups, and calmer tabs
         + TK Notes: Track, Item, Project and Global are four buttons now. In a narrow window they become one button with a menu

@@ -1,7 +1,9 @@
 -- @description TK Notes
 -- @author TouristKiller
--- @version 2.9.0
+-- @version 2.9.1
 -- @changelog
+-- 2.9.1
+--   + Fixed: bold text, and large bold text most of all, showed its letters double
 -- 2.9.0
 --   + New look, the same style as TK FX BROWSER: a card with the name and colour of the track, buttons in groups, and calmer tabs
 --   + Track, Item, Project and Global are four buttons now. In a narrow window they become one button with a menu
@@ -3340,15 +3342,10 @@ local function DrawTextFragment(draw_list, x, y, color, text, bold, size)
     r.ImGui_DrawList_AddText(draw_list, x, y, color, text)
 
     if bold then
-        local thickness = math.max(0.9, size * 0.065)
-        local offsets = {
-            {thickness, 0},
-            {-thickness, 0},
-            {0, thickness},
-            {0, -thickness},
-        }
-        for _, offset in ipairs(offsets) do
-            r.ImGui_DrawList_AddText(draw_list, x + offset[1], y + offset[2], color, text)
+        -- Whole pixels, and only sideways: text lands on whole pixels, so anything in
+        -- between came out as a second copy above or beside the letters.
+        for step = 1, math.max(1, math.floor(size / 16 + 0.5)) do
+            r.ImGui_DrawList_AddText(draw_list, x + step, y, color, text)
         end
     end
     if pushed then r.ImGui_PopFont(ctx) end
