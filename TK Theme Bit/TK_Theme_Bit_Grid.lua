@@ -54,7 +54,7 @@ local HELP = { audioin = "The sound that comes into this effect.", out = "What t
   lag = "Makes jumps smooth: behind Steps, Random, Sample / Hold or a pitch. Up and Down each have their own time. curve: fast at first, then slower. line: always as fast, the time is for a move of 1, at a pitch an octave.",
   morph = "Four sounds in the corners of a square, and you drag from one to the other: every knob of the Grid goes along. Turn knobs until you like it and press Save A, turn on and press Save B, and so on. A cable on X or Y moves the spot by itself. A knob you turn later changes in all corners, until you save again.",
   macro = "Four knobs that move others. Drag from a dot to any knob, as many as you like, and set how far in the row under that knob. One turn then changes the whole sound.",
-  adsr = "Envelope with its own amplifier: sound at in comes out as loud as the envelope. env = the envelope itself.", pan = "Left or right. Cable to mod moves it.", join = "Two sounds: one left, one right.", modout = "Lets this signal move a knob of any plug-in on this track, or of this Grid. Drag from its dot to a knob here or in TK Bit's Devices panel. For a plug-in's own window: turn the knob a little, then press the button.", scale = "Times Amount, plus Offset. Without a cable a fixed value." }
+  adsr = "Envelope with its own amplifier: sound at in comes out as loud as the envelope. env = the envelope itself. LOOP: Attack and Decay go round while the note is held.", nout = "Plays the plug-ins that come after this Grid on the track. With KEYS on it follows what you play; cables at pitch and gate make their own notes. Every key you hold has notes of its own.", pan = "Left or right. Cable to mod moves it.", join = "Two sounds: one left, one right.", modout = "Lets this signal move a knob of any plug-in on this track, or of this Grid. Drag from its dot to a knob here or in TK Bit's Devices panel. For a plug-in's own window: turn the knob a little, then press the button.", scale = "Times Amount, plus Offset. Without a cable a fixed value." }
 -- making a wavetable yourself (E: what it needs of this window, filled in below)
 local E = {} local DR = dofile(FILES .. "grid_draw.lua")(ImGui, ctx, K, Gen, TB, S, E)
 local DICE = dofile(FILES .. "grid_dice.lua")(LIB) local RO = dofile(FILES .. "grid_roll.lua")(ImGui, ctx, K, S, E, DICE) -- (the dice)
@@ -715,7 +715,7 @@ local function canvas()
     local P = {} for _, k in ipairs(Gen.mdef(m).knobs) do local id = m.id .. "." .. k[1] local live
       if m.s and m.s[k[1]] and not S.busy then P[k[1]], live = kget(m.s[k[1]] - 1) if S.lives and (moves[k[1]] or MO.runs(m.s[k[1]])) then live = r.gmem_read(80000 + m.s[k[1]]) end VAL[id] = kval(k, m.s[k[1]] - 1, live or P[k[1]]) S.shown[m.id .. k[1]] = P[k[1]] P["~" .. k[1]] = live end
       P[k[1]] = P[k[1]] or S.shown[m.id .. k[1]] or 0 VAL[id] = VAL[id] or k[3] end
-    if d.env then local e = K.env(m.x + 42, m.y + TITLE + 1, w - 82, d.body - 2, P.a, P.d, P.s, P.r) local now = (P["~a"] or P["~d"] or P["~s"] or P["~r"]) and K.env(m.x + 42, m.y + TITLE + 1, w - 82, d.body - 2, P["~a"] or P.a, P["~d"] or P.d, P["~s"] or P.s, P["~r"] or P.r) S.envnow = now or S.envnow K.envdraw(dl, m.x + 42, m.y + TITLE + 1, w - 82, d.body - 2, z, X, Y, e, col, mine == "env" and hot.i or S.drag and S.drag[1] == "env" and S.drag.m == m and S.drag.i, now)
+    if d.env then local e = K.env(m.x + 42, m.y + TITLE + 1, w - 82, d.body - 2, P.a, P.d, P.s, P.r) local now = (P["~a"] or P["~d"] or P["~s"] or P["~r"]) and K.env(m.x + 42, m.y + TITLE + 1, w - 82, d.body - 2, P["~a"] or P.a, P["~d"] or P.d, P["~s"] or P.s, P["~r"] or P.r) S.envnow = now or S.envnow e.loop = d.set.loop == "on" if now then now.loop = e.loop end K.envdraw(dl, m.x + 42, m.y + TITLE + 1, w - 82, d.body - 2, z, X, Y, e, col, mine == "env" and hot.i or S.drag and S.drag[1] == "env" and S.drag.m == m and S.drag.i, now)
     elseif d.bars then local x, y, pw, ph = picplace(d) local g = S.drag and S.drag[1] == "bar" and S.drag.m == m and S.drag.i
       local at = S.lives and m.s and not S.busy and m.s.rate and r.gmem_read(80300 + m.s.rate) + 1
       K.steps(dl, X(m.x + x), Y(m.y + y), pw * z, ph * z, z, col, d.bars, function(i) return P["s" .. i] end, function(i) return P["~s" .. i] end, at, g or mine == "bar" and hot.i, d.set.bi == "on", d.set.semi == "on")
@@ -963,7 +963,7 @@ local function canvas()
 end
 
 -- over the arrange: the window lies exactly on REAPER's track area and follows it. Needs js_ReaScriptAPI
-local OV = { can = r.JS_Window_FindChildByID and r.JS_Window_GetRect and r.JS_Window_GetRelated and r.JS_Window_SetZOrder and true or false, at = 0 }
+local OV = { can = r.JS_Window_FindChildByID and r.JS_Window_GetRect and r.JS_Window_GetRelated and r.JS_Window_SetPosition and true or false, at = 0 }
 OV.on = OV.can and r.GetExtState("TK Grid", "over") == "1"
 -- where the arrange is, in this window's coordinates; nothing while it is hidden or too small
 function OV.place()
@@ -975,6 +975,8 @@ function OV.place()
 end
 -- a click brings a window to the front. This one goes back to right above REAPER, so plug-ins and dialogs stay on it.
 -- Windows that let the mouse through (names drawn over the arrange by other scripts) go under it.
+-- (without making it the active window, as JS_Window_SetZOrder does: that takes the focus from another window and shuts its menu)
+function OV.under(h, above) r.JS_Window_SetPosition(h, 0, 0, 0, 0, tostring(above), "NOMOVE,NOSIZE,NOACTIVATE") end
 function OV.order()
   local now = r.time_precise() if now < OV.at then return end OV.at = now + .1
   if not OV.me or not r.JS_Window_IsWindow(OV.me) then OV.me = r.JS_Window_Find("TK Grid", true) end if not OV.me then return end
@@ -984,10 +986,10 @@ function OV.order()
   while h and n < 200 do
     if h == OV.me then -- (such a window of another script above this one: under it)
       while h and n < 200 do h, n = r.JS_Window_GetRelated(h, "PREV"), n + 1
-        if h and r.JS_Window_IsVisible(h) and r.JS_Window_GetClassName(h) == "reaper_imgui_context" and through(h) then OV.moved = (OV.moved or 0) + 1 r.JS_Window_SetZOrder(h, "INSERTAFTER", OV.me) return end end
+        if h and r.JS_Window_IsVisible(h) and r.JS_Window_GetClassName(h) == "reaper_imgui_context" and through(h) then OV.moved = (OV.moved or 0) + 1 OV.under(h, OV.me) return end end
       return
     end
-    if r.JS_Window_IsVisible(h) and not through(h) then OV.moved = (OV.moved or 0) + 1 r.JS_Window_SetZOrder(OV.me, "INSERTAFTER", h) return end
+    if r.JS_Window_IsVisible(h) and not through(h) then OV.moved = (OV.moved or 0) + 1 OV.under(OV.me, h) return end
     h, n = r.JS_Window_GetRelated(h, "PREV"), n + 1
   end
 end

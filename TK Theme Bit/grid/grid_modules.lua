@@ -311,12 +311,14 @@ def("random", 2, { name = "Random", chan = true, ins = { "rate" }, outs = { "out
 -- envelope with its own amplifier: sound at in comes out at out, as loud as the envelope
 def("adsr", 2, { name = "ADSR", ins = { "in", "gate" }, outs = { "out", "env" }, pass = { "in" }, slow = { env = true }, same = { env = true }, holds = "S:st > 0",
   knobs = { { "a", "Attack (ms)", 5, .1, 10000, .1, LOG(200) }, { "d", "Decay (ms)", 400, 1, 20000, 1, LOG(600) }, { "s", "Sustain", .6, 0, 1, .001 }, { "r", "Release (ms)", 300, 1, 20000, 1, LOG(600) }, { "vel", "Velocity", .6, 0, 1, .001 } },
-  set = { note = "on" }, togs = { { "note", "NOTE", "Starts with every note, without a cable" } }, hears = on "note", voiced = on "note", tick = L.adsr[1].tick,
+  set = { note = "on" }, togs = { { "note", "NOTE", "Starts with every note, without a cable" }, { "loop", "LOOP", "Goes round while the note is held: Attack, Decay to Sustain, and Attack again" } }, hears = on "note", voiced = on "note", tick = L.adsr[1].tick,
   code = function(c)
     if c.right then return "S:out = I:in * L:env;" end
     local n = c.voice and not c.fx or c.fx and c.set.note == "on"
     local g = n and c.set.note == "on" and (c.has("gate") and "max(S:vc_gate, I:gate)" or "S:vc_gate") or "I:gate"
-    return "t1 = " .. g .. ";\n" .. L.adsr[1].code { has = function() return false end }:gsub("I:gate", "t1"):gsub("S:out = S:e;", n and "S:env = S:e * (1 - K:vel + K:vel * S:vc_vel);" or "S:env = S:e;") .. "\nS:out = " .. (c.has("in") and "I:in * S:env" or "S:env") .. ";"
+    local shape = L.adsr[1].code { has = function() return false end }
+    if c.set.loop == "on" then shape = shape:gsub("G:dc; %)", "G:dc;  S:e - K:s <= 0.001 * (1 - K:s) ? S:st = 1; )") end -- (as long as Decay says, then up again)
+    return "t1 = " .. g .. ";\n" .. shape:gsub("I:gate", "t1"):gsub("S:out = S:e;", n and "S:env = S:e * (1 - K:vel + K:vel * S:vc_vel);" or "S:env = S:e;") .. "\nS:out = " .. (c.has("in") and "I:in * S:env" or "S:env") .. ";"
   end })
 
 -- Clean = the filter of version 1; Ladder and MS-20 as in Bit Filter
@@ -371,6 +373,24 @@ def("modout", 1, { name = "Modulator Out", ins = { "in" }, outs = {}, knobs = { 
   code = function(c) if c.right then return "0;" end return (not c.voice and "" or c.fx and "S:vc_key < 0.5 ? " or "S:vc_key == lastv ? ") .. "H:v = I:in;" end,
   block = [[H:o += (H:v - H:o) * (K:lag < 1 ? 1 : 1 - exp(-samplesblock / (K:lag * 0.001 * srate)));
 P:val = min(max(H:o * 0.5 + 0.5, 0), 1);  sliderchange(P:val);]] })
+
+-- notes for what comes after the Grid on the track. S:n: the note that sounds now (1 + channel * 128 + note), 0 = none.
+-- What sounds is let go in every case: gate shut, voice taken or ended, another file (no_* in grid_gen.lua, `bye` = when a voice goes).
+def("nout", 1, { name = "Note Out", lib = "nout", ins = { "pitch", "gate", "vel" }, outs = {}, show = "S:n", bye = "S:n > 0 ? ( no_off(S:n);  S:n = 0; );",
+  knobs = { { "sh", "Shift (st)", 0, -60, 60, 1 }, { "vel", "Velocity", 1, 0, 2, .01 }, { "ch", "Channel", 1, 1, 16, 1 }, { "len", "Length (ms)", 120, 1, 10000, 1, LOG(300), when = function(set) return set.mode == "time" end } },
+  set = { key = "on", mode = "gate" }, opts = { { "mode", { "gate", "time" } } },
+  togs = { { "key", "KEYS", "Follows the keys you play: their pitch, velocity and how long. With a cable at gate: that rhythm, as long as you hold a key. Off: only what the cables say", synth = true }, fxn("NOTES", "Also starts with the notes on this track, at their pitch. They themselves go on to the next plug-in too"), { "play", "PLAY", "Only while REAPER plays or records; at stop every note is let go. Off: always" } },
+  hears = on "fxn", voiced = on "key", holds = function(set) return set.mode == "time" and "S:n > 0" end, tick = "G:len = K:len * 0.001 * SR;",
+  code = function(c)
+    if c.right then return "0;" end
+    local key = not c.fx and c.voice and c.set.key == "on" or c.fx and c.set.fxn == "on" local own = key and not c.has("pitch")
+    local g = not key and "I:gate > 0.5" or c.fx and "I:gate > 0.5" or c.has("gate") and "I:gate > 0.5 && S:vc_gate > 0.5" or "S:vc_gate > 0.5"
+    local run = c.set.play == "on" if run then g = "(play_state & 1) && " .. g end
+    local n = own and "S:vc_note + K:sh" or c.has("pitch") and "60 + K:sh + 12 * I:pitch" or "60 + K:sh"
+    local v = c.has("vel") and "I:vel" or key and "S:vc_vel" or "0.787"
+    local s = "t1 = " .. g .. ";\nt1 && (!S:g" .. (own and " || S:k != S:vc_note" or "") .. ") ? ( S:n = no_on(S:n, " .. n .. ", " .. v .. " * K:vel, K:ch - 1);  S:t = 0;" .. (own and "  S:k = S:vc_note;" or "") .. " );\nS:g = t1;\n"
+      .. (c.set.mode == "time" and "S:n > 0 ? ( S:t += 1;  S:t > G:len" .. (run and " || !(play_state & 1)" or "") .. " ? ( no_off(S:n);  S:n = 0; ); );" or "S:n > 0 && !t1 ? ( no_off(S:n);  S:n = 0; );")
+    return c.fx and c.voice and "S:vc_key < 0.5 ? (\n" .. s .. "\n);" or s end })
 
 -- plays a file. The place is in frames of the file; the right side reads where the left side is, unless something that
 -- moves it differs left and right. In an effect it starts by itself, or with every gate.

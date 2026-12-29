@@ -124,7 +124,7 @@ function Link.swap(tr, fx, new, carry, done)
   local function map(at, a, b) local ix = {} for i, n in ipairs(a) do ix[n] = i - 1 end for i, n in ipairs(b) do r.gmem_write(at + i - 1, ix[n] or -1) end end
   map(48000, mo.g, mn.g) map(49000, mo.v, mn.v) map(47000, mo.bufs, mn.bufs)
   local ix = {} for i, n in ipairs(mo.bufs) do ix[n] = mo.bw[i] end for i, n in ipairs(mn.bufs) do r.gmem_write(46000 + i - 1, ix[n] or 0) end
-  r.gmem_write(15, mo.os) r.gmem_write(16, #mo.v) r.gmem_write(17, mo.poly) r.gmem_write(33, mo.maxb) r.gmem_write(18, 0)
+  r.gmem_write(15, mo.os) r.gmem_write(16, #mo.v) r.gmem_write(17, mo.poly) r.gmem_write(33, mo.maxb) r.gmem_write(18, 0) r.gmem_write(39, mn.nout and 1 or 0)
   for i = 26, 32 do r.gmem_write(i, 0) end r.gmem_write(13, 0) r.gmem_write(34, 0) r.gmem_write(35, 0)
   r.gmem_write(10, r.CSurf_TrackToID(tr, false) - 1) r.gmem_write(11, fx)
   local token = math.floor(r.time_precise() * 1000) % 1000000 + 1

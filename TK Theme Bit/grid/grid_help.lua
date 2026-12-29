@@ -46,6 +46,7 @@ return {
     "The module Envelope has 2 to 8 points. Drag a point for its time and level, or the small ring on a line to bend it.",
     "Double-click on an empty spot adds a point, on a point takes it out, on a ring makes the line straight.",
     "hold: waits at the dashed line until you let the key go. loop: goes round up to that line while you hold. once: plays to the end by itself.",
+    "The ADSR can go round too: LOOP repeats its Attack and Decay while you hold the note.",
     "Speed makes the whole envelope faster or slower. With a cable to in it also sets the loudness, out is then the sound." } },
   { "Macros", {
     "The module Macros has four knobs that move others. Drag from one of its dots to a knob; the row under that knob sets how far. One macro can move as many knobs as you like.",
@@ -136,6 +137,11 @@ return {
     "An effect hears one note at a time, the last one played. LFO, Random, Filter and Sampler have a key for it. Note: at the top shows what comes in, a click lets go of a hanging note.",
     "An effect behind a synth on the same track: turn on Pass notes in the synth, in the list under its number of voices." } },
   { "Other plug-ins", { "Modulator Out moves a knob of any plug-in on the same track. Drag from its dot to a knob in TK Bit's Devices panel, or turn the knob a little in the plug-in's own window and press the button on the module." } },
+  { "Notes to other plug-ins", {
+    "Note Out plays the plug-ins that come after this Grid on the track: a synth, a sampler, or another Grid. It sends notes, no sound.",
+    "In a synth with KEYS on it follows what you play. A cable at gate gives it a rhythm: Rhythm, Steps, Chance, Repeat. A cable at pitch chooses the notes: Random through Pitch Quantize stays in the key.",
+    "In an FX Grid it plays by itself, or with the sound: Follower, then Logic on over, then gate. gate: as long as the gate is open. time: always as long as Length. PLAY: only while REAPER plays, silent at stop.",
+    "Many instruments replace the sound that comes in. To hear the Grid itself as well, put the instrument on a track of its own and send the notes there." } },
   { "Colours", {
     "The round key top right: Colours of my theme goes along with the REAPER theme you use, dark or light. Bit's own colours stay as they are. Same as TK Theme Bit does what you chose in its Settings for all its windows. The colours of modules and cables say what they are, so they stay." } },
   { "Good to know", {

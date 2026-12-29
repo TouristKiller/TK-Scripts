@@ -91,7 +91,7 @@ return Q
 end
 -- Evolve for a Grid that is not of the dice: its modules and cables stay, its knobs turn. i, 1..8: from close to it to far away
 local STAY = { tune = 1, root = 1, vol = 1, ratio = 1, hz = 1, bend = 1, level = 1, gain = 1, shift = 1, kbd = 1, mask = 1, follow = 1, thr = 1, ms = 1, frz = 1, pre = 1, val = 1, start = 1, stop = 1, ls = 1, xf = 1, pat = 1, steps = 1, lev = 1, n = 1 }
-local LEAVE = { out = 1, note = 1, macro = 1, glide = 1, quant = 1, scale = 1, modout = 1, morph = 1, audioin = 1, mix = 1, logic = 1, comp = 1, eq = 1, vca = 1 }
+local LEAVE = { out = 1, note = 1, macro = 1, glide = 1, quant = 1, scale = 1, modout = 1, nout = 1, morph = 1, audioin = 1, mix = 1, logic = 1, comp = 1, eq = 1, vca = 1 }
 local FAR = { .12, .18, .25, .33, .42, .52, .64, .8 }
 local GROUP = { osc = "sound", wtable = "sound", sub = "sound", tone = "sound", noise = "sound", pluck = "sound", reson = "sound", grain = "sound", sampler = "sound", adsr = "shape", points = "shape", vca = "shape", side = "shape", euclid = "shape", ratchet = "shape", chance = "shape",
   lfo = "move", steps = "move", random = "move", follow = "move", hold = "move", lag = "move", reverb = "space", delay = "space", chorus = "space", phaser = "space", lgrain = "space", pan = "space", blend = "space", cross = "space" }

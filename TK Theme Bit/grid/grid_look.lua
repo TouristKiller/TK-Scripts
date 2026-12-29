@@ -9,11 +9,11 @@ local RED, ORANGE, AMBER, GREEN, BLUE, PURPLE, TEAL, GREY = 0xFF3348FF, 0xFF8C26
 K.BLUE, K.ORANGE = BLUE, ACCENT
 -- categories: name, colour, modules
 K.CATS = {
-  { "I/O", GREY, { "note", "glide", "audioin", "side", "out", "modout", "macro", "morph" } }, { "Oscillator", RED, { "osc", "sub", "wtable", "pluck", "sampler", "grain", "tone", "noise" } }, { "Filter", ORANGE, { "filter", "formant", "comb", "reson", "eq", "allpass" } },
+  { "I/O", GREY, { "note", "glide", "audioin", "side", "out", "nout", "modout", "macro", "morph" } }, { "Oscillator", RED, { "osc", "sub", "wtable", "pluck", "sampler", "grain", "tone", "noise" } }, { "Filter", ORANGE, { "filter", "formant", "comb", "reson", "eq", "allpass" } },
   { "Shaper", AMBER, { "drive", "fold", "ring", "crush" } }, { "Space", TEAL, { "delay", "lgrain", "chorus", "phaser", "reverb" } }, { "Mix", PURPLE, { "mix", "blend", "vca", "pan", "join", "cross", "comp" } },
   { "Envelope", GREEN, { "adsr", "points", "follow" } }, { "LFO", BLUE, { "lfo", "steps", "random" } }, { "Math", GREY, { "scale", "hold", "lag", "quant" } }, { "Gates", 0xFFD83BFF, { "chance", "euclid", "logic", "ratchet" } }, { "My modules", 0xA9B8D8FF, {} },
 }
-K.COL = {} for _, c in ipairs(K.CATS) do for _, t in ipairs(c[3]) do K.COL[t] = c[2] end end K.COL.modout = BLUE
+K.COL = {} for _, c in ipairs(K.CATS) do for _, t in ipairs(c[3]) do K.COL[t] = c[2] end end K.COL.modout = BLUE K.COL.nout = BLUE
 K.KIND = { pitch = ORANGE, gate = 0xFFD83BFF, fm = PURPLE, pm = PURPLE } -- sockets with a signal of their own
 -- knobs that say how much something else does: dark, as they do nothing by themselves
 K.DARK = { osc = { fm = 1, pm = 1 }, wtable = { fm = 1, pm = 1 }, tone = { fm = 1 }, filter = { mod = 1, mod2 = 1, key = 1 }, sampler = { smod = 1 }, delay = { mod = 1 }, allpass = { mod = 1 }, chorus = { mod = 1 }, crush = { mod = 1 }, blend = { mod = 1 }, pan = { mod = 1 }, adsr = { vel = 1 }, points = { vel = 1 }, fold = { mod = 1 }, ring = { mod = 1 }, comb = { mod = 1 }, formant = { mod = 1 }, modout = { lag = 1 } }
@@ -96,6 +96,7 @@ local ICON = {
   random = { { { -1, .2 }, { -.6, .2 }, { -.6, -.7 }, { -.2, -.7 }, { -.2, .6 }, { .2, .6 }, { .2, -.2 }, { .6, -.2 }, { .6, .4 }, { 1, .4 } } }, scale = { { { -.9, -.45 }, { -.1, .45 } }, { { -.9, .45 }, { -.1, -.45 } }, { { .2, 0 }, { 1, 0 } }, { { .6, -.4 }, { .6, .4 } } },
   note = { { { -.9, -.7 }, { .9, -.7 }, { .9, .7 }, { -.9, .7 }, { -.9, -.7 } }, { { -.3, -.7 }, { -.3, .7 } }, { { .3, -.7 }, { .3, .7 } } }, audioin = { { { -1, 0 }, { .5, 0 } }, { { .1, -.45 }, { .55, 0 }, { .1, .45 } }, { { 1, -.8 }, { 1, .8 } } },
   out = { { { -1, 0 }, { -.8, 0 }, { -.65, -.9 }, { -.45, .9 }, { -.25, -.7 }, { -.05, .6 }, { .15, -.4 }, { .35, .3 }, { .55, -.15 }, { .7, 0 }, { 1, 0 } } }, modout = { { { -.4, 0 }, { .9, 0 } }, { { .5, -.4 }, { .95, 0 }, { .5, .4 } } },
+  nout = { { { -1, -.75 }, { .1, -.75 }, { .1, .75 }, { -1, .75 }, { -1, -.75 } }, { { -.63, -.75 }, { -.63, .1 } }, { { -.27, -.75 }, { -.27, .1 } }, { { .3, 0 }, { 1, 0 } }, { { .65, -.4 }, { 1, 0 }, { .65, .4 } } },
 }
 local function strokes(dl, l, x, y, rx, ry, c, th) for _, s in ipairs(l) do local t = {} for i, p in ipairs(s) do t[i] = { x + p[1] * rx, y + p[2] * ry } end line(dl, t, c, th) end end
 function K.lines(t) return ICON[t] end
@@ -157,6 +158,11 @@ local PIC = {
   tone = function(dl, x, y, w, h, z, c) frame(dl, x, y, w, h, z) plot(dl, x, y, w, h, z, c, function(p) return .85 * sin(4 * pi * p) end) end,
   random = function(dl, x, y, w, h, z, c, v) frame(dl, x, y, w, h, z) local s = { .3, -.6, .8, -.1, -.8, .5, .1 } local g = math.max(v "glide" or 0, .02) plot(dl, x, y, w, h, z, c, function(p) local i = math.min(5, math.floor(p * 6)) return s[i + 1] + (s[i + 2] - s[i + 1]) * math.min(1, (p * 6 - i) / g) end, 90) end,
   -- eight gates: which would go to yes (up) and to no (down). With a loop: the real ones of the first eight
+  -- two octaves of keys, and the one that goes out now
+  nout = function(dl, x, y, w, h, z, c, v, set, at) frame(dl, x, y, w, h, z) at = at and at > 0 and (at - 1) % 128 or nil
+    local kw, k = (w - 8 * z) / 14, at and at % 24 local y1, y2 = y + 5 * z, y + h - 5 * z
+    for i = 0, 13 do local s = ({ 0, 2, 4, 5, 7, 9, 11 })[i % 7 + 1] + (i > 6 and 12 or 0) ImGui.DrawList_AddRectFilled(dl, x + 4 * z + i * kw, y1, x + 4 * z + (i + 1) * kw - 1 * z, y2, k == s and c or 0x3C3C3CFF, 1 * z) end
+    for i = 0, 13 do local s = ({ 1, 3, false, 6, 8, 10, false })[i % 7 + 1] if s then s = s + (i > 6 and 12 or 0) local q = x + 4 * z + (i + 1) * kw - .5 * z ImGui.DrawList_AddRectFilled(dl, q - kw * .32, y1, q + kw * .32, y1 + (y2 - y1) * .6, k == s and c or K.WELL, 1 * z) end end end,
   chance = function(dl, x, y, w, h, z, c, v, set) frame(dl, x, y, w, h, z) local n = tonumber(set.loop) local p, k = math.floor((v "pat" or 1) + .5), math.min(n or 12, 16)
     for i = 0, k - 1 do local q = n and (sin((i + 1) * 12.9898 + p * 78.233) * 43758.5453) % 1 or (i * .6180339 + .31) % 1 local yes, a = q < (v "chance" or .5), x + w * (i + .22) / k + 1
       ImGui.DrawList_AddRectFilled(dl, a, yes and y + 4 * z or y + h / 2 + 2 * z, a + w * .56 / k, yes and y + h / 2 - 2 * z or y + h - 4 * z, yes and c or fade(c, 0x48), 1.5 * z) end end,
@@ -282,7 +288,11 @@ function K.envdraw(dl, x, y, w, h, z, X, Y, e, c, lit, live)
   if live ~= true then for i = 0, 4 do local q = Y(e.top + (e.bot - e.top) * i / 4) ImGui.DrawList_AddLine(dl, X(x + 3), q, X(x + w - 3), q, 0x232323FF) end end
   local t = { { X(x + 4), Y(e.bot) }, { X(e[1][1]), Y(e.top) } }
   for i = 1, 12 do local q = i / 12 t[#t + 1] = { X(e[1][1] + (e[2][1] - e[1][1]) * q), Y(e[2][2] + (e.top - e[2][2]) * (exp(-3.5 * q) - exp(-3.5)) / (1 - exp(-3.5))) } end line(dl, t, c, 1.8 * z)
-  local a, b, yy = X(e[2][1]), X(e.hold), Y(e[2][2]) local q = a while q < b do ImGui.DrawList_AddLine(dl, q, yy, math.min(q + 5 * z, b), yy, c, 1.5 * z) q = q + 9 * z end
+  local a, b, yy = X(e[2][1]), X(e.hold), Y(e[2][2]) local q = a
+  if e.loop then -- (once more up and down, as wide as there is room for)
+    t = { { a, yy }, { a + (b - a) * .4, Y(e.top) } } for i = 1, 10 do local s = i / 10 t[#t + 1] = { a + (b - a) * (.4 + .6 * s), Y(e[2][2] + (e.top - e[2][2]) * (exp(-3.5 * s) - exp(-3.5)) / (1 - exp(-3.5))) } end line(dl, t, fade(c, live == true and 0xB0 or 0x90), 1.4 * z) q = b
+  end
+  while q < b do ImGui.DrawList_AddLine(dl, q, yy, math.min(q + 5 * z, b), yy, c, 1.5 * z) q = q + 9 * z end
   t = {} for i = 0, 12 do local s = i / 12 t[#t + 1] = { X(e.hold + (e[3][1] - e.hold) * s), Y(e.bot + (e[2][2] - e.bot) * (exp(-3.5 * s) - exp(-3.5)) / (1 - exp(-3.5))) } end line(dl, t, c, 1.8 * z)
   if live == true then return elseif live then K.envdraw(dl, x, y, w, h, z, X, Y, live, full, nil, true) end
   for i = 1, 3 do ImGui.DrawList_AddCircleFilled(dl, X(e[i][1]), Y(e[i][2]), (lit == i and 5.5 or 4) * z, lit == i and 0xFFFFFFFF or full, 16) end

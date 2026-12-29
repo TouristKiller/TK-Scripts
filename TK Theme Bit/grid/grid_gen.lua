@@ -224,7 +224,19 @@ function ms_step(v, g, k, lo, hi, bp) instance(y1, y2, s1, s2, o1, o2) local(v2,
   s1 = 2 * y1 - s1;  s2 = 2 * y2 - s2;
   !(abs(y1) + abs(y2) < 1000000) ? ( y1 = y2 = s1 = s2 = o1 = o2 = 0; );
   y2 + hi * v;
-);]], sampler = [[
+);]], nout = [[
+// notes that go out. NOS: how many times every note of every channel sounds (two voices can play the same one)
+function no_off(k) ( k > 0 && NOS[k - 1] > 0 ? ( NOS[k - 1] -= 1;  NOS[k - 1] == 0 ? midisend(max(sp - 1, 0), 0x80 | ((k - 1) >> 7), (k - 1) & 127, 0); ); );
+function no_on(old, n, v, ch) local(k) (
+  no_off(old);  n = min(max(floor(n + 0.5), 0), 127);  v = min(max(floor(v * 127 + 0.5), 1), 127);  ch = min(max(floor(ch + 0.5), 0), 15);  k = ch * 128 + n;
+  NOS[k] > 0 ? midisend(max(sp - 1, 0), 0x80 | ch, n, 0);
+  NOS[k] += 1;  midisend(max(sp - 1, 0), 0x90 | ch, n, v);  k + 1;
+);
+function no_all() local(i) ( i = 0;  loop(2048, NOS[i] > 0 ? ( NOS[i] = 1;  no_off(i + 1); );  i += 1); );
+// to another file: which notes sound. That one keeps those of the modules it has too, and lets go of the rest
+function no_give() local(i, n) ( i = n = 0;  loop(2048, loop(min(NOS[i], 64), n < 900 ? ( gmem[44001 + n] = i;  n += 1; ));  i += 1);  gmem[44000] = n;  gmem[44999] = gmem[12]; );
+function no_mine(k) ( k > 0 ? NOT[k - 1] -= 1; );
+]], sampler = [[
 // a sample in memory. h: 0 frames, 1 channels, 2 its rate, 3 how many rates there are (its own, half, a quarter ..: a high
 // note plays from those, so nothing folds back), 4.. where each one starts, 14.. its length, 24: the file is longer
 function sm_half(x) ( x == 0 ? 0.5 : sin($pi * x * 0.5) / ($pi * x) * (0.42 + 0.5 * cos($pi * x / 33) + 0.08 * cos(2 * $pi * x / 33)); );
@@ -602,6 +614,7 @@ function Gen.build(p, opt)
   local acc, accl, lib, ports, files, filen = {}, {}, {}, {}, {}, {}
   local tabs = {}
   local inames = {} -- the text in the file and, for the hand-over, whose state it is
+  local byes, nmine = {}, {} -- (Note Out: letting go when a voice ends, and the notes it has)
   local parts = { pre = {}, voice = {}, post = {}, tick = {}, knobs = {}, smooth = {}, check = {}, sl = {}, holds = {}, block = {} }
 
   local function kv(id, key) return ("k_%s_%s"):format(id, (key:gsub("%W", "_"))) end
@@ -710,6 +723,7 @@ function Gen.build(p, opt)
       if blk and not right then parts.block[#parts.block + 1] = sub(blk, true) end
       local hold = d.holds if type(hold) == "function" then hold = hold(set) end
       if hold and isv and not right then parts.holds[#parts.holds + 1] = sub(hold) end
+      if d.bye and not right then if isv and not FX then byes[#byes + 1] = sub(d.bye .. "  " .. "S:vc_key == lastv ? ") .. gs(("s_%s_shw"):format(id)) .. " = 0;" end nmine[#nmine + 1] = { isv, isv and vs(id .. "_n") or gs("s_" .. id .. "_n") } end
     end
     -- what the window can look at (scope)
     for _, x in ipairs(d.outs) do ports[#ports + 1] = { id .. "." .. x, isv, isv and vs(id .. "_" .. x) or gs("s_" .. id .. "_" .. x), z.st(id, x) and (isv and vs(id .. "_" .. x .. "__r") or gs("s_" .. id .. "_" .. x .. "__r")) } end
@@ -743,6 +757,7 @@ function Gen.build(p, opt)
   local function area(n, len) w(("%s = %d;"):format(n, top)) top = top + len end
   area("EV", 4096) area("VON", 64) area("VNO", 64) area("VGA", 64) area("VAG", 64) area("VKE", 64) area("VKY", 64)
   if opt.mem then area("VS", NV * 512) end
+  if lib.nout then area("NOS", 2048) area("NOT", 2048) w("noi = 1;") end
   if lib.models then area("MST", 4100) end
   for _, b in ipairs(bufs) do area(b[1], b[2]) end
   if NOTES then area("HN", 160) area("HK", 128) end
@@ -763,6 +778,7 @@ function Gen.build(p, opt)
   w(");\ngzero();")
   if lib.safe then lib.diode = true end if lib.diode then lib.models = true end
   for _, l in ipairs { "models", "diode", "safe", "sampler" } do if lib[l] then w(LIB_TEXT[l]) end end
+  if lib.nout then w(LIB_TEXT.nout) end
   if lib.grain then w(LIB_TEXT.grain) end
   if lib.reverb then w(LIB_TEXT.reverb) end
   if lib.pluck then w(LIB_TEXT.pluck) end
@@ -798,6 +814,7 @@ function Gen.build(p, opt)
   if anyv then
     local adds, off = {}, {}
     for _, n in ipairs(accl) do adds[#adds + 1] = ("a_%s += %s;"):format(n, V(n)) off[#off + 1] = ("d_%s += %s;"):format(n, V(n)) end
+    for _, b in ipairs(byes) do off[#off + 1] = b end
     local ln = {} for n in pairs(lasts) do ln[#ln + 1] = n end table.sort(ln)
     for _, n in ipairs(ln) do adds[#adds + 1] = ("%s == lastv ? s_%s_last = %s;"):format(V "vc_key", n, V(n)) end
     w("function voice" .. head .. "t1, t2, t3, t4, t5, t6, t7, t8, t9) (\n" .. table.concat(parts.voice, "\n"))
@@ -903,12 +920,14 @@ function midi() local(st, a, b) (
       cn[#cn + 1] = ("j = gmem[47000 + %d];  j >= 0 ? ( j = 1000000 + j * 200000;  i = hp;  loop(min(16384, max(min(gmem[26], %d) - hp, 0)), %s[i] = gmem[j + i];  i += 1);  i = gmem[gmem[46000 + %d]];  loop(min(samplesblock * gmem[15] + 4096, %d), i -= 1;  i < 0 ? i += %d;  %s[i] = gmem[j + i]); );"):format(i - 1, b[2], b[1], i - 1, b[2], b[2], b[1])
       end
     end end
-    w("function hdump() local(i) (\n" .. table.concat(cp, "\n") .. ("\nhcp = min(hcp + 16384, %d);  gmem[26] = hcp;"):format(maxb) .. (MONO and "\n// the held keys\ngmem[45000] = nn;  i = 0;  loop(nn, gmem[45002 + i] = HN[i];  gmem[45202 + i] = HK[HN[i]];  gmem[45402 + i] = HK[128 + HN[i]];  i += 1);  gmem[45001] = gmem[12];" or "") .. "\ngmem[20] = age;  gmem[21] = bend;  gmem[22] = sus;  gmem[36] = wheel;  gmem[37] = touch;  gmem[38] = lastv;  gmem[23] = lol;  gmem[24] = lor;  gmem[25] = tk;  gdump(50000);\n" .. table.concat(t, "\n") .. "\ngmem[13] = gmem[12];\ngmem[28] == gmem[12] ? ( gone = 1;  gmem[29] = gmem[12]; );\n);")
+    w("function hdump() local(i) (\n" .. (lib.nout and "gmem[39] ? no_give() : no_all();\n" or "") .. table.concat(cp, "\n") .. ("\nhcp = min(hcp + 16384, %d);  gmem[26] = hcp;"):format(maxb) .. (MONO and "\n// the held keys\ngmem[45000] = nn;  i = 0;  loop(nn, gmem[45002 + i] = HN[i];  gmem[45202 + i] = HK[HN[i]];  gmem[45402 + i] = HK[128 + HN[i]];  i += 1);  gmem[45001] = gmem[12];" or "") .. "\ngmem[20] = age;  gmem[21] = bend;  gmem[22] = sus;  gmem[36] = wheel;  gmem[37] = touch;  gmem[38] = lastv;  gmem[23] = lol;  gmem[24] = lor;  gmem[25] = tk;  gdump(50000);\n" .. table.concat(t, "\n") .. "\ngmem[13] = gmem[12];\ngmem[28] == gmem[12] ? ( gone = 1;  gmem[29] = gmem[12]; );\n);")
     w("function hbuf() local(i, j) (\n" .. table.concat(cn, "\n") .. "\nhp = min(hp + 16384, gmem[26]);  hp >= gmem[33] ? gmem[27] = tok;\n);")
     local po, pi = {}, {} for n = 1, Gen.SLOTS do if parts.sl[n] then local a, b = Gen.passed(n) po[#po + 1] = ("gmem[%d] = p%d;"):format(a, n) pi[#pi + 1] = ("gmem[%d] ? p%d = gmem[%d];"):format(b, n, a) end end
     w("function pout() (\n" .. table.concat(po, "\n") .. "\n0; );\nfunction pin() (\n" .. table.concat(pi, "\n") .. "\n0; );")
     t = {} for i = 0, anyv and NV - 1 or -1 do t[#t + 1] = ("%d < gmem[17] ? ( v%d.vload(51000 + %d * gmem[16]);  v%d.vc_key = %d;  VON[%d] = v%d.vc_on;  VNO[%d] = v%d.vc_note;  VGA[%d] = VKY[%d] = v%d.vc_gate;  VAG[%d] = v%d.vc_age; );"):format(i, i, i, i, i, i, i, i, i, i, i, i, i, i) end
-    w("function hload() local(i, j) (\ngload(50000);\n" .. table.concat(t, "\n") .. "\nage = gmem[20];  bend = gmem[21];  sus = gmem[22];  wheel = gmem[36];  touch = gmem[37];  lastv = gmem[38];  tk = gmem[25];  jgo = 1;  ticks();  gmem[30] = tok;  gmem[19] += 1;" .. (NOTES and "\ns_n_gate > 0.5 || s_n_re ? ( HN[0] = s_n_note;  HK[s_n_note] = 1;  nn = 1; );" or "") .. (MONO and "\nlastv >= NV ? lastv = 0;  gmem[45001] == tok ? ( nn = min(gmem[45000], 128);  i = 0;  loop(nn, HN[i] = gmem[45002 + i];  HK[HN[i]] = gmem[45202 + i];  HK[128 + HN[i]] = gmem[45402 + i];  i += 1); )\n: VON[lastv] && VGA[lastv] ? ( HN[0] = VNO[lastv];  HK[HN[0]] = 1;  HK[128 + HN[0]] = 0.8;  nn = 1; );" or "") .. "\n);")
+    w("function hload() local(i, j) (\ngload(50000);\n" .. table.concat(t, "\n") .. "\nage = gmem[20];  bend = gmem[21];  sus = gmem[22];  wheel = gmem[36];  touch = gmem[37];  lastv = gmem[38];  tk = gmem[25];  jgo = 1;  ticks();  gmem[30] = tok;  gmem[19] += 1;" .. (NOTES and "\ns_n_gate > 0.5 || s_n_re ? ( HN[0] = s_n_note;  HK[s_n_note] = 1;  nn = 1; );" or "") .. (MONO and "\nlastv >= NV ? lastv = 0;  gmem[45001] == tok ? ( nn = min(gmem[45000], 128);  i = 0;  loop(nn, HN[i] = gmem[45002 + i];  HK[HN[i]] = gmem[45202 + i];  HK[128 + HN[i]] = gmem[45402 + i];  i += 1); )\n: VON[lastv] && VGA[lastv] ? ( HN[0] = VNO[lastv];  HK[HN[0]] = 1;  HK[128 + HN[0]] = 0.8;  nn = 1; );" or "") .. (function() if not lib.nout then return "" end local t = {}
+      for _, q in ipairs(nmine) do if q[1] then for i = 0, NV - 1 do t[#t + 1] = ("%d < gmem[17] ? no_mine(v%d.%s);"):format(i, i, q[2]) end else t[#t + 1] = ("no_mine(%s);"):format(q[2]) end end
+      return "\nsp = 0;  gmem[44999] == tok ? ( memset(NOS, 0, 4096);  i = 0;  loop(min(gmem[44000], 900), NOS[gmem[44001 + i]] += 1;  NOT[gmem[44001 + i]] += 1;  i += 1);\n" .. table.concat(t, "\n") .. "\ni = 0;  loop(2048, loop(max(NOT[i], 0), no_off(i + 1));  i += 1); );" end)() .. "\n);")
   end
   local a0 = {} for _, n in ipairs(accl) do a0[#a0 + 1] = ("a_%s = d_%s;  d_%s *= dcf;"):format(n, n, n) end
   w("function core() (\ntk -= 1;  tf = tk <= 0;\n" .. (MO and MO.at or "") .. "moving ? smooth();\ntf ? ( tk = 8;  moving || tkd ? ( ticks();  tkd = 0; ); );\n" .. table.concat(a0, "\n") .. "\nout_l = out_r = 0;\n" .. (#parts.pre > 0 and "pre();\n" or "") .. (anyv and "voices();\n" or "") .. "post();\n);")
@@ -933,7 +952,7 @@ function hb_up(v) instance(u1, u2, u3, u4, u5, u6, u7, u8, p, q) (
     local isv = {} for i, q in ipairs(ports) do if q[2] then isv[#isv + 1] = "scp == " .. i end end
     w("function scope() local(i) (\nsl = scr = 0;\n" .. (FX and "scv = " .. (#isv > 0 and table.concat(isv, " || ") or "0") .. ";\n" or "") .. table.concat(t, "\n") .. "\n" .. table.concat(g, "\n") .. "\ngmem[70000 + scw * 2] = scl;  gmem[70001 + scw * 2] = scr;  scw = (scw + 1) & 4095;  gmem[43] = scw;\n);")
   end
-  w("\n@block") if #files > 0 then w("sm_mips(max(samplesblock * 4, 1024));") end
+  w("\n@block") if lib.nout then w("noi ? ( noi = sp = 0;  no_all(); );") end if #files > 0 then w("sm_mips(max(samplesblock * 4, 1024));") end
   for i, t in ipairs(tabs) do if t[3] then w(("!off ? wd_look(TH%d, %d, 2);"):format(i, t[3])) end end
   for i in ipairs(tabs) do w(("!off ? wt_more(TH%d, max(floor(samplesblock / 128), 1));"):format(i)) end
   if not opt.mem then w([[
@@ -985,7 +1004,7 @@ nx = ne > 0 ? EV[0] : 1000000000;]])
   if not opt.mem then w("scp > 0 ? scope();") end
   w([[
 // a patch that runs away: silence and a fresh start, never a blast
-!(abs(out_l) + abs(out_r) < 1000) ? ( gzero();  ]] .. (FX and anyv and "fstart();  " or anyv and "i = 0;  loop(NV, vkill(i);  i += 1);  " or "") .. [[out_l = out_r = 0; );
+!(abs(out_l) + abs(out_r) < 1000) ? ( ]] .. (lib.nout and "no_all();  " or "") .. [[gzero();  ]] .. (FX and anyv and "fstart();  " or anyv and "i = 0;  loop(NV, vkill(i);  i += 1);  " or "") .. [[out_l = out_r = 0; );
 out_l = min(max(out_l, -2), 2);  out_r = min(max(out_r, -2), 2);]])
   if not opt.mem then w([[
 // after a hand-over the difference between the old and the new sound fades in 2 ms
@@ -1007,7 +1026,7 @@ hreq && sp >= samplesblock ? hdump();]]) end
   -- whose state every number is: with the type and version in it, so a replaced module starts fresh
   local function label(list) local t = {} for i, n in ipairs(list) do local id = n:match("^[skd]_(%w+)_") or n:match("^(%w+)_") local m = z.M[id] t[i] = n .. "|" .. (m and m.type .. m.v .. (z.V[id] and "v" or "m") .. (mdef(m).mem and OS or "") or "") end return t end
   local pn = {} for i, q in ipairs(ports) do pn[q[1]] = i end
-  return txt, h, { ports = pn, ST = z.ST, V = z.V, g = label(gst), v = label(vst), bufs = bn, bw = bw, maxb = maxb, os = OS, poly = anyv and NV or 0, back = z.back, order = z.order, anyv = anyv, hn = tonumber(h, 16) }
+  return txt, h, { ports = pn, ST = z.ST, V = z.V, g = label(gst), v = label(vst), bufs = bn, bw = bw, maxb = maxb, os = OS, poly = anyv and NV or 0, back = z.back, order = z.order, anyv = anyv, nout = lib.nout, hn = tonumber(h, 16) }
 end
 
 -- a Ladder or MS-20 that can howl becomes filter 4, which sounds the same and does not. Only when a file is made anyway: what is in a project stays

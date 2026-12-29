@@ -84,7 +84,7 @@ function X.build(q)
     local d = type(t) == "string" and type(LIB[t]) == "table" and math.type(e.v) == "integer" and LIB[t][e.v] if not d or type(d) ~= "table" or not d.knobs or not d.outs then return nil, NEW end
     if ONLY[t] and ONLY[t] ~= (p.fx and "fx" or "poly") or t == "morph" and morph then return nil, BAD end morph = morph or t == "morph"
     local m = { id = id, type = t, v = e.v, x = math.floor(num(e.x, -20000, 20000, 0)), y = math.floor(num(e.y, -20000, 20000, 0)) } p.mods[i] = m by[id:lower()] = m by[id] = m m.e = e
-    for k, v in pairs(type(e.s) == "table" and e.s or {}) do local def = (d.set or {})[k] local good
+    for k, v in pairs(type(e.s) == "table" and e.s or {}) do local def = (d.set or {})[k] local good for _, o in ipairs(d.togs or {}) do if o[1] == k and def == nil then def = "off" end end
       if type(v) == "string" and (def ~= nil or k == "fxn") then
         for _, o in ipairs(d.opts or {}) do if o[1] == k then good = yes(o[2], v) and v end end for _, o in ipairs(d.togs or {}) do if o[1] == k then good = (v == "on" or v == "off") and v end end
         if good == nil then

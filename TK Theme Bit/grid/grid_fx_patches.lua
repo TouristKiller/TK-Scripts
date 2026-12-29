@@ -23,6 +23,11 @@ return {
       M("bld", "blend", 1, 690, 60, { mix = .5 }), M("outp", "out", 3, 910, 60) }, { "inp.out>pa.in", "inp.out>pb.in", "pa.out>mix.a", "pb.out>mix.b", "inp.out>bld.dry", "mix.out>bld.wet", "bld.out>outp.in" }),
   -- the sound stays as it is; its loudness goes to a knob of another plug-in
   P("Loudness to a knob", { M("inp", "audioin", 2, 40, 60), M("fol", "follow", 1, 250, 180, { gain = 12 }), M("mout", "modout", 1, 460, 180), M("outp", "out", 2, 670, 60) }, { "inp.out>outp.in", "inp.out>fol.in", "fol.out>mout.in" }),
+  -- these play the plug-in that comes after the Grid
+  P("Notes by itself", { M("inp", "audioin", 2, 40, 60), M("rnd", "random", 2, 40, 200, { rate = 6 }), M("qnt", "quant", 1, 250, 200, { range = 1 }, { key = "off" }), M("rhy", "euclid", 1, 40, 420, { steps = 16, hits = 7 }), M("nou", "nout", 1, 480, 260, nil, { play = "on" }), M("outp", "out", 3, 700, 60) },
+    { "inp.out>outp.in", "rnd.out>qnt.in", "qnt.out>nou.pitch", "rhy.out>nou.gate" }),
+  P("Hits to notes", { M("inp", "audioin", 2, 40, 60), M("fol", "follow", 1, 40, 200, { gain = 12, a = 1, r = 60 }), M("log", "logic", 1, 250, 200, { lev = .5 }, { op = "over" }), M("nou", "nout", 1, 460, 200, { sh = -24, len = 80 }, { mode = "time" }), M("outp", "out", 3, 680, 60) },
+    { "inp.out>outp.in", "inp.out>fol.in", "fol.out>log.a", "log.out>nou.gate", "fol.out>nou.vel" }),
   P("Rhythm filter", { M("inp", "audioin", 2, 40, 60), M("lfo", "lfo", 4, 40, 260, { curve = .3, tilt = -.4 }, { wave = "rsaw", clock = "1/8", bi = "off" }), M("flt", "filter", 2, 300, 60, { cut = 220, res = .45, drive = 6, mod = 4.5 }, { model = "ladder" }), M("outp", "out", 3, 540, 60) },
     { "inp.out>flt.in", "lfo.out>flt.mod", "flt.out>outp.in" }),
   P("Talking filter", { M("inp", "audioin", 2, 40, 60), M("st", "steps", 1, 40, 200, { s1 = 0, s2 = .5, s3 = 1, s4 = .25, s5 = .75, s6 = 0, s7 = .5, s8 = 1, glide = .4 }, { n = "8", clock = "1/8" }), M("fm", "formant", 1, 390, 60, { mod = 4, sharp = .6, mix = .9 }), M("outp", "out", 3, 620, 60) }, { "inp.out>fm.in", "st.out>fm.mod", "fm.out>outp.in" }),

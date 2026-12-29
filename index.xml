@@ -865,7 +865,7 @@ v1.0.28:
 
  <category name="TK Theme Bit">
     <reapack name="TK_Theme_Bit" type="script" desc="TK Theme Bit">
-    <version name="0.9.64" author="TouristKiller" time="2026-12-29T13:10:12Z">
+    <version name="0.9.65" author="TouristKiller" time="2026-12-29T14:34:56Z">
      <source main="main" file="TK_Theme_Bit_Settings.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Settings.lua</source>
      <source main="main" file="TK_Theme_Bit_File_Menu.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_File_Menu.lua</source>
      <source main="main" file="TK_Theme_Bit_Add_Menu.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Add_Menu.lua</source>
@@ -938,8 +938,10 @@ v1.0.28:
      <source type="theme" file="TK Theme Bit.ReaperThemeZip">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK%20Theme%20Bit.ReaperThemeZip</source>
      <source type="theme" file="TK Theme Bit.ReaperTheme">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK%20Theme%20Bit.ReaperTheme</source>
      <changelog><![CDATA[
-+ Devices, Bitwig layout: a channel panel at the left of the devices, narrow (pan, volume, mute, solo, record, monitor, fader with meter, automation mode) or full (input, output, width and notes too)
-+ It is off by default: switch it on with the key with three sliders in the panel's head, or in the "..." menu. It stays in place while you scroll through the devices
++ Grid: new module Note Out, plays the synths and samplers that come after the Grid on the track (KEYS follows what you play, cables at pitch and gate make their own notes, PLAY only while REAPER plays)
++ Grid: LOOP on the ADSR, Attack and Decay go round while a note is held
++ Grid: two new effect presets for Note Out: Notes by itself, Hits to notes
++ Grid: over the arrange it no longer takes the focus from other windows, so menus in Devices stay open
 ]]></changelog>
     </version>
     </reapack>
