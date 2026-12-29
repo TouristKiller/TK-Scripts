@@ -26,7 +26,7 @@ v2.3.2:
 
  <category name="TK Workbench">
      <reapack name="TK_Workbench.lua" type="script" desc="TK Workbench">
-    <version name="1.0.29" author="TouristKiller" time="2026-12-28T22:19:07Z">
+    <version name="1.0.30" author="TouristKiller" time="2026-12-29T01:40:51Z">
      <source main="main">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/TK_Workbench.lua</source>
      <source main="main" file="TK_Workbench_2.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/TK_Workbench_2.lua</source>
      <source main="main" file="TK_Instrument_Rack_Horizontal.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/TK_Instrument_Rack_Horizontal.lua</source>
@@ -368,6 +368,9 @@ v2.3.2:
     <source file="core/screenshots/TK_Screenshot_Load.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/core/screenshots/TK_Screenshot_Load.lua</source>
     <source file="core/screenshots/TK_Screenshot_Engine.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/core/screenshots/TK_Screenshot_Engine.lua</source>
     <changelog><![CDATA[
+v1.0.30:
++ Notes: REAPER's own track note is a block of its own, named REAPER. You can read and edit it there
+
 v1.0.29:
 + Send Studio: the Patchbay button opens the Patchbay that now comes with TK FX BROWSER 3.8.0. The separate TK Patchbay Viewer still works too
 
@@ -1860,7 +1863,7 @@ v1.0.0
 
  <category name="FX">
     <reapack name="TK_FX_BROWSER.lua" type="script" desc="TK FX BROWSER">
-    <version name="3.8.1" author="TouristKiller" time="2026-12-29T01:08:22Z">
+    <version name="3.9.0" author="TouristKiller" time="2026-12-29T01:40:51Z">
     <source main="main">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/TK_FX_BROWSER.lua</source>
     <source file="TKFXBStudio.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/TKFXBStudio.lua</source>
     <source file="fonts/BarlowSemiCondensed-Medium-TKFXB.ttf">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/fonts/BarlowSemiCondensed-Medium-TKFXB.ttf</source>
@@ -1875,6 +1878,7 @@ v1.0.0
     <source file="json.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/json.lua</source>
     <source main="main" file="TK_NOTES.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/TK_NOTES.lua</source>
     <source file="TK_Notes_Store.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/TK_Notes_Store.lua</source>
+    <source file="TK_Notes_Look.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/TK_Notes_Look.lua</source>
     <source main="main" file="TK_FX_BROWSER Mini.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/TK_FX_BROWSER%20Mini.lua</source>
     <source file="TKFXBWindows.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/TKFXBWindows.lua</source>
     <source main="main" file="TK_FX_BROWSER_Window.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/TK_FX_BROWSER_Window.lua</source>
@@ -1904,6 +1908,16 @@ v1.0.0
     <source main="main" file="TK_Patchbay_Toggle_Route_Audit.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/TK_Patchbay_Toggle_Route_Audit.lua</source>
     <source main="main" file="TK_FX_BROWSER_Paranormal_Bridge.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/TK_FX_BROWSER_Paranormal_Bridge.lua</source>
                 <changelog><![CDATA[
+v3.9.0:
++ TK Notes 2.9.0: new look, the same style as TK FX BROWSER: a card with the name and colour of the track, buttons in groups, and calmer tabs
++ TK Notes: Track, Item, Project and Global are four buttons now. In a narrow window they become one button with a menu
++ TK Notes: the window follows the colours of TK FX BROWSER's Studio look or of your REAPER theme, with an accent colour of your choice
++ TK Notes: REAPER's own track note is a tab of its own, named REAPER. You can read and edit it there
++ TK Notes: the background no longer takes the track colour by itself: switch on Use track colour in the colours menu
++ TK Notes: the background colours of Project and Global notes are in the colours menu now, instead of under a right-click
++ TK Notes: choosing Track, Item or Project yourself switches auto-context off when it would undo your choice
++ Patchbay: when a track has more than one note, the notes panel shows them all below each other
+
 v3.8.1:
 + Patchbay: the notes panel now finds the note of a track by itself. You no longer choose between TK Notes and Workbench
 + Patchbay: the notes panel also shows REAPER's own track notes and those of SWS

@@ -1,8 +1,18 @@
 -- @description TK FX BROWSER
 -- @author TouristKiller
--- @version 3.8.1
+-- @version 3.9.0
 -- @changelog:
 --[[
+    v3.9.0:
+        + TK Notes 2.9.0: new look, the same style as TK FX BROWSER: a card with the name and colour of the track, buttons in groups, and calmer tabs
+        + TK Notes: Track, Item, Project and Global are four buttons now. In a narrow window they become one button with a menu
+        + TK Notes: the window follows the colours of TK FX BROWSER's Studio look or of your REAPER theme, with an accent colour of your choice
+        + TK Notes: REAPER's own track note is a tab of its own, named REAPER. You can read and edit it there
+        + TK Notes: the background no longer takes the track colour by itself: switch on Use track colour in the colours menu
+        + TK Notes: the background colours of Project and Global notes are in the colours menu now, instead of under a right-click
+        + TK Notes: choosing Track, Item or Project yourself switches auto-context off when it would undo your choice
+        + Patchbay: when a track has more than one note, the notes panel shows them all below each other
+
     v3.8.1:
         + Patchbay: the notes panel now finds the note of a track by itself. You no longer choose between TK Notes and Workbench
         + Patchbay: the notes panel also shows REAPER's own track notes and those of SWS

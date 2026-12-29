@@ -4759,9 +4759,9 @@ function NotesStripMarkup(s)
     return s
 end
 
--- The note of a track, wherever it is: the one TK Notes, TK Workbench and TK Theme Bit share; without one what
--- TK Notes and the Workbench kept before that; else REAPER's own track notes, or those of SWS.
--- Returns the text, where it is from when that is not one of the TK scripts, and true for only pictures or drawings
+-- The notes of a track, wherever they are: the one TK Notes, TK Workbench and TK Theme Bit share (without one what
+-- TK Notes and the Workbench kept before that), REAPER's own track note, and that of SWS.
+-- Returns { text, from = where it is from when that is not one of the TK scripts }, ..., and true for pictures or drawings
 function NotesFind(track, guid)
     local text, other = "", false
     local shared = NotesReadTrackField(track, "P_EXT:TK_NOTES_SHARED", true)
@@ -4775,12 +4775,13 @@ function NotesFind(track, guid)
         if old ~= "" and old ~= text then text = text == "" and old or text .. "\n\n" .. old end
         other = old_other
     end
-    if text ~= "" or other then return NotesStripMarkup(text), nil, text == "" end
-    text = NotesReadTrackField(track, "P_NOTES")
-    if text:find("%S") then return text, "REAPER's track notes" end
-    text = r.NF_GetSWSTrackNotes and r.NF_GetSWSTrackNotes(track) or ""
-    if text:find("%S") then return text, "SWS track notes" end
-    return ""
+    local notes = {}
+    if text ~= "" then notes[1] = { text = NotesStripMarkup(text) } end
+    local own = NotesReadTrackField(track, "P_NOTES")
+    if own:find("%S") then notes[#notes + 1] = { text = NotesStripMarkup(own), from = "REAPER's track note" } end
+    local sws = r.NF_GetSWSTrackNotes and r.NF_GetSWSTrackNotes(track) or ""
+    if sws:find("%S") and sws ~= own then notes[#notes + 1] = { text = sws, from = "SWS track note" } end
+    return notes, other
 end
 
 -- looked up twice a second
@@ -4788,7 +4789,7 @@ function NotesGet(target)
     local seen, now = PB.notes_seen, r.time_precise()
     if not seen or seen.guid ~= target.guid or seen.track ~= target.track or now - seen.at > 0.5 then
         seen = { guid = target.guid, track = target.track, at = now }
-        seen.text, seen.from, seen.pictures = NotesFind(target.track, target.guid)
+        seen.notes, seen.pictures = NotesFind(target.track, target.guid)
         PB.notes_seen = seen
     end
     return seen
@@ -4876,14 +4877,20 @@ function NotesRenderBodyAndFooter(ctx)
         r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), 0x7AA2F7FF)
         r.ImGui_Text(ctx, target.name and target.name ~= "" and target.name or "Track")
         r.ImGui_PopStyleColor(ctx, 1)
-        if note.from then r.ImGui_TextDisabled(ctx, note.from) end
         r.ImGui_Separator(ctx)
     end
     if r.ImGui_BeginChild(ctx, "##patchbay_notes_body", 0, body_h, 1) then
         if not note then
             r.ImGui_TextDisabled(ctx, "Select a track")
-        elseif note.text ~= "" then
-            r.ImGui_TextWrapped(ctx, note.text)
+        elseif #note.notes > 0 then
+            for i, one in ipairs(note.notes) do
+                if i > 1 then
+                    r.ImGui_Spacing(ctx)
+                    r.ImGui_Separator(ctx)
+                end
+                if one.from then r.ImGui_TextDisabled(ctx, one.from) end
+                r.ImGui_TextWrapped(ctx, one.text)
+            end
         elseif note.pictures then
             r.ImGui_TextDisabled(ctx, "Only pictures or drawings")
         else

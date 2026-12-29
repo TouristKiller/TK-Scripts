@@ -284,6 +284,7 @@ function Store.normalize_document(value, owner)
     owner = tostring(value.owner or owner or "unknown"),
     updated_at = math.floor(clean_number(value.updated_at, now_epoch())),
     migration = math.floor(clean_number(value.migration, 0)),
+    reaper = type(value.reaper) == "table" and value.reaper or nil,
     blocks = {}
   }
   if type(value.blocks) == "table" then
@@ -782,11 +783,105 @@ function Store.save_raw(ctx, raw)
   return proj_set(ctx.project, Store.NAMESPACE, Store.context_key(ctx), raw)
 end
 
-function Store.load(ctx, owner)
+local function load_shared(ctx, owner)
   local raw = Store.load_raw(ctx)
   if raw == "" then return nil end
   local doc = Store.decode(raw, owner)
   return doc
+end
+
+-- ---------------------------------------------------------------------------
+-- REAPER's own track note (P_NOTES, REAPER 7.58 and later), for a track context
+-- with reaper_note = true. It is shown as one more block, but its text lives in
+-- REAPER only: the document keeps just how it looks (doc.reaper), never a copy
+-- of the text that could start to differ.
+-- ---------------------------------------------------------------------------
+Store.REAPER_ID = "reaper_track_note"
+local EMPTY_ID = "own_empty_note"
+local reaper_seen = {}   -- guid -> the text this script was last given, or wrote
+
+local function reaper_get(ctx)
+  if not ctx or ctx.kind ~= "track" or not ctx.reaper_note or not ctx.track then return nil end
+  if not r or not r.GetSetMediaTrackInfo_String then return nil end
+  local ok, value = r.GetSetMediaTrackInfo_String(ctx.track, "P_NOTES", "", false)
+  if not ok then return "", "" end
+  return (clean_text(value):gsub("\r", "\n")), value
+end
+
+function Store.is_reaper(block)
+  return type(block) == "table" and block.id == Store.REAPER_ID
+end
+
+-- True when the note was changed in REAPER, or by another script, since this
+-- script last read it.
+function Store.reaper_changed(ctx)
+  local text = reaper_get(ctx)
+  return text ~= nil and text ~= (reaper_seen[tostring(ctx.guid)] or "")
+end
+
+local function with_reaper(ctx, doc, owner)
+  local text = reaper_get(ctx)
+  if not text then return doc end
+  local look = doc and doc.reaper
+  local drawn = look and (#clean_strokes(look.strokes) > 0 or #clean_images(look.images) > 0)
+  if not text:find("%S") and not drawn then return doc end
+  doc = doc or Store.new_document(owner)
+  -- Always beside a note of our own, so that typing "in the empty note" never
+  -- means typing in REAPER's.
+  local alone = #doc.blocks == 0
+  if alone then
+    local own = Store.new_block("Notes", "")
+    own.id, own.created_at, own.updated_at = EMPTY_ID, 0, 0
+    doc.blocks[1] = own
+  end
+  local block = Store.normalize_block(look or { title = "REAPER" })
+  -- Time 0: whatever the window holds is newer, also when it was just emptied.
+  block.id, block.body, block.created_at, block.updated_at = Store.REAPER_ID, text, 0, 0
+  local at = math.floor(clean_number(not alone and look and look.at, #doc.blocks + 1))
+  table.insert(doc.blocks, math.max(1, math.min(#doc.blocks + 1, at)), block)
+  return doc
+end
+
+-- Writes the text to REAPER and gives the document as it is stored: without that
+-- block. REAPER's note is only written when it was changed here, and only cleared
+-- when it still is what this script was showing.
+local function without_reaper(ctx, doc)
+  local text, raw = reaper_get(ctx)
+  if not text then return doc end
+  local out = copy_value(doc)
+  out.reaper, out.blocks = nil, {}
+  local block
+  for index, entry in ipairs(doc.blocks) do
+    if Store.is_reaper(entry) then
+      block = entry
+      out.reaper = copy_value(entry)
+      out.reaper.body, out.reaper.id, out.reaper.at = nil, nil, index
+    else
+      out.blocks[#out.blocks + 1] = entry
+    end
+  end
+  local key = tostring(ctx.guid)
+  local seen = reaper_seen[key] or ""
+  local wanted
+  if block then
+    local body = clean_text(block.body)
+    if body ~= seen then wanted = body end
+  elseif seen ~= "" and seen == text then
+    wanted = ""
+  end
+  if wanted then
+    if wanted ~= text then
+      local value = raw:find("\r\n", 1, true) and wanted:gsub("\n", "\r\n") or wanted
+      r.GetSetMediaTrackInfo_String(ctx.track, "P_NOTES", value, true)
+      if r.MarkProjectDirty then r.MarkProjectDirty(ctx.project or 0) end
+    end
+    reaper_seen[key] = wanted
+  end
+  return out
+end
+
+function Store.load(ctx, owner)
+  return with_reaper(ctx, load_shared(ctx, owner), owner)
 end
 
 -- A fingerprint of everything that counts as content, deliberately leaving out
@@ -872,10 +967,16 @@ function Store.peek(ctx)
   return rev, owner
 end
 
+local function save_shared(ctx, doc, owner)
+  Store.touch(doc, owner)
+  local encoded = Store.encode(doc)
+  return encoded and Store.save_raw(ctx, encoded)
+end
+
 function Store.save(ctx, doc, owner)
   if not doc then return false end
   Store.touch(doc, owner)
-  local encoded, err = Store.encode(doc)
+  local encoded, err = Store.encode(without_reaper(ctx, doc))
   if not encoded then return false, err end
   return Store.save_raw(ctx, encoded)
 end
@@ -1054,13 +1155,13 @@ local function rescue_missed_blocks(doc, ctx, owner)
   return added
 end
 
-function Store.ensure(ctx, owner)
-  local existing = Store.load(ctx, owner)
+local function ensure_shared(ctx, owner)
+  local existing = load_shared(ctx, owner)
   if existing then
     if (existing.migration or 0) < Store.MIGRATION_VERSION then
       local added = rescue_missed_blocks(existing, ctx, owner)
       existing.migration = Store.MIGRATION_VERSION
-      Store.save(ctx, existing, owner)
+      save_shared(ctx, existing, owner)
       return existing, added and "rescued" or "loaded"
     end
     return existing, "loaded"
@@ -1071,8 +1172,15 @@ function Store.ensure(ctx, owner)
     return Store.new_document(owner), "empty"
   end
   doc.migration = Store.MIGRATION_VERSION
-  Store.save(ctx, doc, owner)
+  save_shared(ctx, doc, owner)
   return doc, "migrated"
+end
+
+function Store.ensure(ctx, owner)
+  local doc, how = ensure_shared(ctx, owner)
+  local text = reaper_get(ctx)
+  if text then reaper_seen[tostring(ctx.guid)] = text end
+  return with_reaper(ctx, doc, owner), how
 end
 
 return Store

@@ -1,7 +1,9 @@
 -- @description TK Workbench
 -- @author TouristKiller
--- @version 1.0.29
+-- @version 1.0.30
 -- @changelog:
+-- v1.0.30
+--   + Notes: REAPER's own track note is a block of its own, named REAPER. You can read and edit it there
 -- v1.0.29
 --   + Send Studio: the Patchbay button opens the Patchbay that now comes with TK FX BROWSER 3.8.0. The separate TK Patchbay Viewer still works too.
 -- v1.0.28

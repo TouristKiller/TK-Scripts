@@ -714,7 +714,8 @@ end
 local function blocks_have_note(blocks)
   if type(blocks) ~= "table" then return false end
   for _, block in ipairs(blocks) do
-    if type(block) == "table" then
+    -- REAPER's own track note does not count for the marker, as before
+    if type(block) == "table" and not (Store and Store.is_reaper(block)) then
       if type(block.body) == "string" and block.body:match("%S") then return true end
       if type(block.images) == "table" and #block.images > 0 then return true end
       if type(block.strokes) == "table" and #block.strokes > 0 then return true end
@@ -763,7 +764,7 @@ local function store_context(info)
     if not info.track then return nil end
     local guid = info.key and info.key:match("^(.+)::blocks$") or nil
     if not guid or guid == "" then return nil end
-    return { kind = "track", project = info.project, guid = guid, track = info.track }
+    return { kind = "track", project = info.project, guid = guid, track = info.track, reaper_note = true }
   end
   if info.kind == "item" then
     local guid = info.key and info.key:match("^ITEM::(.+)::blocks$") or nil
@@ -1036,11 +1037,12 @@ local function refresh_from_shared_store(app)
   if moment - (state.shared_checked_at or 0) < SHARED_POLL_INTERVAL then return end
   state.shared_checked_at = moment
   local ok, rev = pcall(Store.peek, shared_ctx)
-  if not ok or not rev or rev == (state.shared_rev or 0) then return end
+  local own_changed = ok and Store.reaper_changed(shared_ctx)
+  if not ok or not rev or (rev == (state.shared_rev or 0) and not own_changed) then return end
   release_blocks_images(state.blocks)
   state.blocks = read_blocks(info)
   state.dirty = false
-  if app then app.status = "Notes updated from TK Notes" end
+  if app then app.status = own_changed and "Notes updated from REAPER" or "Notes updated from TK Notes" end
 end
 
 local function load_context(app, info)
@@ -1089,6 +1091,8 @@ local function duplicate_block(index)
 end
 
 local function remove_block(index)
+  if Store and Store.is_reaper(state.blocks[index])
+    and r.MB("This is REAPER's own track note. Deleting it here also deletes it in REAPER.", "Notes", 1) ~= 1 then return end
   if #state.blocks <= 1 then
     state.blocks[1].body = ""
     state.blocks[1].title = "Notes"
@@ -3087,6 +3091,7 @@ local function draw_block(app, settings, block, index, width)
   local title_changed, title = r.ImGui_InputText(ctx, "##title", block.title or "Notes")
   pop_note_style(ctx, style_count)
   if title_changed then block.title = title; mark_dirty(block) end
+  if Store and Store.is_reaper(block) and r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "REAPER's own track note") end
   r.ImGui_PopItemWidth(ctx)
 
   local drawing_on = state.drawing_enabled or state.eraser_enabled

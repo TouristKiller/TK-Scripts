@@ -1,7 +1,15 @@
 -- @description TK Notes
 -- @author TouristKiller
--- @version 2.8.2
+-- @version 2.9.0
 -- @changelog
+-- 2.9.0
+--   + New look, the same style as TK FX BROWSER: a card with the name and colour of the track, buttons in groups, and calmer tabs
+--   + Track, Item, Project and Global are four buttons now. In a narrow window they become one button with a menu
+--   + The window follows the colours of TK FX BROWSER's Studio look or of your REAPER theme, with an accent colour of your choice
+--   + REAPER's own track note is a tab of its own, named REAPER. You can read and edit it there
+--   + The background no longer takes the track colour by itself: switch on Use track colour in the colours menu
+--   + The background colours of Project and Global notes are in the colours menu now, instead of under a right-click
+--   + Choosing Track, Item or Project yourself switches auto-context off when it would undo your choice
 -- 2.8.2
 --   + Fixed: docking or undocking the window could stop the script with "ImGui_End: Calling End() too many times!".
 -- 2.8.1
@@ -133,6 +141,7 @@ local NOTE_FONT_FAMILIES = {
 
 local ctx
 local font
+local Look = dofile(debug.getinfo(1, "S").source:match("@(.+[\\/])") .. "TK_Notes_Look.lua")
 
 local state = {
     text = "",
@@ -340,7 +349,7 @@ local function SharedContext()
         }
     end
     if state.current_track_guid and state.current_track then
-        return { kind = "track", project = state.current_proj, guid = state.current_track_guid, track = state.current_track }
+        return { kind = "track", project = state.current_proj, guid = state.current_track_guid, track = state.current_track, reaper_note = true }
     end
     return nil
 end
@@ -355,12 +364,13 @@ local RehydrateSharedImages
 -- Overlays the shared note on top of whatever the legacy load just produced.
 -- Called at the end of each Load*State, so the old storage still fills in first
 -- and stays the fallback whenever the shared store holds nothing.
-local function ApplySharedStore()
+local function ApplySharedStore(refresh)
     local ctx = SharedContext()
     if not ctx then return end
     local ok, doc = pcall(Store.ensure, ctx, STORE_OWNER)
     if not ok or not doc or #doc.blocks == 0 then return end
     local view = Store.to_tk_notes(doc)
+    local on_screen = state.tabs[state.active_tab_index]
 
     state.shared_rev = doc.rev or 0
     state.shared_signature = Store.content_signature(doc, "wb")
@@ -389,6 +399,18 @@ local function ApplySharedStore()
         }
     end
     if state.active_tab_index > #state.tabs then state.active_tab_index = 1 end
+    -- The note of REAPER itself comes and goes as a tab: a refresh stays on the
+    -- tab that was open, and a track with nothing but that note opens on it.
+    local function filled(tab)
+        return tab and (tab.text:find("%S") or #tab.images > 0 or #tab.strokes > 0)
+    end
+    local open_empty = not refresh and not filled(state.tabs[state.active_tab_index])
+    for index, tab in ipairs(state.tabs) do
+        if refresh and on_screen and on_screen.id and tab.id == on_screen.id
+            or open_empty and Store.is_reaper(tab) and filled(tab) then
+            state.active_tab_index = index
+        end
+    end
     -- Everything below follows the tab that is actually on screen. Taking it
     -- from the first block instead put block 1's colours and size under the text
     -- of whichever tab you happened to be on.
@@ -534,11 +556,11 @@ local function RefreshFromSharedStore()
     if moment - (state.shared_checked_at or 0) < SHARED_POLL_INTERVAL then return end
     state.shared_checked_at = moment
     local ok, rev = pcall(Store.peek, ctx)
-    if not ok or not rev or rev == (state.shared_rev or 0) then return end
+    if not ok or not rev or (rev == (state.shared_rev or 0) and not Store.reaper_changed(ctx)) then return end
     -- Something changed elsewhere. Only refuse it if there is genuinely unsaved
     -- text here that the refresh would wipe out.
     if state.dirty and HasUnsavedSharedChange(ctx) then return end
-    ApplySharedStore()
+    ApplySharedStore(true)
     local editor = EnsureEditorState()
     local length = #state.text
     if editor.caret > length then editor.caret = length end
@@ -734,6 +756,36 @@ function TxtExport.write()
     TxtExport.last_written[path] = body
 end
 
+-- The old storage of this script gets no copy of REAPER's own track note: it
+-- would come back from there as a second note. Puts the tabs without it in the
+-- state and returns what was there, to put back afterwards.
+local LEGACY_FIELDS = { "tabs", "tabs_enabled", "active_tab_index", "text", "images", "strokes", "line_colors", "font_size", "text_align" }
+local function HideReaperTab()
+    local found
+    for _, tab in ipairs(state.tabs) do found = found or Store and Store.is_reaper(tab) end
+    if not found then return nil end
+    local active = state.tabs[state.active_tab_index]
+    if active then
+        active.text, active.images, active.strokes = state.text, state.images, state.strokes
+        active.line_colors, active.font_size, active.align = state.line_colors, state.font_size, state.text_align
+    end
+    local kept = {}
+    for _, name in ipairs(LEGACY_FIELDS) do kept[name] = state[name] end
+    state.tabs, state.active_tab_index = {}, 1
+    for _, tab in ipairs(kept.tabs) do
+        if not Store.is_reaper(tab) then
+            state.tabs[#state.tabs + 1] = tab
+            if tab == active then state.active_tab_index = #state.tabs end
+        end
+    end
+    state.tabs_enabled = #state.tabs > 1
+    local shown = state.tabs[state.active_tab_index] or {}
+    state.text, state.images, state.strokes = shown.text or "", shown.images or {}, shown.strokes or {}
+    state.line_colors, state.font_size = shown.line_colors or {}, shown.font_size or state.font_size
+    state.text_align = shown.align or state.text_align
+    return kept
+end
+
 local function LoadNotebook()
     if r.HasExtState(EXT_NAMESPACE, "auto_context") then
         state.auto_context = r.GetExtState(EXT_NAMESPACE, "auto_context") == "1"
@@ -755,6 +807,7 @@ local function SaveNotebook()
     
     if not is_item_mode and not is_track_mode and not is_project_mode and not is_global_mode then return end
     
+    local whole = HideReaperTab()
     local text = state.text or ""
     local text_key, align_key, color_key, images_key, strokes_key, font_size_key, font_family_key, window_width_key, window_height_key, show_status_key, tabs_enabled_key, tabs_data_key, bg_color_key, bg_brightness_key, line_colors_key
     
@@ -1007,6 +1060,9 @@ local function SaveNotebook()
     r.SetExtState(EXT_NAMESPACE, "auto_context", state.auto_context and "1" or "0", true)
     r.SetExtState(EXT_NAMESPACE, "window_pinned", state.window_pinned and "1" or "0", true)
     
+    if whole then
+        for name, value in pairs(whole) do state[name] = value end
+    end
     -- Written alongside the legacy keys, not instead of them: the old storage
     -- stays current so an older build of either script still finds its notes.
     SaveSharedStore()
@@ -4651,453 +4707,253 @@ BuildFont = function()
     font = new_font
 end
 
-local function DrawMenuBar()
-    if not r.ImGui_BeginMenuBar(ctx) then return true end
-    
-    local transparent = PackColorToU32(0, 0, 0, 0)
-    
-    local colors_pushed = 0
-    
-    if r.ImGui_Col_HeaderHovered then
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_HeaderHovered(), transparent)
-        colors_pushed = colors_pushed + 1
+-- ---------------------------------------------------------------------------
+-- The window around the editor: title bar, card, format buttons and their menus.
+-- How it is drawn is in TK_Notes_Look.lua. One table, to spare local slots.
+-- ---------------------------------------------------------------------------
+local UI = { HEAD = 28, CARD = 48, BAR = 27 }
+
+function UI.touch()
+    state.dirty = true
+    state.last_edit_time = r.time_precise()
+end
+
+function UI.toggle_tabs()
+    state.tabs_enabled = not state.tabs_enabled
+    if state.tabs_enabled and #state.tabs == 0 then
+        state.tabs = {{name = "Notes", text = state.text, images = state.images, strokes = state.strokes, font_size = state.font_size, line_colors = state.line_colors}}
+        state.active_tab_index = 1
+    elseif not state.tabs_enabled and state.tabs[state.active_tab_index] then
+        local tab = state.tabs[state.active_tab_index]
+        state.text = tab.text
+        state.images = tab.images or {}
+        state.strokes = tab.strokes or {}
+        state.line_colors = tab.line_colors or {}
+        -- Alignment belongs to the tab, like its size and colours, so it
+        -- has to be picked up here too or the previous tab's setting stays
+        -- on screen and gets written over this one on the next save.
+        if tab.align == "left" or tab.align == "center" or tab.align == "right" then
+            state.text_align = tab.align
+        end
     end
-    if r.ImGui_Col_HeaderActive then
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_HeaderActive(), transparent)
-        colors_pushed = colors_pushed + 1
+    UI.touch()
+end
+
+function UI.toggle_status()
+    state.show_status = not state.show_status
+    UI.touch()
+    SaveNotebook()
+end
+
+function UI.set_align(value)
+    if state.text_align ~= value then
+        state.text_align = value
+        -- Straight onto the tab as well. Waiting for the autosave would lose the
+        -- choice if the user switches tab first, since switching reloads the
+        -- alignment from the tab.
+        if state.tabs[state.active_tab_index] then
+            state.tabs[state.active_tab_index].align = value
+        end
+        UI.touch()
     end
-    if r.ImGui_Col_Header then
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Header(), transparent)
-        colors_pushed = colors_pushed + 1
+    EnsureEditorState().request_focus = true
+end
+
+function UI.load_image()
+    if not r.JS_Dialog_BrowseForOpenFiles then
+        r.ShowMessageBox("Loading an image needs the js_ReaScriptAPI extension (ReaPack).", "TK Notes", 0)
+        return
     end
-    
-    local editor = EnsureEditorState()
-    local file_menu_offset_y = 2
-    local file_cursor_x, file_cursor_y = r.ImGui_GetCursorPos(ctx)
-    
-    local toolbar_base_y = file_cursor_y + file_menu_offset_y
-    local center_button_offset_y = 1
-    local close_button_offset_y = toolbar_base_y - 2
-    
-    r.ImGui_SetCursorPos(ctx, file_cursor_x, close_button_offset_y)
-    local close_size = 20.0
-    local close_cursor_x, close_cursor_y = r.ImGui_GetCursorScreenPos(ctx)
-    
-    r.ImGui_InvisibleButton(ctx, "##close", close_size, close_size)
-    local close_hovered = r.ImGui_IsItemHovered(ctx)
-    local close_clicked = r.ImGui_IsItemClicked(ctx)
-    
-    if close_clicked then
-        should_close = true
+    local ok, path = r.JS_Dialog_BrowseForOpenFiles("Select Image", "", "*.png;*.jpg;*.jpeg;*.bmp;*.gif", "Images", false)
+    if not ok or not path or path == "" then return end
+    if AddImage(path) then
+        UI.touch()
+        SaveNotebook()
+    else
+        r.ShowMessageBox("Failed to load image. Please check if the file format is supported.", "TK Notes", 0)
     end
-    
-    local draw_list = r.ImGui_GetWindowDrawList(ctx)
-    local center_x = close_cursor_x + close_size * 0.5
-    local center_y = close_cursor_y + close_size * 0.65
-    local radius = 5.0
-    local close_color = close_hovered and 0xFF6666FF or 0xFF4444FF
-    r.ImGui_DrawList_AddCircleFilled(draw_list, center_x, center_y, radius, close_color)
+end
+
+function UI.toggle_drawing()
+    if state.eraser_mode then
+        state.eraser_mode = false
+    else
+        state.drawing_enabled = not state.drawing_enabled
+    end
+end
+
+function UI.selected_mode()
+    local project = GetActiveProject()
+    return GetFirstSelectedItem(project) and "item" or GetFirstSelectedTrack(project) and "track" or "project"
+end
+
+function UI.set_mode(mode)
+    if state.mode == mode then return end
+    -- Auto-context would undo this choice in the next frame
+    if state.auto_context and mode ~= "global" and mode ~= UI.selected_mode() then
+        state.auto_context = false
+        r.SetExtState(EXT_NAMESPACE, "auto_context", "0", true)
+    end
+    state.mode = mode
+    UpdateActiveContext(true)
+end
+
+-- One submenu of the menu: a setting of this note for others too
+function UI.apply_menu(label, apply)
+    if not r.ImGui_BeginMenu(ctx, label) then return end
+    if r.ImGui_MenuItem(ctx, "Global") then apply(true, false, false, false) end
+    if r.ImGui_MenuItem(ctx, "Project") then apply(false, true, false, false) end
+    if r.ImGui_MenuItem(ctx, "All Tracks") then apply(false, false, true, false) end
+    if r.ImGui_MenuItem(ctx, "All Items") then apply(false, false, false, true) end
+    r.ImGui_Separator(ctx)
+    if r.ImGui_MenuItem(ctx, "All") then apply(true, true, true, true) end
+    r.ImGui_EndMenu(ctx)
+end
+
+function UI.file_menu()
+    if r.ImGui_MenuItem(ctx, "New", "Ctrl+N", false, state.can_edit) then
+        ResetNotebook()
+    end
+    if r.ImGui_MenuItem(ctx, "Save as TXT", nil, false, state.can_edit and r.JS_Dialog_BrowseForSaveFile ~= nil) then
+        local ok, path = r.JS_Dialog_BrowseForSaveFile("Save notebook", SCRIPT_DIR, "notebook.txt", "Text files (*.txt)\0*.txt\0")
+        if ok and path and path ~= "" then
+            local file = io.open(path, "w")
+            if file then
+                file:write(TxtExport.plain(state.text))
+                file:close()
+            end
+        end
+    end
+    TxtExport.load_setting()
+    if r.ImGui_MenuItem(ctx, "Auto-save TXT in project folder", nil, TxtExport.enabled) then
+        TxtExport.set_enabled(not TxtExport.enabled)
+        if TxtExport.enabled then TxtExport.write() end
+    end
     if r.ImGui_IsItemHovered(ctx) then
-        r.ImGui_SetTooltip(ctx, "Close")
+        r.ImGui_SetTooltip(ctx, "Keeps a plain-text copy of Project, Track and Item notes next to the .rpp,\nupdated as you type. Global notes and unsaved projects are skipped.")
     end
-    
-    r.ImGui_SameLine(ctx, 0, 5)
-    r.ImGui_SetCursorPosY(ctx, toolbar_base_y)
-    if r.ImGui_BeginMenu(ctx, "File") then
-        if r.ImGui_MenuItem(ctx, "New", "Ctrl+N", false, state.can_edit) then
-            ResetNotebook()
-        end
-        if r.ImGui_MenuItem(ctx, "Save as TXT", nil, false, state.can_edit) then
-            local ok, path = r.JS_Dialog_BrowseForSaveFile("Save notebook", SCRIPT_DIR, "notebook.txt", "Text files (*.txt)\0*.txt\0")
-            if ok and path and path ~= "" then
-                local file = io.open(path, "w")
-                if file then
-                    file:write(TxtExport.plain(state.text))
-                    file:close()
-                end
-            end
-        end
-        TxtExport.load_setting()
-        if r.ImGui_MenuItem(ctx, "Auto-save TXT in project folder", nil, TxtExport.enabled) then
-            TxtExport.set_enabled(not TxtExport.enabled)
-            if TxtExport.enabled then TxtExport.write() end
-        end
-        if r.ImGui_IsItemHovered(ctx) then
-            r.ImGui_SetTooltip(ctx, "Keeps a plain-text copy of Project, Track and Item notes next to the .rpp,\nupdated as you type. Global notes and unsaved projects are skipped.")
-        end
-        local has_txt_target = TxtExport.target() ~= nil
-        if r.ImGui_MenuItem(ctx, "Show TXT in project folder", nil, false, has_txt_target) then
-            TxtExport.reveal()
-        end
-        if r.ImGui_IsItemHovered(ctx, r.ImGui_HoveredFlags_AllowWhenDisabled and r.ImGui_HoveredFlags_AllowWhenDisabled() or 0) then
-            r.ImGui_SetTooltip(ctx, has_txt_target
-                and "Opens the project folder with this note's .txt selected\n(just the folder if the file has not been written yet)."
-                or "Global notes and unsaved projects have no project folder.")
-        end
-        r.ImGui_Separator(ctx)
-        local size_label = string.format("Apply window size (%dx%d)", state.window_width or 600, state.window_height or 400)
-        if r.ImGui_BeginMenu(ctx, size_label) then
-            if r.ImGui_MenuItem(ctx, "Global") then
-                ApplyWindowSizeToAll(true, false, false, false)
-            end
-            if r.ImGui_MenuItem(ctx, "Project") then
-                ApplyWindowSizeToAll(false, true, false, false)
-            end
-            if r.ImGui_MenuItem(ctx, "All Tracks") then
-                ApplyWindowSizeToAll(false, false, true, false)
-            end
-            if r.ImGui_MenuItem(ctx, "All Items") then
-                ApplyWindowSizeToAll(false, false, false, true)
-            end
-            r.ImGui_Separator(ctx)
-            if r.ImGui_MenuItem(ctx, "All") then
-                ApplyWindowSizeToAll(true, true, true, true)
-            end
-            r.ImGui_EndMenu(ctx)
-        end
-        local status_label = string.format("Apply status bar (%s)", state.show_status and "on" or "off")
-        if r.ImGui_BeginMenu(ctx, status_label) then
-            if r.ImGui_MenuItem(ctx, "Global") then
-                ApplyStatusBarToAll(true, false, false, false)
-            end
-            if r.ImGui_MenuItem(ctx, "Project") then
-                ApplyStatusBarToAll(false, true, false, false)
-            end
-            if r.ImGui_MenuItem(ctx, "All Tracks") then
-                ApplyStatusBarToAll(false, false, true, false)
-            end
-            if r.ImGui_MenuItem(ctx, "All Items") then
-                ApplyStatusBarToAll(false, false, false, true)
-            end
-            r.ImGui_Separator(ctx)
-            if r.ImGui_MenuItem(ctx, "All") then
-                ApplyStatusBarToAll(true, true, true, true)
-            end
-            r.ImGui_EndMenu(ctx)
-        end
-        local tabs_label = string.format("Apply tabs (%s)", state.tabs_enabled and "on" or "off")
-        if r.ImGui_BeginMenu(ctx, tabs_label) then
-            if r.ImGui_MenuItem(ctx, "Global") then
-                ApplyTabsToAll(true, false, false, false)
-            end
-            if r.ImGui_MenuItem(ctx, "Project") then
-                ApplyTabsToAll(false, true, false, false)
-            end
-            if r.ImGui_MenuItem(ctx, "All Tracks") then
-                ApplyTabsToAll(false, false, true, false)
-            end
-            if r.ImGui_MenuItem(ctx, "All Items") then
-                ApplyTabsToAll(false, false, false, true)
-            end
-            r.ImGui_Separator(ctx)
-            if r.ImGui_MenuItem(ctx, "All") then
-                ApplyTabsToAll(true, true, true, true)
-            end
-            r.ImGui_EndMenu(ctx)
-        end
-        r.ImGui_Separator(ctx)
-        if r.ImGui_MenuItem(ctx, "Exit") then
-            should_close = true
-        end
-        r.ImGui_EndMenu(ctx)
+    local has_txt_target = TxtExport.target() ~= nil
+    if r.ImGui_MenuItem(ctx, "Show TXT in project folder", nil, false, has_txt_target) then
+        TxtExport.reveal()
     end
-    
-    r.ImGui_SameLine(ctx, 0, 10)
-    r.ImGui_SetCursorPosY(ctx, toolbar_base_y)
-    
+    if r.ImGui_IsItemHovered(ctx, r.ImGui_HoveredFlags_AllowWhenDisabled()) then
+        r.ImGui_SetTooltip(ctx, has_txt_target
+            and "Opens the project folder with this note's .txt selected\n(just the folder if the file has not been written yet)."
+            or "Global notes and unsaved projects have no project folder.")
+    end
+    r.ImGui_Separator(ctx)
+    Look.heading("THIS NOTE")
+    if r.ImGui_MenuItem(ctx, "Tabs", nil, state.tabs_enabled) then UI.toggle_tabs() end
+    if r.ImGui_MenuItem(ctx, "Status bar", nil, state.show_status) then UI.toggle_status() end
+    r.ImGui_Separator(ctx)
+    Look.heading("USE FOR OTHER NOTES")
+    UI.apply_menu(string.format("Apply window size (%dx%d)", state.window_width or 600, state.window_height or 400), ApplyWindowSizeToAll)
+    UI.apply_menu(string.format("Apply status bar (%s)", state.show_status and "on" or "off"), ApplyStatusBarToAll)
+    UI.apply_menu(string.format("Apply tabs (%s)", state.tabs_enabled and "on" or "off"), ApplyTabsToAll)
+    r.ImGui_Separator(ctx)
+    if r.ImGui_MenuItem(ctx, "Exit") then should_close = true end
+end
+
+function UI.look_menu()
+    Look.heading("COLOURS")
+    local x, y = r.ImGui_GetCursorScreenPos(ctx)
+    local list = { { "studio", "Studio" }, { "theme", "REAPER theme", "The colours of your REAPER theme" } }
+    local current = config.follow_tk_theme and "theme" or "studio"
+    local hit = Look.choice("look_", x, y, 26, list, current)
+    if hit and hit ~= current then Look.set_theme(hit == "theme") end
+    r.ImGui_SetCursorScreenPos(ctx, x, y + 32)
+    r.ImGui_Dummy(ctx, Look.choice_width(list), 0)
+    if config.follow_tk_theme then return end
+    local flags = r.ImGui_ColorEditFlags_NoInputs()
+    local changed, value = r.ImGui_ColorEdit4(ctx, "Accent", config.studio_accent or TKS.ACCENT, flags)
+    if changed then Look.set_accent(value) end
+    if config.studio_accent and r.ImGui_MenuItem(ctx, "Reset accent") then Look.set_accent(nil) end
+end
+
+function UI.font_menu()
     -- Same layout as the Workbench Notes font menu: size row on top, then the
     -- family list, then Reset. Size applies to the tab you are on, exactly as a
     -- block's size does over there.
-    if r.ImGui_BeginMenu(ctx, "Font") then
-        local size = state.font_size or NOTE_FONT_SIZE_DEFAULT
-        local family = state.font_family or NOTE_FONT_FAMILY_DEFAULT
-        local changed = false
-
-        if r.ImGui_Button(ctx, "-", 24, 0) then size = size - 1; changed = true end
-        r.ImGui_SameLine(ctx)
-        r.ImGui_SetNextItemWidth(ctx, 120)
-        local slider_changed, slider_value = r.ImGui_SliderInt(ctx, "##note_font_size",
-            size, NOTE_FONT_SIZE_MIN, NOTE_FONT_SIZE_MAX, "%d px")
-        if slider_changed then size = slider_value; changed = true end
-        r.ImGui_SameLine(ctx)
-        if r.ImGui_Button(ctx, "+", 24, 0) then size = size + 1; changed = true end
-
-        r.ImGui_Separator(ctx)
-        r.ImGui_Text(ctx, "Font")
-        for _, option in ipairs(NOTE_FONT_FAMILIES) do
-            if r.ImGui_MenuItem(ctx, option, nil, option == family) then
-                family = option
-                changed = true
-            end
-        end
-
-        r.ImGui_Separator(ctx)
-        local can_reset = size ~= NOTE_FONT_SIZE_DEFAULT or family ~= NOTE_FONT_FAMILY_DEFAULT
-        if r.ImGui_MenuItem(ctx, "Reset", nil, false, can_reset) then
-            size = NOTE_FONT_SIZE_DEFAULT
-            family = NOTE_FONT_FAMILY_DEFAULT
-            changed = true
-        end
-
-        if changed then
-            if size < NOTE_FONT_SIZE_MIN then size = NOTE_FONT_SIZE_MIN end
-            if size > NOTE_FONT_SIZE_MAX then size = NOTE_FONT_SIZE_MAX end
-            if size ~= state.font_size or family ~= state.font_family then
-                state.font_size = size
-                state.font_family = family
-                -- Straight into the tab as well, which is what the toolbar
-                -- slider used to do; the legacy save reads the size from the tab
-                -- and would otherwise write the old one back.
-                if state.tabs[state.active_tab_index] then
-                    state.tabs[state.active_tab_index].font_size = size
-                end
-                BuildFont()
-                state.dirty = true
-                state.last_edit_time = r.time_precise()
-            end
-        end
-
-        r.ImGui_EndMenu(ctx)
-    end
-    
-    r.ImGui_SameLine(ctx, 0, 10)
-    r.ImGui_SetCursorPosY(ctx, toolbar_base_y)
-    
-    local mode_text = "Track"
-    if state.mode == "item" then
-        mode_text = "Item"
-    elseif state.mode == "project" then
-        mode_text = "Project"
-    elseif state.mode == "global" then
-        mode_text = "Global"
-    end
-    local mode_tinted = state.mode ~= "track"
-    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), transparent)
-    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), transparent)
-    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), transparent)
-    if mode_tinted then
-        local accent_color = PackColorToU32(0.48, 0.72, 1.0, 1.0)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), accent_color)
-    end
-    if r.ImGui_Button(ctx, mode_text .. "##mode_toggle") then
-        if state.mode == "track" then
-            state.mode = "item"
-        elseif state.mode == "item" then
-            state.mode = "project"
-        elseif state.mode == "project" then
-            state.mode = "global"
-        else
-            state.mode = "track"
-        end
-        UpdateActiveContext(true)
-    end
-    
-    if (state.mode == "project" or state.mode == "global") and r.ImGui_IsItemClicked(ctx, 1) then
-        r.ImGui_OpenPopup(ctx, "mode_bg_color_popup")
-    end
-    
-    if r.ImGui_BeginPopup(ctx, "mode_bg_color_popup") then
-        r.ImGui_Text(ctx, "Background Color:")
-        r.ImGui_Separator(ctx)
-        
-        for i, preset in ipairs(BG_COLOR_PRESETS) do
-            -- Use preview color to show actual blended result
-            local preview_r = preset.preview_r or preset.r
-            local preview_g = preset.preview_g or preset.g
-            local preview_b = preset.preview_b or preset.b
-            local color_u32 = PackColorToU32(preview_r, preview_g, preview_b, 1.0)
-            r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), color_u32)
-            r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), color_u32)
-            r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), color_u32)
-            
-            if r.ImGui_Button(ctx, "    ##bgcol" .. i, 40, 20) then
-                if state.mode == "project" then
-                    if preset.a == 0 then
-                        state.project_bg_color = nil
-                    else
-                        state.project_bg_color = {r = preset.r, g = preset.g, b = preset.b, a = preset.a}
-                    end
-                elseif state.mode == "global" then
-                    if preset.a == 0 then
-                        state.global_bg_color = nil
-                    else
-                        state.global_bg_color = {r = preset.r, g = preset.g, b = preset.b, a = preset.a}
-                    end
-                end
-                state.dirty = true
-                state.last_edit_time = r.time_precise()
-                r.ImGui_CloseCurrentPopup(ctx)
-            end
-            
-            r.ImGui_PopStyleColor(ctx, 3)
-            
-            if r.ImGui_IsItemHovered(ctx) then
-                r.ImGui_SetTooltip(ctx, preset.name)
-            end
-            
-            if i % 5 ~= 0 and i < #BG_COLOR_PRESETS then
-                r.ImGui_SameLine(ctx)
-            end
-        end
-        
-        -- Brightness slider
-        r.ImGui_Separator(ctx)
-        r.ImGui_Text(ctx, "Brightness:")
-        r.ImGui_SetNextItemWidth(ctx, 200)
-        
-        local current_brightness = (state.mode == "project" and state.project_bg_brightness) or state.global_bg_brightness or 1.0
-        local changed, new_brightness = r.ImGui_SliderDouble(ctx, "##brightness", current_brightness, 0.5, 4.0, "%.2f")
-        if changed then
-            if state.mode == "project" then
-                state.project_bg_brightness = new_brightness
-            else
-                state.global_bg_brightness = new_brightness
-            end
-            state.dirty = true
-            state.last_edit_time = r.time_precise()
-        end
-        
-        r.ImGui_EndPopup(ctx)
-    end
-    
-    if mode_tinted then
-        r.ImGui_PopStyleColor(ctx, 1)
-    end
-    r.ImGui_PopStyleColor(ctx, 3)
-    if r.ImGui_IsItemHovered(ctx) then
-        local tooltip = "Switch to "
-        if state.mode == "track" then
-            tooltip = tooltip .. "Item mode"
-        elseif state.mode == "item" then
-            tooltip = tooltip .. "Project mode"
-        elseif state.mode == "project" then
-            tooltip = tooltip .. "Global mode (Right-click for background color)"
-        else
-            tooltip = tooltip .. "Track mode (Right-click for background color)"
-        end
-        r.ImGui_SetTooltip(ctx, tooltip)
-    end
-    
-    r.ImGui_SameLine(ctx, 0, 8)
-    r.ImGui_SetCursorPosY(ctx, toolbar_base_y)
-    r.ImGui_Text(ctx, "|")
-    
-    local button_height = r.ImGui_GetTextLineHeight(ctx) + 6
-    local button_width = button_height
-    local transparent_button = PackColorToU32(0, 0, 0, 0)
-    local bold_accent = PackColorToU32(1.0, 0.78, 0.32, 1.0)
-    local align_accent = PackColorToU32(0.48, 0.72, 1.0, 1.0)
-    
-    local function SameLineToolbar(spacing)
-        r.ImGui_SameLine(ctx, 0, spacing or 4)
-        r.ImGui_SetCursorPosY(ctx, toolbar_base_y)
-    end
-    
-    local overflow_items = {}
-    local overflow_mode = false
-    local window_w = r.ImGui_GetWindowWidth(ctx)
-    
-    local function CheckToolbarFit(item_width)
-        if overflow_mode then return false end
-        local cur_x = r.ImGui_GetCursorPosX(ctx)
-        local overflow_reserve = button_width + 16
-        if cur_x + item_width + overflow_reserve > window_w - 8 then
-            overflow_mode = true
-            return false
-        end
-        return true
-    end
-    
-    if CheckToolbarFit(button_width + 4) then
-        SameLineToolbar()
-        local tabs_icon = "☰"
-        local tabs_tinted = state.tabs_enabled
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), transparent_button)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), transparent_button)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), transparent_button)
-        if tabs_tinted then
-            r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), align_accent)
-        end
-        local tabs_label = tabs_icon .. "##toggle_tabs"
-        if r.ImGui_Button(ctx, tabs_label, button_width, button_height) then
-            state.tabs_enabled = not state.tabs_enabled
-            if state.tabs_enabled and #state.tabs == 0 then
-                state.tabs = {{name = "Notes", text = state.text, images = state.images, strokes = state.strokes, font_size = state.font_size, line_colors = state.line_colors}}
-                state.active_tab_index = 1
-            elseif not state.tabs_enabled and #state.tabs > 0 then
-                if state.tabs[state.active_tab_index] then
-                    state.text = state.tabs[state.active_tab_index].text
-                    state.images = state.tabs[state.active_tab_index].images or {}
-                    state.strokes = state.tabs[state.active_tab_index].strokes or {}
-                    state.line_colors = state.tabs[state.active_tab_index].line_colors or {}
-                -- Alignment belongs to the tab, like its size and colours, so it
-                -- has to be picked up here too or the previous tab's setting stays
-                -- on screen and gets written over this one on the next save.
-                local tab_align = state.tabs[state.active_tab_index].align
-                if tab_align == "left" or tab_align == "center" or tab_align == "right" then
-                    state.text_align = tab_align
-                end
-                end
-            end
-            state.dirty = true
-            state.last_edit_time = r.time_precise()
-        end
-        if tabs_tinted then
-            r.ImGui_PopStyleColor(ctx, 1)
-        end
-        r.ImGui_PopStyleColor(ctx, 3)
-        if r.ImGui_IsItemHovered(ctx) then
-            r.ImGui_SetTooltip(ctx, state.tabs_enabled and "Disable tabs" or "Enable tabs")
-        end
-    else
-        table.insert(overflow_items, "tabs")
-    end
-    
-    if CheckToolbarFit(button_width + 4) then
-        SameLineToolbar()
-        local has_lc = false
-        for _ in pairs(state.line_colors) do has_lc = true; break end
-        local color_icon = has_lc and "🎨" or (state.text_color_mode == "white" and "■" or "▢")
-        local color_tinted = state.text_color_mode == "black" and not has_lc
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), transparent_button)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), transparent_button)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), transparent_button)
-        if color_tinted then
-            local dark_accent = PackColorToU32(0.3, 0.3, 0.3, 1.0)
-            r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), dark_accent)
-        end
-        local color_label = color_icon .. "##toggle_color"
-        if r.ImGui_Button(ctx, color_label, button_width, button_height) then
-            r.ImGui_OpenPopup(ctx, "text_color_palette")
-        end
-        if color_tinted then
-            r.ImGui_PopStyleColor(ctx, 1)
-        end
-        r.ImGui_PopStyleColor(ctx, 3)
-        if r.ImGui_IsItemHovered(ctx) then
-            r.ImGui_SetTooltip(ctx, "Colors\nNote and text color for this tab\nLine colors are in the right-click menu")
-        end
-    else
-        table.insert(overflow_items, "color")
-    end
-    
--- The colour picker, lifted out of the right-click menu so the palette
--- button owns it. Same contents as the Workbench Notes picker.
--- The colour picker that the palette button opens. Same contents and the same
--- order as the Workbench Notes picker: the follow-the-context switch, a wheel
--- for the note, a wheel for the text. Touch nothing and this script keeps doing
--- what it always did -- black/white text mode, per-mode background -- so notes
--- made before the picker existed look unchanged.
-local function DrawColorsPicker(ctx)
-    if not r.ImGui_ColorEdit4 then
-        r.ImGui_Text(ctx, "Color picker unavailable in this ReaImGui version")
-        return
-    end
-    local flags = r.ImGui_ColorEditFlags_NoInputs and r.ImGui_ColorEditFlags_NoInputs() or 0
+    local size = state.font_size or NOTE_FONT_SIZE_DEFAULT
+    local family = state.font_family or NOTE_FONT_FAMILY_DEFAULT
     local changed = false
 
+    if r.ImGui_Button(ctx, "-##font_less", 24, 0) then size = size - 1; changed = true end
+    r.ImGui_SameLine(ctx, 0, 4)
+    r.ImGui_SetNextItemWidth(ctx, 120)
+    local slider_changed, slider_value = r.ImGui_SliderInt(ctx, "##note_font_size",
+        size, NOTE_FONT_SIZE_MIN, NOTE_FONT_SIZE_MAX, "%d px")
+    if slider_changed then size = slider_value; changed = true end
+    r.ImGui_SameLine(ctx, 0, 4)
+    if r.ImGui_Button(ctx, "+##font_more", 24, 0) then size = size + 1; changed = true end
+
+    r.ImGui_Separator(ctx)
+    for _, option in ipairs(NOTE_FONT_FAMILIES) do
+        if r.ImGui_MenuItem(ctx, option, nil, option == family) then
+            family = option
+            changed = true
+        end
+    end
+
+    r.ImGui_Separator(ctx)
+    local can_reset = size ~= NOTE_FONT_SIZE_DEFAULT or family ~= NOTE_FONT_FAMILY_DEFAULT
+    if r.ImGui_MenuItem(ctx, "Reset", nil, false, can_reset) then
+        size = NOTE_FONT_SIZE_DEFAULT
+        family = NOTE_FONT_FAMILY_DEFAULT
+        changed = true
+    end
+
+    if changed then
+        size = math.max(NOTE_FONT_SIZE_MIN, math.min(NOTE_FONT_SIZE_MAX, size))
+        if size ~= state.font_size or family ~= state.font_family then
+            state.font_size = size
+            state.font_family = family
+            -- Straight into the tab as well; the legacy save reads the size from
+            -- the tab and would otherwise write the old one back.
+            if state.tabs[state.active_tab_index] then
+                state.tabs[state.active_tab_index].font_size = size
+            end
+            BuildFont()
+            UI.touch()
+        end
+    end
+end
+
+-- The background of Project and Global notes
+function UI.background_picker()
+    r.ImGui_Separator(ctx)
+    Look.heading(state.mode == "project" and "BACKGROUND OF PROJECT NOTES" or "BACKGROUND OF GLOBAL NOTES")
+    local color_key, bright_key = state.mode .. "_bg_color", state.mode .. "_bg_brightness"
+    for i, preset in ipairs(BG_COLOR_PRESETS) do
+        -- The preview shows the blended result
+        local color = PackColorToU32(preset.preview_r or preset.r, preset.preview_g or preset.g, preset.preview_b or preset.b, 1.0)
+        if r.ImGui_ColorButton(ctx, preset.name .. "##bgcol" .. i, color, r.ImGui_ColorEditFlags_NoTooltip(), 28, 20) then
+            state[color_key] = preset.a ~= 0 and {r = preset.r, g = preset.g, b = preset.b, a = preset.a} or nil
+            UI.touch()
+        end
+        if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, preset.name) end
+        if i % 6 ~= 0 and i < #BG_COLOR_PRESETS then r.ImGui_SameLine(ctx, 0, 4) end
+    end
+    r.ImGui_SetNextItemWidth(ctx, 188)
+    local changed, value = r.ImGui_SliderDouble(ctx, "##brightness", state[bright_key] or 1.0, 0.5, 4.0, "Brightness %.2f")
+    if changed then
+        state[bright_key] = value
+        UI.touch()
+    end
+end
+
+-- What the color button opens. Same contents and the same order as the Workbench
+-- Notes picker: the follow-the-context switch, a wheel for the note, a wheel for
+-- the text. Line colours are in the right-click menu, where the selection is.
+function UI.colors_menu()
+    local flags = r.ImGui_ColorEditFlags_NoInputs()
+    local changed = false
+    Look.heading(state.tabs_enabled and "COLOURS OF THIS TAB" or "COLOURS OF THIS NOTE")
+
     if state.mode == "track" or state.mode == "item" then
-        local ok, value = r.ImGui_Checkbox(ctx, "Use context color", state.use_context_color == true)
+        r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_FrameBorderSize(), 1)
+        local ok, value = r.ImGui_Checkbox(ctx, state.mode == "track" and "Use track colour" or "Use item colour", state.use_context_color == true)
+        r.ImGui_PopStyleVar(ctx)
         if ok then
             state.use_context_color = value or nil
             changed = true
@@ -5105,26 +4961,26 @@ local function DrawColorsPicker(ctx)
     end
 
     local following = state.use_context_color == true and state.track_bg_color ~= nil
-    if following and r.ImGui_BeginDisabled then r.ImGui_BeginDisabled(ctx, true) end
-    local note_ok, note_value = r.ImGui_ColorEdit4(ctx, "Note",
-        state.note_color or state.track_bg_color or 0x2A303AFF, flags)
+    r.ImGui_BeginDisabled(ctx, following)
+    local note_ok, note_value = r.ImGui_ColorEdit4(ctx, "Note", UI.paper(), flags)
     if note_ok then
         state.note_color = note_value
         state.use_context_color = nil
         changed = true
     end
-    if following and r.ImGui_EndDisabled then r.ImGui_EndDisabled(ctx) end
+    r.ImGui_EndDisabled(ctx)
 
-    local text_ok, text_value = r.ImGui_ColorEdit4(ctx, "Text",
-        (state.tab_text_color or GetEditorTextColor()) | 0xFF, flags)
+    local text_ok, text_value = r.ImGui_ColorEdit4(ctx, "Text", GetEditorTextColor() | 0xFF, flags)
     if text_ok then
         state.tab_text_color = (text_value & 0xFFFFFF00) | 0xFF
         changed = true
     end
 
+    if state.mode == "project" or state.mode == "global" then UI.background_picker() end
+
     if state.note_color or state.tab_text_color or state.use_context_color then
         r.ImGui_Separator(ctx)
-        if r.ImGui_MenuItem(ctx, "Reset Colors") then
+        if r.ImGui_MenuItem(ctx, "Reset colours") then
             state.note_color = nil
             state.tab_text_color = nil
             state.use_context_color = nil
@@ -5139,544 +4995,278 @@ local function DrawColorsPicker(ctx)
             tab.text_color = state.tab_text_color
             tab.use_context_color = state.use_context_color
         end
-        state.dirty = true
-        state.last_edit_time = r.time_precise()
+        UI.touch()
     end
 end
 
-    if r.ImGui_BeginPopup(ctx, "text_color_palette") then
-        DrawColorsPicker(ctx)
+-- The colour the note is written on
+function UI.paper()
+    if state.use_context_color == true and state.track_bg_color then return state.track_bg_color end
+    if state.note_color then return state.note_color end
+    local bg = state.mode == "project" and state.project_bg_color or state.mode == "global" and state.global_bg_color
+    if bg then
+        local bright = state[state.mode .. "_bg_brightness"] or 1.0
+        return PackColorToU32(math.min(1.0, bg.r * bright), math.min(1.0, bg.g * bright), math.min(1.0, bg.b * bright), bg.a)
+    end
+    return Look.paper(GetEditorTextColor())
+end
+
+UI.PENS = {
+    {name = "Red", r = 1.0, g = 0.0, b = 0.0, a = 1.0},
+    {name = "Blue", r = 0.0, g = 0.5, b = 1.0, a = 1.0},
+    {name = "Green", r = 0.0, g = 0.8, b = 0.2, a = 1.0},
+    {name = "Yellow", r = 1.0, g = 0.9, b = 0.0, a = 1.0},
+    {name = "Orange", r = 1.0, g = 0.6, b = 0.0, a = 1.0},
+    {name = "Purple", r = 0.7, g = 0.0, b = 1.0, a = 1.0},
+    {name = "Black", r = 0.0, g = 0.0, b = 0.0, a = 1.0},
+    {name = "White", r = 1.0, g = 1.0, b = 1.0, a = 1.0},
+}
+function UI.drawing_menu()
+    if r.ImGui_MenuItem(ctx, "Draw", nil, state.drawing_enabled) then
+        state.drawing_enabled = not state.drawing_enabled
+        state.eraser_mode = false
+    end
+    if r.ImGui_MenuItem(ctx, "Erase", nil, state.eraser_mode) then
+        state.eraser_mode = not state.eraser_mode
+        if state.eraser_mode then state.drawing_enabled = false end
+    end
+    if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Click on strokes to delete them") end
+    r.ImGui_Separator(ctx)
+    Look.heading("PEN")
+    local pen = state.drawing_color
+    for i, preset in ipairs(UI.PENS) do
+        if i > 1 and i ~= 5 then r.ImGui_SameLine(ctx, 0, 6) end
+        local x, y = r.ImGui_GetCursorScreenPos(ctx)
+        if r.ImGui_ColorButton(ctx, preset.name .. "##preset_" .. i, PackColorToU32(preset.r, preset.g, preset.b, 1), r.ImGui_ColorEditFlags_NoTooltip(), 30, 24) then
+            pen.r, pen.g, pen.b, pen.a = preset.r, preset.g, preset.b, preset.a
+        end
+        if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, preset.name) end
+        if pen.r == preset.r and pen.g == preset.g and pen.b == preset.b then
+            r.ImGui_DrawList_AddRect(r.ImGui_GetWindowDrawList(ctx), x - 2, y - 2, x + 32, y + 26, Look.C.accent, 7, 0, 1.5)
+        end
+    end
+    r.ImGui_SetNextItemWidth(ctx, 138)
+    local changed, value = r.ImGui_SliderDouble(ctx, "##thickness", state.drawing_thickness, 1.0, 10.0, "%.1f px")
+    if changed then state.drawing_thickness = value end
+    r.ImGui_Separator(ctx)
+    if r.ImGui_MenuItem(ctx, "Clear all drawings", nil, false, #state.strokes > 0) then
+        state.strokes = {}
+        UI.touch()
+        SaveNotebook()
+    end
+end
+
+UI.LISTS = { { "none", "None", "list" }, { "bullet", "Bullet (•)", "list" }, { "numbered", "Numbered (1. 2. 3.)", "numbers" }, { "checkbox", "Checkbox ([ ])", "checks" } }
+function UI.list_menu()
+    for _, one in ipairs(UI.LISTS) do
+        if r.ImGui_MenuItem(ctx, one[2], nil, state.list_mode == one[1]) then
+            state.list_mode = one[1]
+            EnsureEditorState().request_focus = true
+        end
+    end
+end
+
+-- What did not fit beside the format buttons
+function UI.more_menu(left)
+    if left.align then
+        for _, one in ipairs({ { "left", "Align left" }, { "center", "Align center" }, { "right", "Align right" } }) do
+            if r.ImGui_MenuItem(ctx, one[2], nil, state.text_align == one[1]) then UI.set_align(one[1]) end
+        end
+        r.ImGui_Separator(ctx)
+    end
+    if left.list and r.ImGui_BeginMenu(ctx, "List") then
+        UI.list_menu()
+        r.ImGui_EndMenu(ctx)
+    end
+    if r.ImGui_BeginMenu(ctx, "Colours") then
+        UI.colors_menu()
+        r.ImGui_EndMenu(ctx)
+    end
+    if r.ImGui_MenuItem(ctx, "Load image", nil, false, state.can_edit) then UI.load_image() end
+    if r.ImGui_BeginMenu(ctx, "Drawing") then
+        UI.drawing_menu()
+        r.ImGui_EndMenu(ctx)
+    end
+end
+
+function UI.title_bar(x, y, w)
+    local C = Look.C
+    if Look.bare("menu", "project", x, y, 24, "New, save as TXT, tabs, status bar") then r.ImGui_OpenPopup(ctx, "file_menu") end
+    if Look.bare("look", "sliders", x + 26, y, 24, "Colours of the window") then r.ImGui_OpenPopup(ctx, "look_menu") end
+    local tw = Look.width("TK NOTES")
+    local tx = x + (w - tw) / 2
+    Look.text(tx, y, 24, C.bad, "TK")
+    Look.text(tx + Look.width("TK "), y, 24, C.dim, "NOTES")
+    if Look.bare("close", "close", x + w - 24, y, 24, "Close") then should_close = true end
+    if Look.bare("toggle_pin", "pin", x + w - 50, y, 24, state.window_pinned and "Unpin window (allow moving)" or "Pin window (prevent moving)", state.window_pinned) then
+        state.window_pinned = not state.window_pinned
+        r.SetExtState(EXT_NAMESPACE, "window_pinned", state.window_pinned and "1" or "0", true)
+    end
+    if Look.bare("toggle_autocontext", "auto", x + w - 76, y, 24, state.auto_context
+        and "Auto-context is on: the note follows what you select in REAPER\nClick to switch it off" or "Auto-context is off\nClick to follow what you select in REAPER", state.auto_context) then
+        state.auto_context = not state.auto_context
+        r.SetExtState(EXT_NAMESPACE, "auto_context", state.auto_context and "1" or "0", true)
+    end
+    if Look.popup("file_menu", x, y + 26) then
+        UI.file_menu()
         r.ImGui_EndPopup(ctx)
     end
+    if Look.popup("look_menu", x + 26, y + 26) then
+        UI.look_menu()
+        r.ImGui_EndPopup(ctx)
+    end
+end
 
-    if CheckToolbarFit(button_width + 4) then
-        SameLineToolbar()
-        local editor = EnsureEditorState()
-        local tinted = state.bold_input_active and true or false
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), transparent_button)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), transparent_button)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), transparent_button)
-        if tinted then
-            r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), bold_accent)
-        end
-        local bold_label = MonoIcon("𝗕") .. "##toggle_bold"
-        if r.ImGui_Button(ctx, bold_label, button_width, button_height) then
-            ToggleBoldFormatting(editor)
-            editor.request_focus = true
-        end
-        if tinted then
-            r.ImGui_PopStyleColor(ctx, 1)
-        end
-        r.ImGui_PopStyleColor(ctx, 3)
-        if r.ImGui_IsItemHovered(ctx) then
-            r.ImGui_SetTooltip(ctx, "Toggle bold")
-        end
-    else
-        table.insert(overflow_items, "bold")
+-- Whose note this is: name, second line, colour
+function UI.whose()
+    local function native(color)
+        if not color or color == 0 then return nil end
+        local red, green, blue = r.ColorFromNative(color & 0xFFFFFF)
+        return (red << 24) | (green << 16) | (blue << 8) | 0xFF
     end
+    if state.mode == "global" then return "Global notes", "The same in every project" end
+    if state.mode == "project" then
+        local name = state.current_proj and r.GetProjectName and r.GetProjectName(state.current_proj, "") or ""
+        return name ~= "" and name:gsub("%.[rR][pP][pP]$", "") or "Unsaved project", "Project note"
+    end
+    if state.mode == "item" then
+        local item = state.current_item
+        if not item or not r.ValidatePtr2(0, item, "MediaItem*") then return "No item selected", "Select an item to write" end
+        local take, track = r.GetActiveTake(item), r.GetMediaItem_Track(item)
+        local name = take and r.GetTakeName(take) or ""
+        local number = track and math.floor(r.GetMediaTrackInfo_Value(track, "IP_TRACKNUMBER") + 0.5) or 0
+        return name ~= "" and name or "Item", string.format("Item note, track %d at %.2f s", number, r.GetMediaItemInfo_Value(item, "D_POSITION")),
+            native(take and r.GetDisplayedMediaItemColor2 and r.GetDisplayedMediaItemColor2(item, take) or r.GetDisplayedMediaItemColor(item))
+    end
+    local track = state.current_track
+    if not track or not state.track_name or not r.ValidatePtr2(0, track, "MediaTrack*") then return "No track selected", "Select a track to write" end
+    local name = state.track_name
+    if state.track_number and state.track_number > 0 then
+        name = string.format("%d: %s", math.floor(state.track_number + 0.5), name)
+    end
+    return name, "Track note", native(r.GetTrackColor(track))
+end
 
-    if CheckToolbarFit((button_width + 4) * 2) then
-        local size_specs = {
-            {icon = "A-", delta = -FONT_SIZE_STEP, tooltip = "Decrease size of selected text"},
-            {icon = "A+", delta = FONT_SIZE_STEP, tooltip = "Increase size of selected text"},
-        }
-        for si, spec in ipairs(size_specs) do
-            SameLineToolbar()
-            local ed = EnsureEditorState()
-            local has_sel = HasSelection(ed)
-            r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), transparent_button)
-            r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), transparent_button)
-            r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), transparent_button)
-            if not has_sel then
-                r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), 0x808080FF)
-            end
-            local size_label = spec.icon .. "##text_size_" .. si
-            if r.ImGui_Button(ctx, size_label, button_width, button_height) then
-                if has_sel then
-                    ApplySizeToSelection(ed, spec.delta)
-                end
-            end
-            if not has_sel then
-                r.ImGui_PopStyleColor(ctx, 1)
-            end
-            r.ImGui_PopStyleColor(ctx, 3)
-            if r.ImGui_IsItemHovered(ctx) then
-                r.ImGui_SetTooltip(ctx, spec.tooltip .. "\n(select text first)")
-            end
+UI.MODES = { { "track", "Track", "The note of the selected track" }, { "item", "Item", "The note of the selected item" },
+    { "project", "Project", "The note of this project" }, { "global", "Global", "One note for every project" } }
+function UI.card(x, y, w)
+    local C = Look.C
+    local name, below, color = UI.whose()
+    Look.card(x, y, w, UI.CARD, color)
+    local full = Look.choice_width(UI.MODES)
+    local small = w - full < 170
+    local current
+    for _, one in ipairs(UI.MODES) do if one[1] == state.mode then current = one end end
+    local bw = small and Look.choice_width({ current }) + 14 or full
+    local bx, by = x + w - bw - 10, y + (UI.CARD - 30) / 2
+    if small then
+        if Look.choice("mode_", bx, by, 30, { { current[1], current[2], "Track, item, project or global note" } }, state.mode, true) then
+            r.ImGui_OpenPopup(ctx, "mode_menu")
         end
     else
-        table.insert(overflow_items, "textsize")
+        local hit = Look.choice("mode_", bx, by, 30, UI.MODES, state.mode)
+        if hit then UI.set_mode(hit) end
     end
-
-    if CheckToolbarFit((button_width + 4) * 3) then
-        SameLineToolbar()
-        local alignments = {
-            {icon = "|≡", value = "left", tooltip = "Align left"},
-            {icon = "≡", value = "center", tooltip = "Align center"},
-            {icon = "≡|", value = "right", tooltip = "Align right"},
-        }
-        for idx, info in ipairs(alignments) do
-            if idx > 1 then
-                SameLineToolbar()
-            end
-            local align_active = state.text_align == info.value
-            r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), transparent_button)
-            r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), transparent_button)
-            r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), transparent_button)
-            local pushed_text = false
-            if align_active then
-                r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), align_accent)
-                pushed_text = true
-            end
-            local icon_label = MonoIcon(info.icon) .. "##align_" .. info.value
-            if r.ImGui_Button(ctx, icon_label, button_width, button_height) then
-                if state.text_align ~= info.value then
-                    state.text_align = info.value
-                    -- Straight onto the tab as well. Waiting for the autosave
-                    -- would lose the choice if the user switches tab first, since
-                    -- switching reloads the alignment from the tab.
-                    if state.tabs[state.active_tab_index] then
-                        state.tabs[state.active_tab_index].align = info.value
-                    end
-                    state.dirty = true
-                    state.last_edit_time = r.time_precise()
-                end
-                local ed = EnsureEditorState()
-                ed.request_focus = true
-            end
-            if pushed_text then
-                r.ImGui_PopStyleColor(ctx, 1)
-            end
-            r.ImGui_PopStyleColor(ctx, 3)
-            if r.ImGui_IsItemHovered(ctx) then
-                r.ImGui_SetTooltip(ctx, info.tooltip)
-            end
-        end
-    else
-        table.insert(overflow_items, "align")
-    end
-
-    if CheckToolbarFit(button_width + 4) then
-        SameLineToolbar()
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), transparent_button)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), transparent_button)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), transparent_button)
-        local image_label = "▦##load_image"
-        if r.ImGui_Button(ctx, image_label, button_width, button_height) then
-            local ok, path = r.JS_Dialog_BrowseForOpenFiles("Select Image", "", "*.png;*.jpg;*.jpeg;*.bmp;*.gif", "Images", false)
-            if ok and path and path ~= "" then
-                local image = AddImage(path)
-                if image then
-                    state.dirty = true
-                    state.last_edit_time = r.time_precise()
-                    SaveNotebook()
-                else
-                    r.ShowMessageBox("Failed to load image. Please check if the file format is supported.", "TK Notebook", 0)
-                end
-            end
-        end
-        r.ImGui_PopStyleColor(ctx, 3)
-        if r.ImGui_IsItemHovered(ctx) then
-            r.ImGui_SetTooltip(ctx, "Load image")
-        end
-    else
-        table.insert(overflow_items, "image")
-    end
-    
-    if CheckToolbarFit(button_width + 4) then
-        SameLineToolbar()
-        local drawing_active = state.drawing_enabled or state.eraser_mode
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), transparent_button)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), transparent_button)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), transparent_button)
-        if state.eraser_mode then
-            r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), PackColorToU32(1.0, 0.3, 0.3, 1.0))
-        elseif drawing_active then
-            r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), bold_accent)
-        end
-        local draw_label = (state.eraser_mode and "🗑" or "✎") .. "##drawing_tool"
-        if r.ImGui_Button(ctx, draw_label, button_width, button_height) then
-            if state.eraser_mode then
-                state.eraser_mode = false
-            else
-                state.drawing_enabled = not state.drawing_enabled
-            end
-        end
-        if drawing_active then
-            r.ImGui_PopStyleColor(ctx, 1)
-        end
-        r.ImGui_PopStyleColor(ctx, 3)
-        if r.ImGui_IsItemHovered(ctx) then
-            local tooltip = state.eraser_mode and "Eraser mode (click strokes to delete)\nRight-click for options" 
-                            or (state.drawing_enabled and "Drawing enabled (click and drag to draw)\nRight-click for options" 
-                            or "Enable drawing tool\nRight-click for options")
-            r.ImGui_SetTooltip(ctx, tooltip)
-        end
-        if r.ImGui_IsItemHovered(ctx) and r.ImGui_IsMouseClicked(ctx, 1) then
-            r.ImGui_OpenPopup(ctx, "drawing_options")
-        end
-    else
-        table.insert(overflow_items, "drawing")
-    end
-    
-    if r.ImGui_BeginPopup(ctx, "drawing_options") then
-        r.ImGui_Text(ctx, "Drawing Options")
-        r.ImGui_Separator(ctx)
-        r.ImGui_Text(ctx, "Current Pen Color:")
-        local col_int = r.ImGui_ColorConvertDouble4ToU32(
-            state.drawing_color.r, state.drawing_color.g, state.drawing_color.b, state.drawing_color.a)
-        r.ImGui_ColorButton(ctx, "##current_color", col_int, 0, 40, 40)
-        r.ImGui_Separator(ctx)
-        r.ImGui_Text(ctx, "Color Presets:")
-        local presets = {
-            {name = "Red", r = 1.0, g = 0.0, b = 0.0, a = 1.0},
-            {name = "Blue", r = 0.0, g = 0.5, b = 1.0, a = 1.0},
-            {name = "Green", r = 0.0, g = 0.8, b = 0.2, a = 1.0},
-            {name = "Yellow", r = 1.0, g = 0.9, b = 0.0, a = 1.0},
-            {name = "Orange", r = 1.0, g = 0.6, b = 0.0, a = 1.0},
-            {name = "Purple", r = 0.7, g = 0.0, b = 1.0, a = 1.0},
-            {name = "Black", r = 0.0, g = 0.0, b = 0.0, a = 1.0},
-            {name = "White", r = 1.0, g = 1.0, b = 1.0, a = 1.0},
-        }
-        for i, preset in ipairs(presets) do
-            if i > 1 and (i - 1) % 4 ~= 0 then
-                r.ImGui_SameLine(ctx)
-            end
-            local preset_color = PackColorToU32(preset.r, preset.g, preset.b, preset.a)
-            r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), preset_color)
-            r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), preset_color)
-            r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), preset_color)
-            if r.ImGui_Button(ctx, "##preset_" .. i, 30, 30) then
-                state.drawing_color.r = preset.r
-                state.drawing_color.g = preset.g
-                state.drawing_color.b = preset.b
-                state.drawing_color.a = preset.a
-            end
-            r.ImGui_PopStyleColor(ctx, 3)
-            if r.ImGui_IsItemHovered(ctx) then
-                r.ImGui_SetTooltip(ctx, preset.name)
-            end
-        end
-        r.ImGui_Separator(ctx)
-        r.ImGui_Text(ctx, "Pen Thickness:")
-        local thickness_changed, new_thickness = r.ImGui_SliderDouble(ctx, "##thickness", state.drawing_thickness, 1.0, 10.0, "%.1f")
-        if thickness_changed then
-            state.drawing_thickness = new_thickness
-        end
-        r.ImGui_Separator(ctx)
-        if r.ImGui_MenuItem(ctx, state.eraser_mode and "✓ Eraser Mode" or "Eraser Mode") then
-            state.eraser_mode = not state.eraser_mode
-            if state.eraser_mode then
-                state.drawing_enabled = false 
-            end
-        end
-        if r.ImGui_IsItemHovered(ctx) then
-            r.ImGui_SetTooltip(ctx, "Click on strokes to delete them")
-        end
-        r.ImGui_Separator(ctx)
-        if r.ImGui_MenuItem(ctx, "Clear All Drawings") then
-            state.strokes = {}
-            state.dirty = true
-            state.last_edit_time = r.time_precise()
-            SaveNotebook()
+    if Look.popup("mode_menu", bx, by + 34) then
+        for _, one in ipairs(UI.MODES) do
+            if r.ImGui_MenuItem(ctx, one[2], nil, state.mode == one[1]) then UI.set_mode(one[1]) end
         end
         r.ImGui_EndPopup(ctx)
     end
-    
-    if CheckToolbarFit(button_width + 4) then
-        SameLineToolbar()
-        local list_active = state.list_mode ~= "none"
-        local list_icon = state.list_mode == "bullet" and "•" or (state.list_mode == "numbered" and "#" or "≡")
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), transparent_button)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), transparent_button)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), transparent_button)
-        if list_active then
-            r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), align_accent)
-        end
-        local list_label = list_icon .. "##list_mode"
-        if r.ImGui_Button(ctx, list_label, button_width, button_height) then
-            if state.list_mode == "none" then
-                state.list_mode = "bullet"
-            else
-                state.list_mode = "none"
-            end
-            local ed = EnsureEditorState()
-            ed.request_focus = true
-        end
-        if list_active then
-            r.ImGui_PopStyleColor(ctx, 1)
-        end
-        r.ImGui_PopStyleColor(ctx, 3)
-        if r.ImGui_IsItemHovered(ctx) then
-            local tooltip = list_active and ("List mode active (" .. (state.list_mode == "bullet" and "bullets" or "numbers") .. ")\nClick to disable\nRight-click for options") 
-                            or "Enable list mode\nRight-click for options"
-            r.ImGui_SetTooltip(ctx, tooltip)
-        end
-        if r.ImGui_IsItemHovered(ctx) and r.ImGui_IsMouseClicked(ctx, 1) then
-            r.ImGui_OpenPopup(ctx, "list_options")
-        end
-    else
-        table.insert(overflow_items, "list")
+    local room = bx - x - 24 - 10
+    Look.text(x + 24, y + 5, 22, C.bright, Look.cut(name, room, 16, true), 16, true)
+    Look.text(x + 24, y + 26, 17, C.dim, Look.cut(below, room, 12), 12)
+end
+
+function UI.format_bar(x, y, w)
+    local editor = EnsureEditorState()
+    local has_sel, can = HasSelection(editor), state.can_edit
+    local size = tostring(state.font_size or NOTE_FONT_SIZE_DEFAULT)
+    local family = state.font_family or NOTE_FONT_FAMILY_DEFAULT
+    family = family:sub(1, 1):upper() .. family:sub(2)
+    local function font_group(label)
+        return { { id = "font", label = label, down = true, w = math.ceil(Look.width(label)) + 30, tip = "Font and size: " .. family .. ", " .. size .. " px" } }
     end
-    
-    if r.ImGui_BeginPopup(ctx, "list_options") then
-        r.ImGui_Text(ctx, "List Type")
-        r.ImGui_Separator(ctx)
-        -- The same four modes the right-click menu and the Workbench offer, so
-        -- the two ways into this setting cannot disagree.
-        if r.ImGui_MenuItem(ctx, "None", nil, state.list_mode == "none") then
-            state.list_mode = "none"
-        end
-        if r.ImGui_MenuItem(ctx, "Bullet (•)", nil, state.list_mode == "bullet") then
-            state.list_mode = "bullet"
-        end
-        if r.ImGui_MenuItem(ctx, "Numbered (1. 2. 3.)", nil, state.list_mode == "numbered") then
-            state.list_mode = "numbered"
-        end
-        if r.ImGui_MenuItem(ctx, "Checkbox ([ ])", nil, state.list_mode == "checkbox") then
-            state.list_mode = "checkbox"
-        end
-        r.ImGui_EndPopup(ctx)
+    local list_icon = "list"
+    for _, one in ipairs(UI.LISTS) do if one[1] == state.list_mode then list_icon = one[3] end end
+    local listing = state.list_mode ~= "none"
+    local pen_tip = state.eraser_mode and "Eraser: click strokes to delete them" or state.drawing_enabled and "Drawing: click and drag to draw" or "Draw on the note"
+    local groups = {
+        { key = "font", items = font_group(family .. " " .. size) },
+        { key = "text", items = {
+            { id = "bold", label = "B", heavy = true, w = 27, on = state.bold_input_active, off = not can, tip = "Bold (Ctrl+B)" },
+            { id = "smaller", label = "A-", w = 27, off = not has_sel, tip = "Decrease size of selected text\n(select text first)" },
+            { id = "larger", label = "A+", w = 27, off = not has_sel, tip = "Increase size of selected text\n(select text first)" } } },
+        { key = "align", items = {
+            { id = "left", icon = "left_lines", w = 27, on = state.text_align == "left", tip = "Align left" },
+            { id = "center", icon = "center_lines", w = 27, on = state.text_align == "center", tip = "Align center" },
+            { id = "right", icon = "right_lines", w = 27, on = state.text_align == "right", tip = "Align right" } } },
+        { key = "list", items = {
+            { id = "list", icon = list_icon, w = 27, on = listing, tip = (listing and "List is on: click to switch it off" or "List") .. "\nThe arrow or a right-click: kind of list" },
+            { id = "list_kind", icon = "down", w = 17, tip = "Kind of list" } } },
+        { key = "extra", items = {
+            { id = "colors", swatch = UI.paper(), ink = GetEditorTextColor(), w = 27, tip = "Colours of the note and its text\nLine colours are in the right-click menu" },
+            { id = "image", icon = "image", w = 27, off = not can, tip = "Load image" },
+            { id = "draw", icon = state.eraser_mode and "eraser" or "pen", w = 27, on = state.drawing_enabled or state.eraser_mode, off = not can,
+                color = state.eraser_mode and Look.C.bad or nil, tip = pen_tip .. "\nRight-click: pen, eraser, clear" } } },
+    }
+    local GAP, MORE = 6, 29
+    local function total() local t = -GAP for _, g in ipairs(groups) do t = t + Look.group_width(g.items) + GAP end return t end
+    if total() > w then groups[1].items = font_group(size) end
+    local left = {}
+    while total() + (next(left) and GAP + MORE or 0) > w and #groups > 2 do
+        left[table.remove(groups).key] = true
     end
-    
-    if CheckToolbarFit(button_width + 4) then
-        SameLineToolbar()
-        local pin_icon = state.window_pinned and "📌" or "📍"
-        local pin_tinted = state.window_pinned
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), transparent_button)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), transparent_button)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), transparent_button)
-        if pin_tinted then
-            r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), align_accent)
-        end
-        local pin_label = pin_icon .. "##toggle_pin"
-        if r.ImGui_Button(ctx, pin_label, button_width, button_height) then
-            state.window_pinned = not state.window_pinned
-            r.SetExtState(EXT_NAMESPACE, "window_pinned", state.window_pinned and "1" or "0", true)
-        end
-        if pin_tinted then
-            r.ImGui_PopStyleColor(ctx, 1)
-        end
-        r.ImGui_PopStyleColor(ctx, 3)
-        if r.ImGui_IsItemHovered(ctx) then
-            r.ImGui_SetTooltip(ctx, state.window_pinned and "Unpin window (allow moving)" or "Pin window (prevent moving)")
-        end
-    else
-        table.insert(overflow_items, "pin")
+    local more = { { id = "more", icon = "more", w = MORE - 2, tip = "More", on = state.drawing_enabled or state.eraser_mode } }
+    if next(left) then groups[#groups + 1] = { items = more } end
+
+    local at, hit, right, place = x, nil, nil, {}
+    for _, g in ipairs(groups) do
+        local a, b = Look.group(at, y, UI.BAR, g.items)
+        hit, right = hit or a, right or b
+        for _, one in ipairs(g.items) do place[one.id] = one end
+        at = at + Look.group_width(g.items) + GAP
     end
 
-    if CheckToolbarFit(button_width + 4) then
-        SameLineToolbar()
-        local ac_icon = "⟳"
-        local ac_tinted = state.auto_context
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), transparent_button)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), transparent_button)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), transparent_button)
-        if ac_tinted then
-            r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), align_accent)
-        end
-        if r.ImGui_Button(ctx, ac_icon .. "##toggle_autocontext", button_width, button_height) then
-            state.auto_context = not state.auto_context
-            r.SetExtState(EXT_NAMESPACE, "auto_context", state.auto_context and "1" or "0", true)
-        end
-        if ac_tinted then
-            r.ImGui_PopStyleColor(ctx, 1)
-        end
-        r.ImGui_PopStyleColor(ctx, 3)
-        if r.ImGui_IsItemHovered(ctx) then
-            r.ImGui_SetTooltip(ctx, state.auto_context and "Auto-context: ON (click to disable)" or "Auto-context: OFF (click to enable)")
-        end
-    else
-        table.insert(overflow_items, "autocontext")
-    end
+    if hit == "font" then r.ImGui_OpenPopup(ctx, "font_menu")
+    elseif hit == "bold" then
+        ToggleBoldFormatting(editor)
+        editor.request_focus = true
+    elseif hit == "smaller" then ApplySizeToSelection(editor, -FONT_SIZE_STEP)
+    elseif hit == "larger" then ApplySizeToSelection(editor, FONT_SIZE_STEP)
+    elseif hit == "left" or hit == "center" or hit == "right" then UI.set_align(hit)
+    elseif hit == "list" then
+        state.list_mode = listing and "none" or "bullet"
+        editor.request_focus = true
+    elseif hit == "colors" then r.ImGui_OpenPopup(ctx, "colors_menu")
+    elseif hit == "image" then UI.load_image()
+    elseif hit == "draw" then UI.toggle_drawing()
+    elseif hit == "more" then r.ImGui_OpenPopup(ctx, "more_menu") end
+    if hit == "list_kind" or right == "list" or right == "list_kind" then r.ImGui_OpenPopup(ctx, "list_options") end
+    if right == "draw" then r.ImGui_OpenPopup(ctx, "drawing_options") end
 
-    if CheckToolbarFit(button_width + 4) then
-        SameLineToolbar()
-        local info_icon = state.show_status and "ⓘ" or "ⓘ"
-        local info_tinted = state.show_status
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), transparent_button)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), transparent_button)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), transparent_button)
-        if info_tinted then
-            r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), align_accent)
-        end
-        local info_label = info_icon .. "##toggle_info"
-        if r.ImGui_Button(ctx, info_label, button_width, button_height) then
-            state.show_status = not state.show_status
-            state.dirty = true
-            state.last_edit_time = r.time_precise()
-            SaveNotebook()
-        end
-        if info_tinted then
-            r.ImGui_PopStyleColor(ctx, 1)
-        end
-        r.ImGui_PopStyleColor(ctx, 3)
-        if r.ImGui_IsItemHovered(ctx) then
-            r.ImGui_SetTooltip(ctx, "Toggle status bar")
-        end
-    else
-        table.insert(overflow_items, "info")
-    end
-
-    if #overflow_items > 0 then
-        SameLineToolbar()
-        if r.ImGui_BeginMenu(ctx, "▼##overflow") then
-            local overflow_set = {}
-            for _, id in ipairs(overflow_items) do overflow_set[id] = true end
-            
-            if overflow_set["tabs"] then
-                if r.ImGui_MenuItem(ctx, "☰ Tabs", nil, state.tabs_enabled) then
-                    state.tabs_enabled = not state.tabs_enabled
-                    if state.tabs_enabled and #state.tabs == 0 then
-                        state.tabs = {{name = "Notes", text = state.text, images = state.images, strokes = state.strokes, font_size = state.font_size, line_colors = state.line_colors}}
-                        state.active_tab_index = 1
-                    elseif not state.tabs_enabled and #state.tabs > 0 then
-                        if state.tabs[state.active_tab_index] then
-                            state.text = state.tabs[state.active_tab_index].text
-                            state.images = state.tabs[state.active_tab_index].images or {}
-                            state.strokes = state.tabs[state.active_tab_index].strokes or {}
-                            state.line_colors = state.tabs[state.active_tab_index].line_colors or {}
-                -- Alignment belongs to the tab, like its size and colours, so it
-                -- has to be picked up here too or the previous tab's setting stays
-                -- on screen and gets written over this one on the next save.
-                local tab_align = state.tabs[state.active_tab_index].align
-                if tab_align == "left" or tab_align == "center" or tab_align == "right" then
-                    state.text_align = tab_align
-                end
-                        end
-                    end
-                    state.dirty = true
-                    state.last_edit_time = r.time_precise()
-                end
-            end
-            
-            -- The same picker the palette button opens, so the toolbar and this
-            -- overflow copy of it cannot drift apart. Line colours are not here:
-            -- they live in the right-click menu, where the selection is.
-            if overflow_set["color"] then
-                if r.ImGui_BeginMenu(ctx, "🎨 Colors") then
-                    DrawColorsPicker(ctx)
-                    r.ImGui_EndMenu(ctx)
-                end
-            end
-            
-            if overflow_set["bold"] then
-                if r.ImGui_MenuItem(ctx, "𝗕 Bold", nil, state.bold_input_active) then
-                    ToggleBoldFormatting(EnsureEditorState())
-                end
-            end
-            
-            if overflow_set["textsize"] then
-                local ed_sz = EnsureEditorState()
-                local has_sel_sz = HasSelection(ed_sz)
-                if r.ImGui_MenuItem(ctx, "A+ Increase selected text size", nil, false, has_sel_sz) then
-                    ApplySizeToSelection(ed_sz, FONT_SIZE_STEP)
-                end
-                if r.ImGui_MenuItem(ctx, "A- Decrease selected text size", nil, false, has_sel_sz) then
-                    ApplySizeToSelection(ed_sz, -FONT_SIZE_STEP)
-                end
-            end
-            
-            -- The overflow copy of the alignment buttons. It has to set the tab
-            -- as well, exactly as the toolbar ones do, or the two disagree about
-            -- where the setting lives.
-            if overflow_set["align"] then
-                r.ImGui_Separator(ctx)
-                local function SetAlignment(value)
-                    if state.text_align == value then return end
-                    state.text_align = value
-                    if state.tabs[state.active_tab_index] then
-                        state.tabs[state.active_tab_index].align = value
-                    end
-                    state.dirty = true
-                    state.last_edit_time = r.time_precise()
-                end
-                if r.ImGui_MenuItem(ctx, "|≡ Align left", nil, state.text_align == "left") then
-                    SetAlignment("left")
-                end
-                if r.ImGui_MenuItem(ctx, "≡ Align center", nil, state.text_align == "center") then
-                    SetAlignment("center")
-                end
-                if r.ImGui_MenuItem(ctx, "≡| Align right", nil, state.text_align == "right") then
-                    SetAlignment("right")
-                end
-                r.ImGui_Separator(ctx)
-            end
-            
-            if overflow_set["image"] then
-                if r.ImGui_MenuItem(ctx, "▦ Load image") then
-                    local ok, path = r.JS_Dialog_BrowseForOpenFiles("Select Image", "", "*.png;*.jpg;*.jpeg;*.bmp;*.gif", "Images", false)
-                    if ok and path and path ~= "" then
-                        local img = AddImage(path)
-                        if img then
-                            state.dirty = true
-                            state.last_edit_time = r.time_precise()
-                            SaveNotebook()
-                        end
-                    end
-                end
-            end
-            
-            if overflow_set["drawing"] then
-                local dlbl = state.drawing_enabled and "✎ Drawing (on)" or (state.eraser_mode and "🗑 Eraser (on)" or "✎ Drawing")
-                if r.ImGui_MenuItem(ctx, dlbl, nil, state.drawing_enabled or state.eraser_mode) then
-                    if state.eraser_mode then
-                        state.eraser_mode = false
-                    else
-                        state.drawing_enabled = not state.drawing_enabled
-                    end
-                end
-            end
-            
-            if overflow_set["list"] then
-                if r.ImGui_BeginMenu(ctx, "List mode") then
-                    if r.ImGui_MenuItem(ctx, "Bullet (•)", nil, state.list_mode == "bullet") then
-                        state.list_mode = state.list_mode == "bullet" and "none" or "bullet"
-                    end
-                    if r.ImGui_MenuItem(ctx, "Numbered (1. 2. 3.)", nil, state.list_mode == "numbered") then
-                        state.list_mode = state.list_mode == "numbered" and "none" or "numbered"
-                    end
-                    if r.ImGui_MenuItem(ctx, "None", nil, state.list_mode == "none") then
-                        state.list_mode = "none"
-                    end
-                    r.ImGui_EndMenu(ctx)
-                end
-            end
-            
-            if overflow_set["pin"] then
-                if r.ImGui_MenuItem(ctx, state.window_pinned and "📌 Unpin window" or "📍 Pin window", nil, state.window_pinned) then
-                    state.window_pinned = not state.window_pinned
-                    r.SetExtState(EXT_NAMESPACE, "window_pinned", state.window_pinned and "1" or "0", true)
-                end
-            end
-
-            if overflow_set["autocontext"] then
-                if r.ImGui_MenuItem(ctx, "⟳ Auto-context", nil, state.auto_context) then
-                    state.auto_context = not state.auto_context
-                    r.SetExtState(EXT_NAMESPACE, "auto_context", state.auto_context and "1" or "0", true)
-                end
-            end
-            
-            if overflow_set["info"] then
-                if r.ImGui_MenuItem(ctx, "ⓘ Status bar", nil, state.show_status) then
-                    state.show_status = not state.show_status
-                    state.dirty = true
-                    state.last_edit_time = r.time_precise()
-                    SaveNotebook()
-                end
-            end
-            
-            
-            r.ImGui_EndMenu(ctx)
+    for _, one in ipairs({ { "font_menu", "font", UI.font_menu }, { "list_options", "list", UI.list_menu }, { "colors_menu", "colors", UI.colors_menu },
+        { "drawing_options", "draw", UI.drawing_menu }, { "more_menu", "more", function() UI.more_menu(left) end } }) do
+        local under = place[one[2]]
+        if Look.popup(one[1], under and under.x, under and under.y) then
+            one[3]()
+            r.ImGui_EndPopup(ctx)
         end
     end
+end
 
-    if colors_pushed > 0 then
-        r.ImGui_PopStyleColor(ctx, colors_pushed)
-    end
-    
-    r.ImGui_Dummy(ctx, 0, 0)
-    r.ImGui_EndMenuBar(ctx)
+-- Everything above the tabs. Answers false when the window is to be closed.
+function UI.top()
+    local x, y = r.ImGui_GetCursorScreenPos(ctx)
+    local w = r.ImGui_GetContentRegionAvail(ctx)
+    y = y - 4
+    UI.title_bar(x, y, w)
+    y = y + UI.HEAD
+    UI.card(x, y, w)
+    y = y + UI.CARD + 8
+    UI.format_bar(x, y, w)
+    r.ImGui_SetCursorScreenPos(ctx, x, y + UI.BAR + (state.tabs_enabled and #state.tabs > 0 and 2 or 8))
+    if should_close then r.ImGui_Dummy(ctx, 0, 0) end
     return not should_close
 end
 
@@ -5713,7 +5303,7 @@ end
 
 local function DrawStatusBar(status_height)
     if not state.show_status then return end
-    
+
     if state.mode == "item" and state.current_item then
         if not r.ValidatePtr2(0, state.current_item, "MediaItem*") then
             state.current_item = nil
@@ -5721,70 +5311,19 @@ local function DrawStatusBar(status_height)
             UpdateActiveContext(true)
         end
     end
-    
-    status_height = status_height or StatusBarConstants.height
-    r.ImGui_Separator(ctx)
-    local child_flags = 0
-    if r.ImGui_WindowFlags_NoScrollbar then
-        child_flags = child_flags | r.ImGui_WindowFlags_NoScrollbar()
-    end
-    if r.ImGui_WindowFlags_NoScrollWithMouse then
-        child_flags = child_flags | r.ImGui_WindowFlags_NoScrollWithMouse()
-    end
-    local border = 0
-    if r.ImGui_BeginChild(ctx, "##status_bar", 0, status_height, border, child_flags) then
-        local word_count = WordCount(state.text)
-        local char_count = CharacterCount(state.text)
-        local parts = {}
-        if state.mode == "global" then
-            table.insert(parts, "Global Notes")
-        elseif state.mode == "project" then
-            table.insert(parts, "Project Notes")
-        elseif state.mode == "item" and state.current_item then
-            local item_label = "Item"
-            if state.track_name then
-                item_label = state.track_name 
-            elseif state.current_item then
-                local track = nil
-                if r.ValidatePtr2(0, state.current_item, "MediaItem*") then
-                    track = r.GetMediaItem_Track(state.current_item)
-                end
-                if track then
-                    local pos = r.GetMediaItemInfo_Value(state.current_item, "D_POSITION")
-                    local track_number = tonumber(r.GetMediaTrackInfo_Value(track, "IP_TRACKNUMBER")) or 0
-                    item_label = string.format("Item on Track %d - Pos: %.2fs", track_number, pos)
-                else
-                    item_label = "Item (deleted)"
-                end
-            end
-            table.insert(parts, item_label)
-        elseif state.current_track and state.track_name then
-            local track_label
-            if state.track_number and state.track_number > 0 then
-                track_label = string.format("Track %d: %s", math.floor(state.track_number + 0.5), state.track_name)
-            else
-                track_label = state.track_name
-            end
-            table.insert(parts, track_label)
-        else
-            if state.mode == "global" then
-                table.insert(parts, "Global Notes")
-            elseif state.mode == "item" then
-                table.insert(parts, "No item selected")
-            elseif state.mode == "project" then
-                table.insert(parts, "Project Notes")
-            else
-                table.insert(parts, "No track selected")
-            end
+
+    local x, y = r.ImGui_GetCursorScreenPos(ctx)
+    local w = r.ImGui_GetContentRegionAvail(ctx)
+    local words, chars = WordCount(state.text), CharacterCount(state.text)
+    Look.text(x + 4, y, status_height, Look.C.dim, string.format("%d %s, %d %s", words, words == 1 and "word" or "words", chars, chars == 1 and "character" or "characters"), 12)
+    if state.can_edit then
+        local saved = state.dirty and "Saving..." or "Saved"
+        if state.tabs[state.active_tab_index] and Store and Store.is_reaper(state.tabs[state.active_tab_index]) then
+            saved = state.dirty and saved or "Saved in REAPER"
         end
-        table.insert(parts, string.format("%d words", word_count))
-        table.insert(parts, string.format("%d characters", char_count))
-        local status = table.concat(parts, "  |  ")
-        local text_height = r.ImGui_GetTextLineHeight(ctx)
-        r.ImGui_SetCursorPosY(ctx, math.max(0, (status_height - text_height) * 0.5))
-        r.ImGui_Text(ctx, status)
-        r.ImGui_EndChild(ctx)
+        Look.text(x + w - 4 - Look.width(saved, 12), y, status_height, Look.C.dim, saved, 12)
     end
+    r.ImGui_Dummy(ctx, w, status_height)
 end
 
 local function DrawTabBar()
@@ -5792,38 +5331,47 @@ local function DrawTabBar()
         return 0
     end
     
-    local tab_height = 28
-    local tab_min_width = 80
-    local tab_max_width = 150
-    local add_button_width = 30
-    local close_button_size = 16
-    
-    if not r.ImGui_BeginChild(ctx, "##tab_bar", 0, tab_height, 0) then
+    local tab_height = 32
+    local plus = 28
+    if not r.ImGui_BeginChild(ctx, "##tab_bar", 0, tab_height, 0, r.ImGui_WindowFlags_NoScrollbar() | r.ImGui_WindowFlags_NoScrollWithMouse()) then
         return 0
     end
-    
-    local avail_width = r.ImGui_GetContentRegionAvail(ctx)
-    local tab_bg = PackColorToU32(0.15, 0.15, 0.15, 1.0)
-    local tab_active_bg = PackColorToU32(0.25, 0.25, 0.25, 1.0)
-    local tab_hover_bg = PackColorToU32(0.2, 0.2, 0.2, 1.0)
-    local tab_text = PackColorToU32(0.8, 0.8, 0.8, 1.0)
-    local tab_active_text = PackColorToU32(1.0, 1.0, 1.0, 1.0)
-    
+
+    local bar_x, bar_y = r.ImGui_GetCursorScreenPos(ctx)
+    local room = r.ImGui_GetContentRegionAvail(ctx) - plus
+    Look.line(bar_x, bar_x + room + plus, bar_y + tab_height - 2)
+    -- More tabs than fit: the wheel moves the row, and the open tab is kept in sight
+    local all, open_x, open_w = 0, 0, 0
     for i, tab in ipairs(state.tabs) do
-        if i > 1 then
-            r.ImGui_SameLine(ctx, 0, 2)
-        end
-        
+        local w = Look.tab_width(tab.name or ("Tab " .. i))
+        if i == state.active_tab_index then open_x, open_w = all, w end
+        all = all + w
+    end
+    local shift = UI.tab_shift or 0
+    local shown_tab = tostring(state.tabs[state.active_tab_index]) .. #state.tabs
+    if UI.tab_seen ~= shown_tab then
+        UI.tab_seen = shown_tab
+        shift = math.max(open_x + open_w - room, math.min(open_x, shift))
+    end
+    if r.ImGui_IsWindowHovered(ctx) then
+        local wheel, wheel_h = r.ImGui_GetMouseWheel(ctx)
+        shift = shift - (wheel ~= 0 and wheel or wheel_h or 0) * 40
+    end
+    shift = math.max(0, math.min(all - room, shift))
+    UI.tab_shift = shift
+    local tab_x = bar_x - shift
+    r.ImGui_PushClipRect(ctx, bar_x, bar_y, bar_x + room, bar_y + tab_height, true)
+
+    for i, tab in ipairs(state.tabs) do
         local is_active = (i == state.active_tab_index)
         local tab_name = tab.name or ("Tab " .. i)
         
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), is_active and tab_active_bg or tab_bg)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), tab_hover_bg)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), tab_active_bg)
-        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), is_active and tab_active_text or tab_text)
-        
-        local tab_label = tab_name .. "##tab_" .. i
-        if r.ImGui_Button(ctx, tab_label, tab_min_width, tab_height - 4) then
+        local reaper_tab = Store and Store.is_reaper(tab)
+        local tab_w = Look.tab_width(tab_name)
+        local tab_clicked, tab_menu = Look.tab("tab_" .. i, tab_name, tab_x, bar_y, tab_w, tab_height - 1, is_active,
+            reaper_tab and "REAPER's own track note\nRight-click: rename, delete" or "Right-click: rename, delete")
+        tab_x = tab_x + tab_w
+        if tab_clicked then
             if state.active_tab_index ~= i then
                 if state.tabs[state.active_tab_index] then
                     state.tabs[state.active_tab_index].text = state.text
@@ -5871,9 +5419,7 @@ local function DrawTabBar()
             end
         end
         
-        r.ImGui_PopStyleColor(ctx, 4)
-        
-        if r.ImGui_IsItemHovered(ctx) and r.ImGui_IsMouseClicked(ctx, 1) then
+        if tab_menu then
             r.ImGui_OpenPopup(ctx, "tab_menu_" .. i)
         end
         
@@ -5887,7 +5433,8 @@ local function DrawTabBar()
             end
             
             if #state.tabs > 1 then
-                if r.ImGui_MenuItem(ctx, "Delete") then
+                if r.ImGui_MenuItem(ctx, "Delete") and (not reaper_tab
+                    or r.MB("This is REAPER's own track note. Deleting it here also deletes it in REAPER.", "TK Notes", 1) == 1) then
                     if state.tabs[state.active_tab_index] and state.active_tab_index ~= i then
                         state.tabs[state.active_tab_index].text = state.text
                         state.tabs[state.active_tab_index].images = state.images
@@ -5946,6 +5493,8 @@ local function DrawTabBar()
         end
     end
     
+    r.ImGui_PopClipRect(ctx)
+
     if state.renaming_tab_index and state.tabs[state.renaming_tab_index] then
         r.ImGui_OpenPopup(ctx, "Rename Tab")
         if r.ImGui_BeginPopupModal(ctx, "Rename Tab", true, r.ImGui_WindowFlags_AlwaysAutoResize()) then
@@ -5980,11 +5529,7 @@ local function DrawTabBar()
         end
     end
     
-    r.ImGui_SameLine(ctx, 0, 2)
-    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), tab_bg)
-    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), tab_hover_bg)
-    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(), tab_active_bg)
-    if r.ImGui_Button(ctx, "+##add_tab", add_button_width, tab_height - 4) then
+    if Look.bare("add_tab", "plus", math.min(tab_x, bar_x + room) + 2, bar_y + 3, 24, "Add new tab") then
         if state.tabs[state.active_tab_index] then
             state.tabs[state.active_tab_index].text = state.text
             state.tabs[state.active_tab_index].images = state.images
@@ -6007,14 +5552,9 @@ local function DrawTabBar()
         local new_editor = EnsureEditorState()
         new_editor.request_focus = true
     end
-    r.ImGui_PopStyleColor(ctx, 3)
-    if r.ImGui_IsItemHovered(ctx) then
-        r.ImGui_SetTooltip(ctx, "Add new tab")
-    end
-    
     r.ImGui_EndChild(ctx)
-    
-    return tab_height - 15
+
+    return tab_height
 end
 
 local function DrawEditor()
@@ -6024,9 +5564,9 @@ local function DrawEditor()
     local avail_w, avail_h = r.ImGui_GetContentRegionAvail(ctx)
     local editor_w = math.max(220, avail_w)
     local status_height = state.show_status and StatusBarConstants.height or 0
-    local margin = (tab_bar_height > 0) and 0 or (EditorConstants.scroll_margin or 0)
-    local extra_margin = (tab_bar_height > 0) and 0 or 8
-    local editor_h = math.max(200, avail_h - status_height - margin - extra_margin - tab_bar_height)
+    local margin = 0
+    -- the status bar comes right under it, or the window's own edge
+    local editor_h = math.max(120, avail_h - status_height - (status_height > 0 and 6 or 0))
 
     local using_custom_font = font ~= nil
     if using_custom_font then
@@ -6166,6 +5706,7 @@ local function DrawEditor()
 
             local popup_id = "image_context_" .. img.id
             if r.ImGui_BeginPopup(ctx, popup_id) then
+            Look.font()
                 r.ImGui_Text(ctx, string.format("Image %d", img.id))
                 r.ImGui_Separator(ctx)
                 r.ImGui_Text(ctx, "Image Size:")
@@ -6198,6 +5739,7 @@ local function DrawEditor()
                     end
                 end
                 
+                Look.font_end()
                 r.ImGui_EndPopup(ctx)
             end
 
@@ -6327,6 +5869,7 @@ local function DrawEditor()
         end
 
         if r.ImGui_BeginPopup(ctx, "editor_context_menu") then
+            Look.font()
             local has_sel = HasSelection(editor)
             local sel_text = has_sel and GetSelectedText(editor) or nil
 
@@ -6476,6 +6019,7 @@ local function DrawEditor()
                 editor.caret = #state.text
                 editor.scroll_to_caret = true
             end
+            Look.font_end()
             r.ImGui_EndPopup(ctx)
         end
 
@@ -6567,31 +6111,8 @@ local function DrawEditor()
         local draw_list = r.ImGui_GetWindowDrawList(ctx)
         local scroll_y = editor.scroll_y
         
-        local base_bg = state.track_bg_color or 0x202020FF
-        local hover_bg = state.track_bg_color_hover or 0x303030FF
-        local border_color = state.track_bg_color_border or 0x3A3A3AFF
-        
-        -- Use custom color for Project/Global mode with brightness adjustment
-        if state.mode == "project" and state.project_bg_color then
-            local brightness = state.project_bg_brightness or 1.0
-            local r = math.min(1.0, state.project_bg_color.r * brightness)
-            local g = math.min(1.0, state.project_bg_color.g * brightness)
-            local b = math.min(1.0, state.project_bg_color.b * brightness)
-            base_bg = PackColorToU32(r, g, b, state.project_bg_color.a)
-        elseif state.mode == "global" and state.global_bg_color then
-            local brightness = state.global_bg_brightness or 1.0
-            local r = math.min(1.0, state.global_bg_color.r * brightness)
-            local g = math.min(1.0, state.global_bg_color.g * brightness)
-            local b = math.min(1.0, state.global_bg_color.b * brightness)
-            base_bg = PackColorToU32(r, g, b, state.global_bg_color.a)
-        end
-        
-        -- A note colour picked for this tab overrides the per-mode background,
-        -- unless this tab is set to follow the track or item colour -- which is
-        -- what base_bg already holds at this point.
-        if state.note_color and state.use_context_color ~= true then
-            base_bg = state.note_color
-        end
+        local base_bg = UI.paper()
+        local border_color = Look.C.border
 
         local bg_color = base_bg
         if not can_edit then
@@ -6599,7 +6120,7 @@ local function DrawEditor()
             border_color = ApplyAlpha(border_color, 0.5) or border_color
         end
         local inset = 0.5
-        local rounding = 12.0
+        local rounding = 8.0
         local left = area_x + inset
         local top = area_y + inset
         local right = area_x + editor_w - inset
@@ -6686,7 +6207,7 @@ local function DrawEditor()
                 local caret_offset = CalculateLineOffset(caret_line, wrap_width, state.text_align)
                 local caret_screen_x = area_x + EditorConstants.padding_x + caret_offset + caret_x
                 local caret_screen_y = area_y + EditorConstants.padding_y - scroll_y + caret_y
-                local caret_color = text_color
+                local caret_color = Look.readable(UI.paper(), Look.C.accent) and Look.C.accent or text_color
                 r.ImGui_DrawList_AddLine(draw_list, caret_screen_x, caret_screen_y, caret_screen_x, caret_screen_y + caret_h, caret_color, EditorConstants.caret_width)
             end
         end
@@ -7201,19 +6722,13 @@ local function Frame()
     UpdateActiveContext(false)
     RefreshFromSharedStore()
 
-    local window_flags = r.ImGui_WindowFlags_MenuBar()
-    if r.ImGui_WindowFlags_NoTitleBar then
-        window_flags = window_flags | r.ImGui_WindowFlags_NoTitleBar()
-    end
+    local window_flags = r.ImGui_WindowFlags_NoTitleBar() | r.ImGui_WindowFlags_NoScrollbar()
+        | r.ImGui_WindowFlags_NoScrollWithMouse() | r.ImGui_WindowFlags_NoCollapse()
     if state.window_pinned and r.ImGui_WindowFlags_NoMove then
         window_flags = window_flags | r.ImGui_WindowFlags_NoMove()
     end
 
-    local pushed_rounding = false
-    if r.ImGui_StyleVar_WindowRounding then
-        r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_WindowRounding(), 12)
-        pushed_rounding = true
-    end
+    Look.push(ctx)
 
     NotesFocus.before_frame()
 
@@ -7246,7 +6761,7 @@ local function Frame()
             end
         end
         
-        if DrawMenuBar() then
+        if UI.top() then
             HandleShortcuts()
             DrawEditor()
         end
@@ -7254,9 +6769,7 @@ local function Frame()
     end
     NotesFocus.apply_pending()
 
-    if pushed_rounding and r.ImGui_PopStyleVar then
-        r.ImGui_PopStyleVar(ctx)
-    end
+    Look.pop()
 
     if should_close then
         open = false
