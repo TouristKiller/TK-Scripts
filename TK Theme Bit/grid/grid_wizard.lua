@@ -246,7 +246,7 @@ function V.tray()
   K.mid(ctx, dl, kx + 43, y0 + 20, go and 0x14110DFF or 0x6A6A6AFF, evo and "Evolve" or go == "evolve" and "Evolve" or "Next", 15, true) if over then ImGui.SetTooltip(ctx, evo and (go and "Goes on from this one: eight new ones that look like it" or "Click one of the eight first") or go and "The next question" or "Choose a card") end
   if hit then if evo then V.breed() else V.go(go) end end
   -- how far you are
-  local l = Q.STEPS[V.kind or "synth"] local w = 86 / #l for i, st in ipairs(l) do local c = st == V.step and 0xE6E6E6FF or (st == "type" and V.kind or st == "evolve" and nil or chosen(st)) and (COLOUR[st] or HUE[st] or 0xB9C0CCFF) or 0x3A3A3AFF ImGui.DrawList_AddCircleFilled(dl, kx + (i - .5) * w, y0 + 77, st == V.step and 3.6 or 2.6, c, 12) end
+  local l = Q.STEPS[V.kind or "synth"] local w = 86 / #l for i, st in ipairs(l) do local c = st == V.step and 0xE6E6E6FF or (st == "type" and V.kind or st == "evolve" and nil or chosen(st)) and (COLOUR[st] or HUE[st] or 0xB9C0CCFF) or 0x5A5A5AFF ImGui.DrawList_AddCircleFilled(dl, kx + (i - .5) * w, y0 + 77, st == V.step and 3.6 or 2.6, c, 12) end
   ImGui.EndChild(ctx)
 end
 return V

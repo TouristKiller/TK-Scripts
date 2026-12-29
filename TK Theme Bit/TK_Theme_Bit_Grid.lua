@@ -1382,6 +1382,27 @@ local function sources()
   ImGui.PopStyleVar(ctx, 2) ImGui.PopStyleColor(ctx)
   if SIDE.now then local t = SIDE.now SIDE.now = nil if r.ValidatePtr2(0, t, "MediaTrack*") then Link.source(S.tr, t) end end
 end
+-- nothing to show yet: three modules on the lines of the canvas, and what you can do, in the middle of what is left of the window
+function LOOK.empty(head, lines)
+  if ImGui.BeginChild(ctx, "nogrid", 0, 0, 0, ImGui.WindowFlags_NoScrollbar | ImGui.WindowFlags_NoScrollWithMouse) then
+    local dl, ox, oy = ImGui.GetWindowDrawList(ctx), ImGui.GetWindowPos(ctx) local w, h = ImGui.GetWindowSize(ctx)
+    local cx = ox + w / 2 // 1
+    -- the lines as wide as they fit
+    local rows = {} for i, l in ipairs(lines) do local row = "" for q in l:gmatch("%S+") do local n = row == "" and q or row .. " " .. q if row ~= "" and K.width(ctx, n, 14) > w - 40 then rows[#rows + 1] = { row, i } row = q else row = n end end rows[#rows + 1] = { row, i } end
+    local words = 34 + #rows * 22 local art = h >= words + 130 and w > 260 local y = oy + math.max(6, (h - words - (art and 104 or 0)) * .46 // 1)
+    ImGui.DrawList_AddRectFilled(dl, ox, oy, ox + w, oy + h, K.BG)
+    for x = w / 2 % 20 // 1, w, 20 do ImGui.DrawList_AddRectFilled(dl, ox + x, oy, ox + x + 1, oy + h, K.LINE) end for q = 0, h, 20 do ImGui.DrawList_AddRectFilled(dl, ox, oy + q, ox + w, oy + q + 1, K.LINE) end
+    if art then local m, now = y + 36, r.time_precise() * .35 % 1 local t = { "osc", "filter", "adsr" }
+      for i = 1, 2 do local c, x = K.COL[t[i]], cx - 100 + (i - 1) * 100 local a, b = x + 28, x + 72
+        ImGui.DrawList_AddLine(dl, a, m, b, m, c, 2) local p = now * 2 - i + 1 if p >= 0 and p <= 1 then ImGui.DrawList_AddCircleFilled(dl, a + (b - a) * p, m, 4, c) end end
+      for i = 1, 3 do local c, x = K.COL[t[i]], cx - 100 + (i - 1) * 100
+        ImGui.DrawList_AddRectFilled(dl, x - 28, m - 28, x + 28, m + 28, K.TILE, 9) ImGui.DrawList_AddRect(dl, x - 28, m - 28, x + 28, m + 28, K.EDGE, 9) K.icon(dl, t[i], x, m, 14, c, 2)
+        if i > 1 then K.port(dl, x - 28, m, .7, K.COL[t[i - 1]], true, false, K.TILE) end if i < 3 then K.port(dl, x + 28, m, .7, c, true, false, K.TILE) end end
+      y = y + 104 end
+    K.mid(ctx, dl, cx, y, K.TXT, head, 24, true) y = y + 42
+    for _, q in ipairs(rows) do K.mid(ctx, dl, cx, y, q[2] == 3 and 0x787878FF or K.DIM, q[1], 14) y = y + 22 end
+    ImGui.EndChild(ctx) end
+end
 local function draw()
   BAY.up() local away = BAY.t and BAY.t.away() -- (before refresh: that takes the request to show a Grid)
   MENU.win = { ImGui.GetWindowPos(ctx) } MENU.win[3], MENU.win[4] = ImGui.GetWindowSize(ctx)
@@ -1390,7 +1411,7 @@ local function draw()
   if S.p and S.p.mods and S.fx and not S.busy and not S.drag then touched() routes() end
   -- another tab is up: what was under way here goes on
   if away then S.drag = nil if S.tr then STEP.run() RO.step() WZ.run() end BAY.t.draw() return end
-  if not S.tr then if BAY.t then BAY.t.bar() end ImGui.Text(ctx, "Select a track.") if OV.on then gap(26) if key("Over arrange", true, "Back to a window of its own") then OV.want = false end gap() if key("X##close", false, "Close the Grid") then S.quit = true end end return end
+  if not S.tr then if BAY.t then BAY.t.bar() end ImGui.Dummy(ctx, 1, 24) if OV.on then gap(26) if key("Over arrange", true, "Back to a window of its own") then OV.want = false end gap() if key("X##close", false, "Close the Grid") then S.quit = true end end LOOK.empty("Select a track", { "Its Grids appear here, and you can start a new one." }) return end
   toolbar()
   if S.msg ~= "" then ImGui.TextColored(ctx, 0xFFB52EFF, S.msg) end
   if S.help then
@@ -1401,7 +1422,8 @@ local function draw()
       ImGui.PopTextWrapPos(ctx) ImGui.EndChild(ctx) end
     return
   end
-  if not S.p then if RO.on or WZ.on then ImGui.Separator(ctx) if WZ.on then WZ.tray() else RO.tray() end end ImGui.TextWrapped(ctx, "No Grid on this track yet. The magic wand above builds one with you, step by step. + Poly Grid gives a small synth, + FX Grid an effect to start from; the two empty ones have nothing in them. For a synth: arm the track and choose your MIDI keyboard as its input.") return end
+  if not S.p then if RO.on or WZ.on then ImGui.Separator(ctx) if WZ.on then WZ.tray() else RO.tray() end end if WZ.on then LOOK.empty("Choose a card above", { "Every choice adds something, and you hear it at once." }) elseif RO.on then LOOK.empty("Roll the dice", { "Choose a mood above, or let it surprise you." })
+    else LOOK.empty("Start your Grid", { "The magic wand builds one with you, step by step. The dice throw you a surprise.", "+ Poly Grid gives you a small synth, + FX Grid an effect.", "For a synth: arm the track and choose your MIDI keyboard as its input." }) end return end
   local deaf = deaf_to() if deaf then
     ImGui.AlignTextToFramePadding(ctx) ImGui.TextColored(ctx, 0xFFB52EFF, "Grid " .. deaf .. " keeps the notes for itself, so this effect does not hear them.")
     gap(10) if key("Let them through", true, "Turns on Pass notes in Grid " .. deaf) and not S.busy then let_through(deaf) end end
