@@ -1,8 +1,14 @@
 -- @description TK FX BROWSER
 -- @author TouristKiller
--- @version 3.8.0
+-- @version 3.8.1
 -- @changelog:
 --[[
+    v3.8.1:
+        + Patchbay: the notes panel now finds the note of a track by itself. You no longer choose between TK Notes and Workbench
+        + Patchbay: the notes panel also shows REAPER's own track notes and those of SWS
+        + Patchbay: the buttons below the note open it in TK Notes or in Workbench
+        + Patchbay: the codes for text size no longer show in the notes panel
+
     v3.8.0:
         + New in this package: the Patchbay in its own window, TK_Patchbay. It was the separate package TK Patchbay Viewer. Your settings stay
         + New in this package: the eight Patchbay actions, such as TK_Patchbay_Fit_View and TK_Patchbay_Auto_Layout

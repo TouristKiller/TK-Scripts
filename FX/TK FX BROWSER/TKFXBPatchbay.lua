@@ -4552,7 +4552,6 @@ end
 -- P_EXT blob holding the whole note document. The two legacy namespaces read
 -- above are only still written by older installs, so a note edited today lives
 -- here and nowhere else.
-local NOTES_SHARED_TRACK_PEXT = "TK_NOTES_SHARED"
 local NOTES_B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
 
 function NotesBase64Decode(s)
@@ -4574,13 +4573,12 @@ function NotesBase64Decode(s)
     return table.concat(out)
 end
 
-function NotesReadShared(track)
+function NotesReadTrackField(track, key, coded)
     if not track or not r.ValidatePtr(track, "MediaTrack*") then return "" end
     if type(r.GetSetMediaTrackInfo_String) ~= "function" then return "" end
-    local ok, value = r.GetSetMediaTrackInfo_String(track, "P_EXT:" .. NOTES_SHARED_TRACK_PEXT, "", false)
+    local ok, value = r.GetSetMediaTrackInfo_String(track, key, "", false)
     if not ok or not value or value == "" then return "" end
-    local first = value:sub(1, 1)
-    if first == "{" or first == "[" then return value end
+    if not coded or value:find("^[{%[]") then return value end
     return NotesBase64Decode(value)
 end
 
@@ -4718,8 +4716,10 @@ function NotesTkText(guid)
                 name = (name:gsub("\2", ":"):gsub("\1", "|"))
                 text = (text:gsub("\2", ":"):gsub("\1", "|"))
                 local block = {}
-                if name ~= "" then block[#block + 1] = "[" .. name .. "]" end
-                if text ~= "" then block[#block + 1] = text end
+                if text:find("%S") then
+                    if name ~= "" then block[#block + 1] = "[" .. name .. "]" end
+                    block[#block + 1] = text
+                end
                 if #block > 0 then sections[#sections + 1] = table.concat(block, "\n") end
             end
             return table.concat(sections, "\n\n")
@@ -4728,59 +4728,70 @@ function NotesTkText(guid)
     return NotesReadProjExt(guid)
 end
 
+-- the texts of its blocks, each under its title; second: true when there is something else, a picture or a drawing
 function NotesBlocksText(blocks)
-    local sections = {}
-    for _, block in ipairs(blocks) do
+    local sections, other = {}, false
+    for _, block in ipairs(type(blocks) == "table" and blocks or {}) do
         if type(block) == "table" then
-            local title = tostring(block.title or "")
-            local body = tostring(block.body or "")
-            local part = {}
-            if title ~= "" and title ~= "Notes" then part[#part + 1] = "[" .. title .. "]" end
-            if body ~= "" then part[#part + 1] = body end
-            if #part > 0 then sections[#sections + 1] = table.concat(part, "\n") end
+            local title, body = tostring(block.title or ""), tostring(block.body or "")
+            if body:find("%S") then
+                sections[#sections + 1] = (title ~= "" and title ~= "Notes" and "[" .. title .. "]\n" or "") .. body
+            end
+            for _, key in ipairs({ "images", "strokes" }) do
+                other = other or type(block[key]) == "table" and #block[key] > 0
+            end
         end
     end
-    return table.concat(sections, "\n\n")
+    return table.concat(sections, "\n\n"), other
 end
 
-function NotesWorkbenchText(guid)
-    local raw = NotesReadWorkbench(guid .. "::blocks")
-    if raw == "" then return "" end
-    local blocks = NotesJsonDecode(raw)
-    if type(blocks) ~= "table" then return "" end
-    return NotesBlocksText(blocks)
+-- what the Workbench kept before the shared store: on the track, and before that in the project
+function NotesWorkbenchText(track, guid)
+    local raw = NotesReadTrackField(track, "P_EXT:TK_WB_NOTE", true)
+    if raw == "" then raw = NotesReadWorkbench(guid .. "::blocks") end
+    return NotesBlocksText(NotesJsonDecode(raw))
 end
 
-function NotesSharedText(track)
-    local raw = NotesReadShared(track)
-    if raw == "" then return "" end
-    local doc = NotesJsonDecode(raw)
-    if type(doc) ~= "table" then return "" end
-    local blocks = doc.blocks
-    if type(blocks) ~= "table" then return "" end
-    return NotesBlocksText(blocks)
-end
-
+-- without the codes for bold, underline and text size
 function NotesStripMarkup(s)
-    if not s or s == "" then return s end
-    s = s:gsub("%*%*(.-)%*%*", "%1")
-    s = s:gsub("__(.-)__", "%1")
+    s = s:gsub("{s=%d+}", ""):gsub("{/s}", "")
+    s = s:gsub("%*%*(.-)%*%*", "%1"):gsub("__(.-)__", "%1")
     return s
 end
 
-function NotesGetText(target, source)
-    local guid = type(target) == "table" and target.guid or target
-    local track = type(target) == "table" and target.track or nil
-    if not guid or guid == "" then return "" end
-    -- The shared store is where both apps write today, so it answers first and
-    -- the source buttons only pick which legacy namespace to fall back on, for a
-    -- note that was never reopened after the two stores were joined.
-    local shared = NotesSharedText(track)
-    if shared ~= "" then return NotesStripMarkup(shared) end
-    if source == "workbench" then
-        return NotesStripMarkup(NotesWorkbenchText(guid))
+-- The note of a track, wherever it is: the one TK Notes, TK Workbench and TK Theme Bit share; without one what
+-- TK Notes and the Workbench kept before that; else REAPER's own track notes, or those of SWS.
+-- Returns the text, where it is from when that is not one of the TK scripts, and true for only pictures or drawings
+function NotesFind(track, guid)
+    local text, other = "", false
+    local shared = NotesReadTrackField(track, "P_EXT:TK_NOTES_SHARED", true)
+    if shared ~= "" then
+        local doc = NotesJsonDecode(shared)
+        text, other = NotesBlocksText(type(doc) == "table" and doc.blocks)
+    else
+        text = NotesTkText(guid)
+        if not text:find("%S") then text = "" end
+        local old, old_other = NotesWorkbenchText(track, guid)
+        if old ~= "" and old ~= text then text = text == "" and old or text .. "\n\n" .. old end
+        other = old_other
     end
-    return NotesStripMarkup(NotesTkText(guid))
+    if text ~= "" or other then return NotesStripMarkup(text), nil, text == "" end
+    text = NotesReadTrackField(track, "P_NOTES")
+    if text:find("%S") then return text, "REAPER's track notes" end
+    text = r.NF_GetSWSTrackNotes and r.NF_GetSWSTrackNotes(track) or ""
+    if text:find("%S") then return text, "SWS track notes" end
+    return ""
+end
+
+-- looked up twice a second
+function NotesGet(target)
+    local seen, now = PB.notes_seen, r.time_precise()
+    if not seen or seen.guid ~= target.guid or seen.track ~= target.track or now - seen.at > 0.5 then
+        seen = { guid = target.guid, track = target.track, at = now }
+        seen.text, seen.from, seen.pictures = NotesFind(target.track, target.guid)
+        PB.notes_seen = seen
+    end
+    return seen
 end
 
 function NotesSourceScriptPath(source)
@@ -4852,68 +4863,50 @@ function NotesTarget()
     return { track = track, guid = r.GetTrackGUID(track), name = name }
 end
 
-function NotesRenderBodyAndFooter(ctx, cfg, source)
+function NotesRenderBodyAndFooter(ctx)
     local target = NotesTarget()
-    local body_h = -36
+    local apps = {}
+    if NotesSourceScriptExists("tk_notes") then apps[#apps + 1] = { "tk_notes", "TK Notes" } end
+    if NotesSourceScriptExists("workbench") then apps[#apps + 1] = { "workbench", "Workbench" } end
+    local body_h = #apps > 0 and -36 or -14
 
+    local note
     if target and target.guid and target.guid ~= MASTER_GUID then
+        note = NotesGet(target)
         r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), 0x7AA2F7FF)
         r.ImGui_Text(ctx, target.name and target.name ~= "" and target.name or "Track")
         r.ImGui_PopStyleColor(ctx, 1)
+        if note.from then r.ImGui_TextDisabled(ctx, note.from) end
         r.ImGui_Separator(ctx)
-        local text = NotesGetText(target, source)
-        if r.ImGui_BeginChild(ctx, "##patchbay_notes_body", 0, body_h, 1) then
-            if text and text ~= "" then
-                r.ImGui_TextWrapped(ctx, text)
-            else
-                r.ImGui_TextDisabled(ctx, "No notes")
-            end
-            r.ImGui_EndChild(ctx)
-        end
-    else
-        if r.ImGui_BeginChild(ctx, "##patchbay_notes_body", 0, body_h, 1) then
-            r.ImGui_TextDisabled(ctx, "Select a track")
-            r.ImGui_EndChild(ctx)
-        end
     end
+    if r.ImGui_BeginChild(ctx, "##patchbay_notes_body", 0, body_h, 1) then
+        if not note then
+            r.ImGui_TextDisabled(ctx, "Select a track")
+        elseif note.text ~= "" then
+            r.ImGui_TextWrapped(ctx, note.text)
+        elseif note.pictures then
+            r.ImGui_TextDisabled(ctx, "Only pictures or drawings")
+        else
+            r.ImGui_TextDisabled(ctx, "No notes")
+        end
+        r.ImGui_EndChild(ctx)
+    end
+    if #apps == 0 then return end
 
     r.ImGui_Separator(ctx)
-    local avail_w = r.ImGui_GetContentRegionAvail(ctx)
     local spacing = 6
-    local has_open = NotesSourceScriptExists(source)
-    local btn_count = has_open and 3 or 2
-    local btn_w = (avail_w - spacing * (btn_count - 1)) / btn_count
-    local active_col = 0x3A6EA5FF
-    local function NotesSourceButton(label, key)
-        local is_active = source == key
-        if is_active then
-            r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), active_col)
-            r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), active_col)
-        end
-        local clicked = r.ImGui_Button(ctx, label, btn_w, 0)
-        if is_active then r.ImGui_PopStyleColor(ctx, 2) end
-        if clicked and not is_active then
-            cfg.patchbay_notes_source = key
-            if _G.SaveConfig then _G.SaveConfig() end
-        end
-    end
-    NotesSourceButton("TK Notes", "tk_notes")
-    r.ImGui_SameLine(ctx, 0, spacing)
-    NotesSourceButton("Workbench", "workbench")
-    if has_open then
-        r.ImGui_SameLine(ctx, 0, spacing)
-        if r.ImGui_Button(ctx, "Open", btn_w, 0) then
-            NotesOpenSource(source)
-        end
+    local btn_w = (r.ImGui_GetContentRegionAvail(ctx) - spacing * (#apps - 1)) / #apps
+    local wide = r.ImGui_CalcTextSize(ctx, "Open in Workbench") + 12 <= btn_w
+    for i, app in ipairs(apps) do
+        if i > 1 then r.ImGui_SameLine(ctx, 0, spacing) end
+        if r.ImGui_Button(ctx, (wide and "Open in " or "") .. app[2] .. "##notes_" .. app[1], btn_w, 0) then NotesOpenSource(app[1]) end
+        if not wide and r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Open in " .. app[2]) end
     end
 end
 
 function RenderNotesPinnedOverlay(ctx, origin_x, origin_y, avail_w, avail_h)
     local cfg = GetConfig()
     if not (cfg and cfg.patchbay_show_notes) then return end
-    local source = cfg.patchbay_notes_source
-    if source ~= "workbench" then source = "tk_notes" end
-
     local panel_w = tonumber(cfg.patchbay_notes_w) or 320
     local panel_h = tonumber(cfg.patchbay_notes_h) or 420
     panel_w = math.max(220, math.min(panel_w, avail_w - 8))
@@ -4953,7 +4946,7 @@ function RenderNotesPinnedOverlay(ctx, origin_x, origin_y, avail_w, avail_h)
             if _G.SaveConfig then _G.SaveConfig() end
         end
         r.ImGui_Spacing(ctx)
-        NotesRenderBodyAndFooter(ctx, cfg, source)
+        NotesRenderBodyAndFooter(ctx)
 
         local grip = 16
         r.ImGui_SetCursorScreenPos(ctx, px + panel_w - grip, py + panel_h - grip)
