@@ -35,6 +35,7 @@ lists, menus and borders. That takes effect after a restart.
 - **Display:** Ice, Amber, Green, Red or Blue: dark glass on the transport with everything on it
   in one colour, in both looks. Standard follows the look and its accent colour.
 - **Text buttons on toolbars:** plain, or with a quiet cell behind them, and small, normal or large text.
+- **Selection dot:** the dot at a selected track's number, large or small, in the accent colour or white, or off.
 - **FX and send lists:** plain, or a subtle grid above the mixer's strips, and sends in the colour of their destination track.
 - **Transport plate:** Material: Black, Silver or a material of your own behind the whole transport, with screws and
   a maker's plate (TK-S73, Red Devil, Blue Angel, Black Metal, Quicksilver, or your own name and

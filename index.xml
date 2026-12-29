@@ -383,7 +383,7 @@ v1.0.28:
 
  <category name="TK Theme">
     <reapack name="TK_Theme_Dark" type="script" desc="TK Theme">
-    <version name="1.1.2" author="TouristKiller" time="2026-12-28T22:46:30Z">
+    <version name="1.1.3" author="TouristKiller" time="2026-12-29T04:11:00Z">
      <source main="main" file="TK_Theme_Settings.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme/TK_Theme_Settings.lua</source>
      <source main="main" file="TK_Theme_Metronome.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme/TK_Theme_Metronome.lua</source>
      <source main="main" file="TK_Theme_Metronome_Watch.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme/TK_Theme_Metronome_Watch.lua</source>
@@ -834,8 +834,9 @@ v1.0.28:
      <source type="data" file="toolbar_icons/TK_Wood_Bar_Walnut_Tall_Plate.png">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme/toolbar_icons/TK_Wood_Bar_Walnut_Tall_Plate.png</source>
      <source type="data" file="toolbar_icons/TK_Zoom.png">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme/toolbar_icons/TK_Zoom.png</source>
      <changelog><![CDATA[
-+ Added: "Back to normal REAPER" on the Reset page, for who goes back to another theme. It switches off what TK Theme has on in REAPER outside the theme: the background script and its line in Scripts/__startup.lua, day and night, the hidden menu bar, where the mixer shows the master, REAPER's options for inserts and sends in the track panel, and the dark mode colours (after a restart). You see the list first. Your look, colours and presets are kept, and what you set in REAPER yourself stays
-+ TK Theme remembers what the master, the inserts and sends options and the dark mode colours were before it changed them (from this version on)
++ Selected tracks stand out more: the dot at the track number of a selected track is larger now and in the accent colour, with a dark ring, so it also shows on light track colours. In the track panel and the mixer, Dark and Light
++ General page, Tracks and strips: Selection dot is Off, Large or Small, and Selection dot colour is White or Accent. Small and White is the dot as it was
++ If you had the dot on, you get the large one; if you had it off, it stays off
 ]]></changelog>
     </version>
     </reapack>

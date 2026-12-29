@@ -430,6 +430,7 @@ LayoutReturn-mcpStripInputHeight
 LayoutReturn-mcpStripMeterHeight
 LayoutReturn-mcpStripVolumeHeight
 LayoutReturn-mcpStripHideExtmixer
+tkSelDotCol
 ]]
 
 local words, index = {}, {}
