@@ -497,4 +497,9 @@ N("From dark to air", 8, -11, { U(0, "saw", "5", 14, .9), { "wob", "lfo", { rate
 N("Wandering notch", 8, -12, { W("Choir", .4, "5", { det = 12, width = 1 }), { "wob", "lfo", { rate = .15, stereo = .25 }, { stereo = "on", note = "off" } }, FS { cut = 1100, res = .5, mod = 1.7, key = .3, morph = .5 }, E("env", 400, 1000, .95, 1200, .2), { "ch", "chorus", { mix = .3, rate = .3 } }, R(.35, 5, .8) }, "wob>flt.mod wt>flt>env>ch>rv>outp")
 N("Glued together", 8, -12, { U(0, "saw", "5", 12, .8), { "flt", "filter", { cut = 1500, res = .15, mod = 1.5, key = .3 } }, E("fe", 5, 900, .3, 500, .4), E("env", 8, 1200, .75, 500, .3), R(.35, 3.5, .7), { "cmp", "comp", { thr = -8, ratio = 4, a = 12, r = 240, knee = 9 } } }, "fe.env>flt.mod osc>flt>env>rv>cmp>outp")
 
+-- a cable on the time of a point: a slow LFO opens and closes the attack of a loop
+A "In motion"
+N("Breathing attack", 8, -13.5, { U(0, "saw", "3", 9, .6), { "slow", "lfo", { rate = .12 }, { wave = "tri", bi = "off", note = "off" } }, { "pt", "points", { t1 = 25, l1 = 1, t2 = 320, l2 = 0, c2 = -.3, vel = 0, ["slow.out>t1"] = .42 }, { n = "2", at = "2", mode = "loop" } },
+  { "flt", "filter", { cut = 260, res = .25, mod = 4, key = .4 } }, E("env", 5, 900, .85, 500, .3), R(.25, 3, .7) }, "slow>pt.k_t1 pt.env>flt.mod osc>flt>env>rv>outp")
+
 return list

@@ -47,6 +47,7 @@ return {
     "Double-click on an empty spot adds a point, on a point takes it out, on a ring makes the line straight.",
     "hold: waits at the dashed line until you let the key go. loop: goes round up to that line while you hold. once: plays to the end by itself.",
     "The ADSR can go round too: LOOP repeats its Attack and Decay while you hold the note.",
+    "A cable on a point moves its level. Click Time in the row of that cable, below the module, and it moves the time instead: with loop, an LFO then opens and closes the attack.",
     "Speed makes the whole envelope faster or slower. With a cable to in it also sets the loudness, out is then the sound." } },
   { "Macros", {
     "The module Macros has four knobs that move others. Drag from one of its dots to a knob; the row under that knob sets how far. One macro can move as many knobs as you like.",
