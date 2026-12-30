@@ -6318,6 +6318,7 @@ end
 -- browse data is dropped whenever the add popup is opened afresh rather than
 -- being held for the life of the session.
 function PatchbayFxNodeInvalidateBrowse()
+    if PB.fx_list_from_file then PB.fx_view_add_items = nil end
     PB.fx_view_cat_groups = nil
     PB.fx_view_custom_folders = nil
 end
@@ -6602,7 +6603,7 @@ function PatchbayFxNodeCategoryMap()
         end
     end
 
-    PB.fx_view_cat_of = map
+    if not PB.fx_scan then PB.fx_view_cat_of = map end
     return map
 end
 
@@ -9487,7 +9488,7 @@ PB.fx_view_add_filter = ""
 PB.fx_view_add_slot = nil
 PB.fx_view_add_label = ""
 PB.fx_view_add_items = nil
-PB.fx_view_add_error = nil
+PB.fx_scan = nil
 
 local function PatchbayFxNodeStr(value)
     if type(value) == "string" and value ~= "" then return value end
@@ -9549,43 +9550,90 @@ function PatchbayFxNodeFlatten(obj, items, seen, depth)
     end
 end
 
-function PatchbayFxNodeLoadAddItems(force)
-    if PB.fx_view_add_items and not force then return PB.fx_view_add_items end
-    if type(ReadFXFile) ~= "function" then
-        local parser = r.GetResourcePath() .. "/Scripts/Sexan_Scripts/FX/Sexan_FX_Browser_ParserV7.lua"
-        if not FileExists(parser) then
-            PB.fx_view_add_error = "Sexan FX Browser Parser V7 not found."
-            return nil
+-- Without Sexan's parser: what REAPER itself has, by format instead of by category.
+function PatchbayFxNodeOwnList()
+    local list, buckets, of = { "Container", "Video processor" }, {}, {}
+    if r.EnumInstalledFX then
+        local i = 0
+        while true do
+            local ok, name = r.EnumInstalledFX(i)
+            if not ok then break end
+            i = i + 1
+            if PatchbayFxNodeStr(name) then
+                list[#list + 1] = name
+                local kind = name:match("^(%w+):") or "Other"
+                if not of[kind] then
+                    of[kind] = { name = kind, fx = {} }
+                    buckets[#buckets + 1] = of[kind]
+                end
+                table.insert(of[kind].fx, name)
+            end
         end
-        local ok, err = pcall(dofile, parser)
-        if not ok then
-            PB.fx_view_add_error = "Sexan parser error: " .. tostring(err)
-            return nil
-        end
     end
-    local list
-    if type(ReadFXFile) == "function" then
-        local ok, res = pcall(ReadFXFile)
-        if ok then list = res end
+    table.sort(buckets, function(a, b) return a.name < b.name end)
+    for _, bucket in ipairs(buckets) do
+        table.sort(bucket.fx, function(a, b) return a:lower() < b:lower() end)
     end
-    -- MakeFXFiles rescans and is slow, so it is only reached when the cached
-    -- file is missing or unreadable.
-    if not list and type(MakeFXFiles) == "function" then
-        local ok, res = pcall(MakeFXFiles)
-        if ok then list = res end
-    end
-    if not list then
-        PB.fx_view_add_error = "Could not load the FX list."
-        return nil
-    end
+    return list, { { name = "ALL PLUGINS", list = buckets } }
+end
+
+function PatchbayFxNodeLoadParser()
+    if type(ReadFXFile) == "function" then return end
+    local parser = r.GetResourcePath() .. "/Scripts/Sexan_Scripts/FX/Sexan_FX_Browser_ParserV7.lua"
+    if FileExists(parser) then pcall(dofile, parser) end
+end
+
+-- The parser gives an empty table, not nil, when it never made its list.
+function PatchbayFxNodeListFilled(list) return type(list) == "table" and #list > 0 end
+
+function PatchbayFxNodeTakeList(list, cat)
     local items, seen = {}, {}
     PatchbayFxNodeFlatten(list, items, seen, 0)
     table.sort(items, function(a, b)
         return (a.display or ""):lower() < (b.display or ""):lower()
     end)
     PB.fx_view_add_items = items
-    PB.fx_view_add_error = nil
+    PB.fx_view_cat_raw = cat
+    PB.fx_view_cat_groups = nil
+    PB.fx_view_cat_of = nil
     return items
+end
+
+-- Reading every plugin can take a while. It is asked for here and done a few
+-- frames later (PatchbayFxNodeScanStep), so that the window can say so first.
+function PatchbayFxNodeAskScan() PB.fx_scan = PB.fx_scan or 3 end
+
+function PatchbayFxNodeScanStep()
+    if not PB.fx_scan then return end
+    PB.fx_scan = PB.fx_scan - 1
+    if PB.fx_scan > 0 then return end
+    PatchbayFxNodeLoadParser()
+    local list, cat
+    -- In TK FX BROWSER its own lists have to follow as well.
+    local make = type(TKFXBRescanPlugins) == "function" and TKFXBRescanPlugins or MakeFXFiles
+    if type(make) == "function" then
+        local ok, a, b = pcall(make)
+        if ok then list, cat = a, b end
+    end
+    PB.fx_list_from_file = PatchbayFxNodeListFilled(list)
+    if not PB.fx_list_from_file then list, cat = PatchbayFxNodeOwnList() end
+    PB.fx_scan = nil
+    PB.fx_scan_count = #PatchbayFxNodeTakeList(list, cat)
+    PB.fx_scan_time = r.time_precise()
+    PatchbayFxNodeInvalidate()
+end
+
+function PatchbayFxNodeLoadAddItems(force)
+    if PB.fx_view_add_items and not force then return PB.fx_view_add_items end
+    if PB.fx_scan then return nil end
+    PatchbayFxNodeLoadParser()
+    if type(ReadFXFile) == "function" then
+        local ok, list, cat = pcall(ReadFXFile)
+        PB.fx_list_from_file = ok and PatchbayFxNodeListFilled(list)
+        if PB.fx_list_from_file then return PatchbayFxNodeTakeList(list, cat) end
+    end
+    PatchbayFxNodeAskScan()
+    return nil
 end
 
 -- Every whitespace-separated token must appear somewhere, so "fab pro q" finds
@@ -9800,13 +9848,10 @@ PB.fx_view_custom_folders = nil
 
 function PatchbayFxNodeLoadCategories(force)
     if PB.fx_view_cat_groups and not force then return PB.fx_view_cat_groups end
-    -- Loading the parser is the add-list's job; this only wants its second
-    -- return value, so it goes through the same function to avoid a second
-    -- dofile of Sexan's parser.
-    PatchbayFxNodeLoadAddItems(force)
-    if type(ReadFXFile) ~= "function" then return nil end
-    local ok, _, cat = pcall(ReadFXFile)
-    if not ok or type(cat) ~= "table" then return nil end
+    -- Loading the list is the add-list's job; it leaves the categories here.
+    if not PatchbayFxNodeLoadAddItems(force) then return nil end
+    local cat = PB.fx_view_cat_raw
+    if type(cat) ~= "table" then return nil end
     local groups = {}
     for _, group in ipairs(cat) do
         local gname = PatchbayFxNodeStr(group.name)
@@ -10150,10 +10195,20 @@ function PatchbayFxNodeAddPopup(ctx, track)
     local changed, txt = r.ImGui_InputText(ctx, "##fx_add_filter", PB.fx_view_add_filter or "")
     r.ImGui_PopItemWidth(ctx)
     if changed then PB.fx_view_add_filter = txt end
+    r.ImGui_SameLine(ctx)
+    r.ImGui_BeginDisabled(ctx, PB.fx_scan ~= nil)
+    if r.ImGui_Button(ctx, "Rescan##fx_add_rescan") then PatchbayFxNodeAskScan() end
+    r.ImGui_EndDisabled(ctx)
+    if r.ImGui_IsItemHovered(ctx) then
+        r.ImGui_SetTooltip(ctx, "Read the installed plugins again.\nREAPER has to know a new plugin first:\nPreferences > Plug-ins > VST > Re-scan.")
+    end
 
     local filter = tostring(PB.fx_view_add_filter or ""):gsub("^%s*(.-)%s*$", "%1")
-    if PB.fx_view_add_error then
-        r.ImGui_TextDisabled(ctx, PB.fx_view_add_error)
+    if not PB.fx_scan and PB.fx_scan_time and r.time_precise() - PB.fx_scan_time < 4 then
+        r.ImGui_TextDisabled(ctx, string.format("%d plugins found", PB.fx_scan_count or 0))
+    end
+    if PB.fx_scan or not PatchbayFxNodeLoadAddItems(false) then
+        r.ImGui_TextDisabled(ctx, "Reading your plugins...")
     elseif filter == "" then
         -- Nothing typed: browse.
         r.ImGui_Separator(ctx)
@@ -10182,6 +10237,7 @@ end
 
 function PatchbayFxNodeFrame(ctx, origin_x, origin_y, avail_w, avail_h)
     if not PB.fx_view_guid then return false end
+    PatchbayFxNodeScanStep()
     local follow_to = PatchbayFxNodeFollowPoll()
     if follow_to then PatchbayFxNodeEnter(follow_to) end
     local track = PatchbayFxNodeResolveTrack()

@@ -1,8 +1,14 @@
 -- @description TK FX BROWSER
 -- @author TouristKiller
--- @version 3.9.1
+-- @version 3.9.2
 -- @changelog:
 --[[
+    v3.9.2:
+        + Fixed: the Add FX box of the Patchbay showed no plugins when the plugin list had never been made. The Patchbay now makes the list by itself
+        + Patchbay: a Rescan button beside the search field of Add FX
+        + Patchbay: Add FX also works without Sexan's FX Browser Parser. The plugins are then listed by format instead of by category
+        + Fixed: TK FX BROWSER itself could start with an empty plugin list on a new installation
+
     v3.9.1:
         + TK Notes 2.9.1, fixed: bold text, and large bold text most of all, showed its letters double
 
@@ -1537,7 +1543,8 @@ local fx_browser_open = false
 local last_fx_file_time = 0
 local needs_screenshot_refresh = false
 local FX_LIST_TEST, CAT_TEST, FX_DEV_LIST_FILE = ReadFXFile()
-if not FX_LIST_TEST or not CAT_TEST or not FX_DEV_LIST_FILE then
+-- (an empty table when the list was never made)
+if not FX_LIST_TEST or #FX_LIST_TEST == 0 or not CAT_TEST or not FX_DEV_LIST_FILE then
     FX_LIST_TEST, CAT_TEST, FX_DEV_LIST_FILE = MakeFXFiles()
 end
 -- Use cached list instead of GetFXTbl() to avoid calling EnumInstalledFX()
@@ -7272,18 +7279,24 @@ end
 local CHECKBOX_WIDTH = 15
 local last_clicked_plugin_index = nil
 local last_clicked_column = nil 
+-- Reads the installed plug-ins again; the Patchbay uses it too.
+function TKFXBRescanPlugins()
+    FX_LIST_TEST, CAT_TEST, FX_DEV_LIST_FILE = MakeFXFiles()
+    PLUGIN_LIST = FX_LIST_TEST
+    if initFoldersCategory then initFoldersCategory() end
+    BuildPluginCache()
+    ClearPerformanceCaches()
+    InitializeFilteredPlugins()
+    return FX_LIST_TEST, CAT_TEST
+end
+
 function ShowPluginManagerTab()
     
     if #filtered_plugins == 0 or type(filtered_plugins[1]) ~= 'table' or not filtered_plugins[1].name then
         InitializeFilteredPlugins()
     end
     if r.ImGui_Button(ctx, "Update Plugin List", 140) then
-        FX_LIST_TEST, CAT_TEST, FX_DEV_LIST_FILE = MakeFXFiles()
-        PLUGIN_LIST = FX_LIST_TEST
-        if initFoldersCategory then initFoldersCategory() end
-        BuildPluginCache()
-        ClearPerformanceCaches()
-        InitializeFilteredPlugins()
+        TKFXBRescanPlugins()
     end
     r.ImGui_SameLine(ctx)
 
@@ -15514,12 +15527,7 @@ function ShowScreenshotControls()
         end
         r.ImGui_Separator(ctx)
         if r.ImGui_MenuItem(ctx, "Update Plugins") then
-            FX_LIST_TEST, CAT_TEST, FX_DEV_LIST_FILE = MakeFXFiles()
-            PLUGIN_LIST = FX_LIST_TEST
-            if initFoldersCategory then initFoldersCategory() end
-            BuildPluginCache()
-            ClearPerformanceCaches()
-            InitializeFilteredPlugins()
+            TKFXBRescanPlugins()
             DebugLog("Manual plugin list update triggered")
         end
         if r.ImGui_IsItemHovered(ctx) then

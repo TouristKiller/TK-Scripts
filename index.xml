@@ -1863,7 +1863,7 @@ v1.0.0
 
  <category name="FX">
     <reapack name="TK_FX_BROWSER.lua" type="script" desc="TK FX BROWSER">
-    <version name="3.9.1" author="TouristKiller" time="2026-12-29T01:57:56Z">
+    <version name="3.9.2" author="TouristKiller" time="2026-12-30T18:41:31Z">
     <source main="main">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/TK_FX_BROWSER.lua</source>
     <source file="TKFXBStudio.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/TKFXBStudio.lua</source>
     <source file="fonts/BarlowSemiCondensed-Medium-TKFXB.ttf">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/fonts/BarlowSemiCondensed-Medium-TKFXB.ttf</source>
@@ -1908,6 +1908,12 @@ v1.0.0
     <source main="main" file="TK_Patchbay_Toggle_Route_Audit.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/TK_Patchbay_Toggle_Route_Audit.lua</source>
     <source main="main" file="TK_FX_BROWSER_Paranormal_Bridge.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/FX/TK%20FX%20BROWSER/TK_FX_BROWSER_Paranormal_Bridge.lua</source>
                 <changelog><![CDATA[
+v3.9.2:
++ Fixed: the Add FX box of the Patchbay showed no plugins when the plugin list had never been made. The Patchbay now makes the list by itself
++ Patchbay: a Rescan button beside the search field of Add FX
++ Patchbay: Add FX also works without Sexan's FX Browser Parser. The plugins are then listed by format instead of by category
++ Fixed: TK FX BROWSER itself could start with an empty plugin list on a new installation
+
 v3.9.1:
 + TK Notes 2.9.1, fixed: bold text, and large bold text most of all, showed its letters double
 
