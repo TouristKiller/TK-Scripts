@@ -369,6 +369,8 @@ def("out", 3, { name = "Out", chan = true, mono = "poly", audio = true, ins = { 
 -- a signal as a parameter of the plug-in, once per block: REAPER's parameter link takes it to a knob of any plug-in on
 -- the track (the window makes the links). -1..1 becomes 0..1, so 0.5 = no movement. Of a synth the newest note counts,
 -- of an effect the left side.
+-- the same, and the window can see how loud the Grid is (grid_gen.lua: gmem 60 and 61)
+def("out", 4, { name = "Out", chan = true, mono = "poly", audio = true, ins = { "in" }, outs = {}, knobs = L.out[3].knobs, tick = L.out[3].tick, code = L.out[3].code, meter = true, tall = 42 })
 def("modout", 1, { name = "Modulator Out", ins = { "in" }, outs = {}, knobs = { { "val", "Output", .5, 0, 1, .0001, out = true }, { "lag", "Smooth (ms)", 10, 0, 1000, 1 } },
   code = function(c) if c.right then return "0;" end return (not c.voice and "" or c.fx and "S:vc_key < 0.5 ? " or "S:vc_key == lastv ? ") .. "H:v = I:in;" end,
   block = [[H:o += (H:v - H:o) * (K:lag < 1 ? 1 : 1 - exp(-samplesblock / (K:lag * 0.001 * srate)));

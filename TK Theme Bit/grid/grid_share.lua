@@ -49,7 +49,7 @@ local function yes(l, x) for _, v in ipairs(l) do if v == x then return true end
 -- p: a Grid with its knobs in m.k (OWN.now). Gives the code, and what is not in it
 function X.write(p)
   local q, miss, tabs = { n = p.name, f = p.fx and 1 or nil, p = p.poly, o = p.os ~= 1 and p.os or nil, t = p.thru and 1 or nil, m = {}, c = p.cables }, {}, nil
-  for i, m in ipairs(p.mods) do local d = Gen.mdef(m) local e = { i = m.id, t = m.type, v = m.v, x = math.floor(m.x or 0), y = math.floor(m.y or 0) } q.m[i] = e
+  for i, m in ipairs(p.mods) do local d = Gen.mdef(m) local e = { i = m.id, t = m.type, v = m.type == "out" and m.v == 4 and 3 or m.v, x = math.floor(m.x or 0), y = math.floor(m.y or 0), o = m.off and 1 or nil } q.m[i] = e
     for _, k in ipairs(Gen.knobs(p, m)) do local v = m.k and m.k[k[1]] if v and not k.out and math.abs(v - k[3]) > 1e-7 * (k[5] - k[4]) then e.k = e.k or {} e.k[k[1]] = short(v) end end
     for k, v in pairs(m.c or {}) do e.c = e.c or {} e.c[k] = type(v) == "number" and short(v) or (tostring(v):gsub("%S+", function(x) return ("%.6g"):format(tonumber(x) or 0) end)) end
     for k, v in pairs(m.set or {}) do if v ~= (d.set or {})[k] then e.s = e.s or {}
@@ -83,7 +83,7 @@ function X.build(q)
     if type(id) ~= "string" or #id > 24 or not id:find("^%a%w*$") or by[id:lower()] then return nil, BAD end
     local d = type(t) == "string" and type(LIB[t]) == "table" and math.type(e.v) == "integer" and LIB[t][e.v] if not d or type(d) ~= "table" or not d.knobs or not d.outs then return nil, NEW end
     if ONLY[t] and ONLY[t] ~= (p.fx and "fx" or "poly") or t == "morph" and morph then return nil, BAD end morph = morph or t == "morph"
-    local m = { id = id, type = t, v = e.v, x = math.floor(num(e.x, -20000, 20000, 0)), y = math.floor(num(e.y, -20000, 20000, 0)) } p.mods[i] = m by[id:lower()] = m by[id] = m m.e = e
+    local m = { id = id, type = t, v = e.v, x = math.floor(num(e.x, -20000, 20000, 0)), y = math.floor(num(e.y, -20000, 20000, 0)) } if e.o == 1 and Gen.canoff(m) then m.off = true end p.mods[i] = m by[id:lower()] = m by[id] = m m.e = e
     for k, v in pairs(type(e.s) == "table" and e.s or {}) do local def = (d.set or {})[k] local good for _, o in ipairs(d.togs or {}) do if o[1] == k and def == nil then def = "off" end end
       if type(v) == "string" and (def ~= nil or k == "fxn") then
         for _, o in ipairs(d.opts or {}) do if o[1] == k then good = yes(o[2], v) and v end end for _, o in ipairs(d.togs or {}) do if o[1] == k then good = (v == "on" or v == "off") and v end end

@@ -1270,46 +1270,64 @@ gg < 1 ? ( spl0 *= gg;  spl1 *= gg; );
 
 -- The spectrum, measured inside a JSFX (Bit EQ, Multiband FX-3's first band) and shared by the
 -- two: the JSFX needs "sslot" (a hidden Spec Slot slider) and options gmem=TKBitSpec, and sets
--- spec_in per sample. An FFT of 2048 points, half overlapping, only while the panel shows it
+-- spec_l and spec_r per sample. An FFT of 8192 points (more at high sample rates), seven eighths
+-- overlapping, left and right at once and the louder of the two kept, only while the panel shows it
 -- (the panel moves gmem[slot * 200] every frame; a second without that and it stops). Out:
 -- gmem[slot * 200 + 1] the sample rate, + 2 a counter, + 8 .. + 135: 128 bands, 20 Hz - 20 kHz
 -- (log), in dB of a full-scale sine, falling slowly.
 local SPEC = {
   init = [[
-N = 2048;  IB = 10000;  FB = 20000;  WN = 30000;  SP = 40000;
-i = 0;
-loop(N, WN[i] = 0.5 - 0.5 * cos(2 * $pi * i / N); i += 1);
-memset(SP, -150, 128);
-pos = 0;  lastw = -1;  idle = 1000000000;
-function spectrum() local(i, j, k0, k1, k, a, m, mm, d, s, kf) (
+N = srate > 128000 ? 32768 : srate > 64000 ? 16384 : 8192;  HOP = N / 8;
+FB = 131072;  WN = 196608;  IL = 229376;  IR = 262144;  SP = 294912;   // (FB: an FFT may not cross a 65536 border)
+spec_ok = 0;  pos = 0;  got = 0;  lastw = -1;  idle = 1000000000;
+function spec_start() local(i) (                 // (the memory is only taken once somebody looks)
   i = 0;
-  loop(N, FB[2 * i] = IB[i] * WN[i];  FB[2 * i + 1] = 0;  i += 1);
-  fft(FB, N);
-  fft_permute(FB, N);
-  j = 0;
-  loop(128,
-    k0 = 20 * 1000 ^ (j / 128) * N / srate;
-    k1 = 20 * 1000 ^ ((j + 1) / 128) * N / srate;
-    k1 - k0 < 1 ? (
-      kf = (k0 + k1) * 0.5;  k = floor(kf);  a = kf - k;
-      m = (1 - a) * sqrt(sqr(FB[2 * k]) + sqr(FB[2 * k + 1])) + a * sqrt(sqr(FB[2 * k + 2]) + sqr(FB[2 * k + 3]));
-    ) : (
-      m = 0;  k = floor(k0);
-      while (k <= k1 && k < N / 2) (
-        mm = sqrt(sqr(FB[2 * k]) + sqr(FB[2 * k + 1]));
-        mm > m ? (m = mm);
-        k += 1;
-      );
+  loop(N, WN[i] = 0.5 - 0.5 * cos(2 * $pi * i / N); i += 1);
+  memset(IL, 0, N);  memset(IR, 0, N);  memset(SP, -150, 128);
+  pos = 0;  got = 0;  spec_st = 0;  spec_ok = 1;
+);
+// bin k, squared: left went in as the real part and right as the imaginary one; the louder of the two
+function spec_bin(k) local(a, b, c, d) (
+  a = FB[2 * k];  b = FB[2 * k + 1];  c = FB[2 * (N - k)];  d = FB[2 * (N - k) + 1];
+  max(sqr(a + c) + sqr(b - d), sqr(b + d) + sqr(c - a)) * 0.25;
+);
+function spec_band(j) local(k0, k1, k, a, m, mm, d, s, kf) (
+  k0 = 20 * 1000 ^ (j / 128) * N / srate;
+  k1 = 20 * 1000 ^ ((j + 1) / 128) * N / srate;
+  k1 - k0 < 1 ? (
+    kf = (k0 + k1) * 0.5;  k = floor(kf);  a = kf - k;
+    m = (1 - a) * sqrt(spec_bin(k)) + a * sqrt(spec_bin(k + 1));
+  ) : (
+    m = 0;  k = floor(k0);
+    while (k <= k1 && k < N / 2) (
+      mm = spec_bin(k);
+      mm > m ? (m = mm);
+      k += 1;
     );
-    d = 20 * log10(max(m * 4 / N, 0.0000001));
-    s = SP[j];
-    s = d > s ? d : s + (d - s) * 0.25;
-    SP[j] = s;
-    gmem[gb + 8 + j] = s;
-    j += 1;
+    m = sqrt(m);
   );
-  gmem[gb + 1] = srate;
-  gmem[gb + 2] += 1;
+  d = 20 * log10(max(m * 4 / N, 0.0000001));
+  s = SP[j];
+  s = d > s ? d : s + (d - s) * 0.25;
+  SP[j] = s;
+  gmem[gb + 8 + j] = s;
+);
+// one measurement, a little per sample so that no block gets all of it: the window (16 at a time, well
+// ahead of the new samples coming in), the FFT, and then one band after the other
+function spec_step() (
+  spec_st == 1 ? (
+    loop(16, FB[2 * spec_i] = IL[spec_q] * WN[spec_i];  FB[2 * spec_i + 1] = IR[spec_q] * WN[spec_i];
+      spec_i += 1;  spec_q += 1;  spec_q >= N ? spec_q = 0; );
+    spec_i >= N ? ( spec_st = 2; );
+  ) : spec_st == 2 ? (
+    fft(FB, N);  spec_st = 3;
+  ) : spec_st == 3 ? (
+    fft_permute(FB, N);  spec_i = 0;  spec_st = 4;
+  ) : (
+    spec_band(spec_i);
+    spec_i += 1;
+    spec_i >= 128 ? ( spec_st = 0;  gmem[gb + 1] = srate;  gmem[gb + 2] += 1; );
+  );
 );
 ]],
   block = [[
@@ -1318,17 +1336,16 @@ sslot >= 0.5 ? (
   hb = gmem[gb];
   hb != lastw ? ( lastw = hb;  idle = 0; ) : ( idle += samplesblock; );
   watching = idle < srate;
+  watching && !spec_ok ? spec_start();
 ) : ( watching = 0; );
 ]],
   sample = [[
 watching ? (
-  IB[pos] = spec_in;
-  pos += 1;
-  pos >= N ? (
-    spectrum();
-    memcpy(IB, IB + N / 2, N / 2);
-    pos = N / 2;
-  );
+  IL[pos] = spec_l;  IR[pos] = spec_r;
+  pos += 1;  pos >= N ? pos = 0;
+  got += 1;
+  got >= HOP ? ( got = 0;  spec_st = 1;  spec_i = 0;  spec_q = pos; );
+  spec_st ? spec_step();
 );
 ]],
 }
@@ -2058,7 +2075,7 @@ gst > 0 ? (
   gct -= 1;
 );
 l = spl0; r = spl1;
-spec_in = (l + r) * 0.5;
+spec_l = l;  spec_r = r;
 ]] .. SPEC.sample .. [[
 mode < 1.5 ? ( spl0 = spl1 = (l + r) * 0.5; ) :
 mode < 2.5 ? ( spl0 = spl1 = (l - r) * 0.5; ) :
@@ -2301,7 +2318,7 @@ loop(8,
 og += (ogt - og) * 0.002;
 spl0 = xl * og;
 spl1 = xr * og;
-spec_in = (spl0 + spl1) * 0.5;
+spec_l = spl0;  spec_r = spl1;
 ]] .. SPEC.sample
   EQ_SRC = table.concat(t)
 end
@@ -5136,7 +5153,7 @@ model < 0.5 && split ? (
   spl1 = ml_mono ? spl0 : flt_aR.ml_run(spl1 * ml_i + ml_v) * ml_q;
 );
 // the spectrum (of what comes out), only while the panel shows it
-spec_in = (spl0 + spl1) * 0.5;
+spec_l = spl0;  spec_r = spl1;
 ]] .. SPEC.sample
 NFX_SRC.sampler = [[
 desc:TK Bit Sampler
@@ -6733,7 +6750,7 @@ options:no_meter gmem=TKBitSpec
 ]] .. SPEC.block .. [[
 
 @sample
-spec_in = (spl0 + spl1) * 0.5;
+spec_l = spl0;  spec_r = spl1;
 ]] .. SPEC.sample },
   -- between a modulator and one of its targets: the route's own curve (a hidden FX, M.remap_add)
   remap = { label = "Remap", menu = "Remap", desc = "TK Bit Remap", file = "TK Bit Remap.jsfx", src = [[
@@ -7557,6 +7574,10 @@ function D.settings_popup()
     if M.CTL and U.mi("Controller knobs", nil, M.CTL.on) then M.CTL.win = true end
     if M.CTL and r.ImGui_IsItemHovered(ctx) then
       r.ImGui_SetTooltip(ctx, "Eight knobs for your MIDI or OSC controller that follow\nthe remote control page you work on")
+    end
+    if M.GP and U.mi("TK Grid", nil, M.GP.is_open()) then H.later(M.GP.toggle) end
+    if M.GP and r.ImGui_IsItemHovered(ctx) then
+      r.ImGui_SetTooltip(ctx, "The window where you build a synth or an effect from modules.\nA new one at a place of your choice: + > Poly Grid or FX Grid")
     end
     if U.mi(S.docked and "Float the panel" or "Dock the panel") then S.dock_to = S.docked and 0 or -1 end
     if not S.docked and r.ImGui_IsItemHovered(ctx) then
@@ -10342,6 +10363,9 @@ end
 -- a preset of the list on FX i: by name (REAPER finds yours and the plug-in's own), else by its
 -- place (your own come first in REAPER's list)
 function D.preset_load(tr, i, pr, list)
+  local VP = M.FC and M.FC.VP
+  if pr.own then VP.load(tr, i, pr); return end
+  if VP and VP.plug(tr, i) then VP.mark(tr, r.TrackFX_GetFXGUID(tr, i), nil) end
   if pr.fmt == "Bit" then D.bp_load(tr, i, pr); return end
   if S.bpcur then S.bpcur[r.TrackFX_GetFXGUID(tr, i) or "?"] = nil end
   r.TrackFX_SetPreset(tr, i, pr.preset)
@@ -10386,7 +10410,13 @@ function D.preset_menu(tr, i)
     local idx, n = r.TrackFX_GetPresetIndex(tr, i)
     local fg = r.TrackFX_GetFXGUID(tr, i) or "?"
     local bcur = S.bpcur and S.bpcur[fg]
-    if bcur then
+    local VP = M.FC and M.FC.VP
+    if VP and not VP.plug(tr, i) then VP = nil end   -- (Valhalla's and FabFilter's own presets, read from their files)
+    local vcur = VP and not bcur and VP.cur(tr, fg)
+    if vcur then
+      name = "vh:" .. vcur
+      U.text_col(C.dim, vcur:match("([^/]+)$") .. (VP.changed(tr, i, fg) and " *" or "") .. "   (" .. VP.brand(VP.plug(tr, i)) .. ")")
+    elseif bcur then
       name = "bit:" .. bcur
       U.text_col(C.dim, bcur .. "   (Bit)")
     else
@@ -10411,7 +10441,7 @@ function D.preset_menu(tr, i)
       r.ImGui_SameLine(ctx)
       if r.ImGui_Button(ctx, "Cancel") then S.bpsave = nil end
     elseif U.mi("Save preset...", nil, nil, nil, true) then
-      S.bpsave = { g = fg, buf = bcur or ((name ~= "" and not name:find("^bit:")) and name or ""), first = true }
+      S.bpsave = { g = fg, buf = bcur or vcur and vcur:match("([^/]+)$") or ((name ~= "" and not name:find("^bit:")) and name or ""), first = true }
     end
     local full = D.fx_presets(tr, i)
     -- the search (the user: ANA 2 has 1600+): for this FX, kept while its presets are tried; Next and
@@ -10469,13 +10499,19 @@ function D.preset_menu(tr, i)
       for k = 2, #full do if full[k].fmt ~= full[k - 1].fmt then rows = rows + 1 end end
       local hh = math.min(rows * 20 + 26, 360)
       if r.ImGui_BeginChild(ctx, "##prlist", 280, hh) then
-        local last
+        local last, tree
         if S.prtop then r.ImGui_SetScrollY(ctx, 0); S.prtop = nil end
         if #list == 0 then U.text_col(C.dim, "No preset found") end
         for k, pr in ipairs(list) do
+          if tree and pr.own then goto next end   -- (in its folders already)
           if pr.fmt ~= last then
             last = pr.fmt
-            U.text_col(C.dim, pr.fmt == "Factory" and "THE PLUG-IN'S OWN" or pr.fmt == "Bit" and "BIT" or "YOURS")
+            U.text_col(C.dim, pr.own and pr.fmt:upper() or pr.fmt == "Factory" and "THE PLUG-IN'S OWN" or pr.fmt == "Bit" and "BIT" or "YOURS")
+          end
+          if pr.own and pq == "" then
+            tree = true
+            VP.show(tr, i, name, full)
+            goto next
           end
           if S.prscroll and pr.preset == (S.prscroll == true and name or S.prscroll) then r.ImGui_SetScrollHereY(ctx, 0.5); S.prscroll = nil end
           if pr.fmt == "Bit" then                  -- (a row narrower, its Rename and x beside it)
@@ -10494,10 +10530,11 @@ function D.preset_menu(tr, i)
             end
             if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, "Delete this preset\n(it goes to fx_presets/_deleted in Data/TK Theme Bit)") end
             r.ImGui_PopID(ctx)
-          elseif U.mi(pr.name .. "##pr" .. k, nil, pr.preset == name) then
+          elseif U.mi(pr.name .. "##pr" .. k, pr.leaf and #pr.leaf + #pr.name < 34 and pr.leaf or nil, pr.preset == name) then
             D.preset_load(tr, i, pr, full)
             r.ImGui_CloseCurrentPopup(ctx)
           end
+          ::next::
         end
         S.prscroll = nil
         r.ImGui_EndChild(ctx)
@@ -10505,6 +10542,7 @@ function D.preset_menu(tr, i)
     elseif n and n > 0 then
       U.text_col(C.dim, "(REAPER's list: open the plug-in window)")
     end
+    if VP then VP.foot(tr, i) end
     r.ImGui_EndPopup(ctx)
   end
 end
@@ -10532,6 +10570,8 @@ function D.remote(tr, i, guid, x, y, w, dl)
   local prh = r.ImGui_IsItemHovered(ctx)
   U.folder(dl, x + 6, y + 6, prh and C.text or C.icon)
   local _, pname = r.TrackFX_GetPreset(tr, i, "")
+  local vcur = M.FC and M.FC.VP and M.FC.VP.plug(tr, i) and M.FC.VP.cur(tr, guid)
+  if vcur then pname = vcur:match("([^/]+)$") end
   r.ImGui_DrawList_AddTextEx(dl, font_bold, 12, x + 18, y, prh and C.text or C.headtext, H.fit(pname ~= "" and pname or "init", w - 24))
   if prh then r.ImGui_SetTooltip(ctx, "Presets: the list, next, previous") end
   -- the page chooser
@@ -13836,14 +13876,44 @@ end
 -- the spectrum's slot (parameter p, "Spec Slot"): its own per JSFX (a copied one gets a new one)
 function M.eq_slot(tr, i, g, p)
   p = p or 3
+  local kd = p == 3 and "eq" or p == 0 and "specm"      -- (the JSFX file as this panel has it, for the next time the project opens)
+  S.spec_inst = S.spec_inst or {}
+  if kd and not S.spec_inst[kd] then S.spec_inst[kd] = true; M.install(kd) end
   local v, new = M.slot_pick("spec", g, math.floor(r.TrackFX_GetParam(tr, i, p) + 0.5))
   if new then r.TrackFX_SetParam(tr, i, p, v) end
   return v
 end
+-- How much every spectrum leans, in dB per octave around 1 kHz: music has far more in its lows, so
+-- most analyzers lift the highs. One choice for all of them
+S.spec_tilt = tonumber(r.GetExtState("TK Bit Devices", "spec_tilt")) or 4.5
+-- its key, in the spectrum's top right corner (bot: bottom right). Put down before the graph's own
+-- button, so it gets the click
+function D.tiltkey(dl, x1, y0, y1, bot)
+  local t = S.spec_tilt
+  local s = "TILT " .. (t == 0 and "0" or t == 3 and "3" or "4.5")
+  local tw = r.ImGui_CalcTextSize(ctx, s) * 9 / r.ImGui_GetFontSize(ctx)
+  local bx, by = x1 - tw - 8, bot and y1 - 15 or y0 + 2
+  r.ImGui_SetCursorScreenPos(ctx, bx, by)
+  if r.ImGui_InvisibleButton(ctx, "##spectilt", tw + 6, 13) then
+    S.spec_tilt = t == 0 and 3 or t == 3 and 4.5 or 0
+    r.SetExtState("TK Bit Devices", "spec_tilt", tostring(S.spec_tilt), true)
+  end
+  local hov = r.ImGui_IsItemHovered(ctx)
+  if hov then
+    r.ImGui_SetTooltip(ctx, "How much the spectrum leans, for every spectrum in Bit Devices. Click: 0, 3 or 4.5 dB per octave\n4.5: a mix looks about level, as in most EQs. 3: pink noise is level. 0: what is measured\nOnly the picture: the sound does not change")
+  end
+  r.ImGui_DrawList_AddRectFilled(dl, bx, by, bx + tw + 6, by + 13, hov and 0x3A3A3AE0 or 0x1A1A1AC0, 2)
+  r.ImGui_DrawList_AddTextEx(dl, font, 9, bx + 3, by + 1.5, hov and 0xE0E0E0FF or 0x9A9A9AFF, s)
+end
+-- how high a level stands in a spectrum (0 .. 1): from -108 to +4 dB, about what Pro-Q 4 shows
+function M.spec_y(d) return H.clamp((d + 108) / 112, 0, 1) end
+-- what the tilt adds at band j (0 .. 127)
+function M.spec_lean(j) return S.spec_tilt * math.log(0.02 * 1000 ^ ((j + 0.5) / 128), 2) end
 -- the spectrum of slot (key: whose it is) in the box x0..x1, y0..y1: asks for it (the heartbeat)
 -- and draws it while its counter moves; returns the sample rate it was measured at (or nil)
-function D.spectrum(dl, key, slot, x0, x1, y0, y1)
+function D.spectrum(dl, key, slot, x0, x1, y0, y1, bot)
   if not r.gmem_read then return nil end
+  D.tiltkey(dl, x1, y0, y1, bot)
   if not S.gmem then r.gmem_attach("TKBitSpec"); S.gmem = true end
   local gb = slot * 200
   S.eqhb = (S.eqhb or 0) + 1
@@ -13857,9 +13927,9 @@ function D.spectrum(dl, key, slot, x0, x1, y0, y1)
     local px, py
     local w, h = x1 - x0, y1 - y0
     for j = 0, 127 do
-      local d = r.gmem_read(gb + 8 + j) or -150
+      local d = (r.gmem_read(gb + 8 + j) or -150) + M.spec_lean(j)
       local sx = x0 + w * (j + 0.5) / 128
-      local sy = y1 - H.clamp((d + 90) / 96, 0, 1) * h
+      local sy = y1 - M.spec_y(d) * h
       if px then
         r.ImGui_DrawList_AddQuadFilled(dl, px, py, sx, sy, sx, y1, px, y1, 0x1C1C1CFF)
         r.ImGui_DrawList_AddLine(dl, px, py, sx, sy, 0x6A6A6AFF, 1)
@@ -13926,7 +13996,7 @@ function D.eq_body(tr, i, guid, x, y, w, h, dl)
     r.ImGui_DrawList_AddTextEx(dl, font, 10, fx(f) + 2, gy0 + 1, 0x5A5A5AFF, t)
   end
   -- the spectrum (only while the EQ measures)
-  D.spectrum(dl, guid, slot, gx0, gx1, gy0, gy1)
+  D.spectrum(dl, guid, slot, gx0, gx1, gy0, gy1, true)
   -- the curve (computed again only when a value or the size changed)
   local sig = { gw, gh, range, sr }
   for b = 1, 8 do
@@ -20883,6 +20953,7 @@ function D.fx_presets(tr, i)
   local e = D.fx_entry(tr, i)
   local list = {}
   for _, pr in ipairs(D.bp_list(tr, i)) do list[#list + 1] = pr end   -- (Bit's own first)
+  if M.FC and M.FC.VP then for _, pr in ipairs(M.FC.VP.list(tr, i)) do list[#list + 1] = pr end end
   for _, pr in ipairs(e and BR.presets(e) or {}) do list[#list + 1] = pr end
   return list
 end
@@ -22396,6 +22467,10 @@ function BR.bitdevs(tr)
   add("Bit Note Quantize", "note", "Timing", "Notes you play wait for the next line of the grid, with Forgiveness for the late ones (Bitwig's Quantize)", function(p) M.add_notefx(tr, p, "quant") end)
   add("Bit Ricochet", "note", "Generative", "Every note a ball in a room: each hit on a wall or another ball plays it again (Bitwig's Ricochet)", function(p) M.add_notefx(tr, p, "rico") end)
   add("Bit Note Filter", "note", "Filter", "Lets through a range of keys and velocities: splits, velocity layers, only notes in key (Bitwig's Note Filter)", function(p) M.add_notefx(tr, p, "nfilt") end)
+  if M.GP and not (S.br and S.br.t and S.br.t.kind ~= "top") then      -- (a Grid goes on the track itself)
+    add("Poly Grid", "inst", "Modular", "A synth you build from modules and cables, in TK Grid (Bitwig's Poly Grid)", function(p) M.GP.new(tr, p) end)
+    add("FX Grid", "fx", "Modular", "An effect you build from modules and cables, in TK Grid (Bitwig's FX Grid)", function(p) M.GP.new(tr, p, true) end)
+  end
   add("FX Layer", "fx", "Container", "Parallel layers of effects", function(p) M.add_fxlayer(tr, p) end)
   add("Chain", "fx", "Container", "A serial chain in one box, with Mix", function(p) M.add_chain(tr, p) end)
   add("Mid-Side Split", "fx", "Container", "Mid and side, each with its own chain", function(p) M.add_split(tr, p, "midside") end)
@@ -27318,7 +27393,7 @@ function D.mb_body(tr, c, cg, ck, ls, bx, y, h, dl)
         local o = ls[k].sin and F.param_index_c(tr, ls[k].sin, "Spec Slot")
         if o and r.TrackFX_GetParam(tr, ls[k].sin, o) >= 0.5 then r.TrackFX_SetParam(tr, ls[k].sin, o, 0) end
       end
-      D.spectrum(dl, cg, slot, vx0, vx1, vy0, vy1)
+      D.spectrum(dl, cg, slot, vx0, vx1, vy0, vy1, true)
     elseif s1 then                                -- (said in the view itself: the log is not seen)
       r.ImGui_DrawList_AddTextEx(dl, font, 10, vx0 + 4, vy1 - 14, 0x7A7A7AFF, "Spectrum: save and reopen the project")
     end
@@ -30677,9 +30752,12 @@ end
 -- something new where a "+" stands (target t: on the track, or in a chain / a layer): made on the
 -- track (maker(pos)), then, for a place inside a container, moved there (makers set S.guid)
 function M.add_at(tr, t, maker)
+  S.add_in = nil
   if t.kind == "top" then maker(t.pos) return end
   S.guid = nil
+  S.add_in = true
   maker(r.TrackFX_GetCount(tr))
+  S.add_in = nil
   local g = S.guid
   if g then M.move_fx(tr, g, t) end
 end
@@ -30714,6 +30792,10 @@ function D.add_items(tr, t)
   add("Bit Note Quantize", function(p) M.add_notefx(tr, p, "quant") end)
   add("Bit Ricochet", function(p) M.add_notefx(tr, p, "rico") end)
   add("Bit Note Filter", function(p) M.add_notefx(tr, p, "nfilt") end)
+  if M.GP and t.kind == "top" then
+    add("Poly Grid", function(p) M.GP.new(tr, p) end)
+    add("FX Grid", function(p) M.GP.new(tr, p, true) end)
+  end
   r.ImGui_Separator(ctx)
   U.text_col(C.accent, "CONTAINERS")
   add("FX Layer", function(p) M.add_fxlayer(tr, p) end)

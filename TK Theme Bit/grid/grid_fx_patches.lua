@@ -1,7 +1,7 @@
 -- FX Grid: example effects. x, y = the place of a module in the window.
 local function M(id, type, v, x, y, k, set) return { id = id, type = type, v = v, x = x, y = y, k = k, set = set } end
 local function P(name, mods, cables) return { fmt = 1, engine = 1, fx = 1, name = name, mods = mods, cables = cables } end
-return {
+local list = {
   P("Empty", { M("inp", "audioin", 2, 40, 120), M("outp", "out", 2, 460, 120) }, { "inp.out>outp.in" }),
   P("Tape echo", { M("inp", "audioin", 2, 30, 60), M("lfo", "lfo", 2, 30, 230, { rate = .6, stereo = .25 }), M("dly", "delay", 2, 230, 170, { ms = 375, mod = 1.2, fb = .55 }), M("flt", "filter", 1, 430, 230, { cut = 2600, res = .12 }),
       M("sat", "drive", 1, 640, 230, { db = 5 }), M("bld", "blend", 1, 640, 50, { mix = .35 }), M("outp", "out", 2, 850, 50) },
@@ -90,4 +90,50 @@ return {
   P("Pump from another track", { M("inp", "audioin", 2, 40, 60), M("side", "side", 1, 40, 200, { gain = 0 }), M("cmp", "comp", 1, 280, 60, { thr = -30, ratio = 8, a = 2, r = 220 }, { auto = "off" }), M("outp", "out", 3, 520, 60) }, { "inp.out>cmp.in", "side.out>cmp.key", "cmp.out>outp.in" }),
   P("Acid on a loop", { M("inp", "audioin", 2, 40, 60), M("fol", "follow", 1, 40, 200, { gain = 9, a = 4, r = 140 }), M("flt", "filter", 3, 280, 60, { cut = 260, res = .8, mod = 4, drive = 3 }, { model = "303" }), M("outp", "out", 3, 520, 60, { vol = 5 }) }, { "inp.out>flt.in", "fol.out>flt.mod", "inp.out>fol.in", "flt.out>outp.in" }),
   P("Low to high and back", { M("inp", "audioin", 2, 40, 60), M("lfo", "lfo", 4, 40, 200, { rate = 1 }, { clock = "bar", bi = "off" }), M("flt", "filter", 3, 280, 60, { cut = 900, res = .4, mod = 0, morph = 0, ["lfo.out>morph"] = 1 }, { model = "sem" }), M("outp", "out", 3, 520, 60) }, { "inp.out>flt.in", "lfo.out>flt.k_morph", "flt.out>outp.in" }),
+  -- for everyday use: room that makes way, wider, bass that is heard on a small speaker
+  P("Reverb that steps aside", { M("inp", "audioin", 2, 40, 60), M("rv", "reverb", 1, 260, 60, { mix = 1, decay = 4.5, size = .8, pre = 25, lc = 220 }), M("cmp", "comp", 1, 480, 60, { thr = -28, ratio = 4, a = 6, r = 380 }, { auto = "off" }), M("mix", "mix", 1, 720, 60, { a = 1, b = 1.2 }), M("outp", "out", 3, 940, 60) },
+    { "inp.out>rv.in", "rv.out>cmp.in", "inp.out>cmp.key", "inp.out>mix.a", "cmp.out>mix.b", "mix.out>outp.in" }),
+  P("Echo that steps aside", { M("inp", "audioin", 2, 40, 60), M("dly", "delay", 3, 260, 60, { ms = 375, mod = 0, fb = .5, spread = 75 }), M("cmp", "comp", 1, 480, 60, { thr = -30, ratio = 6, a = 5, r = 260 }, { auto = "off" }), M("mix", "mix", 1, 720, 60, { a = 1, b = 1 }), M("outp", "out", 3, 940, 60) },
+    { "inp.out>dly.in", "dly.out>cmp.in", "inp.out>cmp.key", "inp.out>mix.a", "cmp.out>mix.b", "mix.out>outp.in" }),
+  P("Wider, with the bass in the middle", { M("inp", "audioin", 2, 40, 60), M("hp", "filter", 2, 260, 60, { cut = 280, res = 0, mod = 0 }, { mode = "hp" }), M("ch", "chorus", 1, 480, 60, { mix = 1, rate = .17, depth = .9, ms = 11, width = 1 }, { n = "2" }), M("mix", "mix", 1, 700, 60, { a = .9, b = .5 }), M("outp", "out", 3, 920, 60) },
+    { "inp.out>hp.in", "hp.out>ch.in", "inp.out>mix.a", "ch.out>mix.b", "mix.out>outp.in" }),
+  P("Bass for small speakers", { M("inp", "audioin", 2, 40, 60), M("lp", "filter", 2, 260, 60, { cut = 160, res = 0, mod = 0 }, { model = "ladder", slope = "on" }), M("fd", "fold", 1, 480, 60, { fold = 4, bias = .3 }), M("bp", "filter", 2, 700, 60, { cut = 330, res = .15, mod = 0 }, { mode = "bp" }), M("mix", "mix", 1, 920, 60, { a = .85, b = .8 }), M("outp", "out", 3, 1140, 60) },
+    { "inp.out>lp.in", "lp.out>fd.in", "fd.out>bp.in", "inp.out>mix.a", "bp.out>mix.b", "mix.out>outp.in" }),
+  P("Telephone", { M("inp", "audioin", 2, 40, 60), M("hp", "filter", 2, 260, 60, { cut = 480, res = .25, mod = 0 }, { mode = "hp" }), M("sat", "drive", 1, 480, 60, { db = 14 }), M("cru", "crush", 1, 660, 60, { rate = 8500, bits = 9 }), M("lp", "filter", 2, 880, 60, { cut = 2600, res = .3, mod = 0 }), M("outp", "out", 3, 1100, 60) },
+    { "inp.out>hp.in", "hp.out>sat.in", "sat.out>cru.in", "cru.out>lp.in", "lp.out>outp.in" }),
+  P("Old record", { M("inp", "audioin", 2, 40, 60), M("wow", "lfo", 4, 40, 200, { rate = .555 }), M("dly", "delay", 3, 280, 60, { ms = 9, mod = 1.6, fb = 0 }), M("sat", "drive", 1, 500, 60, { db = 6 }), M("eq", "eq", 1, 680, 60, { f1 = 160, g1 = -5, f3 = 1400, g3 = 3, f4 = 5200, g4 = -12 }), M("nz", "noise", 2, 280, 330), M("tick", "logic", 1, 460, 330, { lev = .9997 }, { op = "over" }), M("bp", "filter", 2, 640, 420, { cut = 2600, res = .3, mod = 0 }, { mode = "bp" }), M("mix", "mix", 1, 920, 60, { a = 1, b = .7 }), M("outp", "out", 3, 1140, 60) },
+    { "inp.out>dly.in", "wow.out>dly.mod", "dly.out>sat.in", "sat.out>eq.in", "nz.out>tick.a", "tick.out>bp.in", "eq.out>mix.a", "bp.out>mix.b", "mix.out>outp.in" }),
+  P("Phaser in the echo", { M("inp", "audioin", 2, 40, 60), M("dly", "delay", 3, 260, 170, { ms = 420, mod = 0, fb = .72, spread = 80 }), M("ph", "phaser", 1, 480, 170, { mix = .55, rate = .2, fb = .3 }), M("bld", "blend", 1, 720, 60, { mix = .42 }), M("outp", "out", 3, 920, 60, { vol = 2 }) },
+    { "inp.out>dly.in", "dly.out>ph.in", "ph.out>dly.fb", "inp.out>bld.dry", "ph.out>bld.wet", "bld.out>outp.in" }),
+  -- and for fun
+  P("Giant robot", { M("inp", "audioin", 2, 40, 60), M("cb", "comb", 1, 260, 60, { hz = 65.41, fb = .9, damp = .35, mod = 0, mix = .65 }, { key = "off" }), M("rg", "ring", 1, 480, 60, { hz = 43, mix = .5 }, { mode = "am" }), M("st", "random", 2, 480, 330, { rate = 5, glide = .3 }), M("fm", "formant", 1, 700, 60, { vow = 2, mod = 1.6, size = -7, sharp = .5, mix = .6 }, { voice = "low" }), M("outp", "out", 3, 920, 60, { vol = 5 }) },
+    { "inp.out>cb.in", "cb.out>rg.in", "rg.out>fm.in", "st.out>fm.mod", "fm.out>outp.in" }),
+  P("Submarine", { M("inp", "audioin", 2, 40, 60), M("lfo", "lfo", 4, 40, 200, { rate = .23, stereo = .2 }, { stereo = "on" }), M("dly", "delay", 3, 280, 60, { ms = 14, mod = 4, fb = .2 }), M("lp", "filter", 2, 500, 60, { cut = 620, res = .35, mod = .5 }), M("clk", "lfo", 4, 280, 330, { rate = 1 }, { clock = "bar", wave = "square", bi = "off" }), M("ton", "tone", 1, 520, 420, { hz = 932 }), M("pe", "adsr", 2, 700, 420, { a = 4, d = 900, s = 0, r = 700, vel = 0 }, { note = "off" }), M("mix", "mix", 1, 720, 60, { a = 1, b = .1 }), M("rv", "reverb", 1, 940, 60, { mix = .4, decay = 6, size = .95, damp = .65 }), M("outp", "out", 3, 1160, 60) },
+    { "inp.out>dly.in", "lfo.out>dly.mod", "dly.out>lp.in", "lfo.out>lp.mod", "ton.out>pe.in", "clk.out>pe.gate", "lp.out>mix.a", "pe.out>mix.b", "mix.out>rv.in", "rv.out>outp.in" }),
+  P("Falling into a black hole", { M("inp", "audioin", 2, 40, 60), M("lg", "lgrain", 1, 260, 60, { mix = .65, back = 250, spray = 700, size = 420, dens = 5, tune = -12, fb = .7, width = 1 }, { shape = "soft" }), M("rv", "reverb", 1, 500, 60, { mix = .5, decay = 14, size = 1, damp = .6 }), M("outp", "out", 3, 720, 60, { vol = 6 }) },
+    { "inp.out>lg.in", "lg.out>rv.in", "rv.out>outp.in" }),
+  P("A choir behind it", { M("inp", "audioin", 2, 40, 60), M("lg", "lgrain", 1, 260, 60, { mix = 1, back = 200, spray = 800, size = 480, dens = 6, tune = 12, fb = .25, width = 1 }, { shape = "soft", jump = "5+8" }), M("lfo", "lfo", 4, 260, 420, { rate = .13 }), M("fm", "formant", 1, 500, 60, { vow = 1.8, mod = 1.4, sharp = .5, mix = .85 }, { voice = "high" }), M("rv", "reverb", 1, 720, 60, { mix = 1, decay = 7, size = .95, damp = .3 }), M("mix", "mix", 1, 940, 60, { a = .9, b = .8 }), M("outp", "out", 3, 1160, 60) },
+    { "inp.out>lg.in", "lg.out>fm.in", "lfo.out>fm.mod", "fm.out>rv.in", "inp.out>mix.a", "rv.out>mix.b", "mix.out>outp.in" }),
+  P("Helicopter", { M("inp", "audioin", 2, 40, 60), M("lfo", "lfo", 4, 40, 200, { rate = .14 }, { wave = "tri", bi = "off" }), M("one", "scale", 1, 40, 420, { amt = 0, add = 1 }), M("pt", "points", 1, 280, 200, { t1 = 6, l1 = 1, t2 = 45, l2 = .05, c2 = -.3, vel = 0, ["lfo.out>t2"] = .3 }, { n = "2", at = "2", mode = "loop", note = "off" }), M("vca", "vca", 1, 580, 60), M("outp", "out", 3, 760, 60, { vol = 3 }) },
+    { "inp.out>vca.in", "lfo.out>pt.k_t2", "one.out>pt.gate", "pt.env>vca.gain", "vca.out>outp.in" }),
+  P("Loud gets broken", { M("inp", "audioin", 2, 40, 60), M("fol", "follow", 1, 40, 200, { gain = 6, a = 2, r = 140 }), M("fd", "fold", 1, 280, 60, { fold = 1, mod = 2.5 }), M("cru", "crush", 1, 500, 60, { rate = 30000, bits = 10, mod = -3.5 }), M("lp", "filter", 2, 720, 60, { cut = 7000, res = .1, mod = 0 }), M("outp", "out", 3, 940, 60, { vol = -6 }) },
+    { "inp.out>fol.in", "inp.out>fd.in", "fol.out>fd.mod", "fd.out>cru.in", "fol.out>cru.mod", "cru.out>lp.in", "lp.out>outp.in" }),
+  P("A bass line for your synth", { M("inp", "audioin", 2, 40, 60), M("st", "steps", 1, 40, 200, { s1 = .5, s2 = .5, s3 = 1, s4 = .5, s5 = .625, s6 = .5, s7 = .9167, s8 = .7917 }, { n = "8", clock = "1/8", semi = "on", bi = "on" }), M("nou", "nout", 1, 400, 200, { sh = -24 }, { play = "on" }), M("outp", "out", 3, 640, 60) },
+    { "inp.out>outp.in", "st.out>nou.pitch", "st.gate>nou.gate" }),
 }
+-- by kind, as Presets shows them. Every effect belongs in one of these
+list.groups = {
+  { "Echoes", "Tape echo", "Ping-pong", "Echo now and then", "Echo that steps aside", "Phaser in the echo" },
+  { "Rooms and clouds", "Hall", "Shimmer", "Reverb that steps aside", "Four rooms", "Cloud around it", "A choir behind it", "Climbing ice", "Backwards haze", "Falling into a black hole" },
+  { "Chorus and phaser", "Chorus", "Flanger", "Phaser", "Barber pole", "Wider, with the bass in the middle" },
+  { "Filters", "Auto-wah", "Talking filter", "Sample and hold filter", "Acid on a loop", "Low to high and back", "Filter goes round" },
+  { "On the beat", "Rhythm filter", "Step filter", "Step gate", "Soft chopper", "Rhythm chopper", "Stutter on the beat", "Helicopter" },
+  { "Tone and loudness", "EQ", "Glue", "Drum punch", "Squashed beside the dry", "Bass for small speakers" },
+  { "Old and broken", "Broken radio", "Telephone", "Old record", "Loud gets broken", "Giant robot", "Submarine" },
+  { "Bodies that ring", "Ringing strings", "Ring in the key", "Harp behind the sound", "Drums on a wooden box", "Melody from anything" },
+  { "Played with notes", "Note filter", "Note gate", "Key resonator", "Key ring mod", "Played by the notes", "Hold a key to freeze it" },
+  { "With a sidechain", "Sidechain ducker", "Sidechain filter", "Opened by another track", "Pump from another track" },
+  { "Plays other plug-ins", "Notes by itself", "Hits to notes", "A bass line for your synth", "Loudness to a knob" },
+  { "To start with", "Empty" },
+}
+return list

@@ -1145,6 +1145,9 @@ function V.preset(tr, i, guid)
     local same, n = r.TrackFX_GetPreset(tr, i, "")
     local b = S.bpcur and S.bpcur[guid]
     n = b or n
+    local VP = not b and M.FC and M.FC.VP
+    local v = VP and VP.plug(tr, i) and VP.cur(tr, guid)   -- (one of Valhalla's own)
+    if v then n, same = v:match("([^/]+)$"), not VP.changed(tr, i, guid) end
     e = { t = now, b = b, s = n == "" and "Presets" or n .. ((same or b) and "" or "*") }
     S.sv_pre[guid] = e
   end

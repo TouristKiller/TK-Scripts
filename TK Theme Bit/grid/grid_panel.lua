@@ -116,25 +116,29 @@ end
 function P.width() return P.W end
 
 ---------------------------------------------------------------- the Grid's window
-local cmd
-local function command()
-  if cmd ~= nil then return cmd end
-  cmd = false
-  local file = "TK_Theme_Bit_Grid.lua"
+local cmd, looked
+local FILE = "TK_Theme_Bit_Grid.lua"
+local function find()                          -- (the action, when REAPER has it already)
+  if cmd or looked then return cmd end
+  looked = true
   local h = io.open(r.GetResourcePath() .. "/reaper-kb.ini", "rb")
   if h then
     for l in h:lines() do
       local id = l:match("^SCR %d+ %d+ (%S+) ")
-      if id and l:find(file, 1, true) then
+      if id and l:find(FILE, 1, true) then
         local n = r.NamedCommandLookup("_" .. id)
         if n ~= 0 then cmd = n break end
       end
     end
     h:close()
   end
-  local path = dir .. "/" .. file
+  return cmd
+end
+local function command()
+  if find() then return cmd end
+  local path = dir .. "/" .. FILE
   if r.GetOS():find("Win") then path = path:gsub("/", "\\") end   -- (as REAPER writes it, so it is the same action)
-  if not cmd and r.file_exists(path) then
+  if r.file_exists(path) then
     local n = r.AddRemoveReaScript(true, 0, path, true)
     if n and n > 0 then cmd = n end
   end
@@ -145,6 +149,35 @@ function P.open(tr, guid, id)
   r.SetExtState("TK Grid", "goto", ("%s|%s|%s|%.3f"):format(r.GetTrackGUID(tr), guid, id or "", r.time_precise()), false)
   local n = command()
   if n and r.GetToggleCommandState(n) ~= 1 then r.Main_OnCommand(n, 0) end
+end
+-- the window alone: open, or closed again
+function P.is_open() local n = find() return n and r.GetToggleCommandState(n) == 1 or false end
+function P.toggle()
+  local n = command()
+  if n then r.Main_OnCommand(n, 0) else H.say("could not find " .. FILE) end
+end
+-- a new Grid on the track at pos, as New Poly Grid / New FX Grid in the Grid's own menu, and its window on it.
+-- Not inside a container: the Grid's window only knows the track's own plug-ins
+function P.new(tr, pos, fx)
+  if S.add_in then H.say("a Grid goes on the track itself, not in a container") return end
+  local name = fx and "FX Grid" or "Poly Grid"
+  if not load_files() then H.say("could not read TK Grid: " .. tostring(P.err)) return end
+  local ok, file = pcall(function()
+    local p = dofile(dir .. (fx and "/grid/grid_fx_patches.lua" or "/grid/grid_poly_patches.lua"))[1]
+    return (Link.install(Gen.cure(Gen.decode(Gen.encode(p)))))
+  end)
+  if not ok then H.say("could not make a Grid: " .. tostring(file)) return end
+  local snap = M.links_snap(tr)
+  r.Undo_BeginBlock2(0)
+  local fi = r.TrackFX_AddByName(tr, "JS:" .. file, false, -1000 - pos)
+  if fi >= 0 then
+    M.links_fix(tr, snap)
+    r.TrackFX_Show(tr, fi, 2)
+    S.guid = r.TrackFX_GetFXGUID(tr, fi)
+  else H.say("could not add " .. name) end
+  r.Undo_EndBlock2(0, "Devices: add " .. name, -1)
+  F.scan(tr, true)
+  if fi >= 0 then P.open(tr, S.guid) end
 end
 
 ---------------------------------------------------------------- drawing
@@ -157,6 +190,7 @@ local function knob(c, tr, i, m, k, cx, cy, wide, name, moves)
   local span = hi - lo
   if span == 0 then return end
   local reset = (Gen.raw(k, k[3]) - lo) / span
+  if lo < 0 and hi > 0 then local v = Gen.raw(k, k[3]) reset = v < 0 and 0.5 * (v - lo) / -lo or 0.5 + 0.5 * v / hi end   -- (REAPER has 0 in the middle)
   local dark = K.DARK[m.type] and K.DARK[m.type][k[1]]
   local label = name or m.type ~= "macro" and k.short or clean(k)
   D.bwknob(tr, i, p, "##gp" .. (moves == nil and "s" or "m") .. p, dl, cx, cy, 10, dark and "dark" or "light", label:lower(), function()

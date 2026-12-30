@@ -20,6 +20,9 @@ return {
   { "Modules and cables", {
     "Click a module on the shelf to add it, or drag it to its place. Drop it on a cable to put it in between, or on a module to replace that one.",
     "Drag from a dot on the right of a module to a dot on the left of another. Click the end of a cable and drag it away to unplug.",
+    "Point at a knob to see its value. Drag to turn it, with Shift for small steps; double-click puts it back. Click the number below it to type a value: 440, 1.2k, -6, or 2 s at a time in ms.",
+    "The meter in Out shows how loud the whole Grid is: the number is the highest peak in dB. Above 0 dB it says too loud, until you click it. A Grid from an older version has + meter there: click it once.",
+    "The small power sign on a module switches it off and on again: hear what it does. Sound goes past a module that is off; an oscillator or an LFO that is off gives nothing. An envelope that is off only opens and closes with the key. Its knobs and cables stay.",
     "A cable can also go to a knob: that knob then moves. The row under the knobs sets how far, x takes the cable away.",
     "Mouse wheel: zoom. Drag the background: move around. Fit: everything in view. Map: the whole Grid small in the corner; drag in it to go somewhere, click a module there to zoom to it (it stays away while everything is in view). Delete: removes the chosen module." } },
   { "Wavetables", {
@@ -115,6 +118,7 @@ return {
     "The list on the right says what is on the front: click knobs and sockets on or off, up to 12 knobs. Give it a name there. Edit... on the module brings the list back.",
     "Open shows the modules in it, Close puts them away again. While it is open you can change everything as always, and a module you drop in the frame joins it. Unpack makes them loose modules again.",
     "Keep it puts your module in the row with modules, under My modules, for every Grid. (Presets has whole Grids: those you keep with Save, in the top row.) The cross on it there deletes it; Grids that have it keep it.",
+    "Duplicate, Copy and Paste are under the key with the two sheets, or Ctrl+D, Ctrl+C and Ctrl+V. They work on the module you clicked, or on all you chose. A duplicate also gets the cables that come in; draw a cable from it to hear it. Paste also works in another Grid.",
     "Nothing about the sound changes, and it costs nothing extra: inside are the same modules. They also go along in a saved Grid and in a code." } },
   { "Glide, mono and legato", {
     "Glide / Mono, in the list under the number of voices, adds the module Glide. It works for the whole synth and needs no cables.",

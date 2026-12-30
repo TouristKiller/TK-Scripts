@@ -20,7 +20,7 @@ return {
       .. "below (with its count). A click picks that one only, as in a file explorer; Ctrl+click adds or removes one, so categories can be several at once; right-click a row clears it. Categories and creators are "
       .. "REAPER's own (its FX browser's tags), folders are yours from REAPER's FX browser, smart folders included. For plug-ins, Folder has two keys on top: REAPER (your folders from its FX browser) and Disk (the plug-ins' folders on disk as they are installed: VST, VST3, CLAP, REAPER's own and JS; read once, Rescan reads them again). REAPER does not tell which VST or CLAP is a MIDI effect: once Disk has been open, those in a folder called MIDI (MIDI FX, MIDI Effects, Note FX, ...) count as Note FX. At FX Chains and Track Templates, Folder is your folders on disk, with their subfolders (Disk too): the arrow before a folder (or a double-click on its name) opens or closes it, Shift does its subfolders too; at first only the top folders show." },
     { "i", "With a Bit panel", "The tile with a small orange curve shows the plug-ins you have that open with a panel of Bit's own in the row "
-      .. "(ReaEQ, ReaComp, ReaDelay, Diva, Vital, some of Kilohearts' and more). In the other lists the same mark stands behind their names." },
+      .. "(ReaEQ, ReaComp, ReaDelay, ReaGate, ReaLimit, ReaXcomp, ReaVerbate, OTT, Diva, Vital, some of Kilohearts', Valhalla's Supermassive, VintageVerb, Room, Plate and Delay, FabFilter's Pro-Q 4, Pro-C 2, Pro-L 2, Pro-R 2, Pro-G and Pro-DS, and more). In the other lists the same mark stands behind their names." },
     { "i", "Use for this place", "As Bitwig's browser contexts: the browser can start differently for each place it opens from (a + before or after the instrument, an empty instrument or audio track, a drum pad, a container, Replace, the modulators' +, TK Bit Browser). Without a saved start it opens where it fits, as Bitwig: before the instrument Note FX, after it Audio FX, on an empty instrument track or a pad Instruments. The key under the filter rows saves the section, every filter, the open filter tab and the sort for the place you opened it from; it turns blue when they are saved. Switching sections keeps your filters, as in Bitwig." },
     { "i", "Reset", "Click the section you are in again: back to this place's saved filters (when they are for this section), else every filter and the search off." },
     { "k", "Search", "Type words: every one must match (name and creator). Up / Down choose, Enter or double-click adds, Esc closes." },
@@ -94,6 +94,29 @@ return {
       .. "in the name, in any order. Up / Down in the box try the previous / next preset found and keep the menu open, Enter "
       .. "loads the first one found, the x clears it. Next and Previous go through what was found; the search stays for this "
       .. "device until you clear it or search on another one." },
+    { "i", "Whose plug-in", "A panel for another maker's plug-in has that maker's name on top of its picture and a line in a colour of its own along its left side (Bit's own devices "
+      .. "have neither). The colours are ours. Product and company names belong to their owners; TK Theme Bit is not connected with them." },
+    { "i", "ReaGate, ReaLimit", "Drag in the left picture: threshold and hysteresis, or threshold and ceiling. The right picture of ReaGate is how it opens and closes round a sound: Pre, Attack, Hold and Release." },
+    { "i", "ReaXcomp", "Drag a band up / down for its threshold and left / right for its ratio, a border for the crossover. The bright part is what is left of the sound over the threshold; the line is how a sound of 0 dB comes out." },
+    { "i", "OTT", "Each band has its own curve: blue is where soft sounds go up, orange where loud ones go down. Drag left / right for the thresholds, up / down for the gain. ReaGate, ReaXcomp and OTT do not tell how much they take off, so their panels show the settings only." },
+    { "i", "ReaVerbate", "The picture is how long each frequency rings on. Drag left / right for Room size, down for more Dampening." },
+    { "i", "FabFilter Pro-Q 4", "Double-click in the picture, or the + under it, for a band (up to 24); drag its dot, Alt+drag or the wheel is Q. Under it: ON, the shape, SPEC (the "
+      .. "spectrum of what comes out), DEL, how steep it is and where it works (left, right, stereo, mid, side). The thick line is what left and right both get. Range turns a band dynamic: "
+      .. "a dashed ring round its dot, and a thin line that shows how far it may go. What the dynamics do at this moment the plug-in does not tell." },
+    { "i", "FabFilter Pro-C 2, Pro-L 2", "Drag in the left picture: threshold and ratio, or gain and output level. The right one is the gain reduction of the last seconds. The curve of Pro-C 2 is "
+      .. "exact for Mastering, Bus, Punch and Pumping; the other styles bend a little differently." },
+    { "i", "FabFilter Pro-G", "Drag in the left picture: threshold and ratio. The style is in the list at the right: gates, Upward (louder over the threshold) and Ducking. The line is drawn where the gate closes; "
+      .. "it opens a few dB higher in some styles." },
+    { "i", "FabFilter Pro-DS", "The left picture is the band it listens to: drag its two dots, or elsewhere up / down for the threshold and left / right for the range. What hangs from the top is what it takes away now: all of it (Wide) or the highs (Split). "
+      .. "LISTEN lets you hear what makes it work; switch it off again." },
+    { "i", "FabFilter Pro-R 2", "TAIL shows how long each frequency rings on, the highs at the top: drag left / right for Space, up / down for Brightness. DECAY EQ makes it longer or shorter per frequency, POST EQ louder or softer: they work as the picture of Pro-Q 4. "
+      .. "LOCK keeps the Mix when you choose a preset, for a reverb on a send." },
+    { "i", "FabFilter's own presets", "The bar on top of these six panels: < and > for the previous / next, a click on the name for the list, in FabFilter's own folders (yours too). A star: changed since. "
+      .. "They are read from Documents/FabFilter/Presets; FabFilter presets folder... is for when they stand elsewhere. Lock Output in Pro-L 2 keeps the output where it is. The plug-in's own window keeps showing its old preset name: only the knobs were set." },
+    { "i", "Valhalla's own presets", "REAPER does not see them, but Bit reads them from Valhalla's files: in the Presets menu of a Valhalla plug-in they stand in "
+      .. "their folders (a click opens one), and the search finds a folder's name too. On the panels of Supermassive, VintageVerb, Room, Plate and Delay the bar on top has "
+      .. "the name, with < and > for the previous / next; a star: changed since. Keep the Mix leaves the Mix knob as it is, for a send. Valhalla presets folder... is for "
+      .. "when they are not found by themselves (the folder \"Valhalla DSP, LLC\"). The plug-in's own window keeps showing its old preset name: only the knobs were set." },
     { "k", "Click the name", "Select the device." },
     { "k", "Double-click the name", "Fold it to its strip, or unfold it." },
     { "k", "Double-click a knob", "Back to its default. Bit's devices and JSFX know theirs; a VST, AU or CLAP does not tell REAPER, so there you set it yourself (below)." },
@@ -155,7 +178,7 @@ return {
       .. "it on a remote control." },
     { "i", "Top row", "Shift moves every band up or down in semitones. Gain is the output level. Range (10, 20, "
       .. "30 dB) only sets the scale of the graph." },
-    { "i", "Graph", "The grey spectrum is what comes out (it is only measured while you look at it). The curve "
+    { "i", "Graph", "The grey spectrum is what comes out (it is only measured while you look at it). TILT is how much it leans (0, 3 or 4.5 dB per octave, one choice for every spectrum): 4.5 shows a mix about level, 0 is what is measured. The curve "
       .. "is the EQ: white where it is flat, coloured where it bends. Each band has a numbered node." },
     { "k", "Double-click an empty spot", "A new band there (a bell)." },
     { "k", "Drag a node", "Frequency and gain. Shift: fine steps." },
@@ -496,7 +519,7 @@ return {
       .. "over 0): the other side gets the LFO's other output, and one drag sets both. In the graph blue is left and yellow is right." },
     { "i", "The curve", "Drag in it: left / right the cutoff, up / down the resonance (Shift: fine). Double-click: default. Right-click: modulate the cutoff. "
       .. "White is where the knobs stand, blue where it is now when something moves it." },
-    { "i", "SPEC", "The grey spectrum behind the curve: what comes out of the filter. It is only measured while you look at it." },
+    { "i", "SPEC", "The grey spectrum behind the curve: what comes out of the filter. It is only measured while you look at it. TILT is how much it leans (0, 3 or 4.5 dB per octave, one choice for every spectrum): 4.5 shows a mix about level, 0 is what is measured." },
     { "i", "Env, Attack, Decay", "Each note opens the filter (Env to the right) or closes it (to the left), as many octaves as you set, and lets it fall back." },
     { "i", "LOOP", "After the decay the envelope starts again, also without notes, so it works on an audio track too: once around takes Attack + Decay. A note, or the start of the song, starts it anew." },
     { "i", "Key and Vel", "Higher notes or harder notes: a higher cutoff. Key at 100 % follows the keys exactly, from C4." },
@@ -585,6 +608,12 @@ return {
     { "i", "Meters", "Left the input (green to red, a line where its peak was), right the gain reduction (blue, from "
       .. "the top, with its scale); the blue number is the gain reduction's peak. While it plays, the last seconds scroll "
       .. "between them: the gain reduction in light blue from the top, the levels in grey from the bottom." },
+  } },
+  { "Poly Grid, FX Grid", {
+    { "p", "+ > Poly Grid (a synth) or + > FX Grid (an effect). It is put at that place on the track, and the TK Grid window opens on it, where you build it from modules and cables." },
+    { "i", "In the panel", "The name, the main knobs, a small drawing of the patch and the knobs of the module you click. Changing modules and cables is done in the Grid's own window." },
+    { "i", "The window", "Also in the \"...\" menu of this panel: TK Grid. Choose it again to close the window." },
+    { "i", "Containers", "A Grid goes on the track itself. Inside a layer, chain or pad it is not in the list, as its window only knows the devices of the track." },
   } },
   { "Modulators", {
     { "p", "As in Bitwig, modulators belong to a device: the arrow icon in its strip shows its modulators pane "

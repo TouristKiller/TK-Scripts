@@ -161,6 +161,40 @@ local function analyse(p)
 end
 Gen.analyse = analyse
 
+-- a module that is switched off (m.off) is not in the sound: what comes in goes on as it is, and what has nothing coming in
+-- gives nothing, as with its cables out. Its knobs and cables stay in the patch, so nothing of it is lost. An envelope a
+-- note opens turns into a plain gate, or that note would go on until another envelope is done.
+local NEVER = { out = true, note = true, morph = true, modout = true }
+function Gen.canoff(m) return LIB[m.type] ~= nil and not NEVER[m.type] end
+local AROUND = { ratchet = { gate = "gate" }, chance = { yes = "gate" }, blend = { out = "dry" }, follow = {}, pluck = {} }
+local function around(m, o) local a = AROUND[m.type] if a then return a[o] end if o == "out" then for _, i in ipairs(mdef(m).ins) do if i == "in" then return i end end end end
+local GATE = { a = 1, d = 100, s = 1, r = 5, vel = 0 }
+-- the patch as it sounds, and of every cable in it the one it was (for how much it moves a knob)
+local function sounding(p)
+  local any = false for _, m in ipairs(p.mods) do any = any or m.off and Gen.canoff(m) end if not any then return p end
+  local q, M, into = { mods = {}, cables = {}, was = {} }, {}, {} for k, v in pairs(p) do if q[k] == nil then q[k] = v end end
+  for _, m in ipairs(p.mods) do M[m.id] = m end
+  local function off(id) return M[id] and M[id].off and Gen.canoff(M[id]) end
+  for _, c in ipairs(p.cables) do local a, ao, b, bi = split(c) into[b .. "." .. bi] = into[b .. "." .. bi] or {} table.insert(into[b .. "." .. bi], { a, ao }) end
+  local gated = {} for _, m in ipairs(p.mods) do if off(m.id) and not p.fx and (m.type == "adsr" or m.type == "points") and setof(m).note == "on" and into[m.id .. ".in"] then gated[m.id] = true end end
+  -- where a sound comes from when the modules that are off are left out
+  local function from(a, ao, seen, t)
+    if not off(a) or gated[a] and ao == "out" then t[#t + 1] = a .. "." .. ao return t end
+    local i, key = around(M[a], ao), a .. "." .. ao if not i or seen[key] then return t end seen[key] = true
+    for _, s in ipairs(into[a .. "." .. i] or {}) do from(s[1], s[2], seen, t) end seen[key] = nil return t
+  end
+  for _, c in ipairs(p.cables) do local a, ao, b, bi = split(c)
+    if not off(b) or gated[b] and (bi == "in" or bi == "gate") then local had = {} for _, s in ipairs(from(a, ao, {}, {})) do if not had[s] then had[s] = true q.cables[#q.cables + 1] = s .. ">" .. b .. "." .. bi q.was[#q.was + 1] = c end end end end
+  for _, m in ipairs(p.mods) do if gated[m.id] then q.mods[#q.mods + 1] = { id = m.id, type = "adsr", v = 2, set = { note = "on" }, k = {}, s = {}, gate = GATE } elseif not off(m.id) then q.mods[#q.mods + 1] = m end end
+  return q
+end
+-- as Gen.links, of the patch as it sounds
+local function heard(q, m)
+  if not q.was then return Gen.links(q, m) end local t = {}
+  for i, c in ipairs(q.cables) do local a, ao, b, bi = split(c) if b == m.id then local k = knobof(m, bi) if k then local x, xo = split(q.was[i]) t[#t + 1] = { c = c, a = a, ao = ao, k = k, key = x .. "." .. xo .. ">" .. k[1] } end end end
+  return t
+end
+
 -- functions shared by modules -------------------------------------------------------------------------------------
 -- Ladder and MS-20 as in TK Bit Audio Filter (own code there): the circuits' equations, solved per sample (trapezoid,
 -- Newton). Here they run at the rate of the patch; 2x quality is what Bit Filter does.
@@ -598,10 +632,10 @@ function Gen.turned(q, h, x, y) local a, R = Gen.mixed(q, x, y), q[1] if h > a +
 function Gen.build(p, opt)
   opt = opt or {}
   Gen.slots(p)
-  local z = analyse(p)
+  local q0 = sounding(p) local z = analyse(q0) -- (q0: p without what is switched off)
   local FX = p.fx and true or false -- an effect: every module runs once for left and once for right
   local NV, OS = FX and 2 or p.poly or 8, p.os or 1
-  local NOTES = takes(p)
+  local NOTES = takes(q0)
   local anyv = false for _, v in pairs(z.V) do anyv = anyv or v end
   local vst, vix, gst, gix, bufs, memtop = {}, {}, {}, {}, {}, 0
   local function vs(n) if not vix[n] then vst[#vst + 1] = n vix[n] = #vst - 1 end return opt.mem and ("v[%d]"):format(vix[n]) or n end
@@ -609,7 +643,7 @@ function Gen.build(p, opt)
   for _, n in ipairs(FRAME) do vs(n) end
   if NOTES then for _, n in ipairs { "pitch", "gate", "vel", "note", "re" } do gs("s_n_" .. n) end end
   -- how the keys are played (module Glide). MONO: one note at a time, LEG: tied notes go on in the same sound
-  local KEYS for _, m in ipairs(p.mods) do if not FX and mdef(m).keys then KEYS = KEYS or m end end
+  local KEYS for _, m in ipairs(q0.mods) do if not FX and mdef(m).keys then KEYS = KEYS or m end end
   local MONO = KEYS and setof(KEYS).mode ~= "poly" local LEG = MONO and setof(KEYS).mode == "legato"
   local acc, accl, lib, ports, files, filen = {}, {}, {}, {}, {}, {}
   local tabs = {}
@@ -657,7 +691,7 @@ function Gen.build(p, opt)
       if ngate and i == "gate" then return "max(s_n_gate, " .. table.concat(t, " + ") .. ")" end
       return #t == 1 and t[1] or "(" .. table.concat(t, " + ") .. ")"
     end
-    local links, moved = Gen.links(p, m), {} for _, q in ipairs(links) do moved[q.k[1]] = moved[q.k[1]] or {} table.insert(moved[q.k[1]], q) end
+    local links, moved = heard(q0, m), {} for _, q in ipairs(links) do moved[q.k[1]] = moved[q.k[1]] or {} table.insert(moved[q.k[1]], q) end
     -- what a cable brings to a knob. Of notes, for a module that exists once: the newest one
     local function atknob(q, right)
       local n = name({ q.a, q.ao }, right) if not z.V[q.a] then return gs("s_" .. n) end if isv then return vs(n) end
@@ -686,6 +720,7 @@ function Gen.build(p, opt)
           if a == "H" then return gs("s_" .. id .. "_" .. x) end
           if a == "G" then if #links > 0 and not all then return own("gv_" .. x, R) end return "g_" .. id .. "_" .. x end
           if a == "P" then return "p" .. m.s[x] end
+          if a == "K" and m.gate then return tostring(m.gate[x]) end
           if a == "K" then if moved[x] and not all then return own("kv_" .. x, R) end return "k_" .. id .. "_" .. x end
           if a == "C" then return FX and isv and "(" .. vs("vc_key") .. ")" or right and "1" or "0" end
           if a == "M" then return x == "len" and tostring(d.mem) or base end
@@ -733,6 +768,9 @@ function Gen.build(p, opt)
   if #watch > 0 then parts.block[#parts.block + 1] = "gmem[44] > 0 ? ( hpl = get_host_placement(hpos, hfl);  hpl == gmem[40] && hpos == gmem[41] ? ( gmem[45] += 1;  " .. table.concat(watch, "  ") .. " ); );" end
 
   -- the note an effect hears, for the window that looks at it (46: 0 or the note + 1, 47: how many came); 48: let go of all
+  -- how loud it is, for the meter in Out: the highest since the window looked last (the window sets both back to 0)
+  local METER for _, m in ipairs(p.mods) do METER = METER or not opt.mem and mdef(m).meter end
+  if METER then parts.block[#parts.block + 1] = "mtw = 0;  gmem[44] > 0 ? ( hpl = get_host_placement(hpos, hfl);  hpl == gmem[40] && hpos == gmem[41] ? ( mtw = 1;  gmem[60] = max(gmem[60], mtl);  gmem[61] = max(gmem[61], mtr); ); );  mtl = mtr = 0;" end
   if NOTES then parts.block[#parts.block + 1] = "gmem[44] > 0 ? ( hpl = get_host_placement(hpos, hfl);  hpl == gmem[40] && hpos == gmem[41] ? ( gmem[48] > 0 ? ( gmem[48] = 0;  alloff(1); );  gmem[46] = s_n_gate > 0.5 || s_n_re ? s_n_note + 1 : 0;  gmem[47] = ncame; ); );" end
   local o = {}
   local function w(...) o[#o + 1] = (...) end
@@ -1012,6 +1050,7 @@ jgo ? ( jgo = 0;  jl = gmem[23] - out_l;  jr = gmem[24] - out_r; );
 jl != 0 || jr != 0 ? ( out_l += jl;  out_r += jr;  jl *= jf;  jr *= jf;  abs(jl) + abs(jr) < 0.000001 ? jl = jr = 0; );
 lol = out_l;  lor = out_r;
 hreq && sp >= samplesblock ? hdump();]]) end
+  if METER then w("mtw ? ( mtl = max(mtl, abs(out_l));  mtr = max(mtr, abs(out_r)); );") end
   w(input and "spl0 = out_l;  spl1 = out_r;" or "spl0 += out_l;  spl1 += out_r;")
   w(");")
   w("\n@serialize\nfile_var(0, 1);\nfile_avail(0) >= 0 ? file_string(0, #loaded) : file_string(0, #patch);")
@@ -1030,7 +1069,7 @@ hreq && sp >= samplesblock ? hdump();]]) end
 end
 
 -- a Ladder or MS-20 that can howl becomes filter 4, which sounds the same and does not. Only when a file is made anyway: what is in a project stays
-function Gen.cure(p) for _, m in ipairs(p.mods) do if m.type == "filter" and (m.v == 2 or m.v == 3) and m.set and (m.set.model == "ladder" or m.set.model == "ms20") then m.v = 4 end end return p end
+function Gen.cure(p) for _, m in ipairs(p.mods) do if m.type == "filter" and (m.v == 2 or m.v == 3) and m.set and (m.set.model == "ladder" or m.set.model == "ms20") then m.v = 4 elseif m.type == "out" and m.v == 3 then m.v = 4 end end return p end
 -- after another choice: a row that is shown now, and does not have what was set, goes to its first
 function Gen.fits(m) local set = Gen.setof(m) for _, o in ipairs(mdef(m).opts or {}) do if not o.when or o.when(set) then local on for _, x in ipairs(o[2]) do on = on or x == set[o[1]] end if not on then m.set = m.set or {} m.set[o[1]] = o[2][1] end end end end
 -- a knob's value <-> what REAPER calls the parameter's value (with :log=middle that is a place 0..1)

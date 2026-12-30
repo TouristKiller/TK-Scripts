@@ -84,7 +84,7 @@ function BX.hot(b, ux, uy) local d = E.def(b)
   for _, side in ipairs { "ins", "outs" } do for i, q in ipairs(d[side]) do if math.abs(uy - b.y - TITLE - (i - .5) * ROW) < ROW / 2 and (side == "ins" and ux < b.x + 40 or side == "outs" and ux > b.x + d.w - 40) then return { side, m = q.m, n = q.n, v = b } end end end
   if uy >= b.y + d.ly then local q = d.links[math.floor((uy - b.y - d.ly) / 21) + 1] if q then return { ux < b.x + 18 and "ins" or ux > b.x + d.w - 20 and "unlink" or "amt", m = q.m, n = "k_" .. q.q.k[1], c = q.q.c, l = q.q, v = b } end end
   if uy >= b.y + d.ft and uy < b.y + d.ft + 21 then return { ux < b.x + d.w / 2 and "boxopen" or "boxedit", m = b, v = b, box = true } end
-  for i, q in ipairs(d.knobs) do local kx, ky = kplace(d, i) if math.abs(ux - b.x - kx) < (d.w - 8) / 6 and uy > b.y + ky - 20 and uy < b.y + ky + 34 then return { "knob", m = q.m, k = q.k, v = b } end end
+  for i, q in ipairs(d.knobs) do local kx, ky = kplace(d, i) if math.abs(ux - b.x - kx) < (d.w - 8) / 6 and uy > b.y + ky - 20 and uy < b.y + ky + 34 then return { "knob", m = q.m, k = q.k, v = b, num = uy > b.y + ky + 15 } end end
   return { uy < b.y + TITLE and ux > b.x + d.w - 22 and "boxdel" or "boxbody", m = b, v = b, box = true }
 end
 function BX.hotframe(ux, uy) for _, b in ipairs(S.p.boxes or {}) do if b.open then local x1, y1, x2, y2 = BX.rect(b)
@@ -177,6 +177,58 @@ function BX.remove(l) -- a list of ids: modules and boxes
   for i = #S.p.cables, 1, -1 do local a, _, b = Gen.split(S.p.cables[i]) if gone[a] or gone[b] then table.remove(S.p.cables, i) end end
   for i = #S.p.mods, 1, -1 do if gone[S.p.mods[i].id] then table.remove(S.p.mods, i) end end BX.clear() S.sel, S.bx = nil, nil E.commit("remove modules")
 end
+
+-- copies of modules, with their knobs and the cables between them -----------------------------------------------------------
+-- what is chosen: several, or the one that was clicked last
+function BX.picked() if next(BX.many) then return BX.many end if S.sel and S.p and (BX.find(S.sel) or mod(S.p, S.sel)) then return { [S.sel] = true } end end
+-- a loose piece of this Grid. here: it stays in this Grid, so it keeps what comes in from outside, its box and its places in
+-- Morph; else the knobs are as they sound now. Out is never in it: a Grid has its own, and a second one only makes it louder.
+local function piece(l, here)
+  local p, q, my, boxes = E.now(S.p.name), { fmt = 1, mods = {}, cables = {}, boxes = {} }, {}, {} local morph
+  for _, m in ipairs(p.mods) do if (l[m.id] or m.box and l[m.box]) and m.type ~= "out" and not (here and m.type == "morph") then my[m.id] = m q.mods[#q.mods + 1] = m morph = morph or m.type == "morph" end end
+  for _, b in ipairs(p.boxes or {}) do if l[b.id] then boxes[b.id] = true local d = E.def(place(BX.find(b.id))) b.w, b.h = d.w, d.h q.boxes[#q.boxes + 1] = b end end
+  for _, c in ipairs(p.cables) do local a, _, t = Gen.split(c) if my[t] and (my[a] or here and my[t].type ~= "nout") then q.cables[#q.cables + 1] = c end end
+  for _, m in ipairs(q.mods) do if not here and not boxes[m.box] then m.box = nil end
+    if not here and not morph then m.c = nil for _, k in ipairs(mdef(m).knobs) do local v = E.heard(m.id, k) if v then m.k[k[1]] = v end end end end
+  return q
+end
+-- puts a piece in this Grid under new names; here: as above. Then the copies are chosen, so they can be dragged at once
+local function put(q, x, y, here, word)
+  local p, ids, new, nbox, out, l = S.p, {}, {}, {}, {}, {} for _, m in ipairs(p.mods) do ids[m.id] = true end
+  local had for _, m in ipairs(p.mods) do had = had or m.type == "morph" end local dropped
+  for _, m in ipairs(q.mods) do local d = LIB[m.type] and LIB[m.type][m.v] if not d then S.msg = "This copy uses something your TK Grid does not have yet. Update TK Theme Bit." return end
+    local only = E.ONLY[m.type] if only and only ~= (p.fx and "fx" or "poly") or m.type == "morph" and had then out[#out + 1] = d.name dropped = dropped or m.type == "morph" else
+      local base, n = m.type:sub(1, 3), 1 while ids[base .. n] do n = n + 1 end new[m.id] = base .. n ids[base .. n] = true l[#l + 1] = m end end
+  if #l == 0 then S.msg = "Nothing here to copy" .. (#out > 0 and ": " .. table.concat(out, ", ") .. " can not go in this Grid." or ".") return end
+  for _, b in ipairs(q.boxes) do local n = 1 while BX.find("box" .. n) do n = n + 1 end nbox[b.id] = "box" .. n
+    local o = { id = "box" .. n, name = b.name } for _, s in ipairs { "knobs", "ins", "outs" } do o[s] = {} for _, v in ipairs(b[s] or {}) do local a, k = at(v) if a and new[a] then table.insert(o[s], new[a] .. "." .. k) end end end
+    p.boxes = p.boxes or {} table.insert(p.boxes, o) end
+  for _, m in ipairs(l) do m.id, m.s, m.x, m.y = new[m.id], nil, math.floor(m.x + x), math.floor(m.y + y) if m.box then m.box = nbox[m.box] or here and m.box or nil end if dropped then m.c = nil end local k = {}
+    for key, v in pairs(m.k or {}) do local a, rest = key:match("^(%w+)(%..*>.*)$") if not a then k[key] = v elseif new[a] then k[new[a] .. rest] = v elseif here then k[key] = v end end m.k = k p.mods[#p.mods + 1] = m end
+  for _, c in ipairs(q.cables) do local a, ao, t, ti = Gen.split(c) if new[t] and (new[a] or here and mod(p, a)) then p.cables[#p.cables + 1] = (new[a] or a) .. "." .. ao .. ">" .. new[t] .. "." .. ti end end
+  local mine = {} for _, id in pairs(nbox) do mine[id] = true end
+  BX.clear() S.bx = nil local n, last = 0, nil for _, m in ipairs(l) do local id = mine[m.box] and m.box or m.id if not BX.many[id] then BX.many[id] = true n = n + 1 last = id end end
+  if n == 1 then BX.many = {} S.sel = last else S.sel = nil end
+  E.reset() E.commit(word) if #out > 0 and S.msg == "" then S.msg = "Left out: " .. table.concat(out, ", ") .. "." end return true
+end
+-- how far down a piece has to go to lie free, from x, y further
+local function clear_of(q, x, y)
+  local R, B = {}, {} for _, o in ipairs(q.boxes) do B[o.id] = { 1e9, 1e9, o.w, o.h } R[#R + 1] = B[o.id] end
+  for _, m in ipairs(q.mods) do local b = B[m.box] if b then b[1], b[2] = math.min(b[1], m.x - PADX), math.min(b[2], m.y - PADY) else local d = Def.def(m, q) R[#R + 1] = { m.x, m.y, d.w, d.h } end end
+  for _ = 1, 60 do local hit for _, v in ipairs(BX.view()) do local d = E.def(v) for _, a in ipairs(R) do if a[1] + x < v.x + d.w + 10 and a[1] + x + a[3] + 10 > v.x and a[2] + y < v.y + d.h + 10 and a[2] + y + a[4] + 10 > v.y then hit = math.max(hit or 0, v.y + d.h + PADY + 6 - a[2] - y) end end end if not hit then break end y = y + hit end
+  return x, math.floor(y)
+end
+function BX.duplicate() local l = BX.picked() if not l or S.busy or not S.fx then return end
+  local q = piece(l, true) if #q.mods == 0 then S.msg = "Out and Morph are in a Grid once." return end local x, y = clear_of(q, 0, 0) return put(q, x, y, true, "duplicate " .. (#q.mods == 1 and mdef(q.mods[1]).name or #q.mods .. " modules")) end
+-- kept as long as REAPER is open, so it also goes to a Grid in another project tab
+function BX.copy() local l = BX.picked() if not l or S.busy or not S.fx then return end
+  local q = piece(l) if #q.mods == 0 then S.msg = "Every Grid has its own Out." return end local x, y = 1e9, 1e9 for _, m in ipairs(q.mods) do x, y = math.min(x, m.x), math.min(y, m.y) end for _, m in ipairs(q.mods) do m.x, m.y = m.x - x, m.y - y end
+  r.SetExtState("TK Grid", "piece", Gen.encode(q), false) S.msg = (#q.mods == 1 and mdef(q.mods[1]).name or #q.mods .. " modules") .. " copied. Paste puts them in any Grid." return true end
+function BX.held() return r.HasExtState("TK Grid", "piece") end
+function BX.paste() if S.busy or not S.p or not S.fx or not BX.held() then return end
+  local ok, q = pcall(Gen.decode, r.GetExtState("TK Grid", "piece")) if not ok or type(q) ~= "table" or type(q.mods) ~= "table" then return end
+  local w, h = 0, 0 for _, m in ipairs(q.mods) do w, h = math.max(w, m.x + W), math.max(h, m.y + 200) end local v = S.view or { w = 600, h = 400 }
+  local x, y = clear_of(q, math.floor(v.w / S.z / 2 - S.x - w / 2), math.floor(v.h / S.z / 2 - S.y - h / 2)) return put(q, x, y, false, "paste " .. #q.mods .. (#q.mods == 1 and " module" or " modules")) end
 
 -- in columns, a box as one module (grid_def.lua does it for a Grid without boxes) -------------------------------------------
 function BX.arrange()
@@ -294,6 +346,8 @@ function BX.bar()
   if not S.p or not BX.choosing and not next(BX.many) then return end local key, gap = E.key, E.gap local n = BX.count()
   ImGui.AlignTextToFramePadding(ctx) if n == 0 then ImGui.TextDisabled(ctx, "Drag around the modules you want together, or click them one by one.") else ImGui.TextColored(ctx, COL, n == 1 and "1 chosen" or n .. " chosen") end gap(10)
   if #chosen() > 1 then if key("Make it one module", true, "These modules become one, with the knobs you choose on its front") then BX.pack() return end gap(4) end
+  if n > 0 then if key("Duplicate##many", false, "A copy of these, with the same knobs and the same cables coming in (Ctrl+D)") then BX.duplicate() return end gap(4)
+    if key("Copy##many", false, "Copies these, to paste them in this Grid or in another one (Ctrl+C)") then BX.copy() end gap(4) end
   if n > 0 then if key("Remove##many", false, "Takes them out of this Grid (Ctrl+Z brings them back)") then BX.remove(BX.many) return end gap(4) end
   if key("Cancel##many") then BX.clear() end
 end

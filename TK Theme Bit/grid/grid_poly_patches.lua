@@ -502,4 +502,40 @@ A "In motion"
 N("Breathing attack", 8, -13.5, { U(0, "saw", "3", 9, .6), { "slow", "lfo", { rate = .12 }, { wave = "tri", bi = "off", note = "off" } }, { "pt", "points", { t1 = 25, l1 = 1, t2 = 320, l2 = 0, c2 = -.3, vel = 0, ["slow.out>t1"] = .42 }, { n = "2", at = "2", mode = "loop" } },
   { "flt", "filter", { cut = 260, res = .25, mod = 4, key = .4 } }, E("env", 5, 900, .85, 500, .3), R(.25, 3, .7) }, "slow>pt.k_t1 pt.env>flt.mod osc>flt>env>rv>outp")
 
+-- With LOOP, a cable on the time of a point, and a few just for fun
+local function PT(id, k, n, set) set = set or {} set.n, set.at, set.mode = tostring(n), tostring(n), "loop" k.vel = 0 return { id, "points", k, set } end
+local function EL(id, a, d, s) return { id, "adsr", { a = a, d = d, s = s or 0, r = 300, vel = .2 }, { loop = "on" } } end
+A "Bass"
+N("Restless bass", 4, -7, { U(-12, "saw", "3", 9, .4), { "slow", "lfo", { rate = .2 }, { wave = "tri", bi = "off", note = "off" } }, PT("pt", { t1 = 12, l1 = 1, t2 = 110, l2 = .1, c2 = -.4, ["slow.out>t2"] = .28 }, 2), { "fd", "fold", { fold = .8, mod = 1.4 } }, { "flt", "filter", { cut = 420, res = .35, mod = 3.8, key = .4, drive = 6 }, { model = "ladder" } }, E("env", 3, 700, .85, 120, .3) },
+  "slow>pt.k_t2 pt.env>fd.mod pt.env>flt.mod osc>fd.in fd>flt>env>outp")
+N("Elephant in the room", 2, -3, { { "gl", "glide", { time = 90 }, { mode = "legato" } }, E("pe", 90, 420, 0, 200, 0), { "sc", "scale", { amt = .5 } }, U(-12, "saw", "3", 22, .3), { "fm", "formant", { vow = .3, mod = 2.6, sharp = .55, mix = .8, size = -8 }, { voice = "low" } }, { "dr", "drive", { db = 14 } }, { "lp", "filter", { cut = 3200, res = .1, mod = 0, key = .2 } }, E("env", 25, 900, .7, 260, .3), R(.18, 1.6) },
+  "pe.env>sc>osc.pitch pe.env>fm.mod osc>fm.in fm>dr>lp>env>rv>outp")
+A "Leads"
+N("Neon sword", 4, -2, { { "gl", "glide", { time = 110 }, { mode = "legato" } }, { "sw", "lfo", { rate = .35 }, { wave = "tri", bi = "off" } }, B("Basic shapes", .6667, "sync", .15, "3", { det = 10, width = .6, ["sw.out>amt"] = .6 }), { "ph", "phaser", { mix = .4, rate = .25, fb = .55 } }, { "flt", "filter", { cut = 3200, res = .15, mod = 0, key = .4 } }, E("env", 6, 700, .85, 220, .3), D(340, .4, .25), R(.2, 2.4) },
+  "sw>wt.k_amt wt>flt>env>ph.in ph>dl>bl.wet ph>bl.dry bl>rv>outp")
+N("Desert reed", 2, -5.5, { { "gl", "glide", { time = 70 }, { mode = "legato" } }, O(0, "pulse", { pw = .3 }), { "vib", "lfo", { rate = 5.2, delay = 350, fade = 600 } }, { "sv", "scale", { amt = .02 } }, { "nz", "noise" }, { "mix", "mix", { a = .7, b = .06 } }, { "fm", "formant", { vow = 1.3, sharp = .35, mix = .65 }, { voice = "mid" } }, { "flt", "filter", { cut = 1500, res = .15, mod = 1, key = .5 } }, E("env", 70, 500, .85, 180, .5), D(420, .35, .18), R(.32, 3.2, .8) },
+  "vib>sv>osc.pitch osc>mix.a nz>mix.b mix>fm.in env.env>flt.mod fm>flt>env>dl>bl.wet env>bl.dry bl>rv>outp")
+A "Keys"
+N("Prepared piano", 8, -2, { { "pl", "pluck", { decay = 3, damp = .35, hard = .65, pos = .12, stiff = .55 } }, Z("wood", "5th", { decay = 1.6, damp = .3, tone = .6, mix = .45 }), { "ch", "chorus", { mix = .15, rate = .3 } }, R(.16, 1.5, .4) }, "pl>re.in re>ch>rv>outp")
+N("Pocket calculator", 6, -10.5, { O(0, "pulse"), { "tw", "lfo", { rate = 15 }, { wave = "square", bi = "off" } }, { "cr", "crush", { rate = 14000, bits = 5 } }, { "pp", "filter", { cut = 5200, res = .1, mod = 0 } }, E("env", 1, 420, .25, 90, .3), D(180, .3, .18), R(.08, .9, .3) }, "tw>osc.pitch osc>env>cr.in cr>pp>dl>bl.wet pp>bl.dry bl>rv>outp")
+A "Pads"
+N("Northern lights", 6, -3, { { "slow", "lfo", { rate = .07 }, { note = "off", bi = "off" } }, W("Choir", .15, "5", { det = 15, width = 1, ["slow.out>pos"] = .6 }), { "flt", "filter", { cut = 1300, res = .15, mod = 1.6, key = .3 } }, E("env", 900, 1500, .9, 1600, .2), { "ph", "phaser", { mix = .35, rate = .06, fb = .5 }, { n = "8" } }, LG({ mix = .4, back = 300, spray = 900, size = 380, dens = 5, tune = 12, fb = .3, width = 1 }, { shape = "soft" }), R(.45, 9, .95, { shim = .3 }) },
+  "slow>wt.k_pos slow>flt.mod wt>flt>env>ph.in ph>lg>rv>outp")
+A "In motion"
+N("Bouncing ball", 6, -2, { E("dn", 1, 4200, 0, 100, 0), PT("pt", { t1 = 1, l1 = 1, t2 = 45, l2 = 0, c2 = -.3, ["dn.env>t2"] = .36 }, 2), { "lg", "logic", { lev = .5 }, { op = "over" } }, Z("wood", "one", { decay = 5, damp = .25, tone = .6, pos = .4 }), { "sc", "scale", { amt = .75, add = .3 } }, { "va", "vca" }, { "pan", "pan", { mod = .5 } }, R(.22, 2) },
+  "dn.env>pt.k_t2 pt.env>lg.a lg>re.gate re>va dn.env>sc>va.gain va>pan>rv>outp")
+N("Three hearts", 6, -5, { O(0, "saw", { det = .5 }, "oa"), O(7.02, "tri", {}, "ob"), O(12, "sine", {}, "oc"), EL("ha", 20, 380), EL("hb", 30, 570), EL("hc", 40, 910), { "mix", "mix", { a = .5, b = .6, c = .5 } }, { "flt", "filter", { cut = 1700, res = .2, mod = 0, key = .4 } }, E("env", 5, 800, .95, 400, .2), D(375, .4, .22), R(.28, 3.5) },
+  "oa>ha>mix.a ob>hb>mix.b oc>hc>mix.c mix>flt>env>dl>bl.wet env>bl.dry bl>rv>outp")
+A "Strange and beautiful"
+N("UFO over the field", 2, -8, { { "gl", "glide", { time = 300 } }, O(12, "sine", { fm = .06 }), { "wob", "lfo", { rate = 6.5 }, { wave = "tri" } }, { "drift", "random", { rate = .8, glide = 1 } }, { "sc", "scale", { amt = .25 } }, { "rg", "ring", { hz = 31, mix = .55 }, { mode = "am" } }, E("env", 400, 800, .95, 1400, .2), D(290, .6, .35, 90), R(.45, 7, .9, { shim = .2 }) },
+  "wob>osc.fm drift>sc>osc.pitch osc>rg.in rg>env>dl>bl.wet env>bl.dry bl>rv>outp")
+N("Dial-up ghost", 3, -1.5, { { "rnd", "random", { rate = 17 } }, { "sc", "scale", { amt = 1.3 } }, O(12, "pulse", { pw = .4 }), O(24.3, "sine", {}, "ob"), { "mix", "mix", { a = .4, b = .5 } }, { "rg", "ring", { ratio = 1.5, mix = .5 }, { key = "on" } }, { "cr", "crush", { rate = 7000, bits = 7 } }, { "bp", "filter", { cut = 1700, res = .35, mod = .8 }, { mode = "bp" } }, { "tr", "lfo", { rate = .4 } }, E("env", 15, 800, .9, 500, .2), D(130, .55, .3, 60), R(.35, 4, .9) },
+  "rnd>sc>osc.pitch osc>mix.a ob>mix.b mix>rg.in rg>cr.in cr>bp tr>bp.mod bp>env>dl>bl.wet env>bl.dry bl>rv>outp")
+A "Plays by itself"
+N("Jungle xylophone", 4, -2.5, { { "nz", "noise" }, { "ea", "euclid", { steps = 16, hits = 7 } }, { "eb", "euclid", { steps = 12, hits = 5, turn = 2 } }, { "ha", "hold" }, { "hb", "hold" }, { "qa", "quant", { range = 1 } }, { "qb", "quant", { range = 1, shift = -12 } }, Z("wood", "one", { tune = 12, decay = 5, damp = .2, tone = .65, pos = .4 }), Z("wood", "one", { decay = 6, damp = .3, tone = .5, pos = .45 }, nil, "rb"), { "pa", "pan", { pan = .45, mod = 0 } }, { "pb", "pan", { pan = -.45, mod = 0 } }, { "mix", "mix", { a = .6, b = .75 } }, D(281, .35, .2), R(.25, 2.6) },
+  "nz>ha.in nz>hb.in ea.out>ha.gate eb.out>hb.gate ha>qa.in hb>qb.in qa.out>re.pitch qb.out>rb.pitch ea.out>re.gate eb.out>rb.gate re>pa>mix.a rb>pb>mix.b mix>dl>bl.wet mix>bl.dry bl>rv>outp")
+A "Drums and effects"
+N("Snare roll that speeds up", 4, -4, { E("up", 3500, 500, 1, 60, 0), PT("pt", { t1 = 1, l1 = 1, t2 = 260, l2 = 0, c2 = -.8, ["up.env>t2"] = -.34 }, 2), { "nz", "noise", {}, { stereo = "on" } }, { "hp", "filter", { cut = 1400, res = .2, mod = 0, key = 0 }, { mode = "hp" } }, O(-5, "tri"), { "mix", "mix", { a = .55, b = .5 } }, { "va", "vca" }, { "env", "adsr", { a = 1, d = 500, s = 1, r = 50, vel = .4 } }, R(.12, 1, .4) },
+  "up.env>pt.k_t2 nz>hp>mix.a osc>mix.b mix>va pt.env>va.gain va>env>rv>outp")
+
 return list
