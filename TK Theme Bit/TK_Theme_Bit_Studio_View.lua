@@ -995,6 +995,7 @@ function V.column(tr, x, y, w, h, dl)
     S.rem.open = not S.rem.open
     r.SetExtState("TK Bit Devices", "track_remotes", S.rem.open and "1" or "0", true)
   end
+  if M.SCN and icon("##svscn", M.SCN.icon, M.SCN.st.open, "Scenes: up to eight sounds of the whole chain,\nand a morph from one to another") then M.SCN.toggle() end
   if M.NM and icon("##svnm", M.NM.icon, M.NM.st.open, "Note modulation: notes that move knobs,\neach note with its own amount or curve") then
     if M.NM.st.open then M.NM.tool(false) M.NM.st.open = false else M.NM.tool(true) end
   end

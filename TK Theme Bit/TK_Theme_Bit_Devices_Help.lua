@@ -70,6 +70,12 @@ return {
     { "i", "Channel panel", "The key with three small sliders, at the left of the panel's head: off, narrow or full (also in the \"...\" menu). "
       .. "Narrow: pan, volume, mute, solo, record, monitor and the fader with its meter. Full: input, output, width and notes too. "
       .. "Shift-drag: fine, double-click: reset. Width needs Stereo pan: right-click the pan knob for the kinds." },
+    { "h", "Scenes: sounds of the whole chain, and a morph" },
+    { "i", "What they are", "The four small squares in the track strip open them beside it. A scene keeps every knob of every device on the track, also inside containers, and of the modulators and remotes. Not kept: samples and wavetables." },
+    { "i", "Save and call back", "Click an empty one to save the sound of now, its number to call it back, SAVE to save over it, x to clear it. Double-click: a name. 4 | 8 shows four or eight." },
+    { "i", "Morph", "Choose A and B, switch MORPH on and drag the bar. Knobs glide, switches and lists change over halfway. Automated or modulated knobs stay out of it. Off: everything stays as it sounds then." },
+    { "i", "Automate it", "The bar is a parameter: LANE gives it an automation lane (click again to hide or remove it), and a modulator can move it. It goes on with this window closed, and in a render." },
+    { "i", "DEVICES", "Leave a device out: the scenes and the morph do not touch it then." },
     { "h", "Remotes: eight knobs per track, eight for the project" },
     { "i", "What they are", "The round knob icon in the track strip opens them beside it. Track: the eight knobs of this track. "
       .. "Project: the same eight on every track (they live on the master track). A remote can drive parameters of any device, "

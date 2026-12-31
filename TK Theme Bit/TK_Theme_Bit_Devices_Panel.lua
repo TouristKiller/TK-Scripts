@@ -7119,11 +7119,12 @@ function F.range(tr, i, p)
     local _, mn, mx, mid = r.TrackFX_GetParamEx(tr, i, p)
     c = { mn, mx > mn and mx or mn + 1 }
     -- (measured 2026-12-12, REAPER 7.83 and 7.86: a JSFX parameter whose range goes through 0 has 0 in
-    -- the middle of its 0..1, each side straight: -60..12 dB is -30 at 0.25, 0 at 0.5, +6 at 0.75)
-    if mid and mn < 0 and mx > 0 and math.abs(mid) < 1e-9 and math.abs(mn + mx) > 1e-9 then
+    -- the middle of its 0..1, each side straight: -60..12 dB is -30 at 0.25, 0 at 0.5, +6 at 0.75;
+    -- ReaEQ's gain is 0..1 with 0.25 in the middle, measured 2026-12-31: the same with any middle)
+    if mid and mid > mn and mid < mx and math.abs(mid - (mn + mx) / 2) > 1e-9 then
       local v, n = r.TrackFX_GetParam(tr, i, p), r.TrackFX_GetParamNormalized(tr, i, p)
-      local w = v < 0 and 0.5 * (v - mn) / -mn or 0.5 + 0.5 * v / mx
-      if math.abs(w - n) < 1e-3 then c[3] = true end
+      local w = v < mid and 0.5 * (v - mn) / (mid - mn) or 0.5 + 0.5 * (v - mid) / (mx - mid)
+      if math.abs(w - n) < 1e-3 then c[3] = mid end
     end
     S.rng[key] = c
   end
@@ -7131,13 +7132,13 @@ function F.range(tr, i, p)
 end
 -- a parameter's value in its own units <-> REAPER's 0..1
 function F.v2n(tr, i, p, v)
-  local mn, mx, zero = F.range(tr, i, p)
-  if zero then return H.clamp(v < 0 and 0.5 * (v - mn) / -mn or 0.5 + 0.5 * v / mx, 0, 1) end
+  local mn, mx, mid = F.range(tr, i, p)
+  if mid then return H.clamp(v < mid and 0.5 * (v - mn) / (mid - mn) or 0.5 + 0.5 * (v - mid) / (mx - mid), 0, 1) end
   return H.clamp((v - mn) / (mx - mn), 0, 1)
 end
 function F.n2v(tr, i, p, n)
-  local mn, mx, zero = F.range(tr, i, p)
-  if zero then return n < 0.5 and mn * (1 - 2 * n) or mx * (2 * n - 1) end
+  local mn, mx, mid = F.range(tr, i, p)
+  if mid then return n < 0.5 and mn + (mid - mn) * 2 * n or mid + (mx - mid) * (2 * n - 1) end
   return mn + n * (mx - mn)
 end
 -- (a parameter that a remote has taken over, 100 % from base 0, is that remote: read and set there, so
@@ -7346,7 +7347,7 @@ function F.scan(tr, force)
   -- every LFO belongs to a device: the one stored in the track, else its first target's
   for i = 0, r.TrackFX_GetCount(tr) - 1 do
     local mk = F.mod_kind(tr, i)
-    if mk == "gsend" or mk == "grecv" or mk == "remap" or mk == "notemod" or mk == "groove" then
+    if mk == "gsend" or mk == "grecv" or mk == "remap" or mk == "notemod" or mk == "groove" or mk == "scenes" then
       S.hidden[r.TrackFX_GetFXGUID(tr, i)] = true
     elseif mk == "remotes" then
       local lg = r.TrackFX_GetFXGUID(tr, i)
@@ -10117,6 +10118,17 @@ do
   end
 end
 MODS.all = { "gsend", "grecv", "remap", "layermix", "splitin", "selector", "padin", "xyin", "notemerge", "notein", "smpfilter", "drumone", "remotes", "specm" }
+-- Scenes (TK_Theme_Bit_Scenes.lua): eight sounds of the whole chain and a morph between two of them
+do
+  local kdir = (({ r.get_action_context() })[2] or ""):match("^(.*)[/\\]") or "."
+  local ok, v = pcall(dofile, kdir .. "/TK_Theme_Bit_Scenes.lua")
+  M.SCN = (ok and type(v) == "table") and v or nil
+  if M.SCN then
+    M.SCN.init({ M = M, F = F, S = S, H = H, U = U, D = D, C = C, ctx = function() return ctx end, fonts = function() return font, font_bold end })
+    MODS.scenes = { label = "Scenes", menu = "Scenes", desc = "TK Bit Scenes", file = "TK Bit Scenes.jsfx", src = M.SCN.SRC }
+    MODS.all[#MODS.all + 1] = "scenes"
+  end
+end
 if M.NM then MODS.all[#MODS.all + 1] = "notemod" end
 if M.GR then MODS.all[#MODS.all + 1] = "groove" end
 for _, k in ipairs(MODS.order) do MODS.all[#MODS.all + 1] = k end
@@ -14526,10 +14538,10 @@ function M.smp_ownu(tr, i, p)
     return function(n) return lo + (hi - lo) * (b ^ n - 1) / (b - 1) end,
       function(u) return math.log(1 + (H.clamp(u, lo, hi) - lo) / (hi - lo) * (b - 1)) / math.log(b) end, lo, hi
   end
-  local mn, mx, zero = F.range(tr, i, p)
-  if zero then
-    return function(n) return n < 0.5 and mn * (1 - 2 * n) or mx * (2 * n - 1) end,
-      function(u) return u < 0 and 0.5 * (u - mn) / -mn or 0.5 + 0.5 * u / mx end, mn, mx
+  local mn, mx, mid = F.range(tr, i, p)
+  if mid then
+    return function(n) return n < 0.5 and mn + (mid - mn) * 2 * n or mid + (mx - mid) * (2 * n - 1) end,
+      function(u) return u < mid and 0.5 * (u - mn) / (mid - mn) or 0.5 + 0.5 * (u - mid) / (mx - mid) end, mn, mx
   end
   return function(n) return mn + n * (mx - mn) end, function(u) return (u - mn) / (mx - mn) end, mn, mx
 end
@@ -22858,7 +22870,7 @@ function M.hear_ok(tr, li, pos)
   end
   for i = li + 1, pos - 1 do
     local mk = F.mod_kind(tr, i)
-    if not mk or mk == "notemod" or mk == "groove" then return false end
+    if not mk or mk == "notemod" or mk == "groove" or mk == "scenes" then return false end
   end
   return true
 end
@@ -25908,7 +25920,7 @@ function M.dev_save(tr, g)
           if (F.cfg(tr, k, p, "plink.active") or 0) ~= 0 then
             local e = F.cfg(tr, k, p, "plink.effect") or -1
             local mk = e >= 0 and e < n and F.mod_kind(tr, e)
-            if mk and mk ~= "gsend" and mk ~= "grecv" and mk ~= "remotes" and not set[e] then set[e] = true; grew = true end
+            if mk and mk ~= "gsend" and mk ~= "grecv" and mk ~= "remotes" and mk ~= "scenes" and not set[e] then set[e] = true; grew = true end
           end
         end
       end
@@ -30394,8 +30406,9 @@ function D.trackstrip(tr, x, y, h)
   local kind = D.track_kind(tr)
   U.tracktype(dl, x + sw / 2, y + 15, kind, C.text)
   local _, name = r.GetTrackName(tr)
-  U.vcenter(dl, x + sw / 2 - 4.5, y + 28, y + h - (M.NM and 74 or 54), name, C.text, 1.5, 1.6)
+  U.vcenter(dl, x + sw / 2 - 4.5, y + 28, y + h - (M.NM and 74 or 54) - (M.SCN and 20 or 0), name, C.text, 1.5, 1.6)
   local nm = #(S.owned.TRACK or {})
+  if M.SCN and D.sicon("##tscenes", x + 2, y + h - (M.NM and 86 or 66), M.SCN.icon, M.SCN.st.open, "Scenes: up to eight sounds of the whole chain,\nand a morph from one to another", dl) then M.SCN.toggle() end
   if D.sicon("##trem", x + 2, y + h - (M.NM and 66 or 46), U.i_remote, S.rem.open, "Remotes: eight knobs for this track,\neight for the whole project", dl) then
     S.rem.open = not S.rem.open
     r.SetExtState("TK Bit Devices", "track_remotes", S.rem.open and "1" or "0", true)
@@ -30408,7 +30421,7 @@ function D.trackstrip(tr, x, y, h)
     S.vm.TRACK = not S.vm.TRACK
   end
   r.ImGui_SetCursorScreenPos(ctx, x, y)
-  r.ImGui_InvisibleButton(ctx, "##trackstrip", sw, math.max(1, h - (M.NM and 70 or 50)))
+  r.ImGui_InvisibleButton(ctx, "##trackstrip", sw, math.max(1, h - (M.NM and 70 or 50) - (M.SCN and 20 or 0)))
   if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, name .. "  (" .. (kind == "instrument" and "MIDI" or kind) .. " track)") end
 end
 
@@ -30873,6 +30886,7 @@ function D.row(tr)
   local ry, rh = y, h                           -- (where the devices themselves are)
   if sv then ry, rh = y + sv.HEAD, h - sv.HEAD end
   if S.rem.open then x = x + D.rempane(tr, x, ry, rh) end
+  if M.SCN and M.SCN.st.open then x = x + M.SCN.pane(tr, x, ry, rh) end
   if S.vm.TRACK then                          -- the track's own modulators, beside its strip
     local dl = r.ImGui_GetWindowDrawList(ctx)
     local tw = D.modpanes_w(tr, "TRACK")
