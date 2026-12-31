@@ -4412,6 +4412,16 @@ do
   if ok and type(p) == "table" then PAL = p end
 end
 
+-- ReaImGui drops a context that goes unused for a moment, as while a question or a file window
+-- is open: make a new one
+local function keep_context()
+  if r.ImGui_ValidatePtr(ctx, "ImGui_Context*") then return end
+  ctx = r.ImGui_CreateContext("TK Bit Launcher")
+  font, font_bold = bit_font(), bit_font(true)
+  r.ImGui_Attach(ctx, font)
+  r.ImGui_Attach(ctx, font_bold)
+end
+
 local function loop()
   if PAL then PAL.watch() end
   E.update()
@@ -4422,7 +4432,9 @@ local function loop()
     E.edit(w.lane, w.row)
   end
   U.file_prompt()
+  keep_context()
   U.popup()
+  keep_context()
   r.ImGui_PushFont(ctx, font, 12)
   for _, c in ipairs(STYLE) do r.ImGui_PushStyleColor(ctx, c[1](), c[2]) end
   r.ImGui_PushStyleVar(ctx, r.ImGui_StyleVar_WindowPadding(), 0, 0)
