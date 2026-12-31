@@ -23,8 +23,10 @@ local function text_chip(ctx, id, label, active, w, h)
   local hovered = r.ImGui_IsItemHovered(ctx)
   local x1, y1 = r.ImGui_GetItemRectMin(ctx)
   local x2, y2 = r.ImGui_GetItemRectMax(ctx)
-  local bg = active and Theme.colors.accent_soft or (hovered and Theme.colors.frame_hover or Theme.colors.frame_bg)
-  local border = (active or hovered) and Theme.colors.accent or Theme.colors.border
+  -- A slot that holds a zoom shows it in its digit only: a filled chip next to
+  -- the map drew the eye away from the map.
+  local bg = hovered and Theme.colors.frame_hover or Theme.colors.frame_bg
+  local border = hovered and Theme.colors.accent or Theme.colors.border
   local fg = active and Theme.colors.accent or Theme.text_for_background(bg, Theme.colors.text, nil, 3)
   r.ImGui_DrawList_AddRectFilled(dl, x1, y1, x2, y2, bg, UIScale.px(4))
   r.ImGui_DrawList_AddRect(dl, x1, y1, x2, y2, border, UIScale.px(4), 0, UIScale.px(1))
@@ -231,7 +233,11 @@ local function zoom_fit_project()
   if r.Undo_EndBlock then r.Undo_EndBlock("Transport: zoom to whole project", -1) end
 end
 
-function M.draw(ctx, app, width, height, label)
+-- opts.strip: the thin-bar layout of the standalone strip - a low minimum
+-- height, a ruler that shrinks with it, and the zoom chips side by side instead
+-- of stacked, since four of them do not fit on top of each other in 30 pixels.
+function M.draw(ctx, app, width, height, label, opts)
+  local strip = opts and opts.strip
   local dl = r.ImGui_GetWindowDrawList(ctx)
   local prefix = label or "Navigator"
   if not nav_available() then
@@ -242,8 +248,9 @@ function M.draw(ctx, app, width, height, label)
   ox, oy = math.floor(ox), math.floor(oy)
   local zgap = UIScale.gap(4)
   local zbtn_w = UIScale.round(20)
-  local w = math.max(UIScale.round(60), width - zbtn_w - zgap)
-  local h = math.max(UIScale.round(60), math.floor(tonumber(height) or UIScale.round(120)))
+  local chips_w = strip and (4 * zbtn_w + 3 * zgap) or zbtn_w
+  local w = math.max(UIScale.round(60), width - chips_w - zgap)
+  local h = math.max(UIScale.round(strip and 16 or 60), math.floor(tonumber(height) or UIScale.round(120)))
 
   local map = nav_get_map()
   nav_refresh_positions(map)
@@ -255,6 +262,7 @@ function M.draw(ctx, app, width, height, label)
   -- like REAPER's own navigator.
   local len = math.max(content_len, ve) * 1.25
   local ruler_h = UIScale.round(11)
+  if strip then ruler_h = math.max(UIScale.round(4), math.min(ruler_h, math.floor(h * 0.25))) end
   local tracks_top = oy + ruler_h
   local tracks_h = h - ruler_h
   local function t2x(t) return ox + nav_clamp(t / len, 0, 1) * w end
@@ -400,7 +408,7 @@ function M.draw(ctx, app, width, height, label)
 
   -- Zoom preset column on the right: fit project + three save/recall slots.
   local bx = ox + w + zgap
-  local bh = math.floor((h - 3 * zgap) / 4)
+  local bh = strip and h or math.floor((h - 3 * zgap) / 4)
   r.ImGui_SetCursorScreenPos(ctx, bx, oy)
   local fit_clicked, fit_hovered = text_chip(ctx, "nav_zoom_fit", "P", false, zbtn_w, bh)
   if fit_clicked then
@@ -409,7 +417,11 @@ function M.draw(ctx, app, width, height, label)
   end
   if fit_hovered then r.ImGui_SetTooltip(ctx, "Zoom out to whole project (time + tracks)") end
   for slot = 1, 3 do
-    r.ImGui_SetCursorScreenPos(ctx, bx, oy + slot * (bh + zgap))
+    if strip then
+      r.ImGui_SetCursorScreenPos(ctx, bx + slot * (zbtn_w + zgap), oy)
+    else
+      r.ImGui_SetCursorScreenPos(ctx, bx, oy + slot * (bh + zgap))
+    end
     local filled = zoom_slot_exists(slot)
     local clicked, shov = text_chip(ctx, "nav_zoom_slot_" .. slot, tostring(slot), filled, zbtn_w, bh)
     local rclicked = r.ImGui_IsItemClicked and r.ImGui_IsItemClicked(ctx, 1)

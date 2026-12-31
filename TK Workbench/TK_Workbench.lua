@@ -1,7 +1,11 @@
 -- @description TK Workbench
 -- @author TouristKiller
--- @version 1.0.30
+-- @version 1.0.31
 -- @changelog:
+-- v1.0.31
+--   + New action: TK_Navigator_Strip. The Navigator as a thin bar of its own, to dock above or below the arrange. Right-click the map to choose a docker, to lay the bar over the arrange just above its scrollbar (needs js_ReaScriptAPI), or to close it. Running the action again closes it too.
+--   + New module: Track List. Every track on one line, with record arm, mute, solo, volume and pan. A search box, renaming in the list, and the returns and the master in a block of their own at the bottom
+--   * Navigator and Transport: a zoom slot in use shows it in the colour of its number only
 -- v1.0.30
 --   + Notes: REAPER's own track note is a block of its own, named REAPER. You can read and edit it there
 -- v1.0.29
@@ -176,6 +180,7 @@ local module_names = {
   "time_machine",
   "idea_vault",
   "track_tags",
+  "track_list",
   "automation_item_manager",
   "control_room",
   "send_studio",
@@ -1127,6 +1132,12 @@ local function draw_module_icon(draw_list, module, cx, cy, size, color)
     r.ImGui_DrawList_AddCircleFilled(draw_list, cx, T(14), RD(4), color, 16)
     r.ImGui_DrawList_AddCircle(draw_list, cx, cy, RD(4), color, 16, W(1.5))
     r.ImGui_DrawList_AddCircle(draw_list, cx, B(14), RD(4), color, 16, W(1.5))
+  elseif id == "track_list" then
+    for row = -1, 1 do
+      local y = MY(row * 8)
+      r.ImGui_DrawList_AddLine(draw_list, L(9), y, MX(2), y, color, W(2))
+      r.ImGui_DrawList_AddRectFilled(draw_list, MX(6), y - 2 * s, R(9), y + 2 * s, color, RD(1))
+    end
   elseif id == "track_tags" then
     r.ImGui_DrawList_AddLine(draw_list, L(10), T(14), R(16), T(14), color, W(2))
     r.ImGui_DrawList_AddLine(draw_list, R(16), T(14), R(8), cy, color, W(2))
@@ -1637,7 +1648,7 @@ end
 local profile_ui = {
   -- Sets for the picker. A set adds its modules; ticking stays free.
   SETS = {
-    { label = "Mixing", ids = { "control_room", "send_studio", "sidechain", "fx_groups", "transport", "timepiece", "xy_pad" } },
+    { label = "Mixing", ids = { "control_room", "send_studio", "sidechain", "fx_groups", "track_list", "transport", "timepiece", "xy_pad" } },
     { label = "Production", ids = { "plugin_browser", "instrument_rack", "fx_chain_builder", "media_browser", "track_recall", "idea_vault", "xy_pad" } },
     { label = "Project", ids = { "project_overview", "project_browser", "transport", "navigator", "time_machine", "track_tags", "color_studio", "notes", "render_hub" } },
     { label = "Writing", ids = { "lyrics", "chords", "notes", "idea_vault", "cue", "transport", "timepiece" } },
