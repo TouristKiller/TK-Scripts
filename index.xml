@@ -1103,8 +1103,12 @@ v1.0.0:
 
   <category name="TK Theme Arc">
     <reapack name="TK_Theme_Arc" type="script" desc="TK Theme Arc">
-    <version name="0.10.0" author="TouristKiller" time="2027-01-01T20:22:19Z">
-      <changelog><![CDATA[First beta of TK Theme Arc: a dark theme for REAPER 7 with the meters on top in the mixer, and a settings window behind the logo in the transport]]></changelog>
+    <version name="0.10.1" author="TouristKiller" time="2027-01-01T22:04:40Z">
+      <changelog><![CDATA[v0.10.1:
++ For theme makers: a short guide to the macros at the start of rtconfig.txt, with an example. The look has not changed
+
+v0.10.0:
+First beta of TK Theme Arc: a dark theme for REAPER 7 with the meters on top in the mixer, and a settings window behind the logo in the transport]]></changelog>
       <source main="main" file="TK_Theme_Arc_Settings.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Arc/TK_Theme_Arc_Settings.lua</source>
       <source type="theme" file="TK Theme Arc.ReaperThemeZip">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Arc/TK%20Theme%20Arc.ReaperThemeZip</source>
     </version>
