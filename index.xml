@@ -2573,10 +2573,15 @@ v1.6.1:
 
 <category name="Track">
     <reapack name="TK_Trackname_in_Arrange.lua" type="script" desc="TK ReaDecorator (was TK Trackname in Arrange)">
-        <version name="3.1.1" author="TouristKiller" time="2026-12-28T01:16:00Z">
+        <version name="3.2.0" author="TouristKiller" time="2027-01-01T14:59:50Z">
             <changelog><![CDATA[
-v3.1.1:
-+ Fixed: docking or undocking the Settings window could stop the script with "ImGui_End: Calling End() too many times!".
+v3.2.0:
++ Added: Labels, card "Item lanes": "Lane names" shows the name of each fixed item lane in the arrange, on the lane itself. Off until you turn it on
++ Added: "Only named lanes" skips the lanes that still have the name REAPER gave them (1, 2, 3 or C1, C2)
++ Added: position (left, center, right) and size of the lane names. Font, color and background follow the track labels
++ With one lane shown you see the name of the lane that plays
++ Changed: the action TK_ReaDecorator_Labels hides the lane names too
++ Give a lane its name with REAPER's own action "Track lanes: Rename lane under mouse"
 ]]></changelog>
             <source main="main">https://github.com/TouristKiller/TK-Scripts/raw/master/Track/TK_Trackname_in_Arrange.lua</source>
             <source file="FREEZE.png">https://github.com/TouristKiller/TK-Scripts/raw/master/Track/FREEZE.png</source>
@@ -2596,6 +2601,7 @@ v3.1.1:
             <source file="readecorator_arrange_presets.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Track/readecorator_arrange_presets.lua</source>
             <source file="readecorator_item_buttons.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Track/readecorator_item_buttons.lua</source>
             <source file="readecorator_item_overlay.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Track/readecorator_item_overlay.lua</source>
+            <source file="readecorator_lane_names.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Track/readecorator_lane_names.lua</source>
             <source file="readecorator_notes.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Track/readecorator_notes.lua</source>
             <source file="readecorator_report.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Track/readecorator_report.lua</source>
             <source file="readecorator_settings_ui.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/Track/readecorator_settings_ui.lua</source>

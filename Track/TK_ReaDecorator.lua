@@ -1,8 +1,15 @@
 -- @description TK_ReaDecorator
 -- @author TouristKiller
--- @version 3.1.1
+-- @version 3.2.0
 -- @changelog
 --[[
+v3.2.0:
++ Added: Labels, card "Item lanes": "Lane names" shows the name of each fixed item lane in the arrange, on the lane itself. Off until you turn it on
++ Added: "Only named lanes" skips the lanes that still have the name REAPER gave them (1, 2, 3 or C1, C2)
++ Added: position (left, center, right) and size of the lane names. Font, color and background follow the track labels
++ With one lane shown you see the name of the lane that plays
++ Changed: the action TK_ReaDecorator_Labels hides the lane names too
++ Give a lane its name with REAPER's own action "Track lanes: Rename lane under mouse"
 v3.1.1:
 + Fixed: docking or undocking the Settings window could stop the script with "ImGui_End: Calling End() too many times!".
 v3.1.0:
@@ -271,6 +278,7 @@ ArrangePresets           = dofile(script_path .. "readecorator_arrange_presets.l
 ArrangeColors            = dofile(script_path .. "readecorator_arrange_colors.lua")
 Report                   = dofile(script_path .. "readecorator_report.lua")
 Welcome                  = dofile(script_path .. "readecorator_welcome.lua")
+LaneNames                = dofile(script_path .. "readecorator_lane_names.lua")
 
 -- Presets from the old folder next to the script are copied once each (never overwriting, the
 -- old folder stays). Which ones were handled is remembered, so a deleted preset stays deleted.
@@ -853,6 +861,10 @@ local default_settings              = {
     sel_brightness_tr1              = 0.3,  
     sel_brightness_tr2              = 0.3,
     show_envelope_names             = false,
+    show_lane_names                 = false,
+    lane_names_only_named           = false,
+    lane_names_position             = 3,
+    lane_names_size                 = 12,
     show_envelope_point_values      = false,
     show_envelope_point_values_selected_only = false,
     envelope_point_text_size        = 10,
@@ -2230,6 +2242,17 @@ function ShowSettingsPage()
             r.ImGui_BeginDisabled(ctx, not settings.show_track_numbers)
             r.ImGui_SetNextItemWidth(ctx, 130)
             SettingsCombo("Number Style", "track_number_style", { "Before name", "After name" }, nil, "Above name")
+            r.ImGui_EndDisabled(ctx)
+            S.end_card(ctx)
+        end
+
+        if S.begin_card(ctx, "Item lanes", "lbl_lanes") then
+            SettingsToggleRow("Lane names", "show_lane_names", "Name of each fixed item lane, on that lane. Give names with REAPER's action: Track lanes: Rename lane under mouse")
+            r.ImGui_BeginDisabled(ctx, not settings.show_lane_names)
+            SettingsToggleRow("Only named lanes", "lane_names_only_named", "Skip the lanes that still have the name REAPER gave them: 1, 2, 3 or C1, C2")
+            S.row(ctx, "Lane name position", nil, "lane_names_position")
+            SettingsCombo("LaneNamePosition", "lane_names_position", { "Left", "Center", "Right" }, nil, "Right")
+            SettingsSliderRow("Lane name size", "lane_names_size", 8, 32, true, "%d px", "Gets smaller by itself on low lanes")
             r.ImGui_EndDisabled(ctx)
             S.end_card(ctx)
         end
@@ -5720,6 +5743,18 @@ function DrawEnvelopeNames(draw_list, track, track_y, WX, WY, max_width, is_pinn
     end
 end
 
+-- Names of the fixed item lanes, with the color and background of the track labels
+function DrawLaneNames(draw_list, track, track_y, track_height, WY, top, bottom)
+    if settings.hide_all_labels or (settings.text_hover_enabled and IsMouseOverTrack(track_y, track_height, WY)) or
+        (settings.text_hover_hide and r.IsTrackSelected(track)) or r.GetMediaTrackInfo_Value(track, "I_FREEMODE") ~= 2 then return end
+    LaneNames.draw(settings, {
+        ctx = ctx, draw_list = draw_list, font = GetActiveFont(), track = track, y = WY + track_y, height = track_height,
+        left = LEFT, right = RIGHT - scroll_size, top = top, bottom = bottom,
+        color = (GetTextColor(track, r.GetParentTrack(track) ~= nil) & 0xFFFFFF00) | ((settings.text_opacity * 255) // 1 | 0),
+        background = settings.show_label and GetLabelColor(track) or nil,
+    })
+end
+
 -- The Settings window and the icon browser; drawn whether the overlay is shown or hidden
 -- (before 2.4.1 a hidden overlay also kept Settings from opening)
 function ShowSettingsAndIconBrowser()
@@ -6298,6 +6333,10 @@ function loop()
                     local should_show_name = false
                     
                     local hide_label = settings.exclude_hide_label and IsTrackExcluded(track)
+
+                    if settings.show_lane_names and not hide_label then
+                        DrawLaneNames(draw_list, track, track_y, track_height, WY, WY + (is_pinned and 0 or pinned_tracks_height), WY + view_bottom - scroll_size)
+                    end
 
                     if hide_label then
                         should_show_track = false
