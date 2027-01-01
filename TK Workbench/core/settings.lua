@@ -22,6 +22,7 @@ local defaults = {
   auto_collapse_height_mode = "manual",
   auto_collapse_keep_expanded = false,
   show_status = true,
+  show_title_bar = true,
   hide_scrollbars = false,
   tooltips_enabled = true,
   tooltip_delay = 1.0,

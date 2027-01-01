@@ -26,7 +26,7 @@ v2.3.2:
 
  <category name="TK Workbench">
      <reapack name="TK_Workbench.lua" type="script" desc="TK Workbench">
-    <version name="1.0.31" author="TouristKiller" time="2026-12-31T16:06:57Z">
+    <version name="1.0.32" author="TouristKiller" time="2027-01-01T19:26:56Z">
      <source main="main">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/TK_Workbench.lua</source>
      <source main="main" file="TK_Workbench_2.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/TK_Workbench_2.lua</source>
      <source main="main" file="TK_Instrument_Rack_Horizontal.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/TK_Instrument_Rack_Horizontal.lua</source>
@@ -377,6 +377,9 @@ v2.3.2:
     <source file="core/screenshots/TK_Screenshot_Load.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/core/screenshots/TK_Screenshot_Load.lua</source>
     <source file="core/screenshots/TK_Screenshot_Engine.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Workbench/core/screenshots/TK_Screenshot_Engine.lua</source>
     <changelog><![CDATA[
+v1.0.32:
++ New option: hide the title bar (Preferences > General > Title bar, on by default). Pin, settings and close then move to the module row. On a narrow panel the module list becomes a button with the icon of the open module, and a floating window gets a small grip to move it by
+
 v1.0.31:
 + New action: TK_Navigator_Strip. The Navigator as a thin bar of its own, to dock above or below the arrange. Right-click the map to choose a docker, to lay the bar over the arrange just above its scrollbar (needs js_ReaScriptAPI), or to close it. Running the action again closes it too
 + New module: Track List. Every track on one line, with record arm, mute, solo, volume and pan. A search box, renaming in the list, and the returns and the master in a block of their own at the bottom

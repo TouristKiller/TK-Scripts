@@ -1,7 +1,9 @@
 -- @description TK Workbench
 -- @author TouristKiller
--- @version 1.0.31
+-- @version 1.0.32
 -- @changelog:
+-- v1.0.32
+--   + New option: hide the title bar (Preferences > General > Title bar, on by default). Pin, settings and close then move to the module row. On a narrow panel the module list becomes a button with the icon of the open module, and a floating window gets a small grip to move it by
 -- v1.0.31
 --   + New action: TK_Navigator_Strip. The Navigator as a thin bar of its own, to dock above or below the arrange. Right-click the map to choose a docker, to lay the bar over the arrange just above its scrollbar (needs js_ReaScriptAPI), or to close it. Running the action again closes it too.
 --   + New module: Track List. Every track on one line, with record arm, mute, solo, volume and pan. A search box, renaming in the list, and the returns and the master in a block of their own at the bottom
@@ -1351,29 +1353,89 @@ local function draw_top_bar()
   local active_module = get_active_module()
   local title = is_home_active() and "Home" or tostring(active_module and (active_module.title or active_module.id) or "Module")
   local pin_active = app.settings.auto_collapse_keep_expanded == true
-  local clicked = UI.title_row(ctx, SCRIPT_NAME, {
+  local window_buttons = {
     { id = "pin", icon = "pin", on = pin_active, tip = pin_active and "Allow auto-collapse" or "Keep Workbench expanded" },
     { id = "settings", icon = "gear", on = app.cache.preferences_open == true, tip = "Settings" },
     { id = "close", icon = "close", tip = "Close" }
-  })
-  if clicked == "pin" then
-    app.settings.auto_collapse_keep_expanded = not pin_active
-    if app.settings.auto_collapse_keep_expanded then
-      app.cache.auto_collapse_collapsed = false
-      app.cache.auto_collapse_force_restore = true
-      app.status = "Workbench pinned open"
-    else
-      app.cache.auto_collapse_last_hover_time = r.time_precise and r.time_precise() or os.clock()
-      app.status = "Workbench auto-collapse active"
+  }
+  local title_bar = app.settings.show_title_bar ~= false
+  local home_size = r.ImGui_GetFrameHeight(ctx)
+  local gap = UIScale.gap(6)
+  local clicked = nil
+  -- Without the title bar the window buttons stand at the end of the module row.
+  -- combo_w: what is left for the dropdown; under the minimum it is a button.
+  local buttons_x, buttons_y, combo_w, module_button_w
+  local button_gap, button_divider = UIScale.round(2), UIScale.round(9)
+  local function draw_window_buttons()
+    local x = buttons_x
+    for index, button in ipairs(window_buttons) do
+      if index == #window_buttons then
+        local line_x = math.floor(x - button_gap + button_divider * 0.5) + 0.5
+        r.ImGui_DrawList_AddLine(r.ImGui_GetWindowDrawList(ctx), line_x, buttons_y + home_size * 0.22, line_x, buttons_y + home_size * 0.78, Theme.colors.border, 1)
+        x = x - button_gap + button_divider
+      end
+      if UI.icon_button(ctx, "title_" .. button.id, button.icon, x, buttons_y, home_size, button.on, button.tip) then clicked = button.id end
+      x = x + home_size + button_gap
     end
-    save_settings()
-  elseif clicked == "settings" then
-    if app.cache.preferences_open then app.cache.preferences_open = false else app.settings_panel = "preferences" end
-  elseif clicked == "close" then
-    app.close_requested = true
+  end
+  if title_bar then
+    clicked = UI.title_row(ctx, SCRIPT_NAME, window_buttons)
+  else
+    local row_x, row_y = r.ImGui_GetCursorScreenPos(ctx)
+    local row_w = r.ImGui_GetContentRegionAvail(ctx)
+    local buttons_w = #window_buttons * home_size + (#window_buttons - 2) * button_gap + button_divider
+    -- A floating window is moved by an empty spot, and this row has none left.
+    -- The grip is one: a Dummy never takes the mouse, so ImGui moves the window
+    -- itself and dropping it on a docker still works.
+    local docked = r.ImGui_IsWindowDocked and r.ImGui_IsWindowDocked(ctx)
+    local grip_w = (docked or app.settings.auto_collapse == true) and 0 or UIScale.round(10)
+    module_button_w = home_size + UIScale.round(12)
+    buttons_x, buttons_y = row_x + row_w - buttons_w, row_y
+    combo_w = row_w - (grip_w > 0 and grip_w + gap or 0) - (home_size + gap) * 2 - gap - buttons_w
+    if combo_w < module_button_w then
+      -- too narrow for one row: the window buttons keep a row of their own
+      buttons_x = math.max(row_x, buttons_x)
+      draw_window_buttons()
+      combo_w = combo_w + gap + buttons_w
+      buttons_x = nil
+    end
+    if grip_w > 0 then
+      local grip_x, grip_y = r.ImGui_GetCursorScreenPos(ctx)
+      r.ImGui_Dummy(ctx, grip_w, home_size)
+      local grip_hovered = r.ImGui_IsItemHovered(ctx)
+      local grip_color = grip_hovered and Theme.colors.text or Theme.colors.text_dim
+      local dot, step = UIScale.px(1.2), UIScale.round(5)
+      for column = 0, 1 do
+        for line = -1, 1 do
+          r.ImGui_DrawList_AddCircleFilled(r.ImGui_GetWindowDrawList(ctx), grip_x + grip_w * 0.5 + (column - 0.5) * step, grip_y + home_size * 0.5 + line * step, dot, grip_color)
+        end
+      end
+      if grip_hovered then
+        if r.ImGui_SetMouseCursor and r.ImGui_MouseCursor_ResizeAll then r.ImGui_SetMouseCursor(ctx, r.ImGui_MouseCursor_ResizeAll()) end
+        r.ImGui_SetTooltip(ctx, "Drag to move Workbench")
+      end
+      r.ImGui_SameLine(ctx, 0, gap)
+    end
+  end
+  local function handle_window_button()
+    if clicked == "pin" then
+      app.settings.auto_collapse_keep_expanded = not pin_active
+      if app.settings.auto_collapse_keep_expanded then
+        app.cache.auto_collapse_collapsed = false
+        app.cache.auto_collapse_force_restore = true
+        app.status = "Workbench pinned open"
+      else
+        app.cache.auto_collapse_last_hover_time = r.time_precise and r.time_precise() or os.clock()
+        app.status = "Workbench auto-collapse active"
+      end
+      save_settings()
+    elseif clicked == "settings" then
+      if app.cache.preferences_open then app.cache.preferences_open = false else app.settings_panel = "preferences" end
+    elseif clicked == "close" then
+      app.close_requested = true
+    end
   end
   local draw_list = r.ImGui_GetWindowDrawList(ctx)
-  local home_size = r.ImGui_GetFrameHeight(ctx)
   local home_x, home_y = r.ImGui_GetCursorScreenPos(ctx)
   if r.ImGui_InvisibleButton(ctx, "##tk_workbench_home", home_size, home_size) then set_active_view(HOME_MODULE_ID) end
   local home_hovered = r.ImGui_IsItemHovered(ctx)
@@ -1481,25 +1543,70 @@ local function draw_top_bar()
   end
   r.ImGui_SameLine(ctx, 0, UIScale.gap(6))
   local combo_flags = r.ImGui_ComboFlags_HeightLargest and r.ImGui_ComboFlags_HeightLargest() or 0
-  r.ImGui_PushItemWidth(ctx, -1)
-  if r.ImGui_BeginCombo(ctx, "##tk_workbench_module_select", title, combo_flags) then
+  -- with_icons: the list of the module button, where the icon is the only name
+  -- the closed button shows
+  local function draw_module_list(with_icons)
+    local row_h = r.ImGui_GetTextLineHeight(ctx)
+    local function entry(module, selected)
+      if with_icons then
+        local x, y = r.ImGui_GetCursorScreenPos(ctx)
+        r.ImGui_Dummy(ctx, row_h, row_h)
+        draw_module_icon(r.ImGui_GetWindowDrawList(ctx), module, x + row_h * 0.5, y + row_h * 0.5, row_h, selected and Theme.colors.accent or Theme.colors.text_dim)
+        r.ImGui_SameLine(ctx, 0, gap)
+      end
+      return r.ImGui_Selectable(ctx, module.title or module.id, selected)
+    end
     for _, candidate in ipairs(app.modules) do
       if not is_module_hidden(candidate.id) or app.settings.active_module == candidate.id then
         local selected = app.settings.active_module == candidate.id
-        if r.ImGui_Selectable(ctx, candidate.title or candidate.id, selected) then
+        if entry(candidate, selected) then
           set_active_view(candidate.id)
         end
         if selected then r.ImGui_SetItemDefaultFocus(ctx) end
       end
     end
     if horizontal_rack_entry_visible() then
-      if r.ImGui_Selectable(ctx, HORIZONTAL_RACK_ENTRY.title, false) then
+      if entry(HORIZONTAL_RACK_ENTRY, false) then
         open_horizontal_rack()
       end
     end
-    r.ImGui_EndCombo(ctx)
   end
-  r.ImGui_PopItemWidth(ctx)
+  if title_bar or combo_w >= UIScale.round(90) then
+    r.ImGui_PushItemWidth(ctx, title_bar and -1 or combo_w)
+    if r.ImGui_BeginCombo(ctx, "##tk_workbench_module_select", title, combo_flags) then
+      draw_module_list(false)
+      r.ImGui_EndCombo(ctx)
+    end
+    r.ImGui_PopItemWidth(ctx)
+  else
+    local x, y = r.ImGui_GetCursorScreenPos(ctx)
+    if r.ImGui_InvisibleButton(ctx, "##tk_workbench_module_button", module_button_w, home_size) then r.ImGui_OpenPopup(ctx, "##tk_workbench_module_list") end
+    local hovered = r.ImGui_IsItemHovered(ctx)
+    local opened = r.ImGui_IsPopupOpen and r.ImGui_IsPopupOpen(ctx, "##tk_workbench_module_list") or false
+    local color = (hovered or opened) and Theme.colors.accent or Theme.colors.text
+    r.ImGui_DrawList_AddRectFilled(draw_list, x, y, x + module_button_w, y + home_size, hovered and Theme.colors.frame_hover or Theme.colors.frame_bg, UIScale.px(4))
+    r.ImGui_DrawList_AddRect(draw_list, x, y, x + module_button_w, y + home_size, (hovered or opened) and Theme.colors.accent or Theme.colors.border, UIScale.px(4), 0, UIScale.px(1))
+    local icon_x, middle = x + home_size * 0.5, y + home_size * 0.5
+    if active_module and not is_home_active() then
+      draw_module_icon(draw_list, active_module, icon_x, middle, home_size - icon_inset * 2, color)
+    else
+      -- Home is open and has its own button already: a list
+      for line = -1, 1 do
+        local line_y = middle + line * home_size * 0.2
+        r.ImGui_DrawList_AddLine(draw_list, icon_x - home_size * 0.26, line_y, icon_x + home_size * 0.26, line_y, color, UIScale.px(1.5))
+      end
+    end
+    local arrow_x, arrow = x + module_button_w - UIScale.round(8), UIScale.round(3)
+    r.ImGui_DrawList_AddTriangleFilled(draw_list, arrow_x - arrow, middle - arrow * 0.5, arrow_x + arrow, middle - arrow * 0.5, arrow_x, middle + arrow * 0.8, color)
+    if hovered and not opened then r.ImGui_SetTooltip(ctx, is_home_active() and "Choose a module" or title) end
+    if opened then r.ImGui_SetNextWindowPos(ctx, x, y + home_size + UIScale.round(2)) end
+    if r.ImGui_BeginPopup(ctx, "##tk_workbench_module_list") then
+      draw_module_list(true)
+      r.ImGui_EndPopup(ctx)
+    end
+  end
+  if buttons_x then draw_window_buttons() end
+  handle_window_button()
   r.ImGui_Separator(ctx)
 end
 
@@ -2195,6 +2302,13 @@ local function draw_preferences_settings()
     end
     r.ImGui_TextColored(ctx, Theme.colors.text_dim, "Scroll wheel remains active.")
     r.ImGui_Separator(ctx)
+    changed, value = r.ImGui_Checkbox(ctx, "Title bar", app.settings.show_title_bar ~= false)
+    if changed then
+      app.settings.show_title_bar = value
+      app.status = value and "Title bar shown" or "Title bar hidden"
+      save_settings()
+    end
+    r.ImGui_TextColored(ctx, Theme.colors.text_dim, "Off: pin, settings and close move to the module row.")
     changed, value = r.ImGui_Checkbox(ctx, "Info box", app.settings.show_status ~= false)
     if changed then
       app.settings.show_status = value
