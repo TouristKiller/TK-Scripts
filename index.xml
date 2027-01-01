@@ -1103,8 +1103,14 @@ v1.0.0:
 
   <category name="TK Theme Arc">
     <reapack name="TK_Theme_Arc" type="script" desc="TK Theme Arc">
-    <version name="0.10.1" author="TouristKiller" time="2027-01-01T22:04:40Z">
-      <changelog><![CDATA[v0.10.1:
+    <version name="0.10.2" author="TouristKiller" time="2027-01-01T22:34:17Z">
+      <changelog><![CDATA[v0.10.2:
++ Fixed: the gain values in the mixer used two different fonts
++ One font everywhere: item names, lists and the transport values now use Bahnschrift too
++ Clearer lines at the start of each measure, in the arrange and in the MIDI editor
++ Settings: a new page REAPER, with inverted items and hiding the menu bar (Windows, needs TK Native Helper)
+
+v0.10.1:
 + For theme makers: a short guide to the macros at the start of rtconfig.txt, with an example. The look has not changed
 
 v0.10.0:

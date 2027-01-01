@@ -57,16 +57,23 @@ the action list (*New action > Load ReaScript*). The logo finds the script only 
 
 The settings window puts these options in one place:
 
-- FX inserts and sends shown or hidden on the track panels
 - Compact track panels and slim mixer strips
 - The track colour behind the faders, and in the track names
 - A strip that separates the transport from the tracks
 - Gamma, highlights, midtones, shadows, saturation and tint
+
+The page *REAPER* has things around the theme. Arc works fine without them:
+
+- FX inserts and sends shown or hidden on the track panels
+- Inverted items: waveforms in the track colour on a grey, more transparent item. An update of the theme
+  brings the normal items back
+- REAPER's menu bar hidden, until REAPER starts again (Windows only, needs TK Native Helper 1.1.0 or
+  newer from ReaPack)
 - Dark windows for REAPER itself, in the colours of the theme (Windows only, after a restart)
 
 ## Needs
 
-- REAPER 7. No extensions needed.
+- REAPER 7. No extensions needed, except for hiding the menu bar.
 
 ## Good to know
 

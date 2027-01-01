@@ -1,13 +1,12 @@
 -- @description TK Theme Arc: settings
 -- @author TouristKiller
--- @version 0.10.1
+-- @version 0.10.2
 -- @about
 --   The settings window of TK Theme Arc. A click on the logo in the transport opens it,
---   another click closes it. It needs no extensions.
+--   another click closes it. It needs no extensions, except for hiding the menu bar.
 --
---   FX inserts and sends
---     Shows or hides the two lists on the track panels. These are REAPER's own options, so
---     REAPER remembers them and they work the same from its Options menu.
+--   The page REAPER has things around the theme, mostly settings of REAPER itself, which are handy
+--   to have here. The theme does not need any of them.
 --
 --   Compact layouts
 --     Compact track panels, and slim strips in the mixer. Both are layouts of the theme,
@@ -30,7 +29,21 @@
 --   Names in the track colour
 --     An option of the theme itself: track names in a light shade of the track colour, or grey.
 --
---   Dark windows (Windows only)
+--   FX inserts and sends (REAPER)
+--     Shows or hides the two lists on the track panels, the same as in REAPER's Options menu.
+--
+--   Inverted items
+--     Waveforms in the track colour on a grey item, instead of light waveforms on an item in the
+--     track colour. Inverted items are also more transparent. The theme file holds two numbers for
+--     this (tinttcp and itembg_drawmode), which go before the setting in REAPER's Preferences. This
+--     switch changes those numbers and loads the theme again.
+--     An update of the theme brings the normal items back.
+--
+--   Hide the menu bar (REAPER, Windows only)
+--     File, Edit, View and so on, above the toolbar. It needs TK Native Helper 1.1.0 or newer, from
+--     ReaPack. The menu bar is back when REAPER starts again.
+--
+--   Dark windows (REAPER, Windows only)
 --     Gives REAPER's own windows (FX chain, actions, preferences, menus) the colours of the
 --     theme. REAPER reads these from reaper.ini at start-up: win32_darkmode, and 23 colours in
 --     win32_darkmode_colors. What was there before is kept, and comes back when switched off.
@@ -173,6 +186,119 @@ local LISTS = {
 local function is_on(command) return r.GetToggleCommandState(command) == 1 end
 
 
+---------------------------------------------------------------- inverted items: two numbers in the theme file
+
+-- tinttcp says what gets the colour of a track, and it goes before REAPER's own setting.
+-- itembg_drawmode is how solid an item is: 72%, or 55% when inverted. The old and the new text are
+-- as long, and both files are in the theme as they are (not compressed), so only these digits and
+-- the checksums of the two files change.
+local NUMBERS = {
+  { file = "rtconfig%.txt$", normal = "tinttcp 298",            inverted = "tinttcp 290" },
+  { file = "%.reapertheme$", normal = "itembg_drawmode=178176", inverted = "itembg_drawmode=167168" },
+}
+local MARK = "transGapSide"                   -- only in the layout of Arc: other themes are left alone
+
+local items = { on = false, msg = nil }
+
+local crc_table
+local function crc32(s)
+  if not crc_table then
+    crc_table = {}
+    for i = 0, 255 do
+      local c = i
+      for _ = 1, 8 do c = c & 1 == 1 and c >> 1 ~ 0xEDB88320 or c >> 1 end
+      crc_table[i] = c
+    end
+  end
+  local c = 0xFFFFFFFF
+  for i = 1, #s do c = c >> 8 ~ crc_table[(c ~ s:byte(i)) & 255] end
+  return c ~ 0xFFFFFFFF
+end
+
+-- finds a file in a theme by way of the list at the end of a zip
+local function find_file(zip, pattern)
+  local finish = #zip < 22 and nil or zip:find("PK\5\6", math.max(1, #zip - 66000), true)
+  if not finish then return nil end
+  local entries, _, at = ("<I2I4I4"):unpack(zip, finish + 10)
+  at = at + 1
+  for _ = 1, entries do
+    if zip:sub(at, at + 3) ~= "PK\1\2" then return nil end
+    local method, _, crc, packed, size, name_len, extra, comment = ("<I2I4I4I4I4I2I2I2"):unpack(zip, at + 10)
+    local name = zip:sub(at + 46, at + 45 + name_len)
+    if name:lower():match(pattern) then
+      local head = ("<I4"):unpack(zip, at + 42) + 1
+      if method ~= 0 or packed ~= size or zip:sub(head, head + 3) ~= "PK\3\4" then return nil end
+      local head_name, head_extra = ("<I2I2"):unpack(zip, head + 26)
+      local first = head + 30 + head_name + head_extra
+      local content = zip:sub(first, first + size - 1)
+      if crc32(content) ~= crc then return nil end
+      return { content = content, first = first, crc1 = head + 14, crc2 = at + 16 }    -- places in the zip
+    end
+    at = at + 46 + name_len + extra + comment
+  end
+end
+
+local function put(s, at, new) return s:sub(1, at - 1) .. new .. s:sub(at + #new) end
+
+-- the theme file, its content, and the two files in it with the place of their number
+function items.look()
+  local path = r.GetLastColorThemeFile()
+  if path:lower():match("%.reapertheme$") then           -- REAPER can leave out the Zip of the name
+    if r.file_exists(path) then return nil end           -- a theme in loose files
+    path = path .. "Zip"
+  end
+  if not path:lower():match("%.reaperthemezip$") then return nil end
+  local zip = read_file(path)
+  if not zip then return nil end
+  local files = {}
+  for i, number in ipairs(NUMBERS) do
+    local file = find_file(zip, number.file)
+    if not file then return nil end
+    file.at = file.content:find("\n" .. number.normal, 1, true) or file.content:find("\n" .. number.inverted, 1, true)
+    if not file.at then return nil end
+    file.at = file.at + 1
+    files[i] = file
+  end
+  if not files[1].content:find(MARK, 1, true) then return nil end
+  files.inverted = files[1].content:find("\n" .. NUMBERS[1].inverted, 1, true) ~= nil
+  return path, zip, files
+end
+
+function items.read()
+  local path, _, files = items.look()
+  items.available = path ~= nil
+  items.on = path ~= nil and files.inverted
+end
+
+function items.switch()
+  local path, zip, files = items.look()
+  if not path then items.read() return end
+  local changed = zip
+  for i, number in ipairs(NUMBERS) do
+    local file = files[i]
+    local content = put(file.content, file.at, files.inverted and number.normal or number.inverted)
+    local crc = ("<I4"):pack(crc32(content))
+    changed = put(put(put(changed, file.first, content), file.crc1, crc), file.crc2, crc)
+  end
+  items.msg = nil
+  if write_file(path, changed) then
+    r.OpenColorThemeFile(r.GetLastColorThemeFile())
+  else
+    write_file(path, zip)                      -- back to how it was
+    items.msg = "Could not write the theme file. Nothing was changed."
+  end
+  items.read()
+end
+
+
+---------------------------------------------------------------- the menu bar of REAPER: TK Native Helper does it
+
+local menu = { available = IS_WINDOWS and r.TK_SetMainMenuVisible ~= nil and r.TK_IsMainMenuVisible ~= nil }
+
+function menu.hidden() return menu.available and not r.TK_IsMainMenuVisible() end
+function menu.switch() r.TK_SetMainMenuVisible(menu.hidden()) end
+
+
 ---------------------------------------------------------------- options of the theme itself
 
 local TINT_TCP  = { name = "Track panel", option = "tintTcp",  max = 100, step = 5, unit = "%" }
@@ -188,6 +314,7 @@ local function find_options()
   local loaded = r.GetLastColorThemeFile()
   if loaded == theme then return end
   theme = loaded
+  items.read()
   for _, option in ipairs(OPTIONS) do option.index = nil end
   for i = 0, 200 do
     local name, _, value = r.ThemeLayout_GetParameter(i)
@@ -382,7 +509,7 @@ end
 local LEFT, RIGHT = 1818584692, 1919379572     -- arrow keys, as gfx.getchar gives them
 local dragged                                  -- the fader that is held by the mouse
 local mouse_was = 0
-local page = 1                                 -- 1 is Theme, 2 is Colours
+local page = 1                                 -- 1 is Theme, 2 is Colours, 3 is REAPER
 local last_click, last_control = 0, nil         -- to notice a double-click
 local focus, focus_shown = 1, false            -- Tab walks along the controls, space or Enter flips a
                                                -- switch and the arrow keys move a fader
@@ -489,29 +616,21 @@ local function frame(key)
   box(0, 0, W, H, C.panel)
   logo(20, 29, 1.5, C.text)
   text("Settings", 98, 21, 17, C.dim)
-  if button("Theme", W - 12 - 84 - 3 - 72, 31, 72, page == 1, true) then page = 1 end
-  if button("Colours", W - 12 - 84, 31, 84, page == 2, true) then page = 2 end
+  if button("Theme", W - 12 - 78 - 3 - 84 - 3 - 72, 31, 72, page == 1, true) then page = 1 end
+  if button("Colours", W - 12 - 78 - 3 - 84, 31, 84, page == 2, true) then page = 2 end
+  if button("REAPER", W - 12 - 78, 31, 78, page == 3, true) then page = 3 end
 
   if page == 1 then
 
-    -- Left column: lists
-    box(12, 56, COLUMN - 12, 145, C.window)
-    text("Lists on the tracks", 28, 70, 17, C.light)
-    for i, list in ipairs(LISTS) do
-      local y = 100 + (i - 1) * 38
-      text(list.name, 28, y + 3, 15, C.text)
-      if control(right_side, y, is_on(list.command), true, 12, y - 8, COLUMN - 12, 38) then r.Main_OnCommand(list.command, 0) end
-    end
-
     -- Left column: compact layouts
-    box(12, 209, COLUMN - 12, 145, C.window)
-    text("Compact layouts", 28, 223, 17, C.light)
+    box(12, 56, COLUMN - 12, 145, C.window)
+    text("Compact layouts", 28, 70, 17, C.light)
     for i, item in ipairs(LAYOUTS) do
-      local y = 251 + (i - 1) * 36
+      local y = 98 + (i - 1) * 36
       text(item.name, 28, y + 3, 15, arc_loaded and C.text or C.faint)
       if control(right_side, y, arc_loaded and in_use(item), arc_loaded, 12, y - 7, COLUMN - 12, 36) then set_layout(item, not in_use(item)) end
     end
-    text(arc_loaded and "For a single track: right-click it, Set track layout." or NOT_LOADED, 28, 326, 14, C.dim)
+    text(arc_loaded and "For a single track: right-click it, Set track layout." or NOT_LOADED, 28, 173, 14, C.dim)
 
     -- Right column: transport
     ox = COLUMN
@@ -525,25 +644,26 @@ local function frame(key)
       text(NOT_LOADED, 28, 98, 14, C.dim)
     end
 
-    -- Right column: dark windows
-    box(12, 209, COLUMN - 12, 145, C.window)
-    text("Dark windows", 28, 223, 17, C.light)
-    if control(right_side, 221, dark.on, IS_WINDOWS, 12, 209, COLUMN - 12, 145) then dark.switch() end
-    text("REAPER's own windows in the colours of Arc: FX chain,", 28, 254, 14, C.dim)
-    text("actions, preferences and menus.", 28, 272, 14, C.dim)
-    if not IS_WINDOWS then
-      text("Only available on Windows.", 28, 326, 14, C.dim)
-    elseif dark.msg then
-      text(dark.msg, 28, 326, 14, dark.warn and C.warn or C.accent)
-    elseif dark.on then
-      text("On. Switching off brings your earlier colours back.", 28, 326, 14, C.dim)
-    elseif dark.mode == "0" then
-      text("Off.", 28, 326, 14, C.dim)
+    -- Both columns: track colour
+    ox = 0
+    box(12, 209, W - 24, 145, C.window)
+    text("Track colour", 28, 223, 17, C.light)
+    if arc_loaded then
+      slider(TINT_TCP, 265)
+      slider(TINT_MCP, 301)
+      text("Behind the faders, from none to strong.", 28, 326, 14, C.dim)
+      if NAMES.index then
+        ox = COLUMN
+        text(NAMES.name, 28, 256, 15, C.text)
+        if control(right_side, 253, NAMES.value > 0, true, 12, 246, COLUMN - 12, 38) then set_option(NAMES, 1 - NAMES.value, true) end
+        text("A light shade of it, on the tracks and in the mixer.", 28, 283, 14, C.dim)
+        ox = 0
+      end
     else
-      text(dark.colours and "Now in use: the colours of another theme." or "Now in use: REAPER's own dark colours.", 28, 326, 14, C.dim)
+      text(NOT_LOADED, 28, 251, 14, C.dim)
     end
 
-  else
+  elseif page == 2 then
 
     -- Both columns: the colour controls
     box(12, 56, W - 24, 158, C.window)
@@ -564,30 +684,64 @@ local function frame(key)
       text("This version of REAPER does not have them.", 28, 98, 14, C.dim)
     end
 
-    -- Left column: track colour
-    box(12, 222, COLUMN - 12, 132, C.window)
-    text("Track colour", 28, 236, 17, C.light)
-    if arc_loaded then
-      slider(TINT_TCP, 274)
-      slider(TINT_MCP, 304)
-      if NAMES.index then
-        text(NAMES.name, 28, 324, 15, C.text)
-        if control(right_side, 321, NAMES.value > 0, true, 12, 319, COLUMN - 12, 35) then set_option(NAMES, 1 - NAMES.value, true) end
-      end
-    else
-      text(NOT_LOADED, 28, 264, 14, C.dim)
-    end
-
-    -- Right column: the colours in the project
-    ox = COLUMN
-    box(12, 222, COLUMN - 12, 132, C.window)
+    -- Both columns: the colours in the project
+    box(12, 222, W - 24, 132, C.window)
     text("Colours in the project", 28, 236, 17, C.light)
     if available then
       text("Colour controls change these too", 28, 265, 15, C.text)
-      if control(right_side, 262, PROJECT.value > 0, true, 12, 222, COLUMN - 12, 132) then set_colour(PROJECT, 1 - PROJECT.value, true) end
-      text("The colours you gave to tracks and items follow the", 28, 298, 14, C.dim)
-      text("controls above, so they match the theme.", 28, 316, 14, C.dim)
+      if control(W - 74, 262, PROJECT.value > 0, true, 12, 222, W - 24, 132) then set_colour(PROJECT, 1 - PROJECT.value, true) end
+      text("The colours you gave to tracks and items follow the controls above, so they match the theme.", 28, 298, 14, C.dim)
     end
+
+  else
+
+    -- Left column: lists
+    box(12, 56, COLUMN - 12, 145, C.window)
+    text("Lists on the tracks", 28, 70, 17, C.light)
+    for i, list in ipairs(LISTS) do
+      local y = 100 + (i - 1) * 38
+      text(list.name, 28, y + 3, 15, C.text)
+      if control(right_side, y, is_on(list.command), true, 12, y - 8, COLUMN - 12, 38) then r.Main_OnCommand(list.command, 0) end
+    end
+
+    -- Left column: items
+    box(12, 209, COLUMN - 12, 145, C.window)
+    text("Items", 28, 223, 17, C.light)
+    text("Inverted", 28, 256, 15, items.available and C.text or C.faint)
+    if control(right_side, 253, items.on, items.available, 12, 246, COLUMN - 12, 38) then items.switch() end
+    text("Waveforms in the track colour, on a grey item.", 28, 283, 14, C.dim)
+    if items.msg or not items.available then
+      text(items.msg or arc_loaded and "Only with the theme as one file (ReaperThemeZip)." or NOT_LOADED, 28, 326, 14, items.msg and C.warn or C.dim)
+    end
+
+    -- Right column: the menu bar
+    ox = COLUMN
+    box(12, 56, COLUMN - 12, 145, C.window)
+    text("Menu bar", 28, 70, 17, C.light)
+    text("Hide the menu bar", 28, 103, 15, menu.available and C.text or C.faint)
+    if control(right_side, 100, menu.hidden(), menu.available, 12, 92, COLUMN - 12, 38) then menu.switch() end
+    text(not IS_WINDOWS and "Only available on Windows."
+      or not menu.available and "Needs TK Native Helper 1.1.0 or newer, from ReaPack."
+      or "File, Edit, View and so on. Back when REAPER restarts.", 28, 130, 14, C.dim)
+
+    -- Right column: dark windows
+    box(12, 209, COLUMN - 12, 145, C.window)
+    text("Dark windows", 28, 223, 17, C.light)
+    if control(right_side, 221, dark.on, IS_WINDOWS, 12, 209, COLUMN - 12, 145) then dark.switch() end
+    text("REAPER's own windows in the colours of Arc: FX chain,", 28, 254, 14, C.dim)
+    text("actions, preferences and menus.", 28, 272, 14, C.dim)
+    if not IS_WINDOWS then
+      text("Only available on Windows.", 28, 326, 14, C.dim)
+    elseif dark.msg then
+      text(dark.msg, 28, 326, 14, dark.warn and C.warn or C.accent)
+    elseif dark.on then
+      text("On. Switching off brings your earlier colours back.", 28, 326, 14, C.dim)
+    elseif dark.mode == "0" then
+      text("Off.", 28, 326, 14, C.dim)
+    else
+      text(dark.colours and "Now in use: the colours of another theme." or "Now in use: REAPER's own dark colours.", 28, 326, 14, C.dim)
+    end
+
     ox = 0
   end
 
