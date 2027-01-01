@@ -1,8 +1,16 @@
 -- @description TK ChordGun - Enhanced chord generator with scale filter/remap and chord recognition
 -- @author TouristKiller (based on pandabot ChordGun)
--- @version 3.2.0
+-- @version 3.2.1
 -- @changelog
 --[[
+3.2.1
+
+[Sound]
++ New: when you play a chord and nothing can sound, a card over the piano says why and what to do: no armed track, a MIDI input that does not hear ChordGun, monitoring off, a muted track, no instrument, or a closed audio device. It goes away when it is solved; the X closes it, and gear menu > Sound check turns it off.
++ Help: new part "No sound?" under Getting Started, with what a track needs before you hear a chord. Also in Classic.
++ Help: the tooltips switch is described in its right place (gear menu; in Classic the checkbox next to Load).
++ The card is in the TK ChordGun window only.
+
 3.2.0
 
 [Progression]
@@ -5626,6 +5634,7 @@ function Interface:addPiano(x, y, width, height, startingOctave, numOctaves)
 
 	local piano = PianoKeyboard:new(x, y, width, height, startingOctave, numOctaves)
 	table.insert(self.elements, piano)
+	cgSound.piano = piano -- the sound check's card lies over it
 end
 
 function Interface:addChordInversionValueBox(x, y, width, height)
@@ -5640,10 +5649,193 @@ function Interface:addOctaveValueBox(x, y, width, height)
 	table.insert(self.elements, valueBox)
 end
 
+-- The sound check: ChordGun plays through REAPER's virtual MIDI keyboard, so
+-- a click on a chord is silent until a track listens to it. Core tells of
+-- every note it plays (cgNotePlayed); shortly after, the tracks are looked
+-- at, and when none can sound a card over the piano says what is missing. It
+-- goes when that is solved. Its X closes it until ChordGun starts again or the
+-- sound has worked; gear menu "Sound check" turns it off for good.
+cgSound = { on = reaper.GetExtState("TK_ChordGun_ImGui", "soundCheck") ~= "0", channel = 0 }
+
+-- what keeps one track from sounding, as a list of things to do; empty = fine
+function cgSoundTrackLacks(track, channel)
+	local get = reaper.GetMediaTrackInfo_Value
+	local todo, midi = {}, false
+	if get(track, "I_RECARM") < 1 then todo[#todo + 1] = "Arm it for recording (its record button)." end
+	local input = math.floor(get(track, "I_RECINPUT"))
+	local all = "Input: MIDI > All MIDI Inputs > All Channels."
+	if input < 0 or input & 4096 == 0 then
+		todo[#todo + 1] = "Set its input to MIDI: " .. all
+	else
+		midi = true
+		local device, only = (input >> 5) & 63, input & 31
+		if device ~= 63 and device ~= 62 then
+			-- 62 = the virtual keyboard, 63 = all inputs
+			todo[#todo + 1] = "It listens to one MIDI device only. Choose " .. all
+		elseif only ~= 0 and only ~= channel + 1 then
+			todo[#todo + 1] = string.format("It listens to channel %d, the chords are on %d. Choose %s", only, channel + 1, all)
+		end
+	end
+	if get(track, "I_RECMON") < 1 then todo[#todo + 1] = "Turn on record monitoring (the speaker button)." end
+	if get(track, "B_MUTE") >= 1 then todo[#todo + 1] = "Unmute it." end
+	-- no instrument: only when the notes cannot go anywhere else either
+	if reaper.GetTrackNumSends(track, 0) == 0 and get(track, "I_MIDIHWOUT") < 0 and not reaper.GetParentTrack(track) then
+		local found = false
+		for i = 0, reaper.TrackFX_GetCount(track) - 1 do
+			local _, name = reaper.TrackFX_GetFXName(track, i, "")
+			if reaper.TrackFX_GetEnabled(track, i) and not reaper.TrackFX_GetOffline(track, i)
+				and not tostring(name):find("ChordGun Sequencer", 1, true) then found = true break end
+		end
+		found = found or reaper.TrackFX_GetRecCount(track) > 0 -- an instrument among the input FX
+		if not found then todo[#todo + 1] = "Put an instrument on it (its FX button)." end
+	end
+	return todo, midi
+end
+
+-- nil = a chord can sound; else a title and what to do. The track it is
+-- about: the armed MIDI track that lacks least, else the selected track.
+function cgSoundProblem(channel)
+	local lines = {}
+	if reaper.GetAudioDeviceInfo and not reaper.GetAudioDeviceInfo("MODE", "") then
+		lines[1] = "REAPER's audio device is closed. Check " ..
+			(CG_MACOS and "REAPER > Settings" or "Options > Preferences") .. " > Audio > Device."
+	end
+	local best, bestTodo, selected, selectedTodo
+	for i = 0, reaper.CountTracks(0) - 1 do
+		local track = reaper.GetTrack(0, i)
+		local armed = reaper.GetMediaTrackInfo_Value(track, "I_RECARM") >= 1
+		local isSelected = reaper.IsTrackSelected(track)
+		if armed or (isSelected and not selected) then
+			local todo, midi = cgSoundTrackLacks(track, channel)
+			if #todo == 0 then best, bestTodo = track, todo break end
+			if armed and midi and (not best or #todo < #bestTodo or (#todo == #bestTodo and isSelected)) then
+				best, bestTodo = track, todo
+			end
+			if isSelected and not selected then selected, selectedTodo = track, todo end
+		end
+	end
+	if not best then best, bestTodo = selected, selectedTodo end
+	local title = "No sound?"
+	if not best then
+		lines[#lines + 1] = "Select a track with an instrument, arm it, turn on its monitoring and choose Input: MIDI > All MIDI Inputs > All Channels."
+	elseif #bestTodo > 0 then
+		local _, name = reaper.GetTrackName(best)
+		local number = string.format("Track %d", reaper.GetMediaTrackInfo_Value(best, "IP_TRACKNUMBER"))
+		if name and name ~= "" and name ~= number then number = number .. " (" .. name .. ")" end
+		title = "No sound? " .. number .. " is not ready:"
+		for _, line in ipairs(bestTodo) do lines[#lines + 1] = line end
+	end
+	if #lines == 0 then return nil end
+	return { title = title, lines = lines }
+end
+
+function cgNotePlayed(channel)
+	local sc = cgSound
+	if not sc.on then return end
+	sc.channel = channel
+	if not sc.checkAt then sc.checkAt = math.max(reaper.time_precise() + 0.4, (sc.okAt or -10) + 2) end
+end
+
+function cgSoundTick()
+	local sc = cgSound
+	if not sc.checkAt then return end
+	local now = reaper.time_precise()
+	if now < sc.checkAt then return end
+	local ok, problem = pcall(cgSoundProblem, sc.channel) -- a track may go while it is looked at
+	sc.problem = ok and problem or nil
+	if sc.problem then
+		sc.checkAt = now + 0.5 -- keep looking until it is solved
+	else
+		sc.checkAt, sc.okAt, sc.closed, sc.rect = nil, now, false, nil
+	end
+end
+
+-- before the elements: what lies under the card does not see the mouse
+function cgSoundInput()
+	cgSoundTick()
+	local sc = cgSound
+	local r = sc.rect
+	if not r or not sc.problem or sc.closed then sc.rect = nil return end
+	local mx, my = gfx.mouse_x, gfx.mouse_y
+	if mx < r.x or mx > r.x + r.w or my < r.y or my > r.y + r.h then return end
+	dropdownBlocksInput = true
+	sc.overX = mx >= r.x + r.w - r.close and my <= r.y + r.close
+	if mouseButtonIsNotPressedDown and gfx.mouse_cap & 1 == 1 then
+		mouseButtonIsNotPressedDown = false
+		if sc.overX then sc.closed, sc.rect, sc.checkAt, sc.problem = true, nil, nil, nil end
+	end
+end
+
+-- words of str over as many lines as maxW needs
+function cgUI.wrap(ctx, str, face, size, maxW)
+	local out, line = {}, ""
+	for word in str:gmatch("%S+") do
+		local try = line == "" and word or (line .. " " .. word)
+		if line ~= "" and cgUI.textSize(ctx, try, face, size) > maxW then
+			out[#out + 1], line = line, word
+		else
+			line = try
+		end
+	end
+	out[#out + 1] = line
+	return out
+end
+
+-- over the piano, as wide as it, growing upwards
+function drawSoundCard()
+	local sc = cgSound
+	local piano = sc.piano
+	if not sc.problem or sc.closed or not piano then sc.rect = nil return end
+	local overX = sc.overX and sc.rect ~= nil and dropdownBlocksInput
+	local pad, close = s(10), s(24)
+	cgUI.overlay(function(ctx, dl, ox, oy)
+		local face, size = "Arial", math.max(10, fontSize(13))
+		local bold = ImGui.FontFlags_Bold
+		local maxW = piano.width - s(2) - pad * 2
+		local _, lineH = cgUI.textSize(ctx, "Ag", face, size)
+		lineH = lineH + s(3)
+		local bullet = cgUI.textSize(ctx, "-  ", face, size)
+		local rows = {}
+		for _, str in ipairs(cgUI.wrap(ctx, sc.problem.title, face, size + 1, maxW - close)) do rows[#rows + 1] = { str, title = true } end
+		for _, item in ipairs(sc.problem.lines) do
+			for n, str in ipairs(cgUI.wrap(ctx, item, face, size, maxW - bullet)) do rows[#rows + 1] = { str, first = n == 1 } end
+		end
+		for _, str in ipairs(cgUI.wrap(ctx, "This goes away when it is solved. Gear menu > Sound check turns it off.", face, size, maxW)) do
+			rows[#rows + 1] = { str, note = true }
+		end
+		local h = math.max(piano.height, #rows * lineH + pad * 2 - s(3))
+		local y = math.max(0, piano.y + piano.height - h)
+		sc.rect = { x = piano.x, y = y, w = piano.width, h = h, close = close }
+		cgUI.slotPanel(dl, ox, oy, piano.x, y, piano.width, h)
+		local x1, y1 = ox + piano.x, oy + y
+		-- text dark or light after the card's own colour: readable in every theme
+		local bg = cgUI.themeColor("slotArrowBg")
+		local lum = (0.299 * (bg >> 24 & 255) + 0.587 * (bg >> 16 & 255) + 0.114 * (bg >> 8 & 255)) / 255
+		local ink = lum > 0.5 and 0x14181C00 or 0xF2F2F200
+		ImGui.DrawList_AddRect(dl, x1 + 1, y1 + 1, x1 + piano.width - s(2) - 1, y1 + h - 1, cgUI.themeColor("slotOutlineSelected"), s(5), ImGui.DrawFlags_None or 0, 2)
+		local tx, ty = x1 + pad, y1 + pad
+		for _, row in ipairs(rows) do
+			if row.title then
+				cgUI.drawText(ctx, dl, tx, ty, row[1], ink | 0xFF, face, size + 1, bold)
+			elseif row.note then
+				cgUI.drawText(ctx, dl, tx, ty, row[1], ink | 0xB0, face, size)
+			else
+				if row.first then cgUI.drawText(ctx, dl, tx, ty, "-", ink | 0xFF, face, size, bold) end
+				cgUI.drawText(ctx, dl, tx + bullet, ty, row[1], ink | 0xFF, face, size)
+			end
+			ty = ty + lineH
+		end
+		local isz = s(14)
+		cgUI.icon(dl, "close", x1 + piano.width - s(2) - close + (close - isz) / 2, y1 + (close - isz) / 2, isz,
+			ink | (overX and 0xFF or 0xB0))
+	end)
+end
+
 function Interface:updateElements()
 
   handleSlotDropdownInput()
   handleSlotVelocityInput()
+  cgSoundInput()
   
   for _, element in pairs(self.elements) do
     element:update()
@@ -5651,6 +5843,7 @@ function Interface:updateElements()
 	
 	drawSlotSettingsDropdown()
 	drawSlotVelocityDropdown()
+	drawSoundCard()
 	renderPendingTooltips()
 	renderMidiLearnOverlay()
 end
@@ -7779,6 +7972,11 @@ function cgOpenSettingsMenu()
   item("Ghost notes", cgGhostEnabled, function()
     cgGhostEnabled = not cgGhostEnabled
     reaper.SetExtState("TK_ChordGun_ImGui", "ghostNotes", cgGhostEnabled and "1" or "0", true)
+  end)
+  item("Sound check", cgSound.on, function()
+    cgSound.on = not cgSound.on
+    cgSound.closed, cgSound.problem, cgSound.checkAt, cgSound.rect = false, nil, nil, nil
+    reaper.SetExtState("TK_ChordGun_ImGui", "soundCheck", cgSound.on and "1" or "0", true)
   end)
   item(windowIsDocked() and "Undock window" or "Dock window", false, function()
     if windowIsDocked() then

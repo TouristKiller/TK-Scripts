@@ -2721,6 +2721,7 @@ function playMidiNote(midiNote, velocityOverride)
   playingNoteChannels[midiNote] = channel
   usedNoteChannels[channel] = true
   registerInternalNoteEvent(midiNote, true)
+  if cgNotePlayed then cgNotePlayed(channel) end -- the sound check (TK ChordGun only)
 end
 
 function stopAllNotesFromPlaying()
