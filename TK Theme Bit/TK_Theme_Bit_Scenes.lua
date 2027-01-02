@@ -437,7 +437,7 @@ function SCN.pane(tr, x, y, h)
   local li, lg = SCN.find(tr)
   local function text(tx, ty, s, col, b, z) r.ImGui_DrawList_AddTextEx(dl, b and bold or font, z or 11, tx, ty, col, s) end
   r.ImGui_PushID(X, "scenes")
-  r.ImGui_DrawList_AddRectFilled(dl, x + 3, y, x + w + 5, y + h, C.dev, 6)
+  D.plate(dl, x + 3, y, x + w + 5, y + h)
   D.pane(dl, x + 6, y + 27, x + w + 2, y + h - 3)
   text(x + 12, y + 8, "SCENES", C.text, true, 11)
   if D.nbtn(dl, "##scwide", x + 68, y + 6, 30, 17, "4 | 8", wide, C.accent, d.wide and "Eight scenes (it goes back to four once 5 to 8 are empty)" or "Four or eight scenes") and not d.wide then
@@ -588,7 +588,7 @@ function SCN.pane(tr, x, y, h)
   else
     text(x0 + 66, by + 42, ready and "off" or "needs scenes A and B", C.dim, false, 10)
   end
-  r.ImGui_DrawList_AddRect(dl, x + 3, y, x + w + 5, y + h, C.dev_edge, 6, 0, 1.5)
+  D.rim(dl, x + 3, y, x + w + 5, y + h)
   r.ImGui_PopID(X)
   return w + 6
 end

@@ -584,6 +584,11 @@ return {
     { "i", "The graph", "The echoes over time, left up and right down. Drag in it: left / right the time, up / down the feedback (Shift: fine). On the right the "
       .. "level of the echoes; blue from the top is the ducking." },
   } },
+  { "Look: Bit, Hardware or Console", {
+    { "p", "The look is how the knobs, keys, frames, meters and faders are drawn. Bit is the flat look. Hardware has metal knobs with a ring of lamps, raised keys with a lamp, meters of separate lights and green screens that glow (not with a light theme). Everything stays in the same place and works the same." },
+    { "p", "Console is a mixing desk. The cap of a knob tells what it does: red = level (gain, threshold, output), blue = tone (frequency, ratio, pitch), green = time (attack, release, rate), yellow = mix, feedback and amount, grey = everything else. It goes by the knob's name. The track's strip and its fader take the colour of the track; without one the fader is red." },
+    { "p", "Choose it in the \"...\" menu of this panel, or in Settings under Window: Look of Devices. The colours are a choice of their own: a look also follows your theme when you have set that, or takes the colours that go with it (Look, next to Any theme). The Studio Pro layout has its own look and does not use this one." },
+  } },
   { "Large view", {
     { "p", "Devices with a picture have a key with two arrows in their strip (in the Studio look: above the device): the Sampler, Bit EQ, Compressor, Filter, Delay, Grains and Analyzer, and the Bit panels of ReaEQ, ReaComp and the other Rea plug-ins, FabFilter, Valhalla, Kilohearts, TDR Nova and OTT. It opens the device large, over the arrange or in a window of its own. The row stays as it is and both work at the same time. Right-click the device > Large view does the same. Panels of knobs alone, and the synths, do not have it." },
     { "h", "Which device" },

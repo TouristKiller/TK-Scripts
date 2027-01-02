@@ -104,7 +104,7 @@ local function calc(c, kind)
   if mx - mn <= 10 then
     local v = (R * 299 + G * 587 + B * 114) / 1000
     if kind == 2 and v >= 16 and v < 70 then v = v + 22 end
-    o = grey(v)
+    o = (kind == 4 and v < 48 and P.deep) or grey(v)     -- (dark text stands on a bright colour)
     if kind == 3 and v > 120 then o = mix(o, { v, v, v }, 0.7) end
   else
     local h, s, v = hsv(R, G, B)
@@ -166,6 +166,13 @@ function SK.keep(c)
   if not kept[c] then kept[c] = true; forget() end
 end
 
+-- Colours that belong to a look (Panel colours: "Look"). deep = what is darkest: fields, graphs, the row's background
+SK.LOOKS = {
+  hardware = "deep=#0B0C0E base=#2C2E31 panel=#3A3C40 raised=#4B4E53 glass=#0B0C0E dim=#9A9DA1 soft=#B9BCC0 text=#E8E8E8 ink=#FFFFFF accent=#FFB02E",
+  console = "deep=#101315 base=#434C54 panel=#4D565E raised=#626C75 glass=#101315 dim=#AEB7BE soft=#C8D0D5 text=#F0F2F3 ink=#FFFFFF accent=#F2B824",
+}
+function SK.look() return r.GetExtState(SK.EXT, SK.KEY) == "look" end
+
 -- Studio Pro's own greys, whatever tint the theme has: for a window that sets SK.neutral, a function that says
 -- when (the Devices panel in its Studio Pro view). The accent stays the theme's; a light theme stays as it is
 local NEUTRAL = { base = "0B0C0E", panel = "1D1E21", raised = "3C3F44", glass = "060708", dim = "6A6E74", soft = "A4A9B0",
@@ -192,6 +199,10 @@ function SK.load(text)
       { 230, P.text }, { 255, P.ink } }
   else curve = { { 0, mix(P.base, K, 0.5) }, { 10, mix(P.base, P.glass, 0.5) }, { 23, P.base }, { 36, P.panel },
     { 54, P.raised }, { 94, P.dim }, { 154, P.soft }, { 230, P.text }, { 255, P.ink } }
+  end
+  if P.deep and not SK.light then                    -- (a lighter plate, the fields stay dark)
+    curve[1], curve[2] = { 0, mix(P.deep, K, 0.35) }, { 9, P.deep }
+    table.insert(curve, 3, { 16, mix(P.deep, P.base, 0.75) })
   end
   forget()
 end
@@ -226,15 +237,17 @@ function SK.view(which)
 end
 function SK.view_set(v, which) r.SetExtState(SK.EXT, which and "view_" .. which or "view", v, true); next_at = 0 end
 function SK.follow() return r.GetExtState(SK.EXT, SK.KEY) == "follow" or SK.any() or SK.pro_default() end
-function SK.mode() return SK.any() and "any" or SK.follow() and "follow" or "bit" end
-function SK.set(mode) r.SetExtState(SK.EXT, SK.KEY, mode, true); next_at = 0 end       -- "bit", "follow" or "any"
+function SK.mode() return SK.look() and "look" or SK.any() and "any" or SK.follow() and "follow" or "bit" end
+function SK.set(mode) r.SetExtState(SK.EXT, SK.KEY, mode, true); next_at = 0 end       -- "bit", "follow", "any" or "look"
 function SK.watch()
   local now = r.time_precise()
   if now < next_at then return end
   next_at = now + 0.5
   local text
   local other = false
-  if PAL and SK.follow() then
+  if SK.look() then
+    text = SK.LOOKS[r.GetExtState(SK.EXT, "look")]
+  elseif PAL and SK.follow() then
     local theme = (r.GetLastColorThemeFile() or ""):match("([^\\/]+)%.ReaperTheme") or ""
     if theme:find("TK Theme", 1, true) and not theme:find(PAL.NAME, 1, true) then
       busy = true

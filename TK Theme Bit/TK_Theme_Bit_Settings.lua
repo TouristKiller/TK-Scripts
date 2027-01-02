@@ -1404,13 +1404,15 @@ local function page_window()
   if SK then
     section("Bit's windows", function()
       row("Panel colours", function()
-        local p = segmented("skin", { "Bit", "Follow TK Theme", "Any theme" }, SK.any() and 3 or SK.follow() and 2 or 1)
-        if p then SK.set(({ "bit", "follow", "any" })[p]) end
+        local p = segmented("skin", { "Bit", "Follow TK Theme", "Any theme", "Look" }, SK.look() and 4 or SK.any() and 3 or SK.follow() and 2 or 1)
+        if p then SK.set(({ "bit", "follow", "any", "look" })[p]) end
       end)
       note("Follow TK Theme: with TK Theme Dark or Light loaded, Devices, Inspector, Clip Edit, the Launcher and "
         .. "Bit's other windows take its colours and your accent, right away. With any other theme they keep Bit's own colours.")
       note("Any theme: the same, and with every other REAPER theme they take its grey and its accent too. Text and shades "
         .. "are worked out from those, so it stays readable. A theme without a clear accent colour gets Bit's orange.")
+      note("Look: the colours that go with the look of Devices below. Hardware: dark grey and amber. Console: blue-grey and "
+        .. "yellow. With the look Bit: Bit's own colours.")
       if SK.view then
         row("Layout of Devices", function()
           local cur = 1
@@ -1420,6 +1422,18 @@ local function page_window()
         end)
         note("Studio Pro: a channel strip with a fader, the names above the devices, eight knobs per plug-in and the "
           .. "channels as tabs. Automatic: that one with TK Theme Pro loaded, Bitwig's with every other theme.")
+        row("Look of Devices", function()
+          local v = r.GetExtState("TK Theme Bit", "look")
+          local p = segmented("dlook", { "Bit", "Hardware", "Console" }, v == "hardware" and 2 or v == "console" and 3 or 1)
+          if p then
+            r.SetExtState("TK Theme Bit", "look", ({ "", "hardware", "console" })[p], true)
+            if SK.look() then SK.set("look") end
+          end
+        end)
+        note("Hardware: turned metal knobs with lamps around them, raised keys with a lamp, metal plates, meters with lamps and green screens that glow, "
+          .. "in the panel colours chosen above. Console: as a mixing desk, knobs with a coloured cap (red = level, blue = tone, "
+          .. "green = time, yellow = mix and amount, grey = the rest), light keys, the strip and fader in the track's own colour. For the Bitwig layout; "
+          .. "the Studio Pro layout keeps its own look.")
         row("Layout of the Inspector", function()
           local cur = 1
           for k, v in ipairs(SK.VIEWS) do if v == SK.view_mode("inspector") then cur = k end end
@@ -1437,7 +1451,7 @@ local function page_window()
         if p then SK.set_look("mod_colour", SK.MODS[p]) end
       end)
       note("Knobs, rings and names that are modulated. Auto: Bitwig's blue, or orange when your accent is blue-ish itself.")
-      if SK.follow() then
+      if SK.mode() ~= "bit" then
         row("Accent hue", function()
           local hue = tonumber(r.GetExtState(SK.EXT, "accent_hue")) or 0
           r.ImGui_SetNextItemWidth(ctx, 220)

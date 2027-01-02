@@ -708,6 +708,8 @@ local function chan_fader(tr, dl, x, y0, y1, full)
   STOPS = BSTOPS
   for ch = 0, 1 do bar(dl, x + 3 + ch * 7.5, y0 + 2, x + 9.5 + ch * 7.5, y1 - 2, amp_db(r.Track_GetPeakInfo(tr, ch)), ch, level) end
   STOPS = was
+  local lk = M.LK and M.LK.on
+  if lk then M.LK.lamps(dl, x + 2, y0 + 2, x + w - 2, y1 - 2, C.field) end
   local last
   for _, m in ipairs({ 6, 0, -6, -12, -24, -48 }) do
     local my = math.floor(at(m)) + 0.5
@@ -719,6 +721,7 @@ local function chan_fader(tr, dl, x, y0, y1, full)
   end
   local db, hot = fdrag(tr, x + w / 2, y0, y1, a, b, track_db(tr))
   local fy = math.floor(at(db))
+  if lk then return M.LK.handle(dl, x - 5, x + w + 5, fy, hot, M.LK.trackcol(tr)) end
   local SK = r.TKBIT_SKIN
   local off = SK and SK.off
   if SK then SK.off = true end                  -- (the cap has its own greys in every look)
@@ -732,24 +735,25 @@ end
 local function chan_keys(tr, dl, x, y, w, down1)
   local function face(on, bg, f)
     return function(d, cx, cy, ink)
-      if on and bg then rect(d, cx - w / 2 + 1, cy - 9, cx + w / 2 - 1, cy + 9, bg, 2) end
+      if on and bg and not (M.LK and M.LK.on) then rect(d, cx - w / 2 + 1, cy - 9, cx + w / 2 - 1, cy + 9, bg, 2) end
       f(d, cx, cy, ink)
     end
   end
   local function letter(s) return function(d, cx, cy, ink) text(d, cx, cy + 0.5, s, ink, 11, true, "c") end end
   local mute, solo = r.GetMediaTrackInfo_Value(tr, "B_MUTE") >= 0.5, r.GetMediaTrackInfo_Value(tr, "I_SOLO") > 0
   local n = 0
-  local function k(id, f, on, tip)
+  local function k(id, f, on, tip, bg)
     local kx, ky = x + (down1 and 0 or n % 2 * (w + 3)), y + (down1 and n * 23 or n // 2 * 23)
     n = n + 1
     r.ImGui_SetCursorScreenPos(ctx, kx, ky)
+    U.keycol = bg                                 -- (the Hardware look: its lamp)
     return U.key(id, f, on, w, 20, tip)
   end
   if k("chm", face(mute, nil, letter("M")), mute, "Mute") then r.SetTrackUIMute(tr, mute and 0 or 1, 2) undo("mute") end
-  if k("chs", face(solo, 0xE8C34AFF, letter("S")), solo, "Solo") then r.SetTrackUISolo(tr, solo and 0 or 1, 2) undo("solo") end
+  if k("chs", face(solo, 0xE8C34AFF, letter("S")), solo, "Solo", 0xE8C34AFF) then r.SetTrackUISolo(tr, solo and 0 or 1, 2) undo("solo") end
   if not is_master(tr) then
     local arm, mon = r.GetMediaTrackInfo_Value(tr, "I_RECARM") >= 0.5, math.floor(r.GetMediaTrackInfo_Value(tr, "I_RECMON"))
-    if k("chr", face(arm, 0xD8372AFF, function(d, cx, cy) r.ImGui_DrawList_AddCircleFilled(d, cx, cy, 4.2, arm and 0xFFFFFFFF or 0xC03A2EFF, 18) end), arm, "Record arm") then
+    if k("chr", face(arm, 0xD8372AFF, function(d, cx, cy) r.ImGui_DrawList_AddCircleFilled(d, cx, cy, 4.2, arm and 0xFFFFFFFF or 0xC03A2EFF, 18) end), arm, "Record arm", 0xD8372AFF) then
       r.SetTrackUIRecArm(tr, arm and 0 or 1, 2)
       undo("record arm")
     end
@@ -802,7 +806,7 @@ function V.chan(tr, m, x, y, h)
   local dl = r.ImGui_GetWindowDrawList(ctx)
   local w, master = V.CHW[m], is_master(tr)
   r.ImGui_PushID(ctx, "bitchan" .. r.GetTrackGUID(tr))
-  rect(dl, x, y, x + w, y + h, C.dev, 6)
+  D.plate(dl, x, y, x + w, y + h)
   D.trackstrip(tr, x, y, h)
   D.pane(dl, x + 27, y + 2, x + w - 2, y + h - 2)
   local t, f = y + 8, y + h - 8

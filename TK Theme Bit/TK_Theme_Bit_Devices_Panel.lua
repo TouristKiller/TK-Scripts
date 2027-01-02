@@ -7607,15 +7607,27 @@ function D.settings_popup()
     local SK = r.TKBIT_SKIN
     if SK then
       U.text_col(C.dim, "Colours of all Bit windows")
-      for k, o in ipairs({ { "bit", "Bit", 46, "Bit's own colours, with every theme" },
-        { "follow", "TK Theme", 76, "With TK Theme Dark or Light loaded: its colours and accent.\nWith any other theme: Bit's own" },
-        { "any", "Any theme", 76, "The colours of the REAPER theme you use, whichever it is.\nA theme without a clear accent colour gets Bit's orange" } }) do
+      for k, o in ipairs({ { "bit", "Bit", 32, "Bit's own colours, with every theme" },
+        { "follow", "TK Theme", 64, "With TK Theme Dark or Light loaded: its colours and accent.\nWith any other theme: Bit's own" },
+        { "any", "Any theme", 65, "The colours of the REAPER theme you use, whichever it is.\nA theme without a clear accent colour gets Bit's orange" },
+        { "look", "Look", 36, "The colours that go with the look chosen below: Hardware dark grey and amber,\nConsole blue-grey and yellow. With the look Bit: Bit's own" } }) do
         if k > 1 then r.ImGui_SameLine(ctx, 0, 1) end
         if U.key("pskin" .. k, o[2], SK.mode() == o[1], o[3], 20) then SK.set(o[1]) end
         if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, o[4]) end
       end
       r.ImGui_Dummy(ctx, 1, 2)
       if SK.MODS then D.look_keys(SK) end
+      if M.LK and not S.sv then
+        U.text_col(C.dim, "Look of knobs, keys and frames")
+        for k, o in ipairs({ { "bit", "Bit", 50, "Soft knobs with an arc, flat keys" },
+          { "hardware", "Hardware", 74, "Turned metal knobs with lamps around them, raised keys with a lamp,\nmetal plates, meters with lamps and green screens that glow. In the colours chosen above" },
+          { "console", "Console", 74, "As a mixing desk: knobs with a coloured cap (red = level, blue = tone,\ngreen = time, yellow = mix and amount), light keys,\nthe track's strip and fader in its own colour.\nIn the colours chosen above" } }) do
+          if k > 1 then r.ImGui_SameLine(ctx, 0, 1) end
+          if U.key("plook" .. k, o[2], M.LK.sel() == o[1], o[3], 20) then M.LK.set(o[1]) end
+          if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, o[4]) end
+        end
+        r.ImGui_Dummy(ctx, 1, 2)
+      end
       if SK.view and M.SV then
         U.text_col(C.dim, "Layout of this panel")
         for k, o in ipairs({ { "auto", "Automatic", 76, "What suits the theme: as Studio Pro with TK Theme Pro loaded, else as Bitwig" },
@@ -7766,14 +7778,19 @@ function U.key(id, text, on, w, h, tip)
   if on then top, bot = C.on_top, C.on_bot end
   if hov and not on then top, bot = C.seg_hi, 0x333333FF end
   if act then top, bot = bot, top end
-  r.ImGui_DrawList_AddRectFilled(dl, x, y, x + w, y + h, C.key_edge, 3)
-  r.ImGui_DrawList_AddRectFilledMultiColor(dl, x + 1, y + 1, x + w - 1, y + h - 1, top, top, bot, bot)
-  local ink = on and 0x141414FF or C.text
+  local ink, up = on and 0x141414FF or C.text, 0
+  if M.LK and M.LK.on then
+    ink, up = M.LK.key(dl, x, y, x + w, y + h, on, U.keycol, hov, act)
+  else
+    r.ImGui_DrawList_AddRectFilled(dl, x, y, x + w, y + h, C.key_edge, 3)
+    r.ImGui_DrawList_AddRectFilledMultiColor(dl, x + 1, y + 1, x + w - 1, y + h - 1, top, top, bot, bot)
+  end
+  U.keycol = nil
   if type(text) == "function" then
-    text(dl, x + w / 2, y + h / 2, ink)
+    text(dl, x + w / 2, y + h / 2 - up, ink)
   else
     local tw, th = r.ImGui_CalcTextSize(ctx, text)
-    r.ImGui_DrawList_AddText(dl, x + (w - tw) / 2, y + (h - th) / 2, ink, text)
+    r.ImGui_DrawList_AddText(dl, x + (w - tw) / 2, y + (h - th) / 2 - up, ink, text)
   end
   if hov and tip then r.ImGui_SetTooltip(ctx, tip) end
   return hit
@@ -7861,6 +7878,12 @@ function U.knob(dl, cx, cy, rad, base, cur, modded, hov, lo, hi, sty)
   local org = sty and sty.org or 0
   local light = sty and sty.light
   local ra, th = rad + 3, 2.5
+  if M.LK and M.LK.on then                       -- (U.klab: its name, for a look that colours by what a knob does)
+    local nm = U.klab
+    U.klab = nil
+    return M.LK.knob(dl, cx, cy, ra, base, cur, modded, hov, lo, hi, { org = org, name = nm, tick = sty and sty.tick, kind = light and "steel" or "mid",
+      target = M.NM and not light and M.NM.st.on and M.NM.st.nsel > 0 and M.NM.active() })
+  end
   local SK = r.TKBIT_SKIN
   local lt = SK and SK.knob_light()              -- (on TK Theme Light: its own cap)
   local sr, sth, sc = D.sknob(dl, cx, cy, rad, ra, hov)
@@ -9878,6 +9901,7 @@ function D.slot(tr, i, guid, pl, page, k, x, y, mods, dl)
     S.drag = nil
   end
   if hov and r.ImGui_IsMouseDoubleClicked(ctx, 0) and not S.route then D.kreset(tr, i, p, mi, mp, modded) end
+  U.klab = slot.label or slot.n
   U.knob(dl, cx, cy, 14, base, cur, modded, hov, D.span(modded, tr, mi, mp, base))
   local t, col = slot.label or slot.n, modded and C.mod or C.label
   if act or hov then t, col = select(2, r.TrackFX_GetFormattedParamValue(tr, i, p, "")), C.value end
@@ -9952,6 +9976,7 @@ function D.mknob(tr, li, p, label, x, y, dl, txt, tip, items)   -- (txt: its val
     r.ImGui_EndPopup(ctx)
   end
   if tip and hov and not act then r.ImGui_SetTooltip(ctx, tip .. "\nDrag up / down. Right-click: " .. (items and "the grid's swing, " or "") .. "modulation") end
+  U.klab = label
   U.knob(dl, x + SLOT / 2, y + 19, 14, base, cur, modded, hov, D.span(modded, tr, li, p, base))
   local t, col = label, modded and C.mod or C.label
   if hov or act then t, col = txt or select(2, r.TrackFX_GetFormattedParamValue(tr, li, p, "")), C.value end
@@ -10138,6 +10163,13 @@ do
     M.AN.init({ M = M, F = F, S = S, H = H, U = U, D = D, C = C, ctx = function() return ctx end, fonts = function() return font, font_bold end })
     MODS.anlz = { label = "Bit Analyzer", menu = "Bit Analyzer", desc = "TK Bit Analyzer", file = "TK Bit Analyzer.jsfx", src = M.AN.SRC }
   end
+end
+-- the look (TK_Theme_Bit_Look.lua): how knobs, keys, frames and meters are drawn
+do
+  local kdir = (({ r.get_action_context() })[2] or ""):match("^(.*)[/\\]") or "."
+  local ok, v = pcall(dofile, kdir .. "/TK_Theme_Bit_Look.lua")
+  M.LK = (ok and type(v) == "table") and v or nil
+  if M.LK then M.LK.init({ M = M, S = S, C = C, U = U, ctx = function() return ctx end }) end
 end
 -- Large view (TK_Theme_Bit_Large.lua): a device's panel over the arrange or in a window of its own
 do
@@ -11016,6 +11048,7 @@ function D.prow(tr, i, guid, p, name, x, y, w, hov, act, dl)
   end
   if hov or act then r.ImGui_DrawList_AddRectFilled(dl, x, y, x + w, y + ROW - 1, C.hover) end
   r.ImGui_DrawList_AddLine(dl, x, y + ROW - 0.5, x + w, y + ROW - 0.5, C.pane_edge, 1)
+  U.klab = name
   U.knob(dl, x + 16, y + ROW / 2, 11, base, cur, modded, hov, D.span(modded, tr, mi, mp, base))
   r.ImGui_DrawList_AddTextEx(dl, font_bold, 12, x + 33, y + 2, modded and C.mod
     or (S.showhid[guid] and (RC.hset(guid) or {})[name] and C.dim) or C.text, H.fit(name, w - 38))
@@ -11296,6 +11329,7 @@ function D.sicon(id, x, y, icon, on, tip, dl)
   local hit = r.ImGui_InvisibleButton(ctx, id, STRIP - 4, 18)
   local hov = r.ImGui_IsItemHovered(ctx)
   if hov then if type(tip) == "function" then tip() else r.ImGui_SetTooltip(ctx, tip) end end
+  if M.LK and M.LK.blue then M.LK.on_blue(function(c) icon(dl, x + STRIP / 2, y + 9, c, on) end, on, hov) return hit end
   icon(dl, x + STRIP / 2, y + 9, on and C.accent or (hov and C.text or C.icon), on)
   return hit
 end
@@ -13656,7 +13690,17 @@ function D.mods(tr, guid, x, y, w, h)
   r.ImGui_EndChild(ctx)
 end
 
+-- a device's body and its edge (the Hardware look: a metal plate)
+function D.plate(dl, x0, y0, x1, y1)
+  if M.LK and M.LK.on then return M.LK.plate(dl, x0, y0, x1, y1) end
+  r.ImGui_DrawList_AddRectFilled(dl, x0, y0, x1, y1, C.dev, 6)
+end
+function D.rim(dl, x0, y0, x1, y1)
+  if M.LK and M.LK.on then return M.LK.rim(dl, x0, y0, x1, y1) end
+  r.ImGui_DrawList_AddRect(dl, x0, y0, x1, y1, C.dev_edge, 6, 0, 1.5)
+end
 function D.pane(dl, x1, y1, x2, y2)
+  if M.LK and M.LK.on and not S.pane_c then return M.LK.pane(dl, x1, y1, x2, y2) end
   r.ImGui_DrawList_AddRectFilled(dl, x1, y1, x2, y2, S.pane_c or C.pane, 4)
   r.ImGui_DrawList_AddRect(dl, x1, y1, x2, y2, S.pane_c or C.pane_edge, 4, 0, 1)
 end
@@ -14012,7 +14056,9 @@ function D.eq_body(tr, i, guid, x, y, w, h, dl)
   local L1000 = math.log(1000)
   local function fx(f) return gx0 + gw * math.log(math.max(f, 20) / 20) / L1000 end
   local function dy(db) return gmid - db / range * (gh / 2) end
-  r.ImGui_DrawList_AddRectFilled(dl, gx0, gy0, gx1, gy1, 0x0B0B0BFF, 2)
+  if not (M.LK and M.LK.screen(dl, gx0, gy0, gx1, gy1)) then
+    r.ImGui_DrawList_AddRectFilled(dl, gx0, gy0, gx1, gy1, 0x0B0B0BFF, 2)
+  end
   r.ImGui_DrawList_PushClipRect(dl, gx0, gy0, gx1, gy1, true)
   for _, f in ipairs({ 50, 100, 200, 500, 1000, 2000, 5000, 10000 }) do
     local lx = fx(f)
@@ -15846,10 +15892,11 @@ function D.smp_body(tr, i, guid, x, y, w, h, dl)
     local hit = r.ImGui_InvisibleButton(ctx, id, kw, 15)
     local hv = r.ImGui_IsItemHovered(ctx)
     if hv and tip then r.ImGui_SetTooltip(ctx, tip) end
-    r.ImGui_DrawList_AddRectFilled(dl, kx, ky, kx + kw, ky + 15, on and C.accent or (hv and 0x3E3E3EFF or 0x2C2C2CFF), 2)
+    local ink, up = on and 0x141414FF or 0xD0D0D0FF, 0
+    if M.LK and M.LK.on then ink, up = M.LK.key(dl, kx, ky, kx + kw, ky + 15, on, nil, hv)
+    else r.ImGui_DrawList_AddRectFilled(dl, kx, ky, kx + kw, ky + 15, on and C.accent or (hv and 0x3E3E3EFF or 0x2C2C2CFF), 2) end
     local tw = r.ImGui_CalcTextSize(ctx, txt) * 10 / 11
-    r.ImGui_DrawList_AddTextEx(dl, font_bold, 10, kx + (kw - tw) / 2, ky + 2,
-      on and 0x141414FF or (dim and 0x707070FF or 0xD0D0D0FF), txt)
+    r.ImGui_DrawList_AddTextEx(dl, font_bold, 10, kx + (kw - tw) / 2, ky + 2 - up, dim and not on and (M.LK and M.LK.console and ink - 0x90 or up > 0 and 0x989898FF or 0x707070FF) or ink, txt)
     return hit
   end
   local function knob(key0, label, cx, cy, reset, rad, off, more)
@@ -16222,7 +16269,9 @@ function D.smp_body(tr, i, guid, x, y, w, h, dl)
   local za, zs = z[1], z[2] - z[1]
   local function tx(t) return wx0 + ww * (t - za) / zs end
   local function xt(px) return za + (px - wx0) / ww * zs end
-  r.ImGui_DrawList_AddRectFilled(dl, wx0, wy0, wx1, wy1, 0x0B0B0BFF, 2)
+  if not (M.LK and M.LK.screen(dl, wx0, wy0, wx1, wy1)) then
+    r.ImGui_DrawList_AddRectFilled(dl, wx0, wy0, wx1, wy1, 0x0B0B0BFF, 2)
+  end
   local function nv(key0) return m[key0] and r.TrackFX_GetParamNormalized(tr, i, m[key0]) end
   local st, en, ls = nv("start") or 0, nv("stop") or 1, nv("loopstart")
   local loop = m.loop and r.TrackFX_GetParamNormalized(tr, i, m.loop) >= 0.4
@@ -17097,9 +17146,11 @@ function D.steps_body(tr, i, guid, x, y, w, h, dl)
     local hit = r.ImGui_InvisibleButton(ctx, id, kw, kh)
     local hv = r.ImGui_IsItemHovered(ctx)
     if hv and tip then r.ImGui_SetTooltip(ctx, tip) end
-    r.ImGui_DrawList_AddRectFilled(dl, kx, ky, kx + kw, ky + kh, on and (col or C.accent) or (hv and 0x3E3E3EFF or 0x2C2C2CFF), 2)
+    local ink, up = on and 0x141414FF or 0xC8C8C8FF, 0
+    if M.LK and M.LK.on then ink, up = M.LK.key(dl, kx, ky, kx + kw, ky + kh, on, col, hv)
+    else r.ImGui_DrawList_AddRectFilled(dl, kx, ky, kx + kw, ky + kh, on and (col or C.accent) or (hv and 0x3E3E3EFF or 0x2C2C2CFF), 2) end
     local tw = r.ImGui_CalcTextSize(ctx, txt) * 10 / 11
-    r.ImGui_DrawList_AddTextEx(dl, font_bold, 10, kx + (kw - tw) / 2, ky + (kh - 11) / 2, on and 0x141414FF or 0xC8C8C8FF, txt)
+    r.ImGui_DrawList_AddTextEx(dl, font_bold, 10, kx + (kw - tw) / 2, ky + (kh - 11) / 2 - up, ink, txt)
     return hit
   end
   local function drag_num(id, kx, ky, kw, kh, val, lo, hi, step_px, set, tip)
@@ -18222,14 +18273,20 @@ function D.htog(dl, id, x, y, w, h, txt, on, col, tip)
   return hit
 end
 -- two or more keys side by side, the one chosen lit
+-- the face of a flat key; returns its text's colour, and how far the text moves up (the Hardware look: a lamp under it)
+function D.face(dl, x0, y0, x1, y1, on, col, hov)
+  if M.LK and M.LK.on then return M.LK.key(dl, x0, y0, x1, y1, on, col, hov) end
+  r.ImGui_DrawList_AddRectFilled(dl, x0, y0, x1, y1, on and col or (hov and 0x3A3A3AFF or 0x2A2A2AFF), 2)
+  return on and 0x141414FF or 0xB4B4B4FF, 0
+end
 function D.segkeys(dl, id, x, y, h, items, cur, col)
   local pick
   for k, it in ipairs(items) do
     local on = cur == k - 1
     local hit, hov = D.nhit(id .. k, x, y, it[2], h, it[3])
-    r.ImGui_DrawList_AddRectFilled(dl, x, y, x + it[2], y + h, on and col or (hov and 0x3A3A3AFF or 0x2A2A2AFF), 2)
+    local ink, up = D.face(dl, x, y, x + it[2], y + h, on, col, hov)
     local tw = r.ImGui_CalcTextSize(ctx, it[1])
-    r.ImGui_DrawList_AddTextEx(dl, font_bold, 11, x + (it[2] - tw) / 2, y + 3, on and 0x141414FF or 0xB4B4B4FF, it[1])
+    r.ImGui_DrawList_AddTextEx(dl, font_bold, 11, x + (it[2] - tw) / 2, y + 3 - up, ink, it[1])
     if hit and not on then pick = k - 1 end
     x = x + it[2] + 2
   end
@@ -18455,9 +18512,9 @@ M.LATCHW = 300
 -- a button with its text centred: lit when on; returns clicked
 function D.nbtn(dl, id, x, y, w, h, txt, on, col, tip)
   local hit, hov = D.nhit(id, x, y, w, h, tip)
-  r.ImGui_DrawList_AddRectFilled(dl, x, y, x + w, y + h, on and col or (hov and 0x3A3A3AFF or 0x2A2A2AFF), 2)
+  local ink, up = D.face(dl, x, y, x + w, y + h, on, col, hov)
   local tw = r.ImGui_CalcTextSize(ctx, txt)
-  r.ImGui_DrawList_AddTextEx(dl, font_bold, 11, x + (w - tw) / 2, y + 3, on and 0x141414FF or 0xB4B4B4FF, txt)
+  r.ImGui_DrawList_AddTextEx(dl, font_bold, 11, x + (w - tw) / 2, y + 3 - up, ink, txt)
   return hit
 end
 function D.latch_body(tr, i, guid, x, y, w, h, dl)
@@ -19321,6 +19378,7 @@ function U.mixc(a, b, t)
 end
 -- a pane: Bitwig's dark vertical gradient
 function U.vpane(dl, x0, y0, x1, y1, top, bot)
+  if M.LK and M.LK.on then return M.LK.pane(dl, x0, y0, x1, y1) end
   r.ImGui_DrawList_AddRectFilledMultiColor(dl, x0, y0 + 2, x1, y1 - 2, top, top, bot, bot)
   r.ImGui_DrawList_AddRectFilled(dl, x0 + 1, y0, x1 - 1, y0 + 2, top)
   r.ImGui_DrawList_AddRectFilled(dl, x0 + 1, y1 - 2, x1 - 1, y1, bot)
@@ -19391,7 +19449,20 @@ function D.bwknob(tr, i, p, id, dl, cx, cy, rb, sty, label, tip, reset, bip, arc
   local SK = r.TKBIT_SKIN
   local lt = SK and SK.knob_light()
   local ra, th = rr - 1, 2.5
-  local sr, sth, sc = D.sknob(dl, cx, cy, rb, ra, hov or act)
+  local lk = M.LK and M.LK.on
+  if lk then
+    local lo, hi = D.span(modded, tr, mi, mp, base)
+    local b, c = base, cur
+    if D.warp then
+      b, c = D.wto(D.warp, b), D.wto(D.warp, c)
+      if lo then lo, hi = D.wto(D.warp, lo), D.wto(D.warp, hi) end
+    end
+    M.LK.knob(dl, cx, cy, ra, b, c, modded, hov or act, lo, hi, { name = label, org = aorg or (bip and 0.5 or 0), tick = bip, col = arcc,
+      kind = sty == "mid" and "mid" or sty == "dark" and "gun" or "steel" })
+  end
+  local sr, sth, sc
+  if not lk then sr, sth, sc = D.sknob(dl, cx, cy, rb, ra, hov or act) end
+  if not lk then
   if sr then ra, th = sr, sth
   else
     r.ImGui_DrawList_PathArcTo(dl, cx, cy, ra, a0, a1, 40)
@@ -19429,6 +19500,7 @@ function D.bwknob(tr, i, p, id, dl, cx, cy, rb, sty, label, tip, reset, bip, arc
   if sr then D.shand(dl, cx, cy, sc, an)
   elseif lt then SK.knob_hand(dl, cx, cy, rb, an)
   else r.ImGui_DrawList_AddLine(dl, cx + ca * rb * 0.3, cy + sa * rb * 0.3, cx + ca * (rb - 2), cy + sa * (rb - 2), k[3], sty == "dark" and 3 or 2.5) end
+  end
   if hov or act then r.ImGui_SetTooltip(ctx, tip() .. (modded and (S.amt_tip and "\n" .. S.amt_tip or "\n(modulated; Alt+drag: its amount)") or "") .. "\nDrag up / down (Shift: fine), double-click: default") end
   return hov or act
 end
@@ -19485,6 +19557,7 @@ function U.mbar(dl, x0, y0, x1, y1, db, range, key)
       end
     end
     if db > 0 then r.ImGui_DrawList_AddRectFilled(dl, x0, y0, x1, y0 + 3, 0xE0402FFF) end
+    if M.LK and M.LK.on then M.LK.lamps(dl, x0, y0, x1, y1, 0x131313FF) end
   end
   if key then                                       -- (the peak line, held 1.5 s)
     S.mhd = S.mhd or {}
@@ -19639,7 +19712,9 @@ function D.comp_body(tr, i, guid, x, y, w, h, dl)
   end
   -- the graph: in -60..0 dB across, out -60..0 dB up (as Bitwig: the knee where the threshold is)
   local gx0, gx1, gy0, gy1 = mx0 + 8, mx0 + 228 + ex, Y(31), Y(143)
-  r.ImGui_DrawList_AddRectFilled(dl, gx0, gy0, gx1, gy1, 0x000000FF, 3)
+  if not (M.LK and M.LK.screen(dl, gx0, gy0, gx1, gy1)) then
+    r.ImGui_DrawList_AddRectFilled(dl, gx0, gy0, gx1, gy1, 0x000000FF, 3)
+  end
   local kn = chr == 1 and knee + 8 or (chr == 2 or chr == 5) and knee * 0.5 or chr == 3 and knee + 4 or chr == 4 and knee + 2 or knee
   local slope = -math.min(1, ratio + (1 - ratio) * (chr == 2 and 0.33 or chr == 5 and 0.5 or 0))
   local rx = pv(tr, i, 7) / 100
@@ -19998,7 +20073,9 @@ function D.grains_body(tr, i, guid, x, y, w, h, dl)
   local span = 8
   local zw = gw - 8
   local function tx(sec) return gx0 + zw - zw * math.sqrt(H.clamp(sec / span, 0, 1.1)) end
-  r.ImGui_DrawList_AddRectFilled(dl, gx0, gy0, gx1, gy1, 0x0B0B0BFF, 2)
+  if not (M.LK and M.LK.screen(dl, gx0, gy0, gx1, gy1)) then
+    r.ImGui_DrawList_AddRectFilled(dl, gx0, gy0, gx1, gy1, 0x0B0B0BFF, 2)
+  end
   r.ImGui_DrawList_PushClipRect(dl, gx0, gy0, gx1, gy1, true)
   for _, k in ipairs({ 0, 0.1, 0.25, 0.5, 1, 2, 3, 4, 5, 6, 7 }) do
     r.ImGui_DrawList_AddLine(dl, tx(k), gy0, tx(k), gy1, (k == 0 or k == 1) and 0x2E2E2EFF or 0x1C1C1CFF, 1)
@@ -20210,7 +20287,9 @@ function D.delay_body(tr, i, guid, x, y, w, h, dl)
     while span < now * 4.2 do span = span * 2 end
     grid = span / 8
   end
-  r.ImGui_DrawList_AddRectFilled(dl, gx0, gy0, gx1, gy1, 0x0B0B0BFF, 2)
+  if not (M.LK and M.LK.screen(dl, gx0, gy0, gx1, gy1)) then
+    r.ImGui_DrawList_AddRectFilled(dl, gx0, gy0, gx1, gy1, 0x0B0B0BFF, 2)
+  end
   r.ImGui_DrawList_PushClipRect(dl, gx0, gy0, gx1, gy1, true)
   local function tx(ms) return gx0 + 8 + (gw - 8) * ms / span end
   for k = 0, math.floor(span / grid + 0.01) do
@@ -20432,7 +20511,9 @@ function D.afilt_body(tr, i, guid, x, y, w, h, dl)
   local L3 = math.log(1000)
   local function fx(f) return gx0 + gw * math.log(math.max(f, 20) / 20) / L3 end
   local function dy(db) return gy0 + (TOP - db) / (TOP - BOT) * gh end
-  r.ImGui_DrawList_AddRectFilled(dl, gx0, gy0, gx1, gy1, 0x0B0B0BFF, 2)
+  if not (M.LK and M.LK.screen(dl, gx0, gy0, gx1, gy1)) then
+    r.ImGui_DrawList_AddRectFilled(dl, gx0, gy0, gx1, gy1, 0x0B0B0BFF, 2)
+  end
   r.ImGui_DrawList_PushClipRect(dl, gx0, gy0, gx1, gy1, true)
   for _, f in ipairs({ 50, 100, 200, 500, 1000, 2000, 5000, 10000 }) do
     r.ImGui_DrawList_AddLine(dl, fx(f), gy0, fx(f), gy1, 0x1A1A1AFF, 1)
@@ -22852,11 +22933,14 @@ end
 -- Bitwig's buttons: dark grey, a lighter edge; OK lit
 function U.bwbutton(dl, id, txt, x, y, w, h, prime, tip)
   local hit, hov = D.nhit(id, x, y, w, h, tip)
-  local bg = hov and 0x3A3A3AFF or 0x2E2E2EFF
-  r.ImGui_DrawList_AddRectFilled(dl, x, y, x + w, y + h, bg, 3)
-  r.ImGui_DrawList_AddRect(dl, x, y, x + w, y + h, prime and 0x5A5A5AFF or 0x3A3A3AFF, 3, 0, 1)
+  local bg, up, ink = hov and 0x3A3A3AFF or 0x2E2E2EFF, 0, C.text
+  if M.LK and M.LK.on then ink, up = M.LK.key(dl, x, y, x + w, y + h, prime, nil, hov)
+  else
+    r.ImGui_DrawList_AddRectFilled(dl, x, y, x + w, y + h, bg, 3)
+    r.ImGui_DrawList_AddRect(dl, x, y, x + w, y + h, prime and 0x5A5A5AFF or 0x3A3A3AFF, 3, 0, 1)
+  end
   local tw = r.ImGui_CalcTextSize(ctx, txt)
-  r.ImGui_DrawList_AddTextEx(dl, font_bold, 12, x + (w - tw) / 2, y + (h - 13) / 2, C.text, txt)
+  r.ImGui_DrawList_AddTextEx(dl, font_bold, 12, x + (w - tw) / 2, y + (h - 13) / 2 - up, ink, txt)
   return hit
 end
 
@@ -24025,7 +24109,8 @@ end
 -- one plug-in device; returns its width (it grows with the panes that are open)
 -- Bitwig: one click on the name selects the device (its strip lights up grey, the edge stays),
 -- a double-click folds it to the strip / unfolds it
-function D.strip_bg(dl, x, y, h, sel)
+function D.strip_bg(dl, x, y, h, sel, dev)      -- (dev: a device that is on)
+  if M.LK and M.LK.on then return M.LK.strip(dl, x, y, x + STRIP, y + h, sel, dev) end
   -- Bitwig: the strip a shade darker than the device's body (1A1A1A on 242424), lighter selected
   r.ImGui_DrawList_AddRectFilled(dl, x, y, x + STRIP, y + h, sel and C.dev_sel or C.dev_strip, 6,
     r.ImGui_DrawFlags_RoundCornersLeft())
@@ -24099,7 +24184,7 @@ function D.offbox(tr, i, x, y, h, nested, ct)
   end
   local tip = all and "Offline: the track is deactivated. Click: bring all of its devices back" or "Offline. Click: bring it back"
   r.ImGui_PushID(ctx, guid)
-  r.ImGui_DrawList_AddRectFilled(dl, x, y, x + w, y + h, C.dev, 6)
+  D.plate(dl, x, y, x + w, y + h)
   if not sv then
   D.strip_bg(dl, x, y, h, guid == S.guid)
   if D.sicon("##pow", x, y + 4, U.power, false, tip, dl) then activate() end
@@ -24119,7 +24204,7 @@ function D.offbox(tr, i, x, y, h, nested, ct)
     r.ImGui_DrawList_AddText(dl, mx - tw / 2, my - 26, C.dim, "Offline")
     if U.bwbutton(dl, "##act", "Activate", mx - 45, my - 4, 90, 24, false, tip) then activate() end
   end
-  r.ImGui_DrawList_AddRect(dl, x, y, x + w, y + h, C.dev_edge, 6, 0, 1.5)
+  D.rim(dl, x, y, x + w, y + h)
   r.ImGui_PopID(ctx)
   return w
 end
@@ -24156,9 +24241,9 @@ function D.device(tr, i, x, y, h, nested)
     or kd == "echo" and M.ECHOW or kd == "arp" and M.ARPW or kd == "multi" and M.MULTIW or kd == "strum" and M.STRUMW or kd == "latch" and M.LATCHW or kd == "length" and M.LENW or kd == "anlz" and M.AN.width(tr, i) or M.NFXW[kd]
     or kd == "comp" and M.COMPW or kd == "lim" and M.LIMW or kd == "afilt" and M.FILTW or facev and FP.width(face) or svk and M.SV.KW or LW) + 2)
   r.ImGui_PushID(ctx, guid)
-  r.ImGui_DrawList_AddRectFilled(dl, x, y, x + w, y + h, C.dev, 6)
+  D.plate(dl, x, y, x + w, y + h)
   if not sv then
-  D.strip_bg(dl, x, y, h, sel)
+  D.strip_bg(dl, x, y, h, sel, on)
   -- the strip (Bitwig's device header): power and presets at the top, the name upwards, then
   -- the plug-in window, the remote controls and the modulators at the bottom
   if D.sicon("##pow", x, y + 4, U.power, on, on and "Bypass" or "Switch on", dl) then r.TrackFX_SetEnabled(tr, i, not on) end
@@ -24189,12 +24274,15 @@ function D.device(tr, i, x, y, h, nested)
   if r.ImGui_IsItemHovered(ctx) then
     r.ImGui_SetTooltip(ctx, name .. "\nDouble-click: " .. (folded and "unfold" or "fold") .. ", right-click: menu")
   end
-  U.vcenter(dl, x + STRIP / 2 - 4.5, ny0, ny1, name, on and C.text or C.dim, 1.5, 1.6)
+  if M.LK and M.LK.blue then
+    M.LK.on_blue(function(c) U.vcenter(dl, x + STRIP / 2 - 4.5, ny0, ny1, name, c, 1.5, 1.6) end, true)
+    M.LK.blue = false
+  else U.vcenter(dl, x + STRIP / 2 - 4.5, ny0, ny1, name, on and C.text or C.dim, 1.5, 1.6) end
   if lfo then r.ImGui_DrawList_AddCircleFilled(dl, x + STRIP / 2, ny1 + 8, 3.5, C.mod, 12) end
   end
   if folded then
     D.param_menu(tr, i, guid)
-    r.ImGui_DrawList_AddRect(dl, x, y, x + w, y + h, C.dev_edge, 6, 0, 1.5)
+    D.rim(dl, x, y, x + w, y + h)
     r.ImGui_PopID(ctx)
     return w
   end
@@ -24266,7 +24354,7 @@ function D.device(tr, i, x, y, h, nested)
   end
   D.param_menu(tr, i, guid)
   D.card_menus(tr, i, guid, pl, page)
-  r.ImGui_DrawList_AddRect(dl, x, y, x + w, y + h, C.dev_edge, 6, 0, 1.5)
+  D.rim(dl, x, y, x + w, y + h)
   r.ImGui_PopID(ctx)
   return w
 end
@@ -26675,10 +26763,14 @@ function D.layer_row(tr, c, cg, k, l, x, y, dl)
     r.ImGui_SetCursorScreenPos(ctx, kx, ky)
     local hit = r.ImGui_InvisibleButton(ctx, id, 18, 16)
     local hov = r.ImGui_IsItemHovered(ctx)
-    r.ImGui_DrawList_AddRectFilled(dl, kx, ky, kx + 18, ky + 16, on and oncol or (hov and 0x3E3E3EFF or 0x2C2C2CFF), 2)
-    r.ImGui_DrawList_AddRect(dl, kx, ky, kx + 18, ky + 16, on and oncol or 0x4A4A4AFF, 2, 0, 1)
+    local ink, up = on and 0x141414FF or 0xF0F0F0FF, 0
+    if M.LK and M.LK.on then ink, up = M.LK.key(dl, kx, ky, kx + 18, ky + 16, on, oncol, hov)
+    else
+      r.ImGui_DrawList_AddRectFilled(dl, kx, ky, kx + 18, ky + 16, on and oncol or (hov and 0x3E3E3EFF or 0x2C2C2CFF), 2)
+      r.ImGui_DrawList_AddRect(dl, kx, ky, kx + 18, ky + 16, on and oncol or 0x4A4A4AFF, 2, 0, 1)
+    end
     local tw, th = r.ImGui_CalcTextSize(ctx, txt)
-    r.ImGui_DrawList_AddTextEx(dl, font_bold, 11, kx + (18 - tw) / 2, ky + (16 - th) / 2, on and 0x141414FF or 0xF0F0F0FF, txt)
+    r.ImGui_DrawList_AddTextEx(dl, font_bold, 11, kx + (18 - tw) / 2, ky + (16 - th) / 2 - up, ink, txt)
     if hov then r.ImGui_SetTooltip(ctx, tip) end
     return hit
   end
@@ -26809,6 +26901,7 @@ function D.lknob(id, dl, cx, cy, rad, t, label, tip, set, reset, sty)
   end
   if r.ImGui_IsItemDeactivated(ctx) then r.Undo_OnStateChangeEx2(0, "Devices: " .. label, 2, -1) end
   if hov and r.ImGui_IsMouseDoubleClicked(ctx, 0) then set(reset); t = reset end
+  U.klab = label
   U.knob(dl, cx, cy, rad, t, t, false, hov, nil, nil, sty)
   if hov or act then r.ImGui_SetTooltip(ctx, tip()) end
   D.klabel(dl, cx, cy + rad + 4, label, 0xDADADAFF)
@@ -27131,6 +27224,7 @@ function D.pknob(tr, i, p, id, dl, cx, cy, rad, label, tip, reset, off, sty)
   if hov and r.ImGui_IsMouseDoubleClicked(ctx, 0) then D.kreset(tr, i, p, mi, mp, modded, reset) end
   D.kmenu(tr, i, p, id, label, modded)
   local lo, hi = D.span(modded, tr, mi, mp, base)
+  U.klab = label
   U.knob(dl, cx, cy, rad, base, cur, modded, hov, lo, hi, sty)
   if hov or act then r.ImGui_SetTooltip(ctx, tip() .. (modded and (S.amt_tip and "\n" .. S.amt_tip or "\n(modulated; Alt+drag: its amount)") or "") .. (off and ("\n" .. off) or "")) end
   D.klabel(dl, cx, cy + rad + 4, label, off and C.dim or (modded and C.mod or 0xDADADAFF))
@@ -27615,13 +27709,15 @@ function D.dkey(id, txt, on, x, y, w, h, oncol, tip, dl)
   r.ImGui_InvisibleButton(ctx, id, w, h)
   local hit = r.ImGui_IsItemActivated(ctx)
   local hov = r.ImGui_IsItemHovered(ctx)
-  r.ImGui_DrawList_AddRectFilled(dl, x, y, x + w, y + h, on and oncol or (hov and 0x3E3E3EFF or 0x2C2C2CFF), 2)
+  local ink, up = on and 0x141414FF or 0xE6E6E6FF, 0
+  if M.LK and M.LK.on then ink, up = M.LK.key(dl, x, y, x + w, y + h, on, oncol, hov)
+  else r.ImGui_DrawList_AddRectFilled(dl, x, y, x + w, y + h, on and oncol or (hov and 0x3E3E3EFF or 0x2C2C2CFF), 2) end
   if txt == ">" then
     local cx, cy = x + w / 2, y + h / 2
-    r.ImGui_DrawList_AddTriangleFilled(dl, cx - 2.5, cy - 3.5, cx - 2.5, cy + 3.5, cx + 3.5, cy, hov and 0xFFFFFFFF or 0xC8C8C8FF)
+    r.ImGui_DrawList_AddTriangleFilled(dl, cx - 2.5, cy - 3.5, cx - 2.5, cy + 3.5, cx + 3.5, cy, M.LK and M.LK.console and ink or hov and 0xFFFFFFFF or 0xC8C8C8FF)
   else
     local tw, th = r.ImGui_CalcTextSize(ctx, txt)
-    r.ImGui_DrawList_AddTextEx(dl, font_bold, 10, x + (w - tw * 10 / 11) / 2, y + (h - 11) / 2, on and 0x141414FF or 0xE6E6E6FF, txt)
+    r.ImGui_DrawList_AddTextEx(dl, font_bold, 10, x + (w - tw * 10 / 11) / 2, y + (h - 11) / 2 - up, ink, txt)
   end
   if hov then r.ImGui_SetTooltip(ctx, tip) end
   return hit
@@ -28897,7 +28993,7 @@ function D.fxlayer(tr, c, x, y, h)
   local bodyw = splitv and SPLITW or (ckind == "mb2" and MB2W) or (ckind == "mb3" and MB3W)
     or (ckind == "drum" and DRUMW) or ((ckind == "xyfx" or ckind == "xyinst") and XYW) or nil
   local w0 = folded and (STRIP + 1) or (STRIP + rw + mw + (bodyw or (LAYW + LCOLW * ncol)))
-  r.ImGui_DrawList_AddRectFilled(dl, x, y, x + w0, y + h, C.dev, 6)
+  D.plate(dl, x, y, x + w0, y + h)
   if not sv then
   D.strip_bg(dl, x, y, h, S.guid == cg)
   if D.sicon("##pow", x, y + 4, U.power, on, on and "Bypass" or "Switch on", dl) then r.TrackFX_SetEnabled(tr, c, not on) end
@@ -28941,7 +29037,7 @@ function D.fxlayer(tr, c, x, y, h)
       if chg then r.TrackFX_SetNamedConfigParm(tr, c, "renamed_name", buf); S.namec[cg] = nil end
       r.ImGui_EndPopup(ctx)
     end
-    r.ImGui_DrawList_AddRect(dl, x, y, x + w0, y + h, C.dev_edge, 6, 0, 1.5)
+    D.rim(dl, x, y, x + w0, y + h)
     r.ImGui_PopID(ctx)
     return w0
   end
@@ -29119,7 +29215,7 @@ function D.fxlayer(tr, c, x, y, h)
     if chg then r.TrackFX_SetNamedConfigParm(tr, c, "renamed_name", buf); S.namec[cg] = nil end
     r.ImGui_EndPopup(ctx)
   end
-  r.ImGui_DrawList_AddRect(dl, x, y, x + w0, y + h, C.dev_edge, 6, 0, 1.5)
+  D.rim(dl, x, y, x + w0, y + h)
   -- (a split's layers are fixed: no adding, deleting or renaming)
   -- the selected layer's chain, inline, under a line in the layer's colour
   local w = w0
@@ -29236,7 +29332,7 @@ function D.chainbox(tr, c, x, y, h)
   local rw = (not folded and S.vr[cg]) and RPW or 0
   local ncol, cpos = D.col_layout(h, { { "key", "bar" }, { "wet", "knob" }, { "mix", "big" } })
   local w0 = folded and (STRIP + 1) or (STRIP + rw + mw + LCOLW * ncol + 4)
-  r.ImGui_DrawList_AddRectFilled(dl, x, y, x + w0, y + h, C.dev, 6)
+  D.plate(dl, x, y, x + w0, y + h)
   if not sv then
   D.strip_bg(dl, x, y, h, S.guid == cg)
   if D.sicon("##pow", x, y + 4, U.power, on, on and "Bypass" or "Switch on", dl) then r.TrackFX_SetEnabled(tr, c, not on) end
@@ -29275,7 +29371,7 @@ function D.chainbox(tr, c, x, y, h)
     r.ImGui_EndPopup(ctx)
   end
   if folded then
-    r.ImGui_DrawList_AddRect(dl, x, y, x + w0, y + h, C.dev_edge, 6, 0, 1.5)
+    D.rim(dl, x, y, x + w0, y + h)
     r.ImGui_PopID(ctx)
     return w0
   end
@@ -29317,7 +29413,7 @@ function D.chainbox(tr, c, x, y, h)
       return ("Mix %d %%"):format(math.floor(r.TrackFX_GetParamNormalized(tr, c, xp) * 100 + 0.5))
     end, 1)
   end
-  r.ImGui_DrawList_AddRect(dl, x, y, x + w0, y + h, C.dev_edge, 6, 0, 1.5)
+  D.rim(dl, x, y, x + w0, y + h)
   -- its devices, inline under a grey bar with bent-down ends
   local w = w0
   if not hidden then
@@ -30424,7 +30520,7 @@ function D.rempane(tr, x, y, h)
   local tab = mas and "p" or S.rem.tab
   local t = tab == "p" and r.GetMasterTrack(0) or tr
   r.ImGui_PushID(ctx, "remotes")
-  r.ImGui_DrawList_AddRectFilled(dl, x + 3, y, x + w + 5, y + h, C.dev, 6)
+  D.plate(dl, x + 3, y, x + w + 5, y + h)
   D.pane(dl, x + 6, y + 27, x + w + 2, y + h - 3)
   local kw = mas and w - 4 or math.floor((w - 8) / 2)
   local function key(id, text, kx, tip)
@@ -30445,7 +30541,7 @@ function D.rempane(tr, x, y, h)
     D.rem_cell(t, li, lg, k, x + 8 + ((k - 1) % 4) * 52, y0 + ((k - 1) // 4) * ch, 52, ch, rts[k - 1] or {}, dl)
     r.ImGui_PopID(ctx)
   end
-  r.ImGui_DrawList_AddRect(dl, x + 3, y, x + w + 5, y + h, C.dev_edge, 6, 0, 1.5)
+  D.rim(dl, x + 3, y, x + w + 5, y + h)
   r.ImGui_PopID(ctx)
   return w + 6
 end
@@ -30454,14 +30550,20 @@ function D.trackstrip(tr, x, y, h)
   local dl = r.ImGui_GetWindowDrawList(ctx)
   local col = D.trackcol(tr)
   local sw = STRIP + 4
-  r.ImGui_DrawList_AddRectFilled(dl, x, y, x + sw, y + h, C.dev_strip)
-  r.ImGui_DrawList_AddRectFilled(dl, x, y, x + sw, y + 3, col)
-  r.ImGui_DrawList_AddRectFilled(dl, x, y + h - 3, x + sw, y + h, col)
+  local own = M.LK and M.LK.on and M.LK.track(dl, x, y, x + sw, y + h, tr)     -- (Console: all of it in the track's colour)
+  if not own then
+    r.ImGui_DrawList_AddRectFilled(dl, x, y, x + sw, y + h, C.dev_strip)
+    r.ImGui_DrawList_AddRectFilled(dl, x, y, x + sw, y + 3, col)
+    r.ImGui_DrawList_AddRectFilled(dl, x, y + h - 3, x + sw, y + h, col)
+  end
   -- what kind of track (REAPER knows): master, a folder (group), one with an instrument, audio
   local kind = D.track_kind(tr)
-  U.tracktype(dl, x + sw / 2, y + 15, kind, C.text)
   local _, name = r.GetTrackName(tr)
-  U.vcenter(dl, x + sw / 2 - 4.5, y + 28, y + h - (M.NM and 74 or 54) - (M.SCN and 20 or 0), name, C.text, 1.5, 1.6)
+  local function head(c)
+    U.tracktype(dl, x + sw / 2, y + 15, kind, c)
+    U.vcenter(dl, x + sw / 2 - 4.5, y + 28, y + h - (M.NM and 74 or 54) - (M.SCN and 20 or 0), name, c, 1.5, 1.6)
+  end
+  if own then M.LK.on_blue(head, true) else head(C.text) end
   local nm = #(S.owned.TRACK or {})
   if M.SCN and D.sicon("##tscenes", x + 2, y + h - (M.NM and 86 or 66), M.SCN.icon, M.SCN.st.open, "Scenes: up to eight sounds of the whole chain,\nand a morph from one to another", dl) then M.SCN.toggle() end
   if D.sicon("##trem", x + 2, y + h - (M.NM and 66 or 46), U.i_remote, S.rem.open, "Remotes: eight knobs for this track,\neight for the whole project", dl) then
@@ -30475,6 +30577,7 @@ function D.trackstrip(tr, x, y, h)
     .. " modulators" .. (nm > 0 and (" (" .. nm .. ")") or "") .. "\n(route them to other tracks too)", dl) then
     S.vm.TRACK = not S.vm.TRACK
   end
+  if own then M.LK.blue = false end
   r.ImGui_SetCursorScreenPos(ctx, x, y)
   r.ImGui_InvisibleButton(ctx, "##trackstrip", sw, math.max(1, h - (M.NM and 70 or 50) - (M.SCN and 20 or 0)))
   if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx, name .. "  (" .. (kind == "instrument" and "MIDI" or kind) .. " track)") end
@@ -30947,9 +31050,9 @@ function D.row(tr)
     local dl = r.ImGui_GetWindowDrawList(ctx)
     local tw = D.modpanes_w(tr, "TRACK")
     r.ImGui_PushID(ctx, "trackmods")
-    r.ImGui_DrawList_AddRectFilled(dl, x + 3, ry, x + tw + 5, ry + rh, C.dev, 6)
+    D.plate(dl, x + 3, ry, x + tw + 5, ry + rh)
     D.modpanes(tr, "TRACK", x + 4, ry, rh, dl)
-    r.ImGui_DrawList_AddRect(dl, x + 3, ry, x + tw + 5, ry + rh, C.dev_edge, 6, 0, 1.5)
+    D.rim(dl, x + 3, ry, x + tw + 5, ry + rh)
     r.ImGui_PopID(ctx)
     x = x + tw + 6
   end
@@ -31100,6 +31203,7 @@ local function frame()
     S.scan_count, S.scan_t = -1, 0
   end
   S.sv = M.SV ~= nil and M.SV.on()
+  if M.LK then M.LK.frame() end
   if not tr then
     if M.CTL then M.CTL.tick(nil) end
     if S.sv then M.SV.frame(nil) return end

@@ -217,8 +217,11 @@ function AN.body(tr, i, guid, x, y, w, h, dl)
   local c0, c1 = y1 + 13, y1 + 13 + sh
   local gw, gh = x1 - x0, y1 - y0
   local function fx(f) return x0 + gw * math.log(f / 20, 1000) end
-  r.ImGui_DrawList_AddRectFilled(dl, x0, y0, x1, y1, 0x0B0B0BFF, 2)
-  r.ImGui_DrawList_AddRectFilled(dl, x0, c0, x1, c1, 0x0B0B0BFF, 2)
+  local function glass(ax, ay, bx, by)             -- (the Hardware look: a screen of green glass)
+    if not (M.LK and M.LK.screen(dl, ax, ay, bx, by, true)) then r.ImGui_DrawList_AddRectFilled(dl, ax, ay, bx, by, 0x0B0B0BFF, 2) end
+  end
+  glass(x0, y0, x1, y1)
+  glass(x0, c0, x1, c1)
   for dec = 1, 4 do
     for m = 1, 9 do
       local f = m * 10 ^ dec
@@ -338,7 +341,7 @@ function AN.body(tr, i, guid, x, y, w, h, dl)
   -- the stereo picture: mono stands upright, left leans left, out of phase lies flat
   local px0, px1, py0, py1 = x + nw + 2, x + w - 6, ry, y + h - 24
   local cx, cy, R = (px0 + px1) / 2, (py0 + py1) / 2, math.min(px1 - px0, py1 - py0) / 2 - 4
-  r.ImGui_DrawList_AddRectFilled(dl, px0, py0, px1, py1, 0x0B0B0BFF, 2)
+  glass(px0, py0, px1, py1)
   r.ImGui_DrawList_AddQuad(dl, cx, cy - R, cx + R, cy, cx, cy + R, cx - R, cy, 0x2C2C2CFF, 1)
   r.ImGui_DrawList_AddLine(dl, cx, cy - R, cx, cy + R, 0x242424FF, 1)
   r.ImGui_DrawList_AddLine(dl, cx - R, cy, cx + R, cy, 0x242424FF, 1)
