@@ -1,6 +1,6 @@
 -- @description TK Theme Arc: settings
 -- @author TouristKiller
--- @version 0.10.2
+-- @version 0.10.3
 -- @about
 --   The settings window of TK Theme Arc. A click on the logo in the transport opens it,
 --   another click closes it. It needs no extensions, except for hiding the menu bar.

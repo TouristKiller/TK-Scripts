@@ -1107,8 +1107,13 @@ v1.0.0:
 
   <category name="TK Theme Arc">
     <reapack name="TK_Theme_Arc" type="script" desc="TK Theme Arc">
-    <version name="0.10.2" author="TouristKiller" time="2027-01-01T22:34:17Z">
-      <changelog><![CDATA[v0.10.2:
+    <version name="0.10.3" author="TouristKiller" time="2027-01-02T11:59:59Z">
+      <changelog><![CDATA[v0.10.3:
++ Colours follow one rule now: grey is fixed or off, blue is live. The README explains it, with the exceptions
++ The marker buttons and the timebase icons in the transport are grey, because their blue had no meaning
++ Fixed: sends to a MIDI hardware output look like the other sends now
+
+v0.10.2:
 + Fixed: the gain values in the mixer used two different fonts
 + One font everywhere: item names, lists and the transport values now use Bahnschrift too
 + Clearer lines at the start of each measure, in the arrange and in the MIDI editor

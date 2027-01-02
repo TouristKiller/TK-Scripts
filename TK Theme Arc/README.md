@@ -51,6 +51,29 @@ the action list (*New action > Load ReaScript*). The logo finds the script only 
 
 ![Track panel and arrange](images/arrange.png)
 
+## What the colours mean
+
+**Grey is fixed or off. Blue is live: what is on, what is selected, or the value you set.**
+
+Three colours are kept for things you should not miss:
+
+- **Red**: recording or overwriting, and clipping
+- **Yellow**: you listen here (solo and the play cursor)
+- **Orange**: taken out of the signal (mute and bypass)
+
+So the ruler and the measure lines are grey, because they are a fixed scale. The edit cursor and the
+time selection in them are blue. The mono button of the master is grey in stereo, because mono is off.
+
+There are a few exceptions, and they are there for a reason:
+
+- The logo and the arcs in the transport and the mixer are blue. They are the signature of Arc.
+- Only the main value is blue, like the volume. Smaller values, like pan and the play rate, stay grey to
+  keep things calm.
+- Meters go from blue to yellow and red, as you would expect from a meter.
+- Width is blue, and orange below zero.
+- In the track list of the MIDI editor an open lock is blue: that track can be edited.
+- Markers, envelopes and groups have colours of their own, so you can tell them apart.
+
 ## Settings
 
 ![Settings](images/settings.png)
