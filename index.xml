@@ -882,7 +882,7 @@ v1.0.28:
 
  <category name="TK Theme Bit">
     <reapack name="TK_Theme_Bit" type="script" desc="TK Theme Bit">
-    <version name="0.9.72" author="TouristKiller" time="2026-12-31T12:51:06Z">
+    <version name="0.9.73" author="TouristKiller" time="2027-01-02T01:35:03Z">
      <source main="main" file="TK_Theme_Bit_Settings.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Settings.lua</source>
      <source main="main" file="TK_Theme_Bit_File_Menu.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_File_Menu.lua</source>
      <source main="main" file="TK_Theme_Bit_Add_Menu.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Add_Menu.lua</source>
@@ -925,6 +925,8 @@ v1.0.28:
      <source file="notes/json.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/notes/json.lua</source>
      <source file="TK_Theme_Bit_Faces.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Faces.lua</source>
      <source file="TK_Theme_Bit_Scenes.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Scenes.lua</source>
+     <source file="TK_Theme_Bit_Analyzer.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Analyzer.lua</source>
+     <source file="TK_Theme_Bit_Large.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Large.lua</source>
      <source file="TK_Theme_Bit_Wavetables.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Wavetables.lua</source>
      <source file="TK_Theme_Bit_Controller.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Controller.lua</source>
      <source file="TK_Theme_Bit_Groove.lua">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK_Theme_Bit_Groove.lua</source>
@@ -957,7 +959,9 @@ v1.0.28:
      <source type="theme" file="TK Theme Bit.ReaperThemeZip">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK%20Theme%20Bit.ReaperThemeZip</source>
      <source type="theme" file="TK Theme Bit.ReaperTheme">https://github.com/TouristKiller/TK-Scripts/raw/master/TK%20Theme%20Bit/TK%20Theme%20Bit.ReaperTheme</source>
      <changelog><![CDATA[
-+ Fixed: the clip launcher could stop with an ImGui_PushFont error when its first question, or the window to add a clip, stayed open for a few seconds
++ New: Bit Analyzer, a device that shows the spectrum, the phase per band and the stereo picture of the sound at its place in the chain; narrow or wide, and it reads what a band loses in mono
++ New: Large view - a key with two arrows opens a device large, over the arrange or in a window of its own that you can dock. It follows the device you choose, or stays on one with PIN
++ Large view is on the devices with a picture: Bit Sampler, EQ, Analyzer, Compressor, Filter, Delay and Grains, and the Bit panels of ReaEQ, ReaComp, ReaXcomp, ReaLimit, ReaGate, ReaDelay, ReaVerbate, FabFilter, Valhalla, Kilohearts, TDR Nova and OTT
 ]]></changelog>
     </version>
     </reapack>

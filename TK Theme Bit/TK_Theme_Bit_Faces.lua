@@ -219,6 +219,7 @@ local function screen(dl, x0, y0, x1, y1)           -- (dark glass with a light 
 end
 -- the key back to the parameter list
 local function listkey(dl, guid, x, y)
+  if S.inbig then return end
   local hit, hov = D.nhit("##fclist", x, y, 18, 16, "Show the parameter list")
   for k = 0, 2 do r.ImGui_DrawList_AddLine(dl, x + 4, y + 4.5 + k * 4, x + 14, y + 4.5 + k * 4, hov and C.text or 0x7A7A7AFF, 1.3) end
   if hit then S.smplist[guid] = true end
@@ -239,6 +240,13 @@ end
 FC.MAKERS = { { "^rea", "COCKOS", 0xB4B4B4FF }, { "^tdr ", "TOKYO DAWN LABS", 0x3FB4FFFF }, { "^diva", "U-HE", 0xE56BFFFF }, { "^vital", "VITAL AUDIO", 0x8EDB3CFF },
   { "^ott", "XFER RECORDS", 0xFF6FB5FF }, { "^khs ", "KILOHEARTS", 0x2FD6A3FF }, { "^valhalla", "VALHALLA DSP", 0x9C8BFFFF }, { "^fabfilter", "FABFILTER", 0xFFB52EFF } }
 for _, e in ipairs(FC.MAKERS) do FC.MAKERS[e[2]] = e[3] end
+-- a picture beside its controls: in the large view under each other when there is room (the picture as wide as the
+-- panel), else the picture gets the width that is left. Its right and lower edge, then the controls: x, y, width, height
+function FC.split(map, x, y, w, h, need, most)
+  if S.inbig and h >= need + 190 then return x + w - 6, y + h - need - 4, x + 9, y + h - need, math.min(w - 20, most), need end
+  local pw = S.inbig and math.max(map.pw, math.floor(w - (map.w - map.pw) * 1.2)) or map.pw
+  return x + 5 + pw, y + h - 6, x + pw + 14, y, w - pw - 21, h
+end
 function FC.maker(map)
   if map.maker == nil then
     map.maker = false
@@ -382,8 +390,9 @@ function FC.eq(c, tr, i, guid, x, y, w, h, dl)
   local np = math.floor(gw / (gw > 500 and 4.5 or 3)) + 1
   sig[#sig + 1] = np
   sig = table.concat(sig, "|")
-  local cv = FC.curve[guid]
-  if not cv or cv.sig ~= sig then cv = FC.curves(map, bands, np, sr, cv); cv.sig = sig; FC.curve[guid] = cv end
+  local ck = S.inbig and guid .. "L" or guid        -- (the large view has a curve of its own size)
+  local cv = FC.curve[ck]
+  if not cv or cv.sig ~= sig then cv = FC.curves(map, bands, np, sr, cv); cv.sig = sig; FC.curve[ck] = cv end
   local step = gw / (np - 1)
   local hot = FC.hov and FC.hov.g == guid and FC.hov.b
   -- (each band: a soft light between its curve and 0 dB, the chosen one brighter)
@@ -641,7 +650,7 @@ function FC.comp(c, tr, i, guid, x, y, w, h, dl)
   gy1 = gy0 + gh
   ---------------- the curve: in (across) and out (up), -60 to 0 dB
   local gx0 = x + 5
-  local gx1 = gx0 + math.min(gh, 170)
+  local gx1 = gx0 + math.min(gh, S.inbig and math.max(170, w * 0.4) or 170)
   local gw = gx1 - gx0
   FC.head(dl, c, gx0, gy0 - FC.band(c), gx1, gy1)
   r.ImGui_DrawList_PushClipRect(dl, gx0, gy0, gx1, gy1, true)
@@ -737,7 +746,7 @@ function FC.reduction(c, tr, i, guid, x, y, w, dl, gx1, gy0, gy1, ok, gnow, COL)
   local hx0, hx1 = gx1 + 5, x + w - 31
   screen(dl, hx0, gy0 - FC.band(c), hx1, gy1)
   if map.bar then FC.VP.bar({ tr = tr, i = i, guid = guid, col = COL }, dl, hx0 + 4, gy0 - 21, math.min(240, hx1 - hx0 - 8)) end
-  local n = math.max(8, math.floor((hx1 - hx0) / 2))
+  local n = math.max(8, math.min(400, math.floor((hx1 - hx0) / 2)))
   local hs = M.hist(guid .. "fc", 0, 0, gnow, n)
   local top = 0
   for k = 0, n - 1 do top = math.max(top, hs.c[k]) end
@@ -1542,7 +1551,7 @@ function FC.deess(c, tr, i, guid, x, y, w, h, dl)
   local gh = math.max(30, gy1 - gy0)
   gy1 = gy0 + gh
   local gx0 = x + 5
-  local gw = math.min(210, w * 0.42)
+  local gw = S.inbig and w * 0.42 or math.min(210, w * 0.42)
   local gx1 = gx0 + gw
   FC.head(dl, c, gx0, gy0 - FC.band(c), gx1, gy1)
   local LO, HI = math.log(400), math.log(20000)
@@ -1828,19 +1837,20 @@ function FC.pror(c, tr, i, guid, x, y, w, h, dl)
   local live = r.TrackFX_GetEnabled(tr, i)
   local o = { tr = tr, i = i, guid = guid, dl = dl, live = live, col = live and map.col or 0x7A7A7AFF }
   local m = map[prr.tab[guid] or ""]
+  local x1, y1, rx, cy, rw, ch = FC.split(map, x, y, w, h, 186, map.kind == "snap" and math.max(480, (map.cols or 3) * 120) or 820)
   if m then
     c.sub = c.sub or {}
     m.maker = FC.maker(map)
     c.sub[m] = c.sub[m] or { map = m }
-    FC.eq(c.sub[m], tr, i, guid, x, y, map.pw + 10, h, dl)
+    FC.eq(c.sub[m], tr, i, guid, x, y, x1 - x + 5, y1 + 6 - y, dl)
   else
-    local x0, x1, y1 = x + 5, x + 5 + map.pw, y + h - 6
+    local x0 = x + 5
     local y0 = FC.head(dl, c, x0, y + 5, x1, y1)
     prr.tabs(o, dl, x0 + 84, y + 8)
     prr.tail(o, c, dl, x0, y0, x1, y1)
   end
-  local rx, rw = x + map.pw + 14, w - map.pw - 22
-  FC.VP.bar(o, dl, rx, y + 8, rw - 24)
+  y, h = cy, ch
+  FC.VP.bar(o, dl, rx, y + 8, math.min(rw - 24, S.inbig and 300 or 1e9))
   listkey(dl, guid, x + w - 25, y + 8)
   local ky = y + 34
   local function sw(id, k, kx, kw, label, tip) local on = r.TrackFX_GetParamNormalized(tr, i, P[k]) >= 0.5; key(dl, tr, i, P[k], id, kx, ky, kw, label, on, on and 0 or 1, tip, label:lower(), o.col) end
@@ -1873,7 +1883,7 @@ function FC.lim(c, tr, i, guid, x, y, w, h, dl)
   local gh = math.max(30, gy1 - gy0)
   gy1 = gy0 + gh
   local gx0 = x + 5
-  local gx1 = gx0 + math.min(gh, 170)
+  local gx1 = gx0 + math.min(gh, S.inbig and math.max(170, w * 0.4) or 170)
   local gw = gx1 - gx0
   local lo, hi = -48, 6
   FC.head(dl, c, gx0, gy0 - FC.band(c), gx1, gy1)
@@ -3664,10 +3674,11 @@ function FC.snap(c, tr, i, guid, x, y, w, h, dl)
   function o.get(p) return r.TrackFX_GetParamNormalized(tr, i, p) end
   function o.now(p) return F.played(tr, i, p) end
   function o.v(k) return (value(tr, i, guid, P[k], F.played(tr, i, P[k]))) end
-  local x0, y0, x1, y1 = x + 5, y + 5, x + 5 + map.pw, y + h - 6
+  local x0, y0 = x + 5, y + 5
+  local x1, y1, rx, cy, rw, ch = FC.split(map, x, y, w, h, 186, map.kind == "snap" and math.max(480, (map.cols or 3) * 120) or 820)
   y0 = FC.head(dl, c, x0, y0, x1, y1)
   SN[map.pic](o, c, dl, x0, y0, x1, y1)
-  local rx, rw = x1 + 9, w - map.pw - 21
+  y, h = cy, ch
   text(dl, rx, y + 8, map.name, o.col, true, 11)
   listkey(dl, guid, x + w - 25, y + 5)
   local top, cols = SN[map.pic .. "_top"], map.cols or 3
@@ -4852,10 +4863,11 @@ function FC.valhalla(c, tr, i, guid, x, y, w, h, dl)
     if e and now > e.t + 0.5 then e.t = now + 0.01 end   -- (its text can change while the knob stands still)
     return (value(tr, i, guid, P[k], F.played(tr, i, P[k])))
   end
-  local x0, y0, x1, y1 = x + 5, y + 5, x + 5 + map.pw, y + h - 6
+  local x0, y0 = x + 5, y + 5
+  local x1, y1, rx, cy, rw, ch = FC.split(map, x, y, w, h, 186, 820)
   y0 = FC.head(dl, c, x0, y0, x1, y1)
   VH[map.pic](o, c, dl, x0, y0, x1, y1)
-  local rx, rw = x1 + 9, w - map.pw - 21
+  y, h = cy, ch
   VP.bar(o, dl, rx, y + 5, math.min(rw - 26, 300))
   listkey(dl, guid, x + w - 25, y + 5)
   VH[map.pic .. "_top"](o, c, dl, rx, y + 28, rw)

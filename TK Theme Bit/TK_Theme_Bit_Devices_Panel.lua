@@ -10129,6 +10129,23 @@ do
     MODS.all[#MODS.all + 1] = "scenes"
   end
 end
+-- Bit Analyzer (TK_Theme_Bit_Analyzer.lua): spectrum, correlation per band and the stereo picture
+do
+  local kdir = (({ r.get_action_context() })[2] or ""):match("^(.*)[/\\]") or "."
+  local ok, v = pcall(dofile, kdir .. "/TK_Theme_Bit_Analyzer.lua")
+  M.AN = (ok and type(v) == "table") and v or nil
+  if M.AN then
+    M.AN.init({ M = M, F = F, S = S, H = H, U = U, D = D, C = C, ctx = function() return ctx end, fonts = function() return font, font_bold end })
+    MODS.anlz = { label = "Bit Analyzer", menu = "Bit Analyzer", desc = "TK Bit Analyzer", file = "TK Bit Analyzer.jsfx", src = M.AN.SRC }
+  end
+end
+-- Large view (TK_Theme_Bit_Large.lua): a device's panel over the arrange or in a window of its own
+do
+  local kdir = (({ r.get_action_context() })[2] or ""):match("^(.*)[/\\]") or "."
+  local ok, v = pcall(dofile, kdir .. "/TK_Theme_Bit_Large.lua")
+  M.LV = (ok and type(v) == "table") and v or nil
+  if M.LV then M.LV.init({ M = M, F = F, S = S, H = H, U = U, D = D, C = C, ctx = function() return ctx end, fonts = function() return font, font_bold end }) end
+end
 if M.NM then MODS.all[#MODS.all + 1] = "notemod" end
 if M.GR then MODS.all[#MODS.all + 1] = "groove" end
 for _, k in ipairs(MODS.order) do MODS.all[#MODS.all + 1] = k end
@@ -14007,8 +14024,20 @@ function D.eq_body(tr, i, guid, x, y, w, h, dl)
   for f, t in pairs({ [20] = "20", [100] = "100", [1000] = "1k", [10000] = "10k" }) do
     r.ImGui_DrawList_AddTextEx(dl, font, 10, fx(f) + 2, gy0 + 1, 0x5A5A5AFF, t)
   end
+  if S.inbig then                                -- (room for more numbers)
+    for f, t in pairs({ [50] = "50", [200] = "200", [500] = "500", [2000] = "2k", [5000] = "5k" }) do
+      r.ImGui_DrawList_AddTextEx(dl, font, 10, fx(f) + 2, gy0 + 1, 0x5A5A5AFF, t)
+    end
+  end
   -- the spectrum (only while the EQ measures)
   D.spectrum(dl, guid, slot, gx0, gx1, gy0, gy1, true)
+  if S.inbig then                                -- (over the spectrum, which covers what is under it)
+    r.ImGui_DrawList_AddLine(dl, gx0, gmid, gx1, gmid, 0x3A3A3AFF, 1)
+    for _, k in ipairs(gh >= 150 and { 1, 0.5, 0, -0.5, -1 } or { 1, 0, -1 }) do
+      local d = k * range
+      r.ImGui_DrawList_AddTextEx(dl, font, 10, gx0 + 4, H.clamp(dy(d) - 13, gy0 + 13, gy1 - 13), 0x8A8A8AFF, d == 0 and "0 dB" or ("%+g"):format(d))
+    end
+  end
   -- the curve (computed again only when a value or the size changed)
   local sig = { gw, gh, range, sr }
   for b = 1, 8 do
@@ -14016,7 +14045,8 @@ function D.eq_body(tr, i, guid, x, y, w, h, dl)
     sig[#sig + 1] = e.on and ("%d:%d:%.2f:%.2f:%.3f:%d"):format(b, e.t, e.fe, e.g, e.q, e.sl) or "-"
   end
   sig = table.concat(sig, "|")
-  local cv = S.eqcurve[guid]
+  local ck = S.inbig and guid .. "L" or guid      -- (the large view has a curve of its own size)
+  local cv = S.eqcurve[ck]
   if not cv or cv.sig ~= sig then
     cv = { sig = sig, x = {}, db = {}, dev = {} }
     local stages = {}
@@ -14024,7 +14054,7 @@ function D.eq_body(tr, i, guid, x, y, w, h, dl)
       local e = bands[b]
       if e.on then stages[b] = M.eq_stages(e.t, e.fe, e.g, e.q, e.sl, sr) end
     end
-    local np = math.floor(gw / 2) + 1
+    local np = math.min(math.floor(gw / 2), 450) + 1
     for k = 0, np - 1 do
       local t = k / (np - 1)
       local f = 20 * 1000 ^ t
@@ -14044,7 +14074,7 @@ function D.eq_body(tr, i, guid, x, y, w, h, dl)
       -- row moves the curve with the device without computing it again)
       cv.x[k + 1], cv.db[k + 1], cv.dev[k + 1] = t, tot, dev
     end
-    S.eqcurve[guid] = cv
+    S.eqcurve[ck] = cv
   end
   local ylo, yhi = gy0 - 40, gy1 + 40
   for k = 2, #cv.x do
@@ -15204,11 +15234,16 @@ function M.smp_peaks(file, cols)
     end
   end
   if c.len <= 0 then M.smp_retry(file) return nil end
+  local src0 = c.src
+  if S.inbig then                                 -- (the large view: finer, and kept apart, or the two would read by turns)
+    c.big = c.big or { cols = -1, len = c.len, nch = c.nch }
+    c = c.big
+  end
   if c.cols ~= cols then
     local rate = math.min(8000, cols / c.len)
     local n = math.max(1, math.floor(c.len * rate))
     local buf = r.new_array(n * c.nch * 2)
-    local rv = math.floor(r.PCM_Source_GetPeaks(c.src, rate, 0, c.nch, n, 0, buf))
+    local rv = math.floor(r.PCM_Source_GetPeaks(src0, rate, 0, c.nch, n, 0, buf))
     local got = rv & 0xFFFFF
     if got < 1 then M.smp_retry(file) return nil end
     local t = buf.table()
@@ -15783,6 +15818,7 @@ function M.slice_to_drum(tr, g, file, starts, en, replace)
 end
 S.slice = {}
 S.smpz, S.smpvz = {}, {}
+M.SMPW = SMPW
 function D.smp_body(tr, i, guid, x, y, w, h, dl)
   local m = M.smp_map(tr, i, guid)
   local own = M.smp_own(tr, i)
@@ -15873,7 +15909,9 @@ function D.smp_body(tr, i, guid, x, y, w, h, dl)
     local mx, my = r.ImGui_GetMousePos(ctx)
     sli.pos = { mx + 12, my - 40 }
   end
-  if sli.open then
+  local slfr = r.ImGui_GetFrameCount(ctx)          -- (drawn in the row and large at once: its window only once)
+  if sli.open and sli.fr ~= slfr then
+    sli.fr = slfr
     local SW = 300                                  -- (the window's inner width)
     if sli.pos then r.ImGui_SetNextWindowPos(ctx, sli.pos[1], sli.pos[2], r.ImGui_Cond_Appearing()) end
     local wf = r.ImGui_WindowFlags_AlwaysAutoResize() | r.ImGui_WindowFlags_NoCollapse()
@@ -16167,11 +16205,13 @@ function D.smp_body(tr, i, guid, x, y, w, h, dl)
   r.ImGui_DrawList_AddRectFilled(dl, rbx, y + 4, rbx + 84, y + 21, (rh or ra) and 0x2C2C2CFF or 0x1C1C1CFF, 3)
   r.ImGui_DrawList_AddTextEx(dl, font_bold, 9, rbx + 6, y + 8, C.dim, "ROOT")
   r.ImGui_DrawList_AddTextEx(dl, font_bold, 11, rbx + 36, y + 6, root and C.value or 0x707070FF, root and H.note(root) or "off")
-  r.ImGui_SetCursorScreenPos(ctx, mx1 - 22, y + 4)
-  if r.ImGui_InvisibleButton(ctx, "##smplist", 20, 17) then S.smplist[guid] = true end
-  local lh = r.ImGui_IsItemHovered(ctx)
-  if lh then r.ImGui_SetTooltip(ctx, "Show all of the sampler's parameters (the list has a key back)") end
-  U.i_list(dl, mx1 - 12, y + 12, lh and C.text or C.icon)
+  if not S.inbig then
+    r.ImGui_SetCursorScreenPos(ctx, mx1 - 22, y + 4)
+    if r.ImGui_InvisibleButton(ctx, "##smplist", 20, 17) then S.smplist[guid] = true end
+    local lh = r.ImGui_IsItemHovered(ctx)
+    if lh then r.ImGui_SetTooltip(ctx, "Show all of the sampler's parameters (the list has a key back)") end
+    U.i_list(dl, mx1 - 12, y + 12, lh and C.text or C.icon)
+  end
 
   -- the wave (zoomed: S.smpz[guid] = the part on show, 0..1), start / end (yellow flags), loop start
   local secH = 84
@@ -16200,8 +16240,9 @@ function D.smp_body(tr, i, guid, x, y, w, h, dl)
       local lmid = wy0 + lh * (ch - 0.5)
       local cmx, cmn = c.mx[ch], c.mn[ch]
       local amp = lh / 2 * vz - 1
-      for px = 0, math.floor(ww) - 1 do
-        local t0, t1 = xt(wx0 + px), xt(wx0 + px + 1)
+      local wide = S.inbig and ww > 1000 and 2 or 1     -- (very wide: two pixels a column, half the lines)
+      for px = 0, math.floor(ww) - wide, wide do
+        local t0, t1 = xt(wx0 + px), xt(wx0 + px + wide)
         local k0 = H.clamp(math.floor(t0 * c.n) + 1, 1, c.n)
         local k1 = H.clamp(math.max(k0, math.floor(t1 * c.n)), 1, c.n)
         local a, b = -1, 1
@@ -16210,9 +16251,9 @@ function D.smp_body(tr, i, guid, x, y, w, h, dl)
           if cmn[k] < b then b = cmn[k] end
         end
         local t = (t0 + t1) / 2
-        r.ImGui_DrawList_AddLine(dl, wx0 + px + 0.5, math.max(lmid - lh / 2, lmid - a * amp),
-          wx0 + px + 0.5, math.min(lmid + lh / 2, lmid - b * amp + 1),
-          (t >= st and t <= en) and 0xD8D8D8FF or 0x505050FF, 1)
+        r.ImGui_DrawList_AddLine(dl, wx0 + px + wide / 2, math.max(lmid - lh / 2, lmid - a * amp),
+          wx0 + px + wide / 2, math.min(lmid + lh / 2, lmid - b * amp + 1),
+          (t >= st and t <= en) and 0xD8D8D8FF or 0x505050FF, wide)
       end
       r.ImGui_DrawList_AddLine(dl, wx0, lmid, wx1, lmid, 0x2A2A2AFF, 1)
       if ch > 1 then r.ImGui_DrawList_AddLine(dl, wx0, wy0 + lh * (ch - 1), wx1, wy0 + lh * (ch - 1), 0x1E1E1EFF, 1) end
@@ -17647,6 +17688,7 @@ function M.devkind(tr, i)
       or (on:sub(-17) == "TK Bit Compressor" or id:find("TK Bit Compressor.jsfx", 1, true)) and "comp"
       or (on:sub(-12) == "TK Bit Delay" or id:find("TK Bit Delay.jsfx", 1, true)) and "delay"
       or (on:sub(-13) == "TK Bit Grains" or id:find("TK Bit Grains.jsfx", 1, true)) and "grains"
+      or M.AN and (on:sub(-15) == "TK Bit Analyzer" or id:find("TK Bit Analyzer.jsfx", 1, true)) and "anlz"
       or (on:sub(-14) == "TK Bit Limiter" or id:find("TK Bit Limiter.jsfx", 1, true)) and "lim"
       or (on:sub(-19) == "TK Bit Audio Filter" or id:find("TK Bit Audio Filter.jsfx", 1, true)) and "afilt" or false
     S.ndk[g] = c
@@ -17666,6 +17708,7 @@ local NOTEFX = { echo = { "notecho", "TK Bit Note Echo", "Echo", "Note Echo" }, 
   comp = { "comp", "TK Bit Compressor", "Compressor", "Compressor" }, lim = { "lim", "TK Bit Limiter", "Peak Limiter", "Limiter" },
   delay = { "delay", "TK Bit Delay", "Delay", "Bit Delay" },
   grains = { "grains", "TK Bit Grains", "Grains", "Bit Grains" },
+  anlz = { "anlz", "TK Bit Analyzer", "Analyzer", "Bit Analyzer" },
   afilt = { "afilt", "TK Bit Audio Filter", "Filter", "Bit Filter" } }
 function M.add_notefx(tr, pos, kind)
   local nf = NOTEFX[kind]
@@ -19456,6 +19499,7 @@ end
 -- a history of a device's levels (in, out, gain reduction), 30 entries a second whatever the frame
 -- rate; returns the ring: h.n entries, h.i the newest
 function M.hist(key, a, b, c, n)
+  if S.inbig then key = key .. "L" end             -- (the large view is wider: a history of its own)
   S.lvhist = S.lvhist or {}
   local h = S.lvhist[key]
   if not h or h.n ~= n then
@@ -19498,7 +19542,9 @@ function D.comp_body(tr, i, guid, x, y, w, h, dl)
   if not S.comp_inst then S.comp_inst = true; M.install("comp") end
   local pt, pb = y + 3, y + h - 3
   local sy = (pb - pt) / 209
-  local function Y(v) return pt + v * sy end
+  local big, ex = S.inbig and sy >= 1, S.inbig and math.max(0, w - M.COMPW) or 0
+  -- (large: what is at the top stays there, what is at the bottom too; the graph and the meters between them grow)
+  local function Y(v) return big and (v <= 120 and pt + v or pb - 209 + v) or pt + v * sy end
   local LBL = 0xB4B4B4FF
   local thr, ratio = pv(tr, i, 0), pv(tr, i, 1)
   local col = math.floor(pv(tr, i, 23) + 0.5)
@@ -19508,8 +19554,8 @@ function D.comp_body(tr, i, guid, x, y, w, h, dl)
   local function ms(v) return v < 10 and ("%.2f ms"):format(v) or v < 100 and ("%.1f ms"):format(v) or ("%d ms"):format(math.floor(v + 0.5)) end
   -- the panes
   local ix0, ix1 = x + 3, x + 76
-  local mx0, mx1 = x + 79, x + 412
-  local ox0, ox1 = x + 415, x + 488
+  local mx0, mx1 = x + 79, x + 412 + ex
+  local ox0, ox1 = x + 415 + ex, x + 488 + ex
   U.vpane(dl, ix0, pt, ix1, pb, 0x0F0F0FFF, 0x040404FF)
   U.vpane(dl, mx0, pt, mx1, pb, 0x151515FF, 0x010101FF)
   U.vpane(dl, ox0, pt, ox1, pb, 0x0F0F0FFF, 0x040404FF)
@@ -19592,7 +19638,7 @@ function D.comp_body(tr, i, guid, x, y, w, h, dl)
     r.ImGui_EndPopup(ctx)
   end
   -- the graph: in -60..0 dB across, out -60..0 dB up (as Bitwig: the knee where the threshold is)
-  local gx0, gx1, gy0, gy1 = mx0 + 8, mx0 + 228, Y(31), Y(143)
+  local gx0, gx1, gy0, gy1 = mx0 + 8, mx0 + 228 + ex, Y(31), Y(143)
   r.ImGui_DrawList_AddRectFilled(dl, gx0, gy0, gx1, gy1, 0x000000FF, 3)
   local kn = chr == 1 and knee + 8 or (chr == 2 or chr == 5) and knee * 0.5 or chr == 3 and knee + 4 or chr == 4 and knee + 2 or knee
   local slope = -math.min(1, ratio + (1 - ratio) * (chr == 2 and 0.33 or chr == 5 and 0.5 or 0))
@@ -19618,7 +19664,7 @@ function D.comp_body(tr, i, guid, x, y, w, h, dl)
   -- gradient with a grey line on top), the input above it in dark grey, the gain reduction hanging
   -- from the top as a band of colours
   local dnow = pv(tr, i, 22)
-  local hcw = 2
+  local hcw = math.max(2, math.ceil((gx1 - gx0) / 300))
   local hn = math.floor((gx1 - gx0) / hcw)
   local hs = M.hist(guid .. "c", dnow, math.max(pv(tr, i, 20), pv(tr, i, 21)), pv(tr, i, 17), hn)
   local function hy(d) return gy1 - (gy1 - gy0) * H.clamp((d + 60) / 60, 0, 1) end
@@ -19673,6 +19719,7 @@ function D.comp_body(tr, i, guid, x, y, w, h, dl)
   -- the four knobs under the graph
   local ky, kl = Y(173), Y(193)
   local kxs = { mx0 + 36, mx0 + 88, mx0 + 145, mx0 + 201 }
+  for k = 1, 4 do kxs[k] = kxs[k] + math.min(ex, 260) * (k - 0.5) / 4 end
   D.bwknob(tr, i, 0, "##cthr", dl, kxs[1], ky, 15, "light", "threshold", function() return ("Threshold %.1f dB"):format(pv(tr, i, 0)) end, 0.75, false, 0x3586E5FF, 1)
   D.bwlabel(dl, kxs[1], kl, "Threshold", LBL)
   D.bwknob(tr, i, 1, "##crat", dl, kxs[2], ky, 15, "light", "ratio", function()
@@ -19683,7 +19730,7 @@ function D.comp_body(tr, i, guid, x, y, w, h, dl)
   D.bwknob(tr, i, 3, "##crel", dl, kxs[4], ky, 15, "light", "release", function() return "Release " .. ms(2200 * pv(tr, i, 3) ^ 3) end, 0.3794)
   D.bwlabel(dl, kxs[4], kl, "Release", LBL)
   -- the right column: character + Auto Timing, Mix, Knee, Relax, mode
-  local bx0, bx1 = mx0 + 240, mx0 + 320
+  local bx0, bx1 = mx0 + 240 + ex, mx0 + 320 + ex
   local bcx = (bx0 + bx1) / 2
   r.ImGui_DrawList_AddRectFilled(dl, bx0, Y(3), bx1, Y(91), 0x040404FF, 4)
   local vy = Y(12)
@@ -22463,6 +22510,7 @@ function BR.bitdevs(tr)
   add("Bit Filter", "fx", "Filter", "Low, high or band pass: clean, Moog-style ladder or MS-20 style, with drive, left and right apart, a looping envelope, keytrack and velocity", function(p) M.add_notefx(tr, p, "afilt") end)
   add("Bit Delay", "fx", "Delay", "Echoes: in time, as ping-pong, blurred into a reverb or backwards, with ducking and Forever (Bitwig's Delay+)", function(p) M.add_notefx(tr, p, "delay") end)
   add("Bit Grains", "fx", "Granular", "Plays small pieces of the sound: clouds, shimmer, stutters and frozen pads, with pitch steps in the project's key", function(p) M.add_notefx(tr, p, "grains") end)
+  if M.AN then add("Bit Analyzer", "fx", "Analyzer", "Shows the spectrum, the phase of left and right per band, and the stereo picture. The sound passes through unchanged", function(p) M.add_notefx(tr, p, "anlz") end) end
   add("Bit Compressor", "fx", "Dynamics", "Compressor with characters, colours, sidechain and its curve (Bitwig's Compressor+)", function(p) M.add_notefx(tr, p, "comp") end)
   add("Bit Limiter", "fx", "Dynamics", "A look-ahead brickwall limiter (Bitwig's Peak Limiter)", function(p) M.add_notefx(tr, p, "lim") end)
   add("Bit Sampler", "inst", "Sampler", "Plays a sample on the keys: its wave, loop, pitch, filter and envelope", function(p) M.add_sampler(tr, p) end)
@@ -24105,7 +24153,7 @@ function D.device(tr, i, x, y, h, nested)
   local nmods = #(S.owned[guid] or {})
   local folded = D.folded(tr, guid)
   local w = folded and (STRIP + 1) or (STRIP + D.modpanes_w(tr, guid) + (showr and RPW or 0) + (eq and EQW or smpv and SMPW + (M.smp_own(tr, i) and 100 or 0) or steps and M.steps_w(tr, i, guid)
-    or kd == "echo" and M.ECHOW or kd == "arp" and M.ARPW or kd == "multi" and M.MULTIW or kd == "strum" and M.STRUMW or kd == "latch" and M.LATCHW or kd == "length" and M.LENW or M.NFXW[kd]
+    or kd == "echo" and M.ECHOW or kd == "arp" and M.ARPW or kd == "multi" and M.MULTIW or kd == "strum" and M.STRUMW or kd == "latch" and M.LATCHW or kd == "length" and M.LENW or kd == "anlz" and M.AN.width(tr, i) or M.NFXW[kd]
     or kd == "comp" and M.COMPW or kd == "lim" and M.LIMW or kd == "afilt" and M.FILTW or facev and FP.width(face) or svk and M.SV.KW or LW) + 2)
   r.ImGui_PushID(ctx, guid)
   r.ImGui_DrawList_AddRectFilled(dl, x, y, x + w, y + h, C.dev, 6)
@@ -24128,6 +24176,10 @@ function D.device(tr, i, x, y, h, nested)
   end
   local ny0, ny1 = y + 46, by - 44 - (lfo and 14 or 0)
   if D.delta_badge(tr, i, x, y + 46, dl) then ny0 = y + 64 end
+  if M.LV and ny1 - ny0 > 84 and M.LV.kind(tr, i) then
+    if D.sicon("##large", x, ny0 - 2, M.LV.icon, M.LV.shows(guid), M.LV.TIP, dl) then M.LV.toggle(tr, guid) end
+    ny0 = ny0 + 18
+  end
   r.ImGui_SetCursorScreenPos(ctx, x, ny0)
   if r.ImGui_InvisibleButton(ctx, "##strip", STRIP, math.max(1, ny1 - ny0)) then S.guid = guid end
   D.drag_src(guid, name)
@@ -24176,6 +24228,8 @@ function D.device(tr, i, x, y, h, nested)
     D.latch_body(tr, i, guid, bx, y, M.LATCHW, h, dl)
   elseif kd == "length" then
     D.length_body(tr, i, guid, bx, y, M.LENW, h, dl)
+  elseif kd == "anlz" then
+    D.anlz_body(tr, i, guid, bx, y, M.AN.width(tr, i), h, dl)
   elseif M.NFXW[kd] then
     D[kd .. "_body"](tr, i, guid, bx, y, M.NFXW[kd], h, dl)
   elseif kd == "comp" then
@@ -29894,6 +29948,7 @@ function D.devmenu(tr, i, g, name, ct, nested)
     if item("group", "Group into Chain", false, "group", "Ctrl+G", not nested) then
       H.later(function() M.group(tr, g) end)
     end
+    if M.LV and not ct and M.LV.kind(tr, i) and item("large", "Large view", M.LV.shows(g), nil) then M.LV.toggle(tr, g) end
     if item("rename", "Rename...", false, "rename") then S.dren = { g = g, buf = name }; S.dren_open = true end
     if item("replace", "Replace...", false, nil) then
       local t = M.after(tr, g)                       -- (right after it: the new one, then the old one goes)
@@ -30789,6 +30844,7 @@ function D.add_items(tr, t)
   add("Bit Filter", function(p) M.add_notefx(tr, p, "afilt") end)
   add("Bit Delay", function(p) M.add_notefx(tr, p, "delay") end)
   add("Bit Grains", function(p) M.add_notefx(tr, p, "grains") end)
+  if M.AN then add("Bit Analyzer", function(p) M.add_notefx(tr, p, "anlz") end) end
   add("Bit Compressor", function(p) M.add_notefx(tr, p, "comp") end)
   add("Bit Limiter", function(p) M.add_notefx(tr, p, "lim") end)
   add("Bit Sampler", function(p) M.add_sampler(tr, p) end)
@@ -31188,6 +31244,10 @@ local function loop()
   if M.NM then M.NM.window() end
   if M.CTL then M.CTL.window() end
   D.help_window()
+  if M.LV then
+    M.LV.window()
+    if not visible then H.run_later() end
+  end
   BR.pp_tick()
   D.browser()
   if S.close then open = false end

@@ -584,6 +584,22 @@ return {
     { "i", "The graph", "The echoes over time, left up and right down. Drag in it: left / right the time, up / down the feedback (Shift: fine). On the right the "
       .. "level of the echoes; blue from the top is the ducking." },
   } },
+  { "Large view", {
+    { "p", "Devices with a picture have a key with two arrows in their strip (in the Studio look: above the device): the Sampler, Bit EQ, Compressor, Filter, Delay, Grains and Analyzer, and the Bit panels of ReaEQ, ReaComp and the other Rea plug-ins, FabFilter, Valhalla, Kilohearts, TDR Nova and OTT. It opens the device large, over the arrange or in a window of its own. The row stays as it is and both work at the same time. Right-click the device > Large view does the same. Panels of knobs alone, and the synths, do not have it." },
+    { "h", "Which device" },
+    { "p", "The window follows the device you choose in the row. PIN keeps it on this one, also while you work on other tracks: the analyzer of the master, for instance." },
+    { "h", "Where" },
+    { "p", "OVER ARRANGE lays it on REAPER's arrange and follows its size (it needs the js_ReaScriptAPI extension). Switch it off for a window you can move, size and dock. CLOSE or Esc closes it. When you open TK Grid over the arrange, the large view makes room for it." },
+  } },
+  { "Bit Analyzer", {
+    { "p", "+ > Bit Analyzer. Shows the sound at its place in the chain; the sound passes through unchanged. It only measures while you see it." },
+    { "i", "Spectrum", "Stereo: the louder of left and right. L/R: both apart. M/S: what left and right share (orange) and what differs (blue). Fast and Med follow the peaks, Slow is the average of about two seconds. HOLD keeps the highest; click in the spectrum to start again." },
+    { "i", "TILT", "How much the picture leans, for every spectrum in Bit Devices. The dB lines are right at 1 kHz; under the mouse you read the real level, without the lean. A full scale tone is 0 dB." },
+    { "i", "Phase per band", "The strip under the spectrum: how well left and right go together there. +1 (green): the same. Around 0 (orange): wide. Below 0 (red): it gets much softer, or vanishes, in mono. In the lowest bands it moves more by itself: Slow is the most exact." },
+    { "i", "Under the mouse", "Frequency, note, level, phase, and how much that band loses in mono. Two sides with nothing in common lose 3 dB." },
+    { "i", "Phase", "The same for the whole sound." },
+    { "i", "Stereo picture", "The key with the diamond: wide or narrow. A line standing up is mono, a round cloud is wide, lying flat is out of phase. Under it: which side is louder." },
+  } },
   { "Bit Grains", {
     { "p", "+ > Bit Grains. A granular effect: it keeps the last 10 seconds of what comes in and plays small pieces of it, the grains, many at a time. From a little "
       .. "shimmer to clouds, stutters and frozen pads." },

@@ -1021,6 +1021,9 @@ function V.item(tr, i, guid, ct, x, y, h, draw)
     if ct == "drum" then
       keys[#keys + 1] = { "##fold", U.folder, false, "Kits (save this Drum Machine, load one) and Select the pad you play", function() r.ImGui_OpenPopup(ctx, "##kitmenu") end }
     end
+    if M.LV and not ct and M.LV.kind(tr, i) then
+      keys[#keys + 1] = { "##large", M.LV.icon, M.LV.shows(guid), M.LV.TIP, function() M.LV.toggle(tr, guid) end }
+    end
     if type(ct) == "string" and M.SC.can(tr, i, ct) then keys[#keys + 1] = "sc" end
     if not folded then
       keys[#keys + 1] = { "##vr", U.i_remote, S.vr[guid], "Choose the knobs: pages of eight,\neach slot learns a parameter", function() S.vr[guid] = not S.vr[guid] end }
